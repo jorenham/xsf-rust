@@ -1,0 +1,564 @@
+use core::f64::consts::{LN_2, PI, TAU};
+use core::iter::once;
+
+use num_complex::Complex;
+
+use crate::ext::{exp_rounded_times, ln_dd, scaled_gamma_ratio_dd};
+use crate::utils::{DENORM_MIN, is_nonpos_int};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
+};
+use crate::xsf::cephes::{consts::MAXGAM, psi};
+use crate::xsf::complex::{Num, cpow_integral};
+use crate::xsf::{cexpm1, sinpi_sub};
+use crate::{cospi, erfcx, gamma, pow_rising, rgamma, sinpi};
+
+/// Argument type for [`mittag_leffler`].
+pub trait MittagLefflerArg: crate::sealed::Sealed + Sized {
+    fn mittag_leffler(self, alpha: f64, beta: f64) -> Option<Self>;
+}
+
+impl MittagLefflerArg for f64 {
+    fn mittag_leffler(self, alpha: f64, beta: f64) -> Option<Self> {
+        evaluate(alpha, beta, self.into()).map(|v| v.re)
+    }
+}
+
+impl MittagLefflerArg for Complex<f64> {
+    fn mittag_leffler(self, alpha: f64, beta: f64) -> Option<Self> {
+        evaluate(alpha, beta, self.into()).map(Into::into)
+    }
+}
+
+/// Two-parameter Mittag-Leffler function $E_{\alpha,\beta}(z)$
+///
+/// # Definition
+///
+/// $$ E_{\alpha,\beta}(z) = \sum_{k=0}^\infty \frac{z^k}{\Gamma(\alpha k + \beta)}, $$
+///
+/// for real $\alpha > 0$ and real $\beta$ [^DLMF]. Terms at poles of $\Gamma$ are zero.
+///
+/// - Returns `Some(NaN)` if $\alpha \le 0$ or any argument is nonfinite. For complex $z$ both
+///   components are NaN.
+/// - Returns `None` if the evaluation fails numerically.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.46.E3>.
+///
+/// # Types
+/// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`rgamma`]: Reciprocal gamma function $1/\Gamma(z)$
+/// - [`wright_bessel`](crate::wright_bessel): Wright's generalized Bessel function
+#[must_use]
+pub fn mittag_leffler<T: MittagLefflerArg>(alpha: f64, beta: f64, z: T) -> Option<T> {
+    z.mittag_leffler(alpha, beta)
+}
+
+/// Series for small |z|, else Laplace inversion, each falling back on the other.
+fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
+    if a <= 0.0 || !a.is_finite() || !b.is_finite() || !z.is_finite() {
+        return Some(C64::NAN);
+    }
+    // Specializations of the defining series (DLMF 10.46.E3, 7.6.E1).
+    if (a, b) == (2.0, 1.0)
+        && let Some(v) = cos_sqrt(z)
+    {
+        return Some(v);
+    }
+    let r = z.norm();
+    let integrate = || contour::<false>(a, b, z, r);
+    let sum = || series::<false>(a, b, z, r);
+    let retry = || contour::<true>(a, b, z, r);
+    let retry_series = || {
+        (b < 0.0).then_some(())?;
+        series::<true>(a, b, z, r)
+    };
+    let value = match (a, b) {
+        // Off the real axis, erfcx has no componentwise error bound.
+        (0.5, 1.0) if z.is_real() => erfcx(Complex::from(-z)).into(),
+        (1.0, 1.0) => z.exp(),
+        _ if !r.is_finite() => return None,
+        _ if r == 0.0 => mul_rgamma(C64::ONE, b),
+        (1.0, _) if is_nonpos_int(b) => {
+            // Apply the phase before both half-exponentials to limit underflow.
+            let (e, h) = (C64::cis(z.im), (0.5 * z.re).exp());
+            let p = cpow_integral(z, Dd::new(1.0) - b);
+            // z^n, n = |1 - b|, errs by n eps in modulus (eps on the axes) and n eps tan θ in
+            // angle, for the angle θ to the nearest axis.
+            let n = (1.0 - b).abs();
+            let (small, large) = (z.re.abs().min(z.im.abs()), z.re.abs().max(z.im.abs()));
+            let modulus = if small == 0.0 { 1.0 } else { n };
+            let turned = p.norm() * n * (small / large) * f64::EPSILON;
+            let p_error = abs(p) * (modulus * f64::EPSILON) + c64(turned, turned);
+            let product = p * e;
+            let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
+            checked(product, error)
+                .map(|v| v * h * h)
+                .or_else(integrate)
+                .or_else(retry)?
+        },
+        _ if r <= 1.0 => sum()
+            .or_else(integrate)
+            .or_else(retry_series)
+            .or_else(retry)?,
+        // Every term ratio is at most r / Gamma(1 + a) <= sqrt(eps/2) by log convexity.
+        _ if a > MAXGAM - 1.0 => {
+            (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
+                .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
+        },
+        _ => integrate().or_else(sum).or_else(retry)?,
+    };
+    value.is_finite().then_some(value)
+}
+
+const TOL: f64 = 1e-13;
+
+// Relative error bounds in eps of rgamma and the reflected coefficient, and of a fractional
+// pow_rising step for x >= 2. Arb peaks: 3.9, 3.4 and 1.9 eps on 7700, 1300 and 3000 inputs.
+const COEFFICIENT_ERROR: f64 = 6.0;
+const RISING_STEP_ERROR: f64 = 3.0;
+
+/// cos(sqrt(-z)), if within the error budget.
+fn cos_sqrt(z: C64) -> Option<C64> {
+    let w = (-z).sqrt();
+    let v = w.cos();
+    // Rounding w moves each component by eps |w| (1 + |cos w|^2)^(1/2) plus a second-order term,
+    // and cos w rounds twice per component.
+    let shift = f64::EPSILON * w.norm();
+    let moved = shift * v.norm().hypot(1.0) + v.norm() * shift * shift / 2.0;
+    let error = c64(moved, if z.is_real() { 0.0 } else { moved });
+    checked(v, error + abs(v) * (2.0 * f64::EPSILON))
+}
+
+/// The value if its componentwise relative error estimates are within TOL.
+fn checked(value: C64, error: C64) -> Option<C64> {
+    let reliable = |x: f64, err: f64| err.abs() <= TOL * x.abs();
+    (error.is_finite() && reliable(value.re, error.re) && reliable(value.im, error.im))
+        .then_some(value)
+}
+
+/// v / Gamma(x). Above MAXGAM, split 1 / Gamma(x) into c / q to delay underflow.
+fn mul_rgamma(v: C64, x: f64) -> C64 {
+    let (c, q, _) = rgamma_split(x);
+    v * c / q
+}
+
+/// 1 / Gamma(x) = c / q, with q = 1 up to MAXGAM, and the relative error bound of c / q.
+fn rgamma_split(x: f64) -> (f64, f64, f64) {
+    let error = COEFFICIENT_ERROR * f64::EPSILON;
+    if x > MAXGAM {
+        let n = f64::from(f64::MANTISSA_DIGITS);
+        let y = x - n;
+        let q = pow_rising(y, n);
+        // The division rounds once more.
+        (rgamma(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
+    } else {
+        (rgamma(x), 1.0, error)
+    }
+}
+
+/// The defining series. For x >= 2, Gamma(x + a) / Gamma(x) >= (x - 1)^a by log convexity.
+fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    // Keeps the recurrence rounding k eps within TOL.
+    const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
+    // The terms shrink once x - 1 > r^(1/a).
+    (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
+    // For |z| > 1, terms from x >= 2 on follow by recurrence, scaled by Gamma(b) if b >= 2.
+    let recur = |x: f64| r > 1.0 && x >= 2.0;
+    // Scale z by 2^-e so that its powers cannot underflow.
+    let e = frexp_f64(r).1.min(0);
+    let unit = z.ldexp(-e);
+    let mut power = (C64::ONE, C64::ZERO);
+    // Componentwise and modulus error bounds of a term t. z^k adds 3 (k - 1) eps^2 |t|, and the
+    // compensated sum gamma_n^2 |t| < TOL^2 |t| (Ogita, Rump and Oishi 2005, Prop. 4.5).
+    let bounded = |(term, relative, underflow): (C64, f64, C64), steps: f64| {
+        let drift = 3.0 * steps * f64::EPSILON.powi(2) * term.l1_norm();
+        let parts = abs(term) * (relative + TOL * TOL)
+            + c64(drift, if z.is_real() { 0.0 } else { drift })
+            + underflow;
+        (term, (parts, parts.l1_norm()))
+    };
+    let coefficient = coefficient::<RETRY>;
+    let first = coefficient(b, 0.0)?;
+    let (mut term, mut error) = if recur(b) {
+        (C64::ONE, (C64::ZERO, 0.0))
+    } else {
+        bounded(power_term(power, first, 0), 0.0)
+    };
+    let (mut sum, mut sum_lo, mut sum_error) = (term, C64::ZERO, error.0);
+    let mut x = Dd::new(b);
+    for k in (1..=MAX_TERMS).map(f64::from) {
+        let exponent = e * k as i32;
+        let Dd { hi: prev, lo: d } = x;
+        x = Dd::new(a) * k + b;
+        (term, error) = if recur(prev) {
+            let (q, product) = (pow_rising(prev, a), term * z);
+            let next = product / q;
+            // The residual d of prev adds |d| a / (prev - 1) to the divisor error (DLMF 5.15.1). An
+            // overflowed divisor drops a quotient below |term z| / MAX.
+            let rounding = if q.is_finite() {
+                let divisor = rising_error(prev, a, q) + d.abs() * a / (prev - 1.0);
+                mul_rounding(term, z, product) / q + abs(next) * (f64::EPSILON + divisor)
+            } else {
+                abs_mul(abs(term), z) / f64::MAX
+            };
+            let divisor = q.min(f64::MAX);
+            (next, mul_error(error, (z / divisor, r / divisor), rounding))
+        } else {
+            power = mul_dd(power, unit);
+            bounded(power_term(power, coefficient(x.hi, x.lo)?, exponent), k - 1.0)
+        };
+        term.is_finite().then_some(())?;
+        (sum, sum_lo) = add_term(sum, sum_lo, term);
+        sum_error += error.0;
+        let last = k == f64::from(MAX_TERMS);
+        // Later terms shrink by at least `ratio` per step relative to `bound`.
+        let (bound, ratio) = if x.hi >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
+            (term.norm() + error.1, r / (x.hi - 1.0).powf(a))
+        } else if x.hi <= -3.0 {
+            // Later |rgamma| are at most Gamma(1 - x) / π by reflection.
+            ((power.0.norm() * gamma(1.0 - x.hi) / PI).ldexp(exponent), r)
+        } else {
+            continue;
+        };
+        let tail = bound * ratio / (1.0 - ratio);
+        // |Im z^j| <= j |Im z| r^(j-1), and the sum over j > k of j ratio^(j-k) is
+        // (k + 1 / (1 - ratio)) ratio / (1 - ratio).
+        let im_tail = tail * (z.im.abs() / r * (k + 1.0 / (1.0 - ratio))).min(1.0);
+        let converged =
+            tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
+        if ratio < 1.0 && (converged || last) {
+            // The sum rounds once more. Scaling by 1 / Gamma(b) = c / q adds its error, a product
+            // and DENORM_MIN / 2 for a subnormal c. If c = 0, accept only a sum that rounds to zero
+            // when scaled by MIN_POSITIVE / q.
+            let (c, _, q, scale) = first;
+            let value = sum + sum_lo;
+            let relative = f64::EPSILON
+                + if !recur(b) {
+                    0.0
+                } else if c == 0.0 {
+                    (value.l1_norm() / q * f64::MIN_POSITIVE == 0.0).then_some(0.0)?
+                } else {
+                    scale + f64::EPSILON + DENORM_MIN / (2.0 * c.abs())
+                };
+            return checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)
+                .map(|s| if recur(b) { s * c / q } else { s });
+        }
+    }
+    None
+}
+
+/// The relative error bound of q = `pow_rising(x, m)` for x >= 2 and m > 0: eps per step unless
+/// exact, plus RISING_STEP_ERROR eps for a fractional step.
+fn rising_error(x: f64, m: f64, q: f64) -> f64 {
+    let exact = x.fract() == 0.0 && m.fract() == 0.0 && q <= 2.0 / f64::EPSILON;
+    let steps = if exact { 0.0 } else { m.floor() };
+    (steps + RISING_STEP_ERROR * m.fract().ceil()) * f64::EPSILON
+}
+
+/// 1 / Gamma(x + d) = c (1 - t) / q to first order in d (DLMF 5.2.2; |t| < 1e-13 where c != 0),
+/// with q = 1 up to MAXGAM, and the relative error bound of c / q.
+#[inline]
+fn coefficient<const RETRY: bool>(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
+    if RETRY {
+        (x.abs() <= MAXGAM).then_some(())?;
+        let g = scaled_gamma_ratio_dd([], [Dd { hi: x, lo: d }])?;
+        // exp_rounded_times adds one rounding to the double-double Gamma ratio.
+        let c = exp_rounded_times(g.l, Dd::new(g.m)).ldexp(g.e);
+        return c
+            .is_normal()
+            .then_some((c, 0.0, 1.0, g.err + 0.5 * f64::EPSILON));
+    }
+    let t = |y: f64| if d == 0.0 { 0.0 } else { d * psi(y) };
+    if (-MAXGAM..=-0.5).contains(&x) {
+        // Reflection (DLMF 5.5.E3), omitting d from -x. Near a pole, s and the three product
+        // roundings can each lose DENORM_MIN / 2 to underflow.
+        let s = sinpi_sub(x, -d);
+        let f = -x * s / PI;
+        let underflow = if s == 0.0 || (s.is_normal() && f.is_normal()) {
+            0.0
+        } else {
+            DENORM_MIN / (2.0 * s.abs()) + 1.5 * (DENORM_MIN / f.abs())
+        };
+        Some((gamma(-x) * f, t(-x), 1.0, COEFFICIENT_ERROR * f64::EPSILON + underflow))
+    } else {
+        // Below -MAXGAM, only coefficients next to poles are finite.
+        (x > -0.5 || d == 0.0).then(|| {
+            let (c, q, error) = rgamma_split(x);
+            (c, t(x), q, error)
+        })
+    }
+}
+
+/// The term p 2^exponent c (1 - t) / q, and its relative and componentwise absolute error bounds.
+fn power_term(
+    (hi, lo): (C64, C64),
+    (c, t, q, error): (f64, f64, f64, f64),
+    exponent: i32,
+) -> (C64, f64, C64) {
+    // The exponent applies last, so the product cannot overflow. A nonzero result below 2^-968
+    // loses under 2^-1074 to underflow in each of its 13 operations.
+    let (m, shift) = frexp_f64(c);
+    let round = |hi: f64, lo: f64| {
+        let (p, e) = two_prod_split(hi, m);
+        p + (e + (lo - hi * t) * m)
+    };
+    let scale = |v: f64| v.ldexp(exponent + shift) / q;
+    let term = c64(scale(round(hi.re, lo.re)), scale(round(hi.im, lo.im)));
+    let underflow = |v: f64| {
+        let tiny = v != 0.0 && m != 0.0 && v.abs() < 4.0 * f64::MIN_POSITIVE / f64::EPSILON;
+        if tiny { scale(13.0 * DENORM_MIN) } else { 0.0 }
+    };
+    // The real coefficient rounds once per component.
+    (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))
+}
+
+/// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
+/// poles right of the contour.
+fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
+    // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power.
+    let shift = b == a && radius > 1.0;
+    let b = if shift { 0.0 } else { b };
+    // Reserve a second precision for algebraic factors.
+    let loss = -2.0 * f64::EPSILON.ln();
+    let rho = radius.powf(1.0 / a);
+    (a <= MAXGAM && rho.is_finite()).then_some(())?;
+    let poles = poles(a, z, rho);
+    let (left, cap) = if RETRY && b - a > 1.0 {
+        // At c² = b - a - 1/2 the numerator w^(1+2(a-b)) exp(w²) has stationary phase. Keep the
+        // strip away from the singularity at zero.
+        let saddle = (b - a - 0.5).sqrt();
+        (0.5 * saddle, saddle)
+    } else if RETRY {
+        // Limit phase cancellation with 2 |a - b| c <= 1 when 1/c² <= loss allows it.
+        (0.0, (0.5 / (a - b).abs().max(1.0)).max(1.0 / loss.sqrt()))
+    } else {
+        (0.0, (3.0 * LN_2).sqrt())
+    };
+    let (n, c, h) = strip(&poles, loss, left, cap);
+    // c^2 <= |s| <= c^2 + (nh)^2. The powers may grow by one precision.
+    let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
+    let fits = |b: f64| a.max((a - b).abs()) * extent.ln() <= loss / 2.0;
+    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The retry
+    // avoids cancellation between the offset and the scaled integral.
+    let raise = !RETRY && b < 0.0 && !fits(b);
+    let (b, offset) = if raise {
+        (Dd::new(a) + b, rgamma(b))
+    } else {
+        (Dd::new(b), 0.0)
+    };
+    fits(b.hi).then_some(())?;
+    let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - b, z, (n, c, h));
+    let log_z = ln_dd_c64(z);
+    // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
+    let real = z.is_real();
+    for (_, t) in poles
+        .into_iter()
+        .filter(|p| p.0 > c && (!real || p.1 >= 0.0))
+    {
+        let (term, weight) = residue(a, b, rho, log_z, t);
+        let count = if real && t > 0.0 { 2.0 } else { 1.0 };
+        sum += term * count;
+        scale += weight * count + abs(sum) * 0.5;
+    }
+    if real {
+        sum.im = 0.0;
+        scale.im = 0.0;
+    }
+    // Undo the step of the recurrence, if any.
+    let (sum, scale) = if shift {
+        let value = sum / z;
+        // Smith division costs 1 eps on the numerator products (ratio and product) and 2 eps on
+        // each result (numerator sum, denominator and quotient).
+        let error = abs_mul(scale + abs(sum), z / radius) / radius + 2.0 * abs(value);
+        (value, error)
+    } else if raise {
+        let product = sum * z;
+        let value = product + offset;
+        let rounding = mul_rounding(sum, z, product) / f64::EPSILON + abs(value) * 0.5;
+        (value, abs_mul(scale, z) + rounding + c64(offset.abs() * COEFFICIENT_ERROR, 0.0))
+    } else {
+        (sum, scale)
+    };
+    // The relative check can underflow for subnormal components or miss one rounded to zero.
+    (sum.re.is_normal() && (real || sum.im.is_normal())).then_some(())?;
+    checked(sum, scale * f64::EPSILON)
+}
+
+/// The poles s = ρ e^(iπt), |t| < 1, where s^a = z, as (Re sqrt(s), t) in ascending order.
+fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
+    let arg = z.im.atan2(z.re) / PI;
+    let m = (a / 2.0).ceil() as i32;
+    let mut poles: Vec<_> = (-m..=m)
+        .map(|j| (arg + 2.0 * f64::from(j)) / a)
+        .filter(|t| t.abs() < 1.0)
+        .map(|t| (rho.sqrt() * cospi(t / 2.0), t))
+        .collect();
+    poles.sort_unstable_by(|x, y| x.0.total_cmp(&y.0));
+    poles
+}
+
+/// The last index n, abscissa c and step h for w = c + i h k, with start < c <= cap. The strip and
+/// tail exponential factors are at most exp(-loss) (Garrappa 2015, section 3). The tail also has
+/// algebraic factors.
+fn strip(poles: &[(f64, f64)], loss: f64, start: f64, cap: f64) -> (f64, f64, f64) {
+    let edges = || poles.iter().map(|p| p.0).filter(|&x| x > start);
+    // Strips between consecutive poles, up to the first that reaches cap.
+    let lefts = once(start).chain(edges().take_while(|&x| x < cap));
+    let (n, c, h) = lefts
+        .zip(edges().chain([f64::INFINITY]))
+        .map(|(left, right)| {
+            let right = right.min(2.0 * cap - left);
+            let h = TAU * (right - left) / (2.0 * loss + left * left + right * right);
+            let c = left + h * (loss + left * left) / TAU;
+            ((loss + c * c).sqrt() / h, c, h)
+        })
+        .fold((f64::INFINITY, 0.0, 0.0), |best, next| if next.0 < best.0 { next } else { best });
+    (n.ceil(), c, h)
+}
+
+/// Compensated sum (Ogita, Rump and Oishi 2005, Algorithm 4.4).
+#[inline]
+fn add_term(sum: C64, lo: C64, term: C64) -> (C64, C64) {
+    let (re, im) = (two_sum(sum.re, term.re), two_sum(sum.im, term.im));
+    (c64(re.0, im.0), lo + c64(re.1, im.1))
+}
+
+/// The trapezoid sum and its componentwise error bound in eps.
+fn trapezoid<const RETRY: bool>(
+    a: f64,
+    power: Dd,
+    z: C64,
+    (n, c, h): (f64, f64, f64),
+) -> (C64, C64) {
+    let Dd { hi: p, lo: dp } = power;
+    // Pair conjugate nodes, factoring Im z out of F(z) - F(conj(z)).
+    let (mut sum, mut lo, mut scale) = (C64::ZERO, C64::ZERO, C64::ZERO);
+    // Near z = 1, (s^a - 1) - (z - 1) reduces cancellation.
+    let near_one = (z - 1.0).norm() <= 0.5;
+    let shifted = if near_one { z - 1.0 } else { z };
+    for k in 0..=n as i32 {
+        let w = c64(c, h * f64::from(k));
+        let s = w * w;
+        let modulus = w.norm_sqr();
+        let log_s = c64(modulus.ln(), 2.0 * (w.im / c).atan());
+        let num = w * (s + log_s * p).exp();
+        let den = if near_one {
+            cexpm1(log_s * a)
+        } else {
+            (log_s * a).exp()
+        };
+        let d = den - shifted;
+        let f = num / d;
+        let (g, im) = if z.is_real() {
+            (f, C64::ZERO)
+        } else {
+            let d = den - shifted.conj();
+            (num / d, f * z.im / d)
+        };
+        let weight = if k == 0 { 0.5 } else { 1.0 };
+        (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
+        // For L = log(s), p L costs |p| (2.5 + 1.5 |L|) eps from w, log, atan and scaling.
+        let l = log_s.norm_sqr().sqrt();
+        let log_error = 2.5 + 1.5 * l;
+        // Propagate the errors in w², p log(s) and the omitted low part of a - b.
+        let exponent =
+            2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
+        // Use the nearer denominator for both terms. In eps, exp costs 1 + 1 + 0.5 and cexpm1 costs
+        // sqrt(18² + 3²) < 19 for its real and imaginary parts together.
+        let distance = d.re.abs().max((den.im.abs() - shifted.im.abs()).abs());
+        let size = den.l1_norm();
+        let divisor = if near_one {
+            ((size + 1.0) * a * log_error + 19.0 * size) / distance
+        } else {
+            (a * log_error + 2.5) * size / distance
+        };
+        // The shared numerator and pairing cost 0.5 + 2.5 + 1.5 + 0.5 eps on |f + g|. Each quotient
+        // adds 0.5 + 3 eps for subtraction and Smith division.
+        let common = exponent + 5.0;
+        let quotient = divisor + 3.5;
+        let norm = |v: C64| if RETRY { v.norm() } else { v.l1_norm() };
+        let re = norm(f + g) * common + (norm(f) + norm(g)) * quotient;
+        let parts = c64(re, 2.0 * norm(im) * (common + 2.0 * quotient));
+        scale += parts * weight;
+    }
+    // The sum adds gamma_n^2 <= (n eps)^2 times the absolute sum (Ogita et al., Prop. 4.5).
+    let value = sum + lo;
+    // Include rounding in the final sum and scaling by h / π.
+    let error = scale * (1.0 + n * n * f64::EPSILON) + abs(value) * 2.0;
+    (value * (h / PI), error * (h / PI))
+}
+
+/// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
+fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
+    let s = c64(cospi(t), sinpi(t)) * rho;
+    // ln s = (ln z + 2πij) / a. Correct fl(s) by the residual ln s - ln(fl(s)).
+    let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
+    let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+    let (ln_abs, arg) = ln_dd_c64(s);
+    let residual = c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
+    let ds = s * residual;
+    let c = Dd::ONE - b;
+    let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
+    let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
+    let term = head * tail / a;
+    // The error eps² (|ln z|₁ + 2) in ln z scales by (s + c) / a. Since |ln z|₁ / a <= |ln s|₁,
+    // only the absolute part grows for a < 1. The error in ln(fl(s)) scales by s.
+    let l = log.0.hi.abs() + log.1.hi.abs();
+    let log_error = f64::EPSILON * l + 2.0 * f64::EPSILON / a.min(1.0);
+    // For residual Δ, ds adds 2 eps ρ |Δ| from rounding and omits at most ρ |Δ|².
+    let size = residual.norm();
+    let shift = (c.hi.abs() + rho) * log_error
+        + rho * f64::EPSILON * (l + 2.0)
+        + rho * size * (size / f64::EPSILON + 2.0);
+    // Both exponentials, their phases, the product and the quotient round.
+    let (rounding, moved) = (abs_mul(abs(head), tail) * (5.0 / a), term.l1_norm() * shift);
+    (term, rounding + c64(moved, moved))
+}
+
+/// (ln |v|, arg v) in double-double for finite nonzero v.
+fn ln_dd_c64(v: C64) -> (Dd, Dd) {
+    let e = frexp_f64(v.re.abs().max(v.im.abs())).1;
+    let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
+    (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
+}
+
+/// The double-double product (hi + lo) w, exact for hi + lo = 1, errs by less than 3 eps^2 |hi| |w|
+/// per component.
+#[inline]
+fn mul_dd((hi, lo): (C64, C64), w: C64) -> (C64, C64) {
+    let dot = |a: f64, b: f64, c: f64, d: f64, lo: f64| {
+        let (p, e) = two_prod_split(a, b);
+        let (q, f) = two_prod_split(c, d);
+        let (s, g) = two_sum(p, q);
+        two_sum(s, g + e + f + lo)
+    };
+    let re = dot(hi.re, w.re, -hi.im, w.im, lo.re * w.re - lo.im * w.im);
+    let im = dot(hi.re, w.im, hi.im, w.re, lo.re * w.im + lo.im * w.re);
+    (c64(re.0, im.0), c64(re.1, im.1))
+}
+
+/// Componentwise |v|.
+fn abs(v: C64) -> C64 {
+    c64(v.re.abs(), v.im.abs())
+}
+
+/// |M| e for the multiplication matrix M of w.
+fn abs_mul(e: C64, w: C64) -> C64 {
+    e * w.re.abs() + c64(e.im, e.re) * w.im.abs()
+}
+
+/// The componentwise rounding bound of the product p = v w.
+fn mul_rounding(v: C64, w: C64, p: C64) -> C64 {
+    (abs_mul(abs(v), w) + abs(p)) * (0.5 * f64::EPSILON)
+}
+
+/// Componentwise and modulus error bounds after a product with w, plus `rounding`.
+fn mul_error((parts, modulus): (C64, f64), (w, w_norm): (C64, f64), rounding: C64) -> (C64, f64) {
+    let modulus = modulus * w_norm + rounding.l1_norm();
+    let parts = abs_mul(parts, w) + rounding;
+    let parts = c64(parts.re.min(modulus), parts.im.min(modulus));
+    (parts, modulus.min(parts.l1_norm()))
+}

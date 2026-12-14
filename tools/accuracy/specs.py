@@ -1299,6 +1299,41 @@ def _arb_ball(f, args, bits, guard=0):
     raise NoConvergence
 
 
+def _mittag_leffler(a, b, x, y=None):
+    """Bound the tail geometrically once the term ratio falls below one.
+    Gamma(t) / Gamma(t + a) decreases for t > 0 by log convexity."""
+    # Use Hankel rays at ±7π/8 for a <= 1 and ±5π/8 for 1 < a <= 3/2.
+    # The mapped rays stay at least π/16 from the negative axis, so there
+    # are no residues and |s^a - z| >= |z| sin(π/16). Integrate the geometric
+    # remainder against exp(-c |s|) to bound the omitted tail.
+    if y is None and x < -1 and a <= 1.5:
+        pi = flint.arb.pi()
+        c = (pi / 8 if a <= 1 else 3 * pi / 8).cos()
+        n = math.ceil(mp.mp.prec / float(a))
+        m = a * (n + 1) - b + 1
+        if m > 0:
+            rest = m.gamma() / ((pi / 16).sin() * pi * (-x) ** (n + 1) * c**m)
+            if rest < flint.arb(2) ** (-2 * mp.mp.prec):
+                total = flint.arb(0)
+                for k in range(n, 0, -1):
+                    total = (total - (b - a * k).rgamma()) / x
+                return total + flint.arb(0, rest.upper())
+    z = x if y is None else flint.acb(x, y)
+    tol = flint.arb(2) ** -flint.ctx.prec
+    power, total = 1, 0
+    for k in range(10000):
+        t = a * k + b
+        term = power * t.rgamma()
+        total += term
+        if t > 0 and abs(term) < tol:
+            q = abs(z) * t.gamma() * (t + a).rgamma()
+            if q < 1:
+                error = flint.arb(0, (abs(term) * q / (1 - q)).upper())
+                return total + (error if y is None else flint.acb(error, error))
+        power *= z
+    raise NoConvergence
+
+
 def _hyp0f1_series(b, z):
     """The power series of hyp0f1 (in the working precision), and its largest term.
 
@@ -9343,6 +9378,30 @@ add(
     ),
     cpp=False,
 )
+add(
+    "mittag_leffler",
+    "alpha beta z",
+    lambda a, b, z: _arb("mittag_leffler", a, b, z),
+    D(LU(1.5, 4), U(-5, 5), U(-1000, 1000), n=250),
+    D(LU(0.1, 1.5), U(-5, 5), LU(1e-3, 1, 0), n=250),
+    D(
+        LU(0.1, 1.5),
+        U(0.5, 2),
+        LU(1e-3, 1000, -1),
+        n=250,
+        edges=((0.1, 1, -1000), (0.5, 0.5, -1000), (1.5, 1.5, -1e-3), (1.5, 1, -1000)),
+    ),
+    cpp=False,
+)
+add(
+    "mittag_leffler#c",
+    "alpha beta re im",
+    lambda *args: mp.mpc(_arb_ball(_mittag_leffler, args, mp.mp.prec)),
+    D(LU(1.5, 4), U(-5, 5), U(-500, 500), U(-500, 500), n=250),
+    D(LU(0.1, 1.5), U(-5, 5), U(-0.7, 0.7), U(-0.7, 0.7), n=250),
+    complex=True,
+    cpp=False,
+)
 add("hyp0f0", "z", r_hyp0f0, D(U(-700, 700)), cpp=False)
 add("hyp1f0", "a z", r_hyp1f0, D(U(-10, 10), U(-10, 1)), cpp=False)
 add("hyp0f1", "b z", r_hyp0f1, D(LU(1e-3, 1e6, 0), LU(1e-3, 1e6, 0)), note="osc_hyp0f1")
@@ -11018,6 +11077,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "riemann_zeta": lambda x: x.zeta(),
     "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
     "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(s).real,
+    "mittag_leffler": _mittag_leffler,
     "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(s).real,
     "dirichlet_l#c": lambda s, k: flint.dirichlet_char(5, 2).l(s),
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,

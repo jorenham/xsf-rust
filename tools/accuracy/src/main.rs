@@ -573,6 +573,7 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("ellip_normal", &[h2, k2, n, p]) => xsf::ellip_normal(h2, k2, n as u32, p as u32),
         // hypergeometric functions
         ("hyp0f0", &[z]) => xsf::hyp0f0(z),
+        ("mittag_leffler", &[a, b, z]) => xsf::mittag_leffler(a, b, z).unwrap_or(f64::NAN),
         ("hyp1f0", &[a, z]) => xsf::hyp1f0(a, z),
         ("hyp0f1", &[b, z]) => xsf::hyp0f1(b, z),
         ("hyp1f1", &[a, b, x]) => xsf::hyp1f1(a, b, x),
@@ -1041,6 +1042,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("fresnel.0", &[x, y]) => xsf::fresnel(c(x, y)).0,
         ("fresnel.1", &[x, y]) => xsf::fresnel(c(x, y)).1,
         ("hyp0f0", &[x, y]) => xsf::hyp0f0(c(x, y)),
+        ("mittag_leffler", &[a, b, x, y]) => xsf::mittag_leffler(a, b, c(x, y)).unwrap_or(c(f64::NAN, f64::NAN)),
         ("hyp1f0", &[a, x, y]) => xsf::hyp1f0(a, c(x, y)),
         ("hyp0f1", &[b, x, y]) => xsf::hyp0f1(b, c(x, y)),
         ("riemann_zeta", &[x, y]) => xsf::riemann_zeta(c(x, y)),

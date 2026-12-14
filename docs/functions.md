@@ -320,6 +320,7 @@ column shows what it uses instead.
 | [`mathieu_odd_coef`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_odd_coef.html)             | `mathieu_odd_coef`                                  |                        |
 | [`mathieu_se`](https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_se.html)                          | `mathieu_se`                                        |                        |
 | [`mathieu_sem`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_sem.html)                       | `mathieu_sem`                                       |                        |
+|                                                                                                                            | `mittag_leffler`                                    |                        |
 | [`modfresnelm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelm.html)                       | `modified_fresnel_minus`                            |                        |
 | [`modfresnelp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelp.html)                       | `modified_fresnel_plus`                             |                        |
 | [`modstruve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modstruve.html)                           | `struve_l`                                          |                        |

@@ -59,6 +59,7 @@
 //! | ----------------------- | --------------------------------------------------------------- |
 //! | [`wright_bessel`]       | Wright's generalized Bessel function                            |
 //! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function       |
+//! | [`mittag_leffler`]      | Two-parameter Mittag-Leffler function $E_{\alpha,\beta}(z)$     |
 //! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives |
 //! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions        |
 //! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$           |
