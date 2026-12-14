@@ -33,7 +33,6 @@ SLOW = 2
 FAST = 1 / SLOW
 MARKS = {"❗": "bad", "⚡": "fast"}
 UNITS = ("ns", "µs", "ms", "s")
-UNCOMPARED = ("", "", False, "none")
 MISSING = ("", "", False, "")
 NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
@@ -349,7 +348,7 @@ def metrics(
     shown = None if ratio is None else fixed(ratio)
     for side, value in enumerate(means):
         if side and not compared:
-            yield from [UNCOMPARED] * 3
+            yield from [MISSING] * 3
             break
         if value is None:
             yield MISSING
@@ -363,7 +362,7 @@ def metrics(
         # Keep ↓ on the second line wherever a side shows ∞.
         text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
         fewer = compared and keys[side] < keys[1 - side]
-        yield str(keys[side]), text, fewer, ""
+        yield (str(keys[side]), text, fewer, "") if errors else MISSING
 
         if not side:
             # Bold the faster time, like the bold ns in the performance report.

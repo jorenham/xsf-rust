@@ -124,15 +124,6 @@
       width: 1.5em;
       text-align: left;
     }
-    .tag {
-      padding: 0 0.5rem;
-      border: 1px solid var(--line);
-      border-radius: 1rem;
-      background: var(--soft);
-      color: var(--muted);
-      font-size: 0.8rem;
-      white-space: nowrap;
-    }
     .legend h2 {
       margin: 1.75rem 0 1rem;
       font-size: 1.1rem;
@@ -220,9 +211,6 @@
     #overview .text, #overview .domains {
       text-align: left;
       white-space: normal;
-    }
-    #overview .pill {
-      text-align: center;
     }
     #overview th[title] > button {
       text-decoration: underline dotted var(--muted);
@@ -378,39 +366,19 @@
               </td>
               {% set split = labels.index("Ref gmean") %}
               {% for value, text, bold, mark in metrics(acc, perf) %}
-                {% if loop.first and not (acc or perf) %}
-                  <td class="pill" colspan="{{ split }}" data-sort="">
-                    <span class="tag">not measured</span>
+                {% if loop.index0 == split %}
+                  <td class="text" data-label="Reference">
+                    {% for url, label in references[name] %}
+                      {% if url %}
+                        <a href="{{ url }}">{{ label }}</a>
+                      {%- else %}
+                        <span class="none">{{ label }}</span>
+                      {%- endif %}
+                      {%- if not loop.last %},{% endif %}
+                    {% endfor %}
                   </td>
                 {% endif %}
-                {% if loop.index0 == split %}
-                  {% if references[name] %}
-                    <td class="text" data-label="Reference">
-                      {% for url, label in references[name] %}
-                        {% if url %}
-                          <a href="{{ url }}">{{ label }}</a>
-                        {%- else %}
-                          <span class="none">{{ label }}</span>
-                        {%- endif %}
-                        {%- if not loop.last %},{% endif %}
-                      {% endfor %}
-                    </td>
-                  {% else %}
-                    <td data-sort="" data-label="Reference"></td>
-                  {% endif %}
-                  {% if not references[name] or mark == "none" %}
-                    <td class="pill" colspan="{{ labels|length - split - 1 }}" data-sort="">
-                      <span class="tag">{{
-                        "not compared" if references[name] else "xsf-rust only"
-                      }}</span>
-                    </td>
-                    <td data-sort=""></td>
-                  {% endif %}
-                {% endif %}
-                {% set rust = loop.index0 < split %}
-                {% if mark != "none" and ((acc or perf) if rust else references[name]) %}
-                  <td data-sort="{{ value }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
-                {% endif %}
+                <td data-sort="{{ value }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
               {% endfor %}
             </tr>
             {% if acc or perf %}

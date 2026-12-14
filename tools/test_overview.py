@@ -156,7 +156,7 @@ def test_performance(tmp_path: Path) -> None:
     assert o.aggregate(timing["g"], 0) is None
     metrics = list(o.metrics([], timing["g"]))
     assert metrics[2][1] == "11.0 ns"
-    assert metrics[5] == o.UNCOMPARED
+    assert metrics[1] == metrics[5] == o.MISSING
 
 
 @pytest.mark.parametrize(
@@ -192,7 +192,7 @@ def test_metrics() -> None:
     tie = [o.Row("", "", [], [1.001e-16, 1.002e-16, None], ref="xsf")]
     assert [bold for _, _, bold, _ in o.metrics(tie, [])][::3] == [False, False]
     uncompared = list(o.metrics(rows[:1], []))
-    assert uncompared[3:] == [o.UNCOMPARED] * 3
+    assert uncompared[3:] == [o.MISSING] * 3
 
 
 @pytest.mark.parametrize(
@@ -335,17 +335,5 @@ def test_render() -> None:
     assert '<tbody id="f">' in page
     assert '<a href="u">a</a>,<span class="none">xsf::f</span>' in page
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
-    assert '<td data-sort="" data-label="Reference"></td>' in g
-    assert g.count("<td") == 5
-    assert (
-        '<td class="pill" colspan="2" data-sort=""><span class="tag">xsf-rust only</span></td>'
-        '<td data-sort=""></td>'
-    ) in g
-    assert (
-        '<td class="pill" colspan="3" data-sort=""><span class="tag">not measured</span></td>'
-        in g
-    )
-    assert (
-        '<td class="pill" colspan="2" data-sort=""><span class="tag">not compared</span></td>'
-        '<td data-sort=""></td>' in page
-    )
+    assert '<td class="text" data-label="Reference"></td>' in g
+    assert g.count("<td") == 8
