@@ -48,26 +48,31 @@ impl<T: DirichletLArg<Output = T>> DirichletLArg<Complex64> for T {
         let n = k as f64;
         let c = |a: usize| C64::from(chi[a % k].into());
         let z = C64::from(s);
+        if z.is_nan() {
+            return C64::NAN.into();
+        }
         let d = z - 1.0;
         // Keep the phase of k^-s accurate for large imaginary orders.
         let scale = hurwitz_power(Dd::new(n), -z);
+        let terms = (1..=k)
+            .map(|a| (a as f64, c(a)))
+            .filter(|&(_, c)| c != C64::ZERO);
         if d.norm() <= 0.5 {
             // Sum the common pole exactly before adding the regular parts.
             let re = expansion_sum((0..k).map(|a| c(a).re));
             let im = expansion_sum((0..k).map(|a| c(a).im));
-            let sum =
-                (1..=k).fold(c64(re, im) / d, |v, a| v + c(a) * hurwitz_regular(z, a as f64 / n));
-            return (scale * sum).into();
+            let sum = terms.fold(C64::ZERO, |v, (x, c)| v + c * hurwitz_regular(z, x / n));
+            return (scale * c64(re, im) / d + scale * sum).into();
         }
         let hurwitz = |q| scale * C64::from(zeta(s, q));
-        let sum = (1..=k).fold(C64::ZERO, |sum, a| {
-            let x = a as f64;
+        let sum = terms.fold(C64::ZERO, |sum, (x, c)| {
+            // Split off a^-s as in `series`.
             let term = if s.re >= 2.0 {
-                (-z * x.ln()).exp() + hurwitz(1.0 + x / n)
+                hurwitz_power(Dd::new(x), -z) + hurwitz(1.0 + x / n)
             } else {
                 hurwitz(x / n)
             };
-            sum + c(a) * term
+            sum + c * term
         });
         sum.into()
     }
