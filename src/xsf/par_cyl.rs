@@ -22,7 +22,7 @@ use crate::utils::{
 };
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
 use crate::xsf::phase;
@@ -191,7 +191,7 @@ fn series_gamma(va: f64) -> impl FnMut(usize, f64) -> f64 {
             }
             while k < m {
                 let (hi, lo) = two_sum(k, -va);
-                g = g * Dd { hi, lo }.mul_pwr2(0.5);
+                g = g * dd(hi, lo).mul_pwr2(0.5);
                 k += 2.0;
             }
             g

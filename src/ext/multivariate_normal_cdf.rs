@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
 use crate::utils::{DENORM_MIN, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod, two_sum};
 use crate::xsf::{bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 
 /// Binary64 unit roundoff.
@@ -703,10 +703,7 @@ fn screen_entry(x: f64) -> f64 {
 
 /// Screen both words of a double-double.
 fn screen_words(hi: f64, lo: f64) -> Dd {
-    Dd {
-        hi: screen_entry(hi),
-        lo: screen_entry(lo),
-    }
+    dd(screen_entry(hi), screen_entry(lo))
 }
 
 /// Factor a diagonal minorant using bound I and Corollary 2.4 of Rump (2006).

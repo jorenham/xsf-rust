@@ -7,7 +7,7 @@ use super::{
 };
 use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
 use crate::utils::EPSILON_SQ;
-use crate::xsf::cephes::dd_real::{frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 
 /// Generalized hypergeometric function $_3F_2$ for real arguments
 ///
@@ -182,7 +182,7 @@ pub(super) fn thomae_twice_at_one(a: &[f64], b: &[f64], z: f64) -> Option<Estima
         let (hi, mid) = two_sum(s.hi, x);
         let (lo, rest) = two_sum(s.lo, mid);
         let (hi, lo) = two_sum(hi, lo);
-        (rest == 0.0 && hi.is_finite()).then_some(Dd { hi, lo })
+        (rest == 0.0 && hi.is_finite()).then_some(dd(hi, lo))
     };
     let common = add_exact(Dd::new(d) + e, -hi)?;
     let b = [add_exact(common, -lo)?, add_exact(common, -mid)?];

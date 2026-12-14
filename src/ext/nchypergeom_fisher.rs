@@ -1,5 +1,5 @@
 use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, quick_two_sum, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, quick_two_sum, two_prod};
 
 /// Keep odds and the running term within a quarter of the binary64 exponent range.
 const SCALE_EXP: i32 = f64::MAX_EXP / 4;
@@ -14,7 +14,7 @@ pub(super) fn weight_ratio(a: Dd, b: Dd) -> Dd {
     let inv = 1.0 / b.hi;
     let hi = a.hi * inv;
     let lo = ((-hi).mul_add(b.hi, a.hi) + a.lo - hi * b.lo) * inv;
-    Dd { hi, lo }
+    dd(hi, lo)
 }
 
 /// Add a weight no larger than the running sum (or to an empty sum) to a two-word sum.
@@ -47,9 +47,9 @@ impl Fisher {
         let bf = b as f64;
         let (hi, lo) = two_prod(af, self.odds);
         let lo = lo + (a - af as i64) as f64 * self.odds;
-        let a = Dd { hi, lo };
+        let a = dd(hi, lo);
         let (hi, lo) = (bf, (b - bf as i64) as f64);
-        (a, Dd { hi, lo })
+        (a, dd(hi, lo))
     }
 
     /// Find the first index at which the upward ratio is at most one.

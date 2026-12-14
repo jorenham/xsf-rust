@@ -21,7 +21,8 @@ use crate::utils::{
 };
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
+    two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
@@ -1014,7 +1015,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let d = n + c;
             let child = |n, a| match connect(n, a) {
                 Some((p, _)) => (Self::from(p), true),
-                None => (self.jacobi::<false>(n, Dd { hi: a, ..alpha }, beta, lo), false),
+                None => (self.jacobi::<false>(n, dd(a, alpha.lo), beta, lo), false),
             };
             let (p, p_connected) = child(n, c);
             let (q, q_connected) = child(n - 1.0, c + 1.0);
@@ -1320,8 +1321,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, shapes: [(f64, f64); 2]) -> Self {
         let [(a, da), (b, db)] = shapes;
-        let alpha = Dd { hi: a, lo: da };
-        let beta = Dd { hi: b, lo: db };
+        let alpha = dd(a, da);
+        let beta = dd(b, db);
         // Only generalized Gegenbauer checks the cut itself and divides by a normalization.
         let monic = !CHECKED;
         // Unlike in xsf, check the Jacobi cut before shifting the argument.
@@ -2762,7 +2763,7 @@ where
             return g;
         }
         // Unlike in xsf, normalize each coefficient so the last divisor is n + p, away from 0.
-        let [a, b] = shapes.map(|(hi, lo)| Dd { hi, lo });
+        let [a, b] = shapes.map(|(hi, lo)| dd(hi, lo));
         let (x, lo) = two_sum(2.0 * t, -1.0);
         let (u, _, eu) = scaled_coeff::<_, true>(n, a.hi, b.hi, [x, lo, 0.0]);
         let (v, _, ev) = scaled_coeff::<_, true>(n, a, b, [x, lo, 0.0]);
@@ -4123,7 +4124,7 @@ fn hermite_series(x: f64, n: f64, scale: f64) -> Option<f64> {
         let q = num.hi / den;
         let (p, err) = two_prod(q, den);
         let (hi, lo) = quick_two_sum(q, ((num.hi - p) + (num.lo - err)) / den);
-        (term, next) = (next, Dd { hi, lo });
+        (term, next) = (next, dd(hi, lo));
         k += 1.0;
     }
 }

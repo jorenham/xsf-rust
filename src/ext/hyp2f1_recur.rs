@@ -136,7 +136,7 @@ use crate::numpy::sinc;
 use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, lgam_sgn, lgam_stirling_corr, psi};
@@ -908,13 +908,13 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     // ln(k/8), k = 6..=12, rounded to double-double.
     #[rustfmt::skip]
     const LOG_ANCHORS: [Dd; 7] = [
-        Dd { hi: -0.2876820724517809, lo: -2.607160616442564e-17 },
-        Dd { hi: -0.13353139262452263, lo: 3.664457663660085e-18 },
-        Dd { hi: 0.0, lo: 0.0 },
-        Dd { hi: 0.11778303565638346, lo: -1.1971685747593677e-18 },
-        Dd { hi: 0.22314355131420976, lo: -9.091270597324799e-18 },
-        Dd { hi: 0.3184537311185346, lo: 2.7114779367326236e-17 },
-        Dd { hi: 0.4054651081081644, lo: -2.8811380259626426e-18 },
+        dd(-0.2876820724517809, -2.607160616442564e-17),
+        dd(-0.13353139262452263, 3.664457663660085e-18),
+        dd(0.0, 0.0),
+        dd(0.11778303565638346, -1.1971685747593677e-18),
+        dd(0.22314355131420976, -9.091270597324799e-18),
+        dd(0.3184537311185346, 2.7114779367326236e-17),
+        dd(0.4054651081081644, -2.8811380259626426e-18),
     ];
 
     let v = v.into();
@@ -954,10 +954,7 @@ const fn ln_dd_recip(k: i64) -> Dd {
     const SCALE: i64 = 1 << 56;
     let hi = 1.0 / k as f64;
     let rem = SCALE - (hi * SCALE as f64) as i64 * k;
-    Dd {
-        hi,
-        lo: (rem as f64 / SCALE as f64) / k as f64,
-    }
+    dd(hi, (rem as f64 / SCALE as f64) / k as f64)
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
@@ -1907,7 +1904,7 @@ pub(crate) fn hyp2f1_recur_impl(
 #[cfg(test)]
 mod tests {
     use super::{
-        Dd, HYP2F1_RECUR_TOL, Scaled, coefs_c, exp_rounded, gamma_quot, hyp2f1_recur, ln_dd,
+        Dd, HYP2F1_RECUR_TOL, Scaled, coefs_c, dd, exp_rounded, gamma_quot, hyp2f1_recur, ln_dd,
         ln_gamma, psi_dd, recur_down,
     };
     use crate::utils::{DENORM_MIN, pow2};
@@ -1915,46 +1912,30 @@ mod tests {
     #[test]
     fn test_ln_dd_near_one() {
         let x = 1.0 - pow2(-53);
-        let expected = Dd {
-            hi: -pow2(-53),
-            lo: -pow2(-107),
-        };
+        let expected = dd(-pow2(-53), -pow2(-107));
         assert!((ln_dd(x) - expected).abs().hi <= pow2(-158));
 
-        let x = Dd {
-            hi: 1.0,
-            lo: pow2(-60),
-        };
-        let expected = Dd {
-            hi: x.lo,
-            lo: -pow2(-121),
-        };
+        let x = dd(1.0, pow2(-60));
+        let expected = dd(x.lo, -pow2(-121));
         assert!((ln_dd(x) - expected).abs().hi <= pow2(-175));
 
         for lo in [-DENORM_MIN, DENORM_MIN] {
-            assert_eq!(ln_dd(Dd { hi: 1.0, lo }), Dd::new(lo));
+            assert_eq!(ln_dd(dd(1.0, lo)), Dd::new(lo));
         }
     }
 
     #[test]
     fn test_ln_dd_low_part() {
-        let x = Dd {
-            hi: 1.23,
-            lo: pow2(-55),
-        };
+        let x = dd(1.23, pow2(-55));
         // Arb at the exact sum of the two words.
-        let expected = Dd {
-            hi: 0.207_014_169_384_326_12,
-            lo: 1.099_277_669_699_777_1e-17,
-        };
+        let expected = dd(0.207_014_169_384_326_12, 1.099_277_669_699_777_1e-17);
         assert!((ln_dd(x) - expected).abs().hi <= 2e-32);
     }
 
     #[test]
     fn test_ln_gamma_near_pole() {
         // Arb; `-n + e` with `e = +-1e-17` only in the low word
-        let ln_gamma_at =
-            |n: f64, e| ln_gamma(Dd { hi: -n, lo: e }).map(|(v, sign, _)| (v.hi, sign));
+        let ln_gamma_at = |n: f64, e| ln_gamma(dd(-n, e)).map(|(v, sign, _)| (v.hi, sign));
         assert_eq!(ln_gamma_at(1.0, 1e-17), Some((39.143_946_580_898_78, -1.0)));
         assert_eq!(ln_gamma_at(1.0, -1e-17), Some((39.143_946_580_898_78, 1.0)));
         assert_eq!(ln_gamma_at(2.0, 1e-17), Some((38.450_799_400_338_83, 1.0)));
@@ -1964,7 +1945,7 @@ mod tests {
     #[test]
     fn test_ln_gamma_non_finite() {
         for (hi, lo) in [(1.0, f64::NAN), (1.0, f64::INFINITY), (f64::NAN, 0.0)] {
-            assert!(ln_gamma(Dd { hi, lo }).is_none(), "{hi:e} + {lo:e}");
+            assert!(ln_gamma(dd(hi, lo)).is_none(), "{hi:e} + {lo:e}");
         }
     }
 
@@ -2034,10 +2015,7 @@ mod tests {
     fn test_exp_rounded() {
         // (2^52 - 1/2 - 2^-8) times the smallest subnormal (Arb), which `ldexp` alone rounds up to
         // the smallest normal
-        let l = Dd {
-            hi: -708.396_418_532_264_1,
-            lo: -2.758_730_638_543_521_8e-14,
-        };
+        let l = dd(-708.396_418_532_264_1, -2.758_730_638_543_521_8e-14);
         assert_eq!(exp_rounded(l), f64::MIN_POSITIVE - DENORM_MIN);
         assert_eq!(exp_rounded(Dd::new(-1e300)), 0.0);
         assert_eq!(exp_rounded(Dd::new(1e300)), f64::INFINITY);

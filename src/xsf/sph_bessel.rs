@@ -16,7 +16,7 @@ use crate::xsf::bessel::{
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LOG2, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
+    DoubleDouble as Dd, LOG2, dd, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::Quadrant;
@@ -636,10 +636,7 @@ fn sph_bessel_j_backward<const DERIVATIVE: bool>(n: i64, x: f64) -> f64 {
         } else {
             two_sum(p, -q)
         };
-        let next = Dd {
-            hi: s,
-            lo: ds + (dp - dq) + (c * lo.lo - x2 * hi.lo - x2_lo * hi.hi),
-        };
+        let next = dd(s, ds + (dp - dq) + (c * lo.lo - x2 * hi.lo - x2_lo * hi.hi));
         (lo, next)
     };
     let (mut hi, mut lo) = (Dd::ZERO, Dd::ONE);

@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI};
 
 use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU, gcd, mul_exp, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64};
 use crate::{binomln, comb, kolmogc, kolmogorov, nchypergeom_fisher_sf, pow_rising, sinpi};
 
 /// Hard limit on hypergeometric terms and state setup in one rank pass.
@@ -395,10 +395,7 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool
     let ratio = |num: i64, den: i64| {
         let (num, den) = (num as f64, den as f64);
         let hi = num / den;
-        Dd {
-            hi,
-            lo: (-hi).mul_add(den, num) / den,
-        }
+        dd(hi, (-hi).mul_add(den, num) / den)
     };
     let period = a + b;
     let mut stops = Vec::with_capacity((2 * n + 1) as usize);

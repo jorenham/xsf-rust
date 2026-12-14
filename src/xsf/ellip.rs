@@ -5,7 +5,7 @@ use num_complex::Complex64;
 use super::ellint_carlson::elliprc_duplication;
 use super::{elliprf, elliprj, phase::Quadrant};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, dd};
 use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
 
 /// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
@@ -590,10 +590,7 @@ fn quarter_residual(
 
     let (k_hi, k_tail, k_error) = if lemniscatic {
         // Three words of K(1/2) = Gamma(1/4)^2 / (4 sqrt(pi)).
-        let k_tail = Dd {
-            hi: 4.220_810_632_962_078_7e-17,
-            lo: 2.957_483_860_555_797_3e-33,
-        };
+        let k_tail = dd(4.220_810_632_962_078_7e-17, 2.957_483_860_555_797_3e-33);
         (1.854_074_677_301_371_9, k_tail, f64::EPSILON * k_tail.lo)
     } else {
         let sqrt = |a: Dd| {
@@ -618,10 +615,7 @@ fn quarter_residual(
     if !u.is_finite()
         || (u.hi.abs() >= limit && (!refine_limit || u.abs() - limit >= k_tail.mul_pwr2(MC_SCALE)))
     {
-        return Err(ReductionError::QuarterCountOverflow(Dd {
-            hi: k_hi,
-            lo: k_tail.hi,
-        }));
+        return Err(ReductionError::QuarterCountOverflow(dd(k_hi, k_tail.hi)));
     }
 
     let mut r = u;

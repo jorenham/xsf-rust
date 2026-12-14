@@ -22,7 +22,8 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
+    two_sum,
 };
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, rgamma};
 use crate::xsf::cexpm1;
@@ -2506,7 +2507,7 @@ fn div_dd_one_correction<const RECIPROCAL: bool>(num: Dd, den: Dd) -> Dd {
     let r = quotient_residual(num, den, q);
     let correction = if RECIPROCAL { r * inv } else { r / den.hi };
     let (hi, lo) = quick_two_sum(q, correction);
-    Dd { hi, lo }
+    dd(hi, lo)
 }
 
 /// `num - den q`, to first order in the low parts
@@ -2532,10 +2533,7 @@ fn scaled_ratio_parts(a: Dd, b: Dd, x: f64, n: f64) -> Option<(Dd, Dd)> {
 fn dd_quotient_product(a: Dd, b: f64) -> Dd {
     // The correction uses the low part directly, so the product can stay unnormalized.
     let (hi, e) = two_prod(a.hi, b);
-    Dd {
-        hi,
-        lo: e + a.lo * b,
-    }
+    dd(hi, e + a.lo * b)
 }
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
@@ -2555,7 +2553,7 @@ fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
         }
         let q = num.hi / den.hi;
         let lo = quotient_residual(num, den, q) / den.hi;
-        t * Dd { hi: q, lo }
+        t * dd(q, lo)
     };
     hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
         .map(|(hg, err)| (hg.hi, err))

@@ -17,8 +17,8 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, E_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64,
-    two_prod, two_sum,
+    DoubleDouble as Dd, E_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64,
+    ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
@@ -563,10 +563,7 @@ fn bessel_debye_log_large(eta: Dd, scale: f64, pref: Dd) -> f64 {
 fn bessel_debye_exponent(v: f64, x: f64, scale: f64, eta: Dd) -> Dd {
     const Z0: [f64; 3] =
         [0.662_743_419_349_181_6, 8.155_323_790_501_267e-18, -8.296_314_376_226_82e-35];
-    const SLOPE: Dd = Dd {
-        hi: 1.810_170_580_698_977_2,
-        lo: 9.153_657_887_938_339e-17,
-    };
+    const SLOPE: Dd = dd(1.810_170_580_698_977_2, 9.153_657_887_938_339e-17);
     const HALF_CURVATURE: f64 = -0.948_886_416_256_837;
     if eta.hi.abs() < 1e-12 {
         let dx = Z0.into_iter().fold(Dd::new(x), |dx, z| dx - Dd::new(v) * z);
@@ -587,14 +584,8 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
 }
 
 // 2*cosh(7/32) and 2*cosh(3/32).
-const TWO_COSH_7_32: Dd = Dd {
-    hi: 2.048_042_681_455_156,
-    lo: -1.110_239_912_618_147_2e-16,
-};
-const TWO_COSH_3_32: Dd = Dd {
-    hi: 2.008_795_501_687_86,
-    lo: 1.684_782_687_146_775_1e-16,
-};
+const TWO_COSH_7_32: Dd = dd(2.048_042_681_455_156, -1.110_239_912_618_147_2e-16);
+const TWO_COSH_3_32: Dd = dd(2.008_795_501_687_86, 1.684_782_687_146_775_1e-16);
 
 // DLMF 10.32.9. The peak narrows as the order grows.
 fn bessel_k_ln_integral(v: f64, x: f64) -> f64 {
@@ -1887,7 +1878,7 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
         // ξ - arg(S) = x - shift, as w = x - |v| u
         let shift = angle * v + FRAC_PI_2_DD.mul_pwr2(0.5) + correction;
         let (hi, lo) = two_sum(x, -shift.hi);
-        let (sin, cos) = Dd { hi, lo }.sin_cos();
+        let (sin, cos) = dd(hi, lo).sin_cos();
         let (sin_lo, cos_lo) = shift.lo.sin_cos();
         (cos * cos_lo + sin * sin_lo, sin * cos_lo - cos * sin_lo)
     };
