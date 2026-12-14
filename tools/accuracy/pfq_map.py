@@ -61,13 +61,16 @@ X_MAX: Final = Z_MAX - Z_MIN
 # for p = q + 1, the single-point columns at these z, right of the others, `POINT_GAP` apart and
 # `POINT_WIDTH` wide (in x)
 POINT_ZS: Final = (-1.0, 1.0)
-POINT_WIDTH: Final = 0.75
-POINT_GAP: Final = 1.75
+POINT_WIDTH: Final = 1.0
+POINT_GAP: Final = 0.5
 NCOLS: Final = 2 * Z_BINS + len(POINT_ZS)
 # s in [10^S_MIN, 10^S_MAX], in S_BINS bins
 S_MIN: Final = -2
 S_MAX: Final = 2
 S_BINS: Final = 12
+# the height over the width of the panels of p = q + 1; the others are as high, and narrower by
+# the width of the single points, so that x has the same scale in all panels
+PANEL_ASPECT: Final = 0.8
 
 # a_2 = a_1 + k in the maps of a_i that differ by integers, with |k| <= K_MAX
 K_MAX: Final = 3
@@ -204,13 +207,12 @@ def plot(
     """A panel per p and q in `rows`: the share of `None`, or the gmean of the error.
     A bin without inputs is grey: there it is complex. The error map hatches the bins where all
     results are `None` or no reference exists, and both maps hatch bins with a `Some(NaN)`. The
-    narrow columns at the right are the single points z = -1 and z = 1, for p = q + 1; the rest of
-    that space is hatched."""
+    narrow columns at the right of the panels of p = q + 1 are the single points z = -1 and z = 1;
+    the space around them is hatched."""
     fig, axes = plt.subplots(
         len(rows),
         Q_MAX + 1,
         figsize=(12, 2.4 * len(rows)),
-        sharex=True,
         sharey=True,
         layout="constrained",
     )
@@ -227,12 +229,22 @@ def plot(
     shown = {"not sampled"}
     # the columns of each image, and its x range: the bins of z, then each single point z
     xs = [X_MAX + (k + 1) * POINT_GAP + k * POINT_WIDTH for k in range(len(POINT_ZS))]
+    x_end = xs[-1] + POINT_WIDTH
     blocks = [
         (slice(0, 2 * Z_BINS), -X_MAX, X_MAX),
         *(
             (slice(2 * Z_BINS + k, 2 * Z_BINS + k + 1), x, x + POINT_WIDTH)
             for k, x in enumerate(xs)
         ),
+    ]
+    ticks = [-X_MAX, Z_MIN, 0, -Z_MIN, X_MAX, *(x + POINT_WIDTH / 2 for x in xs)]
+    labels = [
+        f"$-10^{{{Z_MAX}}}$",
+        "$-1$",
+        f"$\\pm 10^{{{Z_MIN}}}$",
+        "$1$",
+        f"$10^{{{Z_MAX}}}$",
+        *(f"$z = {z:.0f}$" for z in POINT_ZS),
     ]
     im = None
     for (row, col), ax in np.ndenumerate(axes):
@@ -244,9 +256,18 @@ def plot(
             ax.text(0, (S_MIN + S_MAX) / 2, "None", ha="center", va="center")
             continue
         err_all, share_all, nans = panels[p, q]
-        # (under the images: what they leave blank right of the grid, such as for p != q + 1)
-        ax.axvspan(X_MAX, xs[-1] + POINT_WIDTH, lw=0, zorder=-1, **UNSAMPLED)
-        for cols, x0, x1 in blocks if p == q + 1 else blocks[:1]:
+        points = p == q + 1
+        x_max = x_end if points else X_MAX
+        ax.set_xlim(-X_MAX, x_max)
+        ax.set_box_aspect(PANEL_ASPECT * (x_end + X_MAX) / (x_max + X_MAX))
+        ax.set_anchor("W")
+        n = len(ticks) if points else -len(POINT_ZS)
+        ax.set_xticks(ticks[:n], labels[:n])
+        ax.tick_params(labelbottom=row == len(rows) - 1)
+        if points:
+            # (under the images: what they leave blank right of the grid)
+            ax.axvspan(X_MAX, x_end, lw=0, zorder=-1, **UNSAMPLED)
+        for cols, x0, x1 in blocks if points else blocks[:1]:
             kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
             err, share, nan = err_all[:, cols], share_all[:, cols], nans[:, cols]
             if none:
@@ -275,20 +296,13 @@ def plot(
                 for j, i in np.argwhere(mask):
                     xy = (x0 + i * dx, S_MIN + j * dy)
                     ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**KEYS[key])
-        ax.set_xlim(-X_MAX, xs[-1] + POINT_WIDTH)
-    ticks = [-X_MAX, Z_MIN, 0, -Z_MIN, X_MAX]
-    labels = [
-        f"$-10^{{{Z_MAX}}}$",
-        "$-1$",
-        f"$\\pm 10^{{{Z_MIN}}}$",
-        "$1$",
-        f"$10^{{{Z_MAX}}}$",
-    ]
-    # (the single points: their labels are rotated, to fit)
-    ticks += [x + POINT_WIDTH / 2 for x in xs]
-    labels += [f"$z = {z:.0f}$" for z in POINT_ZS]
     for ax in axes[-1]:
-        ax.set_xticks(ticks, labels)
+        # (the outer labels end at their ticks, and those of the single points are rotated, to
+        # fit)
+        for tick, ha in zip(
+            ax.get_xticklabels(), ["left", "right", "center", "left", "right"]
+        ):
+            tick.set_horizontalalignment(ha)
         for tick in ax.get_xticklabels()[-len(POINT_ZS) :]:
             tick.set_rotation(90)
         ax.set_xlabel("z")
@@ -298,7 +312,7 @@ def plot(
         )
         ax.set_ylabel("s")
     assert im is not None
-    bar = fig.colorbar(im, ax=axes, label=label, shrink=0.5)
+    bar = fig.colorbar(im, ax=axes, label=label, shrink=0.5, panchor=False)
     if not none:
         bar.set_ticks(levels, labels=[f"{v:.0f}" for v in levels])
     handles = [
