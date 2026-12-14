@@ -860,16 +860,14 @@ fn first_kind_near_origin(
     a: f64,
     x: f64,
     fg: &[f64],
-) -> Option<(f64, f64)> {
+) -> Option<[(f64, f64); 2]> {
     let w = a - 2.0 * q;
     // Stay away from a turning point and keep the Taylor step small.
     let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
-    // The unnormalized origin value or slope is proportional to fg[0]^2.
-    let tiny_origin = fg[0].abs() < f64::MIN_POSITIVE.sqrt();
     if !(q <= 3.0 * f64::from(m)
         && a >= 1.0
         && w >= a / 32.0
-        && (taylor || (tiny_origin && 2.0 * q * (2.0 * x).cosh() < a)))
+        && (taylor || 2.0 * q * (2.0 * x).cosh() < a))
     {
         return None;
     }
@@ -899,9 +897,7 @@ fn first_kind_near_origin(
             let term = weight * c;
             (sum + neg_one_pow(k) * term, abs_sum + term.abs())
         });
-    if !(norm.abs() >= abs_sum / 8.0) {
-        return None;
-    }
+    let cond = abs_sum / norm.abs();
     let scale = match kd {
         1 => 1.0,
         4 => -q,
@@ -912,13 +908,13 @@ fn first_kind_near_origin(
         return None;
     }
 
-    // Unlike in xsf, continue the origin-normalized Fourier series to i*x
-    // while its hyperbolic terms are well conditioned.
+    // Unlike in xsf, continue the origin-normalized Fourier series to i*x.
     //
     // Mc1 and Ms1 are multiples of Ce(x) = ce(ix) and Se(x) = -i se(ix) (DLMF 28.22.1-28.22.2,
     // 28.20.3-28.20.4), so the cos/sin series 28.4.1-28.4.4 become cosh/sinh sums.
     if !taylor {
         let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        let (mut tail, mut tail_d) = (0.0, 0.0);
         for (k, &c) in fg.iter().enumerate() {
             let n = f64::from(2 * k as u32) + f64::from(kd / 2);
             let z = n * x;
@@ -930,9 +926,15 @@ fn first_kind_near_origin(
             dy += d;
             abs_y += v.abs();
             abs_dy += d.abs();
+            if c != 0.0 {
+                (tail, tail_d) = (v.abs(), d.abs());
+            }
         }
-        return (y.abs() >= abs_y / 8.0 && dy.abs() >= abs_dy / 8.0)
-            .then_some((anchor * (y / norm0), anchor * (dy / norm0)));
+        // The condition numbers also count the last term, about the truncated tail, in units of ε.
+        return Some([
+            (anchor * (y / norm0), cond + (abs_y + tail / f64::EPSILON) / y.abs()),
+            (anchor * (dy / norm0), cond + (abs_dy + tail_d / f64::EPSILON) / dy.abs()),
+        ]);
     }
 
     // Power series of y'' = (a - 2q cosh(2x)) y (DLMF 28.20.1), with exact parity.
@@ -956,11 +958,36 @@ fn first_kind_near_origin(
     let xx = x * x;
     let value = anchor * (1.0 + xx * polevl(xx, &coeff[..5]));
     let d = polevl(xx, &diff);
-    Some(if odd != 0 {
+    let (value, derivative) = if odd != 0 {
         (value * x, anchor * (1.0 + xx * d))
     } else {
         (value, anchor * d * x)
-    })
+    };
+    Some([(value, cond), (derivative, cond)])
+}
+
+/// Replaces the first kind `out` (value and derivative at `x`) from the Bessel sums by the `origin`
+/// results of `first_kind_near_origin` where those gain at least a bit in condition number over the
+/// sums (`conds`), since neither bound is sharp.
+fn prefer_origin(
+    out: [&mut f64; 2],
+    conds: [f64; 2],
+    origin: impl FnOnce() -> Option<[(f64, f64); 2]>,
+    x: f64,
+) {
+    // The origin condition numbers are at least 1.
+    if conds.iter().all(|&c| c <= 2.0) {
+        return;
+    }
+    let Some(origin) = origin() else {
+        return;
+    };
+    // The anchor error cannot resolve subnormal rounding midpoints.
+    for ((out, sum_cond), (new, cond)) in out.into_iter().zip(conds).zip(origin) {
+        if (new.is_normal() || x == 0.0) && 2.0 * cond < sum_cond {
+            *out = new;
+        }
+    }
 }
 
 // |J_k(t)| <= min(1, (t/2)^k/k!) for real t >= 0. Keep the unshifted sum
@@ -1035,7 +1062,6 @@ pub(crate) fn mtu12(
     // ==============================================================
 
     let eps = 1.0e-14;
-    let mut nm = 0;
 
     let qm = qm(q);
 
@@ -1090,46 +1116,69 @@ pub(crate) fn mtu12(
     let u2 = q.sqrt() * c2;
     let fg = &fg[..km as usize];
     let offset = (kd / 2) as usize;
-    // Unlike in xsf, shift the cross-products to a large Fourier coefficient where
-    // the small Bessel argument can cost a quarter of the significand (DLMF 28.24.2-5).
-    // One Airy length inside the turning point, the gap a - V is about |V'|^(2/3)
-    // for the potential V = 2q cosh 2x, linearized there.
-    // Keep the Bessel phases within half-significand accuracy outside it.
+    // Unlike in xsf, shift the cross-products to a large Fourier coefficient where the small Bessel
+    // argument can cost a quarter of the significand (DLMF 28.24.2-5). One Airy length inside the
+    // turning point, the gap a - V is about |V'|^(2/3) for the potential V = 2q cosh 2x, linearized
+    // there. Keep the Bessel phases within half-significand accuracy outside it. For the first kind
+    // alone, the condition numbers choose between the shifted sums and the origin continuation
+    // instead.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
+    let near_turning_point = x >= 0.0 && gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     let shift = if a > 2.0 * q
         && q > 1.0e-7
         && v1.max(v2) * f64::EPSILON < 1.0
-        && gap.powi(3) <= (2.0 * (v2 - v1)).powi(2)
-        && (kc == 1 || x >= 0.0)
+        && (kc == 1 || near_turning_point)
     {
         radial_shift(fg, u1.min(u2))
     } else {
         0
     };
     let n = km + shift + 1;
-    jynb(n, u1, &mut nm, &mut bj1, &mut dj1, &mut by1, &mut dy1);
-    jynb(n, u2, &mut nm, &mut bj2, &mut dj2, &mut by2, &mut dy2);
+    let (mut nm1, mut nm2) = (0, 0);
+    jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
+    jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
+    // `jynb` leaves the orders above `nm`, where |J| is below 1e-200, at 0, which can be the main
+    // terms of the shifted sums deeper below the turning point.
+    let shift = if !near_turning_point && nm1.min(nm2) < n {
+        0
+    } else {
+        shift
+    };
     if shift != 0 {
         let shift = shift as usize;
         let sign = neg_one_pow(kf - 1);
         let scale = neg_one_pow(ic - 1) / fg[shift];
+        // The sums, and those of the absolute values of their terms
         let sum = |b: &[f64], db: &[f64]| {
-            fg.iter().enumerate().fold((0.0, 0.0), |(y, dy), (k, &c)| {
-                let lo = k.abs_diff(shift);
-                let hi = k + shift + offset;
-                let cross = |p: &[f64], q: &[f64]| p[lo] * q[hi] + sign * p[hi] * q[lo];
-                // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
-                let t = neg_if_odd(k.max(shift), scale * c);
-                let d = u2 * cross(&bj1, db) - u1 * cross(&dj1, b);
-                (y + t * cross(&bj1, b), dy + t * d)
-            })
+            fg.iter()
+                .enumerate()
+                .fold((0.0, 0.0, 0.0, 0.0), |(y, dy, ay, ady), (k, &c)| {
+                    let lo = k.abs_diff(shift);
+                    let hi = k + shift + offset;
+                    let cross = |p: &[f64], q: &[f64]| p[lo] * q[hi] + sign * p[hi] * q[lo];
+                    let abs_cross =
+                        |p: &[f64], q: &[f64]| (p[lo] * q[hi]).abs() + (p[hi] * q[lo]).abs();
+                    // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
+                    let t = neg_if_odd(k.max(shift), scale * c);
+                    let d = u2 * cross(&bj1, db) - u1 * cross(&dj1, b);
+                    let ad = u2 * abs_cross(&bj1, db) + u1 * abs_cross(&dj1, b);
+                    let at = t.abs();
+                    let ay = ay + at * abs_cross(&bj1, b);
+                    (y + t * cross(&bj1, b), dy + t * d, ay, ady + at * ad)
+                })
         };
         if kc != 2 {
-            (*f1r, *d1r) = sum(&bj2, &dj2);
+            let (y, dy, abs_y, abs_dy) = sum(&bj2, &dj2);
+            (*f1r, *d1r) = (y, dy);
+            if kc == 1 {
+                let conds = [abs_y / y.abs(), abs_dy / dy.abs()];
+                let origin = || first_kind_near_origin(kd, m, q, a, x, fg);
+                prefer_origin([f1r, d1r], conds, origin, x);
+            }
         }
         if kc != 1 {
-            (*f2r, *d2r) = sum(&by2, &dy2);
+            (*f2r, *d2r, ..) = sum(&by2, &dy2);
         }
         return Status::Ok;
     }
@@ -1188,9 +1237,8 @@ pub(crate) fn mtu12(
         let derivative_sum = *d1r;
         *d1r *= q.sqrt() / fg[0];
         if kc == 1 {
-            // Unlike in xsf, use origin normalization only for components
-            // where cancellation can amplify cross-product roundoff by 32.
-            if let Some((value, derivative)) = first_kind_near_origin(kd, m, q, a, x, fg) {
+            // Unlike in xsf, switch to the origin continuation where it is better conditioned.
+            let conds = {
                 let (mut abs_value, mut abs_derivative) = (0.0, 0.0);
                 for (n, &c) in fg.iter().enumerate() {
                     let j = n + offset;
@@ -1201,16 +1249,10 @@ pub(crate) fn mtu12(
                     abs_value += c.abs() * pair(&bj1, &bj2);
                     abs_derivative += c.abs() * (c2 * pair(&bj1, &dj2) + c1 * pair(&dj1, &bj2));
                 }
-                // The anchor error cannot resolve subnormal rounding midpoints.
-                for (out, new, sum, abs_sum) in [
-                    (f1r, value, value_sum, abs_value),
-                    (d1r, derivative, derivative_sum, abs_derivative),
-                ] {
-                    if (new.is_normal() || x == 0.0) && sum.abs() * 32.0 < abs_sum {
-                        *out = new;
-                    }
-                }
-            }
+                [abs_value / value_sum.abs(), abs_derivative / derivative_sum.abs()]
+            };
+            let origin = || first_kind_near_origin(kd, m, q, a, x, fg);
+            prefer_origin([f1r, d1r], conds, origin, x);
             return Status::Ok;
         }
     }

@@ -568,3 +568,24 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
         &[((309, 875.0, -0.25), (-8.062_252_517_602_887_1e-243, 2.465_449_803_700_293_4e-240))],
     );
 }
+
+#[test]
+fn test_mathieu_mod1_before_turning_point() {
+    // jorenham/xsf-rust#4058; Bessel products shifted to the largest Fourier coefficient
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-14,
+        &[
+            ((30, 3.5, 1.8), (5.040_822_411_078_509_4e-11, 1.404_428_502_798_225e-9)),
+            ((4, 1e-8, 1.0), (1.422_303_788_452_803_7e-17, 5.685_399_384_865_433e-17)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-14,
+        &[
+            ((26, 0.6, 2.9), (4.016_400_842_555_596e-6, 8.857_515_080_316_528e-5)),
+            ((3, 1e-8, 2.0), (8.404_714_603_814_265e-12, 2.521_445_308_148_825_8e-11)),
+        ],
+    );
+}
