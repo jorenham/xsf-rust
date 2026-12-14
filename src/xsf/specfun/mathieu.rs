@@ -1053,8 +1053,9 @@ pub(crate) fn mtu12(
     // Unlike in xsf, a huge km and an allocation failure share one NaN return. Allow Bessel orders
     // up to two Fourier indices plus their offset.
     let arrays = (km < 251).then(|| {
+        let fg = try_zeroed(251);
         let bessel: [_; 8] = core::array::from_fn(|_| try_zeroed(2 * km as usize + 2));
-        (try_zeroed(251), bessel)
+        (fg, bessel)
     });
     let Some((
         Some(mut fg),
