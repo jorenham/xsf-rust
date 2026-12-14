@@ -87,9 +87,11 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
 
 const TOL: f64 = 1e-13;
 
-/// Reject a value whose normwise error estimate exceeds the relative error budget.
+/// Reject a value whose componentwise error estimate exceeds the relative error budget.
 fn checked(value: C64, error: C64) -> Option<C64> {
-    (error.is_finite() && error.norm() <= TOL * value.norm()).then_some(value)
+    let reliable = |x: f64, err: f64| err.abs() <= TOL * x.abs();
+    (error.is_finite() && reliable(value.re, error.re) && reliable(value.im, error.im))
+        .then_some(value)
 }
 
 /// v / Gamma(x). Above MAXGAM, shift down enough factors of at least two to bring every nonzero
