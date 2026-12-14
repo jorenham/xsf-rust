@@ -2,20 +2,20 @@
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
     BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, hankel_from_jy, hankel_with_j,
+    oscillatory_cutoff,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::{cospi, sinpi};
 
-/// The term of order `u` of the `n`-th difference about `v` on the cut of the complex overloads
+/// The term of order `u` on the cut of the complex overloads, where `cutoff` holds
 fn shifted_cut<T: BesselArg>(
-    v: f64,
-    n: u32,
+    cutoff: bool,
     z: T,
     u: f64,
-    cut: fn(f64, C64, (f64, u32)) -> Option<C64>,
+    cut: fn(f64, C64) -> Option<C64>,
 ) -> Option<T> {
-    (!T::REAL)
-        .then(|| cut(u, C64::from(z.into()), (v, n)))
+    cutoff
+        .then(|| cut(u, C64::from(z.into())))
         .flatten()
         .map(|value| T::from_amos(value.into()))
 }
@@ -65,9 +65,10 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
-    // Unlike in scipy, use the real expansions for all orders of the difference on the cut, or for
-    // none.
-    let j = |u| shifted_cut(v, n, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
+    // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
+    // difference on the cut.
+    let cutoff = !T::REAL && oscillatory_cutoff(-x, (v, n));
+    let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
     let res = bessel_diff_formula(v, n, j, -1.0);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
@@ -129,9 +130,10 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         };
         return y.into();
     }
-    // Unlike in scipy, use the real expansions for all orders of the difference on the cut, or for
-    // none.
-    let y = |u| shifted_cut(v, n, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
+    // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
+    // difference on the cut.
+    let cutoff = !T::REAL && oscillatory_cutoff(-x, (v, n));
+    let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
     bessel_diff_formula(v, n, y, -1.0)
 }
 
@@ -204,7 +206,8 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
     // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, share the cutoff of
     // the oscillatory expansions between all orders of the difference on the real axis.
     let max_order = v.abs() + f64::from(n);
-    let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, (v, n)));
+    let cutoff = oscillatory_cutoff(z.re.abs(), (v, n));
+    let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, cutoff));
     let derivative = bessel_diff_formula(v, n, h, -1.0);
     // Off the real axis, recur only for the first derivative of H2.
     if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {

@@ -194,47 +194,39 @@ fn positive_real_axis(v: f64, z: Complex<f64>) -> Option<f64> {
     (z.im == 0.0 && in_range && v.abs() <= AMOS_MAX_ORDER).then_some(x)
 }
 
-/// Real (J_v(x), Y_v(x)) where the oscillatory or turning-point expansion applies.
+/// Whether the oscillatory or turning-point expansion applies at x to some order `center - n`,
+/// `center - n + 2`, ..., `center + n` of an n-th difference (DLMF 10.6.7), as their shared cutoff
 // Unlike in xsf, use the real expansions with a double-double phase on the axes.
 #[inline]
-fn oscillatory_jy(v: f64, x: f64, (center, n): (f64, u32)) -> Option<(f64, f64)> {
+pub(crate) fn oscillatory_cutoff(x: f64, (center, n): (f64, u32)) -> bool {
     // Approximate binu's uniform dispatch for 2x < v^2 above fnul. Include one turning-point width
     // below the order (DLMF 10.19.8) for adjacent orders.
     let applies = |order: f64| {
         x + x < order * order && order.max(x) > amos::MACH.4 && (order - x).powi(3) <= order
     };
-    // Use the expansion for all orders center - n, center - n + 2, ..., center + n of an n-th
-    // difference (DLMF 10.6.7), which include v, or for none.
     let nf = f64::from(n);
-    if (0..=n).any(|k| applies((center - (nf - f64::from(k) * 2.0)).abs()))
+    (0..=n).any(|k| applies((center - (nf - f64::from(k) * 2.0)).abs()))
         && (center.abs() + nf).max(x) <= AMOS_MAX_ORDER
-    {
-        bessel_jy_large_order(v, x)
-    } else {
-        None
-    }
 }
 
 #[inline]
-fn cut_jy(v: f64, z: C64, shifted: (f64, u32)) -> Option<(f64, f64)> {
+fn cut_jy(v: f64, z: C64) -> Option<(f64, f64)> {
     z.is_real()
-        .then(|| oscillatory_jy(v, -z.re, shifted))
+        .then(|| bessel_jy_large_order(v, -z.re))
         .flatten()
 }
 
-/// J on the upper lip of the cut (DLMF 10.11.1), where the expansion applies to an order in
-/// `shifted`
+/// J on the upper lip of the cut (DLMF 10.11.1) from the real expansions
 #[inline]
-pub(crate) fn bessel_j_cut(v: f64, z: C64, shifted: (f64, u32)) -> Option<C64> {
-    let (j, _) = cut_jy(v, z, shifted)?;
+pub(crate) fn bessel_j_cut(v: f64, z: C64) -> Option<C64> {
+    let (j, _) = cut_jy(v, z)?;
     Some(rotate(c64(j, 0.0), v))
 }
 
-/// Y on the upper lip of the cut (DLMF 10.11.2), where the expansion applies to an order in
-/// `shifted`
+/// Y on the upper lip of the cut (DLMF 10.11.2) from the real expansions
 #[inline]
-pub(crate) fn bessel_y_cut(v: f64, z: C64, shifted: (f64, u32)) -> Option<C64> {
-    let (j, y) = cut_jy(v, z, shifted)?;
+pub(crate) fn bessel_y_cut(v: f64, z: C64) -> Option<C64> {
+    let (j, y) = cut_jy(v, z)?;
     let c = cephes_cospi(v);
     Some(c64(c * y, 2.0 * c * j - cephes_sinpi(v) * y))
 }
@@ -242,8 +234,9 @@ pub(crate) fn bessel_y_cut(v: f64, z: C64, shifted: (f64, u32)) -> Option<C64> {
 /// Unlike in xsf, rotate real J for both scalings of I on the imaginary axis (DLMF 10.27.6).
 #[inline]
 fn imaginary_axis_i(v: f64, z: C64) -> Option<C64> {
-    if z.re == 0.0 {
-        let (j, _) = oscillatory_jy(v, z.im.abs(), (v, 0))?;
+    let x = z.im.abs();
+    if z.re == 0.0 && oscillatory_cutoff(x, (v, 0)) {
+        let (j, _) = bessel_jy_large_order(v, x)?;
         Some(rotate(c64(j, 0.0), z.im.signum() * v / 2.0))
     } else {
         None
@@ -1303,12 +1296,13 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     if let Some(value) = scaled_hankel_axis(v, z, m) {
         return value;
     }
+    let x = z.re.abs();
     scaled_bessel(
         z,
         c64(sign * z.im, -sign * z.re),
-        |kode| cyl_hankel_c64(v, z, kode, m, v.abs(), (v, 0)),
+        |kode| cyl_hankel_c64(v, z, kode, m, v.abs(), oscillatory_cutoff(x, (v, 0))),
         || {
-            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs(), (nu, 0));
+            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs(), oscillatory_cutoff(x, (nu, 0)));
             let lower = || scaled_bessel_from_lower_orders(v, z, -1.0, hankel);
             if sign * z.im < 0.0 {
                 // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
@@ -1589,15 +1583,14 @@ pub(crate) fn hankel_small_part_from_j(
 }
 
 /// Unlike in xsf, the four Hankel functions share this implementation, with `kode = 2` for the
-/// exponentially scaled ones, `m` the kind and `shifted` the orders that share the method on the
-/// axis.
+/// exponentially scaled ones, `m` the kind and `cutoff` from [`oscillatory_cutoff`] on the axis.
 pub(crate) fn cyl_hankel_c64(
     mut v: f64,
     z: C64,
     kode: i32,
     m: i32,
     max_order: f64,
-    shifted: (f64, u32),
+    cutoff: bool,
 ) -> C64 {
     let n = 1;
     let mut ierr = 0;
@@ -1640,7 +1633,8 @@ pub(crate) fn cyl_hankel_c64(
     if kode == 1
         && z.is_real()
         && max_order + 1.0 > amos::MACH.4
-        && let Some((j, y)) = oscillatory_jy(v, x, shifted)
+        && cutoff
+        && let Some((j, y)) = bessel_jy_large_order(v, x)
     {
         return h(j, y);
     }
@@ -1869,7 +1863,9 @@ fn cyl_bessel_j_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     let mut sign = 1;
 
     // Unlike in xsf, continue real J to the upper lip for either imaginary zero (DLMF 10.11.1).
-    if let Some(j) = bessel_j_cut(v, z, (v, 0)) {
+    if oscillatory_cutoff(-z.re, (v, 0))
+        && let Some(j) = bessel_j_cut(v, z)
+    {
         return j;
     }
     if v.is_nan() || z.is_nan() {
@@ -2426,7 +2422,9 @@ fn cyl_bessel_y_kode(mut v: f64, z: C64, kode: i32) -> C64 {
     let mut cy_y = C64::NAN;
 
     // Unlike in xsf, continue real Y to the upper lip for either imaginary zero (DLMF 10.11.2).
-    if let Some(y) = bessel_y_cut(v, z, (v, 0)) {
+    if oscillatory_cutoff(-z.re, (v, 0))
+        && let Some(y) = bessel_y_cut(v, z)
+    {
         return y;
     }
     if v.is_nan() || z.is_nan() {
@@ -3249,7 +3247,7 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 1, v.abs(), (v, 0)))
+    z.via(|z| cyl_hankel_c64(v, z, 1, 1, v.abs(), oscillatory_cutoff(z.re.abs(), (v, 0))))
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3287,7 +3285,7 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 2, v.abs(), (v, 0)))
+    z.via(|z| cyl_hankel_c64(v, z, 1, 2, v.abs(), oscillatory_cutoff(z.re.abs(), (v, 0))))
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
