@@ -400,6 +400,15 @@ fn test_mathieu_mod_second_kind_negative_x() {
         4e-13,
         &[((19, 5.47, -1.956), (-3.292_885_368_219_928e28, 3.449_842_890_771_571_6e29))],
     );
+    // likewise at the turning point, where the first kind is not continued from the origin
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-12,
+        &[(
+            (25, 29.000_000_000_000_03, -1.534_689_450_466_156_6),
+            (-1.473_687_791_082_099_7e26, 1.126_649_363_145_791_9e27),
+        )],
+    );
     // the series converges at its last term, so it is kept
     xsref::assert_cases(
         mathieu_modsem2,

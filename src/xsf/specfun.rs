@@ -26,7 +26,7 @@ pub(crate) use hyperg::{
     hyp1f1_small_b,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
-pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12};
+pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12, past_turning_point};
 pub(crate) use numbers::{bernob, eulerb};
 pub(crate) use par_cyl::cpbdn;
 pub(crate) use sphd::{aswfa, rswfo, rswfp, segv};

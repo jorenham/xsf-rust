@@ -14,7 +14,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use num_traits::ToPrimitive;
 
 use crate::utils::{I32_MAX, neg_one_pow};
-use crate::xsf::specfun::{Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12};
+use crate::xsf::specfun::{Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12, past_turning_point};
 
 /* Mathieu functions */
 /* Characteristic values */
@@ -158,13 +158,15 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     // the first kind is less accurate, reflect only if that series does not converge, and only the
     // outputs whose estimated truncation error exceeds the estimated error of the reflection.
     let reflect = kc == 2 && x < -1.0 && q > 0.0;
-    let past = reflect && past_turning_point(kf, int_m, q, -x);
+    let cva = if kf == 1 { cem_cva } else { sem_cva };
+    let past = reflect && past_turning_point(q, cva(m, q), -x);
     let reflected = || mathieu_mod2_reflected(kf, int_m, q, -x, past);
     if past && let Some((pair, _)) = reflected() {
         return pair;
     }
     let status = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
     if reflect
+        && !past
         && let Status::Inexact([f2_err, d2_err]) = status
         && let Some(((y, dy), [y_err, dy_err])) = reflected()
     {
@@ -174,15 +176,6 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     if kc == 1 { (f1r, d1r) } else { (f2r, d2r) }
-}
-
-/// Whether `x` lies past the turning point `2 q cosh(2x) = a` of the modified Mathieu functions of
-/// order `m` (`kf` as in `mathieu_mod`)
-fn past_turning_point(kf: i32, m: i32, q: f64, x: f64) -> bool {
-    let u = q.sqrt() * x.exp();
-    let cva = if kf == 1 { cem_cva } else { sem_cva };
-    // `2 q cosh(2x) = u^2 + (q / u)^2`; if `u^2` overflows, it passes the gate for finite `a`
-    u * u + (q / u).powi(2) > cva(f64::from(m), q)
 }
 
 /// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 1`.

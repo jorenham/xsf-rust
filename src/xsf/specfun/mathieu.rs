@@ -986,6 +986,14 @@ fn radial_shift(fg: &[f64], t: f64) -> i32 {
     0
 }
 
+/// Whether `x` lies past the turning point `2 q cosh(2x) = a` of the modified Mathieu functions
+/// with characteristic value `a`
+pub(crate) fn past_turning_point(q: f64, a: f64, x: f64) -> bool {
+    let u = q.sqrt() * x.exp();
+    // `2 q cosh(2x) = u^2 + (q / u)^2`; if `u^2` overflows, it passes the gate for finite `a`
+    u * u + (q / u).powi(2) > a
+}
+
 pub(crate) fn mtu12(
     kf: i32,
     kc: i32,
@@ -1123,13 +1131,15 @@ pub(crate) fn mtu12(
         && a - 2.0 * q >= a / 32.0
         && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
     // Unlike in xsf, also report the estimated relative errors of the first kind where they can
-    // exceed its rounding error.
+    // exceed its rounding error: for continuation from the origin, and before the turning point by
+    // the test of `mathieu_mod`, which reflects with them there.
+    let estimate = try_origin || kc == 1 && !past_turning_point(q, a, x);
     let prefer_origin = |out: [&mut f64; 2], mut conds: [f64; 2]| {
         // The origin condition numbers are at least 1.
         if conds.iter().all(|&c| c <= 2.0) {
             return Status::Ok;
         }
-        if let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
+        if try_origin && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
             // The anchor error cannot resolve subnormal rounding midpoints.
             for ((out, sum_cond), (new, cond)) in out.into_iter().zip(&mut conds).zip(origin) {
                 if (new.is_normal() || x == 0.0) && 2.0 * cond < *sum_cond {
@@ -1139,7 +1149,6 @@ pub(crate) fn mtu12(
         }
         Status::Inexact(conds.map(|c| c * f64::EPSILON))
     };
-    let mut first_status = Status::Ok;
 
     let sign = neg_one_pow(kf - 1);
     // The values and derivatives with their condition estimates
@@ -1190,8 +1199,9 @@ pub(crate) fn mtu12(
     // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200. For
     // the first kind, drop it only if the zeroed orders can exceed its rounding error.
     if shift != 0 && (near_turning_point || (kc == 2 || first_kept) && (kc == 1 || nm2 >= n)) {
+        let mut first_status = Status::Ok;
         if let Some([(mut y, cond), (mut dy, d_cond)]) = first {
-            if try_origin {
+            if estimate {
                 first_status = prefer_origin([&mut y, &mut dy], [cond, d_cond]);
             }
             (*f1r, *d1r) = (y, dy);
@@ -1254,7 +1264,7 @@ pub(crate) fn mtu12(
         }
         let derivative_sum = *d1r;
         *d1r *= q.sqrt() / fg[0];
-        if try_origin {
+        if estimate {
             // Unlike in xsf, count orders beyond `jynb`'s cutoff `nm` as truncation error, and all
             // orders above 0 below `JYNB_TINY`, where `jynb` returns the values at t = 0.
             //
@@ -1299,10 +1309,10 @@ pub(crate) fn mtu12(
                 (kept + truncated / f64::EPSILON) / (sum.abs() - truncated).max(0.0)
             };
             let conds = [cond(value, value_sum), cond(derivative, derivative_sum)];
-            first_status = prefer_origin([f1r, d1r], conds);
+            return prefer_origin([f1r, d1r], conds);
         }
         if kc == 1 {
-            return first_status;
+            return Status::Ok;
         }
     }
 
