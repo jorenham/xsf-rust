@@ -134,19 +134,18 @@ fn struve_asymp_large_z(v: f64, z: f64, is_h: bool, err: &mut f64) -> f64 {
         return f64::NAN;
     }
 
-    if z < v {
-        /* Exclude regions where our error estimation fails */
-        *err = f64::INFINITY;
-        return f64::NAN;
-    }
-
     /* Evaluate sum */
-    let mut term = f64::from(-sgn) / SQRT_PI
+    let fallback = || {
+        // Unlike in xsf, leave room for division by sqrt(π) past the Dd::exp limit.
+        if is_h && let Some(t) = exp_rgamma_dd(half_z, v, -1, 0.5, 4.0_f64.ln()) {
+            return (4.0 / SQRT_PI) * t;
+        }
+        (1.0 / SQRT_PI) * (-lgam(v + 0.5) + (v - 1.0) * half_z.ln()).exp() * gammasgn(v + 0.5)
+    };
+    let mut term = f64::from(-sgn)
         * pow_rgamma(half_z, v, -1, v + 0.5, 0.0)
             .or_else(|| exp_rgamma_dd(half_z, v, -1, 0.5, 0.0))
-            .unwrap_or_else(|| {
-                (-lgam(v + 0.5) + (v - 1.0) * half_z.ln()).exp() * gammasgn(v + 0.5)
-            });
+            .map_or_else(fallback, |t| t * (1.0 / SQRT_PI));
     let mut sum = term;
     let mut maxterm: f64 = 0.0;
 
@@ -161,10 +160,11 @@ fn struve_asymp_large_z(v: f64, z: f64, is_h: bool, err: &mut f64) -> f64 {
         }
     }
 
-    if is_h {
+    // Unlike in xsf, below the turning point the sum approximates H directly.
+    if is_h && z >= v {
         // H_v = Struve K_v + Y_v, DLMF 11.2.5
         sum += cyl_bessel_y_f64(v, z);
-    } else {
+    } else if !is_h {
         // L_v = M_v + I_v (DLMF 11.2.6), but use I_{-v}: then the full series is exact at
         // half-integer v (DLMF 11.4.2, 11.4.4). I_{-v} - I_v = (2/pi) sin(pi v) K_v(z)
         // (DLMF 10.27.2) can matter at finite z.
@@ -342,7 +342,8 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
     }
 
     /* Try the asymptotic expansion */
-    if z >= 0.7 * v + 12.0 {
+    /* Exclude regions where our error estimation fails */
+    if z >= v && z >= 0.7 * v + 12.0 {
         value[0] = struve_asymp_large_z(v, z, is_h, &mut err[0]);
         if err[0] < STRUVE_GOOD_EPS * value[0].abs() {
             return value[0];
@@ -377,6 +378,13 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
     }
     if err[n] < STRUVE_ACCEPTABLE_EPS * value[n].abs() || err[n] < STRUVE_ACCEPTABLE_ATOL {
         return value[n];
+    }
+
+    // Unlike in xsf, retry H below v. After 85 integrations by parts in DLMF 11.5.1,
+    // the remainder relative to the first term is at most sqrt(π 85! 2^85) (v/z²)^42.
+    let z2 = z * z;
+    if is_h && z < v && z2.is_finite() && z2 >= 169.0 * v {
+        return struve_asymp_large_z(v, z, is_h, &mut err[0]);
     }
 
     /* Maybe it really is an overflow? */
