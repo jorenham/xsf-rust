@@ -1244,13 +1244,19 @@ pub(crate) fn mtu12(
                 return Status::Ok;
             };
             // Unlike in xsf, which ignores `nm`, count the terms with orders that `jynb` left at 0
-            // as truncation error, bounded by |J_k(t)| <= (t/2)^k / k! (DLMF 10.14.4) and so
-            // |J_k'(t)| <= (t/2)^(k-1) / (k-1)! (DLMF 10.6.1).
+            // as truncation error.
+            //
+            // DLMF 10.14.4 and 10.6.1 bound the zeroed orders: |J_k(t)| <= (t/2)^k / k! and
+            // |J_k'(t)| <= (t/2)^(k-1) / (k-1)!.
             let (nm1, nm2) = (nm1 as usize, nm2 as usize);
+            let top = fg.len() - 1 + offset;
             for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
+                if nm >= top {
+                    continue;
+                }
                 // (t/2)^(k-1) / (k-1)!
                 let mut bound = 1.0;
-                for k in 1..b.len() {
+                for k in 1..=top {
                     let next = bound * (0.5 * t / k as f64);
                     if k > nm {
                         (b[k], db[k]) = (next, bound);
