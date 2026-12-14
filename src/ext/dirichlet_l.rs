@@ -95,9 +95,9 @@ impl<T: DirichletLArg<Output = T>> DirichletLArg<Complex64> for T {
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
 ///
 /// # Types
-///
-/// `s` and the elements of `chi` can each be [`f64`] or [`Complex<f64>`].
-/// The result is [`f64`] if both are real and [`Complex<f64>`] otherwise.
+/// - `S`: [`f64`] or [`Complex<f64>`], the type of `s`.
+/// - `T`: [`f64`] or [`Complex<f64>`], the element type of `chi`.
+/// - `T::Output`: [`f64`] if `S` and `T` are both [`f64`], otherwise [`Complex<f64>`].
 ///
 /// # Panics
 ///
