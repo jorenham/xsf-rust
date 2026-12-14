@@ -8,7 +8,7 @@ use crate::{gamma, hyp1f2, hyppfq};
 ///
 /// # Definition
 ///
-/// A particular solution of $x^2 y'' + x y' + (x^2 - \nu^2)y = x^{\mu+1}$, given by [^DLMF]
+/// A particular solution of $x^2 y\'\' + x y\' + (x^2 - \nu^2)y = x^{\mu+1}$, given by [^DLMF]
 ///
 /// $$ s_{\mu,\nu}(x) = \frac{x^{\mu+1}}{4ab}
 /// \hyp 1 2 1 {a+1\enspace b+1} {-x^2/4}, $$
