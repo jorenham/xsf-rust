@@ -223,7 +223,8 @@ def plot(
     else:
         fig.suptitle(f"hyppfq: gmean of the relative error{title}")
         norm = BoundaryNorm(levels, len(levels) - 1)
-        cmap, label = colormaps["viridis"].resampled(len(levels) - 1), "eps"
+        cmap = colormaps["viridis"].resampled(len(levels) - 1)
+        label = r"gmean relative error ($\varepsilon$)"
     cmap = cmap.with_extremes(under="white", bad=COMPLEX["facecolor"])
     # the legend entries of what occurs in this figure
     shown = {"not sampled"}
