@@ -13,6 +13,7 @@ GUARDED = (
     "fn f(x: f64) -> f64 {\n    if x < 0.0 {\n        return 0.0;\n    }\n    x\n}\n"
 )
 GUARD = "`f`: use an if/else expression instead of its guard `return`s"
+WRAP = "wraps early: 'b' from the next line fits"
 LONG = f"{c.MAX_COLUMNS + 1} columns (at most {c.MAX_COLUMNS})"
 TEST = "tests/a.rs"
 
@@ -66,16 +67,22 @@ class Style(unittest.TestCase):
         )
 
     def test_unchanged_context(self) -> None:
-        before: Files = {"a.rs": "// a\n// π pi\n// b\n"}
-        after: Files = {"a.rs": "// c\n// π pi\n// d\n"}
+        before: Files = {"a.rs": "// - a\n// - π pi\n// - b\n"}
+        after: Files = {"a.rs": "// - c\n// - π pi\n// - d\n"}
         self.assertEqual(self.staged(before, after), [])
+
+    def test_wrap_before_added_line(self) -> None:
+        self.assertEqual(
+            self.staged({"a.rs": "// a\n"}, {"a.rs": "// a\n// b\n"}),
+            [f"a.rs:1: {WRAP}"],
+        )
 
     def test_line_numbers(self) -> None:
         # a blank context line between hunks, and a bare CR in a block comment
-        for start in ["// a\n\n", "/* \r */\n// a\n"]:
+        for start in ["// a\n\n", "/* \r */\n// - a\n"]:
             with self.subTest(start):
                 before: Files = {"a.rs": start + "// b\n"}
-                after: Files = {"a.rs": start.replace("a", "c") + "// π pi\n"}
+                after: Files = {"a.rs": start.replace("a", "c") + "// - π pi\n"}
                 self.assertEqual(
                     self.staged(before, after), ["a.rs:3: both π and 'pi'"]
                 )
@@ -91,6 +98,7 @@ class Style(unittest.TestCase):
             # a brace in a char literal
             (GUARDED.replace("    x\n", "    g(x, '{')\n"), GUARD),
             ("assert!(f::<1>(x).is_nan());", "use `xsref::assert_nan`"),
+            ("// a\n// b", WRAP),
         ]
         for content, message in cases:
             with self.subTest(content):
@@ -103,6 +111,15 @@ class Style(unittest.TestCase):
             'assert!(f(x) > 0.0, "{} is NaN: {}", x, y.is_nan());',
             "assert!(!f(x).is_nan());",
             "assert!(x.is_nan() == e);",
+            # the next line does not continue the paragraph
+            "// " + "x" * (c.MAX_COLUMNS - 3) + "\n// b",
+            "// a\n/// b",
+            "// a\n//\n// b",
+            "// a:\n// - b",
+            "// a\n//     b",
+            "/// a\n/// [b]: https://b.org",
+            "/// $$\n/// a\n/// b\n/// $$",
+            "/// ```\n/// a\n/// b\n/// ```",
             # a brace in a string literal, before a `return`
             GUARDED.replace(
                 "    x\n", '    let y = 2.0 * x;\n    let s = "}";\n    return y;\n'

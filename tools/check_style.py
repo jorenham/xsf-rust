@@ -10,6 +10,8 @@ Reports with file and line:
 
 - a `//` comment line over `MAX_COLUMNS` columns (stable rustfmt does not wrap comments), except
   table rows and URLs
+- a `//` comment line that wraps early: the first word of the next line of the same paragraph
+  fits within `MAX_COLUMNS`
 - a `//` comment with a character other than ASCII, Greek letters, the math symbols in `MATH`,
   super- and subscripts, and accented Latin letters (in names), e.g. typographic quotes and
   dashes, or a Cyrillic `Г` (skip this job with `LEFTHOOK_EXCLUDE=style` for upstream copies)
@@ -35,6 +37,11 @@ MATH = frozenset("≤≥±∓−√∞≈≠×·∑∏∫∂∇∈∉⊂⊆∪�
 SPELLED = [("ε", re.compile(r"\beps\b")), ("π", re.compile(r"\bpi\b"))]
 CODE_SPAN = re.compile(r"`[^`]*`")
 TABLE_ROW = re.compile(r"\s*//[/!]? \|")
+# a full-line comment: indentation and marker, and its text
+COMMENT = re.compile(r"(\s*//[/!]?)(?: (.*))?$")
+# text that starts a new block rather than continuing a paragraph: a list item, table row,
+# heading, quote, link or footnote definition, display math or code fence
+BLOCK_START = re.compile(r">|[-*+|#]\s|\d+[.)]\s|\[[^\]]*\]:|\$\$|```")
 FN = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)")
 RETURN = re.compile(r"\breturn\b")
 ASSERT = re.compile(r"\bassert!\(")
@@ -74,6 +81,43 @@ def comment_findings(text: str) -> Iterator[str]:
     for symbol, word in SPELLED:
         if symbol in prose and word.search(prose):
             yield f"both {symbol} and {word.pattern[2:-2]!r}"
+
+
+def is_fence(text: str) -> bool:
+    """Whether comment text opens or closes a code block or display math."""
+    text = text.strip()
+    return (
+        text.startswith("```")
+        or text == "$$"
+        or text.startswith("$$") != text.endswith("$$")
+    )
+
+
+def wrap_finding(lines: list[str], i: int) -> str | None:
+    """A finding if comment line `i` ends early, before a paragraph that continues on `i + 1`."""
+    if i + 1 >= len(lines):
+        return None
+    this, after = COMMENT.match(lines[i]), COMMENT.match(lines[i + 1])
+    if not (this and after and this[1] == after[1] and this[2] and after[2]):
+        return None
+    # a list item, table row, quote, heading, link definition or indented layout
+    if any(
+        text[0].isspace() or BLOCK_START.match(text) for text in (this[2], after[2])
+    ):
+        return None
+    if this[2].rstrip().endswith(("$$", "\\")):
+        return None
+    # inside a code block or display math of this comment
+    fences, k = 0, i
+    while k >= 0 and (line := COMMENT.match(lines[k])) and line[1] == this[1]:
+        fences += is_fence(line[2] or "")
+        k -= 1
+    if fences % 2:
+        return None
+    word = after[2].split()[0]
+    if len(lines[i].rstrip()) + 1 + len(word) > MAX_COLUMNS:
+        return None
+    return f"wraps early: {word!r} from the next line fits"
 
 
 def arguments(masked: list[str], i: int, start: int) -> tuple[list[str], int]:
@@ -165,6 +209,9 @@ def findings(path: str, lines: list[str], added: set[int]) -> Iterator[tuple[int
     """`(line index, message)` for the findings of the `added` line indices of a file."""
     for i in sorted(added):
         for message in comment_findings(lines[i]):
+            yield i, message
+    for i in sorted(added | {i - 1 for i in added if i > 0}):
+        if message := wrap_finding(lines, i):
             yield i, message
     # the lines as `code`
     masked = list(map(code, lines))
