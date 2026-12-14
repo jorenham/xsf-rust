@@ -1,8 +1,24 @@
 //! Derivatives of Bessel functions
 use crate::utils::{neg_if_odd, neg_one_pow};
-use crate::xsf::bessel::{BesselArg, hankel_2_with_max_order, hankel_from_jy, hankel_with_j};
-use crate::xsf::c64::{C64, c64};
+use crate::xsf::bessel::{
+    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, hankel_from_jy, hankel_with_j,
+    oscillatory_cutoff,
+};
+use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::{cospi, sinpi};
+
+/// The term of order `u` on the cut of the complex overloads, where `cutoff` holds
+fn shifted_cut<T: BesselArg>(
+    cutoff: bool,
+    z: T,
+    u: f64,
+    cut: fn(f64, C64) -> Option<C64>,
+) -> Option<T> {
+    cutoff
+        .then(|| cut(u, C64::from(z.into())))
+        .flatten()
+        .map(|value| T::from_amos(value.into()))
+}
 
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
@@ -49,7 +65,11 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
-    let res = bessel_diff_formula(v, n, |v| z.bessel_j(v), -1.0);
+    // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
+    // difference on the cut.
+    let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
+    let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
+    let res = bessel_diff_formula(v, n, j, -1.0);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -110,7 +130,11 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         };
         return y.into();
     }
-    bessel_diff_formula(v, n, |v| z.bessel_y(v), -1.0)
+    // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
+    // difference on the cut.
+    let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
+    let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
+    bessel_diff_formula(v, n, y, -1.0)
 }
 
 /// Compute the $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
@@ -161,7 +185,7 @@ pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[doc(alias = "h1vp")]
 #[inline]
 pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    hankel_prime(v, z.into(), n, 1, |v| crate::hankel_1(v, z))
+    hankel_prime(v, z.into(), n, 1)
 }
 
 /// Compute the $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
@@ -175,20 +199,16 @@ pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 #[doc(alias = "h2vp")]
 #[inline]
 pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    let z = z.into();
-    // Continue only if all shifted orders satisfy the cutoff.
-    let max_order = v.abs() + f64::from(n);
-    hankel_prime(v, z, n, 2, |v| hankel_2_with_max_order(v, z, max_order))
+    hankel_prime(v, z.into(), n, 2)
 }
 
-fn hankel_prime(
-    v: f64,
-    z: num_complex::Complex<f64>,
-    n: u32,
-    m: i32,
-    h: impl Fn(f64) -> num_complex::Complex<f64>,
-) -> num_complex::Complex<f64> {
-    let derivative = bessel_diff_formula(v, n, &h, -1.0);
+fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
+    // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, share the cutoff of
+    // the oscillatory expansions between all orders of the difference on the real axis.
+    let max_order = v.abs() + f64::from(n);
+    let cutoff = z.im == 0.0 && oscillatory_cutoff(z.re.abs(), (v, n));
+    let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, cutoff));
+    let derivative = bessel_diff_formula(v, n, h, -1.0);
     // Off the real axis, recur only for the first derivative of H2.
     if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {
         return derivative;
