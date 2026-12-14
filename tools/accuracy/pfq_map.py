@@ -6,7 +6,7 @@ Usage (from the repository root; or `just pfq-map`):
     uv run --project tools tools/accuracy/pfq_map.py [--no-cache] [--jobs N] [--per-bin N]
 
 Writes `docs/img/hyppfq-error.svg` and `docs/img/hyppfq-none.svg`, with a panel per p and q, and a
-last row of panels for the larger p = q + 1.
+last row of panels for the larger p = q + 1, and a table of each pFq in `docs/hyppfq.md`.
 Each panel bins random inputs by z (on a signed log scale) and by the scale s of the parameters,
 which are uniform in [-s, s]. Their `-int` variants are the same for p >= 2, but with
 a_2 = a_1 + k, for a random integer k in [-3, 3]. The references are those of `specs.py`, cached
@@ -163,6 +163,36 @@ def grids(
     return err, none, nans
 
 
+def summary(ys: list[accuracy.DumpValue], refs: list[accuracy.Ref | str]) -> list[str]:
+    """The number of inputs and of `None`, and the peak and gmean of the errors of the other
+    results that have a reference, as in `docs/accuracy.md`."""
+    errs = [
+        accuracy.error(y, ref)
+        for y, ref in zip(ys, refs, strict=True)
+        if y != accuracy.UNSUPPORTED and not isinstance(ref, str)
+    ]
+    peak, gmean, ninf, _ = accuracy.stats(errs) or (None, None, 0, 0)
+    nones = ys.count(accuracy.UNSUPPORTED)
+    return [
+        f"{len(ys):,}",
+        f"{nones:,}",
+        *accuracy.mark([accuracy.fmt(peak, ninf), accuracy.fmt(gmean)]),
+    ]
+
+
+def markdown_table(head: list[str], rows: list[list[str]]) -> str:
+    """A markdown table with padded columns, the first aligned left and the others right."""
+    widths = [max(map(len, col)) for col in zip(head, *rows, strict=True)]
+    rules = ["-" * widths[0], *("-" * (w - 1) + ":" for w in widths[1:])]
+
+    def pad(row: list[str]) -> list[str]:
+        first, *rest = row
+        return [first.ljust(widths[0]), *map(str.rjust, rest, widths[1:])]
+
+    lines = [pad(head), rules, *map(pad, rows)]
+    return "\n".join(f"| {' | '.join(line)} |" for line in lines)
+
+
 def plot(
     panels: dict[tuple[int, int], Panel],
     rows: list[list[tuple[int, int]]],
@@ -306,10 +336,12 @@ def main() -> None:
         for (pq, int_diff), xs in pts.items()
     ]
     refs = accuracy.compute_refs(jobs, not opts.no_cache, opts.jobs)
+    outs = {key: list(itertools.islice(ys, len(xs))) for key, xs in pts.items()}
     panels = {
-        key: grids(xs, list(itertools.islice(ys, len(xs))), rs)
+        key: grids(xs, outs[key], rs)
         for (key, xs), rs in zip(pts.items(), refs, strict=True)
     }
+    sums = {key: summary(outs[key], rs) for key, rs in zip(pts, refs, strict=True)}
     # the color levels of the error in eps: powers of 4 up to the largest bin of all maps, but at
     # most 2^52, where no digits are left
     top = min(
@@ -319,6 +351,8 @@ def main() -> None:
     while levels[-1] < top:
         levels.append(4 * levels[-1])
     plt.rcParams["svg.hashsalt"] = "hyppfq"
+    page = accuracy.ROOT / "docs" / "hyppfq.md"
+    text = page.read_text()
     for int_diff, suffix, title, p_min in figures:
         sub = {pq: v for (pq, i), v in panels.items() if i == int_diff}
         rows = [[(p, q) for q in range(Q_MAX + 1)] for p in range(p_min, P_MAX + 1)]
@@ -326,6 +360,17 @@ def main() -> None:
         for none, name in [(False, "error"), (True, "none")]:
             path = accuracy.ROOT / "docs" / "img" / f"hyppfq-{name}{suffix}.svg"
             plot(sub, rows, none, title, path, levels)
+        table = markdown_table(
+            ["pFq", "N", "None", "peak", "gmean"],
+            [[f"{p}F{q}", *sums[(p, q), int_diff]] for row in rows for p, q in row],
+        )
+        # (between the marker comments of this figure pair)
+        begin, end = (f"<!-- {k} hyppfq{suffix} table -->" for k in ("begin", "end"))
+        before, found_begin, rest = text.partition(begin)
+        _, found_end, after = rest.partition(end)
+        assert found_begin and found_end, f"{page} lacks {begin} or {end}"
+        text = f"{before}{begin}\n{table}\n{end}{after}"
+    page.write_text(text)
 
 
 if __name__ == "__main__":
