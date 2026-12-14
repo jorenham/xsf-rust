@@ -743,7 +743,7 @@ fn criemann_zeta(z: C64) -> C64 {
     }
 }
 
-// x^s with x = u 2^k. The split at 3/4 puts u in [3/4, 3/2), keeping |ln u| below ln 2.
+/// x^s with x = u 2^k. The split at 3/4 puts u in [3/4, 3/2), keeping |ln u| below ln 2.
 fn hurwitz_power(x: Dd, s: C64) -> C64 {
     let (u, k) = frexp_f64(x.hi);
     let (u, k) = if u < 0.75 { (2.0 * u, k - 1) } else { (u, k) };
@@ -756,8 +756,8 @@ fn hurwitz_power(x: Dd, s: C64) -> C64 {
     c64(cos - e * sin, sin + e * cos).mul_exp(s.re * (log + delta))
 }
 
-// DLMF 25.11.9. The scaled sine is bounded by 1 + exp(-π|Im z|), so the remaining
-// Fourier sum is bounded by that factor times n^Re(z) / -Re(z).
+/// DLMF 25.11.9. The scaled sine is bounded by 1 + exp(-π|Im z|), so the remaining
+/// Fourier sum is bounded by that factor times n^Re(z) / -Re(z).
 fn hurwitz_fourier(z: C64, q: f64) -> C64 {
     let sh = -(-PI * z.im.abs()).exp_m1();
     let n = (-z.re * f64::EPSILON / (2.0 - sh)).powf(1.0 / z.re).ceil() as u32;
@@ -774,9 +774,9 @@ fn hurwitz_fourier(z: C64, q: f64) -> C64 {
     (1..q.ceil() as u32).fold(result, |a, k| a - hurwitz_power(Dd::new(q) - f64::from(k), -z))
 }
 
-// Taylor-expand the midpoint errors after subtracting the integral and B2 through B8.
-// For even d >= 10 the weight factors from 1/(d+1) + sum over i=1..4 of
-// (2-4^i) B_2i/(2i)! times d falling 2i-1. The leading coefficient is (2-4^4) B8/8! = 127/604800.
+/// Taylor-expand the midpoint errors after subtracting the integral and B2 through B8.
+/// For even d >= 10 the weight factors from 1/(d+1) + sum over i=1..4 of
+/// (2-4^i) B_2i/(2i)! times d falling 2i-1. The leading coefficient is (2-4^4) B8/8! = 127/604800.
 fn hurwitz_cells(z: C64, q: f64, j: u32, n: u32, mut sum: C64) -> C64 {
     let tol = f64::EPSILON * z.im.abs().min(1.0) * sum.linf_norm();
     let mut err = C64::ZERO;
@@ -827,7 +827,7 @@ fn hurwitz_zeta(z: C64, q: f64) -> C64 {
     let index = |a: f64| (a + 0.5 - q).ceil() as u32;
     let n = index(start);
     // With center >= sqrt(1/2) the squared Taylor ratio is <= 1/2. Require
-    // center >= 1 for Re z > -2, where the weights decay more slowly.
+    // center >= 1 for Re z > -2, where the Taylor terms decay more slowly.
     let center = if z.re <= -2.0 { 0.5_f64.sqrt() } else { 1.0 };
     let first = (z.im.abs() / TAU).max(center - 0.5);
     let y = Dd::new(q) + (f64::from(n) - 0.5);
