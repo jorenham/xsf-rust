@@ -139,18 +139,27 @@
     }
     dl {
       display: grid;
-      grid-template-columns: max-content minmax(0, 32rem);
-      gap: 0.35rem 1rem;
+      grid-template-rows: auto auto;
+      grid-auto-flow: column;
+      justify-content: start;
+      gap: 0.25rem 2rem;
       margin: 0;
       color: var(--muted);
+    }
+    @media (max-width: 48rem) {
+      dl {
+        grid-template-rows: none;
+        grid-template-columns: max-content 1fr;
+        grid-auto-flow: row;
+      }
+      dt {
+        text-align: right;
+      }
     }
     footer {
       margin-top: 2rem;
       padding-top: 1rem;
       border-top: 1px solid var(--line);
-    }
-    dt {
-      text-align: right;
     }
     dd {
       margin: 0;
@@ -318,7 +327,7 @@
       <h2 id="legend">Legend</h2>
       <dl>
         <dt><b>Bold</b></dt>
-        <dd>Better of xsf-rust and the reference</dd>
+        <dd>Better of the two</dd>
         <dt class="bad">{{ bad }}</dt>
         <dd>Error ≥ {{ bad }}</dd>
         <dt class="bad">{{ slow }}×</dt>
@@ -326,7 +335,7 @@
         <dt class="fast">{{ fast }}×</dt>
         <dd>Time ratio ≤ {{ fast }}×</dd>
         <dt>∅</dt>
-        <dd>Ratio excluded from the mean: reference peak missing or ≥ {{ bad }}</dd>
+        <dd>Excluded from the mean: unreliable reference</dd>
       </dl>
     </section>
     <p class="filter">
