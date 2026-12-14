@@ -68,6 +68,7 @@ GREEK = {
     "gamma": "\u03b3",
     "theta": "\u03b8",
     "rho": "\u03c1",
+    "mu": "\u03bc",
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
@@ -847,6 +848,29 @@ def r_struve_h(v, x):
 def r_struve_l(v, x):
     with wdps(xd(v, x) + 20):
         return mp.struvel(v, x)
+
+
+def _lommel_s(mu, nu, x, second):
+    # DLMF 11.9.3 and 11.9.5. The absolute series grows like exp(x).
+    with flint.ctx.workprec(1984):
+        m, n, z = (flint.arb(float(t)) for t in (mu, nu, x))
+        a, b = (m - n + 1) / 2, (m + n + 1) / 2
+        y = z ** (m + 1) / (4 * a * b) * (-z * z / 4).hypgeom([1], [a + 1, b + 1])
+        if second:
+            sin, cos = ((m - n) / 2).sin_cos_pi()
+            c = flint.arb(2) ** (m - 1) * a.gamma() * b.gamma()
+            y += c * (sin * z.bessel_j(n) - cos * z.bessel_y(n))
+        if y.rel_accuracy_bits() < 100:
+            raise ArithmeticError("insufficient precision in Lommel series")
+        return mp.mpf(y)
+
+
+def r_lommel_s1(mu, nu, x):
+    return _lommel_s(mu, nu, x, False)
+
+
+def r_lommel_s2(mu, nu, x):
+    return _lommel_s(mu, nu, x, True)
 
 
 def _lommel(n, w, z, v):
@@ -6224,6 +6248,17 @@ for name, ref in [("anger_j", r_anger_j), ("weber_e", r_weber_e)]:
         cpp=False,
         note="osc",
         timeout=60,
+    )
+
+
+for name, ref in [("lommel_s1", r_lommel_s1), ("lommel_s2", r_lommel_s2)]:
+    add(
+        name,
+        "mu nu x",
+        ref,
+        D(U(-10, 10), U(-10, 10), LU(1e-3, 32), n=1000),
+        D(U(-10, 10), U(-10, 10), LU(32, 1e3), n=1000),
+        cpp=False,
     )
 
 

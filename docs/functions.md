@@ -298,6 +298,8 @@ column shows what it uses instead.
 | [`loggamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.loggamma.html)                             | `loggamma`                                          |                        |
 | [`logit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logit.html)                                   | `logit`                                             |                        |
 | [`logsumexp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logsumexp.html)                           | `log1mexp`, `logaddexp`, `logsumexp`                | Python                 |
+|                                                                                                                            | `lommel_s1`                                         |                        |
+|                                                                                                                            | `lommel_s2`                                         |                        |
 |                                                                                                                            | `lommel_u`                                          |                        |
 |                                                                                                                            | `lommel_v`                                          |                        |
 | [`lpmv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lpmv.html)                                     | `assoc_legendre_p`                                  |                        |

@@ -260,6 +260,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("struve_l", &[v, x]) => xsf::struve_l(v, x),
         ("anger_j", &[v, x]) => xsf::anger_j(v, x),
         ("weber_e", &[v, x]) => xsf::weber_e(v, x),
+        ("lommel_s1", &[mu, nu, x]) => xsf::lommel_s1(mu, nu, x).unwrap_or(f64::NAN),
+        ("lommel_s2", &[mu, nu, x]) => xsf::lommel_s2(mu, nu, x).unwrap_or(f64::NAN),
         ("lommel_u", &[n, w, z]) => xsf::lommel_u(n as i32, w, z).unwrap_or(f64::NAN),
         ("lommel_v", &[n, w, z]) => xsf::lommel_v(n as i32, w, z).unwrap_or(f64::NAN),
         // Fermi-Dirac and Bose-Einstein integrals
