@@ -1,21 +1,32 @@
-use num_complex::Complex;
+use num_complex::{Complex, Complex64};
 
-use crate::xsf::cephes::dd_real::two_sum;
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::{hurwitz_power, hurwitz_regular};
 use crate::{cospi, polylog, riemann_zeta, sinpi, zeta};
 
 /// Coefficient type for [`dirichlet_l`].
-pub trait DirichletLArg: crate::sealed::Sealed + Sized {
+pub trait DirichletLArg<S = f64>:
+    crate::sealed::Sealed + Copy + PartialEq + Into<Complex64>
+{
+    /// Value type of the series.
+    type Output;
+
     /// Evaluate the Dirichlet $L$-function at $s$.
-    fn dirichlet_l(s: f64, chi: &[Self]) -> Self;
+    fn dirichlet_l(s: S, chi: &[Self]) -> Self::Output;
 }
 
 impl DirichletLArg for f64 {
+    type Output = Self;
+
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
         series(s, &chi[..period(chi)])
     }
 }
 
 impl DirichletLArg for Complex<f64> {
+    type Output = Self;
+
     fn dirichlet_l(s: f64, chi: &[Self]) -> Self {
         // Each component has its own shortest period.
         let component = |part: fn(&Self) -> f64| {
@@ -26,20 +37,61 @@ impl DirichletLArg for Complex<f64> {
     }
 }
 
-/// Dirichlet $L$-function $L(s, \chi)$ for real $s$ and real or complex coefficients
+impl<T: DirichletLArg<Output = T>> DirichletLArg<Complex64> for T {
+    type Output = Complex64;
+
+    fn dirichlet_l(s: Complex64, chi: &[Self]) -> Complex64 {
+        if s.im == 0.0 {
+            return T::dirichlet_l(s.re, chi).into();
+        }
+        let k = period(chi);
+        let n = k as f64;
+        let c = |a: usize| C64::from(chi[a % k].into());
+        let z = C64::from(s);
+        let d = z - 1.0;
+        // Keep the phase of k^-s accurate for large imaginary orders.
+        let scale = hurwitz_power(Dd::new(n), -z);
+        if d.norm() <= 0.5 {
+            // Sum the common pole exactly before adding the regular parts.
+            let re = expansion_sum((0..k).map(|a| c(a).re));
+            let im = expansion_sum((0..k).map(|a| c(a).im));
+            let sum =
+                (1..=k).fold(c64(re, im) / d, |v, a| v + c(a) * hurwitz_regular(z, a as f64 / n));
+            return (scale * sum).into();
+        }
+        let hurwitz = |q| scale * C64::from(zeta(s, q));
+        let sum = (1..=k).fold(C64::ZERO, |sum, a| {
+            let x = a as f64;
+            let term = if s.re >= 2.0 {
+                (-z * x.ln()).exp() + hurwitz(1.0 + x / n)
+            } else {
+                hurwitz(x / n)
+            };
+            sum + c(a) * term
+        });
+        sum.into()
+    }
+}
+
+/// Dirichlet $L$-function $L(s, \chi)$ for real or complex $s$ and coefficients
 ///
 /// # Definition
 ///
-/// $$ L(s, \chi) = \sum_{n=1}^\infty \frac{\chi(n)}{n^s}, \qquad s > 1, $$
+/// $$ L(s, \chi) = \sum_{n=1}^\infty \frac{\chi(n)}{n^s}, \qquad \Re s > 1, $$
 ///
 /// where `chi` gives one period $\chi(0), \ldots, \chi(k-1)$ of a Dirichlet character [^DLMF]
 /// or any periodic sequence.
 ///
-/// - Analytic continuation extends $L$ to all real $s$ except for a possible pole at $s = 1$.
+/// - Analytic continuation extends $L$ to all complex $s$ except for a possible pole at $s = 1$.
 /// - The residue at $s = 1$ is the mean of `chi`. If the mean is zero, $L(1, \chi)$ is finite.
 /// - NaN $s$ gives NaN.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
+///
+/// # Types
+///
+/// `s` and the elements of `chi` can each be [`f64`] or [`Complex<f64>`].
+/// The result is [`f64`] if both are real and [`Complex<f64>`] otherwise.
 ///
 /// # Panics
 ///
@@ -51,13 +103,13 @@ impl DirichletLArg for Complex<f64> {
 /// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
 /// - [`polylog`]: Polylogarithm $\Li_s(z)$
 #[must_use]
-pub fn dirichlet_l<T: DirichletLArg>(s: f64, chi: &[T]) -> T {
+pub fn dirichlet_l<T: DirichletLArg<S>, S>(s: S, chi: &[T]) -> T::Output {
     assert!(!chi.is_empty(), "chi must not be empty");
     T::dirichlet_l(s, chi)
 }
 
 /// Shortest exact period, to avoid roundoff in redundant Fourier modes.
-fn period(chi: &[f64]) -> usize {
+fn period<T: PartialEq>(chi: &[T]) -> usize {
     let k = chi.len();
     (1..=k / 2)
         .find(|&p| k.is_multiple_of(p) && chi[p..] == chi[..k - p])

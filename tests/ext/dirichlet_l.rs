@@ -45,6 +45,29 @@ fn test_dirichlet_l() {
     );
     xsref::assert_close(dirichlet_l(800.0, &chi5).im, 2.0_f64.powi(-800), 2e-15, 800.0);
 
+    // Arb dirichlet_char(4, 3).l(s) and dirichlet_char(5, 2).l(s) at the binary64 inputs.
+    let chi4 = [0.0, 1.0, 0.0, -1.0];
+    xsref::assert_cases(
+        |s| dirichlet_l(s, &chi4),
+        1e-14,
+        &[
+            (c64(0.5, 10.0), c64(0.027_768_952_616_902_77, -0.443_060_675_593_740_8)),
+            (c64(2.0, -1.0), c64(0.951_501_762_395_762, -0.071_525_836_215_434_49)),
+            (c64(1.0, -0.0), c64(PI / 4.0, 0.0)),
+        ],
+    );
+    let s = c64(0.5, 1.0);
+    xsref::assert_close(
+        dirichlet_l(s, &chi5),
+        c64(0.912_326_732_057_524_2, 0.495_336_726_308_028_1),
+        1e-14,
+        s,
+    );
+    let s = c64(1.0, 1e-10);
+    let value = dirichlet_l(s, &chi4);
+    xsref::assert_close(value.re, PI / 4.0, 1e-14, s);
+    xsref::assert_close(value.im, 1.929_013_167_969_124_3e-11, 1e-14, s);
+
     // The real part repeats every 2 terms, the imaginary part every 10 (Arb for the real part).
     let tiny = c64(0.0, 2.0_f64.powi(-65));
     let mut chi: Vec<_> = (0..20)
@@ -57,5 +80,5 @@ fn test_dirichlet_l() {
 #[test]
 #[should_panic(expected = "chi must not be empty")]
 fn empty_period() {
-    let _ = dirichlet_l::<f64>(1.0, &[]);
+    let _ = dirichlet_l::<f64, _>(1.0, &[]);
 }

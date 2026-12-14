@@ -978,6 +978,10 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
     fn c(x: f64, y: f64) -> Complex<f64> {
         Complex::new(x, y)
     }
+    fn chi5() -> [Complex<f64>; 5] {
+        let i = c(0.0, 1.0);
+        [c(0.0, 0.0), c(1.0, 0.0), i, -i, c(-1.0, 0.0)]
+    }
     resolve!(complex; match (f, a) {
         ("gamma", &[x, y]) => xsf::gamma(c(x, y)),
         ("loggamma", &[x, y]) => xsf::loggamma(c(x, y)),
@@ -1036,10 +1040,9 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("hyp1f0", &[a, x, y]) => xsf::hyp1f0(a, c(x, y)),
         ("hyp0f1", &[b, x, y]) => xsf::hyp0f1(b, c(x, y)),
         ("riemann_zeta", &[x, y]) => xsf::riemann_zeta(c(x, y)),
-        ("dirichlet_l", &[s, 5.0]) => {
-            let i = c(0.0, 1.0);
-            xsf::dirichlet_l(s, &[c(0.0, 0.0), c(1.0, 0.0), i, -i, c(-1.0, 0.0)])
-        },
+        ("dirichlet_l", &[x, y, 3.0]) => xsf::dirichlet_l(c(x, y), &[0.0, 1.0, -1.0]),
+        ("dirichlet_l", &[x, y, 5.0]) => xsf::dirichlet_l(c(x, y), &chi5()),
+        ("dirichlet_l", &[s, 5.0]) => xsf::dirichlet_l(s, &chi5()),
         ("zeta", &[x, y, q]) => xsf::zeta(c(x, y), q),
         ("ellipj.0", &[x, y, m]) => xsf::ellipj(c(x, y), m).0,
         ("ellipj.1", &[x, y, m]) => xsf::ellipj(c(x, y), m).1,
