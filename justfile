@@ -63,3 +63,8 @@ lint-py:
 
 doc *args:
     RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}
+
+# check that the math of every rustdoc page renders, after `just doc`
+doc-math:
+    npm ci --prefix tools/katex --ignore-scripts --no-audit --no-fund
+    node tools/katex/check.js katex.html target/doc/xsf

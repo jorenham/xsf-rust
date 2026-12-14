@@ -27,3 +27,13 @@ updates:
     groups:
       python:
         patterns: ["*"]
+  # a KaTeX update fails CI until katex.html loads the same version
+  - package-ecosystem: npm
+    directory: "/tools/katex"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      katex:
+        patterns: ["*"]
