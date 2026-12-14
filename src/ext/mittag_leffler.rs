@@ -382,7 +382,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     } else {
         (sum, scale)
     };
-    // The relative error check can underflow for subnormal components.
+    // The relative check can underflow for subnormal components or miss one rounded to zero.
     (sum.re.is_normal() && (real || sum.im.is_normal())).then_some(())?;
     checked(sum, scale * f64::EPSILON)
 }

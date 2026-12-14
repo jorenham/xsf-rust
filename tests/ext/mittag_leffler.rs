@@ -214,6 +214,7 @@ fn test_mittag_leffler() {
     for (a, b, z) in [
         (0.703, -4.311, c64(-441.5, -2.971)),
         (0.5, 0.5, c64(-100.0, 1e-306)),
+        // Tiny a amplifies the error in ln z at a pole with |s| near 1e9.
         (
             1.071_474_962_836_985_6e-17,
             7.9,
