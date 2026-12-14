@@ -4,7 +4,7 @@ use num_complex::Complex;
 
 use crate::utils::is_nonpos_int;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, two_sum};
 use crate::xsf::cephes::{consts::MAXGAM, psi};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{cexpm1, sinpi_sub};
@@ -71,7 +71,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             let (e, h) = (C64::cis(z.im), (0.5 * z.re).exp());
             let p = cpow_integral(z, Dd::new(1.0) - b);
             // Conjugating p exchanges sums and differences in each product component.
-            checked(p * e, p.conj() * e)? * h * h
+            checked(p * e, p.conj() * e * f64::EPSILON)? * h * h
         },
         _ if r <= 1.0 => series(a, b, z, r)?,
         // Log convexity bounds every ratio by r / Gamma(1 + a) <= sqrt(eps/2). Only the linear
@@ -87,10 +87,10 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
 
 const TOL: f64 = 1e-13;
 
-/// Reject cancellation or phase sensitivity that can consume the relative error budget.
-fn checked(value: C64, scale: C64) -> Option<C64> {
-    let reliable = |x: f64, norm: f64| norm.abs() <= (TOL / f64::EPSILON) * x.abs();
-    (scale.is_finite() && reliable(value.re, scale.re) && reliable(value.im, scale.im))
+/// Reject a value whose componentwise error estimate exceeds the relative error budget.
+fn checked(value: C64, error: C64) -> Option<C64> {
+    let reliable = |x: f64, err: f64| err.abs() <= TOL * x.abs();
+    (error.is_finite() && reliable(value.re, error.re) && reliable(value.im, error.im))
         .then_some(value)
 }
 
@@ -111,7 +111,9 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
     let first = if b >= 2.0 { 1.0 } else { rgamma(b) };
     let (mut term, mut power) = (C64::from(first), C64::ONE);
-    let (mut sum, mut scale) = (term, C64::from(first.abs()));
+    let magnitude = |t: C64| c64(t.re.abs(), t.im.abs()) * f64::EPSILON;
+    // Term k carries up to k + 1 roundings of the powers or the recurrence.
+    let (mut sum, mut scale, mut rounding) = (term, magnitude(term), magnitude(term));
     // Scale z up by an exact 2^-e so that its powers cannot underflow, and each product back by
     // 2^(e k).
     let e = frexp_f64(r).1.min(0);
@@ -141,9 +143,11 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             term.ldexp(exponent)
         };
         sum += term;
-        scale += c64(term.re.abs(), term.im.abs());
+        scale += magnitude(term);
+        rounding += magnitude(term) * (k + 1.0);
+        let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
-        let (bound, ratio) = if x >= 2.0 && term.norm() <= f64::EPSILON * sum.norm() {
+        let (bound, ratio) = if x >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
             (term.norm(), r / (x - 1.0).powf(a))
         } else if x <= -3.0 {
             // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
@@ -155,11 +159,12 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         // |Im z^j| <= j |Im z| r^(j-1), and the sum over j > k of j ratio^(j-k) is
         // (k + 1 / (1 - ratio)) ratio / (1 - ratio).
         let im_tail = tail * (z.im.abs() / r * (k + 1.0 / (1.0 - ratio))).min(1.0);
-        // Count the tail in the estimate, so that the last term can accept a tail within budget.
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
-        if ratio < 1.0 && (converged || k == f64::from(MAX_TERMS)) {
-            return checked(sum, scale + c64(tail, im_tail) / f64::EPSILON)
+        if ratio < 1.0 && (converged || last) {
+            // At the last term, the tail and the accumulated rounding share the budget.
+            let error = if converged { scale } else { rounding };
+            return checked(sum, error + c64(tail, im_tail))
                 .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s })
                 .or_else(|| contour(a, b, z, r));
         }
@@ -244,8 +249,12 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         let s = c64(cospi(t), sinpi(t)) * rho;
         // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
         // divided by a and rounding of the pole angle πt.
-        let exponent = s + c64(rho.ln(), PI * t) * (1.0 - b);
-        let term = exponent.exp() * ((s + (1.0 - b)) * dlog_rho + 1.0) / a;
+        let log = c64(rho.ln(), PI * t) * (1.0 - b);
+        // Carry the rounding of the exponent into the linear correction.
+        let (re, re_err) = two_sum(s.re, log.re);
+        let (im, im_err) = two_sum(s.im, log.im);
+        let correction = (s + (1.0 - b)) * dlog_rho + c64(1.0 + re_err, im_err);
+        let term = c64(re, im).exp() * correction / a;
         sum += term;
         let sensitivity = 1.0 / a + PI * t.abs();
         let weight = term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity);
@@ -261,5 +270,5 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         scale = (scale * u.re.abs() + c64(scale.im, scale.re) * u.im.abs()) / radius;
         sum /= z;
     }
-    checked(sum, scale)
+    checked(sum, scale * f64::EPSILON)
 }
