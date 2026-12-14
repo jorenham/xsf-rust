@@ -483,8 +483,8 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
 
     // Unlike in xsf, at small q, anchor the coefficients at the dominant harmonic m and solve the
     // Fourier recurrences (DLMF 28.4.5-8) by continued fractions in their stable directions. xsf
-    // takes the first-order expansion (A&S 20.2.27-28) for q <= 1e-7, and above it for m = 1, 2
-    // starts its recurrence from the difference a - 1 ∓ q, which cancels at small q.
+    // takes the first-order expansion (A&S 20.2.27-28) for q <= 1e-7. Above it, for m = 1, 2, its
+    // recurrence divides by a difference that cancels at small q.
     let small_q = if (1..=2).contains(&m) {
         LOW_MODE_SMALL_Q
     } else {
