@@ -25,4 +25,5 @@ mod nchypergeom_wallenius;
 mod pfq;
 mod polylog;
 mod sequences;
+mod spin_sph_harm_y;
 mod stirling;

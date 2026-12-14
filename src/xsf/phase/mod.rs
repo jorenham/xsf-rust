@@ -9,7 +9,7 @@ pub(crate) use airy::hyp0f1_phase;
 pub(super) use airy::reduce_airy_phase;
 
 #[derive(Clone, Copy)]
-pub(super) enum Quadrant {
+pub(crate) enum Quadrant {
     Zero,
     QuarterTurn,
     HalfTurn,
@@ -17,7 +17,7 @@ pub(super) enum Quadrant {
 }
 
 impl Quadrant {
-    pub(super) fn from_index(index: u64) -> Self {
+    pub(crate) fn from_index(index: u64) -> Self {
         match index & 3 {
             0 => Self::Zero,
             1 => Self::QuarterTurn,
@@ -27,7 +27,7 @@ impl Quadrant {
     }
 
     /// Rotate a reduced sine and cosine, returning `(cos, sin)`.
-    pub(super) fn rotate<T: core::ops::Neg<Output = T>>(self, sin: T, cos: T) -> (T, T) {
+    pub(crate) fn rotate<T: core::ops::Neg<Output = T>>(self, sin: T, cos: T) -> (T, T) {
         match self {
             Self::Zero => (cos, sin),
             Self::QuarterTurn => (-sin, cos),
@@ -37,7 +37,7 @@ impl Quadrant {
     }
 
     /// Double-double cosine and sine for a reduced angle with |angle| <= pi/4.
-    pub(super) fn cos_sin_dd(self, angle: Dd) -> (Dd, Dd) {
+    pub(crate) fn cos_sin_dd(self, angle: Dd) -> (Dd, Dd) {
         let square = -(angle * angle);
         self.rotate(angle * trig_series(square, 1), trig_series(square, 0))
     }

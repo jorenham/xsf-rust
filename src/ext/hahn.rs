@@ -9,7 +9,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 
 /// The `|q|` above which [`recurrence`] rescales, so that its products stay finite
 const BIG: f64 = pow2(BIG_EXP);
-const BIG_EXP: i32 = f64::MAX_EXP / 2;
+pub(super) const BIG_EXP: i32 = f64::MAX_EXP / 2;
 
 /// Scale for the shapes and lattice offsets in the coefficients.
 ///
@@ -49,7 +49,7 @@ fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
 ///
 /// The values are rescaled by powers of 2 to reduce intermediate overflow. `SCALED` also rescales
 /// before the division, and returns the number of rescalings by BIG instead of applying it.
-fn recurrence<T: Real, const SCALED: bool>(
+pub(super) fn recurrence<T: Real, const SCALED: bool>(
     n: u32,
     q0: T,
     q1: T,

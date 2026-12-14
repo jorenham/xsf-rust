@@ -315,6 +315,7 @@
 //! | Normalized associated Legendre polynomial                | [`assoc_legendre_p_norm`] | [`assoc_legendre_p_norm_all`]              |
 //! | Spherical Legendre polynomial of the 1st kind            | [`sph_legendre_p`]        | [`sph_legendre_p_all`]                     |
 //! | Spherical harmonic, $Y_n^m(\theta,\phi)$                 | [`sph_harm_y`]            | [`sph_harm_y_all`]                         |
+//! | Spin-weighted spherical harmonic                         | [`spin_sph_harm_y`]       |                                            |
 //! | Legendre function of the 2nd kind, $Q_n(z)$              |                           | [`legendre_q_all`], with derivatives       |
 //! | Associated Legendre function of the 2nd kind, $Q_n^m(z)$ |                           | [`assoc_legendre_q_all`], with derivatives |
 //!
