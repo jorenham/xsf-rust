@@ -331,7 +331,7 @@ def test_render() -> None:
     assert '<td data-sort="0.0"></td>' in page
     assert '<td data-sort=""></td>' in page
     assert '<dt class="bad">1e-06</dt>' in page
-    assert '<th title="Reference: k∞ infinite errors' in page
+    assert page.count('<th title="Inputs with an infinite error (∞)') == 2
     assert '<tbody id="f">' in page
     assert '<strong><a href="r">xsf-rust</a></strong>' in page
     assert '<a href="r/blob/HEAD/docs/accuracy.md">Accuracy</a>' in page
