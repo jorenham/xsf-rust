@@ -164,7 +164,7 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     if past && let Some((pair, _)) = reflected() {
         return pair;
     }
-    // Unlike in xsf, use the outputs directly on failure. mtu12 sets them all to NaN.
+    // mtu12 sets all outputs to NaN on failure.
     let estimate = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
     if reflect
         && !past
@@ -210,8 +210,8 @@ fn mathieu_mod2_reflected(
     };
     let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
     let wronskian = |f1, d1, f2, d2| FRAC_PI_2 * (f1 * d2 - d1 * f2);
-    // Unlike in xsf, if the origin series fails its stopping test, require the Wronskian (DLMF
-    // 28.20.21) within a factor of two before using alpha.
+    // Unlike in xsf, if the origin series fails its stopping test, use alpha only where the
+    // Wronskian holds within a factor of two (DLMF 28.20.21).
     if estimate.is_some() {
         let ((f1r, d1r, _, _), _) = at(1, 0.0);
         let w = wronskian(f1r, d1r, f2r, d2r);
