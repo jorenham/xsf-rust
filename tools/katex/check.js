@@ -49,7 +49,8 @@ function render(target, options) {
   if (target !== body) fail("katex.html renders something other than document.body")
   calls.push(options)
 }
-for (const script of site.document.querySelectorAll("script:not([src], [type])")) {
+const inline = [...site.document.querySelectorAll("script:not([src])")]
+for (const script of inline.filter(script => /^$|javascript$/i.test(script.type))) {
   new Function("document", "renderMathInElement", script.text)(stub, render)
 }
 for (const listener of listeners) listener()
