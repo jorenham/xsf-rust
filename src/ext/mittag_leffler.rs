@@ -35,8 +35,8 @@ impl MittagLefflerArg for Complex<f64> {
 ///
 /// for real $\alpha > 0$ and real $\beta$ [^DLMF]. Terms at poles of $\Gamma$ are zero.
 ///
-/// - Returns `Some(NaN)` if $\alpha \le 0$ or any argument is nonfinite. For complex $z$
-///   both components are NaN.
+/// - Returns `Some(NaN)` if $\alpha \le 0$ or any argument is nonfinite. For complex $z$ both
+///   components are NaN.
 /// - Returns `None` if the evaluation fails numerically.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.46.E3>.
