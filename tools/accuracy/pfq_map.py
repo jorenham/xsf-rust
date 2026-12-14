@@ -25,7 +25,7 @@ import mpmath as mp
 import numpy as np
 import specs
 from matplotlib import colormaps
-from matplotlib.colors import BoundaryNorm, Normalize
+from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize
 from matplotlib.patches import Patch, Rectangle
 
 import accuracy
@@ -75,11 +75,25 @@ K_MAX: Final = 3
 # the domain index in the cache file names of the references, without and with a_2 = a_1 + k
 MAP_DOMAINS: Final = {False: 100, True: 101}
 EPS: Final = 2.0**-52
+# the bins without inputs, where it is complex, in both maps
+COMPLEX: Final = {"facecolor": "0.8"}
 # Patterns distinguish these cells from solid color bins even in grayscale.
-NONE: Final = {"facecolor": "0.8", "hatch": "----", "hatchcolor": "0.2"}
+NONE: Final = {"facecolor": "white", "hatch": "----", "hatchcolor": "black"}
 NOREF: Final = {"facecolor": "white", "hatch": "xxxx", "hatchcolor": "black"}
 NAN: Final = {"facecolor": "magenta", "hatch": r"\\\\", "hatchcolor": "black"}
-UNSAMPLED: Final = {"facecolor": "0.95", "hatch": "////", "hatchcolor": "0.7"}
+UNSAMPLED: Final = {"facecolor": "white", "hatch": "////", "hatchcolor": "0.6"}
+# the legend entries, in order
+KEYS: Final[dict[str, dict[str, Any]]] = {
+    "no None": {"facecolor": "white"},
+    "None": NONE,
+    "no reference": NOREF,
+    "complex": COMPLEX,
+    "Some(NaN)": NAN,
+    "not sampled": UNSAMPLED,
+}
+# the share of None maps 0 to white, and the rest to `Reds` from this fraction on, which is
+# clearly darker than white
+REDS_MIN: Final = 0.25
 
 type Grid = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 type Mask = np.ndarray[tuple[int, int], np.dtype[np.bool_]]
@@ -158,7 +172,7 @@ def plot(
     levels: list[float],
 ) -> None:
     """A panel per p and q in `rows`: the share of `None`, or the gmean of the error.
-    A bin without inputs is blank: there it is complex. The error map hatches the bins where all
+    A bin without inputs is grey: there it is complex. The error map hatches the bins where all
     results are `None` or no reference exists, and both maps hatch bins with a `Some(NaN)`. The
     narrow columns at the right are the single points z = -1 and z = 1, for p = q + 1; the rest of
     that space is hatched."""
@@ -170,18 +184,17 @@ def plot(
         sharey=True,
         layout="constrained",
     )
-    keys: list[tuple[dict[str, Any], str]] = [
-        (NONE, "None"),
-        ({"facecolor": "white"}, "complex"),
-    ]
     if none:
         fig.suptitle(f"hyppfq: share of None{title}")
-        norm, cmap, label = Normalize(0, 1), colormaps["Reds"], "share of None"
+        reds = colormaps["Reds"](np.linspace(REDS_MIN, 1, 256))
+        norm, cmap, label = Normalize(0, 1), ListedColormap(reds), "share of None"
     else:
         fig.suptitle(f"hyppfq: gmean of the relative error{title}")
         norm = BoundaryNorm(levels, len(levels) - 1)
         cmap, label = colormaps["viridis"].resampled(len(levels) - 1), "eps"
-        keys.insert(1, (NOREF, "no reference"))
+    cmap = cmap.with_extremes(under="white", bad=COMPLEX["facecolor"])
+    # the legend entries of what occurs in this figure
+    shown = {"not sampled"}
     # the columns of each image, and its x range: the bins of z, then each single point z
     xs = [X_MAX + (k + 1) * POINT_GAP + k * POINT_WIDTH for k in range(len(POINT_ZS))]
     blocks = [
@@ -203,26 +216,35 @@ def plot(
         err_all, share_all, nans = panels[p, q]
         # (under the images: what they leave blank right of the grid, such as for p != q + 1)
         ax.axvspan(X_MAX, xs[-1] + POINT_WIDTH, lw=0, zorder=-1, **UNSAMPLED)
-        for cols, x0, x1 in blocks:
+        for cols, x0, x1 in blocks if p == q + 1 else blocks[:1]:
             kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
             err, share, nan = err_all[:, cols], share_all[:, cols], nans[:, cols]
             if none:
                 overlays = ()
-                im = ax.imshow(share, cmap=cmap, norm=norm, **kw)
+                # (0 below the norm, so white)
+                im = ax.imshow(
+                    np.where(share == 0, -1, share), cmap=cmap, norm=norm, **kw
+                )
             else:
                 overlays = (
-                    (NONE, share == 1),
-                    (NOREF, np.isnan(err) & (share < 1) & ~nan),
+                    ("None", share == 1),
+                    ("no reference", np.isnan(err) & (share < 1) & ~nan),
                 )
                 # (saturated at the outer levels)
                 im = ax.imshow(
                     np.clip(err, levels[0], levels[-1]), cmap=cmap, norm=norm, **kw
                 )
             dx, dy = (x1 - x0) / share.shape[1], (S_MAX - S_MIN) / S_BINS
-            for style, mask in (*overlays, (NAN, nan)):
+            if np.isnan(share).any():
+                shown.add("complex")
+            if none and (share == 0).any():
+                shown.add("no None")
+            for key, mask in (*overlays, ("Some(NaN)", nan)):
+                if mask.any():
+                    shown.add(key)
                 for j, i in np.argwhere(mask):
                     xy = (x0 + i * dx, S_MIN + j * dy)
-                    ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**style)
+                    ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**KEYS[key])
         ax.set_xlim(-X_MAX, xs[-1] + POINT_WIDTH)
     ticks = [-X_MAX, Z_MIN, 0, -Z_MIN, X_MAX]
     labels = [
@@ -249,10 +271,11 @@ def plot(
     bar = fig.colorbar(im, ax=axes, label=label, shrink=0.5)
     if not none:
         bar.set_ticks(levels, labels=[f"{v:.0f}" for v in levels])
-    if any(nans.any() for _, _, nans in panels.values()):
-        keys.append((NAN, "Some(NaN)"))
-    keys.append((UNSAMPLED, "not sampled"))
-    handles = [Patch(edgecolor="0.5", label=t, **style) for style, t in keys]
+    handles = [
+        Patch(edgecolor="0.5", label=key, **style)
+        for key, style in KEYS.items()
+        if key in shown
+    ]
     fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
     fig.savefig(path, metadata={"Date": None})
 
