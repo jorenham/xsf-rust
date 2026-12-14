@@ -149,7 +149,7 @@ fn test_mittag_leffler() {
     for (a, b, z) in [
         (0.703, -4.311, c64(-441.5, -2.971)),
         (0.38, -1.1, c64(-0.63, 0.57)),
-        // Unlike 1e-300 above, a subnormal Im z loses precision in the powers.
+        // Unlike 1e-300 above, the coefficient product loses precision for this subnormal Im z.
         (100.5, -201.0, c64(0.5, 1e-315)),
         (1.0, 0.0, c64(-1.0, 1e-14)),
         (2.0, 1.0, c64(-2e10, 1.0)),
