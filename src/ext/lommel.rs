@@ -49,8 +49,8 @@ pub fn lommel_v(n: i32, w: f64, z: f64) -> Option<f64> {
 /// $U_n(w, z)$, or $V_n(w, z)$ if `v`, for $z \ge 0$.
 fn lommel(n: i32, w: f64, z: f64, v: bool) -> Option<f64> {
     let x = z.max(f64::from(n).abs());
-    // Beyond x, d(x)/d(x+i) <= x/(x+i). After m steps the product is at most
-    // exp(-m^2/(2(x+m))). Solve for eps, allowing two more orders for reflection.
+    // Beyond x, d(x)/d(x+i) <= x/(x+i). After m steps the product is at most exp(-m^2/(2(x+m))).
+    // Solve for eps, allowing two more orders for reflection.
     let l = -f64::EPSILON.ln();
     let top = (x + l + (l * (l + 2.0 * x)).sqrt()).ceil() + 2.0;
     if !w.is_finite() || !z.is_finite() || (w == 0.0 && (v || n < 0)) {
@@ -62,15 +62,15 @@ fn lommel(n: i32, w: f64, z: f64, v: bool) -> Option<f64> {
     }
     let b = z * (z / w);
     let (a, b) = if v { (b, w) } else { (w, b) };
-    // DLMF 10.6.1: scale J_k by successive factors d(k)/z, the larger characteristic
-    // root beyond the turning point. This also absorbs the singular powers at z = 0.
+    // DLMF 10.6.1: scale J_k by successive factors d(k)/z, the larger characteristic root beyond
+    // the turning point. This also absorbs the singular powers at z = 0.
     let d = |k: i32| {
         let x = f64::from(k).max(z);
         x + ((x - z) * (x + z)).sqrt()
     };
-    // DLMF 10.12.1 at t = i w/z splits into the two series at orders n and 2-n.
-    // For n < 0 the head weights grow by |b|/d(k) and can peak well before -n.
-    // Reflect when the complementary tail already decreases at 2-n.
+    // DLMF 10.12.1 at t = i w/z splits into the two series at orders n and 2-n. For n < 0 the head
+    // weights grow by |b|/d(k) and can peak well before -n. Reflect when the complementary tail
+    // already decreases at 2-n.
     let reflect = a.abs() > d(n) || (n < 0 && b.abs() <= d(2 - n));
     let (n, a, b) = if reflect { (2 - n, b, a) } else { (n, a, b) };
     // Miller recurrence with Horner sums for positive and negative orders (DLMF 10.4.1).
