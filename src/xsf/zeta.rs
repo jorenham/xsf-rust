@@ -16,15 +16,16 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
-    ldexp_f64,
+    ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::polevl::polevl;
+use crate::xsf::cexpm1;
 use crate::xsf::gamma::{cgamma, gamma};
 use crate::xsf::log::clog1p;
 use crate::xsf::loggamma::{STIRLING_COEFFS, cloggamma};
 use crate::xsf::phase::{Quadrant, trig_series};
 use crate::xsf::tools::kahan_step;
-use crate::xsf::trig::cospi;
+use crate::xsf::trig::{cospi, sinpi};
 
 /// `std::pow(x, z)` for real `x > 0` and complex `z`, as in libstdc++
 fn rpow(x: f64, z: C64) -> C64 {
@@ -635,7 +636,7 @@ pub(crate) fn reflection_cos_sin(turns: Dd) -> (Dd, Dd) {
 /// Real and imaginary parts of `log(2 Gamma(w) / (2 pi)^w)` for `w = 1 - z`.
 fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     let w = 1.0 - z;
-    if w.re < LGAM_STIRLING_MIN {
+    if w.norm() < LGAM_STIRLING_MIN {
         let g = cloggamma(w);
         return (Dd::new(z.re.mul_add(LN_TAU, g.re) - LN_PI), Dd::new(z.im.mul_add(LN_TAU, g.im)));
     }
@@ -742,6 +743,134 @@ fn criemann_zeta(z: C64) -> C64 {
     }
 }
 
+/// x^s with x = u 2^k. The split at 3/4 puts u in [3/4, 3/2), keeping |ln u| below ln 2.
+fn hurwitz_power(x: Dd, s: C64) -> C64 {
+    let (u, k) = frexp_f64(x.hi);
+    let (u, k) = if u < 0.75 { (2.0 * u, k - 1) } else { (u, k) };
+    let (h, l) = two_prod(f64::from(k), LN_2);
+    let (log, r) = two_sum(h, u.ln());
+    let delta = r + l + f64::from(k) * LOG2.lo + x.lo / x.hi;
+    let (a, b) = two_prod(s.im, log);
+    let (sin, cos) = a.sin_cos();
+    let e = b + s.im * delta;
+    c64(cos - e * sin, sin + e * cos).mul_exp(s.re * (log + delta))
+}
+
+/// DLMF 25.11.9. The scaled sine is bounded by 1 + exp(-π|Im z|), so the remaining
+/// Fourier sum is bounded by that factor times n^Re(z) / -Re(z).
+fn hurwitz_fourier(z: C64, q: f64) -> C64 {
+    let sh = -(-PI * z.im.abs()).exp_m1();
+    let n = (-z.re * f64::EPSILON / (2.0 - sh)).powf(1.0 / z.re).ceil() as u32;
+    let (scale, phase) = reflection_scale_phase(z);
+    let sum = (1..=n).rev().fold(C64::ZERO, |sum, k| {
+        let k = f64::from(k);
+        let a = (z.re % 4.0) * 0.5 + 2.0 * (q.fract() * k).fract();
+        let sin = c64(sinpi(a) * (2.0 - sh), cospi(a) * sh.copysign(z.im));
+        sum + sin * hurwitz_power(Dd::new(k), z - 1.0)
+    });
+    let (s, c) = phase.sin_cos();
+    let l = scale + (FRAC_PI_2_DD * z.im.abs() - LOG2);
+    let result = (c64(c, s) * sum).mul_exp(l.hi);
+    (1..q.ceil() as u32).fold(result, |a, k| a - hurwitz_power(Dd::new(q) - f64::from(k), -z))
+}
+
+/// Taylor-expand the midpoint errors after subtracting the integral and B2 through B8.
+/// For even d >= 10 the weight factors from 1/(d+1) + sum over i=1..4 of
+/// (2-4^i) B_2i/(2i)! times d falling 2i-1. The leading coefficient is (2-4^4) B8/8! = 127/604800.
+fn hurwitz_cells(z: C64, q: f64, j: u32, n: u32, mut sum: C64) -> C64 {
+    let tol = f64::EPSILON * z.im.abs().min(1.0) * sum.linf_norm();
+    let mut err = C64::ZERO;
+    for k in j..n {
+        let x = Dd::new(q) + f64::from(k);
+        let mut t = hurwitz_power(x, -z);
+        let mut previous = 1.0;
+        // At degree 160 the envelopes d^4 2^(-d/2) and d^6 2^-d, scaled by the
+        // leading weight 127/604800, are both below epsilon.
+        for d in (2..=160).step_by(2) {
+            let d = f64::from(d);
+            t *= (z + (d - 2.0)) * (z + (d - 1.0)) / (4.0 * x.hi * x.hi * d * (d - 1.0));
+            if d < 10.0 {
+                continue;
+            }
+            let p = (127.0 * d * d + 538.0) * d * d + 1600.0 * d + 1575.0;
+            let w = (d - 2.0) * (d - 4.0) * (d - 6.0) * (d - 8.0) * p / (604800.0 * (d + 1.0));
+            // Carry the weight so that an unweighted tiny term cannot underflow first.
+            t *= w / previous;
+            previous = w;
+            kahan_step(&mut sum, &mut err, -t);
+            if t.linf_norm() <= tol {
+                break;
+            }
+        }
+    }
+    sum
+}
+
+fn hurwitz_zeta(z: C64, q: f64) -> C64 {
+    // Reuse the Riemann work limit |z| <= 1e9 for the linear direct sum.
+    if !z.is_finite() || q <= 0.0 || !q.is_finite() || z.norm() > MAX_IM {
+        return C64::NAN;
+    }
+    // Use Fourier when interval errors decay no faster than x^-2.
+    if z.re <= -8.0 && q < z.norm() {
+        return hurwitz_fourier(z, q);
+    }
+    // DLMF 2.10.2. Bound the geometric mean of |z+k| by its RMS even near a zero.
+    // Take 2m >= ln(1/eps) so eps^(-1/(2m)) <= e. Add |Im z| up to the 50
+    // tabulated orders. For Re z < -98, raise m to keep Re z + 2m - 1 >= 1.
+    let m = ((-f64::EPSILON.ln() + z.im.abs()).min(100.0).max(2.0 - z.re) / 2.0).ceil() as usize;
+    let r = (2 * m - 1) as f64;
+    let rms = ((z + 0.5 * r).norm_sqr() + r * (r + 2.0) / 12.0).sqrt();
+    let log = zeta_em_log_abs_coeff(m) + (r + 1.0) * rms.ln() - ((z.re + r) * f64::EPSILON).ln();
+    let strip = z.re > -8.0 && z.re < 0.0 && z.im.abs() < r;
+    let start = (log / if strip { r + z.re } else { r }).exp();
+    let index = |a: f64| (a + 0.5 - q).ceil() as u32;
+    let n = index(start);
+    // With center >= sqrt(1/2) the squared Taylor ratio is <= 1/2. Require
+    // center >= 1 for Re z > -2, where the Taylor terms decay more slowly.
+    let center = if z.re <= -2.0 { 0.5_f64.sqrt() } else { 1.0 };
+    let first = (z.im.abs() / TAU).max(center - 0.5);
+    let y = Dd::new(q) + (f64::from(n) - 0.5);
+    let small = z.norm() * y.hi.ln() < 1.0;
+    let j = if strip && !small { index(first) } else { n };
+    let x = Dd::new(q) + (f64::from(j) - 0.5);
+    // Midpoint Euler-Maclaurin with B_2i(1/2). Evaluate through B8 at x, the rest at y.
+    let mut b = C64::ZERO;
+    for i in (2..=m).rev() {
+        let d = (2 * i) as f64;
+        let h = if i <= 4 { x.hi } else { y.hi };
+        b += neg_if_odd(i, (1.0 - ldexp_f64(2.0, -(d as i32))) * zeta_em_log_abs_coeff(i).exp());
+        b *= ((z + (d - 3.0)) / h) * ((z + (d - 2.0)) / h);
+        if i == 5 && j < n {
+            b *= hurwitz_power(y / x, -z - 7.0);
+        }
+    }
+    b -= 1.0 / 24.0;
+    // While the linear term |z ln y| is smaller than the constant in exp(-z ln y),
+    // factor out y^-z and combine the constants at z=0:
+    // n - y = 1/2 - q. Only k=0 can overflow the ratio y/(q+k).
+    if small {
+        let mut sum = z / (z - 1.0) * y.hi + b * z / y.hi;
+        let mut err = C64::ZERO;
+        for k in (0..n).rev() {
+            let log = if k == 0 {
+                y.hi.ln() - q.ln()
+            } else {
+                ((f64::from(n - k) - 0.5) / (q + f64::from(k))).ln_1p()
+            };
+            kahan_step(&mut sum, &mut err, cexpm1(z * log));
+        }
+        return hurwitz_power(y, -z) * (sum + (0.5 - q));
+    }
+    let p = hurwitz_power(x, c64(0.0, -z.im));
+    let f = p / (z - 1.0) + p * (b * z / x.hi) / x.hi;
+    let sum = f.mul_exp((1.0 - z.re) * (x.hi.ln() + x.lo / x.hi));
+    let sum = hurwitz_cells(z, q, j, n, sum);
+    (0..j)
+        .rev()
+        .fold(sum, |a, k| a + hurwitz_power(Dd::new(q) + f64::from(k), -z))
+}
+
 pub trait ZetaArg: crate::sealed::Sealed {
     fn riemann_zeta(self) -> Self;
     fn zeta(self, q: f64) -> Self;
@@ -776,8 +905,8 @@ impl ZetaArg for num_complex::Complex<f64> {
         if self.im == 0.0 {
             num_complex::Complex::new(self.re.zeta(q), 0.0)
         } else {
-            // Complex input for Hurwitz Zeta is not currently supported.
-            C64::NAN.into()
+            // Unlike in xsf, continue the Hurwitz zeta for positive q.
+            self.via(|z| hurwitz_zeta(z, q))
         }
     }
 }
@@ -810,9 +939,15 @@ pub fn riemann_zeta<T: ZetaArg>(z: T) -> T {
 ///
 /// # Definition
 ///
+/// For $q > 0$ and $\Re z > 1$, the defining series is
+///
 /// $$ \zeta(z, q) = \sum_{k=0}^\infty (k + q)^{-z} $$
 ///
-/// - NaN if $z$ is nonreal and $q \ne 1$
+/// For nonreal $z$ with $\Re z \le 1$, the function is the analytic continuation of this series.
+///
+/// - For $q = 1$, see [`riemann_zeta`].
+/// - For real $z$ and $q \ne 1$, NaN if $z < 1$ or if $z$ and $q$ are both nonintegers and $q < 0$.
+/// - For nonreal $z$ and $q \ne 1$, NaN if $q \le 0$ or either argument is nonfinite.
 ///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
