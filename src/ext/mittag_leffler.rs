@@ -229,9 +229,9 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         let s = c64(cospi(t), sinpi(t)) * rho;
         let term = (s + c64(rho.ln(), PI * t) * (1.0 - b)).exp() / a;
         sum += term;
-        // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
-        // divided by a and rounding of the pole angle πt.
-        let sensitivity = 1.0 / a + PI * t.abs();
+        // The exponent changes by (s + 1 - b) d(log s). Include the rounding of rho, the input's
+        // relative error divided by a and rounding of the pole angle πt.
+        let sensitivity = 1.0 + inv + PI * t.abs();
         let weight = term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity);
         scale += c64(weight, weight);
     }
