@@ -62,18 +62,15 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
         return f64::NAN;
     }
     let params @ [a, b] = [(Dd::from(mu) - nu + 1.0) * 0.5, (Dd::from(mu) + nu + 1.0) * 0.5];
-    // Shift the series before rounding costs half the significand. For S, also avoid
-    // the simple Gamma pole if dropping v.lo changes its distance by more than one epsilon.
+    // Shift the series before rounding costs half the significand.
     let near = || {
         params.into_iter().any(|v| {
             let n = v.hi.round();
-            let d = (v.hi - n).abs();
-            n <= 0.0
-                && (d <= f64::EPSILON.sqrt() * (1.0 - n) || second && v.lo.abs() > f64::EPSILON * d)
+            n <= 0.0 && (v.hi - n).abs() <= f64::EPSILON.sqrt() * (1.0 - n)
         })
     };
     let positive = |v: &Dd| v.hi > 0.0 && v.is_integer();
-    let correction = || connection(mu, nu, x, a, b);
+    let connect = || connection(mu, nu, x, a, b);
     let ordinary = || series(mu, x, a, b, None);
     // DLMF 11.9.9 gives a finite limit for S at zero only if a is a positive integer.
     match (second, x == 0.0) {
@@ -84,7 +81,7 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
         (true, true) if positive(&a) => polynomial(mu, x, a, b, a),
         (_, true) => f64::NAN,
         (false, false) if near() => series(mu, x, a, b, Some((-a.hi).round())),
-        (false, false) => lommel_asymptotic(mu, nu, x).map_or_else(ordinary, |y| y - correction()),
+        (false, false) => lommel_asymptotic(mu, nu, x).map_or_else(ordinary, |y| y - connect().0),
         (true, false) => {
             let direct = if x > mu.abs() + nu {
                 lommel_asymptotic(mu, nu, x)
@@ -94,36 +91,59 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
                     .find(positive)
                     .map(|v| polynomial(mu, x, a, b, v))
             };
-            direct
-                .or_else(|| {
+            direct.unwrap_or_else(|| {
+                let sum = || borel(mu, x, a, b);
+                let candidate = || {
                     if near() {
                         return None;
                     }
                     let s = ordinary();
-                    let y = s + correction();
-                    (y.is_finite() && y.abs() >= s.abs() / 4.0).then_some(y)
-                })
-                .unwrap_or_else(|| borel(mu, x, a, b))
+                    let (c, amplitude) = connect();
+                    let y = s + c;
+                    (y.is_finite() && y.abs() >= s.abs() / 4.0).then_some((y, amplitude))
+                };
+                // Dropping v.lo can perturb the distance to a Gamma pole by more than one epsilon.
+                let rounded = params.into_iter().any(|v| {
+                    let n = v.hi.round();
+                    n <= 0.0 && v.lo.abs() > f64::EPSILON * (v.hi - n).abs()
+                });
+                let value = if rounded {
+                    sum().or_else(|| candidate().map(|(y, _)| y))
+                } else {
+                    match candidate() {
+                        // Beyond the turning point x = ν the errors of J and Y scale with
+                        // hypot(J, Y), which Gamma amplifies near a pole.
+                        Some((y, amplitude)) if x > nu && y.abs() < amplitude / 4.0 => {
+                            sum().or(Some(y))
+                        },
+                        Some((y, _)) => Some(y),
+                        None => sum(),
+                    }
+                };
+                value.unwrap_or(f64::NAN)
+            })
         },
     }
 }
 
-/// DLMF 11.9.5 adds a homogeneous solution to s.
-fn connection(mu: f64, nu: f64, x: f64, a: Dd, b: Dd) -> f64 {
+/// The homogeneous solution added to s in DLMF 11.9.5 and its amplitude.
+fn connection(mu: f64, nu: f64, x: f64, a: Dd, b: Dd) -> (f64, f64) {
     // cos(πt) = sin(πa). A tiny coefficient can multiply a large Y at small x.
-    let j = sinpi_sub(mu / 2.0, nu / 2.0) * crate::bessel_j(nu, x);
-    let y = sinpi_sub(a.hi, -a.lo) * crate::bessel_y(nu, x);
+    let j = crate::bessel_j(nu, x);
+    let y = crate::bessel_y(nu, x);
+    let wave = sinpi_sub(mu / 2.0, nu / 2.0) * j - sinpi_sub(a.hi, -a.lo) * y;
     let scale = 2.0_f64.powf(mu - 1.0);
     let factor = Some(scale * gamma(a.hi) * gamma(b.hi))
-        .filter(|f| f.is_finite())
-        .or_else(|| scaled_gamma_ratio_dd([a, b], []).map(|g| scale * g.to_f64().0));
-    factor.map_or(f64::NAN, |f| f * (j - y))
+        .filter(|f| f.is_normal())
+        .or_else(|| scaled_gamma_ratio_dd([a, b], []).map(|g| scale * g.to_f64().0))
+        .unwrap_or(f64::NAN);
+    (factor * wave, factor.abs() * j.hypot(y))
 }
 
 /// Borel sum of DLMF 11.9.9 for a singular connection or loss of more than two bits.
-fn borel(mu: f64, x: f64, a: Dd, b: Dd) -> f64 {
-    x.powf(mu - 1.0)
-        * hyppfq([1.0, (1.0 - a).hi, (1.0 - b).hi], [], -4.0 / x / x).unwrap_or(f64::NAN)
+fn borel(mu: f64, x: f64, a: Dd, b: Dd) -> Option<f64> {
+    let c = hyppfq([1.0, (1.0 - a).hi, (1.0 - b).hi], [], -4.0 / x / x)?;
+    Some(mul_power(c, x, mu - 1.0)).filter(|y| y.is_finite())
 }
 
 /// DLMF 11.9.9 terminates at the first positive integer parameter.
@@ -139,14 +159,17 @@ fn polynomial(mu: f64, x: f64, a: Dd, b: Dd, v: Dd) -> f64 {
         }
         sum = sum * xx + c;
     }
-    let exponent = mu - (2.0 * v.hi - 1.0);
+    mul_power(sum.hi, x, mu - (2.0 * v.hi - 1.0))
+}
+
+/// Multiply by x^exponent in two steps if the power alone overflows or underflows.
+fn mul_power(c: f64, x: f64, exponent: f64) -> f64 {
     let power = x.powf(exponent);
-    if power < f64::MIN_POSITIVE {
-        // Split the power to avoid underflow before multiplying by the polynomial.
-        let h = x.powf(0.5 * exponent);
-        sum.hi * h * h
+    if power.is_normal() {
+        c * power
     } else {
-        sum.hi * power
+        let h = x.powf(0.5 * exponent);
+        c * h * h
     }
 }
 
