@@ -356,6 +356,11 @@ def metrics(
             bold = contested and value == min(known)
             yield str(value), scientific(value), bold, "bad" if value >= BAD else ""
 
+        if not side:
+            # Bold the faster time, like the bold ns in the performance report.
+            faster = shown is not None and float(shown) < 1
+            yield MISSING if ns is None else (str(ns), duration(ns), faster, "")
+
         k, n = counts[side]
         infinite = f"{k:,}∞" if k else ""
         misses = f"{n:,}↓" if n else ""
@@ -365,10 +370,8 @@ def metrics(
         yield (str(keys[side]), text, fewer, "") if errors else MISSING
 
         if not side:
-            # Bold the faster time, like the bold ns in the performance report.
-            faster = shown is not None and float(shown) < 1
-            yield MISSING if ns is None else (str(ns), duration(ns), faster, "")
-        elif ratio is None:
+            continue
+        if ratio is None:
             yield MISSING
         else:
             mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""

@@ -93,7 +93,7 @@ def test_rustdoc(tmp_path: Path) -> None:
 def test_accuracy(tmp_path: Path) -> None:
     (row,) = o.accuracy(o.Source(fixture(tmp_path, ACCURACY)))["f"]
     assert row.values == [1e-16, 1e-13, 2e-12]
-    mean, failures, _, _, clean, _ = o.metrics([row], [])
+    mean, _, failures, _, clean, _ = o.metrics([row], [])
     assert mean[1:] == ("1.0e-16", True, "")
     assert failures[1:] == ("3∞", False, "")
     assert clean == ("0.0", "", True, "")
@@ -115,7 +115,7 @@ def test_failure_counts(tmp_path: Path) -> None:
     assert row.values == [1e-16, 1e-13, 2e-12]
     assert list(row.formatted())[4] == ("2.0e-12\n7,000↓", True, "")
     other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
-    _, rust, _, _, ref, _ = o.metrics([row, other], [])
+    _, _, rust, _, ref, _ = o.metrics([row, other], [])
     assert rust[1:] == ("5,003∞\n6↓", False, "")
     assert ref[1:] == ("\n7,003↓", True, "")
 
@@ -123,7 +123,7 @@ def test_failure_counts(tmp_path: Path) -> None:
 def test_failure_sort() -> None:
     def key(k: int, n: int) -> float:
         row = o.Row("", "", [], [0, 0, 0], misses=(n, 0), infinite=(k, 0))
-        _, failures, *_ = o.metrics([row], [])
+        _, _, failures, *_ = o.metrics([row], [])
         return float(failures[0])
 
     assert key(0, 0) < key(0, 10**6) < key(1, 0) < key(1, 1) < key(2, 0)
@@ -155,8 +155,8 @@ def test_performance(tmp_path: Path) -> None:
     assert o.aggregate(timing["f"], 1) == pytest.approx((23 * 20 * 20) ** (1 / 3))
     assert o.aggregate(timing["g"], 0) is None
     metrics = list(o.metrics([], timing["g"]))
-    assert metrics[2][1] == "11.0 ns"
-    assert metrics[1] == metrics[5] == o.MISSING
+    assert metrics[1][1] == "11.0 ns"
+    assert metrics[2] == metrics[5] == o.MISSING
 
 
 @pytest.mark.parametrize(
@@ -201,7 +201,7 @@ def test_metrics() -> None:
 def test_marks(ratio: float, mark: str) -> None:
     row = o.Row("", "", [], [o.BAD, None, math.inf], infinite=(0, 5), ref="xsf")
     time = o.Row("", "", [], [ratio, 1])
-    mean, _, rust, _, infinite, speed = o.metrics([row], [time])
+    mean, rust, _, _, infinite, speed = o.metrics([row], [time])
     assert mean[2:] == (False, "bad")
     assert infinite[1:] == ("5∞", False, "")
     assert rust[2] == (ratio < 1)
@@ -211,7 +211,7 @@ def test_marks(ratio: float, mark: str) -> None:
 def test_rust_time_bold_at_displayed_ratio() -> None:
     # 0.999 and 1.001 average to just below 1 but display as 1×.
     times = [o.Row("", "", [], [ratio, 1], ref="xsf") for ratio in (0.999, 1.001)]
-    _, _, rust, *_, speed = o.metrics([], times)
+    _, rust, *_, speed = o.metrics([], times)
     assert speed[1] == "1.00×"
     assert not rust[2]
 

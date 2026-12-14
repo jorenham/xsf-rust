@@ -37,8 +37,8 @@
 {%
   set columns = [
     ("Gmean", "Geometric mean of the xsf-rust domain gmeans in the accuracy report"),
-    ("Failures", "xsf-rust: " ~ failures),
     ("Time", "Geometric mean of the xsf-rust time per call across domains"),
+    ("Failures", "xsf-rust: " ~ failures),
     ("Name", "The SciPy function, else what the reference columns compare with"),
     ("Gmean", "Geometric mean of the reference domain gmeans in the accuracy report"),
     ("Failures", "Reference: " ~ failures),
@@ -46,7 +46,7 @@
   ]
 %}
 {%
-  set labels = ["Rust gmean", "Rust failures", "Rust time", "Ref gmean", "Ref failures", "Time ratio"]
+  set labels = ["Rust gmean", "Rust time", "Rust failures", "Ref gmean", "Ref failures", "Time ratio"]
 %}
 <!DOCTYPE html>
 <html lang="en">
