@@ -48,8 +48,8 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
         return Complex64::ZERO;
     }
 
-    // In the Jacobi form of the Wigner sum, fold sqrt((h+a+b)! h! / ((h+a)! (h+b)!))
-    // into the half-angle powers. Keep the binary exponent through the recurrence.
+    // In the Jacobi form of the Wigner sum, fold sqrt((h+a+b)! h! / ((h+a)! (h+b)!)) into the
+    // half-angle powers. Keep the binary exponent through the recurrence.
     let (a, b, h) = (m.abs_diff(-s), m.abs_diff(s), n - k);
     // Keep the factor 1/2 in the exponent if halving theta can lose bits.
     let (half, mut scale) = if theta.abs() < 2.0 * f64::MIN_POSITIVE {
@@ -71,8 +71,8 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
         }
     }
 
-    // DLMF 18.9.2 with P_{-1} = 0. Near a pole, rounding cos(theta) to +/-1
-    // loses a term of order n^2 sin^2(theta).
+    // DLMF 18.9.2 with P_{-1} = 0. Near a pole, rounding cos(theta) to +/-1 loses a term of order
+    // n^2 sin^2(theta).
     let x = v * v - u * u;
     let (a, b) = (a as f64, b as f64);
     let coef = |i: f64| {
