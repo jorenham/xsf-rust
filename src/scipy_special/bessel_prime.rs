@@ -8,7 +8,11 @@ use crate::{cospi, sinpi};
 
 /// The order paired with the term of order `u` in the first difference (DLMF 10.6.1), else `u`
 fn paired_order(v: f64, n: u32, u: f64) -> f64 {
-    if n == 1 { 2.0 * v - u } else { u }
+    if n == 1 && u != v {
+        v + (v - u).signum()
+    } else {
+        u
+    }
 }
 
 /// The term of order `u` on the cut of the complex overloads, from `cut` with the paired order
@@ -19,7 +23,7 @@ fn paired_cut<T: BesselArg>(
     u: f64,
     cut: fn(f64, C64, f64) -> Option<C64>,
 ) -> Option<T> {
-    (!T::REAL)
+    (!T::REAL && n == 1)
         .then(|| cut(u, C64::from(z.into()), paired_order(v, n, u)))
         .flatten()
         .map(|value| T::from_amos(value.into()))
@@ -70,7 +74,8 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
-    // Unlike in scipy, use the same method for both orders of the first difference on the cut.
+    // Unlike in scipy, use the real expansions for both orders of the first difference on the cut,
+    // or for neither.
     let j = |u| paired_cut(v, n, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
     let res = bessel_diff_formula(v, n, j, -1.0);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
@@ -133,7 +138,8 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         };
         return y.into();
     }
-    // Unlike in scipy, use the same method for both orders of the first difference on the cut.
+    // Unlike in scipy, use the real expansions for both orders of the first difference on the cut,
+    // or for neither.
     let y = |u| paired_cut(v, n, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
     bessel_diff_formula(v, n, y, -1.0)
 }
@@ -204,8 +210,8 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 }
 
 fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
-    // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, use the same method
-    // for both orders of the first difference on the real axis.
+    // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, use the real
+    // expansions for both orders of the first difference on the real axis, or for neither.
     let max_order = v.abs() + f64::from(n);
     let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, paired_order(v, n, u)));
     let derivative = bessel_diff_formula(v, n, h, -1.0);
