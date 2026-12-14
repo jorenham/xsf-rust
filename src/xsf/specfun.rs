@@ -61,13 +61,14 @@ pub(crate) fn specfun_zconvinf(z: &mut Complex<f64>) {
 }
 
 /// `specfun::Status`
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Status {
     Ok,
     NoMemory,
     Other,
-    /// Unlike in xsf, a series failed its stopping test, or `jynb` did not compute its orders.
-    Unconverged,
+    /// Unlike in xsf, the errors of the outputs can exceed rounding, e.g. as a series failed its
+    /// stopping test or `jynb` did not compute its orders, with their estimated relative errors.
+    Inexact([f64; 2]),
 }
 
 /// `new (std::nothrow) T[n]()`, i.e. `None` if the allocation fails

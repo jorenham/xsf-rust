@@ -388,7 +388,17 @@ fn test_mathieu_mod_second_kind_negative_x() {
     xsref::assert_cases(
         mathieu_modsem2,
         1e-13,
-        &[((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63))],
+        &[
+            ((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63)),
+            // the series fails its stopping test, but its truncation error is the smaller
+            ((19, 9.76, -1.69), (-7.011_023_684_854_167e23, 6.956_193_557_337_841e24)),
+        ],
+    );
+    // likewise, as the error of the first kind exceeds the residual of the Wronskian
+    xsref::assert_cases(
+        mathieu_modsem2,
+        4e-13,
+        &[((19, 5.47, -1.956), (-3.292_885_368_219_928e28, 3.449_842_890_771_571_6e29))],
     );
     // the series converges at its last term, so it is kept
     xsref::assert_cases(

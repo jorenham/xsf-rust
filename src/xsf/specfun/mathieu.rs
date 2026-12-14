@@ -1028,10 +1028,13 @@ pub(crate) fn mtu12(
     //              when km (see the code) is too big.  km is a
     //              function of q and m.  The output values will be
     //              set to nan.
-    //          Status::Unconverged
+    //          Status::Inexact
     //              Unlike in xsf, the series of the second kind
     //              failed its stopping test, or `jynb` did not
-    //              compute the Y orders of its last term.
+    //              compute the Y orders of its last term, or
+    //              for kc = 1, the first kind can lose digits.
+    //              It holds the estimated relative errors of the
+    //              value and the derivative.
     // Routines called:
     //      (1) CVA2 for computing the characteristic values
     //      (2) FCOEF for computing expansion coefficients
@@ -1119,21 +1122,24 @@ pub(crate) fn mtu12(
         && a >= 1.0
         && a - 2.0 * q >= a / 32.0
         && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
-    let prefer_origin = |out: [&mut f64; 2], conds: [f64; 2]| {
+    // Unlike in xsf, also report the estimated relative errors of the first kind where they can
+    // exceed its rounding error.
+    let prefer_origin = |out: [&mut f64; 2], mut conds: [f64; 2]| {
         // The origin condition numbers are at least 1.
         if conds.iter().all(|&c| c <= 2.0) {
-            return;
+            return Status::Ok;
         }
-        let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) else {
-            return;
-        };
-        // The anchor error cannot resolve subnormal rounding midpoints.
-        for ((out, sum_cond), (new, cond)) in out.into_iter().zip(conds).zip(origin) {
-            if (new.is_normal() || x == 0.0) && 2.0 * cond < sum_cond {
-                *out = new;
+        if let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
+            // The anchor error cannot resolve subnormal rounding midpoints.
+            for ((out, sum_cond), (new, cond)) in out.into_iter().zip(&mut conds).zip(origin) {
+                if (new.is_normal() || x == 0.0) && 2.0 * cond < *sum_cond {
+                    (*out, *sum_cond) = (new, cond);
+                }
             }
         }
+        Status::Inexact(conds.map(|c| c * f64::EPSILON))
     };
+    let mut first_status = Status::Ok;
 
     let sign = neg_one_pow(kf - 1);
     // The values and derivatives with their condition estimates
@@ -1186,7 +1192,7 @@ pub(crate) fn mtu12(
     if shift != 0 && (near_turning_point || (kc == 2 || first_kept) && (kc == 1 || nm2 >= n)) {
         if let Some([(mut y, cond), (mut dy, d_cond)]) = first {
             if try_origin {
-                prefer_origin([&mut y, &mut dy], [cond, d_cond]);
+                first_status = prefer_origin([&mut y, &mut dy], [cond, d_cond]);
             }
             (*f1r, *d1r) = (y, dy);
         }
@@ -1202,7 +1208,7 @@ pub(crate) fn mtu12(
             }
             [(*f2r, _), (*d2r, _)] = out;
         }
-        return Status::Ok;
+        return if kc == 1 { first_status } else { Status::Ok };
     }
     // Unlike in xsf, the four series below sum all km terms rather than stop at the first
     // negligible term from the fifth on: a product of Bessel functions can nearly vanish before the
@@ -1292,21 +1298,24 @@ pub(crate) fn mtu12(
             let cond = |[kept, truncated]: [f64; 2], sum: f64| {
                 (kept + truncated / f64::EPSILON) / (sum.abs() - truncated).max(0.0)
             };
-            prefer_origin([f1r, d1r], [cond(value, value_sum), cond(derivative, derivative_sum)]);
+            let conds = [cond(value, value_sum), cond(derivative, derivative_sum)];
+            first_status = prefer_origin([f1r, d1r], conds);
         }
         if kc == 1 {
-            return Status::Ok;
+            return first_status;
         }
     }
 
     // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last term with
     // a nonzero coefficient (for kd > 1, `fcoef` can leave the top one zero), and whether `jynb`
     // computed the Y orders of that term. Value and derivative must pass together: a zero of J need
-    // not suppress its derivative.
+    // not suppress its derivative. If not, estimate the relative truncation error of both by the
+    // larger geometric tail of their last two terms, or as infinite if `jynb` left out orders.
     let eps = 1.0e-14;
     let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
     let computed = u2 >= JYNB_TINY && top + offset <= nm2 as usize;
-    let mut step = 0.0;
+    // The terms of index top - 1 and top
+    let mut steps = [0.0; 2];
     *f2r = 0.0;
     for k in 1..=km {
         let w1 = *f2r;
@@ -1322,14 +1331,23 @@ pub(crate) fn mtu12(
                 * fg[k_ - 1]
                 * (bj1[k_ - 1] * by2[k_ + 1] - bj1[k_ + 1] * by2[k_ - 1]);
         }
-        if k_ - 1 == top {
-            step = *f2r - w1;
+        if k_ <= top + 1 {
+            steps = [steps[1], *f2r - w1];
         }
     }
-    let converged = |step: f64, sum: f64| computed && step.abs() < sum.abs() * eps;
-    let f2_converged = converged(step, *f2r);
+    let converged = |[_, step]: [f64; 2], sum: f64| computed && step.abs() < sum.abs() * eps;
+    let tail = |[prev, step]: [f64; 2], sum: f64| {
+        if computed {
+            // |step| r / (1 - r) for the ratio r = |step / prev|, infinite for r >= 1
+            step * step / (prev.abs() - step.abs()).max(0.0) / sum.abs()
+        } else {
+            f64::INFINITY
+        }
+    };
+    let (f2_converged, f2_tail) = (converged(steps, *f2r), tail(steps, *f2r));
     *f2r /= fg[0];
 
+    steps = [0.0; 2];
     *d2r = 0.0;
     for k in 1..=km {
         let w2 = *d2r;
@@ -1349,16 +1367,16 @@ pub(crate) fn mtu12(
                 * (c2 * (bj1[k_ - 1] * dy2[k_ + 1] - bj1[k_ + 1] * dy2[k_ - 1])
                     - c1 * (dj1[k_ - 1] * by2[k_ + 1] - dj1[k_ + 1] * by2[k_ - 1]));
         }
-        if k_ - 1 == top {
-            step = *d2r - w2;
+        if k_ <= top + 1 {
+            steps = [steps[1], *d2r - w2];
         }
     }
-    let d2_converged = converged(step, *d2r);
+    let (d2_converged, d2_tail) = (converged(steps, *d2r), tail(steps, *d2r));
     *d2r = *d2r * q.sqrt() / fg[0];
     if f2_converged && d2_converged {
         Status::Ok
     } else {
-        Status::Unconverged
+        Status::Inexact([f2_tail.max(d2_tail); 2])
     }
 }
 
