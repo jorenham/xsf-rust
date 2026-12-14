@@ -110,6 +110,8 @@
 //! | [`itmodstruve0`] | Integral of the modified Struve function of order 0, $L_0(x)$ |
 //! | [`anger_j`]      | Anger function $\mathbf{J}_{\nu}(x)$                          |
 //! | [`weber_e`]      | Weber function $\mathbf{E}_{\nu}(x)$                          |
+//! | [`lommel_u`]     | Lommel function of two variables $U_n(w, z)$                  |
+//! | [`lommel_v`]     | Lommel function of two variables $V_n(w, z)$                  |
 //!
 //! # Continuous distributions
 //!

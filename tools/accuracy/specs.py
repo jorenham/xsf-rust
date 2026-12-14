@@ -849,6 +849,46 @@ def r_struve_l(v, x):
         return mp.struvel(v, x)
 
 
+def _lommel(n, w, z, v):
+    # Start at J_0, J_1 and retain guard bits for forward recurrence past the turning point.
+    with flint.ctx.workprec(1984):
+        n, w, z = int(n), flint.arb(float(w)), flint.arb(float(z))
+        r = z / w if v else w / z
+        # Include the generating-function term in the stopping test even when it cancels.
+        s, sign = flint.arb(0), 1
+        if abs(r) > 1:
+            theta = (w + z**2 / w) / 2
+            s = (theta - n * flint.arb.pi() / 2).cos()
+            n, r, sign = 2 - n, 1 / r, (-1) ** n
+        j, jp = z.bessel_j(0), z.bessel_j(1)
+        for k in range(3000):
+            if j.rel_accuracy_bits() < 350:
+                j, jp = z.bessel_j(k), z.bessel_j(k + 1)
+            if (k - n) % 2 == 0:
+                t = sign * (-1) ** ((k - n) // 2) * j
+                if 0 < k <= -n:
+                    s += t / r**k
+                if k >= n:
+                    term = t * r**k
+                    s += term
+                    if k > max(abs(n), abs(z)) and abs(term) < abs(s) * 2.0**-300:
+                        break
+            j, jp = jp, 2 * (k + 1) * jp / z - j
+        else:
+            raise ArithmeticError("Lommel series did not converge")
+        if s.rel_accuracy_bits() < 100:
+            raise ArithmeticError("insufficient precision in Lommel series")
+        return mp.mpf(s)
+
+
+def r_lommel_u(n, w, z):
+    return _lommel(n, w, z, False)
+
+
+def r_lommel_v(n, w, z):
+    return _lommel(n, w, z, True)
+
+
 def r_anger_j(v, x):
     with wdps(xd(v, x) + 20):
         if x == 0:
@@ -6173,6 +6213,38 @@ for name, ref in [("anger_j", r_anger_j), ("weber_e", r_weber_e)]:
         cpp=False,
         note="osc",
         timeout=60,
+    )
+
+
+def lommel_domain(region: str) -> Domain:
+    def sample(rng: Random) -> tuple[int, float, float]:
+        n = rng.choice((*range(-3, 7), 10, 25, 50))
+        draw = LU(1e-3, 1e3).sample
+        z = draw(rng)
+        if region == "0.5 <= w/z <= 2":
+            w = z * LU(0.5, 2).sample(rng)
+        else:
+            w, z = sorted((draw(rng), z), reverse=region == "w > z")
+        return n, w, z
+
+    args = "z" if "/" in region else "w, z"
+    return D(
+        sampler=sample,
+        n=1000,
+        label=f"n in {{-3,...,6,10,25,50}}, z in [1e-3, 1e3] (log), {region}",
+        pretty=nobreak("n", IN, "{−3, …, 6, 10, 25, 50}")
+        + f", {nobreak(args, IN, LU(1e-3, 1e3).pretty())} (log), "
+        + region.replace("<=", "≤"),
+    )
+
+
+for name, ref in [("lommel_u", r_lommel_u), ("lommel_v", r_lommel_v)]:
+    add(
+        name,
+        "n w z",
+        ref,
+        *(lommel_domain(region) for region in ("w < z", "w > z", "0.5 <= w/z <= 2")),
+        cpp=False,
     )
 
 section("Continuous distributions")
