@@ -16,7 +16,9 @@ mod numbers;
 mod par_cyl;
 mod sphd;
 
-pub(crate) use bessel::{SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy};
+pub(crate) use bessel::{
+    JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy,
+};
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
 pub(crate) use hyperg::{
@@ -24,7 +26,7 @@ pub(crate) use hyperg::{
     hyp1f1_small_b,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
-pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12};
+pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};
 pub(crate) use numbers::{bernob, eulerb};
 pub(crate) use par_cyl::cpbdn;
 pub(crate) use sphd::{aswfa, rswfo, rswfp, segv};

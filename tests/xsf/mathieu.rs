@@ -294,6 +294,16 @@ fn test_mathieu_modcem1_large_x() {
     let (f, d) = xsf::mathieu_modcem1(0, 1.0, x);
     let env = (f * f + (d / u) * (d / u)) * u;
     assert!((env * core::f64::consts::FRAC_PI_2 - 1.0).abs() < 1e-6, "{env}");
+    // terms with a zero or subnormal coefficient and an overflowing cosh; 50 digits from
+    // `_mathieu_radial` in tools/accuracy/specs.py
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-13,
+        &[
+            ((3, 1e-100, 100.0), (4.046_721_656_752_598_4e-22, 1.214_016_497_025_775_8e-21)),
+            ((3, 7e-80, 92.0), (0.195_522_371_893_872_6, 0.436_194_814_326_750_1)),
+        ],
+    );
 }
 
 #[test]
@@ -345,10 +355,75 @@ fn test_mathieu_mod_second_kind_negative_x() {
         1e-6,
         &[((1, 1.0, -20.0), (5.977_901_728_792_128e-5, 25_874.944_095_068_52))],
     );
+    // Below the turning point (#4073). mpmath at 50 digits via _mathieu_radial in specs.py.
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[
+            ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
+            // The higher harmonics need no correction for either output.
+            ((2, 0.25, -1.25), (-48.681_906_852_572_47, 70.612_512_001_894_91)),
+            // the series converges
+            ((12, 2.0, -1.95), (-1.512_251_295_935_060_5e18, 1.133_088_891_276_951e19)),
+            // the first kind has terms with an overflowing cosh
+            ((8, 1e-36, -40.0), (-3.864_438_325_997_988_4e288, 3.090_360_955_811_707_7e289)),
+            // `jynb` returns sentinels for Y
+            ((1, 1e-196, -18.0), (-4.180_043_460_586_976_7e105, 4.180_043_460_586_976_7e105)),
+            // the series at the origin is unconverged, but meets the Wronskian
+            ((1, 1e-200, -20.0), (-3.088_657_562_624_538e108, 3.088_657_562_624_538e108)),
+        ],
+    );
+    // The series lacks the Y orders of its last terms.
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-12,
+        &[((18, 1e-13, -17.8), (-5.668_482_397_676_055e273, 4.521_845_300_859_16e274))],
+    );
+    // The derivative's larger tail would favor reflection for the value too.
+    xsref::assert_cases(
+        |args| mathieu_modcem2(args).0,
+        1e-12,
+        &[((18, 2.662, -2.27), -6.518_708_879_572_503e31)],
+    );
+    // the Wronskian at the origin fails, and the value overflows
+    assert_eq!(xsf::mathieu_modsem2(4, 1e-200, -3.0), (f64::NEG_INFINITY, f64::INFINITY));
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-13,
+        &[
+            ((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63)),
+            // the series fails its stopping test, but its truncation error is the smaller
+            ((19, 9.76, -1.69), (-7.011_023_684_854_167e23, 6.956_193_557_337_841e24)),
+        ],
+    );
+    // likewise, as the error of the first kind exceeds the residual of the Wronskian
+    xsref::assert_cases(
+        mathieu_modsem2,
+        4e-13,
+        &[((19, 5.47, -1.956), (-3.292_885_368_219_928e28, 3.449_842_890_771_571_6e29))],
+    );
+    // at the turning point, where the first kind is not continued from the origin (with q = 29 it
+    // would be)
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-12,
+        &[(
+            (25, 29.000_000_000_000_03, -1.534_689_450_466_156_6),
+            (-1.473_687_791_082_099_7e26, 1.126_649_363_145_791_9e27),
+        )],
+    );
+    // the series converges at its last term, so it is kept
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-14,
+        &[((17, 8.16, -1.64), (-7.269_189_948_176_482e20, 6.940_821_143_290_984e21))],
+    );
     // reflection overflows, so the series is kept
     let (m, q, x) = (1, 1.175_269_074_738_025_8e-300, -364.021_989_263_647);
     let (y, _) = xsf::mathieu_modcem2(m, q, x);
     xsref::assert_close(y, 7.435_397_957_285_476e295, 1e-7, (m, q, x));
+    // q = 0 keeps the series and its sentinel
+    assert_eq!(xsf::mathieu_modcem2(1, 0.0, -2.0), (-1e300, 0.0));
 }
 
 #[test]
@@ -357,12 +432,20 @@ fn test_mathieu_mod2_small_q() {
     xsref::assert_cases(
         mathieu_modcem2,
         1e-14,
-        &[((4, 1e-8, 1.0), (-5.596_847_006_938_253e15, 2.238_738_795_806_986_8e16))],
+        &[
+            ((4, 1e-8, 1.0), (-5.596_847_006_938_253e15, 2.238_738_795_806_986_8e16)),
+            // Small pivots in the Fourier recurrences for m = 1, 2.
+            ((1, 0.003, -2.7), (-160.360_805_921_214_36, 133.210_539_731_360_7)),
+            ((2, 0.003, -3.5), (-350_250.433_819_278_6, 493_648.647_584_575_05)),
+        ],
     );
     xsref::assert_cases(
         mathieu_modsem2,
         1e-14,
-        &[((5, 1e-8, 1.0), (-1.647_171_956_870_545_4e20, 8.235_859_768_953_152e20))],
+        &[
+            ((5, 1e-8, 1.0), (-1.647_171_956_870_545_4e20, 8.235_859_768_953_152e20)),
+            ((2, 0.003, -3.0), (-154_591.531_272_141_8, 277_179.603_649_892_84)),
+        ],
     );
 }
 
