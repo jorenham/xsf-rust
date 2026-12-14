@@ -1167,7 +1167,7 @@ pub(crate) fn mtu12(
         if kc != 1 {
             let mut out = sum(shift, &by2, &dy2);
             if !near_turning_point {
-                // Keep the unshifted sum where it cancels less.
+                // Keep the unshifted sum where its condition estimate is smaller.
                 for (out, unshifted) in out.iter_mut().zip(sum(0, &by2, &dy2)) {
                     if unshifted.1 < out.1 {
                         *out = unshifted;
