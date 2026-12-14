@@ -46,6 +46,7 @@ impl MittagLefflerArg for Complex<f64> {
 ///
 /// # See also
 /// - [`rgamma`]: Reciprocal gamma function $1/\Gamma(z)$
+/// - [`wright_bessel`](crate::wright_bessel): Wright's generalized Bessel function
 #[must_use]
 pub fn mittag_leffler<T: MittagLefflerArg>(alpha: f64, beta: f64, z: T) -> Option<T> {
     z.mittag_leffler(alpha, beta)

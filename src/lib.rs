@@ -59,6 +59,7 @@
 //! | ----------------------- | --------------------------------------------------------------- |
 //! | [`wright_bessel`]       | Wright's generalized Bessel function                            |
 //! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function       |
+//! | [`mittag_leffler`]      | Two-parameter Mittag-Leffler function $E_{\alpha,\beta}(z)$     |
 //! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives |
 //! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions        |
 //! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$           |
@@ -360,13 +361,12 @@
 //! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
 //! | $p = 3$ |            |                             | [`hyp3f2`] |
 //!
-//! | Function           | Description                                                                                |
-//! | ------------------ | ------------------------------------------------------------------------------------------ |
-//! | [`hyppfq`]         | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
-//! | [`hyp!`]           | Shorthand for [`hyppfq`]                                                                   |
-//! | [`hypu`]           | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
-//! | [`appell_f1`]      | Appell function $F_1(a;b_1,b_2;c;x,y)$                                                     |
-//! | [`mittag_leffler`] | Two-parameter Mittag-Leffler function $E_{\alpha,\beta}(z)$                                |
+//! | Function      | Description                                                                                |
+//! | ------------- | ------------------------------------------------------------------------------------------ |
+//! | [`hyppfq`]    | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]      | Shorthand for [`hyppfq`]                                                                   |
+//! | [`hypu`]      | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
+//! | [`appell_f1`] | Appell function $F_1(a;b_1,b_2;c;x,y)$                                                     |
 //!
 //! # Parabolic cylinder functions
 //!
