@@ -79,9 +79,9 @@ K_MAX: Final = 3
 # the domain index in the cache file names of the references, without and with a_2 = a_1 + k
 MAP_DOMAINS: Final = {False: 100, True: 101}
 EPS: Final = 2.0**-52
-# the bins without inputs, where it is complex, in both maps
-COMPLEX: Final = {"facecolor": "0.8"}
 # Patterns distinguish these cells from solid color bins even in grayscale.
+# the bins without inputs, where it is complex, in both maps
+COMPLEX: Final = {"facecolor": "0.85", "hatch": ".", "hatchcolor": "0.3"}
 NONE: Final = {"facecolor": "white", "hatch": "----", "hatchcolor": "black"}
 NOREF: Final = {"facecolor": "white", "hatch": "xxxx", "hatchcolor": "black"}
 NAN: Final = {"facecolor": "magenta", "hatch": r"\\\\", "hatchcolor": "black"}
@@ -214,7 +214,7 @@ def plot(
     levels: list[float],
 ) -> None:
     """A panel per p and q in `rows`: the share of `None`, or the gmean of the error.
-    A bin without inputs is grey: there it is complex. The error map hatches the bins where all
+    A bin without inputs is dotted: there it is complex. The error map hatches the bins where all
     results are `None` or no reference exists, and both maps hatch bins with a `Some(NaN)`. The
     narrow columns at the right of the panels of p = q + 1 are the single points z = -1 and z = 1;
     the space around them is hatched."""
@@ -299,6 +299,11 @@ def plot(
             dx, dy = (x1 - x0) / share.shape[1], (S_MAX - S_MIN) / S_BINS
             if np.isnan(share).any():
                 shown.add("complex")
+            # (it is complex in whole columns of z, so dot each run of them at once)
+            runs = np.diff(np.r_[False, np.isnan(share).all(axis=0), False])
+            for i0, i1 in np.flatnonzero(runs).reshape(-1, 2):
+                xy, width = (x0 + i0 * dx, S_MIN), (i1 - i0) * dx
+                ax.add_patch(Rectangle(xy, width, S_MAX - S_MIN, lw=0)).set(**COMPLEX)
             if none and (share == 0).any():
                 shown.add("no None")
             for key, mask in (*overlays, ("Some(NaN)", nan)):

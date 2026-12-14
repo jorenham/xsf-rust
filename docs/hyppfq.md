@@ -11,7 +11,7 @@ $`q \le 3`$, and a last row with $`p = q + 1`$ for $`4 \le q \le 7`$.
   $`[-s, s]`$.
 - **bin**: 16 random inputs; the error map shows the geometric mean of their finite errors, each at
   least $`2^{-53}`$, in units of $`\varepsilon`$ = 2.2e-16, as in [`docs/accuracy.md`](accuracy.md).
-- **grey**: complex for generic parameters, where $`z > 1`$ for $`p = q + 1`$, and $`z > 0`$
+- **dots**: complex for generic parameters, where $`z > 1`$ for $`p = q + 1`$, and $`z > 0`$
   for $`p > q + 1`$.
 
 The tables list, per $`{}_pF_q`$, the number $`N`$ of inputs, how many return `None`, and the
