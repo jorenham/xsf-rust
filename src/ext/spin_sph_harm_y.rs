@@ -22,7 +22,7 @@ use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 ///
 /// - $\theta$ is the polar angle and $\phi$ the azimuthal angle, in radians.
 /// - For $s = 0$ this is [`sph_harm_y`].
-/// - For $|s| > n$ or $|m| > n$ the result is zero.
+/// - The result is NaN if an angle is not finite, and otherwise zero for $|s| > n$ or $|m| > n$.
 ///
 /// # Panics
 /// - if `n`, `|s|` or `|m|` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
@@ -38,11 +38,11 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
     if s == 0 {
         return sph_harm_y(n, m, theta, phi);
     }
-    if k > n {
-        return Complex64::ZERO;
-    }
     if !theta.is_finite() || !phi.is_finite() {
         return Complex64::new(f64::NAN, f64::NAN);
+    }
+    if k > n {
+        return Complex64::ZERO;
     }
 
     // In the Jacobi form of the Wigner sum, fold sqrt((h+a+b)! h! / ((h+a)! (h+b)!))
@@ -82,10 +82,12 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
     };
     let (p, shifts, _) = recurrence::<_, true>((h + 1) as u32, Dd::ZERO, d, coef, 0.0);
     let norm = ((2.0 * n as f64 + 1.0) / (4.0 * PI)).sqrt();
-    let y = ldexp_i64(p.hi * norm, scale + shifts * i64::from(BIG_EXP));
+    let y = p.hi * norm;
+    let exp = scale + shifts * i64::from(BIG_EXP);
     // Reduce before multiplying so m phi cannot overflow or lose its low bits.
     let (angle, q) = reduce_radians_dd(phi);
     let (sin, cos) = (angle * m as f64).sin_cos();
     let (re, im) = Quadrant::from_index((q as u64).wrapping_mul(m as u64)).rotate(sin, cos);
-    Complex64::new(y * re, y * im)
+    // Scale last so that a subnormal result rounds once.
+    Complex64::new(ldexp_i64(y * re, exp), ldexp_i64(y * im, exp))
 }
