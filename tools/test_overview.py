@@ -185,7 +185,10 @@ def test_unmatched_ratio(tmp_path: Path) -> None:
 
 
 def test_metrics() -> None:
-    rows = [o.Row("", "", [], [4, 0, None]), o.Row("", "", [], [1, 3, None], ref="xsf")]
+    rows = [
+        o.Row("", "", [], [4, 0, None], ref="xsf"),
+        o.Row("", "", [], [1, 3, None], ref="xsf"),
+    ]
     summary = list(o.metrics(rows, []))
     assert [text for _, text, _, _ in summary] == ["2.0e+00", "", "", "0", "", ""]
     assert [bold for _, _, bold, _ in summary] == [False] * 3 + [True, False, False]
@@ -199,7 +202,7 @@ def test_metrics() -> None:
     ]
     bolds = [bold for _, _, bold, _ in o.metrics(partial, [])]
     assert bolds == [True, False, True, False, False, False]
-    uncompared = list(o.metrics(rows[:1], []))
+    uncompared = list(o.metrics([o.Row("", "", [], [4, None, None])], []))
     assert uncompared[3:] == [o.MISSING] * 3
 
 

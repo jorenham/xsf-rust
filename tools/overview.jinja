@@ -459,9 +459,7 @@
         for (const th of heads) th.removeAttribute("aria-sort")
         head.setAttribute("aria-sort", desc ? "descending" : "ascending")
         function key(body) {
-          // The cell in column i, counting the columns that spanned cells cover
-          let column = 0
-          const cell = Array.from(body.rows[0].cells).find(c => (column += c.colSpan) > i)
+          const cell = body.rows[0].cells[i]
           return cell.dataset.sort ?? cell.textContent.trim()
         }
         rows.sort((a, b) => {

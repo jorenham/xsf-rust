@@ -348,7 +348,8 @@ def metrics(
     # Sort by k, then n: n / (n + 1) < 1 increases with n.
     keys = [k + n / (n + 1) for k, n in counts]
     # Bold the fewer failures over the domains with a reference.
-    covered = [tally([r for r in errors if r.ref != "—"], side) for side in range(2)]
+    referenced = [r for r in errors if r.ref != "—"]
+    covered = [tally(referenced, side) for side in range(2)]
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
     shown = None if ratio is None else fixed(ratio)
     for side, value in enumerate(means):
