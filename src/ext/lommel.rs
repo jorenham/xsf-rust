@@ -111,11 +111,9 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
                     sum().or_else(|| candidate().map(|(y, _)| y))
                 } else {
                     match candidate() {
-                        // Beyond the turning point x = ν the errors of J and Y scale with
-                        // hypot(J, Y), which Gamma amplifies near a pole.
-                        Some((y, amplitude)) if x > nu && y.abs() < amplitude / 4.0 => {
-                            sum().or(Some(y))
-                        },
+                        // Near a Gamma pole, cancellation can amplify Bessel errors on
+                        // either side of the turning point.
+                        Some((y, amplitude)) if y.abs() < amplitude / 4.0 => sum().or(Some(y)),
                         Some((y, _)) => Some(y),
                         None => sum(),
                     }
@@ -131,13 +129,24 @@ fn connection(mu: f64, nu: f64, x: f64, a: Dd, b: Dd) -> (f64, f64) {
     // cos(πt) = sin(πa). A tiny coefficient can multiply a large Y at small x.
     let j = crate::bessel_j(nu, x);
     let y = crate::bessel_y(nu, x);
-    let wave = sinpi_sub(mu / 2.0, nu / 2.0) * j - sinpi_sub(a.hi, -a.lo) * y;
+    let sin_t = sinpi_sub(mu / 2.0, nu / 2.0);
+    let sin_a = sinpi_sub(a.hi, -a.lo);
+    let wave = sin_t * j - sin_a * y;
+    // Beyond the turning point x = ν, J and Y oscillate and their errors scale with hypot(J, Y).
+    let (ej, ey) = if x > nu {
+        let envelope = j.hypot(y);
+        (envelope, envelope)
+    } else {
+        (j.abs(), y.abs())
+    };
     let scale = 2.0_f64.powf(mu - 1.0);
-    let factor = Some(scale * gamma(a.hi) * gamma(b.hi))
-        .filter(|f| f.is_normal())
+    let scaled_a = scale * gamma(a.hi);
+    let factor = Some(scaled_a * gamma(b.hi))
+        .filter(|f| scaled_a.is_normal() && f.is_normal())
         .or_else(|| scaled_gamma_ratio_dd([a, b], []).map(|g| scale * g.to_f64().0))
         .unwrap_or(f64::NAN);
-    (factor * wave, factor.abs() * j.hypot(y))
+    let amplitude = factor.abs() * (sin_t.abs() * ej + sin_a.abs() * ey);
+    (factor * wave, amplitude)
 }
 
 /// Borel sum of DLMF 11.9.9 for a singular connection or loss of more than two bits.
