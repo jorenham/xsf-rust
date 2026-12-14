@@ -26,6 +26,7 @@ import numpy as np
 import specs
 from matplotlib import colormaps
 from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.patches import Patch, Rectangle
 
 import accuracy
@@ -220,9 +221,9 @@ def plot(
     fig, axes = plt.subplots(
         len(rows),
         Q_MAX + 1,
-        figsize=(12, 2.4 * len(rows)),
+        figsize=(10.8, 2.2 * len(rows)),
         sharey=True,
-        layout="constrained",
+        layout=ConstrainedLayoutEngine(wspace=0, hspace=0),
     )
     if none:
         fig.suptitle(f"hyppfq: share of None{title}")
@@ -273,7 +274,12 @@ def plot(
             ax.axvspan(X_MAX, x_end, lw=0, zorder=-1, **UNSAMPLED)
             shown.add("not sampled")
         for cols, x0, x1 in blocks if points else blocks[:1]:
-            kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
+            kw = {
+                "extent": (x0, x1, S_MIN, S_MAX),
+                "origin": "lower",
+                "aspect": "auto",
+                "interpolation": "nearest",
+            }
             err, share, nan = err_all[:, cols], share_all[:, cols], nans[:, cols]
             if none:
                 overlays = ()
@@ -386,7 +392,7 @@ def main() -> None:
         before, found_begin, rest = text.partition(begin)
         _, found_end, after = rest.partition(end)
         assert found_begin and found_end, f"{page} lacks {begin} or {end}"
-        text = f"{before}{begin}\n{table}\n{end}{after}"
+        text = f"{before}{begin}\n\n{table}\n\n{end}{after}"
     page.write_text(text)
 
 
