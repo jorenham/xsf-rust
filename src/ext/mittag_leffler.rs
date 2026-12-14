@@ -114,27 +114,47 @@ fn mul_rgamma(v: C64, x: f64) -> C64 {
 fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit the first-order rounding budget k eps of the recurrence.
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
-    // Outside the unit disk, the terms shrink only from x - 1 > r^(1/a) on.
+    // Outside the unit disk, the terms can grow. They shrink once x - 1 > r^(1/a).
     (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
     let first = if b >= 2.0 { 1.0 } else { rgamma(b) };
     let (mut term, mut power) = (C64::from(first), C64::ONE);
-    let magnitude = |t: C64| c64(t.re.abs(), t.im.abs()) * f64::EPSILON;
-    // Term k carries up to k + 1 steps of the powers or the recurrence, each rounding a product and
-    // a quotient.
-    let (mut sum, mut scale, mut rounding) = (term, magnitude(term), magnitude(term) * 2.0);
+    // Running error bounds of the term and the power. Each partial sum rounds once.
+    let mut error = (abs(term) * f64::EPSILON, first.abs() * f64::EPSILON);
+    let mut power_error = (C64::ZERO, 0.0);
+    let (mut sum, mut sum_error) = (term, error.0);
     // Scale z up by an exact 2^-e so that its powers cannot underflow, and each product back by
     // 2^(e k).
     let e = frexp_f64(r).1.min(0);
     let unit = z.ldexp(-e);
+    let unit_norm = unit.norm();
     let mut x = b;
     for k in (1..=MAX_TERMS).map(f64::from) {
         let exponent = e * k as i32;
         let prev = x;
         x = a.mul_add(k, b);
         term = if prev >= 2.0 {
-            term * z / pow_rising(prev, a)
+            let (d, product) = (pow_rising(prev, a), term * z);
+            let next = product / d;
+            // The divisor and the quotient round once each. An overflowed divisor loses the
+            // quotient, which is below |term z| / MAX.
+            let rounding = if d.is_finite() {
+                mul_rounding(term, z, product) / d + abs(next) * f64::EPSILON
+            } else {
+                abs_mul(abs(term), z) / f64::MAX
+            };
+            let divisor = d.min(f64::MAX);
+            error = carry(error, (z / divisor, r / divisor), rounding);
+            next
         } else {
-            power *= unit;
+            let product = power * unit;
+            // The first power is exact.
+            let rounding = if k > 1.0 {
+                mul_rounding(power, unit, product)
+            } else {
+                C64::ZERO
+            };
+            power_error = carry(power_error, (unit, unit_norm), rounding);
+            power = product;
             let term = if x > -0.5 {
                 mul_rgamma(power, x)
             } else {
@@ -147,18 +167,21 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                     // Below -MAXGAM, only coefficients next to poles are finite.
                     (d == 0.0).then(|| mul_rgamma(power, x))?
                 }
-            };
-            term.ldexp(exponent)
+            }
+            .ldexp(exponent);
+            // The coefficient is real.
+            let gain = term.l1_norm() / power.l1_norm();
+            error = carry(power_error, (C64::from(gain), gain), abs(term) * f64::EPSILON);
+            term
         };
         // Outside the unit disk, the terms can overflow before they shrink.
         term.is_finite().then_some(())?;
         sum += term;
-        scale += magnitude(term);
-        rounding += magnitude(term) * (2.0 * (k + 1.0));
+        sum_error += error.0 + abs(sum) * (0.5 * f64::EPSILON);
         let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
         let (bound, ratio) = if x >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
-            (term.norm(), r / (x - 1.0).powf(a))
+            (term.norm() + error.1, r / (x - 1.0).powf(a))
         } else if x <= -3.0 {
             // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
             ((power.norm() * gamma(1.0 - x) / PI).ldexp(exponent), r)
@@ -172,14 +195,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
         if ratio < 1.0 && (converged || last) {
-            // At the last term, the tail and the accumulated rounding share the budget. Outside the
-            // unit disk, the terms grow before they shrink, so the sum also carries their rounding.
-            let error = if converged && r <= 1.0 {
-                scale
-            } else {
-                rounding
-            };
-            return checked(sum, error + c64(tail, im_tail))
+            return checked(sum, sum_error + c64(tail, im_tail))
                 .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s });
         }
     }
@@ -209,11 +225,9 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
     let log_z = ln_dd_c64(z);
     for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
-        let term = residue(a, b, rho, log_z, t);
+        let (term, weight) = residue(a, b, rho, log_z, t);
         sum += term;
-        // Each component rounds in the exponential, its phase, the product with the correction and
-        // the quotient.
-        scale += c64(term.re.abs(), term.im.abs()) * 4.0;
+        scale += weight;
     }
     if z.is_real() {
         sum.im = 0.0;
@@ -221,13 +235,12 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     }
     // Apply the absolute values of the multiplication matrix of z / radius to both error estimates.
     let unit = z / radius;
-    let times_unit = |e: C64| e * unit.re.abs() + c64(e.im, e.re) * unit.im.abs();
     // Undo the step of the recurrence, if any.
     let (sum, scale) = if shift {
-        (sum / z, times_unit(scale) / radius)
+        (sum / z, abs_mul(scale, unit) / radius)
     } else if raise {
         // The slack in the estimate covers the rounding of the product. Add that of the offset.
-        (sum * z + offset, times_unit(scale) * radius + c64(offset.abs(), 0.0))
+        (sum * z + offset, abs_mul(scale, unit) * radius + c64(offset.abs(), 0.0))
     } else {
         (sum, scale)
     };
@@ -302,18 +315,31 @@ fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> 
     (sum * (h / PI), scale * ((1.0 + power) * (h / PI)))
 }
 
-/// The residue at the pole s = ρ e^(iπt), where `log_z` holds ln |z| and arg z in double-double.
-fn residue(a: f64, b: f64, rho: f64, log_z: (Dd, Dd), t: f64) -> C64 {
+/// The residue at the pole s = ρ e^(iπt), where `log_z` holds ln |z| and arg z in double-double,
+/// and its componentwise error bound in units of eps.
+fn residue(a: f64, b: f64, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
     let s = c64(cospi(t), sinpi(t)) * rho;
     // ln s = (ln z + 2πij) / a. Correct the rounded s by its residual ln s - ln(fl(s)).
     let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
     let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
     let (ln_abs, arg) = ln_dd_c64(s);
-    let ds = s * c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
+    let residual = c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
+    let ds = s * residual;
     // The exponent s + (1 - b) ln s in double-double.
     let c = Dd::ONE - b;
     let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
-    c64(re.hi, im.hi).exp() * c64(1.0 + re.lo, im.lo) / a
+    let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
+    let term = head * tail / a;
+    // An error of the exponent moves both components by up to |term| times its size, at most
+    // - eps^2 (|c| + 2ρ)(|ln s| + 2) from the double-double logarithms and sums,
+    // - 2 eps ρ |Δ| from rounding ds, where Δ is the residual,
+    // - and ρ |Δ|^2 omitted from ds.
+    let size = residual.norm();
+    let shift = f64::EPSILON * (c.hi.abs() + 2.0 * rho) * (log.0.hi.abs() + log.1.hi.abs() + 2.0)
+        + rho * size * (size / f64::EPSILON + 2.0);
+    // Each component rounds in both exponentials and their phases, their product and the quotient.
+    let (rounding, moved) = (abs_mul(abs(head), tail) * (5.0 / a), term.l1_norm() * shift);
+    (term, rounding + c64(moved, moved))
 }
 
 /// (ln |v|, arg v) in double-double for finite nonzero v.
@@ -321,5 +347,30 @@ fn ln_dd_c64(v: C64) -> (Dd, Dd) {
     // Scale before squaring.
     let e = frexp_f64(v.re.abs().max(v.im.abs())).1;
     let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
-    (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2_stirling(re))
+    (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
+}
+
+/// Componentwise |v|.
+fn abs(v: C64) -> C64 {
+    c64(v.re.abs(), v.im.abs())
+}
+
+/// The absolute values of the multiplication matrix of w applied to the componentwise bound e.
+fn abs_mul(e: C64, w: C64) -> C64 {
+    e * w.re.abs() + c64(e.im, e.re) * w.im.abs()
+}
+
+/// The componentwise rounding bound of the product p = v w, whose components each round two
+/// products and their sum.
+fn mul_rounding(v: C64, w: C64, p: C64) -> C64 {
+    (abs_mul(abs(v), w) + abs(p)) * (0.5 * f64::EPSILON)
+}
+
+/// Carry an error bound, componentwise and of the modulus, through a product with w, given with its
+/// modulus, and add the componentwise bound of the rounding. Each bound limits the other.
+fn carry((parts, modulus): (C64, f64), (w, w_norm): (C64, f64), rounding: C64) -> (C64, f64) {
+    let modulus = modulus * w_norm + rounding.l1_norm();
+    let parts = abs_mul(parts, w) + rounding;
+    let parts = c64(parts.re.min(modulus), parts.im.min(modulus));
+    (parts, modulus.min(parts.l1_norm()))
 }
