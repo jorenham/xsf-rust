@@ -434,8 +434,32 @@ fn symmetric_degree(n: f64, b: f64, lam: f64, rtol: f64) -> f64 {
     }
 }
 
+/// Pfaff's series with comparable negative upper parameters (DLMF 15.8.1).
+fn right_pfaff(u: f64, lam: f64, c: f64, x: f64) -> Option<f64> {
+    let v = Dd::new(u) + lam - c;
+    // The terms add until k >= min(u, v), then the ratios have magnitude at most (x - 1)/(x + 1).
+    let comparable = v >= 0.5 * u && v <= 2.0 * u;
+    if !(comparable && (2.0..HYP2F1_MAXITER as f64).contains(&u) && c > 0.0 && c <= u) {
+        return None;
+    }
+    let t = (Dd::new(x) + 1.0).mul_pwr2(0.5);
+    let (sum, error) = jacobi_seed(u, -v, c, (t - 1.0) / t)?;
+    // Correct the rounded base of t^u to first order.
+    let y = t.hi.powf(u) * (sum + sum * (u * t.lo / t.hi));
+    (error <= HYP2F1_ETHRESH * sum.abs() && y.is_normal()).then_some(y)
+}
+
 /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
 fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
+    // Unlike in xsf, use the shorter Pfaff sum for real x > 1, with (x - 1)/(x + 1) <= 3/4.
+    if let Some(r) = x.as_f64()
+        && r > 1.0
+        && r <= 7.0
+        && n.fract() != 0.0
+        && let Some(y) = right_pfaff(symmetric_degree(n, b, lam, 0.0), lam, c, r)
+    {
+        return Z::from(y);
+    }
     // Unlike in xsf, try the recurrence in the degree where the hypergeometric series cancels
     // catastrophically for large non-integer degrees.
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam

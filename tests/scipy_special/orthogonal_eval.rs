@@ -160,6 +160,24 @@ fn test_eval_gengegenbauer_real_cut() {
 }
 
 #[test]
+fn test_fractional_degree_right_of_one() {
+    // Arb at the exact binary64 inputs.
+    let actual = [
+        eval_jacobi(49.9, 0.25, 1.75, 3.7),
+        eval_gegenbauer(49.9, 1.75, 3.7),
+        eval_legendre(-49.9, 3.9),
+        eval_chebyshev_u(-49.9, 3.9),
+    ];
+    let expected = [
+        2.409_867_681_252_452e42,
+        1.985_342_665_948_184_4e44,
+        1.495_721_911_178_099_5e42,
+        -2.444_000_233_795_093_5e42,
+    ];
+    assert_close(actual, expected, 5e-15, (49.9, 3.7, 3.9));
+}
+
+#[test]
 fn test_eval_legendre_fractional_real() {
     // Arb at the exact binary64 inputs.
     let inputs = [(7.915, -0.5436), (8.118, -0.7768)];
