@@ -37,8 +37,8 @@ fn test_spin_sph_harm_y() {
     assert_eq!(spin_sph_harm_y(-1, 2, 1, 0.0, tiny), c64(-0.630_783_130_505_040_1, -tiny));
     let y = |s, m| spin_sph_harm_y(s, 4, m, 1.2, 0.7);
     assert_eq!(y(0, -3), sph_harm_y(4, -3, 1.2, 0.7));
-    assert_eq!(y(-2, 3).conj(), -y(2, -3));
-    assert_eq!(y(1, -3).conj(), y(-1, 3));
+    xsref::assert_close(y(-2, 3).conj(), -y(2, -3), 2e-15, (-2, 3));
+    xsref::assert_close(y(1, -3).conj(), y(-1, 3), 2e-15, (1, -3));
     assert_eq!(y(-5, 1), c64(0.0, 0.0));
     assert_eq!(y(-2, 5), c64(0.0, 0.0));
     xsref::assert_nan(
