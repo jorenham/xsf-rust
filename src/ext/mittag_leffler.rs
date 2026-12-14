@@ -87,11 +87,9 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
 
 const TOL: f64 = 1e-13;
 
-/// Reject a value whose componentwise error estimate exceeds the relative error budget.
+/// Reject a value whose normwise error estimate exceeds the relative error budget.
 fn checked(value: C64, error: C64) -> Option<C64> {
-    let reliable = |x: f64, err: f64| err.abs() <= TOL * x.abs();
-    (error.is_finite() && reliable(value.re, error.re) && reliable(value.im, error.im))
-        .then_some(value)
+    (error.is_finite() && error.norm() <= TOL * value.norm()).then_some(value)
 }
 
 /// v / Gamma(x). Above MAXGAM, shift down enough factors of at least two to bring every nonzero
@@ -213,8 +211,12 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let n = n.ceil();
     // |s| ranges from c^2 to c^2 + (nh)^2. Allow the powers one precision of growth.
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
-    let power = a.max((a - b).abs());
-    (power * extent.ln() <= loss / 2.0).then_some(())?;
+    let power = |b: f64| a.max((a - b).abs());
+    let fits = |b: f64| power(b) * extent.ln() <= loss / 2.0;
+    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) lowers the power a - b for b < 0.
+    let raise = b < 0.0 && !fits(b);
+    let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
+    fits(b).then_some(())?;
     // Pair conjugate nodes. Factor Im z out of F(z) - F(conj(z)) before subtraction.
     let (mut sum, mut scale) = (C64::ZERO, C64::ZERO);
     // Near z = 1, form s^a - z as (s^a - 1) - (z - 1). For |z - 1| <= 1/2, this at most triples the
@@ -244,7 +246,7 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     }
     sum *= h / PI;
     // A relative perturbation of s enters s^p multiplied by p.
-    scale *= (1.0 + power) * (h / PI);
+    scale *= (1.0 + power(b)) * (h / PI);
     for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
         let s = c64(cospi(t), sinpi(t)) * rho;
         // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
@@ -264,11 +266,17 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         sum.im = 0.0;
         scale.im = 0.0;
     }
+    // Apply the absolute values of the multiplication matrix of z / radius to both error estimates.
+    let unit = z / radius;
+    let times_unit = |e: C64| e * unit.re.abs() + c64(e.im, e.re) * unit.im.abs();
     if shift {
-        // Apply the absolute values of the division matrix to both error estimates.
-        let u = z / radius;
-        scale = (scale * u.re.abs() + c64(scale.im, scale.re) * u.im.abs()) / radius;
+        scale = times_unit(scale) / radius;
         sum /= z;
+    }
+    if raise {
+        // The estimate already bounds the rounding of the product. Add one rounding of the offset.
+        scale = times_unit(scale) * radius + c64(offset.abs(), 0.0);
+        sum = sum * z + offset;
     }
     checked(sum, scale * f64::EPSILON)
 }
