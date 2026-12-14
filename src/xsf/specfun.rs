@@ -16,7 +16,9 @@ mod numbers;
 mod par_cyl;
 mod sphd;
 
-pub(crate) use bessel::{SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy};
+pub(crate) use bessel::{
+    JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy,
+};
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
 pub(crate) use hyperg::{
@@ -64,7 +66,7 @@ pub(crate) enum Status {
     Ok,
     NoMemory,
     Other,
-    /// Unlike in xsf, a series failed its stopping test.
+    /// Unlike in xsf, a series failed its stopping test, or `jynb` did not compute its orders.
     Unconverged,
 }
 

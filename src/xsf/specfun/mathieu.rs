@@ -6,7 +6,7 @@
 
 #![allow(clippy::let_and_return)]
 
-use super::{Status, jynb, try_zeroed};
+use super::{JYNB_TINY, Status, jynb, try_zeroed};
 use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
@@ -907,20 +907,26 @@ fn first_kind_near_origin(
     if !taylor {
         let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let (mut tail, mut tail_d) = (0.0, 0.0);
-        for (k, &c) in fg.iter().enumerate() {
+        // Skip zero coefficients, whose hyperbolic functions may overflow.
+        for (k, &c) in fg.iter().enumerate().filter(|&(_, &c)| c != 0.0) {
             let n = f64::from(2 * k as u32) + f64::from(kd / 2);
             let z = n * x;
-            let (sh, ch) = (z.sinh(), z.cosh());
+            let ch = z.cosh();
+            // Where cosh(z) overflows, split e^|z| / 2 between c and the hyperbolic functions.
+            let (w, sh, ch) = if ch.is_finite() {
+                (c, z.sinh(), ch)
+            } else {
+                let h = (0.5 * z.abs()).exp();
+                (0.5 * c * h, h.copysign(z), h)
+            };
             let (v, d) = if kd >= 3 { (sh, ch) } else { (ch, sh) };
             norm0 += if kd >= 3 { n * c } else { c };
-            let (v, d) = (c * v, n * c * d);
+            let (v, d) = (w * v, n * w * d);
             y += v;
             dy += d;
             abs_y += v.abs();
             abs_dy += d.abs();
-            if c != 0.0 {
-                (tail, tail_d) = (v.abs(), d.abs());
-            }
+            (tail, tail_d) = (v.abs(), d.abs());
         }
         // Estimate the truncated tail by the last nonzero coefficient's contribution.
         let estimate = |sum: f64, abs_sum: f64, tail: f64| {
@@ -1024,7 +1030,8 @@ pub(crate) fn mtu12(
     //              set to nan.
     //          Status::Unconverged
     //              Unlike in xsf, the series of the second kind
-    //              failed its stopping test.
+    //              failed its stopping test, or `jynb` did not
+    //              compute the Y orders of its last term.
     // Routines called:
     //      (1) CVA2 for computing the characteristic values
     //      (2) FCOEF for computing expansion coefficients
@@ -1242,11 +1249,13 @@ pub(crate) fn mtu12(
         let derivative_sum = *d1r;
         *d1r *= q.sqrt() / fg[0];
         if try_origin {
-            // Unlike in xsf, count orders beyond `jynb`'s cutoff `nm` as truncation error.
+            // Unlike in xsf, count orders beyond `jynb`'s cutoff `nm` as truncation error, and all
+            // orders above 0 below `JYNB_TINY`, where `jynb` returns the values at t = 0.
             //
             // DLMF 10.14.4 and 10.6.1 bound the zeroed orders: |J_k(t)| <= (t/2)^k / k! and
             // |J_k'(t)| <= (t/2)^(k-1) / (k-1)!.
-            let (nm1, nm2) = (nm1 as usize, nm2 as usize);
+            let cutoff = |t: f64, nm: i32| if t < JYNB_TINY { 0 } else { nm as usize };
+            let (nm1, nm2) = (cutoff(u1, nm1), cutoff(u2, nm2));
             let top = fg.len() - 1 + offset;
             for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
                 if nm >= top {
@@ -1292,11 +1301,11 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last term with
     // a nonzero coefficient (for kd > 1, `fcoef` can leave the top one zero), and whether `jynb`
-    // computed the Y orders of that term. Value and derivative must pass together: at a zero of
-    // J_k(u1), the last term of the derivative keeps J_k'(u1) Y_k(u2).
+    // computed the Y orders of that term. Value and derivative must pass together: a zero of J need
+    // not suppress its derivative.
     let eps = 1.0e-14;
     let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
-    let computed = top + offset <= nm2 as usize;
+    let computed = u2 >= JYNB_TINY && top + offset <= nm2 as usize;
     let mut step = 0.0;
     *f2r = 0.0;
     for k in 1..=km {
@@ -1313,7 +1322,7 @@ pub(crate) fn mtu12(
                 * fg[k_ - 1]
                 * (bj1[k_ - 1] * by2[k_ + 1] - bj1[k_ + 1] * by2[k_ - 1]);
         }
-        if fg[k_ - 1] != 0.0 {
+        if k_ - 1 == top {
             step = *f2r - w1;
         }
     }
@@ -1340,7 +1349,7 @@ pub(crate) fn mtu12(
                 * (c2 * (bj1[k_ - 1] * dy2[k_ + 1] - bj1[k_ + 1] * dy2[k_ - 1])
                     - c1 * (dj1[k_ - 1] * by2[k_ + 1] - dj1[k_ + 1] * by2[k_ - 1]));
         }
-        if fg[k_ - 1] != 0.0 {
+        if k_ - 1 == top {
             step = *d2r - w2;
         }
     }

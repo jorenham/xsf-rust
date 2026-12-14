@@ -451,6 +451,10 @@ pub(crate) fn jdzo(nt: i32, zo: &mut [f64], n: &mut [u32], m: &mut [u32], p: &mu
     }
 }
 
+/// Below this `x`, `jynb` returns `J_n(0)`, `J_n'(0)` and the sentinels -1e300 for `Y_n` and 1e300
+/// for `Y_n'`
+pub(crate) const JYNB_TINY: f64 = 1e-100;
+
 pub(crate) fn jynb(
     n: i32,
     x: f64,
@@ -476,7 +480,7 @@ pub(crate) fn jynb(
 
     jynbh(n, 0, x, nm, bj, by);
     // Compute derivatives by differentiation formulas
-    if x < 1.0e-100 {
+    if x < JYNB_TINY {
         for k in 0..=n {
             dj[k as usize] = 0.0;
             dy[k as usize] = SPECFUN_INF;
@@ -523,7 +527,7 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
         [-0.1025390625, 0.2775764465332031, -0.1993531733751297e+01, 0.2724882731126854e+02];
 
     *nm = n;
-    if x < 1.0e-100 {
+    if x < JYNB_TINY {
         for k in nmin..=n {
             bj[(k - nmin) as usize] = 0.0;
             by[(k - nmin) as usize] = -SPECFUN_INF;

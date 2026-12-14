@@ -294,6 +294,13 @@ fn test_mathieu_modcem1_large_x() {
     let (f, d) = xsf::mathieu_modcem1(0, 1.0, x);
     let env = (f * f + (d / u) * (d / u)) * u;
     assert!((env * core::f64::consts::FRAC_PI_2 - 1.0).abs() < 1e-6, "{env}");
+    // terms with a zero coefficient and an overflowing cosh; 50 digits from `_mathieu_radial` in
+    // tools/accuracy/specs.py
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-13,
+        &[((3, 1e-100, 100.0), (4.046_721_656_752_598_4e-22, 1.214_016_497_025_775_8e-21))],
+    );
 }
 
 #[test]
@@ -360,6 +367,16 @@ fn test_mathieu_mod_second_kind_negative_x() {
         mathieu_modcem2,
         1e-12,
         &[((18, 1e-13, -17.8), (-5.668_482_397_676_055e273, 4.521_845_300_859_16e274))],
+    );
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[
+            // the first kind has terms with an overflowing cosh
+            ((8, 1e-36, -40.0), (-3.864_438_325_997_988_4e288, 3.090_360_955_811_707_7e289)),
+            // `jynb` returns sentinels for Y
+            ((1, 1e-196, -18.0), (-4.180_043_460_586_976_7e105, 4.180_043_460_586_976_7e105)),
+        ],
     );
     xsref::assert_cases(
         mathieu_modsem2,
