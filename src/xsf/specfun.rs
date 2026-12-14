@@ -26,7 +26,7 @@ pub(crate) use hyperg::{
     hyp1f1_small_b,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
-pub(crate) use mathieu::{cva2, fcoef, mtu0, mtu12, past_turning_point};
+pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};
 pub(crate) use numbers::{bernob, eulerb};
 pub(crate) use par_cyl::cpbdn;
 pub(crate) use sphd::{aswfa, rswfo, rswfp, segv};
@@ -61,14 +61,11 @@ pub(crate) fn specfun_zconvinf(z: &mut Complex<f64>) {
 }
 
 /// `specfun::Status`
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {
     Ok,
     NoMemory,
     Other,
-    /// Unlike in xsf, the outputs can err beyond rounding, e.g. as a series failed its stopping
-    /// test or `jynb` did not compute its orders. Holds their estimated relative errors.
-    Inexact([f64; 2]),
 }
 
 /// `new (std::nothrow) T[n]()`, i.e. `None` if the allocation fails

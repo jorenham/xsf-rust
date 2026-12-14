@@ -907,12 +907,11 @@ fn first_kind_near_origin(
     if !taylor {
         let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let (mut tail, mut tail_d) = (0.0, 0.0);
-        // Skip zero coefficients, whose hyperbolic functions may overflow.
+        // Unlike in xsf, skip zero coefficients and split exp(|z|) if cosh(z) overflows.
         for (k, &c) in fg.iter().enumerate().filter(|&(_, &c)| c != 0.0) {
             let n = f64::from(2 * k as u32) + f64::from(kd / 2);
             let z = n * x;
             let ch = z.cosh();
-            // Where cosh(z) overflows, split e^|z| / 2 between c and the hyperbolic functions.
             let (w, sh, ch) = if ch.is_finite() {
                 (c, z.sinh(), ch)
             } else {
@@ -994,6 +993,12 @@ pub(crate) fn past_turning_point(q: f64, a: f64, x: f64) -> bool {
     u * u + (q / u).powi(2) > a
 }
 
+/// Relative error estimates for the value and derivative used in reflection.
+pub(crate) enum MathieuEstimate {
+    First([f64; 2]),
+    Second { tail: [f64; 2], roundoff: [f64; 2] },
+}
+
 pub(crate) fn mtu12(
     kf: i32,
     kc: i32,
@@ -1004,7 +1009,7 @@ pub(crate) fn mtu12(
     d1r: &mut f64,
     f2r: &mut f64,
     d2r: &mut f64,
-) -> Status {
+) -> Option<MathieuEstimate> {
     // ==============================================================
     // Purpose: Compute modified Mathieu functions of the first and
     //          second kinds, Mcm(1)(2)(x,q) and Msm(1)(2)(x,q),
@@ -1026,23 +1031,9 @@ pub(crate) fn mtu12(
     //          F2R --- Mcm(2)(x,q) or Msm(2)(x,q)
     //          D2R --- Derivative of Mcm(2)(x,q) or Msm(2)(x,q)
     // Return value:
-    //          Status::OK
-    //              Normal return.
-    //          Status::NoMemory
-    //              An internal memory allocation failed. The output
-    //              values will be set to nan.
-    //          Status::Other
-    //              An internal check failed. For mtu12, this occurs
-    //              when km (see the code) is too big.  km is a
-    //              function of q and m.  The output values will be
-    //              set to nan.
-    //          Status::Inexact
-    //              Unlike in xsf, the series of the second kind
-    //              failed its stopping test, or `jynb` did not
-    //              compute the Y orders of its last term, or
-    //              for kc = 1, the first kind can lose digits.
-    //              It holds the estimated relative errors of the
-    //              value and the derivative.
+    //          Unlike in xsf, return error estimates for reflection
+    //          instead of Status. On allocation failure or excessive
+    //          km, set all outputs to NaN and return no estimate.
     // Routines called:
     //      (1) CVA2 for computing the characteristic values
     //      (2) FCOEF for computing expansion coefficients
@@ -1061,7 +1052,7 @@ pub(crate) fn mtu12(
         *d1r = f64::NAN;
         *f2r = f64::NAN;
         *d2r = f64::NAN;
-        return Status::Other;
+        return None;
     }
 
     // allocate memory after a possible NAN return
@@ -1086,7 +1077,7 @@ pub(crate) fn mtu12(
         *d1r = f64::NAN;
         *f2r = f64::NAN;
         *d2r = f64::NAN;
-        return Status::NoMemory;
+        return None;
     };
 
     let kd = kd(kf, m);
@@ -1130,14 +1121,13 @@ pub(crate) fn mtu12(
         && a >= 1.0
         && a - 2.0 * q >= a / 32.0
         && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
-    // Unlike in xsf, also report the estimated relative errors of the first kind where they can
-    // exceed its rounding error: for continuation from the origin, and for x > 1 before the turning
-    // point by the test of `mathieu_mod`, which reflects with them there.
+    // Unlike in xsf, estimate first-kind errors for continuation and reflection. Use the same
+    // turning-point test as mathieu_mod even if the cosh test rounds the other way.
     let estimate = try_origin || kc == 1 && x > 1.0 && !past_turning_point(q, a, x);
     let prefer_origin = |out: [&mut f64; 2], mut conds: [f64; 2]| {
         // The origin condition numbers are at least 1.
         if conds.iter().all(|&c| c <= 2.0) {
-            return Status::Ok;
+            return None;
         }
         if try_origin && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
             // The anchor error cannot resolve subnormal rounding midpoints.
@@ -1147,7 +1137,7 @@ pub(crate) fn mtu12(
                 }
             }
         }
-        Status::Inexact(conds.map(|c| c * f64::EPSILON))
+        Some(MathieuEstimate::First(conds.map(|c| c * f64::EPSILON)))
     };
 
     let sign = neg_one_pow(kf - 1);
@@ -1199,12 +1189,11 @@ pub(crate) fn mtu12(
     // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200. For
     // the first kind, drop it only if the zeroed orders can exceed its rounding error.
     if shift != 0 && (near_turning_point || (kc == 2 || first_kept) && (kc == 1 || nm2 >= n)) {
-        let mut first_status = Status::Ok;
-        if let Some([(mut y, cond), (mut dy, d_cond)]) = first {
-            if estimate {
-                first_status = prefer_origin([&mut y, &mut dy], [cond, d_cond]);
-            }
+        if let Some([(y, cond), (dy, d_cond)]) = first {
             (*f1r, *d1r) = (y, dy);
+            if estimate {
+                return prefer_origin([f1r, d1r], [cond, d_cond]);
+            }
         }
         if kc != 1 {
             let mut out = sum(shift, &by2, &dy2);
@@ -1218,7 +1207,7 @@ pub(crate) fn mtu12(
             }
             [(*f2r, _), (*d2r, _)] = out;
         }
-        return if kc == 1 { first_status } else { Status::Ok };
+        return None;
     }
     // Unlike in xsf, the four series below sum all km terms rather than stop at the first
     // negligible term from the fifth on: a product of Bessel functions can nearly vanish before the
@@ -1312,82 +1301,83 @@ pub(crate) fn mtu12(
             return prefer_origin([f1r, d1r], conds);
         }
         if kc == 1 {
-            return Status::Ok;
+            return None;
         }
     }
 
-    // Unlike in xsf, report whether the second kind meets xsf's stopping test at its last term with
-    // a nonzero coefficient (for kd > 1, `fcoef` can leave the top one zero), and whether `jynb`
-    // computed the Y orders of that term. Value and derivative must pass together: a zero of J need
-    // not suppress its derivative. If not, estimate the relative truncation error of both by the
-    // larger geometric tail of their last two terms, or as infinite if `jynb` left out orders.
+    // Unlike in xsf, sum both outputs together and check the last nonzero coefficient. A zero of J
+    // need not suppress its derivative, and fcoef can leave the top coefficient zero.
     let eps = 1.0e-14;
     let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
-    let computed = u2 >= JYNB_TINY && top + offset <= nm2 as usize;
-    // The terms of index top - 1 and top
-    let mut steps = [0.0; 2];
-    *f2r = 0.0;
-    for k in 1..=km {
-        let w1 = *f2r;
-        let k_ = k as usize;
-        if kd == 1 {
-            *f2r += neg_one_pow(ic + k) * fg[k_ - 1] * bj1[k_ - 1] * by2[k_ - 1];
-        } else if kd == 2 || kd == 3 {
-            *f2r += neg_one_pow(ic + k)
-                * fg[k_ - 1]
-                * (bj1[k_ - 1] * by2[k_] + neg_one_pow(kd) * bj1[k_] * by2[k_ - 1]);
+    let p = ((m - kd / 2) / 2) as usize;
+    let (mut value, mut deriv) = (0.0, 0.0);
+    let (mut low, mut abs_sum, mut prev, mut step) = ([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
+    for (k, &c) in fg.iter().enumerate() {
+        let t = neg_if_odd(ic as usize + k + 1, c);
+        let (v, d) = if kd == 1 {
+            (t * bj1[k] * by2[k], t * (c2 * bj1[k] * dy2[k] - c1 * dj1[k] * by2[k]))
         } else {
-            *f2r += neg_one_pow(ic + k)
-                * fg[k_ - 1]
-                * (bj1[k_ - 1] * by2[k_ + 1] - bj1[k_ + 1] * by2[k_ - 1]);
+            let j = k + offset;
+            let cross = |b: &[f64], y: &[f64]| b[k] * y[j] + sign * b[j] * y[k];
+            (t * cross(&bj1, &by2), t * (c2 * cross(&bj1, &dy2) - c1 * cross(&dj1, &by2)))
+        };
+        let (w1, w2) = (value, deriv);
+        value += v;
+        deriv += d;
+        abs_sum[0] += v.abs();
+        abs_sum[1] += d.abs();
+        if k == p {
+            low = [value, deriv];
         }
-        if k_ <= top + 1 {
-            steps = [steps[1], *f2r - w1];
+        if k <= top {
+            prev = step;
+            step = [value - w1, deriv - w2];
         }
     }
-    let converged = |[_, step]: [f64; 2], sum: f64| computed && step.abs() < sum.abs() * eps;
-    let tail = |[prev, step]: [f64; 2], sum: f64| {
+
+    // Unlike in xsf, correct the higher harmonics if the small pivot in fcoef costs more than the
+    // stopping tolerance. The row at m + 2 gives the dominant coefficient without subtracting
+    // nearly equal terms (DLMF 28.4.5-8). The lower harmonics scale with it, as does fg[0].
+    if x < -1.0 && (1..=2).contains(&m) && q > LOW_MODE_SMALL_Q && gap >= 0.0 {
+        let c = (a - f64::from(m + 2).powi(2)) * fg[p + 1] / q - fg[p + 2];
+        let change = (fg[p] - c) / c;
+        for (i, out) in [&mut value, &mut deriv].into_iter().enumerate() {
+            let correction = change * (*out - low[i]);
+            if correction.abs() > eps * out.abs() {
+                *out += correction;
+                step[i] *= 1.0 + change;
+                prev[i] *= 1.0 + change;
+            }
+        }
+    }
+    *f2r = value / fg[0];
+    *d2r = deriv * q.sqrt() / fg[0];
+    let sums = [value, deriv];
+    let computed = u2 >= JYNB_TINY && top + offset <= nm2 as usize;
+    if computed && (0..2).all(|i| step[i].abs() < sums[i].abs() * eps) {
+        return None;
+    }
+    // Unlike in xsf, estimate the omitted geometric tail |step| r / (1 - r), r = |step / prev|.
+    let tail = core::array::from_fn(|i| {
         if computed {
-            // |step| r / (1 - r) for the ratio r = |step / prev|, infinite for r >= 1
-            step * step / (prev.abs() - step.abs()).max(0.0) / sum.abs()
+            step[i] * step[i] / (prev[i].abs() - step[i].abs()).max(0.0) / sums[i].abs()
         } else {
             f64::INFINITY
         }
-    };
-    let (f2_converged, f2_tail) = (converged(steps, *f2r), tail(steps, *f2r));
-    *f2r /= fg[0];
-
-    steps = [0.0; 2];
-    *d2r = 0.0;
-    for k in 1..=km {
-        let w2 = *d2r;
-        let k_ = k as usize;
-        if kd == 1 {
-            *d2r += neg_one_pow(ic + k)
-                * fg[k_ - 1]
-                * (c2 * bj1[k_ - 1] * dy2[k_ - 1] - c1 * dj1[k_ - 1] * by2[k_ - 1]);
-        } else if kd == 2 || kd == 3 {
-            *d2r += neg_one_pow(ic + k)
-                * fg[k_ - 1]
-                * (c2 * (bj1[k_ - 1] * dy2[k_] + neg_one_pow(kd) * bj1[k_] * dy2[k_ - 1])
-                    - c1 * (dj1[k_ - 1] * by2[k_] + neg_one_pow(kd) * dj1[k_] * by2[k_ - 1]));
+    });
+    // First-order summation error plus one rounding for division by fg[0] (Higham 1993, (3.5)). Use
+    // the tail's direction only for like signs with both J orders above their argument.
+    let roundoff = core::array::from_fn(|i| {
+        if u1 + 1.0 < top as f64
+            && step[i].signum() == sums[i].signum()
+            && prev[i].signum() == step[i].signum()
+        {
+            0.5 * f64::EPSILON * f64::from(km) * (abs_sum[i] / sums[i].abs())
         } else {
-            *d2r += neg_one_pow(ic + k)
-                * fg[k_ - 1]
-                * (c2 * (bj1[k_ - 1] * dy2[k_ + 1] - bj1[k_ + 1] * dy2[k_ - 1])
-                    - c1 * (dj1[k_ - 1] * by2[k_ + 1] - dj1[k_ + 1] * by2[k_ - 1]));
+            f64::INFINITY
         }
-        if k_ <= top + 1 {
-            steps = [steps[1], *d2r - w2];
-        }
-    }
-    let (d2_converged, d2_tail) = (converged(steps, *d2r), tail(steps, *d2r));
-    *d2r = *d2r * q.sqrt() / fg[0];
-    if f2_converged && d2_converged {
-        Status::Ok
-    } else {
-        Status::Inexact([f2_tail.max(d2_tail); 2])
-    }
+    });
+    Some(MathieuEstimate::Second { tail, roundoff })
 }
 
 /// The maximum number of secant iterations of `refine`

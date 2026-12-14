@@ -14,7 +14,9 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use num_traits::ToPrimitive;
 
 use crate::utils::{I32_MAX, neg_one_pow};
-use crate::xsf::specfun::{Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12, past_turning_point};
+use crate::xsf::specfun::{
+    MathieuEstimate, Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12, past_turning_point,
+};
 
 /* Mathieu functions */
 /* Characteristic values */
@@ -153,10 +155,8 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     let int_m = m as i32;
-    // Unlike in xsf, reflect the second kind at `x < -1` where possible, as the series in
-    // `Y_n(sqrt(q) exp(x))` loses accuracy fast as `x` decreases. Before the turning point, where
-    // the first kind is less accurate, reflect only if that series does not converge, and only the
-    // outputs whose estimated truncation error exceeds the estimated error of the reflection.
+    // Unlike in xsf, reflect the second kind for x < -1. Before the turning point, compare error
+    // estimates per output if the series in Y_n(sqrt(q) exp(x)) fails its stopping test.
     let reflect = kc == 2 && x < -1.0 && q > 0.0;
     let cva = if kf == 1 { cem_cva } else { sem_cva };
     let past = reflect && past_turning_point(q, cva(m, q), -x);
@@ -164,16 +164,26 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     if past && let Some((pair, _)) = reflected() {
         return pair;
     }
-    let status = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
+    // Unlike in xsf, use the outputs directly on failure. mtu12 sets them all to NaN.
+    let estimate = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
     if reflect
         && !past
-        && let Status::Inexact([f2_err, d2_err]) = status
-        && let Some(((y, dy), [y_err, dy_err])) = reflected()
+        && let Some(MathieuEstimate::Second { tail, roundoff }) = estimate
+        && let Some(((y, dy), errors)) = reflected()
     {
-        return (if y_err < f2_err { y } else { f2r }, if dy_err < d2_err { dy } else { d2r });
-    }
-    if matches!(status, Status::NoMemory | Status::Other) {
-        return (f64::NAN, f64::NAN);
+        // The larger tail guards against zeros of J. For a one-sided tail, the direct sum is closer
+        // throughout its estimated interval if the midpoint lies outside it.
+        let worst = tail[0].max(tail[1]);
+        let choose = |i: usize, direct: f64, other: f64| {
+            let midpoint = 0.5 * ((other - direct) / direct);
+            let outside = midpoint < -roundoff[i] || midpoint > tail[i] + roundoff[i];
+            if errors[i] < worst && (!worst.is_finite() || !outside) {
+                other
+            } else {
+                direct
+            }
+        };
+        return (choose(0, f2r, y), choose(1, d2r, dy));
     }
     if kc == 1 { (f1r, d1r) } else { (f2r, d2r) }
 }
@@ -195,26 +205,26 @@ fn mathieu_mod2_reflected(
     // `mtu12` sets all outputs to NaN on failure
     let at = |kc, x| {
         let (mut f1r, mut d1r, mut f2r, mut d2r) = (0.0, 0.0, 0.0, 0.0);
-        let status = mtu12(kf, kc, m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
-        ((f1r, d1r, f2r, d2r), status)
+        let estimate = mtu12(kf, kc, m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
+        ((f1r, d1r, f2r, d2r), estimate)
     };
-    let ((_, _, f2r, d2r), status) = at(2, 0.0);
-    // If the series is unconverged at the origin, e.g. as `jynb` left out Y orders, alpha can be
-    // off by orders of magnitude. Then require the Wronskian Y1(0) Y2'(0) - Y1'(0) Y2(0) = 2/pi
-    // (DLMF 28.20.21) to hold within a factor 2.
-    if matches!(status, Status::Inexact(_)) {
+    let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
+    let wronskian = |f1, d1, f2, d2| FRAC_PI_2 * (f1 * d2 - d1 * f2);
+    // Unlike in xsf, if the origin series fails its stopping test, require the Wronskian (DLMF
+    // 28.20.21) within a factor of two before using alpha.
+    if estimate.is_some() {
         let ((f1r, d1r, _, _), _) = at(1, 0.0);
-        let w = FRAC_PI_2 * (f1r * d2r - d1r * f2r);
+        let w = wronskian(f1r, d1r, f2r, d2r);
         if !(0.5..2.0).contains(&w) {
             return None;
         }
     }
     let alpha = PI * f2r * d2r;
-    let s = if kf == 1 { 1.0 } else { -1.0 };
+    let s = neg_one_pow(kf - 1);
     // Before the turning point, the first kind needs a call of its own, as `mtu12` continues it
     // from the origin only for kc = 1.
     let ((f1r, d1r, f2r, d2r), first) = if past {
-        (at(3, x).0, Status::Ok)
+        at(3, x)
     } else {
         let ((f1r, d1r, _, _), first) = at(1, x);
         let ((_, _, f2r, d2r), _) = at(2, x);
@@ -223,9 +233,9 @@ fn mathieu_mod2_reflected(
     let (y, dy) = (alpha * f1r - s * f2r, s * d2r - alpha * d1r);
     // The residual of the Wronskian misses errors in Y1 along Y2, which the estimates of `mtu12`
     // for Y1 cover.
-    let residual = (FRAC_PI_2 * (f1r * d2r - d1r * f2r) - 1.0).abs();
+    let residual = (wronskian(f1r, d1r, f2r, d2r) - 1.0).abs();
     let first = match first {
-        Status::Inexact(errors) => errors,
+        Some(MathieuEstimate::First(errors)) => errors,
         _ => [0.0; 2],
     };
     (y.is_finite() && dy.is_finite()).then_some(((y, dy), first.map(|e| e + residual)))
