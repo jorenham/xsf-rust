@@ -182,7 +182,10 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let b = if shift { 0.0 } else { b };
     // Reserve a second precision for algebraic factors.
     let loss = -2.0 * f64::EPSILON.ln();
-    let rho = radius.powf(1.0 / a);
+    let inv = 1.0 / a;
+    let rho = radius.powf(inv);
+    // Correct the rounding of 1/a, which |ln rho| amplifies, in the residues to round rho once.
+    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
     let (n, c, h) = strip(&poles, loss);
@@ -196,7 +199,7 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     fits(b).then_some(())?;
     let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
     for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
-        let (term, weight) = residue(a, b, radius, rho, t);
+        let (term, weight) = residue(a, b, rho, dlog_rho, t);
         sum += term;
         scale += c64(weight, weight);
     }
@@ -233,8 +236,8 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The node count n, abscissa c and step h of the contour w = c + i h k, k = 0, ..., n, with an
-/// error of exp(-loss) (Garrappa 2015, section 3). Match the error of each strip edge x = l, r,
+/// The last node index n, abscissa c and step h of the contour w = c + i h k, k = 0, ..., n, with
+/// an error of exp(-loss) (Garrappa 2015, section 3). Match the error of each strip edge x = l, r,
 /// exp(x^2 - 2π |x - c| / h), to the tail exp(c^2 - (Nh)^2). Limit exp(c^2) to 8.
 fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
     let cap = (3.0 * LN_2).sqrt();
@@ -287,11 +290,9 @@ fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> 
     (sum * (h / PI), scale * ((1.0 + power) * (h / PI)))
 }
 
-/// The residue at the pole s = ρ e^(iπt), with ρ = `radius`^(1/a), and its error weight.
-fn residue(a: f64, b: f64, radius: f64, rho: f64, t: f64) -> (C64, f64) {
-    // Correct the rounding of 1/a, which |ln rho| amplifies, to round rho once.
-    let inv = 1.0 / a;
-    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
+/// The residue at the pole s = ρ e^(iπt) and its error weight, where `dlog_rho` is the rounding
+/// error of ln ρ.
+fn residue(a: f64, b: f64, rho: f64, dlog_rho: f64, t: f64) -> (C64, f64) {
     let s = c64(cospi(t), sinpi(t)) * rho;
     // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error divided
     // by a and rounding of the pole angle πt.
@@ -301,6 +302,6 @@ fn residue(a: f64, b: f64, radius: f64, rho: f64, t: f64) -> (C64, f64) {
     let (im, im_err) = two_sum(s.im, log.im);
     let correction = (s + (1.0 - b)) * dlog_rho + c64(1.0 + re_err, im_err);
     let term = c64(re, im).exp() * correction / a;
-    let sensitivity = inv + PI * t.abs();
+    let sensitivity = 1.0 / a + PI * t.abs();
     (term, term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity))
 }
