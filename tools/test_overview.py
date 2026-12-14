@@ -191,12 +191,14 @@ def test_metrics() -> None:
     assert [bold for _, _, bold, _ in summary] == [False] * 3 + [True, False, False]
     tie = [o.Row("", "", [], [1.001e-16, 1.002e-16, None], ref="xsf")]
     assert [bold for _, _, bold, _ in o.metrics(tie, [])][::3] == [False, False]
-    # The domain without a reference raises the Rust gmean but does not decide the bold.
+    # The domain without a reference raises the Rust gmean and failures, but the bold
+    # compares only the first domain.
     partial = [
-        o.Row("", "", [], [1e-16, 2e-16, None], ref="xsf"),
-        o.Row("", "", [], [1e-10, None, None]),
+        o.Row("", "", [], [1e-16, 2e-16, None], infinite=(0, 1), ref="xsf"),
+        o.Row("", "", [], [1e-10, None, None], infinite=(2, 0)),
     ]
-    assert [bold for _, _, bold, _ in o.metrics(partial, [])][::3] == [True, False]
+    bolds = [bold for _, _, bold, _ in o.metrics(partial, [])]
+    assert bolds == [True, False, True, False, False, False]
     uncompared = list(o.metrics(rows[:1], []))
     assert uncompared[3:] == [o.MISSING] * 3
 

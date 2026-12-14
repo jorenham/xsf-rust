@@ -335,17 +335,20 @@ def metrics(
     """Sort key, text, boldness and mark class of each summary column."""
     compared = any(r.ref != "—" for r in errors + times)
     means = [aggregate(errors, side) for side in range(2)]
-    # Bold the smaller gmean over the domains both sides cover, unless both are equal at the
-    # displayed precision.
+    # Bold the smaller gmean over the domains where both sides have one, unless both are equal
+    # at the displayed precision.
     shared = [r for r in errors if None not in r.values[:2]]
     paired = [m for side in range(2) if (m := aggregate(shared, side)) is not None]
     contested = len({scientific(m) for m in paired}) == len(means)
-    counts = [
-        (sum(r.infinite[side] for r in errors), sum(r.misses[side] for r in errors))
-        for side in range(2)
-    ]
+
+    def tally(rows: list[Row], side: int) -> tuple[int, int]:
+        return sum(r.infinite[side] for r in rows), sum(r.misses[side] for r in rows)
+
+    counts = [tally(errors, side) for side in range(2)]
     # Sort by k, then n: n / (n + 1) < 1 increases with n.
     keys = [k + n / (n + 1) for k, n in counts]
+    # Bold the fewer failures over the domains with a reference.
+    covered = [tally([r for r in errors if r.ref != "—"], side) for side in range(2)]
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
     shown = None if ratio is None else fixed(ratio)
     for side, value in enumerate(means):
@@ -368,7 +371,7 @@ def metrics(
         misses = f"{n:,}↓" if n else ""
         # Keep ↓ on the second line wherever a side shows ∞.
         text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
-        fewer = compared and keys[side] < keys[1 - side]
+        fewer = compared and covered[side] < covered[1 - side]
         yield (str(keys[side]), text, fewer, "") if errors else MISSING
 
         if not side:
