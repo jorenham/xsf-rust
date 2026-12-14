@@ -34,6 +34,7 @@ fn test_spin_sph_harm_y() {
     let tiny = f64::from_bits(1);
     assert_eq!(spin_sph_harm_y(-2, 2, 1, tiny, 0.0), c64(tiny, 0.0));
     assert_eq!(spin_sph_harm_y(-2, 2, 1, 2.0 * tiny, 1.1), c64(tiny, tiny));
+    assert_eq!(spin_sph_harm_y(-1, 2, 1, 0.0, tiny), c64(-0.630_783_130_505_040_1, -tiny));
     let y = |s, m| spin_sph_harm_y(s, 4, m, 1.2, 0.7);
     assert_eq!(y(0, -3), sph_harm_y(4, -3, 1.2, 0.7));
     assert_eq!(y(-2, 3).conj(), -y(2, -3));

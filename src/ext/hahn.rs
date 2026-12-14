@@ -367,7 +367,7 @@ fn hahn_q_scaled_seed(n: u32, a1: Dd, b1: Dd) -> (Dd, i64) {
 }
 
 /// `q 2^exp`, saturating the exponent, as `as i32` would wrap
-pub(super) fn ldexp_i64(q: f64, exp: i64) -> f64 {
+fn ldexp_i64(q: f64, exp: i64) -> f64 {
     ldexp_f64(q, exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32)
 }
 

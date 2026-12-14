@@ -2,11 +2,13 @@ use core::f64::consts::PI;
 use core::ffi::c_int;
 use num_complex::Complex64;
 
-use super::hahn::{BIG_EXP, ldexp_i64, recurrence};
+use super::hahn::{BIG_EXP, recurrence};
 use crate::sph_harm_y;
 use crate::utils::neg_one_pow;
+use crate::xsf::c64::c64;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
+use crate::xsf::sph_harm_y_next;
 
 /// Spin-weighted spherical harmonics
 ///
@@ -22,7 +24,8 @@ use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 ///
 /// - $\theta$ is the polar angle and $\phi$ the azimuthal angle, in radians.
 /// - For $s = 0$ this is [`sph_harm_y`].
-/// - The result is NaN if an angle is not finite, and otherwise zero for $|s| > n$ or $|m| > n$.
+/// - For $s \ne 0$ the result is NaN if an angle is not finite, and otherwise zero for $|s| > n$
+///   or $|m| > n$.
 ///
 /// # Panics
 /// - if `n`, `|s|` or `|m|` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
@@ -82,12 +85,11 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
     };
     let (p, shifts, _) = recurrence::<_, true>((h + 1) as u32, Dd::ZERO, d, coef, 0.0);
     let norm = ((2.0 * n as f64 + 1.0) / (4.0 * PI)).sqrt();
-    let y = p.hi * norm;
     let exp = scale + shifts * i64::from(BIG_EXP);
     // Reduce before multiplying so m phi cannot overflow or lose its low bits.
     let (angle, q) = reduce_radians_dd(phi);
     let (sin, cos) = (angle * m as f64).sin_cos();
     let (re, im) = Quadrant::from_index((q as u64).wrapping_mul(m as u64)).rotate(sin, cos);
-    // Scale last so that a subnormal result rounds once.
-    Complex64::new(ldexp_i64(y * re, exp), ldexp_i64(y * im, exp))
+    let exp = exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+    sph_harm_y_next(c64(re, im), p.hi * norm, exp).into()
 }
