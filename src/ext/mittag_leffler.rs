@@ -370,8 +370,6 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     // Undo the step of the recurrence, if any.
     let (sum, scale) = if shift {
         let value = sum / z;
-        // The relative error check can underflow for subnormal components.
-        (value.re.is_normal() && (real || value.im.is_normal())).then_some(())?;
         // Smith division costs 1 eps on the numerator products (ratio and product) and 2 eps on
         // each result (numerator sum, denominator and quotient).
         let error = abs_mul(scale + abs(sum), z / radius) / radius + 2.0 * abs(value);
@@ -384,6 +382,8 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     } else {
         (sum, scale)
     };
+    // The relative error check can underflow for subnormal components.
+    (sum.re.is_normal() && (real || sum.im.is_normal())).then_some(())?;
     checked(sum, scale * f64::EPSILON)
 }
 
