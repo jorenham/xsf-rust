@@ -210,8 +210,8 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 }
 
 fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
-    // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, use the real
-    // expansions for both orders of the first difference on the real axis, or for neither.
+    // Continue only if all shifted orders satisfy the cutoff. Unlike in scipy, share the cutoff of
+    // the oscillatory expansions between both orders of the first difference on the real axis.
     let max_order = v.abs() + f64::from(n);
     let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, paired_order(v, n, u)));
     let derivative = bessel_diff_formula(v, n, h, -1.0);
