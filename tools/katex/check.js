@@ -22,8 +22,9 @@ const {window: site} = new JSDOM(fs.readFileSync(header, "utf8"))
 const assets = [...site.document.querySelectorAll("[src*='katex@'], [href*='katex@']")].map(
   element => element.src || element.href
 )
+const scripts = [...site.document.scripts].map(script => script.src)
 for (const asset of ["katex.min.js", "contrib/auto-render.min.js"]) {
-  if (!assets.some(url => url.endsWith(`/${asset}`))) fail(`katex.html does not load ${asset}`)
+  if (!scripts.some(url => url.endsWith(`/${asset}`))) fail(`katex.html does not load ${asset}`)
 }
 for (const url of assets) {
   const version = url.match(/katex@([^/]+)\//)[1]
@@ -31,13 +32,24 @@ for (const url of assets) {
     fail(`katex.html loads ${url}, but tools/katex/package.json has KaTeX ${katex.version}`)
   }
 }
-// Run the inline script of katex.html, recording the options it passes to the renderer.
+// Run the inline scripts of katex.html, recording the options they pass to the renderer.
+const body = {}
 const calls = []
 const listeners = []
-const script = site.document.querySelector("script:not([src])").text
-new Function("document", "renderMathInElement", script)({
-  addEventListener: (_, listener) => listeners.push(listener),
-}, (_, options) => calls.push(options))
+const stub = {
+  body,
+  addEventListener(event, listener) {
+    if (event !== "DOMContentLoaded") fail(`katex.html listens for ${event}`)
+    listeners.push(listener)
+  },
+}
+function render(target, options) {
+  if (target !== body) fail("katex.html renders something other than document.body")
+  calls.push(options)
+}
+for (const script of site.document.querySelectorAll("script:not([src])")) {
+  new Function("document", "renderMathInElement", script.text)(stub, render)
+}
 for (const listener of listeners) listener()
 if (calls.length !== 1) fail(`katex.html renders ${calls.length} times, expected once`)
 const [options] = calls
