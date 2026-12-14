@@ -1086,20 +1086,17 @@ pub(crate) fn mtu12(
     // Unlike in xsf, shift the products to a large Fourier coefficient if a small Bessel argument
     // can cost a quarter of the significand (DLMF 28.24.2-5). Retain half the bits in the phases.
     //
-    // For the second kind, shift only for x >= 0 within one Airy length of the turning point or
-    // beyond it. Linearizing V = 2q cosh 2x gives the cutoff a - V = |V'|^(2/3).
+    // For the second kind, shift only for x >= 0, and more than one Airy length below the turning
+    // point only where that cancels less. The cutoff a - V = |V'|^(2/3) linearizes V = 2q cosh 2x.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
-    let shift = if a > 2.0 * q
-        && q > 1.0e-7
-        && v1.max(v2) * f64::EPSILON < 1.0
-        && (kc == 1 || (near_turning_point && x >= 0.0))
-    {
-        radial_shift(fg, u1.min(u2))
-    } else {
-        0
-    };
+    let shift =
+        if a > 2.0 * q && q > 1.0e-7 && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
+            radial_shift(fg, u1.min(u2))
+        } else {
+            0
+        };
     let n = km + shift + 1;
     let (mut nm1, mut nm2) = (0, 0);
     jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
@@ -1129,12 +1126,15 @@ pub(crate) fn mtu12(
         }
     };
 
-    // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders.
-    if shift != 0 && (near_turning_point || nm1.min(nm2) >= n) {
-        let shift = shift as usize;
+    // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders,
+    // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200.
+    if shift != 0 && (near_turning_point || nm2 >= n && (kc == 2 || nm1 >= n)) {
         let sign = neg_one_pow(kf - 1);
-        let scale = neg_one_pow(ic - 1) / fg[shift];
-        let sum = |b: &[f64], db: &[f64]| {
+        // The values and derivatives with their condition estimates
+        let sum = |shift: usize, b: &[f64], db: &[f64]| {
+            // DLMF 28.24.2 halves the products for s = 0.
+            let eps_s = if shift + offset == 0 { 2.0 } else { 1.0 };
+            let scale = neg_one_pow(ic - 1) / (eps_s * fg[shift]);
             let (mut y, mut dy, mut ay, mut ady) = (0.0, 0.0, 0.0, 0.0);
             for (k, &c) in fg.iter().enumerate() {
                 let lo = k.abs_diff(shift);
@@ -1142,7 +1142,7 @@ pub(crate) fn mtu12(
                 let cross = |p: &[f64], q: &[f64]| {
                     let a = p[lo] * q[hi];
                     let b = p[hi] * q[lo];
-                    (a + sign * b, if try_origin { a.abs() + b.abs() } else { 0.0 })
+                    (a + sign * b, a.abs() + b.abs())
                 };
                 // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
                 let t = neg_if_odd(k.max(shift), scale * c);
@@ -1151,22 +1151,30 @@ pub(crate) fn mtu12(
                 let (d1, ad1) = cross(&dj1, b);
                 y += t * v;
                 dy += t * (u2 * d2 - u1 * d1);
-                if try_origin {
-                    ay += t.abs() * av;
-                    ady += t.abs() * (u2 * ad2 + u1 * ad1);
-                }
+                ay += t.abs() * av;
+                ady += t.abs() * (u2 * ad2 + u1 * ad1);
             }
-            if try_origin {
-                let conds = [ay / y.abs(), ady / dy.abs()];
-                prefer_origin([&mut y, &mut dy], conds);
-            }
-            (y, dy)
+            [(y, ay / y.abs()), (dy, ady / dy.abs())]
         };
+        let shift = shift as usize;
         if kc != 2 {
-            (*f1r, *d1r) = sum(&bj2, &dj2);
+            let [(mut y, cond), (mut dy, d_cond)] = sum(shift, &bj2, &dj2);
+            if try_origin {
+                prefer_origin([&mut y, &mut dy], [cond, d_cond]);
+            }
+            (*f1r, *d1r) = (y, dy);
         }
         if kc != 1 {
-            (*f2r, *d2r) = sum(&by2, &dy2);
+            let mut out = sum(shift, &by2, &dy2);
+            if !near_turning_point {
+                // Keep the unshifted sum where it cancels less.
+                for (out, unshifted) in out.iter_mut().zip(sum(0, &by2, &dy2)) {
+                    if unshifted.1 < out.1 {
+                        *out = unshifted;
+                    }
+                }
+            }
+            [(*f2r, _), (*d2r, _)] = out;
         }
         return Status::Ok;
     }
