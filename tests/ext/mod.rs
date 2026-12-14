@@ -15,6 +15,7 @@ mod kolmogn1;
 mod kolmogn2;
 mod lerch_phi;
 mod log_betainc;
+mod lommel;
 mod mannwhitneyu;
 mod multivariate_normal_cdf;
 mod multivariate_t;
