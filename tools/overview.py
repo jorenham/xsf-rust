@@ -447,7 +447,7 @@ def build(output: Path) -> None:
     page = TEMPLATE.render(
         docs=doc,
         katex=Path("katex.html").read_text(),
-        reports=repo + "/blob/HEAD/docs",
+        repo=repo,
         versions={
             "Accuracy": versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
             "Timing": versions(perf, "SciPy", "NumPy"),

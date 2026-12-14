@@ -311,7 +311,7 @@ def test_render() -> None:
     page = o.TEMPLATE.render(
         docs="docs",
         katex="",
-        reports="reports",
+        repo="r",
         versions={},
         bad="1e-06",
         fast=o.FAST,
@@ -333,6 +333,8 @@ def test_render() -> None:
     assert '<dt class="bad">1e-06</dt>' in page
     assert '<th title="Reference: k∞ infinite errors' in page
     assert '<tbody id="f">' in page
+    assert '<strong><a href="r">xsf-rust</a></strong>' in page
+    assert '<a href="r/blob/HEAD/docs/accuracy.md">Accuracy</a>' in page
     assert '<a href="u">a</a>,<span class="none">xsf::f</span>' in page
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
     assert '<td class="text" data-label="Reference"></td>' in g

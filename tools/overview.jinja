@@ -92,6 +92,9 @@
     nav strong {
       margin-right: auto;
     }
+    nav strong > a {
+      color: inherit;
+    }
     h1 {
       margin: 1.5rem 0 0.5rem;
       font-size: 1.75rem;
@@ -304,11 +307,11 @@
   </head>
   <body>
     <nav>
-      <strong>xsf-rust</strong>
+      <strong><a href="{{ repo }}">xsf-rust</a></strong>
       <a href="{{ docs }}/index.html">Crate docs</a>
-      <a href="{{ reports }}/functions.md">Functions</a>
-      <a href="{{ reports }}/accuracy.md">Accuracy</a>
-      <a href="{{ reports }}/performance.md">Performance</a>
+      {% for report in ["Functions", "Accuracy", "Performance"] %}
+        <a href="{{ repo }}/blob/HEAD/docs/{{ report|lower }}.md">{{ report }}</a>
+      {% endfor %}
     </nav>
     <h1>Function overview</h1>
     <section class="legend" aria-labelledby="legend">
