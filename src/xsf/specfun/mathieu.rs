@@ -853,17 +853,7 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
     Status::Ok
 }
 
-/// Whether `first_kind_near_origin` reaches `x`, and if so, whether by its Taylor series.
-fn origin_step(m: i32, q: f64, a: f64, x: f64) -> Option<bool> {
-    // Stay away from a turning point and keep the Taylor step small.
-    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
-    (q <= 3.0 * f64::from(m)
-        && a >= 1.0
-        && a - 2.0 * q >= a / 32.0
-        && (taylor || 2.0 * q * (2.0 * x).cosh() < a))
-        .then_some(taylor)
-}
-
+/// First-kind value and derivative continued from the origin, each with its condition estimate.
 fn first_kind_near_origin(
     kd: i32,
     m: i32,
@@ -885,8 +875,7 @@ fn first_kind_near_origin(
         return None;
     }
 
-    // Unlike in xsf, take the origin normalization from the single-Bessel
-    // expansions (DLMF 28.23.7, 9, 11, 13) before advancing the first kind by its ODE.
+    // Unlike in xsf, normalize at zero via the single-Bessel series (DLMF 28.23.7, 9, 11, 13).
     let (norm, abs_sum) = fg
         .iter()
         .enumerate()
@@ -897,7 +886,7 @@ fn first_kind_near_origin(
                 1.0
             };
             let term = weight * c;
-            (sum + neg_one_pow(k) * term, abs_sum + term.abs())
+            (sum + neg_if_odd(k, term), abs_sum + term.abs())
         });
     let cond = abs_sum / norm.abs();
     let scale = match kd {
@@ -932,11 +921,11 @@ fn first_kind_near_origin(
                 (tail, tail_d) = (v.abs(), d.abs());
             }
         }
-        // The condition numbers also count the last term, about the truncated tail, in units of ε.
-        return Some([
-            (anchor * (y / norm0), cond + (abs_y + tail / f64::EPSILON) / y.abs()),
-            (anchor * (dy / norm0), cond + (abs_dy + tail_d / f64::EPSILON) / dy.abs()),
-        ]);
+        // Estimate the truncated tail by the last nonzero coefficient's contribution.
+        let estimate = |sum: f64, abs_sum: f64, tail: f64| {
+            (anchor * (sum / norm0), cond + (abs_sum + tail / f64::EPSILON) / sum.abs())
+        };
+        return Some([estimate(y, abs_y, tail), estimate(dy, abs_dy, tail_d)]);
     }
 
     // Power series of y'' = (a - 2q cosh(2x)) y (DLMF 28.20.1), with exact parity.
@@ -966,30 +955,6 @@ fn first_kind_near_origin(
         (value, anchor * d * x)
     };
     Some([(value, cond), (derivative, cond)])
-}
-
-/// Replaces the first kind `out` (value and derivative at `x`) from the Bessel sums by the `origin`
-/// results of `first_kind_near_origin` where those gain at least a bit in condition number over the
-/// sums (`conds`), since neither bound is sharp.
-fn prefer_origin(
-    out: [&mut f64; 2],
-    conds: [f64; 2],
-    origin: impl FnOnce() -> Option<[(f64, f64); 2]>,
-    x: f64,
-) {
-    // The origin condition numbers are at least 1.
-    if conds.iter().all(|&c| c <= 2.0) {
-        return;
-    }
-    let Some(origin) = origin() else {
-        return;
-    };
-    // The anchor error cannot resolve subnormal rounding midpoints.
-    for ((out, sum_cond), (new, cond)) in out.into_iter().zip(conds).zip(origin) {
-        if (new.is_normal() || x == 0.0) && 2.0 * cond < sum_cond {
-            *out = new;
-        }
-    }
 }
 
 // |J_k(t)| <= min(1, (t/2)^k/k!) for real t >= 0. Keep the unshifted sum
@@ -1118,12 +1083,11 @@ pub(crate) fn mtu12(
     let u2 = q.sqrt() * c2;
     let fg = &fg[..km as usize];
     let offset = (kd / 2) as usize;
-    // Unlike in xsf, shift the cross-products to a large Fourier coefficient where the small Bessel
-    // argument can cost a quarter of the significand (DLMF 28.24.2-5). One Airy length inside the
-    // turning point, the gap a - V is about |V'|^(2/3) for the potential V = 2q cosh 2x, linearized
-    // there. Keep the Bessel phases within half-significand accuracy outside it. For the first kind
-    // alone, the condition numbers choose between the shifted sums and the origin continuation
-    // instead.
+    // Unlike in xsf, shift the products to a large Fourier coefficient if a small Bessel argument
+    // can cost a quarter of the significand (DLMF 28.24.2-5). Retain half the bits in the phases.
+    //
+    // For the second kind, shift only for x >= 0 within one Airy length of the turning point or
+    // beyond it. Linearizing V = 2q cosh 2x gives the cutoff a - V = |V'|^(2/3).
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
@@ -1140,47 +1104,69 @@ pub(crate) fn mtu12(
     let (mut nm1, mut nm2) = (0, 0);
     jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
     jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
-    // Unlike in xsf, drop the shift below the turning point if `jynb` truncated the orders.
-    let shift = if !near_turning_point && nm1.min(nm2) < n {
-        0
-    } else {
-        shift
+
+    // Unlike in xsf, try continuation from the origin below the turning point. Keep the Taylor step
+    // small and require a gain of one bit since neither condition estimate is sharp.
+    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
+    let try_origin = kc == 1
+        && q <= 3.0 * f64::from(m)
+        && a >= 1.0
+        && a - 2.0 * q >= a / 32.0
+        && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
+    let prefer_origin = |out: [&mut f64; 2], conds: [f64; 2]| {
+        // The origin condition numbers are at least 1.
+        if conds.iter().all(|&c| c <= 2.0) {
+            return;
+        }
+        let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) else {
+            return;
+        };
+        // The anchor error cannot resolve subnormal rounding midpoints.
+        for ((out, sum_cond), (new, cond)) in out.into_iter().zip(conds).zip(origin) {
+            if (new.is_normal() || x == 0.0) && 2.0 * cond < sum_cond {
+                *out = new;
+            }
+        }
     };
-    if shift != 0 {
+
+    // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders.
+    if shift != 0 && (near_turning_point || nm1.min(nm2) >= n) {
         let shift = shift as usize;
         let sign = neg_one_pow(kf - 1);
         let scale = neg_one_pow(ic - 1) / fg[shift];
-        // The sums, and those of the absolute values of their terms
         let sum = |b: &[f64], db: &[f64]| {
-            fg.iter()
-                .enumerate()
-                .fold((0.0, 0.0, 0.0, 0.0), |(y, dy, ay, ady), (k, &c)| {
-                    let lo = k.abs_diff(shift);
-                    let hi = k + shift + offset;
-                    let cross = |p: &[f64], q: &[f64]| p[lo] * q[hi] + sign * p[hi] * q[lo];
-                    let abs_cross =
-                        |p: &[f64], q: &[f64]| (p[lo] * q[hi]).abs() + (p[hi] * q[lo]).abs();
-                    // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
-                    let t = neg_if_odd(k.max(shift), scale * c);
-                    let d = u2 * cross(&bj1, db) - u1 * cross(&dj1, b);
-                    let ad = u2 * abs_cross(&bj1, db) + u1 * abs_cross(&dj1, b);
-                    let at = t.abs();
-                    let ay = ay + at * abs_cross(&bj1, b);
-                    (y + t * cross(&bj1, b), dy + t * d, ay, ady + at * ad)
-                })
+            let (mut y, mut dy, mut ay, mut ady) = (0.0, 0.0, 0.0, 0.0);
+            for (k, &c) in fg.iter().enumerate() {
+                let lo = k.abs_diff(shift);
+                let hi = k + shift + offset;
+                let cross = |p: &[f64], q: &[f64]| {
+                    let a = p[lo] * q[hi];
+                    let b = p[hi] * q[lo];
+                    (a + sign * b, if try_origin { a.abs() + b.abs() } else { 0.0 })
+                };
+                // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
+                let t = neg_if_odd(k.max(shift), scale * c);
+                let (v, av) = cross(&bj1, b);
+                let (d2, ad2) = cross(&bj1, db);
+                let (d1, ad1) = cross(&dj1, b);
+                y += t * v;
+                dy += t * (u2 * d2 - u1 * d1);
+                if try_origin {
+                    ay += t.abs() * av;
+                    ady += t.abs() * (u2 * ad2 + u1 * ad1);
+                }
+            }
+            if try_origin {
+                let conds = [ay / y.abs(), ady / dy.abs()];
+                prefer_origin([&mut y, &mut dy], conds);
+            }
+            (y, dy)
         };
         if kc != 2 {
-            let (y, dy, abs_y, abs_dy) = sum(&bj2, &dj2);
-            (*f1r, *d1r) = (y, dy);
-            if kc == 1 {
-                let conds = [abs_y / y.abs(), abs_dy / dy.abs()];
-                let origin =
-                    || first_kind_near_origin(kd, m, q, a, x, fg, origin_step(m, q, a, x)?);
-                prefer_origin([f1r, d1r], conds, origin, x);
-            }
+            (*f1r, *d1r) = sum(&bj2, &dj2);
         }
         if kc != 1 {
-            (*f2r, *d2r, ..) = sum(&by2, &dy2);
+            (*f2r, *d2r) = sum(&by2, &dy2);
         }
         return Status::Ok;
     }
@@ -1238,13 +1224,8 @@ pub(crate) fn mtu12(
         }
         let derivative_sum = *d1r;
         *d1r *= q.sqrt() / fg[0];
-        if kc == 1 {
-            // Unlike in xsf, switch to the origin continuation where it is better conditioned.
-            let Some(taylor) = origin_step(m, q, a, x) else {
-                return Status::Ok;
-            };
-            // Unlike in xsf, which ignores `nm`, count the terms with orders that `jynb` left at 0
-            // as truncation error.
+        if try_origin {
+            // Unlike in xsf, count orders beyond `jynb`'s cutoff `nm` as truncation error.
             //
             // DLMF 10.14.4 and 10.6.1 bound the zeroed orders: |J_k(t)| <= (t/2)^k / k! and
             // |J_k'(t)| <= (t/2)^(k-1) / (k-1)!.
@@ -1254,7 +1235,6 @@ pub(crate) fn mtu12(
                 if nm >= top {
                     continue;
                 }
-                // (t/2)^(k-1) / (k-1)!
                 let mut bound = 1.0;
                 for k in 1..=top {
                     let next = bound * (0.5 * t / k as f64);
@@ -1264,26 +1244,17 @@ pub(crate) fn mtu12(
                     bound = next;
                 }
             }
-            let term = |u: &[f64], v: &[f64], k: usize, l: usize| {
-                let t = (u[k] * v[l]).abs();
-                if k <= nm1 && l <= nm2 {
-                    [t, 0.0]
-                } else {
-                    [0.0, t]
-                }
-            };
-            // The kept and the truncated magnitudes
+            let truncated = |k, l| usize::from(k > nm1 || l > nm2);
             let [mut value, mut derivative] = [[0.0; 2]; 2];
             for (n, &c) in fg.iter().enumerate() {
                 let j = n + offset;
                 let pair = |u: &[f64], v: &[f64]| {
-                    let [a, b] = term(u, v, n, j);
-                    if j == n {
-                        [a, b]
-                    } else {
-                        let [c, d] = term(u, v, j, n);
-                        [a + c, b + d]
+                    let mut p = [0.0; 2];
+                    p[truncated(n, j)] = (u[n] * v[j]).abs();
+                    if j != n {
+                        p[truncated(j, n)] += (u[j] * v[n]).abs();
                     }
+                    p
                 };
                 let (bb, bd, db) = (pair(&bj1, &bj2), pair(&bj1, &dj2), pair(&dj1, &bj2));
                 for i in 0..2 {
@@ -1295,9 +1266,9 @@ pub(crate) fn mtu12(
             let cond = |[kept, truncated]: [f64; 2], sum: f64| {
                 (kept + truncated / f64::EPSILON) / (sum.abs() - truncated).max(0.0)
             };
-            let conds = [cond(value, value_sum), cond(derivative, derivative_sum)];
-            let origin = || first_kind_near_origin(kd, m, q, a, x, fg, taylor);
-            prefer_origin([f1r, d1r], conds, origin, x);
+            prefer_origin([f1r, d1r], [cond(value, value_sum), cond(derivative, derivative_sum)]);
+        }
+        if kc == 1 {
             return Status::Ok;
         }
     }

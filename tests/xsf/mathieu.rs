@@ -567,39 +567,28 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
         5e-14,
         &[((309, 875.0, -0.25), (-8.062_252_517_602_887_1e-243, 2.465_449_803_700_293_4e-240))],
     );
-    // Outside the spec domain (m > 30, see jorenham/xsf-rust#4068); references: `_mathieu_radial`
-    // in tools/accuracy/specs.py at 50 digits
-    let (input, expected) =
-        ((143, 0.669, 3.1), (1.440_211_733_215_494_6e-111, 2.042_952_250_603_844_6e-109));
-    xsref::assert_cases(mathieu_modcem1, 1e-11, &[(input, expected)]);
-    xsref::assert_cases(mathieu_modsem1, 1e-11, &[(input, expected)]);
 }
 
 #[test]
 fn test_mathieu_mod1_cancellation() {
-    // jorenham/xsf-rust#4058; references: `_mathieu_radial` in tools/accuracy/specs.py at 50 digits
+    // jorenham/xsf-rust#4058. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     //
-    // Bessel products shifted to the largest Fourier coefficient
+    // Each pair covers shifted Bessel products and continuation from the origin.
     xsref::assert_cases(
         mathieu_modcem1,
         1e-14,
-        &[((30, 3.5, 1.8), (5.040_822_411_078_509_4e-11, 1.404_428_502_798_225e-9))],
+        &[
+            ((30, 3.5, 1.8), (5.040_822_411_078_509_4e-11, 1.404_428_502_798_225e-9)),
+            ((4, 1e-8, 1.0), (1.422_303_788_452_803_7e-17, 5.685_399_384_865_433e-17)),
+        ],
     );
     xsref::assert_cases(
         mathieu_modsem1,
         1e-14,
-        &[((26, 0.6, 2.9), (4.016_400_842_555_596e-6, 8.857_515_080_316_528e-5))],
-    );
-    // The origin continuation
-    xsref::assert_cases(
-        mathieu_modcem1,
-        1e-14,
-        &[((4, 1e-8, 1.0), (1.422_303_788_452_803_7e-17, 5.685_399_384_865_433e-17))],
-    );
-    xsref::assert_cases(
-        mathieu_modsem1,
-        1e-14,
-        &[((3, 1e-8, 2.0), (8.404_714_603_814_265e-12, 2.521_445_308_148_825_8e-11))],
+        &[
+            ((26, 0.6, 2.9), (4.016_400_842_555_596e-6, 8.857_515_080_316_528e-5)),
+            ((3, 1e-8, 2.0), (8.404_714_603_814_265e-12, 2.521_445_308_148_825_8e-11)),
+        ],
     );
     // Negative arguments, by parity
     xsref::assert_cases(
@@ -612,9 +601,13 @@ fn test_mathieu_mod1_cancellation() {
         1e-13,
         &[((100, 40.0, -2.8), (-0.144_023_071_881_133_76, -0.260_828_853_107_790_99))],
     );
-    // Outside the spec domains, with Bessel orders truncated by `jynb`
-    let (input, expected) =
-        ((24, 1e-10, 14.6), (0.064_737_396_106_407_25, 0.741_729_147_065_936_2));
-    xsref::assert_cases(mathieu_modcem1, 5e-11, &[(input, expected)]);
-    xsref::assert_cases(mathieu_modsem1, 5e-11, &[(input, expected)]);
+    // Outside the spec domains (jorenham/xsf-rust#4068): m > 30, and Bessel orders truncated by
+    // `jynb`.
+    let large_m =
+        [((143, 0.669, 3.1), (1.440_211_733_215_494_6e-111, 2.042_952_250_603_844_6e-109))];
+    let small_q = [((24, 1e-10, 14.6), (0.064_737_396_106_407_25, 0.741_729_147_065_936_2))];
+    for f in [mathieu_modcem1, mathieu_modsem1] {
+        xsref::assert_cases(f, 1e-11, &large_m);
+        xsref::assert_cases(f, 5e-11, &small_q);
+    }
 }
