@@ -2216,7 +2216,13 @@ def r_itmodstruve0(x):
 
 def _kelvin(kind, x):
     """ber, bei, ker, kei (kind 0 to 3), or their derivatives (kind 4 to 7), with the modulus of
-    the complex function (e.g. |ber + i bei|) as scale. ber and bei are even.
+    the complex function (e.g. |ber + i bei|) as scale."""
+    f = _kelvin_pair(kind // 2, x)
+    return f[kind % 2], mp.hypot(*f)
+
+
+def _kelvin_pair(j, x):
+    """The real and imaginary parts of Be, Ke, Be', or Ke' (j = 0 to 3). Be is even.
 
     ker_v + i kei_v = (-i)^v K_v(x e^(i pi/4)) (DLMF 10.61.2), since mpmath's ker and kei are slow
     for large x: they work at up to 2600 digits for x = 1000."""
@@ -2224,19 +2230,17 @@ def _kelvin(kind, x):
     # the sums of the order-1 functions cancel for small x, by up to a factor x^2
     with wdps(xd(x) + 2 * max(0, int(-mp.log10(abs(x))))):
         a = abs(x)
-        if kind < 2:
-            f = mp.ber(0, a), mp.bei(0, a)
-        elif kind < 4:
+        if j == 0:
+            return mp.ber(0, a), mp.bei(0, a)
+        if j == 1:
             k = mp.besselk(0, a * mp.expjpi(0.25))
-            f = k.real, k.imag
-        elif kind < 6:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
+            return k.real, k.imag
+        if j == 2:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
             b1, c1 = mp.ber(1, a), mp.bei(1, a)
-            f = mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
-        else:
-            k = mp.besselk(1, a * mp.expjpi(0.25))
-            b1, c1 = k.imag, -k.real
-            f = (b1 + c1) / s2, (c1 - b1) / s2
-        return f[kind % 2], mp.hypot(*f)
+            return mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
+        k = mp.besselk(1, a * mp.expjpi(0.25))
+        b1, c1 = k.imag, -k.real
+        return (b1 + c1) / s2, (c1 - b1) / s2
 
 
 def _airy(x, scaled=False):
@@ -9655,7 +9659,7 @@ for j in range(4):
     add(
         f"kelvin.{j}",
         "x",
-        lambda x, j=j: mp.mpc(_kelvin(2 * j, x)[0], _kelvin(2 * j + 1, x)[0]),
+        lambda x, j=j: mp.mpc(*_kelvin_pair(j, x)),
         *kelvin_domains(j % 2 == 1),
         complex=True,
     )
@@ -9680,7 +9684,8 @@ add("stirling1", "n k", r_stirling1, stirling_domain, cpp=False)
 add("stirling2", "n k", r_stirling2, stirling_domain)
 
 # The dump programs evaluate the integer functions in u64, where overflow wraps around.
-U64_END: Final = 2**64
+U64_BITS: Final = 64
+U64_END: Final = 2**U64_BITS
 
 
 def fits_u64(inputs: Domain, args: str, f: str, ref: FunctionType) -> Domain:
@@ -9691,7 +9696,7 @@ def fits_u64(inputs: Domain, args: str, f: str, ref: FunctionType) -> Domain:
             a = inputs.sample(r)
         return a
 
-    relation = f"{f}({', '.join(args.split())}) < 2{'64'.translate(SUP)}"
+    relation = f"{f}({', '.join(args.split())}) < 2{str(U64_BITS).translate(SUP)}"
     return correlated(inputs, args, transform, relation)
 
 
@@ -9706,6 +9711,7 @@ add(
     r_comb,
     fits_u64(stirling_domain, "n k", "comb", r_comb),
     cpp=False,
+    note="u64",
 )
 add(
     "comb_rep",
@@ -9713,6 +9719,7 @@ add(
     r_comb_rep,
     fits_u64(D(Int(0, 150), Int(0, 150)), "n k", "comb_rep", r_comb_rep),
     cpp=False,
+    note="u64",
 )
 
 section("Integer sequences")
@@ -9723,7 +9730,7 @@ for f, r in [
     ("fibonacci", lambda n: mp.fib(n)),
     ("lucas", r_lucas),
 ]:
-    add(f, "n", r, each_u64(r), cpp=False)
+    add(f, "n", r, each_u64(r), cpp=False, note="u64")
 
 section("Factorials")
 factorial_domain = each_u64(r_factorial)
@@ -9738,7 +9745,7 @@ for f, args, r, dom in [
     ("multifactorial_checked", "n k", r_multifactorial, multifactorial_domain),
     ("superfactorial", "n", r_superfactorial, each_u64(r_superfactorial)),
 ]:
-    add(f, args, r, dom, cpp=False)
+    add(f, args, r, dom, cpp=False, note="u64")
 
 
 def expn_transition_domain(call: str = "") -> Domain:
@@ -10619,6 +10626,10 @@ NOTES |= {
     "zeros_n": (
         r"Element $`k`$ of the outputs for `N = 500` (counting from 1): the zero $`k`$, or the "
         "value there."
+    ),
+    "u64": (
+        r"Results above $`2^{53}`$ are compared after rounding to f64, so an off-by-one there "
+        r"is not visible."
     ),
     "zeros_k": r"The last element: zero $`k`$ of the first $`k`$ (`nt = k`).",
     "jnjnp": (
