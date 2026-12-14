@@ -294,12 +294,15 @@ fn test_mathieu_modcem1_large_x() {
     let (f, d) = xsf::mathieu_modcem1(0, 1.0, x);
     let env = (f * f + (d / u) * (d / u)) * u;
     assert!((env * core::f64::consts::FRAC_PI_2 - 1.0).abs() < 1e-6, "{env}");
-    // terms with a zero coefficient and an overflowing cosh; 50 digits from `_mathieu_radial` in
-    // tools/accuracy/specs.py
+    // terms with a zero or subnormal coefficient and an overflowing cosh; 50 digits from
+    // `_mathieu_radial` in tools/accuracy/specs.py
     xsref::assert_cases(
         mathieu_modcem1,
         1e-13,
-        &[((3, 1e-100, 100.0), (4.046_721_656_752_598_4e-22, 1.214_016_497_025_775_8e-21))],
+        &[
+            ((3, 1e-100, 100.0), (4.046_721_656_752_598_4e-22, 1.214_016_497_025_775_8e-21)),
+            ((3, 7e-80, 92.0), (0.195_522_371_893_872_6, 0.436_194_814_326_750_1)),
+        ],
     );
 }
 

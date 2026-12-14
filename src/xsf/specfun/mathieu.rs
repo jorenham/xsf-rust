@@ -917,7 +917,7 @@ fn first_kind_near_origin(
                 (c, z.sinh(), ch)
             } else {
                 let h = (0.5 * z.abs()).exp();
-                (0.5 * c * h, h.copysign(z), h)
+                (c * (0.5 * h), h.copysign(z), h)
             };
             let (v, d) = if kd >= 3 { (sh, ch) } else { (ch, sh) };
             norm0 += if kd >= 3 { n * c } else { c };
