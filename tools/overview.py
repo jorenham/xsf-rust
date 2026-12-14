@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import NamedTuple, Never
 
 from jinja2 import StrictUndefined, Template
+from markupsafe import Markup, escape
 
 from check_functions import INDEX, TABLE
 
 ACCURACY = Path("docs/accuracy.md")
 PERFORMANCE = Path("docs/performance.md")
+HARNESS = Path("tools/accuracy/harness.cpp")
 TEMPLATE = Template(
     Path(__file__).with_suffix(".jinja").read_text(),
     autoescape=True,
@@ -29,6 +31,8 @@ OUTPUT = INDEX.parents[1] / "overview/index.html"
 BAD = 1e-6
 SLOW = 2
 FAST = 1 / SLOW
+MARKS = {"❗": "bad", "⚡": "fast"}
+UNITS = ("ns", "µs", "ms", "s")
 NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
@@ -139,11 +143,36 @@ class Row(NamedTuple):
     values: list[float | None]
     misses: tuple[int, int] = (0, 0)
     infinite: tuple[int, int] = (0, 0)
+    ref: str = "—"
 
-    def formatted(self) -> Iterator[tuple[str, bool]]:
+    def formatted(self) -> Iterator[tuple[str, bool, str]]:
         for cell in self.cells:
             bold = cell.startswith("**") or "<b>" in cell
-            yield spaced(re.sub(r"<[^>]+>", "", cell).strip("*")), bold
+            text = re.sub(r"<[^>]+>", "", cell).strip("*")
+            text = re.sub(r"∞\s\((\d+)\)|↓(\d+)", symbol_last, text)
+            text = re.sub(r"(\d)x$", r"\1×", text)
+            text = re.sub(r" (?=[\d,]+[∞↓])", "\n", text)
+            mark = next((m for m in MARKS if m in text), "")
+            text = text.replace(mark, "").replace("∅", "∅\N{NO-BREAK SPACE}")
+            yield text, bold, MARKS.get(mark, "")
+
+
+class Cell(NamedTuple):
+    """A summary cell: sort key, text, boldness and mark class."""
+
+    key: str = ""
+    text: str = ""
+    bold: bool = False
+    mark: str = ""
+
+
+MISSING = Cell()
+
+
+def symbol_last(match: re.Match[str]) -> str:
+    """Move the symbol of an `∞ (k)` or `↓n` count after the number."""
+    k, n = match.groups()
+    return f"{int(k):,}∞" if k else f"{int(n):,}↓"
 
 
 def counts(errors: list[str], pattern: str) -> tuple[int, int]:
@@ -155,12 +184,41 @@ def counts(errors: list[str], pattern: str) -> tuple[int, int]:
     return count(errors[0]), count(errors[2])
 
 
-def spaced(text: str) -> str:
-    """Separate the leading marks of `text` from the rest by a no-break space."""
-    rest = text.lstrip("∅❗⚡")
-    if rest == text:
-        return text
-    return text.removesuffix(rest) + "\N{NO-BREAK SPACE}" + rest
+def styled(text: str) -> Markup:
+    """Escape and break `text`, set exponents, symbols and units apart, pad zeros."""
+    html = str(escape(text)).replace("\n", "<br>")
+    html = re.sub(r"(\d)e([-+]?)(\d+)", exponent, html)
+    html = re.sub("([∞↓×])", r'<span class="sym">\1</span>', html)
+    # Align an exact zero with the leading digit of e-notation values.
+    html = re.sub(
+        "^0$", '0<span class="pad">.0<span class="exp">e−16</span></span>', html
+    )
+    return Markup(
+        re.sub(rf" ({'|'.join(UNITS)})$", r'&nbsp;<span class="unit">\1</span>', html)
+    )
+
+
+def exponent(match: re.Match[str]) -> str:
+    digit, sign, power = match.groups()
+    return f'{digit}<span class="exp">e{sign.replace("-", "−")}{power}</span>'
+
+
+def fixed(value: float) -> str:
+    """Format `value` with three significant digits, trailing zeros included."""
+    return f"{value:#.3g}".removesuffix(".")
+
+
+def scientific(value: float) -> str:
+    """Format a nonzero `value` in e notation with two significant digits."""
+    return f"{value:.1e}" if value else "0"
+
+
+def duration(ns: float) -> str:
+    """Format a time in nanoseconds with three significant digits, below 100 units."""
+    value, unit = float(f"{ns:.3g}"), 0
+    while value >= 100 and unit + 1 < len(UNITS):
+        value, unit = value / 1000, unit + 1
+    return f"{fixed(value)} {UNITS[unit]}"
 
 
 def error_value(cell: str) -> float | None:
@@ -225,7 +283,7 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             misses = counts(errors, r"↓(\d+)")
             infinite = counts(errors, r"∞\s\((\d+)\)")
             result[name].append(
-                Row(label, unescape(domain), cells, values, misses, infinite)
+                Row(label, unescape(domain), cells, values, misses, infinite, ref)
             )
     return result
 
@@ -267,7 +325,9 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
             if time == "—":
                 ref = "—"
             cells = [inputs, rust, ref, time, ratio or "—", radius or "—"]
-            result[name].append(Row(name + suffix + spec, domain, cells, [value]))
+            ns = None if rust == "—" else float(rust.strip("*").replace(",", ""))
+            label = name + suffix + spec
+            result[name].append(Row(label, domain, cells, [value, ns], ref=ref))
             if src.line.startswith("#"):
                 break
     return result
@@ -280,28 +340,64 @@ def aggregate(rows: list[Row], index: int) -> float | None:
     return 0 if 0 in values else statistics.geometric_mean(values)
 
 
-def metrics(errors: list[Row], times: list[Row]) -> Iterator[tuple[str, str]]:
-    for side in range(2):
-        value = aggregate(errors, side)
-        if value is None:
-            yield "", ""
-        else:
-            mark = "❗" if value >= BAD else ""
-            yield str(value), spaced(f"{mark}{value:.2g}")
+def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
+    """The summary cells of a function by column."""
+    # Bold compares the sides on the domains both cover.
+    shared = [r for r in errors if None not in r.values[:2]]
+    paired = [aggregate(shared, side) for side in range(2)]
 
-        k = sum(r.infinite[side] for r in errors)
-        n = sum(r.misses[side] for r in errors)
-        infinite = f"❗∞ ({k})" if k else ""
-        misses = f"↓{n}" if n else ""
+    def gmean(side: int) -> Cell:
+        if (value := aggregate(errors, side)) is None:
+            return MISSING
+        # Bold the smaller, unless both are equal at the displayed precision.
+        ours, theirs = paired[side], paired[1 - side]
+        better = (
+            ours is not None
+            and theirs is not None
+            and scientific(ours) != scientific(theirs)
+            and ours < theirs
+        )
+        return Cell(
+            str(value), scientific(value), better, "bad" if value >= BAD else ""
+        )
+
+    def tally(rows: list[Row], side: int) -> tuple[int, int]:
+        return sum(r.infinite[side] for r in rows), sum(r.misses[side] for r in rows)
+
+    counts = [tally(errors, side) for side in range(2)]
+    referenced = [r for r in errors if r.ref != "—"]
+    covered = [tally(referenced, side) for side in range(2)]
+
+    def failures(side: int) -> Cell:
+        if not errors:
+            return MISSING
+        k, n = counts[side]
+        infinite = f"{k:,}∞" if k else ""
+        misses = f"{n:,}↓" if n else ""
+        # Keep ↓ on the second line wherever a side shows ∞.
+        text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
         # Sort by k, then n: n / (n + 1) < 1 increases with n.
-        yield str(k + n / (n + 1)), spaced(f"{infinite} {misses}".strip())
+        return Cell(str(k + n / (n + 1)), text, covered[side] < covered[1 - side])
 
-    ratio = aggregate(times, 0)
-    if ratio is None:
-        yield "", ""
-    else:
-        mark = "❗" if ratio >= SLOW else "⚡" if ratio <= FAST else ""
-        yield str(ratio), spaced(f"{mark}{ratio:.3g}x")
+    ns, ratio = aggregate(times, 1), aggregate(times, 0)
+    shown = None if ratio is None else fixed(ratio)
+    # Bold the faster time, like the bold ns in the performance report.
+    faster = shown is not None and float(shown) < 1
+    time = MISSING if ns is None else Cell(str(ns), duration(ns), faster)
+    rust = {"Rust gmean": gmean(0), "Rust time": time, "Rust failures": failures(0)}
+    if all(r.ref == "—" for r in errors + times):
+        return rust | dict.fromkeys(
+            ["Ref gmean", "Ref failures", "Time ratio"], MISSING
+        )
+    speed = MISSING
+    if ratio is not None:
+        mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
+        speed = Cell(str(ratio), f"{shown}×", mark=mark)
+    return rust | {
+        "Ref gmean": gmean(1),
+        "Ref failures": failures(1),
+        "Time ratio": speed,
+    }
 
 
 def versions(src: Source, *names: str) -> tuple[str, str, str]:
@@ -327,6 +423,32 @@ def link_zeros(data: dict[str, list[Row]]) -> None:
                 data.setdefault(wrapper, []).append(row)
 
 
+def cpp_names(path: Path) -> dict[str, str]:
+    """Map each function of the xsf harness to the xsf function its entry calls."""
+    text = path.read_text()
+    result: dict[str, str] = {}
+    for name, rest in re.findall(r'(?m)^\s*[A-Z]+\d?\("(\w+)[^"]*"(.*)', text):
+        # Helpers that wrap an xsf function of the same name have no call in the entry.
+        call = re.search(r"xsf::[\w:]+", rest) or re.search(rf"xsf::{name}\b", text)
+        if call:
+            result.setdefault(name, call[0])
+    return result
+
+
+def references(
+    links: list[tuple[str, str]], rows: list[Row], cpp: dict[str, str]
+) -> list[tuple[str, str]]:
+    """The SciPy links, else the (unlinked) names of what `rows` were compared with."""
+    if links:
+        return links
+    names = {
+        cpp.get(re.sub(r"\W.*", "", r.label), r.ref) if r.ref == "xsf" else r.ref
+        for r in rows
+        if r.ref != "—"
+    }
+    return [("", name) for name in sorted(names)]
+
+
 def build(output: Path) -> None:
     public = rustdoc(INDEX)
     scipy = functions(TABLE)
@@ -345,11 +467,12 @@ def build(output: Path) -> None:
         missing = sorted(data.keys() - public.keys())
         print(f"{src.path}: {len(matched)} functions, unmatched {missing}")
     doc = os.path.relpath(INDEX.parent, output.parent)
+    cpp = cpp_names(HARNESS)
     repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
     page = TEMPLATE.render(
         docs=doc,
         katex=Path("katex.html").read_text(),
-        reports=repo + "/blob/HEAD/docs",
+        repo=repo,
         versions={
             "Accuracy": versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
             "Timing": versions(perf, "SciPy", "NumPy"),
@@ -358,10 +481,13 @@ def build(output: Path) -> None:
         fast=FAST,
         slow=SLOW,
         public=sorted(public.items()),
-        scipy=scipy,
+        references={
+            name: references(scipy[name], errors[name], cpp) for name in public
+        },
         errors=errors,
         times=times,
         metrics=metrics,
+        styled=styled,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)

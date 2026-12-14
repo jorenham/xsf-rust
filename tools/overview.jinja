@@ -1,3 +1,15 @@
+{%
+  set notes = {
+    "bad": "Error ≥ %s or time ratio ≥ %s×" % (bad, slow),
+    "fast": "Time ratio ≤ %s×" % fast,
+  }
+%}
+{% macro marked(mark) %}{% if mark %} class="{{ mark }}" title="{{ notes[mark] }}"{% endif %}{%
+  endmacro
+%}
+{% macro bolded(text, bold) %}{% if bold %}<b>{{ styled(text) }}</b>{% else %}{{ styled(text) }}{%
+    endif
+  %}{% endmacro %}
 {% macro details(title, headers, rows) %}
   {% if rows %}
     <table>
@@ -10,8 +22,8 @@
           <tr>
             <td>{{ row.label }}</td>
             <td>{{ row.domain.split("<br>")|join("<br>"|safe) }}</td>
-            {% for text, bold in row.formatted() -%}
-              <td>{% if bold %}<b>{{ text }}</b>{% else %}{{ text }}{% endif %}</td>
+            {% for text, bold, mark in row.formatted() -%}
+              <td {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
             {%- endfor %}
           </tr>
         {% endfor %}
@@ -21,7 +33,21 @@
 {% endmacro %}
 {% set accuracy = "Output|Domain|N|Rust peak|Rust gmean|Reference|Ref peak|Ref gmean|Same" %}
 {% set timing = "Spec|Domain|Inputs|Rust (ns)|Reference|Ref (ns)|Ratio|±" %}
-{% set labels = ["Rust gmean", "Rust failures", "Ref gmean", "Ref failures", "Time ratio"] %}
+{% set gmean = "Geometric mean of the domain gmeans in the accuracy report" %}
+{%
+  set failures = "Inputs with an infinite error (∞) or a severe subnormal miss (↓), over all domains"
+%}
+{%
+  set columns = [
+    ("Gmean", gmean),
+    ("Time", "Geometric mean of the time per call across domains"),
+    ("Failures", failures),
+    ("Name", "The SciPy function, else what these columns compare with"),
+    ("Gmean", gmean),
+    ("Failures", failures),
+    ("Time ratio", "Geometric mean of the time ratio across domains"),
+  ]
+%}
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -38,6 +64,8 @@
       --line: light-dark(#e3e7eb, #262c36);
       --soft: light-dark(#f6f8fa, #161b22);
       --accent: light-dark(#0969da, #58a6ff);
+      --bad: light-dark(#cf222e, #ff7b72);
+      --fast: light-dark(#1a7f37, #3fb950);
     }
     body {
       max-width: 90rem;
@@ -64,6 +92,9 @@
     nav strong {
       margin-right: auto;
     }
+    nav strong > a {
+      color: inherit;
+    }
     h1 {
       margin: 1.5rem 0 0.5rem;
       font-size: 1.75rem;
@@ -72,6 +103,60 @@
     p {
       max-width: 75ch;
       color: var(--muted);
+    }
+    .bad {
+      color: var(--bad);
+    }
+    .fast {
+      color: var(--fast);
+    }
+    .none {
+      color: var(--muted);
+    }
+    .exp, .unit, .sym {
+      opacity: 0.65;
+    }
+    .exp, .unit {
+      font-size: 0.85em;
+    }
+    .pad {
+      visibility: hidden;
+    }
+    .unit {
+      display: inline-block;
+      width: 1.5em;
+      text-align: left;
+    }
+    .legend h2 {
+      margin: 1.75rem 0 1rem;
+      font-size: 1.1rem;
+    }
+    dl {
+      display: grid;
+      grid-template-rows: auto auto;
+      grid-auto-flow: column;
+      justify-content: start;
+      gap: 0.25rem 2rem;
+      margin: 0;
+      color: var(--muted);
+    }
+    @media (max-width: 48rem) {
+      dl {
+        grid-template-rows: none;
+        grid-template-columns: max-content 1fr;
+        grid-auto-flow: row;
+      }
+      dt {
+        text-align: right;
+      }
+    }
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--line);
+    }
+    dd {
+      margin: 0;
     }
     small {
       display: block;
@@ -86,8 +171,14 @@
       color: inherit;
       font: inherit;
     }
+    .filter {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 2.5rem 0 1rem;
+    }
     output {
-      margin-left: 0.75rem;
       color: var(--muted);
     }
     table {
@@ -115,6 +206,28 @@
     td:nth-child(n+3), th:nth-child(n+3) {
       text-align: right;
       white-space: nowrap;
+    }
+    #overview > thead th, #overview > tbody > tr > td {
+      text-align: right;
+      white-space: nowrap;
+    }
+    #overview .text, #overview .domains {
+      text-align: left;
+      white-space: normal;
+    }
+    #overview th[title] > button {
+      text-decoration: underline dotted var(--muted);
+      text-underline-offset: 0.25em;
+    }
+    #overview th[colspan] {
+      border-bottom: 1px solid var(--line);
+      text-align: center;
+    }
+    #overview th[colspan] + th[colspan],
+    #overview > thead > tr + tr > th:is(:nth-last-child(4), :last-child),
+    #overview td[data-label="Reference"],
+    #overview > tbody > tr:first-child > td:last-child {
+      border-left: 1px solid var(--line);
     }
     td:first-child > a {
       font: 600 0.9rem ui-monospace, monospace;
@@ -164,10 +277,10 @@
     [aria-expanded="true"]::after {
       content: "▾";
     }
-    td[colspan] {
+    .domains {
       padding: 0 0.75rem 1rem 2.25rem;
     }
-    td[colspan] table {
+    .domains table {
       display: block;
       overflow-x: auto;
       margin-top: 0.75rem;
@@ -178,124 +291,126 @@
       font-weight: 600;
       text-align: left;
     }
-    td[colspan] td, td[colspan] th {
+    .domains td, .domains th {
       padding: 0.25rem 0.75rem;
       border-bottom: 1px solid var(--line);
     }
     @media (max-width: 64rem) {
-      #overview, #overview > *, #overview > tbody > tr, #overview > tbody > tr > td {
-        display: block;
+      .scroll {
+        overflow-x: auto;
       }
       #overview > thead {
         position: static;
-      }
-      #overview > thead > tr, #overview > tbody > tr:first-child {
-        display: flex;
-        flex-wrap: wrap;
-      }
-      #overview > tbody > tr > td, #overview > thead > tr > th {
-        flex: auto;
-        text-align: left;
-      }
-      #overview > tbody > tr > td:nth-child(-n+2) {
-        width: 100%;
-      }
-      #overview > tbody > tr > td:empty, #overview [hidden] {
-        display: none;
-      }
-      td[data-label]::before {
-        content: attr(data-label);
-        display: block;
-        font-size: 0.8rem;
       }
     }
     </style>
   </head>
   <body>
     <nav>
-      <strong>xsf-rust</strong>
+      <strong><a href="{{ repo }}">xsf-rust</a></strong>
       <a href="{{ docs }}/index.html">Crate docs</a>
-      <a href="{{ reports }}/functions.md">Functions</a>
-      <a href="{{ reports }}/accuracy.md">Accuracy</a>
-      <a href="{{ reports }}/performance.md">Performance</a>
+      {% for report in ["Functions", "Accuracy", "Performance"] %}
+        <a href="{{ repo }}/blob/HEAD/docs/{{ report|lower }}.md">{{ report }}</a>
+      {% endfor %}
     </nav>
     <h1>Function overview</h1>
-    <p>
-      Errors follow the <a href="{{ reports }}/accuracy.md">accuracy report</a>. Gmean combines
-      domain geometric means with equal weight. The failures columns show totals across domains for
-      infinite errors ∞ (k) and severe subnormal misses ↓n. Zero counts are omitted. Same is the
-      share of bit-identical results.
-    </p>
-    <p>
-      Time ratio is the geometric mean of xsf-rust time divided by reference time. The reference is
-      xsf, SciPy or NumPy. ∅ excludes a domain’s ratio from the mean when its reference peak is
-      missing or ≥ {{ bad }}. Blank means and ratios indicate missing data.
-    </p>
-    <p>
-      ❗ Error ≥ {{ bad }} or time ≥ {{ slow }}x · ⚡ Time ≤ {{ fast }}x
-    </p>
-    {% for title, (url, commit, tools) in versions.items() %}
-      <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
-    {% endfor %}
-    <p>
+    <section class="legend" aria-labelledby="legend">
+      <h2 id="legend">Legend</h2>
+      <dl>
+        <dt><b>Bold</b></dt>
+        <dd>Better on the domains both cover</dd>
+        <dt class="bad">{{ bad }}</dt>
+        <dd>Error ≥ {{ bad }}</dd>
+        <dt class="bad">{{ slow }}×</dt>
+        <dd>Time ratio ≥ {{ slow }}×</dd>
+        <dt class="fast">{{ fast }}×</dt>
+        <dd>Time ratio ≤ {{ fast }}×</dd>
+        <dt>∅</dt>
+        <dd>Excluded from the mean: unreliable reference</dd>
+      </dl>
+    </section>
+    <p class="filter">
       <input
         type="search"
         aria-label="Filter"
-        placeholder="Filter by function, summary or SciPy name"
+        placeholder="Filter by function, summary or reference"
       >
       <output aria-live="polite">{{ public|length }} functions</output>
     </p>
-    <table id="overview" aria-label="Functions">
-      <thead>
-        <tr>
-          <th aria-sort="ascending"><button>Function</button></th>
-          <th><button>SciPy</button></th>
-          {% for label in labels %}
-            <th><button>{{ label }}</button></th>
-          {% endfor %}
-        </tr>
-      </thead>
-      {% for name, summary in public %}
-        {% set acc, perf = errors[name], times[name] %}
-        <tbody id="{{ name }}">
+    <div class="scroll">
+      <table id="overview" aria-label="Functions">
+        <thead>
           <tr>
-            <td data-sort="{{ name }}">
-              {% if acc or perf %}
-                <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
-              {% endif %}
-              <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
-              <small>{{ summary }}</small>
-            </td>
-            <td>
-              {% for url, label in scipy[name] %}
-                <a href="{{ url }}">{{ label }}</a>{% if not loop.last %},{% endif %}
-              {% endfor %}
-            </td>
-            {% for value, text in metrics(acc, perf) %}
-              <td data-sort="{{ value }}" data-label="{{ labels[loop.index0] }}">{{ text }}</td>
+            <th colspan="4">xsf-rust</th>
+            <th colspan="3">Reference</th>
+            <th colspan="1">Rust / ref</th>
+          </tr>
+          <tr>
+            <th class="text" aria-sort="ascending" title="Click ▸ for the domains">
+              <button>Function</button>
+            </th>
+            {% for label, tip in columns %}
+              <th {% if label == "Name" %}class="text"{% endif %} title="{{ tip }}">
+                <button>{{ label }}</button>
+              </th>
             {% endfor %}
           </tr>
-          {% if acc or perf %}
-            <tr hidden>
-              <td colspan="7">
-                {{ details("Accuracy", accuracy, acc) }}
-                {{ details("Time per call", timing, perf) }}
+        </thead>
+        {% for name, summary in public %}
+          {% set acc, perf = errors[name], times[name] %}
+          <tbody id="{{ name }}">
+            <tr>
+              <td class="text" data-sort="{{ name }}">
+                {% if acc or perf %}
+                  <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
+                {% endif %}
+                <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
+                <small>{{ summary }}</small>
               </td>
+              {% for column, (key, text, bold, mark) in metrics(acc, perf).items() %}
+                {% if column == "Ref gmean" %}
+                  <td class="text" data-label="Reference">
+                    {% for url, label in references[name] %}
+                      {% if url %}
+                        <a href="{{ url }}">{{ label }}</a>
+                      {%- else %}
+                        <span class="none">{{ label }}</span>
+                      {%- endif %}
+                      {%- if not loop.last %},{% endif %}
+                    {% endfor %}
+                  </td>
+                {% endif %}
+                <td data-sort="{{ key }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
+              {% endfor %}
             </tr>
-          {% endif %}
-        </tbody>
+            {% if acc or perf %}
+              <tr hidden>
+                <td class="domains" colspan="{{ columns|length + 1 }}">
+                  {{ details("Accuracy", accuracy, acc) }}
+                  {{ details("Time per call", timing, perf) }}
+                </td>
+              </tr>
+            {% endif %}
+          </tbody>
+        {% endfor %}
+      </table>
+    </div>
+    <footer>
+      {% for title, (url, commit, tools) in versions.items() %}
+        <small>{{ title }} · xsf <a href="{{ url }}">{{ commit }}</a> · {{ tools }}</small>
       {% endfor %}
-    </table>
+    </footer>
     <script>
     const table = document.querySelector("#overview")
     const rows = Array.from(table.tBodies)
-    const heads = Array.from(table.tHead.rows[0].cells)
+    const heads = Array.from(table.tHead.querySelectorAll("th:not([colspan])"))
     const filter = document.querySelector("input")
     const count = document.querySelector("output")
     const text = new Map()
     for (const body of rows) {
       const cells = body.rows[0].cells
-      const fields = cells[0].textContent + " " + cells[1].textContent
+      const fields = cells[0].textContent + " "
+        + body.querySelector("[data-label=Reference]").textContent
       text.set(body, fields.replace(/\s+/g, " ").toLowerCase())
       const toggle = cells[0].querySelector("button")
       if (toggle) {
@@ -346,7 +461,7 @@
         rows.sort((a, b) => {
           const x = key(a), y = key(b)
           if (!x || !y) return Number(!x) - Number(!y)
-          const diff = i < 2 ? x.localeCompare(y) : Number(x) - Number(y)
+          const diff = isNaN(x) || isNaN(y) ? x.localeCompare(y) : x - y
           return desc ? -diff : diff
         })
         table.append(...rows)
