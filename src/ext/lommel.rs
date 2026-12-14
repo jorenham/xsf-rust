@@ -1,5 +1,5 @@
 use super::pfq::{is_pole, scaled_gamma_ratio_dd};
-use crate::utils::neg_if_odd;
+use crate::utils::{I32_MAX, neg_if_odd};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::sinpi_sub;
 use crate::{gamma, hyp1f2, hyppfq};
@@ -283,7 +283,7 @@ fn lommel(n: i32, w: f64, z: f64, v: bool) -> Option<f64> {
         return Some(f64::NAN);
     }
     // Both k and k - n must fit in the signed order index.
-    if top + x > f64::from(i32::MAX) {
+    if top + x > I32_MAX {
         return None;
     }
     let b = z * (z / w);

@@ -9,11 +9,11 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
+use crate::utils::{I32_MAX, MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
 use crate::xsf::cephes::incbi::incbi;
 
-const MAX_SHAPE: f64 = i32::MAX as f64 + 1.0;
+const MAX_SHAPE: f64 = I32_MAX + 1.0;
 const ONE_TAIL: f64 = f64::EPSILON / 4.0;
 
 // For lambda = a - (a + b)x > 0, I_x(a, b) <= exp(-lambda^2 (a + b) / (2 (a - c) (b + c)))
