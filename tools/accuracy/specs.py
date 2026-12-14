@@ -4466,7 +4466,7 @@ c_riemann_zeta = _c(mp.zeta)
 
 def c_zeta(re, im, q):
     if im != 0 and q != 1:
-        raise ValueError("nonreal z requires q = 1")
+        return _acb(lambda z, a: z.zeta(a), mp.mpc(re, im), q)
     return c_riemann_zeta(re, im) if q == 1 else r_hurwitz_zeta(re, q)
 
 
@@ -9884,6 +9884,8 @@ add(
         pretty=f"{nobreak('Re z', IN, U(1.5, 10).pretty())}, Im z = 0, "
         f"{nobreak('q', IN, U(1.5, 5).pretty())}",
     ),
+    D(U(-3, 3), U(-10, 10), U(0, 10), n=2000),
+    D(U(0.5, 0.5), LU(1, 1e4, 0), U(0, 1), n=2000),
     cpp=False,
     complex=True,
 )
