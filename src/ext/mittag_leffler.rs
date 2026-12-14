@@ -113,8 +113,8 @@ const RISING_STEP_ERROR: f64 = 3.0;
 fn cos_sqrt(z: C64) -> Option<C64> {
     let w = (-z).sqrt();
     let v = w.cos();
-    // Rounding w moves each component by up to eps |w| (1 + |cos w|^2)^(1/2)
-    // + eps^2 |z| |cos w| / 2. cos w rounds twice per component.
+    // Rounding w moves each component by eps |w| (1 + |cos w|^2)^(1/2) plus a second-order term,
+    // and cos w rounds twice per component.
     let shift = f64::EPSILON * w.norm();
     let moved = shift * v.norm().hypot(1.0) + v.norm() * shift * shift / 2.0;
     let error = c64(moved, if z.is_real() { 0.0 } else { moved });
@@ -193,7 +193,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 abs_mul(abs(term), z) / f64::MAX
             };
             let divisor = q.min(f64::MAX);
-            (next, carry(error, (z / divisor, r / divisor), rounding))
+            (next, mul_error(error, (z / divisor, r / divisor), rounding))
         } else {
             power = mul_dd(power, unit);
             bounded(power_term(power, coefficient(x.hi, x.lo)?, exponent), k - 1.0)
@@ -414,8 +414,8 @@ fn residue(a: f64, b: f64, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
     let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
     let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
     let term = head * tail / a;
-    // Exponent error: eps^2 (|c| + 2ρ)(|ln s| + 2) from double-double, 2 eps ρ |Δ| from ds and ρ
-    // |Δ|^2 omitted from it, for the residual Δ.
+    // For the residual Δ, the exponent errs by eps^2 (|c| + 2ρ)(|ln s| + 2) from double-double, by
+    // 2 eps ρ |Δ| from ds, and by the ρ |Δ|^2 that ds omits.
     let size = residual.norm();
     let shift = f64::EPSILON * (c.hi.abs() + 2.0 * rho) * (log.0.hi.abs() + log.1.hi.abs() + 2.0)
         + rho * size * (size / f64::EPSILON + 2.0);
@@ -431,8 +431,8 @@ fn ln_dd_c64(v: C64) -> (Dd, Dd) {
     (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
 }
 
-/// The double-double product (hi + lo) w, exact for hi + lo = 1. Each component errs by less than 3
-/// eps^2 |hi| |w|.
+/// The double-double product (hi + lo) w, exact for hi + lo = 1, errs by less than 3 eps^2 |hi| |w|
+/// per component.
 fn mul_dd((hi, lo): (C64, C64), w: C64) -> (C64, C64) {
     let dot = |a: f64, b: f64, c: f64, d: f64, lo: f64| {
         let (p, e) = two_prod_split(a, b);
@@ -461,7 +461,7 @@ fn mul_rounding(v: C64, w: C64, p: C64) -> C64 {
 }
 
 /// Componentwise and modulus error bounds after a product with w, plus `rounding`.
-fn carry((parts, modulus): (C64, f64), (w, w_norm): (C64, f64), rounding: C64) -> (C64, f64) {
+fn mul_error((parts, modulus): (C64, f64), (w, w_norm): (C64, f64), rounding: C64) -> (C64, f64) {
     let modulus = modulus * w_norm + rounding.l1_norm();
     let parts = abs_mul(parts, w) + rounding;
     let parts = c64(parts.re.min(modulus), parts.im.min(modulus));
