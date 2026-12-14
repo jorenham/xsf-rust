@@ -1,6 +1,7 @@
 //! Code that is not translated from SciPy or xsf: functions that SciPy doesn't have, and
 //! algorithms that the translations use.
 
+mod anger_weber;
 mod ansari;
 mod appell;
 mod assoc_jacobi;
@@ -32,6 +33,7 @@ mod sequences;
 mod stirling;
 pub(crate) mod tridiag;
 
+pub use anger_weber::{anger_j, weber_e};
 pub use ansari::{ansari, ansaric};
 pub use appell::appell_f1;
 pub use assoc_jacobi::eval_assoc_jacobi;

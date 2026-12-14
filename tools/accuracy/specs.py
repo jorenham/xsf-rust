@@ -849,6 +849,24 @@ def r_struve_l(v, x):
         return mp.struvel(v, x)
 
 
+def r_anger_j(v, x):
+    with wdps(xd(v, x) + 20):
+        if x == 0:
+            f = mp.mpf(1) if v == 0 else mp.sinpi(v) / (mp.pi * v)
+        else:
+            f = mp.angerj(v, x)
+        return _osc(f, v, x)
+
+
+def r_weber_e(v, x):
+    with wdps(xd(v, x) + 20):
+        if x == 0:
+            f = mp.mpf(0) if v == 0 else (1 - mp.cospi(v)) / (mp.pi * v)
+        else:
+            f = mp.webere(v, x)
+        return _osc(f, v, x)
+
+
 def r_hurwitz_zeta(x, q):
     # direct Euler-Maclaurin; mpmath's zeta(s, a) is inaccurate for large a at dps < ~80
     with wdps(xd(x, q) + 30):
@@ -6095,6 +6113,19 @@ add("struve_l", "v x", r_struve_l, V_NEAR_HALF_INT, timeout=60)
 add("itstruve0", "x", r_itstruve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("it2struve0", "x", r_it2struve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("itmodstruve0", "x", r_itmodstruve0, D(U(0, 30)), D(LU(1e-300, 700)))
+for name, ref in [("anger_j", r_anger_j), ("weber_e", r_weber_e)]:
+    add(
+        name,
+        "v x",
+        ref,
+        D(U(-10, 10), U(-10, 10), n=2000),
+        D(U(-10, 10), LU(10, 1e3), n=2000),
+        D(U(-50, 50), U(0, 50), n=2000),
+        D(U(-500, 500), U(0, 500), n=2000),
+        cpp=False,
+        note="osc",
+        timeout=60,
+    )
 
 section("Continuous distributions")
 
