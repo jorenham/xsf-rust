@@ -112,8 +112,8 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> Option<f64> {
                     sum().or_else(|| candidate().map(|(y, _)| y))
                 } else {
                     match candidate() {
-                        // Near a Gamma pole, cancellation can amplify Bessel errors on
-                        // either side of the turning point.
+                        // Near a Gamma pole, cancellation can amplify Bessel errors on either side
+                        // of the turning point.
                         Some((y, amplitude)) if y.abs() < amplitude / 4.0 => sum().or(Some(y)),
                         Some((y, _)) => Some(y),
                         None => sum(),
@@ -202,8 +202,8 @@ fn series(mu: f64, x: f64, a: Dd, b: Dd, peel: Option<f64>) -> f64 {
     x.powf(mu + 1.0) / (4.0 * a.hi * b.hi) * y
 }
 
-/// DLMF 11.9.9. After 2k + 1 > μ + ν the remainder is bounded by the first
-/// omitted term on the positive axis. Stop at the least term if this is insufficient.
+/// DLMF 11.9.9. After 2k + 1 > μ + ν the remainder is bounded by the first omitted term on the
+/// positive axis. Stop at the least term if this is insufficient.
 fn lommel_asymptotic(mu: f64, nu: f64, x: f64) -> Option<f64> {
     if x <= mu.abs() + nu {
         return None;
