@@ -349,6 +349,27 @@ fn test_mathieu_mod2_small_q() {
 }
 
 #[test]
+fn test_mathieu_mod1_below_turning_point() {
+    // jorenham/xsf-rust#4072. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        5e-13,
+        &[
+            ((147, 725.0, 0.2), (1.173_290_532_758_711_8e-78, 1.661_676_797_575_439_8e-76)),
+            ((149, 20.0, 2.8), (4.345_846_588_160_29e-32, 5.638_511_784_681_866e-30)),
+            ((147, 571.8, -0.44), (2.573_124_635_430_812_4e-71, -3.639_750_878_547_274e-69)),
+            // The Bessel orders that `jynb` zeroes can exceed the rounding error here.
+            ((40, 1.01e-7, 1.0), (3.201_561_546_907_73e-183, 1.280_624_618_466_102_4e-181)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        5e-13,
+        &[((148, 524.3, 0.2594), (3.493_110_020_933_233_6e-86, 5.028_290_167_893_394e-84))],
+    );
+}
+
+#[test]
 fn test_mathieu_mod2_below_turning_point() {
     // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     xsref::assert_cases(
