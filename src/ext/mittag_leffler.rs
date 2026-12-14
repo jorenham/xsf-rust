@@ -71,8 +71,8 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             checked(p * e, p.conj() * e)? * h * h
         },
         _ if r <= 1.0 => series(a, b, z, r)?,
-        // Log convexity bounds every ratio by r / Gamma(1 + a) <= sqrt(eps/2).
-        // Only the linear correction can matter at binary64 precision.
+        // Log convexity bounds every ratio by r / Gamma(1 + a) <= sqrt(eps/2). Only the linear
+        // correction can matter at binary64 precision.
         _ if a > MAXGAM - 1.0 => {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
                 .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
@@ -91,8 +91,8 @@ fn checked(value: C64, scale: C64) -> Option<C64> {
         .then_some(value)
 }
 
-/// v / Gamma(x). Above MAXGAM, shift down enough factors of at least two to
-/// bring every nonzero subnormal coefficient into the normal range before division.
+/// v / Gamma(x). Above MAXGAM, shift down enough factors of at least two to bring every nonzero
+/// subnormal coefficient into the normal range before division.
 fn mul_rgamma(v: C64, x: f64) -> C64 {
     if x > MAXGAM {
         let n = f64::from(f64::MANTISSA_DIGITS);
@@ -102,8 +102,7 @@ fn mul_rgamma(v: C64, x: f64) -> C64 {
     }
 }
 
-/// Sum in the unit disk. At x >= 2 the ratios decrease by log convexity:
-/// Gamma(x + a) / Gamma(x) >= (Gamma(x) / Gamma(x - 1))^a = (x - 1)^a.
+/// Sum in the unit disk. For x >= 2, Gamma(x + a) / Gamma(x) >= (x - 1)^a by log convexity.
 fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit the first-order rounding budget k eps of the recurrence.
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
@@ -146,9 +145,9 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     None
 }
 
-/// Garrappa (2015), section 3, in sqrt(s) coordinates. Match the strip errors
-/// exp(x^2 - 2π |x - c| / h) at x = l, r to the tail exp(c^2 - (Nh)^2).
-/// Limit exp(c^2) to 8 and reserve a second precision for algebraic factors.
+/// Garrappa (2015), section 3, in sqrt(s) coordinates. Match the error of each strip edge x = l, r,
+/// exp(x^2 - 2π |x - c| / h), to the tail exp(c^2 - (Nh)^2). Limit exp(c^2) to 8 and reserve a
+/// second precision for algebraic factors.
 fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     // Remove the vanishing leading inverse power via E(a, 0, z) = z E(a, a, z).
     let shift = b == a && radius > 1.0;
@@ -212,8 +211,8 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         let s = c64(cospi(t), sinpi(t)) * rho;
         let term = (s + c64(rho.ln(), PI * t) * (1.0 - b)).exp() / a;
         sum += term;
-        // The exponent changes by (s + 1 - b) d(log s). Include both the input's
-        // relative error divided by a and rounding of the pole angle πt.
+        // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
+        // divided by a and rounding of the pole angle πt.
         let sensitivity = 1.0 / a + PI * t.abs();
         let weight = term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity);
         scale += c64(weight, weight);
