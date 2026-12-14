@@ -75,7 +75,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         _ if !r.is_finite() => return None,
         _ if r == 0.0 => mul_rgamma(C64::ONE, b),
         (1.0, _) if is_nonpos_int(b) => {
-            // Apply the phase first, so that small components do not underflow.
+            // Apply the phase before both half-exponentials to limit underflow.
             let (e, h) = (C64::cis(z.im), (0.5 * z.re).exp());
             let p = cpow_integral(z, Dd::new(1.0) - b);
             // z^n, n = |1 - b|, errs by n eps in modulus (eps on the axes) and n eps tan θ in
@@ -121,14 +121,14 @@ fn cos_sqrt(z: C64) -> Option<C64> {
     checked(v, error + abs(v) * (2.0 * f64::EPSILON))
 }
 
-/// The value if its componentwise error is within the budget.
+/// The value if its componentwise relative error estimates are within TOL.
 fn checked(value: C64, error: C64) -> Option<C64> {
     let reliable = |x: f64, err: f64| err.abs() <= TOL * x.abs();
     (error.is_finite() && reliable(value.re, error.re) && reliable(value.im, error.im))
         .then_some(value)
 }
 
-/// v / Gamma(x), via `rgamma_split` to avoid subnormal coefficients above MAXGAM.
+/// v / Gamma(x), with a subnormal 1 / Gamma(x) split into a normal c / q.
 fn mul_rgamma(v: C64, x: f64) -> C64 {
     let (c, q, _) = rgamma_split(x);
     v * c / q
@@ -161,7 +161,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let unit = z.ldexp(-e);
     let mut power = (C64::ONE, C64::ZERO);
     // Componentwise and modulus error bounds of a term t. z^k adds 3 (k - 1) eps^2 |t|, and the
-    // compensated sum TOL^2 |t| (Ogita, Rump and Oishi 2005, Prop. 4.5).
+    // compensated sum gamma_n^2 |t| < TOL^2 |t| (Ogita, Rump and Oishi 2005, Prop. 4.5).
     let bounded = |(term, relative, underflow): (C64, f64, C64), steps: f64| {
         let drift = 3.0 * steps * f64::EPSILON.powi(2) * term.l1_norm();
         let parts = abs(term) * (relative + TOL * TOL)
@@ -214,13 +214,15 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             continue;
         };
         let tail = bound * ratio / (1.0 - ratio);
-        // |Im z^j| <= j |Im z| r^(j-1).
+        // |Im z^j| <= j |Im z| r^(j-1), and the sum over j > k of j ratio^(j-k) is
+        // (k + 1 / (1 - ratio)) ratio / (1 - ratio).
         let im_tail = tail * (z.im.abs() / r * (k + 1.0 / (1.0 - ratio))).min(1.0);
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
         if ratio < 1.0 && (converged || last) {
             // The sum rounds once more. Scaling by 1 / Gamma(b) = c / q adds its error, a product
-            // and DENORM_MIN / 2 for a subnormal c. A zero c is exact if the scaled sum underflows.
+            // and DENORM_MIN / 2 for a subnormal c. If c = 0, accept only a sum that rounds to zero
+            // when scaled by MIN_POSITIVE / q.
             let (c, _, q, scale) = first;
             let value = sum + sum_lo;
             let relative = f64::EPSILON
@@ -294,7 +296,8 @@ fn power_term(
     (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))
 }
 
-/// Garrappa (2015), section 3, in sqrt(s) coordinates: trapezoid sum plus residues right of it.
+/// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
+/// poles right of the contour.
 fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power.
     let shift = b == a && radius > 1.0;
@@ -350,8 +353,9 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The last index n, abscissa c and step h of the nodes w = c + i h k for an error exp(-loss)
-/// (Garrappa 2015, section 3), with exp(c^2) <= 8.
+/// The last index n, abscissa c and step h of the nodes w = c + i h k, with exp(c^2) <= 8, that set
+/// the edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2) to
+/// exp(-loss) (Garrappa 2015, section 3).
 fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
     let cap = (3.0 * LN_2).sqrt();
     let edges = || poles.iter().map(|p| p.0);
@@ -373,7 +377,7 @@ fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
 fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> (C64, C64) {
     // Pair conjugate nodes, factoring Im z out of F(z) - F(conj(z)).
     let (mut sum, mut scale) = (C64::ZERO, C64::ZERO);
-    // Near z = 1, use (s^a - 1) - (z - 1), at most tripling the error where s^a is not near 1.
+    // Near z = 1, use (s^a - 1) - (z - 1), which at most triples the error bound away from s^a = 1.
     let near_one = (z - 1.0).norm() <= 0.5;
     let shifted = if near_one { z - 1.0 } else { z };
     for k in 0..=n as i32 {
