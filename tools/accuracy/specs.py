@@ -2626,10 +2626,10 @@ def _mathieu_radial(odd, kind, m, q, z, derivative=False):
     as the series of Bessel function products DLMF 28.24.2-5, with s the index of the largest
     Fourier coefficient, so that the series doesn't cancel (unlike for s = 0, as in specfun).
     The scale, where the function oscillates (2 q cosh(2 z) > a), is the modulus of the first
-    and second kind. At z < 0, where the series of the second kind diverges, that kind is
-    reflected."""
-    if kind == 2 and z < 0:
-        return _mathieu_radial2_reflected(odd, m, q, -z, derivative)
+    and second kind. At z < 0, where the series of the second kind cancels beyond the working
+    precision, both kinds are reflected, so that they share the scale."""
+    if z < 0:
+        return _mathieu_radial_reflected(odd, kind, m, q, -z, derivative)
 
     def f():
         lam, coef, s = _mathieu_eig(odd, int(m), q)
@@ -2670,8 +2670,8 @@ def _mathieu_radial(odd, kind, m, q, z, derivative=False):
     return _mathieu_sum(f)
 
 
-def _mathieu_radial2_reflected(odd, m, q, z, derivative=False):
-    """Mc_m^(2)(-z, h) (or Ms_m^(2)(-z, h), if `odd`) or its derivative, for z > 0, as
+def _mathieu_radial_reflected(odd, kind, m, q, z, derivative):
+    """The first or second kind at -z for z > 0, or its derivative. The second kind at -z is
     alpha Mc_m^(1)(z, h) - Mc_m^(2)(z, h) (or alpha Ms_m^(1)(z, h) + Ms_m^(2)(z, h)), since the
     first kind is even (or odd) (DLMF 28.22.1-2) and the Wronskian of the two kinds is 2 / pi
     (DLMF 28.20.21), which at z = 0 gives alpha = pi Mc_m^(2)(0, h) Mc_m^(2)'(0, h)."""
@@ -2682,12 +2682,18 @@ def _mathieu_radial2_reflected(odd, m, q, z, derivative=False):
     def value(y):
         return y[0] if isinstance(y, tuple) else y
 
-    alpha = mp.pi * value(radial(2, 0, False)) * value(radial(2, 0, True))
-    y1, y2 = value(radial(1, z)), radial(2, z)
     # d/dz f(-z) = -f'(-z)
-    y = (-1 if derivative else 1) * (alpha * y1 - (-1 if odd else 1) * value(y2))
-    # the modulus of the first and second kind, where they oscillate
-    return (y, mp.hypot(y1, y)) if isinstance(y2, tuple) else y
+    sign = -1 if derivative else 1
+    parity = -1 if odd else 1
+    first = radial(1, z)
+    y1 = sign * parity * value(first)
+    if kind == 1 and not isinstance(first, tuple):
+        return y1
+    alpha = mp.pi * value(radial(2, 0, False)) * value(radial(2, 0, True))
+    y2 = sign * (alpha * value(first) - parity * value(radial(2, z)))
+    if isinstance(first, tuple):
+        return (y1 if kind == 1 else y2), mp.hypot(y1, y2)
+    return y2
 
 
 # mpmath and Arb don't have these. With kd = 1 for the prolate and -1 for the oblate ones, they are
