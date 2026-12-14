@@ -92,6 +92,7 @@ column shows what it uses instead.
 |                                                                                                                            | `hankel_1e_seq`                                     |                        |
 |                                                                                                                            | `hankel_2_seq`                                      |                        |
 |                                                                                                                            | `hankel_2e_seq`                                     |                        |
+|                                                                                                                            | `dedekind_eta`                                      |                        |
 |                                                                                                                            | `jacobi_theta`                                      |                        |
 |                                                                                                                            | `ln_sub_digamma`                                    |                        |
 | [`digammainv`](https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html)                          | `digammainv`                                        |                        |

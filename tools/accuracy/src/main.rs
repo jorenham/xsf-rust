@@ -1097,6 +1097,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("sici.1", &[x, y]) => xsf::sici(c(x, y)).1,
         ("shichi.0", &[x, y]) => xsf::shichi(c(x, y)).0,
         ("shichi.1", &[x, y]) => xsf::shichi(c(x, y)).1,
+        ("dedekind_eta", &[x, y]) => xsf::dedekind_eta(c(x, y)),
         ("jacobi_theta", &[j, x, y, qr, qi]) => theta!(j, c(x, y), c(qr, qi)),
         ("polylog", &[s, x, y]) => xsf::polylog(s, c(x, y)),
         ("spence", &[x, y]) => xsf::spence(c(x, y)),

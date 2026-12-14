@@ -32,6 +32,7 @@
 //! | ---------------- | ----------------------------------------------------- |
 //! | [`ellipj`]       | Jacobian elliptic functions                           |
 //! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                |
+//! | [`dedekind_eta`] | Dedekind eta function $\eta(\tau)$                    |
 //! | [`ellipcel`]     | Bulirsch's general complete elliptic integral         |
 //! | [`elliprc`]      | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
 //!

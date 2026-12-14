@@ -5635,6 +5635,17 @@ add(
     note="arb",
 )
 
+add(
+    "dedekind_eta#c",
+    "re im",
+    lambda re, im: _acb(flint.acb.modular_eta, mp.mpc(re, im)),
+    D(U(-0.5, 0.5), LU(1, 1e3), n=2000),
+    D(U(-1e6, 1e6), LU(1e-6, 1), n=2000),
+    cpp=False,
+    complex=True,
+    note="arb",
+)
+
 section("Ellipsoidal harmonics")
 H2, K2 = "h\u00b2", "k\u00b2"
 LAME_HK = LU(1e-2, 1e2)
