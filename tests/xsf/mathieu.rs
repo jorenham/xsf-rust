@@ -360,7 +360,7 @@ fn test_mathieu_mod2_below_turning_point() {
             // The first Fourier coefficient underflows.
             ((300, 1.0, 5.0), (-4.440_961_966_117_228e58, 1.157_112_371_185_024_5e61)),
             // The shifted sum cancels more here.
-            ((80, 906.1, 0.082_78), (-8.377_598_466_729_263e19, 5.695_925_435_385_402_5e21)),
+            ((80, 906.1, 0.082_78), (-8.377_598_466_729_263e19, 5.695_925_435_385_403e21)),
         ],
     );
     xsref::assert_cases(
