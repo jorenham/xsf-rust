@@ -1,4 +1,5 @@
 use core::f64::consts::{LN_2, PI, TAU};
+use core::iter::once;
 
 use num_complex::Complex;
 
@@ -173,45 +174,18 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     contour(a, b, z, r)
 }
 
-/// Garrappa (2015), section 3, in sqrt(s) coordinates. Match the error of each strip edge x = l, r,
-/// exp(x^2 - 2π |x - c| / h), to the tail exp(c^2 - (Nh)^2). Limit exp(c^2) to 8 and reserve a
-/// second precision for algebraic factors.
+/// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum along the contour plus the
+/// residues of the poles right of it.
 fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     // Remove the vanishing leading inverse power via E(a, 0, z) = z E(a, a, z).
     let shift = b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
-    let cap = (3.0 * LN_2).sqrt();
+    // Reserve a second precision for algebraic factors.
     let loss = -2.0 * f64::EPSILON.ln();
-    let inv = 1.0 / a;
-    let rho = radius.powf(inv);
-    // Correct the rounding of 1/a, which |ln rho| amplifies, in the residues to round rho once.
-    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
+    let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
-    let arg = z.im.atan2(z.re) / PI;
-    let m = (a / 2.0).ceil() as i32;
-    let mut poles: Vec<_> = (-m..=m)
-        .map(|j| (arg + 2.0 * f64::from(j)) / a)
-        .filter(|t| t.abs() < 1.0)
-        .map(|t| (rho.sqrt() * cospi(t / 2.0), t))
-        .collect();
-    poles.sort_unstable_by(|x, y| x.0.total_cmp(&y.0));
-    let mut left = 0.0;
-    let mut best = (f64::INFINITY, 0.0, 0.0);
-    for right in poles.iter().map(|p| p.0).chain([f64::INFINITY]) {
-        let right = right.min(2.0 * cap - left);
-        let h = TAU * (right - left) / (2.0 * loss + left * left + right * right);
-        let c = left + h * (loss + left * left) / TAU;
-        let n = (loss + c * c).sqrt() / h;
-        if n < best.0 {
-            best = (n, c, h);
-        }
-        if right >= cap {
-            break;
-        }
-        left = right;
-    }
-    let (n, c, h) = best;
-    let n = n.ceil();
+    let poles = poles(a, z, rho);
+    let (n, c, h) = strip(&poles, loss);
     // |s| ranges from c^2 to c^2 + (nh)^2. Allow the powers one precision of growth.
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
     let power = |b: f64| a.max((a - b).abs());
@@ -220,6 +194,68 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let raise = b < 0.0 && !fits(b);
     let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
     fits(b).then_some(())?;
+    let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
+    for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
+        let (term, weight) = residue(a, b, radius, rho, t);
+        sum += term;
+        scale += c64(weight, weight);
+    }
+    if z.is_real() {
+        sum.im = 0.0;
+        scale.im = 0.0;
+    }
+    // Apply the absolute values of the multiplication matrix of z / radius to both error estimates.
+    let unit = z / radius;
+    let times_unit = |e: C64| e * unit.re.abs() + c64(e.im, e.re) * unit.im.abs();
+    // Undo the step of the recurrence, if any.
+    let (sum, scale) = if shift {
+        (sum / z, times_unit(scale) / radius)
+    } else if raise {
+        // The slack in the estimate covers the rounding of the product. Add that of the offset.
+        (sum * z + offset, times_unit(scale) * radius + c64(offset.abs(), 0.0))
+    } else {
+        (sum, scale)
+    };
+    checked(sum, scale * f64::EPSILON)
+}
+
+/// The poles s = ρ e^(iπt), |t| < 1, of the integrand, where s^a = z, as (Re sqrt(s), t) in
+/// ascending order.
+fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
+    let arg = z.im.atan2(z.re) / PI;
+    let m = (a / 2.0).ceil() as i32;
+    let mut poles: Vec<_> = (-m..=m)
+        .map(|j| (arg + 2.0 * f64::from(j)) / a)
+        .filter(|t| t.abs() < 1.0)
+        .map(|t| (rho.sqrt() * cospi(t / 2.0), t))
+        .collect();
+    poles.sort_unstable_by(|x, y| x.0.total_cmp(&y.0));
+    poles
+}
+
+/// The node count n, abscissa c and step h of the contour w = c + i h k, k = 0, ..., n, with an
+/// error of exp(-loss) (Garrappa 2015, section 3). Match the error of each strip edge x = l, r,
+/// exp(x^2 - 2π |x - c| / h), to the tail exp(c^2 - (Nh)^2). Limit exp(c^2) to 8.
+fn strip(poles: &[(f64, f64)], loss: f64) -> (f64, f64, f64) {
+    let cap = (3.0 * LN_2).sqrt();
+    let edges = || poles.iter().map(|p| p.0);
+    // The strips between consecutive poles, up to the first that reaches cap.
+    let lefts = once(0.0).chain(edges().take_while(|&x| x < cap));
+    let (n, c, h) = lefts
+        .zip(edges().chain([f64::INFINITY]))
+        .map(|(left, right)| {
+            let right = right.min(2.0 * cap - left);
+            let h = TAU * (right - left) / (2.0 * loss + left * left + right * right);
+            let c = left + h * (loss + left * left) / TAU;
+            ((loss + c * c).sqrt() / h, c, h)
+        })
+        .fold((f64::INFINITY, 0.0, 0.0), |best, next| if next.0 < best.0 { next } else { best });
+    (n.ceil(), c, h)
+}
+
+/// The trapezoid sum over the nodes w = c + i h k, k = 0, ..., n, and its error scale, where
+/// `power` bounds the exponents of the powers of s.
+fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> (C64, C64) {
     // Pair conjugate nodes. Factor Im z out of F(z) - F(conj(z)) before subtraction.
     let (mut sum, mut scale) = (C64::ZERO, C64::ZERO);
     // Near z = 1, form s^a - z as (s^a - 1) - (z - 1). For |z - 1| <= 1/2, this at most triples the
@@ -247,39 +283,24 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
         sum += c64(f.re + g.re, 2.0 * im.re) * weight;
         scale += c64(f.l1_norm() + g.l1_norm(), 2.0 * im.l1_norm()) * weight;
     }
-    sum *= h / PI;
     // A relative perturbation of s enters s^p multiplied by p.
-    scale *= (1.0 + power(b)) * (h / PI);
-    for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
-        let s = c64(cospi(t), sinpi(t)) * rho;
-        // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
-        // divided by a and rounding of the pole angle πt.
-        let log = c64(rho.ln(), PI * t) * (1.0 - b);
-        // Carry the rounding of the exponent into the linear correction.
-        let (re, re_err) = two_sum(s.re, log.re);
-        let (im, im_err) = two_sum(s.im, log.im);
-        let correction = (s + (1.0 - b)) * dlog_rho + c64(1.0 + re_err, im_err);
-        let term = c64(re, im).exp() * correction / a;
-        sum += term;
-        let sensitivity = 1.0 / a + PI * t.abs();
-        let weight = term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity);
-        scale += c64(weight, weight);
-    }
-    if z.is_real() {
-        sum.im = 0.0;
-        scale.im = 0.0;
-    }
-    // Apply the absolute values of the multiplication matrix of z / radius to both error estimates.
-    let unit = z / radius;
-    let times_unit = |e: C64| e * unit.re.abs() + c64(e.im, e.re) * unit.im.abs();
-    if shift {
-        scale = times_unit(scale) / radius;
-        sum /= z;
-    }
-    if raise {
-        // The slack in the estimate covers the rounding of the product. Add that of the offset.
-        scale = times_unit(scale) * radius + c64(offset.abs(), 0.0);
-        sum = sum * z + offset;
-    }
-    checked(sum, scale * f64::EPSILON)
+    (sum * (h / PI), scale * ((1.0 + power) * (h / PI)))
+}
+
+/// The residue at the pole s = ρ e^(iπt), with ρ = `radius`^(1/a), and its error weight.
+fn residue(a: f64, b: f64, radius: f64, rho: f64, t: f64) -> (C64, f64) {
+    // Correct the rounding of 1/a, which |ln rho| amplifies, to round rho once.
+    let inv = 1.0 / a;
+    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
+    let s = c64(cospi(t), sinpi(t)) * rho;
+    // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error divided
+    // by a and rounding of the pole angle πt.
+    let log = c64(rho.ln(), PI * t) * (1.0 - b);
+    // Carry the rounding of the exponent into the linear correction.
+    let (re, re_err) = two_sum(s.re, log.re);
+    let (im, im_err) = two_sum(s.im, log.im);
+    let correction = (s + (1.0 - b)) * dlog_rho + c64(1.0 + re_err, im_err);
+    let term = c64(re, im).exp() * correction / a;
+    let sensitivity = inv + PI * t.abs();
+    (term, term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity))
 }
