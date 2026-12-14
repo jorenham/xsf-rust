@@ -576,7 +576,7 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
 }
 
 #[test]
-fn test_mathieu_mod1_before_turning_point() {
+fn test_mathieu_mod1_cancellation() {
     // jorenham/xsf-rust#4058; references: `_mathieu_radial` in tools/accuracy/specs.py at 50 digits
     //
     // Bessel products shifted to the largest Fourier coefficient
@@ -612,4 +612,9 @@ fn test_mathieu_mod1_before_turning_point() {
         1e-13,
         &[((100, 40.0, -2.8), (-0.144_023_071_881_133_76, -0.260_828_853_107_790_99))],
     );
+    // Outside the spec domains, with Bessel orders truncated by `jynb`
+    let (input, expected) =
+        ((24, 1e-10, 14.6), (0.064_737_396_106_407_25, 0.741_729_147_065_936_2));
+    xsref::assert_cases(mathieu_modcem1, 5e-11, &[(input, expected)]);
+    xsref::assert_cases(mathieu_modsem1, 5e-11, &[(input, expected)]);
 }

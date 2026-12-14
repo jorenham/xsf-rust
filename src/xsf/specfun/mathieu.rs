@@ -871,8 +871,8 @@ fn first_kind_near_origin(
     a: f64,
     x: f64,
     fg: &[f64],
+    taylor: bool,
 ) -> Option<[(f64, f64); 2]> {
-    let taylor = origin_step(m, q, a, x)?;
     // The small-q coefficients are anchored at the dominant harmonic.
     // Otherwise an O(q²) pivot can spoil the Fourier normalization.
     let pivot = match (kd, m) {
@@ -1140,9 +1140,7 @@ pub(crate) fn mtu12(
     let (mut nm1, mut nm2) = (0, 0);
     jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
     jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
-    // Unlike in xsf, which ignores `nm`, drop the shift where `jynb` leaves the orders above `nm`,
-    // where |J| is below 1e-200, at 0: deeper below the turning point, they can be the main terms
-    // of the shifted sums.
+    // Unlike in xsf, drop the shift below the turning point if `jynb` truncated the orders.
     let shift = if !near_turning_point && nm1.min(nm2) < n {
         0
     } else {
@@ -1176,7 +1174,8 @@ pub(crate) fn mtu12(
             (*f1r, *d1r) = (y, dy);
             if kc == 1 {
                 let conds = [abs_y / y.abs(), abs_dy / dy.abs()];
-                let origin = || first_kind_near_origin(kd, m, q, a, x, fg);
+                let origin =
+                    || first_kind_near_origin(kd, m, q, a, x, fg, origin_step(m, q, a, x)?);
                 prefer_origin([f1r, d1r], conds, origin, x);
             }
         }
@@ -1241,27 +1240,57 @@ pub(crate) fn mtu12(
         *d1r *= q.sqrt() / fg[0];
         if kc == 1 {
             // Unlike in xsf, switch to the origin continuation where it is better conditioned.
-            if origin_step(m, q, a, x).is_none() {
+            let Some(taylor) = origin_step(m, q, a, x) else {
                 return Status::Ok;
-            }
-            // Unlike in xsf, discard the condition estimate where `jynb` left orders the sums reach
-            // (up to km - 1 + offset) at 0, since the zeroed terms can dominate.
-            let conds = if nm1.min(nm2) < km - 1 + kd / 2 {
-                [f64::INFINITY; 2]
-            } else {
-                let (mut abs_value, mut abs_derivative) = (0.0, 0.0);
-                for (n, &c) in fg.iter().enumerate() {
-                    let j = n + offset;
-                    let pair = |u: &[f64], v: &[f64]| {
-                        let a = (u[n] * v[j]).abs();
-                        if j == n { a } else { a + (u[j] * v[n]).abs() }
-                    };
-                    abs_value += c.abs() * pair(&bj1, &bj2);
-                    abs_derivative += c.abs() * (c2 * pair(&bj1, &dj2) + c1 * pair(&dj1, &bj2));
-                }
-                [abs_value / value_sum.abs(), abs_derivative / derivative_sum.abs()]
             };
-            let origin = || first_kind_near_origin(kd, m, q, a, x, fg);
+            // Unlike in xsf, which ignores `nm`, count the terms with orders that `jynb` left at 0
+            // as truncation error, bounded by |J_k(t)| <= (t/2)^k / k! (DLMF 10.14.4) and so
+            // |J_k'(t)| <= (t/2)^(k-1) / (k-1)! (DLMF 10.6.1).
+            let (nm1, nm2) = (nm1 as usize, nm2 as usize);
+            for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
+                // (t/2)^(k-1) / (k-1)!
+                let mut bound = 1.0;
+                for k in 1..b.len() {
+                    let next = bound * (0.5 * t / k as f64);
+                    if k > nm {
+                        (b[k], db[k]) = (next, bound);
+                    }
+                    bound = next;
+                }
+            }
+            let term = |u: &[f64], v: &[f64], k: usize, l: usize| {
+                let t = (u[k] * v[l]).abs();
+                if k <= nm1 && l <= nm2 {
+                    [t, 0.0]
+                } else {
+                    [0.0, t]
+                }
+            };
+            // The kept and the truncated magnitudes
+            let [mut value, mut derivative] = [[0.0; 2]; 2];
+            for (n, &c) in fg.iter().enumerate() {
+                let j = n + offset;
+                let pair = |u: &[f64], v: &[f64]| {
+                    let [a, b] = term(u, v, n, j);
+                    if j == n {
+                        [a, b]
+                    } else {
+                        let [c, d] = term(u, v, j, n);
+                        [a + c, b + d]
+                    }
+                };
+                let (bb, bd, db) = (pair(&bj1, &bj2), pair(&bj1, &dj2), pair(&dj1, &bj2));
+                for i in 0..2 {
+                    value[i] += c.abs() * bb[i];
+                    derivative[i] += c.abs() * (c2 * bd[i] + c1 * db[i]);
+                }
+            }
+            // The truncated terms add to the error and can hide that much of the true sum.
+            let cond = |[kept, truncated]: [f64; 2], sum: f64| {
+                (kept + truncated / f64::EPSILON) / (sum.abs() - truncated).max(0.0)
+            };
+            let conds = [cond(value, value_sum), cond(derivative, derivative_sum)];
+            let origin = || first_kind_near_origin(kd, m, q, a, x, fg, taylor);
             prefer_origin([f1r, d1r], conds, origin, x);
             return Status::Ok;
         }
