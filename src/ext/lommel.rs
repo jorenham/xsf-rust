@@ -15,9 +15,10 @@ use crate::{gamma, hyp1f2, hyppfq};
 ///
 /// where $a = (\mu - \nu + 1)/2$ and $b = (\mu + \nu + 1)/2$.
 ///
-/// - At $x = 0$ the right limit is used if finite, otherwise the result is NaN.
-/// - The result is NaN if $\mu - \nu$ or $\mu + \nu$ is a negative odd integer.
-/// - The result is NaN if $x < 0$ or any argument is nonfinite.
+/// - At $x = 0$ the right limit is used if finite, otherwise the result is `Some(NaN)`.
+/// - Returns `Some(NaN)` if $\mu - \nu$ or $\mu + \nu$ is a negative odd integer.
+/// - Returns `Some(NaN)` if $x < 0$ or any argument is nonfinite.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`lommel_s2`]: Lommel function $S_{\mu,\nu}(x)$
@@ -25,7 +26,7 @@ use crate::{gamma, hyp1f2, hyppfq};
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, 11.9.3.
 #[must_use]
-pub fn lommel_s1(mu: f64, nu: f64, x: f64) -> f64 {
+pub fn lommel_s1(mu: f64, nu: f64, x: f64) -> Option<f64> {
     lommel_s(mu, nu.abs(), x, false)
 }
 
@@ -41,9 +42,9 @@ pub fn lommel_s1(mu: f64, nu: f64, x: f64) -> f64 {
 /// where $t = (\mu - \nu)/2$, $a = t + 1/2$ and $b = a + \nu$.
 ///
 /// - If $\mu - \nu$ or $\mu + \nu$ is a negative odd integer, $S$ is defined by continuity.
-///   The result can be NaN if the limit cannot be evaluated.
-/// - At $x = 0$ the right limit is used if finite, otherwise the result is NaN.
-/// - The result is NaN if $x < 0$ or any argument is nonfinite.
+/// - At $x = 0$ the right limit is used if finite, otherwise the result is `Some(NaN)`.
+/// - Returns `Some(NaN)` if $x < 0$ or any argument is nonfinite.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`lommel_s1`]: Lommel function $s_{\mu,\nu}(x)$
@@ -52,14 +53,14 @@ pub fn lommel_s1(mu: f64, nu: f64, x: f64) -> f64 {
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, 11.9.5.
 #[must_use]
-pub fn lommel_s2(mu: f64, nu: f64, x: f64) -> f64 {
+pub fn lommel_s2(mu: f64, nu: f64, x: f64) -> Option<f64> {
     lommel_s(mu, nu.abs(), x, true)
 }
 
 /// Both solutions are even in ν (DLMF 11.9.3, 11.9.5).
-fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
+fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> Option<f64> {
     if x < 0.0 || ![mu, nu, x].into_iter().all(f64::is_finite) {
-        return f64::NAN;
+        return Some(f64::NAN);
     }
     let params @ [a, b] = [(Dd::from(mu) - nu + 1.0) * 0.5, (Dd::from(mu) + nu + 1.0) * 0.5];
     // Shift the series before rounding costs half the significand.
@@ -73,13 +74,13 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
     let connect = || connection(mu, nu, x, a, b);
     let ordinary = || series(mu, x, a, b, None);
     // DLMF 11.9.9 gives a finite limit for S at zero only if a is a positive integer.
-    match (second, x == 0.0) {
-        (false, _) if params.iter().any(is_pole) => f64::NAN,
+    let y = match (second, x == 0.0) {
+        (false, _) if params.iter().any(is_pole) => return Some(f64::NAN),
         (false, true) if mu == -1.0 => -1.0 / nu / nu,
         (false, true) if mu > -1.0 => 0.0,
         (true, true) if positive(&a) && nu > 0.0 => 0.0,
         (true, true) if positive(&a) => polynomial(mu, x, a, b, a),
-        (_, true) => f64::NAN,
+        (_, true) => return Some(f64::NAN),
         (false, false) if near() => series(mu, x, a, b, Some((-a.hi).round())),
         (false, false) => lommel_asymptotic(mu, nu, x).map_or_else(ordinary, |y| y - connect().0),
         (true, false) => {
@@ -121,7 +122,9 @@ fn lommel_s(mu: f64, nu: f64, x: f64, second: bool) -> f64 {
                 value.unwrap_or(f64::NAN)
             })
         },
-    }
+    };
+    // With defined arguments, NaN means that the evaluation failed.
+    Some(y).filter(|y| !y.is_nan())
 }
 
 /// The homogeneous solution added to s in DLMF 11.9.5 and its amplitude.

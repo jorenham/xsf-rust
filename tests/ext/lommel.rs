@@ -6,7 +6,7 @@ use xsf::{lommel_s1, lommel_s2, lommel_u, lommel_v, struve_h};
 fn test_lommel_s1() {
     // Arb at 1984 bits, DLMF 11.9.3 and its limits.
     xsref::assert_cases(
-        |(mu, nu, x)| lommel_s1(mu, nu, x),
+        |(mu, nu, x)| lommel_s1(mu, nu, x).unwrap(),
         2e-14,
         &[
             ((1e-6, 2051.0, -0.0), 0.0),
@@ -21,26 +21,31 @@ fn test_lommel_s1() {
         ],
     );
     // s_{0,0}(x) = π H_0(x) / 2.
-    xsref::assert_close(lommel_s1(0.0, 0.0, 2.0), FRAC_PI_2 * struve_h(0.0, 2.0), 2e-15, ());
+    xsref::assert_close(
+        lommel_s1(0.0, 0.0, 2.0).unwrap(),
+        FRAC_PI_2 * struve_h(0.0, 2.0),
+        2e-15,
+        (),
+    );
     xsref::assert_nan(
-        |(mu, nu, x)| lommel_s1(mu, nu, x),
+        |(mu, nu, x)| lommel_s1(mu, nu, x).unwrap(),
         &[
             (0.0, 1.0, 2.0),
             (-3.5, -0.5, 1.0),
             (-1.5, 0.5, 1.0),
             (-2.0, 0.0, 0.0),
-            (-2051.0, 1e-10, 1.0),
             (0.0, 1.0, -1.0),
             (f64::NAN, 1.0, 1.0),
         ],
     );
+    assert_eq!(lommel_s1(-2051.0, 1e-10, 1.0), None);
 }
 
 #[test]
 fn test_lommel_s2() {
     // Arb at 1984 bits, DLMF 11.9.5, averaging at μ ± 2^-135 on the exceptional lines.
     xsref::assert_cases(
-        |(mu, nu, x)| lommel_s2(mu, nu, x),
+        |(mu, nu, x)| lommel_s2(mu, nu, x).unwrap(),
         2e-14,
         &[
             ((1.0, 0.0, -0.0), 1.0),
@@ -60,13 +65,14 @@ fn test_lommel_s2() {
             ((3.1, -2.0, 50.0), 3_696.286_833_149_638),
         ],
     );
-    xsref::assert_close(lommel_s2(0.1, 71.0, 0.003), 2.884_183_694_118_209e300, 1e-13, ());
+    xsref::assert_close(lommel_s2(0.1, 71.0, 0.003).unwrap(), 2.884_183_694_118_209e300, 1e-13, ());
     // S_{2,1}(x) = x (DLMF 11.9.9).
-    assert_eq!(lommel_s2(2.0, 1.0, 1000.0), 1000.0);
+    assert_eq!(lommel_s2(2.0, 1.0, 1000.0), Some(1000.0));
     xsref::assert_nan(
-        |(mu, nu, x)| lommel_s2(mu, nu, x),
-        &[(0.0, 1.0, 0.0), (0.0, 0.0, -1.0), (1.0, f64::INFINITY, 1.0), (201.0, 0.0, 1.0)],
+        |(mu, nu, x)| lommel_s2(mu, nu, x).unwrap(),
+        &[(0.0, 1.0, 0.0), (0.0, 0.0, -1.0), (1.0, f64::INFINITY, 1.0)],
     );
+    assert_eq!(lommel_s2(201.0, 0.0, 1.0), None);
 }
 
 #[test]
