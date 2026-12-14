@@ -227,7 +227,7 @@ def plot(
         label = r"gmean relative error ($\varepsilon$)"
     cmap = cmap.with_extremes(under="white", bad=COMPLEX["facecolor"])
     # the legend entries of what occurs in this figure
-    shown = {"not sampled"}
+    shown: set[str] = set()
     # the columns of each image, and its x range: the bins of z, then each single point z
     xs = [X_MAX + (k + 1) * POINT_GAP + k * POINT_WIDTH for k in range(len(POINT_ZS))]
     x_end = xs[-1] + POINT_WIDTH
@@ -268,6 +268,7 @@ def plot(
         if points:
             # (under the images: what they leave blank right of the grid)
             ax.axvspan(X_MAX, x_end, lw=0, zorder=-1, **UNSAMPLED)
+            shown.add("not sampled")
         for cols, x0, x1 in blocks if points else blocks[:1]:
             kw = {"extent": (x0, x1, S_MIN, S_MAX), "origin": "lower", "aspect": "auto"}
             err, share, nan = err_all[:, cols], share_all[:, cols], nans[:, cols]
@@ -298,8 +299,8 @@ def plot(
                     xy = (x0 + i * dx, S_MIN + j * dy)
                     ax.add_patch(Rectangle(xy, dx, dy, lw=0)).set(**KEYS[key])
     for ax in axes[-1]:
-        # (the outer labels end at their ticks, and those of the single points are rotated, to
-        # fit)
+        # (the end labels stay inside the axis, those next to the center extend away from it, and
+        # those of the single points are rotated, to fit)
         for tick, ha in zip(
             ax.get_xticklabels(), ["left", "right", "center", "left", "right"]
         ):
