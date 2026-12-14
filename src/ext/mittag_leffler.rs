@@ -3,9 +3,10 @@ use core::iter::once;
 
 use num_complex::Complex;
 
+use crate::ext::ln_dd;
 use crate::utils::is_nonpos_int;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
 use crate::xsf::cephes::{consts::MAXGAM, psi};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{cexpm1, sinpi_sub};
@@ -53,7 +54,8 @@ pub fn mittag_leffler<T: MittagLefflerArg>(alpha: f64, beta: f64, z: T) -> Optio
     z.mittag_leffler(alpha, beta)
 }
 
-/// Sum small arguments directly and invert the Laplace transform elsewhere.
+/// Sum small arguments directly and invert the Laplace transform elsewhere, each method falling
+/// back on the other.
 fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     if a <= 0.0 || !a.is_finite() || !b.is_finite() || !z.is_finite() {
         return Some(C64::NAN);
@@ -75,14 +77,14 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             // Conjugating p exchanges sums and differences in each product component.
             checked(p * e, p.conj() * e * f64::EPSILON)? * h * h
         },
-        _ if r <= 1.0 => series(a, b, z, r)?,
+        _ if r <= 1.0 => series(a, b, z, r).or_else(|| contour(a, b, z, r))?,
         // Log convexity bounds every ratio by r / Gamma(1 + a) <= sqrt(eps/2). Only the linear
         // correction can matter at binary64 precision.
         _ if a > MAXGAM - 1.0 => {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
                 .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
         },
-        _ => contour(a, b, z, r)?,
+        _ => contour(a, b, z, r).or_else(|| series(a, b, z, r))?,
     };
     value.is_finite().then_some(value)
 }
@@ -107,15 +109,19 @@ fn mul_rgamma(v: C64, x: f64) -> C64 {
     }
 }
 
-/// Sum in the unit disk. For x >= 2, Gamma(x + a) / Gamma(x) >= (x - 1)^a by log convexity.
+/// Sum in the unit disk, and outside it where the contour fails. For x >= 2, Gamma(x + a) /
+/// Gamma(x) >= (x - 1)^a by log convexity.
 fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit the first-order rounding budget k eps of the recurrence.
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
+    // Outside the unit disk, the terms shrink only from x - 1 > r^(1/a) on.
+    (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
     let first = if b >= 2.0 { 1.0 } else { rgamma(b) };
     let (mut term, mut power) = (C64::from(first), C64::ONE);
     let magnitude = |t: C64| c64(t.re.abs(), t.im.abs()) * f64::EPSILON;
-    // Term k carries up to k + 1 roundings of the powers or the recurrence.
-    let (mut sum, mut scale, mut rounding) = (term, magnitude(term), magnitude(term));
+    // Term k carries up to k + 1 steps of the powers or the recurrence, each rounding a product and
+    // a quotient.
+    let (mut sum, mut scale, mut rounding) = (term, magnitude(term), magnitude(term) * 2.0);
     // Scale z up by an exact 2^-e so that its powers cannot underflow, and each product back by
     // 2^(e k).
     let e = frexp_f64(r).1.min(0);
@@ -144,9 +150,11 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             };
             term.ldexp(exponent)
         };
+        // Outside the unit disk, the terms can overflow before they shrink.
+        term.is_finite().then_some(())?;
         sum += term;
         scale += magnitude(term);
-        rounding += magnitude(term) * (k + 1.0);
+        rounding += magnitude(term) * (2.0 * (k + 1.0));
         let last = k == f64::from(MAX_TERMS);
         // Later terms shrink by at least `ratio` per step relative to `bound`.
         let (bound, ratio) = if x >= 2.0 && (last || term.norm() <= f64::EPSILON * sum.norm()) {
@@ -164,14 +172,18 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let converged =
             tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
         if ratio < 1.0 && (converged || last) {
-            // At the last term, the tail and the accumulated rounding share the budget.
-            let error = if converged { scale } else { rounding };
+            // At the last term, the tail and the accumulated rounding share the budget. Outside the
+            // unit disk, the terms grow before they shrink, so the sum also carries their rounding.
+            let error = if converged && r <= 1.0 {
+                scale
+            } else {
+                rounding
+            };
             return checked(sum, error + c64(tail, im_tail))
-                .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s })
-                .or_else(|| contour(a, b, z, r));
+                .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s });
         }
     }
-    contour(a, b, z, r)
+    None
 }
 
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum along the contour plus the
@@ -182,10 +194,7 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let b = if shift { 0.0 } else { b };
     // Reserve a second precision for algebraic factors.
     let loss = -2.0 * f64::EPSILON.ln();
-    let inv = 1.0 / a;
-    let rho = radius.powf(inv);
-    // Correct the rounding of 1/a, which |ln rho| amplifies, in the residues to round rho once.
-    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
+    let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
     let (n, c, h) = strip(&poles, loss);
@@ -198,10 +207,13 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let (b, offset) = if raise { (a + b, rgamma(b)) } else { (b, 0.0) };
     fits(b).then_some(())?;
     let (mut sum, mut scale) = trapezoid(a, b, z, (n, c, h), power(b));
+    let log_z = ln_dd_c64(z);
     for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
-        let (term, weight) = residue(a, b, rho, dlog_rho, t);
+        let term = residue(a, b, rho, log_z, t);
         sum += term;
-        scale += c64(weight, weight);
+        // Each component rounds in the exponential, its phase, the product with the correction and
+        // the quotient.
+        scale += c64(term.re.abs(), term.im.abs()) * 4.0;
     }
     if z.is_real() {
         sum.im = 0.0;
@@ -290,18 +302,24 @@ fn trapezoid(a: f64, b: f64, z: C64, (n, c, h): (f64, f64, f64), power: f64) -> 
     (sum * (h / PI), scale * ((1.0 + power) * (h / PI)))
 }
 
-/// The residue at the pole s = ρ e^(iπt) and its error weight, where `dlog_rho` is the rounding
-/// error of ln ρ.
-fn residue(a: f64, b: f64, rho: f64, dlog_rho: f64, t: f64) -> (C64, f64) {
+/// The residue at the pole s = ρ e^(iπt), where `log_z` holds ln |z| and arg z in double-double.
+fn residue(a: f64, b: f64, rho: f64, log_z: (Dd, Dd), t: f64) -> C64 {
     let s = c64(cospi(t), sinpi(t)) * rho;
-    // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error divided
-    // by a and rounding of the pole angle πt.
-    let log = c64(rho.ln(), PI * t) * (1.0 - b);
-    // Carry the rounding of the exponent into the linear correction.
-    let (re, re_err) = two_sum(s.re, log.re);
-    let (im, im_err) = two_sum(s.im, log.im);
-    let correction = (s + (1.0 - b)) * dlog_rho + c64(1.0 + re_err, im_err);
-    let term = c64(re, im).exp() * correction / a;
-    let sensitivity = 1.0 / a + PI * t.abs();
-    (term, term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity))
+    // ln s = (ln z + 2πij) / a. Correct the rounded s by its residual ln s - ln(fl(s)).
+    let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
+    let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+    let (ln_abs, arg) = ln_dd_c64(s);
+    let ds = s * c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
+    // The exponent s + (1 - b) ln s in double-double.
+    let c = Dd::ONE - b;
+    let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
+    c64(re.hi, im.hi).exp() * c64(1.0 + re.lo, im.lo) / a
+}
+
+/// (ln |v|, arg v) in double-double for finite nonzero v.
+fn ln_dd_c64(v: C64) -> (Dd, Dd) {
+    // Scale before squaring.
+    let e = frexp_f64(v.re.abs().max(v.im.abs())).1;
+    let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
+    (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2_stirling(re))
 }
