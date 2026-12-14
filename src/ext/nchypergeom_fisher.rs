@@ -1,4 +1,4 @@
-use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
+use crate::utils::{I32_MAX, MIN_SUBNORMAL_EXP, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, quick_two_sum, two_prod};
 
 /// Keep odds and the running term within a quarter of the binary64 exponent range.
@@ -135,7 +135,7 @@ pub(super) fn support(
     prob: Probability,
 ) -> Result<(i32, i32, i32), f64> {
     let count = |a: f64| (0.0..=m).contains(&a) && a.fract() == 0.0;
-    if m > f64::from(i32::MAX)
+    if m > I32_MAX
         || ![m, n, draws].into_iter().all(count)
         || !(0.0..=f64::INFINITY).contains(&odds)
         || x.is_nan()

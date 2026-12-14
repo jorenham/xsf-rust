@@ -21,7 +21,7 @@ use crate::ext::{
     hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
     mul_gamma_ratio_subnormal_den, poly_dd,
 };
-use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{I32_MAX, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
@@ -935,7 +935,7 @@ fn jensen_overflows(a: f64, b: f64, c: f64, x: f64) -> bool {
 #[cold]
 fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (a, b) = if a > b { (b, a) } else { (a, b) };
-    if !(a < -f64::from(i32::MAX) && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
+    if !(a < -I32_MAX && near_neg_int(a) && 0.0 < b && b <= 1.0 && 0.0 < x && x < 1.0) {
         None
     } else if c - 1.0 == b && -a * x >= -2.0 * MACHEP.ln() {
         // For c = b + 1, use b x^-b B(b, 1-a). The relative tail is bounded by
@@ -2036,7 +2036,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
     // Unlike in xsf, certify overflow with Jensen's bound when max(|a|, |b|) > i32::MAX, where
     // the general path can return NaN.
-    if outer && a.abs().max(b.abs()) > f64::from(i32::MAX) {
+    if outer && a.abs().max(b.abs()) > I32_MAX {
         let (p, q) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
         if jensen_overflows(p, q, c, x) {
             return f64::INFINITY;

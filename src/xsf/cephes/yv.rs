@@ -7,13 +7,14 @@
 
 use core::f64::consts::PI;
 
+use crate::utils::I32_MAX;
 use crate::xsf::cephes::{jv, yn};
 
 /*
  * Bessel function of noninteger order
  */
 pub(crate) fn yv(v: f64, x: f64) -> f64 {
-    if v == v.floor() && v.abs() <= f64::from(i32::MAX) {
+    if v == v.floor() && v.abs() <= I32_MAX {
         let y = yn(v as i32, x);
         return y;
     } else if v == v.floor() {

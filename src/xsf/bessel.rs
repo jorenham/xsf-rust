@@ -10,7 +10,8 @@ use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{
-    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, LN_PI, SQRT_FRAC_2_PI, is_neg_int, mul_exp, neg_if_odd,
+    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_PI, SQRT_FRAC_2_PI, is_neg_int, mul_exp,
+    neg_if_odd,
 };
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
@@ -1044,7 +1045,7 @@ fn recover_bessel_k(v: f64, z: C64, kode: i32) -> Option<C64> {
  */
 fn cyl_bessel_k_overflows(v: f64, z: C64, scaled: bool) -> bool {
     let x = z.re;
-    if v <= f64::from(i32::MAX) * 0.5 || !z.is_real() || !(x > 0.0) {
+    if v <= I32_MAX * 0.5 || !z.is_real() || !(x > 0.0) {
         return false;
     }
     let logk =

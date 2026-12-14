@@ -10,7 +10,7 @@ use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, LN_2, PI, TAU
 
 use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::utils::{
-    DENORM_MIN, EGAMMA, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, pow2,
+    DENORM_MIN, EGAMMA, I32_MAX, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
@@ -685,7 +685,7 @@ fn zeta_reflection_scaled(z: C64) -> C64 {
         zeta_right_halfplane(w) - 1.0
     };
     // Beyond the exponent range of ldexp, every nonzero component overflows even after lifting.
-    let (exponent, mantissa) = if scale.hi < f64::from(i32::MAX) * LN_2 {
+    let (exponent, mantissa) = if scale.hi < I32_MAX * LN_2 {
         let exponent = (scale.hi / LN_2).round();
         (exponent as i32, (scale - LOG2 * exponent).exp())
     } else {

@@ -13,7 +13,8 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd};
 use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs, pow2,
+    DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs,
+    pow2,
 };
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
@@ -543,7 +544,7 @@ fn find_extremum_root(
 
 /// The largest noncentrality for [`cumchn`] and [`cumfnc`]: as in cdflib, where `nc / 2` must fit
 /// an `int`, since they sum `~17 sqrt(nc)` terms.
-const NC_MAX: f64 = 2.0 * i32::MAX as f64;
+const NC_MAX: f64 = 2.0 * I32_MAX;
 
 /// Whether `x` is positive and finite
 fn is_pos_finite(x: f64) -> bool {

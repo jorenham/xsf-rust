@@ -13,7 +13,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 
 use num_traits::ToPrimitive;
 
-use crate::utils::neg_one_pow;
+use crate::utils::{I32_MAX, neg_one_pow};
 use crate::xsf::specfun::{Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12};
 
 /* Mathieu functions */
@@ -22,7 +22,7 @@ fn cem_cva(m: f64, q: f64) -> f64 {
     let mut kd = 1;
 
     // Unlike in xsf, also NaN if `m` doesn't fit in `int`
-    if (m < 0.0) || (m != m.floor()) || (m > f64::from(i32::MAX)) {
+    if (m < 0.0) || (m != m.floor()) || (m > I32_MAX) {
         return f64::NAN;
     }
     let int_m = m as i32;
@@ -44,7 +44,7 @@ fn sem_cva(m: f64, q: f64) -> f64 {
     let mut kd = 4;
 
     // Unlike in xsf, also NaN if `m` doesn't fit in `int`
-    if (m <= 0.0) || (m != m.floor()) || (m > f64::from(i32::MAX)) {
+    if (m <= 0.0) || (m != m.floor()) || (m > I32_MAX) {
         return f64::NAN;
     }
     let int_m = m as i32;

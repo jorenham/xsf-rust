@@ -19,6 +19,8 @@ pub(crate) const SQRT_EPSILON: f64 = 1.490_116_119_384_765_6e-8;
 pub(crate) const EPSILON_SQ: f64 = f64::EPSILON * f64::EPSILON;
 /// The smallest positive subnormal `f64`, `std::numeric_limits<double>::denorm_min()`
 pub(crate) const DENORM_MIN: f64 = f64::from_bits(1);
+/// `i32::MAX` as `f64`, exactly.
+pub(crate) const I32_MAX: f64 = i32::MAX as f64;
 /// The binary exponent of `DENORM_MIN`, -1074
 #[expect(
     clippy::cast_possible_wrap,
