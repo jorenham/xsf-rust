@@ -467,7 +467,7 @@
 //! | [`zetac`]          | $\zeta(x) - 1$ for real $x$                                |
 //! | [`dirichlet_eta`]  | Dirichlet eta function $\eta(s)$ for real $s$              |
 //! | [`dirichlet_beta`] | Dirichlet beta function $\beta(s)$ for real $s$            |
-//! | [`dirichlet_l`]    | Dirichlet $L$-function $L(s, \chi)$ for real $s$           |
+//! | [`dirichlet_l`]    | Dirichlet $L$-function $L(s,\chi)$ for real or complex $s$ |
 //! | [`lerch_phi`]      | Lerch transcendent $\Phi(z,s,a)$ for real arguments        |
 //!
 //! ## Harmonic numbers

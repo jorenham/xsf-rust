@@ -9965,6 +9965,23 @@ for modulus, name, reference in [
         note="arb",
     )
 add(
+    "dirichlet_l#complex",
+    "re im k",
+    lambda re, im, k: _acb(flint.dirichlet_char(int(k), 2).l, mp.mpc(re, im)),
+    *(
+        d
+        for k in (3, 5)
+        for d in (
+            D(U(0.5, 0.5), LU(1, 1e3), U(k, k), n=2000),
+            D(U(-10, 10), U(-50, 50), U(k, k), n=2000),
+            D(U(1, 1), LU(1e-10, 1e-2), U(k, k), n=2000),
+        )
+    ),
+    complex=True,
+    cpp=False,
+    note="arb",
+)
+add(
     "lerch_phi",
     "z s a",
     lambda z, s, a: _arb("lerch_phi", z, s, a),

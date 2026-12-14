@@ -744,7 +744,7 @@ fn criemann_zeta(z: C64) -> C64 {
 }
 
 /// x^s with x = u 2^k. The split at 3/4 puts u in [3/4, 3/2), keeping |ln u| below ln 2.
-fn hurwitz_power(x: Dd, s: C64) -> C64 {
+pub(crate) fn hurwitz_power(x: Dd, s: C64) -> C64 {
     let (u, k) = frexp_f64(x.hi);
     let (u, k) = if u < 0.75 { (2.0 * u, k - 1) } else { (u, k) };
     let (h, l) = two_prod(f64::from(k), LN_2);
@@ -806,7 +806,12 @@ fn hurwitz_cells(z: C64, q: f64, j: u32, n: u32, mut sum: C64) -> C64 {
     sum
 }
 
-fn hurwitz_zeta(z: C64, q: f64) -> C64 {
+/// ζ(z,q) - 1/(z-1) for |z-1| <= 1/2 and 0 < q <= 1.
+pub(crate) fn hurwitz_regular(z: C64, q: f64) -> C64 {
+    hurwitz_zeta::<true>(z, q)
+}
+
+fn hurwitz_zeta<const REGULAR: bool>(z: C64, q: f64) -> C64 {
     // Reuse the Riemann work limit |z| <= 1e9 for the linear direct sum.
     if !z.is_finite() || q <= 0.0 || !q.is_finite() || z.norm() > MAX_IM {
         return C64::NAN;
@@ -831,7 +836,7 @@ fn hurwitz_zeta(z: C64, q: f64) -> C64 {
     let center = if z.re <= -2.0 { 0.5_f64.sqrt() } else { 1.0 };
     let first = (z.im.abs() / TAU).max(center - 0.5);
     let y = Dd::new(q) + (f64::from(n) - 0.5);
-    let small = z.norm() * y.hi.ln() < 1.0;
+    let small = !REGULAR && z.norm() * y.hi.ln() < 1.0;
     let j = if strip && !small { index(first) } else { n };
     let x = Dd::new(q) + (f64::from(j) - 0.5);
     // Midpoint Euler-Maclaurin with B_2i(1/2). Evaluate through B8 at x, the rest at y.
@@ -863,8 +868,20 @@ fn hurwitz_zeta(z: C64, q: f64) -> C64 {
         return hurwitz_power(y, -z) * (sum + (0.5 - q));
     }
     let p = hurwitz_power(x, c64(0.0, -z.im));
-    let f = p / (z - 1.0) + p * (b * z / x.hi) / x.hi;
-    let sum = f.mul_exp((1.0 - z.re) * (x.hi.ln() + x.lo / x.hi));
+    let correction = p * (b * z / x.hi) / x.hi;
+    let log = x.hi.ln() + x.lo / x.hi;
+    let scale = (1.0 - z.re) * log;
+    let sum = if REGULAR {
+        // Expand (x^(1-z)-1)/(z-1) at zero. Here m = 19 gives x < 11,
+        // so |(1-z) ln x| <= (ln 11)/2 and the exprel tail is below epsilon.
+        let u = (C64::ONE - z) * log;
+        let integral = (2..=22)
+            .rev()
+            .fold(C64::ONE, |v, j| 1.0 + u * v / f64::from(j));
+        correction.mul_exp(scale) - log * integral
+    } else {
+        (p / (z - 1.0) + correction).mul_exp(scale)
+    };
     let sum = hurwitz_cells(z, q, j, n, sum);
     (0..j)
         .rev()
@@ -906,7 +923,7 @@ impl ZetaArg for num_complex::Complex<f64> {
             num_complex::Complex::new(self.re.zeta(q), 0.0)
         } else {
             // Unlike in xsf, continue the Hurwitz zeta for positive q.
-            self.via(|z| hurwitz_zeta(z, q))
+            self.via(|z| hurwitz_zeta::<false>(z, q))
         }
     }
 }
