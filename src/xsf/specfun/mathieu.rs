@@ -1131,9 +1131,9 @@ pub(crate) fn mtu12(
         && a - 2.0 * q >= a / 32.0
         && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
     // Unlike in xsf, also report the estimated relative errors of the first kind where they can
-    // exceed its rounding error: for continuation from the origin, and before the turning point by
-    // the test of `mathieu_mod`, which reflects with them there.
-    let estimate = try_origin || kc == 1 && !past_turning_point(q, a, x);
+    // exceed its rounding error: for continuation from the origin, and for x > 1 before the turning
+    // point by the test of `mathieu_mod`, which reflects with them there.
+    let estimate = try_origin || kc == 1 && x > 1.0 && !past_turning_point(q, a, x);
     let prefer_origin = |out: [&mut f64; 2], mut conds: [f64; 2]| {
         // The origin condition numbers are at least 1.
         if conds.iter().all(|&c| c <= 2.0) {
