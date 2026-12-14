@@ -14,7 +14,7 @@ use crate::xsf::sph_harm_y_next;
 /// # Definition
 ///
 /// $$
-/// {}_sY_n^m(\theta, \phi) = (-1)^s \sqrt{\frac{2n+1}{4\pi}}
+/// {}\_sY_n^m(\theta, \phi) = (-1)^s \sqrt{\frac{2n+1}{4\pi}}
 /// d^n_{m,-s}(\theta) \\ e^{i m \phi}
 /// $$
 ///
