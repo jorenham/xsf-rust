@@ -259,11 +259,6 @@ def plot(
     for (row, col), ax in np.ndenumerate(axes):
         p, q = rows[row][col]
         ax.set_title(f"{p}F{q}")
-        if (p, q) not in panels:
-            # (unless it is a polynomial)
-            ax.patch.set(**NONE)
-            ax.text(0, (S_MIN + S_MAX) / 2, "None", ha="center", va="center")
-            continue
         err_all, share_all, nans = panels[p, q]
         points = p == q + 1
         x_max = x_end if points else X_MAX
