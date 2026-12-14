@@ -1107,7 +1107,7 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, try continuation from the origin below the turning point. Keep the Taylor step
     // small and require a gain of one bit since neither condition estimate is sharp.
-    let taylor = a.sqrt() * x.abs() <= 1.0 / 64.0;
+    let taylor = kc == 1 && a.sqrt() * x.abs() <= 1.0 / 64.0;
     let try_origin = kc == 1
         && q <= 3.0 * f64::from(m)
         && a >= 1.0
