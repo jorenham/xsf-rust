@@ -14,6 +14,8 @@ jobs:
   pr-text:
     runs-on: ubuntu-latest
     name: PR title and body
+    # Dependabot writes its own titles, e.g. group updates longer than the subject limit
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     timeout-minutes: 5
     permissions:
       contents: read
