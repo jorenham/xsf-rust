@@ -872,7 +872,6 @@ static Call resolve(const std::string &f, std::size_t arity) {
     C("sph_harm_y_all", 4, all_nm<cd>([&](mat<cd> r) { xsf::sph_harm_y_all(a[2], a[3], r); }, i(a[0]), i(a[1])))
     // the coefficients follow z
     ENTRY("cevalpoly", arity >= 3, true, return xsf::evalpoly(a.data() + 2, static_cast<int>(a.size()) - 3, cd(a[0], a[1]));)
-    // for the reference tables (tools/tables/mapping.py); the parts are above
     C("kelvin.0", 1, kelvin(a[0], 0))
     C("kelvin.1", 1, kelvin(a[0], 1))
     C("kelvin.2", 1, kelvin(a[0], 2))

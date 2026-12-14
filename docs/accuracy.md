@@ -2140,6 +2140,14 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>kerp</code><sup>*</sup></td><td>x ∈ [10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>7.6e-14</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>9.5e-11</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
 <tr><td><code>keip</code><sup>*</sup></td><td>x ∈ [0, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>6.5e-15</samp></b></td><td align="right" nowrap><b><samp>3.7e-16</samp></b></td><td align="right" nowrap><samp>9.9e-10</samp></td><td align="right" nowrap><samp>6.9e-14</samp></td><td align="right" nowrap>25.1%</td></tr>
 <tr><td><code>keip</code><sup>*</sup></td><td>x ∈ [10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.5e-13</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.0e-10</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
+<tr><td><code>kelvin.0</code></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>7.5e-15</samp></b></td><td align="right" nowrap><b><samp>4.4e-16</samp></b></td><td align="right" nowrap><samp>4.8e-10</samp></td><td align="right" nowrap><samp>7.3e-15</samp></td><td align="right" nowrap>60.1%</td></tr>
+<tr><td><code>kelvin.0</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.5e-13</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>8.6e-11</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>kelvin.1</code></td><td>x ∈ [0, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>7.2e-15</samp></b></td><td align="right" nowrap><b><samp>5.7e-16</samp></b></td><td align="right" nowrap><samp>1.3e-09</samp></td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap>25.2%</td></tr>
+<tr><td><code>kelvin.1</code></td><td>x ∈ [10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>9.3e-14</samp></b></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>1.1e-10</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
+<tr><td><code>kelvin.2</code></td><td>x ∈ [−20, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>9.6e-15</samp></b></td><td align="right" nowrap><b><samp>4.7e-16</samp></b></td><td align="right" nowrap><samp>5.2e-10</samp></td><td align="right" nowrap><samp>8.3e-15</samp></td><td align="right" nowrap>51.7%</td></tr>
+<tr><td><code>kelvin.2</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>9.4e-14</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>2.6e-10</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>99.8%</td></tr>
+<tr><td><code>kelvin.3</code></td><td>x ∈ [0, 20]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>7.1e-15</samp></b></td><td align="right" nowrap><b><samp>6.3e-16</samp></b></td><td align="right" nowrap><samp>1.2e-09</samp></td><td align="right" nowrap><samp>1.5e-13</samp></td><td align="right" nowrap>25.1%</td></tr>
+<tr><td><code>kelvin.3</code></td><td>x ∈ [10⁻³⁰⁰, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.6e-13</samp></b></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>2.4e-10</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>99.7%</td></tr>
 <tr><td><code>ber_zeros</code><sup>†</sup></td><td>k ∈ {1, …, 200}</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>2.8e-16</samp></b></td><td align="right" nowrap><b><samp>1.2e-16</samp></b></td><td align="right" nowrap><samp>3.9e-13</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>99.0%</td></tr>
 <tr><td><code>bei_zeros</code><sup>†</sup></td><td>k ∈ {1, …, 200}</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>2.7e-16</samp></b></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap><samp>4.0e-15</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>99.5%</td></tr>
 <tr><td><code>ker_zeros</code><sup>†</sup></td><td>k ∈ {1, …, 200}</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>2.5e-16</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap><samp>9.5e-12</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>98.5%</td></tr>
@@ -2166,6 +2174,41 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>perm</code></td><td>n ∈ [0, 100]<br>k ∈ {0, …, 30}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.9e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>stirling1</code></td><td>n ∈ {0, …, 150}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>stirling2</code></td><td>n ∈ {0, …, 150}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap><samp>1.6e-15</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>100%</td></tr>
+<tr><td><code>comb</code></td><td>comb(n, k) < 2⁶⁴<br>n ∈ {0, …, 150}<br>k ∈ {0, …, n}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>comb_rep</code></td><td>comb_rep(n, k) < 2⁶⁴<br>n, k ∈ {0, …, 150}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+## Integer sequences
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>partition</code></td><td>n ∈ {0, …, 416}</td><td align="right" nowrap>417</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>bell</code></td><td>n ∈ {0, …, 25}</td><td align="right" nowrap>26</td><td align="right" nowrap><samp>5.7e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>catalan</code></td><td>n ∈ {0, …, 36}</td><td align="right" nowrap>37</td><td align="right" nowrap><samp>7.6e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>fibonacci</code></td><td>n ∈ {0, …, 93}</td><td align="right" nowrap>94</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lucas</code></td><td>n ∈ {0, …, 92}</td><td align="right" nowrap>93</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+## Factorials
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>factorial</code></td><td>n ∈ {0, …, 20}</td><td align="right" nowrap>21</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>factorial_checked</code></td><td>n ∈ {0, …, 20}</td><td align="right" nowrap>21</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>hyperfactorial</code></td><td>n ∈ {0, …, 7}</td><td align="right" nowrap>8</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>multifactorial</code></td><td>multifactorial(n, k) < 2⁶⁴<br>n ∈ {0, …, 100}<br>k ∈ {1, …, 10}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>multifactorial_checked</code></td><td>multifactorial(n, k) < 2⁶⁴<br>n ∈ {0, …, 100}<br>k ∈ {1, …, 10}</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>superfactorial</code></td><td>n ∈ {0, …, 8}</td><td align="right" nowrap>9</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
@@ -2430,6 +2473,9 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>exp10</code></td><td>x ∈ [−307, 308]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.1e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>86.2%</td></tr>
 <tr><td><code>exp2</code></td><td>x ∈ [−1, 1]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>88.0%</td></tr>
 <tr><td><code>exp2</code></td><td>x ∈ [−1022, 1023]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><b><samp>1.1e-16</samp></b></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>87.5%</td></tr>
+<tr><td><code>round</code></td><td>x ∈ [−10, 10]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>97.4%</td></tr>
+<tr><td><code>round</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10¹⁶] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>51.8%</td></tr>
+<tr><td><code>round</code></td><td>x ∈ 0.5 + {−10, …, 9}</td><td align="right" nowrap>20</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>95.0%</td></tr>
 <tr><td><code>radian</code></td><td>d ∈ [0, 360]<br>m, s ∈ [0, 60]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap><samp>4.2e-16</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>sindg</code></td><td>x ∈ [−360, 360]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
 <tr><td><code>sindg</code></td><td>x ∈ ±⁠[10⁻³⁰⁰, 10¹⁴] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>2.2e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap></td><td align="right" nowrap></td><td align="right" nowrap>100%</td></tr>
@@ -2529,8 +2575,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Not covered
 
-- Exact functions: `comb`, `comb_rep`, `factorial`, `multifactorial` (and `_checked`) on unsigned
-  integers, where an error is a wrong integer, not a rounding error, and `round`, which is exact
+- `busy_beaver`, a table of the known values
 - Other: `lanczos_sum_expg_scaled` (internal) and the `extended_*_error` metrics
 
 ## Method
