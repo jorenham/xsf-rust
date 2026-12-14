@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
-from itertools import accumulate, groupby, islice, product
+from itertools import accumulate, count, groupby, islice, product
 from random import Random
 from string import digits
 from types import FunctionType, SimpleNamespace
@@ -1444,6 +1444,50 @@ def r_stirling2(n, k):
     return mp.mpf(s // math.factorial(k))
 
 
+def r_comb(n, k):
+    return mp.mpf(math.comb(int(n), int(k)))
+
+
+def r_comb_rep(n, k):
+    # the rising factorial n (n + 1) ... (n + k - 1) / k!
+    n, k = int(n), int(k)
+    return mp.mpf(math.prod(range(n, n + k)) // math.factorial(k))
+
+
+def r_partition(n):
+    return mp.mpf(int(flint.fmpz(int(n)).partitions_p()))
+
+
+def r_bell(n):
+    return mp.mpf(int(flint.fmpz.bell_number(int(n))))
+
+
+def r_catalan(n):
+    n = int(n)
+    return mp.mpf(math.comb(2 * n, n) // (n + 1))
+
+
+def r_lucas(n):
+    # L_n = 2 F_{n+1} - F_n
+    return 2 * mp.fib(n + 1) - mp.fib(n)
+
+
+def r_factorial(n):
+    return mp.mpf(math.factorial(int(n)))
+
+
+def r_hyperfactorial(n):
+    return mp.mpf(math.prod(k**k for k in range(1, int(n) + 1)))
+
+
+def r_multifactorial(n, k):
+    return mp.mpf(math.prod(range(int(n), 0, -int(k))))
+
+
+def r_superfactorial(n):
+    return mp.mpf(math.prod(map(math.factorial, range(int(n) + 1))))
+
+
 def r_erfi(x):
     with wdps(xd(x)):
         return mp.erfi(x)
@@ -2172,7 +2216,13 @@ def r_itmodstruve0(x):
 
 def _kelvin(kind, x):
     """ber, bei, ker, kei (kind 0 to 3), or their derivatives (kind 4 to 7), with the modulus of
-    the complex function (e.g. |ber + i bei|) as scale. ber and bei are even.
+    the complex function (e.g. |ber + i bei|) as scale."""
+    f = _kelvin_pair(kind // 2, x)
+    return f[kind % 2], mp.hypot(*f)
+
+
+def _kelvin_pair(j, x):
+    """The real and imaginary parts of Be, Ke, Be', or Ke' (j = 0 to 3). Be is even.
 
     ker_v + i kei_v = (-i)^v K_v(x e^(i pi/4)) (DLMF 10.61.2), since mpmath's ker and kei are slow
     for large x: they work at up to 2600 digits for x = 1000."""
@@ -2180,19 +2230,17 @@ def _kelvin(kind, x):
     # the sums of the order-1 functions cancel for small x, by up to a factor x^2
     with wdps(xd(x) + 2 * max(0, int(-mp.log10(abs(x))))):
         a = abs(x)
-        if kind < 2:
-            f = mp.ber(0, a), mp.bei(0, a)
-        elif kind < 4:
+        if j == 0:
+            return mp.ber(0, a), mp.bei(0, a)
+        if j == 1:
             k = mp.besselk(0, a * mp.expjpi(0.25))
-            f = k.real, k.imag
-        elif kind < 6:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
+            return k.real, k.imag
+        if j == 2:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
             b1, c1 = mp.ber(1, a), mp.bei(1, a)
-            f = mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
-        else:
-            k = mp.besselk(1, a * mp.expjpi(0.25))
-            b1, c1 = k.imag, -k.real
-            f = (b1 + c1) / s2, (c1 - b1) / s2
-        return f[kind % 2], mp.hypot(*f)
+            return mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
+        k = mp.besselk(1, a * mp.expjpi(0.25))
+        b1, c1 = k.imag, -k.real
+        return (b1 + c1) / s2, (c1 - b1) / s2
 
 
 def _airy(x, scaled=False):
@@ -9591,15 +9639,29 @@ for f, kd in SW_KD:
 
 section("Kelvin functions")
 KELVIN = ("ber", "bei", "ker", "kei", "berp", "beip", "kerp", "keip")
+
+
+def kelvin_domains(pos: bool) -> tuple[Domain, Domain]:
+    """The domains of x, which those of ker and kei and their derivatives keep positive."""
+    return D(U(0, 20) if pos else U(-20, 20)), D(LU(1e-300, 1e3, 1 if pos else 0))
+
+
 for i, f in enumerate(KELVIN):
-    pos = f.startswith("k")
     add(
         f,
         "x",
         lambda x, i=i: _kelvin(i, x),
-        D(U(0, 20) if pos else U(-20, 20)),
-        D(LU(1e-300, 1e3, 1 if pos else 0)),
+        *kelvin_domains(f.startswith("k")),
         note="kelvin",
+    )
+# Be, Ke, Be', and Ke', of the real and imaginary parts above
+for j in range(4):
+    add(
+        f"kelvin.{j}",
+        "x",
+        lambda x, j=j: mp.mpc(*_kelvin_pair(j, x)),
+        *kelvin_domains(j % 2 == 1),
+        complex=True,
     )
 
 for i, f in enumerate(KELVIN):
@@ -9620,6 +9682,70 @@ stirling_domain = D(
 )
 add("stirling1", "n k", r_stirling1, stirling_domain, cpp=False)
 add("stirling2", "n k", r_stirling2, stirling_domain)
+
+# The dump programs evaluate the integer functions in u64, where overflow wraps around.
+U64_BITS: Final = 64
+U64_END: Final = 2**U64_BITS
+
+
+def fits_u64(inputs: Domain, args: str, f: str, ref: FunctionType) -> Domain:
+    """`inputs`, resampled until the result of `f` fits in u64."""
+
+    def transform(r: Random, *a: float) -> tuple[float, ...]:
+        while ref(*a) >= U64_END:
+            a = inputs.sample(r)
+        return a
+
+    relation = f"{f}({', '.join(args.split())}) < 2{str(U64_BITS).translate(SUP)}"
+    return correlated(inputs, args, transform, relation)
+
+
+def each_u64(ref: FunctionType) -> Domain:
+    """Each n from 0 for which `ref(n)` fits in u64."""
+    return each_k(next(n for n in count() if ref(n + 1) >= U64_END), lo=0)
+
+
+add(
+    "comb",
+    "n k",
+    r_comb,
+    fits_u64(stirling_domain, "n k", "comb", r_comb),
+    cpp=False,
+    note="u64",
+)
+add(
+    "comb_rep",
+    "n k",
+    r_comb_rep,
+    fits_u64(D(Int(0, 150), Int(0, 150)), "n k", "comb_rep", r_comb_rep),
+    cpp=False,
+    note="u64",
+)
+
+section("Integer sequences")
+for f, r in [
+    ("partition", r_partition),
+    ("bell", r_bell),
+    ("catalan", r_catalan),
+    ("fibonacci", lambda n: mp.fib(n)),
+    ("lucas", r_lucas),
+]:
+    add(f, "n", r, each_u64(r), cpp=False, note="u64")
+
+section("Factorials")
+factorial_domain = each_u64(r_factorial)
+multifactorial_domain = fits_u64(
+    D(Int(0, 100), Int(1, 10)), "n k", "multifactorial", r_multifactorial
+)
+for f, args, r, dom in [
+    ("factorial", "n", r_factorial, factorial_domain),
+    ("factorial_checked", "n", r_factorial, factorial_domain),
+    ("hyperfactorial", "n", r_hyperfactorial, each_u64(r_hyperfactorial)),
+    ("multifactorial", "n k", r_multifactorial, multifactorial_domain),
+    ("multifactorial_checked", "n k", r_multifactorial, multifactorial_domain),
+    ("superfactorial", "n", r_superfactorial, each_u64(r_superfactorial)),
+]:
+    add(f, args, r, dom, cpp=False, note="u64")
 
 
 def expn_transition_domain(call: str = "") -> Domain:
@@ -10105,6 +10231,16 @@ section("Convenience functions")
 add("cbrt", "x", r_cbrt, D(LU(1e-300, 1e300, 0)), std=True)
 add("exp10", "x", r_exp10, D(U(-1, 1)), D(U(-307, 308)))
 add("exp2", "x", r_exp2, D(U(-1, 1)), D(U(-1022, 1023)), std=True)
+add(
+    "round",
+    "x",
+    lambda x: mp.nint(x),
+    D(U(-10, 10)),
+    # past 2^53, every f64 is an integer
+    D(LU(1e-300, 1e16, 0)),
+    # the ties, which round to even
+    D(Offset(0.5, Each(-10, 9)), n=20),
+)
 add("radian", "d m s", r_radian, D(U(0, 360), U(0, 60), U(0, 60)))
 for f, r in [
     ("sindg", r_sindg),
@@ -10491,6 +10627,10 @@ NOTES |= {
         r"Element $`k`$ of the outputs for `N = 500` (counting from 1): the zero $`k`$, or the "
         "value there."
     ),
+    "u64": (
+        r"Results above $`2^{53}`$ are compared after rounding to f64, so an off-by-one there "
+        r"is not visible."
+    ),
     "zeros_k": r"The last element: zero $`k`$ of the first $`k`$ (`nt = k`).",
     "jnjnp": (
         r"Element $`k`$ of the outputs for `N` zeros: the zero $`x_k`$, its order $`n_k`$, its "
@@ -10558,8 +10698,7 @@ NOTES |= {
 NOT_COVERED = """\
 ## Not covered
 
-- Exact functions: `comb`, `comb_rep`, `factorial`, `multifactorial` (and `_checked`) on unsigned
-  integers, where an error is a wrong integer, not a rounding error, and `round`, which is exact
+- `busy_beaver`, a table of the known values
 - Other: `lanczos_sum_expg_scaled` (internal) and the `extended_*_error` metrics
 """
 

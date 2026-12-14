@@ -310,7 +310,37 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("wrightomega", &[x]) => xsf::wrightomega(x),
         ("stirling1", &[n, k]) => xsf::stirling1::<f64>(n as u32, k as u32),
         ("stirling2", &[n, k]) => xsf::stirling2::<f64>(n as u32, k as u32),
-        _ => eval_xsf_2(f, a),
+        _ => eval_xsf_integer(f, a).or_else(|| eval_xsf_2(f, a)),
+    })
+}
+
+/// Integer functions, in `u64`; NaN for `None`
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+fn eval_xsf_integer(f: &str, a: &[f64]) -> Option<Call> {
+    fn checked(y: Option<u64>) -> f64 {
+        y.map_or(f64::NAN, |y| y as f64)
+    }
+    resolve!(real; match (f, a) {
+        ("comb", &[n, k]) => xsf::comb(n as u64, k as u64) as f64,
+        ("comb_rep", &[n, k]) => xsf::comb_rep(n as u64, k as u64) as f64,
+        ("partition", &[n]) => xsf::partition(n as u64) as f64,
+        ("bell", &[n]) => xsf::bell(n as u64) as f64,
+        ("catalan", &[n]) => xsf::catalan(n as u64) as f64,
+        ("fibonacci", &[n]) => xsf::fibonacci(n as u64) as f64,
+        ("lucas", &[n]) => xsf::lucas(n as u64) as f64,
+        ("factorial", &[n]) => xsf::factorial(n as u64) as f64,
+        ("factorial_checked", &[n]) => checked(xsf::factorial_checked(n as u64)),
+        ("hyperfactorial", &[n]) => xsf::hyperfactorial(n as u64) as f64,
+        ("multifactorial", &[n, k]) => xsf::multifactorial(n as u64, k as u64) as f64,
+        ("multifactorial_checked", &[n, k]) => {
+            checked(xsf::multifactorial_checked(n as u64, k as u64))
+        },
+        ("superfactorial", &[n]) => xsf::superfactorial(n as u64) as f64,
+        _ => None,
     })
 }
 
@@ -1094,7 +1124,6 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         // order `n` of the orders `0, ..., n` (at least 1 if `n >= 0`)
         ("pbdn_seq.0", &[n, x, y]) => xsf::pbdn_seq(n as i32, c(x, y)).0[n.abs() as usize],
         ("pbdn_seq.1", &[n, x, y]) => xsf::pbdn_seq(n as i32, c(x, y)).1[n.abs() as usize],
-        // for the reference tables (`tools/tables/mapping.py`); the parts are in `eval_xsf`
         ("kelvin.0", &[x]) => xsf::kelvin(x)[0],
         ("kelvin.1", &[x]) => xsf::kelvin(x)[1],
         ("kelvin.2", &[x]) => xsf::kelvin(x)[2],
