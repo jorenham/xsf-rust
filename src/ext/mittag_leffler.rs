@@ -326,13 +326,18 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
-    // On retry, aim for 2 |a - b| c <= 1 to reduce phase cancellation, with 1 / cap^2 <= loss.
-    let cap = if RETRY {
-        (0.5 / (a - b).abs().max(1.0)).max(1.0 / loss.sqrt())
+    let (left, cap) = if RETRY && b - a > 1.0 {
+        // At c² = b - a - 1/2 the numerator w^(1+2(a-b)) exp(w²) has stationary phase. Keep the
+        // strip away from the singularity at zero.
+        let saddle = (b - a - 0.5).sqrt();
+        (0.5 * saddle, saddle)
+    } else if RETRY {
+        // Limit phase cancellation with 2 |a - b| c <= 1 when 1/c² <= loss allows it.
+        (0.0, (0.5 / (a - b).abs().max(1.0)).max(1.0 / loss.sqrt()))
     } else {
-        (3.0 * LN_2).sqrt()
+        (0.0, (3.0 * LN_2).sqrt())
     };
-    let (n, c, h) = strip(&poles, loss, cap);
+    let (n, c, h) = strip(&poles, loss, left, cap);
     // c^2 <= |s| <= c^2 + (nh)^2. The powers may grow by one precision.
     let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
     let fits = |b: f64| a.max((a - b).abs()) * extent.ln() <= loss / 2.0;
@@ -390,13 +395,12 @@ fn poles(a: f64, z: C64, rho: f64) -> Vec<(f64, f64)> {
     poles
 }
 
-/// The last index n, abscissa c and step h of the nodes w = c + i h k, with c <= cap, that keep the
-/// edge errors exp(x^2 - 2π |x - c| / h) of the strip and the tail exp(c^2 - (nh)^2) within
-/// exp(-loss) (Garrappa 2015, section 3).
-fn strip(poles: &[(f64, f64)], loss: f64, cap: f64) -> (f64, f64, f64) {
-    let edges = || poles.iter().map(|p| p.0);
+/// The last index n, abscissa c and step h of the nodes w = c + i h k, with start < c <= cap, that
+/// keep the strip and tail errors within exp(-loss) (Garrappa 2015, section 3).
+fn strip(poles: &[(f64, f64)], loss: f64, start: f64, cap: f64) -> (f64, f64, f64) {
+    let edges = || poles.iter().map(|p| p.0).filter(|&x| x > start);
     // Strips between consecutive poles, up to the first that reaches cap.
-    let lefts = once(0.0).chain(edges().take_while(|&x| x < cap));
+    let lefts = once(start).chain(edges().take_while(|&x| x < cap));
     let (n, c, h) = lefts
         .zip(edges().chain([f64::INFINITY]))
         .map(|(left, right)| {
@@ -450,33 +454,32 @@ fn trapezoid<const RETRY: bool>(
         };
         let weight = if k == 0 { 0.5 } else { 1.0 };
         (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
-        // In eps, w, |w|^2 and Im w / c add 1 + 1 + 0.5 to log(s). One-ulp libm and the product by
-        // p add 1.5 |log(s)| before scaling by |p|.
+        // The error of p log(s) in eps per |p|, from the node and one-ulp log and atan.
         let l = log_s.norm_sqr().sqrt();
         let log_error = 2.5 + 1.5 * l;
-        // w^2 adds 2 |s|, the final sum adds half its modulus and dp adds |dp log(s)| / eps.
+        // Propagate the errors in w², p log(s) and the omitted low part of a - b.
         let exponent =
             2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
-        // The denominator amplifies the error of exp(a log(s)) by |s^a| / |s^a - z|.
+        // Use the nearer denominator for both terms. Near one, cexpm1 uses cosm1.
         let distance = d.re.abs().max((den.im.abs() - shifted.im.abs()).abs());
         let size = den.l1_norm();
-        // In units of |den| eps, cexpm1 adds 3 + 2 * 7.5 in Re and 3 in Im (norm < 19).
-        // |cosm1| <= 2 |den| and cos - 1 loses at most a factor 7 where cos <= 7/8.
         let divisor = if near_one {
             ((size + 1.0) * a * log_error + 19.0 * size) / distance
         } else {
             (a * log_error + 2.5) * size / distance
         };
-        // w, exp, product, subtraction, Smith division and pairing add 0.5+2.5+1.5+0.5+3+0.5 eps.
-        // The imaginary part has a second subtraction and division and one more product.
-        let error = exponent + 8.5 + divisor;
+        // f and g share the numerator, whose error (w, exp, product, pairing: 5 eps) scales with
+        // |f + g|. Each subtraction and Smith division adds 3.5 eps.
+        let common = exponent + 5.0;
+        let quotient = divisor + 3.5;
         let norm = |v: C64| if RETRY { v.norm() } else { v.l1_norm() };
-        let parts = c64((norm(f) + norm(g)) * error, 2.0 * norm(im) * (error + 4.0 + divisor));
+        let re = norm(f + g) * common + (norm(f) + norm(g)) * quotient;
+        let parts = c64(re, 2.0 * norm(im) * (common + 2.0 * quotient));
         scale += parts * weight;
     }
     // The sum adds gamma_n^2 <= (n eps)^2 times the absolute sum (Ogita et al., Prop. 4.5).
     let value = sum + lo;
-    // The final addition, PI, division and product round once each.
+    // Include rounding in the final sum and scaling by h / π.
     let error = scale * (1.0 + n * n * f64::EPSILON) + abs(value) * 2.0;
     (value * (h / PI), error * (h / PI))
 }
