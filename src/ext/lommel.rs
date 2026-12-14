@@ -10,7 +10,8 @@ use crate::utils::neg_if_odd;
 ///
 /// - At $z = 0$ the limit is used.
 /// - At $w = 0$, $U_0(0, z) = J_0(z)$ and $U_n(0, z) = 0$ for $n > 0$.
-/// - The result is NaN if $w = 0$ and $n < 0$, or if an argument is not finite.
+/// - Returns `Some(NaN)` if $w = 0$ and $n < 0$, or if an argument is not finite.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// [^BW]: M. Born and E. Wolf, *Principles of Optics*, section 8.8.
 ///
@@ -18,7 +19,7 @@ use crate::utils::neg_if_odd;
 /// - [`lommel_v`]: Lommel function $V_n(w, z)$
 /// - [`bessel_j`](crate::bessel_j): Bessel function of the first kind $J_\nu(z)$
 #[must_use]
-pub fn lommel_u(n: i32, w: f64, z: f64) -> f64 {
+pub fn lommel_u(n: i32, w: f64, z: f64) -> Option<f64> {
     lommel(n, w, z.abs(), false)
 }
 
@@ -32,7 +33,8 @@ pub fn lommel_u(n: i32, w: f64, z: f64) -> f64 {
 ///
 /// - Watson's $V_n$ is $(-1)^n$ times this.
 /// - At $z = 0$ the limit is used.
-/// - The result is NaN if $w = 0$ or an argument is not finite.
+/// - Returns `Some(NaN)` if $w = 0$ or an argument is not finite.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// [^BW]: M. Born and E. Wolf, *Principles of Optics*, section 8.8.
 ///
@@ -40,20 +42,23 @@ pub fn lommel_u(n: i32, w: f64, z: f64) -> f64 {
 /// - [`lommel_u`]: Lommel function $U_n(w, z)$
 /// - [`bessel_j`](crate::bessel_j): Bessel function of the first kind $J_\nu(z)$
 #[must_use]
-pub fn lommel_v(n: i32, w: f64, z: f64) -> f64 {
+pub fn lommel_v(n: i32, w: f64, z: f64) -> Option<f64> {
     lommel(n, w, z.abs(), true)
 }
 
 /// $U_n(w, z)$, or $V_n(w, z)$ if `v`, for $z \ge 0$.
-fn lommel(n: i32, w: f64, z: f64, v: bool) -> f64 {
+fn lommel(n: i32, w: f64, z: f64, v: bool) -> Option<f64> {
     let x = z.max(f64::from(n).abs());
     // Beyond x, d(x)/d(x+i) <= x/(x+i). After m steps the product is at most
     // exp(-m^2/(2(x+m))). Solve for eps, allowing two more orders for reflection.
     let l = -f64::EPSILON.ln();
     let top = (x + l + (l * (l + 2.0 * x)).sqrt()).ceil() + 2.0;
+    if !w.is_finite() || !z.is_finite() || (w == 0.0 && (v || n < 0)) {
+        return Some(f64::NAN);
+    }
     // Both k and k - n must fit in the signed order index.
-    if !w.is_finite() || z.is_nan() || top + x > f64::from(i32::MAX) || (w == 0.0 && (v || n < 0)) {
-        return f64::NAN;
+    if top + x > f64::from(i32::MAX) {
+        return None;
     }
     let b = z * (z / w);
     let (a, b) = if v { (b, w) } else { (w, b) };
@@ -98,11 +103,13 @@ fn lommel(n: i32, w: f64, z: f64, v: bool) -> f64 {
     }
     // DLMF 10.12.4 normalizes the sequence.
     let sum = (pos + neg) / (j + 2.0 * norm);
-    if reflect {
+    let y = if reflect {
         let t = 0.5 * a + 0.5 * b;
         let wave = if n % 2 == 0 { -t.cos() } else { t.sin() };
         neg_if_odd(n.div_euclid(2), wave) + neg_if_odd(n, sum)
     } else {
         sum
-    }
+    };
+    // With defined arguments, NaN means that the evaluation failed.
+    Some(y).filter(|y| !y.is_nan())
 }

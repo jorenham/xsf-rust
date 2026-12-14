@@ -4,7 +4,7 @@ use xsf::{lommel_u, lommel_v};
 fn test_lommel_u() {
     // Arb at 1024 bits, defining series and its limits.
     xsref::assert_cases(
-        |(n, w, z)| lommel_u(n, w, z),
+        |(n, w, z)| lommel_u(n, w, z).unwrap(),
         2e-14,
         &[
             ((0, 0.0, 0.0), 1.0),
@@ -18,18 +18,24 @@ fn test_lommel_u() {
             ((50, 100.0, 0.001), 1.475_202_190_164_914_7e20),
         ],
     );
-    xsref::assert_close(lommel_u(1, 2.0, 1.0) + lommel_v(1, 2.0, 1.0), 1.25_f64.sin(), 1e-15, ());
-    xsref::assert_nan(
-        |(n, w, z)| lommel_u(n, w, z),
-        &[(-1, 0.0, 1.0), (0, f64::NAN, 1.0), (1, 1.0, f64::INFINITY), (i32::MIN, 1.0, 2.0)],
+    xsref::assert_close(
+        lommel_u(1, 2.0, 1.0).unwrap() + lommel_v(1, 2.0, 1.0).unwrap(),
+        1.25_f64.sin(),
+        1e-15,
+        (),
     );
+    xsref::assert_nan(
+        |(n, w, z)| lommel_u(n, w, z).unwrap(),
+        &[(-1, 0.0, 1.0), (0, f64::NAN, 1.0), (1, 1.0, f64::INFINITY)],
+    );
+    assert_eq!(lommel_u(i32::MIN, 1.0, 2.0), None);
 }
 
 #[test]
 fn test_lommel_v() {
     // Arb at 1024 bits, defining series and its limits.
     xsref::assert_cases(
-        |(n, w, z)| lommel_v(n, w, z),
+        |(n, w, z)| lommel_v(n, w, z).unwrap(),
         2e-14,
         &[
             ((0, 1.0, 0.0), 1.0),
@@ -42,9 +48,14 @@ fn test_lommel_v() {
             ((50, 0.01, 1.0), 1.467_845_807_092_262_5e20),
         ],
     );
-    xsref::assert_close(lommel_v(0, 1.0, 2.0) - lommel_u(2, 1.0, 2.0), 2.5_f64.cos(), 1e-15, ());
+    xsref::assert_close(
+        lommel_v(0, 1.0, 2.0).unwrap() - lommel_u(2, 1.0, 2.0).unwrap(),
+        2.5_f64.cos(),
+        1e-15,
+        (),
+    );
     xsref::assert_nan(
-        |(n, w, z)| lommel_v(n, w, z),
+        |(n, w, z)| lommel_v(n, w, z).unwrap(),
         &[(0, 0.0, 0.0), (1, -0.0, 1.0), (2, f64::INFINITY, 0.0), (0, 1.0, f64::NAN)],
     );
 }
