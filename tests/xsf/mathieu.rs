@@ -349,6 +349,33 @@ fn test_mathieu_mod2_small_q() {
 }
 
 #[test]
+fn test_mathieu_mod2_below_turning_point() {
+    // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[
+            ((30, 1.943, 2.912), (-1.154_528_690_256_206_9, 15.746_664_662_268_987)),
+            ((140, 329.0, 1.966), (-1.833_207_232_492_249_5, 90.291_257_287_868_18)),
+            // The first Fourier coefficient underflows.
+            ((300, 1.0, 5.0), (-4.440_961_966_117_228e58, 1.157_112_371_185_024_5e61)),
+            // The shifted sum cancels more here.
+            ((80, 906.1, 0.082_78), (-8.377_598_466_729_263e19, 5.695_925_435_385_403e21)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-13,
+        &[
+            ((30, 2.944, 2.741), (-0.727_637_837_189_447_6, 8.323_540_227_604_779)),
+            ((148, 550.0, 1.783), (-0.855_387_055_526_984_9, 37.553_349_400_131_85)),
+            // The shifted sum cancels more here.
+            ((79, 906.1, 0.082_78), (-1.775_686_412_857_190_6e19, 1.186_553_124_581_109_7e21)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_coef() {
     // q = 0: ce_0 = 1 / sqrt(2) and se_1 = sin(z) (DLMF 28.4.13 and 28.4.15)
     for (name, coefs, first) in [
