@@ -1,5 +1,4 @@
 use core::f64::consts::PI;
-use core::ffi::c_int;
 use num_complex::Complex64;
 
 use super::hahn::{BIG_EXP, recurrence};
@@ -19,16 +18,19 @@ use crate::xsf::sph_harm_y_next;
 /// d^n_{m,-s}(\theta) \\ e^{i m \phi}
 /// $$
 ///
-/// where $d^n_{m,-s}$ is the Wigner small $d$-matrix element in the convention of
-/// [Wiaux et al., Eq. (4)](https://arxiv.org/abs/astro-ph/0508514).
+/// where $d^n_{m,-s}$ is Wigner's small $d$-matrix element as defined by Wiaux et al.[^WJV]
 ///
 /// - $\theta$ is the polar angle and $\phi$ the azimuthal angle, in radians.
 /// - For $s = 0$ this is [`sph_harm_y`].
-/// - For $s \ne 0$ the result is NaN if an angle is not finite, and otherwise zero for $|s| > n$
-///   or $|m| > n$.
+/// - For $s \ne 0$ the result is NaN if an angle is not finite, and otherwise zero for $|s| > n$ or
+///   $|m| > n$.
+///
+/// [^WJV]: Y. Wiaux, L. Jacques and P. Vandergheynst, *Fast spin ±2 spherical harmonics transforms
+///     and application in cosmology*, J. Comput. Phys. 226 (2007), eq. (4),
+///     <https://arxiv.org/abs/astro-ph/0508514>.
 ///
 /// # Panics
-/// - if `n`, `|s|` or `|m|` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
+/// - if `n`, `|s|` or `|m|` is greater than [`i32::MAX`]
 ///
 /// # See also
 /// - [`sph_harm_y`]
@@ -36,8 +38,7 @@ use crate::xsf::sph_harm_y_next;
 #[must_use]
 pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
     let k = s.unsigned_abs().max(m.unsigned_abs());
-    assert!(n <= c_int::MAX as usize);
-    assert!(k <= c_int::MAX as usize);
+    assert!(i32::try_from(n.max(k)).is_ok());
     if s == 0 {
         return sph_harm_y(n, m, theta, phi);
     }
@@ -75,21 +76,22 @@ pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Co
     // n^2 sin^2(theta).
     let x = v * v - u * u;
     let (a, b) = (a as f64, b as f64);
+    let (sum, diff) = (a + b, a - b);
     let coef = |i: f64| {
         let j = i - 1.0;
-        let t = 2.0 * j + a + b;
-        let u = (x * (t * (t + 2.0)) + (a - b) * (a + b)) * (t + 1.0);
-        let v = 2.0 * (j + a) * (j + b) * (t + 2.0);
-        let w = 2.0 * i * (j + a + b + 1.0) * t;
-        (u, Dd::new(v), Dd::new(w))
+        let t = 2.0 * j + sum;
+        (
+            (x * (t * (t + 2.0)) + diff * sum) * (t + 1.0),
+            Dd::new(2.0 * (j + a) * (j + b) * (t + 2.0)),
+            Dd::new(2.0 * i * (i + sum) * t),
+        )
     };
     let (p, shifts, _) = recurrence::<_, true>((h + 1) as u32, Dd::ZERO, d, coef, 0.0);
     let norm = ((2.0 * n as f64 + 1.0) / (4.0 * PI)).sqrt();
-    let exp = scale + shifts * i64::from(BIG_EXP);
     // Reduce before multiplying so m phi cannot overflow or lose its low bits.
     let (angle, q) = reduce_radians_dd(phi);
     let (sin, cos) = (angle * m as f64).sin_cos();
     let (re, im) = Quadrant::from_index((q as u64).wrapping_mul(m as u64)).rotate(sin, cos);
-    let exp = exp.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+    let exp = (scale + shifts * i64::from(BIG_EXP)).clamp(i32::MIN.into(), i32::MAX.into()) as i32;
     sph_harm_y_next(c64(re, im), p.hi * norm, exp).into()
 }
