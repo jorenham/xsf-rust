@@ -907,7 +907,7 @@ fn first_kind_near_origin(
     if !taylor {
         let (mut norm0, mut y, mut dy, mut abs_y, mut abs_dy) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let (mut tail, mut tail_d) = (0.0, 0.0);
-        // Unlike in xsf, skip zero coefficients and split exp(|z|) if cosh(z) overflows.
+        // Skip zero coefficients and split exp(|z|) if cosh(z) overflows.
         for (k, &c) in fg.iter().enumerate().filter(|&(_, &c)| c != 0.0) {
             let n = f64::from(2 * k as u32) + f64::from(kd / 2);
             let z = n * x;
@@ -1032,8 +1032,10 @@ pub(crate) fn mtu12(
     //          D2R --- Derivative of Mcm(2)(x,q) or Msm(2)(x,q)
     // Return value:
     //          Unlike in xsf, return error estimates for reflection
-    //          instead of Status. On allocation failure or excessive
-    //          km, set all outputs to NaN and return no estimate.
+    //          instead of Status: Some where the outputs can err
+    //          beyond rounding, None where they need no estimate or
+    //          on failure. On allocation failure or excessive km,
+    //          set all outputs to NaN.
     // Routines called:
     //      (1) CVA2 for computing the characteristic values
     //      (2) FCOEF for computing expansion coefficients

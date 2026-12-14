@@ -210,8 +210,8 @@ fn mathieu_mod2_reflected(
     };
     let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
     let wronskian = |f1, d1, f2, d2| FRAC_PI_2 * (f1 * d2 - d1 * f2);
-    // Unlike in xsf, if the origin series fails its stopping test, use alpha only where the
-    // Wronskian holds within a factor of two (DLMF 28.20.21).
+    // If the origin series fails its stopping test, use alpha only where the Wronskian holds within
+    // a factor of two (DLMF 28.20.21).
     if estimate.is_some() {
         let ((f1r, d1r, _, _), _) = at(1, 0.0);
         let w = wronskian(f1r, d1r, f2r, d2r);
