@@ -31,7 +31,7 @@ use core::f64::consts::{E, LN_2, TAU};
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
@@ -208,12 +208,9 @@ fn igam_stirling_exponent(a: f64, x: f64) -> Option<Dd> {
     if a <= IGAM_STIRLING_MAX_A {
         (igam_chernoff_exponent(a, x) > MINLOG).then(|| {
             let q = x / a;
-            let ln_r = ln_dd(Dd {
-                hi: q,
-                lo: (-q).mul_add(a, x) / a,
-            });
+            let ln_r = ln_dd(dd(q, (-q).mul_add(a, x) / a));
             let (d, d_err) = two_sum(x, -a);
-            ln_r * a - Dd { hi: d, lo: d_err }
+            ln_r * a - dd(d, d_err)
         })
     } else {
         // `-d t (1/2 - t/3 + t^2/4 - t^3/5 + ...)` with `d = x - a`, exact here, and `t = d / a`
@@ -484,10 +481,7 @@ fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
     // `a η² / 2 = d u (1/2 + u/3 + u²/4 + ...)` with `d = a - x - dx` and `u = d / a`
     let d = Dd::new(a - x) - dx;
     let u = d.hi / a;
-    let u = Dd {
-        hi: u,
-        lo: ((-u).mul_add(a, d.hi) + d.lo) / a,
-    };
+    let u = dd(u, ((-u).mul_add(a, d.hi) + d.lo) / a);
     let du = d * u;
     // Below MINLOG, `igam < e^MINLOG / (u √(2π a))` rounds to 0.
     if du.hi > -2.0 * MINLOG {

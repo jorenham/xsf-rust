@@ -5,17 +5,14 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use super::dd_real::{DoubleDouble, frexp_f64, two_prod_split};
+use super::dd_real::{DoubleDouble, dd, frexp_f64, two_prod_split};
 use super::igam::{igam_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
 use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{EGAMMA, pow2};
 
 /// The Euler-Mascheroni constant γ in double-double
-const EGAMMA_DD: DoubleDouble = DoubleDouble {
-    hi: EGAMMA,
-    lo: -4.942_915_152_430_645e-18,
-};
+const EGAMMA_DD: DoubleDouble = dd(EGAMMA, -4.942_915_152_430_645e-18);
 
 // Unlike in xsf, correct for rounding of the rate product.
 #[inline]

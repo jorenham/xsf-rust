@@ -21,7 +21,8 @@ use crate::utils::{
 };
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
+    two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
@@ -1320,8 +1321,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn shifted_jacobi<const CHECKED: bool>(self, n: f64, shapes: [(f64, f64); 2]) -> Self {
         let [(a, da), (b, db)] = shapes;
-        let alpha = Dd { hi: a, lo: da };
-        let beta = Dd { hi: b, lo: db };
+        let alpha = dd(a, da);
+        let beta = dd(b, db);
         // Only generalized Gegenbauer checks the cut itself and divides by a normalization.
         let monic = !CHECKED;
         // Unlike in xsf, check the Jacobi cut before shifting the argument.

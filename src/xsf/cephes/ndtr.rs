@@ -10,7 +10,7 @@ use core::f64::consts::FRAC_1_SQRT_2;
 
 use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_prod};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::faddeeva::erfcx_nonneg;
 
@@ -270,23 +270,11 @@ impl Center {
 
 const LEFT: Center = Center::new(
     -1.0,
-    Dd {
-        hi: 0.158_655_253_931_457_05,
-        lo: 4.946_855_290_178_633_5e-18,
-    },
-    Dd {
-        hi: 0.241_970_724_519_143_34,
-        lo: 1.222_588_322_066_023_4e-17,
-    },
+    dd(0.158_655_253_931_457_05, 4.946_855_290_178_633_5e-18),
+    dd(0.241_970_724_519_143_34, 1.222_588_322_066_023_4e-17),
 );
-const MIDDLE: Center = Center::new(
-    0.0,
-    Dd::new(0.5),
-    Dd {
-        hi: 0.5 * SQRT_FRAC_2_PI,
-        lo: -2.492_327_202_277_73e-17,
-    },
-);
+const MIDDLE: Center =
+    Center::new(0.0, Dd::new(0.5), dd(0.5 * SQRT_FRAC_2_PI, -2.492_327_202_277_73e-17));
 // Phi(1) = 1 - Phi(-1). Carry the roundoff of the subtraction into the low part.
 const RIGHT: Center = {
     let hi = 1.0 - LEFT.cdf.hi;

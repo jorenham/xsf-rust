@@ -7,7 +7,7 @@ use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_nonpos_int};
 use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, dd, two_prod, two_sum};
 use crate::xsf::cephes::{ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr};
 use crate::xsf::complex::Num;
 use crate::xsf::log::clog1p;
@@ -568,7 +568,7 @@ impl HypergeometricArg for f64 {
         } else if a.is_finite() {
             // (by its logarithm in double-double, where `w^-a` over- or underflows but
             // `(1 - z)^-a` might not, unless that is beyond `e^(+-2 MAXLOG)`)
-            let ln = ln_dd(Dd { hi: w, lo: r }.abs());
+            let ln = ln_dd(dd(w, r).abs());
             let y = -a * ln.hi;
             p.signum()
                 * if y.abs() < 2.0 * MAXLOG {

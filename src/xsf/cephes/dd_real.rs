@@ -134,6 +134,12 @@ pub(crate) struct DoubleDouble {
     pub(crate) lo: f64,
 }
 
+/// The double-double `hi + lo`.
+#[inline]
+pub(crate) const fn dd(hi: f64, lo: f64) -> DoubleDouble {
+    DoubleDouble { hi, lo }
+}
+
 impl DoubleDouble {
     /// Scale by 2^e and round once, using the low word for subnormal rounding.
     pub(crate) fn ldexp_rounded(self, e: i32) -> f64 {
@@ -161,7 +167,7 @@ impl DoubleDouble {
 
     #[inline]
     pub(crate) const fn new(high: f64) -> Self {
-        Self { hi: high, lo: 0.0 }
+        dd(high, 0.0)
     }
 }
 
@@ -186,10 +192,7 @@ impl Neg for DoubleDouble {
 
     #[inline]
     fn neg(self) -> Self {
-        Self {
-            hi: -self.hi,
-            lo: -self.lo,
-        }
+        dd(-self.hi, -self.lo)
     }
 }
 
@@ -206,7 +209,7 @@ impl Add for DoubleDouble {
         (s1, s2) = quick_two_sum(s1, s2);
         s2 += t2;
         (s1, s2) = quick_two_sum(s1, s2);
-        Self { hi: s1, lo: s2 }
+        dd(s1, s2)
     }
 }
 
@@ -218,7 +221,7 @@ impl Add<f64> for DoubleDouble {
         let (mut s1, mut s2) = two_sum(self.hi, rhs);
         s2 += self.lo;
         (s1, s2) = quick_two_sum(s1, s2);
-        Self { hi: s1, lo: s2 }
+        dd(s1, s2)
     }
 }
 
@@ -239,7 +242,7 @@ impl Sub<f64> for DoubleDouble {
         let (mut s1, mut s2) = two_sum(self.hi, -rhs);
         s2 += self.lo;
         (s1, s2) = quick_two_sum(s1, s2);
-        Self { hi: s1, lo: s2 }
+        dd(s1, s2)
     }
 }
 
@@ -251,7 +254,7 @@ impl Sub<DoubleDouble> for f64 {
         let (mut s1, mut s2) = two_sum(self, -rhs.hi);
         s2 -= rhs.lo;
         (s1, s2) = quick_two_sum(s1, s2);
-        DoubleDouble { hi: s1, lo: s2 }
+        dd(s1, s2)
     }
 }
 
@@ -263,7 +266,7 @@ impl Mul for DoubleDouble {
         let (mut p1, mut p2) = two_prod(self.hi, rhs.hi);
         p2 += self.hi * rhs.lo + self.lo * rhs.hi;
         (p1, p2) = quick_two_sum(p1, p2);
-        Self { hi: p1, lo: p2 }
+        dd(p1, p2)
     }
 }
 
@@ -275,7 +278,7 @@ impl Mul<f64> for DoubleDouble {
         let (p1, e1) = two_prod(self.hi, rhs);
         let (p2, e2) = two_prod(self.lo, rhs);
         let (p1, e1) = quick_two_sum(p1, e2 + p2 + e1);
-        Self { hi: p1, lo: e1 }
+        dd(p1, e1)
     }
 }
 
@@ -287,7 +290,7 @@ impl Mul<DoubleDouble> for f64 {
         let (p1, e1) = two_prod(self, rhs.hi);
         let (p2, e2) = two_prod(self, rhs.lo);
         let (p1, e1) = quick_two_sum(p1, e2 + p2 + e1);
-        DoubleDouble { hi: p1, lo: e1 }
+        dd(p1, e1)
     }
 }
 
@@ -306,7 +309,7 @@ impl Div for DoubleDouble {
         let q3 = r.hi / rhs.hi;
 
         (q1, q2) = quick_two_sum(q1, q2);
-        Self { hi: q1, lo: q2 } + q3
+        dd(q1, q2) + q3
     }
 }
 
@@ -377,10 +380,7 @@ impl DoubleDouble {
     #[inline]
     pub(crate) const fn mul_pwr2(self, rhs: f64) -> Self {
         /* double-double * double,  where double is a power of 2. */
-        Self {
-            hi: self.hi * rhs,
-            lo: self.lo * rhs,
-        }
+        dd(self.hi * rhs, self.lo * rhs)
     }
 
     #[inline]
@@ -446,7 +446,7 @@ impl DoubleDouble {
         p2 += 2.0 * self.hi * self.lo;
         p2 += self.lo * self.lo;
         let (s1, s2) = quick_two_sum(p1, p2);
-        Self { hi: s1, lo: s2 }
+        dd(s1, s2)
     }
 
     /// `sqrt(self)` for `self > 0`
@@ -519,10 +519,7 @@ impl DoubleDouble {
 
     /// `atan(self)` for `0 <= self <= 1`.
     fn atan_reduced(self) -> Self {
-        const NEG_ONE_THIRD: DoubleDouble = DoubleDouble {
-            hi: -1.0 / 3.0,
-            lo: -pow2(-54) / 3.0,
-        };
+        const NEG_ONE_THIRD: DoubleDouble = dd(-1.0 / 3.0, -pow2(-54) / 3.0);
         let j = (8.0 * self.hi).round();
         let t0 = j / 8.0;
         let r = (self - t0).div_corrected(self * Self::new(t0) + 1.0);
@@ -558,10 +555,7 @@ impl DoubleDouble {
     #[inline]
     pub(crate) fn ldexp(self, expt: i32) -> Self {
         // float128 * (2.0 ^ expt)
-        Self {
-            hi: ldexp_f64(self.hi, expt),
-            lo: ldexp_f64(self.lo, expt),
-        }
+        dd(ldexp_f64(self.hi, expt), ldexp_f64(self.lo, expt))
     }
 
     pub(crate) fn frexp(self) -> (Self, i32) {
@@ -575,20 +569,14 @@ impl DoubleDouble {
             b1 *= 2.0;
             exponent -= 1;
         }
-        (Self { hi: man, lo: b1 }, exponent)
+        (dd(man, b1), exponent)
     }
 
     // Numeric limits
 
-    pub(crate) const NAN: Self = Self {
-        hi: f64::NAN,
-        lo: f64::NAN,
-    };
+    pub(crate) const NAN: Self = dd(f64::NAN, f64::NAN);
 
-    pub(crate) const INFINITY: Self = Self {
-        hi: f64::INFINITY,
-        lo: f64::INFINITY,
-    };
+    pub(crate) const INFINITY: Self = dd(f64::INFINITY, f64::INFINITY);
 }
 
 // Unlike in xsf, include 1/0! through 1/27! to share the table with the phase series.
@@ -598,81 +586,63 @@ pub(crate) const INV_FACT: [DoubleDouble; 28] = [
     DoubleDouble::ONE,
     DoubleDouble::ONE,
     DoubleDouble::new(0.5),
-    DoubleDouble { hi: 1.666_666_666_666_666_6e-1, lo: 9.251_858_538_542_97e-18 },
-    DoubleDouble { hi: 4.166_666_666_666_666_4e-2, lo: 2.312_964_634_635_742_7e-18 },
-    DoubleDouble { hi: 8.333_333_333_333_333e-3, lo: 1.156_482_317_317_871_4e-19 },
-    DoubleDouble { hi: 1.388_888_888_888_889e-3, lo: -5.300_543_954_373_577e-20 },
-    DoubleDouble { hi: 1.984_126_984_126_984e-4, lo: 1.720_955_829_342_070_5e-22 },
-    DoubleDouble { hi: 2.480_158_730_158_73e-5, lo: 2.151_194_786_677_588_2e-23 },
-    DoubleDouble { hi: 2.755_731_922_398_589_3e-6, lo: -1.858_393_274_046_472e-22 },
-    DoubleDouble { hi: 2.755_731_922_398_589e-7, lo: 2.376_771_462_225_029_7e-23 },
-    DoubleDouble { hi: 2.505_210_838_544_172e-8, lo: -1.448_814_070_935_912e-24 },
-    DoubleDouble { hi: 2.087_675_698_786_81e-9, lo: -1.207_345_059_113_26e-25 },
-    DoubleDouble { hi: 1.605_904_383_682_161_3e-10, lo: 1.258_529_458_875_209_8e-26 },
-    DoubleDouble { hi: 1.147_074_559_772_972_5e-11, lo: 2.065_551_275_283_074_5e-28 },
-    DoubleDouble { hi: 7.647_163_731_819_816e-13, lo: 7.038_728_777_334_53e-30 },
-    DoubleDouble { hi: 4.779_477_332_387_385e-14, lo: 4.399_205_485_834_081e-31 },
-    DoubleDouble { hi: 2.811_457_254_345_520_6e-15, lo: 1.650_884_273_086_143_3e-31 },
-    DoubleDouble { hi: 1.561_920_696_858_622_5e-16, lo: 1.191_067_966_027_375_4e-32 },
-    DoubleDouble { hi: 8.220_635_246_624_33e-18, lo: 2.214_189_411_960_426_5e-34 },
-    DoubleDouble { hi: 4.110_317_623_312_165e-19, lo: 1.441_297_337_865_952_7e-36 },
-    DoubleDouble { hi: 1.957_294_106_339_126_3e-20, lo: -1.364_350_383_008_790_8e-36 },
-    DoubleDouble { hi: 8.896_791_392_450_574e-22, lo: -7.911_402_614_872_376e-38 },
-    DoubleDouble { hi: 3.868_170_170_630_684e-23, lo: -8.843_177_655_482_344e-40 },
-    DoubleDouble { hi: 1.611_737_571_096_118_4e-24, lo: -3.684_657_356_450_976_6e-41 },
-    DoubleDouble { hi: 6.446_950_284_384_474e-26, lo: -1.933_040_423_370_346_5e-42 },
-    DoubleDouble { hi: 2.479_596_263_224_797_6e-27, lo: -1.295_373_096_476_522_9e-43 },
-    DoubleDouble { hi: 9.183_689_863_795_546e-29, lo: 1.430_315_039_678_732_2e-45 },
+    dd(1.666_666_666_666_666_6e-1, 9.251_858_538_542_97e-18),
+    dd(4.166_666_666_666_666_4e-2, 2.312_964_634_635_742_7e-18),
+    dd(8.333_333_333_333_333e-3, 1.156_482_317_317_871_4e-19),
+    dd(1.388_888_888_888_889e-3, -5.300_543_954_373_577e-20),
+    dd(1.984_126_984_126_984e-4, 1.720_955_829_342_070_5e-22),
+    dd(2.480_158_730_158_73e-5, 2.151_194_786_677_588_2e-23),
+    dd(2.755_731_922_398_589_3e-6, -1.858_393_274_046_472e-22),
+    dd(2.755_731_922_398_589e-7, 2.376_771_462_225_029_7e-23),
+    dd(2.505_210_838_544_172e-8, -1.448_814_070_935_912e-24),
+    dd(2.087_675_698_786_81e-9, -1.207_345_059_113_26e-25),
+    dd(1.605_904_383_682_161_3e-10, 1.258_529_458_875_209_8e-26),
+    dd(1.147_074_559_772_972_5e-11, 2.065_551_275_283_074_5e-28),
+    dd(7.647_163_731_819_816e-13, 7.038_728_777_334_53e-30),
+    dd(4.779_477_332_387_385e-14, 4.399_205_485_834_081e-31),
+    dd(2.811_457_254_345_520_6e-15, 1.650_884_273_086_143_3e-31),
+    dd(1.561_920_696_858_622_5e-16, 1.191_067_966_027_375_4e-32),
+    dd(8.220_635_246_624_33e-18, 2.214_189_411_960_426_5e-34),
+    dd(4.110_317_623_312_165e-19, 1.441_297_337_865_952_7e-36),
+    dd(1.957_294_106_339_126_3e-20, -1.364_350_383_008_790_8e-36),
+    dd(8.896_791_392_450_574e-22, -7.911_402_614_872_376e-38),
+    dd(3.868_170_170_630_684e-23, -8.843_177_655_482_344e-40),
+    dd(1.611_737_571_096_118_4e-24, -3.684_657_356_450_976_6e-41),
+    dd(6.446_950_284_384_474e-26, -1.933_040_423_370_346_5e-42),
+    dd(2.479_596_263_224_797_6e-27, -1.295_373_096_476_522_9e-43),
+    dd(9.183_689_863_795_546e-29, 1.430_315_039_678_732_2e-45),
 ];
 
 // Math constants
-pub(crate) const E_DD: DoubleDouble = DoubleDouble {
-    hi: E_HI,
-    lo: 1.445_646_891_729_250_2e-16,
-};
+pub(crate) const E_DD: DoubleDouble = dd(E_HI, 1.445_646_891_729_250_2e-16);
 
 /// `ln(2)` in double-double precision
-pub(crate) const LOG2: DoubleDouble = DoubleDouble {
-    hi: LN_2,
-    lo: 2.319_046_813_846_299_6e-17,
-};
+pub(crate) const LOG2: DoubleDouble = dd(LN_2, 2.319_046_813_846_299_6e-17);
 
 /// `ln(pi)` in double-double precision
-pub(crate) const LN_PI_DD: DoubleDouble = DoubleDouble {
-    hi: LN_PI,
-    lo: 1.026_595_116_270_782_6e-17,
-};
+pub(crate) const LN_PI_DD: DoubleDouble = dd(LN_PI, 1.026_595_116_270_782_6e-17);
 
 /// `2 / pi` in double-double precision
-pub(crate) const FRAC_2_PI_DD: DoubleDouble = DoubleDouble {
-    hi: FRAC_2_PI,
-    lo: -3.935_735_335_036_497e-17,
-};
+pub(crate) const FRAC_2_PI_DD: DoubleDouble = dd(FRAC_2_PI, -3.935_735_335_036_497e-17);
 
 /// `ln(2 pi) / 2` in double-double precision
-pub(crate) const LN_SQRT_2PI_DD: DoubleDouble = DoubleDouble {
-    hi: LN_SQRT_TAU,
-    lo: -3.878_294_158_067_241_4e-17,
-};
+pub(crate) const LN_SQRT_2PI_DD: DoubleDouble = dd(LN_SQRT_TAU, -3.878_294_158_067_241_4e-17);
 
 /// `pi / 2` in double-double precision
-pub(crate) const FRAC_PI_2_DD: DoubleDouble = DoubleDouble {
-    hi: FRAC_PI_2,
-    lo: 6.123_233_995_736_766e-17,
-};
+pub(crate) const FRAC_PI_2_DD: DoubleDouble = dd(FRAC_PI_2, 6.123_233_995_736_766e-17);
 
 /// `atan(j / 8)` in double-double precision
 #[rustfmt::skip]
 const ATAN_EIGHTHS: [DoubleDouble; 9] = [
-    DoubleDouble { hi: 0.0, lo: 0.0 },
-    DoubleDouble { hi: 0.124_354_994_546_761_44, lo: -3.125_324_142_453_938_3e-18 },
-    DoubleDouble { hi: 0.244_978_663_126_864_14, lo: 1.069_875_561_873_445_1e-17 },
-    DoubleDouble { hi: 0.358_770_670_270_572_25, lo: -2.462_381_558_263_863_5e-17 },
-    DoubleDouble { hi: 0.463_647_609_000_806_1, lo: 2.269_877_745_296_168_7e-17 },
-    DoubleDouble { hi: 0.558_599_315_343_562_4, lo: -5.455_630_548_591_626_4e-18 },
-    DoubleDouble { hi: 0.643_501_108_793_284_4, lo: 1.583_478_505_144_428_6e-17 },
-    DoubleDouble { hi: 0.718_829_999_621_624_5, lo: -2.147_838_844_445_698_3e-17 },
-    DoubleDouble { hi: FRAC_PI_4, lo: 3.061_616_997_868_383e-17 },
+    dd(0.0, 0.0),
+    dd(0.124_354_994_546_761_44, -3.125_324_142_453_938_3e-18),
+    dd(0.244_978_663_126_864_14, 1.069_875_561_873_445_1e-17),
+    dd(0.358_770_670_270_572_25, -2.462_381_558_263_863_5e-17),
+    dd(0.463_647_609_000_806_1, 2.269_877_745_296_168_7e-17),
+    dd(0.558_599_315_343_562_4, -5.455_630_548_591_626_4e-18),
+    dd(0.643_501_108_793_284_4, 1.583_478_505_144_428_6e-17),
+    dd(0.718_829_999_621_624_5, -2.147_838_844_445_698_3e-17),
+    dd(FRAC_PI_4, 3.061_616_997_868_383e-17),
 ];
 /// `lcm(1, 3, ..., 27)`
 const ATAN_LCM: f64 = 5_019_589_575.0;
@@ -788,7 +758,7 @@ impl DoubleDouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{DoubleDouble, FRAC_PI_2_DD};
+    use super::{DoubleDouble, FRAC_PI_2_DD, dd};
     use crate::utils::pow2;
 
     #[test]
@@ -796,10 +766,7 @@ mod tests {
         let one = DoubleDouble::ONE;
         let third = one / 3.0;
         // exact where the high parts of the products cancel
-        let x = DoubleDouble {
-            hi: 1.0,
-            lo: pow2(-80),
-        };
+        let x = dd(1.0, pow2(-80));
         let y = DoubleDouble::dot([(x, one), (-one, one)]);
         assert_eq!((y.hi, y.lo), (pow2(-80), 0.0));
         // as accurate as the sum of the products
@@ -856,10 +823,7 @@ mod tests {
     #[test]
     fn test_cmp_nan_hi() {
         // like in C++, the low words are compared if the high words are unordered
-        let nan = DoubleDouble {
-            hi: f64::NAN,
-            lo: 0.0,
-        };
+        let nan = dd(f64::NAN, 0.0);
         assert!(nan <= DoubleDouble::ZERO);
         assert!(nan <= 0.0);
     }

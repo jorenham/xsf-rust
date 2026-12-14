@@ -1254,6 +1254,7 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
 mod tests {
     use super::*;
     use crate::utils::{DENORM_MIN, pow2};
+    use crate::xsf::cephes::dd_real::dd;
 
     #[test]
     fn test_asymptotic_sum_cap_after_hump() {
@@ -1490,17 +1491,7 @@ mod tests {
             "{est:?} vs {expected}"
         );
         // Term::bound includes the low word and rounds outward
-        assert!(
-            (
-                Dd {
-                    hi: 1.0,
-                    lo: pow2(-54)
-                },
-                0.0
-            )
-                .bound()
-                > 1.0
-        );
+        assert!((dd(1.0, pow2(-54)), 0.0).bound() > 1.0);
         // uncertain-zero lookahead preceded by an exact zero in the same residue class
         let (_, err_unc) = asymptotic_sum(
             [(Dd::ONE, 0.0), (Dd::ZERO, 0.0), (Dd::ZERO, 1.0), (Dd::ZERO, 0.0)].into_iter(),
@@ -1576,10 +1567,7 @@ mod tests {
             pfq_exp_terms(&[1.0, 2.0], &[b64, b64], nu_2f2, nu_2f2_err, Dd::new(z540), 0.0)
                 .nth(2)
                 .unwrap();
-        let exact_t2_u = Dd {
-            hi: 4.469_444_793_151_709_3e-249,
-            lo: -1.453_734_526_361_732_8e-267,
-        };
+        let exact_t2_u = dd(4.469_444_793_151_709_3e-249, -1.453_734_526_361_732_8e-267);
         let err_2f2 = (t2_u - exact_t2_u).hi.abs();
         assert!(
             err_2f2 <= t2_u_err && err_2f2 <= 1e-275,
@@ -1594,10 +1582,7 @@ mod tests {
             pfq_exp_terms(&[], &[1.0, 2.0], nu_0f2, nu_0f2_err, x900, pfq_exp_x_rel(3))
                 .nth(1)
                 .unwrap();
-        let exact_t1_r = Dd {
-            hi: -1.090_909_658_955_050_3e-91,
-            lo: -6.055_765_105_789_37e-108,
-        };
+        let exact_t1_r = dd(-1.090_909_658_955_050_3e-91, -6.055_765_105_789_37e-108);
         let err_0f2 = (t1_r - exact_t1_r).hi.abs();
         assert!(err_0f2 <= t1_r_err, "{err_0f2:e} > bound {t1_r_err:e} (t1={t1_r:?})");
         // real exponential series stops at `f64::EPSILON` without extra double-double tail terms
@@ -1660,10 +1645,7 @@ mod tests {
             "err_tail={err_tail:e} vs uninflated={uninflated:e}"
         );
         // double-double tail rounds both the last term magnitude (1 + 2^-54) and tail upward
-        let dd_term = Dd {
-            hi: 1.0,
-            lo: pow2(-54),
-        };
+        let dd_term = dd(1.0, pow2(-54));
         let (_, err_tail_dd) =
             convergent_sum(core::iter::repeat(dd_term), 0.0, Dd::EPSILON, 1.0, 0.0, |_| rho_near1);
         assert!(

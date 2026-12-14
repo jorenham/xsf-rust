@@ -20,7 +20,7 @@ use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
@@ -801,10 +801,7 @@ fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, gap: f64) -> Opt
 }
 
 fn stdtri_density_at_zero(a: f64) -> Dd {
-    const INV_SQRT_TAU: Dd = Dd {
-        hi: 0.398_942_280_401_432_7,
-        lo: -2.492_327_202_277_73e-17,
-    };
+    const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
     // Interpolate (Γ(x+1/2)/(√x Γ(x))-1)/u in 6u-1, with u = 1/(1+2x), x ≥ 1.
     // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
     #[rustfmt::skip]
@@ -818,10 +815,7 @@ fn stdtri_density_at_zero(a: f64) -> Dd {
         -1.5097362173625986e-05, -4.540241146239433e-05, -0.0002721822402271871,
         -0.004811021912723666, -0.04537230466622595,
     ];
-    const C0: Dd = Dd {
-        hi: -0.2908028283111324,
-        lo: -2.2616781634960345e-17,
-    };
+    const C0: Dd = dd(-0.2908028283111324, -2.2616781634960345e-17);
     let x = if a < 1.0 { Dd::ONE + a } else { Dd::new(a) };
     let den = x.mul_pwr2(2.0) + 1.0;
     let r = den.hi.recip();
