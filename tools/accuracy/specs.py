@@ -4659,6 +4659,22 @@ def c_modified_fresnel(x):
         return fp, kp, mp.conj(fp), mp.conj(kp)
 
 
+def c_spin_sph_harm_y(s, n, m, theta, phi):
+    s, n, m = int(s), int(n), int(m)
+    a, b = abs(m + s), abs(m - s)
+    h = n - max(abs(s), abs(m))
+
+    def harmonic(t, p):
+        u, v = (t / 2).sin_cos()
+        norm = (2 * n + 1) / (4 * flint.arb.pi())
+        norm *= math.comb(2 * n, h + a)
+        norm /= math.comb(2 * n, h)
+        d = (-1) ** (s + max(0, m + s)) * norm.sqrt() * u**a * v**b
+        return d * t.cos().jacobi_p(h, a, b) * flint.acb(0, m * p).exp()
+
+    return mp.mpc(_arb_ball(harmonic, (theta, phi), mp.mp.prec))
+
+
 def c_sph_harm_y(n, m, theta, phi):
     with wdps(xd(n) + 20):
         return mp.spherharm(int(n), int(m), theta, phi)
@@ -8610,7 +8626,12 @@ def legendre_note(f: str) -> str:
     return "zeros_c all" if f.endswith("_all") else "zeros_c"
 
 
-NM = f"{nobreak('n', IN, Int(0, 50).pretty())}, {nobreak('m', IN, f'{{{MINUS}n, {ELLIPSIS}, n}}')}"
+ORDER_RANGE = f"{{{MINUS}n, {ELLIPSIS}, n}}"
+ORDER_M = nobreak("m", IN, ORDER_RANGE)
+NM = f"{nobreak('n', IN, Int(0, 50).pretty())}, {ORDER_M}"
+SPH_ANGLES = f"{nobreak(GREEK['theta'], IN, U(0, math.pi).pretty())}, " + nobreak(
+    GREEK["phi"], IN, "[0, 2\u03c0]"
+)
 for f in ["legendre_p", "legendre_p_all"]:
     add(
         f,
@@ -8661,13 +8682,42 @@ for f in ["sph_harm_y", "sph_harm_y_all"]:
                 r.uniform(0, 2 * math.pi),
             ),
             label="n in {0, ..., 50}, m in {-n, ..., n}, theta in [0, pi], phi in [0, 2 pi]",
-            pretty=f"{NM}, {nobreak(GREEK['theta'], IN, U(0, math.pi).pretty())}, "
-            + nobreak(GREEK["phi"], IN, "[0, 2\u03c0]"),
+            pretty=f"{NM}, {SPH_ANGLES}",
             n=5000,
         ),
         complex=True,
         note=legendre_note(f),
     )
+
+
+def spin_sampler(r: Random, s: int | None = None) -> tuple[int, int, int, float, float]:
+    n = r.randint(0 if s is None else abs(s), 50)
+    if s is None:
+        s = r.randint(-n, n)
+    return s, n, r.randint(-n, n), r.uniform(0, math.pi), r.uniform(0, 2 * math.pi)
+
+
+add(
+    "spin_sph_harm_y",
+    "s n m theta phi",
+    c_spin_sph_harm_y,
+    D(
+        sampler=lambda r: spin_sampler(r, -2),
+        label="s = -2, n in {2, ..., 50}, |m| <= n, theta in [0, pi], phi in [0, 2 pi]",
+        pretty=f"{nobreak('s', '=', MINUS + '2')}, {nobreak('n', IN, Int(2, 50).pretty())}, "
+        + f"{ORDER_M}, {SPH_ANGLES}",
+        n=5000,
+    ),
+    D(
+        sampler=spin_sampler,
+        label="n in {0, ..., 50}, |s|, |m| <= n, theta in [0, pi], phi in [0, 2 pi]",
+        pretty=f"{NM}, {nobreak('s', IN, ORDER_RANGE)}, {SPH_ANGLES}",
+        n=5000,
+    ),
+    complex=True,
+    cpp=False,
+    note="zeros_c arb",
+)
 add(
     "pmv",
     "m v x",

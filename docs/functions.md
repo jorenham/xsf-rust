@@ -440,6 +440,7 @@ column shows what it uses instead.
 | [`spence`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spence.html)                                 | `spence`                                            | xsf; complex: Cython   |
 | [`sph_harm_y`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_harm_y.html)                         | `sph_harm_y`                                        |                        |
 | [`sph_harm_y_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_harm_y_all.html)                 | `sph_harm_y_all`                                    |                        |
+|                                                                                                                            | `spin_sph_harm_y`                                   |                        |
 | [`sph_legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p.html)                 | `sph_legendre_p`                                    |                        |
 | [`sph_legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p_all.html)         | `sph_legendre_p_all`                                |                        |
 | [`spherical_in`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_in.html)                     | `sph_bessel_i`, `sph_bessel_i_prime`                |                        |

@@ -1126,6 +1126,7 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("modified_fresnel_plus.1", &[x]) => xsf::modified_fresnel_plus(x).1,
         ("modified_fresnel_minus.0", &[x]) => xsf::modified_fresnel_minus(x).0,
         ("modified_fresnel_minus.1", &[x]) => xsf::modified_fresnel_minus(x).1,
+        ("spin_sph_harm_y", &[s, n, m, t, p]) => xsf::spin_sph_harm_y(s as isize, n as usize, m as isize, t, p),
         ("sph_harm_y", &[n, m, t, p]) => xsf::sph_harm_y(n as usize, m as isize, t, p),
         ("sph_harm_y_all", &[n, m, t, p]) => nm(|n, m| xsf::sph_harm_y_all(n, m, t, p), n, m),
         ("cevalpoly", &[x, y, ref coeffs @ ..]) => xsf::cevalpoly(coeffs, c(x, y)),
