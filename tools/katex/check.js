@@ -22,7 +22,9 @@ const {window: site} = new JSDOM(fs.readFileSync(header, "utf8"))
 const assets = [...site.document.querySelectorAll("[src*='katex@'], [href*='katex@']")].map(
   element => element.src || element.href
 )
-const scripts = [...site.document.scripts].map(script => script.src)
+const scripts = [...site.document.querySelectorAll("script[src*='katex@']")].map(script =>
+  script.src
+)
 for (const asset of ["katex.min.js", "contrib/auto-render.min.js"]) {
   if (!scripts.some(url => url.endsWith(`/${asset}`))) fail(`katex.html does not load ${asset}`)
 }
@@ -47,7 +49,7 @@ function render(target, options) {
   if (target !== body) fail("katex.html renders something other than document.body")
   calls.push(options)
 }
-for (const script of site.document.querySelectorAll("script:not([src])")) {
+for (const script of site.document.querySelectorAll("script:not([src], [type])")) {
   new Function("document", "renderMathInElement", script.text)(stub, render)
 }
 for (const listener of listeners) listener()
