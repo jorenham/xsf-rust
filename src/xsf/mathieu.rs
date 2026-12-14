@@ -195,19 +195,29 @@ fn mathieu_mod2_reflected(kf: i32, m: i32, q: f64, x: f64, past: bool) -> Option
     // `mtu12` sets all outputs to NaN on failure
     let at = |kc, x| {
         let (mut f1r, mut d1r, mut f2r, mut d2r) = (0.0, 0.0, 0.0, 0.0);
-        mtu12(kf, kc, m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
-        (f1r, d1r, f2r, d2r)
+        let status = mtu12(kf, kc, m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
+        ((f1r, d1r, f2r, d2r), status)
     };
-    let (_, _, f2r, d2r) = at(2, 0.0);
+    let ((_, _, f2r, d2r), status) = at(2, 0.0);
+    // If the series is unconverged at the origin, e.g. as `jynb` left out Y orders, alpha can be
+    // off by orders of magnitude. Then require the Wronskian Y1(0) Y2'(0) - Y1'(0) Y2(0) = 2/pi
+    // (DLMF 28.20.21) to hold within a factor 2.
+    if status == Status::Unconverged {
+        let ((f1r, d1r, _, _), _) = at(1, 0.0);
+        let w = FRAC_PI_2 * (f1r * d2r - d1r * f2r);
+        if !(0.5..2.0).contains(&w) {
+            return None;
+        }
+    }
     let alpha = PI * f2r * d2r;
     let s = if kf == 1 { 1.0 } else { -1.0 };
     // Before the turning point, the first kind needs a call of its own, as `mtu12` continues it
     // from the origin only for kc = 1.
     let (f1r, d1r, f2r, d2r) = if past {
-        at(3, x)
+        at(3, x).0
     } else {
-        let (f1r, d1r, _, _) = at(1, x);
-        let (_, _, f2r, d2r) = at(2, x);
+        let ((f1r, d1r, _, _), _) = at(1, x);
+        let ((_, _, f2r, d2r), _) = at(2, x);
         (f1r, d1r, f2r, d2r)
     };
     let (y, dy) = (alpha * f1r - s * f2r, s * d2r - alpha * d1r);

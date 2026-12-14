@@ -376,8 +376,12 @@ fn test_mathieu_mod_second_kind_negative_x() {
             ((8, 1e-36, -40.0), (-3.864_438_325_997_988_4e288, 3.090_360_955_811_707_7e289)),
             // `jynb` returns sentinels for Y
             ((1, 1e-196, -18.0), (-4.180_043_460_586_976_7e105, 4.180_043_460_586_976_7e105)),
+            // the series at the origin is unconverged, but meets the Wronskian
+            ((1, 1e-200, -20.0), (-3.088_657_562_624_538e108, 3.088_657_562_624_538e108)),
         ],
     );
+    // the Wronskian at the origin fails, and the value overflows
+    assert_eq!(xsf::mathieu_modsem2(4, 1e-200, -3.0), (f64::NEG_INFINITY, f64::INFINITY));
     xsref::assert_cases(
         mathieu_modsem2,
         1e-13,
