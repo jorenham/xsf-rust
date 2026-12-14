@@ -4,9 +4,10 @@ use num_complex::Complex;
 
 use crate::utils::is_nonpos_int;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::{consts::MAXGAM, dd_real::DoubleDouble as Dd, psi};
-use crate::xsf::complex::cpow_integral;
-use crate::xsf::sinpi_sub;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::cephes::{consts::MAXGAM, psi};
+use crate::xsf::complex::{Num, cpow_integral};
+use crate::xsf::{cexpm1, sinpi_sub};
 use crate::{cospi, erfcx, gamma, pow_rising, rgamma, sinpi};
 
 /// Argument type for [`mittag_leffler`].
@@ -111,15 +112,20 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let first = if b >= 2.0 { 1.0 } else { rgamma(b) };
     let (mut term, mut power) = (C64::from(first), C64::ONE);
     let (mut sum, mut scale) = (term, C64::from(first.abs()));
+    // Scale z up by an exact 2^-e so that its powers cannot underflow, and each product back by
+    // 2^(e k).
+    let e = frexp_f64(r).1.min(0);
+    let unit = z.ldexp(-e);
     let mut x = b;
     for k in (1..=MAX_TERMS).map(f64::from) {
+        let exponent = e * k as i32;
         let prev = x;
         x = a.mul_add(k, b);
         term = if prev >= 2.0 {
             term * z / pow_rising(prev, a)
         } else {
-            power *= z;
-            if x > -0.5 {
+            power *= unit;
+            let term = if x > -0.5 {
                 mul_rgamma(power, x)
             } else {
                 // Reflection (DLMF 5.5.E3) needs the residual near poles and at large negative x.
@@ -131,7 +137,8 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                     // Below -MAXGAM, only coefficients next to poles are finite.
                     (d == 0.0).then(|| mul_rgamma(power, x))?
                 }
-            }
+            };
+            term.ldexp(exponent)
         };
         sum += term;
         scale += c64(term.re.abs(), term.im.abs());
@@ -140,7 +147,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             (term.norm(), r / (x - 1.0).powf(a))
         } else if x <= -3.0 {
             // Reflection bounds all later |rgamma| by Gamma(1 - x) / π.
-            (power.norm() * gamma(1.0 - x) / PI, r)
+            ((power.norm() * gamma(1.0 - x) / PI).ldexp(exponent), r)
         } else {
             continue;
         };
@@ -148,11 +155,11 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         // |Im z^j| <= j |Im z| r^(j-1), and the sum over j > k of j ratio^(j-k) is
         // (k + 1 / (1 - ratio)) ratio / (1 - ratio).
         let im_tail = tail * (z.im.abs() / r * (k + 1.0 / (1.0 - ratio))).min(1.0);
-        if ratio < 1.0
-            && tail <= f64::EPSILON * sum.re.abs()
-            && im_tail <= f64::EPSILON * sum.im.abs()
-        {
-            return checked(sum, scale)
+        // Count the tail in the estimate, so that the last term can accept a tail within budget.
+        let converged =
+            tail <= f64::EPSILON * sum.re.abs() && im_tail <= f64::EPSILON * sum.im.abs();
+        if ratio < 1.0 && (converged || k == f64::from(MAX_TERMS)) {
+            return checked(sum, scale + c64(tail, im_tail) / f64::EPSILON)
                 .map(|s| if b >= 2.0 { mul_rgamma(s, b) } else { s })
                 .or_else(|| contour(a, b, z, r));
         }
@@ -171,8 +178,8 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     let loss = -2.0 * f64::EPSILON.ln();
     let inv = 1.0 / a;
     let rho = radius.powf(inv);
-    // Correct the rounding of 1/a, which |ln rho| amplifies.
-    let rho = rho.mul_add(a.mul_add(-inv, 1.0) * rho.ln(), rho);
+    // Correct the rounding of 1/a, which |ln rho| amplifies, in the residues to round rho once.
+    let dlog_rho = a.mul_add(-inv, 1.0) * inv * radius.ln();
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let arg = z.im.atan2(z.re) / PI;
     let m = (a / 2.0).ceil() as i32;
@@ -205,17 +212,25 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     (power * extent.ln() <= loss / 2.0).then_some(())?;
     // Pair conjugate nodes. Factor Im z out of F(z) - F(conj(z)) before subtraction.
     let (mut sum, mut scale) = (C64::ZERO, C64::ZERO);
+    // Near z = 1, form s^a - z as (s^a - 1) - (z - 1). For |z - 1| <= 1/2, this at most triples the
+    // rounding error bound where s^a is not near 1.
+    let near_one = (z - 1.0).norm() <= 0.5;
+    let shifted = if near_one { z - 1.0 } else { z };
     for k in 0..=n as i32 {
         let w = c64(c, h * f64::from(k));
         let s = w * w;
         let log_s = s.ln();
         let num = w * (s + log_s * (a - b)).exp();
-        let den = (log_s * a).exp();
-        let f = num / (den - z);
+        let den = if near_one {
+            cexpm1(log_s * a)
+        } else {
+            (log_s * a).exp()
+        };
+        let f = num / (den - shifted);
         let (g, im) = if z.is_real() {
             (f, C64::ZERO)
         } else {
-            let d = den - z.conj();
+            let d = den - shifted.conj();
             (num / d, f * z.im / d)
         };
         let weight = if k == 0 { 0.5 } else { 1.0 };
@@ -227,10 +242,11 @@ fn contour(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     scale *= (1.0 + power) * (h / PI);
     for (_, t) in poles.into_iter().filter(|p| p.0 > c) {
         let s = c64(cospi(t), sinpi(t)) * rho;
-        let term = (s + c64(rho.ln(), PI * t) * (1.0 - b)).exp() / a;
-        sum += term;
         // The exponent changes by (s + 1 - b) d(log s). Include both the input's relative error
         // divided by a and rounding of the pole angle πt.
+        let exponent = s + c64(rho.ln(), PI * t) * (1.0 - b);
+        let term = exponent.exp() * ((s + (1.0 - b)) * dlog_rho + 1.0) / a;
+        sum += term;
         let sensitivity = 1.0 / a + PI * t.abs();
         let weight = term.l1_norm() * (1.0 + (rho + (1.0 - b).abs()) * sensitivity);
         scale += c64(weight, weight);
