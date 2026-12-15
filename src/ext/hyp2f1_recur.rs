@@ -950,20 +950,19 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let tail = (N..=11)
         .rev()
         .fold(0.0, |s, j| 1.0 / (2 * j + 1) as f64 + r2.hi * s);
-    let s =
-        const { [ln_dd_recip(11), ln_dd_recip(9), ln_dd_recip(7), ln_dd_recip(5), ln_dd_recip(3)] }
-            .into_iter()
-            .skip(6 - N)
-            .fold(Dd::new(tail), |s, c| s * r2 + c);
+    let s = const {
+        [
+            Dd::recip_small(11),
+            Dd::recip_small(9),
+            Dd::recip_small(7),
+            Dd::recip_small(5),
+            Dd::recip_small(3),
+        ]
+    }
+    .into_iter()
+    .skip(6 - N)
+    .fold(Dd::new(tail), |s, c| s * r2 + c);
     (LOG2 * f64::from(e) + LOG_ANCHORS[(k - 6) as usize]) + 2.0 * (r + r * r2 * s)
-}
-
-// For these small odd denominators, the f64 reciprocal is an integer in units of 2^-56.
-const fn ln_dd_recip(k: i64) -> Dd {
-    const SCALE: i64 = 1 << 56;
-    let hi = 1.0 / k as f64;
-    let rem = SCALE - (hi * SCALE as f64) as i64 * k;
-    dd(hi, (rem as f64 / SCALE as f64) / k as f64)
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
