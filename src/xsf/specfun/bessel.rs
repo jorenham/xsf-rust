@@ -455,10 +455,13 @@ pub(crate) fn jdzo(nt: i32, zo: &mut [f64], n: &mut [u32], m: &mut [u32], p: &mu
 /// for `Y_n'`
 pub(crate) const JYNB_TINY: f64 = 1e-100;
 
+/// The start of the backward recurrence in `jynbh`.
+const JYNB_SEED: f64 = 1e-100;
+
 /// Whether the unscaled J_0 overflows. At tiny x the subtractions round away (DLMF 10.7.3).
 pub(crate) fn jynb_overflows(n: i32, x: f64) -> bool {
     let step = |f, k| 2.0 * f64::from(k) / x * f;
-    let f0 = || (1..=msta2(x, n, 15) + 1).rev().fold(1e-100, step);
+    let f0 = || (1..=msta2(x, n, 15) + 1).rev().fold(JYNB_SEED, step);
     (JYNB_TINY..f64::EPSILON).contains(&x) && n <= msta1(x, 200) && f0().is_infinite()
 }
 
@@ -562,7 +565,7 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
         let mut su = 0.0;
         let mut sv = 0.0;
         let mut f2 = 0.0;
-        let mut f1 = 1.0e-100;
+        let mut f1 = JYNB_SEED;
         let mut f = 0.0;
 
         for k in (0..=m).rev() {

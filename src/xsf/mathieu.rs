@@ -210,9 +210,10 @@ fn mathieu_mod2_reflected(
     x: f64,
     past: bool,
 ) -> Option<((f64, f64), [f64; 2])> {
-    // Keep the direct sum when alpha would compound rounding errors from the shorter start.
-    let n = (mathieu_qm(q) + 0.5 * f64::from(m)) as i32 + 1;
-    if jynb_overflows(n, q.sqrt()) {
+    // Keep the direct sum when the origin needs the shorter Bessel start.
+    if q < f64::EPSILON.powi(2)
+        && jynb_overflows((mathieu_qm(q) + 0.5 * f64::from(m)) as i32 + 1, q.sqrt())
+    {
         return None;
     }
     // `mtu12` sets all outputs to NaN on failure
