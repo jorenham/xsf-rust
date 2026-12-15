@@ -904,7 +904,7 @@ fn rmn2l(
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
     // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
     // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
-    // for all x > 1e-8.
+    // for x > 1e-8 with angular normalization.
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
@@ -916,9 +916,8 @@ fn rmn2l(
     // look at the value of Id to check for convergence; the returned
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
-    // Unlike in xsf, r2d is also computed in this case, and rswfo does not look at id: it
-    // compares the truncated series with rmn2so by the Wronskian. Only the seed of
-    // `rmn2_continue` also requires Status::Ok and a small id.
+    // Unlike in xsf, r2d is also computed in this case. With angular normalization, rswfo compares
+    // the truncated series with rmn2so by the Wronskian.
     let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
@@ -1631,8 +1630,15 @@ pub(crate) fn rswfo(
     let mut id;
     let kd = -1;
 
-    if sdmn(m, n, c, cv, kd, &mut df) == Status::NoMemory {
-        return Status::NoMemory;
+    // Unlike in xsf, match at unit amplitude if the equatorial sum cancels. The common scale drops
+    // out of both Bessel expansions (DLMF 30.11.3-4), but R1 at zero needs the angular scale.
+    let mut unscaled = false;
+    let status = sdmn_with_scale(m, n, c, cv, kd, &mut df, |s0, f| {
+        unscaled = kf == 2 || x > 0.0;
+        if unscaled { f.recip() } else { s0 }
+    });
+    if status == Status::NoMemory {
+        return status;
     }
 
     let r1 = if kf == 2 {
@@ -1648,6 +1654,14 @@ pub(crate) fn rswfo(
         if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut false) == Status::NoMemory
         {
             return Status::NoMemory;
+        }
+        // Unlike in xsf, bypass rmn2so without angular normalization. Continue inward where the Y
+        // series does not converge (DLMF 30.11.3).
+        if unscaled {
+            if x <= 1.0 || f64::from(id) > R2_CONTINUE_TOL.log10() {
+                (*r2f, *r2d) = rmn2_continue(m, n, c, x, cv, &df).unwrap_or((f64::NAN, f64::NAN));
+            }
+            return Status::Ok;
         }
         let mut roundoff = 0.0;
         let mut small =
@@ -1767,6 +1781,18 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
 }
 
 fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
+    sdmn_with_scale(m, n, c, cv, kd, df, |s0, _| s0)
+}
+
+fn sdmn_with_scale(
+    m: i32,
+    n: i32,
+    c: f64,
+    cv: f64,
+    kd: i32,
+    df: &mut [f64],
+    on_zero: impl FnOnce(f64, f64) -> f64,
+) -> Status {
     // =====================================================
     // Purpose: Compute the expansion coefficients of the
     //          prolate and oblate spheroidal functions, dk
@@ -1931,7 +1957,14 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
     for j in 1..=(n - m - ip) / 2 {
         r4 *= -4.0 * f64::from(j);
     }
-    let s0 = r3 / (fl * (su1 / fs) + su2) / r4;
+    // Unlike in xsf, let the caller choose the scale when angular normalization fails.
+    let den = fl * (su1 / fs) + su2;
+    let s0 = r3 / den / r4;
+    let s0 = if den == 0.0 {
+        on_zero(s0, df[kb as usize])
+    } else {
+        s0
+    };
 
     for k in 1..=kb {
         df[(k - 1) as usize] *= fl / fs * s0;
