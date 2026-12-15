@@ -355,17 +355,14 @@ fn test_mathieu_mod_second_kind_negative_x() {
         1e-6,
         &[((1, 1.0, -20.0), (5.977_901_728_792_128e-5, 25_874.944_095_068_52))],
     );
-    // Past the turning point (#4073). mpmath at 50 digits via _mathieu_radial in specs.py.
-    xsref::assert_cases(
-        mathieu_modcem2,
-        1e-13,
-        &[((27, 5.0, -2.6), (-7.197_695_105_541_777e50, -2.569_446_252_435_65e51))],
-    );
-    // Below the turning point (#4073). mpmath at 50 digits via _mathieu_radial in specs.py.
+    // #4073. mpmath at 50 digits via _mathieu_radial in specs.py.
     xsref::assert_cases(
         mathieu_modcem2,
         1e-13,
         &[
+            // past the turning point
+            ((27, 5.0, -2.6), (-7.197_695_105_541_777e50, -2.569_446_252_435_65e51)),
+            // below the turning point
             ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
             // The higher harmonics need no correction for either output.
             ((2, 0.25, -1.25), (-48.681_906_852_572_47, 70.612_512_001_894_91)),

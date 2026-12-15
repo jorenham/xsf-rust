@@ -1106,7 +1106,7 @@ pub(crate) fn mtu12(
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     let shift =
         if a > 2.0 * q && q > 1.0e-7 && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
-            // Unlike in xsf, budget for all Fourier terms when reflection uses the first kind.
+            // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
             let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
             radial_shift(fg, u1.min(u2), ic - 1, relative)
         } else {
