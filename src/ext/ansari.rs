@@ -1,11 +1,14 @@
+use core::f64::consts::PI;
 use std::collections::BTreeMap;
 
 use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
-use crate::utils::gcd;
-use crate::{comb, ndtr};
+use crate::utils::{gcd, pow2};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::kahan_step;
+use crate::{cexpm1, comb, ndtr};
 
 /// Largest sample size whose partition table, m + 1 periods for each of m parts, fits the exact
 /// work budget (checked in the tests).
@@ -101,6 +104,16 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
 
+    // Reflection of paired scores exchanges the tails at the midpoint.
+    if odd == 0 && left == right {
+        return 0.5;
+    }
+    // Select one distribution across the support. Check the actual mode count at the tilt.
+    if m * slots.div_ceil(h + 1) <= EXACT_WORK_LIMIT {
+        let p = fourier_tail(s, m, without, with, left.max(right) + 1);
+        return if complement { 1.0 - p } else { p };
+    }
+
     // Midpoint correction with the untied Ansari-Bradley mean and variance.
     let sf = s as f64;
     let var = if odd == 0 {
@@ -115,6 +128,209 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     // The fourth-cumulant quantile correction has derivative 1 - 3*a + 3*a*z^2.
     let p = ndtr(-z.abs() * (1.0 + a * (z * z - 3.0)));
     if (z > 0.0) ^ upper { 1.0 - p } else { p }
+}
+
+/// Approximate saddlepoint for two equal selections from 1..=h (q-binomial, DLMF 26.9.4).
+fn fourier_tilt(h: u64, m: u64, mid: f64) -> f64 {
+    // Bisect t*mid in [0, m]; a unit error costs at most a factor e in the radial weight.
+    let (mut lo, mut hi) = (0.0, m as f64);
+    while hi - lo > 1.0 {
+        let x = (lo + hi) / 2.0;
+        let term = |j: u64| j as f64 / (x * j as f64 / mid).exp_m1();
+        let mean = (1..=m / 2).map(|j| term(j) - term(h + 1 - j)).sum::<f64>();
+        if 2.0 * mean > mid {
+            lo = x;
+        } else {
+            hi = x;
+        }
+    }
+    (lo + hi) / (2.0 * mid)
+}
+
+/// Solve peak / sin(theta/2) + m * shrink <= budget for the half-angle theta/2. Keep every mode
+/// (pi/2) if Cauchy's bound cannot reach eps.
+fn fourier_cutoff(m: u64, t: f64, ratio: f64, log_count: f64) -> f64 {
+    // Newton's inequalities and Stirling's bound give sum <= 3 sqrt(m) times the modal term.
+    let budget = 0.5 * (log_count - (3.0 * (m as f64).sqrt()).ln()) + f64::EPSILON.ln();
+    // Shrink the radius for sparse selections to minimize peak / (budget - m*shrink).
+    let shrink = (budget / m as f64 - 1.0).max(0.0);
+    let peak = (2.0 * (t * (m.div_ceil(2) - 1) as f64 - shrink).exp() / ratio.sqrt()).min(1.0);
+    (peak / budget.min(m as f64).max(peak)).asin()
+}
+
+/// Ratios F_j(r)/F_(j-1)(r) of the shifted rows in `exact_count` at r = exp(-t).
+fn row_ratios(h: u64, m: u64, t: f64) -> impl Iterator<Item = (u64, f64)> {
+    let diff = move |i: u64| (-t * i as f64).exp_m1();
+    // F_(-1) = 0, F_0 = 1.
+    let mut ratio = f64::INFINITY;
+    (1..=m).map(move |j| {
+        let first = 2.0 * (-t * (j / 2) as f64).exp() * diff(h + 1 - j);
+        ratio = (first + diff(2 * h + 2 - j) / ratio) / diff(j);
+        (j, ratio)
+    })
+}
+
+/// Bound both aliases using the positive rows at a second tilt u: u<t for the alias at k+H and u>t
+/// for k-H. Each contributes at most F(exp(-u))/F(exp(-t)) * exp((u-t)*k - |u-t|*H) in radial
+/// units.
+fn alias_period(h: u64, m: u64, k: u64, t: f64, log_count: f64) -> u64 {
+    let period = |u: f64| {
+        // Bound both rows by F_m + F_(m-1) and target eps/m in radial units.
+        let log_sum = row_ratios(h, m, u)
+            .map(|(j, r)| if j == m { r.ln_1p() } else { r.ln() })
+            .sum::<f64>();
+        let gain = log_sum - log_count + (u - t) * k as f64;
+        ((gain + (m as f64 / f64::EPSILON).ln()) / (u - t).abs()).ceil() as u64
+    };
+    // At H > k the lower alias vanishes.
+    let upper = period(t / 2.0);
+    if upper > k {
+        upper
+    } else {
+        upper.max(period(2.0 * t).min(k + 1))
+    }
+}
+
+/// Screen individual modes when the uniform cutoff leaves too many. Bound the log modulus of
+/// prod(1+x*q^i)^2 on the circle |x| = p exp(t*a), factoring out terms with modulus above one.
+fn negligible_mode(m: u64, t: f64, theta: f64, log_count: f64) -> bool {
+    let d = (m / 2) as f64;
+    // For sparse rows take a = 1/2 and balance the cubic term against m. Otherwise center the
+    // factors at a = d + 1/2, so their moduli are exp(-t |i-a|).
+    let mt = t * m as f64;
+    // `loss` bounds the log cost of extracting the coefficient and shifting both rows to their
+    // minimum scores.
+    let (p, loss) = if mt < 1.0 {
+        let p = (mt / 2.0).cbrt();
+        (p, t * min_score(m) as f64 - mt / 2.0 - m as f64 * p.ln())
+    } else {
+        (1.0, t / 2.0)
+    };
+    let mut budget = log_count + f64::EPSILON.ln() - loss;
+    let mut power = p;
+    for j in 1..=f64::MANTISSA_DIGITS {
+        // Sum harmonic j of log(1 + x q^i) over i. In the centered case sum the bilateral geometric
+        // series and bound the two missing ends, each at least d scores away.
+        let l = f64::from(j);
+        let s = (l * theta / 2.0).sin().abs();
+        let amplitude = if mt < 1.0 {
+            1.0 / s
+        } else {
+            let a = (l * t / 2.0).sinh();
+            a / (a * a + s * s) + (-l * t * d).exp() / s
+        };
+        budget -= 2.0 * power * amplitude / l;
+        if budget <= 0.0 {
+            return false;
+        }
+        power *= p;
+        // The remaining harmonics sum to at most 4 p^(j+1) / t times sum_{i>j} 1/i^2.
+        if budget > 4.0 * power / (t * l) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Clenshaw sum of the two subset-count rows in `exact_count`.
+fn subset_mode(
+    h: usize,
+    log_q: C64,
+    ratios: &[f64],
+    powers: &mut [C64],
+    [mut current, mut previous]: [C64; 2],
+) -> C64 {
+    let m = ratios.len() - 1;
+    let dq = cexpm1(log_q);
+    // Advance q^j - 1 without subtracting nearly equal powers at low frequencies.
+    let advance = |x: C64| x + (1.0 + x) * dq;
+    for j in 1..=m {
+        powers[j] = advance(powers[j - 1]);
+    }
+    let mut first = cexpm1(log_q * (h + 1 - m) as f64);
+    let mut second = cexpm1(log_q * (2 * h + 2 - m) as f64);
+    for j in (1..=m).rev() {
+        let divisor = powers[j];
+        let factor = current * (divisor.conj() / (divisor.norm_sqr() * ratios[j]));
+        current = previous + 2.0 * (1.0 + powers[j / 2]) * first * factor;
+        previous = second * factor / ratios[j - 1];
+        first = advance(first);
+        second = advance(second);
+    }
+    // The geometric series sums the coefficients through the cutoff.
+    -current / dq
+}
+
+/// Extract the CDF coefficient by Cauchy's formula on a tilted circle. Odd modes alternate the
+/// signs of successive aliases.
+fn fourier_tail(s: u64, m: u64, without: u64, with: u64, span: u64) -> f64 {
+    const SCALE: f64 = pow2(f64::MAX_EXP / 2);
+    let h = s / 2;
+    let k = without.max(with) - 1;
+    let t = fourier_tilt(h, m, k as f64 + 0.5);
+
+    // Normalize each row by F_j(r) so its modulus stays at most one. Apply exp(t*k) in chunks as
+    // the weight shrinks, leaving room for subnormal tails.
+    let mut ratios = vec![f64::INFINITY; m as usize + 1];
+    let mut log_count = 0.0;
+    let mut weight = SCALE;
+    let mut exponent = t * k as f64;
+    for (j, ratio) in row_ratios(h, m, t) {
+        ratios[j as usize] = ratio;
+        log_count += ratio.ln();
+        weight *= ratio * j as f64 / (s + 1 - j) as f64;
+        if weight < 1.0 && exponent > 0.0 {
+            let chunk = exponent.min(SCALE.ln());
+            weight *= chunk.exp();
+            exponent -= chunk;
+        }
+    }
+    weight *= exponent.exp();
+    let ratio = ratios[m as usize];
+    // The two positive radial sums bound the tail even at the subnormal rounding threshold.
+    if weight + weight / ratio < SCALE * f64::from_bits(1) / 2.0 {
+        return 0.0;
+    }
+    // Use the smaller retained row for the cutoff and their total mass for the aliases.
+    let (log_count, mass) = match (without, with) {
+        (0, _) => (log_count - ratio.ln(), m as f64 / s as f64),
+        (_, 0) if s % 2 == 1 => (log_count, (s - m) as f64 / s as f64),
+        (_, 0) => (log_count, 1.0),
+        _ => (log_count - ratio.ln().max(0.0), 1.0),
+    };
+    let half_period = span.min(alias_period(h, m, k, t, log_count));
+    let step = PI / half_period as f64;
+    let cutoff = fourier_cutoff(m, t, ratio, log_count);
+    let modes = ((cutoff / step).ceil() as u64).min(half_period.div_ceil(2));
+    // Past this work, screen modes; the limit is not a hard cap.
+    let screen = m * modes > EXACT_WORK_LIMIT;
+
+    // Pair conjugate modes except the real mode at pi.
+    let mut powers = vec![C64::ZERO; m as usize + 1];
+    let (mut sum, mut err) = (0.0, 0.0);
+    for i in 0..modes {
+        let theta = (2 * i + 1) as f64 * step;
+        if screen && negligible_mode(m, t, theta, log_count) {
+            continue;
+        }
+        let log_q = c64(-t, theta);
+        let shift = |len| match len {
+            0 => C64::ZERO,
+            _ if len == k + 1 => C64::ONE,
+            _ => (log_q * (k + 1 - len) as f64).exp(),
+        };
+        let rows = [shift(without), shift(with) / ratio];
+        let mode = subset_mode(h as usize, log_q, &ratios, &mut powers, rows);
+        let pair = if 2 * i + 1 == half_period { 1.0 } else { 2.0 };
+        kahan_step(&mut sum, &mut err, pair * (mode * C64::cis(-theta * k as f64)).re);
+    }
+    // Sum the alternating aliases when the first one reaches the end of the support.
+    let alias = if half_period == span {
+        (-t * span as f64).exp()
+    } else {
+        0.0
+    };
+    sum / half_period as f64 * weight / SCALE + mass * alias / (1.0 + alias)
 }
 
 /// Standardized fourth cumulant of a sum sampled without replacement.
