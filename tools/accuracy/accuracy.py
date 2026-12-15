@@ -54,7 +54,7 @@ from fractions import Fraction
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, override
 
 import flint
 import mpmath as mp
@@ -285,12 +285,24 @@ def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
     return ref_task(task), time.perf_counter() - t
 
 
+class _StripAnnAssign(ast.NodeTransformer):
+    """Turns `x: T = v` into `x = v`, and drops `x: T`."""
+
+    @override
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.Assign | None:
+        if node.value is None:
+            return None
+        return ast.copy_location(ast.Assign([node.target], node.value), node)
+
+
 @functools.cache
 def _defs(path: str) -> dict[int, list[ast.FunctionDef | ast.Lambda]]:
-    """The functions and lambdas defined in a file, by their first line, without the annotations
-    of their arguments and return values, and without their type parameters."""
+    """The functions and lambdas defined in a file, by their first line, without annotations and
+    type parameters."""
     defs: defaultdict[int, list[ast.FunctionDef | ast.Lambda]] = defaultdict(list)
-    for node in ast.walk(ast.parse(Path(path).read_text())):
+    tree = ast.parse(Path(path).read_text())
+    _StripAnnAssign().visit(tree)
+    for node in ast.walk(tree):
         if isinstance(node, ast.arg):
             node.annotation = None
         elif isinstance(node, ast.Lambda):
