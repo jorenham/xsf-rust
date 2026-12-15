@@ -2239,6 +2239,7 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 <tr><td><code>catalan</code><sup>*</sup></td><td>n ∈ {0, …, 36}</td><td align="right" nowrap>37</td><td align="right" nowrap><samp>7.6e-17</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>fibonacci</code><sup>*</sup></td><td>n ∈ {0, …, 93}</td><td align="right" nowrap>94</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>lucas</code><sup>*</sup></td><td>n ∈ {0, …, 92}</td><td align="right" nowrap>93</td><td align="right" nowrap><samp>1.0e-16</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>busy_beaver</code><sup>*</sup></td><td>n ∈ {0, …, 5}</td><td align="right" nowrap>6</td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap><samp>0</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
@@ -2634,7 +2635,6 @@ For reference, $`\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
 
 ## Not covered
 
-- `busy_beaver`, a table of the known values
 - Other: `lanczos_sum_expg_scaled` (internal) and the `extended_*_error` metrics
 
 ## Method
