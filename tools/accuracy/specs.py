@@ -3774,7 +3774,7 @@ def c_assoc_legendre_p_norm(n, m, re, im):
 
 def c_sph_legendre_p(n, m, re, im):
     """With sin(theta) for the sqrt(1 - z^2) of the Ferrers function at z = cos(theta), but for an
-    odd order one factor is |sin(theta)|, as documented and as in xsf (not analytic in theta)."""
+    odd order one factor is |sin(theta)|, as in xsf (not analytic in theta)."""
     with wdps(xd(n, re, im) + 20):
         t = mp.mpc(re, im)
         z, s = mp.cos(t), mp.sin(t)
