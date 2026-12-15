@@ -1490,7 +1490,7 @@ pub(crate) fn rswfp(
         let unconverged = id > -8;
         let can_retry = !cancels;
         // Unlike in xsf, retry a cancelling Legendre sum if the Y series misses the accuracy of
-        // inward continuation. Its term ratio tends to 1/x^2 (DLMF 30.11.3, 30.8.7, 10.51.1).
+        // inward continuation.
         let y_inaccurate = f64::from(id) > R2_CONTINUE_TOL.log10();
         let small =
             |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, y_inaccurate, &df, f, d);
