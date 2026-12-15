@@ -840,6 +840,14 @@ mod tests {
     }
 
     #[test]
+    fn test_recip_small() {
+        for k in 1..=1024 {
+            let err = DoubleDouble::recip_small(k) * f64::from(k) - DoubleDouble::ONE;
+            assert!(err.hi.abs() <= pow2(-104), "{k}");
+        }
+    }
+
+    #[test]
     fn test_cmp_nan_hi() {
         // like in C++, the low words are compared if the high words are unordered
         let nan = dd(f64::NAN, 0.0);
