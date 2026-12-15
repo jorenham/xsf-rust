@@ -3368,9 +3368,15 @@ def _pfq_one_sum(a, b, excess):
     c, cabs, small = [mp.mpf(1)], [mp.mpf(1)], 0
     for j in range(terms):
         if j:
-            c.append(sum(m * em[m - 1] * c[j - m] for m in range(1, j + 1)) / j)
+            c.append(
+                sum((m * em[m - 1] * c[j - m] for m in range(1, j + 1)), mp.mpf(0)) / j
+            )
             cabs.append(
-                sum(m * abs(em[m - 1]) * cabs[j - m] for m in range(1, j + 1)) / j
+                sum(
+                    (m * abs(em[m - 1]) * cabs[j - m] for m in range(1, j + 1)),
+                    mp.mpf(0),
+                )
+                / j
             )
         # (Arb's, as mpmath's stops at an absolute tolerance, which `scale` amplifies)
         with flint.ctx.workprec(mp.mp.prec + 64):
@@ -4979,6 +4985,7 @@ def _acb(f, *z):
     prec = mp.mp.prec
     while True:
         with flint.ctx.workprec(prec):
+            # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
             y = f(*(flint.acb(w.real, w.imag) for w in map(mp.mpc, z)))
         if y.rel_accuracy_bits() >= mp.mp.prec:
             return mp.mpc(y)
@@ -7014,7 +7021,7 @@ def _t_interval(lo, hi, nu, k=None, r=0):
     root = mp.sqrt(nu)
     a, b = (mp.asinh(x / root) for x in (lo, hi))
     span = b - a
-    bounds = [0, 1]
+    bounds: list[mp.mpf | int] = [0, 1]
     if k is not None and r and lo < k / r < hi:
         bounds.insert(1, (mp.asinh(k / (r * root)) - a) / span)
     scale = mp.sqrt((nu + 1) / (1 - r * r))
@@ -7049,7 +7056,7 @@ def r_bivariate_t_cdf(h, k, r, nu):
         y = scale * (k * mp.sin(t) / root + r * mp.cos(t))
         return mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * r_stdtr(nu + 1, y)
 
-    pts = [0, 1]
+    pts: list[mp.mpf | int] = [0, 1]
     if r and k / r < h:
         pts.insert(1, (mp.atan2(root, -k / r) / end) ** (1 / power))
     return power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))

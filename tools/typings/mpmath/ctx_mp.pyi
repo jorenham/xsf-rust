@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 from .ctx_mp_python import _mpf, constant, mpf
 
@@ -12,7 +12,7 @@ class PrecisionManager:
         exc_type: type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
-    ) -> None: ...
+    ) -> Literal[False]: ...
 
 class MPContext:
     dps: int
