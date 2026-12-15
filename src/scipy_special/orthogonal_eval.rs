@@ -779,8 +779,8 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     better.then_some(rec)
 }
 
-/// The largest modulus of the terms of degree at most `n` in the series of `2F1(-n, n + lam; c;
-/// w)`, from the term ratios up to the first below one, given `|w|`
+/// The largest modulus of the terms up to degree `n` of `2F1(-n, n + lam; c; w)`, from the term
+/// ratios up to the first below one, given `|w|`
 fn series_max_term(w_norm: f64, n: f64, lam: f64, c: f64) -> f64 {
     let mut term = 1.0;
     for k in (0..n as u32).map(f64::from) {
