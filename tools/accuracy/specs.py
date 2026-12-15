@@ -2235,8 +2235,7 @@ def _sph_cyl(f: _Bessel, v: mp.mpf, z: Value) -> mp.mpc:
             method = flint.acb.bessel_k
         case _:
             raise KeyError(f)
-    # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
-    return _acb(lambda w: method(w, v), z)
+    return _acb(lambda w: method(w, flint.arb(v)), z)
 
 
 def _sph(
@@ -5273,10 +5272,12 @@ def c_bessel_seq(
     kind: str, scaled: bool, v: mp.mpf, re: mp.mpf, im: mp.mpf | int, i: mp.mpf
 ) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     v, z = v + i, mp.mpc(re, im)
+    arb_v = flint.arb(v)
     if kind in ("h1", "h2"):
         sign = 1 if kind == "h1" else -1
-        # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
-        y = _acb(lambda w: w.bessel_j(v) + flint.acb(0, sign) * w.bessel_y(v), z)
+        y = _acb(
+            lambda w: w.bessel_j(arb_v) + flint.acb(0, sign) * w.bessel_y(arb_v), z
+        )
         return y * mp.exp(-sign * 1j * z) if scaled else y
 
     f = {
@@ -5285,14 +5286,14 @@ def c_bessel_seq(
         "i": flint.acb.bessel_i,
         "k": flint.acb.bessel_k,
     }[kind]
-    # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
-    y = _acb(lambda w: f(w, v), z)
+    y = _acb(lambda w: f(w, arb_v), z)
     if kind in ("j", "y"):
         scale = mp.exp(-abs(im)) if scaled else 1
         if abs(z) > v:
             other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
-            # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
-            amplitude = mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, v), z)) ** 2)
+            amplitude = mp.sqrt(
+                abs(y) ** 2 + abs(_acb(lambda w: other(w, arb_v), z)) ** 2
+            )
             return scale * y, scale * amplitude
         return scale * y
     return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
@@ -5388,8 +5389,7 @@ def c_hyp0f1(b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc | tuple[mp.mpc, mp.mpf
     # 4|z| > (b - 1)^2, the scale of 0F1(; b; z) = Gamma(b) (-z)^(-v/2) J_v(x), with v = b - 1 and
     # x = 2 sqrt(-z).
     z = mp.mpc(re, im)
-    # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
-    y = _acb(lambda w: w.hypgeom_0f1(b), z)
+    y = _acb(lambda w: w.hypgeom_0f1(flint.arb(b)), z)
     if 4 * abs(z) <= (b - 1) ** 2:
         return y
     with wdps(xd(b, re, im)):
