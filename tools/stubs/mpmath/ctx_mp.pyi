@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any, Literal, Protocol, overload, type_check_only
+from typing import Any, Final, Literal, Protocol, overload, type_check_only
 
 from . import _ToReal, matrix, mpc, mpf
 from .ctx_mp_python import _constant, _Rounding
@@ -29,10 +29,10 @@ class PrecisionManager:
 class MPContext:
     dps: int
     prec: int
-    mpf: type[mpf]
-    mpc: type[mpc]
-    matrix: type[matrix]
-    constant: type[_constant]
-    eps: _constant
-    sqrt: _Sqrt
+    mpf: Final[type[mpf]]
+    mpc: Final[type[mpc]]
+    matrix: Final[type[matrix]]
+    constant: Final[type[_constant]]
+    eps: Final[_constant]
+    sqrt: Final[_Sqrt]
     def __init__(ctx, prec: int = 53, rounding: _Rounding = "n", trap_complex: bool = False) -> None: ...
