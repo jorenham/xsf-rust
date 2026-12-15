@@ -1,7 +1,7 @@
 from collections.abc import Iterator, Sequence
 from typing import Any, overload
 
-from .. import _ToNumber, mpf
+from mpmath import _ToNumber, mpf
 
 class _matrix:
     rows: int
