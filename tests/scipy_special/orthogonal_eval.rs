@@ -1305,6 +1305,15 @@ fn test_eval_jacobi_complex_shared_seeds() {
             ),
         ],
     );
+    // Arb. Near x = 1, the series is more accurate than the recurrence from these seeds.
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        1e-14,
+        &[(
+            (48.98, 3.1, 4.2, c64(0.9934, 1e-20)),
+            c64(747.398_603_112_885_9, 1.031_589_013_684_882e-14),
+        )],
+    );
 }
 
 #[test]

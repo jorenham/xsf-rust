@@ -565,9 +565,10 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
         .map(|(f, _)| f)
 }
 
-/// `[F(z), F'(z)]` and bounds of their absolute errors from those at `p`, for a solution `F` of the
-/// hypergeometric equation, by at most `steps` Taylor steps along the segment
-pub(crate) fn hyp2f1_segment_c64(
+/// `[F(z), F'(z)]` and first-order bounds of their absolute errors from those at `p`, for a
+/// solution `F` of the hypergeometric equation, by Taylor steps from `p` to `z`, or `None` if that
+/// takes more than `steps` steps or a step fails
+pub(crate) fn hyp2f1_taylor_c64(
     params: [f64; 3],
     p: Complex64,
     z: Complex64,
@@ -589,9 +590,11 @@ pub(crate) fn hyp2f1_segment_c64(
     for (p, q) in path.clone().zip(path.skip(1)) {
         let ([next, t0, t1], abs, left) =
             taylor_step(params, p, q - p, [x, BASIS[0], BASIS[1]], terms)?;
-        // the first-order effect of the incoming errors, and of this step's roundings
+        // the first-order effect of the incoming errors and of this step's roundings, which act as
+        // relative errors `EPSILON` in `x` and in the sums of the terms
+        let incoming = [0, 1].map(|j| errors[j] + f64::EPSILON * x[j].l1_norm());
         errors = [0, 1].map(|i| {
-            errors[0] * t0[i].l1_norm() + errors[1] * t1[i].l1_norm() + f64::EPSILON * abs[i]
+            incoming[0] * t0[i].l1_norm() + incoming[1] * t1[i].l1_norm() + f64::EPSILON * abs[i]
         });
         (x, terms) = (next, left);
     }
@@ -621,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn test_hyp2f1_segment_error_bound() {
+    fn test_hyp2f1_taylor_error_bound() {
         // [F, F'] of F = 2F1(1, 1; 2; z) = -ln(1 - z) / z at 1/4 + i/4 (Arb) and 1/2 + i/2
         let params = [1.0, 1.0, 2.0];
         let (p, z) = (Complex64::new(0.25, 0.25), Complex64::new(0.5, 0.5));
@@ -633,14 +636,14 @@ mod tests {
             Complex64::new(FRAC_PI_4 + 0.5 * LN_2, FRAC_PI_4 - 0.5 * LN_2),
             Complex64::new(2.0 - FRAC_PI_2, LN_2),
         ];
-        let errors = x.map(|v| f64::EPSILON * v.norm());
-        let (y, bounds) = hyp2f1_segment_c64(params, p, z, x, errors, 4).unwrap();
+        let errors = x.map(|v| 0.5 * f64::EPSILON * v.norm());
+        let (y, bounds) = hyp2f1_taylor_c64(params, p, z, x, errors, 4).unwrap();
         for ((y, exact), bound) in y.into_iter().zip(exact).zip(bounds) {
             assert!((y - exact).norm() <= bound && bound < 8.0 * f64::EPSILON * exact.norm());
         }
         // The steps shrink toward the singular point at 1.
         let near_one = Complex64::new(0.999, 0.001);
-        assert!(hyp2f1_segment_c64(params, p, near_one, x, errors, 4).is_none());
+        assert!(hyp2f1_taylor_c64(params, p, near_one, x, errors, 4).is_none());
     }
 
     #[test]
