@@ -897,6 +897,21 @@ fn test_nctdtr_accuracy() {
             (0.01, -8.0, t),
         );
     }
+    // Arb references where the upper beta mixture is close to one.
+    xsref::assert_cases(
+        nctdtr,
+        2e-16,
+        &[
+            ((0.01, 10.0, 0.75), 0.001_390_412_777_260_794_3),
+            ((0.125, 6.0, 0.75), 0.000_729_514_191_299_826),
+            ((1e-5, 6.0, 100.0), 8.642_097_487_247_057e-5),
+            // The CDF differs from Φ(-nc) by at most |t| / sqrt(2π).
+            (
+                (4.450_147_717_014_403e-308, 5.5, 5.966_672_584_960_166e-154),
+                1.898_956_246_588_771_8e-8,
+            ),
+        ],
+    );
     // Arb references for reflected tails dominated by the central beta seed.
     xsref::assert_cases(
         nctdtr,
