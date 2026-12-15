@@ -18,7 +18,7 @@ class _HasMPC(Protocol):
     def _mpc_(self) -> tuple[object, object]: ...
 
 class _mpf:
-    _mpf_: tuple[int, _MPZ, int, int]
+    _mpf_: tuple[int, int, int, int]
     @property
     def man(self) -> _MPZ: ...
     @property
