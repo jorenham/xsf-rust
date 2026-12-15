@@ -1284,10 +1284,10 @@ fn test_eval_real_degree_complex_recurrence() {
 
 #[test]
 fn test_eval_jacobi_complex_shared_seeds() {
-    // Arb. Seeds continued from w / 2 to w, seeds for -1 < alpha + 1 < 0, then a path with too many
-    // Taylor steps, and a recurrence estimated above its tolerance (#2515)
+    // Arb. Taylor continuation, negative c, then rejection by step count and by error (#2515).
+    let eval = |(n, a, b, z)| eval_jacobi(n, a, b, z);
     xsref::assert_cases(
-        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        eval,
         4e-15,
         &[
             (
@@ -1305,15 +1305,10 @@ fn test_eval_jacobi_complex_shared_seeds() {
             ),
         ],
     );
-    // Arb. Near x = 1, the series is more accurate than the recurrence from these seeds.
-    xsref::assert_cases(
-        |(n, a, b, z)| eval_jacobi(n, a, b, z),
-        1e-14,
-        &[(
-            (48.98, 3.1, 4.2, c64(0.9934, 1e-20)),
-            c64(747.398_603_112_885_9, 1.031_589_013_684_882e-14),
-        )],
-    );
+    // Arb. Near x = 1 the series is more accurate.
+    let input = (48.98, 3.1, 4.2, c64(0.9934, 1e-20));
+    let expected = c64(747.398_603_112_885_9, 1.031_589_013_684_882e-14);
+    assert_close(eval(input), expected, 1e-14, input);
 }
 
 #[test]

@@ -472,7 +472,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
         Some(_) => None,
         None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
-    // Unlike in xsf, off the real axis, first try the recurrence from the shared seeds alone.
+    // Unlike in xsf, try the shared seeds alone off the real axis.
     let mut recur =
         |shared_only| jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued, shared_only);
     if w.into().im != 0.0
@@ -567,9 +567,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
 ///   continuous in `alpha` and `beta`). `m` is `floor(n)`, or `floor(n + min(c, lam))` for
 ///   complex arguments and negative nonintegral `c`, to keep the denominators positive.
-/// - With `shared_only`, it needs the seeds of `jacobi_complex_seeds` and an `estimate` (below) of
-///   at most `HYP2F1_ETHRESH |G_n|` and `sqrt(n) EPSILON` times the largest term in the series of
-///   `G_n`, but neither `series` nor `continued`.
+/// - With `shared_only`, skip `series` and `continued`. Require shared seeds and an `estimate`
+///   within both `HYP2F1_ETHRESH |G_n|` and `jacobi_series_error`.
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
@@ -659,8 +658,8 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // `n - j` is exact for integer `0 <= j <= n`
     let v = n - m;
     // Unlike in xsf, try a shared series for the two complex seeds.
-    let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c, shared_only)
-    {
+    let seeds = jacobi_complex_seeds(w, v, lam, c, shared_only);
+    let (g0, g1, seed_error) = if let Some(seeds) = seeds {
         seeds
     } else if shared_only {
         return None;
@@ -709,14 +708,10 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     } else {
         1.0
     };
-    // Keep the series where it is estimated to be more accurate: its rounding errors over about `n`
-    // terms add up to about `sqrt(n) EPSILON` times its largest term.
-    let limit = if shared_only {
-        let series_error = n.sqrt() * f64::EPSILON * series_max_term(w.into().norm(), n, lam, c);
-        series_error.min(HYP2F1_ETHRESH * rec_norm)
-    } else {
-        HYP2F1_ETHRESH * rec_norm
-    };
+    let mut limit = HYP2F1_ETHRESH * rec_norm;
+    if shared_only {
+        limit = limit.min(jacobi_series_error(w.into().norm(), n, lam, c));
+    }
     let estimate = if trusted && !segment {
         let near_int = (n - n.round()).abs() < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
@@ -752,9 +747,6 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     } else {
         f64::INFINITY
     };
-    if shared_only {
-        return (rec.is_finite() && estimate <= limit).then_some(rec);
-    }
     // Unlike in xsf, also keep the recurrence where it agrees with `series`, if it is estimated to
     // be accurate to `HYP2F1_ETHRESH`, or more accurate than `series`.
     if !(segment || rec.is_finite()) {
@@ -762,6 +754,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     }
     if estimate <= limit {
         return Some(rec);
+    }
+    if shared_only {
+        return None;
     }
     let Some(series) = series().filter(sealed::OrthoPolyArg::is_finite) else {
         return Some(rec);
@@ -779,29 +774,23 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     better.then_some(rec)
 }
 
-/// The largest modulus of the terms up to degree `n` of `2F1(-n, n + lam; c; w)`, from the term
-/// ratios up to the first below one, given `|w|`
-fn series_max_term(w_norm: f64, n: f64, lam: f64, c: f64) -> f64 {
-    let mut term = 1.0;
-    for k in (0..n as u32).map(f64::from) {
-        let ratio = ((n - k) * (k + n + lam) / ((k + 1.0) * (k + c))).abs() * w_norm;
-        if ratio < 1.0 {
-            break;
-        }
-        term *= ratio;
-    }
-    term
+/// Estimate the roundoff in `G_n` by `sqrt(n)` roundings of the first peak term (DLMF 15.2.1).
+fn jacobi_series_error(w_norm: f64, n: f64, lam: f64, c: f64) -> f64 {
+    let peak = (0..n as u32)
+        .map(f64::from)
+        .map(|k| ((n - k) * (k + n + lam) / ((k + 1.0) * (k + c))).abs() * w_norm)
+        .take_while(|&ratio| !(ratio < 1.0))
+        .product::<f64>();
+    n.sqrt() * f64::EPSILON * peak
 }
 
-/// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`. With
-/// `extended`, also beyond the radius of their series in `w`, by Taylor steps from `w / 2`, and for
-/// `-1 < c < 0` with `v < 2`.
+/// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`.
 fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     w: Z,
     v: f64,
     lam: f64,
     c: f64,
-    extended: bool,
+    shared_only: bool,
 ) -> Option<(Z, Z, f64)> {
     /// Three terms per precision bit, for the three evaluations this replaces.
     const TERMS: u32 = 3 * f64::MANTISSA_DIGITS;
@@ -809,19 +798,16 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     const MAX_PARAM: f64 = f64::MAX / (2.0 * TERMS as f64);
     /// Nine roundings per update, two for b and w, and one for higher orders.
     const TERM_ROUNDINGS: f64 = 12.0;
-    /// Taylor steps from w / 2 to w: two where 0 is the nearest singular point (each step
-    /// multiplies |p| by 3/2), and as many again where the steps shrink near 1.
-    const STEPS: usize = 4;
     let b = v + lam;
     let z = w.into();
     // The limiting ratio must lose at least one bit every three terms.
     let radius_ok = |r2: f64| r2.is_normal() && r2 * r2 * r2 <= 0.25;
-    // Unlike in xsf, if `extended`, sum at w / 2 beyond that radius and continue to w, and allow c
-    // in (-1, 0) with v < 2, where `jacobi_tail_ratio` also bounds the term ratios.
-    let far = extended && !radius_ok(z.norm_sqr());
+    // Unlike in xsf, the first pass allows Taylor steps from w / 2 beyond the seed radius, and c in
+    // (-1, 0) with v < 2, where the tail bound holds.
+    let far = shared_only && !radius_ok(z.norm_sqr());
     let p = if far { w * 0.5 } else { w };
     let r2 = p.into().norm_sqr();
-    let c_ok = c > 0.0 || extended && c > -1.0 && v < 2.0;
+    let c_ok = c > 0.0 || shared_only && c > -1.0 && v < 2.0;
     let params_ok = b <= MAX_PARAM
         && v * b >= f64::MIN_POSITIVE
         && (f64::MIN_POSITIVE..=MAX_PARAM).contains(&c.abs())
@@ -875,7 +861,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
         let p = p.into();
         let x = [value.into(), moment.into() / p];
         let errors = [value_error, moment_error / p.norm()];
-        let ([f, df], [f_error, df_error]) = hyp2f1_taylor_c64([-v, b, c], p, z, x, errors, STEPS)?;
+        let ([f, df], [f_error, df_error]) = hyp2f1_taylor_c64([-v, b, c], p, z, x, errors)?;
         let moment_z = df * z;
         value = Z::from_parts(f.re, f.im);
         moment = Z::from_parts(moment_z.re, moment_z.im);

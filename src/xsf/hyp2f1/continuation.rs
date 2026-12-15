@@ -565,38 +565,37 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
         .map(|(f, _)| f)
 }
 
-/// `[F(z), F'(z)]` and first-order bounds of their absolute errors from those at `p`, for a
-/// solution `F` of the hypergeometric equation, by Taylor steps from `p` to `z`, or `None` if that
-/// takes more than `steps` steps or a step fails
+/// Continue `[F, F']` and first-order error bounds from `p` to `z` by Taylor steps, or `None` if
+/// that takes more than four steps or a step fails
 pub(crate) fn hyp2f1_taylor_c64(
     params: [f64; 3],
     p: Complex64,
     z: Complex64,
     x: [Complex64; 2],
     mut errors: [f64; 2],
-    steps: usize,
 ) -> Option<([Complex64; 2], [f64; 2])> {
-    let (p, z, mut x) = (C64::from(p), C64::from(z), x.map(C64::from));
+    let (mut p, z, mut x) = (C64::from(p), C64::from(z), x.map(C64::from));
     let u = (z - p) / (z - p).norm();
-    // half the distance to the nearest singular point, 0 or 1, for terms that decay as 2^-k
-    let path = core::iter::successors(Some(p), |&p| {
-        let h = 0.5 * p.norm().min((p - 1.0).norm());
-        (p != z).then(|| if (z - p).norm() <= h { z } else { p + h * u })
-    });
-    if path.clone().nth(steps + 1).is_some() {
-        return None;
+    // Two half-radius steps suffice to reach 2p when 0 is nearest. Allow two more near 1.
+    let mut path = [p; 4];
+    let (mut q, mut len) = (p, 0);
+    while q != z {
+        let next = path.get_mut(len)?;
+        let h = 0.5 * q.norm().min((q - 1.0).norm());
+        q = if (z - q).norm() <= h { z } else { q + h * u };
+        *next = q;
+        len += 1;
     }
     let mut terms = HYP2F1_MAXITER;
-    for (p, q) in path.clone().zip(path.skip(1)) {
+    for &q in &path[..len] {
         let ([next, t0, t1], abs, left) =
             taylor_step(params, p, q - p, [x, BASIS[0], BASIS[1]], terms)?;
-        // the first-order effect of the incoming errors and of this step's roundings, which act as
-        // relative errors `EPSILON` in `x` and in the sums of the terms
+        // Propagate the incoming errors through both columns, allowing for rounding in x and sums.
         let incoming = [0, 1].map(|j| errors[j] + f64::EPSILON * x[j].l1_norm());
         errors = [0, 1].map(|i| {
             incoming[0] * t0[i].l1_norm() + incoming[1] * t1[i].l1_norm() + f64::EPSILON * abs[i]
         });
-        (x, terms) = (next, left);
+        (p, x, terms) = (q, next, left);
     }
     Some((x.map(Complex64::from), errors))
 }
@@ -637,13 +636,13 @@ mod tests {
             Complex64::new(2.0 - FRAC_PI_2, LN_2),
         ];
         let errors = x.map(|v| 0.5 * f64::EPSILON * v.norm());
-        let (y, bounds) = hyp2f1_taylor_c64(params, p, z, x, errors, 4).unwrap();
+        let (y, bounds) = hyp2f1_taylor_c64(params, p, z, x, errors).unwrap();
         for ((y, exact), bound) in y.into_iter().zip(exact).zip(bounds) {
             assert!((y - exact).norm() <= bound && bound < 8.0 * f64::EPSILON * exact.norm());
         }
         // The steps shrink toward the singular point at 1.
         let near_one = Complex64::new(0.999, 0.001);
-        assert!(hyp2f1_taylor_c64(params, p, near_one, x, errors, 4).is_none());
+        assert!(hyp2f1_taylor_c64(params, p, near_one, x, errors).is_none());
     }
 
     #[test]
