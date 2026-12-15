@@ -1149,8 +1149,7 @@ fn rmn2sp(
     let inward = |qm: &mut [f64], qd: &mut [f64]| {
         let (y, dy) = rmn_equator(m, n, c, 2.0, true, &df[..nm as usize], qm, qd)?;
         rmn2_taylor(m, c, cv, x - 1.0, 1.0, y, dy, |t| {
-            // Step at most (x - 1)/8 and one radian. The squared wavenumber is at most (c x)^2 / p
-            // (DLMF 30.13.9).
+            // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9).
             let p = t * (2.0 + t);
             let x = 1.0 + t;
             (x, p, (t / 8.0).min(p.sqrt() / (c * x)))
@@ -1569,7 +1568,14 @@ fn rmn2_taylor(
         start = end;
     }
     let (x, p, _) = geometry(target);
-    let scale = y * (p / p0).powf(s / 2.0);
+    let ratio = p / p0;
+    let power = ratio.powf(s / 2.0);
+    let scale = if power.is_infinite() {
+        let half = ratio.powf(s / 4.0);
+        y * half * half
+    } else {
+        y * power
+    };
     Some((scale * g, scale * (dg + s * x / p * g)))
 }
 
