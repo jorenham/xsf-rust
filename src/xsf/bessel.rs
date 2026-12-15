@@ -30,6 +30,7 @@ use crate::xsf::log_exp::log1mexp;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::specfun;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
+use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 mod sequence;
@@ -3401,6 +3402,18 @@ fn rescale_i0_integral(prefactor: f64, x: f64) -> f64 {
     }
 }
 
+/// Integrating t^(m-1) I0(t) gives 1 / (4^k k!^2 (2k + m)) for k >= 1 (DLMF 10.25.2).
+const fn i0_integral_coefficients(m: usize) -> [f64; 50] {
+    let mut a = [0.0; 50];
+    let (mut k, mut denom) = (1, 1.0);
+    while k <= a.len() {
+        denom *= (4 * k * k) as f64;
+        a[k - 1] = 1.0 / (denom * (2 * k + m) as f64);
+        k += 1;
+    }
+    a
+}
+
 /// For nonzero `x`, the K0 integral is NaN when `compute_k0` is false.
 fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
     // =======================================================
@@ -3455,16 +3468,7 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
         // Unlike in xsf (scipy/xsf#379), the series of `ti` is used for x < 40 (instead of 20)
         // Unlike in xsf, tabulate 1 / (4^k k!^2 (2k+1)) and advance x^(2k) without division.
         // The largest power is bounded by 40^100 < 2^533.
-        const COEF: [f64; 50] = {
-            let mut a = [0.0; 50];
-            let (mut k, mut denom) = (1, 1.0);
-            while k <= a.len() {
-                denom *= (4 * k * k) as f64;
-                a[k - 1] = 1.0 / (denom * (2 * k + 1) as f64);
-                k += 1;
-            }
-            a
-        };
+        const COEF: [f64; 50] = i0_integral_coefficients(1);
         ti = 1.0;
         let mut power = 1.0;
         for &a in &COEF {
@@ -3764,19 +3768,25 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
     if x == 0.0 {
         return (0.0, SPECFUN_INF);
     }
-    if x < 40.0 {
-        tti = 1.0;
-        r = 1.0;
-        for k in 2..=50 {
-            r = 0.25 * r * (f64::from(k) - 1.0) / f64::from(k * k * k) * x * x;
-            tti += r;
+    if x < f64::EPSILON.sqrt() {
+        // Unlike in xsf, keep only the first term. The next is x^2 / 32 as large (DLMF 10.25.2).
+        tti = 0.125 * x * x;
+    } else if x < 40.0 {
+        // Unlike in xsf, tabulate the coefficients and sum with compensation starting at x^2 / 8.
+        const COEF: [f64; 50] = i0_integral_coefficients(0);
+        let mut power = x * x;
+        tti = COEF[0] * power;
+        let mut error = 0.0;
+        for &a in &COEF[1..] {
+            power = power * x * x;
+            r = a * power;
+            kahan_step(&mut tti, &mut error, r);
             // Unlike in xsf (scipy/xsf#379), stop at machine epsilon instead of 1e-12, which loses
             // up to 2e-13. Scaling the positive, normal sum by epsilon is exact.
             if r < tti * f64::EPSILON {
                 break;
             }
         }
-        tti *= 0.125 * x * x;
     } else {
         tti = 1.0;
         r = 1.0;
