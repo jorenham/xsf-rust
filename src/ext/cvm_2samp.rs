@@ -1,5 +1,5 @@
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
-use core::ops::AddAssign;
+use core::ops::{AddAssign, Mul};
 use std::sync::LazyLock;
 
 use num_bigint::BigUint;
@@ -430,14 +430,15 @@ where
     let left = left.as_ref().unwrap_or(&row);
     left.iter()
         .zip(row.iter().rev())
-        .map(|(a, b)| join_count(a, b, k))
+        .map(|(a, b)| join_count::<_, u128>(a, b, k))
         .sum()
 }
 
 /// Count pairs of histogram entries whose levels sum to at most the limit.
-fn join_count<T>(left: &[T], right: &[T], limit: usize) -> u128
+fn join_count<T, U>(left: &[T], right: &[T], limit: usize) -> U
 where
     T: Copy + Zero + Into<u128>,
+    U: Zero + From<u128> + AddAssign + Mul<u128, Output = U>,
 {
     let a = left.len().min(limit + 1);
     let b = right.len().min(limit + 1 - a);
@@ -446,36 +447,38 @@ where
         .iter()
         .copied()
         .chain(core::iter::repeat(T::zero()));
-    let mut count = 0;
+    let mut count = U::zero();
     for (&v, w) in left[..a].iter().rev().zip(tail) {
         sum += w.into();
-        count += sum * v.into();
+        count += U::from(sum) * v.into();
     }
     count
 }
 
-/// Count equal-sample walks by absolute rank gap d (Xiao et al., 2006, eq. 11).
+/// Count equal-sample walks by absolute rank gap d (Xiao et al., 2006, eq. 9).
 fn equal_count(n: usize, k: usize) -> BigUint {
-    // Crossing from d to d+1 and back costs ((d+1)^2 + d^2 - 1)/4 levels. Charge it on descent.
-    // Reversing the suffix leaves d unmatched ascents per half, costing (d^3 - d)/6 at the join.
+    // Crossing from d to d+1 and back costs ((d+1)^2 + d^2 - 1)/4 levels. Charge it on descent. The
+    // d ascents per half pair up at the join, costing (d^3 - d)/6 in total.
     let mut row = vec![vec![1_u128]; n + 1];
     let mut count = BigUint::zero();
     for down in 1..=n / 2 {
         for d in 0..=n - 2 * down {
             let shift = d * (d + 1) / 2;
             let extra = (d * d * d - d) / 6;
+            // Rows from d on go stale but cannot reach the limit, since any walk reaching gap d has
+            // level >= (d^3 - d)/6.
             let Some(limit) = k.checked_sub(extra) else {
                 break;
             };
             let (left, rest) = row.split_at_mut(d);
             let (to, right) = rest.split_first_mut().unwrap();
-            let from = &right[0];
+            let above = &right[0];
             // Both signs of the gap give the same counts, and meet at d = 0.
-            let up = left.last().unwrap_or(from);
+            let below = left.last().unwrap_or(above);
             to.clear();
-            to.extend_from_slice(&up[..up.len().min(limit + 1)]);
-            to.resize(to.len().max((shift + from.len()).min(limit + 1)), 0);
-            for (v, &w) in to.iter_mut().skip(shift).zip(from) {
+            to.extend_from_slice(&below[..below.len().min(limit + 1)]);
+            to.resize(to.len().max((shift + above.len()).min(limit + 1)), 0);
+            for (v, &w) in to.iter_mut().skip(shift).zip(above) {
                 *v += w;
             }
             if 2 * down + d == n {
