@@ -1180,6 +1180,20 @@ trait Jacobi: sealed::OrthoPolyArg {
         {
             return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
         }
+        // Unlike in xsf, retry a failed 2F1 by the integer recurrence. As a last resort require
+        // half precision by the estimated error of the double-double repeat (see agrees_with_dd).
+        if a < -n
+            && !p.is_finite()
+            && let Some(x) = self.as_f64()
+            && jacobi_recurrence_region(n, a, b, x)
+        {
+            let k = n as i32;
+            let u = eval_jacobi_l::<_, false>(k, a, b, x, lo);
+            let v = eval_jacobi_l_dd::<true>(k, a, b, x, lo);
+            if (u - v).abs() * MACHEP < SQRT_EPSILON * u.abs().min(v.abs()) {
+                return Self::from(v);
+            }
+        }
         // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
         if b <= -1.0
             && a + 1.0 >= HYP2F1_EPS
@@ -2030,8 +2044,12 @@ fn endpoint_growth(n: i32, e: f64) -> f64 {
 }
 
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
-/// rounded to `f64`, or NaN once the endpoint binomial is nonfinite or, with `NORMAL`, subnormal
-fn eval_jacobi_l_dd<const NORMAL: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
+/// rounded to `f64`, or NaN on loss of range
+fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
+    let nf = f64::from(n);
+    // Unlike in xsf, retry on the left with the final binomial to avoid intermediate overflow.
+    let endpoint = RETRY && x < -1.0;
+    let check = alpha < -nf && jacobi_recurrence_region(nf, alpha, beta, x) && !is_neg_int(beta);
     let (a1, b) = (Dd::new(alpha) + 1.0, Dd::new(beta));
     let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
@@ -2051,11 +2069,20 @@ fn eval_jacobi_l_dd<const NORMAL: bool>(n: i32, alpha: f64, beta: f64, x: f64, l
         d = (xm1 * (t * (t + 1.0) * (t + 2.0)) * p + d * ((b + k) * (t + 2.0) * (2.0 * k)))
             / ((a1 + k) * (ab2 + (k - 1.0)) * t * 2.0);
         p = p + d;
-        binom = binom * (a1 + k) / (k + 1.0);
-        // Unlike in xsf, stop once the endpoint factor is unusable.
-        if !binom.is_finite() || NORMAL && binom.hi.is_subnormal() {
+        // Unlike in xsf, reject false agreement after the normalized polynomial underflows.
+        if check && p.hi.is_subnormal() {
             return f64::NAN;
         }
+        if !endpoint {
+            binom = binom * (a1 + k) / (k + 1.0);
+            // Unlike in xsf, stop once the endpoint factor is unusable.
+            if !binom.is_finite() || RETRY && binom.hi.is_subnormal() {
+                return f64::NAN;
+            }
+        }
+    }
+    if endpoint {
+        binom = Dd::new(jacobi_int_binom(nf, alpha));
     }
     f64::from(p * binom)
 }
@@ -2120,13 +2147,12 @@ fn jacobi_scaled_retry(
         None
     } else if let Some((y, _)) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5) {
         y.is_normal().then_some(y)
-    } else if coefficient_retry && (n + b + 1.0) * (x + 1.0) + (n + a + 1.0) * (x - 1.0) >= 0.0 {
+    } else if coefficient_retry {
         // Unlike in xsf, retry a nonfinite factor or recurrence zero by coefficient recurrence.
-        // In exact arithmetic, for k <= 2n + a + b + 1, p <= 0 and q >= 0 so the alternating
-        // coefficients add in phase.
+        // Estimate cancellation as in the degree recurrence.
         let (p, _) = jacobi_coefficient::<f64>(n, a, b, [x, lo, 0.0])?;
         let (v, _) = jacobi_coefficient::<Dd>(n, a.into(), b.into(), [x, lo, 0.0])?;
-        ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(v)
+        agrees_with_dd(p, v).then_some(v)
     } else {
         None
     }
@@ -2146,8 +2172,7 @@ fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64>
     }
 }
 
-/// Retry from the opposite endpoint if both reflected recurrences agree, excluding the poles at
-/// negative integer β.
+/// Retry from the opposite endpoint or with the scaled polynomial, excluding negative integer β.
 fn jacobi_left_retry(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     let nf = f64::from(n);
     if !(x < -1.0 && a < -nf && !is_neg_int(b) && (-nf..0.0).contains(&(nf + a + b + 1.0))) {
@@ -2157,7 +2182,10 @@ fn jacobi_left_retry(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     // The reflected recurrence can also lose digits, so require agreement to the 2F1 tolerance.
     let p = eval_jacobi_l::<_, false>(n, b, a, -x, -lo);
     let v = eval_jacobi_l_dd::<true>(n, b, a, -x, -lo);
-    ((p - v).abs() < HYP2F1_ETHRESH * v.abs()).then_some(neg_one_pow(n) * v)
+    // Unlike in xsf, try the scaled polynomial if the reflected recurrences disagree.
+    ((p - v).abs() < HYP2F1_ETHRESH * v.abs())
+        .then_some(neg_one_pow(n) * v)
+        .or_else(|| jacobi_scaled_retry(nf, a, b, x, lo, true))
 }
 
 /// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
