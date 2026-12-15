@@ -766,12 +766,12 @@ fn rmn1(
 
     *r1f *= a0;
     // For even oblate modes R1'/R1 = (cv - m^2)x + O(x^3) (DLMF 30.14.7). Bound |cv - m^2| (DLMF
-    // 30.3.3-4) and compare roundoff in m/x with one series tolerance per term for R1 alone.
-    let bound = f64::from(n * (n + 1) - m * m).max(c * c);
-    let loss = x * x * bound * f64::from(nm) * eps < f64::from(m) * f64::EPSILON;
+    // 30.3.3-4) and compare roundoff in m/x with nm * eps times the leading slope.
+    let cv_bound = f64::from(n * (n + 1) - m * m).max(c * c);
+    let roundoff_dominates = x * x * cv_bound * f64::from(nm) * eps < f64::from(m) * f64::EPSILON;
     // Unlike in xsf, cancel -m/x termwise and retain m*x/(1 + x^2) (DLMF 30.11.3, 10.51.2). Outside
     // the tiny-x limit, require j_(n+3) for the derivative of j_(n+2).
-    let b0 = if tiny || (even_oblate && first_kind_only && last >= n + 3 && loss) {
+    let b0 = if tiny || (even_oblate && first_kind_only && last >= n + 3 && roundoff_dominates) {
         for (l, pair) in (m..=last).zip(sj.windows(2).skip(m as usize)) {
             dj[l as usize] = f64::from(l - m) * pair[0] / cx - pair[1];
         }
