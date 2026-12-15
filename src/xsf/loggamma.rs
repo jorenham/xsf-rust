@@ -251,6 +251,8 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
 
 const MIN_HEIGHT: f64 = 32.0;
 const MIN_REAL: f64 = 20.0;
+const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
+const ROTATION_ERROR: f64 = 8.0 * f64::EPSILON;
 
 #[inline]
 pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
@@ -296,11 +298,43 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     if !w.is_finite() || w.linf_norm() > MAX_COORDINATE {
         return ordinary(z);
     }
-    let logw = w.ln();
-    if ((w.re - 0.5) * logw.re - w.im * logw.im - w.re).abs() > LOG_MAGNITUDE_CUTOFF {
-        return ordinary(z);
+    // Below this bound |w| < -MINLOG, so ln |w| < 7 and |arg w| <= π (DLMF 5.11.1).
+    if 6.0 * w.re.abs() + 3.5 + PI * w.im.abs() >= -MINLOG {
+        let leading = (w - 0.5) * w.ln() - w;
+        // Unlike in xsf, stop when both components underflow or overflow. Allow 1 for ln sqrt(2π)
+        // and 1/|w| for the phase correction starting at 1/(12w) and rounding (DLMF 5.11.1).
+        if !reflect && leading.re.abs() > 1.0 - MINLOG {
+            let l = if reciprocal { -leading } else { leading };
+            let (sin, cos) = l.im.sin_cos();
+            if sin.abs().min(cos.abs()) * w.linf_norm() > 1.0 {
+                return c64(cos, sin).mul_exp(l.re);
+            }
+        }
+        if leading.re.abs() > LOG_MAGNITUDE_CUTOFF {
+            return ordinary(z);
+        }
     }
-    let (log_abs, phase, _) = stirling_dd::<6>(w, reflect);
+    let (log_abs, phase, turns) = stirling_polar::<2>(z, reflect, reciprocal);
+    let (sin, cos) = phase.sin_cos();
+    // Unlike in xsf, retry with full precision near component overflow or underflow. Allow one log
+    // unit below MAXLOG. For a normal magnitude a component can round to zero only within ε/2 of an
+    // axis, covered by the rotation margin in exp_stirling.
+    let value = if log_abs.hi >= MAXLOG - 1.0
+        || log_abs.hi < LN_MIN_NORMAL
+        || sin.abs().min(cos.abs()) <= ROTATION_ERROR
+    {
+        let (log_abs, phase, _) = stirling_polar::<6>(z, reflect, reciprocal);
+        exp_stirling(log_abs, phase)
+    } else {
+        exp_rotated(log_abs, c64(cos, sin))
+    };
+    let (re, im) = Quadrant::from_index(turns).rotate(value.im, value.re);
+    c64(re, im)
+}
+
+/// Log magnitude, phase and quarter turns of Γ(z) or its reciprocal.
+fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (Dd, Dd, u64) {
+    let (log_abs, phase, _) = stirling_dd::<N>(if reflect { -z } else { z }, reflect);
     let (log_abs, phase, turns) = if reflect {
         // Γ(z) = π / (i^k g Γ(1 - z)) with i^k g = sin(πz) and |arg g| ≤ π/4
         let sin = z.sinpi();
@@ -322,13 +356,11 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     } else {
         (log_abs, phase, 0)
     };
-    let (w, turns) = if reciprocal {
-        (exp_stirling(-log_abs, -phase), turns)
+    if reciprocal {
+        (-log_abs, -phase, turns)
     } else {
-        (exp_stirling(log_abs, phase), 4 - turns)
-    };
-    let (re, im) = Quadrant::from_index(turns).rotate(w.im, w.re);
-    c64(re, im)
+        (log_abs, phase, 4 - turns)
+    }
 }
 
 // Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
@@ -406,7 +438,6 @@ fn stirling_dd<const N: usize>(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
 }
 
 fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
-    const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
     let (sin, cos) = phase.sin_cos();
     let limit = if log_abs.hi >= MAXLOG - 1.0 {
         (MAXLOG - log_abs.hi).exp()
@@ -417,7 +448,7 @@ fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
     };
     let gap = (cos.abs() - limit).abs().min((sin.abs() - limit).abs());
     // Cover absolute rotation error and rounding in the logarithms, including near the axes.
-    if limit <= 2.0 && gap <= 8.0 * f64::EPSILON * (1.0 + MINLOG.abs() * limit) {
+    if limit <= 2.0 && gap <= ROTATION_ERROR * (1.0 + MINLOG.abs() * limit) {
         return exp_stirling_at_edge(log_abs, phase);
     }
     let rotation = c64(cos, sin);
@@ -425,8 +456,12 @@ fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
         // Defer subnormal rounding until after applying the rotation.
         const SCALE: i32 = f64::MAX_EXP / 2;
         let scaled = log_abs + f64::from(SCALE) * LOG2;
-        return pow2(-SCALE) * (rotation * (1.0 + scaled.lo)).mul_exp(scaled.hi);
+        return pow2(-SCALE) * exp_rotated(scaled, rotation);
     }
+    exp_rotated(log_abs, rotation)
+}
+
+fn exp_rotated(log_abs: Dd, rotation: C64) -> C64 {
     (rotation * (1.0 + log_abs.lo)).mul_exp(log_abs.hi)
 }
 
