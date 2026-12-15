@@ -13,7 +13,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 
 use num_traits::ToPrimitive;
 
-use crate::utils::{I32_MAX, neg_one_pow};
+use crate::utils::{I32_MAX, SQRT_EPSILON, neg_one_pow};
 use crate::xsf::specfun::{
     MathieuEstimate, Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12, past_turning_point,
 };
@@ -166,6 +166,12 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     }
     // mtu12 sets all outputs to NaN on failure.
     let estimate = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
+    // Unlike in xsf, retry by reflection if the direct sum loses half its bits to cancellation.
+    if let Some(MathieuEstimate::Cancellation) = estimate
+        && let Some((pair, _)) = mathieu_mod2_reflected(kf, int_m, q, -x, true)
+    {
+        return pair;
+    }
     if reflect
         && !past
         && let Some(MathieuEstimate::Second { tail, roundoff }) = estimate
@@ -188,13 +194,13 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     if kc == 1 { (f1r, d1r) } else { (f2r, d2r) }
 }
 
-/// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 1`.
+/// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 0`.
 ///
 /// The first kind `Y1` is even (`kf = 1`) or odd (`kf = 2`) (DLMF 28.22.1-2), so
 /// `Y2(-x) = alpha Y1(x) - s Y2(x)`, with `s = 1` or `-1` from the Wronskian
 /// `W{Y1, Y2} = 2/pi` (DLMF 28.20.21), which at `x = 0` also gives `alpha = pi Y2(0) Y2'(0)`.
 /// `past` tells whether `x` lies past the turning point. Before it, also returns estimated relative
-/// errors of the outputs. `Some` only when both outputs are finite.
+/// errors of the outputs. Accept overflow from the origin or after a Wronskian check.
 fn mathieu_mod2_reflected(
     kf: i32,
     m: i32,
@@ -209,6 +215,12 @@ fn mathieu_mod2_reflected(
         ((f1r, d1r, f2r, d2r), estimate)
     };
     let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
+    // Unlike in xsf, propagate overflow from the origin before the turning point.
+    //
+    // For x > 1, both outputs overflow at -x if Y2(0) < 0 and Y2'(0) > f64::MAX (DLMF 28.20.1).
+    if !past && f2r < 0.0 && d2r == f64::INFINITY {
+        return Some(((f64::NEG_INFINITY, f64::INFINITY), [0.0; 2]));
+    }
     let wronskian = |f1, d1, f2, d2| FRAC_PI_2 * (f1 * d2 - d1 * f2);
     // If the origin series fails its stopping test, use alpha only where the Wronskian holds within
     // a factor of two (DLMF 28.20.21).
@@ -220,6 +232,14 @@ fn mathieu_mod2_reflected(
         }
     }
     let alpha = PI * f2r * d2r;
+    // Unlike in xsf, apply the origin factors separately if alpha overflows.
+    let apply = |v| {
+        if alpha.is_infinite() {
+            f2r * (d2r * v) * PI
+        } else {
+            alpha * v
+        }
+    };
     let s = neg_one_pow(kf - 1);
     // Before the turning point, the first kind needs a call of its own, as `mtu12` continues it
     // from the origin only for kc = 1.
@@ -230,7 +250,7 @@ fn mathieu_mod2_reflected(
         let ((_, _, f2r, d2r), _) = at(2, x);
         ((f1r, d1r, f2r, d2r), first)
     };
-    let (y, dy) = (alpha * f1r - s * f2r, s * d2r - alpha * d1r);
+    let (y, dy) = (apply(f1r) - s * f2r, s * d2r - apply(d1r));
     // The residual of the Wronskian misses errors in Y1 along Y2, which the estimates of `mtu12`
     // for Y1 cover.
     let residual = (wronskian(f1r, d1r, f2r, d2r) - 1.0).abs();
@@ -238,7 +258,10 @@ fn mathieu_mod2_reflected(
         Some(MathieuEstimate::First(errors)) => errors,
         _ => [0.0; 2],
     };
-    (y.is_finite() && dy.is_finite()).then_some(((y, dy), first.map(|e| e + residual)))
+    // Unlike in xsf, check the Wronskian if the coefficient or either output overflows.
+    let valid = (alpha.is_finite() && y.is_finite() && dy.is_finite())
+        || (estimate.is_none() && residual <= SQRT_EPSILON && !y.is_nan() && !dy.is_nan());
+    valid.then_some(((y, dy), first.map(|e| e + residual)))
 }
 
 /// Characteristic value of even Mathieu functions

@@ -476,6 +476,31 @@ fn test_mathieu_mod1_below_turning_point() {
 }
 
 #[test]
+fn test_mathieu_mod2_reflection() {
+    // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    let overflow = (f64::NEG_INFINITY, f64::INFINITY);
+    assert_eq!(xsf::mathieu_modcem2(144, 0.005, -3.0), overflow);
+    assert_eq!(xsf::mathieu_modsem2(144, 0.6, -4.0), overflow);
+    assert_eq!(xsf::mathieu_modcem2(144, 1.631, -2.86), overflow);
+    assert_eq!(xsf::mathieu_modcem2(149, 78.11, -2.836), overflow);
+    assert_eq!(xsf::mathieu_modsem2(145, 61.05, -2.957), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+    let (y, dy) = xsf::mathieu_modcem2(137, 57.5, -3.0);
+    xsref::assert_close(y, 1.155_370_951_685_821_8e307, 1e-13, (137, 57.5, -3.0));
+    assert_eq!(dy, f64::INFINITY);
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[
+            // Only the reflection coefficient overflows.
+            ((137, 46.78, -2.455), (-5.642_739_763_254_198e299, 6.303_642_907_052_5e301)),
+            ((111, 9.522, -2.768), (-6.817_688_231_362_21e287, 6.793_638_335_935_847e289)),
+            // The direct sum loses half its bits to cancellation.
+            ((46, 638.7, -0.9343), (3.193_907_345_911_529_5e11, -4.196_694_658_843_809_6e12)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_mod2_below_turning_point() {
     // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     xsref::assert_cases(

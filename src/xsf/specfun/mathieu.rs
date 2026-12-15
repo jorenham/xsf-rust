@@ -1001,6 +1001,7 @@ pub(crate) fn past_turning_point(q: f64, a: f64, x: f64) -> bool {
 pub(crate) enum MathieuEstimate {
     First([f64; 2]),
     Second { tail: [f64; 2], roundoff: [f64; 2] },
+    Cancellation,
 }
 
 pub(crate) fn mtu12(
@@ -1103,6 +1104,15 @@ pub(crate) fn mtu12(
     // point only where that cancels less. The cutoff a - V = |V'|^(2/3) linearizes V = 2q cosh 2x.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
+    // Unlike in xsf, return signed infinities if the first Fourier coefficient underflows.
+    //
+    // For q < m - 1 the ±2q bands around m² and (m - 2)² do not overlap (DLMF 28.2.1). Both outputs
+    // overflow for x <= 0 before the turning point (DLMF 28.24.2-5).
+    if kc == 2 && x <= 0.0 && gap >= 0.0 && fg[0] == 0.0 && q > 0.0 && q < f64::from(m - 1) {
+        *f2r = f64::NEG_INFINITY;
+        *d2r = f64::INFINITY;
+        return None;
+    }
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     let shift =
         if a > 2.0 * q && q > 1.0e-7 && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
@@ -1357,6 +1367,13 @@ pub(crate) fn mtu12(
     *f2r = value / fg[0];
     *d2r = deriv * q.sqrt() / fg[0];
     let sums = [value, deriv];
+    // Unlike in xsf, flag cancellation past the turning point for -1 <= x < 0.
+    if (-1.0..0.0).contains(&x)
+        && gap < 0.0
+        && (0..2).any(|i| sums[i].abs() < SQRT_EPSILON * f64::from(km) * abs_sum[i])
+    {
+        return Some(MathieuEstimate::Cancellation);
+    }
     let computed = u2 >= JYNB_TINY && top + offset <= nm2 as usize;
     if computed && (0..2).all(|i| step[i].abs() < sums[i].abs() * eps) {
         return None;
