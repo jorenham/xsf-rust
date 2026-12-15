@@ -420,6 +420,22 @@ fn test_oblate_radial2_inward() {
     );
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4094
+#[test]
+fn test_oblate_radial2_oscillatory_seed() {
+    // 50-digit mpmath series and ODE references at the binary64 inputs.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        5e-13,
+        &[
+            ((0, 0, 48.34, 0.03638), (0.020_654_483_921_811_53, -0.149_573_891_629_172_78)),
+            ((10, 19, 47.25, 0.9775), (-0.011_495_670_268_468_374, -0.461_843_888_895_521_36)),
+            ((17, 19, 7.605, 1.267), (-20.287_523_671_186_374, 166.807_566_783_693_32)),
+            ((18, 19, 8.107, 1.581), (-0.819_649_762_072_926, 4.625_224_851_958_485)),
+        ],
+    );
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/2411
 #[test]
 fn test_oblate_radial2_small_c_x_gt_1() {
