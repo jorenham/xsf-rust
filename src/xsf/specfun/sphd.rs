@@ -527,21 +527,16 @@ fn rmn_equator(
     }
 
     let (mut w, mut norm, mut sum, mut deriv) = (1.0, 0.0, 0.0, 0.0);
-    let (mut abs_sum, mut abs_deriv) = (0.0, 0.0);
+    let (mut abs_norm, mut abs_sum, mut abs_deriv) = (0.0, 0.0, 0.0);
     let mut omitted = 0.0;
-    let sign = df[0].signum();
     for (k, &d) in (0..nm).zip(df) {
         let l = m + p + 2 * k;
         let t = w * d;
         w *= f64::from(l + m + 1 + p) / f64::from(l - m + 2 - p);
 
-        // The lowest angular mode in each parity has alternating coefficients,
-        // and its equatorial angular terms have one sign.
-        let angular = t * neg_one_pow(k);
-        if !second && angular * sign < 0.0 {
-            return None;
-        }
-        norm += angular;
+        // Higher modes can cancel even at the equator (DLMF 30.8.1).
+        norm += t * neg_one_pow(k);
+        abs_norm += t.abs();
         if l >= last {
             omitted += t.abs();
             continue;
@@ -576,8 +571,9 @@ fn rmn_equator(
 
     let pref = neg_one_pow((n - m) / 2) * if p == 0 { 1.0 } else { x / rho } / norm;
     let (r, d) = (pref * sum, pref * derivative);
-    (r.is_normal() && d.is_normal() && half_precision * abs_amplitude <= amplitude)
-        .then_some((r, d))
+    let stable =
+        half_precision * abs_norm <= norm.abs() && half_precision * abs_amplitude <= amplitude;
+    (r.is_normal() && d.is_normal() && stable).then_some((r, d))
 }
 
 /// Bessel series normalization, saved partial sum and estimated loss of half the mantissa.
@@ -597,7 +593,8 @@ fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64,
         }
         sw = suc;
     }
-    (suc, sw, suc.abs() < f64::EPSILON.sqrt() * abs_sum)
+    // Unlike in xsf, estimate the first-order summation error by nm * ε * sum |term|.
+    (suc, sw, suc.abs() < f64::from(nm) * f64::EPSILON.sqrt() * abs_sum)
 }
 
 fn rmn1(
@@ -655,9 +652,8 @@ fn rmn1(
     // bounds (df[nm] with an nm that is >= this nm) in that case.
     let (suc, _, cancels) = rmn_norm(m, ip, nm, nm1, df, r);
 
-    // Unlike in xsf, use the equatorial expansion for the lowest mode of each
-    // prolate parity when cancellation in the original normalization is severe.
-    if prolate_first_kind_only && n - m <= 1 && c > 0.0 && x > 1.0 && cancels {
+    // Unlike in xsf, switch to the equator when the normalization in DLMF 30.11.4 cancels.
+    if prolate_first_kind_only && c > 0.0 && x > 1.0 && cancels {
         if let Some((f, d)) = rmn_equator(m, n, c, x, false, &df[..nm as usize], &mut sj, &mut dj) {
             *r1f = f;
             *r1d = d;
@@ -2119,6 +2115,14 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelling_equatorial_norm() {
+        // P_0(0) = 1 and P_2(0) = -1/2 leave only 5e-11 in the denominator.
+        let df = [1.0, 2.0 + 1e-10];
+        let seed = rmn_equator(0, 2, 1.0, 2.0, true, &df, &mut [0.0; 5], &mut [0.0; 5]);
+        assert!(seed.is_none());
+    }
 
     #[test]
     fn truncated_equatorial_y() {

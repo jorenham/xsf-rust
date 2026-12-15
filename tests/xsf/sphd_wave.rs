@@ -79,6 +79,20 @@ fn test_prolate_radial1_near_endpoint() {
 }
 
 #[test]
+fn test_prolate_radial1_normalization() {
+    // 105-digit mpmath Bessel series at the binary64 inputs.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        1e-12,
+        &[
+            ((1, 3, 44.96, 1.533), (-0.013_942_065_950_490_726, 0.562_384_821_740_040_9)),
+            ((3, 6, 40.0, 1.01), (0.065_711_250_146_872_93, -10.489_771_081_795_467)),
+            ((1, 18, 48.84, 1.49), (-0.001_706_323_005_401_581_6, 0.962_135_591_138_608_8)),
+        ],
+    );
+}
+
+#[test]
 fn test_radial1_matching_coefficient_rescale() {
     // Angular eigenvector and spherical Bessel expansions at 90 decimal digits.
     xsref::assert_cases(
