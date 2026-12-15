@@ -1651,7 +1651,7 @@ pub(crate) fn rswfo(
     // out of both Bessel expansions (DLMF 30.11.3-4), but R1 at zero needs the angular scale.
     let status = sdmn(m, n, c, cv, kd, &mut df, kf == 2 || x > 0.0);
     if status == Status::NoMemory {
-        return status;
+        return Status::NoMemory;
     }
 
     let r1 = if kf == 2 {
