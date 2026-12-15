@@ -21,7 +21,7 @@ pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
     gamma2_impl(x, Some(memo))
 }
 
-/// Unlike in xsf, also evaluate the series for 1/Γ(1 + z) at complex arguments (DLMF 5.7.1).
+// Unlike in xsf, also evaluate the series for 1/Γ(1 + z) at complex arguments (DLMF 5.7.1).
 #[inline]
 pub(crate) fn gamma2_poly<T: Num + PartialEq>(z: T, memo: Option<&mut (T, T)>) -> T {
     const G: [f64; 26] = [
