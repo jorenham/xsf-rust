@@ -18,7 +18,7 @@ CV_RTOL: Final = 1e-12
 
 def segv(kd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
     """The characteristic value of the mode (m, n), which only depends on c^2."""
-    return lambda m, n, c: specs._sw_cv(int(m), int(n), kd * c * c)[0]
+    return lambda m, n, c: specs._sw_cv(int(m), int(n), kd * c * c, mp.mp)[0]
 
 
 def _rad_at_0(kf: int, m: int, n: int, c: mp.mpf, kd: int) -> Pair:
@@ -29,7 +29,7 @@ def _rad_at_0(kf: int, m: int, n: int, c: mp.mpf, kd: int) -> Pair:
     if kf == 2:
         return specs._sw_rad(2, m, n, c, mp.mpf(0), kd)[:2]
     with specs.wdps(10 + int(c) // 2):
-        cv, e, top = specs._sw_cv(m, n, kd * c * c)
+        cv, e, top = specs._sw_cv(m, n, kd * c * c, mp.mp)
         x = mp.mpf(1) / 2
         y, dy, _ = specs._sw_series(1, m, n, c, x, kd, e, top)
         # R = (x^2 + 1)^(m/2) g

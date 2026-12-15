@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Final, Protocol, overload
+from typing import Final, Protocol, cast, overload
 
 import convert
 import flint
@@ -1672,7 +1672,9 @@ def _bessel_arb(f: str) -> Arb:
     """Arb's J_v, Y_v, I_v, or K_v (`f`), at -v for an integer v < 0 (DLMF 10.4.1, 10.27.1)
     or for K_v (DLMF 10.27.3), with up to 4 times the precision until its ball can confirm a
     reference, else None."""
-    g = _precise(specs.ARB[f"bessel_{f}"])
+    g = _precise(
+        cast(Callable[[flint.arb, flint.arb], flint.arb], specs.ARB[f"bessel_{f}"])
+    )
 
     def arb(v: flint.arb, x: flint.arb) -> Ball | None:
         n = float(v)
