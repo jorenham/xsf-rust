@@ -287,20 +287,24 @@ def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
 
 @functools.cache
 def _defs(path: str) -> dict[int, list[ast.FunctionDef | ast.Lambda]]:
-    """The functions and lambdas defined in a file, by their first line."""
+    """The functions and lambdas defined in a file, by their first line, without the annotations
+    of their arguments and return values."""
     defs: defaultdict[int, list[ast.FunctionDef | ast.Lambda]] = defaultdict(list)
     for node in ast.walk(ast.parse(Path(path).read_text())):
-        if isinstance(node, ast.Lambda):
+        if isinstance(node, ast.arg):
+            node.annotation = None
+        elif isinstance(node, ast.Lambda):
             defs[node.lineno].append(node)
         elif isinstance(node, ast.FunctionDef):
+            node.returns = None
             # the code of a decorated function starts at its first decorator
             defs[min(d.lineno for d in [node, *node.decorator_list])].append(node)
     return defs
 
 
 def _source(code: CodeType) -> str:
-    """The source of a function or lambda, normalized by `ast.unparse`, so that it does not
-    depend on the formatting."""
+    """The source of a function or lambda, normalized by `ast.unparse` and without annotations
+    (see `_defs`), so that it depends on neither the formatting nor the types."""
     defs = _defs(code.co_filename)[code.co_firstlineno]
     nodes = [d for d in defs if getattr(d, "name", "<lambda>") == code.co_name]
     if len(nodes) > 1:
