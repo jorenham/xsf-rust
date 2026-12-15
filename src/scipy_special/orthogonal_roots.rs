@@ -9,7 +9,7 @@ use core::f64::consts::{LN_2, PI, SQRT_2};
 
 use super::orthogonal_eval::{
     eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
-    eval_legendre, gegenbauer_hyp2f1_l,
+    gegenbauer_hyp2f1_l,
 };
 use crate::ext::ln_gamma;
 use crate::ext::tridiag::eigvals;
@@ -17,7 +17,7 @@ use crate::utils::{SQRT_PI, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, ldexp_f64, two_sum};
 use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};
-use Nodes::{Lobatto, Plain, Radau, Shifted, Symmetric};
+use Nodes::{Plain, Shifted, Symmetric};
 
 /// Compute the Golub-Welsch nodes and refine them by Newton iteration.
 ///
@@ -69,8 +69,7 @@ fn refined_roots(
 /// The weights sum to `mu0`, and are proportional to `1 / (sigma(x) df(n, x)^2)` at the roots,
 /// where `sigma f'' + tau f' + lambda f = 0` (DLMF Table 18.8.1). For a root `x + dx` with the
 /// rounding error `dx`, `sigma(x, dx)` is `sigma(x + dx)`, and `df(n, x + dx)` is
-/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`. The `Lobatto` and
-/// `Radau` rules divide the weights further by `1 - x^2` and `1 + x`.
+/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`.
 fn gen_roots_and_weights(
     n: usize,
     mu0: f64,
@@ -97,13 +96,7 @@ fn gen_roots_and_weights(
         .zip(&dx)
         .map(|(&xi, &dxi)| {
             let s = sigma(xi, dxi);
-            // Absorb the endpoint factors into the Jacobi weight denominator before rounding x.
-            let root_factor = match nodes {
-                Lobatto => s,
-                Radau => (s * ((1.0 + xi) + dxi)).sqrt(),
-                _ => s.sqrt(),
-            };
-            root_factor * df(n, xi) * (1.0 - tau(xi) * dxi / s)
+            s.sqrt() * df(n, xi) * (1.0 - tau(xi) * dxi / s)
         })
         .collect();
     // A zero `r` is an underflow, with weight NaN, and the others 0 (relatively tiny), instead of
@@ -127,8 +120,8 @@ fn gen_roots_and_weights(
     let mut w: Vec<f64> = r.iter().map(|ri| scale / ri / ri).collect();
 
     match nodes {
-        Plain | Radau => {},
-        Symmetric | Lobatto => {
+        Plain => {},
+        Symmetric => {
             w = w
                 .iter()
                 .zip(w.iter().rev())
@@ -160,10 +153,6 @@ enum Nodes {
     /// Shifts the roots `x` to `[0, 1]` as `(x + 1) / 2`, but with their rounding errors, so that
     /// the ones near 0 have a small relative error
     Shifted,
-    /// Symmetrizes the nodes and divides the weights by `1 - x^2` before normalization
-    Lobatto,
-    /// Divides the weights by `1 + x` before normalization
-    Radau,
 }
 
 /// The rule for `f(x / s)` from the one for `f(x)`
@@ -442,6 +431,137 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     )
 }
 
+/// Legendre quadrature rules distinguished by their interval and fixed endpoints.
+#[derive(Clone, Copy)]
+enum Legendre {
+    Gauss,
+    Shifted,
+    Lobatto,
+    Radau,
+}
+
+impl Legendre {
+    /// Jacobi exponents and weight constant `2^(a+b+1) (n+a)! (n+b)! / (n! (n+a+b)!)`.
+    fn jacobi(self, n: f64) -> (f64, f64, Dd) {
+        match self {
+            Self::Gauss => (0.0, 0.0, Dd::new(2.0)),
+            Self::Shifted => (0.0, 0.0, Dd::ONE), // Half the interval length.
+            Self::Lobatto => (1.0, 1.0, Dd::new(8.0 * (n + 1.0)) / (n + 2.0)),
+            Self::Radau => (0.0, 1.0, Dd::new(4.0)),
+        }
+    }
+
+    /// Multiply the Jacobi denominator by the factors for the fixed endpoints.
+    fn weight_factor(self, sigma: Dd, y: Dd) -> Dd {
+        match self {
+            Self::Gauss | Self::Shifted => sigma,
+            Self::Lobatto => sigma * sigma,
+            Self::Radau => sigma * (2.0 - y),
+        }
+    }
+}
+
+/// Newton iteration near `t = 1`. Return the last iterate, correction and slope.
+fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
+    // Cap at ceil(log2(53)) iterations: quadratic convergence doubles the correct bits.
+    const MAX_STEPS: usize = 6;
+    let mut t = 1.0;
+    for _ in 0..MAX_STEPS {
+        let (mut p, mut dp) = (0.0, 0.0);
+        for ck in c.iter().rev() {
+            dp = dp * t + p;
+            p = p * t + ck.hi;
+        }
+        let step = p / dp;
+        t -= step;
+        // Near a simple root the remaining error is O(step^2), so finish in double-double.
+        if step.abs() < f64::EPSILON.sqrt() {
+            break;
+        }
+    }
+    let t = Dd::new(t);
+    let (mut p, mut dp) = (Dd::ZERO, Dd::ZERO);
+    for &ck in c.iter().rev() {
+        dp = dp * t + p;
+        p = p * t + ck;
+    }
+    (t, -p.div_corrected(dp), dp)
+}
+
+/// The `m` free nodes of a Legendre rule, from the zeros of `P_m^(a,b)`.
+fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
+    // One root spacing is about pi in phase; pi^40 / 40! < 1e-27.
+    const ORDER: usize = 40;
+
+    // Unlike in SciPy, step from root to root with the Jacobi equation (DLMF Table 18.8.1).
+    // Keep the distance y = 1 - x and slope in double-double to limit accumulated roundoff.
+    let n = f64::from(i32::try_from(m).expect("n is too large"));
+    let (a, b, scale) = rule.jacobi(n);
+    let tau = |y: Dd, k: usize| (1.0 - y) * (2.0 * k as f64 + a + b + 2.0) + (a - b);
+    let mut lambda = [Dd::ZERO; ORDER];
+    for (k, l) in lambda.iter_mut().take(m).enumerate() {
+        let j = k as f64;
+        *l = Dd::new(n - j) * (n + j + a + b + 1.0) * Dd::recip_small(k as u32 + 1);
+    }
+    let angle = PI / (n + (a + b + 1.0) / 2.0);
+    let chord = 2.0 * (angle / 2.0).sin();
+    let mut x = vec![0.0; m];
+    let mut w = vec![0.0; m];
+    let (mut y, mut slope) = (Dd::ZERO, Dd::ZERO);
+    let mut c = [Dd::ZERO; ORDER + 1];
+    let c = &mut c[..=m.min(ORDER)];
+    let count = if a == b { m.div_ceil(2) } else { m };
+    for index in 1..=count {
+        // Expand P(1 - y - h t) in t, estimating h from successive phases (DLMF 18.15.4_5).
+        let theta = angle * (index as f64 + a / 2.0 - 0.25);
+        let h;
+        if index <= 2 {
+            // Stepping farther than the first root's distance to y = 0 amplifies roundoff.
+            y = Dd::ZERO;
+            h = Dd::new(2.0 * (theta / 2.0).sin().powi(2));
+            c[0] = Dd::new(1.0 + a * n);
+            for k in 0..c.len() - 1 {
+                c[k + 1] = -c[k] * h * lambda[k] / (2.0 * (k as f64 + a + 1.0));
+            }
+        } else {
+            h = Dd::new(chord * (theta - angle / 2.0).sin());
+            c[0] = Dd::ZERO;
+            c[1] = slope * h;
+            let r = h.div_corrected(y * (2.0 - y));
+            for k in 0..c.len() - 2 {
+                c[k + 2] = -r
+                    * (tau(y, k) * c[k + 1] + h * c[k] * lambda[k])
+                    * Dd::recip_small(k as u32 + 2);
+            }
+        }
+        let (t, dt, dp) = legendre_step(c);
+        let dy = h * dt;
+        y = y + h * t + dy;
+        // Correct the slope for the last Newton step, as in gen_roots_and_weights.
+        let s = y * (2.0 - y);
+        slope = dp.div_corrected(h) * (1.0 - (tau(y, 0) * dy).div_corrected(s));
+        let (i, j) = (index - 1, m - index);
+        let factor = rule.weight_factor(s, y);
+        w[j] = scale.div_corrected(factor * slope * slope).hi;
+        if a == b {
+            w[i] = w[j];
+        }
+        match rule {
+            Legendre::Radau => x[j] = (1.0 - y).hi,
+            Legendre::Gauss | Legendre::Lobatto => {
+                x[j] = (1.0 - y).hi;
+                x[i] = if i == j { 0.0 } else { -x[j] };
+            },
+            Legendre::Shifted => {
+                // Unlike in SciPy, shift before rounding the node near -1.
+                x[j] = (2.0 - y).hi / 2.0;
+                x[i] = y.hi / 2.0;
+            },
+        }
+    }
+    (x, w)
+}
+
 /// Gauss-Legendre quadrature
 ///
 /// Corresponds to [`scipy.special.roots_legendre`][docs].
@@ -455,18 +575,11 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
+/// - [`eval_legendre`](crate::eval_legendre): Evaluate Legendre polynomials, $P_n$
 #[must_use]
 pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
-    let an = |_| 0.0;
-    let bn = |k: f64| k * (1.0 / (4.0 * k * k - 1.0)).sqrt();
-    let f = |n, x| eval_legendre(n, x);
-    let df = |n: i32, x: f64| {
-        let c = f64::from(n);
-        (-c * x * f(n, x) + c * f(n - 1, x)) / one_minus_x2(x, 0.0)
-    };
-    gen_roots_and_weights(n, 2.0, an, bn, f, df, one_minus_x2, |x| -2.0 * x, Symmetric)
+    legendre_rule(n, Legendre::Gauss)
 }
 
 /// Gauss-Lobatto-Legendre quadrature
@@ -488,7 +601,7 @@ pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
     }
     let nf = f64::from(i32::try_from(n).expect("n is too large"));
     let endpoint = 2.0 / (nf * (nf - 1.0));
-    let (mut x, mut w) = jacobi(n - 2, 1.0, 1.0, 2.0 - 2.0 * endpoint, Lobatto);
+    let (mut x, mut w) = legendre_rule(n - 2, Legendre::Lobatto);
     x.insert(0, -1.0);
     x.push(1.0);
     w.insert(0, endpoint);
@@ -515,7 +628,7 @@ pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
     }
     let nf = f64::from(i32::try_from(n).expect("n is too large"));
     let endpoint = 2.0 / (nf * nf);
-    let (mut x, mut w) = jacobi(n - 1, 0.0, 1.0, 2.0 - endpoint, Radau);
+    let (mut x, mut w) = legendre_rule(n - 1, Legendre::Radau);
     x.insert(0, -1.0);
     w.insert(0, endpoint);
     (x, w)
@@ -537,9 +650,8 @@ pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// - [`eval_sh_legendre`](crate::eval_sh_legendre): Evaluate shifted Legendre polynomials, $P_n^*$
 #[must_use]
 pub fn roots_sh_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
-    // Unlike in SciPy, the nodes near 0 aren't `(x + 1) / 2` with the nodes `x` of
-    // `roots_legendre`, which cancels.
-    roots_sh_jacobi(n, 0.0, 0.0)
+    check_n(n);
+    legendre_rule(n, Legendre::Shifted)
 }
 
 /// Gauss-Chebyshev (first kind) quadrature
