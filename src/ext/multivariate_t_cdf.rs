@@ -499,3 +499,22 @@ fn student_factor_box_probability(
         Err(budget - used * KRONROD_POINTS * nodes)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integrate_tanh_sinh_gives_up() {
+        let chi = Chi {
+            df: 3.0,
+            tilt: 1.0,
+            log_scale: 0.0,
+            correction: 0.0,
+            span: 0.0,
+        };
+        assert_eq!(chi.integrate_tanh_sinh(usize::MAX, |_| f64::NAN), None);
+        // A step in the radius converges only linearly in h.
+        assert_eq!(chi.integrate_tanh_sinh(200, |r| f64::from(u8::from(r < 1.0))), None);
+    }
+}
