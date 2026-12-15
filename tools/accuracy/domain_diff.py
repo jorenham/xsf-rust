@@ -63,11 +63,11 @@ is zero, fewer than `REPEATS` pairs fit in the budget, or a revision lacks `time
 Both revisions run on the same CPU when affinity can be set.
 
 A domain with a ratio above `SLOWDOWN` (marked "SLOW") is timed again after the other specs, in a
-row whose domain ends with "(rerun)", within `RERUN_BUDGET`. Exit with 4 if there is no failure,
-but a rerun has no ratio ("UNCONFIRMED"), and else with 3 if a rerun ratio is above `SLOWDOWN`, even
-if a comparison is inconclusive. The precedence is FAIL (1) over UNCONFIRMED (4) over SLOW (3) over
-INCONCLUSIVE (2). CI fails on SLOW unless the PR has the label `allow-slowdown` (re-run the job
-after adding or removing it), and on UNCONFIRMED.
+row whose domain ends with "(rerun)", within `RERUN_BUDGET`, until one confirms a slowdown. Exit
+with 3 if there is no failure, but a rerun ratio is above `SLOWDOWN`, and else with 4 if a rerun has
+no ratio ("UNCONFIRMED"), even if a comparison is inconclusive. The precedence is FAIL (1) over SLOW
+(3) over UNCONFIRMED (4) over INCONCLUSIVE (2). CI fails on SLOW unless the PR has the label
+`allow-slowdown` (re-run the job after adding or removing it), and on UNCONFIRMED.
 
 With `--phase accuracy` or `--phase timing`, only the accuracy (exit codes 1 and 2) or the timing
 (exit codes 3 and 4) is compared, and without it both are; the timing samples the same inputs and
@@ -503,7 +503,7 @@ def rerun_slow(
     slow: list[tuple[str, str, list[fuzz_diff.Line]]], exes: list[Path], width: int
 ) -> tuple[bool, bool]:
     """Whether a rerun of a domain that got slower is slower too, and whether one has no ratio,
-    with the rows of the reruns, of `width` cells."""
+    with the rows of the reruns, of `width` cells, up to the first that is slower."""
     deadline = time.monotonic() + RERUN_BUDGET
     slower = unconfirmed = False
     for name, desc, lines in slow:
@@ -512,6 +512,8 @@ def rerun_slow(
         slower |= ratio is not None and ratio > SLOWDOWN
         unconfirmed |= ratio is None
         print_rows([[name, f"{desc} (rerun)", *["-"] * (width - 3), ratio_cell(ratio)]])
+        if slower:
+            break
     return slower, unconfirmed
 
 
@@ -982,7 +984,7 @@ def main() -> None:
         ", ".join([f"{len(chosen)} specs with {domains} domains selected", *counts])
     )
     code = (
-        1 if failed else 4 if unconfirmed else 3 if slower else 2 if inconclusive else 0
+        1 if failed else 3 if slower else 4 if unconfirmed else 2 if inconclusive else 0
     )
     status = ("ok", "FAIL", "INCONCLUSIVE", "SLOW", "UNCONFIRMED")[code]
     print(f"\n{flagged_line}{status}")
