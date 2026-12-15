@@ -121,6 +121,17 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     if m <= SMALL_SAMPLE {
         return small_sample_tail(m, n, level, lo, stride, sf);
     }
+    // Unlike in SciPy, split equal samples at the middle pooled rank. Each endpoint has fewer than
+    // 2^n prefixes.
+    if m == n && n <= u128::BITS.into() {
+        let total = comb(BigUint::from(s), BigUint::from(n));
+        let count = if top {
+            2_u8.into()
+        } else {
+            equal_count(n as usize, level as usize)
+        };
+        return rounded_div(if sf == top { count } else { &total - count }, &total);
+    }
 
     let log_total = binomln(s as f64, m as f64);
     let first = (ties as f64 * LN_2 - log_total).exp();
@@ -439,6 +450,43 @@ where
     for (&v, w) in left[..a].iter().rev().zip(tail) {
         sum += w.into();
         count += sum * v.into();
+    }
+    count
+}
+
+/// Count equal-sample walks by absolute rank gap d (Xiao et al., 2006, eq. 11).
+fn equal_count(n: usize, k: usize) -> BigUint {
+    // Crossing from d to d+1 and back costs ((d+1)^2 + d^2 - 1)/4 levels. Charge it on descent.
+    // Reversing the suffix leaves d unmatched ascents per half, costing (d^3 - d)/6 at the join.
+    let mut row = vec![vec![1_u128]; n + 1];
+    let mut count = BigUint::zero();
+    for down in 1..=n / 2 {
+        for d in 0..=n - 2 * down {
+            let shift = d * (d + 1) / 2;
+            let extra = (d * d * d - d) / 6;
+            let Some(limit) = k.checked_sub(extra) else {
+                break;
+            };
+            let (left, rest) = row.split_at_mut(d);
+            let (to, right) = rest.split_first_mut().unwrap();
+            let from = &right[0];
+            // Both signs of the gap give the same counts, and meet at d = 0.
+            let up = left.last().unwrap_or(from);
+            to.clear();
+            to.extend_from_slice(&up[..up.len().min(limit + 1)]);
+            to.resize(to.len().max((shift + from.len()).min(limit + 1)), 0);
+            for (v, &w) in to.iter_mut().skip(shift).zip(from) {
+                *v += w;
+            }
+            if 2 * down + d == n {
+                let pairs = if 2 * n <= u128::BITS as usize {
+                    join_count::<_, u128>(to, to, limit).into()
+                } else {
+                    join_count::<_, BigUint>(to, to, limit)
+                };
+                count += pairs << usize::from(d != 0);
+            }
+        }
     }
     count
 }

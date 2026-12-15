@@ -114,6 +114,14 @@ fn large_unbalanced_histograms() {
 }
 
 #[test]
+fn equal_sample_histograms() {
+    // Exact pooled-rank counts, rounded once after division.
+    assert_eq!(cdf_cvm_2samp(64, 64, 1.119e7), 6.357_121_749_825_924e-6);
+    assert_eq!(sf_cvm_2samp(64, 64, 1.216e7), 2.016_319_056_892_391_2e-5);
+    assert_eq!(cdf_cvm_2samp(96, 96, 5.671e7), 0.118_659_515_693_639_01);
+}
+
+#[test]
 fn wide_histogram_join() {
     // One lattice step above the minimum at (32,32) includes 33 * 2^31 orders.
     let cdf = (33_u64 << 31) as f64 / xsf::comb(64_u128, 32) as f64;
