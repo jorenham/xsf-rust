@@ -3773,14 +3773,15 @@ def c_assoc_legendre_p_norm(n, m, re, im):
 
 
 def c_sph_legendre_p(n, m, re, im):
-    """The analytic continuation in theta, with sin(theta) for the sqrt(1 - z^2) of the Ferrers
-    function at z = cos(theta)."""
+    """With sin(theta) for the sqrt(1 - z^2) of the Ferrers function at z = cos(theta), but for an
+    odd order one factor is |sin(theta)|, as in xsf (not analytic in theta)."""
     with wdps(xd(n, re, im) + 20):
         t = mp.mpc(re, im)
-        z = mp.cos(t)
+        z, s = mp.cos(t), mp.sin(t)
         c = (2 * n + 1) / (4 * mp.pi) * mp.factorial(n - m) / mp.factorial(n + m)
         y = mp.sqrt(c) * c_legendre_p(n, m, z.real, z.imag)
-        return y * (mp.sin(t) / mp.sqrt(1 - z * z)) ** abs(int(m))
+        y *= (s / mp.sqrt(1 - z * z)) ** abs(int(m))
+        return y * abs(s) / s if m % 2 else y
 
 
 def _clegenq(n, m, z):
