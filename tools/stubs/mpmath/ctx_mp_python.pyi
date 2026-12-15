@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Any, Final, Literal, Protocol, Self, overload, type_check_only
+from typing import Any, Literal, Protocol, Self, overload, type_check_only
 
 from gmpy2 import mpz
 from optype import JustComplex
@@ -21,7 +21,7 @@ class _HasMPC(Protocol):
     def _mpc_(self) -> tuple[object, object]: ...
 
 class _mpf:
-    _mpf_: Final[tuple[int, int, int, int]]
+    _mpf_: tuple[int, int, int, int]
     def __new__(
         cls,
         val: _ToReal | str | _HasMPF | tuple[_MPZ, int] | _RawMPF = ...,
