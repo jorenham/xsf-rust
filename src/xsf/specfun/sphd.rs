@@ -1191,7 +1191,7 @@ fn rmn2sp(
     x: f64,
     cv: f64,
     can_retry: bool,
-    unconverged: bool,
+    y_inaccurate: bool,
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
@@ -1382,7 +1382,7 @@ fn rmn2sp(
     let cancels = !(f64::EPSILON * magnitude <= R2_CONTINUE_TOL * (sum.abs() + sdm.abs()));
     let joining_factor_cancels = status == Status::Other && x <= R2_EQUATOR_MIN_X;
     if can_retry
-        && (joining_factor_cancels || unconverged && cancels && x < R2_EQUATOR_MIN_X)
+        && (joining_factor_cancels || y_inaccurate && cancels && x < R2_EQUATOR_MIN_X)
         && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
         && !((f - *r2f).abs() + (d - *r2d).abs() <= R2_CONTINUE_TOL * (f.abs() + d.abs()))
     {
@@ -1489,8 +1489,11 @@ pub(crate) fn rswfp(
         }
         let unconverged = id > -8;
         let can_retry = !cancels;
+        // Unlike in xsf, retry a cancelling Legendre sum if the Y series misses the accuracy of
+        // inward continuation. Its term ratio tends to 1/x^2 (DLMF 30.11.3, 30.8.7, 10.51.1).
+        let y_inaccurate = f64::from(id) > R2_CONTINUE_TOL.log10();
         let small =
-            |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, unconverged, &df, f, d);
+            |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, y_inaccurate, &df, f, d);
         let status = if unconverged {
             small(r2f, r2d)
         } else {
