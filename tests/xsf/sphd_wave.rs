@@ -463,6 +463,21 @@ fn test_oblate_radial1_small_c_x_lt_1() {
     xsref::assert_close(derivative, 4.491_864_553_034_694e-214, 2e-11, input);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4094
+#[test]
+fn test_oblate_radial1_small_x_derivative() {
+    // 100-digit mpmath Bessel series at the binary64 inputs.
+    xsref::assert_cases(
+        |x| oblate_radial1_nocv(x).1,
+        1e-12,
+        &[
+            ((1, 1, 1.0, 0.001), 0.000_244_650_521_499_281_2),
+            ((3, 5, 8.25, 0.0014), 0.000_109_824_749_680_363_11),
+            ((20, 20, 21.7, 0.001), 0.000_329_747_791_782_499_94),
+        ],
+    );
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/2079
 #[test]
 fn test_segv_small_c() {

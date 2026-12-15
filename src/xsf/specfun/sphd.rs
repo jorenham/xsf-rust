@@ -603,7 +603,7 @@ fn rmn1(
     c: f64,
     x: f64,
     kd: i32,
-    prolate_first_kind_only: bool,
+    first_kind_only: bool,
     df: &[f64],
     r1f: &mut f64,
     r1d: &mut f64,
@@ -651,6 +651,7 @@ fn rmn1(
     // rswfp/rswfo) and the sum hasn't converged yet; from rswfp/rswfo, sdmn already indexes out of
     // bounds (df[nm] with an nm that is >= this nm) in that case.
     let (suc, _, cancels) = rmn_norm(m, ip, nm, nm1, df, r);
+    let prolate_first_kind_only = first_kind_only && kd == 1;
 
     // Unlike in xsf, switch to the equator when the normalization in DLMF 30.11.4 cancels.
     if prolate_first_kind_only && c > 0.0 && x > 1.0 && cancels {
@@ -718,11 +719,12 @@ fn rmn1(
         sphj(cx, nm2, &mut last, &mut sj, &mut dj);
     }
     // The termwise derivative needs j_(m+1) and j_(m+2) even when n == m.
-    let termwise = kd == -1 && ip == 0 && m > 0 && cx > 0.0 && 1.0 + x * x == 1.0;
-    if termwise || (last < n && cx > 0.0) {
+    let even_oblate = kd == -1 && ip == 0 && m > 0 && cx > 0.0;
+    let tiny = even_oblate && 1.0 + x * x == 1.0;
+    if tiny || (last < n && cx > 0.0) {
         for l in last + 1..=nm2 {
             sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
-            if !termwise {
+            if !tiny {
                 dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
             }
             if sj[l as usize] == 0.0 {
@@ -763,12 +765,17 @@ fn rmn1(
     }
 
     *r1f *= a0;
-    // Unlike in xsf, cancel the prefactor's -m/x termwise (DLMF 10.51.2) when 1 + x^2 rounds to 1.
-    let b0 = if termwise {
+    // For even oblate modes R1'/R1 = (cv - m^2)x + O(x^3) (DLMF 30.14.7). Bound |cv - m^2| (DLMF
+    // 30.3.3-4) and compare roundoff in m/x with one series tolerance per term for R1 alone.
+    let bound = f64::from(n * (n + 1) - m * m).max(c * c);
+    let loss = x * x * bound * f64::from(nm) * eps < f64::from(m) * f64::EPSILON;
+    // Unlike in xsf, cancel -m/x termwise and retain m*x/(1 + x^2) (DLMF 30.11.3, 10.51.2). Outside
+    // the tiny-x limit, require j_(n+3) for the derivative of j_(n+2).
+    let b0 = if tiny || (even_oblate && first_kind_only && last >= n + 3 && loss) {
         for (l, pair) in (m..=last).zip(sj.windows(2).skip(m as usize)) {
             dj[l as usize] = f64::from(l - m) * pair[0] / cx - pair[1];
         }
-        f64::from(m) * x * *r1f
+        f64::from(m) * x * *r1f / (1.0 + x * x)
     } else {
         f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r1f)
     };
@@ -1657,7 +1664,8 @@ pub(crate) fn rswfo(
     let r1 = if kf == 2 {
         Status::Ok
     } else {
-        rmn1(m, n, c, x, kd, false, &df, r1f, r1d)
+        // Unlike in xsf, use the wider derivative switch only outside the R2 Wronskian check.
+        rmn1(m, n, c, x, kd, kf == 1, &df, r1f, r1d)
     };
     if r1 == Status::NoMemory {
         return Status::NoMemory;
