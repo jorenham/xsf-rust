@@ -493,15 +493,17 @@ fn qstar(
     Status::Ok
 }
 
-fn rmn1_equator(
+/// Prolate radial function and derivative from the equatorial expansion.
+fn rmn_equator(
     m: i32,
-    p: i32,
+    n: i32,
     c: f64,
     x: f64,
     df: &[f64],
     sj: &mut [f64],
     dj: &mut [f64],
 ) -> Option<(f64, f64)> {
+    let p = (n - m) % 2;
     let nm = i32::try_from(df.len()).ok()?;
     let order = 2 * nm + m;
     let sj = sj.get_mut(..=order as usize)?;
@@ -563,10 +565,30 @@ fn rmn1_equator(
         }
     }
 
-    let pref = if p == 0 { 1.0 } else { x / rho } / norm;
+    let pref = neg_one_pow((n - m) / 2) * if p == 0 { 1.0 } else { x / rho } / norm;
     let (r, d) = (pref * sum, pref * derivative);
     (r.is_normal() && d.is_normal() && half_precision * abs_amplitude <= amplitude)
         .then_some((r, d))
+}
+
+/// Bessel series normalization, saved partial sum and estimated loss of half the mantissa.
+fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64, f64, bool) {
+    let mut suc = r * df[0];
+    let mut abs_sum = suc.abs();
+    let mut sw = 0.0;
+    for k in 2..=nm {
+        r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
+            / (f64::from(k) - 1.0)
+            / (f64::from(k + ip) - 1.5);
+        let term = r * df[(k - 1) as usize];
+        suc += term;
+        abs_sum += term.abs();
+        if k > nm1 && (suc - sw).abs() < suc.abs() * R2_SERIES_EPS {
+            break;
+        }
+        sw = suc;
+    }
+    (suc, sw, suc.abs() < f64::EPSILON.sqrt() * abs_sum)
 }
 
 fn rmn1(
@@ -622,30 +644,12 @@ fn rmn1(
     // NOTE: here and below, `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in
     // rswfp/rswfo) and the sum hasn't converged yet; from rswfp/rswfo, sdmn already indexes out of
     // bounds (df[nm] with an nm that is >= this nm) in that case.
-    let use_equator = prolate_first_kind_only && n - m <= 1 && c > 0.0 && x > 1.0;
-    let mut suc = r * df[0];
-    let mut abs_sum = suc.abs();
-    let mut sw = 0.0;
-
-    for k in 2..=nm {
-        r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-            / (f64::from(k) - 1.0)
-            / (f64::from(k + ip) - 1.5);
-        let term = r * df[(k - 1) as usize];
-        suc += term;
-        if use_equator {
-            abs_sum += term.abs();
-        }
-        if (k > nm1) && ((suc - sw).abs() < suc.abs() * eps) {
-            break;
-        }
-        sw = suc;
-    }
+    let (suc, _, cancels) = rmn_norm(m, ip, nm, nm1, df, r);
 
     // Unlike in xsf, use the equatorial expansion for the lowest mode of each
     // prolate parity when cancellation in the original normalization is severe.
-    if use_equator && suc.abs() < f64::EPSILON.sqrt() * abs_sum {
-        if let Some((f, d)) = rmn1_equator(m, ip, c, x, &df[..nm as usize], &mut sj, &mut dj) {
+    if prolate_first_kind_only && n - m <= 1 && c > 0.0 && x > 1.0 && cancels {
+        if let Some((f, d)) = rmn_equator(m, n, c, x, &df[..nm as usize], &mut sj, &mut dj) {
             *r1f = f;
             *r1d = d;
             return Status::Ok;
@@ -722,7 +726,7 @@ fn rmn1(
 
     let a0 = (1.0 - f64::from(kd) / (x * x)).powf(0.5 * f64::from(m)) / suc;
     *r1f = 0.0;
-    sw = 0.0;
+    let mut sw = 0.0;
     // lg = 0;  (dead store in the C++)
 
     for k in 1..=nm {
@@ -855,19 +859,7 @@ fn rmn2l(
     let mut r = r0;
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfp/rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
-    let mut suc = r * df[0];
-    let mut sw = 0.0;
-
-    for k in 2..=nm {
-        r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-            / (f64::from(k) - 1.0)
-            / (f64::from(k + ip) - 1.5);
-        suc += r * df[(k - 1) as usize];
-        if (k > nm1) && ((suc - sw).abs() < suc.abs() * eps) {
-            break;
-        }
-        sw = suc;
-    }
+    let (suc, mut sw, _) = rmn_norm(m, ip, nm, nm1, df, r);
 
     let a0 = (1.0 - f64::from(kd) / (x * x)).powf(0.5 * f64::from(m)) / suc;
     *r2f = 0.0;
@@ -1439,14 +1431,12 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
 
 /// R2 and its derivative continued inward from an `rmn2l` seed checked by the Wronskian
 /// (DLMF 30.11.7).
-/// For `p = 1+x^2` and `s = -m`, `g = R2 / p^(s/2)` satisfies
-/// `p g'' + 2(s+1)x g' + (c^2 x^2 + s(s+1) - cv) g = 0` (DLMF 30.14.7).
 fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
     let mut at = 2.0 * x.max(1.0);
     let (mut f, mut d, mut y, mut dy, mut id) = (0.0, 0.0, 0.0, 0.0, 10);
-    let p0 = loop {
+    loop {
         let p = 1.0 + at * at;
         let z = c * at;
         // Oscillatory seeds are fine while the phase error from rounding the Bessel argument z
@@ -1459,13 +1449,11 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
             && rmn1(m, n, c, at, -1, false, df, &mut f, &mut d) == Status::Ok
             && wronskian_residual(c * p, f, d, y, dy) <= R2_SERIES_EPS
         {
-            break p;
+            break;
         }
         at *= 2.0;
-    };
-    let s = -f64::from(m);
-    let (mut g, mut dg) = (1.0, dy / y - s * at / p0);
-    while at > x {
+    }
+    rmn2_taylor(m, c, cv, x, at, y, dy, |at| {
         let p = 1.0 + at * at;
         // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
         // (DLMF 30.14.7). A valid cv >= m^2 - c^2 (DLMF 30.3.3-4) gives wave <= z^2 + c^2; the min
@@ -1473,12 +1461,35 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         // loses three bits per term. Allow a full mantissa of terms for the algebraic factors and
         // the derivative.
         let z2 = (c * at).powi(2);
-        let wave = (z2 + s * s / p - cv).min(z2 + c * c);
-        let end = x.max(at - p.sqrt() / wave.max(8.0 * 8.0).sqrt());
-        let h = end - at;
+        let wave = (z2 + f64::from(m).powi(2) / p - cv).min(z2 + c * c);
+        (at, p, p.sqrt() / wave.max(8.0 * 8.0).sqrt())
+    })
+}
+
+/// Continue R2 inward. `geometry` maps the integration coordinate to x, p and the step limit.
+///
+/// For `p = x^2 - kd` and `s = -m`, the equation for `g = R2 / p^(s/2)` (DLMF 30.13.9, 30.14.7) is
+/// `p g'' + 2(s+1)x g' + (c^2 x^2 + s(s+1) - cv) g = 0`.
+fn rmn2_taylor(
+    m: i32,
+    c: f64,
+    cv: f64,
+    target: f64,
+    mut start: f64,
+    y: f64,
+    dy: f64,
+    geometry: impl Fn(f64) -> (f64, f64, f64),
+) -> Option<(f64, f64)> {
+    let s = -f64::from(m);
+    let (at, p0, _) = geometry(start);
+    let (mut g, mut dg) = (1.0, dy / y - s * at / p0);
+    while start > target {
+        let (at, p, step) = geometry(start);
+        let end = target.max(start - step);
+        let h = end - start;
         let h1 = 2.0 * at * h / p;
         let h2 = h * h / p;
-        let q = z2 + s * (s + 1.0) - cv;
+        let q = (c * at).powi(2) + s * (s + 1.0) - cv;
         // Four consecutive Taylor terms, including their powers of h.
         let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
         (g, dg) = (u + v, v);
@@ -1499,9 +1510,9 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
             }
         }
         dg /= h;
-        at = end;
+        start = end;
     }
-    let p = 1.0 + x * x;
+    let (x, p, _) = geometry(target);
     let scale = y * (p / p0).powf(s / 2.0);
     Some((scale * g, scale * (dg + s * x / p * g)))
 }
