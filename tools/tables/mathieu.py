@@ -92,12 +92,16 @@ def radial(
     ) -> mp.mpf | tuple[mp.mpf, mp.mpf]:
         res = specs._mathieu_radial(odd, k, m, q, x, d)
         if k == 1:
-            # for q < 0, the imaginary part is rounding
-            return mp.re(res) if q < 0 else res
+            if q < 0:
+                # for q < 0, the imaginary part is rounding (and the first kind has no scale)
+                assert not isinstance(res, tuple)
+                return mp.re(res)
+            return res
         if not isinstance(res, tuple) or res[0] == 0:
             return res
         # The series is accurate relative to the scale. Where the value is much smaller (as
         # for large q at x = 0), more digits make it accurate relative to itself.
+        # pyrefly: ignore [bad-argument-type]  # pyrefly bug: res[0] is object after res[0] == 0
         extra = max(int(mp.log10(res[1] / mp.fabs(res[0]))), 0)
         if extra:
             with specs.wdps(extra + 5):

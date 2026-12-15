@@ -1,0 +1,22 @@
+from collections.abc import Callable
+from types import TracebackType
+from typing import Any
+
+from .ctx_mp_python import _mpf, constant, mpf
+
+class PrecisionManager:
+    def __call__[**P, R](self, f: Callable[P, R]) -> Callable[P, R]: ...
+    def __enter__(self) -> None: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
+
+class MPContext:
+    dps: int
+    prec: int
+    mpf: type[mpf]
+    eps: constant
+    def sqrt(self, x: _mpf | float) -> mpf | Any: ...

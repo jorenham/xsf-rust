@@ -288,7 +288,7 @@ def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
 @functools.cache
 def _defs(path: str) -> dict[int, list[ast.FunctionDef | ast.Lambda]]:
     """The functions and lambdas defined in a file, by their first line, without the annotations
-    of their arguments and return values."""
+    of their arguments and return values, and without their type parameters."""
     defs: defaultdict[int, list[ast.FunctionDef | ast.Lambda]] = defaultdict(list)
     for node in ast.walk(ast.parse(Path(path).read_text())):
         if isinstance(node, ast.arg):
@@ -297,6 +297,7 @@ def _defs(path: str) -> dict[int, list[ast.FunctionDef | ast.Lambda]]:
             defs[node.lineno].append(node)
         elif isinstance(node, ast.FunctionDef):
             node.returns = None
+            node.type_params.clear()
             # the code of a decorated function starts at its first decorator
             defs[min(d.lineno for d in [node, *node.decorator_list])].append(node)
     return defs

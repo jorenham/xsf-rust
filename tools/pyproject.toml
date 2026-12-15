@@ -32,16 +32,14 @@ package = false
 [tool.ruff.lint]
 extend-select = ["ANN"]
 
-# the references are not annotated yet (the coverage check in CI excludes this file as well)
 [tool.ruff.lint.per-file-ignores]
+# the references are not annotated yet (pyrefly excludes this file as well)
 "accuracy/specs.py" = ["ANN"]
+# the stubs return `mpf | Any` where mpmath returns mpc for some real arguments, as typeshed does
+"typings/**" = ["ANN401"]
 
 [tool.pyrefly]
 preset = "strict"
-search-path = ["accuracy", "tables"]
-
-# the references are unannotated: they take and return untyped mpmath numbers, and gmpy2 has no stubs
-[[tool.pyrefly.sub-config]]
-matches = "accuracy/specs.py"
-errors = { implicit-any-parameter = false, implicit-any-lambda = false }
-replace-imports-with-any = ["gmpy2"]
+search-path = ["accuracy", "tables", "typings"]
+# the references are not annotated yet
+project-excludes = ["accuracy/specs.py"]

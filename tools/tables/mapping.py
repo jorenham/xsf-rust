@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Final, Protocol
+from typing import Final, Protocol, overload
 
 import convert
 import flint
@@ -1845,7 +1845,11 @@ def _cbessel(
     s = 3 - 2 * int(f[0]) if f[0] in "12" else 0  # 1 for H1, -1 for H2
     scaled = f.endswith("e")
 
-    def exponent[Z: (mp.mpc, flint.acb)](z: Z) -> Z | mp.mpf | flint.arb:
+    @overload
+    def exponent(z: mp.mpc) -> mp.mpc | mp.mpf: ...
+    @overload
+    def exponent(z: flint.acb) -> flint.acb | flint.arb: ...
+    def exponent(z: mp.mpc | flint.acb) -> mp.mpc | mp.mpf | flint.acb | flint.arb:
         match f[0]:
             case "j" | "y":
                 return -abs(z.imag)

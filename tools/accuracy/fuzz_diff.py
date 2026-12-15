@@ -42,7 +42,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, localcontext
 from multiprocessing.pool import Pool
@@ -443,7 +443,7 @@ def _agree(x: accuracy.Ref, y: accuracy.Ref) -> bool:
     return abs(u - v) <= mp.ldexp(max(abs(u), DBL_MIN), -BITS)
 
 
-def _signs(r: accuracy.Ref, signs: list[mp.mpf]) -> accuracy.Ref:
+def _signs(r: accuracy.Ref, signs: Sequence[mp.mpf | int]) -> accuracy.Ref:
     """Encode known zero signs with nonzero decimals that round to zero."""
     parts = [
         f"{'-' if q < 0 else ''}1e-324" if x == 0 and q else p

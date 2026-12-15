@@ -85,9 +85,8 @@ jobs:
       - name: pyrefly
         run: uv run pyrefly check
 
-      # (the references in specs.py are not annotated yet)
       - name: pyrefly coverage
-        run: uv run pyrefly coverage check --extend-project-excludes accuracy/specs.py
+        run: uv run pyrefly coverage check
 
       - name: Python tool tests
         run: uv run pytest -q
