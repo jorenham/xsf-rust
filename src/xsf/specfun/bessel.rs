@@ -455,6 +455,13 @@ pub(crate) fn jdzo(nt: i32, zo: &mut [f64], n: &mut [u32], m: &mut [u32], p: &mu
 /// for `Y_n'`
 pub(crate) const JYNB_TINY: f64 = 1e-100;
 
+/// Whether the unscaled J_0 overflows. At tiny x the subtractions round away (DLMF 10.7.3).
+pub(crate) fn jynb_overflows(n: i32, x: f64) -> bool {
+    let step = |f, k| 2.0 * f64::from(k) / x * f;
+    let f0 = || (1..=msta2(x, n, 15) + 1).rev().fold(1e-100, step);
+    (JYNB_TINY..f64::EPSILON).contains(&x) && n <= msta1(x, 200) && f0().is_infinite()
+}
+
 pub(crate) fn jynb(
     n: i32,
     x: f64,
@@ -547,7 +554,8 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
         let mut m = msta1(x, 200);
         if m < *nm {
             *nm = m;
-        } else {
+        } else if !jynb_overflows(*nm, x) {
+            // Unlike in xsf, keep the shorter msta1 start if the extra orders overflow J_0.
             m = msta2(x, *nm, 15);
         }
         let mut bs = 0.0;

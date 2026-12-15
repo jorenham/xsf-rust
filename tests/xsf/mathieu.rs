@@ -248,6 +248,24 @@ fn test_mathieu_a_tiny_q() {
 }
 
 #[test]
+fn test_mathieu_mod_tiny_bessel_arguments() {
+    // DLMF 28.24.2-5 with mpmath at 50 digits.
+    let args = (1, 1e-40, 1.0);
+    let (a, b) = (1.543_080_634_815_243_7e-20, 1.175_201_193_643_801_4e-20);
+    xsref::assert_cases(mathieu_modcem1, 1e-15, &[(args, (a, b))]);
+    xsref::assert_cases(mathieu_modsem1, 1e-15, &[(args, (b, a))]);
+    let c = 2.341_993_260_972_766_4e19;
+    xsref::assert_cases(mathieu_modcem2, 3e-15, &[(args, (-c, c))]);
+    xsref::assert_cases(mathieu_modsem2, 3e-15, &[(args, (-c, c))]);
+    // Only the reflection coefficient needs the shorter Bessel recurrence.
+    xsref::assert_cases(
+        mathieu_modcem2,
+        3e-15,
+        &[((1, 1e-40, -40.0), (-1.498_508_112_090_732_7e37, 1.498_506_036_423_356_3e37))],
+    );
+}
+
+#[test]
 fn test_mathieu_modcem1_small_q_derivative() {
     let expected = 1.499_999_924_999_998e-16;
     xsref::assert_cases(

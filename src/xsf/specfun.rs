@@ -17,7 +17,7 @@ mod par_cyl;
 mod sphd;
 
 pub(crate) use bessel::{
-    JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy,
+    JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jynb_overflows, jyzo, lamn, lamv, msta2, sphj, sphy,
 };
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
