@@ -2975,7 +2975,8 @@ class _Context[RealT: _Real](Protocol):
     def eps(self) -> _Eps[RealT]: ...
     @property
     def mpf(self) -> Callable[[float], RealT]: ...
-    def sqrt(self, x: RealT, /) -> RealT: ...
+    @property
+    def sqrt(self) -> Callable[[RealT], RealT]: ...
 
 
 def _sw_rows[RealT: _Real](
@@ -3638,7 +3639,7 @@ def _pfq_one_sum(
 
     and the terms sum to Hurwitz zeta functions (DLMF 25.11.1). The b_j include the 1 of n!."""
     a, b = [mp.mpf(v) for v in a], [mp.mpf(v) for v in b] + [mp.mpf(1)]
-    q = flint.fmpq(int(excess.numerator), int(excess.denominator))
+    q = flint.fmpq(excess.numerator, excess.denominator)
     n = max(64, int(32 * max(abs(v) for v in (*a, *b))))
     s, t, top = mp.mpf(0), mp.mpf(1), mp.mpf(1)
     for k in range(n):
@@ -3722,13 +3723,13 @@ def _pfq_at_one_exact(a: Sequence[mp.mpf], b: Sequence[mp.mpf]) -> mp.mpf:
         t, s = Fraction(1), Fraction(0)
         for k in range(n + 1):
             s += t
-            num = Fraction(math.prod(Fraction(v) + k for v in a))
-            den = Fraction(math.prod(Fraction(v) + k for v in (*b, 1)))
+            num = Fraction(math.prod(_exact(v) + k for v in a))
+            den = Fraction(math.prod(_exact(v) + k for v in (*b, 1)))
             t *= num / den
         return mp.mpf(s.numerator) / s.denominator
     if not b:
         return r_hyp1f0(a[0], 1)
-    excess = sum(map(Fraction, b)) - sum(map(Fraction, a))
+    excess = sum(map(_exact, b)) - sum(map(_exact, a))
     if excess > 0:
         if len(a) == 2:
             # Gauss's formula (DLMF 15.4.20), with exact differences and no cancellation
@@ -4723,7 +4724,7 @@ def _smirnov_terms(n: int, x: mp.mpf, js: range) -> Iterator[mp.mpf]:
 
 def _smirnov_jmax(n: int, x: mp.mpf | Fraction) -> int:
     """floor(n (1 - x)), exactly, also for an x with more digits than an f64."""
-    return math.floor(n * (1 - Fraction(*x.as_integer_ratio())))
+    return math.floor(n * (1 - _exact(x)))
 
 
 def _smirnov(n: SupportsInt, x: mp.mpf) -> mp.mpf:
@@ -5128,8 +5129,9 @@ def c_sph_harm_y(n: mp.mpf, m: SupportsInt, theta: mp.mpf, phi: mp.mpf) -> mp.mp
 # Functions of arrays: the scalar arguments come first, followed by the elements of the array.
 
 
-def _exact(x: mp.mpf | float) -> Fraction:
-    return Fraction(*x.as_integer_ratio())
+def _exact(x: mp.mpf | float | Fraction) -> Fraction:
+    n, d = x.as_integer_ratio()
+    return Fraction(int(n), int(d))
 
 
 def r_logsumexp(*xs: mp.mpf) -> mp.mpf:
