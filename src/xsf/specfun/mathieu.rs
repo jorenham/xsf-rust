@@ -963,16 +963,20 @@ fn first_kind_near_origin(
     Some([(value, cond), (derivative, cond)])
 }
 
-// |J_k(t)| <= min(1, (t/2)^k/k!) for real t >= 0. Keep the unshifted sum
-// if its Fourier-Bessel factors are small relative to the first coefficient
-// (at most ε^(-1/4) times larger: a quarter of the significand); else shift to
-// the largest one.
-fn radial_shift(fg: &[f64], t: f64) -> i32 {
-    let limit = fg[0].abs() / SQRT_EPSILON.sqrt();
+/// Shift to the largest coefficient if the Fourier-Bessel terms can cost a quarter of the bits,
+/// split over all terms if `relative`. `p` is the index of the expected largest coefficient. For
+/// real t >= 0, |J_k(t)| <= min(1, (t/2)^k/k!) (DLMF 10.14.1 and 10.14.4).
+fn radial_shift(fg: &[f64], t: f64, p: i32, relative: bool) -> i32 {
+    let terms = if relative { fg.len() as f64 } else { 1.0 };
+    let limit = fg[0].abs() / (SQRT_EPSILON.sqrt() * terms);
     if limit < 1.0 {
         let mut bound: f64 = 1.0;
         for (k, c) in fg.iter().enumerate() {
             if c.abs() * bound.min(1.0) >= limit {
+                // The squares sum to at most one (DLMF 28.4.9-12), so one above 1/2 is the largest.
+                if fg[p as usize].powi(2) > 0.5 {
+                    return p;
+                }
                 return fg
                     .iter()
                     .zip(0..)
@@ -1102,7 +1106,9 @@ pub(crate) fn mtu12(
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     let shift =
         if a > 2.0 * q && q > 1.0e-7 && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
-            radial_shift(fg, u1.min(u2))
+            // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
+            let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
+            radial_shift(fg, u1.min(u2), ic - 1, relative)
         } else {
             0
         };
@@ -1307,7 +1313,7 @@ pub(crate) fn mtu12(
     // need not suppress its derivative, and fcoef can leave the top coefficient zero.
     let eps = 1.0e-14;
     let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
-    let p = ((m - kd / 2) / 2) as usize;
+    let p = (ic - 1) as usize;
     let (mut value, mut deriv) = (0.0, 0.0);
     let (mut low, mut abs_sum, mut prev, mut step) = ([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
     for (k, &c) in fg.iter().enumerate() {

@@ -355,11 +355,14 @@ fn test_mathieu_mod_second_kind_negative_x() {
         1e-6,
         &[((1, 1.0, -20.0), (5.977_901_728_792_128e-5, 25_874.944_095_068_52))],
     );
-    // Below the turning point (#4073). mpmath at 50 digits via _mathieu_radial in specs.py.
+    // #4073. mpmath at 50 digits via _mathieu_radial in specs.py.
     xsref::assert_cases(
         mathieu_modcem2,
         1e-13,
         &[
+            // past the turning point
+            ((27, 5.0, -2.6), (-7.197_695_105_541_777e50, -2.569_446_252_435_65e51)),
+            // below the turning point
             ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
             // The higher harmonics need no correction for either output.
             ((2, 0.25, -1.25), (-48.681_906_852_572_47, 70.612_512_001_894_91)),
@@ -391,6 +394,7 @@ fn test_mathieu_mod_second_kind_negative_x() {
         mathieu_modsem2,
         1e-13,
         &[
+            ((15, 0.574, -2.28), (-1.727_616_648_293_968_5e31, 2.278_637_854_879_633e32)),
             ((25, 0.834, -2.96), (-3.656_061_070_455_533e62, 6.644_533_955_590_122e63)),
             // the series fails its stopping test, but its truncation error is the smaller
             ((19, 9.76, -1.69), (-7.011_023_684_854_167e23, 6.956_193_557_337_841e24)),
@@ -456,6 +460,7 @@ fn test_mathieu_mod1_below_turning_point() {
         mathieu_modcem1,
         5e-13,
         &[
+            ((16, 0.5588, 2.448), (2.281_609_895_541_356_4e-4, 3.114_230_751_335_793e-3)),
             ((147, 725.0, 0.2), (1.173_290_532_758_711_8e-78, 1.661_676_797_575_439_8e-76)),
             ((149, 20.0, 2.8), (4.345_846_588_160_29e-32, 5.638_511_784_681_866e-30)),
             ((147, 571.8, -0.44), (2.573_124_635_430_812_4e-71, -3.639_750_878_547_274e-69)),
