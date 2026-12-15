@@ -333,6 +333,27 @@ fn test_prolate_radial2_inward() {
 }
 
 #[test]
+fn test_prolate_radial2_normalization() {
+    // 105-digit mpmath Bessel series and ODE references at the binary64 inputs.
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-13,
+        &[
+            ((1, 1, 46.0, 10.0), (0.001_744_439_225_659_408_7, -0.060_574_311_776_427_1)),
+            ((1, 3, 45.0, 2.0), (-0.007_739_067_049_988_678, -0.466_925_002_720_589_34)),
+            ((1, 4, 43.0, 1.9), (0.008_581_984_014_605_963, 0.504_901_704_176_600_5)),
+        ],
+    );
+
+    // Preserve the converged Y pair after seed rejection. Both Wronskian residuals are NaN.
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-8,
+        &[((1, 1, 22.0, 4e6), (5.647_989_196_786_534e-10, -2.496_910_193_134_667e-7))],
+    );
+}
+
+#[test]
 fn test_prolate_radial2_wronskian() {
     // `R1 R2' - R1' R2 = 1 / (c (x^2 - 1))`
     for (m, n, c, x) in [(1, 1, 1.0, 1.1), (1, 1, 10.0, 1.1), (1, 2, 5.0, 1.5)] {
