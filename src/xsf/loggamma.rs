@@ -25,7 +25,7 @@ use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, INV_FACT, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
@@ -408,12 +408,9 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     } else {
         (-log_abs, pi.div_corrected(Dd::new(sin)))
     };
-    // Unlike in xsf, use a mixed-precision exponential. At |r| <= ln(2)/2, |r^6/6!| < 2^-18 and
-    // |r^18/18!| < 2^-79 (DLMF 4.2.19).
+    // Unlike in xsf, use a mixed-precision exponential.
     let (r, e) = split_exp(l, 0);
-    let tail = (6..18).rev().fold(0.0, |s, k| s * r.hi + INV_FACT[k].hi);
-    let exp = (0..6).rev().fold(Dd::new(tail), |s, k| s * r + INV_FACT[k]);
-    let re = (m * exp).ldexp_rounded(e);
+    let re = (m * r.exp_reduced()).ldexp_rounded(e);
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
 }
 
