@@ -284,6 +284,8 @@ fn kmn(
     //              Normal return.
     //          Status::NoMemory
     //              An internal memory allocation failed.
+    //          Status::Other (unlike in xsf)
+    //              Estimated loss of precision in the prolate joining factor.
     // ===================================================
 
     // NOTE: out-of-bounds indexing (C++ UB; panics in Rust), where
@@ -332,13 +334,21 @@ fn kmn(
             (f64::from(k) + 1.0) * (f64::from(k) + 2.0) * cs / ((gk2 + 2.0) * gk3);
     }
 
-    for k in 1..=m {
-        let mut t = v[m as usize];
-        for l in 0..m - k {
-            t = v[(m - l - 1) as usize] - w[(m - l) as usize] * u[(m - l - 1) as usize] / t;
-        }
-
-        rk[(k - 1) as usize] = -u[(k - 1) as usize] / t;
+    // Unlike in xsf, evaluate the continued fraction for the recurrence (DLMF 30.8.4) once and
+    // estimate the relative error in the product of ratios.
+    //
+    // To first order, t = v - b inherits |b/t| times the previous denominator's relative error. It
+    // counts one rounding of v but omits the errors in forming v, w*u/t, the subtraction, the ratio
+    // divisions and the product.
+    let mut t = 1.0; // u[m] = 0
+    let mut denominator_error = 0.0;
+    let mut product_error = 0.0;
+    for k in (1..=m as usize).rev() {
+        let b = w[k + 1] * u[k] / t;
+        t = v[k] - b;
+        denominator_error = (f64::EPSILON * v[k].abs() + b.abs() * denominator_error) / t.abs();
+        product_error += denominator_error;
+        rk[k - 1] = -u[k - 1] / t;
     }
 
     let mut r = 1.0;
@@ -427,7 +437,12 @@ fn kmn(
         / (2.0 * f64::from(m) - 1.0);
     *ck2 = neg_one_pow(ip) * sb0 * r4 * r5 * g0 / r1 * su0;
 
-    Status::Ok
+    // Unlike in xsf, flag a loss exceeding one continuation tolerance per coefficient of dn.
+    if product_error > f64::from(nn) * R2_CONTINUE_TOL {
+        Status::Other
+    } else {
+        Status::Ok
+    }
 }
 
 fn qstar(
@@ -1146,17 +1161,21 @@ fn rmn2so(
     Status::Ok
 }
 
+// The limiting term ratio -1/(x^2 - 1) has magnitude at most 1/3 for x >= 2 (DLMF 30.8.7, 10.51.1).
+const R2_EQUATOR_MIN_X: f64 = 2.0;
+
 /// Prolate R2 and its derivative from the equatorial Y series, continued inward if needed.
 fn rmn2_equator(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     let nm = 25.0 + f64::from((n - m) / 2) + c;
     let (mut sy, mut dy) = ([0.0; 252], [0.0; 252]);
-    // Unlike in xsf, use the equatorial Y series where its limiting term ratio -1/(x^2 - 1) has
-    // magnitude at most 1/3 (DLMF 30.8.7, 10.51.1), continuing inward for x < 2.
-    let (y, dy) = rmn_equator(m, n, c, x.max(2.0), true, &df[..nm as usize], &mut sy, &mut dy)?;
-    if x >= 2.0 {
+    // Unlike in xsf, seed the equatorial Y series with argument at least n + 1/2 to avoid
+    // exponential growth of y_n (DLMF 10.47.4, 10.19.3).
+    let start = ((f64::from(n) + 0.5) / c).hypot(1.0).max(R2_EQUATOR_MIN_X);
+    let (y, dy) = rmn_equator(m, n, c, x.max(start), true, &df[..nm as usize], &mut sy, &mut dy)?;
+    if x >= start {
         return Some((y, dy));
     }
-    rmn2_taylor(m, c, cv, x - 1.0, 1.0, y, dy, |t| {
+    rmn2_taylor(m, c, cv, x - 1.0, start - 1.0, y, dy, |t| {
         // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9).
         let p = t * (2.0 + t);
         let x = 1.0 + t;
@@ -1171,7 +1190,8 @@ fn rmn2sp(
     c: f64,
     x: f64,
     cv: f64,
-    retry: bool,
+    can_retry: bool,
+    unconverged: bool,
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
@@ -1224,7 +1244,8 @@ fn rmn2sp(
 
     // NOTE: kmn writes dn[0..nn] with nn = 25 + (int)(0.5 * (n - m) + c) + m, which is out of
     // bounds of the 201-element `dn` (C++ UB, panics here) if nn > 201.
-    if kmn(m, n, c, cv, 1, df, &mut dn, &mut ck1, &mut ck2) == Status::NoMemory {
+    let status = kmn(m, n, c, cv, 1, df, &mut dn, &mut ck1, &mut ck2);
+    if status == Status::NoMemory {
         return Status::NoMemory;
     }
     // NOTE: implicit double -> int conversion of nm2 (UB in C++ if NaN/out of range; g++ on x86-64
@@ -1357,9 +1378,11 @@ fn rmn2sp(
     let sdm = sd0 + sd1 + sd2;
     *r2f = sum / ck2;
     *r2d = sdm / ck2;
-    // Keep the Legendre result when the pairs agree within the continuation tolerance.
-    if retry
-        && !(f64::EPSILON * magnitude <= R2_CONTINUE_TOL * (sum.abs() + sdm.abs()))
+    // Unlike in xsf, retry a poorly conditioned joining factor even for a converged Y series.
+    let cancels = !(f64::EPSILON * magnitude <= R2_CONTINUE_TOL * (sum.abs() + sdm.abs()));
+    let joining_factor_cancels = status == Status::Other && x <= R2_EQUATOR_MIN_X;
+    if can_retry
+        && (joining_factor_cancels || unconverged && cancels && x < R2_EQUATOR_MIN_X)
         && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
         && !((f - *r2f).abs() + (d - *r2d).abs() <= R2_CONTINUE_TOL * (f.abs() + d.abs()))
     {
@@ -1465,8 +1488,9 @@ pub(crate) fn rswfp(
             return Status::Ok;
         }
         let unconverged = id > -8;
-        let retry = unconverged && !cancels && x < 2.0;
-        let small = |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, retry, &df, f, d);
+        let can_retry = !cancels;
+        let small =
+            |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, unconverged, &df, f, d);
         let status = if unconverged {
             small(r2f, r2d)
         } else {
