@@ -170,8 +170,9 @@ fn row_ratios(h: u64, m: u64, t: f64) -> impl Iterator<Item = (u64, f64)> {
     })
 }
 
-/// Bound both aliases using the positive rows at a second tilt u. The coefficient at k +/- H
-/// contributes at most F(exp(-u)) / F(exp(-t)) * exp((u-t)*k - |u-t|*H) in radial units.
+/// Bound both aliases using the positive rows at a second tilt u: u<t for the alias at k+H and u>t
+/// for k-H. Each contributes at most F(exp(-u))/F(exp(-t)) * exp((u-t)*k - |u-t|*H) in radial
+/// units.
 fn alias_period(h: u64, m: u64, k: u64, t: f64, log_count: f64) -> u64 {
     let period = |u: f64| {
         // Bound both rows by F_m + F_(m-1) and target eps/m in radial units.
@@ -190,13 +191,15 @@ fn alias_period(h: u64, m: u64, k: u64, t: f64, log_count: f64) -> u64 {
     }
 }
 
-/// Screen individual modes when the uniform cutoff leaves too many. Bound the log modulus of prod(1
-/// + x q^i)^2 on the circle |x| = p exp(t*a), factoring out terms with modulus above one.
+/// Screen individual modes when the uniform cutoff leaves too many. Bound the log modulus of
+/// prod(1+x*q^i)^2 on the circle |x| = p exp(t*a), factoring out terms with modulus above one.
 fn negligible_mode(m: u64, t: f64, theta: f64, log_count: f64) -> bool {
     let d = (m / 2) as f64;
     // For sparse rows take a = 1/2 and balance the cubic term against m. Otherwise center the
     // factors at a = d + 1/2, so their moduli are exp(-t |i-a|).
     let mt = t * m as f64;
+    // `loss` bounds the log cost of extracting the coefficient and shifting both rows to their
+    // minimum scores.
     let (p, loss) = if mt < 1.0 {
         let p = (mt / 2.0).cbrt();
         (p, t * min_score(m) as f64 - mt / 2.0 - m as f64 * p.ln())
@@ -299,6 +302,7 @@ fn fourier_tail(s: u64, m: u64, without: u64, with: u64, span: u64) -> f64 {
     let step = PI / half_period as f64;
     let cutoff = fourier_cutoff(m, t, ratio, log_count);
     let modes = ((cutoff / step).ceil() as u64).min(half_period.div_ceil(2));
+    // Past this work, screen modes; the limit is not a hard cap.
     let screen = m * modes > EXACT_WORK_LIMIT;
 
     // Pair conjugate modes except the real mode at pi.
