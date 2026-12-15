@@ -49,7 +49,7 @@ fn domain_and_atoms() {
         xsref::assert_close(actual, [2_f64.powi(n) / total, 2.0 / total], 2e-14, (n, lo, hi));
     }
     // At the second maximum only the two completely separated orders exceed the cutoff.
-    for (m, n) in [(2, 300), (3, 300), (3, 2000)] {
+    for (m, n) in [(2, 300), (3, 300), (3, 2000), (3, 2043)] {
         let p = m * n;
         let u = f64::from(p * p - (2 * p - m - n));
         let q = 2.0 / xsf::comb((m + n) as u128, m as u128) as f64;
@@ -104,6 +104,13 @@ fn extreme_unbalanced_tails() {
         0.02,
         &[((10, 310, 9_351_040.0), 2_691_964.0 / 2_691_848_512_864_098_016.0)],
     );
+}
+
+#[test]
+fn large_unbalanced_histograms() {
+    // Exact pooled-rank counts, rounded once after division.
+    assert_eq!(cdf_cvm_2samp(12, 312, 9.762e6), 0.898_700_333_905_180_3);
+    assert_eq!(sf_cvm_2samp(12, 312, 1.063e7), 0.001_263_955_348_911_835_2);
 }
 
 #[test]
