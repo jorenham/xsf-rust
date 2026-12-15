@@ -576,8 +576,10 @@ fn rmn_equator(
     (r.is_normal() && d.is_normal() && stable).then_some((r, d))
 }
 
-/// Bessel series normalization, saved partial sum and estimated loss of half the mantissa.
-fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64, f64, bool) {
+/// Bessel series normalization, saved partial sum and cancellation flag.
+fn rmn_norm(m: i32, n: i32, early: bool, nm: i32, df: &[f64], mut r: f64) -> (f64, f64, bool) {
+    let nm1 = (n - m) / 2;
+    let ip = (n - m) % 2;
     let mut suc = r * df[0];
     let mut abs_sum = suc.abs();
     let mut sw = 0.0;
@@ -593,8 +595,15 @@ fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64,
         }
         sw = suc;
     }
-    // Unlike in xsf, estimate the first-order summation error by nm * ε * sum |term|.
-    (suc, sw, suc.abs() < f64::from(nm) * f64::EPSILON.sqrt() * abs_sum)
+    // Unlike in xsf, try the equator if cancellation in DLMF 30.11.4 costs a quarter of the
+    // mantissa and the leading coefficients agree. Otherwise allow half for the summation error.
+    let half = f64::EPSILON.sqrt();
+    let tol = if early {
+        half.sqrt()
+    } else {
+        half * f64::from(nm)
+    };
+    (suc, sw, tol * abs_sum > suc.abs())
 }
 
 /// Sensitivity to cv of the backward recurrence at the estimated sdmn match for even modes.
@@ -626,6 +635,7 @@ fn rmn1(
     x: f64,
     kd: i32,
     first_kind_only: bool,
+    early: bool,
     df: &[f64],
     r1f: &mut f64,
     r1d: &mut f64,
@@ -672,7 +682,7 @@ fn rmn1(
     // NOTE: here and below, `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in
     // rswfp/rswfo) and the sum hasn't converged yet; from rswfp/rswfo, sdmn already indexes out of
     // bounds (df[nm] with an nm that is >= this nm) in that case.
-    let (suc, _, cancels) = rmn_norm(m, ip, nm, nm1, df, r);
+    let (suc, _, cancels) = rmn_norm(m, n, early, nm, df, r);
     let prolate_first_kind_only = first_kind_only && kd == 1;
 
     // Unlike in xsf, switch to the equator when the normalization in DLMF 30.11.4 cancels.
@@ -857,6 +867,7 @@ fn rmn2l(
     c: f64,
     x: f64,
     kd: i32,
+    early: bool,
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
@@ -913,7 +924,7 @@ fn rmn2l(
     let mut r = r0;
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfp/rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
-    let (suc, mut sw, loss) = rmn_norm(m, ip, nm, nm1, df, r);
+    let (suc, mut sw, loss) = rmn_norm(m, n, early, nm, df, r);
     // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
     *cancels = loss;
 
@@ -1114,7 +1125,7 @@ fn rmn2so(
         }
     } else {
         gmn(m, n, c, x, &bk, &mut gf, &mut gd);
-        if rmn1(m, n, c, x, kd, false, df, &mut r1f, &mut r1d) == Status::NoMemory {
+        if rmn1(m, n, c, x, kd, false, false, df, &mut r1f, &mut r1d) == Status::NoMemory {
             return Status::NoMemory;
         }
         let (r1f, r1d) = (scale * r1f, scale * r1d);
@@ -1413,12 +1424,23 @@ pub(crate) fn rswfp(
         return Status::NoMemory;
     }
 
-    if kf != 2 && rmn1(m, n, c, x, kd, kf == 1, &df, r1f, r1d) == Status::NoMemory {
+    // Unlike in xsf, switch early only for λ = cv - c^2 < 0 (DLMF 30.2.1, 30.9.1) and check the
+    // first row of DLMF 30.8.4. Near x = 1 the equatorial J series depends on df[0], which backward
+    // recurrence can lose.
+    let p = f64::from((n - m) % 2);
+    let l = f64::from(m) + p;
+    let a = 2.0 * l + 3.0;
+    let b = l + f64::from(m) + 1.0;
+    let cs = c * c;
+    let t = (l * (l + 1.0) + (2.0 * p + 1.0) / a * cs - cv) * df[0];
+    let u = b * (b + 1.0) / (a * (a + 2.0)) * cs * df[1];
+    let early = cv < cs && (t + u).abs() <= R2_CONTINUE_TOL * t.abs();
+    if kf != 2 && rmn1(m, n, c, x, kd, kf == 1, early, &df, r1f, r1d) == Status::NoMemory {
         return Status::NoMemory;
     }
     if kf > 1 {
         let mut cancels = false;
-        if rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
+        if rmn2l(m, n, c, x, kd, early, &df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
             return Status::NoMemory;
         }
         // Unlike in xsf, try the equator even for a converged series if its normalization cancels.
@@ -1465,7 +1487,7 @@ fn r2_by_wronskian(
 ) -> Status {
     let (mut f, mut d) = (0.0, 0.0);
     let r1 = if kf == 2 {
-        rmn1(m, n, c, x, kd, false, df, r1f, r1d)
+        rmn1(m, n, c, x, kd, false, false, df, r1f, r1d)
     } else {
         Status::Ok
     };
@@ -1529,7 +1551,7 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
 fn rmn2_valid(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy: f64) -> bool {
     let (mut f, mut d) = (0.0, 0.0);
     f64::from(id) <= R2_CONTINUE_TOL.log10()
-        && rmn1(m, n, c, x, -1, false, df, &mut f, &mut d) == Status::Ok
+        && rmn1(m, n, c, x, -1, false, false, df, &mut f, &mut d) == Status::Ok
         && wronskian_residual(c * (1.0 + x * x), f, d, y, dy) <= R2_SERIES_EPS
 }
 
@@ -1547,7 +1569,7 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         if !(c > 0.0 && p.is_finite() && z * f64::EPSILON <= R2_CONTINUE_TOL) {
             return None;
         }
-        if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id, &mut false) == Status::Ok
+        if rmn2l(m, n, c, at, -1, false, df, &mut y, &mut dy, &mut id, &mut false) == Status::Ok
             && rmn2_valid(m, n, c, at, df, id, y, dy)
         {
             break;
@@ -1694,14 +1716,15 @@ pub(crate) fn rswfo(
         Status::Ok
     } else {
         // Unlike in xsf, use the wider derivative switch only outside the R2 Wronskian check.
-        rmn1(m, n, c, x, kd, kf == 1, &df, r1f, r1d)
+        rmn1(m, n, c, x, kd, kf == 1, false, &df, r1f, r1d)
     };
     if r1 == Status::NoMemory {
         return Status::NoMemory;
     }
     if kf > 1 {
         id = 10;
-        if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut false) == Status::NoMemory
+        if x > 1e-8
+            && rmn2l(m, n, c, x, kd, false, &df, r2f, r2d, &mut id, &mut false) == Status::NoMemory
         {
             return Status::NoMemory;
         }
@@ -2197,7 +2220,7 @@ mod tests {
         sdmn(11, 15, c, crate::oblate_segv(11, 15, c), -1, &mut df, true);
         let derivative = |first_kind_only| {
             let mut d = 0.0;
-            rmn1(11, 15, c, x, -1, first_kind_only, &df, &mut 0.0, &mut d);
+            rmn1(11, 15, c, x, -1, first_kind_only, false, &df, &mut 0.0, &mut d);
             d
         };
         assert_eq!(derivative(true), derivative(false));
