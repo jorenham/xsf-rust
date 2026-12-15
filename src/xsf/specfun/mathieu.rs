@@ -1136,8 +1136,10 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, try continuation from the origin. Bound x², |a|x² and 2qx² by 2^-12 for the
     // five Taylor terms in x² (DLMF 28.20.1), so their fifth powers are at most 2^-60.
-    let step = 64.0 * x.abs() * a.abs().max(2.0 * q).max(1.0).sqrt();
-    let taylor = kc == 1 && step <= 1.0;
+    let scale = a.abs().max(2.0 * q);
+    let step = 64.0 * x.abs() * scale.max(1.0).sqrt();
+    // Unlike in xsf, keep half the bits in a - 2q for Mc1''(0) = (a - 2q) Mc1(0).
+    let taylor = kc == 1 && step <= 1.0 && (kf != 1 || (a - 2.0 * q).abs() > SQRT_EPSILON * scale);
     let try_origin = kc == 1
         && q <= 3.0 * f64::from(m)
         && a >= 1.0
@@ -1153,8 +1155,8 @@ pub(crate) fn mtu12(
             return None;
         }
         if continue_first && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
-            // Unlike in xsf, also recover the cancelling odd component at large q. Blend back to
-            // the product sum at the cutoff using the first omitted power in Mc1'(x)/x.
+            // Unlike in xsf, also recover the cancelling odd component. Blend back to the product
+            // sum at the cutoff using the first omitted power in Mc1'(x)/x.
             if !try_origin {
                 let i = usize::from(kf == 1);
                 let (new, _) = origin[i];
