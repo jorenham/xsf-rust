@@ -62,14 +62,41 @@ pub(crate) fn aswfa(
     // ignores cv.
     let can_expand = m < N && c >= 1e-10;
     if can_expand && kd == -1 && cv < 0.0 {
-        let t = (-cv).sqrt() / c;
-        if x <= t
-            && let Some((f, d)) = aswfa_series(m, n, c, cv, kd, x0, nm, eps)
-        {
-            // Keep the parity zero positive at the origin.
-            *s1f = f + 0.0;
-            *s1d = d + 0.0;
-            return Status::Ok;
+        let t = x.min((-cv).sqrt() / c).copysign(x0);
+        if let Some((f, d)) = aswfa_series(m, n, c, cv, kd, t, nm, eps) {
+            if t == x0 {
+                // Keep the parity zero positive at the origin.
+                *s1f = f + 0.0;
+                *s1d = d + 0.0;
+                return Status::Ok;
+            }
+            // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin. Sum
+            // phase-free Ferrers functions (DLMF 30.8.1). For m < N the degree is < 3N.
+            let last = (0..N).rfind(|&k| df[k as usize] != 0.0).unwrap_or(0);
+            let sum = |df: &[f64], t| {
+                let mut pm = [0.0; 3 * N as usize];
+                let mut pd = [0.0; 3 * N as usize];
+                let degree = |k| m + ip + 2 * k;
+                lpmns(m, degree(last), t, &mut pm, &mut pd);
+                (0..=last).fold((0.0, 0.0), |(f, d), k| {
+                    let (a, l) = (df[k as usize], degree(k) as usize);
+                    (f + a * pm[l], d + a * pd[l])
+                })
+            };
+            let scale = f / sum(&df, t).0;
+            if scale.is_normal() {
+                for a in &mut df[..=last as usize] {
+                    *a *= scale;
+                }
+                // Avoid cancellation in sckb unless division by x1 costs too much (DLMF 14.10.5).
+                if let Some(pair) = (x1 >= f64::EPSILON / eps)
+                    .then(|| sum(&df, x0))
+                    .filter(|&(f, d)| f.is_finite() && d.is_finite())
+                {
+                    (*s1f, *s1d) = pair;
+                    return Status::Ok;
+                }
+            }
         }
     }
     if can_expand

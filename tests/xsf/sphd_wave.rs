@@ -75,7 +75,24 @@ fn test_aswfa_series() {
 }
 
 #[test]
+fn test_oblate_aswfa_slope() {
+    // Straddle cv + c^2 x^2 = 0. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
+    let h = 2.0_f64.powi(-26);
+    for (n, c, expected) in [(0, 50.0, 2.371_830_105e22), (20, 40.0, 43.946_450_999)] {
+        let f = |x| xsf::oblate_aswfa_nocv(0, n, c, x).0;
+        let x = (-xsf::oblate_segv(0, n, c)).sqrt() / c;
+        xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), expected, 1e-7, (n, c));
+    }
+
+    // The endpoint series uses the same normalization.
+    let actual = xsf::oblate_aswfa_nocv(0, 0, 50.0, 0.9999);
+    let expected = (1.283_159_944_572_369_6e21, 6.351_311_087_473_804_5e22);
+    xsref::assert_close(actual, expected, 1e-13, 0.9999);
+}
+
+#[test]
 fn test_aswfa_nonfinite() {
+    // Preserve NaN propagation for nonfinite inputs.
     xsref::assert_nan(|m| xsf::prolate_aswfa(m, m, 1.0, f64::NAN, 0.1), &[0, 199, 200, 600]);
     xsref::assert_nan(
         |(cv, x)| xsf::oblate_aswfa(0, 0, 40.0, cv, x),
