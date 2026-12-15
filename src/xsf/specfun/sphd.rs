@@ -55,7 +55,7 @@ pub(crate) fn aswfa(
     let ip = i32::from((n - m) % 2 != 0);
     let nm = 40 + (f64::from((n - m) / 2) + c) as i32;
     let nm2 = nm / 2 - 2;
-    if sdmn(m, n, c, cv, kd, &mut df) == Status::NoMemory {
+    if sdmn(m, n, c, cv, kd, &mut df, false) == Status::NoMemory {
         return Status::NoMemory;
     }
     sckb(m, n, c, &df, &mut ck);
@@ -717,10 +717,14 @@ fn rmn1(
     } else {
         sphj(cx, nm2, &mut last, &mut sj, &mut dj);
     }
-    if last < n && cx > 0.0 {
+    // The termwise derivative needs j_(m+1) and j_(m+2) even when n == m.
+    let termwise = kd == -1 && ip == 0 && m > 0 && cx > 0.0 && 1.0 + x * x == 1.0;
+    if termwise || (last < n && cx > 0.0) {
         for l in last + 1..=nm2 {
             sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
-            dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
+            if !termwise {
+                dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
+            }
             if sj[l as usize] == 0.0 {
                 break;
             }
@@ -759,7 +763,15 @@ fn rmn1(
     }
 
     *r1f *= a0;
-    let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r1f);
+    // Unlike in xsf, cancel the prefactor's -m/x termwise (DLMF 10.51.2) when 1 + x^2 rounds to 1.
+    let b0 = if termwise {
+        for (l, pair) in (m..=last).zip(sj.windows(2).skip(m as usize)) {
+            dj[l as usize] = f64::from(l - m) * pair[0] / cx - pair[1];
+        }
+        f64::from(m) * x * *r1f
+    } else {
+        f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r1f)
+    };
 
     let mut sud = 0.0;
     sw = 0.0;
@@ -904,7 +916,7 @@ fn rmn2l(
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
     // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
     // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
-    // for all x > 1e-8.
+    // for x > 1e-8 with angular normalization.
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
@@ -916,9 +928,8 @@ fn rmn2l(
     // look at the value of Id to check for convergence; the returned
     // Status value is only checked for the occurrence of Status::NoMemory.
     //
-    // Unlike in xsf, r2d is also computed in this case, and rswfo does not look at id: it
-    // compares the truncated series with rmn2so by the Wronskian. Only the seed of
-    // `rmn2_continue` also requires Status::Ok and a small id.
+    // Unlike in xsf, r2d is also computed in this case. With angular normalization, rswfo compares
+    // the truncated series with rmn2so by the Wronskian.
     let truncated = np >= nm2;
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r2f);
@@ -1362,7 +1373,7 @@ pub(crate) fn rswfp(
     let mut id = 0;
     let kd = 1;
 
-    if sdmn(m, n, c, cv, kd, &mut df) == Status::NoMemory {
+    if sdmn(m, n, c, cv, kd, &mut df, false) == Status::NoMemory {
         return Status::NoMemory;
     }
 
@@ -1478,13 +1489,20 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
     [r2.re, (ratio * r2).re, est]
 }
 
-/// R2 and its derivative continued inward from an `rmn2l` seed checked by the Wronskian
-/// (DLMF 30.11.7).
+/// Check the oblate Y series by the Wronskian (DLMF 30.11.7). One small term can fool `id`.
+fn rmn2_valid(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy: f64) -> bool {
+    let (mut f, mut d) = (0.0, 0.0);
+    f64::from(id) <= R2_CONTINUE_TOL.log10()
+        && rmn1(m, n, c, x, -1, false, df, &mut f, &mut d) == Status::Ok
+        && wronskian_residual(c * (1.0 + x * x), f, d, y, dy) <= R2_SERIES_EPS
+}
+
+/// R2 and its derivative continued inward from a checked `rmn2l` seed.
 fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
     let mut at = 2.0 * x.max(1.0);
-    let (mut f, mut d, mut y, mut dy, mut id) = (0.0, 0.0, 0.0, 0.0, 10);
+    let (mut y, mut dy, mut id) = (0.0, 0.0, 10);
     loop {
         let p = 1.0 + at * at;
         let z = c * at;
@@ -1494,9 +1512,7 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
             return None;
         }
         if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id, &mut false) == Status::Ok
-            && f64::from(id) <= R2_CONTINUE_TOL.log10()
-            && rmn1(m, n, c, at, -1, false, df, &mut f, &mut d) == Status::Ok
-            && wronskian_residual(c * p, f, d, y, dy) <= R2_SERIES_EPS
+            && rmn2_valid(m, n, c, at, df, id, y, dy)
         {
             break;
         }
@@ -1631,7 +1647,10 @@ pub(crate) fn rswfo(
     let mut id;
     let kd = -1;
 
-    if sdmn(m, n, c, cv, kd, &mut df) == Status::NoMemory {
+    // Unlike in xsf, match at unit amplitude if the equatorial sum cancels. The common scale drops
+    // out of both Bessel expansions (DLMF 30.11.3-4), but R1 at zero needs the angular scale.
+    let status = sdmn(m, n, c, cv, kd, &mut df, kf == 2 || x > 0.0);
+    if status == Status::NoMemory {
         return Status::NoMemory;
     }
 
@@ -1648,6 +1667,14 @@ pub(crate) fn rswfo(
         if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut false) == Status::NoMemory
         {
             return Status::NoMemory;
+        }
+        // Unlike in xsf, bypass rmn2so without angular normalization. Continue inward if the Y
+        // series diverges (DLMF 30.11.3) or fails the seed check.
+        if status == Status::Other {
+            if x <= 1.0 || !rmn2_valid(m, n, c, x, &df, id, *r2f, *r2d) {
+                (*r2f, *r2d) = rmn2_continue(m, n, c, x, cv, &df).unwrap_or((f64::NAN, f64::NAN));
+            }
+            return Status::Ok;
         }
         let mut roundoff = 0.0;
         let mut small =
@@ -1766,7 +1793,7 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
     }
 }
 
-fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
+fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bool) -> Status {
     // =====================================================
     // Purpose: Compute the expansion coefficients of the
     //          prolate and oblate spheroidal functions, dk
@@ -1785,6 +1812,8 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
     //              Normal return.
     //          Status::NoMemory
     //              An internal memory allocation failed.
+    //          Status::Other (unlike in xsf)
+    //              Angular normalization failed. The coefficients have unit amplitude.
     // =====================================================
 
     // NOTE: `(int)` is UB in C++ if `0.5 * (n - m) + c` is NaN or out of the int range (g++ on
@@ -1931,7 +1960,13 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
     for j in 1..=(n - m - ip) / 2 {
         r4 *= -4.0 * f64::from(j);
     }
-    let s0 = r3 / (fl * (su1 / fs) + su2) / r4;
+    // Unlike in xsf, allow unit amplitude (Status::Other) if angular normalization fails.
+    let den = fl * (su1 / fs) + su2;
+    let (s0, status) = if allow_unit && den == 0.0 {
+        (df[kb as usize].recip(), Status::Other)
+    } else {
+        (r3 / den / r4, Status::Ok)
+    };
 
     for k in 1..=kb {
         df[(k - 1) as usize] *= fl / fs * s0;
@@ -1939,7 +1974,7 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64]) -> Status {
     for k in kb + 1..=nm {
         df[(k - 1) as usize] *= s0;
     }
-    Status::Ok
+    status
 }
 
 pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]) -> Status {
@@ -2126,7 +2161,7 @@ mod tests {
     #[test]
     fn truncated_equatorial_y() {
         let mut df = [0.0; 200];
-        sdmn(40, 40, 0.01, crate::prolate_segv(40, 40, 0.01), 1, &mut df);
+        sdmn(40, 40, 0.01, crate::prolate_segv(40, 40, 0.01), 1, &mut df, false);
         let seed =
             rmn_equator(40, 40, 0.01, 2.0, true, &df[..25], &mut [0.0; 252], &mut [0.0; 252]);
         assert!(seed.is_none());

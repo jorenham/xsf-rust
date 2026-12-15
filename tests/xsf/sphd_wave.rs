@@ -133,6 +133,56 @@ fn test_prolate_radial1_nocv_out_of_bounds() {
     xsref::assert_nan(prolate_radial1_nocv, &[(15, 174, 30.2, 1.077)]);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4094
+#[test]
+fn test_oblate_radial_zero_normalization() {
+    // 105-digit mpmath Bessel series and ODE references at the binary64 inputs.
+    for ((m, n, c, x), r1, r2) in [
+        (
+            (1, 1, 47.1, 0.4),
+            (0.014_304_661_347_288_76, 0.634_564_135_965_204_1),
+            (-0.014_101_832_999_013_105, 0.653_942_986_552_342_4),
+        ),
+        (
+            (0, 0, 48.0, 0.04),
+            (-0.006_393_948_960_434_608, -0.941_618_783_691_049_7),
+            (0.020_043_903_438_843_064, -0.301_275_046_696_826_4),
+        ),
+        // Near a zero of y_12(c x), one small term makes the Y series appear to converge.
+        (
+            (0, 0, 48.0, 1.047_439_177_674_111_7),
+            (0.010_049_460_428_400_141, 0.488_914_460_719_000_4),
+            (-0.010_394_539_695_568_68, 0.482_829_548_854_440_57),
+        ),
+        (
+            (0, 2, 45.5, 2.0),
+            (0.009_426_163_520_559_793, 0.131_124_243_660_124_98),
+            (-0.003_004_989_094_036_675, 0.424_518_147_251_944_8),
+        ),
+    ] {
+        let cv = xsf::oblate_segv(m, n, c);
+        let first = xsf::oblate_radial1_nocv(m, n, c, x);
+        let second = xsf::oblate_radial2_nocv(m, n, c, x);
+        assert_eq!(first, xsf::oblate_radial1(m, n, c, cv, x));
+        assert_eq!(second, xsf::oblate_radial2(m, n, c, cv, x));
+        xsref::assert_close(first, r1, 1e-13, (m, n, c, x));
+        xsref::assert_close(second, r2, 1e-13, (m, n, c, x));
+    }
+
+    // Near zero the leading Bessel derivative cancels the derivative of the prefactor.
+    for (input, r1) in [
+        ((1, 1, 47.1, 1e-17), (0.021_702_480_178_202_442, -4.412_183_536_203_919e-16)),
+        ((19, 19, 10.0, 1e-10), (9.209_726_093_075_883e-6, 1.511_328_655_785_819e-14)),
+    ] {
+        xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
+    }
+
+    // At zero the angular expansion of R1 cannot use an arbitrary scale. R2 can continue to zero.
+    let input = (0, 0, 48.0, 0.0);
+    let r2 = (-5.105_132_586_215_192e-41, 0.989_414_631_865_916_7);
+    xsref::assert_close_atol(oblate_radial2_nocv(input), r2, 1e-13, 1e-16, input);
+}
+
 #[test]
 fn test_oblate_radial2_wronskian() {
     // `R1 R2' - R1' R2 = 1 / (c (x^2 + 1))`
