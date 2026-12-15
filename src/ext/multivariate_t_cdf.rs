@@ -305,13 +305,8 @@ impl Chi {
     }
 
     /// Integrate over the chi CDF with tanh-sinh steps halved until two sums agree to half the
-    /// digits. Return the integral and the number of evaluations, with None for df < 1, a tilted
-    /// chi, or no agreement within `max_points` evaluations.
-    fn integrate_tanh_sinh(
-        self,
-        max_points: usize,
-        box_mass: impl Fn(f64) -> f64,
-    ) -> (Option<f64>, usize) {
+    /// digits, or None for df < 1, a tilted chi, or past `max_points` evaluations.
+    fn integrate_tanh_sinh(self, max_points: usize, box_mass: impl Fn(f64) -> f64) -> Option<f64> {
         // At t the chi CDF is (1 + tanh(x))/2 with x = π/2 sinh(t). Return its derivative, the
         // smaller tail, and whether it is the upper one.
         let node = |t: f64| {
@@ -328,7 +323,7 @@ impl Chi {
         let above = |k: &i32| node(f64::from(*k) * h).0 > f64::EPSILON / h;
         let first = 1 + 2 * (1..i32::MAX).take_while(above).count();
         if self.df < 1.0 || self.tilt != 1.0 || 2 * first > max_points {
-            return (None, 0);
+            return None;
         }
         let mut sum = node(0.0).0 * box_mass(self.quantile(0.5, false));
         let mut count = 1;
@@ -352,14 +347,14 @@ impl Chi {
             let (next, total) = refine(h, 2);
             // A NaN sum adds no nodes.
             if total == points {
-                break;
+                return None;
             }
             if (next - p).abs() <= SQRT_EPSILON * next {
-                return (Some(next), total);
+                return Some(next);
             }
             (p, points) = (next, total);
         }
-        (None, points)
+        None
     }
 
     fn narrow_weights(
@@ -479,9 +474,10 @@ fn student_factor_box_probability(
     // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid.
     let fine = FactorGrid::new(cov, bounds.len(), max_nodes, f64::EPSILON);
     let fine = fine.as_ref().unwrap_or(&coarse);
-    let (p, points) =
-        chi.integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s));
-    if let Some(p) = p.filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p) {
+    if let Some(p) = chi
+        .integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s))
+        .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
+    {
         return Ok(p.min(1.0));
     }
     let nodes = coarse.node_count();
@@ -500,8 +496,6 @@ fn student_factor_box_probability(
     if p > 0.0 && angular_ok && error <= BOX_RELATIVE_TOLERANCE.sqrt() * p {
         Ok(p.clamp(0.0, 1.0))
     } else {
-        // Charge tanh-sinh to the lattice but leave it half its share.
-        let remaining = budget - used * KRONROD_POINTS * nodes;
-        Err(remaining - (points * fine.node_count()).min(remaining / 2))
+        Err(budget - used * KRONROD_POINTS * nodes)
     }
 }
