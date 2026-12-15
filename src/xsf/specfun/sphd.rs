@@ -1082,6 +1082,7 @@ fn rmn2so(
     Status::Ok
 }
 
+/// Prolate R2 and its derivative from the equatorial Y series, continued inward if needed.
 fn rmn2_equator(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     let nm = 25.0 + f64::from((n - m) / 2) + c;
     let (mut sy, mut dy) = ([0.0; 252], [0.0; 252]);
