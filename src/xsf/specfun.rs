@@ -20,7 +20,7 @@ pub(crate) use bessel::{
     JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy,
 };
 pub(crate) use erf::cerzo;
-pub(crate) use gamma::{cgama, gamma2, gamma2_memo, psi_spec};
+pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyperg::{
     ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
     hyp1f1_small_b,
