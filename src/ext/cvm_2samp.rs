@@ -168,6 +168,32 @@ fn small_sample_tail(m: u128, n: u128, level: u128, lo: u128, stride: u128, sf: 
     if level <= last_level {
         return lower(level);
     }
+    let hi = p * p;
+    let k = lo + level * stride;
+    let deficit = hi - k;
+    let budget = RANK_LIMIT as u64;
+    let upper = |d| {
+        let mut work = budget;
+        let r2 = squared_radius(m, n, hi - d);
+        let count = rank_count(m as u64, n as u64, 1, (0, n as u64), r2 + 1, Some(&mut work));
+        (count, budget - work)
+    };
+    let upper_ratio = |count: u64| ratio(count.into(), !sf);
+    // Unlike in SciPy, split the larger sample when the shorter row and its counts fit. Try the
+    // sparse upper tail first, without probing for an approximation floor.
+    if (hi - lo) / stride < COMPACT_LIMIT / (m + 1)
+        && total.bits() <= u128::BITS.into()
+        && comb(n / 2 + m, m) <= u64::MAX.into()
+    {
+        let (count, cost) = upper(deficit);
+        if cost < budget {
+            return upper_ratio(count);
+        }
+        return ratio(
+            half_sample_count::<u64>(n as usize, m as usize, stride as usize, level as usize),
+            sf,
+        );
+    }
     let total_f = total.to_f64().unwrap();
     let r2 = radius(level);
     let join = n * n;
@@ -189,17 +215,6 @@ fn small_sample_tail(m: u128, n: u128, level: u128, lo: u128, stride: u128, sf: 
         let cdf = ball_cdf(r2);
         if sf { 1.0 - cdf } else { cdf }
     } else {
-        let hi = p * p;
-        let k = lo + level * stride;
-        let deficit = hi - k;
-        let budget = RANK_LIMIT as u64;
-        let upper = |d| {
-            let mut work = budget;
-            let r2 = squared_radius(m, n, hi - d);
-            let count = rank_count(m as u64, n as u64, 1, (0, n as u64), r2 + 1, Some(&mut work));
-            (count, budget - work)
-        };
-        let upper_ratio = |count: u64| ratio(count.into(), !sf);
         // Completed geometric probes supply a fixed floor at the work boundary.
         let (mut probe, mut floor, mut spent) = (stride, 2, 0);
         while spent < budget {
