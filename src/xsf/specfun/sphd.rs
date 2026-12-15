@@ -202,6 +202,8 @@ pub(crate) fn aswfa(
 }
 
 /// Power series from the regular endpoint (prolate) or the origin (oblate).
+///
+/// `join = Some((t, S(t)))` normalizes the prolate series to match S at t instead of at zero.
 fn aswfa_series(
     m: i32,
     n: i32,

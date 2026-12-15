@@ -86,6 +86,10 @@ fn test_aswfa_ferrers() {
         ((0, 19, 40.0, 0.0), (0.0, -3.523_941_040_039_062_5)),
         // Preserve the power series fallback near the endpoint.
         ((0, 2, 1.0, 0.9999), (1.021_905_767_762_266_3, 2.827_927_084_538_748)),
+        // Normalization at zero cancels: match the Ferrers sum (at 1 - 1e-6 for the last case).
+        ((6, 11, 50.0, 0.996), (8.777_642_244_783_144e-11, -7.720_351_680_118_353e-8)),
+        ((4, 10, 49.0, -0.999), (5.944_610_324_099_797e-12, 1.291_454_834_432_882_1e-8)),
+        ((1, 9, 14.1372, 0.999_999_999), (0.000_777_935_908_473_376_2, -388_967.965_432_016_2)),
     ] {
         let actual = xsf::prolate_aswfa_nocv(m, n, c, x);
         let cv = xsf::prolate_segv(m, n, c);
@@ -118,30 +122,15 @@ fn test_aswfa_normalization() {
     let expected = (0.006_364_392_970_970_003, -0.280_527_676_894_422_6);
     xsref::assert_close(pro, expected, 1e-13, 0.9);
 
+    // The Ferrers sum also cancels at the matching point.
+    let pro = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
+    let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
+    xsref::assert_close(pro, expected, 2e-12, 0.97);
+
     // Match outside the interval cv + c^2 x^2 <= 0.
     let obl = xsf::oblate_aswfa(0, 6, 29.77, -496.220_703_948_457, -0.9);
     let expected = (371_075.446_804_731_44, -28_524_734.083_510_73);
     xsref::assert_close(obl, expected, 1e-13, -0.9);
-}
-
-#[test]
-fn test_prolate_aswfa_endpoint() {
-    // mpmath at 100 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    for ((m, n, c, x), expected) in [
-        ((6, 11, 50.0, 0.996), (8.777_642_244_783_144e-11, -7.720_351_680_118_353e-8)),
-        ((4, 10, 49.0, -0.999), (5.944_610_324_099_797e-12, 1.291_454_834_432_882_1e-8)),
-        ((1, 9, 14.1372, 0.999_999_999), (0.000_777_935_908_473_376_2, -388_967.965_432_016_2)),
-    ] {
-        let actual = xsf::prolate_aswfa_nocv(m, n, c, x);
-        let cv = xsf::prolate_segv(m, n, c);
-        assert_eq!(actual, xsf::prolate_aswfa(m, n, c, cv, x));
-        xsref::assert_close(actual, expected, 1e-13, (m, n, c, x));
-    }
-
-    // The Ferrers sum also cancels at the matching point.
-    let actual = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
-    let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
-    xsref::assert_close(actual, expected, 2e-12, 0.97);
 }
 
 #[test]
