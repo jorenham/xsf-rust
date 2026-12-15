@@ -179,20 +179,21 @@ fn small_sample_tail(m: u128, n: u128, level: u128, lo: u128, stride: u128, sf: 
         (count, budget - work)
     };
     let upper_ratio = |count: u64| ratio(count.into(), !sf);
-    // Unlike in SciPy, split the larger sample when the shorter row and its counts fit. Try the
-    // sparse upper tail first, without probing for an approximation floor.
+    // Unlike in SciPy, split the larger sample when the histogram rows over the smaller sample hold
+    // fewer than COMPACT_LIMIT levels in total, the total count fits in u128 and the entries fit in
+    // u64. Try the sparse upper tail first, without probing for an approximation floor.
     if (hi - lo) / stride < COMPACT_LIMIT / (m + 1)
         && total.bits() <= u128::BITS.into()
         && comb(n / 2 + m, m) <= u64::MAX.into()
     {
         let (count, cost) = upper(deficit);
-        if cost < budget {
-            return upper_ratio(count);
-        }
-        return ratio(
-            half_sample_count::<u64>(n as usize, m as usize, stride as usize, level as usize),
-            sf,
-        );
+        return if cost < budget {
+            upper_ratio(count)
+        } else {
+            let count =
+                half_sample_count::<u64>(n as usize, m as usize, stride as usize, level as usize);
+            ratio(count, sf)
+        };
     }
     let total_f = total.to_f64().unwrap();
     let r2 = radius(level);
