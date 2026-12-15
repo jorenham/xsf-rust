@@ -204,6 +204,10 @@ def test_metrics() -> None:
         "Rust gmean",
         "Rust failures",
     ]
+    # The f32 rows stay out of the summary.
+    f32 = [o.Row("f (f32)", "", [], [1e-7, 1e-7, None], (1, 0), ref="xsf")]
+    f32_time = [o.Row("f#f32", "", [], [9, 9], ref="xsf")]
+    assert o.metrics(rows + f32, f32_time) == o.metrics(rows, [])
     uncompared = o.metrics([o.Row("", "", [], [4, None, None])], [])
     for column in ("Ref gmean", "Ref failures", "Time ratio"):
         assert uncompared[column] == o.MISSING
