@@ -170,9 +170,12 @@ fn test_oblate_radial_zero_normalization() {
     }
 
     // Near zero the leading Bessel derivative cancels the derivative of the prefactor.
-    let input = (1, 1, 47.1, 1e-17);
-    let r1 = (0.021_702_480_178_202_442, -4.412_183_536_203_919e-16);
-    xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
+    for (input, r1) in [
+        ((1, 1, 47.1, 1e-17), (0.021_702_480_178_202_442, -4.412_183_536_203_919e-16)),
+        ((19, 19, 10.0, 1e-10), (9.209_726_093_075_883e-6, 1.511_328_655_785_819e-14)),
+    ] {
+        xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
+    }
 
     // At zero the angular expansion of R1 cannot use an arbitrary scale. R2 can continue to zero.
     let input = (0, 0, 48.0, 0.0);

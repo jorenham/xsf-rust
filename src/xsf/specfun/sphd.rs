@@ -717,10 +717,14 @@ fn rmn1(
     } else {
         sphj(cx, nm2, &mut last, &mut sj, &mut dj);
     }
-    if last < n && cx > 0.0 {
+    // The termwise derivative needs j_(m+1) and j_(m+2) even when n == m.
+    let termwise = kd == -1 && ip == 0 && m > 0 && cx > 0.0 && 1.0 + x * x == 1.0;
+    if termwise || (last < n && cx > 0.0) {
         for l in last + 1..=nm2 {
             sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
-            dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
+            if !termwise {
+                dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
+            }
             if sj[l as usize] == 0.0 {
                 break;
             }
@@ -760,7 +764,7 @@ fn rmn1(
 
     *r1f *= a0;
     // Unlike in xsf, cancel the prefactor's -m/x termwise (DLMF 10.51.2) when 1 + x^2 rounds to 1.
-    let b0 = if kd == -1 && ip == 0 && m > 0 && cx > 0.0 && 1.0 + x * x == 1.0 {
+    let b0 = if termwise {
         for (l, pair) in (m..=last).zip(sj.windows(2).skip(m as usize)) {
             dj[l as usize] = f64::from(l - m) * pair[0] / cx - pair[1];
         }
@@ -1808,6 +1812,8 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     //              Normal return.
     //          Status::NoMemory
     //              An internal memory allocation failed.
+    //          Status::Other (unlike in xsf)
+    //              Angular normalization failed. The coefficients have unit amplitude.
     // =====================================================
 
     // NOTE: `(int)` is UB in C++ if `0.5 * (n - m) + c` is NaN or out of the int range (g++ on
