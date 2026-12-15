@@ -27,8 +27,8 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     // ========================================================
 
     // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but (for |x| != 1) `pm[m]` and
-    // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds
-    // when m + 1 > n (with an `n + 1`-element buffer). The only caller, rmn2sp, passes
+    // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds when
+    // m + 1 > n (with an `n + 1`-element buffer). aswfa avoids it. For nonnegative c, rmn2sp passes
     // n >= m + 50 into 252-element buffers, which overflow if n > 251, e.g. for
     // prolate_radial2_nocv(2, 200, 1, 1.5) (confirmed with ASan).
     for k in 0..=n {
@@ -36,7 +36,8 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
         pd[k as usize] = 0.0;
     }
 
-    // Unlike in xsf, omit the endpoints and the Ferrers phase since rmn2sp only passes x > 1.
+    // Unlike in xsf, omit the endpoints and the Ferrers phase. aswfa needs phase-free values for
+    // |x| < 1 and rmn2sp only passes x > 1.
     let x0 = (1.0 - x * x).abs();
     let mut pm0 = 1.0;
     let mut pmk = pm0;
