@@ -1,11 +1,13 @@
+use core::f64::consts::{LN_2, PI};
 use std::collections::BTreeMap;
 
 use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
-use crate::utils::gcd;
-use crate::{comb, ndtr};
+use crate::utils::{gcd, pow2};
+use crate::xsf::c64::{C64, c64};
+use crate::{cexpm1, comb, ndtr};
 
 /// Largest sample size whose partition table, m + 1 periods for each of m parts, fits the exact
 /// work budget (checked in the tests).
@@ -101,6 +103,16 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
         return rounded_div(if complement { &denom - count } else { count }, &denom);
     }
 
+    // Reflection of paired scores exchanges the tails at the midpoint.
+    if odd == 0 && left == right {
+        return 0.5;
+    }
+    // Estimate work at the central half-period mn/4 with one odd mode per h + 1 scores.
+    if m * slots.div_ceil(h + 1) <= EXACT_WORK_LIMIT {
+        let p = fourier_tail(s, m, without, with, left.max(right) + 1, bits);
+        return if complement { 1.0 - p } else { p };
+    }
+
     // Midpoint correction with the untied Ansari-Bradley mean and variance.
     let sf = s as f64;
     let var = if odd == 0 {
@@ -115,6 +127,121 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
     // The fourth-cumulant quantile correction has derivative 1 - 3*a + 3*a*z^2.
     let p = ndtr(-z.abs() * (1.0 + a * (z * z - 3.0)));
     if (z > 0.0) ^ upper { 1.0 - p } else { p }
+}
+
+/// Approximate saddlepoint for two equal selections from 1..=h (q-binomial, DLMF 26.9.4).
+fn fourier_tilt(h: u64, m: u64, mid: f64) -> f64 {
+    // Bisect t*mid in [0, m]; a unit error costs at most a factor e in the radial weight.
+    let (mut lo, mut hi) = (0.0, m as f64);
+    while hi - lo > 1.0 {
+        let x = (lo + hi) / 2.0;
+        let term = |j: u64| j as f64 / (x * j as f64 / mid).exp_m1();
+        let mean = (1..=m / 2).map(|j| term(j) - term(h + 1 - j)).sum::<f64>();
+        if 2.0 * mean > mid {
+            lo = x;
+        } else {
+            hi = x;
+        }
+    }
+    (lo + hi) / (2.0 * mid)
+}
+
+/// Half-angle beyond which Cauchy's bound on both normalized subset rows is at most eps.
+fn fourier_cutoff(m: u64, t: f64, ratio: f64, log_count: f64) -> f64 {
+    // At the modal radius the sum is at most 3 sqrt(m) times the peak (Newton and DLMF 5.6.1).
+    let budget = 0.5 * (log_count - (3.0 * (m as f64).sqrt()).ln()) + f64::EPSILON.ln();
+    // Shrink the radius for sparse selections to minimize peak / (budget - m*shrink).
+    let shrink = (budget / m as f64 - 1.0).max(0.0);
+    let peak = (2.0 * (t * (m.div_ceil(2) - 1) as f64 - shrink).exp() / ratio.sqrt()).min(1.0);
+    (peak / budget.min(m as f64).max(peak)).asin()
+}
+
+/// Clenshaw sum (cf. DLMF 3.11.15) of the two subset-count rows in `exact_count`.
+fn subset_mode(
+    h: usize,
+    log_q: C64,
+    ratios: &[f64],
+    powers: &mut [C64],
+    [mut current, mut previous]: [C64; 2],
+) -> C64 {
+    let m = ratios.len() - 1;
+    let dq = cexpm1(log_q);
+    // Advance q^j - 1 without subtracting nearly equal powers at low frequencies.
+    let advance = |x: C64| x + (1.0 + x) * dq;
+    for j in 1..=m {
+        powers[j] = advance(powers[j - 1]);
+    }
+    let mut first = cexpm1(log_q * (h + 1 - m) as f64);
+    let mut second = cexpm1(log_q * (2 * h + 2 - m) as f64);
+    for j in (1..=m).rev() {
+        let divisor = powers[j];
+        let factor = current * (divisor.conj() / (divisor.norm_sqr() * ratios[j]));
+        current = previous + 2.0 * (1.0 + powers[j / 2]) * first * factor;
+        previous = second * factor / ratios[j - 1];
+        first = advance(first);
+        second = advance(second);
+    }
+    // The geometric series sums the coefficients through the cutoff.
+    -current / dq
+}
+
+/// Invert the indicator's square-wave Fourier series on a tilted circle (DLMF 1.9.31).
+fn fourier_tail(s: u64, m: u64, without: u64, with: u64, span: u64, bits: u64) -> f64 {
+    // Leave room for a subnormal tail while accumulating the radial weight.
+    const SCALE: f64 = pow2(f64::MAX_EXP / 2);
+    let h = s / 2;
+    let k = without.max(with) - 1;
+    let t = fourier_tilt(h, m, k as f64 + 0.5);
+    // Shorten the half-period only if the first alias weighs less than eps / C(s, m).
+    let alias_limit = (bits as f64 * LN_2 - f64::EPSILON.ln()) / t;
+    let half_period = (alias_limit.ceil() as u64).clamp(k + 1, span);
+    let step = PI / half_period as f64;
+
+    // Shift row j of prod(1 + x q^i)^2 to its minimum score as in exact_count (DLMF 17.2.35).
+    // Positive ratios F_j(r)/F_(j-1)(r) at r = exp(-t) keep |F_j(q)/F_j(r)| <= 1.
+    let mut ratios = vec![1.0; m as usize + 1];
+    let mut log_count = 0.0;
+    let mut weight = SCALE;
+    let radial = (t * k as f64 / m as f64).exp();
+    let diff = |i: u64| (-t * i as f64).exp_m1();
+    for j in 1..=m {
+        let first = 2.0 * (-t * (j / 2) as f64).exp() * diff(h + 1 - j);
+        let second = diff(2 * h + 2 - j) / ratios[j as usize - 1];
+        let ratio = (first + second) / diff(j);
+        ratios[j as usize] = ratio;
+        log_count += ratio.ln();
+        weight *= ratio * j as f64 / (s + 1 - j) as f64 * radial;
+    }
+    if weight == 0.0 {
+        return 0.0;
+    }
+    let ratio = ratios[m as usize];
+    if s % 2 == 1 {
+        log_count -= ratio.ln().max(0.0);
+    }
+    let cutoff = fourier_cutoff(m, t, ratio, log_count);
+    let modes = ((cutoff / step).ceil() as u64).min(half_period.div_ceil(2));
+
+    // Pair conjugate odd harmonics of the square wave, except the real mode at pi.
+    let mut powers = vec![C64::ZERO; m as usize + 1];
+    let mut sum = 0.0;
+    for i in 0..modes {
+        let theta = (2 * i + 1) as f64 * step;
+        let log_q = c64(-t, theta);
+        let shift = |len| (log_q * ((k + 1 - len) as f64)).exp();
+        let singleton = if s % 2 == 1 {
+            shift(with) / ratio
+        } else {
+            C64::ZERO
+        };
+        let rows = [shift(without), singleton];
+        let mode = subset_mode(h as usize, log_q, &ratios, &mut powers, rows);
+        let pair = if 2 * i + 1 == half_period { 1.0 } else { 2.0 };
+        sum += pair * (mode * C64::cis(-theta * k as f64)).re;
+    }
+    // Sum the alternating aliases of the constant CDF beyond the support.
+    let alias = (-t * half_period as f64).exp();
+    sum / half_period as f64 * weight / SCALE + alias / (1.0 + alias)
 }
 
 /// Standardized fourth cumulant of a sum sampled without replacement.
