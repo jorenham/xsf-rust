@@ -6,7 +6,7 @@
 
 #![allow(clippy::let_and_return)]
 
-use super::{JYNB_TINY, Status, jynb, try_zeroed};
+use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
 use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
@@ -1114,8 +1114,15 @@ pub(crate) fn mtu12(
         return None;
     }
     let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
+    // Unlike in xsf, also shift if the origin normalization underflows. Its denominator is at most
+    // 2 + 4 + ... + 2 km since |fg[k]| <= 1 (DLMF 28.4.9-12, 28.23.7, 9, 11, 13).
+    let tiny = kc == 1
+        && q > 0.0
+        && q.min(1.0) * fg[0] < f64::MIN_POSITIVE * f64::from(km * (km + 1))
+        && first_kind_near_origin(kd, m, q, a, 0.0, fg, true).is_none();
+    let can_shift = q > 1.0e-7 || tiny;
     let shift =
-        if a > 2.0 * q && q > 1.0e-7 && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
+        if a > 2.0 * q && can_shift && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
             // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
             let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
             radial_shift(fg, u1.min(u2), ic - 1, relative)
@@ -1144,9 +1151,11 @@ pub(crate) fn mtu12(
             return None;
         }
         if try_origin && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
-            // The anchor error cannot resolve subnormal rounding midpoints.
+            // Unlike in xsf, allow a subnormal continuation to replace a normal sum. The anchor
+            // error cannot resolve rounding midpoints between subnormals.
             for ((out, sum_cond), (new, cond)) in out.into_iter().zip(&mut conds).zip(origin) {
-                if (new.is_normal() || x == 0.0) && 2.0 * cond < *sum_cond {
+                let resolved = new.is_normal() || x == 0.0 || new.is_finite() && out.is_normal();
+                if resolved && 2.0 * cond < *sum_cond {
                     (*out, *sum_cond) = (new, cond);
                 }
             }
@@ -1156,7 +1165,7 @@ pub(crate) fn mtu12(
 
     let sign = neg_one_pow(kf - 1);
     // The values and derivatives with their condition estimates
-    let sum = |shift: usize, b: &[f64], db: &[f64]| {
+    let sum = |shift: usize, bj1: &[f64], dj1: &[f64], b: &[f64], db: &[f64]| {
         // DLMF 28.24.2 halves the products for s = 0.
         let eps_s = if shift + offset == 0 { 2.0 } else { 1.0 };
         let scale = neg_one_pow(ic - 1) / (eps_s * fg[shift]);
@@ -1171,9 +1180,9 @@ pub(crate) fn mtu12(
             };
             // J_(-n) = (-1)^n J_n, and likewise for Y and their derivatives.
             let t = neg_if_odd(k.max(shift), scale * c);
-            let (v, av) = cross(&bj1, b);
-            let (d2, ad2) = cross(&bj1, db);
-            let (d1, ad1) = cross(&dj1, b);
+            let (v, av) = cross(bj1, b);
+            let (d2, ad2) = cross(bj1, db);
+            let (d1, ad1) = cross(dj1, b);
             y += t * v;
             dy += t * (u2 * d2 - u1 * d1);
             ay += t.abs() * av;
@@ -1182,7 +1191,7 @@ pub(crate) fn mtu12(
         [(y, ay / y.abs()), (dy, ady / dy.abs())]
     };
     let shift = shift as usize;
-    let first = (shift != 0 && kc != 2).then(|| sum(shift, &bj2, &dj2));
+    let mut first = (shift != 0 && kc != 2).then(|| sum(shift, &bj1, &dj1, &bj2, &dj2));
     // DLMF 10.14.4 and 10.6.1 bound the orders k > nm > t/2 that `jynb` zeroes: |J_k(t)| and
     // |J_k'(t)| are at most (t/2)^nm / nm!. Their partners are at most 1 (DLMF 10.14.1), and so are
     // the coefficients relative to the largest one, which the shift divides by.
@@ -1194,10 +1203,35 @@ pub(crate) fn mtu12(
             0.0
         }
     };
-    let first_kept = first.is_some_and(|[(y, _), (dy, _)]| {
+    let mut first_kept = first.is_some_and(|[(y, _), (dy, _)]| {
         let bound = 2.0 * f64::from(km) * zeroed(u1, nm1).max(zeroed(u2, nm2));
         bound <= f64::EPSILON * y.abs() && (u1 + u2) * bound <= f64::EPSILON * dy.abs()
     });
+
+    // Unlike in xsf, recover truncated J orders when continuation is unavailable. Match halfway
+    // between t and the cutoff to avoid the inaccurate last orders of the backward recurrence.
+    if kc == 1 && shift != 0 && !near_turning_point && !first_kept && (tiny || !try_origin) {
+        for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
+            if nm >= n {
+                continue;
+            }
+            // J_k / J_(k-1) by continued fraction, then J_k and J_k' (DLMF 10.10.1, 10.6.2).
+            let start = (nm + t as i32) / 2 + 1;
+            let mut r = 0.0;
+            for k in (start..=msta2(t, n, 15)).rev() {
+                r = t / (2.0 * f64::from(k) - t * r);
+                if k <= n {
+                    b[k as usize] = r;
+                }
+            }
+            for k in start as usize..=n as usize {
+                db[k] = b[k - 1] * (1.0 - k as f64 * b[k] / t);
+                b[k] *= b[k - 1];
+            }
+        }
+        first = Some(sum(shift, &bj1, &dj1, &bj2, &dj2));
+        first_kept = true;
+    }
 
     // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders,
     // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200. For
@@ -1210,10 +1244,10 @@ pub(crate) fn mtu12(
             }
         }
         if kc != 1 {
-            let mut out = sum(shift, &by2, &dy2);
+            let mut out = sum(shift, &bj1, &dj1, &by2, &dy2);
             if !near_turning_point {
                 // Keep the unshifted sum where its condition estimate is smaller.
-                for (out, unshifted) in out.iter_mut().zip(sum(0, &by2, &dy2)) {
+                for (out, unshifted) in out.iter_mut().zip(sum(0, &bj1, &dj1, &by2, &dy2)) {
                     if unshifted.1 < out.1 {
                         *out = unshifted;
                     }
