@@ -36,7 +36,6 @@ from typing import (
     SupportsInt,
     TypedDict,
     Unpack,
-    cast,
     overload,
     override,
 )
@@ -2168,17 +2167,17 @@ def r_jvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> RealRef:
         return _osc(_bessel_diff(mp.besselj, v, x, n, -1), v, x)
 
 
-def r_yvp(v: mp.mpf, x: mp.mpf, n: mp.mpf) -> RealRef:
+def r_yvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> RealRef:
     with wdps(xd(v, x)):
         return _osc(_bessel_diff(mp.bessely, v, x, n, -1), v, x)
 
 
-def r_ivp(v: mp.mpf, x: mp.mpf, n: mp.mpf) -> mp.mpf:
+def r_ivp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
     with wdps(xd(v, x)):
         return _bessel_diff(mp.besseli, v, x, n, 1)
 
 
-def r_kvp(v: mp.mpf, x: mp.mpf, n: mp.mpf) -> mp.mpf:
+def r_kvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
     with wdps(xd(v, x)):
         return _bessel_diff(mp.besselk, v, x, n, 1)
 
@@ -2225,12 +2224,17 @@ class _Bessel(Protocol):
 
 
 def _sph_cyl(f: _Bessel, v: mp.mpf, z: Value) -> mp.mpc:
-    method = {
-        mp.besselj: flint.acb.bessel_j,
-        mp.bessely: flint.acb.bessel_y,
-        mp.besseli: flint.acb.bessel_i,
-        mp.besselk: flint.acb.bessel_k,
-    }[f]  # pyrefly: ignore [bad-index]  # f is one of the keys
+    match f:
+        case mp.besselj:
+            method = flint.acb.bessel_j
+        case mp.bessely:
+            method = flint.acb.bessel_y
+        case mp.besseli:
+            method = flint.acb.bessel_i
+        case mp.besselk:
+            method = flint.acb.bessel_k
+        case _:
+            raise KeyError(f)
     # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs reject mpf
     return _acb(lambda w: method(w, v), z)
 
@@ -2992,7 +2996,9 @@ def _sw_rows[RealT: _Real](
     return rows
 
 
-def _sw_count[RealT: _Real](rows: Iterable[tuple[RealT, ...]], x: RealT) -> int:
+def _sw_count[RealT: _Real](
+    rows: Iterable[tuple[RealT, RealT, RealT]], x: RealT
+) -> int:
     """The number of eigenvalues below x of the tridiagonal matrix `rows`: the negative terms of
     its Sturm sequence."""
     count, q, c0 = 0, 1, 0
@@ -3003,9 +3009,11 @@ def _sw_count[RealT: _Real](rows: Iterable[tuple[RealT, ...]], x: RealT) -> int:
     return count
 
 
-def _sw_guess(rows: Iterable[tuple[SupportsFloat, ...]], i: int) -> float:
+def _sw_guess(
+    rows: Iterable[tuple[SupportsFloat, SupportsFloat, SupportsFloat]], i: int
+) -> float:
     """The eigenvalue of index i of the tridiagonal matrix `rows`, by bisection in f64."""
-    f64_rows = [tuple(map(float, row)) for row in rows]
+    f64_rows = [(float(a), float(b), float(c)) for a, b, c in rows]
     lo = min(b - abs(a) - abs(c) for a, b, c in f64_rows)
     hi = max(b + abs(a) + abs(c) for a, b, c in f64_rows)
     while True:
@@ -3581,8 +3589,8 @@ PFQ_MAX_TERMS: Final = 10**7
 
 
 def _pfq_series(
-    a: Iterable[mp.mpf | int | flint.arb],
-    b: Iterable[mp.mpf | int | flint.arb],
+    a: Sequence[mp.mpf | int | flint.arb],
+    b: Sequence[mp.mpf | int | flint.arb],
     z: mp.mpf | flint.arb,
 ) -> flint.arb:
     """The power series of pFq for p = q + 1 as an Arb ball, for |z| < 1 or a polynomial; `b`
@@ -5290,13 +5298,17 @@ def c_bessel_seq(
     return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
 
 
-def c_jvp(v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt) -> Ref:
+def c_jvp(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
         return _osc_cz(_bessel_diff(mp.besselj, v, z, n, -1), v, z)
 
 
-def c_yvp(v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt) -> Ref:
+def c_yvp(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
         return _osc_cz(_bessel_diff(mp.bessely, v, z, n, -1), v, z)
@@ -10688,7 +10700,7 @@ for name, ref in [
     )
 dirichlet_l_refs: list[tuple[int, str, Callable[[mp.mpf, mp.mpf], Value]]] = [
     (3, "dirichlet_l", lambda s, k: _arb("dirichlet_l", s, k)),
-    (5, "dirichlet_l#c", lambda s, k: _acb(cast(_AcbFn, ARB["dirichlet_l#c"]), s, k)),
+    (5, "dirichlet_l#c", lambda s, k: _acb(_arb_dirichlet_l5, s, k)),
 ]
 for modulus, name, reference in dirichlet_l_refs:
     add(
@@ -11497,6 +11509,10 @@ def _arb_clausen(n: flint.arb, x: flint.arb) -> flint.arb:
     return y.real if order % 2 else y.imag
 
 
+def _arb_dirichlet_l5(s: flint.arb | flint.acb, k: flint.arb | flint.acb) -> flint.acb:
+    return flint.dirichlet_char(5, 2).l(flint.acb(s))
+
+
 def _arb_polylog_complex(s: flint.acb, re: flint.acb, im: flint.acb) -> flint.acb:
     z = flint.acb(re.real, im.real)
     y = z.polylog(s)
@@ -11574,7 +11590,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(flint.acb(s)).real,
     "mittag_leffler": _mittag_leffler,
     "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(flint.acb(s)).real,
-    "dirichlet_l#c": lambda s, k: flint.dirichlet_char(5, 2).l(flint.acb(s)),
+    "dirichlet_l#c": _arb_dirichlet_l5,
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
