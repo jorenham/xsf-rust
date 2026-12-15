@@ -245,7 +245,8 @@ impl Chi {
         }
         if a >= 1.0 / f64::EPSILON {
             // The omitted term in the chi quantile is O((1 + z^2) / df).
-            return 1.0 + FRAC_1_SQRT_2 * ndtri(u) / df.sqrt();
+            let z = if upper { -ndtri(u) } else { ndtri(u) };
+            return 1.0 + FRAC_1_SQRT_2 * z / df.sqrt();
         }
         let x = if upper {
             crate::gammainccinv(a, u)
@@ -339,12 +340,15 @@ impl Chi {
         let (mut p, mut count) = refine(h, 1);
         while 2 * count <= max_points {
             h *= 0.5;
-            let next;
-            (next, count) = refine(h, 2);
+            let (next, total) = refine(h, 2);
+            // A NaN sum adds no nodes.
+            if total == count {
+                return None;
+            }
             if (next - p).abs() <= SQRT_EPSILON * next {
                 return Some(next);
             }
-            p = next;
+            (p, count) = (next, total);
         }
         None
     }
