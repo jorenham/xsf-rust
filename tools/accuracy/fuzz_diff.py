@@ -89,6 +89,9 @@ LINE_TIMEOUT: Final = 0.02
 # rounds of mutants of the flagged inputs
 NEAR_ROUNDS: Final = 3
 CACHE: Final = accuracy.CACHE / "fuzz-diff"
+# Every function starts at a multiple of 64 bytes, so that code added elsewhere does not move
+# unchanged code across 64-byte boundaries, which changed its time by up to 1.33x.
+ALIGN: Final = "-C llvm-args=-align-all-functions=6"
 IMAG: Final = {imag for _, imag in specs.COMPLEX_ARG_PAIRS}
 # (of a random sign)
 SPECIAL: Final = (0.0, math.ulp(0), DBL_MIN, DBL_MAX, math.inf, math.nan)
@@ -172,11 +175,16 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb | None]]] = {
 }
 
 
+def _rustflags() -> str:
+    return f"{os.environ.get('RUSTFLAGS', '')} {ALIGN}".lstrip()
+
+
 def build(root: Path, target: Path) -> Path:
     """Build the dump program of the source tree `root` into `target`; returns its path."""
     manifest = root / accuracy.HERE.relative_to(accuracy.ROOT) / "Cargo.toml"
     cmd = ["cargo", "build", "--release", "--quiet", "--manifest-path", str(manifest)]
-    subprocess.run([*cmd, "--target-dir", str(target)], check=True)
+    env = {**os.environ, "RUSTFLAGS": _rustflags()}
+    subprocess.run([*cmd, "--target-dir", str(target)], check=True, env=env)
     return target / "release" / "xsf-accuracy"
 
 
@@ -201,7 +209,8 @@ def program(rev: str | None) -> Path:
     sha = subprocess.check_output(
         [*git, "rev-parse", "--verify", f"{rev}^{{commit}}"], text=True
     ).strip()
-    exe = CACHE / f"xsf-accuracy-{sha}"
+    flags = hashlib.sha256(_rustflags().encode()).hexdigest()
+    exe = CACHE / f"xsf-accuracy-{sha}-{flags[:8]}"
     if not exe.exists():
         accuracy.log(f"building {rev} ({sha[:12]})")
         with tempfile.TemporaryDirectory() as tmp:
