@@ -1592,8 +1592,20 @@ fn test_wilcoxon() {
         [1.0, 1.0, 0.78125, 0.59375, 0.40625, 0.03125, 0.0]
     );
     assert_eq!(xsf::wilcoxon_sf(f64::NEG_INFINITY, &cdf), 1.0);
+    assert_eq!(xsf::wilcoxon_sf(0.0, []), 1.0);
     assert!(xsf::wilcoxon_cdf(f64::NAN, &cdf).is_nan());
     assert!(xsf::wilcoxon_sf(f64::NAN, &cdf).is_nan());
+}
+
+#[test]
+fn test_wilcoxon_sf_upper_tail() {
+    let cdf = xsf::wilcoxon_cdf_all(101);
+    // Exact counts out of 2^101 sign patterns. Half have a sum of at least 2576.
+    let p = 2.0_f64.powi(-101);
+    assert_eq!(
+        [2576.0, 5101.0, 5148.0, 5151.0].map(|k| xsf::wilcoxon_sf(k, &cdf)),
+        [0.5, 31583.0 * p, 5.0 * p, p]
+    );
 }
 
 xsref::tests! {

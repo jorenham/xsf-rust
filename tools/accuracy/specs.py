@@ -8138,7 +8138,7 @@ for f, r in [
         r,
         wilcoxon_domain(0, 50),
         wilcoxon_domain(51, 300, 2000),
-        note={"wilcoxon_sf": "abs"}.get(f, "elem" if f.endswith("_all") else ""),
+        note={"wilcoxon_sf": "sf"}.get(f, "elem" if f.endswith("_all") else ""),
     )
 
 section("Statistical transformations")
@@ -10891,8 +10891,8 @@ NOTES |= {
         r"Unit diagonal, common correlation $`\rho`$, and equal upper limits $`h`$. "
         "The reference integrates over the common normal factor shifted by a chi variate."
     ),
-    "abs": (
-        r"Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny "
+    "sf": (
+        "C++ xsf subtracts the CDF from one, so the relative error is large for tiny "
         "probabilities."
     ),
     "all": (
