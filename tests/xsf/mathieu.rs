@@ -767,6 +767,39 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
 }
 
 #[test]
+fn test_mathieu_modcem1_truncated_orders() {
+    // 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        5e-14,
+        &[
+            ((60, 1.01e-7, 1.0), (1.604_484_541_226_678_8e-284, 9.626_907_246_359_996e-283)),
+            ((80, 1.01e-7, -3.0), (2.926_84e-319, -2.341_494_7e-317)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-11,
+        &[((175, 550.0, 0.0), (2.251_463_304_715_216_6e-131, 0.0))],
+    );
+}
+
+#[test]
+fn test_mathieu_modsem1_truncated_orders() {
+    // 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modsem1,
+        5e-14,
+        &[
+            ((60, 1.01e-7, 3.0), (2.092_537_715_187_922_4e-232, 1.255_522_622_123_923_3e-230)),
+            ((60, 1.1e-7, 0.001), (2.183_975_474_220_44e-310, 2.186_595_616_019_961e-307)),
+            ((65, 1e-8, -2.5), (-1.229_060_707_491_215e-300, 7.988_894_597_310_948e-299)),
+            ((120, 1e-8, 10.2), (4.177_895_901_889_843_3e-184, 5.012_225_390_459_797e-182)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_mod1_cancellation() {
     // jorenham/xsf-rust#4058. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     //
