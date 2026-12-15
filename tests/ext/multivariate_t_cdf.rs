@@ -13,6 +13,26 @@ fn test_multivariate_t_cdf_ar1() {
 }
 
 #[test]
+fn test_multivariate_t_cdf_equicorrelated() {
+    // Arb values of the common-factor integral for upper limits h and correlation rho.
+    let cases = [
+        (8, 0.5, 0.5, 3.0, 0.261_570_377_593_394_1),
+        (12, -0.5, 0.25, 1.0, 0.006_012_401_677_692_437_4),
+        (16, 1.0, 0.75, 10.0, 0.539_944_810_487_982_9),
+        (6, -1.0, 0.5, 2.0, 0.028_557_200_800_933_654),
+        (8, 0.5, 0.5, 1e16, 0.271_874_518_550_154_54),
+    ];
+    for (n, h, rho, df, expected) in cases {
+        let mut shape = vec![rho; n * n];
+        for d in shape.iter_mut().step_by(n + 1) {
+            *d = 1.0;
+        }
+        let p = multivariate_t_cdf(&vec![f64::NEG_INFINITY; n], &vec![h; n], &shape, df);
+        xsref::assert_close(p, expected, 1e-14, (n, h, rho, df));
+    }
+}
+
+#[test]
 fn test_multivariate_t_cdf_reductions() {
     let inf = f64::INFINITY;
     for (lo, hi) in [(-inf, -1.0), (-1.0, 0.5), (10.0, 11.0)] {

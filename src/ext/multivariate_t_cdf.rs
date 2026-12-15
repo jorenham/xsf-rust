@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, SQRT_2, TAU};
 
 use super::multivariate_normal_cdf::{
     BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
@@ -9,7 +9,7 @@ use super::multivariate_normal_cdf::{
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
 use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
 use crate::xsf::cephes::igam_fac;
-use crate::xsf::{erfinv, gammaincinv, log1pmx, ndtri, stdtr};
+use crate::xsf::{erfcinv, erfinv, gammaincinv, log1pmx, ndtri, stdtr};
 
 /// Number of shifted lattices for the Student t integral.
 const T_SHIFT_COUNT: usize = 2;
@@ -233,10 +233,10 @@ impl Chi {
     fn quantile(self, u: f64, upper: bool) -> f64 {
         let df = self.df;
         if df == 1.0 {
-            return SQRT_2 * erfinv(u);
+            return SQRT_2 * if upper { erfcinv(u) } else { erfinv(u) };
         }
         if df == 2.0 {
-            return (-(-u).ln_1p()).sqrt();
+            return (-if upper { u.ln() } else { (-u).ln_1p() }).sqrt();
         }
         let a = 0.5 * df;
         if a == 0.0 {
@@ -245,7 +245,8 @@ impl Chi {
         }
         if a >= 1.0 / f64::EPSILON {
             // The omitted term in the chi quantile is O((1 + z^2) / df).
-            return 1.0 + FRAC_1_SQRT_2 * ndtri(u) / df.sqrt();
+            let z = if upper { -ndtri(u) } else { ndtri(u) };
+            return 1.0 + FRAC_1_SQRT_2 * z / df.sqrt();
         }
         let x = if upper {
             crate::gammainccinv(a, u)
@@ -301,6 +302,59 @@ impl Chi {
             }
         }
         Some((p, error + 5.0 * tol * p))
+    }
+
+    /// Integrate over the chi CDF with tanh-sinh steps halved until two sums agree to half the
+    /// digits, or None for df < 1, a tilted chi, or past `max_points` evaluations.
+    fn integrate_tanh_sinh(self, max_points: usize, box_mass: impl Fn(f64) -> f64) -> Option<f64> {
+        // At t the chi CDF is (1 + tanh(x))/2 with x = π/2 sinh(t). Return its derivative, the
+        // smaller tail, and whether it is the upper one.
+        let node = |t: f64| {
+            let x = FRAC_PI_2 * t.sinh();
+            let e = (-2.0 * x.abs()).exp();
+            let tail = e / (1.0 + e);
+            (PI * t.cosh() * tail * (1.0 - tail), tail, t > 0.0)
+        };
+        // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
+        // sqrt(EPSILON).
+        let mut h = PI * PI / -f64::EPSILON.ln();
+        // The weighted sum is at most 1/h, so the first level keeps at least the nodes with weights
+        // above EPSILON/h. Skip if the second level cannot fit.
+        let above = |k: &i32| node(f64::from(*k) * h).0 > f64::EPSILON / h;
+        let first = 1 + 2 * (1..i32::MAX).take_while(above).count();
+        if self.df < 1.0 || self.tilt != 1.0 || 2 * first > max_points {
+            return None;
+        }
+        let mut sum = node(0.0).0 * box_mass(self.quantile(0.5, false));
+        let mut count = 1;
+        // Add the nodes at k*h for k = 1, 1 + stride, ... until their weights are negligible.
+        let mut refine = |h: f64, stride: usize| {
+            for side in [1.0, -1.0] {
+                for k in (1_i32..).step_by(stride) {
+                    let (w, tail, upper) = node(side * f64::from(k) * h);
+                    if !(w > f64::EPSILON * sum) {
+                        break;
+                    }
+                    sum += w * box_mass(self.quantile(tail, upper));
+                    count += 1;
+                }
+            }
+            (h * sum, count)
+        };
+        let (mut p, mut points) = refine(h, 1);
+        while 2 * points <= max_points {
+            h *= 0.5;
+            let (next, total) = refine(h, 2);
+            // A NaN sum adds no nodes.
+            if total == points {
+                return None;
+            }
+            if (next - p).abs() <= SQRT_EPSILON * next {
+                return Some(next);
+            }
+            (p, points) = (next, total);
+        }
+        None
     }
 
     fn narrow_weights(
@@ -416,23 +470,51 @@ fn student_factor_box_probability(
 ) -> Result<f64, usize> {
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    let grid = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
-    let nodes = grid.node_count();
+    let coarse = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
+    // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid.
+    let fine = FactorGrid::new(cov, bounds.len(), max_nodes, f64::EPSILON);
+    let fine = fine.as_ref().unwrap_or(&coarse);
+    if let Some(p) = chi
+        .integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s))
+        .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
+    {
+        return Ok(p.min(1.0));
+    }
+    let nodes = coarse.node_count();
     let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
         let mut w = 1.0;
         let s = chi.sample(u, None, &mut w);
-        w * grid.box_mass(bounds, s)
+        w * coarse.box_mass(bounds, s)
     };
     let (p, error, used) =
         quad_with_limit(radial_integrand, 0.0, 1.0, 0.0, BOX_RELATIVE_TOLERANCE, panels);
     // Retry if the angular bound obscures the result or the radial rule loses half the
     // target digits.
-    let angular_error = grid.integration_error();
+    let angular_error = coarse.integration_error();
     let angular_ok = angular_error == 0.0 || angular_error < BOX_RELATIVE_TOLERANCE * p;
     if p > 0.0 && angular_ok && error <= BOX_RELATIVE_TOLERANCE.sqrt() * p {
         Ok(p.clamp(0.0, 1.0))
     } else {
         Err(budget - used * KRONROD_POINTS * nodes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integrate_tanh_sinh_gives_up() {
+        let chi = Chi {
+            df: 3.0,
+            tilt: 1.0,
+            log_scale: 0.0,
+            correction: 0.0,
+            span: 0.0,
+        };
+        assert_eq!(chi.integrate_tanh_sinh(usize::MAX, |_| f64::NAN), None);
+        // A step in the radius converges only linearly in h.
+        assert_eq!(chi.integrate_tanh_sinh(200, |r| f64::from(u8::from(r < 1.0))), None);
     }
 }
