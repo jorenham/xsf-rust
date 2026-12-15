@@ -599,8 +599,9 @@ fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64,
 
 /// Sensitivity to cv of the backward recurrence at the estimated sdmn match for even modes.
 fn rmn_cv_sensitivity(m: f64, df: &[f64]) -> f64 {
-    // Eliminating row i gives p[i-1] = d[i-1] - cv - a[i-1]*g[i]/p[i] (DLMF 30.8.3). Differentiate
-    // using df[i]/df[i-1] = -g[i]/p[i] and stop where the coefficients stop growing backward.
+    // Eliminating row i gives p[i-1] = d[i-1] - cv - a[i-1]*g[i]/p[i] (DLMF 30.8.3-4).
+    // Differentiate using df[i]/df[i-1] = -g[i]/p[i] and stop where the coefficients stop growing
+    // backward.
     let mut sensitivity = 1.0;
     for (i, pair) in df.windows(2).enumerate().rev() {
         if pair[1] == 0.0 {
@@ -786,8 +787,9 @@ fn rmn1(
     }
 
     *r1f *= a0;
-    // R1'/R1 = (cv - m^2)x + O(x^3) for even oblate modes (DLMF 30.14.7). Require roundoff in m/x
-    // to exceed both the series tolerance and the amplified segv tolerance (DLMF 30.3.3-4).
+    // R1'/R1 = (cv - m^2)x + O(x^3) for even oblate modes (DLMF 30.14.7). Bound |cv - m^2| and |cv|
+    // (DLMF 30.3.3-4) and require roundoff in m/x to exceed both the series tolerance and the
+    // amplified segv tolerance.
     let slope_bound = f64::from(n * (n + 1) - m * m).max(c * c);
     let cv_bound = f64::from(n * (n + 1)).max(c * c);
     let roundoff = f64::from(m) * f64::EPSILON;
