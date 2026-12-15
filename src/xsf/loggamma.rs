@@ -20,12 +20,12 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::ext::{exp_rounded_times, ln_dd};
+use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
+    DoubleDouble as Dd, FRAC_PI_2_DD, INV_FACT, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
@@ -300,7 +300,7 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     if ((w.re - 0.5) * logw.re - w.im * logw.im - w.re).abs() > LOG_MAGNITUDE_CUTOFF {
         return ordinary(z);
     }
-    let (log_abs, phase, _) = stirling_dd(w, reflect);
+    let (log_abs, phase, _) = stirling_dd::<6>(w, reflect);
     let (log_abs, phase, turns) = if reflect {
         // Γ(z) = π / (i^k g Γ(1 - z)) with i^k g = sin(πz) and |arg g| ≤ π/4
         let sin = z.sinpi();
@@ -349,7 +349,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     }
     // ψ(x) = ψ(1 - x) - π cot(πx) (DLMF 5.5.4), with ψ(1 - x) from the derivative of Stirling's
     // series for ln Γ(1 - x) (DLMF 5.11.2)
-    let (log_abs, _, log_w) = stirling_dd(c64(-x, 0.0), true);
+    let (log_abs, _, log_w) = stirling_dd::<2>(c64(-x, 0.0), true);
     let rw2 = (x * x).recip();
     let coeffs = &STIRLING_COEFFS[2..];
     let dtail = coeffs
@@ -371,18 +371,29 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
         return None;
     }
     // Γ(x) = π / (sin(πx) Γ(1 - x)) (DLMF 5.5.3)
-    let re = if reciprocal {
-        exp_rounded_times(log_abs, Dd::new(sin) / pi)
+    let (l, m) = if reciprocal {
+        (log_abs, Dd::new(sin).div_corrected(pi))
     } else {
-        exp_rounded_times(-log_abs, pi / sin)
+        (-log_abs, pi.div_corrected(Dd::new(sin)))
     };
+    // Unlike in xsf, use a mixed-precision exponential. At |r| <= ln(2)/2, |r^6/6!| < 2^-18 and
+    // |r^18/18!| < 2^-79 (DLMF 4.2.19).
+    let (r, e) = split_exp(l, 0);
+    let tail = (6..18).rev().fold(0.0, |s, k| s * r.hi + INV_FACT[k].hi);
+    let exp = (0..6).rev().fold(Dd::new(tail), |s, k| s * r + INV_FACT[k]);
+    let re = (m * exp).ldexp_rounded(e);
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
 }
 
 // log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
-fn stirling_dd(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
+#[allow(clippy::inline_always)]
+#[inline(always)] // Drop the phase for real arguments in gamma_first_order.
+fn stirling_dd<const N: usize>(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
-    let log_r = ln_dd(x * x + y * y).mul_pwr2(0.5);
+    // Unlike in xsf, keep at least the cubic term in double-double. At |r| <= 1/25 the f64 tail of
+    // atanh(r) starts below 2^-25 (DLMF 4.38.5). Even scaled by MAX_COORDINATE = 2^20, its rounding
+    // error is below ε in both log magnitude and phase.
+    let log_r = ln_dd_series::<N>(x * x + y * y).mul_pwr2(0.5);
     let arg = y.atan2_stirling(x);
     let rz = 1.0 / z;
     // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude,

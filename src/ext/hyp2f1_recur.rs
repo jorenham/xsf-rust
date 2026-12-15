@@ -908,6 +908,11 @@ fn best_combination(combs: Combinations, c: Dd, z: f64, w: Dd, ln_1mx: Dd) -> Op
 
 /// Natural logarithm of a positive finite double-double.
 pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
+    ln_dd_series::<6>(v)
+}
+
+/// Natural logarithm with terms from degree `2 * N + 1` in f64, for `1 <= N <= 6`.
+pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     // ln(k/8), k = 6..=12, rounded to double-double.
     #[rustfmt::skip]
     const LOG_ANCHORS: [Dd; 7] = [
@@ -941,13 +946,14 @@ pub(crate) fn ln_dd(v: impl Into<Dd>) -> Dd {
     let rem = (-q).mul_add(den, d.hi) + d.lo - q * (err + m.lo);
     let r = Dd::new(q) + rem / den;
     let r2 = r * r;
-    // ln(m/anchor) = 2 atanh(r). At |r| <= 1/25, the terms after degree 11 may use f64.
-    let tail = (6..=11)
+    // ln(m/anchor) = 2 atanh(r), |r| <= 1/25. Use N = 6 for full precision (DLMF 4.38.5).
+    let tail = (N..=11)
         .rev()
-        .fold(0.0, |s, j| 1.0 / f64::from(2 * j + 1) + r2.hi * s);
+        .fold(0.0, |s, j| 1.0 / (2 * j + 1) as f64 + r2.hi * s);
     let s =
         const { [ln_dd_recip(11), ln_dd_recip(9), ln_dd_recip(7), ln_dd_recip(5), ln_dd_recip(3)] }
             .into_iter()
+            .skip(6 - N)
             .fold(Dd::new(tail), |s, c| s * r2 + c);
     (LOG2 * f64::from(e) + LOG_ANCHORS[(k - 6) as usize]) + 2.0 * (r + r * r2 * s)
 }
@@ -1761,7 +1767,7 @@ fn pfaff_before_recip(a: Dd, b: Dd, c: Dd, x: f64, w: Dd) -> bool {
 }
 
 /// `(r, e + k)` with `exp(l) = 2^k exp(r)` and `|r| <= ln(2) / 2`
-fn split_exp(l: Dd, e: i32) -> (Dd, i32) {
+pub(crate) fn split_exp(l: Dd, e: i32) -> (Dd, i32) {
     // If `|k|` is so large that it's clamped, then so is `e + k`, since `|e|` is at most about 1e9
     // (2^1000 per term), and the value overflows or underflows.
     let k = (l.hi / LN_2).round().clamp(-1e12, 1e12);
