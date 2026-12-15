@@ -37,11 +37,14 @@ extend-select = ["ANN"]
 # the references are not annotated yet
 "accuracy/specs.py" = ["ANN"]
 # the stubs return `mpf | Any` where mpmath returns mpc for some real arguments, as typeshed does
-"typings/**" = ["ANN401"]
+"stubs/**" = ["ANN401"]
+
+[tool.mypy]
+mypy_path = "stubs"
 
 [tool.pyrefly]
 preset = "strict"
-search-path = ["accuracy", "tables", "typings"]
+search-path = ["accuracy", "tables", "stubs"]
 
 # the references are unannotated: they take and return untyped mpmath numbers
 [[tool.pyrefly.sub-config]]
