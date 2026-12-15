@@ -1466,7 +1466,8 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
     })
 }
 
-/// Continue R2 inward. `geometry` maps the integration coordinate to x, p and the step limit.
+/// Continue R2 inward. `geometry` maps the integration coordinate, which differs from x by a
+/// constant, to x, p and the step limit.
 ///
 /// For `p = x^2 - kd` and `s = -m`, the equation for `g = R2 / p^(s/2)` (DLMF 30.13.9, 30.14.7) is
 /// `p g'' + 2(s+1)x g' + (c^2 x^2 + s(s+1) - cv) g = 0`.
