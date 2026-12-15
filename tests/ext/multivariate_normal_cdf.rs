@@ -144,6 +144,23 @@ fn test_multivariate_normal_cdf_one_factor() {
 }
 
 #[test]
+fn test_multivariate_normal_cdf_equicorrelated() {
+    // mpmath values of the common-factor integral for upper limits h and correlation rho.
+    let cases = [
+        (15, -0.95, 0.34, 0.000_401_575_134_393_833_7),
+        (12, -1.0, 0.2, 4.003_676_071_510_689_5e-5),
+    ];
+    for (n, h, rho, expected) in cases {
+        let mut cov = vec![rho; n * n];
+        for d in cov.iter_mut().step_by(n + 1) {
+            *d = 1.0;
+        }
+        let p = multivariate_normal_cdf(&vec![f64::NEG_INFINITY; n], &vec![h; n], &cov);
+        xsref::assert_close(p, expected, 1e-13, (n, h, rho));
+    }
+}
+
+#[test]
 fn test_multivariate_normal_cdf_rare_box() {
     let lag = [1.0, 0.25, 0.0, 0.0, 0.0];
     let cov: [f64; 25] = core::array::from_fn(|k| lag[(k / 5).abs_diff(k % 5)]);
