@@ -9,6 +9,7 @@ use core::f64::consts::PI;
 use super::SPECFUN_INF;
 use crate::utils::{EGAMMA, LN_TAU};
 use crate::xsf::c64::{C64, c64};
+use crate::xsf::complex::Num;
 
 pub(crate) fn gamma2(x: f64) -> f64 {
     gamma2_impl(x, None)
@@ -20,8 +21,9 @@ pub(crate) fn gamma2_memo(x: f64, memo: &mut (f64, f64)) -> f64 {
     gamma2_impl(x, Some(memo))
 }
 
+// Unlike in xsf, also evaluate the series for 1/Γ(1 + z) at complex arguments (DLMF 5.7.1).
 #[inline]
-fn gamma2_poly(z: f64, memo: Option<&mut (f64, f64)>) -> f64 {
+pub(crate) fn gamma2_poly<T: Num + PartialEq>(z: T, memo: Option<&mut (T, T)>) -> T {
     const G: [f64; 26] = [
         1.0000000000000000e+00,
         0.5772156649015329e+00,
@@ -56,11 +58,7 @@ fn gamma2_poly(z: f64, memo: Option<&mut (f64, f64)>) -> f64 {
         return memo.1;
     }
 
-    let mut gr = G[25];
-    for k in (1..=25).rev() {
-        gr *= z;
-        gr += G[k - 1];
-    }
+    let gr = G[..25].iter().rev().fold(T::from(G[25]), |s, &c| s * z + c);
     if let Some(memo) = memo {
         *memo = (z, gr);
     }

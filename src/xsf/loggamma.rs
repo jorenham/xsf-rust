@@ -31,6 +31,7 @@ use crate::xsf::complex::Num;
 use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
 use crate::xsf::gamma::cgamma;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
+use crate::xsf::specfun::gamma2_poly;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 use crate::xsf::zeta::reflection_cos_sin;
 
@@ -257,6 +258,23 @@ pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
     let height = z.im.abs();
     if height >= MIN_HEIGHT || (z.re.abs() >= MIN_REAL && height >= f64::MIN_POSITIVE) {
         gamma_stirling(z, RECIPROCAL, ordinary)
+    } else if -MIN_REAL < z.re && z.re <= 0.0 && height <= 0.5 && !z.is_real() {
+        // Unlike in xsf, recur directly (DLMF 5.5.1) so adding multiples of π in log Γ cannot erase
+        // the small phase. Reduce both components to [-1/2, 1/2] for the series at 1.
+        let mut w = z;
+        let mut prod = C64::ONE;
+        while w.re < -0.5 {
+            prod *= w;
+            w += 1.0;
+        }
+        prod *= gamma2_poly(w, None);
+        if RECIPROCAL {
+            prod * w
+        } else {
+            // At a pole, Im(1/prod) scales as y ψ(n + 1)/n!. Scale past 20! before dividing by iy.
+            const SCALE: f64 = pow2(64);
+            (SCALE / prod) / (SCALE * w)
+        }
     } else {
         ordinary(z)
     }
