@@ -286,13 +286,13 @@ def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
 
 
 class _StripAnnAssign(ast.NodeTransformer):
-    """Turns `x: T = v` into `x = v`, and drops `x: T`."""
+    """Turns `x: T = v` into `x = v`, and drops `x: T` (but not `x.a: T`, which evaluates `x`)."""
 
     @override
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.Assign | None:
-        if node.value is None:
-            return None
-        return ast.copy_location(ast.Assign([node.target], node.value), node)
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign | ast.Assign | None:
+        if node.value is not None:
+            return ast.copy_location(ast.Assign([node.target], node.value), node)
+        return None if isinstance(node.target, ast.Name) else node
 
 
 @functools.cache

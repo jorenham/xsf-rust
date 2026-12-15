@@ -29,8 +29,12 @@ class TestSource(unittest.TestCase):
             "def f[T: int](x: T) -> list[T]:\n    y: list[T] = [x]\n    z: int\n    return y\n"
         )
         edited = _source("def f(x):\n    y = [x + 1]\n    return y\n")
+        evaluated = _source(
+            "def f(x):\n    y = [x]\n    y.pop().a: int\n    return y\n"
+        )
         self.assertEqual(annotated, base)
         self.assertNotEqual(edited, base)
+        self.assertNotEqual(evaluated, base)
 
 
 if __name__ == "__main__":
