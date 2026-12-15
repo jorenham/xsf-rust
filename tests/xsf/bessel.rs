@@ -2828,6 +2828,21 @@ xsref::tests! {
 }
 
 #[test]
+fn test_it2i0k0_series() {
+    // Arb, x^2 / 8 * 2F3(1, 1; 2, 2, 2; x^2 / 4)
+    xsref::assert_cases(
+        |x| xsf::it2i0k0(x).0,
+        1e-15,
+        &[
+            (1e-150, 1.25e-301),
+            (22.125, 16_874_127.227_452_878),
+            (-27.125, 1_815_584_041.749_440_2),
+            (36.6875, 16_126_827_739_203.926),
+        ],
+    );
+}
+
+#[test]
 fn test_iti0k0_series_near_40() {
     // the power series up to x = 40 (mpmath: `x * hyp1f2(1/2, 1, 3/2, x^2 / 4)` and
     // `x^2 / 8 * hyp2f3(1, 1, 2, 2, 2, x^2 / 4)`)
