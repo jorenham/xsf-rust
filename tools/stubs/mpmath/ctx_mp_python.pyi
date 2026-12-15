@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Any, Literal, Protocol, Self, overload, type_check_only
+from typing import Literal, Protocol, Self, overload, type_check_only
 
 from gmpy2 import mpz
 from optype import JustComplex
@@ -116,13 +116,15 @@ class _mpf:
 
     #
     @overload
-    def __pow__(self, other: _ToReal, /) -> mpf | Any: ...
+    def __pow__(self, other: int | mpz, /) -> mpf: ...
+    @overload
+    def __pow__(self, other: _ToReal, /) -> mpf | mpc: ...
     @overload
     def __pow__(self, other: mpc | JustComplex, /) -> mpc: ...
 
     #
     @overload
-    def __rpow__(self, other: _ToReal, /) -> mpf | Any: ...
+    def __rpow__(self, other: _ToReal, /) -> mpf | mpc: ...
     @overload
     def __rpow__(self, other: mpc | JustComplex, /) -> mpc: ...
 

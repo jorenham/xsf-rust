@@ -33,6 +33,7 @@ import gmpy2
 import mpmath as mp
 import numpy as np
 from binary32 import F32_MAX, F32_TINY, as_f32
+from mp_utils import require_mpf
 from mpmath.libmp import NoConvergence, dps_to_prec
 
 DBL_MAX: Final = 1.7976931348623157e308
@@ -546,7 +547,7 @@ def r_beta(a, b):
 
 def r_betaln(a, b):
     with wdps(xd(a, b)):
-        return mp.log(abs(mp.beta(a, b)))
+        return require_mpf(mp.log(abs(mp.beta(a, b))))
 
 
 def _arb_multibetaln(*alpha: flint.arb) -> flint.arb:
@@ -669,10 +670,12 @@ def r_erfcx(x):
 def _ncdf_inv(p):
     """x such that ncdf(x) = p, for 0 < p < 1; Newton in log space."""
     with wdps(20):
-        x = mp.sqrt(2) * mp.erfinv(2 * p - 1) if p > 1e-20 else -mp.sqrt(-2 * mp.log(p))
+        x = require_mpf(
+            mp.sqrt(2) * mp.erfinv(2 * p - 1) if p > 1e-20 else -mp.sqrt(-2 * mp.log(p))
+        )
         for _ in range(200):
             c = mp.ncdf(x)
-            dx = (mp.log(c) - mp.log(p)) * c / mp.npdf(x)
+            dx = require_mpf(mp.log(c) - mp.log(p)) * c / mp.npdf(x)
             x -= dx
             if abs(dx) <= abs(x) * mp.mpf(10) ** (-mp.mp.dps + 5):
                 break
@@ -691,8 +694,8 @@ def r_erfcinv(y):
     # erfcinv(y) = -ndtri(y / 2) / sqrt(2)
     with mp.workdps(400):
         if y > 1:
-            return _ncdf_inv(1 - y / 2) / mp.sqrt(2)
-        return -_ncdf_inv(y / 2) / mp.sqrt(2)
+            return _ncdf_inv(1 - y / 2) / require_mpf(mp.sqrt(2))
+        return -_ncdf_inv(y / 2) / require_mpf(mp.sqrt(2))
 
 
 def r_ndtr(x):
@@ -720,7 +723,7 @@ def r_log1p(x):
 
 
 def r_cbrt(x):
-    return mp.cbrt(x) if x >= 0 else -mp.cbrt(-x)
+    return require_mpf(mp.cbrt(x) if x >= 0 else -mp.cbrt(-x))
 
 
 def r_exp2(x):
@@ -764,7 +767,7 @@ def r_cosine_invcdf(p):
                 k += 1
             return s
 
-        t = min(mp.cbrt(6 * y), mp.pi)
+        t = min(require_mpf(mp.cbrt(6 * y)), mp.pi)
         for _ in range(1000):
             dt = (g(t) - y) / (2 * mp.sin(t / 2) ** 2)
             t -= dt
@@ -1363,7 +1366,9 @@ def r_hyp0f1(b, z):
                 s, top = _hyp0f1_series(b, z)
                 if s != 0 and top / abs(s) < mp.mpf(10) ** (extra - 15):
                     return s
-            extra = int(mp.log10(top / abs(s))) + 20 if s != 0 else 2 * extra
+            extra = (
+                int(require_mpf(mp.log10(top / abs(s)))) + 20 if s != 0 else 2 * extra
+            )
             if mp.mp.dps + extra > 300:
                 return _arb("hyp0f1", b, z)
     # for z < 0, 0F1(; b; z) = Gamma(b) (-z)^(-v/2) J_v(x), with v = b - 1 and x = 2 sqrt(-z)
@@ -1395,10 +1400,10 @@ def r_spence(x):
     if x == 0:
         return mp.pi**2 / 6
     # spence(x) = Li2(1 - x); for x > 1 use Li2(1 - x) = -Li2(1 - 1/x) - ln(x)^2 / 2
-    with mp.workdps(mp.mp.dps + 10 + max(0, int(mp.log10(x)))):
+    with mp.workdps(mp.mp.dps + 10 + max(0, int(require_mpf(mp.log10(x))))):
         if x <= 1:
-            return mp.polylog(2, 1 - x)
-        return -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
+            return require_mpf(mp.polylog(2, 1 - x))
+        return require_mpf(-mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2)
 
 
 def _solve(G, a, b, ga, gb):
@@ -1722,7 +1727,9 @@ def _bvn(h, k, r):
         c = mp.cos(t)
         return mp.exp(-(h * h + k * k - 2 * h * k * mp.sin(t)) / (2 * c * c))
 
-    return mp.ncdf(h) * mp.ncdf(k) + mp.quad(f, [0, mp.asin(r)]) / (2 * mp.pi)
+    return mp.ncdf(h) * mp.ncdf(k) + mp.quad(f, [0, require_mpf(mp.asin(r))]) / (
+        2 * mp.pi
+    )
 
 
 def _bvn_neg(h, k, r):
@@ -2145,7 +2152,9 @@ def _csph(f, n, re, im, derivative=False, osc=False):
         # Near an axis the small component can scale as min(|Re z|, |Im z|) / |z|.
         # Near zero the first contribution can also come from a power two degrees higher.
         lo, hi = sorted((abs(re), abs(im)))
-        extra += int(mp.log10(hi / lo) + max(0, -2 * mp.log10(hi)))
+        extra += int(
+            require_mpf(mp.log10(hi / lo)) + max(0, -2 * require_mpf(mp.log10(hi)))
+        )
     with wdps(extra):
         z = mp.mpc(re, im)
         if osc and abs(z) > n + 0.5:
@@ -2330,17 +2339,17 @@ def _kelvin_pair(j, x):
 
     ker_v + i kei_v = (-i)^v K_v(x e^(i pi/4)) (DLMF 10.61.2), since mpmath's ker and kei are slow
     for large x: they work at up to 2600 digits for x = 1000."""
-    s2 = mp.sqrt(2)
+    s2 = require_mpf(mp.sqrt(2))
     # the sums of the order-1 functions cancel for small x, by up to a factor x^2
-    with wdps(xd(x) + 2 * max(0, int(-mp.log10(abs(x))))):
+    with wdps(xd(x) + 2 * max(0, int(-require_mpf(mp.log10(abs(x)))))):
         a = abs(x)
         if j == 0:
-            return mp.ber(0, a), mp.bei(0, a)
+            return require_mpf(mp.ber(0, a)), require_mpf(mp.bei(0, a))
         if j == 1:
             k = mp.besselk(0, a * mp.expjpi(0.25))
             return k.real, k.imag
         if j == 2:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
-            b1, c1 = mp.ber(1, a), mp.bei(1, a)
+            b1, c1 = require_mpf(mp.ber(1, a)), require_mpf(mp.bei(1, a))
             return mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
         k = mp.besselk(1, a * mp.expjpi(0.25))
         b1, c1 = k.imag, -k.real
@@ -2581,7 +2590,7 @@ def _mathieu_sum(f):
     while True:
         with wdps(extra):
             y, terms, scale = f()
-            lost = mp.log10(mp.fsum(map(abs, terms)) / scale)
+            lost = require_mpf(mp.log10(mp.fsum(map(abs, terms)) / scale))
             last = max(map(abs, terms[-3:])) / scale
             if lost + 15 <= extra and last < mp.mpf(10) ** -(mp.mp.dps - 10):
                 return y
@@ -2885,7 +2894,7 @@ def _sw_angular(m, n, c, x, kd):
     if q <= 0:
         return s, ds
     dq = -2 * x * (kd * c * c + (m / p) ** 2)
-    q = max(q, mp.cbrt(p * dq * dq))
+    q = max(q, require_mpf(mp.cbrt(p * dq * dq)))
     a = mp.sqrt(s * s + p * ds * ds / q)
     return (s, a), (ds, mp.sqrt(q / p) * a)
 
@@ -2966,7 +2975,7 @@ def _sw_rad(kf, m, n, c, x, kd):
         x0 = max(x, mp.mpf(2))
         tol = mp.mpf(10) ** -(mp.mp.dps + 5)
         # the terms of the series decrease like x0^-l
-        k = max(L - n, int((mp.mp.dps + 8) / mp.log10(x0))) // 2
+        k = max(L - n, int((mp.mp.dps + 8) / require_mpf(mp.log10(x0)))) // 2
         while True:
             L = n + 2 * k
             e, _ = _sw_coef(_sw_rows(m, n, kd * c * c, L), (n - m) // 2, cv)
@@ -2979,7 +2988,7 @@ def _sw_rad(kf, m, n, c, x, kd):
             g = y / pm
             dg = dy / pm - m * x0 * g / (x0 * x0 - kd)
             while x0 > x:
-                rho = x0 - 1 if kd == 1 else mp.sqrt(x0 * x0 + 1)
+                rho = x0 - 1 if kd == 1 else require_mpf(mp.sqrt(x0 * x0 + 1))
                 x1 = max(x, x0 - rho / 2)
                 g, dg = _sw_taylor(m, c, kd, cv, x0, g, dg, x1)
                 x0 = x1
@@ -3113,7 +3122,7 @@ def r_betainccinv(a, b, y):
 
 def r_ellipkm1(p):
     # K(1 - p) = pi / (2 agm(1, sqrt(p))), without the cancellation in 1 - p
-    return mp.pi / (2 * mp.agm(1, mp.sqrt(p)))
+    return mp.pi / (2 * require_mpf(mp.agm(1, mp.sqrt(p))))
 
 
 def _converged(f, *a):
@@ -3175,7 +3184,7 @@ def _ellipj(u, m):
         # complex with a zero imaginary part for m < 0
         sn, cn, dn = (mp.re(mp.ellipfun(k, u, m=m)) for k in ("sn", "cn", "dn"))
         if m == 1:
-            return sn, cn, dn, mp.asin(mp.tanh(u))
+            return sn, cn, dn, require_mpf(mp.asin(mp.tanh(u)))
         # for m > 1, cn(u|m) = dn(u sqrt(m)|1/m) > 0 (DLMF 22.17.3), so |am| < pi / 2
         n = 0 if m > 1 else int(mp.floor((u + mp.ellipk(m)) / (2 * mp.ellipk(m))))
         s = (-1) ** n
@@ -3289,7 +3298,7 @@ def r_hyp2f1(a, b, c, x):
                 s, top = _hyp2f1_series(a, b, c, x)
             if s != 0 and top / abs(s) < mp.mpf(10) ** (extra - 15):
                 return s * mp.exp(-a * mp.log1p(-x)) if x < 0 else s
-        extra = int(mp.log10(top / abs(s))) + 20 if s != 0 else 2 * extra
+        extra = int(require_mpf(mp.log10(top / abs(s)))) + 20 if s != 0 else 2 * extra
         if mp.mp.dps + extra > 300:
             return _arb("hyp2f1", a, b, c, x)
 
@@ -3452,7 +3461,11 @@ def _pfq_at_one_exact(a, b):
                 s, top = _pfq_one_sum(a, b, excess)
                 if s != 0 and top / abs(s) < mp.mpf(10) ** (extra - 15):
                     return s
-                extra = int(mp.log10(top / abs(s))) + 20 if s != 0 else 2 * extra
+                extra = (
+                    int(require_mpf(mp.log10(top / abs(s)))) + 20
+                    if s != 0
+                    else 2 * extra
+                )
         raise NoConvergence
     kmin = math.floor(max(0, *(-v for v in (*a, *b)))) + 1
     negative = sum(v + k < 0 for k in range(kmin) for v in (*a, *b))
@@ -3966,9 +3979,9 @@ def _chndtr_series(x, v, nc):
     lam, y = mp.mpf(nc) / 2, mp.mpf(x) / 2
     j0 = int(lam)
     a0 = mp.mpf(v) / 2 + j0
-    w0 = mp.exp(j0 * mp.log(lam) - lam - mp.loggamma(j0 + 1))
-    p0 = _gammainc_pq(a0, y, False)
-    t0 = mp.exp(a0 * mp.log(y) - y - mp.loggamma(a0 + 1))
+    w0 = require_mpf(mp.exp(j0 * mp.log(lam) - lam - mp.loggamma(j0 + 1)))
+    p0 = require_mpf(_gammainc_pq(a0, y, False))
+    t0 = require_mpf(mp.exp(a0 * mp.log(y) - y - mp.loggamma(a0 + 1)))
     s, tol = w0 * p0, mp.eps / 2**10
     w, p, a, t, j = w0, p0, a0, t0, j0
     while j > 0:
@@ -4020,12 +4033,14 @@ def _ncfdtr_series(a, b, nc, x, k=0):
     j0 = int(lam)
     c0 = a / 2 + j0
     w0 = (
-        mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1))
+        require_mpf(mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1)))
         if lam
         else mp.mpf(1)
     )
-    i0 = _betainc(c0, d, y, z)
-    t0 = mp.exp(c0 * mp.log(y) + d * mp.log(z) - mp.log(c0) - mp.log(mp.beta(c0, d)))
+    i0 = require_mpf(_betainc(c0, d, y, z))
+    t0 = require_mpf(
+        mp.exp(c0 * mp.log(y) + d * mp.log(z) - mp.log(c0) - mp.log(mp.beta(c0, d)))
+    )
     s, tol = w0 * i0, mp.eps / 2**10
     w, i, c, t, j = w0, i0, c0, t0, j0
     while j > 0:
@@ -4565,7 +4580,9 @@ def _wright_bessel(a, b, x):
             s, size = _wright_series(a, b, x)
         if size <= 10**extra * abs(s):
             return s
-        extra = int(mp.log10(size / abs(s))) + 1 if s else extra + mp.mp.dps
+        extra = (
+            int(require_mpf(mp.log10(size / abs(s)))) + 1 if s else extra + mp.mp.dps
+        )
 
 
 def r_wright_bessel(a, b, x):
@@ -5061,7 +5078,9 @@ def _y_zero(i, kind, c, k):
         if kind and k == 1:
             z0 = mp.mpc(-0.5, 0.8) if kind == 1 else mp.mpc(0.6, 0.9)
         else:
-            z0 = mp.mpc(-(k - mp.mpf(2 * kind + 1) / 4) * mp.pi, mp.log(3) / 2)
+            z0 = mp.mpc(
+                -(k - mp.mpf(2 * kind + 1) / 4) * mp.pi, require_mpf(mp.log(3)) / 2
+            )
         z = mp.findroot(lambda z: mp.bessely(n + d, z, d), z0)
         if abs(z - z0) > 1:
             raise ArithmeticError(f"zero {z} is not near {z0}")
@@ -6802,7 +6821,9 @@ def chndtrinc_args(r: Random) -> tuple[float, float, float]:
     nc = 0, so that there is a finite root."""
     while True:
         x, v = 10 ** r.uniform(-3, 3), 10 ** r.uniform(-3, 3)
-        p = r.uniform(0, 1) * float(mp.gammainc(v / 2, 0, x / 2, regularized=True))
+        p = r.uniform(0, 1) * float(
+            require_mpf(mp.gammainc(v / 2, 0, x / 2, regularized=True))
+        )
         if p > 0:
             return x, v, p
 
@@ -7058,7 +7079,7 @@ def r_bivariate_t_cdf(h, k, r, nu):
 
     pts: list[mp.mpf | int] = [0, 1]
     if r and k / r < h:
-        pts.insert(1, (mp.atan2(root, -k / r) / end) ** (1 / power))
+        pts.insert(1, require_mpf((mp.atan2(root, -k / r) / end) ** (1 / power)))
     return power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))
 
 
@@ -7673,8 +7694,8 @@ def r_wallenius(x, m, n, draws, odds, kind):
         return t * white ** (k - 1) * mp.exp(-(w - k + 1) * t) * red_cdf
 
     # Ternary search brackets the maximum in log time.
-    a = float(mp.log(1 / (m * max(1, odds)))) - 2
-    b = float(mp.log((draws + 1) / min(1, odds))) + 2
+    a = float(require_mpf(mp.log(1 / (m * max(1, odds))))) - 2
+    b = float(require_mpf(mp.log((draws + 1) / min(1, odds)))) + 2
     for _ in range(48):
         l, r = (2 * a + b) / 3, (a + 2 * b) / 3
         if density(l) < density(r):

@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 import mpmath as mp
 import specs
+from mp_utils import require_mpf
 
 
 def characteristic(odd: int) -> Callable[[mp.mpf, mp.mpf], mp.mpf]:
@@ -36,7 +37,7 @@ def cv_residual(odd: int) -> Callable[[mp.mpf, mp.mpf], mp.mpf]:
         a = mp.diag(d)
         for k in range(len(d) - 1):
             a[k, k + 1] = a[k + 1, k] = e[k]
-        lam = sorted(mp.eigsy(a, eigvals_only=True))[i]
+        lam = sorted(map(require_mpf, mp.eigsy(a, eigvals_only=True)))[i]
         cv = characteristic(odd)(m, q)
         return abs(lam - cv) / max(abs(cv), 1)
 
@@ -59,7 +60,12 @@ def angular_residual(odd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
         w = max(abs(v), 1)
         y, scale = angular(odd, False)(m, q, x)
         yp = angular(odd, True)(m, q, x)[0]
-        return max(abs(dz(False) - yp) / mp.sqrt(w), abs(dz(True) + v * y) / w) / scale
+        return (
+            max(
+                abs(dz(False) - yp) / require_mpf(mp.sqrt(w)), abs(dz(True) + v * y) / w
+            )
+            / scale
+        )
 
     return residual
 
@@ -139,8 +145,8 @@ def radial1_residual(odd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
         )
 
         def coeff(n: int) -> tuple[mp.mpf, mp.mpf]:
-            j = mp.besselj(n, u)
-            return j, (mp.besselj(n - 1, u) - mp.besselj(n + 1, u)) / 2
+            j = require_mpf(mp.besselj(n, u))
+            return j, require_mpf((mp.besselj(n - 1, u) - mp.besselj(n + 1, u)) / 2)
 
         if weighted:
             pairs = [(c, coeff(n - 1), coeff(n + 1)) for n, c in coef]

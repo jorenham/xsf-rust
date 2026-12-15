@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any, Final, Literal, Protocol, overload, type_check_only
+from typing import Final, Literal, Protocol, overload, type_check_only
 
 from . import _ToReal, matrix, mpc, mpf
 from .ctx_mp_python import _constant, _Rounding
@@ -8,7 +8,7 @@ from .ctx_mp_python import _constant, _Rounding
 @type_check_only
 class _Sqrt(Protocol):
     @overload
-    def __call__(self, x: _ToReal) -> mpf | Any: ...
+    def __call__(self, x: _ToReal) -> mpf | mpc: ...
     @overload
     def __call__(self, x: mpc) -> mpc: ...
 
