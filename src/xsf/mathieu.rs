@@ -166,7 +166,7 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     }
     // mtu12 sets all outputs to NaN on failure.
     let estimate = mtu12(kf, kc, int_m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
-    // Unlike in xsf, retry by reflection if the direct sum loses half its bits to cancellation.
+    // Unlike in xsf, retry by reflection if the direct sum may lose half its bits to cancellation.
     if let Some(MathieuEstimate::Cancellation) = estimate
         && let Some((pair, _)) = mathieu_mod2_reflected(kf, int_m, q, -x, true)
     {
@@ -194,7 +194,8 @@ fn mathieu_mod(kf: i32, kc: i32, m: u32, q: f64, x: f64) -> (f64, f64) {
     if kc == 1 { (f1r, d1r) } else { (f2r, d2r) }
 }
 
-/// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 0`.
+/// The second kind `Y2` (`kf` as in `mathieu_mod`) and its derivative at `-x`, for `x > 1` before
+/// the turning point and `x > 0` past it.
 ///
 /// The first kind `Y1` is even (`kf = 1`) or odd (`kf = 2`) (DLMF 28.22.1-2), so
 /// `Y2(-x) = alpha Y1(x) - s Y2(x)`, with `s = 1` or `-1` from the Wronskian

@@ -494,7 +494,7 @@ fn test_mathieu_mod2_reflection() {
             // Only the reflection coefficient overflows.
             ((137, 46.78, -2.455), (-5.642_739_763_254_198e299, 6.303_642_907_052_5e301)),
             ((111, 9.522, -2.768), (-6.817_688_231_362_21e287, 6.793_638_335_935_847e289)),
-            // The direct sum loses half its bits to cancellation.
+            // The direct sum may lose half its bits to cancellation.
             ((46, 638.7, -0.9343), (3.193_907_345_911_529_5e11, -4.196_694_658_843_809_6e12)),
         ],
     );
