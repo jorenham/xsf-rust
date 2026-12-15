@@ -7,7 +7,7 @@
 #![allow(clippy::let_and_return)]
 
 use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
-use crate::utils::{SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{DENORM_MIN, SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
 
@@ -1134,9 +1134,12 @@ pub(crate) fn mtu12(
     jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
     jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
 
-    // Unlike in xsf, try continuation from the origin below the turning point. Keep the Taylor step
-    // small and require a gain of one bit since neither condition estimate is sharp.
-    let taylor = kc == 1 && a.sqrt() * x.abs() <= 1.0 / 64.0;
+    // Unlike in xsf, try continuation from the origin. Bound x², |a|x² and 2qx² by 2^-12 for the
+    // five Taylor terms in x² (DLMF 28.20.1), so their fifth powers are at most 2^-60.
+    let scale = a.abs().max(2.0 * q);
+    let step = 64.0 * x.abs() * scale.max(1.0).sqrt();
+    // Unlike in xsf, limit cancellation in a - 2q to half the bits, as Mc1''(0) = (a - 2q) Mc1(0).
+    let taylor = kc == 1 && step <= 1.0 && (kf != 1 || (a - 2.0 * q).abs() > SQRT_EPSILON * scale);
     let try_origin = kc == 1
         && q <= 3.0 * f64::from(m)
         && a >= 1.0
@@ -1144,17 +1147,28 @@ pub(crate) fn mtu12(
         && (taylor || 2.0 * q * (2.0 * x).cosh() < a);
     // Unlike in xsf, estimate first-kind errors for continuation and reflection. Use the same
     // turning-point test as mathieu_mod even if the cosh test rounds the other way.
-    let estimate = try_origin || kc == 1 && x > 1.0 && !past_turning_point(q, a, x);
+    let continue_first = try_origin || taylor && x != 0.0;
+    let estimate = continue_first || kc == 1 && x > 1.0 && !past_turning_point(q, a, x);
     let prefer_origin = |out: [&mut f64; 2], mut conds: [f64; 2]| {
         // The origin condition numbers are at least 1.
         if conds.iter().all(|&c| c <= 2.0) {
             return None;
         }
-        if try_origin && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
-            // Unlike in xsf, allow a subnormal continuation to replace a normal sum. The anchor
-            // error cannot resolve rounding midpoints between subnormals.
+        if continue_first && let Some(origin) = first_kind_near_origin(kd, m, q, a, x, fg, taylor) {
+            // Unlike in xsf, also recover the cancelling odd component. Blend back to the product
+            // sum at the cutoff using the first omitted power in Mc1'(x)/x.
+            if !try_origin {
+                let i = usize::from(kf == 1);
+                let (new, _) = origin[i];
+                *out[i] = new + step.powi(10) * (*out[i] - new);
+                return None;
+            }
+            // Unlike in xsf, allow a subnormal continuation to replace a normal sum or a zero more
+            // than one subnormal step away. The anchor cannot resolve rounding midpoints.
             for ((out, sum_cond), (new, cond)) in out.into_iter().zip(&mut conds).zip(origin) {
-                let resolved = new.is_normal() || x == 0.0 || new.is_finite() && out.is_normal();
+                let missed = taylor && *out == 0.0 && new.abs() > DENORM_MIN;
+                let resolved =
+                    new.is_normal() || x == 0.0 || new.is_finite() && (out.is_normal() || missed);
                 if resolved && 2.0 * cond < *sum_cond {
                     (*out, *sum_cond) = (new, cond);
                 }
