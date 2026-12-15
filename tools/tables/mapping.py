@@ -4068,7 +4068,7 @@ def _hypu(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> Value:
         return require_mpf(x ** (1 - b)) * _mpf(_hypu_poly(-int(aa), 2 - fb, fx))
     if x == 0:
         return mp.gamma(1 - b) * mp.rgamma(_mpf(aa))
-    u = require_mpf(specs.r_hypu(a, b, x))
+    u = specs.r_hypu(a, b, x)
     if b != 1 or x >= 1:
         return u
     scale = _hypu_terms(a, x)

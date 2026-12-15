@@ -47,7 +47,6 @@ import numpy as np
 from binary32 import F32_MAX, F32_TINY, as_f32
 from mp_utils import DPS, require_mpf
 from mpmath.ctx_mp import PrecisionManager
-from mpmath.ctx_mp_python import _mpf
 from mpmath.libmp import NoConvergence, dps_to_prec
 
 DBL_MAX: Final = 1.7976931348623157e308
@@ -769,7 +768,7 @@ def _ncdf_inv(p: mp.mpf) -> mp.mpf:
         )
         for _ in range(200):
             c = mp.ncdf(x)
-            dx = (mp.log(c) - mp.log(p)) * c / mp.npdf(x)
+            dx = require_mpf(mp.log(c) - mp.log(p)) * c / mp.npdf(x)
             x -= dx
             if abs(dx) <= abs(x) * mp.mpf(10) ** (-mp.mp.dps + 5):
                 break
@@ -779,17 +778,19 @@ def _ncdf_inv(p: mp.mpf) -> mp.mpf:
 def r_erfinv(y: mp.mpf) -> mp.mpf:
     # erfinv(y) = ndtri((1 + y) / 2) / sqrt(2); 1 + y is exact at this precision
     with mp.workdps(400):
+        s2 = require_mpf(mp.sqrt(2))
         if y < 0:
-            return -_ncdf_inv((1 - y) / 2) / require_mpf(mp.sqrt(2))
-        return _ncdf_inv((1 + y) / 2) / require_mpf(mp.sqrt(2))
+            return -_ncdf_inv((1 - y) / 2) / s2
+        return _ncdf_inv((1 + y) / 2) / s2
 
 
 def r_erfcinv(y: mp.mpf) -> mp.mpf:
     # erfcinv(y) = -ndtri(y / 2) / sqrt(2)
     with mp.workdps(400):
+        s2 = require_mpf(mp.sqrt(2))
         if y > 1:
-            return _ncdf_inv(1 - y / 2) / require_mpf(mp.sqrt(2))
-        return -_ncdf_inv(y / 2) / require_mpf(mp.sqrt(2))
+            return _ncdf_inv(1 - y / 2) / s2
+        return -_ncdf_inv(y / 2) / s2
 
 
 def r_ndtr(x: mp.mpf) -> mp.mpf:
@@ -803,9 +804,7 @@ def r_ndtri(p: mp.mpf) -> mp.mpf:
 
 def r_log_ndtr(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        if x > 0:
-            return require_mpf(mp.log1p(-mp.ncdf(-x)))
-        return require_mpf(mp.log(mp.ncdf(x)))
+        return require_mpf(mp.log1p(-mp.ncdf(-x)) if x > 0 else mp.log(mp.ncdf(x)))
 
 
 def r_expm1(x: mp.mpf) -> mp.mpf:
@@ -850,7 +849,7 @@ def r_cosine_invcdf(p: mp.mpf) -> mp.mpf:
         y = 2 * mp.pi * p
         eps = mp.mpf(10) ** (-mp.mp.dps + 5)
 
-        def g(t: _mpf) -> mp.mpf:
+        def g(t: mp.mpf) -> mp.mpf:
             if t > 0.5:
                 return t - mp.sin(t)
             # series, to avoid the cancellation for small t
@@ -861,7 +860,7 @@ def r_cosine_invcdf(p: mp.mpf) -> mp.mpf:
                 k += 1
             return s
 
-        t = min(require_mpf(mp.cbrt(6 * y)), mp.pi)
+        t = min(require_mpf(mp.cbrt(6 * y)), +mp.pi)
         for _ in range(1000):
             dt = (g(t) - y) / (2 * mp.sin(t / 2) ** 2)
             t -= dt
@@ -922,11 +921,11 @@ def r_kv(v: mp.mpf | int, x: mp.mpf) -> mp.mpf:
 
 
 def r_i0(x: mp.mpf) -> mp.mpf:
-    return require_mpf(mp.besseli(0, x))
+    return mp.besseli(0, x)
 
 
 def r_i1(x: mp.mpf) -> mp.mpf:
-    return require_mpf(mp.besseli(1, x))
+    return mp.besseli(1, x)
 
 
 def r_k0(x: mp.mpf) -> mp.mpf:
@@ -1046,7 +1045,7 @@ def r_hurwitz_zeta(x: mp.mpf, q: mp.mpf) -> mp.mpf:
 
 def r_riemann_zeta(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return require_mpf(mp.zeta(x))
+        return mp.zeta(x)
 
 
 def r_dirichlet_eta(s: mp.mpf) -> mp.mpf:
@@ -1060,7 +1059,7 @@ def r_dirichlet_beta(s: mp.mpf) -> mp.mpf:
 def r_zetac(x: mp.mpf) -> mp.mpf:
     # zeta(x) - 1 ~ 2^-x for large x: add enough digits to resolve it
     with wdps(xd(x) + (int(x * 0.302) if x > 0 else 0)):
-        return require_mpf(mp.zeta(x)) - 1
+        return mp.zeta(x) - 1
 
 
 def r_expi(x: mp.mpf) -> mp.mpf:
@@ -1333,7 +1332,8 @@ def r_ellip_harm(
     # a grid of t = h sin(phi) or t^2 = h2 cos^2(theta) + k2 sin^2(theta), denser at the ends
     xs = [mp.pi / 2 * i / 128 for i in range(129)]
     if s * s < h2:
-        ts = [(require_mpf(mp.sqrt(h2)) * mp.sin(x), -h2 * mp.cos(x) ** 2) for x in xs]
+        h = require_mpf(mp.sqrt(h2))
+        ts = [(h * mp.sin(x), -h2 * mp.cos(x) ** 2) for x in xs]
         pts = [(t, a, t * t - k2) for t, a in ts]
     else:
         d = k2 - h2
@@ -1528,9 +1528,11 @@ def r_spence(x: mp.mpf) -> mp.mpf:
         return mp.pi**2 / 6
     # spence(x) = Li2(1 - x); for x > 1 use Li2(1 - x) = -Li2(1 - 1/x) - ln(x)^2 / 2
     with mp.workdps(mp.mp.dps + 10 + max(0, int(require_mpf(mp.log10(x))))):
-        if x <= 1:
-            return require_mpf(mp.polylog(2, 1 - x))
-        return -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
+        return require_mpf(
+            mp.polylog(2, 1 - x)
+            if x <= 1
+            else -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
+        )
 
 
 def _solve(
@@ -2888,12 +2890,12 @@ def _mathieu_bessel(
     """f_k(x) for k = 0, ..., n and their derivatives, for f = J or Y, by recurrence in the
     stable direction: backward for J, forward for Y."""
     if f is mp.besselj:
-        b = [require_mpf(f(n + 1, x)), require_mpf(f(n, x))]
+        b = [f(n + 1, x), f(n, x)]
         for k in range(n, 0, -1):
             b.append(2 * k / x * b[-1] - b[-2])
         b.reverse()
     else:
-        b = [require_mpf(f(0, x)), require_mpf(f(1, x))]
+        b = [require_mpf(f(k, x)) for k in (0, 1)]
         for k in range(1, n + 1):
             b.append(2 * k / x * b[-1] - b[-2])
     return b, [-b[1]] + [(b[k - 1] - b[k + 1]) / 2 for k in range(1, n + 1)]
@@ -3199,10 +3201,8 @@ def _sw_sph(kf: int, L: int, z: mp.mpf) -> list[mp.mpf]:
     f = [mp.mpf(0)] * (L + 2)
     if kf == 1:
         s = require_mpf(mp.sqrt(mp.pi / (2 * z)))
-        f[L + 1], f[L] = (
-            s * require_mpf(mp.besselj(L + 1.5, z)),
-            s * require_mpf(mp.besselj(L + 0.5, z)),
-        )
+        for l in (L + 1, L):
+            f[l] = s * require_mpf(mp.besselj(l + 0.5, z))
         for l in range(L, 0, -1):
             f[l - 1] = (2 * l + 1) / z * f[l] - f[l + 1]
     else:
@@ -3339,7 +3339,7 @@ def r_gen_harmonic(n: SupportsInt, a: mp.mpf) -> mp.mpf:
     with wdps(20):
         if n <= 10000:
             return require_mpf(mp.fsum(mp.mpf(k) ** -a for k in range(1, n + 1)))
-        return require_mpf(mp.zeta(a)) - r_hurwitz_zeta(a, mp.mpf(n + 1))
+        return mp.zeta(a) - r_hurwitz_zeta(a, mp.mpf(n + 1))
 
 
 def r_normalized_gen_harmonic(
@@ -4395,7 +4395,7 @@ def _ncfdtr_series(a: mp.mpf, b: mp.mpf, nc: mp.mpf, x: mp.mpf, k: int = 0) -> m
     j0 = int(lam)
     c0 = a / 2 + j0
     w0 = (
-        mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1))
+        require_mpf(mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1)))
         if lam
         else mp.mpf(1)
     )
@@ -4628,7 +4628,7 @@ def r_von_mises_cdf(k: mp.mpf, x: mp.mpf) -> mp.mpf:
         return (
             mp.quad(f, pts)
             * mp.exp(k * (c - 1))
-            / (2 * mp.pi * require_mpf(mp.besseli(0, k)) * mp.exp(-k))
+            / (2 * mp.pi * mp.besseli(0, k) * mp.exp(-k))
         )
 
 
@@ -5556,7 +5556,7 @@ def _jnjnp_zeros() -> list[tuple[mp.mpf, int, int, int]]:
                     m = 0
 
                     def f(x: mp.mpf, n: int = n, p: int = p) -> mp.mpf:
-                        return require_mpf(mp.besselj(n, x, p))
+                        return mp.besselj(n, x, p)
 
                     a, fa = mp.mpf(1) / 4, f(mp.mpf(1) / 4)
                     while a < big_x:
@@ -5702,12 +5702,11 @@ def _gauss_rule(
         dp = require_mpf((n + a + b + 1) / 2 * mp.jacobi(n - 1, a + 1, b + 1, x))
         w = c / ((1 - x) * (1 + x) * dp**2)
     elif base == "l":
-        w = require_mpf(
-            mp.gamma(n + a + 1)
-            / (mp.factorial(n) * x * mp.laguerre(n - 1, a + 1, x) ** 2)
+        w = mp.gamma(n + a + 1) / (
+            mp.factorial(n) * x * mp.laguerre(n - 1, a + 1, x) ** 2
         )
     else:
-        w = require_mpf(
+        w = (
             2 ** (n - 1)
             * mp.factorial(n)
             * mp.sqrt(mp.pi)
