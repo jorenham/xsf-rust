@@ -341,7 +341,9 @@ def aggregate(rows: list[Row], index: int) -> float | None:
 
 
 def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
-    """The summary cells of a function by column."""
+    """The summary cells of a function by column, over its f64 rows."""
+    errors = [r for r in errors if not r.label.endswith(" (f32)")]
+    times = [r for r in times if not r.label.endswith("#f32")]
     # Bold compares the sides on the domains both cover.
     shared = [r for r in errors if None not in r.values[:2]]
     paired = [aggregate(shared, side) for side in range(2)]
