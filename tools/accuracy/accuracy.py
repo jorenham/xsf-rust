@@ -61,6 +61,7 @@ import mpmath as mp
 import scipy_funcs
 import specs
 from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
+from mp_utils import require_mpf
 
 XSF_COMMIT: Final = "92888e60c07b78ee6c6709b1d50a4f6079abf43d"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
@@ -269,9 +270,7 @@ def ref_task(task: tuple[str, Args]) -> Ref | str:
                 v = mp.mpc(v)
                 return [[mp.nstr(v.real, 30), mp.nstr(v.imag, 30)], sc]
             if isinstance(v, mp.mpc):
-                if abs(v.imag) > abs(v.real) * mp.mpf(10) ** -40:
-                    return f"complex result {v}"
-                v = v.real
+                v = require_mpf(v)
             # Keep enough decimal digits to represent even the smallest f32 rounding midpoint.
             return [mp.nstr(v, 120 if spec.f32 else 30), sc]
     except Timeout:
