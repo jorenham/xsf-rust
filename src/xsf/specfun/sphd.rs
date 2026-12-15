@@ -1445,14 +1445,13 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
     let mut at = 2.0 * x.max(1.0);
-    // Before the radial turning point, z^2 + m^2/p < cv. Oblate eigenvalues are at most n(n+1);
-    // this also keeps the Bessel argument in range for an arbitrary supplied cv.
-    let cv_bound = cv.min(f64::from(n * (n + 1)));
     let (mut f, mut d, mut y, mut dy, mut id) = (0.0, 0.0, 0.0, 0.0, 10);
     let p0 = loop {
         let p = 1.0 + at * at;
         let z = c * at;
-        if !(c > 0.0 && p.is_finite() && z * z < cv_bound - f64::from(m * m) / p) {
+        // Unlike in xsf, continue from oscillatory seeds too. Bound the phase error from rounding
+        // the Bessel argument z by the continuation tolerance (DLMF 30.11.6).
+        if !(c > 0.0 && p.is_finite() && z * f64::EPSILON <= R2_CONTINUE_TOL) {
             return None;
         }
         if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id) == Status::Ok
@@ -1468,13 +1467,17 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
     let (mut g, mut dg) = (1.0, dy / y - s * at / p0);
     while at > x {
         let p = 1.0 + at * at;
-        // At an eighth of the radius to +/-i the geometric tail loses three bits per term.
-        // Allow a full mantissa of terms for the algebraic factors and the derivative.
-        let end = x.max(at - p.sqrt() / 8.0);
+        // Unlike in xsf, limit the step to one radian at the local wavenumber sqrt(wave/p) to avoid
+        // Taylor cancellation (DLMF 30.14.7). Keep the bound wave <= c^2 p even for a supplied cv
+        // since cv >= m^2 - c^2 (DLMF 30.3.3-4). At an eighth of the radius to +/-i the geometric
+        // tail loses three bits per term.
+        let z2 = (c * at).powi(2);
+        let wave = (z2 + s * s / p - cv).min(z2 + c * c);
+        let end = x.max(at - p.sqrt() / wave.max(8.0 * 8.0).sqrt());
         let h = end - at;
         let h1 = 2.0 * at * h / p;
         let h2 = h * h / p;
-        let q = (c * at).powi(2) + s * (s + 1.0) - cv;
+        let q = z2 + s * (s + 1.0) - cv;
         // Four consecutive Taylor terms, including their powers of h.
         let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
         (g, dg) = (u + v, v);
