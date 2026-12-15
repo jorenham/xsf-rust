@@ -1512,7 +1512,29 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     }
 }
 
-// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
+/// `1 / (a B(a, 1/2))` for the heavy tail.
+fn nct_beta_norm(a: Dd) -> Option<Dd> {
+    ln_abs_gamma_ratio_dd([a + 0.5], [Dd::new(0.5), a + 1.0]).map(Dd::exp)
+}
+
+/// `I_x(a, 1/2)` and its increment to `I_x(a, 3/2)` for `x <= 1/4`.
+fn nct_heavy_beta(df: f64, x: Dd, xa_sqrt_y: Dd) -> Option<(Dd, Dd)> {
+    // DLMF 8.17.8 and 8.17.21. Each term ratio is below x, so 53 steps suffice for double-double.
+    let a = Dd::new(df / 2.0);
+    let scale = xa_sqrt_y * nct_beta_norm(a)?;
+    let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
+    for j in 1..=f64::MANTISSA_DIGITS {
+        let b = a + f64::from(j);
+        term = (term * x * (b - 0.5)).div_corrected(b);
+        sum = sum + term;
+        if term.hi <= EPSILON_SQ {
+            break;
+        }
+    }
+    Some((scale * sum, scale * df))
+}
+
+/// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
 fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
@@ -1521,8 +1543,13 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
     let t2 = Dd::new(t) * t;
     let den = Dd::new(df) + t2;
-    let (x, y) = (Dd::new(df) / den, t2 / den);
-    let lower = t > 0.0 && t <= nc;
+    let x = Dd::new(df) / den;
+    // Unlike in SciPy, use forward recurrences and double-double accumulation for Boost's mixtures.
+    // For small df the lower series converges slowly. Keep x and y complementary even if the
+    // division residuals underflow, since subtracting the upper tail can lose digits.
+    let heavy = t > 0.0 && a <= 1.0 && x.hi <= 0.25;
+    let y = if heavy { 1.0 - x } else { t2 / den };
+    let lower = !heavy && t > 0.0 && t <= nc;
     let final_weight_ratio = lambda.hi / MAX_TERMS as f64;
     // Require normal beta arguments and a final Poisson ratio of at most 1/4.
     // The lower series cannot pass the ratio bound if even its bound at the cap is too large.
@@ -1546,14 +1573,22 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     let even_weight = (-lambda).exp();
     let mut weights = (even_weight, even_weight * FRAC_2_PI_DD.sqrt() * nc.abs());
     // Beta differences at j = 0, with b = 1/2 and b = 1.
-    let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
     let ay = half_t2 * x;
-    let mut diffs = (xa * (y.sqrt() * norm), xa * ay);
+    let (even_diff, seed) = if heavy {
+        let (seed, diff) = nct_heavy_beta(df, x, xa * y.sqrt())?;
+        (diff, Some(seed))
+    } else {
+        let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
+        (xa * (y.sqrt() * norm), None)
+    };
+    let mut diffs = (even_diff, xa * ay);
     // Accumulate weights in the lower tail and beta differences in the upper tail.
     let (mut sums, mut factors, mut sum) = if lower {
         (weights, diffs, Dd::new(2.0 * crate::ndtr(-nc)))
     } else {
-        let central_beta = if ay.hi >= 1.0 {
+        let central_beta = if let Some(seed) = seed {
+            seed
+        } else if ay.hi >= 1.0 {
             // incbd avoids cancellation near x = 1 and includes a factor y.
             let (fraction, cut_off) = incbd(a, 0.5, x.hi, y.hi);
             if cut_off {
@@ -1574,7 +1609,8 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         let hi = x.recip();
         dd(hi, (-x).mul_add(hi, 1.0) * hi)
     };
-
+    // Allow the heavy-tail subtraction to lose at most half the bits.
+    let tol = (f64::EPSILON / 16.0) * if heavy { SQRT_EPSILON } else { 1.0 };
     for i in 1..=MAX_TERMS {
         let j = i as f64;
         let inv_j_half = reciprocal(j + 0.5);
@@ -1584,7 +1620,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         let odd_diff_ratio = (ay + y * j) * reciprocal(j + 1.0);
         // At ratio 3/4, the remainder is at most 3 times this term.
         // A term budget of ε/16 keeps the remainder below ε/4 of the sum.
-        if term.hi <= f64::EPSILON * sum.hi / 16.0 && sum.hi.is_normal() {
+        if term.hi <= tol * sum.hi && sum.hi.is_normal() {
             // Beta differences have ratios monotone toward y. The upper beta CDF
             // can grow by at most max(1 + difference / CDF, beta_growth).
             let beta_growth = even_diff_ratio.hi.max(odd_diff_ratio.hi).max(y.hi);
@@ -1600,8 +1636,8 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
                 return if t < 0.0 || lower {
                     Some(p.hi.min(1.0))
                 } else {
-                    // Only subtract a small upper tail.
-                    (p.hi <= 0.5).then(|| (1.0 - p).hi)
+                    let limit = if heavy { 1.0 - SQRT_EPSILON } else { 0.5 };
+                    (p.hi <= limit).then(|| (1.0 - p).hi)
                 };
             }
         }
@@ -1640,8 +1676,7 @@ fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
     };
     let nc_squared = Dd::new(nc) * nc;
     let half_df = Dd::new(0.5 * df);
-    let mut even_weight =
-        ln_abs_gamma_ratio_dd([half_df + 0.5], [Dd::new(0.5), half_df + 1.0])?.exp();
+    let mut even_weight = nct_beta_norm(half_df)?;
     let mut odd_weight = FRAC_2_PI_DD.sqrt() * nc.abs();
     let (mut leading_moment, mut higher_moment) = (Dd::ZERO, 0.0);
     for pair in 0..MAX_MOMENT_PAIRS {
