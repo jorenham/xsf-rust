@@ -649,6 +649,15 @@ const ATAN_LCM: f64 = 5_019_589_575.0;
 const EPS: f64 = 4.930_380_657_631_32e-32; // 2^-104
 
 impl DoubleDouble {
+    /// Mixed-precision exponential for `|self| <= ln(2)/2`. The first f64 term is below `2^-18` and
+    /// the first omitted term below `2^-79` (DLMF 4.2.19).
+    pub(crate) fn exp_reduced(self) -> Self {
+        let tail = (6..18).rev().fold(0.0, |s, k| s * self.hi + INV_FACT[k].hi);
+        (0..6)
+            .rev()
+            .fold(Self::new(tail), |s, k| s * self + INV_FACT[k])
+    }
+
     /// Exponential.  Computes exp(x) in double-double precision.
     pub(crate) fn exp(self) -> Self {
         /* Strategy:  We first reduce the size of x by noting that
