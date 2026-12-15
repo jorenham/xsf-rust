@@ -46,6 +46,43 @@ xsref::tests! {
     };
 }
 
+#[test]
+fn test_aswfa_series() {
+    // mpmath at 80 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let pro = xsf::prolate_aswfa_nocv(6, 8, 41.44, -0.9474);
+    let expected = (5.328_892_231_970_824e-6, 0.000_659_534_389_599_511);
+    xsref::assert_close(pro, expected, 1e-13, -0.9474);
+
+    let obl = xsf::oblate_aswfa(0, 6, 29.77, -496.220_703_948_457, -0.6655);
+    let expected = (-179_892.893_145_001_52, 2_927_275.397_256_882_4);
+    xsref::assert_close(obl, expected, 1e-13, -0.6655);
+
+    let actual = xsf::prolate_aswfa_nocv(6, 8, 18.0, -0.985);
+    let cv = xsf::prolate_segv(6, 8, 18.0);
+    assert_eq!(actual, xsf::prolate_aswfa(6, 8, 18.0, cv, -0.985));
+    xsref::assert_close(actual, (0.071_744_402_586_714_7, 15.396_048_653_521_955), 2e-14, -0.985);
+
+    for ((m, n, c, x), expected) in [
+        ((1, 19, 36.0, -0.02), (-3.598_603_657_323_393_3, 7.487_847_872_199_151_5)),
+        ((0, 2, 40.0, 0.0), (-0.5, 0.0)),
+        ((0, 19, 40.0, 0.0), (0.0, -3.523_941_040_039_062_5)),
+    ] {
+        let actual = xsf::oblate_aswfa_nocv(m, n, c, x);
+        let cv = xsf::oblate_segv(m, n, c);
+        assert_eq!(actual, xsf::oblate_aswfa(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-13, (m, n, c, x));
+    }
+}
+
+#[test]
+fn test_aswfa_nonfinite() {
+    xsref::assert_nan(|m| xsf::prolate_aswfa(m, m, 1.0, f64::NAN, 0.1), &[0, 199, 200, 600]);
+    xsref::assert_nan(
+        |(cv, x)| xsf::oblate_aswfa(0, 0, 40.0, cv, x),
+        &[(f64::NEG_INFINITY, 0.1), (-1_521.006_412_129_28, f64::NAN)],
+    );
+}
+
 fn prolate_radial1_nocv((m, n, c, x): (u64, u64, f64, f64)) -> (f64, f64) {
     xsf::prolate_radial1_nocv(m, n, c, x)
 }

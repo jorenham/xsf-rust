@@ -44,9 +44,8 @@ pub(crate) fn aswfa(
     //          SCKB for computing expansion coefficients ck
     // ===========================================================
 
-    let ck = try_zeroed(200);
-    let df = try_zeroed(200);
-    let (Some(mut ck), Some(mut df)) = (ck, df) else {
+    const N: i32 = 200;
+    let Some(mut df) = try_zeroed(N as usize) else {
         return Status::NoMemory;
     };
     let eps = 1e-14;
@@ -58,8 +57,32 @@ pub(crate) fn aswfa(
     if sdmn(m, n, c, cv, kd, &mut df, false) == Status::NoMemory {
         return Status::NoMemory;
     }
-    sckb(m, n, c, &df, &mut ck);
     let x1 = 1.0 - x * x;
+    // Unlike in xsf, expand directly up to cv = kd c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn
+    // ignores cv.
+    let can_expand = m < N && c >= 1e-10;
+    if can_expand && kd == -1 && cv < 0.0 {
+        let t = (-cv).sqrt() / c;
+        if x <= t
+            && let Some((f, d)) = aswfa_series(m, n, c, cv, kd, x0, nm, eps)
+        {
+            // Keep the parity zero positive at the origin.
+            *s1f = f + 0.0;
+            *s1d = d + 0.0;
+            return Status::Ok;
+        }
+    }
+    if can_expand
+        && kd == 1
+        && cv < (c * x).powi(2)
+        && let Some(pair) = aswfa_series(m, n, c, cv, kd, x0, nm, eps)
+    {
+        (*s1f, *s1d) = pair;
+        return Status::Ok;
+    }
+    // Unlike in xsf, keep ck on the stack.
+    let mut ck = [0.0; N as usize];
+    sckb(m, n, c, &df, &mut ck);
     let a0 = if (m == 0) && (x1 == 0.0) {
         1.0
     } else {
@@ -108,6 +131,57 @@ pub(crate) fn aswfa(
     }
     // x = x0;  (dead store in C++)
     Status::Ok
+}
+
+/// Power series from the regular endpoint (prolate) or the origin (oblate).
+fn aswfa_series(
+    m: i32,
+    n: i32,
+    c: f64,
+    cv: f64,
+    kd: i32,
+    x: f64,
+    nm: i32,
+    eps: f64,
+) -> Option<(f64, f64)> {
+    let ip = (n - m) % 2;
+    let x1 = (1.0 - x) * (1.0 + x);
+    let prolate = kd == 1;
+    let z = if prolate { x1 } else { x * x };
+    // Equate powers in S = (1-x^2)^(m/2) x^ip sum a_k z^k (DLMF 30.2.1). With a_0 = 1, only the
+    // prolate series needs a sum at x = 0 (z = 1). Reject it if normalization loses digits.
+    let c2 = c * c;
+    let lambda = if prolate { cv - c2 } else { cv };
+    let (mut prev, mut a) = (0.0, 1.0);
+    let (mut sum, mut deriv, mut power) = (1.0, 0.0, 1.0);
+    let (mut norm, mut abs_norm) = (1.0, 1.0);
+    for k in 1..=nm {
+        let j = 2 * k + ip;
+        let l = f64::from(m + j - 2);
+        let den = if prolate {
+            4 * k * (k + m)
+        } else {
+            j * (j - 1)
+        };
+        (prev, a) = (a, ((l * (l + 1.0) - lambda) * a - c2 * prev) / f64::from(den));
+        deriv += f64::from(k) * a * power;
+        power *= z;
+        sum += a * power;
+        if prolate {
+            norm += a;
+            abs_norm += a.abs();
+        }
+    }
+    // The value or slope at zero is that of the phase-free Ferrers function (DLMF 14.5.1-2).
+    let origin = (1..n + m + ip).step_by(2).map(f64::from).product::<f64>()
+        / (2..=n - m).step_by(2).map(f64::from).product::<f64>();
+    let scale = neg_one_pow((n - m) / 2) * origin / norm * x1.powf(0.5 * f64::from(m));
+    let v = x.powi(ip);
+    let f = scale * v * sum;
+    let d = scale
+        * (f64::from(ip) * sum - x * v * (f64::from(m) / x1 * sum + 2.0 * f64::from(kd) * deriv));
+    (abs_norm * f64::EPSILON <= eps * norm.abs() && f.is_finite() && d.is_finite())
+        .then_some((f, d))
 }
 
 fn cbk(m: i32, n: i32, c: f64, cv: f64, qt: f64, ck: &[f64], bk: &mut [f64]) -> Status {
