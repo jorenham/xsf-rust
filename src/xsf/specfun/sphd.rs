@@ -597,13 +597,35 @@ fn rmn_norm(m: i32, ip: i32, nm: i32, nm1: i32, df: &[f64], mut r: f64) -> (f64,
     (suc, sw, suc.abs() < f64::from(nm) * f64::EPSILON.sqrt() * abs_sum)
 }
 
+/// Sensitivity to cv of the backward recurrence at the estimated sdmn match for even modes.
+fn rmn_cv_sensitivity(m: f64, df: &[f64]) -> f64 {
+    // Eliminating row i gives p[i-1] = d[i-1] - cv - a[i-1]*g[i]/p[i] (DLMF 30.8.3-4).
+    // Differentiate using df[i]/df[i-1] = -g[i]/p[i] and stop where the coefficients stop growing
+    // backward.
+    let mut sensitivity = 1.0;
+    for (i, pair) in df.windows(2).enumerate().rev() {
+        if pair[1] == 0.0 {
+            continue;
+        }
+        if pair[0].abs() <= pair[1].abs() {
+            break;
+        }
+        let k = 2.0 * (i + 1) as f64;
+        let l = m + k;
+        let a_over_g =
+            (l + m) * (l + m - 1.0) * (2.0 * l - 3.0) / (k * (k - 1.0) * (2.0 * l + 1.0));
+        sensitivity = 1.0 + a_over_g * (pair[1] / pair[0]).powi(2) * sensitivity;
+    }
+    sensitivity
+}
+
 fn rmn1(
     m: i32,
     n: i32,
     c: f64,
     x: f64,
     kd: i32,
-    prolate_first_kind_only: bool,
+    first_kind_only: bool,
     df: &[f64],
     r1f: &mut f64,
     r1d: &mut f64,
@@ -651,6 +673,7 @@ fn rmn1(
     // rswfp/rswfo) and the sum hasn't converged yet; from rswfp/rswfo, sdmn already indexes out of
     // bounds (df[nm] with an nm that is >= this nm) in that case.
     let (suc, _, cancels) = rmn_norm(m, ip, nm, nm1, df, r);
+    let prolate_first_kind_only = first_kind_only && kd == 1;
 
     // Unlike in xsf, switch to the equator when the normalization in DLMF 30.11.4 cancels.
     if prolate_first_kind_only && c > 0.0 && x > 1.0 && cancels {
@@ -718,11 +741,12 @@ fn rmn1(
         sphj(cx, nm2, &mut last, &mut sj, &mut dj);
     }
     // The termwise derivative needs j_(m+1) and j_(m+2) even when n == m.
-    let termwise = kd == -1 && ip == 0 && m > 0 && cx > 0.0 && 1.0 + x * x == 1.0;
-    if termwise || (last < n && cx > 0.0) {
+    let even_oblate = kd == -1 && ip == 0 && m > 0 && cx > 0.0;
+    let tiny = even_oblate && 1.0 + x * x == 1.0;
+    if tiny || (last < n && cx > 0.0) {
         for l in last + 1..=nm2 {
             sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
-            if !termwise {
+            if !tiny {
                 dj[l as usize] = crate::sph_bessel_j_prime(i64::from(l), cx);
             }
             if sj[l as usize] == 0.0 {
@@ -763,12 +787,24 @@ fn rmn1(
     }
 
     *r1f *= a0;
-    // Unlike in xsf, cancel the prefactor's -m/x termwise (DLMF 10.51.2) when 1 + x^2 rounds to 1.
-    let b0 = if termwise {
+    // R1'/R1 = (cv - m^2)x + O(x^3) for even oblate modes (DLMF 30.14.7). Bound |cv - m^2| and |cv|
+    // (DLMF 30.3.3-4) and require roundoff in m/x to exceed both the series tolerance and the
+    // amplified segv tolerance.
+    let slope_bound = f64::from(n * (n + 1) - m * m).max(c * c);
+    let cv_bound = f64::from(n * (n + 1)).max(c * c);
+    let roundoff = f64::from(m) * f64::EPSILON;
+    let termwise = even_oblate
+        && first_kind_only
+        && last >= n + 3
+        && x * x * slope_bound * f64::from(nm) * eps < roundoff
+        && x * x * cv_bound * rmn_cv_sensitivity(f64::from(m), &df[..nm as usize]) * eps < roundoff;
+    // Unlike in xsf, cancel -m/x termwise and retain m*x/(1 + x^2) (DLMF 30.11.3, 10.51.2). Outside
+    // the tiny-x limit, require j_(n+3) for the derivative of j_(n+2).
+    let b0 = if tiny || termwise {
         for (l, pair) in (m..=last).zip(sj.windows(2).skip(m as usize)) {
             dj[l as usize] = f64::from(l - m) * pair[0] / cx - pair[1];
         }
-        f64::from(m) * x * *r1f
+        f64::from(m) * x * *r1f / (1.0 + x * x)
     } else {
         f64::from(kd * m) / x.powf(3.0) / (1.0 - f64::from(kd) / (x * x)) * (*r1f)
     };
@@ -1657,7 +1693,8 @@ pub(crate) fn rswfo(
     let r1 = if kf == 2 {
         Status::Ok
     } else {
-        rmn1(m, n, c, x, kd, false, &df, r1f, r1d)
+        // Unlike in xsf, use the wider derivative switch only outside the R2 Wronskian check.
+        rmn1(m, n, c, x, kd, kf == 1, &df, r1f, r1d)
     };
     if r1 == Status::NoMemory {
         return Status::NoMemory;
@@ -2149,6 +2186,22 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oblate_derivative_sensitive_to_cv() {
+        // The coefficient error dominates here. Check the switch without relying on the rounding of
+        // the two terms in the subtraction.
+        let c = 11.002_875_715_494_156;
+        let x = 0.004_807_324_151_057_278;
+        let mut df = [0.0; 200];
+        sdmn(11, 15, c, crate::oblate_segv(11, 15, c), -1, &mut df, true);
+        let derivative = |first_kind_only| {
+            let mut d = 0.0;
+            rmn1(11, 15, c, x, -1, first_kind_only, &df, &mut 0.0, &mut d);
+            d
+        };
+        assert_eq!(derivative(true), derivative(false));
+    }
 
     #[test]
     fn cancelling_equatorial_norm() {
