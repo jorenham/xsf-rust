@@ -889,6 +889,8 @@ fn test_nctdtr_accuracy() {
     // Arb references for both mixed-sign tails and the quadrature cutoff.
     xsref::assert_cases(nctdtr, 4e-15, &[((380.0, 9.4, -18.0), 2.750_134_200_089_513e-122)]);
     xsref::assert_cases(nctdtr, 4e-15, &[((370.0, -0.39, 0.65), 0.850_659_136_258_328)]);
+    let x = (1000.0, 4.0, -49.0);
+    xsref::assert_close_atol(nctdtr(x), 8.253_423_4e-317, 0.0, DENORM_MIN, x);
     for t in [100.0, 100.0_f64.next_up()] {
         xsref::assert_close(
             xsf::nctdtr(0.01, -8.0, t),
