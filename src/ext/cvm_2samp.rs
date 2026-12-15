@@ -1,5 +1,5 @@
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
-use core::ops::{AddAssign, Mul};
+use core::ops::AddAssign;
 use std::sync::LazyLock;
 
 use num_bigint::BigUint;
@@ -372,13 +372,13 @@ fn half_sample_count<T>(m: usize, n: usize, stride: usize, k: usize) -> u128
 where
     T: Copy + Zero + One + AddAssign + Into<u128>,
 {
-    // Unlike in SciPy, update the histograms in place. With i_j first-sample observations before
-    // the j-th second-sample observation, U = (mn)^2 + sum_j [n*i_j^2 - m*(2j-1)*i_j].
+    // U = (mn)^2 + sum_j [n*i_j^2 - m*(2j-1)*i_j], with i_j first-sample observations before the
+    // j-th second-sample observation.
     let mut row = vec![Vec::new(); n + 1];
     row[0].push(T::one());
     let mut left = None;
     for i in 0..=m / 2 {
-        // Before the middle observation i_j < ceil(m/2). Reverse the suffix for the other half.
+        // `left` holds the paths with i_j < ceil(m/2). The reversed suffix gives the rest.
         if 2 * i == m {
             left = Some(row.clone());
         }
@@ -403,15 +403,14 @@ where
     let left = left.as_ref().unwrap_or(&row);
     left.iter()
         .zip(row.iter().rev())
-        .map(|(a, b)| join_count::<_, u128>(a, b, k))
+        .map(|(a, b)| join_count(a, b, k))
         .sum()
 }
 
 /// Count pairs of histogram entries whose levels sum to at most the limit.
-fn join_count<T, U>(left: &[T], right: &[T], limit: usize) -> U
+fn join_count<T>(left: &[T], right: &[T], limit: usize) -> u128
 where
     T: Copy + Zero + Into<u128>,
-    U: Zero + From<u128> + AddAssign + Mul<u128, Output = U>,
 {
     let a = left.len().min(limit + 1);
     let b = right.len().min(limit + 1 - a);
@@ -420,10 +419,10 @@ where
         .iter()
         .copied()
         .chain(core::iter::repeat(T::zero()));
-    let mut count = U::zero();
+    let mut count = 0;
     for (&v, w) in left[..a].iter().rev().zip(tail) {
         sum += w.into();
-        count += U::from(sum) * v.into();
+        count += sum * v.into();
     }
     count
 }
