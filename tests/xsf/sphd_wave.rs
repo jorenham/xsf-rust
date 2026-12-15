@@ -294,6 +294,31 @@ fn test_prolate_radial2_odd_m() {
 }
 
 #[test]
+fn test_prolate_radial2_inward() {
+    // mpmath at 50 digits from tools/accuracy, at the exact binary64 inputs.
+    for ((m, n, c, x), expected) in [
+        ((16, 16, 48.0, 1.004), (-582_399.414_423_882_3, 1_122_499_265.867_732_3)),
+        ((0, 3, 50.0, 1.1), (0.028_604_251_211_271_27, -0.648_543_941_799_065_2)),
+        ((1, 20, 40.0, 1.03), (0.068_651_214_300_480_55, -2.774_099_108_510_908)),
+        ((20, 20, 10.0, 1.39), (-1_669.343_547_627_545_6, 44_606.766_601_482_07)),
+        ((0, 0, 8.0, 1.1), (0.090_303_664_971_615_97, -3.137_791_826_925_589)),
+        (
+            (35, 35, 50.0, 1.0_f64.next_up()),
+            (-1.277_134_734_890_078e257, 1.006_548_115_326_752_3e274),
+        ),
+        (
+            (39, 39, 50.0, 1.0_f64.next_up()),
+            (-3.033_216_368_251_855e288, 2.663_776_460_629_662_5e305),
+        ),
+    ] {
+        let actual = xsf::prolate_radial2_nocv(m, n, c, x);
+        let cv = xsf::prolate_segv(m, n, c);
+        assert_eq!(actual, xsf::prolate_radial2(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-12, (m, n, c, x));
+    }
+}
+
+#[test]
 fn test_prolate_radial2_wronskian() {
     // `R1 R2' - R1' R2 = 1 / (c (x^2 - 1))`
     for (m, n, c, x) in [(1, 1, 1.0, 1.1), (1, 1, 10.0, 1.1), (1, 2, 5.0, 1.5)] {

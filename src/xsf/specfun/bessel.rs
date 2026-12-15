@@ -1287,8 +1287,8 @@ pub(crate) fn sphy(x: f64, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64])
     // ======================================================
 
     // NOTE: `sy[0..=n]` / `dy[0..=n]` are written, but the loop stops after the first
-    // |sy[k]| >= 1e300. The only caller, rmn2l, uses 252-element buffers, so this overflows if
-    // n > 251 and sy[251] is finite (c * x >~ 11.75), e.g. prolate_radial2_nocv(2, 200, 1, 300)
+    // |sy[k]| >= 1e300. In xsf the caller, rmn2l, uses 252-element buffers, so this can overflow if
+    // n > 251 and |sy[251]| < 1e300 (c * x >~ 11.75), e.g. prolate_radial2_nocv(2, 200, 1, 300)
     // (confirmed with ASan).
     //
     // Unlike in xsf (scipy/xsf#331), `nm = n` after the full loop and `dy` is also computed after

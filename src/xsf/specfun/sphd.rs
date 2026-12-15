@@ -499,6 +499,7 @@ fn rmn_equator(
     n: i32,
     c: f64,
     x: f64,
+    second: bool,
     df: &[f64],
     sj: &mut [f64],
     dj: &mut [f64],
@@ -515,7 +516,15 @@ fn rmn_equator(
         return None;
     }
     let mut last = order;
-    sphj(z, order, &mut last, sj, dj);
+    if second {
+        // Unlike in xsf, seed R2 at the equator. The omitted-order bound below only holds for J.
+        sphy(z, order, &mut last, sj, dj);
+        if last < order {
+            return None;
+        }
+    } else {
+        sphj(z, order, &mut last, sj, dj);
+    }
 
     let (mut w, mut norm, mut sum, mut deriv) = (1.0, 0.0, 0.0, 0.0);
     let (mut abs_sum, mut abs_deriv) = (0.0, 0.0);
@@ -529,7 +538,7 @@ fn rmn_equator(
         // The lowest angular mode in each parity has alternating coefficients,
         // and its equatorial angular terms have one sign.
         let angular = t * neg_one_pow(k);
-        if angular * sign < 0.0 {
+        if !second && angular * sign < 0.0 {
             return None;
         }
         norm += angular;
@@ -539,7 +548,7 @@ fn rmn_equator(
         }
         let j = sj[l as usize];
         let j1 = sj[l as usize + 1];
-        // Differentiate j_l (DLMF 10.51.2) together with ρ^(-p).
+        // Differentiate j_l or y_l (DLMF 10.51.2) together with ρ^(-p).
         let slope = f64::from(l - p) / z * j;
         sum += t * j;
         deriv += t * (slope - j1);
@@ -649,7 +658,7 @@ fn rmn1(
     // Unlike in xsf, use the equatorial expansion for the lowest mode of each
     // prolate parity when cancellation in the original normalization is severe.
     if prolate_first_kind_only && n - m <= 1 && c > 0.0 && x > 1.0 && cancels {
-        if let Some((f, d)) = rmn_equator(m, n, c, x, &df[..nm as usize], &mut sj, &mut dj) {
+        if let Some((f, d)) = rmn_equator(m, n, c, x, false, &df[..nm as usize], &mut sj, &mut dj) {
             *r1f = f;
             *r1d = d;
             return Status::Ok;
@@ -808,6 +817,7 @@ fn rmn2l(
     r2f: &mut f64,
     r2d: &mut f64,
     id: &mut i32,
+    cancels: &mut bool,
 ) -> Status {
     // ========================================================
     // Purpose: Compute prolate and oblate spheroidal radial
@@ -859,7 +869,9 @@ fn rmn2l(
     let mut r = r0;
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfp/rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
-    let (suc, mut sw, _) = rmn_norm(m, ip, nm, nm1, df, r);
+    let (suc, mut sw, loss) = rmn_norm(m, ip, nm, nm1, df, r);
+    // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
+    *cancels = loss;
 
     let a0 = (1.0 - f64::from(kd) / (x * x)).powf(0.5 * f64::from(m)) / suc;
     *r2f = 0.0;
@@ -1080,7 +1092,8 @@ fn rmn2sp(
     c: f64,
     x: f64,
     cv: f64,
-    kd: i32,
+    unconverged: bool,
+    cancels: bool,
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
@@ -1131,9 +1144,31 @@ fn rmn2sp(
     let nm2 = 2.0 * nm + f64::from(m);
     let ip = f64::from((n - m) % 2);
 
+    // Unlike in xsf, continue inward from the equatorial Y series when both expansions lose
+    // accuracy. At x = 2 its limiting term ratio is -1/(x^2 - 1) = -1/3 (DLMF 30.8.7, 10.51.1).
+    let inward = |qm: &mut [f64], qd: &mut [f64]| {
+        let (y, dy) = rmn_equator(m, n, c, 2.0, true, &df[..nm as usize], qm, qd)?;
+        rmn2_taylor(m, c, cv, x - 1.0, 1.0, y, dy, |t| {
+            // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9).
+            let p = t * (2.0 + t);
+            let x = 1.0 + t;
+            (x, p, (t / 8.0).min(p.sqrt() / (c * x)))
+        })
+        .filter(|(f, d)| f.is_finite() && d.is_finite())
+    };
+    // Skip the Legendre sums if their joining factor already loses half the mantissa.
+    let retry = unconverged && x < 2.0;
+    if retry
+        && cancels
+        && let Some(pair) = inward(&mut qm, &mut qd)
+    {
+        (*r2f, *r2d) = pair;
+        return Status::Ok;
+    }
+
     // NOTE: kmn writes dn[0..nn] with nn = 25 + (int)(0.5 * (n - m) + c) + m, which is out of
     // bounds of the 201-element `dn` (C++ UB, panics here) if nn > 201.
-    if kmn(m, n, c, cv, kd, df, &mut dn, &mut ck1, &mut ck2) == Status::NoMemory {
+    if kmn(m, n, c, cv, 1, df, &mut dn, &mut ck1, &mut ck2) == Status::NoMemory {
         return Status::NoMemory;
     }
     // NOTE: implicit double -> int conversion of nm2 (UB in C++ if NaN/out of range; g++ on x86-64
@@ -1143,12 +1178,18 @@ fn rmn2sp(
     lpmns(m, nm2 as i32, x, &mut pm, &mut pd);
     lqmns(m, nm2 as i32, x, &mut qm, &mut qd);
 
+    // Unlike in xsf, estimate cancellation across all three Legendre sums.
+    let mut magnitude = 0.0;
+    let mut term = |v: f64| {
+        magnitude += v.abs();
+        v
+    };
     let mut su0 = 0.0;
     let mut sw = 0.0;
     let mut k = 1;
     while f64::from(k) <= nm {
         let j = (f64::from(2 * k - 2 + m) + ip) as i32;
-        su0 += df[(k - 1) as usize] * qm[j as usize];
+        su0 += term(df[(k - 1) as usize] * qm[j as usize]);
         if (f64::from(k) > nm1) && ((su0 - sw).abs() < su0.abs() * eps) {
             break;
         }
@@ -1161,7 +1202,7 @@ fn rmn2sp(
     k = 1;
     while f64::from(k) <= nm {
         let j = (f64::from(2 * k - 2 + m) + ip) as i32;
-        sd0 += df[(k - 1) as usize] * qd[j as usize];
+        sd0 += term(df[(k - 1) as usize] * qd[j as usize]);
         if f64::from(k) > nm1 && (sd0 - sw).abs() < sd0.abs() * eps {
             break;
         }
@@ -1176,8 +1217,8 @@ fn rmn2sp(
         if j < 0 {
             j = -j - 1;
         }
-        su1 += dn[(k - 1) as usize] * qm[j as usize];
-        sd1 += dn[(k - 1) as usize] * qd[j as usize];
+        su1 += term(dn[(k - 1) as usize] * qm[j as usize]);
+        sd1 += term(dn[(k - 1) as usize] * qd[j as usize]);
     }
 
     let ga = ((x - 1.0) / (x + 1.0)).powf(0.5 * f64::from(m));
@@ -1213,7 +1254,7 @@ fn rmn2sp(
             gb = 1.0;
         }
         let spl = r1 * ga * gb * sf;
-        su1 += neg_one_pow(j + m) * dn[(k - 1) as usize] * spl;
+        su1 += term(neg_one_pow(j + m) * dn[(k - 1) as usize] * spl);
         let spd1 = f64::from(m) / (x * x - 1.0) * spl;
         let gc = 0.5 * f64::from(j) * (f64::from(j) + 1.0) / (f64::from(m) + 1.0);
         let mut sd = 1.0;
@@ -1226,7 +1267,7 @@ fn rmn2sp(
             sd += r4;
         }
         let spd2 = r1 * ga * gb * gc * sd;
-        sd1 += neg_one_pow(j + m) * dn[(k - 1) as usize] * (spd1 + spd2);
+        sd1 += term(neg_one_pow(j + m) * dn[(k - 1) as usize] * (spd1 + spd2));
     }
     let mut su2 = 0.0;
     let mut ki = ((f64::from(2 * m + 1) + ip) / 2.0) as i32;
@@ -1241,7 +1282,7 @@ fn rmn2sp(
     // bounds if nm3 > 201 resp. nm2i + 1 >= 252.
     for k in ki..=nm3 {
         let j = (f64::from(2 * k - 1 - m) - ip) as i32;
-        su2 += dn[(k - 1) as usize] * pm[j as usize];
+        su2 += term(dn[(k - 1) as usize] * pm[j as usize]);
         if (j > m) && ((su2 - sw).abs() < su2.abs() * eps) {
             break;
         }
@@ -1250,7 +1291,7 @@ fn rmn2sp(
     let mut sd2 = 0.0;
     for k in ki..nm3 {
         let j = (f64::from(2 * k - 1 - m) - ip) as i32;
-        sd2 += dn[(k - 1) as usize] * pd[j as usize];
+        sd2 += term(dn[(k - 1) as usize] * pd[j as usize]);
         if j > m && (sd2 - sw).abs() < sd2.abs() * eps {
             break;
         }
@@ -1260,6 +1301,15 @@ fn rmn2sp(
     let sdm = sd0 + sd1 + sd2;
     *r2f = sum / ck2;
     *r2d = sdm / ck2;
+    // Keep the Legendre result when the pairs agree within the continuation tolerance.
+    if retry
+        && !cancels
+        && !(f64::EPSILON * magnitude <= R2_CONTINUE_TOL * (sum.abs() + sdm.abs()))
+        && let Some((f, d)) = inward(&mut qm, &mut qd)
+        && !((f - *r2f).abs() + (d - *r2d).abs() <= R2_CONTINUE_TOL * (f.abs() + d.abs()))
+    {
+        (*r2f, *r2d) = (f, d);
+    }
     Status::Ok
 }
 
@@ -1329,11 +1379,15 @@ pub(crate) fn rswfp(
         return Status::NoMemory;
     }
     if kf > 1 {
-        if rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id) == Status::NoMemory {
+        let mut cancels = false;
+        if rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
             return Status::NoMemory;
         }
-        let small = |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, kd, &df, f, d);
-        let status = if id > -8 {
+        // Unlike in xsf, tell rmn2sp when the large-argument series failed to converge.
+        let unconverged = id > -8;
+        let small =
+            |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, unconverged, cancels, &df, f, d);
+        let status = if unconverged {
             small(r2f, r2d)
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
@@ -1444,7 +1498,7 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         if !(c > 0.0 && p.is_finite() && z * f64::EPSILON <= R2_CONTINUE_TOL) {
             return None;
         }
-        if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id) == Status::Ok
+        if rmn2l(m, n, c, at, -1, df, &mut y, &mut dy, &mut id, &mut false) == Status::Ok
             && f64::from(id) <= R2_CONTINUE_TOL.log10()
             && rmn1(m, n, c, at, -1, false, df, &mut f, &mut d) == Status::Ok
             && wronskian_residual(c * p, f, d, y, dy) <= R2_SERIES_EPS
@@ -1514,7 +1568,14 @@ fn rmn2_taylor(
         start = end;
     }
     let (x, p, _) = geometry(target);
-    let scale = y * (p / p0).powf(s / 2.0);
+    let ratio = p / p0;
+    let power = ratio.powf(s / 2.0);
+    let scale = if power.is_infinite() {
+        let half = ratio.powf(s / 4.0);
+        y * half * half
+    } else {
+        y * power
+    };
     Some((scale * g, scale * (dg + s * x / p * g)))
 }
 
@@ -1589,7 +1650,8 @@ pub(crate) fn rswfo(
     }
     if kf > 1 {
         id = 10;
-        if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id) == Status::NoMemory {
+        if x > 1e-8 && rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut false) == Status::NoMemory
+        {
             return Status::NoMemory;
         }
         let mut roundoff = 0.0;
@@ -2052,4 +2114,18 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, cv: &mut f64, eg: &mut [f64]
     }
     *cv = eg[(n - m) as usize];
     Status::Ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncated_equatorial_y() {
+        let mut df = [0.0; 200];
+        sdmn(40, 40, 0.01, crate::prolate_segv(40, 40, 0.01), 1, &mut df);
+        let seed =
+            rmn_equator(40, 40, 0.01, 2.0, true, &df[..25], &mut [0.0; 252], &mut [0.0; 252]);
+        assert!(seed.is_none());
+    }
 }
