@@ -169,6 +169,16 @@ impl DoubleDouble {
     pub(crate) const fn new(high: f64) -> Self {
         dd(high, 0.0)
     }
+
+    /// `1/k` for small positive integers. Through 1024, `hi` is a multiple of `2^-62`, so the
+    /// residual of `k * hi` is exact in integer arithmetic.
+    pub(crate) const fn recip_small(k: u32) -> Self {
+        const SCALE: i64 = 1 << 62;
+        assert!(k > 0 && k <= 1024);
+        let hi = 1.0 / k as f64;
+        let rem = SCALE - (hi * SCALE as f64) as i64 * k as i64;
+        dd(hi, rem as f64 / SCALE as f64 * hi)
+    }
 }
 
 impl From<f64> for DoubleDouble {
@@ -827,6 +837,14 @@ mod tests {
         }
         assert_eq!(atan2(1.0, -0.0), FRAC_PI_2_DD);
         assert_eq!(atan2(-1.0, 0.0), -FRAC_PI_2_DD);
+    }
+
+    #[test]
+    fn test_recip_small() {
+        for k in 1..=1024 {
+            let err = DoubleDouble::recip_small(k) * f64::from(k) - DoubleDouble::ONE;
+            assert!(err.hi.abs() <= pow2(-104), "{k}");
+        }
     }
 
     #[test]

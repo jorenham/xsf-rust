@@ -17,7 +17,7 @@ use crate::utils::{
     pow2,
 };
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
+    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
@@ -1538,6 +1538,16 @@ fn nct_heavy_beta(df: f64, x: Dd, xa_sqrt_y: Dd) -> Option<(Dd, Dd)> {
 fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
+    // 2/i for the half-integer steps.
+    const INV: [Dd; 2 * MAX_TERMS + 3] = {
+        let mut table = [Dd::ZERO; 2 * MAX_TERMS + 3];
+        let mut i = 2;
+        while i < table.len() {
+            table[i] = Dd::recip_small(i as u32).mul_pwr2(2.0);
+            i += 1;
+        }
+        table
+    };
 
     let a = df / 2.0;
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
@@ -1604,20 +1614,16 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
         ((central_beta, xa), weights, Dd::ZERO)
     };
 
-    // Correct each f64 reciprocal with its fused residual.
-    let reciprocal = |x: f64| {
-        let hi = x.recip();
-        dd(hi, (-x).mul_add(hi, 1.0) * hi)
-    };
+    let delta = ay - y;
     // Allow the heavy-tail subtraction to lose at most half the bits.
     let tol = (f64::EPSILON / 16.0) * if heavy { SQRT_EPSILON } else { 1.0 };
     for i in 1..=MAX_TERMS {
         let j = i as f64;
-        let inv_j_half = reciprocal(j + 0.5);
-        let term = sums.0 * factors.0 + sums.1 * factors.1;
+        let inv_j_half = INV[2 * i + 1];
+        let term = Dd::dot([(sums.0, factors.0), (sums.1, factors.1)]);
         sum = sum + term;
-        let even_diff_ratio = (ay + y * (j - 0.5)) * inv_j_half;
-        let odd_diff_ratio = (ay + y * j) * reciprocal(j + 1.0);
+        let even_diff_ratio = y + delta * inv_j_half;
+        let odd_diff_ratio = y + delta * INV[2 * i + 2];
         // At ratio 3/4, the remainder is at most 3 times this term.
         // A term budget of ε/16 keeps the remainder below ε/4 of the sum.
         if term.hi <= tol * sum.hi && sum.hi.is_normal() {
@@ -1641,7 +1647,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
                 };
             }
         }
-        weights = (weights.0 * lambda * reciprocal(j), weights.1 * lambda * inv_j_half);
+        weights = (weights.0 * lambda * INV[2 * i], weights.1 * lambda * inv_j_half);
         let next_diffs = (diffs.0 * even_diff_ratio, diffs.1 * odd_diff_ratio);
         let (increment, next_factors) = if lower {
             (weights, next_diffs)
