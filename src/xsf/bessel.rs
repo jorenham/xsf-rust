@@ -4408,6 +4408,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn i0_integral_coefficients_match_formula() {
+        assert_eq!(i0_integral_coefficients(0)[..2], [1.0 / 8.0, 1.0 / 256.0]);
+        assert_eq!(i0_integral_coefficients(1)[..2], [1.0 / 12.0, 1.0 / 320.0]);
+    }
+
+    #[test]
     fn j_pair_matches_scalar() {
         let (.., rl, _) = amos::MACH;
         for v in [-0.5, 0.0, 0.1, 0.25, 0.75, 4.5, 10.0] {
