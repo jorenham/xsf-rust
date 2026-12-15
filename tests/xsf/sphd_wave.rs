@@ -125,6 +125,26 @@ fn test_aswfa_normalization() {
 }
 
 #[test]
+fn test_prolate_aswfa_endpoint() {
+    // mpmath at 100 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    for ((m, n, c, x), expected) in [
+        ((6, 11, 50.0, 0.996), (8.777_642_244_783_144e-11, -7.720_351_680_118_353e-8)),
+        ((4, 10, 49.0, -0.999), (5.944_610_324_099_797e-12, 1.291_454_834_432_882_1e-8)),
+        ((1, 9, 14.1372, 0.999_999_999), (0.000_777_935_908_473_376_2, -388_967.965_432_016_2)),
+    ] {
+        let actual = xsf::prolate_aswfa_nocv(m, n, c, x);
+        let cv = xsf::prolate_segv(m, n, c);
+        assert_eq!(actual, xsf::prolate_aswfa(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-13, (m, n, c, x));
+    }
+
+    // The Ferrers sum also cancels at the matching point.
+    let actual = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
+    let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
+    xsref::assert_close(actual, expected, 2e-12, 0.97);
+}
+
+#[test]
 fn test_prolate_aswfa_zero_coefficients() {
     // Overflow in sdmn leaves every coefficient zero.
     xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.4]);
@@ -186,6 +206,7 @@ fn test_oblate_aswfa_slope() {
 fn test_aswfa_nonfinite() {
     // Preserve NaN propagation for nonfinite inputs.
     xsref::assert_nan(|m| xsf::prolate_aswfa(m, m, 1.0, f64::NAN, 0.1), &[0, 199, 200, 600]);
+    xsref::assert_nan(|x| xsf::prolate_aswfa(0, 0, 40.0, f64::NEG_INFINITY, x), &[0.99]);
     xsref::assert_nan(
         |(cv, x)| xsf::oblate_aswfa(0, 0, 40.0, cv, x),
         &[(f64::NEG_INFINITY, 0.1), (-1_521.006_412_129_28, f64::NAN)],

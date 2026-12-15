@@ -76,7 +76,7 @@ pub(crate) fn aswfa(
     };
     if can_expand && kd == -1 && cv < 0.0 {
         let t = x.min((-cv).sqrt() / c).copysign(x0);
-        if let Some((f, d)) = aswfa_series(m, n, c, cv, kd, t, nm, eps) {
+        if let Some((f, d)) = aswfa_series(m, n, c, cv, kd, t, nm, eps, None) {
             if t == x0 {
                 // Keep the parity zero positive at the origin.
                 *s1f = f + 0.0;
@@ -112,10 +112,22 @@ pub(crate) fn aswfa(
     let tol = ferrers.map_or(eps, |(f, d, af, ad)| {
         eps.max(f64::EPSILON * (af / f.abs()).min(ad / d.abs()) / f64::from(nm))
     });
+    let series = |join| aswfa_series(m, n, c, cv, kd, x0, nm, tol, join);
+    // Unlike in xsf, if normalization at zero cancels, match the Ferrers sum at cv = c^2 t^2 (DLMF
+    // 30.2.1, 30.8.1).
+    let matched = || {
+        let t = cv.sqrt() / c;
+        let (f, _, af, _) = sum(&df, t);
+        if f.is_normal() && af * f64::EPSILON <= eps * f.abs() {
+            series(Some((t, f)))
+        } else {
+            None
+        }
+    };
     if can_expand
         && kd == 1
         && cv < (c * x).powi(2)
-        && let Some(pair) = aswfa_series(m, n, c, cv, kd, x0, nm, tol)
+        && let Some(pair) = series(None).or_else(matched)
     {
         (*s1f, *s1d) = pair;
         return Status::Ok;
@@ -199,18 +211,21 @@ fn aswfa_series(
     x: f64,
     nm: i32,
     eps: f64,
+    join: Option<(f64, f64)>,
 ) -> Option<(f64, f64)> {
     let ip = (n - m) % 2;
     let x1 = (1.0 - x) * (1.0 + x);
     let prolate = kd == 1;
     let z = if prolate { x1 } else { x * x };
     // Equate powers in S = (1-x^2)^(m/2) x^ip sum a_k z^k (DLMF 30.2.1). With a_0 = 1, only the
-    // prolate series needs a sum at x = 0 (z = 1). Reject it if normalization loses digits.
+    // prolate series needs a sum at the normalization point.
     let c2 = c * c;
     let lambda = if prolate { cv - c2 } else { cv };
     let (mut prev, mut a) = (0.0, 1.0);
     let (mut sum, mut deriv, mut power) = (1.0, 0.0, 1.0);
-    let (mut norm, mut abs_norm) = (1.0, 1.0);
+    // Use the same 1 - t^2 as lpmns so its factor (1 - t^2)^(m/2) cancels even near t = 1.
+    let z0 = join.map_or(1.0, |(t, _)| 1.0 - t * t);
+    let (mut norm, mut abs_norm, mut weight) = (1.0, 1.0, 1.0);
     for k in 1..=nm {
         let j = 2 * k + ip;
         let l = f64::from(m + j - 2);
@@ -224,14 +239,21 @@ fn aswfa_series(
         power *= z;
         sum += a * power;
         if prolate {
-            norm += a;
-            abs_norm += a.abs();
+            weight *= z0;
+            let term = a * weight;
+            norm += term;
+            abs_norm += term.abs();
         }
     }
-    // The value or slope at zero is that of the phase-free Ferrers function (DLMF 14.5.1-2).
-    let origin = (1..n + m + ip).step_by(2).map(f64::from).product::<f64>()
-        / (2..=n - m).step_by(2).map(f64::from).product::<f64>();
-    let scale = neg_one_pow((n - m) / 2) * origin / norm * x1.powf(0.5 * f64::from(m));
+    let value = if let Some((t, f)) = join {
+        f / (t.powi(ip) * z0.powf(0.5 * f64::from(m)))
+    } else {
+        // The value or slope at zero is that of the phase-free Ferrers function (DLMF 14.5.1-2).
+        let origin = (1..n + m + ip).step_by(2).map(f64::from).product::<f64>()
+            / (2..=n - m).step_by(2).map(f64::from).product::<f64>();
+        neg_one_pow((n - m) / 2) * origin
+    };
+    let scale = value / norm * x1.powf(0.5 * f64::from(m));
     let v = x.powi(ip);
     let f = scale * v * sum;
     let d = scale
