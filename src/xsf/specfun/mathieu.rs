@@ -1138,7 +1138,7 @@ pub(crate) fn mtu12(
     // five Taylor terms in x² (DLMF 28.20.1), so their fifth powers are at most 2^-60.
     let scale = a.abs().max(2.0 * q);
     let step = 64.0 * x.abs() * scale.max(1.0).sqrt();
-    // Unlike in xsf, keep half the bits in a - 2q for Mc1''(0) = (a - 2q) Mc1(0).
+    // Unlike in xsf, limit cancellation in a - 2q to half the bits, as Mc1''(0) = (a - 2q) Mc1(0).
     let taylor = kc == 1 && step <= 1.0 && (kf != 1 || (a - 2.0 * q).abs() > SQRT_EPSILON * scale);
     let try_origin = kc == 1
         && q <= 3.0 * f64::from(m)
