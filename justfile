@@ -60,6 +60,7 @@ lint-py:
     uv run ruff check
     uv run ruff format --check
     uv run pyrefly check
+    uv run pyrefly coverage check --extend-project-excludes accuracy/specs.py
 
 doc *args:
     RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}

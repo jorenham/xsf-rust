@@ -10,7 +10,10 @@ HEADER: Final = struct.Struct("<4sIIHHHH")
 STATUS: Final = 1  # header flag: a status byte per logical output
 SCALES: Final = 2  # header flag: an error scale per logical output
 RULES: Final = 4  # header flag: the rule value of each output f64 (needs STATUS)
-LEGACY, COMPUTED, CONVENTION, GAP = range(4)
+LEGACY: Final = 0
+COMPUTED: Final = 1
+CONVENTION: Final = 2
+GAP: Final = 3
 
 
 def row_width(n_in: int, n_out: int, n_tol: int, flags: int) -> int:

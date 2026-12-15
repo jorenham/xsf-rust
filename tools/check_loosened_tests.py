@@ -37,7 +37,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from git_helpers import DIFF, RAW, Line, git, hunks, raw_changes, run_git
 from tables.xsft import (
@@ -53,7 +53,7 @@ from tables.xsft import (
 
 EPSILON = 2.0**-52
 MAX = sys.float_info.max
-DENORM_MIN = math.ulp(0.0)
+DENORM_MIN: Final = math.ulp(0.0)
 # more than the relative rounding error of a bound here, and of the error in Rust
 ROUNDING = 16 * EPSILON
 # numbers below this are tolerances

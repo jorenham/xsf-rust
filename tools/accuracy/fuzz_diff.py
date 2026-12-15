@@ -277,10 +277,12 @@ class Mutator:
         # the arguments that are not integers (by their samples), their imaginary parts, the
         # others, and of those the parameters (not real parts)
         free = [i for i in range(len(spec.args)) if any(s[i] % 1 for s in samples)]
-        self.imag = [i for i in free if spec.args[i] in IMAG]
-        self.real = [i for i in free if i not in self.imag]
-        self.params = [i for i in self.real if i + 1 not in self.imag]
-        self.marks = {i: _marks(doms, i) for i in self.real}
+        self.imag: list[int] = [i for i in free if spec.args[i] in IMAG]
+        self.real: list[int] = [i for i in free if i not in self.imag]
+        self.params: list[int] = [i for i in self.real if i + 1 not in self.imag]
+        self.marks: dict[int, tuple[float, ...]] = {
+            i: _marks(doms, i) for i in self.real
+        }
 
     def __call__(self, rng: random.Random, args: accuracy.Args) -> accuracy.Args:
         a = list(args)

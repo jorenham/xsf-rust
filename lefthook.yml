@@ -36,7 +36,7 @@ pre-push:
         check --all-targets --all-features
     - name: pyrefly
       root: tools/
-      run: uv run --locked pyrefly check
+      run: uv run --locked pyrefly check && uv run --locked pyrefly coverage check --extend-project-excludes accuracy/specs.py
     # only reports: the CI job then needs the `allow-loosened-tests` label
     - name: loosened tests
       run: python3 tools/check_loosened_tests.py || true

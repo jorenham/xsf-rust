@@ -10,8 +10,9 @@ import struct
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Final
 from unittest import mock
 
 import check_loosened_tests as c
@@ -36,7 +37,7 @@ fn test_f() {{
 fn test_g() {{}}
 """
 F = "tests/x.rs"
-BEFORE = TEST.format(rtol="1e-14", tol="1e-13")
+BEFORE: Final = TEST.format(rtol="1e-14", tol="1e-13")
 BIN = "tests/data/xsref/f/d-d.bin"
 WORSE = f"{BIN}: larger tolerance or scale, or weaker status in 1 xsref row"
 ROWS: list[tuple[float, ...]] = [(1.0, 2.0, 1e-15, 0.0), (2.0, 3.0, 1e-15, 0.0)]
@@ -77,8 +78,8 @@ class Repo:
 
     def __init__(self, files: Files) -> None:
         tmp = tempfile.TemporaryDirectory()
-        self.root = Path(tmp.name)
-        self.cleanup = tmp.cleanup
+        self.root: Path = Path(tmp.name)
+        self.cleanup: Callable[[], None] = tmp.cleanup
         self.git("init", "-q")
         self.commit(files)
 

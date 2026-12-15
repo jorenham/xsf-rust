@@ -87,7 +87,9 @@ def radial(
     first kind of an even order m is real: (-1)^(m/2) times Ie_m(x, sqrt(-q)) for Mc_m^(1), and
     times Io_m(x, sqrt(-q)) for Ms_m^(1) (DLMF 28.20.17-18)."""
 
-    def at(k: int, d: bool, m: mp.mpf, q: mp.mpf, x: mp.mpf):
+    def at(
+        k: int, d: bool, m: mp.mpf, q: mp.mpf, x: mp.mpf
+    ) -> mp.mpf | tuple[mp.mpf, mp.mpf]:
         res = specs._mathieu_radial(odd, k, m, q, x, d)
         if k == 1:
             # for q < 0, the imaginary part is rounding

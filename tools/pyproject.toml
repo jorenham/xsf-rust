@@ -29,6 +29,13 @@ overview = ["jinja2==3.1.6"]
 [tool.uv]
 package = false
 
+[tool.ruff.lint]
+extend-select = ["ANN"]
+
+# the references are not annotated yet (the coverage check in CI excludes this file as well)
+[tool.ruff.lint.per-file-ignores]
+"accuracy/specs.py" = ["ANN"]
+
 [tool.pyrefly]
 preset = "strict"
 search-path = ["accuracy", "tables"]
@@ -38,8 +45,3 @@ search-path = ["accuracy", "tables"]
 matches = "accuracy/specs.py"
 errors = { implicit-any-parameter = false, implicit-any-lambda = false }
 replace-imports-with-any = ["gmpy2"]
-
-# the SciPy versions are lambdas of the untyped arguments of a spec
-[[tool.pyrefly.sub-config]]
-matches = "accuracy/scipy_funcs.py"
-errors = { implicit-any-lambda = false }

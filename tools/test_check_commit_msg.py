@@ -4,12 +4,14 @@ python3 -m unittest discover -s tools -p 'test_check*.py'
 """
 
 import unittest
+from typing import Final
 
 import check_commit_msg as c
 
 TRAILER = "AI co-author trailer"
 FOOTER = "AI footer"
-OK, LONG = "x" * c.MAX_SUBJECT, "x" * (c.MAX_SUBJECT + 1)
+OK: Final = "x" * c.MAX_SUBJECT
+LONG: Final = "x" * (c.MAX_SUBJECT + 1)
 SUBJECT = f"subject of {len(LONG)} characters (at most {c.MAX_SUBJECT})"
 CLOSING = "closing keyword for an issue by repository (write #N for this one)"
 
