@@ -167,10 +167,11 @@ class TestDomainDiff(unittest.TestCase):
         self.assertEqual(result, (False, True))
         seconds.assert_not_called()
 
-    def test_unconfirmed_slowdown_precedes_slow(self) -> None:
-        # in the first spec, one rerun is slower and the other has no ratio
+    def test_slow_precedes_unconfirmed_slowdown(self) -> None:
+        # in the first spec, one rerun has no ratio, the next is slower and ends the reruns
         spec = specs.SPECS[0]
-        slow = domain_diff.Comparison([], [], False, False, [("a", []), ("b", [])])
+        domains = [("a", []), ("b", []), ("c", [])]
+        slow = domain_diff.Comparison([], [], False, False, domains)
         fast = domain_diff.Comparison([], [], False, False, [])
 
         def pool(n: int, **_: object) -> ThreadPool:
@@ -193,13 +194,13 @@ class TestDomainDiff(unittest.TestCase):
             mock.patch.object(
                 domain_diff, "compare", side_effect=chain([slow], repeat(fast))
             ),
-            mock.patch.object(domain_diff, "seconds", side_effect=[[1.0, 1.4], None]),
+            mock.patch.object(domain_diff, "seconds", side_effect=[None, [1.0, 1.4]]),
             contextlib.redirect_stdout(out),
             self.assertRaises(SystemExit) as exit,
         ):
             domain_diff.main()
-        self.assertEqual(exit.exception.code, 4)
-        self.assertEqual(out.getvalue().splitlines()[-1], "UNCONFIRMED")
+        self.assertEqual(exit.exception.code, 3)
+        self.assertEqual(out.getvalue().splitlines()[-1], "SLOW")
 
     def test_round_seconds_until(self) -> None:
         # a deadline before the budget ends the timing
