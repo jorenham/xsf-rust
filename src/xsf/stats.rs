@@ -1819,7 +1819,7 @@ pub fn wilcoxon_pmf_all(n: usize) -> Vec<f64> {
 pub fn wilcoxon_cdf_all(n: usize) -> Vec<f64> {
     let mut res = wilcoxon_pmf_all(n);
     let max_k = res.len() - 1;
-    // Unlike in xsf, compensate the prefix sums to limit rounding error in both tails.
+    // Unlike in xsf, compensate the prefix sums to limit accumulated rounding error.
     let (mut sum, mut comp) = (0.0, 0.0);
     for p in &mut res[..max_k] {
         kahan_step(&mut sum, &mut comp, *p);
@@ -1869,8 +1869,8 @@ pub fn wilcoxon_cdf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
 /// Survival function of the Wilcoxon signed-rank statistic, from a precomputed table
 ///
 /// After truncating `k` towards zero, this returns the probability that the statistic is at least
-/// `k`, so `1` if `k <= 0` and `0` if `k` exceeds the last index. `cdf` is the table returned by
-/// [`wilcoxon_cdf_all`].
+/// `k`, so `1` if `k <= 0` and `0` if `k` exceeds the last index. `cdf` must be the table returned
+/// by [`wilcoxon_cdf_all`].
 ///
 /// Corresponds to `xsf::wilcoxon_sf`.
 ///
@@ -1884,7 +1884,7 @@ pub fn wilcoxon_sf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
         return f64::NAN;
     }
     let cdf = cdf.as_ref();
-    // Unlike in xsf, avoid cancellation by symmetry: flipping all signs maps T to n(n + 1)/2 - T.
+    // Unlike in xsf, read the SF from the lower tail by the symmetry T -> n(n + 1)/2 - T.
     let max_k = cdf.len().saturating_sub(1).cast_signed() as i64;
     take_from_discrete_cdf(cdf, max_k.saturating_sub(k as i64))
 }
