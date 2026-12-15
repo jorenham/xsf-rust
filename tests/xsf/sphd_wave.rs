@@ -148,6 +148,12 @@ fn test_oblate_radial_zero_normalization() {
             (-0.006_393_948_960_434_608, -0.941_618_783_691_049_7),
             (0.020_043_903_438_843_064, -0.301_275_046_696_826_4),
         ),
+        // Near a zero of y_12(c x), one small term makes the Y series appear to converge.
+        (
+            (0, 0, 48.0, 1.047_439_177_674_111_7),
+            (0.010_049_460_428_400_141, 0.488_914_460_719_000_4),
+            (-0.010_394_539_695_568_68, 0.482_829_548_854_440_57),
+        ),
         (
             (0, 2, 45.5, 2.0),
             (0.009_426_163_520_559_793, 0.131_124_243_660_124_98),
@@ -163,9 +169,13 @@ fn test_oblate_radial_zero_normalization() {
         xsref::assert_close(second, r2, 1e-13, (m, n, c, x));
     }
 
+    // Near zero the leading Bessel derivative cancels the derivative of the prefactor.
+    let input = (1, 1, 47.1, 1e-17);
+    let r1 = (0.021_702_480_178_202_442, -4.412_183_536_203_919e-16);
+    xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
+
     // At zero the angular expansion of R1 cannot use an arbitrary scale. R2 can continue to zero.
     let input = (0, 0, 48.0, 0.0);
-    xsref::assert_close(oblate_radial1_nocv(input), (f64::NAN, 0.0), 0.0, input);
     let r2 = (-5.105_132_586_215_192e-41, 0.989_414_631_865_916_7);
     xsref::assert_close_atol(oblate_radial2_nocv(input), r2, 1e-13, 1e-16, input);
 }
