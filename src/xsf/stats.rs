@@ -27,6 +27,7 @@ use crate::xsf::cephes::{
     lgam1p, mul_exp_sq,
 };
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
+use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 pub trait StatsArg: crate::sealed::Sealed {
@@ -1816,16 +1817,15 @@ pub fn wilcoxon_pmf_all(n: usize) -> Vec<f64> {
 #[must_use]
 #[inline]
 pub fn wilcoxon_cdf_all(n: usize) -> Vec<f64> {
-    let out_size = n * (n + 1) / 2 + 1;
-    let mut res = vec![0.0; out_size];
-
-    wilcoxon_pmf_all_impl(n, &mut res);
-    for i in 1..out_size - 1 {
-        // `cxx::min(res(i) + res(i - 1), T(1.0))`, with `min(a, b) = a < b ? a : b`
-        let r = res[i] + res[i - 1];
-        res[i] = if r < 1.0 { r } else { 1.0 };
+    let mut res = wilcoxon_pmf_all(n);
+    let max_k = res.len() - 1;
+    // Unlike in xsf, compensate the prefix sums to limit rounding error in both tails.
+    let (mut sum, mut comp) = (0.0, 0.0);
+    for p in &mut res[..max_k] {
+        kahan_step(&mut sum, &mut comp, *p);
+        *p = sum.min(1.0);
     }
-    res[out_size - 1] = 1.0;
+    res[max_k] = 1.0;
     res
 }
 
@@ -1868,8 +1868,9 @@ pub fn wilcoxon_cdf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
 
 /// Survival function of the Wilcoxon signed-rank statistic, from a precomputed table
 ///
-/// After truncating `k` towards zero, this returns `1 - cdf[k - 1]`, `1` if `k <= 0`, or `0` if
-/// `k` exceeds the last index. `cdf` is the table returned by [`wilcoxon_cdf_all`].
+/// After truncating `k` towards zero, this returns the probability that the statistic is at least
+/// `k`, so `1` if `k <= 0` and `0` if `k` exceeds the last index. `cdf` is the table returned by
+/// [`wilcoxon_cdf_all`].
 ///
 /// Corresponds to `xsf::wilcoxon_sf`.
 ///
@@ -1882,8 +1883,10 @@ pub fn wilcoxon_sf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
     if k.is_nan() {
         return f64::NAN;
     }
-    // Unlike in xsf, `k - 1` saturates instead of overflowing for `k = -inf`.
-    1.0 - take_from_discrete_cdf(cdf.as_ref(), (k as i64).saturating_sub(1))
+    let cdf = cdf.as_ref();
+    // Unlike in xsf, avoid cancellation by symmetry: flipping all signs maps T to n(n + 1)/2 - T.
+    let max_k = cdf.len().saturating_sub(1).cast_signed() as i64;
+    take_from_discrete_cdf(cdf, max_k.saturating_sub(k as i64))
 }
 
 // Negative Binomial
