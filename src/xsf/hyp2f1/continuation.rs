@@ -565,9 +565,45 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
         .map(|(f, _)| f)
 }
 
+/// Continue `[F, F']` and first-order error bounds from `p` to `z` by Taylor steps, or `None` if
+/// that takes more than four steps or a step fails
+pub(crate) fn hyp2f1_taylor_c64(
+    params: [f64; 3],
+    p: Complex64,
+    z: Complex64,
+    x: [Complex64; 2],
+    mut errors: [f64; 2],
+) -> Option<([Complex64; 2], [f64; 2])> {
+    let (mut p, z, mut x) = (C64::from(p), C64::from(z), x.map(C64::from));
+    let u = (z - p) / (z - p).norm();
+    // Two half-radius steps suffice to reach 2p when 0 is nearest. Allow two more near 1.
+    let mut path = [p; 4];
+    let (mut q, mut len) = (p, 0);
+    while q != z {
+        let next = path.get_mut(len)?;
+        let h = 0.5 * q.norm().min((q - 1.0).norm());
+        q = if (z - q).norm() <= h { z } else { q + h * u };
+        *next = q;
+        len += 1;
+    }
+    let mut terms = HYP2F1_MAXITER;
+    for &q in &path[..len] {
+        let ([next, t0, t1], abs, left) =
+            taylor_step(params, p, q - p, [x, BASIS[0], BASIS[1]], terms)?;
+        // Propagate the incoming errors through both columns, allowing for rounding in x and sums.
+        let incoming = [0, 1].map(|j| errors[j] + f64::EPSILON * x[j].l1_norm());
+        errors = [0, 1].map(|i| {
+            incoming[0] * t0[i].l1_norm() + incoming[1] * t1[i].l1_norm() + f64::EPSILON * abs[i]
+        });
+        (p, x, terms) = (q, next, left);
+    }
+    Some((x.map(Complex64::from), errors))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2};
 
     #[test]
     fn test_hyp2f1_continuation_maclaurin_growth() {
@@ -584,6 +620,29 @@ mod tests {
         // Its terms stay below eps, so the sum rounds to 1, which the error estimate covers.
         let exact = c64(1.000_000_000_000_007_3, 0.0);
         assert!(check([1e-29, 700.0, 240.125], half, exact.into()).is_none());
+    }
+
+    #[test]
+    fn test_hyp2f1_taylor_error_bound() {
+        // [F, F'] of F = 2F1(1, 1; 2; z) = -ln(1 - z) / z at 1/4 + i/4 (Arb) and 1/2 + i/2
+        let params = [1.0, 1.0, 2.0];
+        let (p, z) = (Complex64::new(0.25, 0.25), Complex64::new(0.5, 0.5));
+        let x = [
+            Complex64::new(1.113_504_738_039_02, 0.173_497_479_547_548_83),
+            Complex64::new(0.625_995_564_826_862_5, 0.280_014_516_982_942_2),
+        ];
+        let exact = [
+            Complex64::new(FRAC_PI_4 + 0.5 * LN_2, FRAC_PI_4 - 0.5 * LN_2),
+            Complex64::new(2.0 - FRAC_PI_2, LN_2),
+        ];
+        let errors = x.map(|v| 0.5 * f64::EPSILON * v.norm());
+        let (y, bounds) = hyp2f1_taylor_c64(params, p, z, x, errors).unwrap();
+        for ((y, exact), bound) in y.into_iter().zip(exact).zip(bounds) {
+            assert!((y - exact).norm() <= bound && bound < 8.0 * f64::EPSILON * exact.norm());
+        }
+        // The steps shrink toward the singular point at 1.
+        let near_one = Complex64::new(0.999, 0.001);
+        assert!(hyp2f1_taylor_c64(params, p, near_one, x, errors).is_none());
     }
 
     #[test]
