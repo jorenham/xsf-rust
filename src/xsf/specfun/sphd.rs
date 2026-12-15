@@ -61,6 +61,19 @@ pub(crate) fn aswfa(
     // Unlike in xsf, expand directly up to cv = kd c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn
     // ignores cv.
     let can_expand = m < N && c >= 1e-10;
+    // Unlike in xsf, sum phase-free Ferrers functions (DLMF 30.8.1). For m < N the degree is < 3N.
+    let last = (0..N).rfind(|&k| df[k as usize] != 0.0).unwrap_or(0);
+    let sum = |df: &[f64], t| {
+        let mut pm = [0.0; 3 * N as usize];
+        let mut pd = [0.0; 3 * N as usize];
+        let degree = |k| m + ip + 2 * k;
+        lpmns(m, degree(last), t, &mut pm, &mut pd);
+        (0..=last).fold((0.0, 0.0, 0.0, 0.0), |(f, d, af, ad), k| {
+            let (a, l) = (df[k as usize], degree(k) as usize);
+            let (v, dv) = (a * pm[l], a * pd[l]);
+            (f + v, d + dv, af + v.abs(), ad + dv.abs())
+        })
+    };
     if can_expand && kd == -1 && cv < 0.0 {
         let t = x.min((-cv).sqrt() / c).copysign(x0);
         if let Some((f, d)) = aswfa_series(m, n, c, cv, kd, t, nm, eps) {
@@ -70,63 +83,68 @@ pub(crate) fn aswfa(
                 *s1d = d + 0.0;
                 return Status::Ok;
             }
-            // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin. Sum
-            // phase-free Ferrers functions (DLMF 30.8.1). For m < N the degree is < 3N.
-            let last = (0..N).rfind(|&k| df[k as usize] != 0.0).unwrap_or(0);
-            let sum = |df: &[f64], t| {
-                let mut pm = [0.0; 3 * N as usize];
-                let mut pd = [0.0; 3 * N as usize];
-                let degree = |k| m + ip + 2 * k;
-                lpmns(m, degree(last), t, &mut pm, &mut pd);
-                (0..=last).fold((0.0, 0.0), |(f, d), k| {
-                    let (a, l) = (df[k as usize], degree(k) as usize);
-                    (f + a * pm[l], d + a * pd[l])
-                })
-            };
+            // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin.
             let scale = f / sum(&df, t).0;
             if scale.is_normal() {
                 for a in &mut df[..=last as usize] {
                     *a *= scale;
                 }
-                // Avoid cancellation in sckb unless division by x1 costs too much (DLMF 14.10.5).
-                if let Some(pair) = (x1 >= f64::EPSILON / eps)
-                    .then(|| sum(&df, x0))
-                    .filter(|&(f, d)| f.is_finite() && d.is_finite())
-                {
-                    (*s1f, *s1d) = pair;
-                    return Status::Ok;
-                }
             }
         }
     }
+    // DLMF 14.10.5 divides by x1. Compare EPSILON / x1 per term with the series tolerance, then
+    // with its estimated roundoff if larger. Also compare near the endpoint if the linear term
+    // cancels the constant (DLMF 30.2.1).
+    let l = f64::from(m) + f64::from(ip);
+    let cancels = (cv - f64::from(kd) * c * c - l * (l + 1.0)) * x1 >= 4.0 * (f64::from(m) + 1.0);
+    let ferrers = (m < N && (x1 >= f64::EPSILON / eps || cancels))
+        .then(|| sum(&df, x0))
+        .filter(|&(_, _, af, ad)| af.is_finite() && ad.is_finite() && af + ad > 0.0);
+    let fits = |(f, d, af, ad): (f64, f64, f64, f64), b, db| {
+        let tol = eps * x1 / f64::EPSILON;
+        af <= (tol * f.abs()).max(x1 * b) && ad <= (tol * d.abs()).max(x1 * db)
+    };
+    if let Some((f, d, ..)) = ferrers.filter(|&s| fits(s, 0.0, 0.0)) {
+        (*s1f, *s1d) = (f, d);
+        return Status::Ok;
+    }
+    // Both outputs share the prolate normalization. Allow the smaller Ferrers loss over nm steps.
+    let tol = ferrers.map_or(eps, |(f, d, af, ad)| {
+        eps.max(f64::EPSILON * (af / f.abs()).min(ad / d.abs()) / f64::from(nm))
+    });
     if can_expand
         && kd == 1
         && cv < (c * x).powi(2)
-        && let Some(pair) = aswfa_series(m, n, c, cv, kd, x0, nm, eps)
+        && let Some(pair) = aswfa_series(m, n, c, cv, kd, x0, nm, tol)
     {
         (*s1f, *s1d) = pair;
         return Status::Ok;
     }
     // Unlike in xsf, keep ck on the stack.
     let mut ck = [0.0; N as usize];
-    sckb(m, n, c, &df, &mut ck);
+    let mut abs_ck = [0.0; N as usize];
+    sckb(m, n, c, &df, &mut ck, Some(&mut abs_ck));
     let a0 = if (m == 0) && (x1 == 0.0) {
         1.0
     } else {
         x1.powf(0.5 * f64::from(m))
     };
+    let scale = a0 * x.powf(f64::from(ip));
     let mut su1 = ck[0];
+    let mut b = abs_ck[0];
     // NOTE: ck has 200 elements, so ck[k] (here and in the su2 loop below) is out of bounds (UB in
     // C++) if nm2 >= 200, i.e. if (n - m) / 2 + c >= 364 (only if the loop doesn't break before
     // that); but sdmn and sckb already go out of bounds for much smaller c (see there).
     for k in 1..=nm2 {
-        let r = ck[k as usize] * x1.powf(f64::from(k));
+        let power = x1.powf(f64::from(k));
+        let r = ck[k as usize] * power;
+        b += abs_ck[k as usize] * power;
         su1 += r;
         if (k >= 10) && ((r / su1).abs() < eps) {
             break;
         }
     }
-    *s1f = a0 * x.powf(f64::from(ip)) * su1;
+    *s1f = scale * su1;
     if x == 1.0 {
         if m == 0 {
             *s1d = f64::from(ip) * ck[0] - 2.0 * ck[1];
@@ -141,14 +159,25 @@ pub(crate) fn aswfa(
         let d0 = f64::from(ip) - f64::from(m) / x1 * x.powf(f64::from(ip) + 1.0);
         let d1 = -2.0 * a0 * x.powf(f64::from(ip) + 1.0);
         let mut su2 = ck[1];
+        let mut db = abs_ck[1];
         for k in 2..=nm2 {
-            let r = f64::from(k) * ck[k as usize] * x1.powf(f64::from(k) - 1.0);
+            let power = x1.powf(f64::from(k) - 1.0);
+            let r = f64::from(k) * ck[k as usize] * power;
+            db += f64::from(k) * abs_ck[k as usize] * power;
             su2 += r;
             if (k >= 10) && ((r / su2).abs() < eps) {
                 break;
             }
         }
         *s1d = d0 * a0 * su1 + d1 * su2;
+        if let Some((f, d, ..)) = ferrers.filter(|&s| {
+            !s1f.is_finite()
+                || !s1d.is_finite()
+                || fits(s, scale * b, d0.abs() * a0 * b + d1.abs() * db)
+        }) {
+            (*s1f, *s1d) = (f, d);
+            return Status::Ok;
+        }
     }
     if (x0 < 0.0) && (ip == 0) {
         *s1d = -*s1d;
@@ -819,7 +848,7 @@ fn rmn1(
     }
 
     if x == 0.0 {
-        sckb(m, n, c, df, &mut ck);
+        sckb(m, n, c, df, &mut ck, None);
 
         let mut sum = 0.0;
         let mut sw1 = 0.0;
@@ -1212,7 +1241,7 @@ fn rmn2so(
     // to index nm' (OOB if nm' >= 200; ck[nm'] is the zero from the zero-initialization) and writes
     // bk[0..nm' - 2]; gmn reads bk[nm' - 2] and bk[nm' - 1], which cbk never writes (zeros here as
     // in the C++).
-    sckb(m, n, c, df, &mut ck);
+    sckb(m, n, c, df, &mut ck, None);
     if kmn(m, n, c, cv, kd, df, &mut dn, &mut ck1, &mut ck2) == Status::NoMemory {
         return Status::NoMemory;
     }
@@ -1941,7 +1970,7 @@ pub(crate) fn rswfo(
     Status::Ok
 }
 
-fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
+fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Option<&mut [f64]>) {
     // ======================================================
     // Purpose: Compute the expansion coefficients of the
     //          prolate and oblate spheroidal functions
@@ -1979,13 +2008,17 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
             r *= f64::from(i) + 0.5;
         }
         let mut sum = r * df[k as usize];
+        // Unlike in xsf, track the absolute terms for the roundoff estimate in aswfa.
+        let mut abs_sum = sum.abs();
         for i in k + 1..=nm {
             let d1 = 2.0 * f64::from(i) + f64::from(ip);
             let d2 = 2.0 * f64::from(m) + d1;
             let d3 = f64::from(i + m + ip) - 0.5;
             r = r * d2 * (d2 - 1.0) * f64::from(i) * (d3 + f64::from(k))
                 / (d1 * (d1 - 1.0) * f64::from(i - k) * d3);
-            sum += r * df[i as usize];
+            let term = r * df[i as usize];
+            sum += term;
+            abs_sum += term.abs();
             if (sw - sum).abs() < sum.abs() * 1.0e-14 {
                 break;
             }
@@ -1996,6 +2029,9 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
             r1 *= f64::from(i);
         }
         ck[k as usize] = fac * sum / r1;
+        if let Some(ref mut terms) = abs_ck {
+            terms[k as usize] = fac.abs() * abs_sum / r1;
+        }
     }
 }
 

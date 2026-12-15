@@ -75,6 +75,98 @@ fn test_aswfa_series() {
 }
 
 #[test]
+fn test_aswfa_ferrers() {
+    // mpmath at 50 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let legendre = (0.224_204_605_417_413_33, -1.052_304_935_772_343_7);
+    for ((m, n, c, x), expected) in [
+        ((1, 19, 36.0, -0.02), (-2.759_283_717_673_489, -73.582_071_053_218_54)),
+        ((0, 20, 0.0, 0.8), legendre),
+        ((0, 20, 1.0, 0.8), (0.224_062_687_472_401_5, -1.097_539_122_870_739_8)),
+        ((0, 2, 40.0, 0.0), (-0.5, 0.0)),
+        ((0, 19, 40.0, 0.0), (0.0, -3.523_941_040_039_062_5)),
+        // Preserve the power series fallback near the endpoint.
+        ((0, 2, 1.0, 0.9999), (1.021_905_767_762_266_3, 2.827_927_084_538_748)),
+    ] {
+        let actual = xsf::prolate_aswfa_nocv(m, n, c, x);
+        let cv = xsf::prolate_segv(m, n, c);
+        assert_eq!(actual, xsf::prolate_aswfa(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-13, (m, n, c, x));
+    }
+    for ((m, n, c, x), expected) in [
+        ((0, 20, 0.0, 0.8), legendre),
+        ((0, 20, 1.0, 0.8), (0.224_338_560_107_774_53, -1.007_057_893_622_280_3)),
+        ((6, 8, 18.0, -0.985), (35_166.405_915_561_365, 6_330_965.568_268_959)),
+        // Preserve the power series fallback near the endpoint.
+        ((0, 2, 1.0, 0.9999), (0.974_570_310_874_637_6, 3.161_543_446_839_097_3)),
+    ] {
+        let actual = xsf::oblate_aswfa_nocv(m, n, c, x);
+        let cv = xsf::oblate_segv(m, n, c);
+        assert_eq!(actual, xsf::oblate_aswfa(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-14, (m, n, c, x));
+    }
+}
+
+#[test]
+fn test_aswfa_normalization() {
+    // mpmath at 80 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let pro = xsf::prolate_aswfa(8, 14, 36.0, 524.578_724_027_922_2, 0.956);
+    let expected = (102.862_721_783_598_69, -12_914.895_644_410_57);
+    xsref::assert_close(pro, expected, 1e-12, 0.956);
+
+    // The prolate series at zero cancels for this higher mode.
+    let pro = xsf::prolate_aswfa(0, 12, 40.0, 913.304_718_703_774_6, 0.9);
+    let expected = (0.006_364_392_970_970_003, -0.280_527_676_894_422_6);
+    xsref::assert_close(pro, expected, 1e-13, 0.9);
+
+    // Match outside the interval cv + c^2 x^2 <= 0.
+    let obl = xsf::oblate_aswfa(0, 6, 29.77, -496.220_703_948_457, -0.9);
+    let expected = (371_075.446_804_731_44, -28_524_734.083_510_73);
+    xsref::assert_close(obl, expected, 1e-13, -0.9);
+}
+
+#[test]
+fn test_prolate_aswfa_zero_coefficients() {
+    // Overflow in sdmn leaves every coefficient zero.
+    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.4]);
+}
+
+#[test]
+fn test_prolate_aswfa_series_overflow() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::prolate_aswfa_nocv(90, 90, 60.0, 0.5);
+    let expected = (2.704_701_410_598_781_5e157, -1.870_547_141_698_428_5e159);
+    xsref::assert_close(actual, expected, 5e-13, 0.5);
+}
+
+#[test]
+fn test_prolate_aswfa_slope() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang. The cv and x digits place the
+    // difference quotient across a former switch between the Ferrers sum and the series.
+    let f = |x| xsf::prolate_aswfa(0, 14, 50.0, 1_334.606_239_496_369, x).0;
+    let x = 0.730_645_259_889_193_8;
+    let h = 2.0_f64.powi(-26);
+    xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), -3.580_501_709, 1e-7, x);
+}
+
+#[test]
+fn test_oblate_aswfa_endpoint_slope() {
+    // Straddle the Ferrers tolerance. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
+    let f = |x| xsf::oblate_aswfa_nocv(0, 150, 20.0, x).0;
+    let x = (1.0 - f64::EPSILON / 1e-14).sqrt();
+    let h = 2.0_f64.powi(-26);
+    xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), 25.808_548_169, 1e-7, x);
+}
+
+#[test]
+fn test_oblate_aswfa_adjacent_inputs() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let x = core::f64::consts::FRAC_1_SQRT_2;
+    for (x, expected) in [(x.next_down(), 23_950.510_509_767_366), (x, 23_950.510_509_768_55)] {
+        xsref::assert_close(xsf::oblate_aswfa_nocv(0, 20, 50.0, x).1, expected, 2e-11, x);
+    }
+}
+
+#[test]
 fn test_oblate_aswfa_slope() {
     // Straddle cv + c^2 x^2 = 0. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let h = 2.0_f64.powi(-26);
