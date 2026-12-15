@@ -338,7 +338,8 @@ fn kmn(
     // estimate the relative error in the product of ratios.
     //
     // To first order, t = v - b inherits |b/t| times the previous denominator's relative error. It
-    // omits rounding in v, w*u/t, the subtraction, the ratio divisions and the product.
+    // counts one rounding of v but omits the errors in forming v, w*u/t, the subtraction, the ratio
+    // divisions and the product.
     let mut t = 1.0; // u[m] = 0
     let mut denominator_error = 0.0;
     let mut product_error = 0.0;
