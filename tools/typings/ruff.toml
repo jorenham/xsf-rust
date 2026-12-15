@@ -1,0 +1,14 @@
+extend = "../pyproject.toml"
+src = [".."]
+# the stub style of the typing spec
+line-length = 130
+
+[format]
+skip-magic-trailing-comma = true
+
+[lint]
+# empty `#` lines separate the overload groups, as in scipy-stubs
+extend-ignore = ["PLR2044"]
+
+[lint.isort]
+split-on-trailing-comma = false
