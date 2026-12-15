@@ -305,11 +305,13 @@ impl Chi {
     }
 
     /// Integrate over the chi CDF with tanh-sinh steps halved until two sums agree to half the
-    /// digits, or None past `max_points` evaluations.
-    fn integrate_tanh_sinh(self, max_points: usize, box_mass: impl Fn(f64) -> f64) -> Option<f64> {
-        if self.df < 1.0 || self.tilt != 1.0 {
-            return None;
-        }
+    /// digits. Return the integral and the number of evaluations, with None for df < 1, a tilted
+    /// chi, or no agreement within `max_points` evaluations.
+    fn integrate_tanh_sinh(
+        self,
+        max_points: usize,
+        box_mass: impl Fn(f64) -> f64,
+    ) -> (Option<f64>, usize) {
         // At t the chi CDF is (1 + tanh(x))/2 with x = π/2 sinh(t). Return its derivative, the
         // smaller tail, and whether it is the upper one.
         let node = |t: f64| {
@@ -318,6 +320,16 @@ impl Chi {
             let tail = e / (1.0 + e);
             (PI * t.cosh() * tail * (1.0 - tail), tail, t > 0.0)
         };
+        // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
+        // sqrt(EPSILON).
+        let mut h = PI * PI / -f64::EPSILON.ln();
+        // The weighted sum is at most 1/h, so the first level keeps at least the nodes with weights
+        // above EPSILON/h. Skip if the second level cannot fit.
+        let above = |k: &i32| node(f64::from(*k) * h).0 > f64::EPSILON / h;
+        let first = 1 + 2 * (1..i32::MAX).take_while(above).count();
+        if self.df < 1.0 || self.tilt != 1.0 || 2 * first > max_points {
+            return (None, 0);
+        }
         let mut sum = node(0.0).0 * box_mass(self.quantile(0.5, false));
         let mut count = 1;
         // Add the nodes at k*h for k = 1, 1 + stride, ... until their weights are negligible.
@@ -334,23 +346,20 @@ impl Chi {
             }
             (h * sum, count)
         };
-        // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
-        // sqrt(EPSILON).
-        let mut h = PI * PI / -f64::EPSILON.ln();
-        let (mut p, mut count) = refine(h, 1);
-        while 2 * count <= max_points {
+        let (mut p, mut points) = refine(h, 1);
+        while 2 * points <= max_points {
             h *= 0.5;
             let (next, total) = refine(h, 2);
             // A NaN sum adds no nodes.
-            if total == count {
-                return None;
+            if total == points {
+                break;
             }
             if (next - p).abs() <= SQRT_EPSILON * next {
-                return Some(next);
+                return (Some(next), total);
             }
-            (p, count) = (next, total);
+            (p, points) = (next, total);
         }
-        None
+        (None, points)
     }
 
     fn narrow_weights(
@@ -466,32 +475,33 @@ fn student_factor_box_probability(
 ) -> Result<f64, usize> {
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    let grid = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
-    // Try tanh-sinh on the rounding-level grid if it fits, then Kronrod on the coarse grid.
+    let coarse = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
+    // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid.
     let fine = FactorGrid::new(cov, bounds.len(), max_nodes, f64::EPSILON);
-    let fine = fine.as_ref().unwrap_or(&grid);
-    if let Some(p) = chi
-        .integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s))
-        .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
-    {
+    let fine = fine.as_ref().unwrap_or(&coarse);
+    let (p, points) =
+        chi.integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s));
+    if let Some(p) = p.filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p) {
         return Ok(p.min(1.0));
     }
-    let nodes = grid.node_count();
+    let nodes = coarse.node_count();
     let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
         let mut w = 1.0;
         let s = chi.sample(u, None, &mut w);
-        w * grid.box_mass(bounds, s)
+        w * coarse.box_mass(bounds, s)
     };
     let (p, error, used) =
         quad_with_limit(radial_integrand, 0.0, 1.0, 0.0, BOX_RELATIVE_TOLERANCE, panels);
     // Retry if the angular bound obscures the result or the radial rule loses half the
     // target digits.
-    let angular_error = grid.integration_error();
+    let angular_error = coarse.integration_error();
     let angular_ok = angular_error == 0.0 || angular_error < BOX_RELATIVE_TOLERANCE * p;
     if p > 0.0 && angular_ok && error <= BOX_RELATIVE_TOLERANCE.sqrt() * p {
         Ok(p.clamp(0.0, 1.0))
     } else {
-        Err(budget - used * KRONROD_POINTS * nodes)
+        // Charge tanh-sinh to the lattice but leave it half its share.
+        let remaining = budget - used * KRONROD_POINTS * nodes;
+        Err(remaining - (points * fine.node_count()).min(remaining / 2))
     }
 }
