@@ -1,22 +1,15 @@
-from numbers import Integral
 from types import TracebackType
-from typing import Self, override
+from typing import Self
 
 type _Real = mpfr | float
 
-class mpz(Integral):
+class mpz:
     def bit_length(self) -> int: ...
-    @override
     def __int__(self) -> int: ...
-    @override
     def __index__(self) -> int: ...
-    @override
     def __abs__(self) -> mpz: ...
-    @override
     def __neg__(self) -> mpz: ...
-    @override
     def __mul__(self, other: int | mpz) -> mpz: ...
-    @override
     def __rmul__(self, other: int | mpz) -> mpz: ...
 
 class mpfr:

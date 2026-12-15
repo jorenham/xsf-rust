@@ -2,6 +2,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Literal
 
+from . import ctx_mp_python
 from .ctx_mp_python import _mpf, constant, mpf
 
 class PrecisionManager:
@@ -16,4 +17,4 @@ class MPContext:
     prec: int
     mpf: type[mpf]
     eps: constant
-    def sqrt(self, x: _mpf | float) -> mpf | Any: ...
+    def sqrt(self, x: _mpf | float) -> ctx_mp_python.mpf | Any: ...
