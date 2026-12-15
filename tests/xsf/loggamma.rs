@@ -147,19 +147,31 @@ fn test_rgamma_f64_near_overflow() {
 #[test]
 fn test_rgamma_c64() {
     xsref::test("rgamma", "cd-cd", |x| xsf::rgamma(c64(x[0], x[1])));
+    let rgamma = |z| parts(xsf::rgamma(z));
     // Arb
     xsref::assert_cases(
-        |z| parts(xsf::rgamma(z)),
+        rgamma,
         2e-14,
         &[
             (c64(90.0, 725.0), [1.105_302_165_019_587_2e238, -5.325_580_622_568_477e237]),
             (c64(-150.3, 1e-3), [-6.623_443_672_888_878e262, 4.834_170_090_660_723e260]),
             (c64(150.3, 1e-3), [5.843_447_731_528_133e-262, -2.927_184_467_144_056_5e-264]),
+            (c64(-70.0, -500.0), [f64::NEG_INFINITY, f64::NEG_INFINITY]),
+            // The first Stirling correction changes the sign of the imaginary part.
+            (c64(0.0, 500.161_443_595_661_24), [f64::INFINITY, f64::INFINITY]),
             (
                 c64(14.865_141_951_886_677, 509.696_014_603_364_86),
                 [1.797_693_134_862_315_5e308, f64::NEG_INFINITY],
             ),
         ],
+    );
+    xsref::assert_cases(
+        rgamma,
+        3e-13,
+        &[(
+            c64(2.967_744_041_764_514e-8, 461.241_152_199_848_84),
+            [1.797_693_134_861_897e308, f64::INFINITY],
+        )],
     );
 }
 
