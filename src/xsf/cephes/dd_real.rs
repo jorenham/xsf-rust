@@ -534,7 +534,7 @@ impl DoubleDouble {
 
     /// Quotient with one residual correction.
     #[inline]
-    pub(super) fn div_corrected(self, rhs: Self) -> Self {
+    pub(crate) fn div_corrected(self, rhs: Self) -> Self {
         let q = self.hi / rhs.hi;
         let (p, err) = two_prod(q, rhs.hi);
         Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
