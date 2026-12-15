@@ -296,6 +296,29 @@ fn test_mathieu_mod_first_kind_near_origin() {
 }
 
 #[test]
+fn test_mathieu_mod_first_kind_cancellation() {
+    // 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        |args| mathieu_modcem1(args).1,
+        3e-14,
+        &[
+            ((24, 349.0, 1e-16), 3.275_779_702_212_333_4e-16),
+            ((24, 349.0, -1e-4), -3.275_778_482_804_543e-4),
+            ((144, 1.0, 1e-20), 3.350_334_690_190_83e-309),
+        ],
+    );
+    xsref::assert_cases(
+        |args| mathieu_modsem1(args).0,
+        3e-14,
+        &[
+            ((24, 349.0, -1e-16), -1.383_271_452_575_788_3e-16),
+            ((24, 349.0, 1e-4), 1.383_271_449_153_971_7e-4),
+            ((144, 1.0, 1e-20), 2.326_733_516_015e-311),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_modcem1_near_linearized_coefficients() {
     let (_, dy) = xsf::mathieu_modcem1(1, 1.001_442_352_383_129_1e-7, f64::from_bits(1580));
     assert_eq!(dy.to_bits(), 0);
