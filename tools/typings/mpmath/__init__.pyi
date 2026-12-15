@@ -119,7 +119,6 @@ def ellipfun(
 
 @type_check_only
 class _EllipFun(Protocol):
-    #
     @overload
     def __call__(
         self,

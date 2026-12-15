@@ -36,7 +36,6 @@ class mpfr:
 
 @final
 class context:
-    #
     @overload
     def __new__(cls, *, precision: int = 53) -> Self: ...
     @overload

@@ -7,7 +7,6 @@ class _matrix:
     rows: int
     cols: int
 
-    #
     @overload
     def __init__(self, rows: int, cols: int, /) -> None: ...
     @overload

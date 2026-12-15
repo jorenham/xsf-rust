@@ -7,7 +7,6 @@ from .ctx_mp_python import _constant, _Rounding
 
 @type_check_only
 class _Sqrt(Protocol):
-    #
     @overload
     def __call__(self, x: _ToReal) -> mpf | Any: ...
     @overload
