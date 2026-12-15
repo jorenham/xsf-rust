@@ -6153,8 +6153,7 @@ def r_jacobi_theta(j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc) -> int | m
 
     def theta(z: flint.acb, q: flint.acb) -> flint.acb:
         pi = flint.arb.pi()
-        # pyrefly: ignore [missing-argument]  # python-flint 0.9 stubs make modular_theta static
-        return (z / pi).modular_theta(q.log() / flint.acb(0, pi))[int(j) - 1]
+        return flint.acb.modular_theta(z / pi, q.log() / flint.acb(0, pi))[int(j) - 1]
 
     return _acb(theta, z, q)
 
@@ -7667,8 +7666,7 @@ def r_multivariate_t_ar1(
                 kernel = w[:, None] * np.exp(-0.5 * delta * delta) / sd
                 for _ in range(n - 3):
                     p = kernel @ p
-            # pyrefly: ignore [bad-return]  # numpy stubs: 1-D @ 1-D is an array
-            return (p @ ndtr((upper + shift) / sd)) * math.exp(
+            return float(p @ ndtr((upper + shift) / sd)) * math.exp(
                 log_norm + (df - 1) * math.log(r) - r**2 / 2
             )
 
