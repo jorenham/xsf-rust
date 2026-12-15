@@ -2072,7 +2072,7 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
         d = (xm1 * (t * (t + 1.0) * (t + 2.0)) * p + d * ((b + k) * (t + 2.0) * (2.0 * k)))
             / ((a1 + k) * (ab2 + (k - 1.0)) * t * 2.0);
         p = p + d;
-        // Unlike in xsf, reject subnormal normalized values that can agree spuriously.
+        // Unlike in xsf, reject subnormal normalized values.
         if check_underflow && p.hi.is_subnormal() {
             return f64::NAN;
         }
