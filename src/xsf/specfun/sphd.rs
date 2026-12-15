@@ -1082,14 +1082,31 @@ fn rmn2so(
     Status::Ok
 }
 
+fn rmn2_equator(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
+    let nm = 25.0 + f64::from((n - m) / 2) + c;
+    let (mut sy, mut dy) = ([0.0; 252], [0.0; 252]);
+    // Unlike in xsf, use the equatorial Y series where its limiting term ratio -1/(x^2 - 1) has
+    // magnitude at most 1/3 (DLMF 30.8.7, 10.51.1), continuing inward for x < 2.
+    let (y, dy) = rmn_equator(m, n, c, x.max(2.0), true, &df[..nm as usize], &mut sy, &mut dy)?;
+    if x >= 2.0 {
+        return Some((y, dy));
+    }
+    rmn2_taylor(m, c, cv, x - 1.0, 1.0, y, dy, |t| {
+        // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9).
+        let p = t * (2.0 + t);
+        let x = 1.0 + t;
+        (x, p, (t / 8.0).min(p.sqrt() / (c * x)))
+    })
+    .filter(|(f, d)| f.is_finite() && d.is_finite())
+}
+
 fn rmn2sp(
     m: i32,
     n: i32,
     c: f64,
     x: f64,
     cv: f64,
-    unconverged: bool,
-    cancels: bool,
+    retry: bool,
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
@@ -1103,8 +1120,6 @@ fn rmn2sp(
     //              Normal return.
     //          Status::NoMemory
     //              An internal memory allocation failed.
-    //          Status::Other (unlike in xsf)
-    //              Retry with the Wronskian after a rejected equatorial series.
     //
     // Routines called:
     //      (1) LPMNS for computing the associated Legendre
@@ -1141,31 +1156,6 @@ fn rmn2sp(
     let nm = 25.0 + nm1 + c;
     let nm2 = 2.0 * nm + f64::from(m);
     let ip = f64::from((n - m) % 2);
-
-    // Unlike in xsf, use the equatorial Y series where its limiting term ratio -1/(x^2 - 1) has
-    // magnitude at most 1/3 (DLMF 30.8.7, 10.51.1), continuing inward for x < 2.
-    let equator = |qm: &mut [f64], qd: &mut [f64]| {
-        let (y, dy) = rmn_equator(m, n, c, x.max(2.0), true, &df[..nm as usize], qm, qd)?;
-        if x >= 2.0 {
-            return Some((y, dy));
-        }
-        rmn2_taylor(m, c, cv, x - 1.0, 1.0, y, dy, |t| {
-            // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9).
-            let p = t * (2.0 + t);
-            let x = 1.0 + t;
-            (x, p, (t / 8.0).min(p.sqrt() / (c * x)))
-        })
-        .filter(|(f, d)| f.is_finite() && d.is_finite())
-    };
-    // Skip the Legendre sums if their joining factor already loses half the mantissa.
-    if cancels && let Some(pair) = equator(&mut qm, &mut qd) {
-        (*r2f, *r2d) = pair;
-        return Status::Ok;
-    }
-    // Unlike in xsf, let the caller compare the converged series by Wronskian if the seed fails.
-    if cancels && !unconverged {
-        return Status::Other;
-    }
 
     // NOTE: kmn writes dn[0..nn] with nn = 25 + (int)(0.5 * (n - m) + c) + m, which is out of
     // bounds of the 201-element `dn` (C++ UB, panics here) if nn > 201.
@@ -1303,11 +1293,9 @@ fn rmn2sp(
     *r2f = sum / ck2;
     *r2d = sdm / ck2;
     // Keep the Legendre result when the pairs agree within the continuation tolerance.
-    if unconverged
-        && x < 2.0
-        && !cancels
+    if retry
         && !(f64::EPSILON * magnitude <= R2_CONTINUE_TOL * (sum.abs() + sdm.abs()))
-        && let Some((f, d)) = equator(&mut qm, &mut qd)
+        && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
         && !((f - *r2f).abs() + (d - *r2d).abs() <= R2_CONTINUE_TOL * (f.abs() + d.abs()))
     {
         (*r2f, *r2d) = (f, d);
@@ -1386,15 +1374,18 @@ pub(crate) fn rswfp(
             return Status::NoMemory;
         }
         // Unlike in xsf, try the equator even for a converged series if its normalization cancels.
-        let unconverged = id > -8;
-        if unconverged || cancels {
-            let status = rmn2sp(m, n, c, x, cv, unconverged, cancels, &df, r2f, r2d);
-            if status != Status::Other {
-                return status;
-            }
+        if cancels && let Some(pair) = rmn2_equator(m, n, c, x, cv, &df) {
+            (*r2f, *r2d) = pair;
+            return Status::Ok;
         }
-        let small = |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, false, false, &df, f, d);
-        let status = r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small);
+        let unconverged = id > -8;
+        let retry = unconverged && !cancels && x < 2.0;
+        let small = |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, retry, &df, f, d);
+        let status = if unconverged {
+            small(r2f, r2d)
+        } else {
+            r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
+        };
         if status == Status::NoMemory {
             return Status::NoMemory;
         }

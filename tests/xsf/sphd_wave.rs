@@ -345,7 +345,7 @@ fn test_prolate_radial2_normalization() {
         ],
     );
 
-    // The equator rejects this large argument. Keep the converged Y series.
+    // Preserve the converged Y pair after seed rejection. Both Wronskian residuals are NaN.
     xsref::assert_cases(
         prolate_radial2_nocv,
         1e-8,
