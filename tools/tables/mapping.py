@@ -757,7 +757,7 @@ def _it2struve0_residual(x: mp.mpf) -> mp.mpf:
         return mp.inf
 
     def integrand(t: mp.mpf) -> mp.mpf:
-        return require_mpf(mp.struveh(0, t)) / t
+        return mp.struveh(0, t) / t
 
     integral = mp.quad(integrand, mp.linspace(0, x, 2 + int(abs(x))))
     return abs(specs.r_it2struve0(x) - mp.pi / 2 + integral)
@@ -2377,7 +2377,7 @@ def _y_ref(v: mp.mpf, x: mp.mpf, y: mp.mpf) -> mp.mpc:
     if y == 0:
         # with digits for n, which `mp.bessely` perturbs at an integer order
         with specs.wdps(specs.xd(v, x)):
-            y_n, j_n = mp.bessely(n, -x), require_mpf(mp.besselj(n, -x))
+            y_n, j_n = mp.bessely(n, -x), mp.besselj(n, -x)
         return order_sign * (-1) ** n * mp.mpc(y_n, 2 * j_n)
     r = abs(y)
     result = mp.mpc(-2 / mp.pi * mp.besselk(n, r), (-1) ** n * mp.besseli(n, r)) * (
@@ -3161,9 +3161,7 @@ def _struve(sign: int) -> Entry:
 
     def ref(v: mp.mpf, x: mp.mpf) -> Value:
         """`specs.r_struve_h` or `specs.r_struve_l`."""
-        return (
-            require_mpf(specs.r_struve_l(v, x)) if sign > 0 else specs.r_struve_h(v, x)
-        )
+        return specs.r_struve_l(v, x) if sign > 0 else specs.r_struve_h(v, x)
 
     def arb(v: flint.arb, x: flint.arb) -> flint.arb:
         # the terms of H_v cancel up to about e^|x|, and for v << 0 Arb needs about |v| / 10

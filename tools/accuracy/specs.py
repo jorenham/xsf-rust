@@ -675,7 +675,7 @@ def _ncdf_inv(p):
         )
         for _ in range(200):
             c = mp.ncdf(x)
-            dx = require_mpf(mp.log(c) - mp.log(p)) * c / mp.npdf(x)
+            dx = (mp.log(c) - mp.log(p)) * c / mp.npdf(x)
             x -= dx
             if abs(dx) <= abs(x) * mp.mpf(10) ** (-mp.mp.dps + 5):
                 break
@@ -1403,7 +1403,7 @@ def r_spence(x):
     with mp.workdps(mp.mp.dps + 10 + max(0, int(require_mpf(mp.log10(x))))):
         if x <= 1:
             return require_mpf(mp.polylog(2, 1 - x))
-        return require_mpf(-mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2)
+        return -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
 
 
 def _solve(G, a, b, ga, gb):
@@ -2344,12 +2344,12 @@ def _kelvin_pair(j, x):
     with wdps(xd(x) + 2 * max(0, int(-require_mpf(mp.log10(abs(x)))))):
         a = abs(x)
         if j == 0:
-            return require_mpf(mp.ber(0, a)), require_mpf(mp.bei(0, a))
+            return mp.ber(0, a), mp.bei(0, a)
         if j == 1:
             k = mp.besselk(0, a * mp.expjpi(0.25))
             return k.real, k.imag
         if j == 2:  # ber'(x) = (ber_1(x) + bei_1(x)) / sqrt(2), DLMF 10.63.1
-            b1, c1 = require_mpf(mp.ber(1, a)), require_mpf(mp.bei(1, a))
+            b1, c1 = mp.ber(1, a), mp.bei(1, a)
             return mp.sign(x) * (b1 + c1) / s2, mp.sign(x) * (c1 - b1) / s2
         k = mp.besselk(1, a * mp.expjpi(0.25))
         b1, c1 = k.imag, -k.real
@@ -3980,7 +3980,7 @@ def _chndtr_series(x, v, nc):
     j0 = int(lam)
     a0 = mp.mpf(v) / 2 + j0
     w0 = require_mpf(mp.exp(j0 * mp.log(lam) - lam - mp.loggamma(j0 + 1)))
-    p0 = require_mpf(_gammainc_pq(a0, y, False))
+    p0 = _gammainc_pq(a0, y, False)
     t0 = require_mpf(mp.exp(a0 * mp.log(y) - y - mp.loggamma(a0 + 1)))
     s, tol = w0 * p0, mp.eps / 2**10
     w, p, a, t, j = w0, p0, a0, t0, j0
@@ -4033,11 +4033,11 @@ def _ncfdtr_series(a, b, nc, x, k=0):
     j0 = int(lam)
     c0 = a / 2 + j0
     w0 = (
-        require_mpf(mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1)))
+        mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1))
         if lam
         else mp.mpf(1)
     )
-    i0 = require_mpf(_betainc(c0, d, y, z))
+    i0 = _betainc(c0, d, y, z)
     t0 = require_mpf(
         mp.exp(c0 * mp.log(y) + d * mp.log(z) - mp.log(c0) - mp.log(mp.beta(c0, d)))
     )
