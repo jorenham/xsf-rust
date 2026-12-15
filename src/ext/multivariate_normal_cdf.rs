@@ -951,10 +951,11 @@ pub(super) struct FactorGrid {
     loadings: Vec<(f64, f64)>,
     nodes: Vec<(f64, f64)>,
     bandwidth: f64,
+    tail: f64,
 }
 
 impl FactorGrid {
-    pub(super) fn new(cov: &[f64], n: usize, max_nodes: usize) -> Option<Self> {
+    pub(super) fn new(cov: &[f64], n: usize, max_nodes: usize, tail: f64) -> Option<Self> {
         let loadings = one_factor_loadings(cov, n)?;
         let bandwidth: f64 = loadings.iter().map(|(l, s)| (l / s).powi(2)).sum();
         let nodes = if bandwidth == 0.0 {
@@ -962,7 +963,7 @@ impl FactorGrid {
         } else {
             // On Im(z)=v the L1 norm of the integrand is <= exp((1 + bandwidth)*v^2/2).
             // Poisson summation bounds grid aliasing by 3*tail; the two normal tails cost <= tail.
-            let cut = gaussian_cutoff(FACTOR_TAIL);
+            let cut = gaussian_cutoff(tail);
             let step = TAU / (cut * (1.0 + bandwidth).sqrt());
             let half = (cut / step).ceil();
             if 2.0 * half + 1.0 > max_nodes as f64 {
@@ -980,6 +981,7 @@ impl FactorGrid {
             loadings,
             nodes,
             bandwidth,
+            tail,
         })
     }
 
@@ -991,7 +993,7 @@ impl FactorGrid {
         if self.bandwidth == 0.0 {
             0.0
         } else {
-            4.0 * FACTOR_TAIL
+            4.0 * self.tail
         }
     }
 
@@ -1014,7 +1016,10 @@ impl FactorGrid {
 fn factor_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
     let n = bounds.len();
     let max_nodes = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / n) / 2;
-    let grid = FactorGrid::new(cov, n, max_nodes)?;
+    // Resolve the box mass to rounding level if the node budget allows.
+    let grid = [f64::EPSILON, FACTOR_TAIL]
+        .into_iter()
+        .find_map(|tail| FactorGrid::new(cov, n, max_nodes, tail))?;
     let p = grid.box_mass(bounds, 1.0);
     // Pinsker bounds the covariance error by the Frobenius norm after residual scaling.
     let covariance_error = 16.0 * f64::EPSILON * (n as f64 + grid.bandwidth);

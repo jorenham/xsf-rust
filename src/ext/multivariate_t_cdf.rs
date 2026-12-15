@@ -416,7 +416,7 @@ fn student_factor_box_probability(
 ) -> Result<f64, usize> {
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    let grid = FactorGrid::new(cov, bounds.len(), max_nodes).ok_or(budget)?;
+    let grid = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
     let nodes = grid.node_count();
     let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
