@@ -333,6 +333,7 @@ fn eval_xsf_integer(f: &str, a: &[f64]) -> Option<Call> {
         ("comb_rep", &[n, k]) => xsf::comb_rep(n as u64, k as u64) as f64,
         ("partition", &[n]) => xsf::partition(n as u64) as f64,
         ("bell", &[n]) => xsf::bell(n as u64) as f64,
+        ("busy_beaver", &[n]) => xsf::busy_beaver(n as u32) as f64,
         ("catalan", &[n]) => xsf::catalan(n as u64) as f64,
         ("fibonacci", &[n]) => xsf::fibonacci(n as u64) as f64,
         ("lucas", &[n]) => xsf::lucas(n as u64) as f64,

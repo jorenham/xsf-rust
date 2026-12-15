@@ -1571,6 +1571,11 @@ def r_lucas(n):
     return 2 * mp.fib(n + 1) - mp.fib(n)
 
 
+def r_busy_beaver(n):
+    # https://oeis.org/A060843, with BB(0) = 0
+    return mp.mpf((0, 1, 6, 21, 107, 47_176_870)[int(n)])
+
+
 def r_factorial(n):
     return mp.mpf(math.factorial(int(n)))
 
@@ -9992,6 +9997,7 @@ for f, r in [
     ("lucas", r_lucas),
 ]:
     add(f, "n", r, each_u64(r), cpp=False, note="u64")
+add("busy_beaver", "n", r_busy_beaver, each_k(5, lo=0), cpp=False, note="u64")
 
 section("Factorials")
 factorial_domain = each_u64(r_factorial)
@@ -10990,7 +10996,6 @@ NOTES |= {
 NOT_COVERED = """\
 ## Not covered
 
-- `busy_beaver`, a table of the known values
 - Other: `lanczos_sum_expg_scaled` (internal) and the `extended_*_error` metrics
 """
 
