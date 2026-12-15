@@ -65,7 +65,7 @@ mod series;
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
-pub(crate) use continuation::hyp2f1_continued_c64;
+pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_segment_c64};
 use estimate::{Cancelled, Estimate};
 use gamma_ratio::four_gammas;
 

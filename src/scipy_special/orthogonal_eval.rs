@@ -29,7 +29,8 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
-    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, kahan_step, sinpi, sinpi_sub, xsf_binom,
+    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_segment_c64, kahan_step, sinpi,
+    sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -471,7 +472,15 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
         Some(_) => None,
         None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
-    jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued)
+    // Unlike in xsf, off the real axis, first try the recurrence from the shared seeds alone.
+    let mut recur =
+        |shared_only| jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued, shared_only);
+    if w.into().im != 0.0
+        && let Some(value) = recur(true)
+    {
+        return value;
+    }
+    recur(false)
         .or_else(series)
         .unwrap_or_else(|| crate::hyp2f1(-n, b, c, w))
 }
@@ -552,6 +561,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   isn't finite or differs from it by more than `e`, and without computing `series` if
 ///   `e <= HYP2F1_ETHRESH |G_n|`, `(1 - x) / 2 < HYP2F1_RECUR_NEAR1`, and `series` is estimated to
 ///   cancel as below.
+/// - With `shared_only`, it needs the seeds of `jacobi_complex_seeds` and an `estimate` (below) of
+///   at most `HYP2F1_ETHRESH |G_n|`, but neither `series` nor `continued`.
 /// - Elsewhere, it is tried only if `series` isn't finite or is estimated to cancel by more than
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
@@ -588,6 +599,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     c: f64,
     mut series: impl FnMut() -> Option<Z>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
+    shared_only: bool,
 ) -> Option<Z> {
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
         return None;
@@ -612,7 +624,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let valid = shifted && m >= 2.0 || c > -slack && lam + 1.0 - c > -slack;
         valid
             && (x + 1.0).norm() > 0.0
-            && (series_loss(x, n) > ln_tol || series().is_none_or(|y| !y.is_finite()))
+            && (shared_only
+                || series_loss(x, n) > ln_tol
+                || series().is_none_or(|y| !y.is_finite()))
     };
     if !eligible {
         return None;
@@ -644,8 +658,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // `n - j` is exact for integer `0 <= j <= n`
     let v = n - m;
     // Unlike in xsf, try a shared series for the two complex seeds.
-    let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c) {
+    let (g0, g1, seed_error) = if let Some(seeds) = jacobi_complex_seeds(w, v, lam, c, shared_only)
+    {
         seeds
+    } else if shared_only {
+        return None;
     } else {
         let (g0, g1) = (g(v)?, g(v + 1.0)?);
         let error = if segment {
@@ -727,6 +744,9 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     } else {
         f64::INFINITY
     };
+    if shared_only {
+        return (rec.is_finite() && estimate <= limit).then_some(rec);
+    }
     // Unlike in xsf, also keep the recurrence where it agrees with `series`, if it is estimated to
     // be accurate to `HYP2F1_ETHRESH`, or more accurate than `series`.
     if !(segment || rec.is_finite()) {
@@ -757,6 +777,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     v: f64,
     lam: f64,
     c: f64,
+    shared_only: bool,
 ) -> Option<(Z, Z, f64)> {
     /// Three terms per precision bit, for the three evaluations this replaces.
     const TERMS: u32 = 3 * f64::MANTISSA_DIGITS;
@@ -764,15 +785,24 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     const MAX_PARAM: f64 = f64::MAX / (2.0 * TERMS as f64);
     /// Nine roundings per update, two for b and w, and one for higher orders.
     const TERM_ROUNDINGS: f64 = 12.0;
+    /// Taylor steps from w / 2 to w: two where 0 is the nearest singular point (each step
+    /// multiplies |p| by 3/2), and as many again where the steps shrink near 1.
+    const STEPS: usize = 4;
     let b = v + lam;
     let z = w.into();
-    let r2 = z.norm_sqr();
     // The limiting ratio must lose at least one bit every three terms.
-    let radius_ok = r2.is_normal() && r2 * r2 * r2 <= 0.25;
+    let radius_ok = |r2: f64| r2.is_normal() && r2 * r2 * r2 <= 0.25;
+    // Unlike in xsf, in the first pass, sum at w / 2 beyond that radius and continue to w, and
+    // allow -1 < c < 0 with v < 2, where `jacobi_tail_ratio` also bounds the term ratios.
+    let far = shared_only && !radius_ok(z.norm_sqr());
+    let p = if far { w * 0.5 } else { w };
+    let r2 = p.into().norm_sqr();
+    let c_ok = c > 0.0 || shared_only && c > -1.0 && v < 2.0;
     let params_ok = b <= MAX_PARAM
         && v * b >= f64::MIN_POSITIVE
-        && (f64::MIN_POSITIVE..=MAX_PARAM).contains(&c);
-    if !(z.im != 0.0 && radius_ok && params_ok) {
+        && (f64::MIN_POSITIVE..=MAX_PARAM).contains(&c.abs())
+        && c_ok;
+    if !(z.im != 0.0 && radius_ok(r2) && params_ok) {
         return None;
     }
     let radius = r2.sqrt();
@@ -787,7 +817,7 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     let (k, tail) = 'sum: {
         for k in (1..=TERMS).map(f64::from) {
             let j = k - 1.0;
-            term *= w * (((j - v) * (j + b)) / (k * (j + c)));
+            term *= p * (((j - v) * (j + b)) / (k * (j + c)));
             let size = l1(term);
             if k == 1.0 && !size.is_normal() {
                 return None;
@@ -814,15 +844,27 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
         return None;
     };
 
+    // Kahan adds at most 3u times the mass, plus u for weighting the moment.
+    let mut value_error = MACHEP * (3.0 * mass + TERM_ROUNDINGS * moment_mass) + tail;
+    let mut moment_error = MACHEP * (4.0 * moment_mass + TERM_ROUNDINGS * second_mass) + k * tail;
+    if far {
+        let p = p.into();
+        let x = [value.into(), moment.into() / p];
+        let errors = [value_error, moment_error / p.norm()];
+        let ([f, df], [f_error, df_error]) =
+            hyp2f1_segment_c64([-v, b, c], p, z, x, errors, STEPS)?;
+        let moment_z = df * z;
+        value = Z::from_parts(f.re, f.im);
+        moment = Z::from_parts(moment_z.re, moment_z.im);
+        (value_error, moment_error) = (f_error, df_error * z.norm());
+    }
+
     let s = ((b + v) + 1.0) / (v + c);
     let d = s / b;
     let alpha = -(w * s) + 1.0;
     let beta = (-w + 1.0) * d;
     let raised = alpha * value + beta * moment;
 
-    // Kahan adds at most 3u times the mass, plus u for weighting the moment.
-    let value_error = MACHEP * (3.0 * mass + TERM_ROUNDINGS * moment_mass) + tail;
-    let moment_error = MACHEP * (4.0 * moment_mass + TERM_ROUNDINGS * second_mass) + k * tail;
     // s and d take 5 and 7 roundings. Include w's rounding and both products.
     let (a_norm, b_norm, w_norm) = (l1(alpha), l1(beta), z.l1_norm());
     let alpha_error = MACHEP * (7.0 * s * w_norm + 3.0 * a_norm) * l1(value);

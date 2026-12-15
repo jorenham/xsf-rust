@@ -565,9 +565,43 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
         .map(|(f, _)| f)
 }
 
+/// `[F(z), F'(z)]` and bounds of their absolute errors from those at `p`, for a solution `F` of the
+/// hypergeometric equation, by at most `steps` Taylor steps along the segment
+pub(crate) fn hyp2f1_segment_c64(
+    params: [f64; 3],
+    p: Complex64,
+    z: Complex64,
+    x: [Complex64; 2],
+    mut errors: [f64; 2],
+    steps: usize,
+) -> Option<([Complex64; 2], [f64; 2])> {
+    let (p, z, mut x) = (C64::from(p), C64::from(z), x.map(C64::from));
+    let u = (z - p) / (z - p).norm();
+    // half the distance to the nearest singular point, 0 or 1, for terms that decay as 2^-k
+    let path = core::iter::successors(Some(p), |&p| {
+        let h = 0.5 * p.norm().min((p - 1.0).norm());
+        (p != z).then(|| if (z - p).norm() <= h { z } else { p + h * u })
+    });
+    if path.clone().nth(steps + 1).is_some() {
+        return None;
+    }
+    let mut terms = HYP2F1_MAXITER;
+    for (p, q) in path.clone().zip(path.skip(1)) {
+        let ([next, t0, t1], abs, left) =
+            taylor_step(params, p, q - p, [x, BASIS[0], BASIS[1]], terms)?;
+        // the first-order effect of the incoming errors, and of this step's roundings
+        errors = [0, 1].map(|i| {
+            errors[0] * t0[i].l1_norm() + errors[1] * t1[i].l1_norm() + f64::EPSILON * abs[i]
+        });
+        (x, terms) = (next, left);
+    }
+    Some((x.map(Complex64::from), errors))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2};
 
     #[test]
     fn test_hyp2f1_continuation_maclaurin_growth() {
@@ -584,6 +618,29 @@ mod tests {
         // Its terms stay below eps, so the sum rounds to 1, which the error estimate covers.
         let exact = c64(1.000_000_000_000_007_3, 0.0);
         assert!(check([1e-29, 700.0, 240.125], half, exact.into()).is_none());
+    }
+
+    #[test]
+    fn test_hyp2f1_segment_error_bound() {
+        // [F, F'] of F = 2F1(1, 1; 2; z) = -ln(1 - z) / z at 1/4 + i/4 (Arb) and 1/2 + i/2
+        let params = [1.0, 1.0, 2.0];
+        let (p, z) = (Complex64::new(0.25, 0.25), Complex64::new(0.5, 0.5));
+        let x = [
+            Complex64::new(1.113_504_738_039_02, 0.173_497_479_547_548_83),
+            Complex64::new(0.625_995_564_826_862_5, 0.280_014_516_982_942_2),
+        ];
+        let exact = [
+            Complex64::new(FRAC_PI_4 + 0.5 * LN_2, FRAC_PI_4 - 0.5 * LN_2),
+            Complex64::new(2.0 - FRAC_PI_2, LN_2),
+        ];
+        let errors = x.map(|v| f64::EPSILON * v.norm());
+        let (y, bounds) = hyp2f1_segment_c64(params, p, z, x, errors, 4).unwrap();
+        for ((y, exact), bound) in y.into_iter().zip(exact).zip(bounds) {
+            assert!((y - exact).norm() <= bound && bound < 8.0 * f64::EPSILON * exact.norm());
+        }
+        // The steps shrink toward the singular point at 1.
+        let near_one = Complex64::new(0.999, 0.001);
+        assert!(hyp2f1_segment_c64(params, p, near_one, x, errors, 4).is_none());
     }
 
     #[test]

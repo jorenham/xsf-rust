@@ -1283,6 +1283,31 @@ fn test_eval_real_degree_complex_recurrence() {
 }
 
 #[test]
+fn test_eval_jacobi_complex_shared_seeds() {
+    // Arb. Seeds continued from w / 2 to w, seeds for -1 < alpha + 1 < 0, then a path with too many
+    // Taylor steps, and a recurrence estimated above its tolerance (#2515)
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        4e-15,
+        &[
+            (
+                (20.5, 1.5, 2.5, c64(-0.75, 0.5)),
+                c64(-421_605.153_592_935_64, -37_002.104_429_648_63),
+            ),
+            ((20.25, -1.5, 0.5, c64(0.25, 0.5)), c64(-1_103.237_126_016_303, -116.560_376_565_429)),
+            (
+                (20.5, 1.5, 2.5, c64(-0.999, 0.001)),
+                c64(2_572.332_096_685_791_4, 13_876.935_450_183_555),
+            ),
+            (
+                (18.5, 3.25, 8.5, c64(-0.625, -0.2)),
+                c64(-7_800.138_342_089_225, -13_892.888_995_811_75),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_complex_high_degree_negative_alpha() {
     // Arb, for alpha < -1 (alpha < -1/2 for Gegenbauer) (#3594)
     xsref::assert_cases(
