@@ -5375,8 +5375,12 @@ def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
     prec = mp.mp.prec
     while True:
         with flint.ctx.workprec(prec):
-            # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs: acb() rejects _MpfLike
-            y = f(*(flint.acb(w.real, w.imag) for w in map(mp.mpc, z)))
+            y = f(
+                *(
+                    flint.acb(flint.arb(w.real), flint.arb(w.imag))
+                    for w in map(mp.mpc, z)
+                )
+            )
         if y.rel_accuracy_bits() >= mp.mp.prec:
             return mp.mpc(y)
         if prec > 2**14:
