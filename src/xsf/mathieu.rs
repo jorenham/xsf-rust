@@ -15,7 +15,8 @@ use num_traits::ToPrimitive;
 
 use crate::utils::{I32_MAX, SQRT_EPSILON, neg_one_pow};
 use crate::xsf::specfun::{
-    MathieuEstimate, Status, cva2, fcoef as specfun_fcoef, mtu0, mtu12, past_turning_point,
+    MathieuEstimate, Status, cva2, fcoef as specfun_fcoef, jynb_overflows, mtu0, mtu12,
+    past_turning_point,
 };
 
 /* Mathieu functions */
@@ -209,6 +210,12 @@ fn mathieu_mod2_reflected(
     x: f64,
     past: bool,
 ) -> Option<((f64, f64), [f64; 2])> {
+    // Keep the direct sum when the origin needs the shorter Bessel start.
+    if q < f64::EPSILON.powi(2)
+        && jynb_overflows((mathieu_qm(q) + 0.5 * f64::from(m)) as i32 + 1, q.sqrt())
+    {
+        return None;
+    }
     // `mtu12` sets all outputs to NaN on failure
     let at = |kc, x| {
         let (mut f1r, mut d1r, mut f2r, mut d2r) = (0.0, 0.0, 0.0, 0.0);
