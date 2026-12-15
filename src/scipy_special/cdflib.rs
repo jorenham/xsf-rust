@@ -11,7 +11,7 @@ use core::cell::OnceCell;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use crate::ext::quadpack::quad_unimodal;
-use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd};
+use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs,
     pow2,
@@ -1512,6 +1512,16 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     }
 }
 
+/// Exponential for normal probabilities that need only a few guard bits.
+fn nct_exp(l: Dd) -> Dd {
+    let (r, e) = split_exp(l, 0);
+    if e < f64::MIN_EXP - 1 {
+        Dd::ZERO
+    } else {
+        r.exp_reduced().ldexp(e)
+    }
+}
+
 /// `1 / (a B(a, 1/2))` for the heavy tail.
 fn nct_beta_norm(a: Dd) -> Option<Dd> {
     ln_abs_gamma_ratio_dd([a + 0.5], [Dd::new(0.5), a + 1.0]).map(Dd::exp)
@@ -1553,12 +1563,16 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
     let t2 = Dd::new(t) * t;
     let den = Dd::new(df) + t2;
-    let x = Dd::new(df) / den;
+    let x = Dd::new(df).div_corrected(den);
     // Unlike in SciPy, use forward recurrences and double-double accumulation for Boost's mixtures.
     // For small df the lower series converges slowly. Keep x and y complementary even if the
     // division residuals underflow, since subtracting the upper tail can lose digits.
     let heavy = t > 0.0 && a <= 1.0 && x.hi <= 0.25;
-    let y = if heavy { 1.0 - x } else { t2 / den };
+    let y = if heavy {
+        1.0 - x
+    } else {
+        t2.div_corrected(den)
+    };
     let lower = !heavy && t > 0.0 && t <= nc;
     let final_weight_ratio = lambda.hi / MAX_TERMS as f64;
     // Require normal beta arguments and a final Poisson ratio of at most 1/4.
@@ -1575,12 +1589,13 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     } else {
         ln_dd(x) * a
     };
-    let xa = ln_xa.exp();
+    let exp = |l: Dd| if heavy { l.exp() } else { nct_exp(l) };
+    let xa = exp(ln_xa);
     if !xa.hi.is_normal() {
         return None;
     }
 
-    let even_weight = (-lambda).exp();
+    let even_weight = exp(-lambda);
     let mut weights = (even_weight, even_weight * FRAC_2_PI_DD.sqrt() * nc.abs());
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let ay = half_t2 * x;
@@ -1942,7 +1957,7 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     }
 
     let a = df / 2.0;
-    let r = Dd::new(t) * t / df;
+    let r = (Dd::new(t) * t).div_corrected(Dd::new(df));
     let lambda = (Dd::new(n) * n).mul_pwr2(0.5);
     let y = r.hi / (1.0 + r.hi);
     let q = a * y / lambda.hi;
@@ -1950,10 +1965,11 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     let h = 2.0 * q / (y + (y * y + 4.0 * q).sqrt());
     let beta = lambda * h;
     let den = r + (r + 1.0) * h;
-    let shift = lambda + beta + a * ln_dd(den / h);
-    let k = (r / den).hi;
+    // The f64 tail of ln starts below 2^-32, before scaling by a <= 50000.
+    let shift = lambda + beta + a * ln_dd_series::<3>(den.div_corrected(Dd::new(h)));
+    let k = r.div_corrected(den).hi;
     let integral = nct_mixed_trapezoid(a, y, lambda.hi, h, k, beta.hi);
-    let p = (-shift).exp() * (integral * FRAC_2_PI_DD.mul_pwr2(0.5));
+    let p = nct_exp(-shift) * (integral * FRAC_2_PI_DD.mul_pwr2(0.5));
     p.hi.is_normal()
         .then(|| if nc < 0.0 { (1.0 - p).hi } else { p.hi })
 }
@@ -1963,28 +1979,34 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
 fn nct_mixed_trapezoid(a: f64, rho: f64, lambda: f64, h: f64, k: f64, beta: f64) -> Dd {
     // the error budget of each truncated side, relative to the integral
     const TRUNCATION: f64 = f64::EPSILON / 8.0;
+    const CACHED: usize = 32; // enough for most sides
     let step = nct_mixed_step(a, rho, lambda, h, beta);
     // Sum the left side from a Taylor series once its radius R = v/NCT_TAYLOR_RATIO is at most
     // half of min(ρ, 1, 1/λ).
     let v_tail = 0.5 * NCT_TAYLOR_RATIO * rho.min(1.0).min(1.0 / lambda);
     let s = h.sqrt();
-    // F scaled by its exponential factor at x = 0, and v
-    let node = |x: f64| {
-        // e = w - 1 and m = 1/w - 1 with w = e^(2x), without cancellation
-        let g = (2.0 * x.abs()).exp_m1();
-        let (e, m, v) = if x < 0.0 {
-            (-g / (1.0 + g), g, h / (1.0 + g))
-        } else {
-            (g, -g / (1.0 + g), h * (1.0 + g))
-        };
-        ((x + (-a).mul_add((k * m).ln_1p(), -beta * e)).exp() * (s / (1.0 + v)), v)
-    };
-    let f0 = node(0.0).0;
+    // Reuse exp(±2x) - 1 on the left without changing the stopping tests.
+    let mut cache = [None; CACHED];
+    let f0 = s / (1.0 + h);
     let mut sum = Dd::new(f0);
     for dir in [1.0, -1.0] {
         let mut prev = f0;
         for j in 1_u32.. {
-            let (f, v) = node(dir * f64::from(j) * step);
+            let x = dir * f64::from(j) * step;
+            let offsets = || {
+                let g = (2.0 * x.abs()).exp_m1();
+                (g, -g / (1.0 + g))
+            };
+            let (g, inv) = match cache.get_mut(j as usize - 1) {
+                Some(pair) => *pair.get_or_insert_with(offsets),
+                None => offsets(),
+            };
+            let (e, m, v) = if x < 0.0 {
+                (inv, g, h / (1.0 + g))
+            } else {
+                (g, inv, h * (1.0 + g))
+            };
+            let f = (x + (-a).mul_add((k * m).ln_1p(), -beta * e)).exp() * (s / (1.0 + v));
             sum = sum + f;
             // As F is log-concave, the remaining nodes decrease at least as fast as f / prev
             // (negated, so that NaN also stops).
