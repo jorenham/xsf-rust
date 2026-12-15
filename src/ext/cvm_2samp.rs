@@ -6,7 +6,7 @@ use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 
 use super::rank_distribution::{exact_ratio, rounded_div};
-use crate::utils::{Integer, SQRT_PI, gcd, mul_exp};
+use crate::utils::{SQRT_PI, gcd, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{binomln, cdf_cvm_inf, comb};
 
@@ -367,60 +367,62 @@ fn histogram_count(m: u128, n: u128, stride: u128, level: u128) -> u128 {
     count(m as usize, n as usize, stride as usize, level as usize)
 }
 
-/// Count paths on the U lattice, splitting at the middle observation of the smaller sample.
+/// Count paths on the U lattice, splitting at the middle observation of the first sample.
 fn half_sample_count<T>(m: usize, n: usize, stride: usize, k: usize) -> u128
 where
     T: Copy + Zero + One + AddAssign + Into<u128>,
 {
-    // j_i counts observations of the other sample before rank r_i. Summation by parts
-    // gives U = (mn)^2 + sum_i [m*j_i^2 - n*(2i-1)*j_i], with nondecreasing j_i.
-    let cost = |i: usize, j: usize| {
-        let a = n * (2 * i - 1);
-        let b = (a + m) / (2 * m);
-        // Subtract the minimum at the nearest integer b. The minima are nondecreasing.
-        j.abs_diff(b) * (m * (j + b)).abs_diff(a) / stride
-    };
-    let mut rows = [vec![vec![T::one()]; n + 1], vec![Vec::new(); n + 1]];
-    for i in 1..=m / 2 {
-        let [prev, row] = &mut rows;
-        for (j, above) in prev.iter().enumerate() {
-            let shift = cost(i, j);
-            let len = above.len().min((k + 1).saturating_sub(shift));
-            let (left, rest) = row.split_at_mut(j);
-            let left = left.last().map_or(&[][..], Vec::as_slice);
-            let width = left.len().max(if len == 0 { 0 } else { shift + len });
+    // U = (mn)^2 + sum_j [n*i_j^2 - m*(2j-1)*i_j], with i_j first-sample observations before the
+    // j-th second-sample observation.
+    let mut row = vec![Vec::new(); n + 1];
+    row[0].push(T::one());
+    let mut left = None;
+    for i in 0..=m / 2 {
+        // `left` holds the paths with i_j < ceil(m/2). The reversed suffix gives the rest.
+        if 2 * i == m {
+            left = Some(row.clone());
+        }
+        for j in 1..=n {
+            let a = m * (2 * j - 1);
+            let b = (a + n) / (2 * n);
+            // Subtract the minimum at the nearest integer b. The minima are nondecreasing.
+            let shift = i.abs_diff(b) * (n * (i + b)).abs_diff(a) / stride;
+            let (prev, rest) = row.split_at_mut(j);
+            let above = &prev[j - 1];
             let counts = &mut rest[0];
-            counts.clear();
-            counts.reserve_exact(width);
-            counts.extend_from_slice(left);
-            counts.resize(width, T::zero());
-            for (to, &from) in counts.iter_mut().skip(shift).zip(&above[..len]) {
+            let len = above.len().min((k + 1).saturating_sub(shift));
+            if len == 0 {
+                continue;
+            }
+            counts.resize(counts.len().max(len + shift), T::zero());
+            for (to, &from) in counts[shift..].iter_mut().zip(&above[..len]) {
                 *to += from;
             }
         }
-        rows.swap(0, 1);
     }
+    let left = left.as_ref().unwrap_or(&row);
+    left.iter()
+        .zip(row.iter().rev())
+        .map(|(a, b)| join_count(a, b, k))
+        .sum()
+}
 
-    // Fix the middle j. Reversing the suffix makes it a prefix bounded by n-j.
-    let [row, prev] = &rows;
-    let i = m.div_ceil(2);
-    let left = if m.is_even() { prev } else { row };
+/// Count pairs of histogram entries whose levels sum to at most the limit.
+fn join_count<T>(left: &[T], right: &[T], limit: usize) -> u128
+where
+    T: Copy + Zero + Into<u128>,
+{
+    let a = left.len().min(limit + 1);
+    let b = right.len().min(limit + 1 - a);
+    let mut sum: u128 = right[..b].iter().map(|&v| v.into()).sum();
+    let tail = right[b..]
+        .iter()
+        .copied()
+        .chain(core::iter::repeat(T::zero()));
     let mut count = 0;
-    for (j, left) in left.iter().enumerate() {
-        if let Some(limit) = k.checked_sub(cost(i, j)) {
-            let right = &row[n - j];
-            let a = left.len().min(limit + 1);
-            let b = right.len().min(limit + 1 - a);
-            let mut sum: u128 = right[..b].iter().map(|&v| v.into()).sum();
-            let tail = right[b..]
-                .iter()
-                .copied()
-                .chain(core::iter::repeat(T::zero()));
-            for (&v, w) in left[..a].iter().rev().zip(tail) {
-                sum += w.into();
-                count += v.into() * sum;
-            }
-        }
+    for (&v, w) in left[..a].iter().rev().zip(tail) {
+        sum += w.into();
+        count += sum * v.into();
     }
     count
 }
