@@ -212,6 +212,9 @@ fn edgeworth_saddlepoint_tail(n: u64, k: u64, d: f64, z: f64, v: f64) -> f64 {
 }
 
 /// Solve for the saddlepoint on the centered distribution scaled by 2n.
+// Inlined, this helper can make the conversion of `n` in `variance` write the register that holds
+// the previous result; on x86 the partial write of `cvtsi2sd` then chains consecutive calls.
+#[inline(never)]
 fn tilted_tail(n: u64, mid: f64, d: f64, v: f64) -> f64 {
     /// Relative tolerance on the tilted mean.
     const RTOL: f64 = 1e-13;
