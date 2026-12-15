@@ -61,6 +61,7 @@ lint-py:
     uv run ruff format --check
     uv run pyrefly check
     uv run pyrefly coverage check --extend-project-excludes accuracy/specs.py
+    MYPYPATH=typings uv run python -m mypy.stubtest mpmath gmpy2 --ignore-missing-stub --concise
 
 doc *args:
     RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}

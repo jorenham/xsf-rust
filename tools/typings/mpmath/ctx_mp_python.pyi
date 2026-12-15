@@ -1,16 +1,19 @@
-from typing import Any, Protocol, Self, overload, type_check_only
+from collections.abc import Callable
+from typing import Any, Literal, Protocol, Self, overload, type_check_only
 
 from gmpy2 import mpz
 from optype import JustComplex
 
-type _ToReal = _mpf | float | mpz
-type _ToNumber = _mpf | mpc | complex | mpz
+from . import _ToNumber, _ToReal, mpc, mpf
+
 type _MPZ = int | mpz
+type _RawMPF = tuple[int, _MPZ, int, int]
+type _Rounding = Literal["n", "f", "c", "u", "d"]
 
 @type_check_only
 class _HasMPF(Protocol):
     @property
-    def _mpf_(self) -> tuple[int, _MPZ, int, int]: ...
+    def _mpf_(self) -> _RawMPF: ...
 
 @type_check_only
 class _HasMPC(Protocol):
@@ -19,6 +22,15 @@ class _HasMPC(Protocol):
 
 class _mpf:
     _mpf_: tuple[int, int, int, int]
+    def __new__(
+        cls,
+        val: _ToReal | str | _HasMPF | tuple[_MPZ, int] | _RawMPF = ...,
+        *,
+        prec: int = ...,
+        dps: int = ...,
+        rounding: _Rounding = ...,
+        base: int = 0,
+    ) -> Self: ...
     @property
     def man(self) -> _MPZ: ...
     @property
@@ -35,7 +47,14 @@ class _mpf:
     def __bool__(self) -> bool: ...
     def __int__(self) -> int: ...
     def __float__(self) -> float: ...
-    def __round__(self) -> int: ...
+
+    #
+    @overload
+    def __round__(self, ndigits: None = None) -> int: ...
+    @overload
+    def __round__(self, ndigits: int) -> mpf: ...
+
+    #
     def __hash__(self) -> int: ...
     def __eq__(self, other: object, /) -> bool: ...
     def __ne__(self, other: object, /) -> bool: ...
@@ -113,12 +132,12 @@ class _mpf:
     def __floordiv__(self, other: _ToReal, /) -> mpf: ...
     def __divmod__(self, other: _ToReal, /) -> tuple[mpf, mpf]: ...
 
-class mpf(_mpf):
-    def __new__(cls, val: _ToReal | str | _HasMPF = ..., /) -> Self: ...
+class _constant(_mpf):
+    def __new__(
+        cls, func: Callable[[int, _Rounding], _RawMPF], name: str, docname: str = "", _reprdps_getter: Callable[[], int] = ...
+    ) -> Self: ...
 
-class constant(_mpf): ...
-
-class mpc:
+class _mpc:
     def __new__(cls, real: _ToNumber | str | _HasMPF | _HasMPC = 0, imag: _ToReal | str | _HasMPF = 0) -> Self: ...
     @property
     def real(self) -> mpf: ...

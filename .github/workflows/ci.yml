@@ -89,6 +89,9 @@ jobs:
       - name: pyrefly coverage
         run: uv run pyrefly coverage check --extend-project-excludes accuracy/specs.py
 
+      - name: stubtest
+        run: MYPYPATH=typings uv run python -m mypy.stubtest mpmath gmpy2 --ignore-missing-stub --concise
+
       - name: Python tool tests
         run: uv run pytest -q
 

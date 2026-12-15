@@ -1,12 +1,20 @@
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Iterator, Sequence
+from typing import Any, overload
 
-from ..ctx_mp_python import _mpf, mpc, mpf
+from .. import _ToNumber, mpf
 
-class matrix:
+class _matrix:
     rows: int
     cols: int
-    def __getitem__(self, key: int | tuple[int, int], /) -> mpf | Any: ...
-    def __setitem__(self, key: int | tuple[int, int], value: _mpf | mpc | complex, /) -> None: ...
+
+    #
+    @overload
+    def __init__(self, rows: int, cols: int, /) -> None: ...
+    @overload
+    def __init__(self, x: int | _matrix | Sequence[_ToNumber | Sequence[_ToNumber]], /) -> None: ...
+
+    #
+    def __getitem__(self, key: int | tuple[int, int]) -> mpf | Any: ...
+    def __setitem__(self, key: int | tuple[int, int], value: _ToNumber) -> None: ...
     def __len__(self) -> int: ...
     def __iter__(self) -> Iterator[mpf | Any]: ...

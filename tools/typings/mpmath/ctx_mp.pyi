@@ -1,11 +1,26 @@
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, overload, type_check_only
 
-from . import ctx_mp_python
-from .ctx_mp_python import _mpf, constant, mpf
+from . import _ToReal, matrix, mpc, mpf
+from .ctx_mp_python import _constant, _Rounding
+
+@type_check_only
+class _Sqrt(Protocol):
+    #
+    @overload
+    def __call__(self, x: _ToReal) -> mpf | Any: ...
+    @overload
+    def __call__(self, x: mpc) -> mpc: ...
 
 class PrecisionManager:
+    def __init__(
+        self,
+        ctx: MPContext,
+        precfun: Callable[[int], float] | None,
+        dpsfun: Callable[[int], float] | None,
+        normalize_output: bool = False,
+    ) -> None: ...
     def __call__[**P, R](self, f: Callable[P, R]) -> Callable[P, R]: ...
     def __enter__(self) -> None: ...
     def __exit__(
@@ -16,5 +31,9 @@ class MPContext:
     dps: int
     prec: int
     mpf: type[mpf]
-    eps: constant
-    def sqrt(self, x: _mpf | float) -> ctx_mp_python.mpf | Any: ...
+    mpc: type[mpc]
+    matrix: type[matrix]
+    constant: type[_constant]
+    eps: _constant
+    sqrt: _Sqrt
+    def __init__(ctx, prec: int = 53, rounding: _Rounding = "n", trap_complex: bool = False) -> None: ...

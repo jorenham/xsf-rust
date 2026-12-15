@@ -12,6 +12,7 @@ dev = [
   "gmpy2==2.3.2",
   "matplotlib==3.11.2",
   "mpmath==1.4.1",
+  "mypy==2.4.1",
   "numpy==2.5.5",
   "polars==2.2.0",
   "pyrefly==1.5.2",
