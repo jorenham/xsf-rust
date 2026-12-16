@@ -3996,6 +3996,9 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
 /// Corresponds to `xsf::detail::eval_genlaguerre` in `xsf/cpu/orthogonal_eval.h`
 #[inline]
 fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+    // At most 88 recurrence steps with b + j + k <= 128 keep the products in range.
+    const LIMIT: f64 = 64.0;
+
     if alpha <= -1.0 {
         // polynomial defined only for alpha > -1
         return Z::ZERO + f64::NAN;
@@ -4009,14 +4012,92 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         return l;
     }
 
-    // Unlike in xsf, use the beta prefactor for these positive shapes too (DLMF 5.12.1).
     let b = alpha + 1.0;
-    let d = if n >= 1.0 && n.fract() != 0.0 && b > 1.0 && n + b < MAXGAM {
-        1.0 / n / crate::beta(b, n)
+    let fractional = n.fract() != 0.0;
+    // Unlike in xsf, extend the beta prefactor (DLMF 5.12.1) to other positive shapes to avoid
+    // rounding n + alpha.
+    let prefactor = || 1.0 / n / crate::beta(b, n);
+    // Unlike in xsf, recur from one short series for bounded real fractional degrees.
+    if fractional
+        && let Some(x) = z.as_f64()
+        && x.abs() <= LIMIT
+        && n.abs() <= LIMIT
+        && b <= LIMIT
+    {
+        if n >= f64::MIN_POSITIVE && x > 0.0 {
+            let scale = if alpha == 0.0 { 1.0 } else { prefactor() };
+            return Z::from(laguerre_fractional(n, alpha, x, scale));
+        }
+        if alpha == 0.0 && n < -1.0 && x < 0.0 {
+            // Kummer's transformation (DLMF 13.2.39).
+            return Z::from(laguerre_fractional(-n - 1.0, 0.0, -x, x.exp()));
+        }
+    }
+    let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
+        prefactor()
     } else {
         binom_alpha(n, alpha)
     };
     z.hyp1f1(-n, b) * d
+}
+
+/// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
+fn laguerre_fractional(n: f64, alpha: f64, x: f64, scale: f64) -> f64 {
+    // Center a at zero. Shift c past x by 3 sqrt(x) to damp seed errors near the zeros.
+    let k = n.round();
+    let b = Dd::new(alpha) + 1.0;
+    let j = (x + 3.0 * x.sqrt() - b.hi - k).ceil().max(0.0);
+    let (a, c) = (k - n, b + (j + k));
+    let (s, d) = laguerre_seed(a, c.hi, x, MACHEP);
+
+    // Raise c, then a and c together (DLMF 13.2.1, 13.3.15 and 13.3.18). Recur on the coefficients
+    // of M and x M' to measure cancellation between the seeds.
+    let (mut u, mut v, mut den) = (Dd::ONE, Dd::ZERO, Dd::ONE);
+    let x = Dd::new(x);
+    let neg_nx = Dd::new(-n) * x;
+    for i in 0..j as i32 {
+        let z = b + f64::from(i);
+        den = den * z;
+        (u, v) = (Dd::dot([(z, u), (neg_nx, v)]), Dd::dot([(Dd::ONE, u), (x, v)]));
+    }
+    for i in 0..k as i32 {
+        let i = f64::from(i);
+        let z = b + (j + i);
+        den = den * z;
+        (u, v) = (Dd::dot([(z - x.hi, u), (Dd::new(i - n) * x, v)]), u);
+    }
+
+    let sum = Dd::dot([(u, s), (v, d)]);
+    // Retry if cancellation between the seeds costs more than two bits.
+    let sum = if (u.hi * s.hi).abs() + (v.hi * d.hi).abs() > 4.0 * sum.hi.abs() {
+        let (s, d) = laguerre_seed(a, c, x.hi, MACHEP * MACHEP);
+        Dd::dot([(u, s), (v, d)])
+    } else {
+        sum
+    };
+    (sum * Dd::new(scale)).div_corrected(den).hi
+}
+
+/// `M(a, c, x)` and `x M'(a, c, x)` from the same series (DLMF 13.2.2).
+fn laguerre_seed<T: Real + Into<Dd>>(a: f64, c: T, x: f64, tol: f64) -> (Dd, Dd) {
+    let (a, x) = (T::from_f64(a), T::from_f64(x));
+    let [mut s, mut sc, mut d, mut dc] = [T::from_f64(0.0); 4];
+    let mut term = T::from_f64(1.0);
+    // The ratio for M is <= x/c <= 8/11, so the tail for M' is bounded by the last term times
+    // sum_{j>=1} (1 + j) (8/11)^j < 13. After 64 terms the ratio is <= 1/2, so 128 more suffice
+    // even in double-double.
+    for i in 1..=64 + 128 {
+        let r = T::from_f64(f64::from(i - 1));
+        let i = T::from_f64(f64::from(i));
+        term = term * ((a + r) * x / ((c + r) * i));
+        let derivative = i * term;
+        kahan_step(&mut s, &mut sc, term);
+        kahan_step(&mut d, &mut dc, derivative);
+        if derivative.to_f64().abs() <= tol / 13.0 * d.to_f64().abs() {
+            break;
+        }
+    }
+    (s.into() - sc.into() + 1.0, d.into() - dc.into())
 }
 
 #[inline]
