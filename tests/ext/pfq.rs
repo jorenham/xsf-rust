@@ -1167,6 +1167,23 @@ fn test_hyp1f2_series() {
 }
 
 #[test]
+fn test_hyp1f2_fixed() {
+    // Arb at the exact binary64 inputs, including a terminating series.
+    xsref::assert_cases(
+        hyp1f2_and_hyppfq,
+        0.0,
+        &[
+            ((-95.74, [1.25, 2.5], 3000.0), 5.731_138_627_507_299e41),
+            ((-100.3, [1.25, 2.5], 3000.0), -5.980_463_659_746_56e41),
+            ((-200.0, [-9.5, 40.0], 10000.0), -3.481_432_252_982_772_7e67),
+        ],
+    );
+    // Stop before the denominator vanishes (Arb).
+    let input = (-200.0, [-201.0, -202.0], 4500.0);
+    xsref::assert_cases(hyp1f2_at, 1e-13, &[(input, 6.866_219_795_321_46e-10)]);
+}
+
+#[test]
 fn test_hyp1f2_polynomial() {
     // Arb references
     xsref::assert_cases(
