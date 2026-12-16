@@ -3641,7 +3641,7 @@ fn test_eval_gegenbauer_small_alpha() {
 
 #[test]
 fn test_eval_gegenbauer_near_minus_one() {
-    // Arb at the exact binary64 inputs
+    // Arb at the exact binary64 inputs; the last two guard near and at x = 1
     xsref::assert_cases(
         |(n, a, x)| eval_gegenbauer(n, a, x),
         1e-14,

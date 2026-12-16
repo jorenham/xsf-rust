@@ -3737,20 +3737,22 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     // Odd degrees near the origin, where p_n cancels, keep the 2F1 below.
     if x <= 1.0 && n > 2 && -1.0 < alpha && alpha <= -0.75 && !near_origin(n, x) {
         let (nf, delta, xm1) = (n as f64, 2.0 * alpha + 1.0, x - 1.0);
-        let w = -0.5 * xm1;
-        // Unlike in xsf, sum the series of the 2F1 in w (DLMF 18.5.9) near x = 1, where the
-        // recurrence amplifies rounding errors, if its alternating terms decrease from k = 1 on.
-        let p = if (nf - 1.0) * (nf + delta) * w <= delta + 2.0 {
-            let (mut term, mut sum) = (1.0, 1.0);
+        // (w = (1 - x) / 2 and n + 2α, exact in double-double)
+        let (w, b) = ((Dd::ONE - x).mul_pwr2(0.5), Dd::new(nf) + 2.0 * alpha);
+        // Unlike in xsf, sum the 2F1 in w (DLMF 18.5.9) in double-double where its terms, which
+        // cancel by about e^(2√y) for y = n (n + 2α) w, lose at most 1 / ε, i.e. 2√y <= ln(1 / ε):
+        // near x = 1, where the recurrence amplifies rounding errors, and for small n.
+        let p = if 4.0 * nf * b.hi * w.hi <= f64::EPSILON.ln().powi(2) {
+            let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
             for k in 0..n {
                 let k = k as f64;
-                term *= (k - nf) * (k + nf + 2.0 * alpha) / ((k + 0.5 * delta) * (k + 1.0)) * w;
-                sum += term;
-                if term.abs() <= 0.5 * f64::EPSILON * sum.abs() {
+                term = term * ((b + k) * (k - nf)) * w / ((Dd::new(0.5 * delta) + k) * (k + 1.0));
+                sum = sum + term;
+                if term.hi.abs() <= 0.5 * f64::EPSILON * sum.hi.abs() {
                     break;
                 }
             }
-            sum
+            sum.hi
         } else {
             // Unlike in xsf, take the step k = 2 in closed form, as its division by 2 + 2α cancels:
             // p_2 = (2(α + 1)x^2 - 1) / δ, d_3 = (x - 1)(2(α + 2)x^2 + 2x - 1) / δ.
