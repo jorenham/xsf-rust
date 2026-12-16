@@ -3,6 +3,7 @@
 mod limit;
 mod scaled;
 
+use core::f64::consts::PI;
 use core::iter;
 
 use num_bigint::BigInt;
@@ -382,7 +383,7 @@ fn fixed_inverse(params @ [a, b, _]: [f64; 3], z: C64, r: f64, lip: bool) -> Opt
         let sum = fixed_series([p, p - c + 1.0, p - q + 1.0], z, super::OUTWARD / r)?;
         let value = sum * ComplexDd(scale * cos, scale * sin);
         let norm = C64::from(value).norm();
-        let loss = 1.0 + g.l.hi.abs() - p.hi * (log_r.hi + core::f64::consts::PI);
+        let loss = 1.0 + g.l.hi.abs() - p.hi * (log_r.hi + PI);
         let error = norm * (g.err + EPSILON_SQ * loss);
         norm.is_normal().then_some(Estimate { value, error })
     };
@@ -395,7 +396,7 @@ fn fixed_inverse(params @ [a, b, _]: [f64; 3], z: C64, r: f64, lip: bool) -> Opt
 fn fixed_series(params @ [p, q, d]: [Dd; 3], z: C64, radius: f64) -> Option<ComplexDd> {
     let (x, y, shift) = fixed::pair(z.re, -z.im);
     let norm = &x * &x + &y * &y;
-    let [a, b, c] = params.map(|v| (v.hi * pow2(GRID)) as i128 + (v.lo * pow2(GRID)) as i128);
+    let [a, b, c] = params.map(|v| fixed::grid(v, GRID));
     let mut terms = hypergeometric_series_generator(params, radius.into());
     let excess = (p + q - d - 1.0).hi.max(0.0);
     let mut mass = terms().re;
@@ -422,12 +423,7 @@ fn fixed_series(params @ [p, q, d]: [Dd; 3], z: C64, radius: f64) -> Option<Comp
             ((BigInt::from(a + k) * (b + k)) << shift, &norm * (c + k) * j)
         });
         if re.bits().max(im.bits()) >= (growth + 2 * DIGITS + 2) as u64 {
-            let convert = |v: BigInt| {
-                let hi = fixed::to_f64(&v, prec)?;
-                let (m, _, e) = fixed::pair(hi, 0.0);
-                Some(Dd::new(hi) + fixed::to_f64(&(v - (m << (prec - e))), prec)?)
-            };
-            return Some(ComplexDd(convert(re)?, convert(im)?));
+            return Some(ComplexDd(fixed::to_dd(&re, prec)?, fixed::to_dd(&im, prec)?));
         }
         goal *= 2;
         (goal < -f64::MIN_EXP).then_some(())?;

@@ -1541,11 +1541,18 @@ fn test_hyp2f1_c64_inverse_negative_c_right_of_one() {
 fn test_hyp2f1_c64_cancelled_inverse_solutions() {
     // Arb at the binary64 inputs (#3824), conjugated for the upper lip.
     let cases = [
-        ((-93.1, -59.1, -153.7, c64(2.5, 0.0)), c64(-9.697e-15, -5.245e-16)),
-        ((-99.8, -90.3, -193.1, c64(1.4, 0.1)), c64(-1.123e-39, 1.853e-39)),
+        (
+            (-93.1, -59.1, -153.7, c64(2.5, 0.0)),
+            c64(-9.697_153_670_421_5e-15, -5.244_715_583_431_797e-16),
+        ),
+        (
+            (-99.8, -90.3, -193.1, c64(1.4, 0.1)),
+            c64(-1.123_237_716_072_297_2e-39, 1.852_908_849_520_948_3e-39),
+        ),
+        ((-26.2, 58.1, 33.3, c64(2.9, 0.0)), c64(63_366_035_103_057.19, -46_038_119_333_451.39)),
     ];
-    xsref::assert_cases(hyp2f1_complex, 3e-4, &cases);
-    xsref::assert_cases(hyp2f1_conj, 3e-4, &cases);
+    xsref::assert_cases(hyp2f1_complex, 2e-14, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-14, &cases);
 }
 
 #[test]
