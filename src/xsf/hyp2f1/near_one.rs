@@ -122,9 +122,9 @@ fn hyp2f1_transform1_limiting_case<
     let (ratio, prefactor_error) = limit_gamma_ratio([a, b, c], m, scaled_ratio);
     let coefficient = neg_one_pow(m + 1.0) * ratio;
     let w = 1.0 - z;
-    // Unlike in xsf, a bounded sum takes w^m with `cpow_integral` and bounds the rounding of the
-    // finite sum and its gammas, which must be normal.
-    let power = if bound.is_some() {
+    // Unlike in xsf, a bounded sum or real w takes w^m with `cpow_integral`, real for real w. A
+    // bounded sum bounds the rounding of the finite sum and its gammas, which must be normal.
+    let power = if bound.is_some() || w.is_real() {
         cpow_integral(w, Dd::new(m))
     } else {
         w.powf(m)
