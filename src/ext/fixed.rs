@@ -1,4 +1,4 @@
-//! Binary fixed-point conversions for finite binary64 inputs.
+//! Binary fixed-point arithmetic for finite binary64 inputs.
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{Float, ToPrimitive};
@@ -19,6 +19,25 @@ pub(crate) fn pair(x: f64, y: f64) -> (BigInt, BigInt, i32) {
     let ((x, ex), (y, ey)) = (parts(x), parts(y));
     let shift = -ex.min(ey).min(0);
     (x << (ex + shift), y << (ey + shift), shift)
+}
+
+/// Sum n terms from one on a grid of spacing 2^-prec. The ratio at step j is (x + i y) / 2^shift
+/// times the rational factor `ratio(j)`. Each Horner step loses less than one unit per component.
+pub(crate) fn horner(
+    n: i32,
+    prec: i32,
+    (x, y, shift): (BigInt, BigInt, i32),
+    ratio: impl Fn(i32) -> (BigInt, BigInt),
+) -> (BigInt, BigInt) {
+    let one = BigInt::ONE << prec;
+    (1..n)
+        .rev()
+        .fold((one.clone(), BigInt::ZERO), |(re, im), j| {
+            let (num, den) = ratio(j);
+            let real = ((&re * &x - &im * &y) * &num) >> shift;
+            let imag = ((&re * &y + &im * &x) * num) >> shift;
+            (real / &den + &one, imag / den)
+        })
 }
 
 /// Convert n / 2^shift without overflowing the intermediate integer conversion.
