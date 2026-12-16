@@ -97,13 +97,7 @@ def radial(
         k: int, d: bool, m: mp.mpf, q: mp.mpf, x: mp.mpf
     ) -> mp.mpf | tuple[mp.mpf, mp.mpf]:
         res = specs._mathieu_radial(odd, k, m, q, x, d)
-        if k == 1:
-            if q < 0:
-                # for q < 0, the imaginary part is rounding (and the first kind has no scale)
-                assert not isinstance(res, tuple)
-                return mp.re(res)
-            return res
-        if not isinstance(res, tuple):
+        if k == 1 or not isinstance(res, tuple):
             return res
         value, scale = res
         if value == 0:
@@ -146,9 +140,9 @@ def radial1_residual(odd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
             (-1) ** k * c * (n if weighted else 1) for k, (n, c) in enumerate(coef)
         )
 
-        def coeff(n: int) -> tuple[mp.mpf, mp.mpf]:
-            j = require_mpf(mp.besselj(n, u))
-            return j, require_mpf((mp.besselj(n - 1, u) - mp.besselj(n + 1, u)) / 2)
+        def coeff(n: int) -> tuple[specs.Value, specs.Value]:
+            j = mp.besselj(n, u)
+            return j, (mp.besselj(n - 1, u) - mp.besselj(n + 1, u)) / 2
 
         if weighted:
             pairs = [(c, coeff(n - 1), coeff(n + 1)) for n, c in coef]

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import generate
 import mapping
+import mathieu
 import mpmath as mp
 import pytest
 from generate import Args, Baseline, Ref, Task
@@ -103,3 +104,12 @@ def test_convention_value(monkeypatch: pytest.MonkeyPatch) -> None:
     with ThreadPool(1) as pool:
         res = generate.generate("t", "d-d", old, ([], []), False, pool)
     assert res.problems and not res.data
+
+
+def test_mathieu_negative_q() -> None:
+    # for q < 0, the first kind of an even m is real (DLMF 28.20.17-18)
+    m, q, x = mp.mpf(2), mp.mpf(-1), mp.mpf(0.5)
+    for odd in (0, 1):
+        for derivative in (False, True):
+            assert isinstance(mathieu.radial(odd, 1, derivative)(m, q, x), mp.mpf)
+        assert mathieu.radial1_residual(odd)(m, q, x) < 1e-12

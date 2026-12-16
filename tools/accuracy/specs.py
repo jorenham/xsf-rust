@@ -2807,7 +2807,7 @@ def r_mathieu_odd_coef(m: mp.mpf, q: mp.mpf, k: mp.mpf) -> mp.mpf:
 
 
 def _mathieu_sum[RefT: RealRef](
-    f: Callable[[], tuple[RefT, list[mp.mpf], mp.mpf]],
+    f: Callable[[], tuple[RefT, Sequence[Value], mp.mpf]],
 ) -> RefT:
     """The value of f() -> (value, terms, scale), where the value is the sum of the terms (each
     accurate to the working precision), with as many extra digits as the sum cancels relative
@@ -2885,8 +2885,8 @@ def r_mathieu_sep(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
 
 
 def _mathieu_bessel(
-    f: Callable[[int, mp.mpf], Value], n: int, x: mp.mpf
-) -> tuple[list[mp.mpf], list[mp.mpf]]:
+    f: Callable[[int, Value], Value], n: int, x: Value
+) -> tuple[list[Value], list[Value]]:
     """f_k(x) for k = 0, ..., n and their derivatives, for f = J or Y, by recurrence in the
     stable direction: backward for J, forward for Y."""
     if f is mp.besselj:
@@ -2895,7 +2895,7 @@ def _mathieu_bessel(
             b.append(2 * k / x * b[-1] - b[-2])
         b.reverse()
     else:
-        b = [require_mpf(f(k, x)) for k in (0, 1)]
+        b = [f(k, x) for k in (0, 1)]
         for k in range(1, n + 1):
             b.append(2 * k / x * b[-1] - b[-2])
     return b, [-b[1]] + [(b[k - 1] - b[k + 1]) / 2 for k in range(1, n + 1)]
@@ -2913,18 +2913,18 @@ def _mathieu_radial(
     if z < 0:
         return _mathieu_radial_reflected(odd, kind, m, q, -z, derivative)
 
-    def f() -> tuple[RealRef, list[mp.mpf], mp.mpf]:
+    def f() -> tuple[RealRef, list[Value], mp.mpf]:
         lam, coef, s = _mathieu_eig(odd, int(m), q)
         n, h0 = len(coef), coef[0][0]
-        root = require_mpf(mp.sqrt(q))
+        root = mp.sqrt(q)
         u1, u2 = root * mp.exp(-z), root * mp.exp(z)
         j1, dj1 = _mathieu_bessel(mp.besselj, n + s + h0, u1)
 
-        def at(b: list[mp.mpf], k: int) -> mp.mpf:
+        def at(b: list[Value], k: int) -> Value:
             # J_(-k) = (-1)^k J_k, and so for Y and the derivatives
             return b[k] if k >= 0 else (-1) ** k * b[-k]
 
-        def series(c2: list[mp.mpf], dc2: list[mp.mpf]) -> list[mp.mpf]:
+        def series(c2: list[Value], dc2: list[Value]) -> list[Value]:
             terms = []
             for k in range(n):
                 t = 0
@@ -2942,8 +2942,14 @@ def _mathieu_radial(
             return terms
 
         t1 = series(*_mathieu_bessel(mp.besselj, n + s + h0, u2))
+        if q < 0:
+            # only the first kind of an even m is real, up to rounding (DLMF 28.20.17-18)
+            if kind != 1 or int(m) % 2:
+                raise ValueError("complex Mathieu function for q < 0")
+            y1 = mp.fsum(t1)
+            return mp.re(y1), t1, abs(y1)
         t2 = series(*_mathieu_bessel(mp.bessely, n + s + h0, u2))
-        y1, y2 = mp.fsum(t1), mp.fsum(t2)
+        y1, y2 = require_mpf(mp.fsum(t1)), require_mpf(mp.fsum(t2))
         y, terms = (y1, t1) if kind == 1 else (y2, t2)
         if 2 * q * mp.cosh(2 * z) > lam:
             scale = require_mpf(mp.sqrt(y1 * y1 + y2 * y2))
