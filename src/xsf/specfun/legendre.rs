@@ -15,6 +15,7 @@ use crate::xsf::tools::int_x86;
 /// The relative tolerance of the series in `lpmv0`
 const LPMV0_EPS: f64 = 1e-14;
 const LPMV0_MAX_TERMS: u32 = 100;
+const LPMV0_SERIES_X: f64 = -0.35;
 // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
 const LPMV0_NEAR_X: f64 = -1.0 + f64::EPSILON / LPMV0_EPS;
 
@@ -81,6 +82,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
 
     // The old factorial product fits at 170! and overflows at 171!.
     const MIN_SCALED_ORDER: i32 = 85;
+    const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
 
     let mut pmv;
     if (x == -1.0) && (v != f64::from(v as i32)) {
@@ -130,6 +132,18 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     let order = f64::from(mx);
     let excess = vx - order;
+    // Unlike in xsf, sum the positive series in double-double to a geometric tail bound instead of
+    // stopping at 100 terms, where (2m)! fits and either the last 50 terms may not halve each step
+    // or x is so close to 1 that 1 - x*x loses precision. Keep v to avoid rounding -v-1 near zero.
+    let k = f64::from(TAIL_TERMS);
+    if (1..=MIN_SCALED_ORDER).contains(&m)
+        && excess < 0.0
+        && v.fract() != 0.0
+        && (LPMV0_SERIES_X..1.0).contains(&x)
+        && ((1.0 - x) * (k + order) > k || x > -LPMV0_NEAR_X)
+    {
+        return lpmv_series(x, m, v);
+    }
     // 170! is the largest finite factorial.
     let sum = vx + order;
     let gamma_overflow =
@@ -198,14 +212,12 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     if (nv > 2) && (nv > mx) {
         // Reserve half the term budget to lose two significands, plus two small terms.
-        const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
         const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);
         const RATIO: f64 = 1.0 / (1_u32 << BITS) as f64;
         // Unlike in xsf, use the endpoint expansion if its tail has room to decay.
         if x <= -1.0 + RATIO && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
             let distance = 1.0 + x;
             let step = order + 1.0;
-            let k = f64::from(TAIL_TERMS);
             let a = k + order;
             let fits = if x < LPMV0_NEAR_X {
                 distance * order <= 1.0
@@ -251,6 +263,35 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= 34);
     }
     lpmv_finish(pmv, neg_m, mx, vx)
+}
+
+/// Positive series for `-m-1 < v < m` (DLMF 14.3.4 and 15.2.1).
+fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
+    let (x, v) = (Dd::new(x), Dd::new(v));
+    let w = (1.0 - x).mul_pwr2(0.5);
+    let factor = |a: f64, d| ((a - 1.0 - v) * (v + a)).div_corrected(Dd::new(d));
+    let (mut term, mut sum, mut k) = (Dd::ONE, Dd::ONE, 0.0);
+    loop {
+        k += 1.0;
+        let a = f64::from(m) + k;
+        term = term * (w * factor(a, k * a));
+        sum = sum + term;
+        // (a-1-v)(a+v) <= a², so all subsequent term ratios are at most rho.
+        let rho = w.hi * a / k;
+        if term.hi * rho <= EPSILON_SQ * sum.hi * (1.0 - rho) {
+            break;
+        }
+    }
+    let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
+    // Apply the possibly subnormal factor v last.
+    let orders = (1..=m).rev().map(f64::from);
+    let p = orders.clone().fold(sum, |p, j| p * s * factor(j, j)).hi;
+    // Double-double renormalization can drop the sign of an underflowed product.
+    if p == 0.0 {
+        orders.map(|j| factor(j, j).hi).product::<f64>().signum() * 0.0
+    } else {
+        p
+    }
 }
 
 /// Recur from order zero using DLMF 14.10.5, 14.9.3 and 14.10.1.
@@ -502,11 +543,11 @@ fn lpmv0<const ENDPOINT: bool>(
             pmv += r;
         }
         neg_one_pow(nv) * c0 * pmv
-    } else if x >= -0.35 {
+    } else if x >= LPMV0_SERIES_X {
         // DLMF 14.3.4, 15.2.1
         let mut pmv = 1.0;
         let mut r = 1.0;
-        for k in 1..=100 {
+        for k in 1..=LPMV0_MAX_TERMS {
             r = 0.5
                 * r
                 * (-v + f64::from(m) + f64::from(k) - 1.0)
