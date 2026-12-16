@@ -1505,10 +1505,9 @@ fn test_hyp2f0() {
     assert!(hyp2f0(20.5, 200.5, -1e14).is_nan());
     // the polynomial 1 + 2 z overflows (Arb: -2.000_000_000_000_000_02e308)
     xsref::assert_cases(hyp2f0_at, 0.0, &[(([-1.0, -2.0], -1e308), f64::NEG_INFINITY)]);
-    // the Borel sum with fewer digits than `hyppfq` needs, for a_i that differ by an integer
-    // (Arb)
-    xsref::assert_cases(hyp2f0_at, 1e-12, &[(([0.5, 90.5], -1e4), 0.001_055_556_987_423_832_8)]);
-    assert_eq!(hyppfq([0.5, 90.5], [], -1e4), None);
+    // The paired residues recover the Borel sum across a large integer gap (Arb).
+    let cases = [(([0.5, 90.5], -1e4), 0.001_055_556_987_423_832_8)];
+    xsref::assert_cases(hyp2f0_and_hyppfq, f64::EPSILON, &cases);
     // chgu estimates 12 digits of the Borel sum, which has 11.8, where the residues of a_i that
     // differ by an integer are accurate (Arb)
     let (a, z) = ([-33.469_052_875_157_17, -30.469_052_875_157_17], -36.589_122_667_683_775);
@@ -2433,6 +2432,20 @@ fn test_hyppfq_asymptotic() {
             ((&a_neg, &b, 800.0), f64::NEG_INFINITY),
             ((&[], &[0.25, 1.75], 1e9), f64::INFINITY),
             ((&[-0.5, 1.25], &b, 1e7), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
+fn test_hyppfq_borel_paired_underflow() {
+    // Arb at integer upper gaps where the paired weights underflow before settlement.
+    xsref::assert_cases(
+        hyppfq_at,
+        f64::EPSILON,
+        &[
+            ((&[-5.5, -5.5, 90.0], &[], -1.0), 8_167_751_715_426.549),
+            ((&[-0.5, 0.5, 80.0, 1.25], &[], -1.0), 5.331_275_827_970_513),
+            ((&[-10.5, -9.5, 90.0, 1.25], &[3.0], -1.0), 6.959_094_117_659_906e24),
         ],
     );
 }
