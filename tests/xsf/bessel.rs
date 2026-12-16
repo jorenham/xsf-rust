@@ -2706,6 +2706,46 @@ fn test_unscaled_hankel_large_order_overflow() {
     }
 }
 
+#[test]
+fn test_hankel_damped_normal_near_underflow() {
+    // Arb: H = ±(2 / (πi)) e^(∓iπv/2) K_v(∓iz) (DLMF 10.27.8)
+    let tol = 5e-14;
+    xsref::assert_cases(
+        |(v, z)| xsf::hankel_1(v, z),
+        tol,
+        &[
+            ((1.0, c64(0.0, 698.0)), c64(-2.201_390_759_570_312_2e-305, -0.0)),
+            ((-2.5, c64(-20.0, 705.0)), c64(7.422_731_304_965_41e-309, 1.861_940_351_509_424e-308)),
+            // H underflows and e^(-iz) H overflows
+            ((2000.0, c64(0.0, 2000.0)), c64(0.0, 0.0)),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::hankel_2(v, z),
+        tol,
+        &[(
+            (2.7, c64(3.0, -702.0)),
+            c64(-3.818_217_515_998_863e-307, 1.315_537_038_144_139_5e-307),
+        )],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::hankel_1_prime(v, z, 1),
+        tol,
+        &[(
+            (30.0, c64(100.0, 698.5)),
+            c64(-2.329_099_188_814_785_6e-305, 9.015_644_599_962_815e-306),
+        )],
+    );
+    xsref::assert_cases(
+        |(v, z)| xsf::hankel_2_prime(v, z, 2),
+        tol,
+        &[(
+            (80.0, c64(-0.5, -702.5)),
+            c64(1.125_128_533_832_247_8e-305, -2.042_016_924_709_441_5e-305),
+        )],
+    );
+}
+
 // Bessel zeros
 
 /// Based on `scipy.special.tests.test_basic.TestBessel.test_jnyn_zeros`
