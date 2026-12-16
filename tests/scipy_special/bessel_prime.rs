@@ -1,5 +1,7 @@
 use num_complex::c64;
 
+use crate::DENORM_MIN;
+
 const ATOL: f64 = 1.5e-10;
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_jvp`
@@ -8,6 +10,19 @@ fn test_bessel_j_prime() {
     let jv0 = (xsf::bessel_j(1.0, 2.0) - xsf::bessel_j(3.0, 2.0)) * 0.5;
     xsref::assert_close_atol(xsf::bessel_j_prime(2.0, 2.0, 1), jv0, 0.0, ATOL, (2.0, 2.0, 1));
     assert!(xsf::bessel_j_prime(1e-20, -2.0, 1).is_nan());
+    // Arb at small noninteger orders
+    xsref::assert_close(xsf::bessel_j_prime(-1e-18, 1e-9, 1), -1.5e-9, 1e-14, -1e-18);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_j_prime(v, z, 3),
+        1e-14,
+        &[
+            ((1e-16, c64(1e-6, -2e-6)), c64(-17.599_999_625_009_98, -3.200_000_750_019_994)),
+            (
+                (DENORM_MIN, c64(1e-100, 2e-100)),
+                c64(-8.695_555_366_805_94e-25, 1.581_010_066_691_988_7e-25),
+            ),
+        ],
+    );
     // zeros and infinities at x = ±0 have the sign of the leading term (DLMF 10.2.2)
     xsref::assert_cases(
         |(v, x, n)| xsf::bessel_j_prime(v, x, n),
@@ -59,6 +74,19 @@ fn test_bessel_i_prime() {
     let y = f64::midpoint(xsf::bessel_i(0.0, 2.0), xsf::bessel_i(2.0, 2.0));
     xsref::assert_close_atol(xsf::bessel_i_prime(1.0, 2.0, 1), y, 0.0, ATOL, (1.0, 2.0, 1));
     assert!(xsf::bessel_i_prime(1e-20, -2.0, 1).is_nan());
+    // Arb at small noninteger orders
+    xsref::assert_close(
+        xsf::bessel_i_prime(1e-16, 1e-8, 2),
+        -0.499_999_999_999_998_9,
+        1e-14,
+        1e-16,
+    );
+    xsref::assert_close(
+        xsf::bessel_i_prime(-1e-8, c64(-1e-4, 2e-4), 2),
+        c64(0.380_000_026_312_012, 0.160_000_000_003_597_24),
+        1e-14,
+        -1e-8,
+    );
     // infinities at x = 0 have the sign of the leading term (DLMF 10.25.2)
     xsref::assert_cases(
         |(v, x, n)| xsf::bessel_i_prime(v, x, n),
