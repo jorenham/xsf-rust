@@ -479,8 +479,6 @@ pub fn expn<N: ExpnOrder>(n: N, x: f64) -> f64 {
 ///
 /// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
 ///
-/// For orders far below $-1000$, results just above $x = 1 - \nu$ can be inaccurate.
-///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
 ///
 /// # Types
@@ -661,8 +659,9 @@ fn scaled_expn_cf(nu: f64, x: f64, gap: f64) -> f64 {
         term *= ratio;
         h += term;
         if term.abs() <= MACHEP * (1.0 - ratio.abs()) * h.abs() {
-            break;
+            return (0.5 * x) / h;
         }
     }
-    (0.5 * x) / h
+    // Near x = 1 - ν, the fraction converges too slowly for large -ν.
+    scaled_expn_gamma(nu, x)
 }
