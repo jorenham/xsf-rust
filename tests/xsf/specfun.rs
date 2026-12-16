@@ -1779,6 +1779,27 @@ fn test_hyp1f1_complex_negative_b_recurrence() {
 }
 
 #[test]
+fn test_hyp1f1_complex_unfinished_negative_b() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3973).
+    xsref::assert_cases(
+        hyp1f1_parts,
+        5e-16,
+        &[
+            ((0.5, -700.5, c64(200.0, 0.0)), [-989_799_726.790_634_2, 0.0]),
+            (
+                (0.5, -700.5, c64(200.0, 1e-300)),
+                [-989_799_726.790_634_2, -4.460_973_705_035_728e-291],
+            ),
+            ((350.0, -50.5, c64(-970.0, 1e-300)), [1.556_813_726_380_498_7e-134, 0.0]),
+            (
+                (350.0, -50.5, c64(-970.0, 1e-3)),
+                [1.556_813_650_403_052e-134, 7.528_885_872_012_302e-138],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_large_a_negative_b() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
