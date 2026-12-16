@@ -34,6 +34,9 @@ const MILLER_MIN_X: f64 = 1.0 / 8.0;
 // A bound on the rounding error per step in the complex overflow fallback.
 const OVERFLOW_ROUNDINGS: f64 = 8.0;
 
+// `iv` uses Temme's series for K at x <= 2 and v <= 50, and I from the Wronskian, a few ulp off.
+const I_SERIES_MAX_X: f64 = 2.0;
+
 pub trait SphBesselArg: crate::sealed::Sealed {
     fn sph_bessel_j(self, n: i64) -> Self;
     fn sph_bessel_y(self, n: i64) -> Self;
@@ -135,7 +138,7 @@ fn pow_m1(n: i64) -> f64 {
 /// Leading term `z^n / (2n + 1)!!` of `j_n(z)` and `i_n(z)` as `z -> 0`,
 /// <https://dlmf.nist.gov/10.52.E1>
 ///
-/// The extra stop if the product overflows (returning `inf`) is for `sph_bessel_j_series`.
+/// The extra stop if the product overflows (returning `inf`) is for `sph_bessel_ji_series`.
 fn sph_bessel_tiny<T: Num>(n: i64, z: T, scale: T) -> T {
     // Unlike in xsf, accept an initial scale for the derivative series.
     let mut res = scale;
@@ -177,11 +180,11 @@ fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
     })
 }
 
-/// The series of `j_n(x)` (DLMF 10.53.1) for `x^2 < 2n + 3`.
-/// The derivative uses `n >= 21` and `|x| < 1/8`, with recurrence fallback near rounding ties.
-fn sph_bessel_j_series<const DERIVATIVE: bool>(n: i64, x: f64) -> Option<f64> {
+/// The series of `j_n(x)` (`J`, DLMF 10.53.1, for `x^2 < 2n + 3`) or `i_n(x)` (DLMF 10.53.3). The
+/// derivative of `j_n` uses `n >= 21` and `|x| < 1/8`, with recurrence fallback near rounding ties.
+fn sph_bessel_ji_series<const J: bool, const DERIVATIVE: bool>(n: i64, x: f64) -> Option<f64> {
     let nf = n as f64;
-    if !DERIVATIVE && x * x >= 2.0 * nf + 3.0 {
+    if J && !DERIVATIVE && x * x >= 2.0 * nf + 3.0 {
         return None;
     }
     let order = n - i64::from(DERIVATIVE);
@@ -190,7 +193,7 @@ fn sph_bessel_j_series<const DERIVATIVE: bool>(n: i64, x: f64) -> Option<f64> {
     }
     let (mut term, mut sum, mut k) = (1.0_f64, 1.0, 1.0);
     while term.abs() > f64::EPSILON * sum {
-        term *= -x * x / (2.0 * k * (2.0 * (nf + k) + 1.0));
+        term *= if J { -x * x } else { x * x } / (2.0 * k * (2.0 * (nf + k) + 1.0));
         sum += if DERIVATIVE {
             term * ((nf + 2.0 * k) / nf)
         } else {
@@ -290,7 +293,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     // Unlike in xsf, differentiate the series directly near cylindrical underflow.
     if J && abs_x < MILLER_MIN_X
         && cyl_j_underflows(half(n), abs_x)
-        && let Some(res) = sph_bessel_j_series::<true>(n, abs_x)
+        && let Some(res) = sph_bessel_ji_series::<true, true>(n, abs_x)
     {
         return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
     }
@@ -299,6 +302,15 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     if J && n <= MILLER_MAX_N + 1 && (MILLER_MIN_X..=nf).contains(&abs_x) {
         let res = sph_bessel_j_backward::<true>(n, abs_x);
         return if x < 0.0 { neg_if_odd(n - 1, res) } else { res };
+    }
+
+    // Unlike in xsf, use i_n' = i_{n+1} + n i_n / x (DLMF 10.51.5), free of cancellation, where
+    // i_n(x) may come from its series.
+    if !J && abs_x <= I_SERIES_MAX_X {
+        let f_n = f(n, x);
+        if f_n.abs() >= f64::MIN_POSITIVE {
+            return f(n.saturating_add(1), x) + nf / x * f_n;
+        }
     }
 
     // Unlike in xsf, share the upward recurrence when both orders of j_n use it, and at
@@ -711,7 +723,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
             };
             // Unlike in xsf, use the power series if J_{n + 1/2}(x) underflows.
             if jv.abs() < f64::MIN_POSITIVE
-                && let Some(res) = sph_bessel_j_series::<false>(n, x)
+                && let Some(res) = sph_bessel_ji_series::<true, false>(n, x)
             {
                 res
             } else {
@@ -895,6 +907,13 @@ fn sph_bessel_i_f64(n: i64, x: f64) -> f64 {
         // term of the power series i_n(x) = x^n / (2n + 1)!! * (1 + O(x^2)).
         // The cutoff bounds the omitted first correction by roughly eps / 4.
         sph_bessel_tiny(n, x, 1.0)
+    } else if n < 50
+        && x <= I_SERIES_MAX_X
+        && let Some(res) = sph_bessel_ji_series::<false, false>(n, x)
+    {
+        // Unlike in xsf, sum the series where `iv` uses Temme's series for K. Above order 50, `iv`
+        // uses a uniform expansion, which beats the rounding error accumulated in x^n / (2n + 1)!!.
+        res
     } else {
         let (v, c) = (half(n), (FRAC_PI_2 / x).sqrt());
         // Unlike in xsf, skip I for clear overflow. Only test the Debye term early away from
