@@ -1087,10 +1087,11 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         })
         .or_better(|| borel::hyp3f0_direct(&a, &b, z))
         .or_better(|| {
-            // The series can cancel past double-double before the asymptotic expansion is accurate.
-            // Positive 2F2 already retries in hyp2f2_estimate.
+            // The series can cancel past double-double before the asymptotic expansion is accurate,
+            // as can the Kummer series of 1F1. Positive 2F2 already retries in hyp2f2_estimate.
             let shape = (a.len(), b.len());
-            let retry = matches!(shape, (0, 2) | (1..=3, 3)) || (z < 0.0 && shape == (2, 2));
+            let retry = matches!(shape, (0, 2) | (1, 1..=3) | (2..=3, 3))
+                || (z < 0.0 && shape == (2, 2));
             if retry && z.is_finite() {
                 fixed_endpoint::estimate(&descending(a), &descending(b), z)
             } else {
