@@ -5412,6 +5412,21 @@ fn test_hyp2f1_f64_recur_fallback() {
 }
 
 #[test]
+fn test_hyp2f1_just_below_one() {
+    let x = 1.0_f64.next_down();
+    // Arb at the exact binary64 inputs.
+    for (a, b, c, expected) in [
+        (1.0, 1.0, 1.5, 149_078_412.432_395_1),
+        (0.5, 0.5, 1.0, 12.576_229_208_701_141),
+        (10.0, 12.0, 0.25, f64::INFINITY),
+    ] {
+        xsref::assert_close(xsf::hyp2f1(a, b, c, x), expected, 6e-15, (a, b, c));
+        let parts = hyp2f1_parts((a, b, c, c64(x, 0.0)));
+        xsref::assert_close(parts, [expected, 0.0], 6e-15, (a, b, c));
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_real_neighbors_of_one() {
     // Arb at the exact binary64 inputs, conjugated for the upper lip.
     let below = c64(1.0_f64.next_down(), 0.0);
