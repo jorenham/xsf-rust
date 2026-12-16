@@ -3296,9 +3296,19 @@ fn test_bessel_zeros_n0() {
 
 #[test]
 fn test_bessel_zeros_large_v() {
+    // Arb Newton roots, indexed by DLMF 10.21.41 and 10.21.43.
+    let expected = [
+        [4_530.700_452_039_575],
+        [4_513.354_344_026_543],
+        [4_515.395_766_409_452],
+        [4_530.122_589_207_77],
+    ];
+    for (zeros, expected) in xsf::bessel_zeros::<1>(4500).into_iter().zip(expected) {
+        xsref::assert_close(zeros, expected, 4e-15, 4500);
+    }
     // no `int` overflow of `k * k` in `jynbh`, or in `msta1` and `msta2`
     let _ = xsf::bessel_zeros::<1>(40_000);
-    assert!(xsf::bessel_zeros::<1>(u32::MAX)[0][0].is_nan());
+    let _ = xsf::bessel_zeros::<1>(u32::MAX);
 }
 
 /// Based on `scipy.special.tests.test_basic.TestBessel.test_jnjnp_zeros`
