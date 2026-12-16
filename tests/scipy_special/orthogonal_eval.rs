@@ -1284,7 +1284,7 @@ fn test_eval_real_degree_complex_recurrence() {
 
 #[test]
 fn test_eval_jacobi_complex_shared_seeds() {
-    // Arb. Taylor continuation, negative c, then rejection by step count and by error (#2515).
+    // Arb. Shared seeds, negative c and fallback near -1 (#2515).
     let eval = |(n, a, b, z)| eval_jacobi(n, a, b, z);
     xsref::assert_cases(
         eval,
@@ -1309,6 +1309,29 @@ fn test_eval_jacobi_complex_shared_seeds() {
     let input = (48.98, 3.1, 4.2, c64(0.9934, 1e-20));
     let expected = c64(747.398_603_112_885_9, 1.031_589_013_684_882e-14);
     assert_close(eval(input), expected, 1e-14, input);
+}
+
+#[test]
+fn test_eval_complex_reduced_beta() {
+    // Arb. Large beta near -1, including a shifted starting degree for negative c.
+    let z = c64(-0.95, 0.05);
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        8e-15,
+        &[
+            ((48.25, 5.0, 9.0, z), c64(-328_525_325.482_036_2, -93_866_423.780_291_42)),
+            (
+                (31.5, -1.75, 4.5, c64(-0.75, 0.125)),
+                c64(1_128.721_360_220_351, -2_709.080_588_077_104_5),
+            ),
+        ],
+    );
+    assert_close(
+        eval_gegenbauer(48.25, 7.75, z),
+        c64(-1_682_652_271_557.586_4, 4_073_855_088_353.366_7),
+        8e-15,
+        z,
+    );
 }
 
 #[test]

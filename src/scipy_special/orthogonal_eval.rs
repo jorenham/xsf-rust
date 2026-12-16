@@ -5,7 +5,7 @@
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
-use core::ops::Range;
+use core::ops::{Add, Mul, Range};
 use num_traits::Zero;
 
 use self::sealed::{PointBuffer, PointValues};
@@ -19,6 +19,7 @@ use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow,
     pow2,
 };
+use crate::xsf::c64::C64;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
@@ -567,8 +568,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   rounding of `c` and `lam`, and `alpha, beta` a few ulps below -1 (the recurrence is
 ///   continuous in `alpha` and `beta`). `m` is `floor(n)`, or `floor(n + min(c, lam))` for
 ///   complex arguments and negative nonintegral `c`, to keep the denominators positive.
-/// - With `shared_only`, skip `series` and `continued`. Require shared seeds and an `estimate`
-///   within both `HYP2F1_ETHRESH |G_n|` and `jacobi_series_error`.
+/// - With `shared_only`, skip `series` and `continued`. Try `jacobi_reduced` first. Require shared
+///   seeds and an error estimate within both `HYP2F1_ETHRESH |G_n|` and `jacobi_series_error`.
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
@@ -648,6 +649,10 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let series = series()?;
         let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
         return better.then(|| Z::from(rec));
+    }
+    // Unlike in xsf, reduce beta before the degree recurrence so the seeds stay small near -1.
+    if shared_only && let Some(y) = jacobi_reduced(C64::from(x.into()), n, m as u32, lam, c) {
+        return Some(Z::from_parts(y.re, y.im));
     }
     let pqr = |v: f64| {
         let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
@@ -784,6 +789,134 @@ fn jacobi_series_error(w_norm: f64, n: f64, lam: f64, c: f64) -> f64 {
     n.sqrt() * f64::EPSILON * peak
 }
 
+/// Sum H(t) = (1+t)^(2v) G_v and t H'(t), where w = 4t/(1+t)^2. Substitution in the hypergeometric
+/// equation (DLMF 15.10.1) gives a three-term recurrence for the real coefficients.
+fn jacobi_mapped_series(t: C64, v: f64, b: f64, c: f64) -> Option<(C64, C64, f64, f64)> {
+    // At radius 3/4 the limiting ratio loses more than one bit per four terms.
+    const TERMS: u32 = 4 * f64::MANTISSA_DIGITS;
+    let radius = t.norm();
+    if !(radius <= 0.75) {
+        return None;
+    }
+    let d = 2.0 * v;
+    let l = 2.0 * (2.0 * b - c);
+    let (mut prev, mut h, mut power) = (0.0, 1.0, C64::ONE);
+    let (mut f, mut m) = (C64::ONE, C64::ZERO);
+    let (mut fl, mut ml) = (C64::ZERO, C64::ZERO);
+    let (mut mass, mut moment, mut last) = (1.0, 0.0, 1.0);
+    for k in (0..TERMS).map(f64::from) {
+        let next = (l * (k - v) * h + (k - 1.0 - d) * (k - c - d) * prev) / ((k + 1.0) * (k + c));
+        (prev, h) = (h, next);
+        power *= t;
+        let term = power * h;
+        kahan_step(&mut f, &mut fl, term);
+        kahan_step(&mut m, &mut ml, term * (k + 1.0));
+        let size = term.l1_norm();
+        let weighted = size * (k + 1.0);
+        mass += size;
+        moment += weighted;
+        // For j > k, |j-v| and |j-c-d| are at most j+c, and |j-1-d| <= j. Bound the next pair of
+        // weighted terms by 3/4 of the last pair's maximum. The tail costs at most 2 * (3/4) /
+        // (1-3/4) = 6 such maxima.
+        if last + weighted <= MACHEP * moment.min(mass) / 8.0
+            && k >= (c + d).max(1.0 + d).max(1.0)
+            && radius * (l.abs() / (k + 1.0) + radius * (1.0 + 1.0 / k)) <= 0.75
+        {
+            return Some((f, m, mass, moment));
+        }
+        last = weighted;
+    }
+    None
+}
+
+/// Recur first in the degree with -1 < beta < 1, then in beta at the target degree. This avoids
+/// amplifying the singular solution at -1 in the low degrees only to cancel it at higher degrees.
+fn jacobi_reduced(z: C64, n: f64, mut count: u32, lam: f64, c: f64) -> Option<C64> {
+    // Keep the unscaled products in the error estimate for moderate degrees and shapes only.
+    const MAX_STEPS: u32 = 128;
+    const MAX_SHAPE: f64 = 16.0;
+    // Estimate eight roundings per term from the coefficient recurrence and complex power.
+    const ROUNDING: f64 = 8.0 * MACHEP;
+    let beta = lam - c;
+    // Stay off the oscillatory strip where the two solutions grow at comparable rates.
+    if !(c > -1.0
+        && c != 0.0
+        && c <= MAX_SHAPE
+        && beta > -1.0
+        && beta <= MAX_SHAPE
+        && count <= MAX_STEPS
+        && z.linf_norm() <= 1.0
+        && 2.0 * n * z.im.abs() >= 1.0
+        && (n - n.round()).abs() >= HYP2F1_EPS)
+    {
+        return None;
+    }
+    let steps = beta.max(0.0) as u32;
+    let lambda = lam - f64::from(steps);
+    // Center the seed degree about zero when both denominators allow it.
+    let u = n - f64::from(count);
+    if u > 0.5 && u + c.min(lambda) > 2.0 {
+        count += 1;
+    }
+    let v = n - f64::from(count);
+    let b = v + lambda;
+    if !(b > 0.0 && v + c > 0.0) {
+        return None;
+    }
+    let w = (1.0 - z) * 0.5;
+    let one_minus_w = (z + 1.0) * 0.5;
+    let root = one_minus_w.sqrt();
+    let t = w / ((root + 1.0) * (root + 1.0));
+    let (f, m, mass, moment) = jacobi_mapped_series(t, v, b, c)?;
+    // w G'_v = (1+t)^(-2v) (t H' - d H) / sqrt(1-w). Defer the common power until the end.
+    let s = (b + v + 1.0) / (v + c);
+    let d = t * (2.0 * v) / (t + 1.0);
+    let mut prev = f;
+    let mut cur = f * (1.0 - w * s) + root * (m - f * d) * (s / b);
+    let e1 = ROUNDING
+        * (mass * (1.0 + w.norm() * s) + root.norm() * (moment + d.norm() * mass) * (s / b));
+    let mut size = cur.norm();
+    let mut error = e1 / size;
+    let mut det = ROUNDING * mass * size + e1 * f.norm();
+    // For a perturbation e, D_k = G_(k-1) e_k - G_k e_(k-1) satisfies D_k = q/r D_(k-1) plus the
+    // local error times G_(k-1). Bound successive differences of e_k/G_k.
+    let mut update = |y: C64, ratio: f64, terms: f64| {
+        det = ratio * det + f64::EPSILON * size * terms;
+        let next = y.norm_sqr().sqrt();
+        error += det / (size * next);
+        size = next;
+    };
+    for j in (0..count - 1).rev() {
+        let (p, q, r, _) = jacobi_pqr(z, n - f64::from(j), lambda, c);
+        let (a, b) = (p * cur, prev * q);
+        (prev, cur) = (cur, (a - b) / r);
+        update(cur, q / r, (a.l1_norm() + b.l1_norm()) / r);
+    }
+    // First use the derivative (DLMF 18.9.17), then DLMF 15.5.11 with the upper parameters swapped.
+    let inv = C64::ONE / one_minus_w;
+    let inv_norm = inv.norm();
+    let mut diff = cur - prev;
+    for j in 0..steps {
+        let b = n + lambda + f64::from(j);
+        let q = if j == 0 {
+            n * (b - c) / (n + b - 1.0)
+        } else {
+            b - c
+        };
+        let (a, d) = (diff * q, w * n * cur);
+        diff = (a - d) * inv / b;
+        cur += diff;
+        let scale = inv_norm / b;
+        update(cur, q * scale, cur.l1_norm() + (a.l1_norm() + d.l1_norm()) * scale);
+    }
+    let y = cur * (t + 1.0).powf(-2.0 * v);
+    let norm = y.norm();
+    (norm.is_normal()
+        && error <= HYP2F1_ETHRESH
+        && error * norm <= jacobi_series_error(w.norm(), n, lam, c))
+    .then_some(y)
+}
+
 /// The first two normalized Jacobi seeds and their estimated relative error for non-real `w`.
 fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     w: Z,
@@ -889,7 +1022,10 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
 
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
 /// and a bound of the sum of the absolute values of the terms of `p` for `|x| <= 1`
-fn jacobi_pqr<Z: sealed::OrthoPolyArg>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64, f64) {
+fn jacobi_pqr<Z>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64, f64)
+where
+    Z: Mul<f64, Output = Z> + Add<f64, Output = Z>,
+{
     let (alpha, beta, ab) = (c - 1.0, lam - c, lam - 1.0);
     let t = 2.0 * v + ab;
     let (tt, ab_term) = (t * (t - 2.0), (alpha - beta) * ab);
