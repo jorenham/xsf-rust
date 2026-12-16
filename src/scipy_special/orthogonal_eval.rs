@@ -1952,7 +1952,8 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     }
 }
 
-/// Sum F(p, q; c; t) where the term ratios after k0 are bounded by 3/8.
+/// Sum F(p, q; c; t) where the term ratios after k0 are bounded by 3/8. `FULL` stops at an eps^2
+/// tolerance and bounds the roundoff by the lowering budget, instead of eps and sqrt(eps).
 fn jacobi_left_series<const FULL: bool>(p: Dd, q: Dd, c: Dd, t: f64, k0: f64) -> Option<Dd> {
     // Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
     if !(k0 <= f64::from(f64::MANTISSA_DIGITS)) {
