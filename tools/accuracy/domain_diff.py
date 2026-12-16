@@ -650,14 +650,17 @@ def compare(
                 out = [None] * len(span)
             values.extend(out)
         res[i] = values
+
+    def skipped_row(desc: str, status: list[str]) -> list[str]:
+        # The reason takes the place of the counts.
+        note = f"skipped: base {status[0]}, head {status[1]}"
+        return [spec.name, desc, note, *["-"] * (len(columns(opts.phase)) - 3)]
+
     b, h = res
     if isinstance(b, str) or isinstance(h, str):
         status = [y if isinstance(y, str) else "ok" for y in (b, h)]
         accuracy.log(f"{spec.name}: skipped, base {status[0]}, head {status[1]}")
-        note = f"skipped: base {status[0]}, head {status[1]}"
-        # The reason takes the place of the counts.
-        row = [spec.name, "-", note, *["-"] * (len(columns(opts.phase)) - 3)]
-        return Comparison([row], [], False, True, [])
+        return Comparison([skipped_row("-", status)], [], False, True, [])
 
     rows: list[list[str]] = []
     flagged: list[tuple[float, str]] = []
@@ -667,10 +670,7 @@ def compare(
         seed = domain_seed(opts.seed, spec.name, desc)
         if status := skipped.get(span):
             inconclusive = True
-            note = f"skipped: base {status[0]}, head {status[1]}"
-            rows.append(
-                [spec.name, desc, note, *["-"] * (len(columns(opts.phase)) - 3)]
-            )
+            rows.append(skipped_row(desc, status))
             continue
         time_cell: list[str] = []
         if opts.phase != "accuracy":

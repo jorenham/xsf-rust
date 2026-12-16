@@ -8,7 +8,7 @@ from typing import Final
 F32_EPS: Final = 2.0**-23
 F32_MIN: Final = 2.0**-126
 F32_MAX: Final = (2 - F32_EPS) * 2.0**127
-F32_TINY: Final = 2.0**-149
+F32_TINY: Final = F32_MIN * F32_EPS
 
 
 def as_f32(x: float) -> float:
