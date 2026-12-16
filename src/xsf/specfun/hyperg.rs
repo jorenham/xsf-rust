@@ -869,6 +869,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             }
             a -= f64::from(la.wrapping_add(1));
         }
+        let fixed = |previous| {
+            let target = FixedTarget::Fallback {
+                previous_zero: previous == C64::ZERO,
+            };
+            cchg_fixed(original_a, b, original_z, r, target)
+        };
         // ns = 0;  (dead store)
         // the sum of |crg|
         let mut rs = 1.0;
@@ -904,11 +910,22 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                             ended = true;
                             break;
                         }
-                        early.get_or_insert(chg);
+                        early.get_or_insert((chg, j));
                     }
                     chw = chg;
                 }
-                if let Some(s) = early
+                // Unlike in xsf, retry an unfinished sum at b < 0 in fixed point unless its tail is
+                // negligible even past -b, the real cancellation fallback below applies, or the
+                // retry underflows (it may seed the recurrence in a).
+                if !ended
+                    && b < 0.0
+                    && (a >= 0.0 || y != 0.0)
+                    && !early.is_some_and(|(_, j)| rest_is_negligible(a, 0.0, b, r, f64::from(j)))
+                    && let Some(s) = fixed(chg).filter(|s| s.linf_norm().is_normal())
+                {
+                    return s;
+                }
+                if let Some((s, _)) = early
                     && (!ended || (chg - s).l1_norm() <= f64::EPSILON * rs)
                 {
                     chg = s;
@@ -1093,15 +1110,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // in fixed point.
                 // In the oscillatory region both reflected seeds can lose all digits.
                 let saddle = (z.re + b) * 0.5;
-                let target = FixedTarget::Fallback {
-                    previous_zero: chg == C64::ZERO,
-                };
                 if reflected
                     && b < 0.0
                     && z.re >= y
                     && saddle >= CCHG_ASYMPTOTIC_MIN_RADIUS
                     && 2.0 * saddle * saddle <= c * z.re
-                    && let Some(s) = cchg_fixed(original_a, b, original_z, r, target)
+                    && let Some(s) = fixed(chg)
                 {
                     return s;
                 }
@@ -1641,12 +1655,11 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         (a, z, C64::ZERO)
     };
     let r = r * BOUND_SLACK;
-    // max(1, |a|) gives a decreasing ratio bound once b + j - 1 > 0. For b < 0 the
-    // caller requires r >= -b, so the bound is at least 1 before then.
+    // max(1, |a|) gives a decreasing ratio bound only once b + j - 1 > 0.
     let a_bound = a.abs().max(1.0);
     let ratio = |j| kummer_term(r, a_bound, b, j).abs();
     let terminates = is_nonpos_int(a) && -a < f64::from(MAX_TERMS);
-    if !terminates && ratio(MAX_TERMS + 1) >= 1.0 {
+    if !terminates && (b + f64::from(MAX_TERMS) <= 0.0 || ratio(MAX_TERMS + 1) >= 1.0) {
         return None;
     }
     // Move the binary exponent of the Kummer factor into the fixed-point scale.
@@ -1700,7 +1713,9 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         peak = peak.max(log_term);
         // Stop when |t_n|/(1-q) fits the grid error, allowing a bit for log roundoff.
         let ends = a == -f64::from(n - 1)
-            || (q < 1.0 && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
+            || (q < 1.0
+                && b + f64::from(n - 1) > 0.0
+                && log_term + 1.0 <= f64::from(growth - prec) + (-q).ln_1p() / LN_2);
         ends.then_some(Some((n, prec, growth)))
     })??;
     let capped = growth - prec > target_bits;
