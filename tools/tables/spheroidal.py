@@ -8,6 +8,7 @@ from typing import Final
 
 import mpmath as mp
 import specs
+from mp_utils import require_mpf
 
 type Pair = tuple[mp.mpf, mp.mpf]
 type Ref = Callable[..., mp.mpf | Pair]  # of the inputs as `mpf`s
@@ -18,7 +19,7 @@ CV_RTOL: Final = 1e-12
 
 def segv(kd: int) -> Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]:
     """The characteristic value of the mode (m, n), which only depends on c^2."""
-    return lambda m, n, c: specs._sw_cv(int(m), int(n), kd * c * c)[0]
+    return lambda m, n, c: specs._sw_cv(int(m), int(n), kd * c * c, mp.mp)[0]
 
 
 def _rad_at_0(kf: int, m: int, n: int, c: mp.mpf, kd: int) -> Pair:
@@ -29,13 +30,14 @@ def _rad_at_0(kf: int, m: int, n: int, c: mp.mpf, kd: int) -> Pair:
     if kf == 2:
         return specs._sw_rad(2, m, n, c, mp.mpf(0), kd)[:2]
     with specs.wdps(10 + int(c) // 2):
-        cv, e, top = specs._sw_cv(m, n, kd * c * c)
+        cv, e, top = specs._sw_cv(m, n, kd * c * c, mp.mp)
         x = mp.mpf(1) / 2
         y, dy, _ = specs._sw_series(1, m, n, c, x, kd, e, top)
         # R = (x^2 + 1)^(m/2) g
         p = x * x + 1
-        g = y / p ** (mp.mpf(m) / 2)
-        dg = dy / p ** (mp.mpf(m) / 2) - m * x * g / p
+        pm = require_mpf(p ** (mp.mpf(m) / 2))
+        g = y / pm
+        dg = dy / pm - m * x * g / p
         g, dg = specs._sw_taylor(m, c, kd, cv, x, g, dg, mp.mpf(0))
     # R has the parity of n - m, like its series of j_(m + r)(c x) / x^m with r = n - m mod 2
     return (g, mp.mpf(0)) if (n - m) % 2 == 0 else (mp.mpf(0), dg)

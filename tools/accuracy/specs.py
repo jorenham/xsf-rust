@@ -18,15 +18,27 @@ inverse functions find the root of the reference of the function itself (see `_i
 
 import math
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache
 from itertools import accumulate, count, groupby, islice, product
 from random import Random
 from string import digits
-from types import FunctionType, SimpleNamespace
-from typing import Any, ClassVar, Final, Protocol, override
+from types import SimpleNamespace
+from typing import (
+    Any,
+    ClassVar,
+    Final,
+    Protocol,
+    Self,
+    SupportsFloat,
+    SupportsInt,
+    TypedDict,
+    Unpack,
+    overload,
+    override,
+)
 
 import flint
 import gmpy2
@@ -34,21 +46,62 @@ import mpmath as mp
 import numpy as np
 from binary32 import F32_MAX, F32_TINY, as_f32
 from mp_utils import DPS, require_mpf
+from mpmath.ctx_mp import PrecisionManager
 from mpmath.libmp import NoConvergence, dps_to_prec
 
 DBL_MAX: Final = 1.7976931348623157e308
 
-# Unicode math for the table, escaped to keep the source ASCII
-IN, MINUS, PM, ELLIPSIS, SQRT = "\u2208", "\u2212", "\u00b1", "\u2026", "\u221a"
-HALF, MU, SIGMA, GAMMA, EPSILON, PSI = (
-    "\u00bd",
-    "\u03bc",
-    "\u03c3",
-    "\u0393",
-    "\u03b5",
-    "\u03c8",
+type Value = mp.mpf | mp.mpc
+type Ref = Value | float | tuple[Value, mp.mpf | float]  # the value, or (value, scale)
+type RealRef = mp.mpf | tuple[mp.mpf, mp.mpf]
+# a reference of 1 to 7 arguments (each the exact value of an f64 input)
+type RefFn = (
+    Callable[[mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf], Ref]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf], Ref]
 )
-SUP = str.maketrans(
+# a real function of 2 to 4 arguments
+type _RealFn = (
+    Callable[[mp.mpf, mp.mpf], mp.mpf]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf]
+    | Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf], mp.mpf]
+)
+# an Arb function of 1 to 6 real balls
+type _ArbFn[BallT: flint.arb | flint.acb] = (
+    Callable[[flint.arb], BallT]
+    | Callable[[flint.arb, flint.arb], BallT]
+    | Callable[[flint.arb, flint.arb, flint.arb], BallT]
+    | Callable[[flint.arb, flint.arb, flint.arb, flint.arb], BallT]
+    | Callable[[flint.arb, flint.arb, flint.arb, flint.arb, flint.arb], BallT]
+    | Callable[
+        [flint.arb, flint.arb, flint.arb, flint.arb, flint.arb, flint.arb], BallT
+    ]
+)
+# an Arb function of 1 to 4 complex balls
+type _AcbFn = (
+    Callable[[flint.acb], flint.acb]
+    | Callable[[flint.acb, flint.acb], flint.acb]
+    | Callable[[flint.acb, flint.acb, flint.acb], flint.acb]
+    | Callable[[flint.acb, flint.acb, flint.acb, flint.acb], flint.acb]
+)
+
+# Unicode math for the table, escaped to keep the source ASCII
+IN: Final = "\u2208"
+MINUS: Final = "\u2212"
+PM: Final = "\u00b1"
+ELLIPSIS: Final = "\u2026"
+SQRT: Final = "\u221a"
+HALF: Final = "\u00bd"
+MU: Final = "\u03bc"
+SIGMA: Final = "\u03c3"
+GAMMA: Final = "\u0393"
+EPSILON: Final = "\u03b5"
+PSI: Final = "\u03c8"
+SUP: Final = str.maketrans(
     "-0123456789", "\u207b\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
 )
 COMPLEX_ARG_PAIRS: Final = {
@@ -360,6 +413,18 @@ class Domain:
     `unique=True`.
     """
 
+    dists: tuple[Dist, ...]
+    n: int
+    bench_n: int | None
+    sampler: Callable[[Random], Iterable[float]] | None
+    label: str
+    pretty_label: str
+    call: str
+    cpp: bool
+    note: str
+    edges: tuple[tuple[float, ...], ...]
+    backward: Callable[[tuple[float, ...], float], float] | None
+
     def __init__(
         self,
         *dists: Dist,
@@ -425,7 +490,18 @@ D = Domain
 def correlated(
     inputs: Domain,
     args: str,
-    transform: Callable[..., tuple[float, ...]],
+    transform: (
+        Callable[[Random, float, float], tuple[float, ...]]
+        | Callable[[Random, float, float, float], tuple[float, ...]]
+        | Callable[[Random, float, float, float, float], tuple[float, ...]]
+        | Callable[[Random, float, float, float, float, float], tuple[float, ...]]
+        | Callable[
+            [Random, float, float, float, float, float, float], tuple[float, ...]
+        ]
+        | Callable[
+            [Random, float, float, float, float, float, float, float], tuple[float, ...]
+        ]
+    ),
     *relations: str,
 ) -> Domain:
     """Transform sampled inputs, describing their ranges and the output relations."""
@@ -445,7 +521,7 @@ def correlated(
 class Spec:
     name: str  # a suffix "#..." distinguishes specs of the same function, e.g. for complex input
     args: tuple[str, ...]
-    ref: FunctionType  # its source is part of the cache key of the references
+    ref: RefFn  # its source is part of the cache key of the references
     domains: list[Domain]
     section: str
     std: bool = False  # has a Rust std equivalent
@@ -471,48 +547,62 @@ class Spec:
         return self.note.split() + (["componentwise"] if self.componentwise else [])
 
 
-def wdps(extra):
+class _SpecOptions(TypedDict, total=False, closed=True):
+    std: bool
+    cpp: bool
+    complex: bool
+    componentwise: bool
+    timeout: int
+    note: str
+
+
+def wdps(extra: int) -> PrecisionManager:
     return mp.workdps(mp.mp.dps + extra)
 
 
-def xd(*a):
+def xd(*a: mp.mpf | float) -> int:
     """Extra digits needed for arguments of magnitude |a|."""
     m = max([abs(float(x)) for x in a] + [1.0])
     return int(math.log10(m)) + 5 if m > 1 else 5
 
 
-def _envelope(v, x):
+def _envelope(v: mp.mpf | float, x: mp.mpf | float) -> mp.mpf:
     """Bessel modulus sqrt(J_v^2 + Y_v^2), the local amplitude of J_v and Y_v."""
-    return mp.sqrt(mp.besselj(v, x) ** 2 + mp.bessely(v, x) ** 2)
+    return require_mpf(mp.sqrt(mp.besselj(v, x) ** 2 + mp.bessely(v, x) ** 2))
 
 
-def _osc(f, v, x):
+def _osc(f: Value, v: mp.mpf | int, x: mp.mpf) -> RealRef:
     """Use the Bessel modulus as error scale in the oscillatory region |x| > |v|."""
+    f = require_mpf(f)
     x = abs(x)
     return (f, _envelope(v, x)) if x > abs(v) else f
 
 
-def r_gamma(x):
+def r_gamma(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.gamma(x)
 
 
-def r_gammaln(x):
+def r_gammaln(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return mp.log(abs(mp.gamma(x))) if abs(x) < 1e5 else mp.re(mp.loggamma(x))
+        return (
+            require_mpf(mp.log(abs(mp.gamma(x))))
+            if abs(x) < 1e5
+            else mp.re(mp.loggamma(x))
+        )
 
 
-def r_rgamma(x):
+def r_rgamma(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.rgamma(x)
 
 
-def r_digamma(x):
+def r_digamma(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.digamma(x)
 
 
-def r_trigamma(x):
+def r_trigamma(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.psi(1, x)
 
@@ -521,13 +611,13 @@ def _arb_ln_sub_digamma(x: flint.arb) -> flint.arb:
     return x.log() - x.digamma()
 
 
-def r_ln_sub_digamma(x):
+def r_ln_sub_digamma(x: mp.mpf) -> mp.mpf:
     # Subtracting at x = 1e300 loses about 1000 bits.
     with flint.ctx.workprec(2048):
         return mp.mpf(_arb_ln_sub_digamma(flint.arb(x)))
 
 
-def r_digammainv(y):
+def r_digammainv(y: mp.mpf) -> mp.mpf:
     # Newton on digamma(x) = y, from Minka's initial guess
     with wdps(20):
         x = mp.exp(y) + mp.mpf(1) / 2 if y >= -2.22 else -1 / (y + mp.euler)
@@ -539,12 +629,12 @@ def r_digammainv(y):
         return x
 
 
-def r_beta(a, b):
+def r_beta(a: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(a, b)):
         return mp.beta(a, b)
 
 
-def r_betaln(a, b):
+def r_betaln(a: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(a, b)):
         return require_mpf(mp.log(abs(mp.beta(a, b))))
 
@@ -553,16 +643,16 @@ def _arb_multibetaln(*alpha: flint.arb) -> flint.arb:
     return sum(a.lgamma() for a in alpha) - sum(alpha, flint.arb(0)).lgamma()
 
 
-def r_multibetaln(*alpha):
+def r_multibetaln(*alpha: mp.mpf) -> tuple[mp.mpf, int]:
     return _arb("multibetaln", *alpha), 1
 
 
-def r_binom(n, k):
+def r_binom(n: mp.mpf, k: mp.mpf) -> mp.mpf:
     with wdps(xd(n, k)):
         return mp.binomial(n, k)
 
 
-def _binomln_exact(n, k):
+def _binomln_exact(n: mp.mpf | flint.arb, k: mp.mpf | flint.arb) -> str | None:
     # Enough bits to subtract any two binary64 inputs exactly for pole detection.
     with mp.workprec(2099):
         n, k = mp.mpf(n), mp.mpf(k)
@@ -579,21 +669,21 @@ def _binomln_exact(n, k):
     return None
 
 
-def r_binomln(n, k):
+def r_binomln(n: mp.mpf, k: mp.mpf) -> mp.mpf:
     exact = _binomln_exact(n, k)
     if exact is not None:
         return mp.mpf(exact)
     return mp.mpf(_arb_ball(_binomln_lgamma, (n, k), mp.mp.prec))
 
 
-def _arb_binomln(n, k):
+def _arb_binomln(n: flint.arb, k: flint.arb) -> flint.arb:
     exact = _binomln_exact(n, k)
     if exact is not None:
         return flint.arb(exact)
     return _arb_ball(_binomln_lgamma, (n, k), flint.ctx.prec)
 
 
-def _binomln_lgamma(n, k):
+def _binomln_lgamma(n: flint.arb, k: flint.arb) -> flint.arb:
     if n < 0 and n.is_integer():
         # Polynomial reflection for negative integer n.
         return (k - n).lgamma() - (1 + k).lgamma() - (-n).lgamma()
@@ -604,32 +694,36 @@ def _binomln_lgamma(n, k):
     )
 
 
-def r_poch(a, m):
+def r_poch(a: mp.mpf, m: mp.mpf) -> mp.mpf:
     with wdps(xd(a, m)):
         return mp.rf(a, m)
 
 
-def r_pow_rising_ln(x, d):
+def r_pow_rising_ln(x: mp.mpf, d: mp.mpf) -> mp.mpf:
     return _mp_pow_ln(_arb_pow_rising_ln(x, d, mp.mp.prec))
 
 
-def r_pow_falling_ln(x, m):
+def r_pow_falling_ln(x: mp.mpf, m: mp.mpf) -> mp.mpf:
     return _mp_pow_ln(_arb_pow_falling_ln(x, m, mp.mp.prec))
 
 
-def _mp_pow_ln(y):
+def _mp_pow_ln(y: flint.arb) -> mp.mpf:
     if not y.is_finite():
         return mp.mpf("-inf" if y < 0 else "inf")
     return mp.mpf(y)
 
 
-def _arb_pow_falling_ln(x, m, bits=None):
+def _arb_pow_falling_ln(
+    x: mp.mpf | flint.arb, m: mp.mpf | flint.arb, bits: int | None = None
+) -> flint.arb:
     bits = bits or flint.ctx.prec
     with flint.ctx.workprec(max(2099, 2 * bits)):
         return -_arb_pow_rising_ln(flint.arb(x) + 1, -m, bits)
 
 
-def _arb_pow_rising_ln(x, d, bits=None):
+def _arb_pow_rising_ln(
+    x: mp.mpf | flint.arb, d: mp.mpf | flint.arb, bits: int | None = None
+) -> flint.arb:
     with flint.ctx.workprec(2099):
         x, d = flint.arb(x), flint.arb(d)
         y = x + d
@@ -649,24 +743,24 @@ def _arb_pow_rising_ln(x, d, bits=None):
     return _arb_ball(_pow_rising_ln_lgamma, (x, d), bits or flint.ctx.prec)
 
 
-def _pow_rising_ln_lgamma(x, d):
+def _pow_rising_ln_lgamma(x: flint.arb, d: flint.arb) -> flint.arb:
     return flint.acb(x + d).lgamma().real - flint.acb(x).lgamma().real
 
 
-def r_erf(x):
+def r_erf(x: mp.mpf) -> mp.mpf:
     return mp.erf(x)
 
 
-def r_erfc(x):
+def r_erfc(x: mp.mpf) -> mp.mpf:
     return mp.erfc(x)
 
 
-def r_erfcx(x):
+def r_erfcx(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.exp(x * x) * mp.erfc(x)
 
 
-def _ncdf_inv(p):
+def _ncdf_inv(p: mp.mpf) -> mp.mpf:
     """x such that ncdf(x) = p, for 0 < p < 1; Newton in log space."""
     with wdps(20):
         x = require_mpf(
@@ -674,80 +768,80 @@ def _ncdf_inv(p):
         )
         for _ in range(200):
             c = mp.ncdf(x)
-            dx = (mp.log(c) - mp.log(p)) * c / mp.npdf(x)
+            dx = require_mpf(mp.log(c) - mp.log(p)) * c / mp.npdf(x)
             x -= dx
             if abs(dx) <= abs(x) * mp.mpf(10) ** (-mp.mp.dps + 5):
                 break
         return x
 
 
-def r_erfinv(y):
+def r_erfinv(y: mp.mpf) -> mp.mpf:
     # erfinv(y) = ndtri((1 + y) / 2) / sqrt(2); 1 + y is exact at this precision
     with mp.workdps(400):
+        s2 = require_mpf(mp.sqrt(2))
         if y < 0:
-            return -_ncdf_inv((1 - y) / 2) / mp.sqrt(2)
-        return _ncdf_inv((1 + y) / 2) / mp.sqrt(2)
+            return -_ncdf_inv((1 - y) / 2) / s2
+        return _ncdf_inv((1 + y) / 2) / s2
 
 
-def r_erfcinv(y):
+def r_erfcinv(y: mp.mpf) -> mp.mpf:
     # erfcinv(y) = -ndtri(y / 2) / sqrt(2)
     with mp.workdps(400):
+        s2 = require_mpf(mp.sqrt(2))
         if y > 1:
-            return _ncdf_inv(1 - y / 2) / require_mpf(mp.sqrt(2))
-        return -_ncdf_inv(y / 2) / require_mpf(mp.sqrt(2))
+            return _ncdf_inv(1 - y / 2) / s2
+        return -_ncdf_inv(y / 2) / s2
 
 
-def r_ndtr(x):
+def r_ndtr(x: mp.mpf) -> mp.mpf:
     return mp.ncdf(x)
 
 
-def r_ndtri(p):
+def r_ndtri(p: mp.mpf) -> mp.mpf:
     with mp.workdps(400):
         return _ncdf_inv(p)
 
 
-def r_log_ndtr(x):
+def r_log_ndtr(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        if x > 0:
-            return mp.log1p(-mp.ncdf(-x))
-        return mp.log(mp.ncdf(x))
+        return require_mpf(mp.log1p(-mp.ncdf(-x)) if x > 0 else mp.log(mp.ncdf(x)))
 
 
-def r_expm1(x):
+def r_expm1(x: mp.mpf) -> mp.mpf:
     return mp.expm1(x)
 
 
-def r_log1p(x):
-    return mp.log1p(x)
+def r_log1p(x: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.log1p(x))
 
 
-def r_cbrt(x):
+def r_cbrt(x: mp.mpf) -> mp.mpf:
     return require_mpf(mp.cbrt(x) if x >= 0 else -mp.cbrt(-x))
 
 
-def r_exp2(x):
+def r_exp2(x: mp.mpf) -> mp.mpf:
     with wdps(5):
-        return mp.power(2, x)
+        return require_mpf(mp.power(2, x))
 
 
-def r_exp10(x):
+def r_exp10(x: mp.mpf) -> mp.mpf:
     with wdps(5):
-        return mp.power(10, x)
+        return require_mpf(mp.power(10, x))
 
 
-def r_sinpi(x):
+def r_sinpi(x: mp.mpf) -> mp.mpf:
     return mp.sinpi(x)
 
 
-def r_cospi(x):
+def r_cospi(x: mp.mpf) -> mp.mpf:
     return mp.cospi(x)
 
 
-def r_cosine_cdf(x):
+def r_cosine_cdf(x: mp.mpf) -> mp.mpf:
     return (mp.pi + x + mp.sin(x)) / (2 * mp.pi)
 
 
-def r_cosine_invcdf(p):
+def r_cosine_invcdf(p: mp.mpf) -> mp.mpf:
     # x = t - pi, where g(t) = t - sin(t) = 2 pi p; Newton on the convex g for t in [0, pi]
     if p > 0.5:
         return -r_cosine_invcdf(1 - p)
@@ -755,7 +849,7 @@ def r_cosine_invcdf(p):
         y = 2 * mp.pi * p
         eps = mp.mpf(10) ** (-mp.mp.dps + 5)
 
-        def g(t):
+        def g(t: mp.mpf) -> mp.mpf:
             if t > 0.5:
                 return t - mp.sin(t)
             # series, to avoid the cancellation for small t
@@ -766,7 +860,7 @@ def r_cosine_invcdf(p):
                 k += 1
             return s
 
-        t = min(require_mpf(mp.cbrt(6 * y)), mp.pi)
+        t = min(require_mpf(mp.cbrt(6 * y)), +mp.pi)
         for _ in range(1000):
             dt = (g(t) - y) / (2 * mp.sin(t / 2) ** 2)
             t -= dt
@@ -775,84 +869,84 @@ def r_cosine_invcdf(p):
         return t - mp.pi
 
 
-def r_j0(x):
+def r_j0(x: mp.mpf) -> RealRef:
     return _osc(mp.besselj(0, x), 0, x)
 
 
-def r_j1(x):
+def r_j1(x: mp.mpf) -> RealRef:
     return _osc(mp.besselj(1, x), 1, x)
 
 
-def r_y0(x):
+def r_y0(x: mp.mpf) -> RealRef:
     return _osc(mp.bessely(0, x), 0, x)
 
 
-def r_y1(x):
+def r_y1(x: mp.mpf) -> RealRef:
     return _osc(mp.bessely(1, x), 1, x)
 
 
-def r_jv(v, x):
+def r_jv(v: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(v, x)):
         return _osc(mp.besselj(v, x), v, x)
 
 
-def r_yv(v, x):
+def r_yv(v: mp.mpf | int, x: mp.mpf) -> RealRef:
     with wdps(xd(v, x)):
         return _osc(mp.bessely(v, x), v, x)
 
 
-def r_iv(v, x):
+def r_iv(v: mp.mpf | int, x: mp.mpf) -> mp.mpf:
     with wdps(xd(v, x)):
-        return mp.besseli(v, x)
+        return require_mpf(mp.besseli(v, x))
 
 
-def r_bessel_i_ln(v, x):
+def r_bessel_i_ln(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _arb("bessel_i_ln", v, x)
 
 
-def _arb_bessel_i_ln(v, x):
+def _arb_bessel_i_ln(v: flint.arb, x: flint.arb) -> flint.arb:
     y = x.bessel_i(v, scaled=True)
     if y < 0:
         raise ValueError("I_v(x) is negative")
     return y.log() + x
 
 
-def r_bessel_k_ln(v, x):
+def r_bessel_k_ln(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _arb("bessel_k_ln", v, x)
 
 
-def r_kv(v, x):
+def r_kv(v: mp.mpf | int, x: mp.mpf) -> mp.mpf:
     with wdps(xd(v, x)):
-        return mp.besselk(v, x)
+        return require_mpf(mp.besselk(v, x))
 
 
-def r_i0(x):
+def r_i0(x: mp.mpf) -> mp.mpf:
     return mp.besseli(0, x)
 
 
-def r_i1(x):
+def r_i1(x: mp.mpf) -> mp.mpf:
     return mp.besseli(1, x)
 
 
-def r_k0(x):
-    return mp.besselk(0, x)
+def r_k0(x: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.besselk(0, x))
 
 
-def r_k1(x):
-    return mp.besselk(1, x)
+def r_k1(x: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.besselk(1, x))
 
 
-def r_struve_h(v, x):
+def r_struve_h(v: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(v, x) + 20):
         return _osc(mp.struveh(v, x), v, x)
 
 
-def r_struve_l(v, x):
+def r_struve_l(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(v, x) + 20):
-        return mp.struvel(v, x)
+        return require_mpf(mp.struvel(v, x))
 
 
-def _lommel_s(mu, nu, x, second):
+def _lommel_s(mu: mp.mpf, nu: mp.mpf, x: mp.mpf, second: bool) -> mp.mpf:
     # DLMF 11.9.3 and 11.9.5. The absolute series grows like exp(x).
     with flint.ctx.workprec(1984):
         m, n, z = (flint.arb(float(t)) for t in (mu, nu, x))
@@ -867,15 +961,15 @@ def _lommel_s(mu, nu, x, second):
         return mp.mpf(y)
 
 
-def r_lommel_s1(mu, nu, x):
+def r_lommel_s1(mu: mp.mpf, nu: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _lommel_s(mu, nu, x, False)
 
 
-def r_lommel_s2(mu, nu, x):
+def r_lommel_s2(mu: mp.mpf, nu: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _lommel_s(mu, nu, x, True)
 
 
-def _lommel(n, w, z, v):
+def _lommel(n: SupportsInt, w: SupportsFloat, z: SupportsFloat, v: bool) -> mp.mpf:
     # Start at J_0, J_1 and retain guard bits for forward recurrence past the turning point.
     with flint.ctx.workprec(1984):
         n, w, z = int(n), flint.arb(float(w)), flint.arb(float(z))
@@ -907,15 +1001,15 @@ def _lommel(n, w, z, v):
         return mp.mpf(s)
 
 
-def r_lommel_u(n, w, z):
+def r_lommel_u(n: mp.mpf, w: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _lommel(n, w, z, False)
 
 
-def r_lommel_v(n, w, z):
+def r_lommel_v(n: mp.mpf, w: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _lommel(n, w, z, True)
 
 
-def r_anger_j(v, x):
+def r_anger_j(v: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(v, x) + 20):
         if x == 0:
             f = mp.mpf(1) if v == 0 else mp.sinpi(v) / (mp.pi * v)
@@ -924,7 +1018,7 @@ def r_anger_j(v, x):
         return _osc(f, v, x)
 
 
-def r_weber_e(v, x):
+def r_weber_e(v: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(v, x) + 20):
         if x == 0:
             f = mp.mpf(0) if v == 0 else (1 - mp.cospi(v)) / (mp.pi * v)
@@ -933,15 +1027,15 @@ def r_weber_e(v, x):
         return _osc(f, v, x)
 
 
-def r_hurwitz_zeta(x, q):
+def r_hurwitz_zeta(x: mp.mpf, q: mp.mpf) -> mp.mpf:
     # direct Euler-Maclaurin; mpmath's zeta(s, a) is inaccurate for large a at dps < ~80
     with wdps(xd(x, q) + 30):
         N = 60
-        s = mp.fsum((q + k) ** -x for k in range(N))
+        s = require_mpf(mp.fsum((q + k) ** -x for k in range(N)))
         w = q + N
-        s += w ** (1 - x) / (x - 1) + w**-x / 2
+        s += require_mpf(w ** (1 - x)) / (x - 1) + require_mpf(w**-x) / 2
         fac = x
-        t = w ** (-x - 1)
+        t = require_mpf(w ** (-x - 1))
         for k in range(1, 25):
             s += mp.bernoulli(2 * k) / mp.factorial(2 * k) * fac * t
             fac *= (x + 2 * k - 1) * (x + 2 * k)
@@ -949,41 +1043,43 @@ def r_hurwitz_zeta(x, q):
         return s
 
 
-def r_riemann_zeta(x):
+def r_riemann_zeta(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.zeta(x)
 
 
-def r_dirichlet_eta(s):
+def r_dirichlet_eta(s: mp.mpf) -> mp.mpf:
     return _arb("dirichlet_eta", s)
 
 
-def r_dirichlet_beta(s):
+def r_dirichlet_beta(s: mp.mpf) -> mp.mpf:
     return _arb("dirichlet_beta", s)
 
 
-def r_zetac(x):
+def r_zetac(x: mp.mpf) -> mp.mpf:
     # zeta(x) - 1 ~ 2^-x for large x: add enough digits to resolve it
     with wdps(xd(x) + (int(x * 0.302) if x > 0 else 0)):
         return mp.zeta(x) - 1
 
 
-def r_expi(x):
+def r_expi(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.ei(x)
 
 
-def r_expn(n, x):
+def r_expn(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     # quadrature: mpmath's expint(n, x) is badly wrong for n ~ x >~ 100
     with wdps(10):
         if n <= 1 or x < 1:
-            return mp.expint(int(n), x)
+            return require_mpf(mp.expint(int(n), x))
         s = x + n
         pts = [1, 1 + 1 / s, 1 + 10 / s, 1 + 100 / s, 1 + 1000 / s, mp.inf]
-        return mp.exp(-x) * mp.quad(lambda t: mp.exp(-x * (t - 1)) * t**-n, pts)
+        return mp.exp(-x) * mp.quad(
+            lambda t: mp.exp(-x * (t - 1)) * require_mpf(t**-n), pts
+        )
 
 
-def _gammainc_series(a, x):
+def _gammainc_series(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     """P(a, x) via the power series (DLMF 8.11.4)."""
     with wdps(xd(a, x) * 2):
         t = s = mp.mpf(1)
@@ -992,10 +1088,10 @@ def _gammainc_series(a, x):
             k += 1
             t *= x / (a + k)
             s += t
-        return mp.exp(a * mp.log(x) - x - mp.loggamma(a + 1)) * s
+        return require_mpf(mp.exp(a * mp.log(x) - x - mp.loggamma(a + 1)) * s)
 
 
-def _gammainc_pq(a, x, upper):
+def _gammainc_pq(a: mp.mpf, x: mp.mpf, upper: bool) -> mp.mpf:
     """P(a, x) or Q(a, x), to the mpmath precision: Q with Arb, and P as 1 - Q, or where P is
     too small for that, with the series (Arb's P is wrong for large a and x < a)."""
     # 1 - Q for P down to 2^(-15 mp.prec), i.e. about 1e-760 at 50 digits
@@ -1009,38 +1105,40 @@ def _gammainc_pq(a, x, upper):
     return _gammainc_series(a, x)
 
 
-def r_gammainc(a, x):
+def r_gammainc(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(a, x, False)
 
 
-def r_gammaincc(a, x):
+def r_gammaincc(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(a, x, True)
 
 
-def _log_gammainc_pq(a, x, upper):
+def _log_gammainc_pq(a: mp.mpf, x: mp.mpf, upper: bool) -> mp.mpf:
     """ln P(a, x) or ln Q(a, x), as the log1p of minus the complement where that is smaller."""
     y = _gammainc_pq(a, x, upper)
-    return mp.log1p(-_gammainc_pq(a, x, not upper)) if y > 0.5 else mp.log(y)
+    return require_mpf(
+        mp.log1p(-_gammainc_pq(a, x, not upper)) if y > 0.5 else mp.log(y)
+    )
 
 
-def r_log_gammainc(a, x):
+def r_log_gammainc(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _log_gammainc_pq(a, x, False)
 
 
-def r_log_gammaincc(a, x):
+def r_log_gammaincc(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _log_gammainc_pq(a, x, True)
 
 
-def _cf_betainc(a, b, x, y):
+def _cf_betainc(a: mp.mpf, b: mp.mpf, x: mp.mpf, y: mp.mpf) -> mp.mpf:
     """I_x(a, b), with y = 1 - x, via the modified Lentz continued fraction (DLMF 8.17.22)."""
     if x == 0:
         return mp.mpf(0)
-    lbeta = mp.loggamma(a) + mp.loggamma(b) - mp.loggamma(a + b)
-    lpre = a * mp.log(x) + b * mp.log(y) - mp.log(a) - lbeta
+    lbeta = require_mpf(mp.loggamma(a) + mp.loggamma(b) - mp.loggamma(a + b))
+    lpre = require_mpf(a * mp.log(x) + b * mp.log(y) - mp.log(a) - lbeta)
     tiny = mp.mpf(10) ** (-2 * mp.mp.dps)
     eps = mp.mpf(10) ** (-mp.mp.dps + 3)
 
-    def clamp(t):
+    def clamp(t: mp.mpf) -> mp.mpf:
         return tiny if abs(t) < tiny else t
 
     c = mp.mpf(1)
@@ -1064,7 +1162,7 @@ def _cf_betainc(a, b, x, y):
     return mp.exp(lpre) * h
 
 
-def _betainc(a, b, x, y):
+def _betainc(a: mp.mpf, b: mp.mpf, x: mp.mpf, y: mp.mpf) -> mp.mpf:
     """I_x(a, b), given y = 1 - x, so that x and y can both be computed without cancellation."""
     with wdps(xd(a, b) * 2 + 10):
         if x < (a + 1) / (a + b + 2):
@@ -1072,16 +1170,18 @@ def _betainc(a, b, x, y):
         return 1 - _cf_betainc(b, a, y, x)
 
 
-def r_betainc(a, b, x):
+def r_betainc(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _betainc(a, b, x, 1 - x)
 
 
-def r_betaincc(a, b, x):
+def r_betaincc(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     # 1 - I_x(a, b) = I_{1-x}(b, a) (DLMF 8.17.4), so the CF is of the smaller of the two
     return _betainc(b, a, 1 - x, x)
 
 
-def _arb_log_beta_lower(a, b, x, y):
+def _arb_log_beta_lower(
+    a: flint.arb, b: flint.arb, x: flint.arb, y: flint.arb
+) -> flint.arb:
     if x <= y:
         return x.beta_lower(a, b, regularized=True).log()
     # Below the mean, the positive 2F1 series in DLMF 8.17.8 avoids slow continuation at x > 1/2.
@@ -1099,7 +1199,9 @@ def _arb_log_beta_lower(a, b, x, y):
     return total.log() + a * x.log() + b * y.log() - a.log() - _arb_multibetaln(a, b)
 
 
-def _arb_log_betainc(a, b, x, upper=False):
+def _arb_log_betainc(
+    a: flint.arb, b: flint.arb, x: flint.arb, upper: bool = False
+) -> flint.arb:
     with flint.ctx.workprec(max(2048, flint.ctx.prec)):
         y = 1 - x
         if upper:
@@ -1112,41 +1214,41 @@ def _arb_log_betainc(a, b, x, upper=False):
         return _arb_log_beta_lower(a, b, x, y)
 
 
-def r_fdtr(a, b, x):
+def r_fdtr(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _betainc(a / 2, b / 2, a * x / (b + a * x), b / (b + a * x))
 
 
-def r_fdtrc(a, b, x):
+def r_fdtrc(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _betainc(b / 2, a / 2, b / (b + a * x), a * x / (b + a * x))
 
 
-def r_ellipk(m):
+def r_ellipk(m: mp.mpf) -> mp.mpf:
     with wdps(xd(m)):
-        return mp.ellipk(m)
+        return require_mpf(mp.ellipk(m))
 
 
-def r_ellipe(m):
+def r_ellipe(m: mp.mpf) -> mp.mpf:
     with wdps(xd(m)):
-        return mp.ellipe(m)
+        return require_mpf(mp.ellipe(m))
 
 
-def r_ellipkinc(phi, m):
+def r_ellipkinc(phi: mp.mpf, m: mp.mpf) -> mp.mpf:
     with wdps(xd(phi, m)):
-        return mp.ellipf(phi, m)
+        return require_mpf(mp.ellipf(phi, m))
 
 
-def r_ellipeinc(phi, m):
+def r_ellipeinc(phi: mp.mpf, m: mp.mpf) -> mp.mpf:
     with wdps(xd(phi, m)):
-        return mp.ellipe(phi, m)
+        return require_mpf(mp.ellipe(phi, m))
 
 
-def r_ellippi(n, m):
+def r_ellippi(n: mp.mpf, m: mp.mpf) -> mp.mpf:
     return mp.mpf(
         _arb_ball(lambda n, m: flint.acb.elliptic_pi(n, m).real, (n, m), mp.mp.prec)
     )
 
 
-def r_ellippiinc(n, phi, m):
+def r_ellippiinc(n: mp.mpf, phi: mp.mpf, m: mp.mpf) -> mp.mpf:
     return mp.mpf(
         _arb_ball(
             lambda n, phi, m: flint.acb.elliptic_pi_inc(n, phi, m).real,
@@ -1156,7 +1258,9 @@ def r_ellippiinc(n, phi, m):
     )
 
 
-def _lame(h2, k2, n, p):
+def _lame(
+    h2: mp.mpf, k2: mp.mpf, n: SupportsInt, p: SupportsInt
+) -> tuple[int, int, int, list[mp.mpf]]:
     """E^p_n as (e0, e1, e2, R): E(s) = s^e0 |s^2 - h2|^(e1/2) |s^2 - k2|^(e2/2) R(s^2), the
     type (K, L, M, N, in SciPy's order of p, see DLMF 29.12.1) and the monic polynomial R.
 
@@ -1200,14 +1304,24 @@ def _lame(h2, k2, n, p):
     return e0, e1, e2, [mp.re(er[i, j] / er[m, j]) for i in range(m + 1)]
 
 
-def _lame_eval(lame, s, a, b):
+def _lame_eval(
+    lame: tuple[int, int, int, list[mp.mpf]], s: mp.mpf, a: mp.mpf, b: mp.mpf
+) -> mp.mpf:
     """E(s) of `_lame` with the prefactor signs +1, given a = s^2 - h2 and b = s^2 - k2."""
     e0, e1, e2, r = lame
-    psi = s**e0 * mp.sqrt(abs(a)) ** e1 * mp.sqrt(abs(b)) ** e2
+    psi = require_mpf(s**e0 * mp.sqrt(abs(a)) ** e1 * mp.sqrt(abs(b)) ** e2)
     return psi * mp.polyval(r[::-1], s * s)
 
 
-def r_ellip_harm(h2, k2, n, p, s, signm, signn):
+def r_ellip_harm(
+    h2: mp.mpf,
+    k2: mp.mpf,
+    n: mp.mpf,
+    p: mp.mpf,
+    s: mp.mpf,
+    signm: mp.mpf,
+    signn: mp.mpf,
+) -> RealRef:
     """E^p_n(s) of `_lame`, with the scale max |E| on [0, h] or [h, k] (whichever has s) if s < k;
     its zeros are there."""
     lame = _lame(h2, k2, n, p)
@@ -1218,18 +1332,23 @@ def r_ellip_harm(h2, k2, n, p, s, signm, signn):
     # a grid of t = h sin(phi) or t^2 = h2 cos^2(theta) + k2 sin^2(theta), denser at the ends
     xs = [mp.pi / 2 * i / 128 for i in range(129)]
     if s * s < h2:
-        ts = [(mp.sqrt(h2) * mp.sin(x), -h2 * mp.cos(x) ** 2) for x in xs]
+        h = require_mpf(mp.sqrt(h2))
+        ts = [(h * mp.sin(x), -h2 * mp.cos(x) ** 2) for x in xs]
         pts = [(t, a, t * t - k2) for t, a in ts]
     else:
         d = k2 - h2
         pts = [
-            (mp.sqrt(h2 + d * mp.sin(x) ** 2), d * mp.sin(x) ** 2, -d * mp.cos(x) ** 2)
+            (
+                require_mpf(mp.sqrt(h2 + d * mp.sin(x) ** 2)),
+                d * mp.sin(x) ** 2,
+                -d * mp.cos(x) ** 2,
+            )
             for x in xs
         ]
     return e, max(abs(_lame_eval(lame, *pt)) for pt in pts)
 
 
-def _quad_rel(f, pts):
+def _quad_rel(f: Callable[[mp.mpf], mp.mpf], pts: list[int | mp.mpf]) -> mp.mpf:
     """`mp.quad` to a relative tolerance: its tolerance is absolute, so f is first scaled by a
     rough integral."""
     with mp.workdps(15):
@@ -1237,27 +1356,27 @@ def _quad_rel(f, pts):
     return c * mp.quad(lambda x: f(x) / c, pts)
 
 
-def r_ellip_harm_2(h2, k2, n, p, s):
+def r_ellip_harm_2(h2: mp.mpf, k2: mp.mpf, n: mp.mpf, p: mp.mpf, s: mp.mpf) -> mp.mpf:
     """(2n + 1) E(s) times the integral over t in [s, inf) of 1 / (E(t)^2 sqrt((t^2 - h2)
     (t^2 - k2))), with t^2 = k2 + v^2 and v = v_s e^x, which leaves v / (t E(t)^2 sqrt(t^2 - h2))
     dx over x in [0, inf): smooth, also for s ~ k (v_s ~ 0)."""
     lame = _lame(h2, k2, n, p)
-    vs = mp.sqrt(s * s - k2)
+    vs = require_mpf(mp.sqrt(s * s - k2))
 
-    def f(x):
+    def f(x: mp.mpf) -> mp.mpf:
         v = vs * mp.exp(x)
-        t = mp.sqrt(k2 + v * v)
+        t = require_mpf(mp.sqrt(k2 + v * v))
         a = k2 - h2 + v * v
-        return v / (t * _lame_eval(lame, t, a, v * v) ** 2 * mp.sqrt(a))
+        return v / (t * _lame_eval(lame, t, a, v * v) ** 2 * require_mpf(mp.sqrt(a)))
 
     # v ~ sqrt(k2) is where the integrand changes from ~1 to ~v^(-2n - 1)
-    xk = mp.log(mp.sqrt(k2) / vs)
+    xk = require_mpf(mp.log(mp.sqrt(k2) / vs))
     pts = [0, xk, xk + 3, mp.inf] if xk > 0 else [0, 3, mp.inf]
     e = _lame_eval(lame, s, s * s - h2, vs * vs)
     return (2 * n + 1) * e * _quad_rel(f, pts)
 
 
-def r_ellip_normal(h2, k2, n, p):
+def r_ellip_normal(h2: mp.mpf, k2: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     """8 (J2 I0 - J0 I2), the double integral split by y^2 - x^2, with the integrals Ji (of
     y^i E(y)^2 / sqrt((k2 - y^2)(y^2 - h2)) over [h, k]) and Ii (of x^i E(x)^2 /
     sqrt((h2 - x^2)(k2 - x^2)) over [0, h]); with y^2 = h2 cos^2(theta) + k2 sin^2(theta) and
@@ -1265,31 +1384,38 @@ def r_ellip_normal(h2, k2, n, p):
     lame = _lame(h2, k2, n, p)
     d = k2 - h2
 
-    def j(i):
-        def f(theta):
+    def j(i: int) -> mp.mpf:
+        def f(theta: mp.mpf) -> mp.mpf:
             a, b = d * mp.sin(theta) ** 2, -d * mp.cos(theta) ** 2
             y2 = h2 + a
-            return y2 ** (i / 2 - 1 / 2) * _lame_eval(lame, mp.sqrt(y2), a, b) ** 2
+            return (
+                require_mpf(y2 ** (i / 2 - 1 / 2))
+                * _lame_eval(lame, require_mpf(mp.sqrt(y2)), a, b) ** 2
+            )
 
         return _quad_rel(f, [0, mp.pi / 4, mp.pi / 2])
 
-    def i_(i):
-        def f(phi):
-            x = mp.sqrt(h2) * mp.sin(phi)
+    def i_(i: int) -> mp.mpf:
+        def f(phi: mp.mpf) -> mp.mpf:
+            x = require_mpf(mp.sqrt(h2)) * mp.sin(phi)
             a, b = -h2 * mp.cos(phi) ** 2, x * x - k2
-            return x**i * _lame_eval(lame, x, a, b) ** 2 / mp.sqrt(-b)
+            return x**i * _lame_eval(lame, x, a, b) ** 2 / require_mpf(mp.sqrt(-b))
 
         return _quad_rel(f, [0, mp.pi / 4, mp.pi / 2])
 
     return 8 * (j(2) * i_(0) - j(0) * i_(2))
 
 
-def _arb(name, *args):
+def _arb(name: str, *args: mp.mpf) -> mp.mpf:
     """`ARB[name]` with increasing precision, until it is accurate to the working precision."""
-    return mp.mpf(_arb_ball(ARB[name], args, mp.mp.prec))
+    y = _arb_ball(ARB[name], args, mp.mp.prec)
+    assert isinstance(y, flint.arb)
+    return mp.mpf(y)
 
 
-def _arb_ball(f, args, bits, guard=0):
+def _arb_ball[BallT: flint.arb | flint.acb](
+    f: _ArbFn[BallT], args: tuple[mp.mpf | flint.arb, ...], bits: int, guard: int = 0
+) -> BallT:
     prec = bits + guard
     while prec <= 2**14:
         with flint.ctx.workprec(prec):
@@ -1301,7 +1427,9 @@ def _arb_ball(f, args, bits, guard=0):
     raise NoConvergence
 
 
-def _mittag_leffler(a, b, x, y=None):
+def _mittag_leffler(
+    a: flint.arb, b: flint.arb, x: flint.arb, y: flint.arb | None = None
+) -> flint.arb | flint.acb:
     """Bound the tail geometrically once the term ratio falls below one.
     Gamma(t) / Gamma(t + a) decreases for t > 0 by log convexity."""
     # Use Hankel rays at ±7π/8 for a <= 1 and ±5π/8 for 1 < a <= 3/2.
@@ -1336,7 +1464,7 @@ def _mittag_leffler(a, b, x, y=None):
     raise NoConvergence
 
 
-def _hyp0f1_series(b, z):
+def _hyp0f1_series(b: mp.mpf, z: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     """The power series of hyp0f1 (in the working precision), and its largest term.
 
     For k > -b, the term ratios z / ((b + k) (k + 1)) decrease monotonically in absolute value,
@@ -1353,7 +1481,7 @@ def _hyp0f1_series(b, z):
                 return s + t, top
 
 
-def r_hyp0f1(b, z):
+def r_hyp0f1(b: mp.mpf, z: mp.mpf) -> RealRef:
     # mpmath's hyp0f1 can be far off for b < 0 < z (mpmath/mpmath#1216), so for -10^4 < b < 0 < z
     # sum the series directly, with 20 more digits than it loses to cancellation, up to 300
     # digits (else use Arb). For b <= -10^4 (where mpmath agreed with the series on all samples)
@@ -1374,17 +1502,17 @@ def r_hyp0f1(b, z):
     with wdps(xd(b, z)):
         f = mp.hyp0f1(b, z)
         if z < 0 and -4 * z > (b - 1) ** 2:
-            v, x = b - 1, 2 * mp.sqrt(-z)
-            return f, abs(mp.gamma(b)) * (-z) ** (-v / 2) * _envelope(v, x)
+            v, x = b - 1, 2 * require_mpf(mp.sqrt(-z))
+            return f, abs(mp.gamma(b)) * require_mpf((-z) ** (-v / 2)) * _envelope(v, x)
         return f
 
 
-def r_lambertw(x):
+def r_lambertw(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return mp.lambertw(x)
+        return require_mpf(mp.lambertw(x))
 
 
-def r_lambertw_bp(delta, k):
+def r_lambertw_bp(delta: mp.mpf, k: SupportsInt) -> mp.mpf:
     branch = int(k)
     return mp.mpf(
         _arb_ball(
@@ -1395,17 +1523,21 @@ def r_lambertw_bp(delta, k):
     )
 
 
-def r_spence(x):
+def r_spence(x: mp.mpf) -> mp.mpf:
     if x == 0:
         return mp.pi**2 / 6
     # spence(x) = Li2(1 - x); for x > 1 use Li2(1 - x) = -Li2(1 - 1/x) - ln(x)^2 / 2
     with mp.workdps(mp.mp.dps + 10 + max(0, int(require_mpf(mp.log10(x))))):
-        if x <= 1:
-            return require_mpf(mp.polylog(2, 1 - x))
-        return -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
+        return require_mpf(
+            mp.polylog(2, 1 - x)
+            if x <= 1
+            else -mp.polylog(2, 1 - 1 / x) - mp.log(x) ** 2 / 2
+        )
 
 
-def _solve(G, a, b, ga, gb):
+def _solve(
+    G: Callable[[mp.mpf], mp.mpf], a: mp.mpf, b: mp.mpf, ga: mp.mpf, gb: mp.mpf
+) -> mp.mpf:
     """Root of G in [a, b], where G(a) = ga and G(b) = gb have opposite signs (the Illinois
     method, with a bisection step every fourth iteration to guarantee progress)."""
     eps = mp.mpf(10) ** (-mp.mp.dps + 5)
@@ -1433,7 +1565,9 @@ def _solve(G, a, b, ga, gb):
     return (a * gb - b * ga) / (gb - ga)
 
 
-def _invert(G, t0, step=1):
+def _invert(
+    G: Callable[[mp.mpf], mp.mpf], t0: mp.mpf, step: mp.mpf | int = 1
+) -> mp.mpf:
     """Root of the increasing function G, starting the search for a bracket at t0."""
     with wdps(10):
         g0 = G(t0)
@@ -1449,26 +1583,38 @@ def _invert(G, t0, step=1):
         raise ArithmeticError("no bracket")
 
 
-def _invert_pos(F, target, x0, decreasing=False):
+def _invert_pos(
+    F: Callable[[mp.mpf], mp.mpf],
+    target: mp.mpf,
+    x0: mp.mpf | int,
+    decreasing: bool = False,
+) -> mp.mpf:
     """x > 0 such that F(x) = target, for a monotonic F; the root is found in log space."""
     sign = -1 if decreasing else 1
-    return mp.exp(_invert(lambda t: sign * (F(mp.exp(t)) - target), mp.log(x0)))
+    return mp.exp(
+        _invert(lambda t: sign * (F(mp.exp(t)) - target), require_mpf(mp.log(x0)))
+    )
 
 
-def _invert_unit(F, target, x0, decreasing=False):
+def _invert_unit(
+    F: Callable[[mp.mpf, mp.mpf], mp.mpf],
+    target: mp.mpf,
+    x0: mp.mpf | float,
+    decreasing: bool = False,
+) -> mp.mpf:
     """x in (0, 1) such that F(x, 1 - x) = target, for a monotonic F; the root is found in logit
     space, and F gets both x and 1 - x, so that neither loses precision near 0 or 1."""
     sign = -1 if decreasing else 1
 
-    def G(s):
+    def G(s: mp.mpf) -> mp.mpf:
         x, y = 1 / (1 + mp.exp(-s)), 1 / (1 + mp.exp(s))
         return sign * (F(x, y) - target)
 
-    s = _invert(G, mp.log(x0) - mp.log1p(-x0))
+    s = _invert(G, require_mpf(mp.log(x0) - mp.log1p(-x0)))
     return 1 / (1 + mp.exp(-s))
 
 
-def _only_root(G, lo, hi, n):
+def _only_root(G: Callable[[mp.mpf], mp.mpf], lo: mp.mpf, hi: mp.mpf, n: int) -> mp.mpf:
     """Root of G in [lo, hi], which must be the only sign change of G (at 30 fewer digits) on a
     grid of n + 1 points, so that the root is bracketed and, up to the grid, unique."""
     ts = [lo + (hi - lo) * k / n for k in range(n + 1)]
@@ -1485,25 +1631,25 @@ def _only_root(G, lo, hi, n):
         return _solve(G, a, b, ga, gb)
 
 
-def _only_root_pos(F, target):
+def _only_root_pos(F: Callable[[mp.mpf], mp.mpf], target: mp.mpf) -> mp.mpf:
     """The only x in [1e-100, 1e12] with F(x) = target (see `_only_root`), on a grid in log space
     with two points per decade."""
     lo, hi = -100 * mp.ln10, 12 * mp.ln10
     return mp.exp(_only_root(lambda t: F(mp.exp(t)) - target, lo, hi, 224))
 
 
-def r_loggamma(x):
+def r_loggamma(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return mp.loggamma(x)
+        return require_mpf(mp.loggamma(x))
 
 
-def r_gammasgn(x):
+def r_gammasgn(x: mp.mpf) -> mp.mpf:
     if x > 0:
         return mp.mpf(1)
     return mp.mpf(-1) if int(mp.floor(-x)) % 2 == 0 else mp.mpf(1)
 
 
-def r_lgam1p(x):
+def r_lgam1p(x: mp.mpf) -> mp.mpf:
     # log(Gamma(1 + x)), with the Taylor series around 0, since 1 + x is inexact for tiny x
     if abs(x) < 0.5:
         with wdps(10):
@@ -1515,93 +1661,94 @@ def r_lgam1p(x):
                     return s
                 k, xk = k + 1, xk * x
     with wdps(xd(x) + 30):
-        return mp.loggamma(1 + x)
+        return require_mpf(mp.loggamma(1 + x))
 
 
-def r_polygamma(n, x):
+def r_polygamma(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     with wdps(xd(x) + 10):
         return mp.polygamma(int(n), x)
 
 
-def r_multigammaln(a, d):
+def r_multigammaln(a: mp.mpf, d: SupportsInt) -> mp.mpf:
     d = int(d)
     with wdps(xd(a) + 10):
-        return d * (d - 1) / 4 * mp.log(mp.pi) + mp.fsum(
-            mp.loggamma(a - mp.mpf(j) / 2) for j in range(d)
+        return require_mpf(
+            d * (d - 1) / 4 * mp.log(mp.pi)
+            + mp.fsum(mp.loggamma(a - mp.mpf(j) / 2) for j in range(d))
         )
 
 
-def r_ff(x, m):
+def r_ff(x: mp.mpf, m: mp.mpf) -> mp.mpf:
     with wdps(xd(x, m)):
         return mp.ff(x, m)
 
 
-def r_stirling1(n, k):
+def r_stirling1(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     return mp.mpf(mp.stirling1(int(n), int(k), exact=True))
 
 
-def r_stirling2(n, k):
+def r_stirling2(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     # exact, with integer arithmetic
     n, k = int(n), int(k)
     s = sum((-1) ** i * math.comb(k, i) * (k - i) ** n for i in range(k + 1))
     return mp.mpf(s // math.factorial(k))
 
 
-def r_comb(n, k):
+def r_comb(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     return mp.mpf(math.comb(int(n), int(k)))
 
 
-def r_comb_rep(n, k):
+def r_comb_rep(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     # the rising factorial n (n + 1) ... (n + k - 1) / k!
     n, k = int(n), int(k)
     return mp.mpf(math.prod(range(n, n + k)) // math.factorial(k))
 
 
-def r_partition(n):
+def r_partition(n: SupportsInt) -> mp.mpf:
     return mp.mpf(int(flint.fmpz(int(n)).partitions_p()))
 
 
-def r_bell(n):
+def r_bell(n: SupportsInt) -> mp.mpf:
     return mp.mpf(int(flint.fmpz.bell_number(int(n))))
 
 
-def r_catalan(n):
+def r_catalan(n: SupportsInt) -> mp.mpf:
     n = int(n)
     return mp.mpf(math.comb(2 * n, n) // (n + 1))
 
 
-def r_lucas(n):
+def r_lucas(n: mp.mpf | int) -> mp.mpf:
     # L_n = 2 F_{n+1} - F_n
     return 2 * mp.fib(n + 1) - mp.fib(n)
 
 
-def r_busy_beaver(n):
+def r_busy_beaver(n: SupportsInt) -> mp.mpf:
     # https://oeis.org/A060843, with BB(0) = 0
     return mp.mpf((0, 1, 6, 21, 107, 47_176_870)[int(n)])
 
 
-def r_factorial(n):
+def r_factorial(n: SupportsInt) -> mp.mpf:
     return mp.mpf(math.factorial(int(n)))
 
 
-def r_hyperfactorial(n):
+def r_hyperfactorial(n: SupportsInt) -> mp.mpf:
     return mp.mpf(math.prod(k**k for k in range(1, int(n) + 1)))
 
 
-def r_multifactorial(n, k):
+def r_multifactorial(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     return mp.mpf(math.prod(range(int(n), 0, -int(k))))
 
 
-def r_superfactorial(n):
+def r_superfactorial(n: SupportsInt) -> mp.mpf:
     return mp.mpf(math.prod(map(math.factorial, range(int(n) + 1))))
 
 
-def r_erfi(x):
+def r_erfi(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.erfi(x)
 
 
-def _erfdiff_ball(a, b):
+def _erfdiff_ball(a: flint.arb, b: flint.arb) -> flint.arb:
     if a >= 0.5 and b >= 0.5:
         return a.erfc() - b.erfc()
     if a <= -0.5 and b <= -0.5:
@@ -1609,13 +1756,13 @@ def _erfdiff_ball(a, b):
     return b.erf() - a.erf()
 
 
-def r_erfdiff(a, b):
+def r_erfdiff(a: mp.mpf, b: mp.mpf) -> mp.mpf:
     if a == b:
         return mp.mpf(0)
     return mp.mpf(_arb_ball(_erfdiff_ball, (a, b), mp.mp.prec))
 
 
-def _erfdiff_ln_ball(a, b):
+def _erfdiff_ln_ball(a: flint.arb, b: flint.arb) -> flint.arb:
     a, b = min(a, b), max(a, b)
     if -a > b:
         a, b = -b, -a
@@ -1634,13 +1781,13 @@ def _erfdiff_ln_ball(a, b):
     return _erfdiff_ball(a, b).log()
 
 
-def r_erfdiff_ln(a, b):
+def r_erfdiff_ln(a: mp.mpf, b: mp.mpf) -> mp.mpf:
     if a == b:
         return mp.ninf
     return mp.mpf(_arb_ball(_erfdiff_ln_ball, (a, b), mp.mp.prec))
 
 
-def r_dawsn(x):
+def r_dawsn(x: mp.mpf) -> mp.mpf:
     if abs(x) > 100:
         # asymptotic series 1/(2x) sum (2k - 1)!! / (2x^2)^k; the terms decrease until k ~ x^2
         s, t, k = mp.mpf(0), 1 / (2 * x), 0
@@ -1650,10 +1797,10 @@ def r_dawsn(x):
             t *= (2 * k - 1) / (2 * x * x)
         return s
     with wdps(10):
-        return mp.sqrt(mp.pi) / 2 * mp.exp(-x * x) * mp.erfi(x)
+        return require_mpf(mp.sqrt(mp.pi)) / 2 * mp.exp(-x * x) * mp.erfi(x)
 
 
-def r_voigt_profile(x, sigma, gamma):
+def r_voigt_profile(x: mp.mpf, sigma: mp.mpf, gamma: mp.mpf) -> mp.mpf:
     # Re w(z) / (sigma sqrt(2 pi)), with z = (x + i gamma) / (sigma sqrt(2)) and the Faddeeva
     # function w(z) = exp(-z^2) erfc(-iz)
     with wdps(20):
@@ -1661,31 +1808,33 @@ def r_voigt_profile(x, sigma, gamma):
             # The Lorentzian limit here has a relative correction of order (sigma/gamma)^2.
             return gamma / (mp.pi * (x * x + gamma * gamma))
         z = mp.mpc(x, gamma) / (sigma * mp.sqrt(2))
-        return mp.re(mp.exp(-z * z) * mp.erfc(-1j * z)) / (sigma * mp.sqrt(2 * mp.pi))
+        return mp.re(mp.exp(-z * z) * mp.erfc(-1j * z)) / (
+            sigma * require_mpf(mp.sqrt(2 * mp.pi))
+        )
 
 
-def _log_ncdf_asym(x):
+def _log_ncdf_asym(x: mp.mpf) -> mp.mpf:
     """log(ncdf(x)) for x < -1e4, with the asymptotic series of the Mills ratio."""
     s, t, k = mp.mpf(0), mp.mpf(1), 0
     while abs(t) > mp.eps * abs(s):
         s += t
         k += 1
         t *= -(2 * k - 1) / (x * x)
-    return -x * x / 2 - mp.log(-x) - mp.log(2 * mp.pi) / 2 + mp.log(s)
+    return require_mpf(-x * x / 2 - mp.log(-x) - mp.log(2 * mp.pi) / 2 + mp.log(s))
 
 
-def r_ndtri_exp(y):
+def r_ndtri_exp(y: mp.mpf) -> mp.mpf:
     with wdps(20):
         if y < -1e8:
             # exp(y) is too small for mpmath, so solve log(ncdf(x)) = y directly
-            x0 = -mp.sqrt(-2 * y)
+            x0 = require_mpf(-mp.sqrt(-2 * y))
             return _invert(lambda x: _log_ncdf_asym(x) - y, x0, abs(x0) * mp.mpf(1e-3))
-        if y < -mp.log(2):
+        if y < -require_mpf(mp.log(2)):
             return _ncdf_inv(mp.exp(y))
         return -_ncdf_inv(-mp.expm1(y))
 
 
-def _owens_series(h, a):
+def _owens_series(h: mp.mpf, a: mp.mpf) -> mp.mpf:
     """T(h, a) for 0 <= a <= 1 via Owen's series, at a precision that absorbs the cancellation."""
     H = h * h / 2
     if H > 2000:
@@ -1706,7 +1855,7 @@ def _owens_series(h, a):
         return (mp.atan(a) - tot) / (2 * mp.pi)
 
 
-def r_owens_t(h, a):
+def r_owens_t(h: mp.mpf, a: mp.mpf) -> mp.mpf:
     with wdps(20):
         h, sg, a = abs(h), mp.sign(a), abs(a)
         if a <= 1:
@@ -1718,11 +1867,11 @@ def r_owens_t(h, a):
             return sg * ((q1 + q2) / 2 - q1 * q2 - rest)
 
 
-def _bvn(h, k, r):
+def _bvn(h: mp.mpf, k: mp.mpf, r: mp.mpf) -> mp.mpf:
     """P(X <= h, Y <= k) for a standard bivariate normal with correlation r, by quadrature of
     Sheppard's formula Phi(h) Phi(k) + 1/(2 pi) int_0^asin(r) exp(...) dt."""
 
-    def f(t):
+    def f(t: mp.mpf) -> mp.mpf:
         c = mp.cos(t)
         return mp.exp(-(h * h + k * k - 2 * h * k * mp.sin(t)) / (2 * c * c))
 
@@ -1731,7 +1880,7 @@ def _bvn(h, k, r):
     )
 
 
-def _bvn_neg(h, k, r):
+def _bvn_neg(h: mp.mpf, k: mp.mpf, r: mp.mpf) -> mp.mpf:
     """P(X <= h, Y <= k) for -1 < r < 0 and h + k < 0, without cancellation: P = 0 at r = -1,
     so by Plackett's identity P is the integral of the density phi2(h, k; s) over s in [-1, r].
     With a = (h + k)^2 / 4, b = (h - k)^2 / 4, and 1 / (1 + s) = w0 + t / a, w0 = 1 / (1 + r),
@@ -1740,15 +1889,17 @@ def _bvn_neg(h, k, r):
     a, b, w0 = (h + k) ** 2 / 4, (h - k) ** 2 / 4, 1 / (1 + r)
     e0 = b * w0 / (2 * w0 - 1)
 
-    def f(t):
+    def f(t: mp.mpf) -> mp.mpf:
         w = w0 + t / a
-        return mp.exp(e0 - t - b * w / (2 * w - 1)) / (w * mp.sqrt(2 * w - 1))
+        return mp.exp(e0 - t - b * w / (2 * w - 1)) / (
+            w * require_mpf(mp.sqrt(2 * w - 1))
+        )
 
     s = mp.quad(f, [0, 0.25, 1, 4, 16, 64, 256, mp.inf])
     return s * mp.exp(-a * w0 - e0) / (2 * mp.pi * a)
 
 
-def r_bivariate_normal_cdf(h, k, r):
+def r_bivariate_normal_cdf(h: mp.mpf, k: mp.mpf, r: mp.mpf) -> mp.mpf:
     # in the tail, the quadrature of Sheppard's formula below misses the peak at t = asin(r),
     # e.g. by 1e-7 for (-9.73, -4.44, -0.913)
     if -1 < r < 0 and h + k < 0 and (h + k) ** 2 > 4 * (1 + r):
@@ -1764,7 +1915,9 @@ def r_bivariate_normal_cdf(h, k, r):
     return p
 
 
-def r_trivariate_normal_cdf(h1, h2, h3, r12, r13, r23):
+def r_trivariate_normal_cdf(
+    h1: mp.mpf, h2: mp.mpf, h3: mp.mpf, r12: mp.mpf, r13: mp.mpf, r23: mp.mpf
+) -> mp.mpf:
     # Plackett's identity: scale r12 and r13 by t in [0, 1]; then Phi3 is Phi(h1) Phi2(h2, h3)
     # plus the integral over t of r12 dPhi3/dr12 + r13 dPhi3/dr13, where dPhi3/dr_ij is the
     # bivariate normal density at (h_i, h_j) times a conditional univariate normal CDF.
@@ -1781,22 +1934,26 @@ def r_trivariate_normal_cdf(h1, h2, h3, r12, r13, r23):
     return p
 
 
-def _tvn(h1, h2, h3, r12, r13, r23):
+def _tvn(
+    h1: mp.mpf, h2: mp.mpf, h3: mp.mpf, r12: mp.mpf, r13: mp.mpf, r23: mp.mpf
+) -> mp.mpf:
     """Plackett's identity for r_trivariate_normal_cdf, at the working precision."""
 
-    def phi2(a, b, r):
+    def phi2(a: mp.mpf, b: mp.mpf, r: mp.mpf) -> mp.mpf:
         return mp.exp(-(a * a - 2 * r * a * b + b * b) / (2 * (1 - r * r))) / (
-            2 * mp.pi * mp.sqrt(1 - r * r)
+            2 * mp.pi * require_mpf(mp.sqrt(1 - r * r))
         )
 
-    def cond(a, b, c, rab, rac, rbc):
+    def cond(
+        a: mp.mpf, b: mp.mpf, c: mp.mpf, rab: mp.mpf, rac: mp.mpf, rbc: mp.mpf
+    ) -> mp.mpf:
         # P(Z <= c | X = a, Y = b), with the correlations of (X, Y), (X, Z), (Y, Z)
         b1 = (rac - rab * rbc) / (1 - rab * rab)
         b2 = (rbc - rab * rac) / (1 - rab * rab)
         s2 = 1 - rac * b1 - rbc * b2
-        return mp.ncdf((c - b1 * a - b2 * b) / mp.sqrt(s2))
+        return mp.ncdf((c - b1 * a - b2 * b) / require_mpf(mp.sqrt(s2)))
 
-    def f(t):
+    def f(t: mp.mpf) -> mp.mpf:
         p, q = t * r12, t * r13
         d12 = r12 * phi2(h1, h2, p) * cond(h1, h2, h3, p, q, r23)
         d13 = r13 * phi2(h1, h3, q) * cond(h1, h3, h2, q, p, r23)
@@ -1805,89 +1962,91 @@ def _tvn(h1, h2, h3, r12, r13, r23):
     return mp.ncdf(h1) * _bvn(h2, h3, r23) + mp.quad(f, [0, 1])
 
 
-def r_nrdtrimn(p, std, x):
+def r_nrdtrimn(p: mp.mpf, std: mp.mpf, x: mp.mpf) -> mp.mpf:
     with mp.workdps(400):
         return x - std * _ncdf_inv(p)
 
 
-def r_nrdtrisd(mean, p, x):
+def r_nrdtrisd(mean: mp.mpf, p: mp.mpf, x: mp.mpf) -> mp.mpf:
     with mp.workdps(400):
         return (x - mean) / _ncdf_inv(p)
 
 
-def r_cosm1(x):
+def r_cosm1(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return -2 * mp.sin(x / 2) ** 2
 
 
-def r_powm1(x, y):
-    return mp.powm1(x, y)
+def r_powm1(x: mp.mpf, y: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.powm1(x, y))
 
 
-def _deg(x):
+def _deg(x: mp.mpf) -> mp.mpf:
     """x mod 360 (exact, with the sign of x), divided by 180."""
     with wdps(xd(x)):
         return mp.sign(x) * mp.fmod(abs(x), 360) / 180
 
 
-def r_sindg(x):
+def r_sindg(x: mp.mpf) -> mp.mpf:
     return mp.sinpi(_deg(x))
 
 
-def r_cosdg(x):
+def r_cosdg(x: mp.mpf) -> mp.mpf:
     return mp.cospi(_deg(x))
 
 
-def r_tandg(x):
+def r_tandg(x: mp.mpf) -> mp.mpf:
     t = _deg(x)
     return mp.sinpi(t) / mp.cospi(t)
 
 
-def r_cotdg(x):
+def r_cotdg(x: mp.mpf) -> mp.mpf:
     t = _deg(x)
     return mp.cospi(t) / mp.sinpi(t)
 
 
-def r_radian(d, m, s):
+def r_radian(d: mp.mpf, m: mp.mpf, s: mp.mpf) -> mp.mpf:
     return (d + m / 60 + s / 3600) * mp.pi / 180
 
 
-def r_sinc(x):
+def r_sinc(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.sinpi(x) / (mp.pi * x)
 
 
-def r_diric(n, x):
+def r_diric(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(n * x)):
         return mp.sin(n * x / 2) / (n * mp.sin(x / 2))
 
 
-def r_agm(a, b):
-    return mp.agm(a, b)
+def r_agm(a: mp.mpf, b: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.agm(a, b))
 
 
-def r_expit(x):
+def r_expit(x: mp.mpf) -> mp.mpf:
     return 1 / (1 + mp.exp(-x))
 
 
-def r_logit(p):
-    return mp.log(p) - mp.log1p(-p)
+def r_logit(p: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.log(p) - mp.log1p(-p))
 
 
-def r_log_expit(x):
-    return -mp.log1p(mp.exp(-x))
+def r_log_expit(x: mp.mpf) -> mp.mpf:
+    return require_mpf(-mp.log1p(mp.exp(-x)))
 
 
-def r_exprel(x):
+def r_exprel(x: mp.mpf) -> mp.mpf:
     return mp.expm1(x) / x if x else mp.mpf(1)
 
 
-def r_log1mexp(x):
+def r_log1mexp(x: mp.mpf) -> mp.mpf:
     # log1p(-exp(x)) for x < -log(2), where 1 - exp(x) can round to 1
-    return mp.log1p(-mp.exp(x)) if x < -mp.log(2) else mp.log(-mp.expm1(x))
+    return require_mpf(
+        mp.log1p(-mp.exp(x)) if x < -require_mpf(mp.log(2)) else mp.log(-mp.expm1(x))
+    )
 
 
-def r_log1pmx(x):
+def r_log1pmx(x: mp.mpf) -> mp.mpf:
     if not x:
         return x
     if abs(x) < 1e-3:
@@ -1900,117 +2059,125 @@ def r_log1pmx(x):
                 return s
             k, xk = k + 1, xk * x
     with wdps(10):
-        return mp.log1p(x) - x
+        return require_mpf(mp.log1p(x) - x)
 
 
-def r_xlogy(x, y):
-    return x * mp.log(y)
+def r_xlogy(x: mp.mpf, y: mp.mpf) -> mp.mpf:
+    return x * require_mpf(mp.log(y))
 
 
-def r_xlog1py(x, y):
-    return x * mp.log1p(y)
+def r_xlog1py(x: mp.mpf, y: mp.mpf) -> mp.mpf:
+    return x * require_mpf(mp.log1p(y))
 
 
-def c_xlogy(xr, xi, yr, yi):
+def c_xlogy(xr: mp.mpf, xi: mp.mpf, yr: mp.mpf, yi: mp.mpf) -> mp.mpc:
     """x ln(y), but 0 if x = 0, like SciPy (also for y = 0)."""
     x = mp.mpc(xr, xi)
     return x * mp.log(mp.mpc(yr, yi)) if x else mp.mpc(0)
 
 
-def c_xlog1py(xr, xi, yr, yi):
+def c_xlog1py(xr: mp.mpf, xi: mp.mpf, yr: mp.mpf, yi: mp.mpf) -> mp.mpc:
     """x ln(1 + y), but 0 if x = 0, like SciPy (also for y = -1)."""
     x = mp.mpc(xr, xi)
     return x * mp.log1p(mp.mpc(yr, yi)) if x else mp.mpc(0)
 
 
-def r_softplus(x):
-    return mp.log1p(mp.exp(x))
+def r_softplus(x: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.log1p(mp.exp(x)))
 
 
-def r_logaddexp(x, y):
+def r_logaddexp(x: mp.mpf, y: mp.mpf) -> mp.mpf:
     # max + log1p(exp(min - max)), since 1 + exp(min - max) can round to 1
     with wdps(20):
-        return max(x, y) + mp.log1p(mp.exp(-abs(x - y)))
+        return max(x, y) + require_mpf(mp.log1p(mp.exp(-abs(x - y))))
 
 
-def r_logaddexp2(x, y):
+def r_logaddexp2(x: mp.mpf, y: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return max(x, y) + mp.log1p(mp.power(2, -abs(x - y))) / mp.log(2)
+        return require_mpf(max(x, y) + mp.log1p(mp.power(2, -abs(x - y))) / mp.log(2))
 
 
-def r_boxcox(x, lmbda):
+def r_boxcox(x: mp.mpf, lmbda: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return mp.expm1(lmbda * mp.log(x)) / lmbda
+        return require_mpf(mp.expm1(lmbda * mp.log(x)) / lmbda)
 
 
-def r_boxcox1p(x, lmbda):
+def r_boxcox1p(x: mp.mpf, lmbda: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return mp.expm1(lmbda * mp.log1p(x)) / lmbda
+        return require_mpf(mp.expm1(lmbda * mp.log1p(x)) / lmbda)
 
 
-def r_inv_boxcox(y, lmbda):
+def r_inv_boxcox(y: mp.mpf, lmbda: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return mp.exp(mp.log1p(lmbda * y) / lmbda)
+        return require_mpf(mp.exp(mp.log1p(lmbda * y) / lmbda))
 
 
-def r_inv_boxcox1p(y, lmbda):
+def r_inv_boxcox1p(y: mp.mpf, lmbda: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return mp.expm1(mp.log1p(lmbda * y) / lmbda)
+        return require_mpf(mp.expm1(mp.log1p(lmbda * y) / lmbda))
 
 
-def r_entr(x):
-    return -x * mp.log(x)
+def r_entr(x: mp.mpf) -> mp.mpf:
+    return -x * require_mpf(mp.log(x))
 
 
-def r_rel_entr(x, y):
+def r_rel_entr(x: mp.mpf, y: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return x * (mp.log(x) - mp.log(y))
+        return require_mpf(x * (mp.log(x) - mp.log(y)))
 
 
-def r_kl_div(x, y):
+def r_kl_div(x: mp.mpf, y: mp.mpf) -> mp.mpf:
     with wdps(40):
-        return x * (mp.log(x) - mp.log(y)) - x + y
+        return require_mpf(x * (mp.log(x) - mp.log(y)) - x + y)
 
 
-def r_huber(delta, r):
+def r_huber(delta: mp.mpf, r: mp.mpf) -> mp.mpf:
     return r * r / 2 if abs(r) <= delta else delta * (abs(r) - delta / 2)
 
 
-def r_pseudo_huber(delta, r):
-    return r * r / (mp.sqrt(1 + (r / delta) ** 2) + 1)
+def r_pseudo_huber(delta: mp.mpf, r: mp.mpf) -> mp.mpf:
+    return r * r / (require_mpf(mp.sqrt(1 + (r / delta) ** 2)) + 1)
 
 
-def _sc(f, v, x):
+def _sc(
+    f: Callable[[mp.mpf | int, mp.mpf], Value], v: mp.mpf | int, x: mp.mpf
+) -> mp.mpf:
     """I_v(x) e^-|x| or K_v(x) e^x, for f = mp.besseli or mp.besselk."""
     with wdps(xd(v, x)):
-        return f(v, x) * mp.exp(-abs(x) if f is mp.besseli else x)
+        return require_mpf(f(v, x)) * mp.exp(-abs(x) if f is mp.besseli else x)
 
 
-def r_i0e(x):
+def r_i0e(x: mp.mpf) -> mp.mpf:
     return _sc(mp.besseli, 0, x)
 
 
-def r_i1e(x):
+def r_i1e(x: mp.mpf) -> mp.mpf:
     return _sc(mp.besseli, 1, x)
 
 
-def r_k0e(x):
+def r_k0e(x: mp.mpf) -> mp.mpf:
     return _sc(mp.besselk, 0, x)
 
 
-def r_k1e(x):
+def r_k1e(x: mp.mpf) -> mp.mpf:
     return _sc(mp.besselk, 1, x)
 
 
-def r_ie(v, x):
+def r_ie(v: mp.mpf | int, x: mp.mpf) -> mp.mpf:
     return _sc(mp.besseli, v, x)
 
 
-def r_ke(v, x):
+def r_ke(v: mp.mpf | int, x: mp.mpf) -> mp.mpf:
     return _sc(mp.besselk, v, x)
 
 
-def _bessel_diff(f, v, x, n, c):
+@overload
+def _bessel_diff(f: _Bessel, v: mp.mpf, x: mp.mpf, n: SupportsInt, c: int) -> Value: ...
+@overload
+def _bessel_diff(
+    f: _Bessel, v: mp.mpf, x: mp.mpc, n: SupportsInt, c: int
+) -> mp.mpc: ...
+def _bessel_diff(f: _Bessel, v: mp.mpf, x: Value, n: SupportsInt, c: int) -> Value:
     """The n-th derivative c^n 2^-n sum_k c^k binom(n, k) f(v - n + 2k, x), DLMF 10.6.7 and
     10.29.5, with c = -1 for J, Y, and K, and c = 1 for I."""
     n = int(n)
@@ -2021,45 +2188,45 @@ def _bessel_diff(f, v, x, n, c):
         return (s if f is not mp.besselk else (-1) ** n * s) / 2**n
 
 
-def r_jvp(v, x, n):
+def r_jvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> RealRef:
     with wdps(xd(v, x)):
         return _osc(_bessel_diff(mp.besselj, v, x, n, -1), v, x)
 
 
-def r_yvp(v, x, n):
+def r_yvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> RealRef:
     with wdps(xd(v, x)):
         return _osc(_bessel_diff(mp.bessely, v, x, n, -1), v, x)
 
 
-def r_ivp(v, x, n):
+def r_ivp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
     with wdps(xd(v, x)):
-        return _bessel_diff(mp.besseli, v, x, n, 1)
+        return require_mpf(_bessel_diff(mp.besseli, v, x, n, 1))
 
 
-def r_kvp(v, x, n):
+def r_kvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
     with wdps(xd(v, x)):
-        return _bessel_diff(mp.besselk, v, x, n, 1)
+        return require_mpf(_bessel_diff(mp.besselk, v, x, n, 1))
 
 
-def _iv_ratio(v, x):
-    return mp.besseli(v, x) / mp.besseli(v - 1, x)
+def _iv_ratio(v: mp.mpf, x: mp.mpf) -> mp.mpf:
+    return require_mpf(mp.besseli(v, x) / mp.besseli(v - 1, x))
 
 
-def r_iv_ratio(v, x):
+def r_iv_ratio(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(v, x)):
         return _iv_ratio(v, x)
 
 
-def r_iv_ratio_c(v, x):
+def r_iv_ratio_c(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(2 * xd(v, x)):
         return 1 - _iv_ratio(v, x)
 
 
-def _iv_ratio_arb(v, x):
+def _iv_ratio_arb(v: flint.arb, x: flint.arb) -> flint.arb:
     return x.bessel_i(v, scaled=True) / x.bessel_i(v - 1, scaled=True)
 
 
-def r_iv_ratioinv(v, r):
+def r_iv_ratioinv(v: mp.mpf, r: mp.mpf) -> mp.mpf:
     if r == 0:
         return mp.mpf(0)
     if v >= 20 and 15 / 16 <= r < 1:
@@ -2075,75 +2242,107 @@ def r_iv_ratioinv(v, r):
     return _invert_pos(lambda x: _iv_ratio(v, x), r, v)
 
 
-def _sph_cyl(f, v, z):
-    method = {
-        mp.besselj: flint.acb.bessel_j,
-        mp.bessely: flint.acb.bessel_y,
-        mp.besseli: flint.acb.bessel_i,
-        mp.besselk: flint.acb.bessel_k,
-    }[f]
-    return _acb(lambda w: method(w, v), z)
+class _Bessel(Protocol):
+    @overload
+    def __call__(self, v: mp.mpf, z: mp.mpf, /) -> Value: ...
+    @overload
+    def __call__(self, v: mp.mpf, z: mp.mpc, /) -> mp.mpc: ...
 
 
-def _sph(f, n, x, derivative=False, *, value=None):
+def _sph_cyl(f: _Bessel, v: mp.mpf, z: Value) -> mp.mpc:
+    match f:
+        case mp.besselj:
+            method = flint.acb.bessel_j
+        case mp.bessely:
+            method = flint.acb.bessel_y
+        case mp.besseli:
+            method = flint.acb.bessel_i
+        case mp.besselk:
+            method = flint.acb.bessel_k
+        case _:
+            raise KeyError(f)
+    return _acb(lambda w: method(w, flint.arb(v)), z)
+
+
+def _sph(
+    f: _Bessel,
+    n: mp.mpf,
+    x: Value,
+    derivative: bool = False,
+    *,
+    value: mp.mpc | None = None,
+) -> Value:
     """sqrt(pi / (2x)) f(n + 1/2, x), or its derivative, as n/x f_n(x) - f_(n+1)(x) (or with
     +f_(n+1)(x) for i_n), DLMF 10.51.2 and 10.51.5, without cancellation for small x."""
     v = n + mp.mpf(1) / 2
     c = mp.sqrt(mp.pi / (2 * x))
-    cyl = (lambda order, z: _sph_cyl(f, order, z)) if n > 100 else f
+
+    def acb_cyl(order: mp.mpf, z: Value) -> mp.mpc:
+        return _sph_cyl(f, order, z)
+
+    cyl = acb_cyl if n > 100 else f
     y = cyl(v, x) if value is None else value
     if derivative:
         return c * (n / x * y + (1 if f is mp.besseli else -1) * cyl(v + 1, x))
     return c * y
 
 
-def _sph_osc(f, n, x, derivative=False):
+def _sph_osc(f: _Bessel, n: mp.mpf, x: mp.mpf, derivative: bool = False) -> Ref:
     if n > 100:
         return _csph(f, n, x, 0, derivative, True)
     with wdps(xd(n, x)):
         y = _sph(f, n, x, derivative)
         if x > n + 0.5:
-            return y, mp.sqrt(mp.pi / (2 * x)) * _envelope(n + mp.mpf(1) / 2, x)
+            return y, require_mpf(mp.sqrt(mp.pi / (2 * x))) * _envelope(
+                n + mp.mpf(1) / 2, x
+            )
         return y
 
 
-def r_sph_j(n, x):
+def r_sph_j(n: mp.mpf, x: mp.mpf) -> Ref:
     return _sph_osc(mp.besselj, n, x)
 
 
-def r_sph_y(n, x):
+def r_sph_y(n: mp.mpf, x: mp.mpf) -> Ref:
     return _sph_osc(mp.bessely, n, x)
 
 
-def r_sph_i(n, x):
+def r_sph_i(n: mp.mpf, x: mp.mpf) -> Value:
     with wdps(xd(n, x)):
         return _sph(mp.besseli, n, x)
 
 
-def r_sph_k(n, x):
+def r_sph_k(n: mp.mpf, x: mp.mpf) -> Value:
     with wdps(xd(n, x)):
         return _sph(mp.besselk, n, x)
 
 
-def r_sph_jp(n, x):
+def r_sph_jp(n: mp.mpf, x: mp.mpf) -> Ref:
     return _sph_osc(mp.besselj, n, x, True)
 
 
-def r_sph_yp(n, x):
+def r_sph_yp(n: mp.mpf, x: mp.mpf) -> Ref:
     return _sph_osc(mp.bessely, n, x, True)
 
 
-def r_sph_ip(n, x):
+def r_sph_ip(n: mp.mpf, x: mp.mpf) -> Value:
     with wdps(xd(n, x)):
         return _sph(mp.besseli, n, x, True)
 
 
-def r_sph_kp(n, x):
+def r_sph_kp(n: mp.mpf, x: mp.mpf) -> Value:
     with wdps(xd(n, x)):
         return _sph(mp.besselk, n, x, True)
 
 
-def _csph(f, n, re, im, derivative=False, osc=False):
+def _csph(
+    f: _Bessel,
+    n: mp.mpf,
+    re: mp.mpf,
+    im: mp.mpf | int,
+    derivative: bool = False,
+    osc: bool = False,
+) -> Ref:
     """`_sph` at z = re + i im; if `osc`, with the scale of `_sph_osc` (with moduli) for
     |z| > n + 1/2."""
     extra = xd(n, re, im)
@@ -2158,16 +2357,19 @@ def _csph(f, n, re, im, derivative=False, osc=False):
         z = mp.mpc(re, im)
         if osc and abs(z) > n + 0.5:
             v = n + mp.mpf(1) / 2
-            evaluate = (lambda f: _sph_cyl(f, v, z)) if n > 100 else (lambda f: f(v, z))
+
+            def evaluate(f: _Bessel) -> mp.mpc:
+                return _sph_cyl(f, v, z) if n > 100 else f(v, z)
+
             j, yv = map(evaluate, (mp.besselj, mp.bessely))
-            env = mp.sqrt(abs(j) ** 2 + abs(yv) ** 2)
+            env = require_mpf(mp.sqrt(abs(j) ** 2 + abs(yv) ** 2))
             value = (j if f is mp.besselj else yv) if n > 100 else None
             y = _sph(f, n, z, derivative, value=value)
-            return y, mp.sqrt(mp.pi / (2 * abs(z))) * env
+            return y, require_mpf(mp.sqrt(mp.pi / (2 * abs(z)))) * env
         return _sph(f, n, z, derivative)
 
 
-def _riccati(f, n, x, derivative=False):
+def _riccati(f: _Bessel, n: mp.mpf, x: mp.mpf, derivative: bool = False) -> Ref:
     """x f_n(x) for the spherical Bessel function f_n of `_sph`, or its derivative
     x f_(n-1)(x) - n f_n(x) (DLMF 10.51.2), with the scale sqrt(pi x / 2) times the Bessel
     modulus for x > n + 1/2. Unlike (n + 1) f_n(x) - x f_(n+1)(x), this doesn't cancel for y_0 at
@@ -2178,65 +2380,69 @@ def _riccati(f, n, x, derivative=False):
         else:
             y = x * _sph(f, n, x)
         v = n + mp.mpf(1) / 2
-        return (y, mp.sqrt(mp.pi * x / 2) * _envelope(v, x)) if x > v else y
+        return (
+            (y, require_mpf(mp.sqrt(mp.pi * x / 2)) * _envelope(v, x)) if x > v else y
+        )
 
 
-def r_riccati_j(n, x):
+def r_riccati_j(n: mp.mpf, x: mp.mpf) -> Ref:
     return _riccati(mp.besselj, n, x)
 
 
-def r_riccati_y(n, x):
+def r_riccati_y(n: mp.mpf, x: mp.mpf) -> Ref:
     return _riccati(mp.bessely, n, x)
 
 
-def r_riccati_jp(n, x):
+def r_riccati_jp(n: mp.mpf, x: mp.mpf) -> Ref:
     return _riccati(mp.besselj, n, x, True)
 
 
-def r_riccati_yp(n, x):
+def r_riccati_yp(n: mp.mpf, x: mp.mpf) -> Ref:
     return _riccati(mp.bessely, n, x, True)
 
 
-def _lmbda(v, x, derivative=False):
+def _lmbda(v: mp.mpf, x: mp.mpf, derivative: bool = False) -> RealRef:
     """The Jahnke-Emden function c J_v(x) with c = Gamma(v + 1) (2/x)^v, or its derivative
     -c J_(v+1)(x) (DLMF 10.6.6), with the scale c times the Bessel modulus where it oscillates."""
     with wdps(xd(v, x)):
-        c = mp.gamma(v + 1) * (2 / x) ** v
+        c = require_mpf(mp.gamma(v + 1) * (2 / x) ** v)
         u = v + 1 if derivative else v
-        y = (-c if derivative else c) * mp.besselj(u, x)
+        y = (-c if derivative else c) * require_mpf(mp.besselj(u, x))
         return (y, c * _envelope(u, x)) if x > u else y
 
 
-def r_lmbda(v, x):
+def r_lmbda(v: mp.mpf, x: mp.mpf) -> RealRef:
     return _lmbda(v, x)
 
 
-def r_lmbdap(v, x):
+def r_lmbdap(v: mp.mpf, x: mp.mpf) -> RealRef:
     return _lmbda(v, x, True)
 
 
-def _int_j0(f, x):
+def _int_j0(f: Callable[[int, mp.mpf], Value], x: mp.mpf) -> mp.mpf:
     # int_0^x C_0(t) dt = x C_0(x) + pi x / 2 (C_1(x) H_0(x) - C_0(x) H_1(x)), DLMF 10.22.2
     with wdps(xd(x) + 10):
         c0, c1 = f(0, x), f(1, x)
-        return x * c0 + mp.pi * x / 2 * (c1 * mp.struveh(0, x) - c0 * mp.struveh(1, x))
+        return require_mpf(
+            x * c0 + mp.pi * x / 2 * (c1 * mp.struveh(0, x) - c0 * mp.struveh(1, x))
+        )
 
 
-def r_itj0(x):
+def r_itj0(x: mp.mpf) -> mp.mpf:
     return _int_j0(mp.besselj, x)
 
 
-def r_ity0(x):
+def r_ity0(x: mp.mpf) -> mp.mpf:
     return _int_j0(mp.bessely, x)
 
 
-def r_it2j0(x):
+def r_it2j0(x: mp.mpf) -> mp.mpf:
     # int_0^x (1 - J_0(t)) / t dt = x^2/8 2F3(1, 1; 2, 2, 2; -x^2/4)
     with wdps(xd(x) + 10):
-        return x * x / 8 * mp.hyper([1, 1], [2, 2, 2], -x * x / 4)
+        return x * x / 8 * require_mpf(mp.hyper([1, 1], [2, 2, 2], -x * x / 4))
 
 
-def r_it2y0(x):
+def r_it2y0(x: mp.mpf) -> mp.mpf:
     # int_x^inf Y_0(t) / t dt = pi/6 - G(x), where G is the antiderivative of Y_0(t) / t that
     # follows from the power series of Y_0 (DLMF 10.8.2), with L = log(x/2) + euler:
     #   G(x) = L^2/pi + 2/pi sum_k>=1 (-1)^k (x/2)^2k / k!^2 (L/(2k) - 1/(4k^2) - H_k/(2k)).
@@ -2255,33 +2461,35 @@ def r_it2y0(x):
             k += 1
 
 
-def r_iti0(x):
+def r_iti0(x: mp.mpf) -> mp.mpf:
     # int_0^x I_0(t) dt = x 1F2(1/2; 1, 3/2; x^2/4)
     with wdps(xd(x) + 10):
         return x * mp.hyp1f2(0.5, 1, 1.5, x * x / 4)
 
 
-def r_itk0(x):
+def r_itk0(x: mp.mpf) -> mp.mpf:
     # int_0^x K_0(t) dt = x K_0(x) + pi x / 2 (K_1(x) L_0(x) + K_0(x) L_1(x)), DLMF 10.43.2
     with wdps(xd(x) + 10):
         k0, k1 = mp.besselk(0, x), mp.besselk(1, x)
-        return x * k0 + mp.pi * x / 2 * (k1 * mp.struvel(0, x) + k0 * mp.struvel(1, x))
+        return require_mpf(
+            x * k0 + mp.pi * x / 2 * (k1 * mp.struvel(0, x) + k0 * mp.struvel(1, x))
+        )
 
 
-def r_it2i0(x):
+def r_it2i0(x: mp.mpf) -> mp.mpf:
     # int_0^x (I_0(t) - 1) / t dt = x^2/8 2F3(1, 1; 2, 2, 2; x^2/4)
     with wdps(xd(x) + 10):
-        return x * x / 8 * mp.hyper([1, 1], [2, 2, 2], x * x / 4)
+        return x * x / 8 * require_mpf(mp.hyper([1, 1], [2, 2, 2], x * x / 4))
 
 
-def r_it2k0(x):
+def r_it2k0(x: mp.mpf) -> mp.mpf:
     # int_x^inf K_0(t) / t dt = pi^2/24 - G(x), where G is the antiderivative of K_0(t) / t that
     # follows from the power series of K_0 (DLMF 10.31.2), with L = log(x/2) + euler:
     #   G(x) = -L^2/2 - sum_k>=1 (x/2)^2k / k!^2 (L/(2k) - 1/(4k^2) - H_k/(2k)).
     # The terms grow to about e^x, and the result is about e^-x, so this needs about
     # 2x log10(e) extra digits.
     with wdps(int(0.8686 * x) + 20):
-        L = mp.log(x / 2) + mp.euler
+        L = require_mpf(mp.log(x / 2) + mp.euler)
         s, h, k, p = mp.mpf(0), mp.mpf(0), 1, mp.mpf(1)
         tol = mp.mpf(10) ** (-mp.mp.dps)
         while True:
@@ -2294,46 +2502,46 @@ def r_it2k0(x):
             k += 1
 
 
-def r_besselpoly(a, lmbda, v):
+def r_besselpoly(a: mp.mpf, lmbda: mp.mpf, v: mp.mpf) -> mp.mpf:
     # int_0^1 t^lambda J_v(2 a t) dt
     #   = a^v / ((lambda + v + 1) Gamma(v + 1)) 1F2(c; v + 1, c + 1; -a^2), c = (lambda + v + 1)/2
     with wdps(xd(a) * 2 + 10):
         c = (lmbda + v + 1) / 2
         return (
-            a**v
+            require_mpf(a**v)
             / ((lmbda + v + 1) * mp.gamma(v + 1))
             * mp.hyp1f2(c, v + 1, c + 1, -a * a)
         )
 
 
-def r_itstruve0(x):
+def r_itstruve0(x: mp.mpf) -> mp.mpf:
     # int_0^x H_0(t) dt = x^2/pi 2F3(1, 1; 3/2, 3/2, 2; -x^2/4)
     with wdps(xd(x) + 10):
-        return x * x / mp.pi * mp.hyper([1, 1], [1.5, 1.5, 2], -x * x / 4)
+        return x * x / mp.pi * require_mpf(mp.hyper([1, 1], [1.5, 1.5, 2], -x * x / 4))
 
 
-def r_it2struve0(x):
+def r_it2struve0(x: mp.mpf) -> mp.mpf:
     # int_x^inf H_0(t) / t dt = pi/2 - 2x/pi 2F3(1/2, 1; 3/2, 3/2, 3/2; -x^2/4)
     with wdps(xd(x) + 10):
-        return mp.pi / 2 - 2 * x / mp.pi * mp.hyper(
-            [0.5, 1], [1.5, 1.5, 1.5], -x * x / 4
+        return mp.pi / 2 - 2 * x / mp.pi * require_mpf(
+            mp.hyper([0.5, 1], [1.5, 1.5, 1.5], -x * x / 4)
         )
 
 
-def r_itmodstruve0(x):
+def r_itmodstruve0(x: mp.mpf) -> mp.mpf:
     # int_0^x L_0(t) dt = x^2/pi 2F3(1, 1; 3/2, 3/2, 2; x^2/4)
     with wdps(xd(x) + 10):
-        return x * x / mp.pi * mp.hyper([1, 1], [1.5, 1.5, 2], x * x / 4)
+        return x * x / mp.pi * require_mpf(mp.hyper([1, 1], [1.5, 1.5, 2], x * x / 4))
 
 
-def _kelvin(kind, x):
+def _kelvin(kind: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     """ber, bei, ker, kei (kind 0 to 3), or their derivatives (kind 4 to 7), with the modulus of
     the complex function (e.g. |ber + i bei|) as scale."""
     f = _kelvin_pair(kind // 2, x)
     return f[kind % 2], mp.hypot(*f)
 
 
-def _kelvin_pair(j, x):
+def _kelvin_pair(j: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     """The real and imaginary parts of Be, Ke, Be', or Ke' (j = 0 to 3). Be is even.
 
     ker_v + i kei_v = (-i)^v K_v(x e^(i pi/4)) (DLMF 10.61.2), since mpmath's ker and kei are slow
@@ -2355,13 +2563,15 @@ def _kelvin_pair(j, x):
         return (b1 + c1) / s2, (c1 - b1) / s2
 
 
-def _airy(x, scaled=False):
+def _airy(
+    x: mp.mpf, scaled: bool = False
+) -> list[mp.mpf] | list[tuple[mp.mpf, mp.mpf]]:
     """Ai, Ai', Bi, Bi', with the scale sqrt(Ai^2 + Bi^2) (or of the derivatives) for x < 0."""
     with wdps(xd(x) + 10):
         ai, aip = mp.airyai(x), mp.airyai(x, derivative=1)
         bi, bip = mp.airybi(x), mp.airybi(x, derivative=1)
         if scaled and x > 0:
-            z = 2 * x * mp.sqrt(x) / 3
+            z = require_mpf(2 * x * mp.sqrt(x) / 3)
             ai, aip, bi, bip = (
                 ai * mp.exp(z),
                 aip * mp.exp(z),
@@ -2374,7 +2584,7 @@ def _airy(x, scaled=False):
         return [(ai, s), (aip, sp), (bi, s), (bip, sp)]
 
 
-def _airy_int(x):
+def _airy_int(x: mp.mpf) -> list[mp.mpf]:
     """int_0^x Ai(t), Bi(t), Ai(-t), and Bi(-t) dt. With Ai = c1 f - c2 g and
     Bi = sqrt(3) (c1 f + c2 g), DLMF 9.4.1-9.4.3, these follow from
     int_0^t f = t 1F2(1/3; 2/3, 4/3; t^3/9) and int_0^t g = t^2/2 1F2(2/3; 4/3, 5/3; t^3/9);
@@ -2383,10 +2593,10 @@ def _airy_int(x):
     1/3 - int_x^inf Ai(t) dt with int_x^inf Ai(t) dt ~ Ai(x) / sqrt(x) (< 1e-280)."""
     third = mp.mpf(1) / 3
     with wdps(xd(x) + 20):
-        c1 = 1 / (mp.cbrt(9) * mp.gamma(2 * third))
-        c2 = 1 / (mp.cbrt(3) * mp.gamma(third))
+        c1 = 1 / (require_mpf(mp.cbrt(9)) * mp.gamma(2 * third))
+        c2 = 1 / (require_mpf(mp.cbrt(3)) * mp.gamma(third))
 
-        def fg(t):
+        def fg(t: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
             z = t**3 / 9
             return c1 * t * mp.hyp1f2(
                 third, 2 * third, 4 * third, z
@@ -2397,26 +2607,27 @@ def _airy_int(x):
         ai = (
             mp.airyai(x, derivative=-1)
             if x <= 100
-            else third - mp.airyai(x) / mp.sqrt(x)
+            else third - mp.airyai(x) / require_mpf(mp.sqrt(x))
         )
-        return [ai, mp.sqrt(3) * (f + g), gn - fn, -mp.sqrt(3) * (fn + gn)]
+        s = require_mpf(mp.sqrt(3))
+        return [ai, s * (f + g), gn - fn, -s * (fn + gn)]
 
 
-def r_pbdv(v, x):
+def r_pbdv(v: mp.mpf, x: mp.mpf) -> tuple[Value, Value]:
     # D'_v(x) = x/2 D_v(x) - D_{v+1}(x), DLMF 12.8.3
     with wdps(20):
         d = mp.pcfd(v, x)
         return d, x / 2 * d - mp.pcfd(v + 1, x)
 
 
-def r_pbvv(v, x):
+def r_pbvv(v: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     # V_v(x) is V(-v - 1/2, x) in DLMF notation
     with wdps(20):
         a = -v - mp.mpf(1) / 2
         return mp.pcfv(a, x), mp.diff(lambda t: mp.pcfv(a, t), x)
 
 
-def c_pbdn(n, re, im):
+def c_pbdn(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> tuple[mp.mpc, mp.mpc]:
     # D_n(z) and D'_n(z) = z/2 D_n(z) - D_{n+1}(z) (DLMF 12.8.3)
     with wdps(20 + xd(re, im)):
         z = mp.mpc(re, im)
@@ -2424,7 +2635,7 @@ def c_pbdn(n, re, im):
         return d, z / 2 * d - mp.pcfd(n + 1, z)
 
 
-def r_pbwa(a, x):
+def r_pbwa(a: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     if a <= 20:
         with wdps(20):
             return mp.pcfw(a, x), mp.diff(lambda t: mp.pcfw(a, t), x)
@@ -2444,23 +2655,27 @@ def r_pbwa(a, x):
         return mp.re(factor * w), mp.re(factor * dw)
 
 
-def _mathieu_matrix(odd, m, q, n):
+def _mathieu_matrix(
+    odd: int, m: int, q: mp.mpf | float, n: int
+) -> tuple[list[mp.mpf | float], list[mp.mpf | float], list[int]]:
     """The first `n` rows of the symmetric tridiagonal matrix of the recurrence relations of
     the Fourier coefficients (DLMF 28.4.5-8) of ce_m (or se_m, if `odd`), as its diagonal, its
     off-diagonal, and the harmonics. For ce_2j it is symmetrized with sqrt(2) A_0, so that the
     normalization (DLMF 28.4.9-12) is the 2-norm in each case."""
     h0 = m % 2 or 2 * odd
     harm = [h0 + 2 * k for k in range(n)]
-    d = [h * h for h in harm]
+    d: list[mp.mpf | float] = [h * h for h in harm]
     e = [q] * n
     if h0 == 0:
-        e[0] = math.sqrt(2) * q if isinstance(q, float) else mp.sqrt(2) * q
+        e[0] = math.sqrt(2) * q if isinstance(q, float) else require_mpf(mp.sqrt(2)) * q
     elif h0 == 1:
         d[0] = 1 - q if odd else 1 + q
     return d, e, harm
 
 
-def _mathieu_size(h0, lam, q, tol, k0=0):
+def _mathieu_size(
+    h0: int, lam: mp.mpf | float, q: float, tol: float, k0: int = 0
+) -> int:
     """A number of rows after which the Fourier coefficients are smaller than `tol` times the
     one of index `k0` (or of the turning point, if later): beyond it, each is at most
     |q| / (h^2 - lam - |q|) times the previous one, for the harmonic h. The gap must exceed
@@ -2474,7 +2689,9 @@ def _mathieu_size(h0, lam, q, tol, k0=0):
     return k + 2
 
 
-def _mathieu_bisect(d, e, i):
+def _mathieu_bisect(
+    d: Sequence[mp.mpf | float], e: Sequence[mp.mpf | float], i: int
+) -> mp.mpf | float:
     """Eigenvalue `i` (from 0, ascending) of the symmetric tridiagonal matrix, in f64, by
     bisection on the number of negative pivots (a Sturm sequence)."""
     r = 2 * max(map(abs, e))
@@ -2493,7 +2710,9 @@ def _mathieu_bisect(d, e, i):
     return (lo + hi) / 2
 
 
-def _mathieu_ratios(lam, d, e, p):
+def _mathieu_ratios(
+    lam: mp.mpf, d: Sequence[mp.mpf | float], e: Sequence[mp.mpf | float], p: int
+) -> tuple[list[mp.mpf], mp.mpf]:
     """The solution x of the recurrence relations relative to x_p, by forward recurrence of
     x_(k-1) / x_k up to k = p and backward recurrence of x_(k+1) / x_k down to it (both stable
     if x_p is the largest), and the residual of row p, which is zero iff `lam` is an
@@ -2514,7 +2733,9 @@ def _mathieu_ratios(lam, d, e, p):
     return x, lam - d[p] - (e[p - 1] * s if p else 0) - e[p] * r
 
 
-def _mathieu_eig(odd, m, q, k0=0):
+def _mathieu_eig(
+    odd: int, m: int, q: mp.mpf, k0: int = 0
+) -> tuple[mp.mpf, list[tuple[int, mp.mpf]], int]:
     """The characteristic value a_m(q) (or b_m(q), if `odd`), the Fourier coefficients of ce_m
     (se_m) as (harmonic, coefficient) pairs, and the index of the largest one. Each coefficient
     is accurate to the working precision relative to itself, up to index `k0` at least.
@@ -2548,40 +2769,46 @@ def _mathieu_eig(odd, m, q, k0=0):
     # the sign of the first coefficient is that of q^i, by continuity in q from q = 0
     # (DLMF 28.4.13-16), as it is never zero for q != 0; for q > 0 it is positive, as in
     # specfun; for q = 0, only coefficient i is nonzero, and positive (cos(m z) or sin(m z))
-    s = mp.sign(x[0] if q else x[i]) * (-1 if q < 0 and i % 2 else 1) / mp.sqrt(norm2)
+    s = (
+        mp.sign(x[0] if q else x[i])
+        * (-1 if q < 0 and i % 2 else 1)
+        / require_mpf(mp.sqrt(norm2))
+    )
     c = [s * t for t in x]
     if h0 == 0:
-        c[0] /= mp.sqrt(2)
+        c[0] /= require_mpf(mp.sqrt(2))
     return lam, list(zip(harm, c, strict=True)), p
 
 
-def _mathieu_cv(odd, m, q):
+def _mathieu_cv(odd: int, m: SupportsInt, q: mp.mpf) -> mp.mpf:
     with wdps(15):
         return _mathieu_eig(odd, int(m), q)[0]
 
 
-def r_mathieu_a(m, q):
+def r_mathieu_a(m: mp.mpf, q: mp.mpf) -> mp.mpf:
     return _mathieu_cv(0, m, q)
 
 
-def r_mathieu_b(m, q):
+def r_mathieu_b(m: mp.mpf, q: mp.mpf) -> mp.mpf:
     return _mathieu_cv(1, m, q)
 
 
-def _mathieu_coef(odd, m, q, k):
+def _mathieu_coef(odd: int, m: SupportsInt, q: mp.mpf, k: SupportsInt) -> mp.mpf:
     with wdps(15):
         return _mathieu_eig(odd, int(m), q, int(k))[1][int(k)][1]
 
 
-def r_mathieu_even_coef(m, q, k):
+def r_mathieu_even_coef(m: mp.mpf, q: mp.mpf, k: mp.mpf) -> mp.mpf:
     return _mathieu_coef(0, m, q, k)
 
 
-def r_mathieu_odd_coef(m, q, k):
+def r_mathieu_odd_coef(m: mp.mpf, q: mp.mpf, k: mp.mpf) -> mp.mpf:
     return _mathieu_coef(1, m, q, k)
 
 
-def _mathieu_sum(f):
+def _mathieu_sum[RefT: RealRef](
+    f: Callable[[], tuple[RefT, list[mp.mpf], mp.mpf]],
+) -> RefT:
     """The value of f() -> (value, terms, scale), where the value is the sum of the terms (each
     accurate to the working precision), with as many extra digits as the sum cancels relative
     to the scale, and so that the last terms are negligible."""
@@ -2598,13 +2825,15 @@ def _mathieu_sum(f):
             raise NoConvergence
 
 
-def _mathieu_angular(odd, m, q, z, derivative=False):
+def _mathieu_angular(
+    odd: int, m: SupportsInt, q: mp.mpf, z: mp.mpf, derivative: bool = False
+) -> tuple[mp.mpf, mp.mpf]:
     """ce_m(z, q) (or se_m(z, q), if `odd`) or its derivative, as the Fourier series
     DLMF 28.4.1-4, with the scale sqrt(y^2 + y'^2 / w), or sqrt(w y^2 + y'^2) for the
     derivative, where w = max(|a - 2 q cos(2 z)|, 1) is the squared local frequency of
     y'' + (a - 2 q cos(2 z)) y = 0 (DLMF 28.2.1)."""
 
-    def f():
+    def f() -> tuple[tuple[mp.mpf, mp.mpf], list[mp.mpf], mp.mpf]:
         lam, coef, _ = _mathieu_eig(odd, int(m), q)
         if odd:
             y = [c * mp.sin(h * z) for h, c in coef]
@@ -2614,47 +2843,50 @@ def _mathieu_angular(odd, m, q, z, derivative=False):
             dy = [-h * c * mp.sin(h * z) for h, c in coef]
         w = max(abs(lam - 2 * q * mp.cos(2 * z)), 1)
         y1, dy1 = mp.fsum(y), mp.fsum(dy)
-        scale = mp.sqrt(y1 * y1 + dy1 * dy1 / w)
+        scale = require_mpf(mp.sqrt(y1 * y1 + dy1 * dy1 / w))
         if derivative:
-            return (dy1, mp.sqrt(w) * scale), dy, mp.sqrt(w) * scale
+            scale = require_mpf(mp.sqrt(w)) * scale
+            return (dy1, scale), dy, scale
         return (y1, scale), y, scale
 
     return _mathieu_sum(f)
 
 
-def r_mathieu_cem(m, q, x):
+def r_mathieu_cem(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(0, m, q, mp.radians(x))
 
 
-def r_mathieu_cemp(m, q, x):
+def r_mathieu_cemp(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(0, m, q, mp.radians(x), True)
 
 
-def r_mathieu_sem(m, q, x):
+def r_mathieu_sem(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(1, m, q, mp.radians(x))
 
 
-def r_mathieu_semp(m, q, x):
+def r_mathieu_semp(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(1, m, q, mp.radians(x), True)
 
 
-def r_mathieu_ce(m, q, x):
+def r_mathieu_ce(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(0, m, q, x)
 
 
-def r_mathieu_cep(m, q, x):
+def r_mathieu_cep(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(0, m, q, x, True)
 
 
-def r_mathieu_se(m, q, x):
+def r_mathieu_se(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(1, m, q, x)
 
 
-def r_mathieu_sep(m, q, x):
+def r_mathieu_sep(m: mp.mpf, q: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     return _mathieu_angular(1, m, q, x, True)
 
 
-def _mathieu_bessel(f, n, x):
+def _mathieu_bessel(
+    f: Callable[[int, mp.mpf], Value], n: int, x: mp.mpf
+) -> tuple[list[mp.mpf], list[mp.mpf]]:
     """f_k(x) for k = 0, ..., n and their derivatives, for f = J or Y, by recurrence in the
     stable direction: backward for J, forward for Y."""
     if f is mp.besselj:
@@ -2663,13 +2895,15 @@ def _mathieu_bessel(f, n, x):
             b.append(2 * k / x * b[-1] - b[-2])
         b.reverse()
     else:
-        b = [f(0, x), f(1, x)]
+        b = [require_mpf(f(k, x)) for k in (0, 1)]
         for k in range(1, n + 1):
             b.append(2 * k / x * b[-1] - b[-2])
     return b, [-b[1]] + [(b[k - 1] - b[k + 1]) / 2 for k in range(1, n + 1)]
 
 
-def _mathieu_radial(odd, kind, m, q, z, derivative=False):
+def _mathieu_radial(
+    odd: int, kind: int, m: mp.mpf, q: mp.mpf, z: mp.mpf | int, derivative: bool = False
+) -> RealRef:
     """Mc_m^(kind)(z, h) (or Ms_m^(kind)(z, h), if `odd`) with h = sqrt(q), or its derivative,
     as the series of Bessel function products DLMF 28.24.2-5, with s the index of the largest
     Fourier coefficient, so that the series doesn't cancel (unlike for s = 0, as in specfun).
@@ -2679,17 +2913,18 @@ def _mathieu_radial(odd, kind, m, q, z, derivative=False):
     if z < 0:
         return _mathieu_radial_reflected(odd, kind, m, q, -z, derivative)
 
-    def f():
+    def f() -> tuple[RealRef, list[mp.mpf], mp.mpf]:
         lam, coef, s = _mathieu_eig(odd, int(m), q)
         n, h0 = len(coef), coef[0][0]
-        u1, u2 = mp.sqrt(q) * mp.exp(-z), mp.sqrt(q) * mp.exp(z)
+        root = require_mpf(mp.sqrt(q))
+        u1, u2 = root * mp.exp(-z), root * mp.exp(z)
         j1, dj1 = _mathieu_bessel(mp.besselj, n + s + h0, u1)
 
-        def at(b, k):
+        def at(b: list[mp.mpf], k: int) -> mp.mpf:
             # J_(-k) = (-1)^k J_k, and so for Y and the derivatives
             return b[k] if k >= 0 else (-1) ** k * b[-k]
 
-        def series(c2, dc2):
+        def series(c2: list[mp.mpf], dc2: list[mp.mpf]) -> list[mp.mpf]:
             terms = []
             for k in range(n):
                 t = 0
@@ -2711,23 +2946,25 @@ def _mathieu_radial(odd, kind, m, q, z, derivative=False):
         y1, y2 = mp.fsum(t1), mp.fsum(t2)
         y, terms = (y1, t1) if kind == 1 else (y2, t2)
         if 2 * q * mp.cosh(2 * z) > lam:
-            scale = mp.sqrt(y1 * y1 + y2 * y2)
+            scale = require_mpf(mp.sqrt(y1 * y1 + y2 * y2))
             return (y, scale), terms, scale
         return y, terms, abs(y)
 
     return _mathieu_sum(f)
 
 
-def _mathieu_radial_reflected(odd, kind, m, q, z, derivative):
+def _mathieu_radial_reflected(
+    odd: int, kind: int, m: mp.mpf, q: mp.mpf, z: mp.mpf | int, derivative: bool
+) -> RealRef:
     """The first or second kind at -z for z > 0, or its derivative. The second kind at -z is
     alpha Mc_m^(1)(z, h) - Mc_m^(2)(z, h) (or alpha Ms_m^(1)(z, h) + Ms_m^(2)(z, h)), since the
     first kind is even (or odd) (DLMF 28.22.1-2) and the Wronskian of the two kinds is 2 / pi
     (DLMF 28.20.21), which at z = 0 gives alpha = pi Mc_m^(2)(0, h) Mc_m^(2)'(0, h)."""
 
-    def radial(kind, z, d=derivative):
+    def radial(kind: int, z: mp.mpf | int, d: bool = derivative) -> RealRef:
         return _mathieu_radial(odd, kind, m, q, z, d)
 
-    def value(y):
+    def value(y: RealRef) -> mp.mpf:
         return y[0] if isinstance(y, tuple) else y
 
     # d/dz f(-z) = -f'(-z)
@@ -2749,7 +2986,45 @@ def _mathieu_radial_reflected(odd, kind, m, q, z, derivative):
 # Wave Functions" (1957), which SciPy uses.
 
 
-def _sw_rows(m, n, g2, L, ctx=mp.mp):
+class _Real(Protocol):
+    def __float__(self) -> float: ...
+    def __abs__(self) -> Self: ...
+    def __neg__(self) -> Self: ...
+    def __lt__(self, other: Self | float, /) -> bool: ...
+    def __le__(self, other: Self | float, /) -> bool: ...
+    def __gt__(self, other: Self | float, /) -> bool: ...
+    def __ge__(self, other: Self | float, /) -> bool: ...
+    def __add__(self, other: Self | float, /) -> Self: ...
+    def __radd__(self, other: float, /) -> Self: ...
+    def __sub__(self, other: Self | float, /) -> Self: ...
+    def __rsub__(self, other: float, /) -> Self: ...
+    def __mul__(self, other: Self | float, /) -> Self: ...
+    def __rmul__(self, other: float, /) -> Self: ...
+    def __truediv__(self, other: Self | float, /) -> Self: ...
+    def __rtruediv__(self, other: float, /) -> Self: ...
+    def __pow__(self, other: int, /) -> Self: ...
+
+
+class _Eps[RealT](Protocol):
+    def __rmul__(self, other: int, /) -> RealT | float: ...
+
+
+class _Context[RealT: _Real](Protocol):
+    @property
+    def dps(self) -> int: ...
+    @property
+    def eps(self) -> _Eps[RealT]: ...
+    @property
+    def mpf(self) -> Callable[[float], RealT]: ...
+    @property
+    def sqrt(self) -> Callable[[RealT], RealT | mp.mpc]: ...
+    @property
+    def fabs(self) -> Callable[[RealT], RealT]: ...
+
+
+def _sw_rows[RealT: _Real](
+    m: int, n: int, g2: RealT, L: int, ctx: _Context[RealT]
+) -> list[tuple[RealT, RealT, RealT]]:
     """The rows (a, b, c) of the recurrence a e_(l-2) + (b - cv) e_l + c e_(l+2) = 0 of the
     coefficients e_l of P_l^m in the angular function (DLMF 30.8.1) with gamma^2 = g2, for
     l = n - 2 floor((n - m) / 2), ..., L: -A_k, B_k + gamma^2, and -C_k of DLMF 30.8.3 with
@@ -2764,7 +3039,9 @@ def _sw_rows(m, n, g2, L, ctx=mp.mp):
     return rows
 
 
-def _sw_count(rows, x):
+def _sw_count[RealT: _Real](
+    rows: Iterable[tuple[RealT, RealT, RealT]], x: RealT
+) -> int:
     """The number of eigenvalues below x of the tridiagonal matrix `rows`: the negative terms of
     its Sturm sequence."""
     count, q, c0 = 0, 1, 0
@@ -2775,22 +3052,29 @@ def _sw_count(rows, x):
     return count
 
 
-def _sw_guess(rows, i):
+def _sw_guess(
+    rows: Iterable[tuple[SupportsFloat, SupportsFloat, SupportsFloat]], i: int
+) -> float:
     """The eigenvalue of index i of the tridiagonal matrix `rows`, by bisection in f64."""
-    rows = [tuple(map(float, row)) for row in rows]
-    lo = min(b - abs(a) - abs(c) for a, b, c in rows)
-    hi = max(b + abs(a) + abs(c) for a, b, c in rows)
+    f64_rows = [(float(a), float(b), float(c)) for a, b, c in rows]
+    lo = min(b - abs(a) - abs(c) for a, b, c in f64_rows)
+    hi = max(b + abs(a) + abs(c) for a, b, c in f64_rows)
     while True:
         x = (lo + hi) / 2
         if not lo < x < hi:
             return x
-        if _sw_count(rows, x) > i:
+        if _sw_count(f64_rows, x) > i:
             hi = x
         else:
             lo = x
 
 
-def _sw_coef(rows, i, cv, ctx=mp.mp):
+def _sw_coef[RealT: _Real](
+    rows: Sequence[tuple[RealT, RealT, RealT]],
+    i: int,
+    cv: RealT,
+    ctx: _Context[RealT],
+) -> tuple[list[RealT], RealT]:
     """The coefficients e_l of `_sw_rows` with e_n = 1 (row i), from the ratios e_l / e_(l+2)
     below n (upward) and e_l / e_(l-2) above n (downward), which are the stable directions; and
     the Newton step f / f' of the residual f(cv) of row i, which is zero at an eigenvalue."""
@@ -2818,7 +3102,9 @@ def _sw_coef(rows, i, cv, ctx=mp.mp):
     return e, f / df
 
 
-def _sw_cv(m, n, g2, ctx=mp.mp):
+def _sw_cv[RealT: _Real](
+    m: int, n: int, g2: RealT, ctx: _Context[RealT]
+) -> tuple[RealT, list[RealT], int]:
     """The characteristic value of SciPy, lambda_n^m(gamma^2) + gamma^2 of DLMF 30.3 with
     gamma^2 = g2, the coefficients e_l of `_sw_coef`, and their last degree L.
 
@@ -2828,7 +3114,10 @@ def _sw_cv(m, n, g2, ctx=mp.mp):
     i = (n - m) // 2
     tol = ctx.mpf(10) ** -(ctx.dps + 10)
     # e_(l+2) / e_l ~ -g2 / (4 l^2) (DLMF 30.8.7), so e_L is of the order of (c e / (2 L))^L
-    k, c, cv = 4, float(ctx.sqrt(abs(g2))), None
+    root = ctx.sqrt(ctx.fabs(g2))
+    if isinstance(root, mp.mpc):
+        raise NoConvergence
+    k, c, cv = 4, float(root), None
     while (n + 2 * k) * math.log10((n + 2 * k) / (1.4 * (1 + c))) < (
         ctx.dps + 12 + 2 * m * math.log10(n + 2 * k)
     ):
@@ -2841,36 +3130,41 @@ def _sw_cv(m, n, g2, ctx=mp.mp):
         for _ in range(30):
             e, step = _sw_coef(rows, i, cv, ctx)
             cv -= step
-            if abs(step) <= 1000 * ctx.eps * max(1, abs(cv)):
+            if ctx.fabs(step) <= 1000 * ctx.eps * max(1, ctx.fabs(cv)):
                 break
         else:
             raise NoConvergence
-        if abs(e[-1]) * math.perm(L + m, 2 * m) <= tol * max(map(abs, e)):
+        if ctx.fabs(e[-1]) * math.perm(L + m, 2 * m) <= tol * max(map(ctx.fabs, e)):
             break
         k *= 2
-    d = ctx.sqrt(tol) * max(1, abs(cv))
+    root = ctx.sqrt(tol)
+    if isinstance(root, mp.mpc):
+        raise NoConvergence
+    d = root * max(1, ctx.fabs(cv))
     if (_sw_count(rows, cv - d), _sw_count(rows, cv + d)) != (i, i + 1):
         raise NoConvergence
     return cv, e, L
 
 
-def _sw_legendre(m, L, x):
+def _sw_legendre(m: int, L: int, x: mp.mpf) -> list[mp.mpf]:
     """P_l^m(x) for l = 0, ..., L without the Condon-Shortley phase, by upward recurrence
     (DLMF 14.10.3)."""
     p = [mp.mpf(0)] * (L + 1)
-    p[m] = mp.fac2(2 * m - 1) * mp.sqrt(1 - x * x) ** m
+    p[m] = mp.fac2(2 * m - 1) * require_mpf(mp.sqrt(1 - x * x)) ** m
     for l in range(m, L):
         p[l + 1] = ((2 * l + 1) * x * p[l] - (l + m) * p[l - 1]) / (l - m + 1)
     return p
 
 
-def _sw_ang(m, n, c, x, kd):
+def _sw_ang(
+    m: SupportsInt, n: SupportsInt, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
     """The angular function of the first kind S_mn(c, x), its derivative, and the characteristic
     value. Normalized like in Flammer: S and P_n^m, or their derivatives if n - m is odd, are
     equal at x = 0. The extra digits are for the cancellation, which grows like e^c."""
     m, n = int(m), int(n)
     with wdps(10 + int(c) // 2):
-        cv, e, L = _sw_cv(m, n, kd * c * c)
+        cv, e, L = _sw_cv(m, n, kd * c * c, mp.mp)
         ls = range(m + (n - m) % 2, L + 1, 2)
         p0, p = _sw_legendre(m, L, mp.mpf(0)), _sw_legendre(m, L, x)
         # the values at 0, or the derivatives (DLMF 14.10.5)
@@ -2881,7 +3175,9 @@ def _sw_ang(m, n, c, x, kd):
         return norm * s, norm * ds, cv
 
 
-def _sw_angular(m, n, c, x, kd):
+def _sw_angular(
+    m: mp.mpf, n: mp.mpf, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[RealRef, RealRef]:
     """The angular function of the first kind S and its derivative. Where S oscillates, which
     is where q = cv - kd c^2 x^2 - m^2 / p > 0 in (p S')' + q S = 0 with p = 1 - x^2, their
     scales are A = sqrt(S^2 + p S'^2 / q), the envelope of S through its local extrema, and
@@ -2894,17 +3190,18 @@ def _sw_angular(m, n, c, x, kd):
         return s, ds
     dq = -2 * x * (kd * c * c + (m / p) ** 2)
     q = max(q, require_mpf(mp.cbrt(p * dq * dq)))
-    a = mp.sqrt(s * s + p * ds * ds / q)
-    return (s, a), (ds, mp.sqrt(q / p) * a)
+    a = require_mpf(mp.sqrt(s * s + p * ds * ds / q))
+    return (s, a), (ds, require_mpf(mp.sqrt(q / p)) * a)
 
 
-def _sw_sph(kf, L, z):
+def _sw_sph(kf: int, L: int, z: mp.mpf) -> list[mp.mpf]:
     """The spherical Bessel functions j_l(z) (kf = 1) or y_l(z) (kf = 2) for l = 0, ..., L + 1,
     by downward resp. upward recurrence (DLMF 10.51.1), the stable directions."""
     f = [mp.mpf(0)] * (L + 2)
     if kf == 1:
-        s = mp.sqrt(mp.pi / (2 * z))
-        f[L + 1], f[L] = s * mp.besselj(L + 1.5, z), s * mp.besselj(L + 0.5, z)
+        s = require_mpf(mp.sqrt(mp.pi / (2 * z)))
+        for l in (L + 1, L):
+            f[l] = s * require_mpf(mp.besselj(l + 0.5, z))
         for l in range(L, 0, -1):
             f[l - 1] = (2 * l + 1) / z * f[l] - f[l + 1]
     else:
@@ -2915,7 +3212,9 @@ def _sw_sph(kf, L, z):
     return f
 
 
-def _sw_series(kf, m, n, c, x, kd, e, L):
+def _sw_series(
+    kf: int, m: int, n: int, c: mp.mpf, x: mp.mpf, kd: int, e: list[mp.mpf], L: int
+) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
     """The radial function of the first or second kind (kf) and its derivative, by the series
     of spherical Bessel functions DLMF 30.11.3 up to the degree L, with z = i x and
     gamma = -i c for the oblate one, as in Flammer; and the relative size of its last term. The
@@ -2930,11 +3229,20 @@ def _sw_series(kf, m, n, c, x, kd, e, L):
         t = w * f[l]
         s += t
         ds += w * (l / z * f[l] - f[l + 1])  # DLMF 10.51.2
-    pre = (1 - kd / (x * x)) ** (mp.mpf(m) / 2) / norm
+    pre = require_mpf((1 - kd / (x * x)) ** (mp.mpf(m) / 2) / norm)
     return pre * s, pre * (c * ds + m * kd / (x * (x * x - kd)) * s), abs(t / s)
 
 
-def _sw_taylor(m, c, kd, cv, x0, g0, dg0, x1):
+def _sw_taylor(
+    m: int,
+    c: mp.mpf,
+    kd: int,
+    cv: mp.mpf,
+    x0: mp.mpf,
+    g0: mp.mpf,
+    dg0: mp.mpf,
+    x1: mp.mpf,
+) -> tuple[mp.mpf, mp.mpf]:
     """Continue a solution g of p g'' + 2 (m + 1) x g' - (cv - m (m + 1) - c^2 x^2) g = 0 with
     p = x^2 - kd from x0 to x1 by its Taylor series at x0, which converges within the distance
     to the singularity (1, or +-i for kd = -1); returns g(x1) and g'(x1). The radial functions
@@ -2961,14 +3269,16 @@ def _sw_taylor(m, c, kd, cv, x0, g0, dg0, x1):
     return g, dg
 
 
-def _sw_rad(kf, m, n, c, x, kd):
+def _sw_rad(
+    kf: int, m: SupportsInt, n: SupportsInt, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
     """The radial function of the first or second kind (kf), its derivative, and the
     characteristic value. The second kind for x < 2 is continued from its series at x = 2 with
     `_sw_taylor`, in steps of half the distance to the singularity. The extra digits are for the
     cancellation, which grows like e^c."""
     m, n = int(m), int(n)
     with wdps(10 + int(c) // 2):
-        cv, e, L = _sw_cv(m, n, kd * c * c)
+        cv, e, L = _sw_cv(m, n, kd * c * c, mp.mp)
         if kf == 1:
             return *_sw_series(1, m, n, c, x, kd, e, L)[:2], cv
         x0 = max(x, mp.mpf(2))
@@ -2977,13 +3287,15 @@ def _sw_rad(kf, m, n, c, x, kd):
         k = max(L - n, int((mp.mp.dps + 8) / require_mpf(mp.log10(x0)))) // 2
         while True:
             L = n + 2 * k
-            e, _ = _sw_coef(_sw_rows(m, n, kd * c * c, L), (n - m) // 2, cv)
+            e, _ = _sw_coef(
+                _sw_rows(m, n, kd * c * c, L, mp.mp), (n - m) // 2, cv, mp.mp
+            )
             y, dy, last = _sw_series(2, m, n, c, x0, kd, e, L)
             if last <= tol:
                 break
             k *= 2
         if x0 > x:
-            pm = (x0 * x0 - kd) ** (mp.mpf(m) / 2)
+            pm = require_mpf((x0 * x0 - kd) ** (mp.mpf(m) / 2))
             g = y / pm
             dg = dy / pm - m * x0 * g / (x0 * x0 - kd)
             while x0 > x:
@@ -2991,12 +3303,14 @@ def _sw_rad(kf, m, n, c, x, kd):
                 x1 = max(x, x0 - rho / 2)
                 g, dg = _sw_taylor(m, c, kd, cv, x0, g, dg, x1)
                 x0 = x1
-            pm = (x * x - kd) ** (mp.mpf(m) / 2)
+            pm = require_mpf((x * x - kd) ** (mp.mpf(m) / 2))
             y, dy = pm * g, pm * (dg + m * x * g / (x * x - kd))
         return y, dy, cv
 
 
-def _sw_radial(kf, m, n, c, x, kd):
+def _sw_radial(
+    kf: int, m: mp.mpf, n: mp.mpf, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[RealRef, RealRef]:
     """The radial function of the first or second kind (kf) and its derivative; where they
     oscillate, with the modulus of the first and second kind as the scale."""
     y, dy, cv = _sw_rad(kf, m, n, c, x, kd)
@@ -3007,62 +3321,70 @@ def _sw_radial(kf, m, n, c, x, kd):
     return (y, mp.hypot(y, z)), (dy, mp.hypot(dy, dz))
 
 
-def _sw_rad1(m, n, c, x, kd):
+def _sw_rad1(
+    m: mp.mpf, n: mp.mpf, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[RealRef, RealRef]:
     return _sw_radial(1, m, n, c, x, kd)
 
 
-def _sw_rad2(m, n, c, x, kd):
+def _sw_rad2(
+    m: mp.mpf, n: mp.mpf, c: mp.mpf, x: mp.mpf, kd: int
+) -> tuple[RealRef, RealRef]:
     return _sw_radial(2, m, n, c, x, kd)
 
 
-def r_gen_harmonic(n, a):
+def r_gen_harmonic(n: SupportsInt, a: mp.mpf) -> mp.mpf:
     n = int(n)
     with wdps(20):
         if n <= 10000:
-            return mp.fsum(mp.mpf(k) ** -a for k in range(1, n + 1))
+            return require_mpf(mp.fsum(mp.mpf(k) ** -a for k in range(1, n + 1)))
         return mp.zeta(a) - r_hurwitz_zeta(a, mp.mpf(n + 1))
 
 
-def r_normalized_gen_harmonic(j, k, n, a):
+def r_normalized_gen_harmonic(
+    j: SupportsInt, k: SupportsInt, n: SupportsInt, a: mp.mpf
+) -> mp.mpf:
     with wdps(20):
-        p = [mp.mpf(i) ** -a for i in range(1, int(n) + 1)]
+        p = [require_mpf(mp.mpf(i) ** -a) for i in range(1, int(n) + 1)]
         return mp.fsum(p[int(j) - 1 : int(k)]) / mp.fsum(p)
 
 
-def _harmonic_range(j, k, a):
+def _harmonic_range(j: SupportsInt, k: SupportsInt, a: mp.mpf) -> flint.arb:
     s, lo, hi = flint.arb(a), flint.arb(int(j)), flint.arb(int(k) + 1)
     if a == 1:
         return hi.digamma() - lo.digamma()
     return s.zeta(lo) - s.zeta(hi)
 
 
-def r_gen_harmonic_large(n, a):
+def r_gen_harmonic_large(n: mp.mpf, a: mp.mpf) -> mp.mpf:
     with flint.ctx.workprec(192):
         return mp.mpf(_harmonic_range(1, n, a))
 
 
-def r_normalized_gen_harmonic_large(j, k, n, a):
+def r_normalized_gen_harmonic_large(
+    j: mp.mpf, k: mp.mpf, n: mp.mpf, a: mp.mpf
+) -> mp.mpf:
     with flint.ctx.workprec(192):
         return mp.mpf(_harmonic_range(j, k, a) / _harmonic_range(1, n, a))
 
 
-def r_exp1(x):
+def r_exp1(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return mp.e1(x)
+        return require_mpf(mp.e1(x))
 
 
-def r_scaled_exp1(x):
+def r_scaled_exp1(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return x * mp.exp(x) * mp.e1(x)
+        return x * mp.exp(x) * require_mpf(mp.e1(x))
 
 
-def r_expn_real(nu, x):
+def r_expn_real(nu: mp.mpf, x: mp.mpf) -> mp.mpf:
     if x == 0:
         return 1 / (mp.mpf(nu) - 1) if nu > 1 else mp.inf
     return _arb("expn#real", nu, x)
 
 
-def r_scaled_expn(nu, x):
+def r_scaled_expn(nu: mp.mpf, x: mp.mpf) -> mp.mpf:
     if x == 0:
         if nu == 0:
             return mp.mpf(1)
@@ -3070,67 +3392,67 @@ def r_scaled_expn(nu, x):
     return _arb("scaled_expn", nu, x)
 
 
-def r_si(x):
+def r_si(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.si(x)
 
 
-def r_ci(x):
+def r_ci(x: mp.mpf) -> mp.mpf:
     # cephes returns Ci(|x|), the real part of Ci(x)
     with wdps(xd(x)):
-        return mp.ci(abs(x))
+        return require_mpf(mp.ci(abs(x)))
 
 
-def r_shi(x):
+def r_shi(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.shi(x)
 
 
-def r_chi(x):
+def r_chi(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
-        return mp.chi(abs(x))
+        return require_mpf(mp.chi(abs(x)))
 
 
-def r_fresnel_s(x):
+def r_fresnel_s(x: mp.mpf) -> mp.mpf:
     with wdps(2 * xd(x)):
         return mp.fresnels(x)
 
 
-def r_fresnel_c(x):
+def r_fresnel_c(x: mp.mpf) -> mp.mpf:
     with wdps(2 * xd(x)):
         return mp.fresnelc(x)
 
 
-def r_gammaincinv(a, p):
+def r_gammaincinv(a: mp.mpf, p: mp.mpf) -> mp.mpf:
     return _invert_pos(lambda x: _gammainc_pq(a, x, False), p, a)
 
 
-def r_gammainccinv(a, q):
+def r_gammainccinv(a: mp.mpf, q: mp.mpf) -> mp.mpf:
     return _invert_pos(lambda x: _gammainc_pq(a, x, True), q, a, decreasing=True)
 
 
-def r_betaincinv(a, b, y):
+def r_betaincinv(a: mp.mpf, b: mp.mpf, y: mp.mpf) -> mp.mpf:
     return _invert_unit(lambda x, z: _betainc(a, b, x, z), y, a / (a + b))
 
 
-def r_betainccinv(a, b, y):
+def r_betainccinv(a: mp.mpf, b: mp.mpf, y: mp.mpf) -> mp.mpf:
     return _invert_unit(
         lambda x, z: _betainc(b, a, z, x), y, a / (a + b), decreasing=True
     )
 
 
-def r_ellipkm1(p):
+def r_ellipkm1(p: mp.mpf) -> mp.mpf:
     # K(1 - p) = pi / (2 agm(1, sqrt(p))), without the cancellation in 1 - p
-    return mp.pi / (2 * require_mpf(mp.agm(1, mp.sqrt(p))))
+    return mp.pi / (2 * require_mpf(mp.agm(1, require_mpf(mp.sqrt(p)))))
 
 
-def _converged(f, *a):
+def _converged[*ArgsT](f: Callable[[*ArgsT], Value], *a: *ArgsT) -> mp.mpf:
     """f(*a), with extra digits until two precision levels agree; mpmath's Carlson integrals
     can lose many digits (or overflow) for arguments of very different magnitudes."""
     prev = None
     for extra in (10, 40, 100, 300, 800):
         with wdps(extra):
-            y = f(*a)
+            y = require_mpf(f(*a))
         if (
             prev is not None
             and mp.isfinite(y)
@@ -3141,27 +3463,32 @@ def _converged(f, *a):
     raise ArithmeticError("no convergence")
 
 
-def r_elliprc(x, y):
+def r_elliprc(x: mp.mpf, y: mp.mpf) -> mp.mpf:
     return _converged(mp.elliprc, x, y)
 
 
-def r_elliprd(x, y, z):
+def r_elliprd(x: mp.mpf, y: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _converged(mp.elliprd, x, y, z)
 
 
-def r_elliprf(x, y, z):
+def r_elliprf(x: mp.mpf, y: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _converged(mp.elliprf, x, y, z)
 
 
-def r_elliprg(x, y, z):
+def r_elliprg(x: mp.mpf, y: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _converged(mp.elliprg, x, y, z)
 
 
-def r_elliprj(x, y, z, p):
+def r_elliprj(x: mp.mpf, y: mp.mpf, z: mp.mpf, p: mp.mpf) -> mp.mpf:
     return _converged(mp.elliprj, x, y, z, p)
 
 
-def r_ellipcel(kc, p, a, b):
+def r_ellipcel(
+    kc: mp.mpf | flint.arb,
+    p: mp.mpf | flint.arb,
+    a: mp.mpf | flint.arb,
+    b: mp.mpf | flint.arb,
+) -> tuple[mp.mpf, mp.mpf]:
     with flint.ctx.workprec(2 * mp.mp.prec):
         kc, p, a, b = map(flint.arb, (kc, p, a, b))
         y, z = sorted((kc * kc, flint.arb(1)))
@@ -3175,7 +3502,7 @@ def r_ellipcel(kc, p, a, b):
         return mp.mpf(first + second), mp.mpf(abs(first) + abs(second))
 
 
-def _ellipj(u, m):
+def _ellipj(u: mp.mpf, m: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf, mp.mpf]:
     """sn, cn, dn, and the amplitude am(u | m): for m < 1, n pi + atan2(sn(u'), cn(u')), where
     u' = u - 2 n K(m) in [-K, K), so that sn(u') = (-1)^n sn(u) and cn(u') = (-1)^n cn(u) >= 0,
     and atan2(sn, cn) for m > 1."""
@@ -3185,12 +3512,16 @@ def _ellipj(u, m):
         if m == 1:
             return sn, cn, dn, require_mpf(mp.asin(mp.tanh(u)))
         # for m > 1, cn(u|m) = dn(u sqrt(m)|1/m) > 0 (DLMF 22.17.3), so |am| < pi / 2
-        n = 0 if m > 1 else int(mp.floor((u + mp.ellipk(m)) / (2 * mp.ellipk(m))))
+        if m > 1:
+            n = 0
+        else:
+            k = require_mpf(mp.ellipk(m))
+            n = int(mp.floor((u + k) / (2 * k)))
         s = (-1) ** n
         return sn, cn, dn, n * mp.pi + mp.atan2(s * sn, s * cn)
 
 
-def c_ellipj(re, im, m, i):
+def c_ellipj(re: mp.mpf, im: mp.mpf, m: mp.mpf, i: int) -> mp.mpf | mp.mpc:
     with wdps(xd(re, im)):
         u = mp.mpc(re, im)
         if i < 3:
@@ -3201,18 +3532,18 @@ def c_ellipj(re, im, m, i):
         return -1j * mp.log(mp.ellipfun("cn", u, m=m) + 1j * mp.ellipfun("sn", u, m=m))
 
 
-def r_hyp0f0(z):
+def r_hyp0f0(z: mp.mpf) -> mp.mpf:
     return mp.exp(z)
 
 
-def r_hyp1f0(a, z):
+def r_hyp1f0(a: mp.mpf, z: mp.mpf | int) -> mp.mpf:
     if z == 1:
         return mp.mpf(0) if a < 0 else mp.inf if a > 0 else mp.mpf(1)
     with wdps(10):
-        return (1 - z) ** -a
+        return require_mpf((1 - z) ** -a)
 
 
-def r_hyp1f1(a, b, x):
+def r_hyp1f1(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     # For b < 0 the terms can dip far below the partial sum before growing again near n = -b,
     # where mpmath stops early, e.g. hyp1f1(2.5097844340670834, -424.1216104543897,
     # 127.87035219862966) is -1.635e24, but 0.516 at 80 digits. So add the depth of such a dip.
@@ -3234,12 +3565,12 @@ def r_hyp1f1(a, b, x):
         return mp.hyp1f1(a, b, x, maxterms=10**6)
 
 
-def r_hypu(a, b, x):
+def r_hypu(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return mp.hyperu(a, b, x)
+        return require_mpf(mp.hyperu(a, b, x))
 
 
-def _hyp2f1_series(a, b, c, z):
+def _hyp2f1_series(a: mp.mpf, b: mp.mpf, c: mp.mpf, z: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     """The power series of hyp2f1 for |z| < 1 (in the working precision), and its largest term.
 
     For k > kmin, the term ratios z (a + k) / (k + 1) * (b + k) / (c + k) have factors of constant
@@ -3261,7 +3592,7 @@ def _hyp2f1_series(a, b, c, z):
             raise NoConvergence
 
 
-def _has_nonpos_int(*v):
+def _has_nonpos_int(*v: mp.mpf) -> bool:
     """Whether some v is zero or a negative integer."""
     return any(u == int(u) <= 0 for u in v)
 
@@ -3271,7 +3602,7 @@ HYP2F1_CUT_RE: Final = U(0.9, 2)
 HYP2F1_CUT_IM: Final = LU(1e-15, 0.1, 0)
 
 
-def r_hyp2f1(a, b, c, x):
+def r_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf) -> mp.mpf:
     # mpmath's hyp2f1 can be far off for large parameters (mpmath/mpmath#1216), so for x <= 0.95
     # sum the series directly (for x < 0 the series of the Pfaff transformation in x / (x - 1),
     # DLMF 15.8.1), with 20 more digits than it loses to cancellation, up to 300 digits. Use Arb
@@ -3286,7 +3617,7 @@ def r_hyp2f1(a, b, c, x):
     w = x / (x - 1) if x < 0 else x
     if w > 0.95 or _has_nonpos_int(a, b, c):
         with wdps(20):
-            return mp.hyp2f1(a, b, c, x, maxterms=10**6)
+            return require_mpf(mp.hyp2f1(a, b, c, x, maxterms=10**6))
     extra = 20
     while True:
         with wdps(extra):
@@ -3296,7 +3627,7 @@ def r_hyp2f1(a, b, c, x):
             else:
                 s, top = _hyp2f1_series(a, b, c, x)
             if s != 0 and top / abs(s) < mp.mpf(10) ** (extra - 15):
-                return s * mp.exp(-a * mp.log1p(-x)) if x < 0 else s
+                return s * mp.exp(-a * require_mpf(mp.log1p(-x))) if x < 0 else s
         extra = int(require_mpf(mp.log10(top / abs(s)))) + 20 if s != 0 else 2 * extra
         if mp.mp.dps + extra > 300:
             return _arb("hyp2f1", a, b, c, x)
@@ -3306,7 +3637,11 @@ def r_hyp2f1(a, b, c, x):
 PFQ_MAX_TERMS: Final = 10**7
 
 
-def _pfq_series(a, b, z):
+def _pfq_series(
+    a: Sequence[mp.mpf | int | flint.arb],
+    b: Sequence[mp.mpf | int | flint.arb],
+    z: mp.mpf | flint.arb,
+) -> flint.arb:
     """The power series of pFq for p = q + 1 as an Arb ball, for |z| < 1 or a polynomial; `b`
     contains the 1 of n!.
 
@@ -3339,7 +3674,9 @@ SMALL_STREAK: Final = 8
 ONE_SUM_MAX: Final = 128
 
 
-def _pfq_one_sum(a, b, excess):
+def _pfq_one_sum(
+    a: Iterable[mp.mpf], b: Iterable[mp.mpf], excess: Fraction | int
+) -> tuple[mp.mpf, mp.mpf]:
     """The sum of pFq(1) for p = q + 1 and the exact `excess` = sum(b) - sum(a) > 0, without a pole
     or a polynomial, in the working precision, and its largest term.
 
@@ -3351,7 +3688,7 @@ def _pfq_one_sum(a, b, excess):
 
     and the terms sum to Hurwitz zeta functions (DLMF 25.11.1). The b_j include the 1 of n!."""
     a, b = [mp.mpf(v) for v in a], [mp.mpf(v) for v in b] + [mp.mpf(1)]
-    q = flint.fmpq(int(excess.numerator), int(excess.denominator))
+    q = flint.fmpq(excess.numerator, excess.denominator)
     n = max(64, int(32 * max(abs(v) for v in (*a, *b))))
     s, t, top = mp.mpf(0), mp.mpf(1), mp.mpf(1)
     for k in range(n):
@@ -3396,7 +3733,9 @@ def _pfq_one_sum(a, b, excess):
     raise NoConvergence
 
 
-def _cancel(a, b):
+def _cancel(
+    a: Iterable[mp.mpf], b: Iterable[mp.mpf]
+) -> tuple[list[mp.mpf], list[mp.mpf]]:
     """The parameters `a` and `b` without each a_i equal to a b_j, as in `hyppfq`."""
     a, b = list(a), list(b)
     for v in [*a]:
@@ -3406,7 +3745,7 @@ def _cancel(a, b):
     return a, b
 
 
-def _pfq_at_one(a, b):
+def _pfq_at_one(a: Sequence[mp.mpf], b: Sequence[mp.mpf]) -> mp.mpf:
     """pFq(1) for p = q + 1 with cancelled parameters (`_cancel`), with the conventions of
     `hyppfq`, evaluated with all parameter arithmetic exact."""
     # (the binary64 parameters and their integer offsets span this many bits)
@@ -3416,7 +3755,7 @@ def _pfq_at_one(a, b):
     return +y
 
 
-def _pfq_at_one_exact(a, b):
+def _pfq_at_one_exact(a: Sequence[mp.mpf], b: Sequence[mp.mpf]) -> mp.mpf:
     """The body of `_pfq_at_one`.
 
     A b_j = -m is a pole, unless there is a polynomial of degree < m. Else it is the sum if it
@@ -3433,13 +3772,13 @@ def _pfq_at_one_exact(a, b):
         t, s = Fraction(1), Fraction(0)
         for k in range(n + 1):
             s += t
-            num = Fraction(math.prod(Fraction(v) + k for v in a))
-            den = Fraction(math.prod(Fraction(v) + k for v in (*b, 1)))
+            num = Fraction(math.prod(_exact(v) + k for v in a))
+            den = Fraction(math.prod(_exact(v) + k for v in (*b, 1)))
             t *= num / den
         return mp.mpf(s.numerator) / s.denominator
     if not b:
         return r_hyp1f0(a[0], 1)
-    excess = sum(map(Fraction, b)) - sum(map(Fraction, a))
+    excess = sum(map(_exact, b)) - sum(map(_exact, a))
     if excess > 0:
         if len(a) == 2:
             # Gauss's formula (DLMF 15.4.20), with exact differences and no cancellation
@@ -3471,7 +3810,7 @@ def _pfq_at_one_exact(a, b):
     return -mp.inf if negative % 2 else mp.inf
 
 
-def r_hyppfq(*args):
+def r_hyppfq(*args: mp.mpf) -> mp.mpf:
     """pFq for p = q + 1, of a_1, ..., a_p, b_1, ..., b_q and z."""
     # mpmath's hyper can be far off for b < 0, like its hyp2f1 (mpmath/mpmath#1216), and Arb's
     # needs too many bits near |z| = 1, so sum the series directly, with more bits until it is
@@ -3493,29 +3832,29 @@ def r_hyppfq(*args):
     raise NoConvergence
 
 
-def r_hyp2f2(a1, a2, b1, b2, z):
+def r_hyp2f2(a1: mp.mpf, a2: mp.mpf, b1: mp.mpf, b2: mp.mpf, z: mp.mpf) -> mp.mpf:
     # Arb sums the series with a rigorous error bound, with more bits where its terms cancel
     return _arb("hyp2f2", a1, a2, b1, b2, z)
 
 
-def r_hyp1f2(a, b1, b2, z):
+def r_hyp1f2(a: mp.mpf, b1: mp.mpf, b2: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _arb("hyp1f2", a, b1, b2, z)
 
 
-def r_hyp0f2(b1, b2, z):
+def r_hyp0f2(b1: mp.mpf, b2: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _arb("hyp0f2", b1, b2, z)
 
 
-def r_hyp2f0(a1, a2, z):
+def r_hyp2f0(a1: mp.mpf, a2: mp.mpf, z: mp.mpf) -> mp.mpf:
     return _arb("hyp2f0", a1, a2, z)
 
 
-def r_hyppfq_arb(name):
+def r_hyppfq_arb(name: str) -> RefFn:
     """The reference of the spec `name` of pFq for p <= q, as for `r_hyp2f2`."""
     return lambda *args: _arb(name, *args)
 
 
-def _pfq_borel(a, b, z):
+def _pfq_borel(a: Iterable[mp.mpf], b: Iterable[mp.mpf], z: mp.mpf) -> mp.mpf:
     """pFq for p > q + 1 and z < 0: the Borel sum of the divergent series (DLMF 16.18.1).
 
     A truncation heuristic: the series up to the first term past all a_i + n, b_j + n <= 0 that is
@@ -3534,87 +3873,98 @@ def _pfq_borel(a, b, z):
         if k > settled and abs(u) >= abs(t):
             break
         t = u
-    g = mp.meijerg([[1 - v for v in a], []], [[0], [1 - v for v in b]], -z)
+    g = require_mpf(mp.meijerg([[1 - v for v in a], []], [[0], [1 - v for v in b]], -z))
     return g * mp.fprod(mp.gamma(v) for v in b) / mp.fprod(mp.gamma(v) for v in a)
 
 
-def r_hyppfq_borel(p):
+def r_hyppfq_borel(p: int) -> RefFn:
     """The reference of pFq for p > q + 1 and z < 0, of a_1, ..., a_p, b_1, ..., b_q and z."""
     return lambda *args: _converged(_pfq_borel, args[:p], args[p:-1], args[-1])
 
 
-def _poly(f, *a):
+def _poly(
+    f: (
+        Callable[[mp.mpf | float, mp.mpf | float], Value]
+        | Callable[[mp.mpf | float, mp.mpf | float, mp.mpf | float], Value]
+        | Callable[
+            [mp.mpf | float, mp.mpf | float, mp.mpf | float, mp.mpf | float], Value
+        ]
+    ),
+    *a: mp.mpf | float,
+) -> mp.mpf:
     with wdps(xd(*a[:-1]) + 20):
-        return f(*a)
+        return require_mpf(f(*a))
 
 
-def r_jacobi(n, a, b, x):
+def r_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.jacobi, n, a, b, x)
 
 
-def r_sh_jacobi(n, a, b, x):
+def r_sh_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.jacobi, n, a, b, 2 * x - 1)
 
 
-def r_gengegenbauer(n, p, q, x):
+def r_gengegenbauer(n: mp.mpf, p: mp.mpf, q: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(n, p) + 20):
-        return mp.jacobi(n, p - q, q - 1, 2 * x - 1) / mp.binomial(2 * n + p - 1, n)
+        return require_mpf(mp.jacobi(n, p - q, q - 1, 2 * x - 1)) / mp.binomial(
+            2 * n + p - 1, n
+        )
 
 
-def r_gegenbauer(n, a, x):
+def r_gegenbauer(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.gegenbauer, n, a, x)
 
 
-def r_chebyt(n, x):
+def r_chebyt(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.chebyt, n, x)
 
 
-def r_chebyu(n, x):
+def r_chebyu(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.chebyu, n, x)
 
 
-def r_chebyc(n, x):
+def r_chebyc(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return 2 * _poly(mp.chebyt, n, x / 2)
 
 
-def r_chebys(n, x):
+def r_chebys(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.chebyu, n, x / 2)
 
 
-def r_sh_chebyt(n, x):
+def r_sh_chebyt(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.chebyt, n, 2 * x - 1)
 
 
-def r_sh_chebyu(n, x):
+def r_sh_chebyu(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.chebyu, n, 2 * x - 1)
 
 
-def r_legendre(n, x):
+def r_legendre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.legendre, n, x)
 
 
-def r_sh_legendre(n, x):
+def r_sh_legendre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.legendre, n, 2 * x - 1)
 
 
-def _arb_zernike_radial(n, m, rho):
+def _arb_zernike_radial(n: flint.arb, m: flint.arb, rho: flint.arb) -> flint.arb:
     k = (n - m) / 2
     return (-1) ** k * rho**m * (1 - 2 * rho * rho).jacobi_p(k, m, 0)
 
 
-def r_zernike_radial(n, m, rho):
+def r_zernike_radial(n: mp.mpf, m: mp.mpf, rho: mp.mpf) -> tuple[mp.mpf, int]:
     return _arb("eval_zernike_radial", n, m, rho), 1
 
 
-def r_genlaguerre(n, a, x):
+def r_genlaguerre(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.laguerre, n, a, x)
 
 
-def r_laguerre(n, x):
+def r_laguerre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.laguerre, n, 0, x)
 
 
-def _cpoly(f, *a):
+def _cpoly(f: _AcbFn, *a: mp.mpf) -> mp.mpc:
     """Arb's f(z, *p) for the arguments (*p, re, im), with z = re + i im, since mpmath's hyp2f1
     can be wrong (mpmath#1216)."""
     *p, re, im = a
@@ -3622,7 +3972,7 @@ def _cpoly(f, *a):
         return _acb(f, mp.mpc(re, im), *p)
 
 
-def _gengegenbauer(z, n, p, q):
+def _gengegenbauer(z: flint.acb, n: flint.acb, p: flint.acb, q: flint.acb) -> flint.acb:
     return (
         (2 * z - 1).jacobi_p(n, p - q, q - 1)
         * (n + 1).gamma()
@@ -3631,72 +3981,78 @@ def _gengegenbauer(z, n, p, q):
     )
 
 
-def c_jacobi(n, a, b, re, im):
+def c_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.jacobi_p, n, a, b, re, im)
 
 
-def c_sh_jacobi(n, a, b, re, im):
+def c_sh_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n, a, b: (2 * z - 1).jacobi_p(n, a, b), n, a, b, re, im)
 
 
-def c_gengegenbauer(n, p, q, re, im):
+def c_gengegenbauer(n: mp.mpf, p: mp.mpf, q: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(_gengegenbauer, n, p, q, re, im)
 
 
-def c_gegenbauer(n, a, re, im):
+def c_gegenbauer(n: mp.mpf, a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.gegenbauer_c, n, a, re, im)
 
 
-def c_chebyt(n, re, im):
+def c_chebyt(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.chebyshev_t, n, re, im)
 
 
-def c_chebyu(n, re, im):
+def c_chebyu(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.chebyshev_u, n, re, im)
 
 
-def c_chebyc(n, re, im):
+def c_chebyc(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n: 2 * (z / 2).chebyshev_t(n), n, re, im)
 
 
-def c_chebys(n, re, im):
+def c_chebys(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n: (z / 2).chebyshev_u(n), n, re, im)
 
 
-def c_sh_chebyt(n, re, im):
+def c_sh_chebyt(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n: (2 * z - 1).chebyshev_t(n), n, re, im)
 
 
-def c_sh_chebyu(n, re, im):
+def c_sh_chebyu(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n: (2 * z - 1).chebyshev_u(n), n, re, im)
 
 
-def c_legendre(n, re, im):
+def c_legendre(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.legendre_p, n, re, im)
 
 
-def c_sh_legendre(n, re, im):
+def c_sh_legendre(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(lambda z, n: (2 * z - 1).legendre_p(n), n, re, im)
 
 
-def c_genlaguerre(n, a, re, im):
+def c_genlaguerre(n: mp.mpf, a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.laguerre_l, n, a, re, im)
 
 
-def c_laguerre(n, re, im):
+def c_laguerre(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.laguerre_l, n, re, im)
 
 
-def r_hermite_h(n, x):
+def r_hermite_h(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _poly(mp.hermite, n, x)
 
 
-def r_hermite_he(n, x):
+def r_hermite_he(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(n) + 20):
-        return 2 ** (-n / 2) * mp.hermite(n, x / mp.sqrt(2))
+        return require_mpf(2 ** (-n / 2) * mp.hermite(n, x / require_mpf(mp.sqrt(2))))
 
 
-def r_hahn_q(n, big_n, a, b, x):
+def r_hahn_q(
+    n: SupportsInt,
+    big_n: SupportsInt,
+    a: SupportsFloat,
+    b: SupportsFloat,
+    x: SupportsFloat,
+) -> mp.mpf:
     """The terminating 3F2 sum (DLMF 18.20.5), in exact rational arithmetic."""
     a, b, x = (flint.fmpq(*float(v).as_integer_ratio()) for v in (a, b, x))
     n, big_n = int(n), int(big_n)
@@ -3708,7 +4064,13 @@ def r_hahn_q(n, big_n, a, b, x):
     return mp.mpf(int(s.p)) / int(s.q)
 
 
-def r_assoc_jacobi(n, a, b, c, x):
+def r_assoc_jacobi(
+    n: SupportsInt,
+    a: SupportsFloat,
+    b: SupportsFloat,
+    c: SupportsFloat,
+    x: SupportsFloat,
+) -> mp.mpf:
     """The terminating 4F3 sums of DLMF 18.30.5, in exact rational arithmetic."""
     a, b, c, x = (flint.fmpq(*float(v).as_integer_ratio()) for v in (a, b, c, x))
     n = int(n)
@@ -3728,39 +4090,39 @@ def r_assoc_jacobi(n, a, b, c, x):
     return mp.mpf(int(total.p)) / int(total.q)
 
 
-def _legenp(n, m, x):
+def _legenp(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
     """The Ferrers function P_n^m(x), with the Condon-Shortley phase, for integer m. For integer n
     and x < 0, use P_n^m(x) = (-1)^(n+m) P_n^m(-x), since mpmath may not converge near x = -1."""
     with wdps(xd(n) + 20):
         if x < 0 and n == int(n):
-            return (-1) ** int(n + m) * mp.legenp(n, m, -x, type=2)
-        return mp.legenp(n, m, x, type=2)
+            return (-1) ** int(n + m) * require_mpf(mp.legenp(n, m, -x, type=2))
+        return require_mpf(mp.legenp(n, m, x, type=2))
 
 
-def r_assoc_legendre_p(n, m, x):
+def r_assoc_legendre_p(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _legenp(n, m, x)
 
 
-def r_assoc_legendre_p_norm(n, m, x):
+def r_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(xd(n) + 20):
         c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
-        return mp.sqrt(c) * _legenp(n, m, x)
+        return require_mpf(mp.sqrt(c)) * _legenp(n, m, x)
 
 
-def r_sph_legendre_p(n, m, theta):
+def r_sph_legendre_p(n: mp.mpf, m: mp.mpf, theta: mp.mpf) -> mp.mpf:
     with wdps(xd(n) + 20):
         c = (2 * n + 1) / (4 * mp.pi) * mp.factorial(n - m) / mp.factorial(n + m)
-        return mp.sqrt(c) * _legenp(n, m, mp.cos(theta))
+        return require_mpf(mp.sqrt(c)) * _legenp(n, m, mp.cos(theta))
 
 
-def r_pmv(m, v, x):
+def r_pmv(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _legenp(v, m, x)
 
 
-def _legenq(n, m, x):
+def _legenq(n: mp.mpf, m: mp.mpf | int, x: mp.mpf) -> Value:
     """Q_n^m(x): the Ferrers function (mpmath type 2) for |x| < 1, and type 3 for x > 1. For
     x < 0, Q_n^m(x) = (-1)^(n+m+1) Q_n^m(-x) (DLMF 14.7.18), which for x < -1 is the real
-    extension that `lqn` and `lqmn` compute."""
+    extension that `lqn` and `lqmn` compute. Type 3 has a complex exp(i pi m) even for integer m."""
     with wdps(xd(n) + 20):
         sign = 1
         if x < 0:
@@ -3768,34 +4130,34 @@ def _legenq(n, m, x):
         return sign * mp.legenq(n, m, x, type=2 if x < 1 else 3)
 
 
-def r_legendre_q(n, x):
+def r_legendre_q(n: mp.mpf, x: mp.mpf) -> Value:
     return _legenq(n, 0, x)
 
 
-def r_legendre_qp(n, x):
-    return mp.diff(lambda t: _legenq(n, 0, t), x)
+def r_legendre_qp(n: mp.mpf, x: mp.mpf) -> Value:
+    return mp.diff(lambda t: _legenq(n, 0, t.real), mp.mpc(x))
 
 
-def r_assoc_legendre_q(n, m, x):
+def r_assoc_legendre_q(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Value:
     return _legenq(n, m, x)
 
 
-def r_assoc_legendre_qp(n, m, x):
-    return mp.diff(lambda t: _legenq(n, m, t), x)
+def r_assoc_legendre_qp(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Value:
+    return mp.diff(lambda t: _legenq(n, m, t.real), mp.mpc(x))
 
 
-def c_legendre_p(n, m, re, im):
+def c_legendre_p(n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     """The Ferrers function P_n^m(z) (Arb, mpmath type 2), continued off [-1, 1]."""
     return _acb(lambda z: z.legendre_p(int(n), int(m), 2), mp.mpc(re, im))
 
 
-def c_assoc_legendre_p_norm(n, m, re, im):
+def c_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
         return mp.sqrt(c) * c_legendre_p(n, m, re, im)
 
 
-def c_sph_legendre_p(n, m, re, im):
+def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     """With sin(theta) for the sqrt(1 - z^2) of the Ferrers function at z = cos(theta), but for an
     odd order one factor is |sin(theta)|, as in xsf (not analytic in theta)."""
     with wdps(xd(n, re, im) + 20):
@@ -3807,7 +4169,7 @@ def c_sph_legendre_p(n, m, re, im):
         return y * abs(s) / s if m % 2 else y
 
 
-def _clegenq(n, m, z):
+def _clegenq(n: SupportsInt, m: SupportsInt, z: mp.mpc) -> Callable[[mp.mpc], mp.mpc]:
     """Q_n^m like `lqn` and `lqmn` at z: the Ferrers function for |z| <= 1, else type 3, but with
     the principal sqrt(z^2 - 1) for (z + 1)^(m/2) (z - 1)^(m/2), which flips the sign for odd m
     and Re z < 0. As a function with the type and sign at z, so that its derivative does not
@@ -3821,156 +4183,156 @@ def _clegenq(n, m, z):
     return lambda w: s ** int(m) * _acb(lambda u: u.legendre_q(int(n), int(m), t), w)
 
 
-def c_legendre_q(n, m, re, im):
+def c_legendre_q(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         z = mp.mpc(re, im)
         return _clegenq(n, m, z)(z)
 
 
-def c_legendre_qp(n, m, re, im):
+def c_legendre_qp(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         z = mp.mpc(re, im)
         return mp.diff(_clegenq(n, m, z), z)
 
 
-def r_bdtr(k, n, p):
+def r_bdtr(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     if k >= n:
         return mp.mpf(1)
     return _betainc(n - k, k + 1, 1 - p, p)
 
 
-def r_bdtrc(k, n, p):
+def r_bdtrc(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     if k >= n:
         return mp.mpf(0)
     return _betainc(k + 1, n - k, p, 1 - p)
 
 
-def r_bdtri(k, n, y):
+def r_bdtri(k: mp.mpf, n: mp.mpf, y: mp.mpf) -> mp.mpf:
     # p such that bdtr(k, n, p) = y
     return _invert_unit(
         lambda p, q: _betainc(n - k, k + 1, q, p), y, (k + 1) / (n + 1), True
     )
 
 
-def r_bdtrik(y, n, p):
+def r_bdtrik(y: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     # real k in [0, n] such that bdtr(k, n, p) = y, or 0 if y lies below bdtr(0, n, p)
-    if y <= (1 - p) ** n:
+    if y <= require_mpf((1 - p) ** n):
         return mp.mpf(0)
     return n * _invert_unit(lambda u, v: _betainc(n * v, n * u + 1, 1 - p, p), y, 0.5)
 
 
-def r_bdtrin(k, y, p):
+def r_bdtrin(k: mp.mpf, y: mp.mpf, p: mp.mpf) -> mp.mpf:
     # real n >= k such that bdtr(k, n, p) = y, found for n - k
     return k + _invert_pos(
         lambda nk: _betainc(nk, k + 1, 1 - p, p), y, 1, decreasing=True
     )
 
 
-def r_btdtria(p, b, x):
+def r_btdtria(p: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     # a such that betainc(a, b, x) = p
     return _invert_pos(lambda a: _betainc(a, b, x, 1 - x), p, 1, decreasing=True)
 
 
-def r_btdtrib(a, p, x):
+def r_btdtrib(a: mp.mpf, p: mp.mpf, x: mp.mpf) -> mp.mpf:
     # b such that betainc(a, b, x) = p
     return _invert_pos(lambda b: _betainc(a, b, x, 1 - x), p, 1)
 
 
-def r_nbdtr(k, n, p):
+def r_nbdtr(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     return _betainc(n, k + 1, p, 1 - p)
 
 
-def r_nbdtrc(k, n, p):
+def r_nbdtrc(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     return _betainc(k + 1, n, 1 - p, p)
 
 
-def r_nbdtri(k, n, y):
+def r_nbdtri(k: mp.mpf, n: mp.mpf, y: mp.mpf) -> mp.mpf:
     # p such that nbdtr(k, n, p) = y
     return _invert_unit(lambda p, q: _betainc(n, k + 1, p, q), y, n / (n + k + 1))
 
 
-def r_nbdtrik(y, n, p):
+def r_nbdtrik(y: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
     # real k >= 0 such that nbdtr(k, n, p) = y, or 0 if y lies below nbdtr(0, n, p)
-    if y <= p**n:
+    if y <= require_mpf(p**n):
         return mp.mpf(0)
     return _invert_pos(lambda k: _betainc(n, k + 1, p, 1 - p), y, 1)
 
 
-def r_nbdtrin(k, y, p):
+def r_nbdtrin(k: mp.mpf, y: mp.mpf, p: mp.mpf) -> mp.mpf:
     # real n such that nbdtr(k, n, p) = y
     return _invert_pos(lambda n: _betainc(n, k + 1, p, 1 - p), y, 1, decreasing=True)
 
 
-def r_pdtr(k, m):
+def r_pdtr(k: mp.mpf, m: mp.mpf) -> mp.mpf:
     return _gammainc_pq(k + 1, m, True)
 
 
-def r_pdtrc(k, m):
+def r_pdtrc(k: mp.mpf, m: mp.mpf) -> mp.mpf:
     return _gammainc_pq(k + 1, m, False)
 
 
-def r_pdtri(k, y):
+def r_pdtri(k: mp.mpf, y: mp.mpf) -> mp.mpf:
     # m such that pdtr(k, m) = y
     return _invert_pos(
         lambda m: _gammainc_pq(k + 1, m, True), y, k + 1, decreasing=True
     )
 
 
-def r_pdtrik(p, m):
+def r_pdtrik(p: mp.mpf, m: mp.mpf) -> mp.mpf:
     # real k >= 0 such that pdtr(k, m) = p, or 0 if p lies below pdtr(0, m)
     if p <= mp.exp(-m):
         return mp.mpf(0)
     return _invert_pos(lambda k: _gammainc_pq(k + 1, m, True), p, m + 1)
 
 
-def r_gdtr(a, b, x):
+def r_gdtr(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(b, a * x, False)
 
 
-def r_gdtrc(a, b, x):
+def r_gdtrc(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(b, a * x, True)
 
 
-def r_gdtria(p, b, x):
+def r_gdtria(p: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     # a such that gdtr(a, b, x) = p
     return _invert_pos(lambda a: _gammainc_pq(b, a * x, False), p, b / x)
 
 
-def r_gdtrib(a, p, x):
+def r_gdtrib(a: mp.mpf, p: mp.mpf, x: mp.mpf) -> mp.mpf:
     # b such that gdtr(a, b, x) = p
     return _invert_pos(
         lambda b: _gammainc_pq(b, a * x, False), p, a * x, decreasing=True
     )
 
 
-def r_gdtrix(a, b, p):
+def r_gdtrix(a: mp.mpf, b: mp.mpf, p: mp.mpf) -> mp.mpf:
     # x such that gdtr(a, b, x) = p
     return _invert_pos(lambda x: _gammainc_pq(b, a * x, False), p, b / a)
 
 
-def r_chdtr(v, x):
+def r_chdtr(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(v / 2, x / 2, False)
 
 
-def r_chdtrc(v, x):
+def r_chdtrc(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(v / 2, x / 2, True)
 
 
-def r_chdtri(v, y):
+def r_chdtri(v: mp.mpf, y: mp.mpf) -> mp.mpf:
     # x such that chdtrc(v, x) = y
     return _invert_pos(
         lambda x: _gammainc_pq(v / 2, x / 2, True), y, v, decreasing=True
     )
 
 
-def r_chdtriv(p, x):
+def r_chdtriv(p: mp.mpf, x: mp.mpf) -> mp.mpf:
     # v such that chdtr(v, x) = p
     return _invert_pos(
         lambda v: _gammainc_pq(v / 2, x / 2, False), p, x, decreasing=True
     )
 
 
-def _chndtr_series(x, v, nc):
+def _chndtr_series(x: mp.mpf, v: mp.mpf, nc: mp.mpf) -> mp.mpf:
     """sum_j Pois(j; nc/2) P(v/2 + j, x/2) (A&S 26.4.25), from the largest Poisson weight both
     ways, with P(a, y) - P(a + 1, y) = y^a e^-y / Gamma(a + 1) (A&S 6.5.21)."""
     if x == 0:
@@ -3999,31 +4361,31 @@ def _chndtr_series(x, v, nc):
             return s
 
 
-def r_chndtr(x, v, nc):
+def r_chndtr(x: mp.mpf, v: mp.mpf, nc: mp.mpf) -> mp.mpf:
     # the forward recurrence cancels, and the other way loses digits to the terms' exponents
     return _converged(_chndtr_series, x, v, nc)
 
 
-def r_chndtri(p, v, nc):
+def r_chndtri(p: mp.mpf, v: mp.mpf, nc: mp.mpf) -> mp.mpf:
     # x such that chndtr(x, v, nc) = p
     return _invert_pos(lambda x: _chndtr_series(x, v, nc), p, v + nc)
 
 
-def r_chndtridf(x, p, nc):
+def r_chndtridf(x: mp.mpf, p: mp.mpf, nc: mp.mpf) -> mp.mpf:
     # v such that chndtr(x, v, nc) = p
     return _invert_pos(
         lambda v: _chndtr_series(x, v, nc), p, max(x - nc, 1), decreasing=True
     )
 
 
-def r_chndtrinc(x, v, p):
+def r_chndtrinc(x: mp.mpf, v: mp.mpf, p: mp.mpf) -> mp.mpf:
     # nc such that chndtr(x, v, nc) = p
     return _invert_pos(
         lambda nc: _chndtr_series(x, v, nc), p, max(x - v, 1), decreasing=True
     )
 
 
-def _ncfdtr_series(a, b, nc, x, k=0):
+def _ncfdtr_series(a: mp.mpf, b: mp.mpf, nc: mp.mpf, x: mp.mpf, k: int = 0) -> mp.mpf:
     """sum_j Pois(j + k; nc/2) I_y(a/2 + j, b/2) (A&S 26.6.20 if k = 0) with y = a x / (b + a x)
     and Pois(k; l) = e^-l l^k / Gamma(k + 1), from the largest Poisson weight both ways, with
     I_y(c, d) - I_y(c + 1, d) = y^c (1 - y)^d / (c B(c, d)) (A&S 26.5.16)."""
@@ -4032,7 +4394,7 @@ def _ncfdtr_series(a, b, nc, x, k=0):
     j0 = int(lam)
     c0 = a / 2 + j0
     w0 = (
-        mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1))
+        require_mpf(mp.exp((j0 + k) * mp.log(lam) - lam - mp.loggamma(j0 + k + 1)))
         if lam
         else mp.mpf(1)
     )
@@ -4059,7 +4421,7 @@ def _ncfdtr_series(a, b, nc, x, k=0):
             return s
 
 
-def r_ncfdtr(a, b, nc, x):
+def r_ncfdtr(a: mp.mpf, b: mp.mpf, nc: mp.mpf, x: mp.mpf) -> mp.mpf:
     if x == 0:
         return mp.mpf(0)
     if a == b == 2:
@@ -4070,42 +4432,42 @@ def r_ncfdtr(a, b, nc, x):
     return _converged(_ncfdtr_series, a, b, nc, x)
 
 
-def r_ncfdtri(a, b, nc, p):
+def r_ncfdtri(a: mp.mpf, b: mp.mpf, nc: mp.mpf, p: mp.mpf) -> mp.mpf:
     # x such that ncfdtr(a, b, nc, x) = p
     return _invert_pos(lambda x: _ncfdtr_series(a, b, nc, x), p, 1)
 
 
-def r_fdtri(a, b, y):
+def r_fdtri(a: mp.mpf, b: mp.mpf, y: mp.mpf) -> mp.mpf:
     # x such that fdtr(a, b, x) = y
     return _invert_pos(lambda x: r_fdtr(a, b, x), y, 1)
 
 
-def r_fdtridfd(a, p, x):
+def r_fdtridfd(a: mp.mpf, p: mp.mpf, x: mp.mpf) -> mp.mpf:
     # b such that fdtr(a, b, x) = p
     return _only_root_pos(lambda b: r_fdtr(a, b, x), p)
 
 
-def r_ncfdtridfd(a, p, nc, x):
+def r_ncfdtridfd(a: mp.mpf, p: mp.mpf, nc: mp.mpf, x: mp.mpf) -> mp.mpf:
     # b such that ncfdtr(a, b, nc, x) = p
     return _only_root_pos(lambda b: _ncfdtr_series(a, b, nc, x), p)
 
 
-def r_ncfdtridfn(p, b, nc, x):
+def r_ncfdtridfn(p: mp.mpf, b: mp.mpf, nc: mp.mpf, x: mp.mpf) -> mp.mpf:
     # a such that ncfdtr(a, b, nc, x) = p
     return _only_root_pos(lambda a: _ncfdtr_series(a, b, nc, x), p)
 
 
-def r_ncfdtrinc(a, b, p, x):
+def r_ncfdtrinc(a: mp.mpf, b: mp.mpf, p: mp.mpf, x: mp.mpf) -> mp.mpf:
     # nc such that ncfdtr(a, b, nc, x) = p, which decreases in nc
     return _invert_pos(lambda nc: _ncfdtr_series(a, b, nc, x), p, 1, decreasing=True)
 
 
-def _stdtr_tail(v, t):
+def _stdtr_tail(v: mp.mpf, t: mp.mpf) -> mp.mpf:
     """P(T <= -|t|) = I_x(v/2, 1/2) / 2, with x = v / (v + t^2)."""
     return _betainc(v / 2, mp.mpf(1) / 2, v / (v + t * t), t * t / (v + t * t)) / 2
 
 
-def r_stdtr(v, t):
+def r_stdtr(v: mp.mpf, t: mp.mpf) -> mp.mpf:
     with wdps(xd(v, t)):
         tail = _stdtr_tail(v, t)
         return tail if t < 0 else 1 - tail
@@ -4115,7 +4477,7 @@ def r_stdtr(v, t):
 _ARB_2F1_BETA_MAX_TERMS = 10**5
 
 
-def _arb_2f1_beta(a, b, x):
+def _arb_2f1_beta(a: flint.arb, b: flint.arb, x: flint.arb) -> flint.arb:
     """2F1(a + b, 1; a + 1; x) for 0 <= x < 1, whose positive term ratios
     x (a + b + n) / (a + 1 + n) tend monotonically to x, so the larger of the next ratio and x
     bounds them all. NaN if x is not certainly below 1 or the series needs too many terms, which
@@ -4135,14 +4497,22 @@ def _arb_2f1_beta(a, b, x):
     return flint.arb("nan")
 
 
-def _arb_2f1_beta_terms(a, b, x, x1):
+def _arb_2f1_beta_terms(
+    a: flint.arb, b: flint.arb, x: flint.arb, x1: flint.arb
+) -> flint.arb:
     """About how many terms `_arb_2f1_beta(a, b, x)` sums, with x1 = 1 - x: up to the largest,
     where the ratios fall to 1, and then at most those of a geometric tail with ratio
     x <= e^-x1."""
     return ((x * b - x1 * a - 1).max(0) + flint.ctx.prec * flint.arb(2).log()) / x1
 
 
-def _arb_ncfdtr_series(a, b, nc, x, k=0):
+def _arb_ncfdtr_series(
+    a: int | flint.arb,
+    b: flint.arb,
+    nc: flint.arb,
+    x: flint.arb,
+    k: float | flint.arb = 0,
+) -> flint.arb:
     """`_ncfdtr_series` in Arb, summed down to j = 0, with a bound of the rest of the upward sum:
     past term j > lam - k - 1, the Poisson weights shrink by factors of at most
     r = lam / (j + k + 1) < 1, and I_y decreases. The ncfdtr references keep the mpmath series:
@@ -4184,7 +4554,7 @@ def _arb_ncfdtr_series(a, b, nc, x, k=0):
             return s + flint.arb(0, rest.upper())
 
 
-def _arb_nctdtr(v, nc, t):
+def _arb_nctdtr(v: flint.arb, nc: flint.arb, t: flint.arb) -> flint.arb:
     """P(T <= t) = Phi(-nc) + (sgn(t) S_0 + sgn(nc) S_1/2) / 2, with
     S_k = sum_j Pois(j + k; nc^2/2) I_x(j + k + 1/2, v/2) and x = t^2 / (v + t^2), where S_0 is
     the noncentral F CDF of T^2."""
@@ -4197,33 +4567,33 @@ def _arb_nctdtr(v, nc, t):
     return phi + s / 2
 
 
-def r_nctdtr(v, nc, t):
+def r_nctdtr(v: mp.mpf, nc: mp.mpf, t: mp.mpf) -> mp.mpf:
     # cancels if t < 0 < nc; the sums lose too many bits for the first level of `_arb_ball`, so
     # it starts at the second
     return mp.mpf(_arb_ball(_arb_nctdtr, (v, nc, t), mp.mp.prec, guard=mp.mp.prec))
 
 
-def r_nctdtrit(v, nc, p):
+def r_nctdtrit(v: mp.mpf, nc: mp.mpf, p: mp.mpf) -> mp.mpf:
     # in `asinh(t)`, since the tails can be as heavy as `|t|^-v`
     return mp.sinh(_invert(lambda s: r_nctdtr(v, nc, mp.sinh(s)) - p, mp.asinh(nc)))
 
 
-def r_stdtridf(p, t):
+def r_stdtridf(p: mp.mpf, t: mp.mpf) -> mp.mpf:
     # v such that stdtr(v, t) = p, via the tail P(T <= -|t|), which is p or 1 - p
     return _only_root_pos(lambda v: _stdtr_tail(v, t), p if t < 0 else 1 - p)
 
 
-def r_nctdtridf(p, nc, t):
+def r_nctdtridf(p: mp.mpf, nc: mp.mpf, t: mp.mpf) -> mp.mpf:
     # v such that nctdtr(v, nc, t) = p
     return _only_root_pos(lambda v: r_nctdtr(v, nc, t), p)
 
 
-def r_nctdtrinc(v, p, t):
+def r_nctdtrinc(v: mp.mpf, p: mp.mpf, t: mp.mpf) -> mp.mpf:
     # nc such that nctdtr(v, nc, t) = p, which decreases from 1 to 0 in nc
     return _invert(lambda nc: p - r_nctdtr(v, nc, t), t)
 
 
-def r_stdtri(v, p):
+def r_stdtri(v: mp.mpf, p: mp.mpf) -> mp.mpf:
     if p == 0.5:
         return mp.mpf(0)
     q = min(p, 1 - p)
@@ -4231,23 +4601,26 @@ def r_stdtri(v, p):
     return -t if p < 0.5 else t
 
 
-def r_tukeylambdacdf(x, lmbda):
+def r_tukeylambdacdf(x: mp.mpf, lmbda: mp.mpf) -> mp.mpf:
     # p such that the quantile function (p^lambda - (1 - p)^lambda) / lambda is x
     if lmbda == 0:
         return 1 / (1 + mp.exp(-x))
     if lmbda > 0 and abs(x) >= 1 / lmbda:
         return mp.mpf(1 if x > 0 else 0)
-    return _invert_unit(lambda p, q: (p**lmbda - q**lmbda) / lmbda, x, 0.5)
+    return _invert_unit(lambda p, q: require_mpf((p**lmbda - q**lmbda) / lmbda), x, 0.5)
 
 
-def r_von_mises_cdf(k, x):
+def r_von_mises_cdf(k: mp.mpf, x: mp.mpf) -> mp.mpf:
     # int_-pi^x exp(k (cos t - c)) dt exp(k (c - 1)) / (2 pi I_0(k) e^-k), with the maximum
     # c = cos(min(x, 0)) of the integrand factored out, since the tail can underflow the
     # absolute tolerance of the quadrature
     with wdps(10):
         c = mp.cos(min(x, 0))
-        f = lambda t: mp.exp(k * (mp.cos(t) - c))
-        w = 1 / mp.sqrt(k)
+
+        def f(t: mp.mpf) -> mp.mpf:
+            return mp.exp(k * (mp.cos(t) - c))
+
+        w = require_mpf(1 / mp.sqrt(k))
         pts = (
             [-mp.pi] + [t for t in (-10 * w, -w, 0, w, 10 * w) if -mp.pi < t < x] + [x]
         )
@@ -4258,38 +4631,42 @@ def r_von_mises_cdf(k, x):
         )
 
 
-def _geninvgauss_logpdf(x, p, b):
-    return (p - 1) * mp.log(x) - mp.log(2 * mp.besselk(p, b)) - b * (x + 1 / x) / 2
+def _geninvgauss_logpdf(x: mp.mpf, p: mp.mpf, b: mp.mpf) -> mp.mpf:
+    return require_mpf(
+        (p - 1) * mp.log(x) - mp.log(2 * mp.besselk(p, b)) - b * (x + 1 / x) / 2
+    )
 
 
-def r_geninvgauss_pdf(x, p, b):
+def r_geninvgauss_pdf(x: mp.mpf, p: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(x, b)):
         return mp.exp(_geninvgauss_logpdf(x, p, b))
 
 
-def r_geninvgauss_logpdf(x, p, b):
+def r_geninvgauss_logpdf(x: mp.mpf, p: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(x, b)):
         return _geninvgauss_logpdf(x, p, b)
 
 
-def _genhyperbolic_logpdf(x, p, a, b):
+def _genhyperbolic_logpdf(x: mp.mpf, p: mp.mpf, a: mp.mpf, b: mp.mpf) -> mp.mpf:
     g, s = mp.sqrt(a * a - b * b), mp.sqrt(1 + x * x)
     c = p / 2 * mp.log(g * g) - mp.log(mp.sqrt(2 * mp.pi)) - (p - 0.5) * mp.log(a)
     c -= mp.log(mp.besselk(p, g))
-    return c + b * x + mp.log(mp.besselk(p - 0.5, a * s)) + (p - 0.5) * mp.log(s)
+    return require_mpf(
+        c + b * x + mp.log(mp.besselk(p - 0.5, a * s)) + (p - 0.5) * mp.log(s)
+    )
 
 
-def r_genhyperbolic_pdf(x, p, a, b):
+def r_genhyperbolic_pdf(x: mp.mpf, p: mp.mpf, a: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(x, a)):
         return mp.exp(_genhyperbolic_logpdf(x, p, a, b))
 
 
-def r_genhyperbolic_logpdf(x, p, a, b):
+def r_genhyperbolic_logpdf(x: mp.mpf, p: mp.mpf, a: mp.mpf, b: mp.mpf) -> mp.mpf:
     with wdps(xd(x, a)):
         return _genhyperbolic_logpdf(x, p, a, b)
 
 
-def r_cdf_cvm_inf(x):
+def r_cdf_cvm_inf(x: mp.mpf) -> mp.mpf:
     # Csorgo and Faraway (1996), eq. 1.2
     with wdps(10):
         s, k = mp.mpf(0), 0
@@ -4298,12 +4675,12 @@ def r_cdf_cvm_inf(x):
             t = (
                 mp.gamma(k + 0.5)
                 / (mp.gamma(0.5) * mp.factorial(k))
-                * mp.sqrt(4 * k + 1)
+                * require_mpf(mp.sqrt(4 * k + 1))
             )
-            t *= mp.exp(-y) * mp.besselk(0.25, y)
+            t *= mp.exp(-y) * require_mpf(mp.besselk(0.25, y))
             s += t
             if t < mp.eps * s:
-                return s / (mp.pi * mp.sqrt(x))
+                return s / (mp.pi * require_mpf(mp.sqrt(x)))
             k += 1
 
 
@@ -4333,7 +4710,7 @@ def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
 
 
-def r_cvm_2samp(m, n, u, sf=False):
+def r_cvm_2samp(m: SupportsInt, n: SupportsInt, u: mp.mpf, sf: bool = False) -> mp.mpf:
     m, n = int(m), int(n)
     if m >= 10_000:
         p = m * n
@@ -4346,20 +4723,20 @@ def r_cvm_2samp(m, n, u, sf=False):
     return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
 
 
-def _cvm_psi1_mod(x):
+def _cvm_psi1_mod(x: mp.mpf) -> mp.mpf:
     """psi_1(x) - V(x)/12 of Csorgo and Faraway (1996), eq. 1.10, like xsf's psi1_mod."""
 
-    def g(y):
+    def g(y: mp.mpf) -> mp.mpf:
         z = y * y / 4
         b = mp.besselk(0.25, z) + mp.besselk(0.75, z)
-        return mp.exp(-z) * (y / 2) ** 1.5 * b / mp.sqrt(mp.pi)
+        return require_mpf(mp.exp(-z) * (y / 2) ** 1.5 * b / mp.sqrt(mp.pi))
 
-    def h(y):
+    def h(y: mp.mpf) -> mp.mpf:
         z = y * y / 4
         b = 2 * mp.besselk(0.25, z) + 3 * mp.besselk(0.75, z) - mp.besselk(1.25, z)
-        return mp.exp(-z) * (y / 2) ** 2.5 * b / mp.sqrt(mp.pi)
+        return require_mpf(mp.exp(-z) * (y / 2) ** 2.5 * b / mp.sqrt(mp.pi))
 
-    sx, y1, y2 = 2 * mp.sqrt(x), x**0.75, x**1.25
+    sx, y1, y2 = 2 * require_mpf(mp.sqrt(x)), require_mpf(x**0.75), require_mpf(x**1.25)
     s, k = mp.mpf(0), 0
     while True:
         m, g1 = 2 * k + 1, mp.gamma(k + 0.5)
@@ -4374,7 +4751,7 @@ def _cvm_psi1_mod(x):
         k += 1
 
 
-def r_cdf_cvm(x, n):
+def r_cdf_cvm(x: mp.mpf, n: mp.mpf) -> mp.mpf:
     # Csorgo and Faraway (1996), eq. 1.8, like xsf: 0 and 1 outside of the support
     # (1/(12 n), n/3), and clipped to [0, 1]
     lo = 1 / (12 * n)
@@ -4387,7 +4764,7 @@ def r_cdf_cvm(x, n):
         return min(max(y, mp.mpf(0)), mp.mpf(1))
 
 
-def _smirnov_terms(n, x, js):
+def _smirnov_terms(n: int, x: mp.mpf, js: range) -> Iterator[mp.mpf]:
     """The terms binom(n, j) (x + j/n)^(j - 1) (1 - x - j/n)^(n - j) of the Birnbaum-Tingey sum,
     for consecutive indices j in js."""
     choose = math.comb(n, js.start)
@@ -4400,18 +4777,18 @@ def _smirnov_terms(n, x, js):
         choose = choose * (n - j) // (j + 1)
 
 
-def _smirnov_jmax(n, x):
+def _smirnov_jmax(n: int, x: mp.mpf | Fraction) -> int:
     """floor(n (1 - x)), exactly, also for an x with more digits than an f64."""
-    return math.floor(n * (1 - Fraction(*x.as_integer_ratio())))
+    return math.floor(n * (1 - _exact(x)))
 
 
-def _smirnov(n, x):
+def _smirnov(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     """P(D_n^+ >= x), with the exact Birnbaum-Tingey sum (all its terms are positive)."""
     n = int(n)
     return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1)))
 
 
-def _smirnovc(n, x):
+def _smirnovc(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     """1 - smirnov(n, x). Where that cancels, use the rest of the sum, since the full sum over
     j = 0, ..., n is 1 (Abel's identity); its terms alternate, but there are only about nx."""
     c = 1 - _smirnov(n, x)
@@ -4422,17 +4799,17 @@ def _smirnovc(n, x):
         return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1, n + 1)))
 
 
-def r_smirnov(n, x):
+def r_smirnov(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(20):
         return _smirnov(n, x)
 
 
-def r_smirnovc(n, x):
+def r_smirnovc(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(20):
         return _smirnovc(n, x)
 
 
-def r_smirnovp(n, x):
+def r_smirnovp(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     # the derivative of the sum of smirnov, term by term, with a = x + j/n and b = 1 - a; the
     # term j = 0 is (1 - x)^n
     n = int(n)
@@ -4445,27 +4822,33 @@ def r_smirnovp(n, x):
         return d
 
 
-def r_smirnovi(n, q):
-    return _invert_unit(lambda x, _: _smirnov(n, x), q, 0.5 / mp.sqrt(n), True)
+def r_smirnovi(n: mp.mpf, q: mp.mpf) -> mp.mpf:
+    return _invert_unit(
+        lambda x, _: _smirnov(n, x), q, 0.5 / require_mpf(mp.sqrt(n)), True
+    )
 
 
-def r_smirnovci(n, p):
-    return _invert_unit(lambda x, _: _smirnovc(n, x), p, 0.5 / mp.sqrt(n))
+def r_smirnovci(n: mp.mpf, p: mp.mpf) -> mp.mpf:
+    return _invert_unit(lambda x, _: _smirnovc(n, x), p, 0.5 / require_mpf(mp.sqrt(n)))
+
+
+def _arb_int(x: flint.arb) -> int:
+    """The only integer in the ball `x`."""
+    n = x.unique_fmpz()
+    assert n is not None
+    return int(n)
 
 
 def _arb_kolmogn(n: flint.arb, x: flint.arb, sf: bool = False) -> flint.arb:
     """Durbin's exact matrix CDF, or twice the one-sided SF for x >= 1/2."""
-    size = n.unique_fmpz()
-    assert size is not None
-    size = int(size)
+    size = _arb_int(n)
     t = n * x
     if t <= 0.5:
         return flint.arb(int(sf))
     if x >= 1:
         return flint.arb(int(not sf))
     if x >= 0.5:
-        last = (n - t).floor().unique_fmpz()
-        assert last is not None
+        last = _arb_int((n - t).floor())
         upper = 2 * (
             (1 - x) ** size
             + x
@@ -4473,14 +4856,12 @@ def _arb_kolmogn(n: flint.arb, x: flint.arb, sf: bool = False) -> flint.arb:
                 math.comb(size, j)
                 * ((t + j) / n) ** (j - 1)
                 * ((n - t - j) / n) ** (size - j)
-                for j in range(1, int(last) + 1)
+                for j in range(1, last + 1)
             )
         )
         return upper if sf else 1 - upper
 
-    k = t.ceil().unique_fmpz()
-    assert k is not None
-    k = int(k)
+    k = _arb_int(t.ceil())
     h, m = k - t, 2 * k - 1
     inv_fac = [flint.arb(1)]
     for i in range(1, m + 1):
@@ -4498,21 +4879,26 @@ def _arb_kolmogn(n: flint.arb, x: flint.arb, sf: bool = False) -> flint.arb:
     return 1 - cdf if sf else cdf
 
 
-def _kolmogorov(x, deriv=False):
+def _kolmogorov(x: mp.mpf, deriv: bool = False) -> tuple[mp.mpf, mp.mpf]:
     """P(K >= x) = 2 sum_k>=1 (-1)^(k-1) exp(-2 k^2 x^2), or, for x < 1, its complement
     sqrt(2 pi) / x sum_k>=1 exp(-(2k - 1)^2 pi^2 / (8 x^2)); returns (sf, cdf), or their
     derivatives."""
     if x >= 1:
-        s = mp.nsum(lambda k: (-1) ** (k - 1) * mp.exp(-2 * k * k * x * x), [1, mp.inf])
+        s = mp.nsum(
+            lambda k: require_mpf((-1) ** (k - 1)) * mp.exp(-2 * k * k * x * x),
+            [1, mp.inf],
+        )
         if deriv:
             s = mp.nsum(
-                lambda k: (-1) ** k * 4 * k * k * x * mp.exp(-2 * k * k * x * x),
+                lambda k: (
+                    require_mpf((-1) ** k) * 4 * k * k * x * mp.exp(-2 * k * k * x * x)
+                ),
                 [1, mp.inf],
             )
         return 2 * s, 1 - 2 * s if not deriv else -2 * s
-    c = mp.sqrt(2 * mp.pi)
+    c = require_mpf(mp.sqrt(2 * mp.pi))
 
-    def a(k):
+    def a(k: mp.mpf) -> mp.mpf:
         return (2 * k - 1) ** 2 * mp.pi**2 / 8
 
     s = c / x * mp.nsum(lambda k: mp.exp(-a(k) / x**2), [1, mp.inf])
@@ -4527,30 +4913,30 @@ def _kolmogorov(x, deriv=False):
     return (1 - s, s) if not deriv else (-s, s)
 
 
-def r_kolmogorov(x):
+def r_kolmogorov(x: mp.mpf) -> mp.mpf:
     with wdps(20):
         return _kolmogorov(x)[0]
 
 
-def r_kolmogc(x):
+def r_kolmogc(x: mp.mpf) -> mp.mpf:
     with wdps(20):
         return _kolmogorov(x)[1]
 
 
-def r_kolmogp(x):
+def r_kolmogp(x: mp.mpf) -> mp.mpf:
     with wdps(20):
         return _kolmogorov(x, True)[0]
 
 
-def r_kolmogi(q):
+def r_kolmogi(q: mp.mpf) -> mp.mpf:
     return _invert_pos(lambda x: _kolmogorov(x)[0], q, 1, decreasing=True)
 
 
-def r_kolmogci(p):
+def r_kolmogci(p: mp.mpf) -> mp.mpf:
     return _invert_pos(lambda x: _kolmogorov(x)[1], p, 1)
 
 
-def _wright_series(a, b, x):
+def _wright_series(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     """sum_k x^k / (k! Gamma(a k + b)) for a > 0, and the sum of the magnitudes of its terms;
     once a k + b > 0, the terms peak and then decrease in magnitude."""
     s, size, t, k, peaked, last = mp.mpf(0), mp.mpf(0), mp.mpf(1), 0, False, mp.mpf(0)
@@ -4568,7 +4954,7 @@ def _wright_series(a, b, x):
         t *= x / k
 
 
-def _wright_bessel(a, b, x):
+def _wright_bessel(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     """Phi(a, b; x) for a >= 0: exp(x) / Gamma(b) for a = 0 or x = 0, else the power series, with
     the digits that cancellation loses added."""
     if a == 0 or x == 0:
@@ -4584,32 +4970,32 @@ def _wright_bessel(a, b, x):
         )
 
 
-def r_wright_bessel(a, b, x):
+def r_wright_bessel(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(10):
         return _wright_bessel(a, b, x)
 
 
-def r_log_wright_bessel(a, b, x):
+def r_log_wright_bessel(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     with wdps(10):
-        return mp.log(_wright_bessel(a, b, x))
+        return require_mpf(mp.log(_wright_bessel(a, b, x)))
 
 
-def r_wrightomega(x):
+def r_wrightomega(x: mp.mpf) -> mp.mpf:
     # the solution w of w + log(w) = x, by Newton's method
     with wdps(10):
-        w = x - mp.log(x) if x > 1 else mp.exp(x)
+        w = x - require_mpf(mp.log(x)) if x > 1 else mp.exp(x)
         for _ in range(1000):
-            dw = (w + mp.log(w) - x) / (1 + 1 / w)
+            dw = (w + require_mpf(mp.log(w)) - x) / (1 + 1 / w)
             w -= dw
             if abs(dw) <= mp.eps * abs(w):
                 break
         return w
 
 
-def _c(f):
+def _c(f: Callable[[mp.mpc], mp.mpc]) -> Callable[[mp.mpf, mp.mpf], mp.mpc]:
     """A reference for f(z), with z = re + i im."""
 
-    def ref(re, im):
+    def ref(re: mp.mpf, im: mp.mpf) -> mp.mpc:
         with wdps(xd(re, im)):
             return f(mp.mpc(re, im))
 
@@ -4617,29 +5003,29 @@ def _c(f):
     return ref
 
 
-c_riemann_zeta = _c(mp.zeta)
+c_riemann_zeta: Final = _c(mp.zeta)
 
 
-def c_zeta(re, im, q):
+def c_zeta(re: mp.mpf, im: mp.mpf, q: mp.mpf) -> Value:
     if im != 0 and q != 1:
         return _acb(lambda z, a: z.zeta(a), mp.mpc(re, im), q)
     return c_riemann_zeta(re, im) if q == 1 else r_hurwitz_zeta(re, q)
 
 
-def c_wofz(z):
+def c_wofz(z: mp.mpc) -> mp.mpc:
     return mp.exp(-z * z) * mp.erfc(-1j * z)
 
 
-def c_lambertw(z):
+def c_lambertw(z: mp.mpc) -> mp.mpc:
     return mp.lambertw(z)
 
 
-def c_hyp1f1(a, b, re, im):
+def c_hyp1f1(a: mp.mpf, b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(20):
         return mp.hyp1f1(a, b, mp.mpc(re, im), maxterms=10**6)
 
 
-def c_hyp2f1(a, b, c, re, im):
+def c_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     if (
         HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi
         and 0 < abs(im) <= HYP2F1_CUT_IM.hi
@@ -4653,7 +5039,7 @@ def c_hyp2f1(a, b, c, re, im):
         return mp.hyp2f1(a, b, c, mp.mpc(re, im), maxterms=10**6)
 
 
-def c_wrightomega(re, im):
+def c_wrightomega(re: mp.mpf, im: mp.mpf) -> mp.mpc:
     # the solution w of w + log(w) = z, by Newton's method from W_K(e^z), with the unwinding
     # number K = ceil((Im z - pi) / (2 pi)), or for large |z|, where e^z can overflow, from
     # z - log(z), or e^z itself if it is tiny
@@ -4677,50 +5063,80 @@ def c_wrightomega(re, im):
         raise NoConvergence
 
 
-def _cbessel(f, v, re, im, osc=False):
+def _cbessel(
+    f: Callable[[mp.mpf, mp.mpc], mp.mpc],
+    v: mp.mpf,
+    re: mp.mpf,
+    im: mp.mpf | int,
+    osc: bool = False,
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
         y = f(v, z)
         if osc:
-            return y, mp.sqrt(abs(mp.besselj(v, z)) ** 2 + abs(mp.bessely(v, z)) ** 2)
+            return y, require_mpf(
+                mp.sqrt(abs(mp.besselj(v, z)) ** 2 + abs(mp.bessely(v, z)) ** 2)
+            )
         return y
 
 
-def c_besselj(v, re, im):
+def c_besselj(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.besselj, v, re, im, True)
 
 
-def c_bessely(v, re, im):
+def c_bessely(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.bessely, v, re, im, True)
 
 
-def c_besseli(v, re, im):
+def c_besseli(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.besseli, v, re, im)
 
 
-def c_besselk(v, re, im):
+def c_besselk(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.besselk, v, re, im)
 
 
-def c_hankel1(v, re, im):
+def c_hankel1(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.hankel1, v, re, im)
 
 
-def c_hankel2(v, re, im):
+def c_hankel2(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     return _cbessel(mp.hankel2, v, re, im)
 
 
-def c_hankel1e(v, re, im):
+def c_hankel1e(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # H1_v(z) e^(-iz)
     return _cbessel(lambda v, z: mp.hankel1(v, z) * mp.exp(-1j * z), v, re, im)
 
 
-def c_hankel2e(v, re, im):
+def c_hankel2e(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # H2_v(z) e^(iz)
     return _cbessel(lambda v, z: mp.hankel2(v, z) * mp.exp(1j * z), v, re, im)
 
 
-def _hankel_prime(f, v, re, im, n):
+def _hankel_prime(
+    f: Callable[[mp.mpf, mp.mpc], mp.mpc],
+    v: mp.mpf,
+    re: mp.mpf,
+    im: mp.mpf | int,
+    n: SupportsInt,
+) -> mp.mpc:
     """The n-th derivative 2^-n sum_k (-1)^k binom(n, k) H_(v - n + 2k)(z), DLMF 10.6.7."""
     n = int(n)
     terms = [
@@ -4730,33 +5146,35 @@ def _hankel_prime(f, v, re, im, n):
     return mp.fsum(terms) / 2**n
 
 
-def c_hankel1p(v, re, im, n):
+def c_hankel1p(v: mp.mpf, re: mp.mpf, im: mp.mpf | int, n: SupportsInt) -> mp.mpc:
     with wdps(xd(v, re, im) + 10):
         return _hankel_prime(mp.hankel1, v, re, im, n)
 
 
-def c_hankel2p(v, re, im, n):
+def c_hankel2p(v: mp.mpf, re: mp.mpf, im: mp.mpf | int, n: SupportsInt) -> mp.mpc:
     with wdps(xd(v, re, im) + 10):
         return _hankel_prime(mp.hankel2, v, re, im, n)
 
 
-def c_modified_fresnel(x):
+def c_modified_fresnel(x: mp.mpf) -> tuple[mp.mpc, mp.mpc, mp.mpc, mp.mpc]:
     """F+, K+, F-, K-, with F+(x) = int_x^inf exp(i t^2) dt
     = sqrt(pi/2) (1/2 - C(u) + i (1/2 - S(u))), u = x sqrt(2/pi), and F- its conjugate;
     K+(x) = exp(-i (x^2 + pi/4)) F+(x) / sqrt(pi), and K-(x) its conjugate."""
     with wdps(2 * xd(x)):
-        u = x * mp.sqrt(2 / mp.pi)
+        u = require_mpf(x * mp.sqrt(2 / mp.pi))
         fp = mp.sqrt(mp.pi / 2) * mp.mpc(0.5 - mp.fresnelc(u), 0.5 - mp.fresnels(u))
         kp = mp.exp(-1j * (x * x + mp.pi / 4)) * fp / mp.sqrt(mp.pi)
         return fp, kp, mp.conj(fp), mp.conj(kp)
 
 
-def c_spin_sph_harm_y(s, n, m, theta, phi):
+def c_spin_sph_harm_y(
+    s: SupportsInt, n: SupportsInt, m: SupportsInt, theta: mp.mpf, phi: mp.mpf
+) -> mp.mpc:
     s, n, m = int(s), int(n), int(m)
     a, b = abs(m + s), abs(m - s)
     h = n - max(abs(s), abs(m))
 
-    def harmonic(t, p):
+    def harmonic(t: flint.arb, p: flint.arb) -> flint.acb:
         u, v = (t / 2).sin_cos()
         norm = (2 * n + 1) / (4 * flint.arb.pi())
         norm *= math.comb(2 * n, h + a)
@@ -4767,7 +5185,7 @@ def c_spin_sph_harm_y(s, n, m, theta, phi):
     return mp.mpc(_arb_ball(harmonic, (theta, phi), mp.mp.prec))
 
 
-def c_sph_harm_y(n, m, theta, phi):
+def c_sph_harm_y(n: mp.mpf, m: SupportsInt, theta: mp.mpf, phi: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         return mp.spherharm(int(n), int(m), theta, phi)
 
@@ -4775,23 +5193,24 @@ def c_sph_harm_y(n, m, theta, phi):
 # Functions of arrays: the scalar arguments come first, followed by the elements of the array.
 
 
-def _exact(x):
-    return Fraction(*x.as_integer_ratio())
+def _exact(x: mp.mpf | float | Fraction) -> Fraction:
+    n, d = x.as_integer_ratio()
+    return Fraction(int(n), int(d))
 
 
-def r_logsumexp(*xs):
+def r_logsumexp(*xs: mp.mpf) -> mp.mpf:
     """ln(sum e^x); near 0, ln(1 + (e^m - 1) + the sum of the other e^x) with m = max x, whose
     two terms are accurate, so that they cancel only once (unlike the e^x - 1 of all x)."""
     with wdps(20):
         s = mp.fsum(map(mp.exp, xs))
         if not 0.5 < s < 2:
-            return mp.log(s)
+            return require_mpf(mp.log(s))
         i = xs.index(max(xs))
         rest = mp.fsum(mp.exp(x) for k, x in enumerate(xs) if k != i)
-        return mp.log1p(mp.expm1(xs[i]) + rest)
+        return require_mpf(mp.log1p(mp.expm1(xs[i]) + rest))
 
 
-def _softmax_sum(j, xs):
+def _softmax_sum(j: SupportsInt, xs: tuple[mp.mpf, ...]) -> mp.mpf:
     """sum e^(x_k - x_j) over k != j, with the exact differences, and without the x_k = -inf."""
     j = int(j)
     return mp.fsum(
@@ -4801,17 +5220,17 @@ def _softmax_sum(j, xs):
     )
 
 
-def r_softmax(j, *xs):
+def r_softmax(j: mp.mpf, *xs: mp.mpf) -> mp.mpf:
     with wdps(20):
         return 1 / (1 + _softmax_sum(j, xs))
 
 
-def r_log_softmax(j, *xs):
+def r_log_softmax(j: mp.mpf, *xs: mp.mpf) -> mp.mpf:
     with wdps(20):
-        return -mp.log1p(_softmax_sum(j, xs))
+        return require_mpf(-mp.log1p(_softmax_sum(j, xs)))
 
 
-def c_cevalpoly(re, im, *c):
+def c_cevalpoly(re: mp.mpf, im: mp.mpf, *c: mp.mpf) -> mp.mpc:
     """The exact value, with Horner's rule in Gaussian rationals; `c` starts at the highest
     degree."""
     zr, zi = _exact(re), _exact(im)
@@ -4823,7 +5242,7 @@ def c_cevalpoly(re, im, *c):
     )
 
 
-def _poisson_binom(p):
+def _poisson_binom(p: Iterable[mp.mpf]) -> tuple[list[int], int]:
     """The exact pmf of the number of successes as integers c_k / d: the coefficients of
     prod (1 - p_i + p_i x), with the p_i = a_i / 2^e on a common denominator 2^e."""
     ps = list(map(_exact, p))
@@ -4835,12 +5254,12 @@ def _poisson_binom(p):
     return c, e ** len(ps)
 
 
-def r_poisson_binom_pmf(k, *p):
+def r_poisson_binom_pmf(k: SupportsInt, *p: mp.mpf) -> mp.mpf:
     c, d = _poisson_binom(p)
     return mp.fdiv(c[int(k)], d)
 
 
-def r_poisson_binom_cdf(k, *p):
+def r_poisson_binom_cdf(k: SupportsInt, *p: mp.mpf) -> mp.mpf:
     c, d = _poisson_binom(p)
     return mp.fdiv(sum(c[: int(k) + 1]), d)
 
@@ -4849,7 +5268,7 @@ def r_poisson_binom_cdf(k, *p):
 _WILCOXON_COUNTS = [[1]]
 
 
-def _wilcoxon_counts(n):
+def _wilcoxon_counts(n: int) -> list[int]:
     """The number of subsets of {1, ..., n} with the sum k, for k = 0, ..., n (n + 1) / 2: the
     coefficients of prod (1 + x^j), so 2^n times the pmf of the signed-rank statistic."""
     while len(_WILCOXON_COUNTS) <= n:
@@ -4861,55 +5280,72 @@ def _wilcoxon_counts(n):
     return _WILCOXON_COUNTS[n]
 
 
-def r_wilcoxon_pmf(n, k):
+def r_wilcoxon_pmf(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     return mp.ldexp(_wilcoxon_counts(int(n))[int(k)], -int(n))
 
 
-def r_wilcoxon_cdf(n, k):
+def r_wilcoxon_cdf(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     return mp.ldexp(sum(_wilcoxon_counts(int(n))[: int(k) + 1]), -int(n))
 
 
-def r_wilcoxon_sf(n, k):
+def r_wilcoxon_sf(n: SupportsInt, k: SupportsInt) -> mp.mpf:
     """P(T >= k)."""
     return mp.ldexp(sum(_wilcoxon_counts(int(n))[int(k) :]), -int(n))
 
 
-def _osc_cz(y, v, z, s=1):
+def _osc_cz[ValueT: Value](
+    y: ValueT, v: mp.mpf, z: mp.mpc, s: mp.mpf | int = 1
+) -> ValueT | tuple[ValueT, mp.mpf]:
     """`osc_cz`: y with the scale s sqrt(|J_v(z)|^2 + |Y_v(z)|^2) for |z| > |v|."""
     if abs(z) > abs(v):
-        return y, s * mp.sqrt(abs(mp.besselj(v, z)) ** 2 + abs(mp.bessely(v, z)) ** 2)
+        return y, s * require_mpf(
+            mp.sqrt(abs(mp.besselj(v, z)) ** 2 + abs(mp.bessely(v, z)) ** 2)
+        )
     return y
 
 
-def c_besselje(v, re, im):
+def c_besselje(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # J_v(z) e^-|Im z|
     with wdps(xd(v, re, im)):
         z, s = mp.mpc(re, im), mp.exp(-abs(im))
         return _osc_cz(mp.besselj(v, z) * s, v, z, s)
 
 
-def c_besselye(v, re, im):
+def c_besselye(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # Y_v(z) e^-|Im z|
     with wdps(xd(v, re, im)):
         z, s = mp.mpc(re, im), mp.exp(-abs(im))
         return _osc_cz(mp.bessely(v, z) * s, v, z, s)
 
 
-def c_besselie(v, re, im):
+def c_besselie(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # I_v(z) e^-|Re z|
     return _cbessel(lambda v, z: mp.besseli(v, z) * mp.exp(-abs(z.real)), v, re, im)
 
 
-def c_besselke(v, re, im):
+def c_besselke(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf | int
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # K_v(z) e^z
     return _cbessel(lambda v, z: mp.besselk(v, z) * mp.exp(z), v, re, im)
 
 
-def c_bessel_seq(kind, scaled, v, re, im, i):
+def c_bessel_seq(
+    kind: str, scaled: bool, v: mp.mpf, re: mp.mpf, im: mp.mpf | int, i: mp.mpf
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     v, z = v + i, mp.mpc(re, im)
+    arb_v = flint.arb(v)
     if kind in ("h1", "h2"):
         sign = 1 if kind == "h1" else -1
-        y = _acb(lambda w: w.bessel_j(v) + flint.acb(0, sign) * w.bessel_y(v), z)
+        y = _acb(
+            lambda w: w.bessel_j(arb_v) + flint.acb(0, sign) * w.bessel_y(arb_v), z
+        )
         return y * mp.exp(-sign * 1j * z) if scaled else y
 
     f = {
@@ -4918,40 +5354,46 @@ def c_bessel_seq(kind, scaled, v, re, im, i):
         "i": flint.acb.bessel_i,
         "k": flint.acb.bessel_k,
     }[kind]
-    y = _acb(lambda w: f(w, v), z)
+    y = _acb(lambda w: f(w, arb_v), z)
     if kind in ("j", "y"):
         scale = mp.exp(-abs(im)) if scaled else 1
         if abs(z) > v:
             other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
-            amplitude = mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, v), z)) ** 2)
+            amplitude = require_mpf(
+                mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, arb_v), z)) ** 2)
+            )
             return scale * y, scale * amplitude
         return scale * y
     return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
 
 
-def c_jvp(v, re, im, n):
+def c_jvp(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
         return _osc_cz(_bessel_diff(mp.besselj, v, z, n, -1), v, z)
 
 
-def c_yvp(v, re, im, n):
+def c_yvp(
+    v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt
+) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     with wdps(xd(v, re, im)):
         z = mp.mpc(re, im)
         return _osc_cz(_bessel_diff(mp.bessely, v, z, n, -1), v, z)
 
 
-def c_ivp(v, re, im, n):
+def c_ivp(v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt) -> mp.mpc:
     with wdps(xd(v, re, im)):
         return _bessel_diff(mp.besseli, v, mp.mpc(re, im), n, 1)
 
 
-def c_kvp(v, re, im, n):
+def c_kvp(v: mp.mpf, re: mp.mpf, im: mp.mpf, n: SupportsInt) -> mp.mpc:
     with wdps(xd(v, re, im)):
         return _bessel_diff(mp.besselk, v, mp.mpc(re, im), n, 1)
 
 
-def c_airy(re, im, scaled=False):
+def c_airy(re: mp.mpf, im: mp.mpf, scaled: bool = False) -> list[mp.mpc]:
     """Ai, Ai', Bi, Bi'; scaled like `airy_scaled`, i.e. Ai and Ai' by e^zeta, and Bi and Bi' by
     e^-|Re zeta|, with zeta = 2/3 z^(3/2)."""
     with wdps(xd(re, im) + 10):
@@ -4965,44 +5407,48 @@ def c_airy(re, im, scaled=False):
         return [ai * ea, aip * ea, bi * eb, bip * eb]
 
 
-def c_erfcx(z):
+def c_erfcx(z: mp.mpc) -> mp.mpc:
     return mp.exp(z * z) * mp.erfc(z)
 
 
-def c_dawsn(z):
+def c_dawsn(z: mp.mpc) -> mp.mpc:
     return mp.sqrt(mp.pi) / 2 * mp.exp(-z * z) * mp.erfi(z)
 
 
-def c_ndtr(z):
+def c_ndtr(z: mp.mpc) -> mp.mpc:
     return mp.erfc(-z / mp.sqrt(2)) / 2
 
 
-def c_log_ndtr(z):
+def c_log_ndtr(z: mp.mpc) -> mp.mpc:
     # the principal branch; log1p for Re z > 0, where ndtr(z) can be close to 1
     if z.real > 0:
         return mp.log1p(-mp.erfc(z / mp.sqrt(2)) / 2)
     return mp.log(c_ndtr(z))
 
 
-def c_fresnel(re, im):
+def c_fresnel(re: mp.mpf, im: mp.mpf) -> tuple[mp.mpc, mp.mpc]:
     with wdps(2 * xd(re, im)):
         z = mp.mpc(re, im)
         return mp.fresnels(z), mp.fresnelc(z)
 
 
-def c_hyp1f0(a, re, im):
+def c_hyp1f0(a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(10):
         return (1 - mp.mpc(re, im)) ** -a
 
 
-def _acb(f, *z):
+def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
     """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until it is accurate
     to the working precision."""
     prec = mp.mp.prec
     while True:
         with flint.ctx.workprec(prec):
-            # pyrefly: ignore [bad-argument-type]  # python-flint 0.9 stubs: acb() rejects _MpfLike
-            y = f(*(flint.acb(w.real, w.imag) for w in map(mp.mpc, z)))
+            y = f(
+                *(
+                    flint.acb(flint.arb(w.real), flint.arb(w.imag))
+                    for w in map(mp.mpc, z)
+                )
+            )
         if y.rel_accuracy_bits() >= mp.mp.prec:
             return mp.mpc(y)
         if prec > 2**14:
@@ -5010,21 +5456,23 @@ def _acb(f, *z):
         prec *= 2
 
 
-def c_hyp0f1(b, re, im):
+def c_hyp0f1(b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     # Arb, since mpmath's hyp0f1 can be far off for b < 0 (mpmath/mpmath#1216). For
     # 4|z| > (b - 1)^2, the scale of 0F1(; b; z) = Gamma(b) (-z)^(-v/2) J_v(x), with v = b - 1 and
     # x = 2 sqrt(-z).
     z = mp.mpc(re, im)
-    y = _acb(lambda w: w.hypgeom_0f1(b), z)
+    y = _acb(lambda w: w.hypgeom_0f1(flint.arb(b)), z)
     if 4 * abs(z) <= (b - 1) ** 2:
         return y
     with wdps(xd(b, re, im)):
         v, x = b - 1, 2 * mp.sqrt(-z)
-        env = mp.sqrt(abs(mp.besselj(v, x)) ** 2 + abs(mp.bessely(v, x)) ** 2)
-        return y, abs(mp.gamma(b)) * abs(z) ** (-v / 2) * env
+        env = require_mpf(
+            mp.sqrt(abs(mp.besselj(v, x)) ** 2 + abs(mp.bessely(v, x)) ** 2)
+        )
+        return y, abs(mp.gamma(b)) * require_mpf(abs(z) ** (-v / 2)) * env
 
 
-def _airy_zeros(i, k, bi=False):
+def _airy_zeros(i: int, k: SupportsInt, bi: bool = False) -> mp.mpf:
     """Output i of `airy_ai_zeros` (or `airy_bi_zeros`) for zero k: the zeros of Ai and Ai', the
     value of Ai at the zero of Ai', and the value of Ai' at the zero of Ai."""
     zero, f = (mp.airybizero, mp.airybi) if bi else (mp.airyaizero, mp.airyai)
@@ -5034,7 +5482,7 @@ def _airy_zeros(i, k, bi=False):
     return f(zero(k, 1)) if i == 2 else f(zero(k), derivative=1)
 
 
-def _bessel_zero(i, v, k):
+def _bessel_zero(i: int, v: mp.mpf, k: SupportsInt) -> mp.mpf:
     """Output i of `bessel_zeros`: zero k of J_v, J_v', Y_v, or Y_v'. Unlike `bessel_zeros`,
     mpmath counts x = 0 as the first zero of J_0'."""
     k = int(k)
@@ -5043,7 +5491,7 @@ def _bessel_zero(i, v, k):
     return mp.besselyzero(v, k, i - 2)
 
 
-def _bessel_zero_real(i, v, k):
+def _bessel_zero_real(i: int, v: mp.mpf, k: SupportsInt) -> mp.mpf:
     """Refine the indexed mpmath seed with Arb Newton."""
     seed = _bessel_zero(i, v, k)
     with flint.ctx.workprec(max(512, 2 * mp.mp.prec)):
@@ -5062,7 +5510,7 @@ def _bessel_zero_real(i, v, k):
     raise NoConvergence
 
 
-def _y_zero(i, kind, c, k):
+def _y_zero(i: int, kind: int, c: mp.mpf, k: SupportsInt) -> Value:
     """Output i of `bessel_y0_zeros`, `bessel_y1_zeros`, or `bessel_y1_prime_zeros` (kind 0 to
     2): zero k of Y_0, Y_1, or Y_1', or the value there of Y_1, Y_0, or Y_1.
 
@@ -5087,10 +5535,10 @@ def _y_zero(i, kind, c, k):
 
 
 # the zeros of `_jnjnp_zeros`, computed once per process
-_JNJNP: list[tuple[Any, int, int, int]] = []
+_JNJNP: list[tuple[mp.mpf, int, int, int]] = []
 
 
-def _jnjnp_zeros():
+def _jnjnp_zeros() -> list[tuple[mp.mpf, int, int, int]]:
     """(x, n, m, p) of the zeros x of all J_n (p = 0) and J_n' (p = 1) below 72, in ascending
     order, where x is zero m of J_n or J_n', counting x = 0 as zero 0 of J_0'.
 
@@ -5105,7 +5553,10 @@ def _jnjnp_zeros():
             for n in range(big_x):
                 for p in range(int(n > 0) + 1):
                     m = 0
-                    f = lambda x, n=n, p=p: mp.besselj(n, x, p)
+
+                    def f(x: mp.mpf, n: int = n, p: int = p) -> mp.mpf:
+                        return mp.besselj(n, x, p)
+
                     a, fa = mp.mpf(1) / 4, f(mp.mpf(1) / 4)
                     while a < big_x:
                         b = a + mp.mpf(1) / 4
@@ -5119,7 +5570,7 @@ def _jnjnp_zeros():
     return _JNJNP
 
 
-def r_jnjnp(i, nt, k):
+def r_jnjnp(i: int, nt: mp.mpf, k: SupportsInt) -> mp.mpf:
     """Output i of `bessel_j_jprime_zeros`, for zero k; the count `nt` doesn't change them."""
     zeros = _jnjnp_zeros()
     if len(zeros) < 1200:
@@ -5127,13 +5578,16 @@ def r_jnjnp(i, nt, k):
     return mp.mpf(zeros[int(k) - 1][i])
 
 
-def _kelvin_zero(kind, k):
+def _kelvin_zero(kind: int, k: mp.mpf) -> mp.mpf:
     """Zero k of ber, bei, ker, kei, ber', bei', ker', or kei' (`_kelvin` kind 0 to 7), from the
     sign change within 1 of sqrt(2) pi (k + c / 8), by the leading terms of the expansions of
     DLMF 10.67 (the spacing is sqrt(2) pi)."""
     c = [-3, 1, -5, -1, 3, -1, -3, 1][kind]
-    x0 = mp.sqrt(2) * mp.pi * (k + mp.mpf(c) / 8)
-    f = lambda x: _kelvin(kind, x)[0]
+    x0 = require_mpf(mp.sqrt(2) * mp.pi * (k + mp.mpf(c) / 8))
+
+    def f(x: mp.mpf) -> mp.mpf:
+        return _kelvin(kind, x)[0]
+
     a, b = x0 - 1, x0 + 1
     fa, fb = f(a), f(b)
     if (fa < 0) == (fb < 0):
@@ -5141,27 +5595,27 @@ def _kelvin_zero(kind, k):
     return _solve(f, a, b, fa, fb)
 
 
-def _erf_zero(k):
+def _erf_zero(k: mp.mpf) -> mp.mpc:
     """Zero k of erf in the first quadrant, by Newton's method from DLMF 7.13.1 and 7.13.2; it
     must not move by more than a quarter of the spacing, about pi / (sqrt(2) lambda)."""
-    lam = mp.sqrt((k - mp.mpf(1) / 8) * mp.pi)
-    mu = mp.log(lam * mp.sqrt(2 * mp.pi))
+    lam = require_mpf(mp.sqrt((k - mp.mpf(1) / 8) * mp.pi))
+    mu = require_mpf(mp.log(lam * mp.sqrt(2 * mp.pi)))
     t = (1 - mu + mu**2 / 2) / (16 * lam**3)
     z0 = mp.mpc(lam - mu / (4 * lam) + t, lam + mu / (4 * lam) + t)
     z = mp.findroot(
         mp.erf, z0, solver="newton", df=lambda z: 2 / mp.sqrt(mp.pi) * mp.exp(-(z**2))
     )
-    if abs(z - z0) > mp.pi / (4 * mp.sqrt(2) * lam):
+    if abs(z - z0) > mp.pi / (4 * require_mpf(mp.sqrt(2)) * lam):
         raise ArithmeticError(f"zero {z} is not near {z0}")
     return z
 
 
-def _fresnel_zero(i, k):
+def _fresnel_zero(i: int, k: mp.mpf) -> mp.mpc:
     """Zero k of S (i = 0) or C (i = 1) in the first quadrant, by Newton's method from
     DLMF 7.13.5 to 7.13.7; it must not move by more than a quarter of the spacing, about
     2 / lambda."""
-    lam = 2 * mp.sqrt(k) if i == 0 else mp.sqrt(4 * k - 1)
-    alpha = 2 / mp.pi * mp.log(mp.pi * lam)
+    lam = require_mpf(2 * mp.sqrt(k) if i == 0 else mp.sqrt(4 * k - 1))
+    alpha = require_mpf(2 / mp.pi * mp.log(mp.pi * lam))
     z0 = mp.mpc(
         lam + alpha * (alpha * mp.pi - 4) / (8 * mp.pi * lam**3), alpha / (2 * lam)
     )
@@ -5172,7 +5626,9 @@ def _fresnel_zero(i, k):
     return z
 
 
-def _gauss_rule(base, n, k, a, b):
+def _gauss_rule(
+    base: str, n: int, k: int, a: mp.mpf | float, b: mp.mpf | float
+) -> tuple[mp.mpf, mp.mpf]:
     """Node and weight k (from 1, ascending) of the n-point Gauss rule of the Jacobi (base "j",
     with alpha = a and beta = b), generalized Laguerre ("l", with alpha = a), or Hermite ("h")
     polynomials.
@@ -5186,10 +5642,13 @@ def _gauss_rule(base, n, k, a, b):
     one, a, b = mp.mpf(1), mp.mpf(a), mp.mpf(b)
     if base == "j":
         lo, hi = -one, one
-        p1 = lambda x: a + 1 + (a + b + 2) * (x - 1) / 2
+
+        def p1(x: mp.mpf) -> mp.mpf:
+            return a + 1 + (a + b + 2) * (x - 1) / 2
+
         s, t = a + b, a * a - b * b
 
-        def rec(j):
+        def rec(j: int) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
             u = 2 * (j + 1) * (j + s + 1) * (2 * j + s)
             return (
                 (2 * j + s) * (2 * j + s + 1) * (2 * j + s + 2) / u,
@@ -5199,15 +5658,26 @@ def _gauss_rule(base, n, k, a, b):
 
     elif base == "l":
         lo, hi = mp.mpf(0), 4 * n + 2 * a + 10
-        p1 = lambda x: x - a - 1
-        rec = lambda j: (one, -(2 * j + a + 1), j * (j + a))
+
+        def p1(x: mp.mpf) -> mp.mpf:
+            return x - a - 1
+
+        def rec(j: int) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
+            return (one, -(2 * j + a + 1), j * (j + a))
+
     else:
-        lo, hi = -mp.sqrt(2 * n + 2), mp.sqrt(2 * n + 2)
-        p1 = lambda x: 2 * x
-        rec = lambda j: (2 * one, mp.mpf(0), 2 * one * j)
+        hi = require_mpf(mp.sqrt(2 * n + 2))
+        lo = -hi
+
+        def p1(x: mp.mpf) -> mp.mpf:
+            return 2 * x
+
+        def rec(j: int) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
+            return (2 * one, mp.mpf(0), 2 * one * j)
+
     coef = [rec(j) for j in range(1, n)]
 
-    def above(x):
+    def above(x: mp.mpf) -> int:
         """The number of zeros of p_n above x."""
         p, q, count = p1(x), one, 0
         if p < 0:
@@ -5226,9 +5696,9 @@ def _gauss_rule(base, n, k, a, b):
             lo, hi = (mid, hi) if above(mid) > n - k else (lo, mid)
         x = (lo + hi) / 2
     if base == "j":
-        c = 2 ** (a + b + 1) * mp.gamma(n + a + 1) * mp.gamma(n + b + 1)
+        c = require_mpf(2 ** (a + b + 1) * mp.gamma(n + a + 1) * mp.gamma(n + b + 1))
         c /= mp.gamma(n + a + b + 1) * mp.factorial(n)
-        dp = (n + a + b + 1) / 2 * mp.jacobi(n - 1, a + 1, b + 1, x)
+        dp = require_mpf((n + a + b + 1) / 2 * mp.jacobi(n - 1, a + 1, b + 1, x))
         w = c / ((1 - x) * (1 + x) * dp**2)
     elif base == "l":
         w = mp.gamma(n + a + 1) / (
@@ -5244,7 +5714,7 @@ def _gauss_rule(base, n, k, a, b):
     return x, w
 
 
-def _chebyshev_rule(base, n, k):
+def _chebyshev_rule(base: str, n: int, k: int) -> tuple[mp.mpf, mp.mpf]:
     """Node and weight k (from 1, ascending) of the n-point Gauss rule of T_n (base "t") or U_n
     ("u"), in closed form: the zeros of DLMF 18.5.1 and 18.5.2, and the weights of DLMF 3.5.23
     for T_n, and pi / (n + 1) sin(k pi / (n + 1))^2 for U_n."""
@@ -5257,7 +5727,17 @@ def _chebyshev_rule(base, n, k):
     ) ** 2
 
 
-def _gauss(i, n, k, base, a=0, b=0, scale=1, shift=False):
+def _gauss(
+    i: int,
+    n: SupportsInt,
+    k: SupportsInt,
+    base: str,
+    a: mp.mpf | float = 0,
+    b: mp.mpf | float = 0,
+    *,
+    scale: mp.mpf | int = 1,
+    shift: bool = False,
+) -> mp.mpf:
     """Node (i = 0) or weight (i = 1) k of the n-point rule of `_gauss_rule` or `_chebyshev_rule`,
     for x = scale t, or for x = (1 + t) / 2 with shift, which multiply the weights by scale or by
     2^(-a - b - 1) (for the Jacobi weight function)."""
@@ -5269,19 +5749,21 @@ def _gauss(i, n, k, base, a=0, b=0, scale=1, shift=False):
         else:
             t, w = _gauss_rule(base, n, k, a, b)
         if shift:
-            return (1 + t) / 2 if i == 0 else w * 2 ** (-a - b - 1)
+            return (1 + t) / 2 if i == 0 else require_mpf(w * 2 ** (-a - b - 1))
         return scale * (t if i == 0 else w)
 
 
-def r_bernoulli(n):
+def r_bernoulli(n: SupportsInt) -> mp.mpf:
     return mp.bernoulli(int(n))
 
 
-def r_euler(n):
+def r_euler(n: SupportsInt) -> mp.mpf:
     return mp.eulernum(int(n))
 
 
-def _legendre_endpoint_rule(i, n, k, lobatto):
+def _legendre_endpoint_rule(
+    i: int, n: SupportsInt, k: SupportsInt, lobatto: bool
+) -> mp.mpf:
     """Use Jacobi Sturm counts for the interior nodes and Legendre values for the weights."""
     n, k = int(n), int(k)
     with wdps(xd(n) + 10):
@@ -5292,16 +5774,15 @@ def _legendre_endpoint_rule(i, n, k, lobatto):
         x, _ = _gauss_rule("j", n - 1 - int(lobatto), k - 1, int(lobatto), 1)
         if i == 0:
             return x
-        p = mp.legendre(n - 1, x)
+        p = require_mpf(mp.legendre(n - 1, x))
         if lobatto:
             return 2 / (n * (n - 1) * p**2)
         return (1 - x) / (n * n * p**2)
 
 
-def r_gauss(f, i, n, k, *p):
+def r_gauss(f: str, i: int, n: mp.mpf, k: mp.mpf, *p: mp.mpf) -> mp.mpf:
     """Node (i = 0) or weight (i = 1) k of the n-point rule of `roots_{f}`, with its parameters
     p, as a transformed Jacobi, Laguerre, or Hermite rule."""
-    p = [mp.mpf(x) for x in p]
     match f:
         case "jacobi" | "sh_jacobi":
             return _gauss(i, n, k, "j", *p, shift=f.startswith("sh_"))
@@ -5316,7 +5797,9 @@ def r_gauss(f, i, n, k, *p):
         case "genlaguerre" | "laguerre":
             return _gauss(i, n, k, "l", *p)
         case "hermite_h" | "hermite_he":
-            return _gauss(i, n, k, "h", scale=1 if f == "hermite_h" else mp.sqrt(2))
+            return _gauss(
+                i, n, k, "h", scale=1 if f == "hermite_h" else require_mpf(mp.sqrt(2))
+            )
     # the Chebyshev rules: C and S are 2 T and U of x / 2
     base, scale = {"t": ("t", 1), "u": ("u", 1), "c": ("t", 2), "s": ("u", 2)}[f[-1]]
     return _gauss(i, n, k, base, scale=scale, shift=f.startswith("sh_"))
@@ -5335,10 +5818,10 @@ def section(title: str, level: int = 2) -> None:
 def add(
     name: str,
     args: str,
-    ref: FunctionType,
+    ref: RefFn,
     *domains: Domain,
     f32_edges: tuple[tuple[float, ...], ...] = (),
-    **kw: Any,
+    **kw: Unpack[_SpecOptions],
 ) -> None:
     """Add a spec for the function `name` with the space-separated argument names `args` to the
     last section."""
@@ -5369,13 +5852,13 @@ def f32_domain(dom: Domain, call: str, edges: tuple[tuple[float, ...], ...]) -> 
 
 def root_domain(
     fwd: str,
-    F: Callable[..., Any],
+    F: _RealFn,
     args: str,
     dists: Mapping[str, Dist],
-    where: tuple[str, Callable[..., bool]] | None = None,
+    where: (tuple[str, Callable[[float, float, float, float], bool]] | None) = None,
     n: int = 500,
     *,
-    p_max: tuple[str, Callable[..., Any]] | None = None,
+    p_max: tuple[str, _RealFn] | None = None,
     unique: bool = False,
 ) -> Domain:
     """Domain of the inverse of `fwd` with respect to one of its arguments: the arguments of `fwd`
@@ -5430,7 +5913,7 @@ def above_neg_reciprocal(r: Random, dist: Dist, ulps: int) -> tuple[float, float
     ), lam
 
 
-INV_E = float(-1 / mp.e)  # the smallest f64 > -1/e
+INV_E: float = float(-1 / mp.e)  # the smallest f64 > -1/e
 if INV_E < -1 / mp.e:
     INV_E = math.nextafter(INV_E, 0)
 
@@ -5703,6 +6186,7 @@ for f, r, names in [
     add(
         f"{f}#c",
         " ".join(f"{v}r {v}i" for v in names.split()),
+        # pyrefly: ignore [bad-argument-type, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
         lambda *a, r=r: _acb(r, *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2))),
         complex_parts(names, U(0, 10), U(-10, 10)),
         complex_parts(names, LU(1e-300, 1e300), LU(1e-300, 1e300, 0)),
@@ -5736,13 +6220,13 @@ add(
 )
 
 
-def r_jacobi_theta(j, z, q):
+def r_jacobi_theta(j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc) -> int | mp.mpc:
     if not q:
         return int(j >= 3)
 
-    def theta(z, q):
+    def theta(z: flint.acb, q: flint.acb) -> flint.acb:
         pi = flint.arb.pi()
-        return (z / pi).modular_theta(q.log() / flint.acb(0, pi))[int(j) - 1]
+        return flint.acb.modular_theta(z / pi, q.log() / flint.acb(0, pi))[int(j) - 1]
 
     return _acb(theta, z, q)
 
@@ -5822,7 +6306,8 @@ add(
 )
 
 section("Ellipsoidal harmonics")
-H2, K2 = "h\u00b2", "k\u00b2"
+H2: Final = "h\u00b2"
+K2: Final = "k\u00b2"
 LAME_HK = LU(1e-2, 1e2)
 LAME_S = LU(1e-12, 1e3)
 
@@ -5854,7 +6339,7 @@ LAME_LABEL = (
     "h2, k2 - h2 in [0.01, 100] (log), n in {0, ..., 10}, p in {1, ..., 2n + 1}"
 )
 LAME_S_PRETTY = f"{nobreak('s', IN, f'k (1 + {LAME_S.pretty()})')} (log)"
-LAME_SIGNS = nobreak("signm, signn", IN, f"{{{PM}1}}")
+LAME_SIGNS: Final = nobreak("signm, signn", IN, f"{{{PM}1}}")
 add(
     "ellip_harm",
     "h2 k2 n p s signm signn",
@@ -5926,7 +6411,7 @@ for f, r, v, x_hi, note in [
         domains.append(bessel_turning_point)
     add(f, "v x", r, *domains, note=note)
 # The leading large-order log magnitude of K is v(log(2v/|z|) - 1).
-bessel_large_order = correlated(
+bessel_large_order: Final = correlated(
     D(LU(100, 1000, 0), U(650, 770), U(-math.pi / 4, math.pi / 4), n=1500),
     "v L θ",
     lambda _, v, loss, theta: (
@@ -6057,6 +6542,9 @@ add(
 
 
 def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
+    def transform(_: Random, v: float, t: float, *tail: float) -> tuple[float, ...]:
+        return (v, -t * v, *tail)
+
     wide = (U(1, 150),) if real else (U(-50, 50), U(-50, 50))
     long_args = "v x i" if real else "v re im i"
     long = D(U(0, 20), *wide, Int(0, 99), n=1000)
@@ -6076,7 +6564,7 @@ def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
                 call=f"{f}.{length}",
             ),
             args,
-            lambda _, v, t, *tail: (v, -t * v, *tail),
+            transform,
             f"N = {length}",
             f"{'x' if real else 'Re z'} = t |v|",
         )
@@ -6262,13 +6750,13 @@ for f, r in [("hankel_1_prime", c_hankel1p), ("hankel_2_prime", c_hankel2p)]:
 
 section("Spherical Bessel functions", 3)
 sph_turning_inputs = (Int(20, 10000), U(-3, 3))
-sph_turning = correlated(
+sph_turning: Final = correlated(
     D(*sph_turning_inputs, n=1000, note="sph_arb"),
     "n t",
     lambda _, n, t: (n, n + t * math.cbrt(n)),
     "x = n + t ∛n",
 )
-sph_turning_complex = correlated(
+sph_turning_complex: Final = correlated(
     D(*sph_turning_inputs, U(-1, 1), n=1000, note="sph_arb"),
     "n t im",
     lambda _, n, t, im: (n, n + t * math.cbrt(n), im),
@@ -6878,7 +7366,7 @@ add(
 )
 
 
-def r_mannwhitneyu(m, n, u):
+def r_mannwhitneyu(m: SupportsInt, n: SupportsInt, u: mp.mpf) -> mp.mpf:
     m, n = sorted((int(m), int(n)))
     k = math.floor(u)
     if k < 0:
@@ -6899,7 +7387,7 @@ def r_mannwhitneyu(m, n, u):
     return mp.mpf(tail if k <= other else total - tail) / total
 
 
-def r_mannwhitneyuc(m, n, u):
+def r_mannwhitneyuc(m: mp.mpf, n: mp.mpf, u: mp.mpf) -> mp.mpf:
     return r_mannwhitneyu(m, n, m * n - math.ceil(u))
 
 
@@ -6941,7 +7429,9 @@ def ansari_counts(m: int, n: int, w: int) -> tuple[int, int]:
     return (total - count if reflect else count), total
 
 
-def r_ansari(m, n, w, upper=False):
+def r_ansari(
+    m: SupportsInt, n: SupportsInt, w: SupportsFloat, upper: bool = False
+) -> mp.mpf:
     m, n, w = int(m), int(n), math.floor(w)
     if m > n:
         w = _ansari_min_score(m + n) - w - 1
@@ -6950,7 +7440,7 @@ def r_ansari(m, n, w, upper=False):
     return mp.mpf(total - count if upper else count) / total
 
 
-def r_ansaric(m, n, w):
+def r_ansaric(m: mp.mpf, n: mp.mpf, w: mp.mpf) -> mp.mpf:
     return r_ansari(m, n, w, upper=True)
 
 
@@ -7011,9 +7501,9 @@ add(
 )
 
 
-def r_multivariate_normal_cdf(n, h, rho):
+def r_multivariate_normal_cdf(n: SupportsInt, h: mp.mpf, rho: mp.mpf) -> mp.mpf:
     with wdps(10):
-        loading, scale = mp.sqrt(rho), mp.sqrt(1 - rho)
+        loading, scale = require_mpf(mp.sqrt(rho)), require_mpf(mp.sqrt(1 - rho))
         return mp.quad(
             lambda x: mp.npdf(x) * mp.ncdf((h - loading * x) / scale) ** int(n),
             [-mp.inf, 0, mp.inf],
@@ -7034,31 +7524,33 @@ add(
 section("Multivariate t", 3)
 
 
-def _t_interval(lo, hi, nu, k=None, r=0):
+def _t_interval(
+    lo: mp.mpf, hi: mp.mpf, nu: mp.mpf, k: mp.mpf | None = None, r: mp.mpf | int = 0
+) -> mp.mpf | int:
     if hi <= lo:
         return 0
     # In x = sqrt(nu)*sinh(u), factor the span out of the quadrature.
-    root = mp.sqrt(nu)
+    root = require_mpf(mp.sqrt(nu))
     a, b = (mp.asinh(x / root) for x in (lo, hi))
     span = b - a
     bounds: list[mp.mpf | int] = [0, 1]
     if k is not None and r and lo < k / r < hi:
         bounds.insert(1, (mp.asinh(k / (r * root)) - a) / span)
-    scale = mp.sqrt((nu + 1) / (1 - r * r))
+    scale = require_mpf(mp.sqrt((nu + 1) / (1 - r * r)))
 
-    def integrand(t):
+    def integrand(t: mp.mpf) -> mp.mpf:
         u = a + span * t
         p = (
             1
             if k is None
             else r_stdtr(nu + 1, scale * (k / (root * mp.cosh(u)) - r * mp.tanh(u)))
         )
-        return p * mp.sech(u) ** nu
+        return require_mpf(p * mp.sech(u) ** nu)
 
     return span * mp.quad(integrand, bounds) / mp.beta(nu / 2, 0.5)
 
 
-def r_bivariate_t_cdf(h, k, r, nu):
+def r_bivariate_t_cdf(h: mp.mpf, k: mp.mpf, r: mp.mpf, nu: mp.mpf) -> mp.mpf | int:
     if r == 1:
         return r_stdtr(nu, min(h, k))
     if r == -1:
@@ -7066,26 +7558,32 @@ def r_bivariate_t_cdf(h, k, r, nu):
 
     # Condition on X = -sqrt(nu) cot(t). The power substitution removes
     # the endpoint pole for nu < 1. Split where the conditional CDF crosses 1/2.
-    root = mp.sqrt(nu)
+    root = require_mpf(mp.sqrt(nu))
     end = mp.atan2(root, -h)
     power = max(1, 1 / nu)
-    scale = mp.sqrt((nu + 1) / (1 - r**2))
+    scale = require_mpf(mp.sqrt((nu + 1) / (1 - r**2)))
 
-    def integrand(u):
-        t = end * u**power
+    def integrand(u: mp.mpf) -> mp.mpf:
+        t = require_mpf(end * u**power)
         y = scale * (k * mp.sin(t) / root + r * mp.cos(t))
-        return mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * r_stdtr(nu + 1, y)
+        return require_mpf(
+            mp.sinc(t) ** (nu - 1) * u ** (power * nu - 1) * r_stdtr(nu + 1, y)
+        )
 
     pts: list[mp.mpf | int] = [0, 1]
     if r and k / r < h:
         pts.insert(1, require_mpf((mp.atan2(root, -k / r) / end) ** (1 / power)))
-    return power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))
+    return require_mpf(
+        power * end**nu * mp.quad(integrand, pts) / mp.beta(nu / 2, mp.mpf("0.5"))
+    )
 
 
-def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
+def r_trivariate_t_cdf(
+    h: mp.mpf, k: mp.mpf, l: mp.mpf, a: mp.mpf, b: mp.mpf, c: mp.mpf, nu: mp.mpf
+) -> mp.mpf | int:
     # Integrate Plackett's identity on the straight segment from (-1, b, -b)
     # to (a, b, c). At the initial matrix Y = -X.
-    def evaluate():
+    def evaluate() -> mp.mpf | int:
         for x, y, z, r, s in ((h, k, l, a, b), (h, l, k, b, a), (k, l, h, c, a)):
             if r == 1:
                 return r_bivariate_t_cdf(min(x, y), z, s, nu)
@@ -7095,18 +7593,26 @@ def r_trivariate_t_cdf(h, k, l, a, b, c, nu):
 
         base = _t_interval(-k, h, nu, l, b)
 
-        def integrand(u):
+        def integrand(u: mp.mpf) -> mp.mpf:
             t = u * u
             p, q = -1 + (1 + a) * t, -b + (c + b) * t
             s = (1 + a) * t * (2 - (1 + a) * t)
             det = s * (1 - b * b) - ((c - a * b) * t) ** 2
 
-            def term(h1, h2, h3, r, r1, r2, rr):
+            def term(
+                h1: mp.mpf,
+                h2: mp.mpf,
+                h3: mp.mpf,
+                r: mp.mpf,
+                r1: mp.mpf,
+                r2: mp.mpf,
+                rr: mp.mpf,
+            ) -> mp.mpf:
                 d = 1 + (h2**2 + (h1 - r * h2) ** 2 / rr) / nu
-                z = (h3 * rr - h1 * (r1 - r * r2) - h2 * (r2 - r * r1)) / mp.sqrt(
-                    rr * det * d
+                z = (h3 * rr - h1 * (r1 - r * r2) - h2 * (r2 - r * r1)) / require_mpf(
+                    mp.sqrt(rr * det * d)
                 )
-                return r_stdtr(nu, z) / (mp.sqrt(rr) * d ** (nu / 2))
+                return require_mpf(r_stdtr(nu, z) / (mp.sqrt(rr) * d ** (nu / 2)))
 
             return u * (
                 (1 + a) * term(h, k, l, p, b, q, s)
@@ -7161,7 +7667,9 @@ add(
 )
 
 
-def r_multivariate_t_cdf(n, h, rho, df):
+def r_multivariate_t_cdf(
+    n: SupportsInt, h: SupportsFloat, rho: SupportsFloat, df: SupportsFloat
+) -> mp.mpf:
     """Integrate over the common normal factor shifted by a chi variate."""
     with flint.ctx.workdps(DPS):
         arb = flint.arb
@@ -7210,7 +7718,9 @@ add(
 )
 
 
-def r_multivariate_t_ar1(n, h, rho, df):
+def r_multivariate_t_ar1(
+    n: SupportsInt, h: SupportsFloat, rho: SupportsFloat, df: SupportsFloat
+) -> float:
     """Propagate the conditional Gaussian density, then integrate over the chi radius."""
     import numpy as np
     from scipy.integrate import quad
@@ -7220,11 +7730,11 @@ def r_multivariate_t_ar1(n, h, rho, df):
     root_df, sd, sqrt_tau = math.sqrt(df), math.sqrt(1 - rho**2), math.sqrt(math.tau)
     log_norm = (1 - df / 2) * math.log(2) - math.lgamma(df / 2)
 
-    def integrate(order):
+    def integrate(order: int) -> float:
         nodes, weights = roots_legendre(order)
         nodes += h
 
-        def density(r):
+        def density(r: float) -> float:
             s = r / root_df
             x = s * nodes
             w = s * weights / sqrt_tau
@@ -7235,7 +7745,7 @@ def r_multivariate_t_ar1(n, h, rho, df):
                 kernel = w[:, None] * np.exp(-0.5 * delta * delta) / sd
                 for _ in range(n - 3):
                     p = kernel @ p
-            return (p @ ndtr((upper + shift) / sd)) * math.exp(
+            return float(p @ ndtr((upper + shift) / sd)) * math.exp(
                 log_norm + (df - 1) * math.log(r) - r**2 / 2
             )
 
@@ -7499,7 +8009,9 @@ for f, r in [
 section("Noncentral hypergeometric", 3)
 
 
-def fisher_mode(m, n, draws, odds, a, b):
+def fisher_mode(
+    m: int, n: int, draws: int, odds: mp.mpf | float, a: int, b: int
+) -> int:
     while a < b:
         k = (a + b) // 2
         if odds * (n - k) * (draws - k) > (k + 1) * (m - n - draws + k + 1):
@@ -7509,7 +8021,14 @@ def fisher_mode(m, n, draws, odds, a, b):
     return a
 
 
-def r_fisher(x, m, n, draws, odds, kind):
+def r_fisher(
+    x: mp.mpf | int,
+    m: SupportsInt,
+    n: SupportsInt,
+    draws: SupportsInt,
+    odds: mp.mpf,
+    kind: str,
+) -> mp.mpf:
     m, n, draws = map(int, (m, n, draws))
     offset = m - n - draws
     lo, hi = max(0, -offset), min(n, draws)
@@ -7535,18 +8054,19 @@ def r_fisher(x, m, n, draws, odds, kind):
         return mp.mpf(q.numerator) / q.denominator
 
     mode = fisher_mode(m, n, draws, odds, lo, hi)
-    log_odds = mp.log(odds)
+    log_odds = require_mpf(mp.log(odds))
 
-    def log_weight(k):
+    def log_weight(k: mp.mpf | int) -> mp.mpf:
         return k * log_odds - mp.fsum(
-            mp.loggamma(j + 1) for j in (k, n - k, draws - k, offset + k)
+            require_mpf(mp.loggamma(j + 1)) for j in (k, n - k, draws - k, offset + k)
         )
 
     anchor = log_weight(mode)
 
-    def interval(a, b):
+    def interval(a: mp.mpf | int, b: mp.mpf | int) -> mp.mpf:
         if a > b:
             return mp.mpf(0)
+        assert isinstance(a, int) and isinstance(b, int)
         center = min(max(mode, a), b)
         s = mp.mpf(1)
         cutoff = mp.eps / (b - a + 1)
@@ -7613,7 +8133,7 @@ def urn_domain(
     )
 
 
-def wallenius_center(m, n, draws, odds, lo, hi):
+def wallenius_center(m: int, n: int, draws: int, odds: float, lo: int, hi: int) -> int:
     """Round Fog's implicit mean to a support point."""
     while lo < hi:
         k = (lo + hi) // 2
@@ -7625,7 +8145,14 @@ def wallenius_center(m, n, draws, odds, lo, hi):
     return lo
 
 
-def r_wallenius(x, m, n, draws, odds, kind):
+def r_wallenius(
+    x: mp.mpf | int,
+    m: SupportsInt,
+    n: SupportsInt,
+    draws: SupportsInt,
+    odds: mp.mpf,
+    kind: str,
+) -> mp.mpf | int:
     """Exact rational draws for small urns and a high-precision clock integral otherwise."""
     if math.isnan(x):
         return mp.nan
@@ -7679,7 +8206,7 @@ def r_wallenius(x, m, n, draws, odds, kind):
             )
             poly = flint.arb_poly(list(coeff))
 
-    def density(u):
+    def density(u: mp.mpf | float) -> mp.mpf:
         t = mp.exp(u)
         p = -mp.expm1(-odds * t)
         white = -mp.expm1(-t)
@@ -7714,7 +8241,7 @@ def r_wallenius(x, m, n, draws, odds, kind):
     return area * wallenius_choose(w, k) * factor
 
 
-def wallenius_choose(n, k):
+def wallenius_choose(n: int, k: int) -> mp.mpf | int:
     """Use exact integers for small coefficients."""
     if n <= 10**5 or min(k, n - k) <= 1024:
         return math.comb(n, k)
@@ -7815,7 +8342,7 @@ def _kendalltau_fraction(n: int, k: int) -> Fraction:
     return Fraction(tail if k <= other else total - tail, total)
 
 
-def _kendalltau_fourier(n: int, k: int):
+def _kendalltau_fourier(n: int, k: int) -> mp.mpf:
     # Invert the centered lattice characteristic function. Scale t by 16 / sigma.
     # Up to 2*pi/n, the sine product is bounded by exp(-sigma**2*t**2 / 2).
     # Farther out, each factor with j >= n/2 has modulus <= 2/(n*sin(pi/n)).
@@ -7853,7 +8380,7 @@ def _kendalltau_fourier(n: int, k: int):
         return mp.mpf(p.str(40, radius=False, more=True))
 
 
-def r_kendalltau(n, d):
+def r_kendalltau(n: SupportsInt, d: mp.mpf | int) -> mp.mpf:
     n, k = int(n), math.floor(d)
     if n >= 1000:
         return _kendalltau_fourier(n, k)
@@ -7861,7 +8388,7 @@ def r_kendalltau(n, d):
     return mp.mpf(p.numerator) / p.denominator
 
 
-def r_kendalltauc(n, d):
+def r_kendalltauc(n: SupportsInt, d: mp.mpf) -> mp.mpf:
     return r_kendalltau(n, int(n) * (int(n) - 1) // 2 - math.ceil(d))
 
 
@@ -8016,7 +8543,9 @@ def rounded_lattice_floor(x: float, lcm: int) -> int:
     return bisect_right(range(lcm + 1), x, key=lambda k: k / lcm) - 1
 
 
-def r_kolmogn2(m, n, x, *, sf=False):
+def r_kolmogn2(
+    m: SupportsInt, n: SupportsInt, x: mp.mpf, *, sf: bool = False
+) -> mp.mpf:
     m, n = sorted((int(m), int(n)), reverse=True)
     g = math.gcd(m, n)
     a, b = m // g, n // g
@@ -8213,7 +8742,7 @@ for f, r in [("inv_boxcox", r_inv_boxcox), ("inv_boxcox1p", r_inv_boxcox1p)]:
 section("Sigmoidal functions", 3)
 # Around the f32 normal/subnormal, overflow, and round-to-zero transitions of exp(x).
 EXP_TAIL_F32 = (87.0, 88.0, as_f32(128 * math.log(2)), 89.0, 103.0, 104.0)
-NEG_EXP_TAIL_F32 = tuple((-x,) for x in EXP_TAIL_F32)
+NEG_EXP_TAIL_F32: Final = tuple((-x,) for x in EXP_TAIL_F32)
 add(
     "logit",
     "p",
@@ -8263,7 +8792,8 @@ add(
 section("Gamma and related functions")
 
 
-gamma_pole_n, gamma_pole_k = Int(1, 170), ILU(1, 52)
+gamma_pole_n: Final = Int(1, 170)
+gamma_pole_k: Final = ILU(1, 52)
 
 
 def gamma_pole_re(rng: Random, *, real: bool = False) -> float:
@@ -8422,12 +8952,13 @@ for f, r in [
         cpp=not f.startswith("log_"),
         timeout=60,
     )
-for f, r, log in [
+betainc_refs: list[tuple[str, Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf], bool]] = [
     ("betainc", r_betainc, False),
     ("betaincc", r_betaincc, False),
     ("log_betainc", lambda a, b, x: _arb("log_betainc", a, b, x), True),
     ("log_betaincc", lambda a, b, x: _arb("log_betaincc", a, b, x), True),
-]:
+]
+for f, r, log in betainc_refs:
     # Bound the log cases to keep Arb's beta_lower tractable near the mean.
     domains = [ab_mu_pm_sigma(5 if log else 8)]
     if log:
@@ -8724,7 +9255,7 @@ def legendre_note(f: str) -> str:
 
 
 ORDER_RANGE = f"{{{MINUS}n, {ELLIPSIS}, n}}"
-ORDER_M = nobreak("m", IN, ORDER_RANGE)
+ORDER_M: Final = nobreak("m", IN, ORDER_RANGE)
 NM = f"{nobreak('n', IN, Int(0, 50).pretty())}, {ORDER_M}"
 SPH_ANGLES = f"{nobreak(GREEK['theta'], IN, U(0, math.pi).pretty())}, " + nobreak(
     GREEK["phi"], IN, "[0, 2\u03c0]"
@@ -8856,7 +9387,7 @@ for i, r in enumerate([r_assoc_legendre_q, r_assoc_legendre_qp]):
 
 # complex z: in the square [-1, 1] + [-1, 1] i, which avoids the branch cuts (-inf, -1] and
 # [1, inf) of the Ferrers functions
-ZC = nobreak("Re\u00a0z,", "Im\u00a0z", IN, U(-1, 1).pretty())
+ZC: Final = nobreak("Re\u00a0z,", "Im\u00a0z", IN, U(-1, 1).pretty())
 for f in ["legendre_p", "legendre_p_all"]:
     add(
         f"{f}#c",
@@ -8974,7 +9505,7 @@ section("Orthogonal polynomials")
 def poly(
     name: str,
     args: str,
-    ref: FunctionType,
+    ref: RefFn,
     dists: list[Dist],
     int_n: int = 50,
     cpp: bool = True,
@@ -9093,7 +9624,7 @@ poly(
 def cpoly(
     name: str,
     args: str,
-    ref: FunctionType,
+    ref: RefFn,
     dists: list[Dist],
     int_n: int = 50,
     cpp: bool = True,
@@ -9203,6 +9734,9 @@ class PointBatchDomain(Domain):
 
     # Around the four-point recurrence block, plus a longer batch.
     lengths: ClassVar[tuple[int, ...]] = (3, 4, 5, 128)
+    params: Domain
+    x: U
+    extra: tuple[float, ...]
 
     def __init__(
         self,
@@ -9257,15 +9791,16 @@ class PointBatchDomain(Domain):
 def batch_poly(
     name: str,
     args: str,
-    ref: FunctionType,
+    ref: RefFn,
     params: tuple[Dist, ...],
     x: U,
     extra: tuple[float, ...],
 ) -> None:
     n_params = len(params)
 
-    def lane(_use_slice, j, *args_x):
-        return ref(*args_x[:n_params], args_x[n_params + int(j)])
+    def lane(_use_slice: mp.mpf, j: mp.mpf, *args_x: mp.mpf) -> Ref:
+        args = (*args_x[:n_params], args_x[n_params + int(j)])
+        return ref(*args)
 
     add(
         f"{name}#batch",
@@ -9338,6 +9873,7 @@ for f, args, dom in [
         add(
             f"roots_{f}.{i}",
             f"n k {args}".strip(),
+            # pyrefly: ignore [bad-argument-type, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
             lambda *a, f=f, i=i: r_gauss(f, i, *a),
             dom,
             cpp=False,
@@ -9863,7 +10399,7 @@ SW_N = 20  # the largest n; must match `SEGV_N` of the dump programs
 # each operation correctly, and is faster
 _SW_PREC: Final = dps_to_prec(30)
 _SW_GMPY: Final = SimpleNamespace(
-    dps=30, mpf=gmpy2.mpfr, sqrt=gmpy2.sqrt, eps=math.ldexp(1.0, 1 - _SW_PREC)
+    dps=30, mpf=gmpy2.mpfr, sqrt=gmpy2.sqrt, fabs=abs, eps=math.ldexp(1.0, 1 - _SW_PREC)
 )
 
 
@@ -9895,7 +10431,12 @@ def sw_domain(kd: int, c: Dist, x: Dist | None = None, cv: bool = False) -> Doma
     )
 
 
-def sw_ref(r: FunctionType, kd: int, i: int, cv: bool) -> FunctionType:
+def sw_ref(
+    r: Callable[[mp.mpf, mp.mpf, mp.mpf, mp.mpf, int], tuple[RealRef, RealRef]],
+    kd: int,
+    i: int,
+    cv: bool,
+) -> RefFn:
     """Output i of `r(m, n, c, x, kd)` as a function of (m, n, c, x), or of (m, n, c, cv, x)."""
     if cv:
         return lambda m, n, c, cv, x: r(m, n, c, x, kd)[i]
@@ -9909,10 +10450,13 @@ for seq in ("", "_seq"):
         add(
             f"{f}_segv{seq}",
             "m n c",
-            lambda m, n, c, kd=kd: _sw_cv(int(m), int(n), kd * c * c)[0],
+            lambda m, n, c, kd=kd: _sw_cv(int(m), int(n), kd * c * c, mp.mp)[0],
             *(sw_domain(kd, c) for c in SW_C),
             note=" ".join(k for k, on in [("sw_seq", seq), ("zeros_c", kd < 0)] if on),
         )
+# the loop variables that only the nested loops below bind
+x: Dist
+cv: bool
 for f, kd in SW_KD:
     x_rad = Offset(1, LU(1e-3, 10)) if kd == 1 else LU(1e-3, 10)
     for g, r, x, note in [
@@ -9981,7 +10525,9 @@ U64_BITS: Final = 64
 U64_END: Final = 2**U64_BITS
 
 
-def fits_u64(inputs: Domain, args: str, f: str, ref: FunctionType) -> Domain:
+def fits_u64(
+    inputs: Domain, args: str, f: str, ref: Callable[[float, float], mp.mpf]
+) -> Domain:
     """`inputs`, resampled until the result of `f` fits in u64."""
 
     def transform(r: Random, *a: float) -> tuple[float, ...]:
@@ -9993,7 +10539,7 @@ def fits_u64(inputs: Domain, args: str, f: str, ref: FunctionType) -> Domain:
     return correlated(inputs, args, transform, relation)
 
 
-def each_u64(ref: FunctionType) -> Domain:
+def each_u64(ref: Callable[[int], mp.mpf]) -> Domain:
     """Each n from 0 for which `ref(n)` fits in u64."""
     return each_k(next(n for n in count() if ref(n + 1) >= U64_END), lo=0)
 
@@ -10016,19 +10562,20 @@ add(
 )
 
 section("Integer sequences")
-for f, r in [
+integer_sequences: list[tuple[str, Callable[[mp.mpf | int], mp.mpf]]] = [
     ("partition", r_partition),
     ("bell", r_bell),
     ("catalan", r_catalan),
     ("fibonacci", lambda n: mp.fib(n)),
     ("lucas", r_lucas),
-]:
+]
+for f, r in integer_sequences:
     add(f, "n", r, each_u64(r), cpp=False, note="u64")
 add("busy_beaver", "n", r_busy_beaver, each_k(5, lo=0), cpp=False, note="u64")
 
 section("Factorials")
-factorial_domain = each_u64(r_factorial)
-multifactorial_domain = fits_u64(
+factorial_domain: Final = each_u64(r_factorial)
+multifactorial_domain: Final = fits_u64(
     D(Int(0, 100), Int(1, 10)), "n k", "multifactorial", r_multifactorial
 )
 for f, args, r, dom in [
@@ -10133,10 +10680,11 @@ add(
 section("Bernoulli and Euler numbers and polynomials")
 for f, r in [("bernoulli", r_bernoulli), ("euler", r_euler)]:
     add(f, "n", r, each_k(ZEROS_N - 1, 0), note="numbers")
-for f, r in [
+bernoulli_euler_polys: list[tuple[str, Callable[[mp.mpf, mp.mpf], mp.mpf]]] = [
     ("eval_bernoulli", lambda n, x: _arb("eval_bernoulli", n, x)),
     ("eval_euler", lambda n, x: _arb("eval_euler", n, x)),
-]:
+]
+for f, r in bernoulli_euler_polys:
     add(
         f,
         "n x",
@@ -10231,10 +10779,11 @@ for name, ref in [
         cpp=False,
         note="arb",
     )
-for modulus, name, reference in [
+dirichlet_l_refs: list[tuple[int, str, Callable[[mp.mpf, mp.mpf], Value]]] = [
     (3, "dirichlet_l", lambda s, k: _arb("dirichlet_l", s, k)),
-    (5, "dirichlet_l#c", lambda s, k: _acb(ARB["dirichlet_l#c"], s, k)),
-]:
+    (5, "dirichlet_l#c", lambda s, k: _acb(_arb_dirichlet_l5, s, k)),
+]
+for modulus, name, reference in dirichlet_l_refs:
     add(
         name,
         "s k",
@@ -10793,7 +11342,7 @@ add(
 )
 
 
-NOTES = {
+NOTES: dict[str, str] = {
     "ks2_int": (
         "The reference uses exact integer path counts. "
         "For unequal samples, exact counting is limited by the work needed for the rank "
@@ -11029,26 +11578,36 @@ NOT_COVERED = """\
 BY_NAME: Final = {s.name: s for s in SPECS}
 
 
-def _arb_eval_euler(n, x):
+def _arb_eval_euler(n: flint.arb, x: flint.arb) -> flint.arb:
     # https://dlmf.nist.gov/24.4.E22
-    m = int(n.unique_fmpz()) + 1
+    m = _arb_int(n) + 1
     return 2 * (x.bernoulli_poly(m) - (1 << m) * (x / 2).bernoulli_poly(m)) / m
 
 
-def _arb_clausen(n, x):
-    order = int(n.unique_fmpz())
+def _arb_clausen(n: flint.arb, x: flint.arb) -> flint.arb:
+    order = _arb_int(n)
     y = flint.acb(0, x).exp().polylog(order)
     return y.real if order % 2 else y.imag
 
 
-def _arb_polylog_complex(s, re, im):
+def _arb_dirichlet_l5(s: flint.arb | flint.acb, k: flint.arb | flint.acb) -> flint.acb:
+    return flint.dirichlet_char(5, 2).l(flint.acb(s))
+
+
+def _arb_polylog_complex(s: flint.acb, re: flint.acb, im: flint.acb) -> flint.acb:
     z = flint.acb(re.real, im.real)
     y = z.polylog(s)
     # Arb takes the lower lip for exactly real inputs on the cut.
     return y.conjugate() if z.imag.is_zero() and z.real > 1 else y
 
 
-def arb_hyp1f1(a, b, z):
+@overload
+def arb_hyp1f1(a: flint.arb, b: flint.arb, z: flint.arb) -> flint.arb: ...
+@overload
+def arb_hyp1f1(a: flint.arb, b: flint.arb, z: flint.acb) -> flint.acb: ...
+def arb_hyp1f1(
+    a: flint.arb, b: flint.arb, z: flint.arb | flint.acb
+) -> flint.arb | flint.acb:
     """Arb's 1F1, but the terminating sum at integers b <= a <= 0, where Arb does not stop at
     the pole of b. Longer sums fall through to Arb."""
     if not (
@@ -11056,14 +11615,14 @@ def arb_hyp1f1(a, b, z):
     ):
         return z.hypgeom_1f1(a, b)
     s = t = z**0
-    for k in range(-int(a.unique_fmpz())):
+    for k in range(-_arb_int(a)):
         t = t * (a + k) * z / ((b + k) * (k + 1))
         s += t
     return s
 
 
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
-ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
+ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "kolmogn1": _arb_kolmogn,
     "kolmogn1c": lambda n, x: _arb_kolmogn(n, x, sf=True),
     "log_betainc": _arb_log_betainc,
@@ -11073,7 +11632,7 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
     "bose_einstein_integral": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,
-    "eval_bernoulli": lambda n, x: x.bernoulli_poly(int(n.unique_fmpz())),
+    "eval_bernoulli": lambda n, x: x.bernoulli_poly(_arb_int(n)),
     "eval_euler": _arb_eval_euler,
     "polylog": lambda s, x: x.polylog(s),
     "binomln": _arb_binomln,
@@ -11109,10 +11668,10 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     "zeta": lambda x, q: x.zeta(q),
     "riemann_zeta": lambda x: x.zeta(),
     "dirichlet_eta": lambda s: flint.acb(s).dirichlet_eta().real,
-    "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(s).real,
+    "dirichlet_beta": lambda s: flint.dirichlet_char(4, 3).l(flint.acb(s)).real,
     "mittag_leffler": _mittag_leffler,
-    "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(s).real,
-    "dirichlet_l#c": lambda s, k: flint.dirichlet_char(5, 2).l(s),
+    "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(flint.acb(s)).real,
+    "dirichlet_l#c": _arb_dirichlet_l5,
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,
@@ -11130,7 +11689,13 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb]]] = {
     # the Borel sum of the divergent series, for z < 0 (DLMF 13.6.21)
     "hyp2f0": lambda a1, a2, z: (-1 / z) ** a1 * (-1 / z).hypgeom_u(a1, a1 - a2 + 1),
     **{
+        # pyrefly: ignore [bad-index, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
         f"hyppfq#{p}f{q}": lambda *v, p=p: v[-1].hypgeom(list(v[:p]), list(v[p:-1]))
         for p, q in [(3, 3), (2, 3), (1, 3), (0, 3)]
     },
 }
+
+# the loop variables of the registrations above
+del i, f, dom, scaled, r, names, v, x_hi, note, domains, kind, family, hi, rp, g, ref
+del b, re, im, d, name, center, sf, log, degree, args, params, p, call, zmax, seq, odd
+del kd, j, modulus, reference, h
