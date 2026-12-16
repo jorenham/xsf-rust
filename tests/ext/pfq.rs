@@ -2636,6 +2636,22 @@ fn test_hyppfq_continuation() {
 }
 
 #[test]
+fn test_hyppfq_fixed_inverse_series() {
+    // Arb references for cancellation within the inverse series of DLMF 16.8.8.
+    let a = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            ((&a[..5], &[-10.5; 4], -2.0), 1_309.302_931_099_139),
+            ((&a, &[-10.5; 7], -2.0), 1.310_453_201_241_394e25),
+            // Cancellation also between the terms of the connection formula.
+            ((&[0.125, 0.25, 0.375, 10.8, 10.4], &[-10.5; 4], -3.0), 30_561_768_949_727.33),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_closed_forms() {
     // The formulas `section/number` of
     // https://functions.wolfram.com/HypergeometricFunctions/HypergeometricPFQ/03/01/, whose

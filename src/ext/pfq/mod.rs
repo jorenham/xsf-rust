@@ -1074,9 +1074,16 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // to preserve accepted results.
         .or_better(|| asymptotic::continuation_classes(&a, &b, z))
         .or_better(|| euler::exact_prefix(&a, &b, z))
-        .or_better(|| asymptotic::continuation_fixed(&a, &b, z))
         .or_better(|| asymptotic::paired_residues(&a, &b, z))
-        .or_better(|| euler::columns(&a, &b, z, prefix?))
+        .or_better(|| {
+            let fixed = || asymptotic::continuation_fixed(&a, &b, z);
+            let columns = || euler::columns(&a, &b, z, prefix?);
+            if a.len() <= 4 {
+                fixed().or_better(columns)
+            } else {
+                columns().or_better(fixed)
+            }
+        })
         .or_better(|| borel::hyp3f0_direct(&a, &b, z))
         .or_better(|| {
             // The series can cancel past double-double before the asymptotic expansion is accurate.

@@ -68,7 +68,9 @@ pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimat
     // `hyp3f2` a quarter slower on log-uniform parameters.
     let limit = match (a.len(), b.len()) {
         (3, 2) => -3.0,
-        (4, 3) => -2.0,
+        // Each nonzero shifted factor is in [2^-64, 2^11) in magnitude. With eight pairs even
+        // 2^-384 * (2^-75)^8 stays normal in the radius update.
+        (p @ 4..=8, q) if p == q + 1 => -2.0,
         _ => return None,
     };
     (-pow2(SERIES_BITS)..=limit).contains(&z).then_some(())?;
@@ -85,14 +87,24 @@ pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimat
 
 /// Sum the inverse series in units of 2^-SERIES_BITS, with one truncation per term.
 fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f64)> {
-    // Fewer than 32 roundings at half an eps each (four per pair, 1/z and radius updates).
+    // Four roundings per pair, plus 1/z and the radius updates, at half an eps each.
     const PAD: f64 = 1.0 + 32.0 * f64::EPSILON;
     // The shifted factors are at most 2 * STEPS + 1 on the 2^-64 grid, hence exact in Dd.
     let [up, low] = residue::series_params(a, b, m);
     let mut bound = BoundScratch::new(up.len(), low.len());
     let (den, num, _) = fixed::pair(z, 1.0);
     let grid = |x: Dd| (x.hi * pow2(GRID)) as i128 + (x.lo * pow2(GRID)) as i128;
-    let factors: Vec<_> = zip(&up, &low).map(|(&u, &v)| (grid(u), grid(v))).collect();
+    // Cancel common powers of two so most shifted factors fit in one limb.
+    let factors: Vec<_> = zip(&up, &low)
+        .map(|(&u, &v)| {
+            let (u, v) = (grid(u), grid(v));
+            let shift = (u | v | (1 << GRID)).trailing_zeros();
+            (u >> shift, v >> shift, GRID.cast_unsigned() - shift)
+        })
+        .collect();
+    // Keep a second word for cancellation between the terms of DLMF 16.8.8 at higher orders.
+    let wide = a.len() > 4;
+    let digits = u64::from(f64::MANTISSA_DIGITS) * if wide { 2 } else { 1 };
     let (mut term, mut sum) = (BigInt::ONE << SERIES_BITS, BigInt::ZERO);
     let (mut p, mut q) = (BigInt::ZERO, BigInt::ZERO);
     let (mut radius, mut error) = (0.0, 0.0);
@@ -102,8 +114,8 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
         p.clone_from(&num);
         q.clone_from(&den);
         let mut ratio = 1.0 / z.abs();
-        let k = i128::from(n - 1) << GRID;
-        for &(u, v) in &factors {
+        for &(u, v, bits) in &factors {
+            let k = i128::from(n - 1) << bits;
             p *= u + k;
             q *= v + k;
             ratio *= ((u + k) as f64 / (v + k) as f64).abs();
@@ -111,15 +123,23 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
         term = term * &p / &q;
         // Division truncates toward zero by less than one grid unit.
         radius = (1.0 + radius * ratio) * PAD;
-        // Check at binary64 precision or at the cap. Once the factors are positive and
-        // every later ratio is below one, the alternating tail is bounded by this term.
-        if (term.bits() + u64::from(f64::MANTISSA_DIGITS) <= sum.bits() || n == STEPS)
+        // Once the factors are positive and every later ratio is below one, the alternating tail is
+        // bounded by this term.
+        if (term.bits() + digits <= sum.bits() || n == STEPS)
             && bound.ratio_bound(&up, &low, recip_up(z), f64::from(n)) < 1.0
         {
-            let y = fixed::to_f64(&sum, SERIES_BITS)?;
+            let hi = fixed::to_f64(&sum, SERIES_BITS)?;
+            hi.is_normal().then_some(())?;
             let tail = fixed::to_f64(&term, SERIES_BITS)?.abs();
-            let err = (error + radius) * pow2(-SERIES_BITS) + tail + y.abs() * f64::EPSILON;
-            return y.is_normal().then(|| (Dd::new(y), err * PAD));
+            let (y, eps) = if wide {
+                let (m, _, shift) = fixed::pair(hi, 1.0);
+                let lo = fixed::to_f64(&(sum - (m << (SERIES_BITS - shift))), SERIES_BITS)?;
+                (Dd::new(hi) + lo, Dd::EPSILON)
+            } else {
+                (Dd::new(hi), f64::EPSILON)
+            };
+            let err = (error + radius) * pow2(-SERIES_BITS) + tail + hi.abs() * eps;
+            return Some((y, err * PAD));
         }
     }
     None
