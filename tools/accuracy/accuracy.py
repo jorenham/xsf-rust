@@ -596,7 +596,7 @@ def stats(
     fin = [e for e in errs if math.isfinite(e)]
     peak = max(fin, default=0.0)
     gmean = (
-        math.exp(math.fsum(math.log(max(e, floor)) for e in fin) / len(fin))
+        min(math.exp(math.fsum(math.log(max(e, floor)) for e in fin) / len(fin)), peak)
         if peak
         else 0.0
     )
@@ -719,7 +719,7 @@ the Rust standard library where it has the function. Where xsf lacks a function,
 or NumPy {numpy} takes its place.
 
 - **peak**: the largest error; **gmean**: the geometric mean of the finite errors, each at least
-  $`2^{{-53}}`$ for f64 or $`2^{{-24}}`$ for f32 (0 if all are 0)
+  $`2^{{-53}}`$ for f64 or $`2^{{-24}}`$ for f32, and at most the largest of them (0 if all are 0)
 - **\u221e (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
 - **↓n**: $`n`$ inputs where a severe subnormal miss occurs (see [Method](#method))
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)
