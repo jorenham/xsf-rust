@@ -413,8 +413,8 @@ fn hahn_q_x_reflected(n: u32, big_n: f64, x: u32, alpha: f64, beta: f64) -> f64 
         return ldexp_i64(seed.hi * hahn_q_one(n, big_n, beta, alpha), exp);
     }
     let (q, scale, cancels) = hahn_q_x::<_, true>(n, b1, a1, big_n, x, seed, f64::EPSILON);
-    // Check zeros exactly. By DLMF 18.22.10, the reflected Q_n / Q_N on the lattice has degree N -
-    // n with shapes -alpha - N - 1 and -beta - N - 1.
+    // Check zeros exactly. By DLMF 18.22.10, the reflected Q_n / Q_N has degree N - n on the
+    // lattice, with shapes -alpha - N - 1 and -beta - N - 1.
     let big_n = big_n as u32;
     let m = big_n - n;
     if cancels && m.min(x) <= MAX_TERMS {
