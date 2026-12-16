@@ -710,8 +710,7 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for about half of $z < -10^{40}$;
-/// - for some large parameters, e.g. in random samples, for about 13% of $-10^5 < z < -10^3$ and
-///   7% of $0 < z < 10^5$ if all $\abs a, \abs{b_j} \le 100$;
+/// - for some large parameters, e.g. `hyp1f2(25.5, -80.25, 80.05, -4000.0)`;
 /// - near a zero, or if the result underflows;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
@@ -766,6 +765,12 @@ fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
                 .or_better(|| {
                     asymptotic::hyp1f2_asymptotic_dd(a, &b, z, &exp)
                         .filter(|estimate| estimate.is_accurate())
+                })
+                .or_better(|| {
+                    // For z > 0, cancellation from (a)_n can exhaust double-double (DLMF 16.2.1).
+                    // The fixed-point series steps past termination, so exclude denominator poles.
+                    (a < 0.0 && z > 0.0 && first_zero(&b).is_infinite()).then_some(())?;
+                    fixed_endpoint::estimate(&[a], &descending(b), z)
                 })
         }
     }
