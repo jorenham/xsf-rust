@@ -5,6 +5,9 @@ import unittest
 from pathlib import Path
 from types import FunctionType
 
+import scipy_funcs
+import specs
+
 import accuracy
 
 
@@ -63,6 +66,19 @@ class TestStats(unittest.TestCase):
                 )
                 # up to the rounding of the logarithms and the exponential
                 self.assertTrue(math.isclose(actual_gmean, gmean, rel_tol=1e-14))
+
+
+class TestNotes(unittest.TestCase):
+    def test_keys(self) -> None:
+        used = {note for spec in specs.SPECS for note in spec.notes}
+        used |= {
+            note
+            for spec in specs.SPECS
+            for d in spec.domains
+            for note in d.note.split()
+        }
+        used |= {note for _, note in scipy_funcs.FUNCS.values()}
+        self.assertEqual(used - specs.NOTES.keys() - scipy_funcs.NOTES.keys(), set())
 
 
 if __name__ == "__main__":

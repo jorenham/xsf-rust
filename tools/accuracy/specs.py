@@ -11481,6 +11481,10 @@ NOTES |= {
         r"Unit diagonal, common correlation $`\rho`$, and equal upper limits $`h`$. "
         "The reference integrates over the common normal factor shifted by a chi variate."
     ),
+    "abs": (
+        r"Absolute error $`\sim 10^{-16}`$ at best, so the relative error is large for tiny "
+        "probabilities."
+    ),
     "sf": (
         "C++ xsf subtracts the CDF from one, so the relative error is large for tiny "
         "probabilities."
