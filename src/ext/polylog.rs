@@ -179,7 +179,7 @@ fn scaled_negative_series(s: f64, x: f64, sign: f64) -> f64 {
     // The peak follows the last magnitude ratio exp(x - s*log1p(1/k)) of at least one.
     let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
     // Near the peak the log ratio falls by about |x|/k per step, so below k = |x| the terms decay
-    // within a step of the peak and an alternating sum cannot cancel.
+    // fast on both sides of the peak.
     if peak > MAX_SERIES_PEAK || f64::from(peak) >= -x {
         let negative = sign < 0.0;
         return pole_sum(s, c64(x, if negative { PI } else { 0.0 }), negative).re;
@@ -278,7 +278,7 @@ fn cpolylog(s: f64, z: C64) -> C64 {
         let mu = z.ln();
         if mu.re > LOG_SERIES_MAX_RE {
             inversion(s, z, mu)
-        } else if s < MIN_DIRECT_ORDER && z.is_real() {
+        } else if s < MIN_DIRECT_ORDER && z.is_real() && r <= POWER_SERIES_RADIUS {
             scaled_negative_series(s, mu.re, z.re.signum()).into()
         } else if s < -1.0 {
             pole_sum(s, mu, z.is_real() && z.re < 0.0)
