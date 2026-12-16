@@ -602,6 +602,16 @@ fn test_mathieu_coef() {
         1e-15,
         "q = 1e-8",
     );
+
+    // small coefficients just above q = 1e-7 (same references)
+    let a = xsf::mathieu_even_coef(0, 1.355e-7).unwrap();
+    let b = xsf::mathieu_odd_coef(16, 1.513e-5).unwrap();
+    xsref::assert_close(
+        [a[2], b[14]],
+        [4.057_080_399_775_081e-16, -1.778_882_184_780_742e-51],
+        1e-15,
+        "q > 1e-7",
+    );
 }
 
 #[test]

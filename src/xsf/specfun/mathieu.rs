@@ -482,16 +482,10 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
         return;
     }
 
-    // Unlike in xsf, at small q, anchor the coefficients at the dominant harmonic m and solve the
-    // Fourier recurrences (DLMF 28.4.5-8) by continued fractions in their stable directions. xsf
-    // takes the first-order expansion (A&S 20.2.27-28) for q <= 1e-7. Above it, for m = 1, 2, its
-    // recurrence divides by a difference that cancels at small q.
-    let small_q = if (1..=2).contains(&m) {
-        LOW_MODE_SMALL_Q
-    } else {
-        1.0e-7
-    };
-    if q <= small_q {
+    // Unlike in xsf, for q <= 1 solve the Fourier recurrences (DLMF 28.4.5-8) by continued
+    // fractions anchored at the dominant harmonic m. xsf uses a first-order expansion (A&S
+    // 20.2.27-28) for q <= 1e-7 and a recurrence above it that can lose small coefficients.
+    if q <= 1.0 {
         let f = &mut fc[..km as usize];
         let p = ((m - kd / 2) / 2) as usize;
         let gap = |j: usize| {
