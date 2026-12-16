@@ -24,7 +24,7 @@ use crate::utils::{
     is_nonpos_int, neg_if_odd, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
+use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
     two_sum,
@@ -3050,8 +3050,19 @@ where
     // Unlike in xsf, keep both shape residuals for the double-double coefficient retry.
     let shapes = [two_sum(p, -q), two_sum(q, -1.0)];
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    let g = z.shifted_jacobi::<false>(n, shapes) / norm;
+    let jacobi = z.shifted_jacobi::<false>(n, shapes);
+    let g = jacobi / norm;
     let n = n.into();
+    // The retry below accepts a replacement of a nonfinite `g` only within this factor of its f64
+    // run. Where the normalization overflows, G rounds to 0 if it stays below half the smallest
+    // subnormal even with a classical `jacobi` off by that factor.
+    let factor = 1.0 + HYP2F1_ETHRESH / f64::EPSILON;
+    if norm.is_infinite()
+        && is_classical(shapes[0].0, shapes[1].0)
+        && (jacobi.norm() * factor).ln() - crate::binomln(2.0 * n + p - 1.0, n) < MINLOG - LN_2
+    {
+        return g;
+    }
     let settled = g.is_finite() && norm.is_finite();
     let t = if settled { z.as_f64() } else { Some(z.re()) };
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
@@ -3087,6 +3098,14 @@ where
         }
     }
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
+    // Skip the double-double run where every value it can be accepted as rounds to 0.
+    if y == 0.0 && norm.is_infinite() && u != 0.0 && ldexp_f64(u * factor, eu) == 0.0 {
+        return if g.is_nan() {
+            Z::from_parts(ldexp_f64(u, eu), 0.0)
+        } else {
+            g
+        };
+    }
     let (v, vi, ev) = gengegenbauer_monic::<Dd>(n, p, q, t, y);
     if y != 0.0 {
         // For equal shapes one component vanishes by parity at Re z = 1/2 (DLMF Table 18.6.1).
