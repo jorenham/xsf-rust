@@ -1116,6 +1116,12 @@ fn test_gengegenbauer() {
             ((1100, -2199.5, 1.0, 0.0), [58.792_324_382_879_02; 2]),
             // where the recurrence of the integer degrees underflows
             ((1500, -1500.25, 1.5, 0.005), [-3_272_515.457_421_011; 2]),
+            // where the binomial overflows and G underflows (Arb: 1.9e-362, 7.7e-1659, 2.4e-1295)
+            ((600, 3.0, 1.0, 0.3), [0.0; 2]),
+            ((5000, 3.0, 1.0, 1.1), [0.0; 2]),
+            ((2541, 3.0, 50.0, 1.016), [0.0; 2]),
+            // the same for non-classical shapes (Arb: 3.1e-584)
+            ((1000, -80.25, 1.0, 0.3), [0.0; 2]),
         ],
     );
     xsref::assert_cases(
