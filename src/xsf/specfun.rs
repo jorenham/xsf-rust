@@ -76,8 +76,11 @@ pub(crate) fn try_zeroed(n: usize) -> Option<Vec<f64>> {
     Some(v)
 }
 
+use core::f64::consts::TAU;
+
 use num_complex::Complex;
 
+use crate::gammaln;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -530,6 +533,74 @@ fn hypu_rec_b(a: f64, b: f64, x: f64) -> (f64, f64) {
         let (u, id, _) = hypu_rec(a, 0.0, c, x);
         (u, id)
     })
+}
+
+/// Miller's algorithm for the recurrence in `a` from DLMF 13.3.7. Returns `U` and its estimated
+/// digits on convergence to a normal value.
+fn hypu_miller(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
+    // Up to 300 terms, observed roundoff stays comparable to rounding the arguments.
+    const MILLER_MAX_TERMS: u16 = 300;
+    // Keep the estimated tail below half a unit roundoff.
+    const TOL: f64 = 0.25 * f64::EPSILON;
+
+    let s = a - b + 1.0;
+    if !(a > 0.0 && s > -1.0) {
+        return None;
+    }
+    // The binomial series for (1 + t)^s in the integral of DLMF 13.4.4 gives the normalization
+    // sum_n (a)_n (s)_n U(a + n, b, x) / n! = x^-a.
+    //
+    // Skip the sum if DLMF 13.8.8 predicts a relative term above TOL at the limit.
+    let n = f64::from(MILLER_MAX_TERMS);
+    let z = 2.0 * ((a + n) * x).sqrt();
+    let ln_term = gammaln(s + n) - gammaln(s) - gammaln(n + 1.0) - gammaln(a)
+        + 0.5 * ((TAU / z).ln() + x + (1.0 - b) * (x / (a + n)).ln())
+        - z
+        + a * x.ln();
+    if ln_term > TOL.ln() {
+        return None;
+    }
+
+    let p = |n: f64| 2.0 * (a + n) - b + x;
+    let q = |n: f64| (a + n) * (s + n);
+    // Steed's algorithm for the convergents h_k of U(a + 1, b, x) / U(a, b, x).
+    let mut d = 1.0 / p(1.0); // successive denominator ratio B_(k-1) / B_k
+    let mut dh = d; // h_k - h_(k-1)
+    // Weight the solution y of the same recurrence with y_0 = 0 and y_1 = 1.
+    let mut u_prev = 0.0; // u_(k-1)
+    let mut u = a * s; // u_k = (a)_k (s)_k y_k / k!
+    let mut g = u; // partial sum of u_k
+    let mut prev_abs = 0.0; // |t_(k-1)|
+    let mut sum = 1.0; // S = x^-a / U(a, b, x)
+    let mut correction = 0.0;
+    let mut err_bound = 1.0;
+    for k in 1..MILLER_MAX_TERMS {
+        let k = f64::from(k);
+        let n = k + 1.0;
+        let t = dh * g;
+        let (rounded, error) = two_sum(sum, t);
+        sum = rounded;
+        correction += error;
+        // The relative error of t_k grows roughly linearly with k.
+        err_bound += k * t.abs();
+        // Estimate the tail by a geometric series once n x >= 1.
+        if n * x >= 1.0 && t.abs() * prev_abs <= (prev_abs - t.abs()) * TOL * sum.abs() {
+            let sum = sum + correction;
+            let value = x.powf(-a) / sum;
+            // Double the estimate since Arb comparisons reached 1.25 times the model error.
+            let err = 2.0 * f64::EPSILON * err_bound / sum;
+            return value.is_normal().then(|| (value, -err.log10()));
+        }
+        prev_abs = t.abs();
+        let qd = q(k) * d;
+        d = 1.0 / (p(n) - qd);
+        dh *= qd * d;
+        let u_next = (p(k) * u - q(k - 1.0) / k * u_prev) / n;
+        u_prev = u;
+        u = u_next;
+        g += u;
+    }
+    None
 }
 
 /// `U(a, b, x)` by the forward recurrence in `b` (DLMF 13.3.8) from `U(a, c, x)` and its
