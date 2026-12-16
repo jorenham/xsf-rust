@@ -1388,20 +1388,18 @@ trait Jacobi: sealed::OrthoPolyArg {
             } else {
                 hyp2f1_left_pfaff_scaled(-n, -beta - n, c, (Dd::ONE - w).hi)
             };
-            if let Some((v, err)) = f.map(Scaled::to_f64)
-                && err <= SQRT_EPSILON
-                && v.is_normal()
-                && d.is_normal()
-            {
-                return Self::from(v * d);
-            }
-            if let Some(p) = mul_gamma_ratio([c + n], [Dd::ONE + n, c], || f)
-                && p.m.is_normal()
-                && p.err <= SQRT_EPSILON
-            {
-                return Self::from(p.to_f64().0);
-            }
-            return g * jacobi_binom(n, a);
+            let direct = f
+                .map(Scaled::to_f64)
+                .filter(|&(v, err)| err <= SQRT_EPSILON && v.is_normal() && d.is_normal())
+                .map(|(v, _)| v * d);
+            let combined = || {
+                mul_gamma_ratio([c + n], [Dd::ONE + n, c], || f)
+                    .filter(|p| p.m.is_normal() && p.err <= SQRT_EPSILON)
+                    .map(|p| p.to_f64().0)
+            };
+            return direct
+                .or_else(combined)
+                .map_or_else(|| g * jacobi_binom(n, a), Self::from);
         }
         // Unlike in xsf, retry with combined scales if either factor is nonfinite or the 2F1
         // loses precision to underflow.
