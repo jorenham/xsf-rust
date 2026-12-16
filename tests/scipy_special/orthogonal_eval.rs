@@ -501,6 +501,8 @@ fn test_large_fractional_degree_near_minus_one() {
     // Arb at the exact binary64 inputs, including the logarithmic limits at integer beta.
     let actual = [
         eval_jacobi(290.5, 10.0, 10.0, -0.999),
+        eval_jacobi(90.000_000_000_000_01, 1.0, 5.0, -0.979_461_676_613_506),
+        eval_jacobi(120.25, 1.0, 3.000_000_000_058_207_7, -0.981_922_535_643_885_5),
         eval_gegenbauer(289.7, 0.5, -0.9964),
         eval_gegenbauer(199.8, -0.0715, -0.9872),
         eval_sh_jacobi(121.6, 8.56, 9.03, 0.0098),
@@ -508,6 +510,8 @@ fn test_large_fractional_degree_near_minus_one() {
     ];
     let expected = [
         5_390_308_657_445_935.0,
+        1.533_185_266_930_527_4e-6,
+        0.024_692_348_466_460_845,
         0.151_146_820_650_557_12,
         -0.000_108_529_180_807_575_96,
         47_767_502.441_720_44,

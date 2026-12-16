@@ -1618,8 +1618,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
-        let left = |t| jacobi_large_left(n, a.into(), b.into(), t);
-        if let Some(y) = self.as_f64().and_then(left) {
+        // Unlike in xsf, use the unrounded shifted argument in the left connection.
+        if let Some(t) = self.as_f64()
+            && let Some(y) = jacobi_large_left(n, a.into(), b.into(), t)
+        {
             return Self::from(y.hi);
         }
         self.shifted_jacobi::<true>(n, [(a, 0.0), (b, 0.0)])
@@ -1897,33 +1899,45 @@ fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f6
 // Unlike in xsf, lower c in both terms of the left connection (DLMF 15.8.4). The seeds decay like
 // t^k even when the direct t series cancel. At t <= 2^-6 this takes about 106/6 terms.
 fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
-    // At coalescing exponents balance O(step^2) interpolation against O(eps^2 / step) roundoff.
+    // Balance O(step^2) interpolation against O(eps^2 / step) roundoff at integer beta.
     const STEP: f64 = pow2(-34); // 2^-floor(104/3)
     let degrees = f64::from(f64::MANTISSA_DIGITS) / 3.0..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
     // Keep both shapes below the degree and avoid the pole of Gamma(b) near -1.
     let shapes = a > -1.0 && b > -1.0 + SQRT_EPSILON && a < n && b < n;
+    // The smallest positive midpoint of 1 and a binary64 x > -1 is 2^-54.
     let near = (0.5 * MACHEP..=pow2(-6)).contains(&t);
     if !(near && shapes && degrees.contains(&n) && n.fract() != 0.0) {
         return None;
     }
+    // Allow 32 eps^2 per lowering step in each term (jacobi_pfaff_dd), relative to an eps target.
+    let round = 2.0 * 32.0 * f64::EPSILON * n;
     let n = Dd::new(n);
     let v = n + a + 1.0;
+    let log_t = ln_dd(t);
     let (_, sin_n) = reflection_cos_sin(n * 2.0);
+    let pfaff = |n, p, c| {
+        let (y, err) = jacobi_pfaff_dd(n, p, c, a, t.into())?;
+        (err <= f64::EPSILON).then_some(y)
+    };
     let connection = |b: Dd| {
         let s = n + b;
         let h = v + b;
-        let (f, e) = jacobi_pfaff_dd(n, h, Dd::ONE + b, a, t.into())?;
-        let (g, d) = jacobi_pfaff_dd(s, v, Dd::ONE - b, a, t.into())?;
+        let f = pfaff(n, h, Dd::ONE + b)?;
+        let g = pfaff(s, v, Dd::ONE - b)?;
         let u = ln_abs_gamma_ratio_dd([s + 1.0], [Dd::ONE + n, Dd::ONE + b])?.exp() * f;
-        let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - ln_dd(t) * b).exp() * g;
+        let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - log_t * b).exp() * g;
         let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
         let y = u - w * sin_n * b.hi.signum() / (FRAC_PI_2_DD * 2.0);
-        let resolved = f64::EPSILON * n.hi * u.hi.abs() < y.hi.abs();
-        (resolved && e <= f64::EPSILON && d <= f64::EPSILON && w.hi.is_normal() && y.hi.is_normal())
-            .then_some(y)
+        let resolved = round * u.hi.abs() < y.hi.abs();
+        (resolved && w.hi.is_normal() && y.hi.is_normal()).then_some(y)
     };
     if integer_distance(b.hi) < 0.5 * STEP {
-        Some(connection(b - STEP)? * 0.5 + connection(b + STEP)? * 0.5)
+        // Near a zero the interpolation error can dominate even if both terms are resolved. Require
+        // the relative half-spread to be small enough that its square is below eps.
+        let left = connection(b - STEP)?.mul_pwr2(0.5);
+        let right = connection(b + STEP)?.mul_pwr2(0.5);
+        let y = left + right;
+        ((right.hi - left.hi).abs() <= SQRT_EPSILON * y.hi.abs()).then_some(y)
     } else {
         connection(b)
     }
@@ -3311,8 +3325,10 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, scale the Jacobi connection by (2α)_n / (α + 1/2)_n (DLMF 18.7.1).
     if let Some(x) = z.as_f64()
         && let a = Dd::new(alpha)
-        && let Some(y) = jacobi_large_left(n, a - 0.5, a - 0.5, x.midpoint(1.0))
-        && let Some(l) = ln_abs_gamma_ratio_dd([a * 2.0 + n, a + 0.5], [a * 2.0, a + 0.5 + n])
+        && let shape = a - 0.5
+        && let Some(y) = jacobi_large_left(n, shape, shape, x.midpoint(1.0))
+        && let (two_a, c) = (a * 2.0, a + 0.5)
+        && let Some(l) = ln_abs_gamma_ratio_dd([two_a + n, c], [two_a, c + n])
     {
         return Z::from(exp_rounded_times(l, y * alpha.signum()));
     }
