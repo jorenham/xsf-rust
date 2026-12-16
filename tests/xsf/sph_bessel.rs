@@ -562,6 +562,18 @@ fn test_sph_bessel_i_exact() {
         xsref::assert_close(xsf::sph_bessel_i(2, x), expected, 1e-7, x);
     }
 
+    // Arb, small x (#4248)
+    xsref::assert_cases(
+        |(n, x)| xsf::sph_bessel_i(n, x),
+        1e-15,
+        &[
+            ((1, 9.32e-8), 3.106_666_666_666_669_3e-8),
+            ((2, 3.13e-8), 6.531_266_666_666_667e-17),
+            ((10, 5.99e-8), 4.325_011_850_818_703_4e-83),
+            ((40, 6.76e-7), 2.440_619_017_477_384e-308),
+        ],
+    );
+
     // Arb, near x = n
     let i = xsf::sph_bessel_i(1273, 1300.0);
     xsref::assert_close(i, 2.538_725_097_693_781_4e307, 1e-13, 1300.0);
