@@ -3734,6 +3734,17 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     if x <= 1.0 && (gegenbauer_rounds_to_pole(n as f64, alpha) || (-0.75 < alpha && alpha < -0.5)) {
         return sign * gegenbauer_near_minus_half(n, alpha, x);
     }
+    // Unlike in xsf, for -1 < α <= -3/4 take the step k = 2, which cancels its division by 2 + 2α,
+    // in closed form, from p_2 = (2(α + 1)x^2 - 1) / δ to d_3 = (x - 1)(2(α + 2)x^2 + 2x - 1) / δ
+    // with δ = 1 + 2α. Odd degrees near the origin, where p_n cancels, keep the 2F1.
+    if x <= 1.0 && n > 2 && -1.0 < alpha && alpha <= -0.75 && !near_origin(n, x) {
+        let delta = 2.0 * alpha + 1.0;
+        let xm1 = x - 1.0;
+        let p = (2.0 * (alpha + 1.0) * x * x - 1.0) / delta;
+        let d = xm1 * ((2.0 * (alpha + 2.0) * x + 2.0) * x - 1.0) / delta;
+        let p = gegenbauer_difference(3..n, alpha, &xm1, d, p + d);
+        return sign * gegenbauer_binom(n as f64, 2.0 * alpha) * p;
+    }
     // Unlike in xsf, use the 2F1 for α < -1/2 unless it is NaN, as the recurrence denominators
     // k + 2α start negative there and can amplify rounding errors, and for α = -1/2, where the
     // first is zero.
