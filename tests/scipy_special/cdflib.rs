@@ -343,9 +343,18 @@ fn test_chndtr() {
             ((9e4, 1e5, 1e3), 1.689_553_370_421_756_6e-141),
         ],
     );
-    // The central term of the series underflows, where SciPy returns 0, and its exponent
-    // `~-1150` limits the accuracy to `~1150 eps`. From Wolfram.
-    xsref::assert_cases(chndtr, 5e-13, &[((20.0, 63.5, 774.0), 1.858_113_891_312_916e-147)]);
+    // The central term of the series underflows, where SciPy returns 0; from Arb
+    xsref::assert_cases(
+        chndtr,
+        2e-14,
+        &[
+            ((20.0, 63.5, 774.0), 1.858_113_891_312_929e-147),
+            ((1e-10, 1.0, 1200.0), 2.114_710_531_906_237_5e-266),
+            ((2.411e-10, 6.86, 732.3), 8.665_449_332_009_982e-195),
+            ((1e-18, 1e-18, 40.0), 2.061_153_622_438_558e-9),
+            ((1e-10, 5e-324, 1200.0), 2.650_396_632_516_208e-261),
+        ],
+    );
     // `test_chndtr_with_nc_zero_equals_chdtr` and `test_chndtr_edge_cases`
     assert_eq!(xsf::chndtr(1.0, 3.0, 0.0), xsf::chdtr(3.0, 1.0));
     xsref::assert_close(xsf::chndtr(1.0, 0.0, 0.0), 1.0, 0.0, (1.0, 0.0, 0.0));
@@ -455,9 +464,9 @@ fn test_chndtri_chndtridf_chndtrinc() {
     xsref::assert_cases(chndtri, 1e-9, &[((0.193, 0.004, 0.5), 1.307_756_387_649_324e-303)]);
     // a subnormal root, with `d ln(x) / d ln(p) ~ 1000`; from mpmath
     xsref::assert_cases(chndtri, 1e-12, &[((0.3, 0.001_98, 1.0), 1.702_160_569_678_88e-309)]);
-    // The seed hits a rounded CDF tie at 8^-340. The search from 1 returns 8^-339.
+    // The round trip of 8^-340 returns it exactly, although d ln(x) / d ln(p) ~ 2e12.
     let p = xsf::chndtr(0.125_f64.powi(340), 1e-12, 12.0);
-    xsref::assert_close(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(339), 0.0, (p, 1e-12, 12.0));
+    xsref::assert_close(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(340), 0.0, (p, 1e-12, 12.0));
     // The upper-tail quantile is about 1.6e-9643.
     assert_eq!(xsf::chndtri(1.0_f64.next_down(), 1e-20, 1e-20), 0.0);
     // The search starts at the largest grid point below the mean.
@@ -531,6 +540,15 @@ fn test_ncfdtr_ncfdtri() {
     // the term j = 1 of the series, where it starts, underflows, while the term j = 0, i.e.
     // `(2 / pi) atan(sqrt(f))`, does not; SciPy returns NaN
     xsref::assert_cases(ncfdtr, 1e-13, &[((1.0, 1.0, 1e-200, 1e-100), 6.366_197_723_675_814e-51)]);
+    // the central term underflows, while the first terms dominate; from Arb
+    xsref::assert_cases(
+        ncfdtr,
+        2e-14,
+        &[
+            ((5.0, 100.0, 1200.0, 1e-12), 8.178_196_700_000_085e-291),
+            ((7.133, 61.59, 663.9, 7.148e-11), 3.775_501_926_897_926e-180),
+        ],
+    );
     // e^(-nc / 2) (2 / pi) atan(sqrt(f)) + O(f^(3 / 2)), from Wolfram
     xsref::assert_cases(ncfdtr, 2e-12, &[((1.0, 1.0, 1.0, 1e-310), 3.861_294_105_202_156e-156)]);
     // `dfn f` and `x` underflow, where the series is its first term; from mpmath
