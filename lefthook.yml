@@ -37,6 +37,7 @@ pre-push:
     - name: pyrefly
       root: tools/
       run: uv run --locked pyrefly check && uv run --locked pyrefly coverage check --extend-project-excludes accuracy/specs.py --extend-project-excludes stubs
+    # The stubs cover only the mpmath and gmpy2 API the tools use; pyrefly rejects other names.
     - name: stubtest
       root: tools/
       glob: ["*.pyi", "*uv.lock"]
