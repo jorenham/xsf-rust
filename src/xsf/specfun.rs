@@ -550,7 +550,8 @@ fn hypu_miller(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     // The binomial series for (1 + t)^s in the integral of DLMF 13.4.4 gives the normalization
     // sum_n (a)_n (s)_n U(a + n, b, x) / n! = x^-a.
     //
-    // Skip the sum if DLMF 13.8.8 predicts a relative term above TOL at the limit.
+    // Skip the sum if DLMF 13.8.8, with K from DLMF 10.40.2, predicts a relative term above TOL at
+    // the limit.
     let n = f64::from(MILLER_MAX_TERMS);
     let z = 2.0 * ((a + n) * x).sqrt();
     let ln_term = gammaln(s + n) - gammaln(s) - gammaln(n + 1.0) - gammaln(a)
@@ -587,7 +588,7 @@ fn hypu_miller(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
         if n * x >= 1.0 && t.abs() * prev_abs <= (prev_abs - t.abs()) * TOL * sum.abs() {
             let sum = sum + correction;
             let value = x.powf(-a) / sum;
-            // Double the estimate since Arb comparisons reached 1.25 times the model error.
+            // Double the estimate, which errors in Arb comparisons exceeded by up to about 1.25x.
             let err = 2.0 * f64::EPSILON * err_bound / sum;
             return value.is_normal().then(|| (value, -err.log10()));
         }
