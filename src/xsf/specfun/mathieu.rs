@@ -44,6 +44,9 @@ const CV0_POLY: [(f64, f64, f64, &[f64]); 25] = [
 
 const LOW_MODE_SMALL_Q: f64 = 2.0e-3;
 
+/// The largest q for which `fcoef` anchors the coefficients at the dominant harmonic
+const ANCHORED_Q: f64 = 1.0;
+
 fn cv0(kd: f64, m: f64, q: f64) -> f64 {
     // =====================================================
     // Purpose: Compute the initial characteristic value of
@@ -485,7 +488,7 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
     // Unlike in xsf, for q <= 1 solve the Fourier recurrences (DLMF 28.4.5-8) by continued
     // fractions anchored at the dominant harmonic m. xsf uses a first-order expansion (A&S
     // 20.2.27-28) for q <= 1e-7 and a recurrence above it that can lose small coefficients.
-    if q <= 1.0 {
+    if q <= ANCHORED_Q {
         let f = &mut fc[..km as usize];
         let p = ((m - kd / 2) / 2) as usize;
         let gap = |j: usize| {
@@ -866,7 +869,7 @@ fn first_kind_near_origin(
         (4, 2) => a - 4.0,
         _ => a,
     };
-    if q > LOW_MODE_SMALL_Q && pivot.abs() < a / 64.0 {
+    if q > ANCHORED_Q && pivot.abs() < a / 64.0 {
         return None;
     }
 
@@ -1394,7 +1397,7 @@ pub(crate) fn mtu12(
     // Unlike in xsf, correct the higher harmonics if the small pivot in fcoef costs more than the
     // stopping tolerance. The row at m + 2 gives the dominant coefficient without subtracting
     // nearly equal terms (DLMF 28.4.5-8). The lower harmonics scale with it, as does fg[0].
-    if x < -1.0 && (1..=2).contains(&m) && q > LOW_MODE_SMALL_Q && gap >= 0.0 {
+    if x < -1.0 && (1..=2).contains(&m) && q > ANCHORED_Q && gap >= 0.0 {
         let c = (a - f64::from(m + 2).powi(2)) * fg[p + 1] / q - fg[p + 2];
         let change = (fg[p] - c) / c;
         for (i, out) in [&mut value, &mut deriv].into_iter().enumerate() {
