@@ -27,6 +27,7 @@ SIGNALS = signal.SIGTERM, signal.SIGINT
 def test_tuple_timings(monkeypatch: pytest.MonkeyPatch) -> None:
     # Kelvin's even and odd outputs cover different domains.
     chosen = [s for s in specs.SPECS if s.func.startswith("kelvin.")]
+    monkeypatch.setattr(bench, "sample", Mock(return_value=[(1.0,)]))
     monkeypatch.setattr(bench, "repetitions", Mock(return_value=1))
     rounds = Mock(return_value=[[1.0], [1.0]])
     monkeypatch.setattr(bench, "round_seconds", rounds)
