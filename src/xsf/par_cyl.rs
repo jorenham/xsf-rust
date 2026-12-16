@@ -17,8 +17,8 @@ use num_traits::ToPrimitive;
 
 use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, mul_exp, neg_one_pow,
-    pow2,
+    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, integer_distance,
+    mul_exp, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -1379,7 +1379,7 @@ fn pb_maclaurin(a: f64, x: f64, c0: f64, c1: f64, e: f64) -> (f64, f64) {
 /// Whether `v` is within `1e-3` of an integer `n >= 0`, where `dvsa` and `dvla` lose more than
 /// 1e-13 (empirically `1e-16 / |v - n|`) to the poles of `gamma2`, and `v + 1` rounds off `v - n`
 fn near_int(v: f64) -> bool {
-    v.round() >= 0.0 && (v - v.round()).abs() <= 1e-3
+    v.round() >= 0.0 && integer_distance(v) <= 1e-3
 }
 
 /// `D_v(x)`, `D_v'(x)` by the methods for large `|v|` or by reflection (see the map in `pbdv`), or

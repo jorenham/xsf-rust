@@ -16,8 +16,8 @@ use crate::ext::{
     ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow,
-    pow2,
+    DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
+    is_nonpos_int, neg_one_pow, pow2,
 };
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
@@ -718,7 +718,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         limit = limit.min(jacobi_series_error(w.into().norm(), n, lam, c));
     }
     let estimate = if trusted && !segment {
-        let near_int = (n - n.round()).abs() < HYP2F1_EPS;
+        let near_int = integer_distance(n) < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
         let start_error = (0.5 * seed_error) * growth + HIDDEN_START_ERROR * (growth - rec_norm);
         let roundoff =
@@ -849,7 +849,7 @@ fn jacobi_reduced(z: C64, n: f64, mut count: u32, lam: f64, c: f64) -> Option<C6
         && count <= MAX_STEPS
         && z.linf_norm() <= 1.0
         && 2.0 * n * z.im.abs() >= 1.0
-        && (n - n.round()).abs() >= HYP2F1_EPS)
+        && integer_distance(n) >= HYP2F1_EPS)
     {
         return None;
     }
@@ -1146,7 +1146,7 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     // The upper parameter sum + 1 must also resolve its distance to termination.
     // The first upper -n is exact and c + n is covered by the top check.
     // Pfaff can retain the low word of c - upper, while Euler and connection formulas can drop it.
-    let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * (x - x.round()).abs();
+    let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * integer_distance(x);
     loses(c, err)
         && !loses(top + 1.0, err)
         && !loses(upper, upper_err)
@@ -1303,7 +1303,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
             // Near a pole, error / distance > √ε loses half the precision.
             let loses_digits =
-                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * (x - x.round()).abs() < err.abs();
+                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * integer_distance(x) < err.abs();
             let retry = !d.is_finite()
                 || d == 0.0
                 || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
@@ -1815,7 +1815,7 @@ fn jacobi_left_connection<const EXTEND: bool>(
     if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
         && (EXTEND || 0.0 < t && n.fract() != 0.0 && a > -1.0 && b > 0.0)
-        && (b - b.round()).abs() > MIN_BETA_INTEGER_DISTANCE)
+        && integer_distance(b) > MIN_BETA_INTEGER_DISTANCE)
     {
         return None;
     }
@@ -1882,7 +1882,7 @@ fn is_int_alpha_below_n(n: f64, a: f64) -> bool {
 fn is_near_int_alpha(n: f64, a: f64) -> bool {
     // (where a pole of c = α + 1 can amplify the rounding in the 2F1 by 1 / distance beyond
     // `HYP2F1_ETHRESH`)
-    let near = (a - a.round()).abs() < f64::EPSILON / HYP2F1_ETHRESH;
+    let near = integer_distance(a) < f64::EPSILON / HYP2F1_ETHRESH;
     is_int_alpha_below_n(n, a)
         || n >= 1.0 && n.fract() == 0.0 && a < -1.0 && a.fract() != 0.0 && near
 }
@@ -3304,7 +3304,7 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     let c = alpha + 0.5;
     // relative seed error (residual plus 2F1 pole cancellation near integer c = alpha + 1/2) and
     // ~8 roundings per step, amplified as the seeds
-    let pole_error = f64::EPSILON / (c - c.round()).abs();
+    let pole_error = f64::EPSILON / integer_distance(c);
     let error = (seed_error + pole_error + 8.0 * steps * f64::EPSILON) * growth + g1_error;
     (y.is_finite() && error < 0.5 * y.norm() && !((y - *series).norm() <= 2.0 * error)).then_some(y)
 }
