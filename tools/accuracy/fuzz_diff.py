@@ -673,13 +673,14 @@ def fuzz(
 
 def report(regressions: list[str]) -> Path | None:
     """Print the regressions, and write them to a new TSV file (for concurrent runs) in
-    `accuracy.CACHE`, if there are any; returns its path."""
+    `accuracy.OUT`, if there are any; returns its path."""
     if not regressions:
         print("\nno regressions")
         return None
     head = "function\tinput\tbase\thead\treference\tbase error\thead error"
+    accuracy.OUT.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(
-        "w", prefix="fuzz-diff-", suffix=".tsv", dir=accuracy.CACHE, delete=False
+        "w", prefix="fuzz-diff-", suffix=".tsv", dir=accuracy.OUT, delete=False
     ) as f:
         f.writelines(f"{line}\n" for line in [head, *regressions])
     print(f"\n{len(regressions)} regressions, in {f.name}")

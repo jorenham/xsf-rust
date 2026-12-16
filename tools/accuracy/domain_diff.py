@@ -137,7 +137,7 @@ SLOWDOWN: Final = 1.25
 # seconds between the logged running totals, so that a cancelled run keeps them
 PROGRESS_SECONDS: Final = 60.0
 CACHE: Final = accuracy.CACHE / "domain-diff"
-TSV: Final = accuracy.CACHE / "domain-diff.tsv"
+TSV: Final = accuracy.OUT / "domain-diff.tsv"
 # the times per call that weigh the shards
 PERFORMANCE: Final = accuracy.ROOT / "docs" / "performance.md"
 COLUMNS: Final = (
@@ -987,6 +987,7 @@ def main() -> None:
             "\tnote"
         )
         lines = [line for _, line in sorted(flagged, reverse=True)]
+        TSV.parent.mkdir(exist_ok=True)
         TSV.write_text("".join(f"{line}\n" for line in [head, *lines]))
         flagged_line = f"{len(lines)} inputs flagged, in {TSV}; "
         accuracy.log(
