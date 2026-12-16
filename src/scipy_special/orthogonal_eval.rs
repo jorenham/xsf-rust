@@ -17,6 +17,7 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, exp_rounded_times,
     hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd, jacobi_seed, jacobi_tail_ratio,
     legendre_pair_dd, legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
+    mul_gamma_ratio,
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
@@ -526,12 +527,17 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -
 
 /// `2F1(a, b; c; 1 - t)` by Pfaff's transformation (DLMF 15.8.1) in `t`, given `c - b`
 fn hyp2f1_left_pfaff_real(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<f64> {
+    let (y, err) = hyp2f1_left_pfaff_scaled(a, c_minus_b, c, t)?.to_f64();
+    // the 2F1 can overflow where the Jacobi function doesn't
+    (y.is_finite() && err <= HYP2F1_RECUR_TOL).then_some(y)
+}
+
+/// Keep the scale of the Pfaff result for multiplication by the Jacobi binomial.
+fn hyp2f1_left_pfaff_scaled(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<Scaled> {
     let z = 1.0 - 1.0 / t;
     let y = hyp2f1_recur(a, c_minus_b, c, z)?;
     // Use the same rounded Pfaff argument for the recurrence and its scale.
-    let (y, err) = y.mul_exp(ln_dd(Dd::ONE - z) * a).to_f64();
-    // the 2F1 can overflow where the Jacobi function doesn't
-    (y.is_finite() && err <= HYP2F1_RECUR_TOL).then_some(y)
+    Some(y.mul_exp(ln_dd(Dd::ONE - z) * a))
 }
 
 /// A large-degree estimate of the cancellation `ln(sum |terms| / |G_n|)` in the series of
@@ -1159,8 +1165,8 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     if !(a.hi < -2.0 && a.lo == 0.0 && x.is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))) {
         return false;
     }
-    // Keep B(a + 1, n) in the direct Gamma range.
-    if !((1.0..MAXGAM).contains(&n) && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
+    // Unlike in xsf, use B(a + 1, n) even when Gamma(n) overflows. Beta can use log Gamma.
+    if !(n >= 1.0 && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
         return false;
     }
     let (top, err) = two_sum(n, a.hi);
@@ -1177,7 +1183,10 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     loses(c, err)
         && !loses(top + 1.0, err)
         && !loses(upper, upper_err)
-        && !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs()))
+        // For beta >= 0 and top > 0 the leading power (log for beta = 0) as x -> -1 has no
+        // 1/Gamma(c - upper) factor (DLMF 15.8.4, 15.8.10 after Euler's transformation).
+        && (b.hi >= 0.0 && top > 0.0
+            || !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs())))
         && (!monic || {
             let p = (a + b + 1.0).hi;
             let u = 2.0 * n + p - 1.0;
@@ -1308,10 +1317,11 @@ trait Jacobi: sealed::OrthoPolyArg {
         ) {
             return p;
         }
+        let lost_offset = loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic);
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c || loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic) {
+        } else if negative_c || lost_offset {
             // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
             // Also do so below the real Pfaff region when rounding n + alpha loses it.
             binom_alpha(n, a)
@@ -1366,9 +1376,33 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
         let g = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym);
+        let nonfinite = !d.is_finite() || !g.is_finite();
+        // Unlike in xsf, retry near a pole with the unrounded upper parameter and combined scales.
+        // B(alpha + 1, n) can overflow even when the binomial is representable.
+        if lost_offset && (nonfinite || d == 0.0) {
+            let w = (Dd::ONE - z.re - lo) * 0.5;
+            let c = alpha + 1.0;
+            // Use Pfaff if rounding w perturbs (1 - w)^(-beta).
+            let f = if (b * w.lo).abs() <= HYP2F1_RECUR_TOL * (1.0 - w.hi) {
+                hyp2f1_recur(-n, c + n + beta, c, w.hi)
+            } else {
+                hyp2f1_left_pfaff_scaled(-n, -beta - n, c, (Dd::ONE - w).hi)
+            };
+            let direct = f
+                .map(Scaled::to_f64)
+                .filter(|&(v, err)| err <= SQRT_EPSILON && v.is_normal() && d.is_normal())
+                .map(|(v, _)| v * d);
+            let combined = || {
+                mul_gamma_ratio([c + n], [Dd::ONE + n, c], || f)
+                    .filter(|p| p.m.is_normal() && p.err <= SQRT_EPSILON)
+                    .map(|p| p.to_f64().0)
+            };
+            return direct
+                .or_else(combined)
+                .map_or_else(|| g * jacobi_binom(n, a), Self::from);
+        }
         // Unlike in xsf, retry with combined scales if either factor is nonfinite or the 2F1
         // loses precision to underflow.
-        let nonfinite = !d.is_finite() || !g.is_finite();
         if let Some(x) = self.as_f64()
             && (nonfinite || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
             && let Some(y) = jacobi_scaled_retry::<false>(n, a, b, x, lo, nonfinite)
