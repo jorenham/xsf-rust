@@ -174,15 +174,15 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
     };
     // Kummer's Theorem for z = -1; c = 1 + a - b (DLMF 15.4.26)
     if (z + 1.0).norm() < HYP2F1_EPS && (1.0 + a - b - c).abs() < HYP2F1_EPS {
-        let kummer = |p| four_gammas(p, 0.5 * a + 1.0, a + 1.0, 0.5 * a - b + 1.0);
+        let denominators = [a + 1.0, 0.5 * a - b + 1.0];
+        let kummer = |p| four_gammas(p, 0.5 * a + 1.0, denominators[0], denominators[1]);
         let value = kummer(a - b + 1.0);
         // Unlike in xsf, if Γ(1 + a - b) leaves no finite value, use Γ(c) instead, unless a
         // reciprocal gamma also vanishes.
-        let fallback = kummer(c);
-        let ratio = if value.is_finite() || fallback == 0.0 {
+        let ratio = if value.is_finite() || denominators.into_iter().any(is_nonpos_int) {
             value
         } else {
-            fallback
+            kummer(c)
         };
         return c64(ratio, 0.0);
     }
