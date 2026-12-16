@@ -169,8 +169,8 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     for k in 0..PFQ_MAXITER {
         sum += &y[0];
         err_sum += &err;
-        // From k = 6L on, the coefficient norms sum to (1.5(7L+10k)+2.25(L+k))/(21(k+1)) <= 15/16.
-        // Summing the tail in pairs gives the factor 2 (15/16)/(1-15/16) = 30.
+        // From k = 6L on, the coefficient norms sum to at most (1.5(7L+10k)+2.25(L+k))/(21(k+1)),
+        // which is <= 15/16. Summing the tail in pairs gives the factor 2 (15/16)/(1-15/16) = 30.
         if k >= 6 * l {
             let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
             let bound = &err_sum + (mag + (&err).max(&prev_err)) * 30;
