@@ -3018,6 +3018,8 @@ class _Context[RealT: _Real](Protocol):
     def mpf(self) -> Callable[[float], RealT]: ...
     @property
     def sqrt(self) -> Callable[[RealT], RealT | mp.mpc]: ...
+    @property
+    def fabs(self) -> Callable[[RealT], RealT]: ...
 
 
 def _sw_rows[RealT: _Real](
@@ -3112,7 +3114,7 @@ def _sw_cv[RealT: _Real](
     i = (n - m) // 2
     tol = ctx.mpf(10) ** -(ctx.dps + 10)
     # e_(l+2) / e_l ~ -g2 / (4 l^2) (DLMF 30.8.7), so e_L is of the order of (c e / (2 L))^L
-    root = ctx.sqrt(abs(g2))
+    root = ctx.sqrt(ctx.fabs(g2))
     if isinstance(root, mp.mpc):
         raise NoConvergence
     k, c, cv = 4, float(root), None
@@ -3128,20 +3130,17 @@ def _sw_cv[RealT: _Real](
         for _ in range(30):
             e, step = _sw_coef(rows, i, cv, ctx)
             cv -= step
-            # pyrefly: ignore [unsupported-operation]  # pyrefly bug: abs(RealT) is _Real
-            if abs(step) <= 1000 * ctx.eps * max(1, abs(cv)):
+            if ctx.fabs(step) <= 1000 * ctx.eps * max(1, ctx.fabs(cv)):
                 break
         else:
             raise NoConvergence
-        # pyrefly: ignore [unsupported-operation]  # pyrefly bug: abs(RealT) is _Real
-        if abs(e[-1]) * math.perm(L + m, 2 * m) <= tol * max(map(abs, e)):
+        if ctx.fabs(e[-1]) * math.perm(L + m, 2 * m) <= tol * max(map(ctx.fabs, e)):
             break
         k *= 2
     root = ctx.sqrt(tol)
     if isinstance(root, mp.mpc):
         raise NoConvergence
-    # pyrefly: ignore [unsupported-operation]  # pyrefly bug: abs(RealT) is _Real
-    d = root * max(1, abs(cv))
+    d = root * max(1, ctx.fabs(cv))
     if (_sw_count(rows, cv - d), _sw_count(rows, cv + d)) != (i, i + 1):
         raise NoConvergence
     return cv, e, L
@@ -6543,6 +6542,9 @@ add(
 
 
 def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
+    def transform(_: Random, v: float, t: float, *tail: float) -> tuple[float, ...]:
+        return (v, -t * v, *tail)
+
     wide = (U(1, 150),) if real else (U(-50, 50), U(-50, 50))
     long_args = "v x i" if real else "v re im i"
     long = D(U(0, 20), *wide, Int(0, 99), n=1000)
@@ -6562,8 +6564,7 @@ def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
                 call=f"{f}.{length}",
             ),
             args,
-            # pyrefly: ignore [implicit-any-lambda]  # pyrefly bug: untyped lambda *args
-            lambda _, v, t, *tail: (v, -t * v, *tail),
+            transform,
             f"N = {length}",
             f"{'x' if real else 'Re z'} = t |v|",
         )
@@ -9798,8 +9799,8 @@ def batch_poly(
     n_params = len(params)
 
     def lane(_use_slice: mp.mpf, j: mp.mpf, *args_x: mp.mpf) -> Ref:
-        # pyrefly: ignore [bad-argument-count]  # pyrefly bug: *args into a union of callables
-        return ref(*args_x[:n_params], args_x[n_params + int(j)])
+        args = (*args_x[:n_params], args_x[n_params + int(j)])
+        return ref(*args)
 
     add(
         f"{name}#batch",
@@ -10398,7 +10399,7 @@ SW_N = 20  # the largest n; must match `SEGV_N` of the dump programs
 # each operation correctly, and is faster
 _SW_PREC: Final = dps_to_prec(30)
 _SW_GMPY: Final = SimpleNamespace(
-    dps=30, mpf=gmpy2.mpfr, sqrt=gmpy2.sqrt, eps=math.ldexp(1.0, 1 - _SW_PREC)
+    dps=30, mpf=gmpy2.mpfr, sqrt=gmpy2.sqrt, fabs=abs, eps=math.ldexp(1.0, 1 - _SW_PREC)
 )
 
 

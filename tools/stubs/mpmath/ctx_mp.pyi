@@ -12,6 +12,10 @@ class _Sqrt(Protocol):
     @overload
     def __call__(self, x: mpc) -> mpc: ...
 
+@type_check_only
+class _Fabs(Protocol):
+    def __call__(self, x: _ToReal, /) -> mpf: ...
+
 class PrecisionManager:
     def __init__(
         self,
@@ -35,4 +39,5 @@ class MPContext:
     constant: Final[type[_constant]]
     eps: Final[_constant]
     sqrt: Final[_Sqrt]
+    fabs: Final[_Fabs]
     def __init__(ctx, prec: int = 53, rounding: _Rounding = "n", trap_complex: bool = False) -> None: ...
