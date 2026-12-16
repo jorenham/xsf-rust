@@ -1974,12 +1974,11 @@ const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
 
 /// F(-n, p; c; w) and its derivative from the preceding Pfaff value (DLMF 15.2.1).
 fn jacobi_axis_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<[Dd; 2]> {
-    let pair = jacobi_pfaff_pair(n, p, c, beta, w)?;
-    let [f, upper] = pair.0;
+    let ([f, upper], relative) = jacobi_pfaff_pair(n, p, c, beta, w)?;
     // Comparing coefficients gives (1 - w) F' = -n (F + (p - c) upper / c).
     let term = upper * (beta + n) / c;
     let sum = f + term;
-    let error = pair.1 * (f.hi.abs() + term.hi.abs());
+    let error = relative * (f.hi.abs() + term.hi.abs());
     (sum.hi.is_normal() && error <= MACHEP * sum.hi.abs()).then(|| [f, -n * sum / (Dd::ONE - w)])
 }
 
@@ -2013,7 +2012,7 @@ fn jacobi_near_axis<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64) -> Op
     let t = Dd::ONE - w;
     let c = Dd::ONE + a;
     let p = c + n + b;
-    // Require a small Taylor step, series loss and amplification by t^(-b) (DLMF 15.8.4).
+    // Require a small Taylor step, and large series loss and t^(-b) amplification (DLMF 15.8.4).
     if !(a > -1.0
         && b > 0.0
         && z.im.abs() <= w.hi.min(t.hi)
@@ -2027,9 +2026,9 @@ fn jacobi_near_axis<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64) -> Op
     let advance = |lower, center: f64, step, values: [f64; 2], errors| {
         let target = Complex::new(center, step);
         let initial = values.map(Complex::from);
-        let result = hyp2f1_taylor_c64([-n, p.hi, lower], center.into(), target, initial, errors)?;
-        let value = result.0[0];
-        (value.norm().is_normal() && result.1[0] <= HYP2F1_ETHRESH * value.norm())
+        let ([value, ..], [error, ..]) =
+            hyp2f1_taylor_c64([-n, p.hi, lower], center.into(), target, initial, errors)?;
+        (value.norm().is_normal() && error <= HYP2F1_ETHRESH * value.norm())
             .then(|| Z::from_parts(value.re, value.im))
     };
     // Estimate the seed length by summing log(jacobi_tail_ratio) over the allowed terms.
@@ -2038,8 +2037,8 @@ fn jacobi_near_axis<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64) -> Op
         && n + b < limit
         && limit * t.hi < (b + 1.0) * (limit / (n.floor() - 1.0)).ln_1p() - EPSILON_SQ.ln()
     {
-        let left = jacobi_axis_left(n, a, b, t)?;
-        advance(b + 1.0, t.hi, -step, left.0, left.1)
+        let (values, errors) = jacobi_axis_left(n, a, b, t)?;
+        advance(b + 1.0, t.hi, -step, values, errors)
     } else {
         let pair = jacobi_axis_pair(n.into(), p, c, b.into(), w)?;
         let scale = ln_abs_gamma_ratio_dd([c + n], [Dd::ONE + n, c])?;

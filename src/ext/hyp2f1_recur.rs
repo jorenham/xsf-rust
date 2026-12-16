@@ -732,7 +732,8 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
                     (increment * upper_term.hi.abs() + local * (1.0 + relative)) / y.hi.abs();
                 relative += increment;
             }
-            // Unlike in xsf, keep both values. Double the estimate for binary64 roundoff.
+            // Unlike in xsf, use a Pfaff recurrence and keep both values. Double the estimate for
+            // binary64 roundoff.
             return y.hi.is_normal().then_some(([y, upper], 2.0 * relative));
         }
     }
