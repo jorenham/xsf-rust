@@ -3628,6 +3628,28 @@ fn test_hyp2f1_c64_high_terminating_upper() {
 }
 
 #[test]
+fn test_hyp2f1_c64_slow_gauss_tail() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3716).
+    let cases = [
+        (
+            (0.5, -166.5, -166.1, c64(-0.28, 0.9599)),
+            c64(0.167_099_092_445_121_8, 1.241_590_152_239_910_6),
+        ),
+        (
+            (0.5, -110.5, -110.2, c64(0.51, 0.86)),
+            c64(0.652_125_464_463_182_1, 0.829_365_821_817_927_8),
+        ),
+        (
+            (0.98, -99.66, -86.74, c64(0.9669, 0.1014)),
+            c64(-15_462.723_474_961_596, -61_915.027_760_532_43),
+        ),
+        ((0.5, -135.4, -120.8, c64(0.9356, 0.0)), c64(-6.749_170_785_566_863, 0.0)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 5e-14, &cases);
+    xsref::assert_cases(swapped(hyp2f1_complex), 5e-14, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_gauss_series_past_pole() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
     for (input, expected, rtol) in [
