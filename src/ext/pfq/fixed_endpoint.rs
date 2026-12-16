@@ -131,6 +131,7 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let size = |v: &[f64]| v.iter().map(Signed::abs).sum::<f64>();
     let l = (1.5 * size(a).max(size(b) + q as f64)).ceil() as u32;
     (l <= PFQ_MAXITER / 6).then_some(())?;
+    // Only the polynomials draw on the bit budget; PFQ_MAXITER and l bound the loops below.
     let mut remaining = MAX_BIT_STEPS;
     let (num, den) = polynomials(a, b, 1.0, &mut remaining)?;
     // Sum all θ derivatives together: θ^j multiplies t_n by n^j (DLMF 16.2.1, 16.3.1).
@@ -164,15 +165,15 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
     let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
     let mut prev = vec![BigInt::ZERO; p];
-    let (mut old, mut sum, mut error) = (BigInt::ZERO, BigInt::ZERO, BigInt::ZERO);
+    let (mut prev_err, mut sum, mut err_sum) = (BigInt::ZERO, BigInt::ZERO, BigInt::ZERO);
     for k in 0..PFQ_MAXITER {
         sum += &y[0];
-        error += &err;
-        // For k >= 6L the two coefficient norms sum to at most (1.5(7L+10k)+2.25(L+k))/(21(k+1)) <=
-        // 15/16. Sum the tail in pairs, giving 2 (15/16)/(1-15/16) = 30.
+        err_sum += &err;
+        // From k = 6L on, the coefficient norms sum to (1.5(7L+10k)+2.25(L+k))/(21(k+1)) <= 15/16.
+        // Summing the tail in pairs gives the factor 2 (15/16)/(1-15/16) = 30.
         if k >= 6 * l {
             let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
-            let bound = &error + (mag + (&err).max(&old)) * 30;
+            let bound = &err_sum + (mag + (&err).max(&prev_err)) * 30;
             let lo = to_f64(&(&sum - &bound), BITS)?;
             if lo.is_normal() && lo == to_f64(&(&sum + &bound), BITS)? {
                 return Some(Estimate::new(lo, f64::EPSILON));
@@ -180,8 +181,8 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         }
         // One grid unit for truncating the propagated radius and one for the new coefficient.
         let d = &v * &v * (21 * (k + 1));
-        let r = &u * (&v * (7 * l + 10 * k) * &err + &u * (l + k) * &old) / &d + 2;
-        (old, err) = (err, r);
+        let r = &u * (&v * (7 * l + 10 * k) * &err + &u * (l + k) * &prev_err) / &d + 2;
+        (prev_err, err) = (err, r);
         let last = -(&v * dot(&m, &y) + &u * dot(&num, &prev));
         for j in 0..p {
             let h = &v * (10 * k) * &y[j] + &u * k.saturating_sub(1) * &prev[j];

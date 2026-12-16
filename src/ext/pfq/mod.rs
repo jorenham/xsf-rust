@@ -1094,7 +1094,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             if retry && z.is_finite() {
                 fixed_endpoint::estimate(&descending(a), &descending(b), z)
             } else {
-                fixed_endpoint::taylor(&a, &b, z)
+                fixed_endpoint::taylor(&descending(a), &descending(b), z)
             }
         })
     }
