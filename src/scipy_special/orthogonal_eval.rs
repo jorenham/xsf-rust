@@ -3251,8 +3251,6 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 // Gegenbauer (Ultraspherical)
 //
 
-const GEGENBAUER_LINEAR_SCALE_RATIO: f64 = 1e-8;
-
 /// The degree that bounds the cost of the real path for complex z in `gegenbauer`, which can grow
 /// linearly in the degree where that of the complex 2F1 doesn't
 const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
@@ -3582,13 +3580,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         // Unlike in xsf, retain the Gamma form when n + 2 α < 1, where beta loses accuracy.
         && b >= 1.0
     {
-        let beta = crate::beta(alpha2, n);
-        // Unlike in xsf, the binomial can retain a subnormal prefactor when beta overflows.
-        if beta.is_infinite() {
-            xsf_binom(b - 1.0, n)
-        } else {
-            1.0 / n / beta
-        }
+        gegenbauer_binom(n, alpha2)
     } else {
         let gamma_alpha2 = crate::gamma(alpha2);
         let d = crate::gamma(b) / crate::gamma(1.0 + n) / gamma_alpha2;
@@ -3615,21 +3607,32 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     g * d
 }
 
+/// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`
+fn gegenbauer_binom(n: f64, alpha2: f64) -> f64 {
+    let beta = crate::beta(alpha2, n);
+    // Unlike in xsf, the binomial can retain its digits where it is subnormal and beta overflows,
+    // or where it nearly overflows and beta is subnormal.
+    if beta.is_infinite() || beta.is_subnormal() {
+        xsf_binom(n + alpha2 - 1.0, n)
+    } else {
+        1.0 / n / beta
+    }
+}
+
 #[inline]
 fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     let scalar = |x: f64| x.eval_gegenbauer(n, alpha);
     let degree = f64::from(n);
     if points.as_mut().len() < POINT_BLOCK_LEN
         || n < 2
-        || !alpha.is_finite()
-        || (alpha / degree).abs() < GEGENBAUER_LINEAR_SCALE_RATIO
+        || !alpha.is_normal()
         || gegenbauer_rounds_to_pole(degree, alpha)
         || alpha < -0.5
     {
         map_points(points.as_mut(), scalar);
         return;
     }
-    let scale = xsf_binom(degree + 2.0 * alpha - 1.0, degree);
+    let scale = gegenbauer_binom(degree, 2.0 * alpha);
     let reflected_scale = neg_one_pow(n) * scale;
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let abs = x.map(f64::abs);
@@ -3749,11 +3752,14 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     }
     let p = gegenbauer_hyp2f1_l(n, alpha, x);
     let n = n as f64;
-    if (alpha / n).abs() < GEGENBAUER_LINEAR_SCALE_RATIO {
+    // Unlike in xsf, the binomial is 1 / (n B(2α, n)), since rounding n + 2α - 1 loses the digits
+    // of a small 2α or 2α + 1. The shortcut 2α / n lacks a factor 1 + 2α H_{n-1} to first order, so
+    // it is only used for a subnormal α, where B(2α, n) can overflow.
+    if alpha.is_subnormal() {
         // avoid loss of precision
         return sign * 2.0 * alpha / n * p;
     }
-    sign * xsf_binom(n + 2.0 * alpha - 1.0, n) * p
+    sign * gegenbauer_binom(n, 2.0 * alpha) * p
 }
 
 // Whether the top of binom(n + 2α - 1, n) rounds to n - 2.
