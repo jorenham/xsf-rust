@@ -1298,6 +1298,7 @@ fn test_eval_jacobi_complex_fractional_replay() {
         eval_jacobi(200.5, -2.5, 50.0, c64(-0.9, -0.0)),
         eval_jacobi(999.5, -2.5, 50.5_f64.next_down(), w),
         eval_jacobi(999.5, -2.5, 50.5_f64.next_up(), w),
+        eval_jacobi(200.5, -2.5, 5.0, c64(-0.999, 0.0)),
     ];
     let expected = [
         c64(1.223_501_819_171_366_4e71, 2.943_605_050_821_128_3e72),
@@ -1309,6 +1310,7 @@ fn test_eval_jacobi_complex_fractional_replay() {
         c64(3.560_642_466_821_022_7e30, 0.0),
         c64(2.372_046_996_471_866e70, 1.139_450_928_114_402_2e70),
         c64(2.372_046_996_471_954_6e70, 1.139_450_928_114_488_4e70),
+        c64(51_973_869.615_215_53, 0.0),
     ];
     assert_close(actual, expected, 1e-12, "large positive beta");
 }
