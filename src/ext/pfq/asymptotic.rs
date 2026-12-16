@@ -103,7 +103,7 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
         })
         .collect();
     // Keep a second word for cancellation between the terms of DLMF 16.8.8 from 5F4 on. 3F2 and 4F3
-    // keep the cheaper single word, which their accepted results already meet.
+    // keep the cheaper single word and their previous results.
     let wide = a.len() > 4;
     let digits = u64::from(f64::MANTISSA_DIGITS) * if wide { 2 } else { 1 };
     let (mut term, mut sum) = (BigInt::ONE << SERIES_BITS, BigInt::ZERO);
