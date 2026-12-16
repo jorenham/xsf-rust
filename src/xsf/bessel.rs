@@ -1619,6 +1619,17 @@ pub(crate) fn cyl_hankel_c64(
         return value;
     }
     let nz = amos::besh(z, v, kode, m, n, core::slice::from_mut(&mut cy), &mut ierr);
+    // Unlike in xsf, recover a damped H that AMOS flushes to zero for |Im z| > ~665 although it can
+    // be normal, by unscaling the exponentially scaled H in two steps, as xsf does for K.
+    if kode == 1 && cy == C64::ZERO {
+        let mm = f64::from(3 - 2 * m);
+        let (mut scaled, mut ierr_e) = (C64::NAN, 0);
+        amos::besh(z, v, 2, m, n, core::slice::from_mut(&mut scaled), &mut ierr_e);
+        let w = scaled * C64::cis(mm * z.re);
+        if w.is_finite() {
+            cy = c64(mul_exp(w.re, -mm * z.im), mul_exp(w.im, -mm * z.im));
+        }
+    }
     // Unlike in xsf, recover overflowing unscaled Hankel components on the real axis.
     if ierr == 2 && kode == 1 && z.is_real() && x >= f64::MIN_POSITIVE && v >= 1.0 {
         let log_leading = bessel_y_axis_log_leading(v, x);
