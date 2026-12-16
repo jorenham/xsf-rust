@@ -1,6 +1,9 @@
 //! Associated Jacobi polynomials (DLMF 18.30(i))
 
-use crate::utils::{neg_one_pow, pow2};
+use num_bigint::BigInt;
+
+use super::fixed;
+use crate::utils::{MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
@@ -112,6 +115,55 @@ fn reflected<T: Real>(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> (f64, bo
     (p * sign, cancels)
 }
 
+/// DLMF 18.30.3 in fixed point with exact coefficients (DLMF 18.9.2).
+fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
+    let (a, b, ab) = fixed::pair(alpha, beta);
+    let (c, x, cx) = fixed::pair(c, x);
+    let shift = ab.max(cx);
+    let (a, b) = (a << (shift - ab), b << (shift - ab));
+    let (c, x) = (c << (shift - cx), x << (shift - cx));
+    let one = BigInt::ONE << shift;
+    let two = &one * 2;
+    let (s, delta) = (&a + &b, &a - &b);
+    let h = &delta * &s * &one;
+    let mut previous = None;
+    // Double from two words up to 8 KiB per mantissa.
+    for bits in (7..=16).map(|i| 1 << i) {
+        let (mut p, mut q, mut scale) = (BigInt::ONE << bits, BigInt::ZERO, bits);
+        for k in 0..n {
+            let m = &c + &one * k;
+            let t = &m * 2 + &s;
+            let (t1, t2) = (&t + &one, &t + &two);
+            // 2(m + β) = t - δ. Cancel t when δ = 0, including at t = 0.
+            let t = if a == b { BigInt::ONE } else { t };
+            let den = (&m + &one) * (&m + &s + &one) * &t * &two;
+            if den == BigInt::ZERO {
+                return f64::NAN;
+            }
+            let axb = t1 * (&t * &t2 * &x + &h);
+            let cc = (&m + &a) * (t - &delta) * t2 * &one;
+            (p, q) = ((axb * &p - cc * q) / den, p);
+            // Leave room for both powers of x separating p_{k+1} and p_{k-1}.
+            let drop = p.bits() as i32 - bits - 2 * f64::MAX_EXP;
+            if drop > bits {
+                p >>= drop;
+                q >>= drop;
+                scale = scale.saturating_sub(drop);
+            }
+        }
+        // Compare a full word (11 guard bits), down to 2^-11 of the subnormal spacing.
+        let drop = (p.bits() as i32 - 64).max(scale.saturating_add(MIN_SUBNORMAL_EXP - 11));
+        if drop > 0 {
+            let key = ((&p + (BigInt::ONE << (drop - 1))) >> drop, scale.saturating_sub(drop));
+            if previous.as_ref() == Some(&key) {
+                return fixed::to_f64(&p, scale).unwrap_or(f64::NAN);
+            }
+            previous = Some(key);
+        }
+    }
+    f64::NAN
+}
+
 /// Evaluate associated Jacobi polynomial $P_n^{(\alpha,\beta)}(x; c)$ at a point.
 ///
 /// Not in SciPy.
@@ -145,6 +197,13 @@ pub fn eval_assoc_jacobi(n: i32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     };
     if c == 0.0 {
         return crate::eval_jacobi(n.cast_signed(), alpha, beta, x);
+    }
+    // Below -1 the state can grow and then decay. Roundoff excites a growing solution that can hide
+    // the decay even in double-double.
+    if (alpha < -1.0 || beta < -1.0 || c < -1.0)
+        && [alpha, beta, c, x].into_iter().all(f64::is_finite)
+    {
+        return replay(n, alpha, beta, c, x);
     }
     let (p, cancels) = reflected::<f64>(n, alpha, beta, c, x);
     if cancels {

@@ -21,6 +21,16 @@ fn test_eval_assoc_jacobi() {
             ((9, 2.5, 0.5, 4.0, 1.0), 17.617_027_062_029_877),
         ],
     );
+    // Growth followed by decay, by Arb at the exact binary64 inputs
+    xsref::assert_cases(
+        assoc_jacobi,
+        1e-15,
+        &[
+            ((80, -81.0, 0.3, 0.2, 0.9), 0.138_661_579_678_948_63),
+            ((60, 0.5, -61.0, 0.1, -0.8), 0.415_509_022_650_026_15),
+            ((200, -201.0, 284.5, -40.5, 0.9), 4.776_572_468_640_451e96),
+        ],
+    );
     // near zeros
     xsref::assert_cases(
         assoc_jacobi,
