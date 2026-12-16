@@ -13,7 +13,7 @@ Steps:
    the xsf commit `XSF_COMMIT`, which is downloaded into `.cache/`; where xsf lacks the
    function, with SciPy or NumPy instead (see `scipy_funcs.py`).
 3. Compute the mpmath references in parallel (with `--jobs` worker processes, 8 by default);
-   these are cached in `.cache/refs/`, keyed by the inputs, the source of the reference
+   these are cached in `.cache/refs/` of the main checkout (shared with its worktrees), keyed by the inputs, the source of the reference
    function (normalized, see `_source`), and the mpmath version.
 4. Write the table to `docs/accuracy.md` (or to stdout with `--only`, `--section`, or `--n`), and
    the inputs with the largest errors to `.cache/worst.txt`.
@@ -68,7 +68,19 @@ XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
 
 HERE: Final = Path(__file__).resolve().parent
 ROOT: Final = HERE.parent.parent
-CACHE: Final = HERE / ".cache"
+
+
+def _main_checkout() -> Path:
+    """The main checkout of this repository, also from a linked worktree."""
+    git = ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    res = subprocess.run(git, cwd=HERE, capture_output=True, text=True, check=False)
+    return Path(res.stdout.strip()).parent if res.returncode == 0 else ROOT
+
+
+# the caches, keyed by what they depend on, so that worktrees share those of the main checkout
+CACHE: Final = _main_checkout() / HERE.relative_to(ROOT) / ".cache"
+# the reports of the last run in this checkout
+OUT: Final = HERE / ".cache"
 
 REPORT_DPS: Final = 30
 SAME_DIGITS: Final = 1  # decimal places in the percentage
@@ -526,7 +538,8 @@ def arb_check(jobs: list[Job], refs: list[list[Ref | str]], nproc: int) -> None:
                 f" {len(res)} references"
             )
             lines += filter(None, res)
-    (CACHE / "arb_check.txt").write_text("".join(f"{line}\n" for line in lines))
+    OUT.mkdir(exist_ok=True)
+    (OUT / "arb_check.txt").write_text("".join(f"{line}\n" for line in lines))
 
 
 def error(
@@ -947,7 +960,8 @@ def main() -> None:
 
     worst: list[str] = []
     res = results(jobs, outs, refs, worst)
-    (CACHE / "worst.txt").write_text("\n".join(worst) + "\n")
+    OUT.mkdir(exist_ok=True)
+    (OUT / "worst.txt").write_text("\n".join(worst) + "\n")
     md = render(res, versions(compiler))
     if opts.only or opts.section or opts.n:
         print(md)
