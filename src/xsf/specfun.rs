@@ -23,7 +23,7 @@ pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyperg::{
     ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
-    hyp1f1_small_b,
+    hyp1f1_small_b, laguerre_large_x,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};

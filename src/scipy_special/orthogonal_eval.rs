@@ -35,7 +35,7 @@ use crate::xsf::cephes::hyp2f1::{
 use crate::xsf::cephes::poch;
 use crate::xsf::{
     Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -4698,6 +4698,14 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
             // Kummer's transformation (DLMF 13.2.39).
             return Z::from(laguerre_fractional(-n - 1.0, 0.0, -x, x.exp()));
         }
+    }
+    // Unlike in xsf, use the large-x expansion for real fractional degrees.
+    if fractional
+        && n > 0.0
+        && let Some(x) = z.as_f64().filter(|&x| x > 0.0)
+        && let Some(l) = laguerre_large_x(n, Dd::new(alpha) + 1.0, x)
+    {
+        return Z::from(l);
     }
     let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()

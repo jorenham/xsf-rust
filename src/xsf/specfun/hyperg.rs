@@ -22,13 +22,13 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
-    two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum,
+    two_prod, two_sum,
 };
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, rgamma};
 use crate::xsf::cexpm1;
 use crate::xsf::complex::Num;
-use crate::xsf::phase::{Quadrant, reduce_radians_dd};
+use crate::xsf::phase::{Quadrant, reduce_radians_dd, sinpi_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
 use crate::xsf::{cospi, sinpi};
@@ -74,12 +74,12 @@ const CCHG_ASYMPTOTIC_REMAINDER_TOL: f64 = f64::EPSILON / 8.0;
 const CCHG_ASYMPTOTIC_MIN_RADIUS: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * LN_2;
 /// The most terms of DLMF 13.7.2 that `chgm_neg_x_asymptotic` (and `cchg_asymptotic` per sum) sums
 const HYP1F1_ASYMPTOTIC_MAX_TERMS: u32 = 64;
-/// Covers the roundings in the error bound of `chgm_neg_x_asymptotic`. Its parts are sums and
-/// products of positive terms, chains of at most 32 operations, where the only differences
-/// `1 - 2 sigma^2 >= 1/2`, `1 - nu sigma >= 1 - 1/sqrt(2)` and `1 - sigma >= 1/2` have condition
-/// numbers of at most 1, 2.5 and 1, so each part is within `128 u` (`u = eps / 2`). The arguments
-/// of `exp` are at most `MAX_BOUND_EXP`, so it adds at most `2^13 u`, and `powf(nu, n)`
-/// (`n <= 64`) at most `2^13 u` as well; all well below `2^-30`.
+/// Covers the roundings in the bounds of `remainder_bound`. Their parts are sums and products of
+/// positive terms, chains of at most 32 operations, where the only differences `1 - 2 sigma^2 >=
+/// 1/2`, `1 - nu sigma >= 1 - 1/sqrt(2)` and `1 - sigma >= 1/2` have condition numbers of at most
+/// 1, 2.5 and 1, so each part is within `128 u` (`u = eps / 2`). The arguments of `exp` and the
+/// logarithms of finite `powf(nu, n)` are at most `MAXLOG`, so each adds at most `2^10 u`; all well
+/// below `2^-30`.
 const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
 /// The largest exponent used to evaluate a DLMF 13.7.5 remainder bound.
 const MAX_BOUND_EXP: f64 = 64.0;
@@ -2768,7 +2768,7 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
 #[cold]
 fn chgm_large_x_series(a: f64, b: f64, x: f64) -> Option<f64> {
     let (a, b) = (Dd::new(a), Dd::new(b));
-    let next_term = |t, n| t * (a + n) * x / ((b + n) * (n + 1.0));
+    let next_term = |t, n| series_term_dd(t, a, b, x, n);
     // Scale exactly to leave room for the weighted absolute sum and the term products.
     let (sum, err) =
         hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::new(1.0 / SCALE), 0.0, None)?;
@@ -3052,6 +3052,49 @@ fn remainder_bound(
         let factor = 2.0 * alpha * w.exp();
         move |n| factor * c_n(n)
     })
+}
+
+/// `L_n^(b - 1)(x)` for non-integer `n > 0` and `x > 0`, if the error bounds of DLMF 13.7.5 keep
+/// both neglected parts below `eps / 16`. By DLMF 13.2.41, averaged over both signs, and 5.5.3,
+///
+/// ```text
+/// L = -sin(pi n) / pi Gamma(d) e^x x^-d (S_m + R_m) + cos(pi n) / n! U(-n, b, x)
+/// ```
+///
+/// with `d = n + b`, the first `m` terms `S_m` of DLMF 13.7.2, and the remainder `R_m` of `U(d, b,
+/// x e^(+-i pi))` in region R3. `U(-n, b, x)` is bounded in R1. Both `U` have `|b - 2a| = 2n + b`
+/// and `|a (b - a)| = n d`.
+pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
+    const TOL: f64 = f64::EPSILON / 16.0;
+    let d = b + n;
+    let bound = |z| {
+        let r = (n + d.hi) * BOUND_SLACK;
+        remainder_bound(r, b.hi, n * d.hi, c64(z, 0.0), x, MAXLOG)
+    };
+    let remainder = bound(-x)?;
+    let min_remainder = remainder(0.0);
+    let sin = -sinpi_dd(n);
+    // |U(-n, b, x)| <= bound(x)(0) x^n and S_m + R_m >= 1 - TOL. Also skip sums whose terms near
+    // k = x, of about x^(n + d) e^-x / (n! Gamma(d)), stay above TOL / min_remainder.
+    let scale = (bound(x)?(0.0) * PI / sin.hi.abs()).max(min_remainder);
+    let ln_ratio = (scale / TOL).ln() - gammaln(n + 1.0) - gammaln(d.hi) + (n + d.hi) * x.ln() - x;
+    if !(ln_ratio <= 0.0) {
+        return None;
+    }
+    let mut t = 1.0;
+    let mut terms = 0;
+    // (`remainder` increases with the number of terms, and from k = x on the terms grow)
+    while min_remainder * t > TOL || remainder(f64::from(terms)) * t > TOL {
+        let k = f64::from(terms);
+        if k >= x {
+            return None;
+        }
+        t *= (d.hi + k) * (n + 1.0 + k) / ((k + 1.0) * x);
+        terms += 1;
+    }
+    let l = ln_abs_gamma_ratio_dd([d], [])? - LN_PI_DD - ln_dd(x) * d + x;
+    let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms);
+    Some(exp_rounded_times(l, sum * sin))
 }
 
 /// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b`, or else from
