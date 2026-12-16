@@ -294,6 +294,26 @@ fn test_hyp2f1_tiny_upper_near_negative_c_pole() {
 }
 
 #[test]
+fn test_hyp2f1_kummer_near_c_pole() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4282).
+    xsref::assert_cases(
+        hyp2f1_complex,
+        4e-15,
+        &[
+            ((1.0, 2.0, 1e-16, c64(-1.0, 0.0)), c64(-2.5e15, 0.0)),
+            (
+                (0.5, 1.5, -3e-16, c64(-1.0, 1e-16)),
+                c64(6.955_223_680_617_284e14, -6.448_183_407_888_441_5e-3),
+            ),
+            (
+                (1.0, 4.0, -2.000_000_000_000_000_4, c64(-1.0, 0.0)),
+                c64(1.055_531_162_664_960_1e15, 0.0),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_near_i() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3165).
     xsref::assert_cases(
