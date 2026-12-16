@@ -14,10 +14,10 @@ use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::fixed;
 use crate::ext::{
-    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, exp_rounded_times,
-    hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd, jacobi_seed, jacobi_tail_ratio,
-    legendre_pair_dd, legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
-    mul_gamma_ratio,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, exp_rounded,
+    exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd, jacobi_pfaff_pair,
+    jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed, legendre_series,
+    ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
@@ -1512,6 +1512,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, continue from the real axis by Taylor expansion (DLMF 15.10.1).
+        if let Some(y) = jacobi_near_axis(self, n, a, b) {
+            return y;
+        }
         // Unlike in xsf, return NaN on the real cut unless the series terminates.
         if self.on_cut(n, -1.0)
             && let Some(y) = jacobi_cut(n, a, b)
@@ -1875,6 +1879,13 @@ fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f6
     (n - l + 1..=n).map(move |k| (f64::from(k) + beta) / f64::from(k))
 }
 
+/// Log absolute Gamma ratios in the Jacobi connection at -1, with v = n + a + 1 (DLMF 15.8.4).
+fn jacobi_left_logs(n: Dd, b: Dd, v: Dd) -> Option<[Dd; 2]> {
+    let regular = ln_abs_gamma_ratio_dd([n + b + 1.0], [Dd::ONE + n, Dd::ONE + b])?;
+    let singular = ln_abs_gamma_ratio_dd([b, v], [v + b])?;
+    Some([regular, singular])
+}
+
 /// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left
 /// connection (DLMF 15.8.4).
 fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
@@ -1914,8 +1925,9 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
         let h = v + b;
         let f = hypergeom(n, h, Dd::ONE + b)?;
         let g = hypergeom(s, v, Dd::ONE - b)?;
-        let u = ln_abs_gamma_ratio_dd([s + 1.0], [Dd::ONE + n, Dd::ONE + b])?.exp() * f;
-        let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - log_t * b).exp() * g;
+        let [regular, singular] = jacobi_left_logs(n, b, v)?;
+        let u = regular.exp() * f;
+        let w = (singular - log_t * b).exp() * g;
         let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
         let y = u - w * sin_n * b.hi.signum() / (FRAC_PI_2_DD * 2.0);
         let resolved = round * u.hi.abs() < y.hi.abs();
@@ -1957,6 +1969,93 @@ fn jacobi_left_series<const FULL: bool>(p: Dd, q: Dd, c: Dd, t: f64, k0: f64) ->
     resolved.then_some(sum)
 }
 
+/// Keep away from the coalescing solutions (and logarithmic limit) at integer beta.
+const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
+
+/// F(-n, p; c; w) and its derivative from the preceding Pfaff value (DLMF 15.2.1).
+fn jacobi_axis_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<[Dd; 2]> {
+    let pair = jacobi_pfaff_pair(n, p, c, beta, w)?;
+    let [f, upper] = pair.0;
+    // Comparing coefficients gives (1 - w) F' = -n (F + (p - c) upper / c).
+    let term = upper * (beta + n) / c;
+    let sum = f + term;
+    let error = pair.1 * (f.hi.abs() + term.hi.abs());
+    (sum.hi.is_normal() && error <= MACHEP * sum.hi.abs()).then(|| [f, -n * sum / (Dd::ONE - w)])
+}
+
+/// Value and derivative in t from the two solutions at -1 (DLMF 15.8.4).
+fn jacobi_axis_left(n: f64, a: f64, b: f64, t: Dd) -> Option<([f64; 2], [f64; 2])> {
+    let v = Dd::ONE + a + n;
+    let [f, df] = jacobi_axis_pair(n.into(), v + b, Dd::ONE + b, a.into(), t)?;
+    let [g, dg] = jacobi_axis_pair(Dd::new(n) + b, v, Dd::ONE - b, a.into(), t)?;
+    // Reject underflow before scaling by t^(-b).
+    let [regular, singular] = jacobi_left_factors(n, b, v).filter(|[_, s]| s.is_normal())?;
+    let power = singular * t.hi.powf(-b);
+    let slope = g * b / t;
+    let values = [f * regular - g * power, df * regular - (dg - slope) * power];
+    // As in jacobi_left_connection, charge roundoff before cancellation.
+    let mass = [
+        (f.hi * regular).abs() + (g.hi * power).abs(),
+        (df.hi * regular).abs() + (dg.hi.abs() + slope.hi.abs()) * power.abs(),
+    ];
+    Some((values.map(|y| y.hi), mass.map(|m| 16.0 * f64::EPSILON * m)))
+}
+
+/// One Taylor step in w or 1 - w from the real segment (DLMF 15.10.1).
+fn jacobi_near_axis<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64) -> Option<Z> {
+    let z = x.into();
+    let step = -0.5 * z.im;
+    let limit = HYP2F1_MAXITER as f64;
+    if !step.is_normal() || !(2.0..limit).contains(&n) || n.fract() == 0.0 {
+        return None;
+    }
+    let w = (Dd::ONE - z.re).mul_pwr2(0.5);
+    let t = Dd::ONE - w;
+    let c = Dd::ONE + a;
+    let p = c + n + b;
+    // Require a small Taylor step, series loss and amplification by t^(-b) (DLMF 15.8.4).
+    if !(a > -1.0
+        && b > 0.0
+        && z.im.abs() <= w.hi.min(t.hi)
+        && step.abs() * (c.hi / w.hi + (b + 1.0) / t.hi) < 1.0
+        && n * p.hi * step * step < w.hi * t.hi
+        && n * f64::EPSILON > HYP2F1_ETHRESH * t.hi.powf(b)
+        && series_loss(-x, n) > -f64::EPSILON.ln())
+    {
+        return None;
+    }
+    let advance = |lower, center: f64, step, values: [f64; 2], errors| {
+        let target = Complex::new(center, step);
+        let initial = values.map(Complex::from);
+        let result = hyp2f1_taylor_c64([-n, p.hi, lower], center.into(), target, initial, errors)?;
+        let value = result.0[0];
+        (value.norm().is_normal() && result.1[0] <= HYP2F1_ETHRESH * value.norm())
+            .then(|| Z::from_parts(value.re, value.im))
+    };
+    // Estimate the seed length by summing log(jacobi_tail_ratio) over the allowed terms.
+    if w.hi >= HYP2F1_RECUR_NEAR1
+        && integer_distance(b) > MIN_BETA_INTEGER_DISTANCE
+        && n + b < limit
+        && limit * t.hi < (b + 1.0) * (limit / (n.floor() - 1.0)).ln_1p() - EPSILON_SQ.ln()
+    {
+        let left = jacobi_axis_left(n, a, b, t)?;
+        advance(b + 1.0, t.hi, -step, left.0, left.1)
+    } else {
+        let pair = jacobi_axis_pair(n.into(), p, c, b.into(), w)?;
+        let scale = ln_abs_gamma_ratio_dd([c + n], [Dd::ONE + n, c])?;
+        let values = pair.map(|v| exp_rounded_times(scale, v));
+        advance(c.hi, w.hi, step, values, values.map(|v| f64::EPSILON * v.abs()))
+    }
+}
+
+/// Jacobi coefficients of the regular and singular solutions at -1 (DLMF 15.8.4 and 5.5.3).
+fn jacobi_left_factors(n: f64, b: f64, v: Dd) -> Option<[f64; 2]> {
+    let [regular, singular] = jacobi_left_logs(n.into(), b.into(), v)?;
+    let u = exp_rounded(regular) * sinpi_sub(n, -b) / sinpi(b);
+    let w = exp_rounded(singular).copysign(b) * (sinpi(n) / PI);
+    Some([u, w])
+}
+
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
 fn jacobi_left_connection<const EXTEND: bool>(
     n: f64,
@@ -1968,8 +2067,6 @@ fn jacobi_left_connection<const EXTEND: bool>(
     const MAX_COMPLEMENT: f64 = 1.0 / 16.0;
     /// Use the connection for the degrees that would otherwise try the recurrence in n.
     const MIN_DEGREE: f64 = 2.0;
-    /// Keep away from the coalescing solutions (and logarithmic limit) at integer beta.
-    const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
 
     if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
@@ -1985,10 +2082,9 @@ fn jacobi_left_connection<const EXTEND: bool>(
     // At j > k0, |p+j| <= j, q+j <= 3j and c+j >= j/2, so the ratios are at most 6t <= 3/8.
     let f = jacobi_left_series::<false>(Dd::new(-n), h, Dd::ONE + b, t, k0)?.hi;
     let g = jacobi_left_series::<false>(-s, v, Dd::ONE - b, t, k0)?.hi;
-    let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
-        / sinpi(b)
-        * f;
-    let w = abs_gamma_ratio_dd([Dd::new(b), v], [h])?.copysign(b) * (sinpi(n) / PI) * g;
+    let [u, w] = jacobi_left_factors(n, b, v)?;
+    let u = u * f;
+    let w = w * g;
     let power = t.powf(-b);
     let w = if power.is_infinite() {
         let half_power = t.powf(-0.5 * b);
@@ -3352,14 +3448,24 @@ const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, scale the Jacobi connection by (2α)_n / (α + 1/2)_n (DLMF 18.7.1).
+    let two_a = Dd::new(2.0 * alpha);
+    let c = Dd::new(alpha) + 0.5;
+    let jacobi_scale = || ln_abs_gamma_ratio_dd([two_a + n, c], [two_a, c + n]);
     if let Some(x) = z.as_f64()
-        && let a = Dd::new(alpha)
-        && let shape = a - 0.5
+        && let shape = Dd::new(alpha) - 0.5
         && let Some(y) = jacobi_large_left(n, shape, shape, x.midpoint(1.0))
-        && let (two_a, c) = (a * 2.0, a + 0.5)
-        && let Some(l) = ln_abs_gamma_ratio_dd([two_a + n, c], [two_a, c + n])
+        && let Some(l) = jacobi_scale()
     {
         return Z::from(exp_rounded_times(l, y * alpha.signum()));
+    }
+    // Unlike in xsf, continue the corresponding Jacobi function near the real axis (DLMF 18.7.1).
+    let shape = alpha - 0.5;
+    if let Some(y) = jacobi_near_axis(z, n, shape, shape)
+        && let Some(l) = jacobi_scale()
+        && let value = y * exp_rounded(l)
+        && value.norm().is_normal()
+    {
+        return value;
     }
     // If n is an integer, use more stable `eval_gegenbauer_l`
     if let Some(x) = z.as_f64()
