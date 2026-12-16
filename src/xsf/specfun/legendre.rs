@@ -4,7 +4,10 @@
 use core::f64::consts::PI;
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
-use crate::ext::{HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, ln_dd, ln_gamma};
+use crate::ext::{
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd, ln_dd,
+    ln_gamma,
+};
 use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::tools::int_x86;
@@ -126,10 +129,28 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return value;
     }
     let order = f64::from(mx);
-    // Unlike in xsf, evaluate the negative order directly when Γ(v + |m| + 1) overflows
-    // (170! is the largest finite factorial).
+    let excess = vx - order;
+    // 170! is the largest finite factorial.
     let sum = vx + order;
-    if m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite() {
+    let gamma_overflow =
+        m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite();
+    // Unlike in xsf, recur in degree at order zero to avoid amplifying the singular seeds on the
+    // left once ε per step exceeds the series tolerance.
+    let long_recurrence = mx > 0 && x < 0.0 && excess * f64::EPSILON > LPMV0_EPS;
+    // Unlike in xsf, also step directly to negative orders when Γ(v + |m| + 1) overflows.
+    if (long_recurrence || gamma_overflow) && v0 != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
+        let s2 = 1.0 - x * x;
+        // DLMF 14.10.1 has complex roots for m² < v(v+1)(1-x²). Beyond that, budget four bits per
+        // step of the extra significand. For z² + a z + b with |a| ≤ 4√b the root ratio is at most
+        // (2 + √3)² < 16.
+        let short = mx <= f64::MANTISSA_DIGITS.cast_signed() / 4
+            && order * order < 4.0 * excess * (sum + 1.0) * s2;
+        if short || order * order < vx * (vx + 1.0) * s2 {
+            return lpmv_by_order(x, m, vx);
+        }
+    }
+    // Unlike in xsf, evaluate the remaining negative orders directly when Γ(v + |m| + 1) overflows.
+    if gamma_overflow {
         if v0 == 0.0 {
             return crate::assoc_legendre_p(nv, m, x);
         }
@@ -154,7 +175,6 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
-    let excess = vx - order;
     let cubic = excess == 3.0 && !linear_seed;
     if (excess == 2.0 || cubic) && (0..MIN_SCALED_ORDER).contains(&m) && x.abs() < 1.0 {
         let linear = 2.0 * order + 1.0;
@@ -232,6 +252,24 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= 34);
     }
     lpmv_finish(pmv, neg_m, mx, vx)
+}
+
+/// Recur from order zero using DLMF 14.10.5, 14.9.3 and 14.10.1.
+fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
+    let x = Dd::new(x);
+    let (prev, mut p) = legendre_pair_dd(v, x, (1.0 - x) * 0.5, (x + 1.0) * 0.5);
+    let v = Dd::new(v);
+    let s = (1.0 - x * x).sqrt();
+    let slope = (x * p - prev) / s;
+    let mut q = if m > 0 { v * slope } else { -slope / (v + 1.0) };
+    let t = -2.0 * x / s;
+    for j in 1..m.abs() {
+        let k = f64::from(j * m.signum());
+        let a = t * k * q;
+        let b = (v + k) * (v - k + 1.0);
+        (p, q) = (q, if m > 0 { a - b * p } else { (a - p) / b });
+    }
+    q.hi
 }
 
 #[inline]

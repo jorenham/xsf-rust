@@ -273,6 +273,27 @@ fn test_assoc_legendre_p_fractional_near_minus_one() {
 }
 
 #[test]
+fn test_assoc_legendre_p_large_fractional_degree() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        f64::EPSILON,
+        &[
+            ((995.3, 1, -0.9999), 38.945_864_686_644_4),
+            ((999.3, 10, -0.99), -2.191_905_706_797_887_7e28),
+            ((540.3, 12, -0.999), 1.018_949_471_447_725_7e32),
+            ((990.5, -1, -0.999), 0.000_109_615_762_001_759_37),
+            ((141.3, -10, -0.95), 3.439_624_019_371_513e-23),
+            ((999.5, -3, -0.9999), 9.728_491_237_647_556e-11),
+            ((311.5, -3, 0.88), -5.923_507_244_288_399e-10),
+            ((9999.5, -3, -0.9999), -5.116_654_313_796_771e-14),
+            ((1e5 - 0.5, -12, 1.0 - 4e-9), 2.598_947_157_250_244e-62),
+            ((1e5 - 0.5, -12, -1.0 + 7e-9), 3.625_071_838_960_114e-61),
+        ],
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_fractional_left_endpoint_series() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
@@ -325,9 +346,6 @@ fn test_assoc_legendre_p_large_negative_order_ratio() {
         1e-11,
         &[((5371.0, -3, 0.999_999_694_031_632_8), 2.802_835_013_009_883e-12)],
     );
-    // NaN rather than an inaccurate value; Arb -5.116_654_313_796_771e-14.
-    let p = xsf::assoc_legendre_p(9999.5, -3, -0.9999);
-    assert!(p.is_nan() || (p / -5.116_654_313_796_771e-14 - 1.0).abs() < 1e-11, "{p}");
 }
 
 #[test]
