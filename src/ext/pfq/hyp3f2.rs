@@ -2,11 +2,11 @@
 
 use super::recurrence::recurrence_paired;
 use super::{
-    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, first_zero,
-    pfq_estimate, pfq_real, series, sort_descending,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, asymptotic,
+    descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real, series, sort_descending,
 };
 use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
-use crate::utils::EPSILON_SQ;
+use crate::utils::{EPSILON_SQ, is_nonpos_int};
 use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 
 /// Generalized hypergeometric function $_3F_2$ for real arguments
@@ -61,12 +61,23 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
 #[must_use]
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    let (a, b) = ([a1, a2, a3], [b1, b2]);
-    estimate(a1, a2, a3, b1, b2, z)
-        .or_else(|| thomae_twice_at_one(&a, &b, z))
-        .and_then(Estimate::trusted)
-        .or_else(|| super::asymptotic::continuation_fixed(&a, &b, z)?.accurate())
-        .unwrap_or(f64::NAN)
+    let (mut a, mut b) = ([a1, a2, a3], [b1, b2]);
+    let y = estimate(a1, a2, a3, b1, b2, z).or_else(|| thomae_twice_at_one(&a, &b, z));
+    // For z < 0 the series in z or 1/z can cancel (DLMF 16.2.1, 16.8.8), but 0 < z/(z-1) < 1.
+    Estimate::or_nan(y.or_better(|| {
+        let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
+        (z < 0.0 && z.is_finite() && a.into_iter().chain(b).all(regular)).then_some(())?;
+        let mut prefix = None;
+        asymptotic::continuation_fixed(&a, &b, z)
+            .filter(|v| v.is_accurate())
+            .or_else(|| euler::estimate(&mut a, &mut b, z, &mut prefix))
+            .or_else(|| euler::columns(&a, &b, z, prefix?))
+            .or_else(|| {
+                // Run the costly Taylor continuation only where a trusted value would be returned.
+                y?.trusted()?;
+                fixed_endpoint::taylor(&descending(a), &descending(b), z)
+            })
+    }))
 }
 
 /// `hyp3f2` and an estimate of its relative error
