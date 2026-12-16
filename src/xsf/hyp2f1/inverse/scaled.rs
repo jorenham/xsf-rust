@@ -127,7 +127,10 @@ fn inverse_series(
         let v = C64::from(value);
         let last = C64::from(t);
         mass += (k + 1) as f64 * cancellation_norm(last) + cancellation_norm(v);
-        let tail = if series_term_small(last.linf_norm(), v, f64::EPSILON) {
+        // Unlike in xsf, stop at an exact upper zero before the lower pole.
+        let tail = if params[0] == -(k as f64) && params[2] < params[0] {
+            0.0
+        } else if series_term_small(last.linf_norm(), v, f64::EPSILON) {
             inverse_tail_bound(args, radius, k, last)
         } else {
             f64::INFINITY
@@ -234,7 +237,7 @@ impl From<Estimate> for InverseEstimate {
 
 // Unlike in xsf, evaluate both connection coefficients before rounding into binary64.
 #[cold]
-fn scaled_inverse_sum(
+fn scaled_inverse_sum<const PFAFF_ONLY: bool>(
     [a, b, c]: [f64; 3],
     z: C64,
     loss: [f64; 2],
@@ -243,7 +246,7 @@ fn scaled_inverse_sum(
     // Unlike in xsf, take the upper lip of the cut as the conjugate of the lower one, also where a
     // component cancels to zero.
     if z.is_real() && z.re > 1.0 && z.im.is_sign_positive() {
-        let mut lower = scaled_inverse_sum([a, b, c], z.conj(), loss, signed_dd)?;
+        let mut lower = scaled_inverse_sum::<PFAFF_ONLY>([a, b, c], z.conj(), loss, signed_dd)?;
         lower.value.mantissa = lower.value.mantissa.conj();
         return Some(lower);
     }
@@ -282,10 +285,17 @@ fn scaled_inverse_sum(
             (seed * power::one_minus_z_pow(wh, d.hi) * low.exp()).normalized()
         };
         let (upper, lower) = (p - c + 1.0, p - q + 1.0);
+        let power_error = error + SERIES_ROUNDOFF * f64::EPSILON;
+        let forms_pfaff = [([p, c - q, lower], -p), ([1.0 - q, upper, lower], -upper)];
+        // Unlike in xsf, for a < 0 < b near the unit circle pair b with c - a. The other series
+        // pairs 1 - b with 1 + a - c and terminates for integral b.
+        if PFAFF_ONLY {
+            let (params, d) = forms_pfaff[usize::from(p < q)];
+            return Some([inverse_series(params, u?, transformed(d), power_error), None]);
+        }
         let direct = inverse_series([p, upper, lower], w, seed, error);
         // Unlike in xsf, also take Euler's transformation (DLMF 15.8.1), with the rounding of
         // its power.
-        let power_error = error + SERIES_ROUNDOFF * f64::EPSILON;
         let euler = inverse_series([1.0 - q, c - q, lower], w, transformed(c - p - q), power_error);
         let forms = offset_series_or_pfaff::<false>(
             [p, upper, q - p],
@@ -296,8 +306,7 @@ fn scaled_inverse_sum(
         )
         .map(|s| (s.value, s.error, seed.exponent));
         let pfaff = u.map(|u| {
-            [([p, c - q, lower], -p), ([1.0 - q, upper, lower], -upper)]
-                .map(|(params, d)| inverse_series(params, u, transformed(d), power_error))
+            forms_pfaff.map(|(params, d)| inverse_series(params, u, transformed(d), power_error))
         });
         // Take the double-double form with the smallest absolute error.
         let dd = [direct, euler]
@@ -320,6 +329,14 @@ fn scaled_inverse_sum(
         })
 }
 
+/// The 1/z connection through its convergent Pfaff form alone, if its estimated error is small
+pub(in super::super) fn pfaff_check(params: [f64; 3], z: C64) -> Option<Estimate> {
+    let sum = scaled_inverse_sum::<true>(params, z, [0.0; 2], true)?;
+    let (value, error) = (sum.value.mantissa, sum.error);
+    let check = Estimate { value, error }.ldexp(sum.value.exponent);
+    check.accurate().then_some(check)
+}
+
 // Scaled alternatives computed when either seed or its recurrence lost precision.
 pub(super) struct ScaledInverseSums {
     params: [f64; 3],
@@ -338,7 +355,7 @@ impl ScaledInverseSums {
         } else {
             (
                 scaled_inverse([a.min(b), a.max(b), c], z, None, old),
-                scaled_inverse_sum(params, z, loss, true),
+                scaled_inverse_sum::<false>(params, z, loss, true),
             )
         };
         Self {
@@ -367,7 +384,7 @@ impl ScaledInverseSums {
         let value = pick(self.parts);
         // Unlike in xsf, keep a component that the binary64 Gamma ratio resolves.
         if value.is_nan() && self.loss != [0.0; 2] {
-            let other = pick(scaled_inverse_sum(self.params, self.z, self.loss, false));
+            let other = pick(scaled_inverse_sum::<false>(self.params, self.z, self.loss, false));
             let fill = |v: f64, o: f64| if v.is_nan() { o } else { v };
             c64(fill(value.re, other.re), fill(value.im, other.im))
         } else {

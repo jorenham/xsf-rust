@@ -183,7 +183,7 @@ fn hyp2f1_transform2_limiting_case(
 }
 
 /// Empirical largest distance of a - b from an integer where pairing the 1/z series helps.
-pub(super) const TRANSFORM2_POLE_OFFSET: f64 = 1.0 / 1024.0;
+pub(in super::super) const TRANSFORM2_POLE_OFFSET: f64 = 1.0 / 1024.0;
 
 /// For a = b + m + d, pair term k of the first 1/z series with term k + m of the second
 /// to cancel their poles in d (DLMF 15.8.2). Their common factor is

@@ -1,12 +1,15 @@
 //! Terminating Gauss series, Euler polynomials, and the recurrence in an upper parameter.
 
 use super::gamma_ratio::difference_rounding;
+use super::inverse::{TRANSFORM2_POLE_OFFSET, pfaff_check};
 use super::power::{self, ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
 use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs, near_one, negative_c};
+use super::{
+    C64, Estimate, HYP2F1_MAXITER, c64, integer_distance, min_component_abs, near_one, negative_c,
+};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -84,6 +87,32 @@ pub(super) fn upper_recurrence(
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
     let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let recurrence = sorted_upper_recurrence([a, b, c], z, z_abs, value, cancels);
+    // Unlike in xsf, also check both orders for a stop before the pole, keeping the smaller error.
+    // The Pfaff forms of the 1/z connection converge for |1 - z| > 1.
+    let mixed = a < 0.0 && b > 0.0 && c < 0.0 && !z.is_real();
+    if !(mixed && (0.9..1.1).contains(&z_abs) && cancels(z_abs) && (1.0 - z).norm() > 1.0) {
+        return recurrence;
+    }
+    let pfaff = || pfaff_check([a, b, c], z);
+    // Near an integral a - b, where the 1/z series need pairing, they cancel.
+    if integer_distance(a - b) < TRANSFORM2_POLE_OFFSET {
+        return recurrence.or_else(pfaff);
+    }
+    [recurrence, pfaff()]
+        .into_iter()
+        .flatten()
+        .min_by(|f, g| f.error.total_cmp(&g.error))
+}
+
+/// [`upper_recurrence`] for |a| >= |b|, with its cancellation heuristic
+fn sorted_upper_recurrence(
+    [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    value: C64,
+    cancels: impl Fn(f64) -> bool,
+) -> Option<Estimate> {
     // Unlike in xsf, retry with the Gauss sum, degree recurrence and DD connection.
     // Subnormal factors can lose precision before division in the first term.
     let past_pole = a < c && c <= -f64::MIN_POSITIVE && (f64::MIN_POSITIVE..=1.0).contains(&b);
