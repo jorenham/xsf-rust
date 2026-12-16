@@ -4022,7 +4022,7 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
     } else if t.abs() == Dd::ONE {
         t.hi.powi(n as i32) * if SECOND { n + 1.0 } else { 1.0 }
     } else {
-        // Use the smaller of α = asin(|t|) and the angle θ' = acos(|t|) from the nearer endpoint.
+        // Use the smaller of |α| for α = asin(t) and the angle θ' = acos(|t|) to the nearer end.
         // Near 0, T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) keep the small values.
         // Near ±1, T_n(±cos θ') = (±1)^n cos(nθ') and U_n(±cos θ') sin(θ') = (±1)^n sin((n + 1)θ')
         // keep the small phase.
@@ -4032,8 +4032,7 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
             let (sin, cos) = (frequency * t.atan2(sin_theta)).sin_cos();
             neg_one_pow((0.5 * n).floor() as i32) * if n % 2.0 == 0.0 { cos } else { sin }
         } else {
-            let (sin, cos) = (frequency * sin_theta.atan2(t.abs())).sin_cos();
-            let value = if SECOND { sin } else { cos };
+            let value = chebyshev_trig::<SECOND>(frequency * sin_theta.atan2(t.abs())).0;
             if t.hi < 0.0 {
                 neg_if_odd(n as i32, value)
             } else {
