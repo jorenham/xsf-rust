@@ -118,6 +118,84 @@ fn polynomials(
     Some((num, den))
 }
 
+/// Continue Y_j = θ^j F from c = -3/4 to z = c(1+x/3), with 0 <= x <= 3/2.
+#[cold]
+#[inline(never)]
+pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    // Allow cancellation across the binary64 exponent range plus one word of precision.
+    const BITS: i32 = MAX_BITS + f64::MAX_EXP;
+    let (p, q) = (a.len(), b.len());
+    (p == q + 1 && (3..=8).contains(&p) && (-1.125..=-0.75).contains(&z)).then_some(())?;
+    // In max_j |Y_j|/L^j both companion matrices have norm <= L. Their last rows are bounded by L
+    // times prod(1+|root|/L)-1, with sum |root|/L at most 2/3 up to rounding, below ln 2.
+    let size = |v: &[f64]| v.iter().map(Signed::abs).sum::<f64>();
+    let l = (1.5 * size(a).max(size(b) + q as f64)).ceil() as u32;
+    (l <= PFQ_MAXITER / 6).then_some(())?;
+    let mut remaining = MAX_BIT_STEPS;
+    let (num, den) = polynomials(a, b, 1.0, &mut remaining)?;
+    // Sum all θ derivatives together: θ^j multiplies t_n by n^j (DLMF 16.2.1, 16.3.1).
+    let mut y = vec![BigInt::ZERO; p];
+    let (mut t, mut radius, mut err) = (BigInt::ONE << BITS, BigInt::ZERO, BigInt::ZERO);
+    let mut n = 0;
+    while n < PFQ_MAXITER && t.magnitude() > radius.magnitude() {
+        let mut v = t.clone();
+        for s in &mut y {
+            *s += &v;
+            v *= n;
+        }
+        err += &radius;
+        let u = eval_at(&num, n) * -3_i32;
+        let d = eval_at(&den, n) * 4_u32;
+        t = t * &u / &d;
+        // One grid unit each for truncating the term and its propagated radius.
+        radius = radius * u.abs() / d.abs() + 2;
+        n += 1;
+    }
+    // Bound each alternating tail by its first term since (n/(n+1))^q >= 1-q/n.
+    let k = f64::from(n);
+    (pfq_ratio_bound(a, b, -0.75, k) <= (1.0 - q as f64 / k).next_down()).then_some(())?;
+    err = (err + radius + t.abs()) * BigInt::from(n).pow(q as u32);
+    // DLMF 16.8.3 gives (3+x)(7+x) Y' = (4B+3A+xA) Y with companion matrices A, B of num(θ),
+    // den(θ-1). The subtraction in x = u/v is exact by Sterbenz.
+    let scale = &num[p];
+    let m: Vec<_> = zip(&num, shift_origin(&den, -1))
+        .map(|(a, b)| a * 3 + b * 4)
+        .collect();
+    let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
+    let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
+    let mut prev = vec![BigInt::ZERO; p];
+    let (mut old, mut sum, mut error) = (BigInt::ZERO, BigInt::ZERO, BigInt::ZERO);
+    for k in 0..PFQ_MAXITER {
+        sum += &y[0];
+        error += &err;
+        // For k >= 6L the two coefficient norms sum to at most (1.5(7L+10k)+2.25(L+k))/(21(k+1)) <=
+        // 15/16. Sum the tail in pairs, giving 2 (15/16)/(1-15/16) = 30.
+        if k >= 6 * l {
+            let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
+            let bound = &error + (mag + (&err).max(&old)) * 30;
+            let lo = to_f64(&(&sum - &bound), BITS)?;
+            if lo.is_normal() && lo == to_f64(&(&sum + &bound), BITS)? {
+                return Some(Estimate::new(lo, f64::EPSILON));
+            }
+        }
+        // One grid unit for truncating the propagated radius and one for the new coefficient.
+        let d = &v * &v * (21 * (k + 1));
+        let r = &u * (&v * (7 * l + 10 * k) * &err + &u * (l + k) * &old) / &d + 2;
+        (old, err) = (err, r);
+        let last = -(&v * dot(&m, &y) + &u * dot(&num, &prev));
+        for j in 0..p {
+            let h = &v * (10 * k) * &y[j] + &u * k.saturating_sub(1) * &prev[j];
+            prev[j] = if j < q {
+                &u * (&v * 7 * &y[j + 1] + &u * &prev[j + 1] - h) / &d
+            } else {
+                &u * (&last - h * scale) / (&d * scale)
+            };
+        }
+        core::mem::swap(&mut y, &mut prev);
+    }
+    None
+}
+
 /// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
 #[cold]
 pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
@@ -208,5 +286,19 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
         return None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::taylor;
+
+    #[test]
+    fn test_taylor_limits() {
+        // The seed runs out of precision before settlement, or 6L exceeds the work limit.
+        assert!(taylor(&[1e-300; 3], &[-5.5; 2], -1.0).is_none());
+        assert!(taylor(&[400.5; 3], &[-90.5; 2], -1.0).is_none());
+        // (1+θ/3)(1+θ/1.25)(1-z)^(-2) vanishes at -1 (DLMF 16.2.1).
+        assert!(taylor(&[2.0, 4.0, 2.25], &[3.0, 1.25], -1.0).is_none());
     }
 }
