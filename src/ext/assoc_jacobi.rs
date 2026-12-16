@@ -125,11 +125,12 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     let one = BigInt::ONE << shift;
     let two = &one * 2;
     let (s, delta) = (&a + &b, &a - &b);
-    let h = &delta * &s * &one;
+    let a2_minus_b2 = &delta * &s * &one;
     let mut previous = None;
-    // Double from two words up to 8 KiB per mantissa.
-    for bits in (7..=16).map(|i| 1 << i) {
+    // Double up to 8 KiB, keeping a full word below the smallest input step 2^-shift.
+    for bits in (7..=16).map(|i| 1 << i).filter(|&b| b >= shift + 64) {
         let (mut p, mut q, mut scale) = (BigInt::ONE << bits, BigInt::ZERO, bits);
+        let (mut p_zero, mut q_zero) = (false, true);
         for k in 0..n {
             let m = &c + &one * k;
             let t = &m * 2 + &s;
@@ -140,8 +141,11 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
             if den == BigInt::ZERO {
                 return f64::NAN;
             }
-            let axb = t1 * (&t * &t2 * &x + &h);
+            let axb = t1 * (&t * &t2 * &x + &a2_minus_b2);
             let cc = (&m + &a) * (t - &delta) * t2 * &one;
+            // Track forced zeros separately from truncation, checking all poles before returning.
+            let zero = (p_zero || axb == BigInt::ZERO) && (q_zero || cc == BigInt::ZERO);
+            (p_zero, q_zero) = (zero, p_zero);
             (p, q) = ((axb * &p - cc * q) / den, p);
             // Leave room for both powers of x separating p_{k+1} and p_{k-1}.
             let drop = p.bits() as i32 - bits - 2 * f64::MAX_EXP;
@@ -151,8 +155,12 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
                 scale = scale.saturating_sub(drop);
             }
         }
-        // Compare a full word (11 guard bits), down to 2^-11 of the subnormal spacing.
-        let drop = (p.bits() as i32 - 64).max(scale.saturating_add(MIN_SUBNORMAL_EXP - 11));
+        if p_zero {
+            return 0.0;
+        }
+        // Compare a full word, retaining the guard bits even for subnormals.
+        let guard = 64 - f64::MANTISSA_DIGITS.cast_signed();
+        let drop = (p.bits() as i32 - 64).max(scale.saturating_add(MIN_SUBNORMAL_EXP - guard));
         if drop > 0 {
             let key = ((&p + (BigInt::ONE << (drop - 1))) >> drop, scale.saturating_sub(drop));
             if previous.as_ref() == Some(&key) {
@@ -198,14 +206,18 @@ pub fn eval_assoc_jacobi(n: i32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     if c == 0.0 {
         return crate::eval_jacobi(n.cast_signed(), alpha, beta, x);
     }
+    let (p, cancels) = reflected::<f64>(n, alpha, beta, c, x);
     // Below -1 the state can grow and then decay. Roundoff excites a growing solution that can hide
-    // the decay even in double-double.
-    if (alpha < -1.0 || beta < -1.0 || c < -1.0)
+    // the decay even in double-double. Near a pole even a perturbation below one ulp of 1 matters.
+    let tiny = cancels
+        && [alpha, beta]
+            .into_iter()
+            .any(|v| v != 0.0 && v.abs() < f64::EPSILON);
+    if (alpha < -1.0 || beta < -1.0 || c < -1.0 || tiny)
         && [alpha, beta, c, x].into_iter().all(f64::is_finite)
     {
         return replay(n, alpha, beta, c, x);
     }
-    let (p, cancels) = reflected::<f64>(n, alpha, beta, c, x);
     if cancels {
         reflected::<Dd>(n, alpha, beta, c, x).0
     } else {
