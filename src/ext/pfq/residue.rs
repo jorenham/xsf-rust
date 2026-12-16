@@ -207,7 +207,7 @@ impl Residues {
         }
         // DLMF 16.11.2: the inverse series argument is (-1)^(p + q + 1) / z.
         let divisor = neg_one_pow(a.len() + b.len() + 1) * z;
-        let clamp = a.len() == b.len() + 1 || matches!((a.len(), b.len()), (2, 2) | (3, 3));
+        let clamp = a.len() > b.len() || matches!((a.len(), b.len()), (2, 2) | (3, 3));
         let (mut t, mut order) = (Dd::new(Self::SCALE), self.order);
         let mut bound_only = false;
         Some((0_u32..).map(f64::from).map_while(move |n| {
