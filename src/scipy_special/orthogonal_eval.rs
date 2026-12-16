@@ -1895,12 +1895,12 @@ fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f6
     (n - l + 1..=n).map(move |k| (f64::from(k) + beta) / f64::from(k))
 }
 
-/// Jacobi at x = 2t - 1 for fractional degrees above the seed decay length.
-// Unlike in xsf, use the left connection (DLMF 15.8.4), lowering c when the t series cancel. The
-// seeds decay like t^k, taking about 106/6 terms at t = 2^-6.
+/// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left
+/// connection (DLMF 15.8.4).
 fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
-    // Balance O(step^2) interpolation against O(eps^2 / step) roundoff at integer beta.
-    const STEP: f64 = pow2(-34); // 2^-floor(104/3)
+    // At integer b, balance O(step^2) interpolation against O(eps^2 / step) roundoff.
+    const STEP: f64 = pow2(-34);
+    // Start at the seed decay length: at t <= 2^-6 the seeds decay like t^k over about 106/6 terms.
     let degrees = f64::from(f64::MANTISSA_DIGITS) / 3.0..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
     // Keep both shapes below the degree and avoid the pole of Gamma(b) near -1.
     let shapes = a > -1.0 && b > -1.0 + SQRT_EPSILON && a < n && b < n;
@@ -1915,6 +1915,7 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     let v = n + a + 1.0;
     let log_t = ln_dd(t);
     let (_, sin_n) = reflection_cos_sin(n * 2.0);
+    // Unlike in xsf, sum both series in t, lowering c by the Pfaff recurrence where they cancel.
     let hypergeom = |n: Dd, p: Dd, c: Dd| {
         // Skip lowering for short series. With max(n,p) sqrt(t) <= 1 and j >= max(4, -2c), the term
         // ratios are at most 2 * (1/4) * (1/4 + sqrt(t)) <= 3/16.
