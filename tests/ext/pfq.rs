@@ -305,6 +305,22 @@ fn test_hyp3f2_dilogarithm_near_one() {
 }
 
 #[test]
+fn test_hyp3f2_negative_retry() {
+    // Arb inside the unit disk, mpmath at 60 and 90 digits outside (#4188).
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([92.8, -0.00452, 0.174], [0.0729, -0.0381], -0.991), 0.854_875_185_118_034_5),
+            (([46.62, 2.021, -0.002_067], [0.03249, 0.01036], -1.256), 1.290_575_451_207_221_2),
+            (([0.845, 21.4, -0.029], [-73.9, 0.00417], -1.64), -4.335_656_830_187_512),
+            (([13.6, 0.125, 15.1], [-0.0951, -57.3], -5.85), -52.834_051_356_091_564),
+            (([-0.00271, 0.00695, -0.459], [-37.1, -35.8], -1.21), 0.999_999_992_126_246_6),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp3f2_continuation() {
     // mpmath references at 50 and 120 digits, cross-checked with Mathematica
     xsref::assert_cases(
@@ -748,7 +764,7 @@ fn test_hyp3f2_nan() {
     assert!(hyp3f2(0.5 - 1e12, 1.0, 1.5, 2.0, 2.5, -0.9).is_nan());
     // a method with a NaN error estimate is not trusted, but another one is (Arb reference)
     let input = ([28.5, 1.25, 80.625], [20.125, 5.5], -1.125);
-    xsref::assert_cases(hyp3f2_at, 9e-4, &[(input, 0.014_103_262_754_441)]);
+    xsref::assert_cases(hyp3f2_at, 1e-13, &[(input, 0.014_103_262_754_441)]);
 }
 
 #[test]
