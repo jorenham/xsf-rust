@@ -479,6 +479,9 @@ pub fn expn<N: ExpnOrder>(n: N, x: f64) -> f64 {
 ///
 /// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
 ///
+/// For orders below $-2^{53}$, where $1 - \nu$ is inexact, results just above $x = 1 - \nu$ can be
+/// inaccurate.
+///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
 ///
 /// # Types
