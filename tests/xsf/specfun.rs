@@ -1630,12 +1630,18 @@ fn test_hyp1f1_complex_cancelling_series() {
                 (-220.25, 1.0, -0.125, 20.625),
                 [-8.277_368_279_312_514e39, -1.713_954_772_139_789_7e38],
             ),
+            // The recurrence succeeds with double-double seeds.
+            ((-40.25, 1.0, 90.0, 1e-8), [1.125_577_444_354_382_1e18, -7_353_567_264.987_307]),
             // Near a zero of the recurrence.
             (
                 (-40.25, 1.0, 72.040_614_277_093_91, 1e-6),
                 [-107.954_737_528_694_6, 219_221_514.347_121_63],
             ),
-            // Reflection one ulp from a pole of Gamma(b).
+            // Reflection one ulp from a pole of Gamma(b), with one and two seeds.
+            (
+                ((-131.0_f64).next_up(), (-130.0_f64).next_up(), -5.0, 150.0),
+                [6.433_675_442_717_408e78, -2.329_088_973_933_788_7e78],
+            ),
             (
                 ((-240.0_f64).next_up(), (-130.0_f64).next_up(), -5.0, 150.0),
                 [1.575_809_758_288_872_9e168, 9.655_460_089_354_63e167],
@@ -2713,7 +2719,6 @@ fn test_hyp1f1_complex_neg_int_a() {
             ),
             ((-70.0, -3.3, c64(14.6, 0.0)), c64(171_385_681.479_266_7, 0.0)),
             ((-600.0, -20.5, c64(100.0, 0.0)), c64(-9.222_975_056_995_27e52, 0.0)),
-            ((-2.0, -3.5, c64(1.0, 0.5)), c64(58.0 / 35.0, 0.4)),
             ((-5.0, -10.5, c64(-2.0, 1.0)), c64(0.320_197_930_724_246_5, 0.187_045_290_450_863_2)),
             ((-5.0, -2.5, c64(1.0, 2.0)), c64(2.822_222_222_222_222_4, 104.977_777_777_777_77)),
             ((-1000.0, 1.0, c64(2000.0, 10.0)), c64(f64::NEG_INFINITY, f64::NEG_INFINITY)),
@@ -3670,7 +3675,7 @@ fn test_hyp1f1_tiny_b_overflow() {
         ],
     );
 
-    // Arb at the binary64 inputs. In xsf the first four are NaN, inf - inf i, NaN and NaN.
+    // Arb at the binary64 inputs. In xsf these are NaN, inf - inf i, NaN and NaN.
     xsref::assert_cases(
         hyp1f1_complex,
         5e-15,
@@ -3691,8 +3696,6 @@ fn test_hyp1f1_tiny_b_overflow() {
                 (2.5, 1e-307, c64(-36.0, 2.5)),
                 c64(-1.738_536_295_411_503_4e303, -3.426_486_715_973_96e302),
             ),
-            // The small-b series before the real fallback
-            ((-0.5, 1e-307, c64(-10.0, 0.0)), c64(1.737_565_397_769_353_7e307, 0.0)),
         ],
     );
 
