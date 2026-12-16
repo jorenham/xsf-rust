@@ -316,6 +316,8 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
     let mut value = [0.0; 4];
     let mut err = [0.0; 4];
     let mut tmp;
+    let n = (-v - 0.5) as i32;
+    let is_neg_half_int = f64::from(n) == -v - 0.5 && n > 0;
 
     if z < 0.0 {
         let n = v as i32;
@@ -324,7 +326,8 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
             return tmp * struve_hl(v, -z, is_h);
         }
         return f64::NAN;
-    } else if z == 0.0 {
+    } else if z == 0.0 && !is_neg_half_int {
+        // Unlike in xsf, the half-integer identity below also handles z = 0, where it vanishes.
         if v < -1.0 {
             return gammasgn(v + 1.5) * f64::INFINITY;
         } else if v == -1.0 {
@@ -333,8 +336,7 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
         return 0.0;
     }
 
-    let n = (-v - 0.5) as i32;
-    if f64::from(n) == -v - 0.5 && n > 0 {
+    if is_neg_half_int {
         if is_h {
             return neg_one_pow(n) * cyl_bessel_j_f64(f64::from(n) + 0.5, z);
         }
