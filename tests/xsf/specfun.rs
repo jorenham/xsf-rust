@@ -2012,7 +2012,7 @@ fn test_hyp1f1_complex_oscillatory() {
             ),
         ],
     );
-    // (the small-b series before the real fallback)
+    // Arb; the asymptotic expansion on the negative real axis
     xsref::assert_cases(
         hyp1f1_complex,
         3e-15,
@@ -2703,6 +2703,7 @@ fn test_hyp1f1_complex_neg_int_a() {
             ),
             ((-70.0, -3.3, c64(14.6, 0.0)), c64(171_385_681.479_266_7, 0.0)),
             ((-600.0, -20.5, c64(100.0, 0.0)), c64(-9.222_975_056_995_27e52, 0.0)),
+            ((-2.0, -3.5, c64(1.0, 0.5)), c64(58.0 / 35.0, 0.4)),
             ((-5.0, -10.5, c64(-2.0, 1.0)), c64(0.320_197_930_724_246_5, 0.187_045_290_450_863_2)),
             ((-5.0, -2.5, c64(1.0, 2.0)), c64(2.822_222_222_222_222_4, 104.977_777_777_777_77)),
             ((-1000.0, 1.0, c64(2000.0, 10.0)), c64(f64::NEG_INFINITY, f64::NEG_INFINITY)),
@@ -3659,7 +3660,7 @@ fn test_hyp1f1_tiny_b_overflow() {
         ],
     );
 
-    // Arb at the binary64 inputs. In xsf these are NaN, inf - inf i, NaN and NaN.
+    // Arb at the binary64 inputs. In xsf the first four are NaN, inf - inf i, NaN and NaN.
     xsref::assert_cases(
         hyp1f1_complex,
         5e-15,
@@ -3680,6 +3681,8 @@ fn test_hyp1f1_tiny_b_overflow() {
                 (2.5, 1e-307, c64(-36.0, 2.5)),
                 c64(-1.738_536_295_411_503_4e303, -3.426_486_715_973_96e302),
             ),
+            // The small-b series before the real fallback
+            ((-0.5, 1e-307, c64(-10.0, 0.0)), c64(1.737_565_397_769_353_7e307, 0.0)),
         ],
     );
 
