@@ -298,7 +298,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
             peak = r.values[2]
             # (as `domain_diff.timing_name`, which this cannot import; the exact label is for
             # outputs timed separately)
-            for label in {r.label, re.sub(r"\.\d+(?=#|$)", "", r.label)}:
+            for label in {r.label, re.sub(r"\.\d+(?=[ #]|$)", "", r.label)}:
                 key = label, r.domain
                 peaks[key] = max(peaks.get(key, 0), math.inf if peak is None else peak)
     result: dict[str, list[Row]] = defaultdict(list)

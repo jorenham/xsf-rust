@@ -190,6 +190,13 @@ def test_tuple_peak(tmp_path: Path, peak: float | None) -> None:
     assert times[1].cells[4] == "❗4.00x"
 
 
+def test_tuple_peak_f32(tmp_path: Path) -> None:
+    text = PERFORMANCE.replace("f.0#c", "f#f32")
+    errors = [*ERRORS["f"], o.Row("f.0 (f32)", "|z|", [], [0, 0, o.BAD])]
+    times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
+    assert times[0].cells[4] == "∅⚡0.0100x"
+
+
 def test_unmatched_ratio(tmp_path: Path) -> None:
     text = PERFORMANCE.replace("0.0001 |", "0.0001 |\n")
     with pytest.raises(ValueError, match="fixture:5: no accuracy row"):
