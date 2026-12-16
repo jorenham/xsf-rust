@@ -160,6 +160,18 @@ fn struve_asymp_large_z(v: f64, z: f64, is_h: bool, err: &mut f64) -> f64 {
         }
     }
 
+    /*
+     * This error estimate is strictly speaking valid only for
+     * n > v - 0.5, but numerical results indicate that it works
+     * reasonably.
+     */
+    // Unlike in xsf, reject a partial sum that overflowed.
+    *err = if sum.is_finite() {
+        term.abs() + maxterm.abs() * STRUVE_SUM_EPS
+    } else {
+        f64::INFINITY
+    };
+
     // Unlike in xsf, below the turning point the sum approximates H directly.
     if is_h && z >= v {
         // H_v = Struve K_v + Y_v, DLMF 11.2.5
@@ -170,13 +182,6 @@ fn struve_asymp_large_z(v: f64, z: f64, is_h: bool, err: &mut f64) -> f64 {
         // (DLMF 10.27.2) can matter at finite z.
         sum += iv(-v, z);
     }
-
-    /*
-     * This error estimate is strictly speaking valid only for
-     * n > v - 0.5, but numerical results indicate that it works
-     * reasonably.
-     */
-    *err = term.abs() + maxterm.abs() * STRUVE_SUM_EPS;
 
     sum
 }
@@ -354,6 +359,15 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
         err[0] = f64::INFINITY;
     }
 
+    // Unlike in xsf, try the expansion for H below v first.
+    //
+    // Its remainder after 85 integrations by parts (DLMF 11.5.1) is at most sqrt(π 85! 2^85)
+    // (v/z²)^42 relative to the first term.
+    let z2 = z * z;
+    if is_h && z < v && z2.is_finite() && z2 >= 169.0 * v {
+        return struve_asymp_large_z(v, z, is_h, &mut err[0]);
+    }
+
     /* Try power series */
     value[1] = struve_power_series(v, z, is_h, &mut err[1]);
     if err[1] < STRUVE_GOOD_EPS * value[1].abs() {
@@ -380,13 +394,6 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
     }
     if err[n] < STRUVE_ACCEPTABLE_EPS * value[n].abs() || err[n] < STRUVE_ACCEPTABLE_ATOL {
         return value[n];
-    }
-
-    // Unlike in xsf, retry H below v. After 85 integrations by parts in DLMF 11.5.1,
-    // the remainder relative to the first term is at most sqrt(π 85! 2^85) (v/z²)^42.
-    let z2 = z * z;
-    if is_h && z < v && z2.is_finite() && z2 >= 169.0 * v {
-        return struve_asymp_large_z(v, z, is_h, &mut err[0]);
     }
 
     /* Maybe it really is an overflow? */

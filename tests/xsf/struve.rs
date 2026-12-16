@@ -142,6 +142,27 @@ fn test_struve_h_l_large_order() {
 }
 
 #[test]
+fn test_struve_h_l_large_order_extremes() {
+    // H below v near underflow, and L near overflow (reference values from Arb)
+    xsref::assert_cases(
+        struve_h,
+        1e-15,
+        &[
+            ((1300.0, 564.0), 4.853_255_341_549_292e-302),
+            ((1570.0, 740.0), 1.390_785_716_160_306_9e-307),
+        ],
+    );
+    xsref::assert_cases(
+        struve_l,
+        1e-15,
+        &[
+            ((-500.0, 100.0), -7.422_061_295_134_686e280),
+            ((-870.0, 304.0), -6.633_444_125_668_699e278),
+        ],
+    );
+}
+
+#[test]
 fn test_struve_h_turning_point() {
     // Arb via the hypergeometric series (DLMF 11.2.1)
     xsref::assert_cases(
