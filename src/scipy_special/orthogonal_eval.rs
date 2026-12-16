@@ -804,7 +804,7 @@ fn jacobi_mapped_series(t: C64, v: f64, b: f64, c: f64) -> Option<(C64, C64, f64
     let (mut f, mut m) = (C64::ONE, C64::ZERO);
     let (mut fl, mut ml) = (C64::ZERO, C64::ZERO);
     let (mut mass, mut moment, mut last) = (1.0, 0.0, 1.0);
-    for k in (0..TERMS).map(f64::from) {
+    (0..TERMS).map(f64::from).find_map(|k| {
         let next = if k == 1.0 && c < 0.0 {
             // Factor h_2 to avoid cancellation before division by c + 1.
             v * (d - 1.0) + 8.0 * v * (v - 1.0) * b * (b - c) / (c * (c + 1.0))
@@ -823,15 +823,12 @@ fn jacobi_mapped_series(t: C64, v: f64, b: f64, c: f64) -> Option<(C64, C64, f64
         // For j > k, |j-v| and |j-c-d| are at most j+c, and |j-1-d| <= j. Bound the next pair of
         // weighted terms by 3/4 of the last pair's maximum. The tail costs at most 2 * (3/4) /
         // (1-3/4) = 6 such maxima.
-        if last + weighted <= MACHEP * moment.min(mass) / 8.0
+        let done = last + weighted <= MACHEP * moment.min(mass) / 8.0
             && k >= (c + d).max(1.0 + d).max(1.0)
-            && radius * (l.abs() / (k + 1.0) + radius * (1.0 + 1.0 / k)) <= 0.75
-        {
-            return Some((f, m, mass, moment));
-        }
+            && radius * (l.abs() / (k + 1.0) + radius * (1.0 + 1.0 / k)) <= 0.75;
         last = weighted;
-    }
-    None
+        done.then_some((f, m, mass, moment))
+    })
 }
 
 /// Recur first in the degree with -1 < beta < 1, then in beta at the target degree. This avoids
