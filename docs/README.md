@@ -14,14 +14,14 @@ function.
 
 | `just` recipe   | does                                                                                                 |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `accuracy`      | regenerates [`accuracy.md`](accuracy.md), or prints the rows of `--only` or `--section` names        |
+| `accuracy`      | regenerates [`accuracy.md`](accuracy.md), or prints to stdout with `--only`, `--section` or `--n`    |
 | `bench`         | regenerates [`performance.md`](performance.md)                                                       |
 | `pfq-map`       | regenerates the maps of [`hyppfq.md`](hyppfq.md)                                                     |
 | `fuzz-diff`     | finds random inputs where the working tree (or `--head`) is less accurate than `--base` (Arb checks) |
 | `domain-diff`   | counts per domain the better and worse inputs, and the time ratio, of the working tree vs `--base`   |
 | `stale-rows`    | lists the rows of [`accuracy.md`](accuracy.md) that the working tree (or `--head`) leaves stale      |
 | `fails-on-base` | lists the tests that fail with `src/` of the base, as a regression test of a fix should              |
-| `libm-wobble`   | lists the tests that fail when libm rounds an ulp up or down, but pass on the base                   |
+| `libm-wobble`   | lists the tests that fail when libm rounds an ulp up or down, unless they also fail on the base      |
 | `diff-coverage` | lists the lines that the branch adds or changes in `src/` and no test runs                           |
 
 Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` and
@@ -41,8 +41,9 @@ titles that contain spaces, as in `just bench --section "Airy functions"`.
 
 `--phase accuracy` or `--phase timing` runs only that phase (without it, both run); the timing runs
 the calls but discards their values, and looks up or computes no references. CI runs the two
-phases in separate jobs, and fails on `UNCONFIRMED`, and on `SLOW` unless the PR has the label
-`allow-slowdown`; re-run the timing job after adding or removing it.
+phases in separate jobs. It fails on `FAIL` and `UNCONFIRMED`, and on `SLOW` unless the PR has the
+label `allow-slowdown` (re-run the timing job after adding or removing it); `INCONCLUSIVE` only
+warns.
 
 `just stale-rows [--base REV] [--head REV] [--only NAME ...] [--budget SECONDS]` checks the rows
 that the changes since `--base` leave unchanged; see
