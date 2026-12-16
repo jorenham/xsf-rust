@@ -189,8 +189,12 @@ def test_metrics() -> None:
         o.Row("", "", [], [1, 3, None], ref="xsf"),
     ]
     summary = o.metrics(rows, [])
-    assert [cell.text for cell in summary.values()] == ["2.0e+00", "", "", "0", "", ""]
+    # The exact domain counts as the floor; only exact domains make the gmean 0.
+    texts = ["2.0e+00", "", "", "1.8e-08", "", ""]
+    assert [cell.text for cell in summary.values()] == texts
     assert [column for column, cell in summary.items() if cell.bold] == ["Ref gmean"]
+    exact = [o.Row("", "", [], [0, 0, None], ref="xsf")]
+    assert o.metrics(exact, [])["Ref gmean"].text == "0"
     tie = [o.Row("", "", [], [1.001e-16, 1.002e-16, None], ref="xsf")]
     assert not any(cell.bold for cell in o.metrics(tie, []).values())
     # The domain without a reference raises the Rust gmean and failures, but the bold

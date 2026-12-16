@@ -29,6 +29,9 @@ TEMPLATE = Template(
 )
 OUTPUT = INDEX.parents[1] / "overview/index.html"
 BAD = 1e-6
+# The unit roundoff, the least error the domain gmeans count, so an exact domain counts as this
+# instead of making the gmean of a function 0 (it is only 0 if all are exact).
+GMEAN_FLOOR = 2.0**-53
 SLOW = 2
 FAST = 1 / SLOW
 MARKS = {"❗": "bad", "⚡": "fast"}
@@ -333,11 +336,13 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
     return result
 
 
-def aggregate(rows: list[Row], index: int) -> float | None:
+def aggregate(rows: list[Row], index: int, floor: float = 0) -> float | None:
     values = [v for r in rows if (v := r.values[index]) is not None]
     if not values:
         return None
-    return 0 if 0 in values else statistics.geometric_mean(values)
+    if not any(values):
+        return 0
+    return statistics.geometric_mean([v or floor for v in values])
 
 
 def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
@@ -346,10 +351,10 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
     times = [r for r in times if not r.label.endswith("#f32")]
     # Bold compares the sides on the domains both cover.
     shared = [r for r in errors if None not in r.values[:2]]
-    paired = [aggregate(shared, side) for side in range(2)]
+    paired = [aggregate(shared, side, GMEAN_FLOOR) for side in range(2)]
 
     def gmean(side: int) -> Cell:
-        if (value := aggregate(errors, side)) is None:
+        if (value := aggregate(errors, side, GMEAN_FLOOR)) is None:
             return MISSING
         # Bold the smaller, unless both are equal at the displayed precision.
         ours, theirs = paired[side], paired[1 - side]
