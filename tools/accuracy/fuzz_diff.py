@@ -268,10 +268,10 @@ def _small(rng: random.Random) -> float:
 class Mutator:
     """Mutations of the arguments of a function, from samples of its domains."""
 
-    imag: list[int]
-    real: list[int]
-    params: list[int]
-    marks: dict[int, tuple[float, ...]]
+    imag: Final[list[int]]
+    real: Final[list[int]]
+    params: Final[list[int]]
+    marks: Final[dict[int, tuple[float, ...]]]
 
     def __init__(
         self, spec: specs.Spec, doms: list[specs.Domain], rng: random.Random
