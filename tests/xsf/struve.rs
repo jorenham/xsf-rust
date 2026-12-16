@@ -167,3 +167,12 @@ fn test_struve_l_large_z_iv() {
         ],
     );
 }
+
+#[test]
+fn test_struve_h_l_zero_negative_half_order() {
+    // H_{-n-1/2}(x) = (-1)^n J_{n+1/2}(x) and L_{-n-1/2}(x) = I_{n+1/2}(x) (DLMF 11.4.3-4)
+    for v in [-1.5, -2.5, -100.5] {
+        assert_eq!(xsf::struve_h(v, 0.0), 0.0);
+        assert_eq!(xsf::struve_l(v, 0.0), 0.0);
+    }
+}
