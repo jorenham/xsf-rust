@@ -103,12 +103,14 @@ def radial(
                 assert not isinstance(res, tuple)
                 return mp.re(res)
             return res
-        if not isinstance(res, tuple) or res[0] == 0:
+        if not isinstance(res, tuple):
+            return res
+        value, scale = res
+        if value == 0:
             return res
         # The series is accurate relative to the scale. Where the value is much smaller (as
         # for large q at x = 0), more digits make it accurate relative to itself.
-        # pyrefly: ignore [bad-argument-type]  # pyrefly bug: res[0] is object after res[0] == 0
-        extra = max(int(mp.log10(res[1] / mp.fabs(res[0]))), 0)
+        extra = max(int(require_mpf(mp.log10(scale / mp.fabs(value)))), 0)
         if extra:
             with specs.wdps(extra + 5):
                 res = specs._mathieu_radial(odd, k, m, q, x, d)
