@@ -491,26 +491,35 @@ pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estim
     error.is_finite().then_some(Estimate { value, error })
 }
 
-// Unlike in xsf, continue from inside the disk when the Gauss tail decays too slowly.
+/// Whether a < c < 0 < b <= 1, so that the Gauss series terms pass the lower pole.
+pub(super) fn is_past_pole([a, b, c]: [f64; 3]) -> bool {
+    // Subnormal factors can lose precision before division in the first term.
+    a < c && c <= -f64::MIN_POSITIVE && (f64::MIN_POSITIVE..=1.0).contains(&b)
+}
+
+/// The value near |z| = 1 for [`is_past_pole`] parameters, by the 1 - z connection or by Taylor
+/// steps from inside the disk, if the upper-recurrence check is missing or disagrees.
 pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -> Option<Estimate> {
     ((0.9..1.0).contains(&r) && gap.is_none_or(|d| d > HYP2F1_ETHRESH)).then_some(())?;
     let (a, b) = (a.min(b), a.max(b));
-    let past = -a < HYP2F1_MAXITER as f64 && a < c && c <= -f64::MIN_POSITIVE;
-    (past && (f64::MIN_POSITIVE..=1.0).contains(&b)).then_some(())?;
+    (-a < HYP2F1_MAXITER as f64 && is_past_pole([a, b, c])).then_some(())?;
+    let floored = |f: Estimate| {
+        let error = f.error.max(0.5 * HYP2F1_ETHRESH * f.value.norm());
+        Estimate { error, ..f }
+    };
     if (gap.is_some() || z.is_real())
         && (HYP2F1_EPS..1.0).contains(&(1.0 - z).norm())
-        && let Some((mut f, _)) = offset_connection::<true>([a, b, c], 1.0 - z, true)
+        && let Some((f, _)) = offset_connection::<true>([a, b, c], 1.0 - z, true)
             .or_else(|| offset_connection::<false>([a, b, c], 1.0 - z, false))
         && 2.0 * f.error < HYP2F1_ETHRESH * f.value.norm()
     {
-        f.error = 0.5 * HYP2F1_ETHRESH * f.value.norm();
-        return Some(f);
+        return Some(floored(f));
     }
     (!z.is_real()).then_some(())?;
-    // Reduce the geometric tail by epsilon within one Gauss series budget.
+    // Take |p / z|^MAXITER = epsilon, so that the geometric tail drops by epsilon in one budget.
     let p = z * f64::EPSILON.powf(1.0 / HYP2F1_MAXITER as f64);
     let (f, g) = (gauss_dd(b, a, c, p)?, gauss_dd(b, Dd::new(a) - 1.0, c, p)?);
-    // p(1-p) F' = (c-a) F(a-1) + (a-c+bp) F(a) (DLMF 15.5.11, 15.5.1).
+    // p(1-p) F' = (c-a) F(a-1) + (a-c+bp) F(a) (DLMF 15.5.20).
     let (d, h) = (p * (1.0 - p), a - c + b * p);
     let fp = ((c - a) * g.value + h * f.value) / d;
     let mass = (c - a) * g.value.norm() + (c - a + b) * f.value.norm();
@@ -520,8 +529,7 @@ pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -
         continuation::hyp2f1_taylor_c64([a, b, c], p.into(), z.into(), x, errors)?;
     let value = C64::from(y);
     (error < SQRT_EPSILON * min_component_abs(value)).then_some(())?;
-    let error = error.max(0.5 * HYP2F1_ETHRESH * value.norm());
-    Some(Estimate { value, error })
+    Some(floored(Estimate { value, error }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

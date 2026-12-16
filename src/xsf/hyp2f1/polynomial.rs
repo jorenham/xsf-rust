@@ -114,8 +114,7 @@ fn sorted_upper_recurrence(
     cancels: impl Fn(f64) -> bool,
 ) -> Option<Estimate> {
     // Unlike in xsf, retry with the Gauss sum, degree recurrence and DD connection.
-    // Subnormal factors can lose precision before division in the first term.
-    let past_pole = a < c && c <= -f64::MIN_POSITIVE && (f64::MIN_POSITIVE..=1.0).contains(&b);
+    let past_pole = near_one::is_past_pole([a, b, c]);
     // Keep a finite linear Euler polynomial (DLMF 15.8.1).
     let linear = || two_sum(c, -b) == (-1.0, 0.0) && value.is_finite();
     let near_circle = (0.9..1.0).contains(&z_abs) && !z.is_real();
