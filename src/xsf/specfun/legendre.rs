@@ -235,6 +235,11 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         // Reserve half the term budget to lose two significands, plus two small terms.
         const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);
         const RATIO: f64 = 1.0 / (1_u32 << BITS) as f64;
+        // Unlike in xsf, use the integer recurrence near either endpoint so the separate seed
+        // normalization cannot underflow before multiplication by (2m)! (DLMF 14.7.10).
+        if v0 == 0.0 && mx >= MIN_UNDERFLOW_ORDER && (-LPMV0_NEAR_X..1.0).contains(&x.abs()) {
+            return crate::assoc_legendre_p(nv, m, x);
+        }
         // Unlike in xsf, use the endpoint expansion if its tail has room to decay.
         if x <= -1.0 + RATIO && v0 != 0.0 && excess >= 2.0 && x > -1.0 {
             let distance = 1.0 + x;
@@ -577,8 +582,8 @@ fn lpmv0<const ENDPOINT: bool>(
         for j in 1..m {
             rg *= v * v - f64::from(j) * f64::from(j);
         }
-        // Unlike in xsf, factor 1 - x*x near -1.
-        let xq = if ENDPOINT {
+        // Unlike in xsf, factor 1 - x*x near either endpoint.
+        let xq = if ENDPOINT || (-LPMV0_NEAR_X..1.0).contains(&x.abs()) {
             ((1.0 - x) * (1.0 + x)).sqrt()
         } else {
             (1.0 - x * x).sqrt()
