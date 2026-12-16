@@ -4022,10 +4022,10 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
     } else if t.abs() == Dd::ONE {
         t.hi.powi(n as i32) * if SECOND { n + 1.0 } else { 1.0 }
     } else {
-        // Use the smaller of α = asin(|t|) and the angle θ' = acos(|t|) from the nearer endpoint:
-        // T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) keep the small values near t =
-        // 0, and T_n(±cos θ') = (±1)^n cos(nθ'), U_n(±cos θ') sin(θ') = (±1)^n sin((n + 1)θ') the
-        // small phase near t = ±1.
+        // Use the smaller of α = asin(|t|) and the angle θ' = acos(|t|) from the nearer endpoint.
+        // Near 0, T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) keep the small values.
+        // Near ±1, T_n(±cos θ') = (±1)^n cos(nθ') and U_n(±cos θ') sin(θ') = (±1)^n sin((n + 1)θ')
+        // keep the small phase.
         let sin_theta = ((1.0 - t) * (t + 1.0)).sqrt();
         let frequency = chebyshev_frequency::<SECOND>(n);
         let numerator = if t.abs() <= sin_theta {
