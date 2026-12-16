@@ -74,14 +74,11 @@ const CCHG_ASYMPTOTIC_REMAINDER_TOL: f64 = f64::EPSILON / 8.0;
 const CCHG_ASYMPTOTIC_MIN_RADIUS: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * LN_2;
 /// The most terms of DLMF 13.7.2 that `chgm_neg_x_asymptotic` (and `cchg_asymptotic` per sum) sums
 const HYP1F1_ASYMPTOTIC_MAX_TERMS: u32 = 64;
-/// Covers the roundings in the bounds of `remainder_bound`. Their parts are sums and products of
-/// positive terms, chains of at most 32 operations, where the only differences `1 - 2 sigma^2 >=
-/// 1/2`, `1 - nu sigma >= 1 - 1/sqrt(2)` and `1 - sigma >= 1/2` have condition numbers of at most
-/// 1, 2.5 and 1, so each part is within `128 u` (`u = eps / 2`). The arguments of `exp` and the
-/// logarithms of finite `powf(nu, n)` are at most `MAXLOG`, so each adds at most `2^10 u`; all well
-/// below `2^-30`.
+/// Roundoff allowance for `remainder_bound`. The relative condition numbers of `exp(w)` and `nu^k`
+/// are `w <= MAXLOG` and `k <= 2048`. Together they amplify a relative error of `128 u` in each
+/// argument to less than `2^19 u` to first order (`u = eps / 2`), within `2^-30`.
 const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
-/// The largest exponent used to evaluate a DLMF 13.7.5 remainder bound.
+/// Exponent limit for DLMF 13.7.5 in the real and complex `hyp1f1` expansions.
 const MAX_BOUND_EXP: f64 = 64.0;
 
 /// The (exact) factor that keeps polynomial recurrences and series terms in range.
@@ -3054,8 +3051,8 @@ fn remainder_bound(
     })
 }
 
-/// `L_n^(b - 1)(x)` for non-integer `n > 0` and `x > 0`, if the error bounds of DLMF 13.7.5 keep
-/// both neglected parts below `eps / 16`. By DLMF 13.2.41, averaged over both signs, and 5.5.3,
+/// `L_n^(b - 1)(x)` for non-integer `n > 0` and `x > 0`, on certain overflow or if DLMF 13.7.5
+/// bounds both neglected parts by `eps / 16`. By DLMF 13.2.41, averaged over both signs, and 5.5.3,
 ///
 /// ```text
 /// L = -sin(pi n) / pi Gamma(d) e^x x^-d (S_m + R_m) + cos(pi n) / n! U(-n, b, x)
@@ -3066,35 +3063,54 @@ fn remainder_bound(
 /// and `|a (b - a)| = n d`.
 pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
     const TOL: f64 = f64::EPSILON / 16.0;
+    // Budget half a bit of average decay per step across the exponent range below one.
+    const MAX_STEPS: u32 = 2 * f64::MAX_EXP as u32;
     let d = b + n;
-    let bound = |z| {
-        let r = (n + d.hi) * BOUND_SLACK;
-        remainder_bound(r, b.hi, n * d.hi, c64(z, 0.0), x, MAXLOG)
-    };
+    let r = (n + d.hi) * BOUND_SLACK;
+    let bound = |z| remainder_bound(r, b.hi, n * d.hi, c64(z, 0.0), x, MAXLOG);
     let remainder = bound(-x)?;
     let min_remainder = remainder(0.0);
     let sin = -sinpi_dd(n);
-    // |U(-n, b, x)| <= bound(x)(0) x^n and S_m + R_m >= 1 - TOL. Also skip sums whose terms near
-    // k = x, of about x^(n + d) e^-x / (n! Gamma(d)), stay above TOL / min_remainder.
+    // |U(-n, b, x)| <= bound(x)(0) x^n and S_m + R_m >= 1 - TOL. Also skip sums near k = x whose
+    // terms of about x^(n + d) e^-x / (n! Gamma(d)) stay above TOL / min_remainder.
     let scale = (bound(x)?(0.0) * PI / sin.hi.abs()).max(min_remainder);
-    let ln_ratio = (scale / TOL).ln() - gammaln(n + 1.0) - gammaln(d.hi) + (n + d.hi) * x.ln() - x;
+    let ln_x = x.ln();
+    let ln_scale = (scale / TOL).ln();
+    let ln_ratio = ln_scale - gammaln(n + 1.0) - gammaln(d.hi) + (n + d.hi) * ln_x - x;
     if !(ln_ratio <= 0.0) {
         return None;
     }
-    let mut t = 1.0;
-    let mut terms = 0;
-    // (`remainder` increases with the number of terms, and from k = x on the terms grow)
-    while min_remainder * t > TOL || remainder(f64::from(terms)) * t > TOL {
+    // Detect overflow before the remainder factor overflows. For b > 1 the prefactor is >= 1 and
+    // the absolute prefix of M through ceil(n) is <= (1+x)^ceil(n) <= x^(2n+2) (DLMF 13.2.2). The
+    // tail has sign -sin(pi n). At k = floor(x/4), x^k/(b)_k >= (4/3)^k > exp(x/16) since b <= x/2.
+    // Also |(-n)_k|/k! = |sin(pi n)| B(n+1, k-n)/pi >= x^(-n-1)/scale by integrating over [1/x,
+    // 2/x].
+    if b.hi > 1.0 && x / 16.0 > MAXLOG + ln_scale + 3.0 * (n + 1.0) * ln_x {
+        return Some(f64::INFINITY.copysign(sin.hi));
+    }
+    let mut t = 1.0_f64;
+    for terms in 0..MAX_STEPS {
         let k = f64::from(terms);
-        if k >= x {
+        // From k = x on the terms grow. Underflow invalidates the relative error estimate.
+        if k >= x || !t.is_normal() {
             return None;
         }
+        // The remainder factor increases with k.
+        let mut err = min_remainder * t;
+        if err <= TOL {
+            err = remainder(k) * t;
+        }
+        if !err.is_finite() {
+            return None;
+        }
+        if err <= TOL {
+            let l = ln_abs_gamma_ratio_dd([d], [])? - LN_PI_DD - ln_dd(x) * d + x;
+            let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms);
+            return Some(exp_rounded_times(l, sum * sin));
+        }
         t *= (d.hi + k) * (n + 1.0 + k) / ((k + 1.0) * x);
-        terms += 1;
     }
-    let l = ln_abs_gamma_ratio_dd([d], [])? - LN_PI_DD - ln_dd(x) * d + x;
-    let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms);
-    Some(exp_rounded_times(l, sum * sin))
+    None
 }
 
 /// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b`, or else from
@@ -5387,8 +5403,15 @@ mod tests {
     use super::{
         C64, ComplexDd, Dd, FixedTarget, MAXLOG, c64, cchg_fixed, cchg_im_taylor, cchg_series_dd,
         chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum,
-        kummer_ratio_dd, pow2,
+        kummer_ratio_dd, laguerre_large_x, pow2,
     };
+
+    #[test]
+    fn test_laguerre_large_x_fallback() {
+        // A nonfinite remainder factor and a subnormal first correction, respectively.
+        assert_eq!(laguerre_large_x(30.5, Dd::new(4981.0), 10100.0), None);
+        assert_eq!(laguerre_large_x(0.5, Dd::ONE, f64::MAX), None);
+    }
 
     #[test]
     fn test_cchg_fixed_unresolved_component() {
