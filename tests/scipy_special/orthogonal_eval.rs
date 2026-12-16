@@ -1307,15 +1307,21 @@ fn test_eval_real_degree_complex_recurrence() {
 
 #[test]
 fn test_eval_jacobi_complex_fractional_replay() {
-    // Arb at the binary64 inputs. The fourth case has v + c = 0 at the first seed, and the last
+    // Arb at the binary64 inputs. The fourth case has v + c = 0 at the first seed, and the fifth
     // keeps the recurrence result.
     let z = c64(-0.95, 0.001);
+    let w = c64(-0.997, 0.0001);
     let actual = [
         eval_gegenbauer(300.5, 50.0, z),
         eval_jacobi(200.5, -2.2, 50.0, z),
         eval_sh_jacobi(300.5, -2.2, 50.0, c64(0.15, 0.001)),
         eval_jacobi(100.5, -2.5, 50.0, c64(-0.8, 0.001)),
         eval_jacobi(30.5, -2.2, 5.0, c64(-0.8, 0.001)),
+        eval_gegenbauer(300.5, 50.0, c64(-0.95, 0.0)),
+        eval_jacobi(200.5, -2.5, 50.0, c64(-0.9, -0.0)),
+        eval_jacobi(999.5, -2.5, 50.5_f64.next_down(), w),
+        eval_jacobi(999.5, -2.5, 50.5_f64.next_up(), w),
+        eval_jacobi(200.5, -2.5, 5.0, c64(-0.999, 0.0)),
     ];
     let expected = [
         c64(1.223_501_819_171_366_4e71, 2.943_605_050_821_128_3e72),
@@ -1323,6 +1329,11 @@ fn test_eval_jacobi_complex_fractional_replay() {
         c64(2.933_691_744_228_328_2e19, -3.203_080_065_915_719_7e18),
         c64(-1.271_475_982_944_594_5e24, 1.977_635_877_511_571e22),
         c64(12.720_901_389_879_518, 2.963_024_300_763_048),
+        c64(-8.366_569_159_061_853e71, 0.0),
+        c64(3.560_642_466_821_022_7e30, 0.0),
+        c64(2.372_046_996_471_866e70, 1.139_450_928_114_402_2e70),
+        c64(2.372_046_996_471_954_6e70, 1.139_450_928_114_488_4e70),
+        c64(51_973_869.615_215_53, 0.0),
     ];
     assert_close(actual, expected, 1e-12, "large positive beta");
 }
