@@ -5,7 +5,7 @@
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
-use core::ops::{Add, Mul, Range};
+use core::ops::{Add, Div, Mul, Range};
 use num_bigint::BigInt;
 use num_complex::Complex;
 use num_traits::Zero;
@@ -3165,7 +3165,7 @@ where
             return Z::from_parts(v.ldexp_rounded(ev), 0.0);
         }
     }
-    let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
+    let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y, Div::div);
     // Skip the double-double run where every value it can be accepted as rounds to 0. Unlike in
     // xsf, return a signed zero rather than NaN.
     if y == 0.0
@@ -3180,7 +3180,7 @@ where
             g
         };
     }
-    let (v, vi, ev) = gengegenbauer_monic::<Dd>(n, p, q, t, y);
+    let (v, vi, ev) = gengegenbauer_monic(n, p, q, t, y, Dd::div_corrected);
     if y != 0.0 {
         // For equal shapes one component vanishes by parity at Re z = 1/2 (DLMF Table 18.6.1).
         let sym = t == 0.5 && eq;
@@ -3209,7 +3209,14 @@ where
 /// G_n^{(p,q)}(t + iy) for an integer `n >= 1` by the monic form of the Jacobi recurrence
 /// (DLMF 18.9.2), in `T`, as `(Re G, Im G / y, e)` with both components scaled by `2^-e`.
 /// The second component is unused when `y == 0`.
-fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64, y: f64) -> (T, T, i32) {
+fn gengegenbauer_monic<T: Real>(
+    n: f64,
+    p: f64,
+    q: f64,
+    t: f64,
+    y: f64,
+    div: impl Fn(T, T) -> T,
+) -> (T, T, i32) {
     let [one, two, p, q, t] = [1.0, 2.0, p, q, t].map(T::from_f64);
     let (a, b) = (p - q, q - one);
     let (mut prev, mut next, mut exponent) = (one, t - q / (p + one), 0);
@@ -3219,10 +3226,10 @@ fn gengegenbauer_monic<T: Real>(n: f64, p: f64, q: f64, t: f64, y: f64) -> (T, T
     for i in 1..n as u32 {
         let k = T::from_f64(f64::from(i));
         let s = k + k + a + b;
-        let center = (one + (b - a) / s * ((a + b) / (s + two))) / two;
+        let center = (one + div(b - a, s) * div(a + b, s + two)) * T::from_f64(0.5);
         // (the last ratio is 1 at k = 1, also as a + b -> -1)
-        let last = if i == 1 { one } else { (k + a + b) / (s - one) };
-        let c = k / s * ((k + a) / (s + one)) * ((k + b) / s) * last;
+        let last = if i == 1 { one } else { div(k + a + b, s - one) };
+        let c = div(k, s) * div(k + a, s + one) * div(k + b, s) * last;
         let x = t - center;
         (prev, next) = (next, x * next - c * prev);
         if complex {
