@@ -118,12 +118,13 @@ fn polynomials(
     Some((num, den))
 }
 
-/// Sum Y_j = θ^j F at -3/4. Each θ multiplies t_n by n (DLMF 16.2.1, 16.3.1).
+/// Sum Y_j = θ^j F at -s/4. Each θ multiplies t_n by n (DLMF 16.2.1, 16.3.1).
 fn taylor_seed(
     a: &[f64],
     b: &[f64],
     num: &[BigInt],
     den: &[BigInt],
+    s: i32,
     bits: i32,
 ) -> Option<(Vec<BigInt>, BigInt)> {
     let (p, q) = (a.len(), b.len());
@@ -137,7 +138,7 @@ fn taylor_seed(
             v *= n;
         }
         err += &radius;
-        let u = eval_at(num, n) * -3_i32;
+        let u = eval_at(num, n) * -s;
         let d = eval_at(den, n) * 4_u32;
         t = t * &u / &d;
         // One grid unit each for truncating the term and its propagated radius.
@@ -146,66 +147,119 @@ fn taylor_seed(
     }
     // Bound each alternating tail by its first term since (n/(n+1))^q >= 1-q/n.
     let k = f64::from(n);
-    (pfq_ratio_bound(a, b, -0.75, k) <= (1.0 - q as f64 / k).next_down()).then_some(())?;
+    let rho = pfq_ratio_bound(a, b, -f64::from(s) / 4.0, k);
+    (rho <= (1.0 - q as f64 / k).next_down()).then_some(())?;
     Some((y, (err + radius + t.abs()) * BigInt::from(n).pow(q as u32)))
 }
 
-/// Continue Y_j = θ^j F from c = -3/4 to z = c(1+x/3), with 0 <= x <= 3/2.
+/// Continue Y_j = θ^j F in z from -3/4 or in 1/z from z = -1/2.
 #[cold]
 #[inline(never)]
 pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    // Allow cancellation across the binary64 exponent range plus one word of precision.
-    const BITS: i32 = MAX_BITS + f64::MAX_EXP;
     let (p, q) = (a.len(), b.len());
-    (p == q + 1 && (3..=8).contains(&p) && (-1.125..=-0.75).contains(&z)).then_some(())?;
+    (p == q + 1 && (3..=8).contains(&p) && z <= -0.75).then_some(())?;
     // In max_j |Y_j|/L^j both companion matrices have norm <= L. Their last rows are bounded by L
     // times prod(1+|root|/L)-1, with sum |root|/L at most 2/3 up to rounding, below ln 2.
     let size = |v: &[f64]| v.iter().map(Signed::abs).sum::<f64>();
     let l = (1.5 * size(a).max(size(b) + q as f64)).ceil() as u32;
     (l <= PFQ_MAXITER / 6).then_some(())?;
-    // Only the polynomials draw on the bit budget; PFQ_MAXITER and l bound the loops below.
+    let inverse = z < -1.125;
+    let (s, bits, end) = if inverse {
+        // From -c/d = -(3/2)^i / 2, a third of the distance to 1/z = 0 reaches -3c/(2d). Keep c in
+        // one u32 and the comparison exact.
+        let end = (0..=u32::MAX.ilog(3))
+            .find(|&i| -z * f64::from(4 << i) <= 3.0 * f64::from(3_u32.pow(i)))?;
+        // Budget L bits per doubling (growth like |z|^L) plus L for the seed. At -1/2 we gain one
+        // bit per term asymptotically. Reserve half the terms for cancellation.
+        let growth = (f64::from(l) * (-4.0 * z).log2()).ceil() as i32;
+        (2, (MAX_BITS + growth).min(PFQ_MAXITER.cast_signed() / 2), end)
+    } else {
+        (3, MAX_BITS + f64::MAX_EXP, 0)
+    };
     let mut remaining = MAX_BIT_STEPS;
     let (num, den) = polynomials(a, b, 1.0, &mut remaining)?;
-    let (mut y, mut err) = taylor_seed(a, b, &num, &den, BITS)?;
-    // DLMF 16.8.3 gives (3+x)(7+x) Y' = (4B+3A+xA) Y with companion matrices A, B of num(θ),
-    // den(θ-1). The subtraction in x = u/v is exact by Sterbenz.
+    let (mut y, mut err) = taylor_seed(a, b, &num, &den, s, bits)?;
+    let den = shift_origin(&den, -1);
     let scale = &num[p];
-    let m: Vec<_> = zip(&num, shift_origin(&den, -1))
-        .map(|(a, b)| a * 3 + b * 4)
-        .collect();
+    // Tighten L before repeated propagation by testing the two last rows exactly.
+    let l = if inverse {
+        let rows = [&num, &den].map(|v| v[..p].iter().map(Signed::abs).collect::<Vec<_>>());
+        (1..=l).find(|&r| {
+            let limit = scale * BigInt::from(r).pow(p as u32);
+            rows.iter().all(|row| eval_at(row, r) <= limit)
+        })?
+    } else {
+        l
+    };
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
-    let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
-    let (w, h, denom) = (&v * 7_u32, &v * 10_u32, &v * &v * 21_u32);
-    let mut prev = vec![BigInt::ZERO; p];
-    let (mut prev_err, mut sum, mut err_sum) = (BigInt::ZERO, BigInt::ZERO, BigInt::ZERO);
-    for k in 0..PFQ_MAXITER {
-        sum += &y[0];
-        err_sum += &err;
-        // From k = 6L on, the coefficient norms sum to at most (1.5(7L+10k)+2.25(L+k))/(21(k+1)),
-        // which is <= 15/16. Summing the tail in pairs gives the factor 2 (15/16)/(1-15/16) = 30.
-        if k >= 6 * l {
-            let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
-            let bound = &err_sum + (mag + (&err).max(&prev_err)) * 30;
-            let lo = to_f64(&(&sum - &bound), BITS)?;
-            if lo.is_normal() && lo == to_f64(&(&sum + &bound), BITS)? {
-                return Some(Estimate::new(lo, f64::EPSILON));
+    let start = if inverse { 2 * l } else { 6 * l };
+    'chain: for i in 0..=end {
+        // DLMF 16.8.3 with companion matrices A, B of num(θ), den(θ-1) and x = u/v gives
+        //   (c+x)(c+d+x) Y' = ((c+x)A+dB) Y for z = -(c+x)/d,
+        //   (d-x)(c+d-x) Y' = (cA+(d-x)B) Y for z = -c/(d-x).
+        let (c, d, r, matrix, sign) = if inverse {
+            (3_u32.pow(i), 2_u32 << i, 2_u32 << i, &den, -1_i32)
+        } else {
+            (3, 4, 3, &num, 1)
+        };
+        let (u, v) = if !inverse {
+            // The subtraction in x = u/v is exact by Sterbenz.
+            let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
+            (u, v)
+        } else if i == end {
+            let (n, t, _) = pair(-z, 1.0);
+            (&n * d - t * c, n)
+        } else {
+            (BigInt::from(d), BigInt::from(3))
+        };
+        let m: Vec<_> = zip(&num, &den).map(|(a, b)| a * c + b * d).collect();
+        let w = &v * (c + d);
+        let h = &v * (c + d + r);
+        let denom = &v * &w * r;
+        let step = &u * sign;
+        let mut prev = vec![BigInt::ZERO; p];
+        let mut sum = prev.clone();
+        let (mut prev_err, mut err_sum) = (BigInt::ZERO, BigInt::ZERO);
+        for k in 0..PFQ_MAXITER {
+            for (s, t) in zip(&mut sum, &y) {
+                *s += t;
             }
+            err_sum += &err;
+            // For x <= d/3 and d/(c+d) <= 2/3 the norms sum to at most (11L+17k)/(27(k+1)), below
+            // 15/16 for k >= 2L. At -3/4 use (1.5(7L+10k)+2.25(L+k))/(21(k+1)) for k >= 6L. Summing
+            // the tail in pairs costs 2 (15/16)/(1-15/16) = 30.
+            if k >= start {
+                let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
+                let bound = &err_sum + (&mag + (&err).max(&prev_err)) * 30;
+                if i == end {
+                    let lo = to_f64(&(&sum[0] - &bound), bits)?;
+                    if lo.is_normal() && lo == to_f64(&(&sum[0] + &bound), bits)? {
+                        return Some(Estimate::new(lo, f64::EPSILON));
+                    }
+                } else if mag <= err_sum {
+                    // Carry the enclosure once the accumulated error dominates.
+                    (y, err) = (sum, bound);
+                    continue 'chain;
+                }
+            }
+            // One grid unit for truncating the propagated radius and one for the new coefficient.
+            let d = &denom * (k + 1);
+            let hk = &h * k;
+            let r = &u * ((&w * l + &hk) * &err + &u * (l + k) * &prev_err) / &d + 2;
+            (prev_err, err) = (err, r);
+            let hk = hk * sign;
+            let last = -(&v * dot(&m, &y) + &step * dot(matrix, &prev));
+            for j in 0..p {
+                let diagonal = &hk * &y[j] + &u * k.saturating_sub(1) * &prev[j];
+                prev[j] = if j < q {
+                    &u * (&w * &y[j + 1] + &step * &prev[j + 1] - diagonal) / &d
+                } else {
+                    &u * (&last - diagonal * scale) / (&d * scale)
+                };
+            }
+            core::mem::swap(&mut y, &mut prev);
         }
-        // One grid unit for truncating the propagated radius and one for the new coefficient.
-        let d = &denom * (k + 1);
-        let hk = &h * k;
-        let r = &u * ((&w * l + &hk) * &err + &u * (l + k) * &prev_err) / &d + 2;
-        (prev_err, err) = (err, r);
-        let last = -(&v * dot(&m, &y) + &u * dot(&num, &prev));
-        for j in 0..p {
-            let diagonal = &hk * &y[j] + &u * k.saturating_sub(1) * &prev[j];
-            prev[j] = if j < q {
-                &u * (&w * &y[j + 1] + &u * &prev[j + 1] - diagonal) / &d
-            } else {
-                &u * (&last - diagonal * scale) / (&d * scale)
-            };
-        }
-        core::mem::swap(&mut y, &mut prev);
+        return None;
     }
     None
 }
@@ -310,6 +364,8 @@ mod tests {
 
     #[test]
     fn test_taylor_limits() {
+        // The next centre's numerator would exceed u32.
+        assert!(taylor(&[1.0; 3], &[-10.5; 2], -2500.0).is_none());
         // The seed runs out of precision before settlement, or 6L exceeds the work limit.
         assert!(taylor(&[1e-300; 3], &[-5.5; 2], -1.0).is_none());
         assert!(taylor(&[400.5; 3], &[-90.5; 2], -1.0).is_none());

@@ -2639,8 +2639,6 @@ fn test_hyppfq_continuation() {
     let a = [2.9, 0.0013, 0.0527, 97.8, -0.452, -2.35];
     let b = [-0.284, -0.0504, -0.049, -6.23, 2.06];
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a[..], &b[..], -1.0), -32.128_086_374_212_98)]);
-    // At the Euler work limit, the geometric tail ratio is still above one.
-    assert_eq!(hyppfq([1.0; 3], [-10.5; 2], -100.0), None);
     // At the inverse series work limit the terms are still growing or the prefix overflows.
     let (a, b) = ([200.0, 200.1, 200.2], [-190.5, -190.2]);
     assert_eq!(hyppfq(a, b, -3.0), None);
@@ -2663,6 +2661,10 @@ fn test_hyppfq_taylor() {
                 (&[5.92, 7.19, 8.55, 5.94, 5.84], &[3.37, -0.152, -6.63, -6.75], -1.07),
                 75_794_004_820_866.86,
             ),
+            // Several steps in 1/z, with coincident, integer-spaced and distinct upper parameters.
+            ((&[1.0; 3], &[-10.5; 2], -100.0), 0.622_071_953_287_257_6),
+            ((&[76.5, 77.5, 67.2], &[71.5, -28.2], -26.8), -3.163_562_856_210_033_4e-82),
+            ((&[1.07, 47.8, 45.3, 10.2], &[-54.01, -31.96, 46.7], -5.49), -555_975_006_033_659.9),
         ],
     );
 }
