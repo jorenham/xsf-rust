@@ -173,6 +173,16 @@ fn hyp2f1_transform1_limiting_case<
     let mut roundoff_terms = HYP2F1_MAXITER as f64;
     let (series, series_error) = if bound.is_some() {
         let (radius, log_norm) = (w.norm(), log.norm());
+        // Unlike in xsf, maximize the DLMF 15.8.10 factor ratio over 0 <= t <= 1/(k + 1). Its
+        // derivative has the sign of s - pt(2 + nt), so only p > 0 can give an interior maximum.
+        let [alpha, beta, _] = parameters;
+        let (s, p) = (alpha + beta - n - 2.0, (alpha - 1.0) * (1.0 - beta));
+        let peak = if p > 0.0 {
+            let u = s.max(0.0) / p;
+            u / (1.0 + (1.0 + n * u).sqrt())
+        } else {
+            1.0
+        };
         let seed_error = scaled_ratio.map(|_| {
             let psi_scale = psi[0].abs() + psi[1].abs() + 2.0 * (-a.min(b)).ln_1p();
             16.0 * f64::EPSILON * (psi_scale + log_norm + 1.0)
@@ -191,11 +201,13 @@ fn hyp2f1_transform1_limiting_case<
                 factors = factors + factor;
                 roundoff_terms = k + 1.0;
             }
-            // Past both upper poles, the factor ratios are bounded by radius.
             if k > (-a).max(-b) {
-                let slope = 1.0 / (a + k) + 1.0 / (b + k);
-                let head = term.into().norm() + roundoff + factor_norm * slope / (1.0 - radius);
-                tail = geometric_tail(with_seed(head, factor_norm), radius);
+                let t = (1.0 / (k + 1.0)).min(peak);
+                let ratio = radius * (1.0 + t * (s - p * t).max(0.0) / (1.0 + n * t));
+                // The digamma increment is bounded by the larger reciprocal sum.
+                let slope = (1.0 / (a + k) + 1.0 / (b + k)).max(2.0 / (k + 1.0));
+                let head = term.into().norm() + roundoff + factor_norm * slope / (1.0 - ratio);
+                tail = geometric_tail(with_seed(head, factor_norm), ratio);
             }
             (term, tail.is_finite())
         });
