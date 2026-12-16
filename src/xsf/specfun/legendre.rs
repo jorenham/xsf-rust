@@ -82,6 +82,8 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
 
     // The old factorial product fits at 170! and overflows at 171!.
     const MIN_SCALED_ORDER: i32 = 85;
+    // At m = 33 the normalization in lpmv0 still fits even for √(1-x²) = 2^-26.
+    const MIN_UNDERFLOW_ORDER: i32 = 34;
     const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
 
     let mut pmv;
@@ -258,37 +260,51 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             }
         }
     } else {
-        // For binary64 |x| < 1, √(1-x²) rounds to at least 2^-26.
-        // At m = 33 the separate normalization is still above 2^-1022.
-        pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= 34);
+        pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
     }
     lpmv_finish(pmv, neg_m, mx, vx)
+}
+
+/// Ratio of the degree factors in DLMF 14.3.4 and 15.2.1.
+fn lpmv_factor(v: Dd, a: f64, d: f64) -> Dd {
+    ((a - 1.0 - v) * (v + a)).div_corrected(Dd::new(d))
+}
+
+/// Positive hypergeometric sum for `-m-1 < v < m` (DLMF 14.3.4 and 15.2.1).
+fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
+    let w = (1.0 - x).mul_pwr2(0.5);
+    let (mut term, mut sum, mut k) = (Dd::ONE, Dd::ONE, 0.0);
+    loop {
+        k += 1.0;
+        let a = f64::from(m) + k;
+        term = term * (w * lpmv_factor(v, a, k * a));
+        sum = sum + term;
+        // (a-1-v)(a+v) <= a², so all subsequent term ratios are at most rho.
+        let rho = w.hi * a / k;
+        if term.hi * rho <= EPSILON_SQ * sum.hi * (1.0 - rho) {
+            return sum;
+        }
+    }
 }
 
 /// Positive series for `-m-1 < v < m` (DLMF 14.3.4 and 15.2.1).
 fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     let (x, v) = (Dd::new(x), Dd::new(v));
-    let w = (1.0 - x).mul_pwr2(0.5);
-    let factor = |a: f64, d| ((a - 1.0 - v) * (v + a)).div_corrected(Dd::new(d));
-    let (mut term, mut sum, mut k) = (Dd::ONE, Dd::ONE, 0.0);
-    loop {
-        k += 1.0;
-        let a = f64::from(m) + k;
-        term = term * (w * factor(a, k * a));
-        sum = sum + term;
-        // (a-1-v)(a+v) <= a², so all subsequent term ratios are at most rho.
-        let rho = w.hi * a / k;
-        if term.hi * rho <= EPSILON_SQ * sum.hi * (1.0 - rho) {
-            break;
-        }
-    }
+    let sum = lpmv_sum(x, m, v);
     let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
     // Apply the possibly subnormal factor v last.
     let orders = (1..=m).rev().map(f64::from);
-    let p = orders.clone().fold(sum, |p, j| p * s * factor(j, j)).hi;
+    let p = orders
+        .clone()
+        .fold(sum, |p, j| p * s * lpmv_factor(v, j, j))
+        .hi;
     // Double-double renormalization can drop the sign of an underflowed product.
     if p == 0.0 {
-        orders.map(|j| factor(j, j).hi).product::<f64>().signum() * 0.0
+        orders
+            .map(|j| lpmv_factor(v, j, j).hi)
+            .product::<f64>()
+            .signum()
+            * 0.0
     } else {
         p
     }
@@ -362,6 +378,22 @@ fn lpmv_negative_order(x: f64, k: f64, n: f64) -> f64 {
     exp_rounded(power + log_gamma(k) - log_gamma(k - n) - log_gamma(k + n + 1.0) + ln_dd(sum))
 }
 
+/// Keep a product or a recurrence pair in range and return the binary exponent removed.
+fn ferrers_rescale<const N: usize>(values: [&mut Dd; N]) -> i32 {
+    let peak = values.iter().map(|v| v.hi.abs()).fold(0.0, f64::max);
+    let shift = if peak > SPECFUN_BIG {
+        SPECFUN_BIG_LOG2
+    } else if peak < 1.0 / SPECFUN_BIG {
+        -SPECFUN_BIG_LOG2
+    } else {
+        return 0;
+    };
+    for value in values {
+        *value = value.ldexp(-shift);
+    }
+    shift
+}
+
 #[cold]
 fn lpmv_scaled_integer(x: f64, m: i32, gap: i32) -> f64 {
     let odd = gap % 2 == 1;
@@ -378,13 +410,7 @@ fn lpmv_scaled_integer(x: f64, m: i32, gap: i32) -> f64 {
     let mut exponent = 0_i64;
     for j in 1..=m {
         diagonal = diagonal * (xq * (2.0 * f64::from(j) - 1.0));
-        if diagonal.hi.abs() > SPECFUN_BIG {
-            diagonal = diagonal.ldexp(-SPECFUN_BIG_LOG2);
-            exponent += i64::from(SPECFUN_BIG_LOG2);
-        } else if diagonal.hi.abs() < 1.0 / SPECFUN_BIG {
-            diagonal = diagonal.ldexp(SPECFUN_BIG_LOG2);
-            exponent -= i64::from(SPECFUN_BIG_LOG2);
-        }
+        exponent += i64::from(ferrers_rescale([&mut diagonal]));
     }
 
     // In the upward recurrence (DLMF 14.10.3), defer the factor x in odd members
