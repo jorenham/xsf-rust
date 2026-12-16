@@ -3,7 +3,7 @@
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
-use super::near_one::offset_connection;
+use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs};
@@ -570,20 +570,33 @@ pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estima
         .then(|| Estimate { value, error }.with_close_components(old))
 }
 
-/// F(z) by Taylor steps along the ray from 1 to z, with F and F' seeded by the 1 - z connection
-/// half a unit from 1
+/// F(z) by Taylor steps seeded by the 1 - z connection.
 #[cold]
 pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let d = z - 1.0;
-    let u = d / d.norm();
-    let p = 1.0 + 0.5 * u;
+    let d_abs = d.norm();
+    let u = d / d_abs;
+    // Inside |1 - z| < 1 the caller requires a zero balance. Seed where the phase of p^(1 - c) on
+    // the arc, or the first term ratio a b |1 - p| on the ray, is at most one.
+    let zero = d_abs < 1.0;
+    let arc = zero && z.re <= 1.0;
+    let r = z.norm();
+    let circle = |t: f64| r * C64::cis(t.copysign(z.im));
+    let scale = (1.0 - c).max(a * b);
+    let mut t = if zero { 1.0 / scale } else { 0.5 };
+    let end = if arc { z.im.atan2(z.re).abs() } else { d_abs };
+    (t < end).then_some(())?;
+    let p = if arc { circle(t) } else { 1.0 + t * u };
     let w = 1.0 - p;
-    let connection = |params| {
+    let connection = |params, m| {
+        if zero {
+            return hyp2f1_transform1_limit_dd(params, m, p);
+        }
         let f = offset_connection::<false>(params, w, false);
         f.or_else(|| offset_connection::<true>(params, w, false))
             .map(|(f, _)| f)
     };
-    let (f, g) = (connection(params)?, connection([a + 1.0, b + 1.0, c + 1.0])?);
+    let (f, g) = (connection(params, 0.0)?, connection([a + 1.0, b + 1.0, c + 1.0], -1.0)?);
     // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
     let ab_c = a * b / c;
     let x = [f.value, g.value * ab_c];
@@ -593,12 +606,18 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
     // Forming a b / c and scaling F' round three times.
     let derivative_error = g.error * ab_c.abs() + 3.0 * f64::EPSILON * x[1].norm();
     let errors = [f.error, derivative_error].map(|e| e / f64::EPSILON);
-    let ray = |p: C64| {
+    let path = |p: C64| {
         let h = step_length(params, p, p.norm().min((p - 1.0).norm()));
+        // Limit the local phase increment to one at zero balance.
+        let h = if zero { h / TAYLOR_STEP_PHASE } else { h };
+        if arc {
+            t += h / r;
+            return if t < end { circle(t) } else { z };
+        }
         if (z - p).norm() <= h { z } else { p + h * u }
     };
     let start = (p, x, errors, false);
-    taylor_path(params, z, None, start, f64::NEG_INFINITY, ray, None, TAYLOR_MAX_TERMS)
+    taylor_path(params, z, None, start, f64::NEG_INFINITY, path, None, TAYLOR_MAX_TERMS)
         .map(|(f, _)| f)
 }
 
