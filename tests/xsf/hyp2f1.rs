@@ -955,6 +955,27 @@ fn test_hyp2f1_c64_small_negative_upper_parameters() {
 }
 
 #[test]
+fn test_hyp2f1_c64_negative_c_near_real_axis() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        hyp2f1_parts,
+        2e-13,
+        &[
+            ((633.7, -41.54, -447.8, c64(-2.224, 0.0)), [-4.521_248_084_955_233e16, 0.0]),
+            ((-0.0014, 0.02, -360.5, c64(0.84, 0.0)), [9.903_587_124_234_994e252, 0.0]),
+            (
+                (0.2, 3.5, -722.1, c64(-4.5, 1e-300)),
+                [1.004_437_693_182_869_1, -1.003_353_430_295_178_6e-303],
+            ),
+            (
+                (-0.0014, 0.02, -360.5, c64(0.84, 0.001)),
+                [-8.822_750_699_594_188e252, 4.349_496_909_011_168e252],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_negative_c_retries() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(

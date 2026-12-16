@@ -335,6 +335,8 @@ pub(super) fn check_forms(
     match best {
         Some(form) => form.keep_if_close(value),
         None if unusable_direct => centered::retry_centered(params, z, value),
+        // Unlike in xsf, check unresolved Maclaurin sums from the positive real axis.
+        None if z.re > 0.0 => continuation::from_real(params, z, value).unwrap_or(value),
         None => value,
     }
 }

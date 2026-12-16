@@ -7,7 +7,7 @@ use super::near_one::offset_connection;
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs};
-use crate::ext::{ln_dd, mul_gamma_ratio};
+use crate::ext::{hyp2f1_recur, ln_dd, mul_gamma_ratio};
 use crate::utils::SQRT_EPSILON;
 use crate::xsf::c64::DIV_SCALE_BELOW;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -241,6 +241,37 @@ fn hyp2f1_continued(
         }
     };
     taylor_path(params, z, power, start, end, arc, reference, terms)
+}
+
+/// Check a cancelled sum within one Taylor step of the real axis. Seed F and F' (DLMF 15.5.1) by
+/// the real backward recurrence in c, shifting in double-double to preserve pole distances.
+#[cold]
+pub(super) fn from_real(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<C64> {
+    let x = z.re;
+    let p = c64(x, 0.0);
+    (x < 1.0 && z.im.abs() <= step_length(params, p, x.abs().min(1.0 - x))).then_some(())?;
+    let (f, err) = hyp2f1_recur(a, b, c, x)?.to_f64();
+    f.is_normal().then_some(())?;
+    let error = err * f.abs();
+    let (value, error) = if z.is_real() {
+        (f.into(), error)
+    } else {
+        let [ap, bp, cp] = params.map(|v| Dd::new(v) + 1.0);
+        let (g, eg) = hyp2f1_recur(ap, bp, cp, x)?.to_f64();
+        let ab = a * b;
+        let scale = ab / c;
+        let df = scale * g;
+        if ![ab, scale, g, df].into_iter().all(f64::is_normal) {
+            return None;
+        }
+        // Three roundings in (ab/c) g.
+        let errors = [error, (eg + 3.0 * f64::EPSILON) * df.abs()];
+        let seeds = [f.into(), df.into()];
+        let ([v, _], [error, _]) = hyp2f1_taylor_c64(params, p.into(), z.into(), seeds, errors)?;
+        (v.into(), error)
+    };
+    let check = Estimate { value, error };
+    check.accurate().then(|| check.keep_if_close(old))
 }
 
 /// Continue from a real seed in the same half-plane along the segment to z.
