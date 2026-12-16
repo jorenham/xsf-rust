@@ -619,10 +619,9 @@ fn fcoef<const KD: i32>(m: u32, q: f64) -> Option<([f64; 252], usize)> {
         assert!(fc[..km].iter().all(|c| c.is_nan()), "expected all NaN");
         None
     } else {
-        // Unlike in xsf, fill in the last coefficient, which the recurrence of `fcoef` leaves 0 for
-        // KD = 2, 3, 4, from its row of the Fourier recurrences (DLMF 28.4.6-8), with the next one
-        // q / (a - h²) times it for its harmonic h.
-        if KD != 1 {
+        // Unlike in xsf, recover the last coefficient for KD = 2, 3, 4 from its Fourier recurrence
+        // (DLMF 28.4.6-8), approximating the next coefficient ratio by q / (a - h²).
+        if KD != 1 && fc[km - 1] == 0.0 {
             let gap = |j: usize| cv - f64::from(2 * j as u32 + KD as u32 / 2).powi(2);
             fc[km - 1] = q * fc[km - 2] / (gap(km - 1) - q * q / gap(km));
         }

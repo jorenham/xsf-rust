@@ -484,8 +484,8 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
 
     // Unlike in xsf, solve the Fourier recurrences (DLMF 28.4.5-8) by continued fractions anchored
     // at the dominant harmonic m for q <= 1e-7, where xsf takes the first-order expansion (A&S
-    // 20.2.27-28), and for m <= 2 up to q = 1, where xsf's recurrence divides by the pivot of the
-    // dominant harmonic, which cancels to O(q²).
+    // 20.2.27-28), and for m <= 2 up to q = 1, where xsf's recurrence divides by a pivot that is
+    // O(q²).
     if q <= 1.0e-7 || m <= 2 && q <= 1.0 {
         let f = &mut fc[..km as usize];
         let p = ((m - kd / 2) / 2) as usize;
