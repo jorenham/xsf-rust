@@ -89,7 +89,7 @@ jobs:
       - name: pyrefly coverage
         run: uv run pyrefly coverage check --extend-project-excludes accuracy/specs.py --extend-project-excludes stubs
 
-      # The stubs cover only the mpmath and gmpy2 API the tools use; pyrefly rejects other names.
+      # The stubs cover only the mpmath and gmpy2 API that the tools use.
       - name: stubtest
         run: uv run stubtest --mypy-config-file pyproject.toml --ignore-missing-stub mpmath gmpy2 --concise
 
