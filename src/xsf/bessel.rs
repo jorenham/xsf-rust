@@ -1376,13 +1376,7 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     }
     let w = c64(z.im.abs(), z.re);
     let direct = m != 0 && (m == 2) == (z.im < 0.0);
-    let (factor, exponent) = match amos::debye_parts(order, w, 2) {
-        Some(parts) => parts,
-        None if m != 0 && 4.0 * w.norm_sqr() <= order * order => {
-            return scaled_hankel_overflow(v, z, m);
-        },
-        None => return None,
-    };
+    let (factor, exponent) = amos::debye_parts(order, w, 2)?;
     // For large |z| the I exponent nearly cancels the scale, so use I only up to the |z| where
     // besh flags a loss of precision.
     let use_i = !direct && exponent.re < 0.0 && z.norm() <= AMOS_MAX_ORDER.sqrt();
@@ -1457,27 +1451,6 @@ fn scaled_hankel_k(v: f64, w: C64, k: C64, direct: bool) -> (C64, C64) {
     } else {
         (-w, rotate(rotate(-C64::I * k, 0.5 * v.abs()), (-v).max(0.0)))
     }
-}
-
-// Unlike in xsf, use the leading Debye term with an error bound to recover overflow signs.
-#[cold]
-fn scaled_hankel_overflow(v: f64, z: C64, m: i32) -> Option<C64> {
-    let order = v.abs();
-    let w = c64(z.im.abs(), z.re);
-    let s = (order * order + w * w).sqrt();
-    let log_s = s.ln();
-    let (shift, phase) = scaled_hankel_k(v, w, C64::cis(-0.5 * log_s.im), (m == 2) == (z.im < 0.0));
-    let exponent = order * ((order + s).ln() - w.ln()) - s + shift;
-    let value = phase * C64::cis(exponent.im);
-    // On |w| <= v/2, the K remainder (DLMF 2.7.25) and I term (10.25.2) total < 3/v.
-    let phase_roundoff = 32.0 * f64::EPSILON * order;
-    let clearance = value.min_component_abs() - 3.0 / order - phase_roundoff;
-    let log_component = exponent.re + 0.5 * (FRAC_2_PI.ln() - log_s.re) + clearance.ln();
-    // Leave a factor of two for roundoff in the logarithmic scale.
-    (log_component > MAXLOG + LN_2).then(|| {
-        let value = value * f64::INFINITY;
-        if z.im < 0.0 { value } else { value.conj() }
-    })
 }
 
 fn hankel_corrects_real_part(v: f64, z: C64, kode: i32) -> bool {
