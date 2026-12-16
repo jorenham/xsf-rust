@@ -2907,19 +2907,26 @@ pub fn bessel_ke<T: BesselArg>(v: f64, z: T) -> T {
 
 // Zeros
 
+/// Above this order, `f64::EPSILON` times the zeros (which exceed `v`) exceeds the absolute Newton
+/// tolerance `1e-11` of `jyzo`.
+const JYZO_MAX_ORDER: f64 = 1e-11 / f64::EPSILON;
+
 fn bessel_zeros_u32<const N: usize>(v: u32) -> [[f64; N]; 4] {
-    let (mut j, mut jp) = ([f64::NAN; N], [f64::NAN; N]);
-    let (mut y, mut yp) = ([f64::NAN; N], [f64::NAN; N]);
-    if N == 0 || v > 100_000_000 {
-        // Like in SciPy (where `nt` must be positive), `jyzo` isn't called for `N == 0`, since it
-        // writes at least 1 zero.
-        //
-        // Unlike in SciPy, the same is done for huge `v`, to avoid the `int` overflows in `msta1`
-        // and `msta2`, where the zeros are NaN anyway (as for `v >~ 5000`).
-        return [j, jp, y, yp];
+    // Like in SciPy (where `nt` must be positive), `jyzo` isn't called for `N == 0`, since it
+    // writes at least 1 zero.
+    //
+    // Unlike in SciPy, the same is done for large `v`, where its iterations may not converge.
+    if N > 0 && f64::from(v) <= JYZO_MAX_ORDER {
+        let mut zeros = [[f64::NAN; N]; 4];
+        let [j, jp, y, yp] = &mut zeros;
+        specfun::jyzo(v.try_into().unwrap(), N.try_into().unwrap(), j, jp, y, yp);
+        if !zeros.as_flattened().iter().any(|z| z.is_nan()) {
+            return zeros;
+        }
     }
-    specfun::jyzo(v.try_into().unwrap(), N.try_into().unwrap(), &mut j, &mut jp, &mut y, &mut yp);
-    [j, jp, y, yp]
+    // Unlike in xsf, fall back to the real-order zeros, e.g. where the backward recurrence in
+    // `jynbh` overflows.
+    bessel_zeros_f64(f64::from(v))
 }
 
 // Keep Newton iterates inside the bracket for this particular zero.
