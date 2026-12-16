@@ -1283,6 +1283,25 @@ fn test_eval_real_degree_complex_recurrence() {
 }
 
 #[test]
+fn test_eval_jacobi_complex_fractional_replay() {
+    // Arb at the binary64 inputs. The last case has v + c = 0 at the first seed.
+    let z = c64(-0.95, 0.001);
+    let actual = [
+        eval_gegenbauer(300.5, 50.0, z),
+        eval_jacobi(200.5, -2.2, 50.0, z),
+        eval_sh_jacobi(300.5, -2.2, 50.0, c64(0.15, 0.001)),
+        eval_jacobi(100.5, -2.5, 50.0, c64(-0.8, 0.001)),
+    ];
+    let expected = [
+        c64(1.223_501_819_171_366_4e71, 2.943_605_050_821_128_3e72),
+        c64(-1.481_133_288_088_075_7e39, 2.380_753_292_182_266e38),
+        c64(2.933_691_744_228_328_2e19, -3.203_080_065_915_719_7e18),
+        c64(-1.271_475_982_944_594_5e24, 1.977_635_877_511_571e22),
+    ];
+    assert_close(actual, expected, 1e-12, "large positive beta");
+}
+
+#[test]
 fn test_eval_jacobi_complex_shared_seeds() {
     // Arb. Shared seeds, negative c and fallback near -1 (#2515).
     let eval = |(n, a, b, z)| eval_jacobi(n, a, b, z);

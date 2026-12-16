@@ -706,6 +706,29 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let rec_norm = rec.norm();
     let stable = growth * SQRT_EPSILON <= rec_norm;
     let trusted = stable && seed_error <= 2.0 * SQRT_EPSILON;
+    // Unlike in xsf, replay when the singular solution at -1 amplifies seed errors too much. For
+    // positive c, keep the 1 - w continuation until its series loses a full word.
+    let z = C64::from(x.into());
+    let euler = c != 0.0 && beta > 0.0 && v + beta < MAX_RECURRENCE_DEGREE;
+    if !shared_only
+        && z.im != 0.0
+        && euler
+        && growth * seed_error.max(HIDDEN_START_ERROR) > HYP2F1_ETHRESH * rec_norm
+        && (shifted || series_loss(-x, n) > -f64::EPSILON.ln())
+        && let scale = ((z + 1.0) * 0.5).powf(-beta)
+        && scale.norm().is_normal()
+        // Raising the first seed divides by v + c, so skip a zero there.
+        && let steps = m as u32 - u32::from(v + c <= 0.0)
+        && let Some(y) = jacobi_replay(n, lam, c, z, steps, Dd::ONE)
+        && let y = y * scale
+        && y.norm().is_normal()
+    {
+        let p = Z::from_parts(y.re, y.im);
+        let close = |s: Z| (s - p).norm() <= 2.0 * HYP2F1_ETHRESH * y.norm();
+        if !series().is_some_and(close) {
+            return Some(if close(rec) { rec } else { p });
+        }
+    }
     // Unlike in xsf, reject an unstable recurrence or inconsistent seeds after shifting.
     // At large negative c the seeds themselves can lose all precision.
     if shifted && !trusted {
@@ -3327,6 +3350,17 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
     if n.fract() == 0.0 {
         return None;
     }
+    let log = ln_abs_gamma_ratio_dd([Dd::new(n) + a], [Dd::new(n) + 1.0, Dd::new(a)])?;
+    let d = log.exp().mul_pwr2(crate::gammasgn(a));
+    if !d.hi.is_normal() {
+        return None;
+    }
+    jacobi_replay(n, a, 0.5 * (a + 1.0), z.into(), steps, d)
+}
+
+/// Replay d G_n with the seeds of `jacobi_complex_seeds` and the normalized Jacobi recurrence in
+/// first differences (subtract G_k from both sides of `jacobi_pqr`).
+fn jacobi_replay(n: f64, a: f64, c: f64, z: C64, steps: u32, d: Dd) -> Option<C64> {
     let (x, y, e) = fixed::pair(z.re, z.im);
     let z = Complex::new(x, y);
     let unit = BigInt::ONE << e;
@@ -3335,14 +3369,16 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
     if w.norm_sqr() >= BigInt::ONE << (2 * (e + 1)) {
         return None;
     }
-    let log = ln_abs_gamma_ratio_dd([Dd::new(n) + a], [Dd::new(n) + 1.0, Dd::new(a)])?;
-    let d = log.exp().mul_pwr2(crate::gammasgn(a));
-    if !d.hi.is_normal() {
-        return None;
-    }
     let (hi, lo, scale) = fixed::pair(d.hi, d.lo);
     let d = hi + lo;
-    let (v, a, shift) = fixed::pair(n - f64::from(steps), a);
+    let (v, a, i) = fixed::pair(n - f64::from(steps), a);
+    let (c, _, h) = fixed::pair(c, 0.0);
+    let shift = i.max(h);
+    let (v, a, c) = (v << (shift - i), a << (shift - i), c << (shift - h));
+    // Euler (DLMF 15.8.1) makes beta nonpositive so the tail contracts past v. The caller restores
+    // (1 - w)^(-beta) for positive beta.
+    let beta = (&a - &c).max(BigInt::ZERO);
+    let (v, a) = (v + &beta, a - beta * 2_u32);
     let one = BigInt::ONE << shift;
     let b = &v + &a;
     let mut previous = None;
@@ -3357,10 +3393,9 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
             }
             let k = &one * (j - 1);
             let num = (&k - &v) * (&k + &b);
-            let den = ((&k * 2 + &a + &one) * j) << (shift + e);
+            let den = ((&k + &c) * j) << (shift + e + 1);
             term = term * &w * num / den;
             if term.is_zero() {
-                // Past v all subsequent term ratios are bounded by |w|.
                 if k < v {
                     continue 'precision;
                 }
@@ -3369,11 +3404,14 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
             p += &term;
             moment += &term * BigInt::from(j);
         }
-        let mut q = (&z * &p * &b + (&z + &unit) * moment * &one) / (&b << e);
+        let diff = (&z + &unit) * moment * &one - &w * &p * &b;
+        let mut q = &p + diff * (&b + &v + &one) / ((&b * (&v + &c)) << (e + 1));
         for j in 1..steps {
             let k = &v + &one * j;
-            let t = &k + &a;
-            let next = (&z * &q * (&k + &t) - p * (k << e)) / (t << e);
+            let l = &k + &a;
+            let t = &k + &l;
+            let diff = (&q - p) * ((&k * (&l - &c)) << (e + 1)) - &w * &q * (&t * (&t - &one));
+            let next = &q + diff * (&t + &one) / ((l * (&k + &c) * (&t - &one)) << (e + 1));
             (p, q) = (q, next);
         }
         let value = |x: BigInt| fixed::to_f64(&(x * &d), bits + scale);
