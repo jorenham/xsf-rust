@@ -132,8 +132,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     let order = f64::from(mx);
     let excess = vx - order;
-    // Unlike in xsf, use double-double when (2m)! fits and the last 50 terms may not halve each
-    // step or 1 - x*x loses precision near 1. Keep v to avoid rounding -v-1 near zero.
+    // Unlike in xsf, sum the positive series in double-double to a geometric tail bound instead of
+    // stopping at 100 terms, where (2m)! fits and the last 50 terms may not halve each step or 1 -
+    // x*x loses precision near 1. Keep v to avoid rounding -v-1 near zero.
     let k = f64::from(TAIL_TERMS);
     if (1..=MIN_SCALED_ORDER).contains(&m)
         && excess < 0.0
@@ -284,7 +285,13 @@ fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
     // Apply the possibly subnormal factor v last.
     let orders = (1..=m).rev().map(f64::from);
-    orders.fold(sum, |p, j| p * s * factor(j, j)).hi
+    let p = orders.clone().fold(sum, |p, j| p * s * factor(j, j)).hi;
+    // Double-double renormalization can drop the sign of an underflowed product.
+    if p == 0.0 {
+        orders.map(|j| factor(j, j).hi).product::<f64>().signum() * 0.0
+    } else {
+        p
+    }
 }
 
 /// Recur from order zero using DLMF 14.10.5, 14.9.3 and 14.10.1.
