@@ -12,8 +12,8 @@ use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd,
-    hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_seed, legendre_seeds_dd,
-    legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
+    hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed, legendre_series,
+    ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, is_neg_int, is_nonpos_int, neg_one_pow,
@@ -1567,9 +1567,9 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     // Unlike in xsf, recur up from two low-degree seeds.
     let ((p0, e0), (p1, e1)) = (legendre_seed(a, w, t)?, legendre_seed(a + 1.0, w, t)?);
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
-    let degrees = || (0..m as u32 - 1).rev().map(|j| n - f64::from(j));
     let (mut prev, mut p, mut sum_abs) = (p0, p1, p0.abs() + p1.abs());
-    for v in degrees() {
+    for j in (0..m as u32 - 1).rev() {
+        let v = n - f64::from(j);
         (prev, p) = (p, ((2.0 * v - 1.0) * x.hi).mul_add(p, -(v - 1.0) * prev) / v);
         sum_abs += p.abs();
     }
@@ -1581,17 +1581,7 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     let roundoff = (3.0 * f64::EPSILON + 2.0 * x.lo.abs()) * sum_abs;
     let seed_error = e0 + e1;
     if roundoff + seed_error > HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt()) {
-        p = {
-            let (mut prev, mut p) = legendre_seeds_dd(a, x, w, t);
-            for v in degrees() {
-                // The r of the error bound, with its low word from the residual.
-                let r = (v - 1.0) / v;
-                let r = Dd::new(r) + (-r).mul_add(v, v - 1.0) / v;
-                let xp = x * p;
-                (prev, p) = (p, xp + r * (xp - prev));
-            }
-            p.hi
-        };
+        p = legendre_pair_dd(n, x, w, t).1.hi;
     }
     Some(p)
 }
