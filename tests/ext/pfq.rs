@@ -846,6 +846,9 @@ fn test_hyppfq_2f2_fixed() {
             (([76.8, 73.8], [-3.94, -64.5], -454.0), -1.479_209_701_796_039_8e33),
             (([2.0, 3.0], [1.0, 1.0], -100.0), -1.731_691_646_761_723_2e-38),
             (([-13.5, 1e-4], [-39.5, -26.999_999_999_999_9], -74.5), -503_991_821.928_347_05),
+            (([2.5, 3.25], [-0.5, 1.75], -40.0), 2.190_480_405_532_719e-4),
+            (([0.51, -0.0288], [-64.67, -0.00408], -86.28), -13.334_210_715_508_998),
+            (([8.1, 6.2], [-7.1, -5.7], -22.0), -49_479_392_356.169_68),
         ],
     );
     // The subnormal denominator gives an overflowing result (Arb 3.766e335).
@@ -1096,11 +1099,6 @@ fn test_hyp2f2_asymptotic_double_double() {
 
 #[test]
 fn test_hyp2f2_inaccurate() {
-    // The scalar estimate is trusted here. Only hyppfq retries in fixed point (Arb reference).
-    let (a, b, z) = ([2.5, 3.25], [-0.5, 1.75], -40.0);
-    let expected = 2.190_480_405_532_719e-4;
-    xsref::assert_cases(hyp2f2_at, 1e-7, &[((a, b, z), expected)]);
-    xsref::assert_close(hyppfq(a, b, z).unwrap(), expected, 0.0, (a, b, z));
     // the result underflows to the smallest subnormal
     assert!(hyp2f2(1.0, 2.0, 1.0, 2.0, -745.0).is_nan());
     xsref::assert_cases(

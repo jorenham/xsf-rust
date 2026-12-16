@@ -611,14 +611,13 @@ fn pfq_entire_with_exp(
 ///   $\hyp 3 2 {a_1\enspace a_2\enspace a_3} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    let y = Estimate::or_nan(hyp2f2_estimate(a1, a2, b1, b2, z));
-    // Keep trusted results. For z < 0, hyppfq retries separately after paired residues.
-    let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
-    if y.is_nan() && z < 0.0 && z.is_finite() && [a1, a2, b1, b2].into_iter().all(regular) {
-        Estimate::or_nan(fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z))
-    } else {
-        y
-    }
+    let y = hyp2f2_estimate(a1, a2, b1, b2, z);
+    // The series (DLMF 16.2.1) can cancel before the expansion (DLMF 16.11.7) is accurate.
+    Estimate::or_nan(y.or_better(|| {
+        let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
+        (z < 0.0 && z.is_finite() && [a1, a2, b1, b2].into_iter().all(regular)).then_some(())?;
+        fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z)
+    }))
 }
 
 /// `hyp2f2` and an estimate of its relative error
