@@ -354,9 +354,7 @@ def aggregate(rows: list[Row], index: int, floor: float = 0) -> float | None:
         return None
     if not any(values):
         return 0
-    # (at most the largest value, so that the gmean never exceeds it)
-    floor = min(floor, max(values))
-    return statistics.geometric_mean([v or floor for v in values])
+    return min(statistics.geometric_mean([v or floor for v in values]), max(values))
 
 
 def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:

@@ -6,7 +6,7 @@ the Rust standard library where it has the function. Where xsf lacks a function,
 or NumPy 2.5.5 takes its place.
 
 - **peak**: the largest error; **gmean**: the geometric mean of the finite errors, each at least
-  $`2^{-53}`$ for f64 or $`2^{-24}`$ for f32, or the peak if smaller (0 if all are 0)
+  $`2^{-53}`$ for f64 or $`2^{-24}`$ for f32, and at most the largest of them (0 if all are 0)
 - **∞ (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
 - **↓n**: $`n`$ inputs where a severe subnormal miss occurs (see [Method](#method))
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)

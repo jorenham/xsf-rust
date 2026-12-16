@@ -48,6 +48,8 @@ class TestStats(unittest.TestCase):
             # below the floor, the gmean is the peak, never above it
             ([0.0, u / 4, u / 2], u / 2, u / 2),
             ([math.inf, u / 2], math.inf, u / 2),
+            # the rounding of the logarithm and the exponential would lift it above the peak
+            ([1.01e-16], 1.01e-16, 1.01e-16),
         ]
         for errs, peak, gmean in cases:
             with self.subTest(errs=errs):
@@ -56,6 +58,9 @@ class TestStats(unittest.TestCase):
                 actual_peak, actual_gmean = stats[:2]
                 self.assertEqual(actual_peak, peak)
                 assert actual_gmean is not None
+                self.assertLessEqual(
+                    actual_gmean, max(e for e in errs if math.isfinite(e))
+                )
                 # up to the rounding of the logarithms and the exponential
                 self.assertTrue(math.isclose(actual_gmean, gmean, rel_tol=1e-14))
 

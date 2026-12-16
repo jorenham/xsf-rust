@@ -215,7 +215,7 @@ def test_metrics() -> None:
     assert [column for column, cell in summary.items() if cell.bold] == ["Ref gmean"]
     exact = [o.Row("", "", [], [0, 0, None], ref="xsf")]
     assert o.metrics(exact, [])["Ref gmean"].text == "0"
-    # Below the floor, the gmean is the largest domain gmean, never above the peak.
+    # Below the floor, the gmean is at most the largest domain gmean.
     tiny = [*exact, o.Row("", "", [], [0, 5e-17, None], ref="xsf")]
     assert o.metrics(tiny, [])["Ref gmean"].text == "5.0e-17"
     tie = [o.Row("", "", [], [1.001e-16, 1.002e-16, None], ref="xsf")]
