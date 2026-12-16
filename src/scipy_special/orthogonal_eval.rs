@@ -3210,8 +3210,9 @@ fn near_binom_zeros(n: f64, s: f64) -> bool {
 /// into the Jacobi equation (DLMF Table 18.8.1) gives the recurrence below with d = α - β, c_0 = 1
 /// by monicity and c_(2n-k) = c_k by symmetry under w -> 1/w.
 fn gengegenbauer_exterior(n: f64, p: f64, d: Dd, t: Dd) -> f64 {
-    // For these shapes induction gives |c_k| <= binom(k + 9, 9). With K the sum of the bit counts,
-    // the absolute tail after m <= K is at most 2 binom(K + 10, 9) r^-m < 2^48 r^-m for r >= 2.
+    // For these shapes the multipliers of c_(k-1) and c_(k-2) are at most 9/k and 1 + 8/k, so
+    // induction gives |c_k| <= binom(k + 9, 9). With K the sum of the bit counts, the absolute tail
+    // after m <= K is at most 2 binom(K + 10, 9) r^-m < 2^48 r^-m for r >= 2.
     const COEFFICIENT_BITS: f64 = 48.0;
     const TAIL_BITS: f64 = 96.0;
 
