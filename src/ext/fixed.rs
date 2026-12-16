@@ -6,7 +6,7 @@ use num_traits::{Float, ToPrimitive};
 use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
-/// x / 2^-bits, exact if x is on the grid of spacing 2^-bits and the result fits.
+/// x / 2^-bits, exact if both parts of x are on the grid of spacing 2^-bits and fit in i128.
 pub(crate) fn grid(x: Dd, bits: i32) -> i128 {
     (x.hi * pow2(bits)) as i128 + (x.lo * pow2(bits)) as i128
 }
