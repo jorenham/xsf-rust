@@ -2087,6 +2087,24 @@ fn test_eval_chebyshev_integer_valued_degree() {
     );
     // the small phase near z = 0
     xsref::assert_cases(|(n, x)| eval_sh_chebyshev_u(n, x), 1e-15, &[((998.0, 1e-80), 999.0)]);
+    // i32 degrees near the ends
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_t(n, x),
+        1e-15,
+        &[((10_000, 0.9999), -0.998_706_636_288_400_8)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_u(n, x),
+        1e-15,
+        &[((-1_000, -0.9999), -70.709_546_548_854_74)],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_sh_chebyshev_u(n, x),
+        1e-15,
+        &[((1_000, 1e-5), 7.540_018_814_130_418)],
+    );
+    // just left of the shifted interval, where 2x - 1 rounds to -1
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_t(n, x), 1e-15, &[((100, -1e-20), 1.0)]);
 }
 
 #[test]
