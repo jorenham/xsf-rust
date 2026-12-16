@@ -1538,6 +1538,33 @@ fn test_hyp2f1_c64_inverse_negative_c_right_of_one() {
 }
 
 #[test]
+fn test_hyp2f1_c64_cancelled_inverse_solutions() {
+    // Arb at the binary64 inputs (#3824), conjugated for the upper lip.
+    let cases = [
+        (
+            (-93.1, -59.1, -153.7, c64(2.5, 0.0)),
+            c64(-9.697_153_670_421_5e-15, -5.244_715_583_431_797e-16),
+        ),
+        (
+            (-99.8, -90.3, -193.1, c64(1.4, 0.1)),
+            c64(-1.123_237_716_072_297_2e-39, 1.852_908_849_520_948_3e-39),
+        ),
+        ((-26.2, 58.1, 33.3, c64(2.9, 0.0)), c64(63_366_035_103_057.19, -46_038_119_333_451.39)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2e-14, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-14, &cases);
+
+    // The fixed-point series reaches its iteration limit, leaving the 1/z sum: 1.3e-11, but 8.9e-10
+    // with the Windows libm.
+    let fallback = [(
+        (-200.2, -100.7, -800.3, c64(1.406, 0.085)),
+        c64(-13_284.369_561_470_112, 36_003.812_310_612_295),
+    )];
+    xsref::assert_cases(hyp2f1_complex, 1e-9, &fallback);
+    xsref::assert_cases(hyp2f1_conj, 1e-9, &fallback);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_tiny_imag() {
     // The imaginary part of the Lopez-Temme prefactor underflows, so keep the 1/z sum.
     // Arb at the binary64 inputs, compared componentwise.

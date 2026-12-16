@@ -93,11 +93,10 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
     let [up, low] = residue::series_params(a, b, m);
     let mut bound = BoundScratch::new(up.len(), low.len());
     let (den, num, _) = fixed::pair(z, 1.0);
-    let grid = |x: Dd| (x.hi * pow2(GRID)) as i128 + (x.lo * pow2(GRID)) as i128;
     // Cancel common powers of two so most shifted factors fit in one limb.
     let factors: Vec<_> = zip(&up, &low)
         .map(|(&u, &v)| {
-            let (u, v) = (grid(u), grid(v));
+            let (u, v) = (fixed::grid(u, GRID), fixed::grid(v, GRID));
             let shift = (u | v | (1 << GRID)).trailing_zeros();
             (u >> shift, v >> shift, GRID.cast_unsigned() - shift)
         })
@@ -133,9 +132,7 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
             hi.is_normal().then_some(())?;
             let tail = fixed::to_f64(&term, SERIES_BITS)?.abs();
             let (y, eps) = if wide {
-                let (m, _, shift) = fixed::pair(hi, 1.0);
-                let lo = fixed::to_f64(&(sum - (m << (SERIES_BITS - shift))), SERIES_BITS)?;
-                (Dd::new(hi) + lo, Dd::EPSILON)
+                (fixed::to_dd(&sum, SERIES_BITS)?, Dd::EPSILON)
             } else {
                 (Dd::new(hi), f64::EPSILON)
             };

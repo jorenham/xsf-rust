@@ -3,8 +3,13 @@
 use num_bigint::{BigInt, Sign};
 use num_traits::{Float, ToPrimitive};
 
-use crate::utils::MIN_SUBNORMAL_EXP;
-use crate::xsf::cephes::dd_real::ldexp_f64;
+use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
+
+/// x / 2^-bits, exact if both parts of x are on the grid of spacing 2^-bits and fit in i128.
+pub(crate) fn grid(x: Dd, bits: i32) -> i128 {
+    (x.hi * pow2(bits)) as i128 + (x.lo * pow2(bits)) as i128
+}
 
 /// Integer numerators of x and y over a common denominator 2^shift.
 pub(crate) fn pair(x: f64, y: f64) -> (BigInt, BigInt, i32) {
@@ -58,4 +63,11 @@ pub(crate) fn to_f64(n: &BigInt, shift: i32) -> Option<f64> {
     let m = m as f64;
     let signed = if n.sign() == Sign::Minus { -m } else { m };
     Some(ldexp_f64(signed, drop.saturating_sub(shift)))
+}
+
+/// Convert n / 2^shift to a double-double: the rounded value plus the rounded remainder.
+pub(crate) fn to_dd(n: &BigInt, shift: i32) -> Option<Dd> {
+    let hi = to_f64(n, shift)?;
+    let (m, _, e) = pair(hi, 0.0);
+    Some(Dd::new(hi) + to_f64(&(n - (m << (shift - e))), shift)?)
 }
