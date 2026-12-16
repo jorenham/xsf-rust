@@ -599,8 +599,7 @@ fn pfq_entire_with_exp(
 ///
 /// Where its internal error estimate says that none of its digits are correct:
 ///
-/// - for some large parameters, e.g. in random samples, for about 16% of $-10^3 < z < 0$ and 9% of
-///   $0 < z < 10^3$ if all $\abs{a_i}, \abs{b_j} \le 100$;
+/// - for some large parameters;
 /// - near a zero, or if the result underflows;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
@@ -612,7 +611,14 @@ fn pfq_entire_with_exp(
 ///   $\hyp 3 2 {a_1\enspace a_2\enspace a_3} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    Estimate::or_nan(hyp2f2_estimate(a1, a2, b1, b2, z))
+    let y = Estimate::or_nan(hyp2f2_estimate(a1, a2, b1, b2, z));
+    // Keep trusted results. For z < 0, hyppfq retries separately after paired residues.
+    let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
+    if y.is_nan() && z < 0.0 && z.is_finite() && [a1, a2, b1, b2].into_iter().all(regular) {
+        Estimate::or_nan(fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z))
+    } else {
+        y
+    }
 }
 
 /// `hyp2f2` and an estimate of its relative error

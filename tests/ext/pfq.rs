@@ -842,6 +842,10 @@ fn test_hyppfq_2f2_fixed() {
             (([-68.1, 24.2], [41.7, -0.999], 173.0), -2.111_388_785_620_807_6e32),
             (([-68.1, 0.1], [1e-308, 44.4], 10.0), -7.160_184_695_019_155e306),
             (([-910.5, 24.2], [250.0, 700.0], 1024.0), 9.371_080_953_734_735e-21),
+            (([-78.5, -79.5], [2.25, 81.3], -1610.0), 1.882_570_125_405_950_2e90),
+            (([76.8, 73.8], [-3.94, -64.5], -454.0), -1.479_209_701_796_039_8e33),
+            (([2.0, 3.0], [1.0, 1.0], -100.0), -1.731_691_646_761_723_2e-38),
+            (([-13.5, 1e-4], [-39.5, -26.999_999_999_999_9], -74.5), -503_991_821.928_347_05),
         ],
     );
     // The subnormal denominator gives an overflowing result (Arb 3.766e335).
@@ -1092,16 +1096,11 @@ fn test_hyp2f2_asymptotic_double_double() {
 
 #[test]
 fn test_hyp2f2_inaccurate() {
-    // The series cancels, and |z| is too small for the asymptotic expansion. Only hyppfq
-    // retries in fixed point (Arb reference).
+    // The scalar estimate is trusted here. Only hyppfq retries in fixed point (Arb reference).
     let (a, b, z) = ([2.5, 3.25], [-0.5, 1.75], -40.0);
     let expected = 2.190_480_405_532_719e-4;
     xsref::assert_cases(hyp2f2_at, 1e-7, &[((a, b, z), expected)]);
     xsref::assert_close(hyppfq(a, b, z).unwrap(), expected, 0.0, (a, b, z));
-    // e^z times a polynomial, where the algebraic part vanishes
-    assert!(hyp2f2(2.0, 3.0, 1.0, 1.0, -100.0).is_nan());
-    // an error of 0.499 of the result, which is twice the exact one (Arb: -503_991_821.928_347)
-    assert!(hyp2f2(-13.5, 1e-4, -39.5, -26.999_999_999_999_9, -74.5).is_nan());
     // the result underflows to the smallest subnormal
     assert!(hyp2f2(1.0, 2.0, 1.0, 2.0, -745.0).is_nan());
     xsref::assert_cases(
@@ -2251,6 +2250,7 @@ fn test_hyppfq_2f3_fixed() {
             ((&[12.0, 9.0], &[-49.3, 32.6, 33.7], -2725.0), -28_399.717_261_866_29),
             ((&[0.1, 1.75], &[1e-308, 3.5, 5.25], -50.0), -7.919_634_841_598_858e306),
             ((&[500.0, 500.5], &[501.0, 503.0, 502.0], -1e5), -3.282_613_935_723_769e-117),
+            ((&[-0.28, -0.277], &[-0.106, 0.149, 0.119], -2.37e5), 2_778.640_782_293_719),
         ],
     );
 }

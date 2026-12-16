@@ -276,17 +276,24 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let ratio = |n: u32| {
         let rho = pfq_ratio_bound(a, b, z, f64::from(n));
         if entire {
-            // Require at least one bit of decay per term for the shorter entire-series budget.
+            // Require at least one bit of decay per term.
             (rho <= 0.5).then_some(0.5)
         } else {
             (rho < 1.0).then_some(rho)
         }
     };
-    let (model, last) = if entire {
-        // Last dyadic prefix within the double-double term budget.
+    // For an alternating tail (DLMF 16.2.1), require decay by halfway through the full dyadic
+    // prefix and budget one bit of cancellation per remaining term.
+    let (check, last, max_bits) = if entire && z < 0.0 {
+        let last = 1_u32 << PFQ_MAXITER.ilog2();
+        (last / 2, last, last.cast_signed() / 2)
+    } else {
         let last = 1 << PFQ_DD_MAXITER.ilog2();
-        (settled <= last).then_some(())?;
-        ratio(last)?;
+        (last, last, MAX_BITS)
+    };
+    let (model, last) = if entire {
+        (settled <= check).then_some(())?;
+        ratio(check)?;
         // The factorial has no matching numerator factor (DLMF 16.2.1).
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         (None, last)
@@ -348,8 +355,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
                 let size = term_lo.abs().max(term_hi.abs());
                 if size * (h - l) <= ((&sum_hi - &sum_lo) << bits) {
-                    (bits < MAX_BITS).then_some(())?;
-                    bits = (2 * bits).min(MAX_BITS);
+                    (bits < max_bits).then_some(())?;
+                    bits = (2 * bits).min(max_bits);
                     continue 'precision;
                 }
             }
