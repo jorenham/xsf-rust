@@ -10,6 +10,10 @@ use crate::ext::fixed::{pair, to_f64};
 use crate::utils::MIN_SUBNORMAL_EXP;
 
 const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
+const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
+// Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
+// and the degree and check count bound the coefficient shifts.
+const MAX_BIT_STEPS: u64 = 1 << 26;
 // As in ENDPOINT_ORDER, each inverse power at N contributes log2(N) nominal bits.
 const TAIL_POWER: usize = FIT_BITS.div_ceil(N.ilog2()) as usize - 1;
 
@@ -27,7 +31,7 @@ fn eval_at(c: &[BigInt], n: u32) -> BigInt {
 }
 
 // Coefficients in x = k-n, by synthetic division at n.
-fn shift_origin(c: &[BigInt], n: u32) -> Vec<BigInt> {
+fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     let mut c = c.to_vec();
     for i in 1..c.len() {
         for j in (i..c.len()).rev() {
@@ -75,6 +79,7 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
         // Once settled, Q(n+x) has positive coefficients. For x >= 0, Q/C is a weighted
         // mean of its coefficient ratios when the coefficients of C are also positive.
         // Telescoping t_k h(k) (which tends to zero) then encloses tail/t_n.
+        let n = n.cast_signed();
         let bounds: Vec<_> = zip(shift_origin(&q, n), shift_origin(&defect, n))
             .map(|(q, c)| (c.sign() == Sign::Plus).then(|| &h * q / (&den * c)))
             .collect::<Option<_>>()?;
@@ -82,16 +87,13 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     })
 }
 
-/// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
-#[cold]
-pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    // Charge ratio construction and term steps across all grids. The ratio degree
-    // bounds the tail fit, and the degree and check count bound the coefficient shifts.
-    const MAX_BIT_STEPS: u64 = 1 << 26;
-    let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
-    (settled <= PFQ_DD_MAXITER).then_some(())?;
-    let mut remaining = MAX_BIT_STEPS;
-    // The exact ratio A(k)/B(k), with a common dyadic scale in each pair.
+/// The exact term ratio A(k)/B(k), with a common dyadic scale in each pair.
+fn polynomials(
+    a: &[f64],
+    b: &[f64],
+    z: f64,
+    remaining: &mut u64,
+) -> Option<(Vec<BigInt>, Vec<BigInt>)> {
     let (u, v, shift) = pair(z, 1.0);
     let mut product_bits = shift as u64;
     let (mut num, mut den) = (vec![u], vec![v]);
@@ -102,7 +104,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let d = BigInt::one() << e;
         // Each coefficient fits within the product of the linear factors' one-norms.
         product_bits += x.bits().max(y.bits()).max(d.bits()) + 1;
-        remaining = remaining.checked_sub(product_bits * den.len() as u64)?;
+        *remaining = remaining.checked_sub(product_bits * den.len() as u64)?;
         if i < a.len() {
             mul_linear(&mut num, &x, &d);
         } else {
@@ -113,6 +115,17 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         }
         mul_linear(&mut den, &y, &d);
     }
+    Some((num, den))
+}
+
+/// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
+#[cold]
+pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
+    (settled <= PFQ_DD_MAXITER).then_some(())?;
+    let mut remaining = MAX_BIT_STEPS;
+    let (num, mut den) = polynomials(a, b, z, &mut remaining)?;
+    let entire = a.len() <= b.len();
     let ratio = |n: u32| {
         let rho = pfq_ratio_bound(a, b, z, f64::from(n));
         if entire {
@@ -154,7 +167,6 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
     };
-    let max_bits = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
     let mut bits = FIT_BITS.cast_signed();
     'precision: loop {
         let one = BigInt::one() << bits;
@@ -189,8 +201,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
                 let size = term_lo.abs().max(term_hi.abs());
                 if size * (h - l) <= ((&sum_hi - &sum_lo) << bits) {
-                    (bits < max_bits).then_some(())?;
-                    bits = (2 * bits).min(max_bits);
+                    (bits < MAX_BITS).then_some(())?;
+                    bits = (2 * bits).min(MAX_BITS);
                     continue 'precision;
                 }
             }
