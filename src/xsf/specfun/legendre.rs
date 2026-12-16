@@ -5,10 +5,10 @@ use core::f64::consts::PI;
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
 use crate::ext::{
-    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd, ln_dd,
-    ln_gamma,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd,
+    legendre_seeds_dd, ln_dd, ln_gamma,
 };
-use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow};
+use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::tools::int_x86;
 
@@ -84,6 +84,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     const MIN_SCALED_ORDER: i32 = 85;
     // At m = 33 the normalization in lpmv0 still fits even for √(1-x²) = 2^-26.
     const MIN_UNDERFLOW_ORDER: i32 = 34;
+    // Significand bits budgeted per step in order.
+    const ORDER_BITS: i32 = 4;
+    const SHORT_ORDER: i32 = f64::MANTISSA_DIGITS.cast_signed() / ORDER_BITS;
     const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
 
     let mut pmv;
@@ -134,17 +137,34 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     let order = f64::from(mx);
     let excess = vx - order;
-    // Unlike in xsf, sum the positive series in double-double to a geometric tail bound instead of
-    // stopping at 100 terms, where (2m)! fits and either the last 50 terms may not halve each step
-    // or x is so close to 1 that 1 - x*x loses precision. Keep v to avoid rounding -v-1 near zero.
     let k = f64::from(TAIL_TERMS);
-    if (1..=MIN_SCALED_ORDER).contains(&m)
-        && excess < 0.0
-        && v.fract() != 0.0
-        && (LPMV0_SERIES_X..1.0).contains(&x)
-        && ((1.0 - x) * (k + order) > k || x > -LPMV0_NEAR_X)
-    {
-        return lpmv_series(x, m, v);
+    // Unlike in xsf, step up in order when singular degree seeds can swamp the regular part. At the
+    // endpoint series cutoff x = -7/8 their power ratio ((1-x)/(1+x))^m is 15^m. Budget four bits
+    // per order and allow for cancellation near integral degree.
+    if (1..f64::MAX_EXP - 1).contains(&m) && v.fract() != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
+        let distance = (vx - vx.round()).abs();
+        let near_integer = distance <= vx * f64::EPSILON.sqrt();
+        let amplified = distance <= LPMV0_EPS * pow2(ORDER_BITS * m.min(SHORT_ORDER));
+        if (-1.0..0.0).contains(&x) && vx >= f64::EPSILON.sqrt() && (amplified || near_integer) {
+            return lpmv_by_order(x, m, vx);
+        }
+        // Unlike in xsf, scale where the normalization can leave range or lose half the bits in
+        // (1-x*x)^(m/2). Bound the sums by (2/(1+x))^(m+1), with base <= 2 or < 4.
+        let near_one = 1.0 - x <= order * f64::EPSILON.sqrt()
+            || (m >= MIN_UNDERFLOW_ORDER && x > -LPMV0_NEAR_X);
+        if (0.0..=1.0).contains(&x) && (m >= MIN_SCALED_ORDER || near_integer || near_one) {
+            // Keep v below order to avoid rounding -v-1 near zero.
+            return lpmv_series(x, m, if excess < 0.0 { v } else { vx });
+        }
+        // Unlike in xsf, sum below order to a geometric tail bound if the last 50 terms may not
+        // halve each step or x is so close to 1 that 1 - x*x loses precision.
+        if m < f64::MAX_EXP / 2
+            && excess < 0.0
+            && (LPMV0_SERIES_X..1.0).contains(&x)
+            && ((1.0 - x) * (k + order) > k || x > -LPMV0_NEAR_X)
+        {
+            return lpmv_series(x, m, v);
+        }
     }
     // 170! is the largest finite factorial.
     let sum = vx + order;
@@ -158,8 +178,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         let s2 = 1.0 - x * x;
         // DLMF 14.10.1 has complex roots for m² < v(v+1)(1-x²). Beyond that, its root ratio stays
         // below 16, so budget four bits per step of the extra significand.
-        let short = mx <= f64::MANTISSA_DIGITS.cast_signed() / 4
-            && order * order < 4.0 * excess * (sum + 1.0) * s2;
+        let short = mx <= SHORT_ORDER && order * order < 4.0 * excess * (sum + 1.0) * s2;
         if short || order * order < vx * (vx + 1.0) * s2 {
             return lpmv_by_order(x, m, vx);
         }
@@ -287,45 +306,70 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
     }
 }
 
-/// Positive series for `-m-1 < v < m` (DLMF 14.3.4 and 15.2.1).
+/// Series for `-m-1 < v < m`, or degree recurrence from two such sums (DLMF 14.3.4).
 fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
-    let (x, v) = (Dd::new(x), Dd::new(v));
-    let sum = lpmv_sum(x, m, v);
-    let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
-    // Apply the possibly subnormal factor v last.
-    let orders = (1..=m).rev().map(f64::from);
-    let p = orders
-        .clone()
-        .fold(sum, |p, j| p * s * lpmv_factor(v, j, j))
-        .hi;
-    // Double-double renormalization can drop the sign of an underflowed product.
-    if p == 0.0 {
-        orders
-            .map(|j| lpmv_factor(v, j, j).hi)
-            .product::<f64>()
-            .signum()
-            * 0.0
-    } else {
-        p
+    // Unlike in xsf, take the zero in DLMF 14.3.4 before the gamma ratio can overflow.
+    if x == 1.0 {
+        return 0.0;
     }
+    let (x, v) = (Dd::new(x), Dd::new(v));
+    let order = f64::from(m);
+    let mut exponent = 0;
+    let sum = if v.hi < order {
+        lpmv_sum(x, m, v)
+    } else {
+        // Unlike in xsf, divide out the gamma ratio and power in DLMF 14.10.3 before recurring.
+        let seed = v.hi.fract() + order;
+        let mut p = lpmv_sum(x, m, Dd::new(seed - 2.0));
+        let mut q = lpmv_sum(x, m, Dd::new(seed - 1.0));
+        for j in (0..=v.hi as i32 - m).rev() {
+            let n = v - f64::from(j);
+            (p, q) = (q, ((2.0 * n - 1.0) * x * q - (n - 1.0 - order) * p) / (n + order));
+            exponent += ferrers_rescale([&mut p, &mut q]);
+        }
+        q
+    };
+    let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
+    // Unlike in xsf, scale the gamma ratio with the power. The first factor can be subnormal.
+    let (a, shift) = lpmv_factor(v, 1.0, 1.0).frexp();
+    let mut p = sum * s * a;
+    for j in (2..=m).map(f64::from) {
+        exponent += ferrers_rescale([&mut p]);
+        p = p * s * lpmv_factor(v, j, j);
+    }
+    p.ldexp_rounded(exponent + shift)
 }
 
-/// Recur from order zero using DLMF 14.10.5, 14.9.3 and 14.10.1.
+/// Recur from order zero using DLMF 14.10.4-5, 14.9.3 and 14.10.1.
 fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     let x = Dd::new(x);
-    let (prev, mut p) = legendre_pair_dd(v, x, (1.0 - x) * 0.5, (x + 1.0) * 0.5);
-    let v = Dd::new(v);
+    let (w, t) = ((1.0 - x) * 0.5, (x + 1.0) * 0.5);
     let s = (1.0 - x * x).sqrt();
-    let slope = (x * p - prev) / s;
-    let mut q = if m > 0 { v * slope } else { -slope / (v + 1.0) };
+    // Unlike in xsf, start below degree one from the next degree.
+    let (mut p, mut q) = if v < 1.0 {
+        let (p, next) = legendre_seeds_dd(v, x, w, t);
+        (p, (Dd::ONE + v) * (next - x * p) / s)
+    } else {
+        let (prev, p) = legendre_pair_dd(v, x, w, t);
+        let slope = (x * p - prev) / s;
+        let v = Dd::new(v);
+        let q = if m > 0 { v * slope } else { -slope / (v + 1.0) };
+        (p, q)
+    };
+    let v = Dd::new(v);
     let t = -2.0 * x / s;
+    let mut exponent = 0;
     for j in 1..m.abs() {
         let k = f64::from(j * m.signum());
         let a = t * k * q;
         let b = (v + k) * (v - k + 1.0);
         (p, q) = (q, if m > 0 { a - b * p } else { (a - p) / b });
+        // Unlike in xsf, keep positive orders scaled through overflow.
+        if m > 0 {
+            exponent += ferrers_rescale([&mut p, &mut q]);
+        }
     }
-    q.hi
+    q.ldexp_rounded(exponent)
 }
 
 #[inline]
