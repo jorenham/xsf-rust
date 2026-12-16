@@ -1396,6 +1396,27 @@ fn test_eval_jacobi_complex_fractional_replay() {
         c64(51_973_869.615_215_53, 0.0),
     ];
     assert_close(actual, expected, 1e-12, "large positive beta");
+
+    // Arb near the real axis, from the two solutions at -1 and from the direct Pfaff recurrence.
+    let actual = [
+        eval_jacobi(823.5, 13.4, 3.367, c64(-0.9978, 4.475e-7)),
+        eval_jacobi(43.04, 11.0, 18.64, c64(-0.6093, 3.366e-8)),
+        eval_gegenbauer(300.5, 12.5, c64(-0.8, -1e-8)),
+    ];
+    let expected = [
+        c64(8_577.808_900_388_547, -33.109_090_568_251_226),
+        c64(-165_022.363_404_057_45, 0.627_883_266_129_424_2),
+        c64(-9.315_248_718_007_5e18, -388_125_218_679_898.25),
+    ];
+    assert_close(actual, expected, 1e-15, "near the real axis");
+
+    // Arb where the singular coefficient underflows before scaling.
+    assert_close(
+        eval_jacobi(100.25, 3500.0, 200.3, c64(-0.92, 1e-8)),
+        c64(1.054_166_530_298_208_2e41, -1.183_197_074_132_919_4e36),
+        1e-12,
+        "underflow in the left connection",
+    );
 }
 
 #[test]

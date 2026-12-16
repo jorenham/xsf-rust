@@ -679,6 +679,11 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
 /// Requires `1 <= n < HYP2F1_MAXITER`, `c + floor(n) > 0`, `p > -1` and `0 < w < 1`.
 /// Each lowering step requires `c + j != 0` for integer `0 <= j < floor(n)`.
 pub(crate) fn jacobi_pfaff_dd(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<(Dd, f64)> {
+    jacobi_pfaff_pair(n, p, c, beta, w).map(|([y, _], error)| (y, error + MACHEP))
+}
+
+/// As in `jacobi_pfaff_dd`, with the preceding F(1 - n, p; c + 1; w) and error before rounding.
+pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<([Dd; 2], f64)> {
     // Estimated roundoff per double-double term ratio or lowering step.
     const ROUND: f64 = 32.0 * EPSILON_SQ;
     let shift = n.floor().hi;
@@ -727,9 +732,9 @@ pub(crate) fn jacobi_pfaff_dd(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<(D
                     (increment * upper_term.hi.abs() + local * (1.0 + relative)) / y.hi.abs();
                 relative += increment;
             }
-            // Allow for rounding the result and the binary64 arithmetic of the estimate.
-            let error = 2.0 * relative + MACHEP;
-            return y.hi.is_normal().then_some((y, error));
+            // Unlike in xsf, use a Pfaff recurrence and keep both values. Double the estimate for
+            // binary64 roundoff.
+            return y.hi.is_normal().then_some(([y, upper], 2.0 * relative));
         }
     }
     None
