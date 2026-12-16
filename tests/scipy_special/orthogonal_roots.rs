@@ -30,9 +30,31 @@ fn test_roots_legendre() {
     for n in [5, 50, 150] {
         assert_gauss(xsf::roots_legendre(n), xsf::eval_legendre, 2.0, 1e-13);
     }
+
+    // Sturm bisection and Legendre derivatives (mpmath), near the endpoint and the center.
+    for (n, i, xi, wi) in [
+        (41, 2, -0.978_338_673_561_083_4, 0.015_644_938_407_818_59),
+        (1000, 499, -0.001_570_010_480_083_193_8, 0.003_140_018_380_182_868),
+    ] {
+        let (x, w) = xsf::roots_legendre(n);
+        xsref::assert_close([x[i], w[i]], [xi, wi], f64::EPSILON, (n, i));
+    }
+}
+
+#[test]
+fn test_roots_sh_legendre() {
     let p = |k, x| xsf::eval_sh_legendre(k, x);
     assert_gauss(xsf::roots_sh_legendre(25), p, 1.0, 1e-13);
-    // (x + 1) / 2 would cancel near 0 (Arb); 5e-15 covers eigenvalues and f/df off by 8 ulps
+
+    // Shift the Sturm root and halve the Legendre weight before rounding (mpmath).
+    let (x, w) = xsf::roots_sh_legendre(1000);
+    xsref::assert_close(
+        [x[0], w[0]],
+        [1.444_350_962_244_715_1e-6, 3.706_669_208_216_036e-6],
+        f64::EPSILON,
+        1000,
+    );
+    // (x + 1) / 2 would cancel near 0 (Arb).
     let (x, _) = xsf::roots_sh_legendre(2000);
     xsref::assert_close(x[0], 3.612_684_148_443_298e-7, 5e-15, 2000);
 }
@@ -114,7 +136,7 @@ fn test_roots_legendre_endpoint_weights() {
     xsref::assert_close(
         [lobatto[1], radau[1], radau[999]],
         [1.234_161_750_516_769_4e-5, 1.232_927_591_785_488e-5, 7.420_755_455_606_334e-6],
-        5e-14,
+        f64::EPSILON,
         1000,
     );
 }
