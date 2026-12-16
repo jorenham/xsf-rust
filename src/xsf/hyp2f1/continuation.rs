@@ -574,17 +574,17 @@ pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estima
 #[cold]
 pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let d = z - 1.0;
-    let u = d / d.norm();
+    let d_abs = d.norm();
+    let u = d / d_abs;
     // Inside |1 - z| < 1 the caller requires a zero balance. Seed where the phase of p^(1 - c) on
-    // the arc, or the first term ratio a b |1 - p| on the ray, is one.
-    let zero = d.norm() < 1.0;
+    // the arc, or the first term ratio a b |1 - p| on the ray, is at most one.
+    let zero = d_abs < 1.0;
     let arc = zero && z.re <= 1.0;
     let r = z.norm();
-    let angle = z.im.atan2(z.re).abs();
     let circle = |t: f64| r * C64::cis(t.copysign(z.im));
     let scale = (1.0 - c).max(a * b);
     let mut t = if zero { 1.0 / scale } else { 0.5 };
-    let end = if arc { angle } else { d.norm() };
+    let end = if arc { z.im.atan2(z.re).abs() } else { d_abs };
     (t < end).then_some(())?;
     let p = if arc { circle(t) } else { 1.0 + t * u };
     let w = 1.0 - p;
@@ -608,7 +608,7 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
     let errors = [f.error, derivative_error].map(|e| e / f64::EPSILON);
     let path = |p: C64| {
         let h = step_length(params, p, p.norm().min((p - 1.0).norm()));
-        // Limit the phase to one and keep |z|^(1-c) constant on the arc.
+        // Limit the local phase increment to one at zero balance.
         let h = if zero { h / TAYLOR_STEP_PHASE } else { h };
         if arc {
             t += h / r;
