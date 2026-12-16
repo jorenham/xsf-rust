@@ -1603,7 +1603,7 @@ fn test_hyp1f1_complex_asymptotic_negligible_term() {
 
 #[test]
 fn test_hyp1f1_complex_cancelling_series() {
-    // Arb, where the series cancels or does not end for Re z >= 0 (jorenham/xsf-rust#3660).
+    // Arb, where the series cancels or does not end (jorenham/xsf-rust#3660).
     xsref::assert_cases(
         |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
         3e-15,
@@ -1619,6 +1619,46 @@ fn test_hyp1f1_complex_cancelling_series() {
             (
                 (-113.5, -38.24, 404.3, 217.8),
                 [5.784_003_123_688_515_6e141, -8.414_578_357_212_795e141],
+            ),
+            ((-3.5, -9.75, -5.0, 33.0), [68.697_856_842_117_19, 59.204_447_998_962_88]),
+            (
+                (-771.9, 25.63, -40.33, 40.33),
+                [7.522_279_854_393_845e125, -4.069_149_181_266_828e126],
+            ),
+            ((-771.9, 25.63, -0.1, 31.19), [-1.489_076_405_477_176_2e64, 5.274_951_434_009_355e64]),
+            (
+                (-220.25, 1.0, -0.125, 20.625),
+                [-8.277_368_279_312_514e39, -1.713_954_772_139_789_7e38],
+            ),
+            // The recurrence succeeds with double-double seeds.
+            ((-40.25, 1.0, 90.0, 1e-8), [1.125_577_444_354_382_1e18, -7_353_567_264.987_307]),
+            // Keep the low parts of the seeds through the long recurrence.
+            ((-2000.5, 1.0, 40.0, 1e-6), [9_908_802.671_434_682, 96.151_283_817_519_29]),
+            // Near b = 0, retry the reflection with the recurrence or the fixed-point series.
+            ((-330.5, 1e-16, -1.0, 46.0), [2.567_556_762_058_209_7e92, -3.105_515_437_784_008e91]),
+            ((-150.5, 1e-250, -150.0, 150.0), [f64::INFINITY, f64::INFINITY]),
+            // Near a zero of the recurrence.
+            (
+                (-40.25, 1.0, 72.040_614_277_093_91, 1e-6),
+                [-107.954_737_528_694_6, 219_221_514.347_121_63],
+            ),
+            // Reflection one ulp from a pole of Gamma(b), with one and two seeds.
+            (
+                ((-131.0_f64).next_up(), (-130.0_f64).next_up(), -5.0, 150.0),
+                [6.433_675_442_717_408e78, -2.329_088_973_933_788_7e78],
+            ),
+            (
+                ((-240.0_f64).next_up(), (-130.0_f64).next_up(), -5.0, 150.0),
+                [1.575_809_758_288_872_9e168, 9.655_460_089_354_63e167],
+            ),
+            ((-99.75, 2.5, 400.0, 1.0), [3.183_413_229_723_211e82, 1.824_360_959_228_452_6e82]),
+            ((-43.87, 85.11, 0.0, 1625.0), [-1.173_191_234_447_467_6e52, -6.451_170_884_050_42e51]),
+            // Both components overflow and neither fallback resolves the result.
+            ((-210.5, -6.5, -200.0, 4000.0), [f64::INFINITY, f64::INFINITY]),
+            // Beyond the fixed-point work budget, with Gamma(b) < 0.
+            (
+                (-120.5, -4.5, 0.0, 4000.0),
+                [2.264_892_401_326_168_3e244, -1.143_506_870_887_236_2e244],
             ),
         ],
     );
@@ -1995,7 +2035,7 @@ fn test_hyp1f1_complex_oscillatory() {
             ),
         ],
     );
-    // (the small-b series before the real fallback)
+    // Arb; the asymptotic expansion on the negative real axis
     xsref::assert_cases(
         hyp1f1_complex,
         3e-15,
@@ -2708,6 +2748,9 @@ fn test_hyp1f1_complex_neg_int_a() {
                 (-1000.0, -10.5, c64(100.0, 100.0)),
                 c64(-3.502_166_191_466_332e165, 4.720_712_459_278_400_5e165),
             ),
+            // Well-conditioned negative-b polynomials on either side of the cubic cutoff.
+            ((-3.0, -4.5, c64(10.0, 5.0)), c64(28.301_587_301_587_3, 57.301_587_301_587_304)),
+            ((-4.0, -5.5, c64(10.0, 5.0)), c64(17.796_536_796_536_795, 160.634_920_634_920_63)),
             // 1425/1024 is a root of M(-2, -399/1024, x)
             (
                 (-2.0, -0.389_648_437_5, c64(1.391_601_562_5, 1e-24)),

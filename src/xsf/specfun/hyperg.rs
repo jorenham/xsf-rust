@@ -1,7 +1,7 @@
 //! Confluent hypergeometric functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
 //! (scipy/xsf@da3630b).
 
-use core::cell::LazyCell;
+use core::cell::{LazyCell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul, Sub};
 
@@ -408,6 +408,7 @@ fn cchg_asymptotic_rejects(p: Dd, q: Dd, abs_w: f64, slack: f64) -> bool {
 }
 
 type CchgSum = (C64, f64);
+type CchgSeed = OnceCell<Option<(ComplexDd, f64)>>;
 
 /// DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
 /// bound is below `slack eps / 8`, and the sum's error bound, or zero at a pole of `Gamma(g)`.
@@ -665,7 +666,7 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
-    let chg = cchg_impl(a, b, z);
+    let (chg, _) = cchg_impl(a, b, z, None);
     // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
     cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
 }
@@ -700,7 +701,8 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
 }
 
 /// Complex Kummer series, transformations and recurrences.
-fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
+// Unlike in xsf, return an absolute error estimate for the final fixed-point retry.
+fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,z) with real parameters a, b and a
@@ -716,31 +718,28 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
     let mut a0 = a;
     // NOTE: `a1 = a; z0 = z;` are omitted: they are only used for the dead stores
     // `a = a1; z = z0;` at the end.
-    let mut cy0 = C64::ZERO;
-    let mut cy1 = C64::ZERO;
-    // NOTE: uninitialized in C++, but always written before it is read (the `n` loop below
-    // runs at least once).
     let mut chg = C64::ZERO;
+    let rounded = |s: C64| (s, f64::EPSILON * s.l1_norm());
     // Unlike in xsf, check a = 0 and z = 0 before the poles of b (DLMF 13.2.2).
     if a == 0.0 || z == C64::ZERO {
-        return C64::ONE;
+        return (C64::ONE, 0.0);
     }
     // `int_x86` maps |b| >= 2^31 to INT_MIN, which wraps on negation and catches b = -2^31.
     if b == f64::from(int_x86(b.abs()).wrapping_neg()) {
         // Unlike in xsf, return infinity directly at these poles.
-        return C64::INFINITY;
+        return (C64::INFINITY, f64::INFINITY);
     }
     if a == -1.0 {
-        return 1.0 - z / b;
+        return rounded(1.0 - z / b);
     }
     if a == b {
-        return z.exp();
+        return rounded(z.exp());
     }
     if a - b == 1.0 {
-        return (1.0 + z / b) * z.exp();
+        return rounded((1.0 + z / b) * z.exp());
     }
     if (a == 1.0) && (b == 2.0) {
-        return cchg_exprel(z);
+        return rounded(cchg_exprel(z));
     }
     if (a == f64::from(a as i32)) && (a < 0.0) {
         // NOTE: for a = -2^31, `(int)(-a)` is UB (see `int_x86`), so the loop doesn't run and the
@@ -760,12 +759,10 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 }
             };
             if !well_conditioned {
-                return cchg_terminating_checked(a, b, z, m);
+                return rounded(cchg_terminating_checked(a, b, z, m));
             }
-            match m {
-                2 => return cchg_terminating::<false>(a, b, z, 2).0,
-                3 => return cchg_terminating::<false>(a, b, z, 3).0,
-                _ => {},
+            if m <= 3 {
+                return rounded(cchg_terminating::<false>(a, b, z, m).0);
             }
         }
         // Unlike in xsf, beyond the Laguerre recurrence cap try the real series fallbacks.
@@ -775,7 +772,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             && z.re > 0.0
             && let Some(hg) = cchg_long_polynomial_retry(a, b, z.re)
         {
-            return c64(hg, 0.0);
+            return rounded(c64(hg, 0.0));
         }
         // Unlike in xsf, for b > 0 and m > 3 (up to cubics, the sum is accurate away from the
         // roots) use the Laguerre recurrence of `chgm_poly` where the second term outgrows the
@@ -790,6 +787,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
         if !recurrence && !chg.is_finite() {
             chg = cchg_laguerre_poly(m, b, z, chg, f64::INFINITY);
         }
+        rounded(chg)
     } else {
         let (original_a, original_z) = (a, z);
         let mut neg_b_series = None;
@@ -817,7 +815,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             && recurrence_a * (y / b) * (y / (r + z.re.abs())) >= CENTERED_MIN_CANCELLATION;
         let centered_sum = || cchg_centered(original_a, b, original_z, band);
         if try_centered && let Some(s) = centered_sum() {
-            return s;
+            return rounded(s);
         }
         // Unlike in xsf, try double-double Taylor and Laguerre series in the band.
         let trial = if band && laguerre {
@@ -831,7 +829,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             None
         };
         if let Some(s) = trial {
-            return s;
+            return (s, HYP1F1_ASYMPTOTIC_TOL * s.l1_norm());
         }
         // Unlike in xsf, away from the negative real axis (|Re z| <= |Im z|), first try the series
         // (DLMF 13.2.2) at the original arguments if its terms are at most those of the reflected
@@ -843,7 +841,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
         if let Some((s, err)) = unreflected
             && err <= SKIP_RECURRENCE_TOL * s.norm()
         {
-            return s;
+            return (s, err);
         }
         let mut nl = 0;
         let mut la = 0;
@@ -864,7 +862,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 if let Some((sum, err)) = neg_b_series
                     && err <= SKIP_RECURRENCE_TOL * sum.norm()
                 {
-                    return sum;
+                    return (sum, err);
                 }
             }
             a -= f64::from(la.wrapping_add(1));
@@ -875,11 +873,17 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             };
             cchg_fixed(original_a, b, original_z, r, target)
         };
+        let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
+        let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
+        let track = seed.is_some() || large || negative && reflected;
+        let mut estimate = f64::INFINITY;
+        // Unlike in xsf, estimate seed errors from weighted terms or the first omitted terms.
+        let mut seeds = [(C64::ZERO, 0.0); 2];
         // ns = 0;  (dead store)
         // the sum of |crg|
         let mut rs = 1.0;
         let mut ended = false;
-        for n in 0..=nl {
+        for initial in &mut seeds[..=nl] {
             if a0 >= 2.0 {
                 a += 1.0;
             }
@@ -895,19 +899,35 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 let mut early = None;
                 ended = false;
                 rs = 1.0;
+                let (mut weighted, mut partial) = (0.0, 0.0);
+                estimate = f64::INFINITY;
                 for j in 1..=CCHG_SEED_TERMS {
                     crg = kummer_term(crg, a, b, j) * z;
                     chg += crg;
-                    rs += crg.l1_norm();
-                    let delta = chg - chw;
-                    let change = delta.l1_norm();
+                    let magnitude = crg.l1_norm();
+                    rs += magnitude;
                     let size = chg.l1_norm();
-                    // Unlike in xsf, skip the division while the L1 norms rule out convergence.
-                    // The factor 2 > √2 leaves room for rounding.
-                    let large_change = change > 2.0 * TOL * size && size.is_normal();
-                    if !large_change && (delta / chg).norm() < TOL {
-                        if term_ratio(a, b, r, f64::from(j)).is_some() {
+                    if track {
+                        weighted += f64::from(j) * magnitude;
+                        partial += size;
+                    }
+                    // Unlike in xsf, skip the convergence test for large terms. The factor 4 covers
+                    // the L1 norm and rounding in the addition and subtraction.
+                    let large_term = magnitude > 4.0 * TOL * size && size.is_normal();
+                    if !large_term && ((chg - chw) / chg).norm() < TOL {
+                        if let Some(q) = term_ratio(a, b, r, f64::from(j)) {
                             ended = true;
+                            if !track {
+                                break;
+                            }
+                            // As in hyp1f1_sum, with an extra u per addition. For positive seeds
+                            // bound each affected suffix by the final and preceding partial sums.
+                            weighted += rs;
+                            if a >= 0.0 {
+                                weighted = weighted.min(1.0 + partial + f64::from(j - 1) * size);
+                            }
+                            estimate = f64::EPSILON * (4.0 * weighted + 0.5 * partial)
+                                + magnitude * q.abs() / (1.0 - q.abs());
                             break;
                         }
                         early.get_or_insert((chg, j));
@@ -923,11 +943,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     && !early.is_some_and(|(_, j)| rest_is_negligible(a, 0.0, b, r, f64::from(j)))
                     && let Some(s) = fixed(chg).filter(|s| s.linf_norm().is_normal())
                 {
-                    return s;
+                    return rounded(s);
                 }
                 if let Some((s, _)) = early
                     && (!ended || (chg - s).l1_norm() <= f64::EPSILON * rs)
                 {
+                    estimate += (chg - s).l1_norm();
                     chg = s;
                 }
             } else {
@@ -969,6 +990,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // Unlike in xsf, a nonfinite result exceeds every tolerance for b > 0.
                 let nonfinite = b > 0.0 && !chg.is_finite();
                 let exceeds = |bound: f64| nonfinite || !(omitted <= next * r * bound);
+                estimate = omitted / (next * r);
+                // Unlike in xsf, account for rounding πb in cgama near a reflection pole.
+                let pole = b < 0.0 && integer_distance(b) <= -b * SQRT_EPSILON;
+                if large && (pole || nl != 0 && exceeds(HYP1F1_ASYMPTOTIC_TOL * chg.norm())) {
+                    estimate = f64::INFINITY;
+                }
                 let dd_series =
                     original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
                 // (`cchg_series_dd` takes at least 2r terms)
@@ -986,9 +1013,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     retry_series |= exceeds(f64::EPSILON * scale);
                 } else if dd_series && reflected && nl == 0 && !(band && laguerre) {
                     // Unlike in xsf, try Taylor expansion about Re z.
-                    let error = omitted / (next * r);
-                    if let Some(s) = cchg_im_taylor(original_a, b, original_z, error, chg) {
-                        return s;
+                    if let Some(s) = cchg_im_taylor(original_a, b, original_z, estimate, chg) {
+                        return rounded(s);
                     }
                 } else if nl == 0 || b < 0.0 {
                     // Unlike in xsf, retry the series in Re z >= 0 below (for a >= 2 and b > 0,
@@ -996,12 +1022,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     retry_half_plane |= exceeds(HYP1F1_ASYMPTOTIC_TOL * chg.norm());
                 }
             }
-            if n == 0 {
-                cy0 = chg;
-            }
-            if n == 1 {
-                cy1 = chg;
-            }
+            *initial = (chg, estimate);
         }
         let recurrence_tight = if a0 >= 2.0 {
             let series = (b > 0.0)
@@ -1012,26 +1033,29 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // Unlike in xsf, skip the recurrence if it takes at least as many steps as the
                 // series can take terms and the series' error bound is tight.
                 Some((s, err)) if la > MAX_TERMS && err <= SKIP_RECURRENCE_TOL * s.norm() => {
-                    chg = s;
+                    (chg, estimate) = (s, err);
                 },
                 _ => {
-                    chg = cchg_forward_a(a, b, z, cy0, cy1, la);
+                    // A retained recurrence differs by at most twice the series bound.
+                    let tight =
+                        series.is_some_and(|(s, e)| 4.0 * e <= SQRT_EPSILON * s.linf_norm());
+                    (chg, estimate) =
+                        cchg_forward_a(a, b, z, seeds, la, seed.is_some() || negative && !tight);
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
-                    // forward recurrence in a above if they differ by more than twice the
-                    // series' error bound.
+                    // forward recurrence in a above if they differ by more than twice the series'
+                    // error bound.
                     if let Some((s, err)) = series
                         && (!chg.is_finite() || (chg - s).norm() > 2.0 * err)
                     {
-                        chg = s;
+                        (chg, estimate) = (s, err);
                     }
                 },
             }
             // Include any discrepancy with the retained recurrence. The bound doesn't cover
             // rounding b - a or applying the Kummer factor.
-            !reflected
-                && series.is_some_and(|(s, err)| {
-                    err + (chg - s).norm() <= SKIP_RECURRENCE_TOL * chg.linf_norm()
-                })
+            let bound = series.map(|(s, err)| err + (chg - s).norm());
+            estimate = estimate.min(bound.unwrap_or(f64::INFINITY));
+            !reflected && bound.is_some_and(|e| e <= SKIP_RECURRENCE_TOL * chg.linf_norm())
         } else {
             false
         };
@@ -1051,11 +1075,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 // eps^(2/3).
                 && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
             {
-                return exp_rounded_times_parts(LOG2 * f64::from(-e) - z.re, p * C64::cis(-z.im));
+                let l = LOG2 * f64::from(-e) - z.re;
+                return rounded(exp_rounded_times_parts(l, p * C64::cis(-z.im)));
             }
             let scale = (-z).exp();
             let scale_norm = scale.norm();
             error *= scale_norm;
+            estimate *= scale_norm;
             chg *= scale;
             // Unlike in xsf, retry failed or subnormally scaled reflections with Laguerre or,
             // when `b - a` rounding is small enough, the scaled Kummer series.
@@ -1066,13 +1092,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 && !band
                 && let Some(s) = cchg_laguerre(original_a, b, original_z)
             {
-                return s;
+                return rounded(s);
             }
             if (retry_half_plane || lost && rounding_ratio(Dd::new(b) - original_a) <= SQRT_EPSILON)
-                && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
+                && let Some(pair) = hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None)
                     .filter(|&series| cchg_series_replaces(chg, series))
             {
-                chg = s;
+                (chg, estimate) = pair;
             }
             // Unlike in xsf, use that series if the result disagrees with it or is nonfinite.
             if let Some((s, err)) = unreflected.filter(|&series| cchg_series_replaces(chg, series))
@@ -1080,14 +1106,35 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 (a, z, reflected, chg, error, ended) =
                     (original_a, original_z, false, s, err, true);
                 cancellation = err / (f64::EPSILON * s.l1_norm());
+                estimate = err;
             }
         } else if retry_half_plane
-            && let Some((s, _)) = hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None)
+            && let Some((s, err)) = hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None)
                 .filter(|&series| cchg_series_replaces(chg, series))
         {
-            chg = s;
+            (chg, estimate) = (s, err);
         }
         let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
+        // Unlike in xsf, retry uncertain seeds or the original series in double-double.
+        let sum_dd = |a| {
+            let z = original_z;
+            let next =
+                |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
+            let one = ComplexDd(Dd::ONE, Dd::ZERO);
+            hyp1f1_sum_impl::<_, false>(a, b, r, next, one, 0.0, None, CCHG_DD_SERIES_TERMS)
+                .filter(|series| series.0.to_c64().is_finite())
+        };
+        let round_dd = |(s, err): (ComplexDd, f64)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo));
+        let retry = |s: C64, err| !s.is_finite() || !(err <= SQRT_EPSILON * s.linf_norm());
+        // Start where the solution of DLMF 13.3.1 ceases to be recessive.
+        let step_count = |c: f64| {
+            let a_c = (b + r) / 2.0 * ((b + r) / (2.0 * r)).min(1.0);
+            let steps = ((c - a_c).ceil() + 1.0).min(c.floor());
+            (2.0..=f64::from(MAX_TERMS))
+                .contains(&steps)
+                .then_some(steps)
+        };
+        let mut retry_dd = false;
         if a < 0.0 && !(cancels && y == 0.0) {
             // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
             // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
@@ -1100,10 +1147,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             } else {
                 (b - a, 1.0)
             };
-            // the smallest a from which M(a, b, -r) is not a recessive solution of DLMF 13.3.1
-            let a_c = (b + r) / 2.0 * ((b + r) / (2.0 * r)).min(1.0);
-            let steps = ((c - a_c).ceil() + 1.0).min(c.floor());
-            if (2.0..=f64::from(MAX_TERMS)).contains(&steps)
+            if let Some(steps) = step_count(c)
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
                 // Unlike in xsf, retry the defining series at the original arguments
@@ -1117,64 +1161,118 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     && 2.0 * saddle * saddle <= c * z.re
                     && let Some(s) = fixed(chg)
                 {
-                    return s;
+                    return rounded(s);
                 }
-                let [y0, y1] =
-                    [steps, steps - 1.0].map(|k| cchg_impl(original_a + sign * k, b, original_z));
-                let s = cchg_forward_a(c - steps + 1.0, b, -z, y0, y1, steps as i32);
-                if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
-                    chg = s;
-                }
-            } else if !reflected
-                && cancellation.is_finite()
-                && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
-                // It can only stop before the pole of `b < 0` or where `b + n >= |z|`.
-                && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
-            {
-                // Unlike in xsf, otherwise sum the unreflected series in double-double if the
-                // selected series doesn't end or loses over a third of the digits, unless its
-                // term mass overflows or its sum is 0 or NaN, and use it as for
-                // `cchg_series_replaces`.
-                let next_term =
-                    |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
-                let one = ComplexDd(Dd::ONE, Dd::ZERO);
-                let sum = hyp1f1_sum_impl::<_, false>(
-                    a,
-                    b,
-                    r,
-                    next_term,
-                    one,
-                    0.0,
-                    None,
-                    CCHG_DD_SERIES_TERMS,
-                );
-                if let Some((s, _)) = sum
-                    .map(|(s, err)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo)))
-                    .filter(|&series| series.0.is_finite() && cchg_series_replaces(chg, series))
+                let args = [steps, steps - 1.0].map(|k| original_a + sign * k);
+                // Unlike in xsf, reuse the seeds' DD series, including their low parts.
+                let dd = [CchgSeed::new(), CchgSeed::new()];
+                let seeds = [0, 1].map(|i| {
+                    let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
+                    cchg_impl(args[i], b, original_z, cache)
+                });
+                let forward =
+                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large);
+                let (mut s, mut err) = forward(seeds);
+                // Linear growth from the turning point can warrant refining the seeds. Use the
+                // propagated estimate to decide whether the result itself needs a retry.
+                if large
+                    && (retry(s, err) || seeds.into_iter().any(|(v, e)| retry(v, steps * e)))
+                    && let [Some(u), Some(v)] =
+                        [0, 1].map(|i| *dd[i].get_or_init(|| sum_dd(args[i])))
+                    && let refined = [u, v].map(round_dd)
+                    && refined != seeds
+                    && let (t, e) = forward(refined)
+                    && e < err
                 {
-                    chg = s;
+                    let diff = (s - t).norm();
+                    let agrees = diff <= steps * f64::EPSILON * t.norm();
+                    (s, err) = if agrees { (s, e + diff) } else { (t, e) };
+                    // Unlike in xsf, keep the low parts through long recurrences where rounding the
+                    // seeds alone can exceed the series tolerance.
+                    if steps * f64::EPSILON > SKIP_RECURRENCE_TOL
+                        && let Some(t) = cchg_forward_dd(original_a, b, z, [u, v], steps)
+                        && (retry(s, err) || (s - t).norm() > SKIP_RECURRENCE_TOL * t.norm())
+                    {
+                        (s, err) = rounded(t);
+                    }
                 }
+                if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
+                    (chg, estimate) = (s, err);
+                    // Even after refining the seeds, check against the independent series if the
+                    // original seeds were uncertain and the series still has digits.
+                    retry_dd = large
+                        && cancellation * f64::EPSILON < 1.0
+                        && steps * (seeds[0].1 + seeds[1].1) > SQRT_EPSILON * s.linf_norm();
+                }
+            } else if !reflected && cancellation.is_finite() {
+                retry_dd = !ended
+                    || cancellation * f64::EPSILON.cbrt() > 1.0
+                    || large && cancellation * SQRT_EPSILON.sqrt() > 1.0;
+            }
+        }
+        // Unlike in xsf, cross-check large reflected terms with the unscaled DD series. This growth
+        // estimate alone cannot invalidate a scaled result.
+        let reflected_negative = negative && reflected;
+        let cross_check = reflected_negative && r + 2.0 * (-original_a * r).sqrt() >= MAXLOG;
+        retry_dd |= cross_check || reflected_negative && retry(chg, estimate);
+        let original_dd = || match seed {
+            Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
+            None => sum_dd(original_a),
+        };
+        if retry_dd
+            && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
+            && let Some((s, err)) = original_dd().map(round_dd)
+        {
+            // Keep a scaled value within a rounding unit. A cancelling DD sum can only confirm a
+            // suspect reflection if the two agree to the series tolerance.
+            let diff = (chg - s).norm();
+            if cchg_series_replaces(chg, (s, err))
+                && !(cross_check && diff <= f64::EPSILON * s.linf_norm())
+            {
+                (chg, estimate) = (s, err);
+            } else if !cross_check || diff <= SKIP_RECURRENCE_TOL * s.linf_norm() {
+                estimate = estimate.min(err + diff);
             }
         }
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
-        if let Some((sum, _)) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
-            return sum;
+        if let Some(series) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
+            (chg, estimate) = series;
+        }
+        // Unlike in xsf, retry a negative-a result that is nonfinite or estimated to have lost half
+        // the binary64 significand (sqrt(eps) = 2^-26).
+        if (large || reflected_negative) && retry(chg, estimate) {
+            // Near b = 0 the reflected seeds can lose precision in the first division by b.
+            if reflected
+                && b.abs() < 1.0
+                && let Some(steps) = step_count(b - original_a)
+                && let a = original_a + steps
+                && let [Some(u), Some(v)] = [a, a - 1.0].map(sum_dd)
+                && let Some(s) = cchg_forward_dd(original_a, b, original_z, [u, v], steps)
+            {
+                return rounded(s);
+            }
+            if let Some(s) =
+                fixed(chg).or_else(|| cchg_endpoints(original_a, b, original_z, r, chg))
+            {
+                return rounded(s);
+            }
         }
         if y == 0.0 && (cancels || original_a < 0.0 && !chg.is_finite()) {
             // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
             // doesn't end, or if the result and the small-b series are nonfinite for a < 0.
-            return (!cancels)
+            let s = (!cancels)
                 .then(|| hyp1f1_small_b(original_a, b, original_z, chg))
                 .filter(|m| m.is_finite())
                 .unwrap_or_else(|| c64(hyp1f1(original_a, b, original_z.re), 0.0));
+            return rounded(s);
         }
         let tight = if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
             // Unlike in xsf, return the DD series when its rounded result meets tolerance.
             if error <= f64::EPSILON * sum.linf_norm() {
-                return sum;
+                return (sum, error);
             }
-            chg = sum;
+            (chg, estimate) = (sum, error);
             error <= SKIP_RECURRENCE_TOL * sum.linf_norm()
         } else {
             recurrence_tight
@@ -1188,12 +1286,10 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             return centered
                 .filter(|s| s.linf_norm().is_normal())
                 .or_else(|| cchg_band(original_a, b, original_z, r, chg))
-                .unwrap_or(chg);
+                .map_or((chg, estimate), rounded);
         }
+        (chg, estimate)
     }
-    // a = a1;
-    // z = z0;
-    chg
 }
 
 /// `m exp(l)` with each nonzero part rounded once by `exp_rounded_times`
@@ -1236,12 +1332,60 @@ fn kummer_ratio_dd(a: impl Into<Dd>, b: f64, n: f64) -> Dd {
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
-fn cchg_forward_a(mut a: f64, b: f64, z: C64, mut y0: C64, mut y1: C64, n: i32) -> C64 {
+// Unlike in xsf, optionally propagate relative error changes and return an absolute estimate.
+fn cchg_forward_a(mut a: f64, b: f64, z: C64, y: [CchgSum; 2], n: i32, err: bool) -> CchgSum {
+    let [(mut y0, e0), (mut y1, e1)] = y;
+    // Measure relative error at the larger entry to avoid dividing by intermediate zeros. The
+    // determinant of the value and error vectors scales by (a - b) / a per step.
+    let mut change = e0 + e1;
+    let (mut current, mut size, mut rel) = if err {
+        let current = y1.norm();
+        let size = y0.norm().max(current);
+        (current, size, change / size)
+    } else {
+        (1.0, 1.0, f64::INFINITY)
+    };
     for _ in 1..n {
-        (y0, y1) = (y1, ((2.0 * a - b + z) * y1 + (b - a) * y0) / a);
+        let p = 2.0 * a - b + z;
+        let q = (b - a) * y0;
+        (y0, y1) = (y1, (p * y1 + q) / a);
+        if err {
+            let d = (b - a).abs();
+            let p = p.l1_norm();
+            let r = 4.0 * f64::EPSILON * ((p + (2.0 * a - b).abs()) * current + q.l1_norm());
+            let value = y1.norm();
+            let next = current.max(value);
+            rel += (a.max(d).max(p) * change + r) / a / next;
+            change = (d * change * (size / next) + r * (current / next)) / a;
+            (size, current) = (next, value);
+        }
         a += 1.0;
     }
-    y1
+    (y1, rel * current + change)
+}
+
+/// DLMF 13.3.1 on the original M(a, b, z), stepping down in a without rounding b - a.
+fn cchg_forward_dd(
+    a: f64,
+    b: f64,
+    z: C64,
+    seeds: [(ComplexDd, f64); 2],
+    steps: f64,
+) -> Option<C64> {
+    let [(mut u, e0), (mut v, e1)] = seeds;
+    // Allow a factor of steps for accumulation and another for growth near the turning point.
+    let rel = steps * steps * (e0 / u.norm() + e1 / v.norm() + CCHG_DD_ROUNDOFF);
+    if a + steps - steps != a || !(rel <= f64::EPSILON) {
+        return None;
+    }
+    for k in (1..steps as i32).rev() {
+        let t = a + f64::from(k);
+        let p = Dd::new(b) - 2.0 * t - z.re;
+        let w = v.mul_components(p, Dd::new(-z.im)) + u.scale(t);
+        (u, v) = (v, w.scale(Dd::ONE / (Dd::new(b) - t)));
+    }
+    let size = v.norm();
+    (size.is_normal() && rel * u.norm() <= f64::EPSILON * size).then_some(v.to_c64())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1761,7 +1905,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
         return None;
     }
     let log_r = 0.5 * ln_dd(den);
-    let (lg, _, lg_err) = ln_gamma(b)?;
+    let (lg, sign_b, lg_err) = ln_gamma(b)?;
     let a = Dd::new(a);
     let d = Dd::new(b) - a;
     let lg_a = ln_gamma(a)?;
@@ -1837,6 +1981,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
             return None;
         }
         let (sin, cos) = phase.sin_cos();
+        let sign = sign_b * sign;
         let rotated = partial * c64(sign * cos, sign * sin);
         let scaled = |m| {
             let (m, e) = frexp_f64(m);
