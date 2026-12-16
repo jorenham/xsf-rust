@@ -21,7 +21,7 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
-use crate::utils::{LN_PI, LN_SQRT_TAU, is_nonpos_int, neg_if_odd, pow2};
+use crate::utils::{LN_PI, LN_SQRT_TAU, integer_distance, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
@@ -374,7 +374,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // needs t ≤ √(ε/4) = 2^-27.
     const SQRT_QUARTER_EPS: f64 = pow2(-27);
     let (x, height) = (z.re, z.im.abs());
-    let pole_term = height * FRAC_PI_2 / (x - x.round()).abs();
+    let pole_term = height * FRAC_PI_2 / integer_distance(x);
     // (with Γ(1 - x) finite)
     if !(x > 1.0 - MAXGAM && pole_term <= SQRT_QUARTER_EPS) {
         return None;

@@ -10,8 +10,8 @@ use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{
-    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_PI, SQRT_FRAC_2_PI, is_neg_int, mul_exp,
-    neg_if_odd,
+    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_PI, SQRT_FRAC_2_PI, integer_distance, is_neg_int,
+    mul_exp, neg_if_odd,
 };
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
@@ -545,7 +545,7 @@ fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
 }
 
 fn bessel_i_ln_reflect(v: f64, eta: Dd, terms: &DebyeTerms) -> (Dd, f64) {
-    let a = FRAC_PI_2_DD * (2.0 * (v - v.round()).abs());
+    let a = FRAC_PI_2_DD * (2.0 * integer_distance(v));
     let a2 = -a * a;
     // The omitted sinc term is bounded by (π/2)^34 / 35! < 2^-110.
     let sinc = (1..=16).rev().fold(Dd::ONE, |s, k| {

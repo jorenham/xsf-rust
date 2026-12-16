@@ -15,8 +15,8 @@ use crate::ext::{
 };
 use crate::numpy::sinc;
 use crate::utils::{
-    DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, is_neg_int, is_nonpos_int,
-    mul_exp, neg_if_odd, next_down_nonneg, pow2,
+    DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, integer_distance, is_neg_int,
+    is_nonpos_int, mul_exp, neg_if_odd, next_down_nonneg, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -185,7 +185,7 @@ fn rest_is_negligible(a: f64, a_err: f64, b: f64, abs_z: f64, n: f64) -> bool {
     let d = (a - b).abs() + a_err;
     let s = 2.0 * abs_z / (n + 1.0);
     let k = (-b - d).ceil() - n;
-    let e = (b - b.round()).abs();
+    let e = integer_distance(b);
     let growth = (2.0 * d + 4.0).ln() + d * 16_f64.ln() + 2.0 * (d / e).ln_1p();
     // c(j) bounds |a + m| / (m + 1) for m >= j; the h from c(n) gives a later j, for a smaller h
     let c = |j: f64| (((a + j).abs() + a_err) / (j + 1.0)).max(1.0);

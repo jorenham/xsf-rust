@@ -62,7 +62,7 @@ mod polynomial;
 mod power;
 mod series;
 
-use crate::utils::{is_neg_int, is_nonpos_int, pow2};
+use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
@@ -79,10 +79,6 @@ const SERIES_RETRY_MAXITER: u64 = 500;
 /// The factor by which a replacement sum must cancel less, as the estimates can overstate the
 /// roundoff of two sums by factors that differ by about 30
 const LOSS_MARGIN: f64 = 100.0;
-
-fn integer_distance(x: f64) -> f64 {
-    (x - x.round()).abs()
-}
 
 // F(a,b;c;z) has a positive beta weight and a finite positive power.
 fn positive_beta_parameters(a: f64, b: f64, c: f64) -> bool {

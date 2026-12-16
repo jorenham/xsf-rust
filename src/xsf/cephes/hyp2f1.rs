@@ -21,7 +21,7 @@ use crate::ext::{
     hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
     mul_gamma_ratio_subnormal_den, poly_dd,
 };
-use crate::utils::{I32_MAX, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{I32_MAX, integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
@@ -52,7 +52,7 @@ const HYP2F1_SCALE: f64 = pow2(512);
 
 /// Whether `t` is a non-positive integer, up to `HYP2F1_EPS` (as in cephes)
 fn near_neg_int(t: f64) -> bool {
-    t <= 0.0 && (t - t.round()).abs() < HYP2F1_EPS
+    t <= 0.0 && integer_distance(t) < HYP2F1_EPS
 }
 
 /// Unlike in xsf (scipy/xsf#371), use the power series if it confirms that the recurrence in
@@ -131,7 +131,7 @@ pub(crate) fn near_pole(c: f64) -> bool {
 
 /// Whether the potential roundoff in `c` exceeds `HYP2F1_ETHRESH` times its distance to an integer
 fn roundoff_near_int(c: f64) -> bool {
-    (c - c.round()).abs() * HYP2F1_ETHRESH < c.abs() * f64::EPSILON
+    integer_distance(c) * HYP2F1_ETHRESH < c.abs() * f64::EPSILON
 }
 
 /// A routing heuristic for the near-pole series: `near_pole`, or a non-integer `c` in
@@ -140,7 +140,7 @@ fn roundoff_near_int(c: f64) -> bool {
 fn near_pole_below_cut(a: f64, b: f64, c: f64) -> bool {
     let rounds = |t: f64| {
         let (d, e) = two_sum(c, -t);
-        e.abs() > HYP2F1_ETHRESH * (d - d.round()).abs()
+        e.abs() > HYP2F1_ETHRESH * integer_distance(d)
     };
     near_pole(c)
         || (-HYP2F1_RECUR_MIN..0.0).contains(&c)
@@ -992,7 +992,7 @@ fn is_large(a: f64, b: f64, c: f64) -> bool {
 /// Whether `t` is near an integer: for `b - a` or `c - a - b`, the two terms of the 1/x or the
 /// 1 - x transformation (DLMF 15.8.2, 15.8.4) then cancel, and `hyp2f1_recur` combines them
 fn near_int(t: f64) -> bool {
-    (t - t.round()).abs() <= HYP2F1_RECUR_NEAR_INT
+    integer_distance(t) <= HYP2F1_RECUR_NEAR_INT
 }
 
 /// Whether `b - a` (for x <= -9) or `c - a - b` (for x >= 0.9) is near an integer, and `a` and `b`
@@ -1181,7 +1181,7 @@ pub(crate) fn hyp2f1_at_1(
     // on the distance to a denominator pole. Leave well-conditioned arguments to the caller.
     let tolerance = MACHEP / HYP2F1_ETHRESH;
     let near_denominator_pole =
-        |r: f64| r <= 0.0 && (r - r.round()).abs() <= (tolerance * r.abs()).max(HYP2F1_EPS);
+        |r: f64| r <= 0.0 && integer_distance(r) <= (tolerance * r.abs()).max(HYP2F1_EPS);
     let sensitive = !d1.is_finite()
         || !d2.is_finite()
         || d1.abs().min(d2.abs()) <= tolerance * p.abs().max(q.abs())
@@ -1552,7 +1552,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
     // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
     // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
-    let away_from_pole = c < 0.0 && (c - c.round()).abs() > HYP2F1_EPS;
+    let away_from_pole = c < 0.0 && integer_distance(c) > HYP2F1_EPS;
     if away_from_pole && x < 0.0 && x > -1.0 {
         // Unlike in xsf, try one direct Pfaff sum for modest parameters.
         // An exact complement avoids subtraction error in the terms.
@@ -1651,7 +1651,7 @@ fn hyp2f1_euler(
     // above for a tiny `c`). Its steps aren't symmetric under this transformation, so they
     // can be accurate where those for `F(a, b; c; x)` aren't.
     let sensitive =
-        c < 0.0 && (c - c.round()).abs() <= HYP2F1_EULER_NEAR_POLE && roundoff_near_int(c);
+        c < 0.0 && integer_distance(c) <= HYP2F1_EULER_NEAR_POLE && roundoff_near_int(c);
     let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
     if saved.is_some()
         && x < -1.0
@@ -2229,7 +2229,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             }
             if x < -1.0 {
                 let e = b - a;
-                if (e - e.round()).abs() > HYP2F1_EPS {
+                if integer_distance(e) > HYP2F1_EPS {
                     return normal(hyp2f1_reciprocal(a, b, c, x, call, saved));
                 }
             }
@@ -2358,7 +2358,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     }
 
     let abs_diff = (b - a).abs();
-    let gap = (abs_diff - abs_diff.round()).abs();
+    let gap = integer_distance(abs_diff);
     // Unlike in xsf, sum Pfaff's series directly, with the more negative upper as the power
     // parameter, instead of seeding `hyp2f1ra`, whose recurrence amplifies the seed errors here.
     // The lower bound on c leaves room for the factor 1/c.
