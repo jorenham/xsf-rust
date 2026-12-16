@@ -619,7 +619,7 @@ def subnormal_miss(y: complex, ref: Ref, *, f32: bool = False) -> bool:
 
 # the unit roundoff, the smallest error the geometric mean counts, so that a few exact results do
 # not make it 0 (it is only 0 if all are exact)
-GMEAN_FLOOR: Final = 2.0**-53
+GMEAN_FLOOR: Final = sys.float_info.epsilon / 2
 
 
 def stats(
