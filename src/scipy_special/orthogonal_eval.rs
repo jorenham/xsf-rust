@@ -3324,7 +3324,15 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
 /// Replay for G_k = C_k(z) / C_k(1) so the Gamma ratio only enters after cancellation. With a = 2α,
 /// (k + a) G_{k+1} = (2k + a) z G_k - k G_{k-1} (DLMF 18.9.1).
 fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> Option<C64> {
-    if n.fract() == 0.0 || !((z - 1.0).norm() < 2.0) {
+    if n.fract() == 0.0 {
+        return None;
+    }
+    let (x, y, e) = fixed::pair(z.re, z.im);
+    let z = Complex::new(x, y);
+    let unit = BigInt::ONE << e;
+    let w = -&z + &unit;
+    // The seed series needs |w| = |1 - z|/2 < 1 for its tail to contract geometrically.
+    if w.norm_sqr() >= BigInt::ONE << (2 * (e + 1)) {
         return None;
     }
     let log = ln_abs_gamma_ratio_dd([Dd::new(n) + a], [Dd::new(n) + 1.0, Dd::new(a)])?;
@@ -3337,10 +3345,6 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
     let (v, a, shift) = fixed::pair(n - f64::from(steps), a);
     let one = BigInt::ONE << shift;
     let b = &v + &a;
-    let (x, y, e) = fixed::pair(z.re, z.im);
-    let z = Complex::new(x, y);
-    let unit = BigInt::ONE << e;
-    let w = -&z + &unit;
     let mut previous = None;
     // Double from two words to the width of the binary64 exponent range.
     'precision: for bits in [128, 256, 512, 1024, 2048] {
