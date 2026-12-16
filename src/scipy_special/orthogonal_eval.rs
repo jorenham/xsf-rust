@@ -92,18 +92,12 @@ mod sealed {
 
     pub trait PointValues: Sized {
         fn scale(self, factor: f64) -> Self;
-        fn shift(self) -> Self;
     }
 
     impl<Z: OrthoPolyArg> PointValues for Z {
         #[inline]
         fn scale(self, factor: f64) -> Self {
             self * factor
-        }
-
-        #[inline]
-        fn shift(self) -> Self {
-            self * 2.0 - 1.0
         }
     }
 
@@ -112,23 +106,12 @@ mod sealed {
         fn scale(self, factor: f64) -> Self {
             self.map(|x| x * factor)
         }
-
-        #[inline]
-        fn shift(self) -> Self {
-            self.map(|x| x * 2.0 - 1.0)
-        }
     }
 
     impl PointValues for Vec<f64> {
         #[inline]
         fn scale(mut self, factor: f64) -> Self {
             map_points(&mut self, |x| x * factor);
-            self
-        }
-
-        #[inline]
-        fn shift(mut self) -> Self {
-            map_points(&mut self, |x| x * 2.0 - 1.0);
             self
         }
     }
@@ -1128,10 +1111,7 @@ pub trait PolyArg<N>: sealed::PointInput {
     fn eval_chebyshev<const SECOND: bool>(points: Self::Output, n: N) -> Self::Output;
 
     #[doc(hidden)]
-    #[inline]
-    fn eval_sh_chebyshev<const SECOND: bool>(self, n: N) -> Self::Output {
-        Self::eval_chebyshev::<SECOND>(Self::Output::from(self).shift(), n)
-    }
+    fn eval_sh_chebyshev<const SECOND: bool>(self, n: N) -> Self::Output;
 
     fn eval_genlaguerre(self, n: N, a: f64) -> Self::Output;
 }
@@ -2668,11 +2648,12 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_chebyshev<const SECOND: bool>(x: Self, n: i32) -> Self {
-        if SECOND {
-            chebyshev_u(n, x)
-        } else {
-            chebyshev_t(n, x)
-        }
+        chebyshev_l::<SECOND, false>(n, x)
+    }
+
+    #[inline]
+    fn eval_sh_chebyshev<const SECOND: bool>(self, n: i32) -> Self {
+        chebyshev_l::<SECOND, true>(n, self)
     }
 
     #[inline]
@@ -2873,8 +2854,13 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 
     #[inline]
     fn eval_chebyshev<const SECOND: bool>(mut points: Self::Output, n: i32) -> Self::Output {
-        chebyshev_batch::<SECOND, _>(n, &mut points);
+        chebyshev_batch::<SECOND, false, _>(n, &mut points);
         points
+    }
+
+    #[inline]
+    fn eval_sh_chebyshev<const SECOND: bool>(self, n: i32) -> Self::Output {
+        self.with_buffer(|points| chebyshev_batch::<SECOND, true, _>(n, points))
     }
 
     #[inline]
@@ -4055,7 +4041,7 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
         0.0
     } else if degree <= 1.0 {
         // (1, t or 2t up to sign, exact for an exact t)
-        <f64 as PolyArg<i32>>::eval_chebyshev::<SECOND>(t.hi, n as i32)
+        chebyshev_l::<SECOND, false>(n as i32, t.hi)
     } else if t.abs() == Dd::ONE {
         t.hi.powi(n as i32) * if SECOND { n + 1.0 } else { 1.0 }
     } else {
@@ -4164,6 +4150,31 @@ fn chebyshev_t(k: i32, x: f64) -> f64 {
     (b0 - b2) / 2.0
 }
 
+/// Whether `chebyshev_integer` replaces the recurrence for degree `n` at `x`.
+#[inline]
+fn chebyshev_needs_trig(n: i32, x: f64) -> bool {
+    // The trigonometric forms cost about as much as this many recurrence steps.
+    const N: f64 = 256.0;
+    // For x = cos(θ), the recurrence error is about |n| min(|n|, 1/sin(θ)) ε. Keep it below N ε,
+    // its interior error at the most costly degree it is used for.
+    let n2 = f64::from(n) * f64::from(n);
+    n2 > N && n2 > N * N * (1.0 - x) * (1.0 + x) && x.abs() <= 1.0
+}
+
+/// Real Chebyshev T or U of integer degree.
+#[inline]
+fn chebyshev_l<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
+    let t = chebyshev_abscissa::<SHIFTED>(x);
+    // Unlike in xsf, use the trigonometric forms on [-1, 1] at high degrees and near ±1.
+    if chebyshev_needs_trig(n, t.hi) {
+        chebyshev_integer::<SECOND>(f64::from(n), t)
+    } else if SECOND {
+        chebyshev_u(n, t.hi)
+    } else {
+        chebyshev_t(n, t.hi)
+    }
+}
+
 #[inline]
 fn chebyshev_u(n: i32, x: f64) -> f64 {
     if x.is_nan() {
@@ -4182,10 +4193,16 @@ fn chebyshev_recurrence(x: f64, p1: f64, p2: f64, range: Range<i32>) -> f64 {
 }
 
 #[inline]
-fn chebyshev_batch<const SECOND: bool, B: PointBuffer>(n: i32, points: &mut B) {
-    let scalar = |x: f64| f64::eval_chebyshev::<SECOND>(x, n);
+fn chebyshev_batch<const SECOND: bool, const SHIFTED: bool, B: PointBuffer>(
+    n: i32,
+    points: &mut B,
+) {
+    let scalar = |x: f64| chebyshev_l::<SECOND, SHIFTED>(n, x);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = x.iter().all(|x| x.abs() <= 1.0);
+        let x = if SHIFTED { x.map(|x| x * 2.0 - 1.0) } else { x };
+        let eligible = x
+            .iter()
+            .all(|&x| x.abs() <= 1.0 && !chebyshev_needs_trig(n, x));
         eligible.then(|| {
             let x2 = x.map(|x| 2.0 * x);
             let one = [1.0; POINT_BLOCK_LEN];
