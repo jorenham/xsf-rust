@@ -329,7 +329,7 @@ fn scaled_inverse_sum<const PFAFF_ONLY: bool>(
         })
 }
 
-/// The 1/z connection through its convergent Pfaff form alone, if its error estimate is accurate
+/// The 1/z connection through its convergent Pfaff form alone, if its estimated error is small
 pub(in super::super) fn pfaff_check(params: [f64; 3], z: C64) -> Option<Estimate> {
     let sum = scaled_inverse_sum::<true>(params, z, [0.0; 2], true)?;
     let (value, error) = (sum.value.mantissa, sum.error);

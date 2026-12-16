@@ -84,6 +84,29 @@ pub(super) fn upper_recurrence(
     // `HYP2F1_ETHRESH` when e^|a x| does, and the series is practical for |x| < 0.9.
     // Sampled cases with c > 0 and a b < 0 showed no improvements.
     let cancels = |x_abs: f64| a.abs() * x_abs > (HYP2F1_ETHRESH / f64::EPSILON).ln();
+    let recurrence = sorted_upper_recurrence([a, b, c], z, z_abs, value, cancels);
+    // Unlike in xsf, also check both orders for a stop before the pole, keeping the smaller error.
+    // The Pfaff forms of the 1/z connection converge for |1 - z| > 1.
+    let mixed = a < 0.0 && b > 0.0 && c < 0.0 && !z.is_real();
+    let near_circle = (0.9..1.1).contains(&z_abs) && (1.0 - z).norm() > 1.0;
+    if !(mixed && near_circle && cancels(z_abs)) {
+        return recurrence;
+    }
+    let pfaff = super::inverse::pfaff_check([a, b, c], z);
+    [recurrence, pfaff]
+        .into_iter()
+        .flatten()
+        .min_by(|f, g| f.error.total_cmp(&g.error))
+}
+
+/// [`upper_recurrence`] for |a| >= |b|, with its cancellation heuristic
+fn sorted_upper_recurrence(
+    [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    value: C64,
+    cancels: impl Fn(f64) -> bool,
+) -> Option<Estimate> {
     // Unlike in xsf, retry with the Gauss sum, degree recurrence and DD connection.
     // Subnormal factors can lose precision before division in the first term.
     let past_pole = a < c && c <= -f64::MIN_POSITIVE && (f64::MIN_POSITIVE..=1.0).contains(&b);
@@ -113,13 +136,6 @@ pub(super) fn upper_recurrence(
         {
             return Some(check);
         }
-    }
-    // Unlike in xsf, check both orders for a stop before the pole. The Pfaff forms of the 1/z
-    // connection converge for |1 - z| > 1 on either side of the unit circle.
-    let mixed = a < 0.0 && b > 0.0 && c < 0.0 && !z.is_real();
-    let retry = mixed && (0.9..1.1).contains(&z_abs) && cancels(z_abs) && (1.0 - z).norm() > 1.0;
-    if retry && let Some(check) = super::inverse::pfaff_check([a, b, c], z) {
-        return Some(check);
     }
     // Unlike in xsf, seed the recurrence (DLMF 15.5.11) with the negative-c connection.
     // Near a = 0 its series cancel less and admit tighter bounds on the omitted terms.
