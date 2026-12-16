@@ -1554,13 +1554,14 @@ fn test_hyp2f1_c64_cancelled_inverse_solutions() {
     xsref::assert_cases(hyp2f1_complex, 2e-14, &cases);
     xsref::assert_cases(hyp2f1_conj, 2e-14, &cases);
 
-    // The fixed-point series reaches its iteration limit, leaving the less accurate 1/z sum.
+    // The fixed-point series reaches its iteration limit, leaving the 1/z sum: 1.3e-11, but 8.9e-10
+    // with the Windows libm.
     let fallback = [(
         (-200.2, -100.7, -800.3, c64(1.406, 0.085)),
         c64(-13_284.369_561_470_112, 36_003.812_310_612_295),
     )];
-    xsref::assert_cases(hyp2f1_complex, 2e-11, &fallback);
-    xsref::assert_cases(hyp2f1_conj, 2e-11, &fallback);
+    xsref::assert_cases(hyp2f1_complex, 1e-9, &fallback);
+    xsref::assert_cases(hyp2f1_conj, 1e-9, &fallback);
 }
 
 #[test]
