@@ -3006,6 +3006,20 @@ fn test_hyp1f1_kummer_polynomial_deep_tail() {
 }
 
 #[test]
+fn test_hyp1f1_rounded_kummer_beyond_last_root() {
+    // Arb at the binary64 inputs, with increasing contributions from the residue of b - a.
+    xsref::assert_cases(
+        hyp1f1,
+        1e-14,
+        &[
+            ((205.3, 20.3, -800.0), -5.175_941_947_918_266e-209),
+            ((199.7, 0.7, -907.0), -4.456_136_565_266_812_4e-204),
+            ((160.8, 0.8, -810.0), -3.041_769_614_693_199e-179),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_kummer_linear_subnormal() {
     // Round exp(x) * (b + x) / b at high precision.
     let cases = [

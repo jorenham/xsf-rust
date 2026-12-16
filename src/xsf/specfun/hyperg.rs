@@ -3500,9 +3500,9 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 ///    `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
-///    `x0 <= -700`, a rounded `b - a` needs an estimated relative error of at most `sqrt(eps)`,
-///    and beyond the Laguerre root bound, `4n + 2b < -x0 < inf`, an exact one: a signed zero if a
-///    bound on `|e^x0 M|` underflows, else the scaled polynomial.
+///    `x0 <= -700` and rounded `b - a`, require an estimated relative error of at most `sqrt(eps)`
+///    within the Laguerre root bound and try `cchg_fixed` beyond it (`4n + 2b < -x0 < inf`). For
+///    exact `b - a` beyond the bound, return a signed zero if a bound on `|e^x0 M|` underflows.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
@@ -3651,6 +3651,14 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if value.is_finite() {
                 return value;
             }
+        } else if x.is_finite()
+            // Unlike in xsf, sum at the original parameters in fixed point. Rounding b - a to -n
+            // drops the tail after term n, which can dominate beyond the last root.
+            && let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0), x, FixedTarget::Fallback {
+                previous_zero: false,
+            })
+        {
+            return value.re;
         }
     }
     // Unlike in xsf, try a scaled double-double series for large positive x.
