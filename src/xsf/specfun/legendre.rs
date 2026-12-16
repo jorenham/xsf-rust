@@ -135,14 +135,13 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     let gamma_overflow =
         m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite();
     // Unlike in xsf, recur in degree at order zero to avoid amplifying the singular seeds on the
-    // left once ε per step exceeds the series tolerance.
+    // left once the accumulated roundoff exceeds the series tolerance.
     let long_recurrence = mx > 0 && x < 0.0 && excess * f64::EPSILON > LPMV0_EPS;
     // Unlike in xsf, also step directly to negative orders when Γ(v + |m| + 1) overflows.
     if (long_recurrence || gamma_overflow) && v0 != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
         let s2 = 1.0 - x * x;
-        // DLMF 14.10.1 has complex roots for m² < v(v+1)(1-x²). Beyond that, budget four bits per
-        // step of the extra significand. For z² + a z + b with |a| ≤ 4√b the root ratio is at most
-        // (2 + √3)² < 16.
+        // DLMF 14.10.1 has complex roots for m² < v(v+1)(1-x²). Beyond that, its root ratio stays
+        // below 16, so budget four bits per step of the extra significand.
         let short = mx <= f64::MANTISSA_DIGITS.cast_signed() / 4
             && order * order < 4.0 * excess * (sum + 1.0) * s2;
         if short || order * order < vx * (vx + 1.0) * s2 {
