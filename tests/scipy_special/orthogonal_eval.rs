@@ -1954,6 +1954,69 @@ fn test_eval_chebyshev_u_odd_degree_origin() {
 }
 
 #[test]
+fn test_eval_gegenbauer_fractional_degree_off_axis() {
+    // Arb at the exact binary64 inputs, where the degree recurrence amplifies seed errors.
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-14,
+        &[
+            (
+                (104.9, -34.63, c64(-0.8, 0.002)),
+                c64(9.235_006_628_208_976e-24, 1.298_197_781_607_745_7e-24),
+            ),
+            (
+                (90.3, -29.4, c64(-0.78, -0.04)),
+                c64(2.846_553_681_313_378_7e-19, 2.202_991_063_495_403_8e-20),
+            ),
+            (
+                (240.3, -80.2, c64(-0.8, 0.001)),
+                c64(-2.835_378_337_927_392_5e-53, 6.286_326_389_222_258e-54),
+            ),
+            (
+                (240.3, -80.2, c64(-0.8, 0.4051)),
+                c64(9.312_716_332_453_453e-9, -8.373_379_093_142_653e-9),
+            ),
+            (
+                (240.3, -80.2, c64(0.8, 0.001)),
+                c64(4.445_643_814_611_142e-53, -1.771_042_922_846_266_8e-53),
+            ),
+            // Just inside the seed disk, although |1 - z| rounds to 2.
+            (
+                (520.9, -185.7, c64(-0.995_999_999_999_999_9, 0.126_427_845_034_232_93)),
+                c64(2.782_573_084_931_767e-112, 2.210_197_962_561_273e-113),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_gegenbauer_fractional_degree_fallback() {
+    // Arb where the Gamma ratio is subnormal or the seed series cannot be used.
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-12,
+        &[
+            (
+                (1018.5, -251.2, c64(0.99, 0.01)),
+                c64(-1.457_596_938_731_618_4e-305, -2.220_657_356_553_918_4e-304),
+            ),
+            (
+                (600.5, -0.75, c64(-1.0, 0.06)),
+                c64(-2.186_397_557_267_252_4e58, 1.776_205_299_152_071_2e58),
+            ),
+            (
+                (600.5, -0.75, c64(-0.8125, 0.84375)),
+                c64(-1.307_871_757_350_080_9e228, 7.180_828_658_160_306e228),
+            ),
+            (
+                (340.5, -140.2, c64(0.99, 0.01)),
+                c64(-1.642_232_872_120_474_4e-70, 1.511_036_424_829_014_7e-70),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_odd_degree_origin() {
     // the small values near the zero x = 0 of odd degrees keep their digits (Arb)
     xsref::assert_cases(
