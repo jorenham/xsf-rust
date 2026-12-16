@@ -7,7 +7,7 @@
 
 use super::incbet::{INCBET_TINY, IncbetNorm, betainc_xy, incbet_lnpow, incbet_xy_with_norm};
 use crate::expit;
-use crate::utils::DENORM_MIN;
+use crate::utils::{DENORM_MIN, SQRT_EPSILON};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::gamma::MAXLGM;
 use crate::xsf::cephes::{lbeta, lgam, ndtri};
@@ -463,6 +463,42 @@ const BETAINCCINV_MAXITER: usize = 64;
 /// measured)
 const BETAINCCINV_G_NOISE: f64 = 4.0 * f64::EPSILON;
 
+/// Invert I_x(a, b) = p given both p and q = 1 - p.
+pub(super) fn incbi_dist(a: f64, b: f64, p: f64, q: f64) -> (f64, f64) {
+    // Allow for rounding in both the root and its residual.
+    let tol = 2.0 * BETAINCCINV_G_NOISE;
+    // Linearize at the median across the frame switch. The relative remainder is O((2 p - 1)^2) for
+    // 1 <= a < b. Stay where the spacing below 1 resolves 1/b.
+    if (p - 0.5).abs() <= 0.5 * SQRT_EPSILON && a >= 1.0 && a < b && b < 1.0 / MACHEP {
+        let m = betainccinv_refine(a, b, 0.5, incbi(a, b, 0.5).0, tol);
+        let dp = if p < 0.5 { p - 0.5 } else { 0.5 - q };
+        let x = m + m * dp / beta_log_derivative(a, b, m, lbeta(a, b)).exp();
+        return (x, 1.0 - x);
+    }
+    // Keep the original frame for a < 1, where the inverse can be ill-conditioned.
+    if q >= 0.5 || a < 1.0 {
+        return incbi(a, b, p);
+    }
+    let (xc, x) = incbi(b, a, q);
+    // Half a spacing below 1 costs up to MACHEP / (2 x). Refine if that can exceed twice the
+    // residual noise and x may have come from subtracting from 1.
+    if x < MACHEP / (2.0 * tol) && 1.0 - (1.0 - x) == x {
+        let x = betainccinv_refine(a, b, q, x, BETAINCCINV_G_NOISE);
+        (x, 1.0 - x)
+    } else {
+        (x, xc)
+    }
+}
+
+/// Log of the derivative of I_x(a, b) with respect to ln(x).
+fn beta_log_derivative(a: f64, b: f64, x: f64, lbeta_ab: f64) -> f64 {
+    if a.min(b) >= 13.0 {
+        incbet_lnpow(a, b, x, 1.0 - x) - (-x).ln_1p()
+    } else {
+        a * x.ln() + (b - 1.0) * (-x).ln_1p() - lbeta_ab
+    }
+}
+
 /// Refines the root `x` of `I_(1-x)(b, a) = y` by Newton steps in `ln(x)` on the log of the
 /// smaller side, safeguarded by bisection in `ln(x)` (as `rtsafe` in Numerical Recipes)
 ///
@@ -509,11 +545,7 @@ pub(super) fn betainccinv_refine(a: f64, b: f64, y: f64, mut x: f64, tol: f64) -
         }
         // the Newton step in `ln(x)`, with `x^a (1 - x)^(b-1) / B(a, b)` the `|dp/d(ln x)|`, whose
         // log cancels for large `a` and `b` unless by `incbet_lnpow`
-        let ln_dp = if a.min(b) >= 13.0 {
-            incbet_lnpow(a, b, x, 1.0 - x) - (-x).ln_1p()
-        } else {
-            a * x.ln() + (b - 1.0) * (-x).ln_1p() - lbeta_ab
-        };
+        let ln_dp = beta_log_derivative(a, b, x, lbeta_ab);
         let newton = g * p / ln_dp.exp();
         let mut xn = x * newton.exp();
         if newton.abs() <= f64::EPSILON {

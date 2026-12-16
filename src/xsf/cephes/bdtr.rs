@@ -10,7 +10,7 @@
 //! more accurate, since `y - 1` is exact for `y > 0.8`.
 
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
-use crate::xsf::cephes::incbi::incbi;
+use crate::xsf::cephes::incbi::incbi_dist;
 
 /// Complemented binomial distribution
 ///
@@ -198,18 +198,10 @@ pub(crate) fn bdtri(k: f64, n: i32, y: f64) -> f64 {
     } else if fk == f64::from(n) {
         1.0
     } else if fk == 0.0 {
-        if y > 0.8 {
-            -(y.ln() / dn).exp_m1()
-        } else {
-            1.0 - y.powf(1.0 / dn)
-        }
+        // Unlike in xsf, use expm1 for all y to avoid cancellation for large n.
+        -(y.ln() / dn).exp_m1()
     } else {
-        let dk = fk + 1.0;
-        // 1 - y is exact for y >= 0.5
-        if y >= 0.5 {
-            incbi(dk, dn, 1.0 - y).0
-        } else {
-            1.0 - incbi(dn, dk, y).0
-        }
+        // Unlike in xsf, refine small reflected roots and expand about the median.
+        incbi_dist(fk + 1.0, dn, 1.0 - y, y).0
     }
 }
