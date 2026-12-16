@@ -266,9 +266,10 @@ pub(super) fn from_real(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Optio
         let ab = a * b;
         let scale = ab / c;
         let df = scale * g;
-        if ![ab, scale, g, df].into_iter().all(f64::is_normal) {
-            return None;
-        }
+        [ab, scale, g, df]
+            .into_iter()
+            .all(f64::is_normal)
+            .then_some(())?;
         // Three roundings in (ab/c) g.
         let errors = [error, (eg + 3.0 * f64::EPSILON) * df.abs()];
         let seeds = [f.into(), df.into()];
