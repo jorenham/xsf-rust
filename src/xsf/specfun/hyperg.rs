@@ -839,12 +839,17 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             };
             cchg_fixed(original_a, b, original_z, r, target)
         };
-        // Unlike in xsf, retry in fixed point, then at the endpoints if over budget. Estimate a
-        // significand of loss from exp(r) against the oscillatory factor exp(Re z/2). On the left,
-        // allow for growth like exp(2 sqrt(|az|)) even at smaller radii.
+        // Unlike in xsf, retry in fixed point, then at the endpoints if over budget. Near the
+        // negative axis the reflected exponential cancels by exp(r - |Re z|) <= exp(|Im z|).
         let large = if reflected {
-            r >= CCHG_ASYMPTOTIC_MIN_RADIUS
-                || -original_a * r >= (0.5 * CCHG_ASYMPTOTIC_MIN_RADIUS).powi(2)
+            let growth = -original_a * r;
+            let cancels = y >= CCHG_ASYMPTOTIC_MIN_RADIUS - CENTERED_MIN_CANCELLATION
+                && r - z.re >= CENTERED_MIN_CANCELLATION;
+            r >= MAXLOG
+                || growth >= (0.5 * (MAXLOG - r)).powi(2)
+                || (b < 0.0 || cancels)
+                    && (r >= CCHG_ASYMPTOTIC_MIN_RADIUS
+                        || growth >= (0.5 * CCHG_ASYMPTOTIC_MIN_RADIUS).powi(2))
         } else {
             r - 0.5 * z.re >= CCHG_ASYMPTOTIC_MIN_RADIUS
         };
@@ -1143,6 +1148,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     chg = s;
                 }
             } else if reflected
+                && !large
                 && original_a < 0.0
                 && cancellation * SQRT_EPSILON > 1.0
                 && let Some(s) = fixed(chg)
