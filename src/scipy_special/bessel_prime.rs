@@ -53,8 +53,8 @@ where
 /// Derivatives of J and I at small noninteger orders
 fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f64) -> T) -> T {
     let z = C64::from(z.into());
-    // Unlike in scipy, differentiate the series (DLMF 10.2.2, 10.25.2) for |z| <= 1 when the O(eps
-    // / |v|) relative error in (v - 1) + 1 can cost a quarter of the bits.
+    // Unlike in scipy, differentiate the series (DLMF 10.2.2, 10.25.2) for |z| <= 1 when the
+    // relative error O(eps / |v|) in (v - 1) + 1 can cost a quarter of the bits.
     let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
     if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
         return bessel_diff_formula(v, n, f, phase);
