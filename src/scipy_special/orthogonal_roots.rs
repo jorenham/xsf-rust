@@ -497,11 +497,14 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
     // Keep the distance y = 1 - x and slope in double-double to limit accumulated roundoff.
     let n = f64::from(i32::try_from(m).expect("n is too large"));
     let (a, b, scale) = rule.jacobi(n);
-    let tau = |y: Dd, k: usize| (1.0 - y) * (2.0 * k as f64 + a + b + 2.0) + (a - b);
+    let tau = |y: Dd| (1.0 - y) * (a + b + 2.0) + (a - b);
     let mut lambda = [Dd::ZERO; ORDER];
+    let mut step = [(Dd::ZERO, Dd::ZERO); ORDER];
     for (k, l) in lambda.iter_mut().take(m).enumerate() {
         let j = k as f64;
         *l = Dd::new(n - j) * (n + j + a + b + 1.0) * Dd::recip_small(k as u32 + 1);
+        let inv = Dd::recip_small(k as u32 + 2);
+        step[k] = (inv, *l * inv);
     }
     let angle = PI / (n + (a + b + 1.0) / 2.0);
     let chord = 2.0 * (angle / 2.0).sin();
@@ -527,11 +530,14 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
             h = Dd::new(chord * (theta - angle / 2.0).sin());
             c[0] = Dd::ZERO;
             c[1] = slope * h;
-            let r = h.div_corrected(y * (2.0 - y));
+            // Split (tau + 2k x) / (k + 2) into 2x + (tau - 4x) / (k + 2).
+            let r = -h.div_corrected(y * (2.0 - y));
+            let u = r * (1.0 - y).mul_pwr2(2.0);
+            let v = r * tau(y) - u.mul_pwr2(2.0);
+            let rh = r * h;
             for k in 0..c.len() - 2 {
-                c[k + 2] = -r
-                    * (tau(y, k) * c[k + 1] + h * c[k] * lambda[k])
-                    * Dd::recip_small(k as u32 + 2);
+                let (inv, l) = step[k];
+                c[k + 2] = (u + v * inv) * c[k + 1] + (rh * l) * c[k];
             }
         }
         let (t, dt, dp) = legendre_step(c);
@@ -539,7 +545,7 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
         y = y + h * t + dy;
         // Correct the slope for the last Newton step, as in gen_roots_and_weights.
         let s = y * (2.0 - y);
-        slope = dp.div_corrected(h) * (1.0 - (tau(y, 0) * dy).div_corrected(s));
+        slope = dp.div_corrected(h) * (1.0 - (tau(y) * dy).div_corrected(s));
         let (i, j) = (index - 1, m - index);
         let factor = rule.weight_factor(s, y);
         w[j] = scale.div_corrected(factor * slope * slope).hi;
