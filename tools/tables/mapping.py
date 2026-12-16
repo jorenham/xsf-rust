@@ -1817,7 +1817,7 @@ def _besseli(v: mp.mpf, z: mp.mpc) -> mp.mpc:
 
     def ball(x: mp.mpf) -> flint.arb:
         man, exp = x.man_exp  # of |x|
-        return flint.arb((int(mp.sign(x) * man), int(exp)))
+        return flint.arb((int(mp.sign(x) * man), exp))
 
     # with up to 16 times the precision, until it has that of mpmath
     for k in (2, 4, 8, 16):
