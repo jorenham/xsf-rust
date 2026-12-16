@@ -3651,15 +3651,14 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if value.is_finite() {
                 return value;
             }
-        } else if x.is_finite() {
+        } else if x.is_finite()
             // Unlike in xsf, sum at the original parameters in fixed point. Rounding b - a to -n
             // drops the tail after term n, which can dominate beyond the last root.
-            let target = FixedTarget::Fallback {
+            && let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0), x, FixedTarget::Fallback {
                 previous_zero: false,
-            };
-            if let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0), x, target) {
-                return value.re;
-            }
+            })
+        {
+            return value.re;
         }
     }
     // Unlike in xsf, try a scaled double-double series for large positive x.
