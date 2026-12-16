@@ -199,6 +199,7 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 
 /// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
 #[cold]
+#[inline(never)]
 pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
     (settled <= PFQ_DD_MAXITER).then_some(())?;

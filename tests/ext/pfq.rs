@@ -2453,6 +2453,20 @@ fn test_hyppfq_cancelling_cosines() {
 }
 
 #[test]
+fn test_hyppfq_fixed_1f1_1f2() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            ((&[59.08], &[-79.88], -339.4), 9.306_086_612_568_523e-11),
+            ((&[27.5], &[-18.5, 48.3], -1920.0), 39_149_576_097.677_43),
+            ((&[-49.2], &[65.8, 16.7], 4760.0), 69.514_524_961_288_94),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_fixed_0f2_1f3() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
