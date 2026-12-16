@@ -76,10 +76,13 @@ def statuses(
 class Repo:
     """A temporary git repository with a base commit and a changed one"""
 
+    root: Path
+    cleanup: Callable[[], None]
+
     def __init__(self, files: Files) -> None:
         tmp = tempfile.TemporaryDirectory()
-        self.root: Path = Path(tmp.name)
-        self.cleanup: Callable[[], None] = tmp.cleanup
+        self.root = Path(tmp.name)
+        self.cleanup = tmp.cleanup
         self.git("init", "-q")
         self.commit(files)
 

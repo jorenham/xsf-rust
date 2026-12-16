@@ -52,12 +52,14 @@ ZERO_FAMILIES = {
 class Source:
     """Consume every nonblank table line, retaining its location for diagnostics."""
 
+    path: Path
+    lines: list[str]
+    rows: Iterator[tuple[int, str]]
+
     def __init__(self, path: Path) -> None:
-        self.path: Path = path
-        self.lines: list[str] = path.read_text().splitlines()
-        self.rows: Iterator[tuple[int, str]] = (
-            (i, s) for i, s in enumerate(self.lines, 1) if s
-        )
+        self.path = path
+        self.lines = path.read_text().splitlines()
+        self.rows = ((i, s) for i, s in enumerate(self.lines, 1) if s)
         self.advance()
 
     def advance(self) -> None:
