@@ -1313,7 +1313,7 @@ fn test_eval_jacobi_complex_shared_seeds() {
 
 #[test]
 fn test_eval_complex_reduced_beta() {
-    // Arb. Large beta near -1, including a shifted starting degree for negative c.
+    // Arb. Large beta near z = -1 and cancellation in h_2 near c = -1.
     let z = c64(-0.95, 0.05);
     xsref::assert_cases(
         |(n, a, b, z)| eval_jacobi(n, a, b, z),
@@ -1324,7 +1324,18 @@ fn test_eval_complex_reduced_beta() {
                 (31.5, -1.75, 4.5, c64(-0.75, 0.125)),
                 c64(1_128.721_360_220_351, -2_709.080_588_077_104_5),
             ),
+            (
+                (7.001, -1.997, -0.9999, c64(-1.0, 0.1)),
+                c64(0.216_049_672_293_681_6, 0.185_697_576_533_883_39),
+            ),
         ],
+    );
+    let x = c64(0.02, 0.08);
+    assert_close(
+        eval_sh_jacobi(5.999, -1.999, -0.9999, x),
+        c64(-0.297_085_353_838_433_7, -0.089_807_804_868_966_75),
+        8e-15,
+        x,
     );
     assert_close(
         eval_gegenbauer(48.25, 7.75, z),
