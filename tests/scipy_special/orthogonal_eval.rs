@@ -3625,6 +3625,21 @@ fn test_eval_gegenbauer_near_minus_half() {
 }
 
 #[test]
+fn test_eval_gegenbauer_small_alpha() {
+    // Arb at the exact binary64 inputs (#4250)
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        5e-15,
+        &[
+            ((618, 1.048e-4, -0.1119), -3.336_347_747_927_062e-7),
+            ((69, -0.4999, 0.2479), 1.375_823_109_822_403_5e-3),
+            ((4, 2.447e-4, -0.7013), -1.223_250_757_301_132e-4),
+            ((500, 4e-6, 0.5), -8.000_170_645_365_467e-9),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_large_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
     xsref::assert_cases(
