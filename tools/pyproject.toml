@@ -12,7 +12,9 @@ dev = [
   "gmpy2==2.3.2",
   "matplotlib==3.11.2",
   "mpmath==1.4.1",
+  "mypy==2.4.1",
   "numpy==2.5.5",
+  "optype==0.19.0",
   "polars==2.2.0",
   "pyrefly==1.5.2",
   "pytest==9.2.0",
@@ -29,17 +31,21 @@ overview = ["jinja2==3.1.6"]
 [tool.uv]
 package = false
 
+[tool.ruff.lint]
+extend-select = ["ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+# the references are not annotated yet
+"accuracy/specs.py" = ["ANN"]
+
+[tool.mypy]
+mypy_path = "stubs"
+
 [tool.pyrefly]
 preset = "strict"
-search-path = ["accuracy", "tables"]
+search-path = ["accuracy", "tables", "stubs"]
 
-# the references are unannotated: they take and return untyped mpmath numbers, and gmpy2 has no stubs
+# the references are unannotated: they take and return untyped mpmath numbers
 [[tool.pyrefly.sub-config]]
 matches = "accuracy/specs.py"
 errors = { implicit-any-parameter = false, implicit-any-lambda = false }
-replace-imports-with-any = ["gmpy2"]
-
-# the SciPy versions are lambdas of the untyped arguments of a spec
-[[tool.pyrefly.sub-config]]
-matches = "accuracy/scipy_funcs.py"
-errors = { implicit-any-lambda = false }

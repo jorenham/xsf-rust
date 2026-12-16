@@ -159,10 +159,10 @@ def turning_point(us: list[Poly], vs: list[Poly]) -> dict[str, tuple[mp.mpf, Pol
     u = [shift(p, n) for p in us]
     v = [shift(p, n) for p in vs]
 
-    two, third = mp.mpf(2), mp.mpf(1) / 3
+    third = mp.mpf(1) / 3
     out = {
         "zeta": (mp.mpf(1), w[:N]),
-        "phi": (two ** (-third / 2), spow(r, Fr(1, 4), N)),
+        "phi": (mp.exp(-third / 2 * mp.ln2), spow(r, Fr(1, 4), N)),
     }
 
     def coef(
@@ -180,7 +180,7 @@ def turning_point(us: list[Poly], vs: list[Poly]) -> dict[str, tuple[mp.mpf, Pol
         for m in range(k + 1):
             ser = padd(ser, pscale(pmul(p6pow[k - m], uv[k - m], n), sign * weights(m)))
         assert all(c == 0 for c in ser[:e]), name
-        out[name] = (two**-fac, pmul(ser[e:], spow(w, Fr(-e), n), N))
+        out[name] = (mp.exp(-fac * mp.ln2), pmul(ser[e:], spow(w, Fr(-e), n), N))
 
     for s in range(S + 1):
         if s > 0:

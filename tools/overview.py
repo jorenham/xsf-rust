@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from html import unescape
 from pathlib import Path
-from typing import NamedTuple, Never
+from typing import Final, NamedTuple, Never
 
 from jinja2 import StrictUndefined, Template
 from markupsafe import Markup, escape
@@ -20,7 +20,7 @@ from check_functions import INDEX, TABLE
 ACCURACY = Path("docs/accuracy.md")
 PERFORMANCE = Path("docs/performance.md")
 HARNESS = Path("tools/accuracy/harness.cpp")
-TEMPLATE = Template(
+TEMPLATE: Final = Template(
     Path(__file__).with_suffix(".jinja").read_text(),
     autoescape=True,
     trim_blocks=True,
@@ -55,7 +55,11 @@ ZERO_FAMILIES = {
 class Source:
     """Consume every nonblank table line, retaining its location for diagnostics."""
 
-    def __init__(self, path: Path):
+    path: Final[Path]
+    lines: Final[list[str]]
+    rows: Final[Iterator[tuple[int, str]]]
+
+    def __init__(self, path: Path) -> None:
         self.path = path
         self.lines = path.read_text().splitlines()
         self.rows = ((i, s) for i, s in enumerate(self.lines, 1) if s)

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Final, Protocol
+from typing import Final, Protocol, overload
 
 import convert
 import flint
@@ -19,6 +19,7 @@ import mpmath as mp
 import specs
 import spheroidal
 from binary32 import F32_MAX
+from mp_utils import require_mpf
 from mpmath.libmp import NoConvergence
 
 import accuracy
@@ -907,7 +908,11 @@ def _airy_out(i: int, scaled: bool = False) -> Out:
         with specs.wdps(specs.xd(x) + 10):
             if x >= 0:
                 y = f(x, derivative=d)
-                return y * mp.exp(sign * 2 * x * mp.sqrt(x) / 3) if scaled else y
+                return (
+                    y * mp.exp(sign * 2 * x * require_mpf(mp.sqrt(x)) / 3)
+                    if scaled
+                    else y
+                )
             ai, bi = mp.airyai(x, derivative=d), mp.airybi(x, derivative=d)
             return (ai, bi)[i // 2], mp.hypot(ai, bi)
 
@@ -1100,7 +1105,8 @@ def _owens_t(h: mp.mpf, a: mp.mpf) -> mp.mpf:
         return specs.r_owens_t(h, a)
     # T = exp(-H) int_0^(a sqrt(H)) exp(-s^2) / (1 + s^2 / H) ds / (2 pi sqrt(H)), where
     # exp(-s^2) is negligible beyond s = 40
-    top = min(abs(a) * mp.sqrt(big_h), mp.mpf(40))
+    root = require_mpf(mp.sqrt(big_h))
+    top = min(abs(a) * root, mp.mpf(40))
 
     def integrand(s: mp.mpf) -> mp.mpf:
         return mp.exp(-s * s) / (1 + s * s / big_h)
@@ -1114,7 +1120,7 @@ def _owens_t(h: mp.mpf, a: mp.mpf) -> mp.mpf:
         if top < 1
         else mp.quad(integrand, [0, *range(1, int(top))[::2], top])
     )
-    return mp.sign(a) * mp.exp(-big_h) * f / (2 * mp.pi * mp.sqrt(big_h))
+    return mp.sign(a) * mp.exp(-big_h) * f / (2 * mp.pi * root)
 
 
 def _owens_t_arb(h: flint.arb, a: flint.arb) -> flint.arb:
@@ -1405,19 +1411,23 @@ def _yv(v: mp.mpf, x: mp.mpf) -> Value:
     n = abs(v)
     with specs.wdps(specs.xd(v, x)):
         if n <= EVEN_ORDERS or x * x >= n:
-            y = mp.bessely(v, x, **SERIES)
-            return (y, mp.hypot(mp.besselj(v, x, **SERIES), y)) if x > n else y
+            y = require_mpf(mp.bessely(v, x, **SERIES))
+            return (
+                (y, mp.hypot(require_mpf(mp.besselj(v, x, **SERIES)), y))
+                if x > n
+                else y
+            )
         s, t, k = mp.mpf(0), mp.mpf(1), 0
         while t > mp.eps * s:
             s, k = s + t, k + 1
             t *= x * x / 4 / (k * (n - k))
-        return -mp.gamma(n) / mp.pi * (2 / x) ** n * s
+        return -mp.gamma(n) / mp.pi * require_mpf((2 / x) ** n) * s
 
 
 def _iv(v: mp.mpf, x: mp.mpf) -> mp.mpf:
     """`specs.r_iv` with `SERIES`."""
     with specs.wdps(specs.xd(v, x)):
-        return mp.besseli(v, x, **SERIES)
+        return require_mpf(mp.besseli(v, x, **SERIES))
 
 
 # the orders above which AMOS returns NaN
@@ -1807,7 +1817,7 @@ def _besseli(v: mp.mpf, z: mp.mpc) -> mp.mpc:
 
     def ball(x: mp.mpf) -> flint.arb:
         man, exp = x.man_exp  # of |x|
-        return flint.arb((int(mp.sign(x) * man), int(exp)))
+        return flint.arb((int(mp.sign(x) * man), exp))
 
     # with up to 16 times the precision, until it has that of mpmath
     for k in (2, 4, 8, 16):
@@ -1845,7 +1855,11 @@ def _cbessel(
     s = 3 - 2 * int(f[0]) if f[0] in "12" else 0  # 1 for H1, -1 for H2
     scaled = f.endswith("e")
 
-    def exponent[Z: (mp.mpc, flint.acb)](z: Z) -> Z | mp.mpf | flint.arb:
+    @overload
+    def exponent(z: mp.mpc) -> mp.mpc | mp.mpf: ...
+    @overload
+    def exponent(z: flint.acb) -> flint.acb | flint.arb: ...
+    def exponent(z: mp.mpc | flint.acb) -> mp.mpc | mp.mpf | flint.acb | flint.arb:
         match f[0]:
             case "j" | "y":
                 return -abs(z.imag)
@@ -1860,7 +1874,12 @@ def _cbessel(
         y = value(v, re, im, 0)
         # a part far below |y| has only the absolute precision of |y|, so it needs more digits
         lost = max(
-            (int(mp.log10(abs(y) / abs(p))) for p in (y.real, y.imag) if p), default=0
+            (
+                int(require_mpf(mp.log10(abs(y) / abs(p))))
+                for p in (y.real, y.imag)
+                if p
+            ),
+            default=0,
         )
         return value(v, re, im, min(lost, LOST_DIGITS)) if lost else y
 
@@ -2799,7 +2818,9 @@ def _off_axis(f: Callable[[mp.mpc], mp.mpc]) -> Callable[[mp.mpf, mp.mpf], mp.mp
     ref = specs._c(f)
 
     def value(re: mp.mpf, im: mp.mpf) -> mp.mpc:
-        with specs.wdps(abs(int(mp.log10(abs(re / im)))) if re and im else 0):
+        with specs.wdps(
+            abs(int(require_mpf(mp.log10(abs(re / im))))) if re and im else 0
+        ):
             return ref(re, im)
 
     return value
@@ -2830,7 +2851,7 @@ def _expn(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     scipy's `expn` of a float n), but mpmath's E_n for x > 1e15, where the points
     1 + 1/(x + n) of the quadrature of `specs.r_expn` lose their digits."""
     n = mp.floor(n)
-    return mp.expint(int(n), x) if x > 1e15 else specs.r_expn(n, x)
+    return require_mpf(mp.expint(int(n), x) if x > 1e15 else specs.r_expn(n, x))
 
 
 EXPN: Final = _real(
@@ -2877,12 +2898,12 @@ def _beyond_real(a: tuple[float, ...]) -> bool:
     if not m > 1:
         return False
     with mp.workdps(CANCEL_DIGITS):  # exact for the f64 inputs near the boundary
-        return mp.mpf(abs(phi)) > mp.asin(1 / mp.sqrt(m))
+        return mp.mpf(abs(phi)) > require_mpf(mp.asin(1 / require_mpf(mp.sqrt(m))))
 
 
 def _incomplete(
     func: str,
-    ref: Callable[[mp.mpf, mp.mpf], mp.mpf],
+    ref: Callable[[mp.mpf, mp.mpf], mp.mpf | mp.mpc],
     arb: Callable[[flint.acb, flint.acb], flint.acb],
     letter: str,
     rules: tuple[Rule, ...],
@@ -2893,7 +2914,7 @@ def _incomplete(
 
     def ref_digits(phi: mp.mpf, m: mp.mpf) -> mp.mpf:
         with specs.wdps(CANCEL_DIGITS):
-            return ref(phi, m)
+            return require_mpf(ref(phi, m))
 
     def arb_real(phi: flint.arb, m: flint.arb) -> flint.arb:
         with flint.ctx.extraprec(F64_BITS):
@@ -3197,7 +3218,7 @@ def _it2k0_residual(x: mp.mpf) -> mp.mpf:
     """`r_it2k0(x) - int_x^inf K_0(t)/t dt` by quadrature."""
 
     def integrand(t: mp.mpf) -> mp.mpf:
-        return mp.besselk(0, t) / t
+        return require_mpf(mp.besselk(0, t)) / t
 
     return abs(specs.r_it2k0(x) - mp.quad(integrand, [x, mp.inf]))
 
@@ -3250,7 +3271,7 @@ def _temme(a: mp.mpf, x: mp.mpf, upper: bool) -> mp.mpf:
         c = (mp.mpf(-1) / 3, mp.mpf(-1) / 540, mp.mpf(25) / 6048)
         eta = mp.mpf(0)
         if mu:
-            eta = mp.sign(mu) * mp.sqrt(2 * (mu - mp.log1p(mu)))
+            eta = mp.sign(mu) * require_mpf(mp.sqrt(2 * (mu - mp.log1p(mu))))
             c = (
                 1 / mu - 1 / eta,
                 1 / eta**3 - 1 / mu**3 - 1 / mu**2 - 1 / (12 * mu),
@@ -3259,8 +3280,8 @@ def _temme(a: mp.mpf, x: mp.mpf, upper: bool) -> mp.mpf:
                 + 1 / (288 * mu),
             )
         s = c[0] + c[1] / a + c[2] / a**2
-        s *= mp.exp(-a * eta**2 / 2) / mp.sqrt(2 * mp.pi * a)
-        e = mp.erfc((eta if upper else -eta) * mp.sqrt(a / 2)) / 2
+        s *= mp.exp(-a * eta**2 / 2) / require_mpf(mp.sqrt(2 * mp.pi * a))
+        e = mp.erfc((eta if upper else -eta) * require_mpf(mp.sqrt(a / 2))) / 2
         return e + s if upper else e - s
 
 
@@ -3792,7 +3813,9 @@ def _voigt(x: mp.mpf, sigma: mp.mpf, gamma: mp.mpf) -> mp.mpf:
     if sigma == 0:
         return gamma / (mp.pi * (x * x + gamma * gamma))
     if gamma == 0:
-        return mp.exp(-((x / sigma) ** 2) / 2) / (abs(sigma) * mp.sqrt(2 * mp.pi))
+        return mp.exp(-((x / sigma) ** 2) / 2) / (
+            abs(sigma) * require_mpf(mp.sqrt(2 * mp.pi))
+        )
     return specs.r_voigt_profile(x, sigma, gamma)
 
 
@@ -3849,7 +3872,7 @@ def _log_wright_bessel_arb(a: flint.arb, b: flint.arb, x: flint.arb) -> flint.ar
 def _log_wright_bessel(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
     """`specs.r_log_wright_bessel`, with ln Phi = x - ln Gamma(b) for a = 0."""
     if a == 0 and x > 0:
-        return x + mp.log(mp.rgamma(b))
+        return x + require_mpf(mp.log(mp.rgamma(b)))
     return specs.r_log_wright_bessel(a, b, x)
 
 
@@ -4040,10 +4063,10 @@ def _hypu(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> Value:
     if _nonpos_int(float(a)):
         return _mpf(_hypu_poly(-int(fa), fb, fx))
     if (aa := fa - fb + 1) <= 0 and aa.denominator == 1:
-        return x ** (1 - b) * _mpf(_hypu_poly(-int(aa), 2 - fb, fx))
+        return require_mpf(x ** (1 - b)) * _mpf(_hypu_poly(-int(aa), 2 - fb, fx))
     if x == 0:
         return mp.gamma(1 - b) * mp.rgamma(_mpf(aa))
-    u = specs.r_hypu(a, b, x)
+    u = require_mpf(specs.r_hypu(a, b, x))
     if b != 1 or x >= 1:
         return u
     scale = _hypu_terms(a, x)
@@ -4198,9 +4221,10 @@ def _pbdv(v: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     U(-v - 1/2, x) at 0 (DLMF 12.4), since `mp.pcfd` does not converge for some integers v."""
 
     def u(a: mp.mpf) -> mp.mpf:
-        c = mp.sqrt(mp.pi) * mp.mpf(2) ** (-a / 2)
-        u0 = c / mp.mpf(2) ** (mp.mpf(1) / 4) * mp.rgamma(a / 2 + mp.mpf(3) / 4)
-        u1 = -c * mp.mpf(2) ** (mp.mpf(1) / 4) * mp.rgamma(a / 2 + mp.mpf(1) / 4)
+        c = require_mpf(mp.sqrt(mp.pi) * mp.mpf(2) ** (-a / 2))
+        fourth_root = require_mpf(mp.mpf(2) ** (mp.mpf(1) / 4))
+        u0 = c / fourth_root * mp.rgamma(a / 2 + mp.mpf(3) / 4)
+        u1 = -c * fourth_root * mp.rgamma(a / 2 + mp.mpf(1) / 4)
         s = x * x / 2
         even = mp.hyp1f1(a / 2 + mp.mpf(1) / 4, mp.mpf(1) / 2, s, zeroprec=mp.mp.prec)
         odd = mp.hyp1f1(a / 2 + mp.mpf(3) / 4, mp.mpf(3) / 2, s, zeroprec=mp.mp.prec)
@@ -4246,8 +4270,8 @@ def _pbvv(v: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
         h = v / 2
         half = mp.mpf(1) / 2
         return (
-            -mp.power(2, -h) * mp.sinpi(h) * mp.rgamma(1 + h),
-            mp.power(2, half - h) * mp.cospi(h) * mp.rgamma(half + h),
+            -require_mpf(mp.power(2, -h)) * mp.sinpi(h) * mp.rgamma(1 + h),
+            require_mpf(mp.power(2, half - h)) * mp.cospi(h) * mp.rgamma(half + h),
         )
     return specs.r_pbvv(v, x)
 
@@ -4350,10 +4374,10 @@ def _pmv(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> mp.mpf:
         z = (1 - x) / 2
         if m >= 0:
             c = mp.rf(v + 1, m) * mp.rf(-v, m) / mp.factorial(m)
-            f = mp.hyp2f1(v + m + 1, m - v, m + 1, z, zeroprec=mp.mp.prec)
-            return (1 - x * x) ** (m / 2) / mp.mpf(2) ** m * c * f
-        f = mp.hyp2f1(v + 1, -v, 1 - m, z, zeroprec=mp.mp.prec)
-        return ((1 - x) / (1 + x)) ** (-m / 2) * f / mp.factorial(-m)
+            f = require_mpf(mp.hyp2f1(v + m + 1, m - v, m + 1, z, zeroprec=mp.mp.prec))
+            return require_mpf((1 - x * x) ** (m / 2) / mp.mpf(2) ** m) * c * f
+        f = require_mpf(mp.hyp2f1(v + 1, -v, 1 - m, z, zeroprec=mp.mp.prec))
+        return require_mpf(((1 - x) / (1 + x)) ** (-m / 2)) * f / mp.factorial(-m)
 
 
 def _pmv_scaled(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> Value:
@@ -4369,7 +4393,9 @@ def _pmv_scaled(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> Value:
         zero = n is not None and n + m > 0 and (n + m) % 2 == 1
         if not zero or abs(x) >= 1 or abs(mp.asin(x)) >= mp.pi / (n + mp.mpf(1) / 2):
             return p
-        dp = -((m - v - 1) * _pmv(m, v + 1, x) + (v + 1) * x * p) / mp.sqrt(1 - x * x)
+        dp = -((m - v - 1) * _pmv(m, v + 1, x) + (v + 1) * x * p) / require_mpf(
+            mp.sqrt(1 - x * x)
+        )
         return p, mp.hypot(p, dp / (n + mp.mpf(1) / 2))
 
 
@@ -5773,7 +5799,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
     ),
     ("ellipk", "d-d"): _real(
         "ellipk",
-        mp.ellipk,
+        lambda m: require_mpf(mp.ellipk(m)),
         lambda m: flint.acb(m).elliptic_k().real,
         (
             Rule(lambda a: a[0] > 1, math.nan, "K(m) is not real for m > 1"),
@@ -5793,7 +5819,7 @@ ENTRIES: Final[dict[tuple[str, str], Entry]] = {
     ),
     ("ellipe", "d-d"): _real(
         "ellipe",
-        mp.ellipe,
+        lambda m: require_mpf(mp.ellipe(m)),
         lambda m: flint.acb(m).elliptic_e().real,
         (
             NAN,

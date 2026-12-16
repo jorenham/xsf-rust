@@ -42,7 +42,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, localcontext
 from multiprocessing.pool import Pool
@@ -53,6 +53,7 @@ import flint
 import mpmath as mp
 import specs
 from binary32 import F32_EPS, F32_MIN, F32_TINY, nearest_f32
+from mp_utils import REF_DIGITS
 
 import accuracy
 from accuracy import DBL_MAX, DBL_MIN
@@ -80,9 +81,6 @@ SIDES: Final = tuple(mp.mpf(TINY) ** 2**k for k in range(3))
 REJECTED: Final = "rejected"
 # the exit code of a panic
 PANIC: Final = 101
-# the smallest part of a complex mpmath reference (relative to its absolute value) that is
-# accurate, as for a real reference in `accuracy.ref_task`
-MP_TOL: Final = mp.mpf(10) ** -40
 # seconds per run of a dump program, and per line in it
 RUN_TIMEOUT: Final = 10
 LINE_TIMEOUT: Final = 0.02
@@ -270,6 +268,11 @@ def _small(rng: random.Random) -> float:
 class Mutator:
     """Mutations of the arguments of a function, from samples of its domains."""
 
+    imag: Final[list[int]]
+    real: Final[list[int]]
+    params: Final[list[int]]
+    marks: Final[dict[int, tuple[float, ...]]]
+
     def __init__(
         self, spec: specs.Spec, doms: list[specs.Domain], rng: random.Random
     ) -> None:
@@ -392,7 +395,7 @@ def _value(name: str, args: accuracy.Args) -> accuracy.Ref | str:
         and isinstance(r, list)
         and isinstance(r[0], list)
     ):
-        tol = abs(mp.mpc(*r[0])) * MP_TOL
+        tol = abs(mp.mpc(*r[0])) * mp.mpf(10) ** -REF_DIGITS
         r[0] = ["0" if abs(mp.mpf(p)) < tol else p for p in r[0]]
     return r
 
@@ -441,7 +444,7 @@ def _agree(x: accuracy.Ref, y: accuracy.Ref) -> bool:
     return abs(u - v) <= mp.ldexp(max(abs(u), DBL_MIN), -BITS)
 
 
-def _signs(r: accuracy.Ref, signs: list[mp.mpf]) -> accuracy.Ref:
+def _signs(r: accuracy.Ref, signs: Sequence[mp.mpf | int]) -> accuracy.Ref:
     """Encode known zero signs with nonzero decimals that round to zero."""
     parts = [
         f"{'-' if q < 0 else ''}1e-324" if x == 0 and q else p

@@ -19,6 +19,7 @@ from functools import partial
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 import scipy
 import scipy.special as sp
 import scipy.stats as st
@@ -144,6 +145,11 @@ def multivariate_cdf(
                 upper, shape=cov, df=df[i], lower_limit=lower, random_state=0
             )
     return p
+
+
+def kolmogn1(n: np.ndarray, x: np.ndarray, *, sf: bool = False) -> np.ndarray:
+    # (scipy-stubs types the result of an array `n` as possibly scalar)
+    return np.asarray(st.kstwo.sf(x, n) if sf else st.kstwo.cdf(x, n))
 
 
 def kolmogn2(
@@ -284,6 +290,26 @@ def trivariate_t_cdf(
     )
 
 
+def logsumexp(*x: float) -> float:
+    return sp.logsumexp(x)
+
+
+def softmax(j: float, *x: float) -> float:
+    return sp.softmax(x)[int(j)]
+
+
+def log_softmax(j: float, *x: float) -> float:
+    return sp.log_softmax(x)[int(j)]
+
+
+def poisson_binom_cdf(k: float, *p: float) -> float | npt.NDArray[np.float64]:
+    return st.poisson_binom.cdf(k, p)
+
+
+def diric(n: np.ndarray, x: np.ndarray) -> np.ndarray:
+    return sp.diric(x, n)
+
+
 def zeta(z: np.ndarray, q: np.ndarray) -> np.ndarray:
     # SciPy's two-argument zeta returns NaN for nonreal z.
     riemann = q == 1
@@ -350,8 +376,8 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "mannwhitneyu": (cols(mannwhitneyu, (0, 1)), OWN),
     "mannwhitneyuc": (cols(partial(mannwhitneyu, upper=True), (0, 1)), OWN),
     "zeta#c": (cols(zeta, pairs=(0,)), XSF),
-    "kolmogn1": (cols(lambda n, x: st.kstwo.cdf(x, n), ints=(0,)), OWN),
-    "kolmogn1c": (cols(lambda n, x: st.kstwo.sf(x, n), ints=(0,)), OWN),
+    "kolmogn1": (cols(kolmogn1, ints=(0,)), OWN),
+    "kolmogn1c": (cols(partial(kolmogn1, sf=True), ints=(0,)), OWN),
     "ellip_harm": (cols(sp.ellip_harm, ints=(2, 3)), OWN),
     "ellip_harm_2": (cols(sp.ellip_harm_2, ints=(2, 3)), OWN),
     "ellip_normal": (cols(sp.ellip_normal, ints=(2, 3)), OWN),
@@ -400,7 +426,7 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     ),
     "betaincc": (cols(sp.betaincc), BOOST),
     "betainccinv": (cols(sp.betainccinv), BOOST),
-    "diric": (cols(lambda n, x: sp.diric(x, n)), OWN),
+    "diric": (cols(diric), OWN),
     "softplus": (cols(sp.softplus), OWN),
     "softplus#f32": (cols(sp.softplus, f32=True), OWN),
     "powm1": (cols(sp.powm1), BOOST),
@@ -409,10 +435,10 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "logaddexp2": (cols(np.logaddexp2), NUMPY),
     "logaddexp2#f32": (cols(np.logaddexp2, f32=True), NUMPY),
     "sinc": (cols(np.sinc), NUMPY),
-    "logsumexp": (each(lambda *x: sp.logsumexp(x)), OWN),
-    "softmax": (each(lambda j, *x: sp.softmax(x)[int(j)]), OWN),
-    "log_softmax": (each(lambda j, *x: sp.log_softmax(x)[int(j)]), OWN),
-    "poisson_binom_cdf": (each(lambda k, *p: st.poisson_binom.cdf(k, p)), XSF),
+    "logsumexp": (each(logsumexp), OWN),
+    "softmax": (each(softmax), OWN),
+    "log_softmax": (each(log_softmax), OWN),
+    "poisson_binom_cdf": (each(poisson_binom_cdf), XSF),
     **{
         f"nchypergeom_{family}_{kind}": (cols(getattr(dist, kind), ints=(1, 2, 3)), OWN)
         for family, dist in (

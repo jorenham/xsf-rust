@@ -45,6 +45,7 @@ sys.path.insert(0, str(HERE.parent / "accuracy"))
 
 import flint
 import mapping
+import mp_utils
 import mpmath as mp
 import specs
 from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
@@ -306,6 +307,7 @@ def stamp() -> dict[str, str]:
     return {
         **{p.name: code_hash(str(p)) for p in sorted(HERE.glob("*.py"))},
         "specs.py": code_hash(specs.__file__),
+        "mp_utils.py": code_hash(mp_utils.__file__),
         "mpmath": mp.__version__,
         "python-flint": flint.__version__,
         "flint": flint.__FLINT_VERSION__,

@@ -54,13 +54,14 @@ from fractions import Fraction
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, override
 
 import flint
 import mpmath as mp
 import scipy_funcs
 import specs
 from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
+from mp_utils import REF_DIGITS, require_mpf
 
 XSF_COMMIT: Final = "92888e60c07b78ee6c6709b1d50a4f6079abf43d"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
@@ -269,9 +270,7 @@ def ref_task(task: tuple[str, Args]) -> Ref | str:
                 v = mp.mpc(v)
                 return [[mp.nstr(v.real, 30), mp.nstr(v.imag, 30)], sc]
             if isinstance(v, mp.mpc):
-                if abs(v.imag) > abs(v.real) * mp.mpf(10) ** -40:
-                    return f"complex result {v}"
-                v = v.real
+                v = require_mpf(v)
             # Keep enough decimal digits to represent even the smallest f32 rounding midpoint.
             return [mp.nstr(v, 120 if spec.f32 else 30), sc]
     except Timeout:
@@ -285,22 +284,39 @@ def timed_ref_task(task: tuple[str, Args]) -> tuple[Ref | str, float]:
     return ref_task(task), time.perf_counter() - t
 
 
+class _StripAnnAssign(ast.NodeTransformer):
+    """Turns `x: T = v` into `x = v`, and drops `x: T` (but not `x.a: T`, which evaluates `x`)."""
+
+    @override
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign | ast.Assign | None:
+        if node.value is not None:
+            return ast.copy_location(ast.Assign([node.target], node.value), node)
+        return None if isinstance(node.target, ast.Name) else node
+
+
 @functools.cache
 def _defs(path: str) -> dict[int, list[ast.FunctionDef | ast.Lambda]]:
-    """The functions and lambdas defined in a file, by their first line."""
+    """The functions and lambdas defined in a file, by their first line, without annotations and
+    type parameters."""
     defs: defaultdict[int, list[ast.FunctionDef | ast.Lambda]] = defaultdict(list)
-    for node in ast.walk(ast.parse(Path(path).read_text())):
-        if isinstance(node, ast.Lambda):
+    tree = ast.parse(Path(path).read_text())
+    _StripAnnAssign().visit(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg):
+            node.annotation = None
+        elif isinstance(node, ast.Lambda):
             defs[node.lineno].append(node)
         elif isinstance(node, ast.FunctionDef):
+            node.returns = None
+            node.type_params.clear()
             # the code of a decorated function starts at its first decorator
             defs[min(d.lineno for d in [node, *node.decorator_list])].append(node)
     return defs
 
 
 def _source(code: CodeType) -> str:
-    """The source of a function or lambda, normalized by `ast.unparse`, so that it does not
-    depend on the formatting."""
+    """The source of a function or lambda, normalized by `ast.unparse` and without annotations
+    (see `_defs`), so that it depends on neither the formatting nor the types."""
     defs = _defs(code.co_filename)[code.co_firstlineno]
     nodes = [d for d in defs if getattr(d, "name", "<lambda>") == code.co_name]
     if len(nodes) > 1:
@@ -342,7 +358,13 @@ def ref_key(spec: specs.Spec, args: list[Args]) -> str:
     default arguments and captured variables (by name, for functions)."""
     ref = spec.ref
     src = _sources(ref.__code__, {"": _source(ref.__code__)})
-    key: list[object] = [args, sorted(src.items()), specs.DPS, mp.__version__]
+    key: list[object] = [
+        args,
+        sorted(src.items()),
+        specs.DPS,
+        REF_DIGITS,
+        mp.__version__,
+    ]
     bound = [
         *(ref.__defaults__ or ()),
         *(c.cell_contents for c in ref.__closure__ or ()),

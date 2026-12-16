@@ -304,18 +304,22 @@ def conj(z: complex) -> complex:
 
 
 c = complex
-NAN, INF, PI = math.nan, math.inf, math.pi
+NAN: Final = math.nan
+INF: Final = math.inf
+PI: Final = math.pi
 EI = c(-743.8628562564797, -PI)
 W = c(0.33408142401229419, -1.7585360826226356)
 W1 = 0.5671432904097838
-EXP = cmath.exp(c(709.9, PI / 4))
+EXP: Final = cmath.exp(c(709.9, PI / 4))
 M = 0.5043435602314388
 J = c(0.008577626689470264, 0.0)
 # Q_1^1(2i), and Q_1(i) of the Ferrers function and of type 3
 Q11 = c(0.14232038033112995)
-FQ1, Q1 = c(-1 - PI / 4), c(PI / 4 - 1)
-DBL_MAX, DBL_MIN = fd.DBL_MAX, fd.DBL_MIN
-SUB = math.nextafter(DBL_MIN, 0)
+FQ1: Final = c(-1 - PI / 4)
+Q1: Final = c(PI / 4 - 1)
+DBL_MAX: Final = fd.DBL_MAX
+DBL_MIN: Final = fd.DBL_MIN
+SUB: Final = math.nextafter(DBL_MIN, 0)
 
 # the line, the results of the base and the head, and the kind
 CASES: Final[list[tuple[Line, Value, Value, str]]] = [

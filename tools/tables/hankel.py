@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import flint
 import mpmath as mp
+from mp_utils import require_mpf
 
 
 def _axis[R: (mp.mpf, flint.arb)](
@@ -37,7 +38,7 @@ def _axis[R: (mp.mpf, flint.arb)](
 def axis(kind: int, v: mp.mpf, x: mp.mpf) -> mp.mpc:
     """H1 or H2 on the real axis, with the upper limit on the cut."""
     u = abs(v)
-    j, y = mp.besselj(u, abs(x)), mp.bessely(u, abs(x))
+    j, y = require_mpf(mp.besselj(u, abs(x))), require_mpf(mp.bessely(u, abs(x)))
     return mp.mpc(
         *_axis(kind, v, x, j, y, lambda m: (mp.sinpi(m * u), mp.cospi(m * u)))
     )
