@@ -13,8 +13,9 @@ Steps:
    the xsf commit `XSF_COMMIT`, which is downloaded into `.cache/`; where xsf lacks the
    function, with SciPy or NumPy instead (see `scipy_funcs.py`).
 3. Compute the mpmath references in parallel (with `--jobs` worker processes, 8 by default);
-   these are cached in `.cache/refs/` of the main checkout (shared with its worktrees), keyed by the inputs, the source of the reference
-   function (normalized, see `_source`), and the mpmath version.
+   these are cached in `.cache/refs/` of the main checkout (shared with its worktrees), keyed
+   by the inputs, the source of the reference function and of what it uses (normalized, see
+   `_source`), and the mpmath version.
 4. Write the table to `docs/accuracy.md` (or to stdout with `--only`, `--section`, or `--n`), and
    the inputs with the largest errors to `.cache/worst.txt`.
 5. With `--arb-check`, compare the references with Arb (see `specs.ARB`), and write those that
@@ -71,10 +72,14 @@ ROOT: Final = HERE.parent.parent
 
 
 def _main_checkout() -> Path:
-    """The main checkout of this repository, also from a linked worktree."""
+    """The main checkout of this repository, also from a linked worktree; else `ROOT`."""
     git = ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    res = subprocess.run(git, cwd=HERE, capture_output=True, text=True, check=False)
-    return Path(res.stdout.strip()).parent if res.returncode == 0 else ROOT
+    try:
+        res = subprocess.run(git, cwd=HERE, capture_output=True, text=True, check=True)
+    except OSError, subprocess.CalledProcessError:
+        return ROOT
+    main = Path(res.stdout.strip()).parent
+    return main if (main / HERE.relative_to(ROOT)).is_dir() else ROOT
 
 
 # the caches, keyed by what they depend on, so that worktrees share those of the main checkout
@@ -351,13 +356,29 @@ def _source(code: CodeType) -> str:
 
 
 def _sources(code: CodeType, seen: dict[str, str]) -> dict[str, str]:
-    """Sources (see `_source`) of the `specs` functions that `code` uses, recursively."""
+    """Sources (see `_source`) of the `specs` functions that `code` uses, recursively, with the
+    values of the constants, the functions of the tables of functions (such as `ARB`), and the
+    python-flint version if it uses Arb."""
     for name in code.co_names:
         f = getattr(specs, name, None)
         f = getattr(f, "__wrapped__", f)  # @functools.cache keeps the reference here
-        if inspect.isfunction(f) and name not in seen:
+        if name in seen:
+            continue
+        if name == "flint":
+            seen[name] = flint.__version__
+        elif inspect.isfunction(f):
             seen[name] = _source(f.__code__)
             _sources(f.__code__, seen)
+        elif isinstance(f, dict) and f and all(map(callable, f.values())):
+            seen[name] = ""
+            for k, g in f.items():
+                if inspect.isfunction(g):
+                    seen[f"{name}[{k!r}]"] = _source(g.__code__)
+                    _sources(g.__code__, seen)
+                else:  # e.g. a method of `flint.acb`
+                    seen[f"{name}[{k!r}]"] = g.__qualname__
+        elif isinstance(f, bool | int | float | str):
+            seen[name] = repr(f)
     for c in code.co_consts:
         if inspect.iscode(c):
             _sources(c, seen)

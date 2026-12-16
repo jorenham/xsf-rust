@@ -34,6 +34,7 @@ from accuracy import (
     Ref,
     compute_refs,
     error,
+    ref_key,
     ref_task,
     subnormal_miss,
 )
@@ -438,6 +439,18 @@ def test_jacobi_theta_cut() -> None:
     assert zeros == sides and zeros[0] != zeros[1]
 
 
+def test_reference_key_dependencies() -> None:
+    # the key changes with the Arb functions, the python-flint version, and the constants
+    arb, pfq = specs.BY_NAME["hyp0f2"], specs.BY_NAME["hyp3f2"]
+    keys = [ref_key(arb, [(1.0,)]), ref_key(pfq, [(1.0,)])]
+    with mock.patch.dict(specs.ARB, {"hyp0f2": specs.ARB["kolmogn1"]}):
+        assert ref_key(arb, [(1.0,)]) != keys[0]
+    with mock.patch.object(flint, "__version__", "0"):
+        assert ref_key(arb, [(1.0,)]) != keys[0]
+    with mock.patch.object(specs, "PFQ_MAX_TERMS", specs.PFQ_MAX_TERMS + 1):
+        assert ref_key(pfq, [(1.0,)]) != keys[1]
+
+
 def test_truncated_reference_cache(tmp_path: Path) -> None:
     job = Job(specs.BY_NAME["cbrt"], 0, [(8.0,)])
     with mock.patch.object(accuracy, "CACHE", tmp_path):
@@ -570,7 +583,7 @@ def test_panics_and_unknown(tmp_path: Path) -> None:
 def test_report(tmp_path: Path) -> None:
     with (
         contextlib.redirect_stdout(io.StringIO()),
-        mock.patch.object(accuracy, "CACHE", tmp_path),
+        mock.patch.object(accuracy, "OUT", tmp_path),
     ):
         assert fd.report([]) is None
         paths = [fd.report(["x"]) for _ in range(2)]
