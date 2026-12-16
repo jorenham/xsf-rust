@@ -118,6 +118,38 @@ fn polynomials(
     Some((num, den))
 }
 
+/// Sum Y_j = θ^j F at -3/4. Each θ multiplies t_n by n (DLMF 16.2.1, 16.3.1).
+fn taylor_seed(
+    a: &[f64],
+    b: &[f64],
+    num: &[BigInt],
+    den: &[BigInt],
+    bits: i32,
+) -> Option<(Vec<BigInt>, BigInt)> {
+    let (p, q) = (a.len(), b.len());
+    let mut y = vec![BigInt::ZERO; p];
+    let (mut t, mut radius, mut err) = (BigInt::ONE << bits, BigInt::ZERO, BigInt::ZERO);
+    let mut n = 0;
+    while n < PFQ_MAXITER && t.magnitude() > radius.magnitude() {
+        let mut v = t.clone();
+        for s in &mut y {
+            *s += &v;
+            v *= n;
+        }
+        err += &radius;
+        let u = eval_at(num, n) * -3_i32;
+        let d = eval_at(den, n) * 4_u32;
+        t = t * &u / &d;
+        // One grid unit each for truncating the term and its propagated radius.
+        radius = radius * u.abs() / d.abs() + 2;
+        n += 1;
+    }
+    // Bound each alternating tail by its first term since (n/(n+1))^q >= 1-q/n.
+    let k = f64::from(n);
+    (pfq_ratio_bound(a, b, -0.75, k) <= (1.0 - q as f64 / k).next_down()).then_some(())?;
+    Some((y, (err + radius + t.abs()) * BigInt::from(n).pow(q as u32)))
+}
+
 /// Continue Y_j = θ^j F from c = -3/4 to z = c(1+x/3), with 0 <= x <= 3/2.
 #[cold]
 #[inline(never)]
@@ -134,28 +166,7 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // Only the polynomials draw on the bit budget; PFQ_MAXITER and l bound the loops below.
     let mut remaining = MAX_BIT_STEPS;
     let (num, den) = polynomials(a, b, 1.0, &mut remaining)?;
-    // Sum all θ derivatives together: θ^j multiplies t_n by n^j (DLMF 16.2.1, 16.3.1).
-    let mut y = vec![BigInt::ZERO; p];
-    let (mut t, mut radius, mut err) = (BigInt::ONE << BITS, BigInt::ZERO, BigInt::ZERO);
-    let mut n = 0;
-    while n < PFQ_MAXITER && t.magnitude() > radius.magnitude() {
-        let mut v = t.clone();
-        for s in &mut y {
-            *s += &v;
-            v *= n;
-        }
-        err += &radius;
-        let u = eval_at(&num, n) * -3_i32;
-        let d = eval_at(&den, n) * 4_u32;
-        t = t * &u / &d;
-        // One grid unit each for truncating the term and its propagated radius.
-        radius = radius * u.abs() / d.abs() + 2;
-        n += 1;
-    }
-    // Bound each alternating tail by its first term since (n/(n+1))^q >= 1-q/n.
-    let k = f64::from(n);
-    (pfq_ratio_bound(a, b, -0.75, k) <= (1.0 - q as f64 / k).next_down()).then_some(())?;
-    err = (err + radius + t.abs()) * BigInt::from(n).pow(q as u32);
+    let (mut y, mut err) = taylor_seed(a, b, &num, &den, BITS)?;
     // DLMF 16.8.3 gives (3+x)(7+x) Y' = (4B+3A+xA) Y with companion matrices A, B of num(θ),
     // den(θ-1). The subtraction in x = u/v is exact by Sterbenz.
     let scale = &num[p];
@@ -164,6 +175,7 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .collect();
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
     let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
+    let (w, h, denom) = (&v * 7_u32, &v * 10_u32, &v * &v * 21_u32);
     let mut prev = vec![BigInt::ZERO; p];
     let (mut prev_err, mut sum, mut err_sum) = (BigInt::ZERO, BigInt::ZERO, BigInt::ZERO);
     for k in 0..PFQ_MAXITER {
@@ -180,16 +192,17 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
         // One grid unit for truncating the propagated radius and one for the new coefficient.
-        let d = &v * &v * (21 * (k + 1));
-        let r = &u * (&v * (7 * l + 10 * k) * &err + &u * (l + k) * &prev_err) / &d + 2;
+        let d = &denom * (k + 1);
+        let hk = &h * k;
+        let r = &u * ((&w * l + &hk) * &err + &u * (l + k) * &prev_err) / &d + 2;
         (prev_err, err) = (err, r);
         let last = -(&v * dot(&m, &y) + &u * dot(&num, &prev));
         for j in 0..p {
-            let h = &v * (10 * k) * &y[j] + &u * k.saturating_sub(1) * &prev[j];
+            let diagonal = &hk * &y[j] + &u * k.saturating_sub(1) * &prev[j];
             prev[j] = if j < q {
-                &u * (&v * 7 * &y[j + 1] + &u * &prev[j + 1] - h) / &d
+                &u * (&w * &y[j + 1] + &u * &prev[j + 1] - diagonal) / &d
             } else {
-                &u * (&last - h * scale) / (&d * scale)
+                &u * (&last - diagonal * scale) / (&d * scale)
             };
         }
         core::mem::swap(&mut y, &mut prev);
