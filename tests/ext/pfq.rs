@@ -1507,8 +1507,7 @@ fn test_hyp2f0() {
     xsref::assert_cases(hyp2f0_at, 0.0, &[(([-1.0, -2.0], -1e308), f64::NEG_INFINITY)]);
     // The paired residues recover the Borel sum across a large integer gap (Arb).
     let cases = [(([0.5, 90.5], -1e4), 0.001_055_556_987_423_832_8)];
-    xsref::assert_cases(hyp2f0_at, 1e-12, &cases);
-    xsref::assert_cases(hyppfq_2f0, f64::EPSILON, &cases);
+    xsref::assert_cases(hyp2f0_and_hyppfq, f64::EPSILON, &cases);
     // chgu estimates 12 digits of the Borel sum, which has 11.8, where the residues of a_i that
     // differ by an integer are accurate (Arb)
     let (a, z) = ([-33.469_052_875_157_17, -30.469_052_875_157_17], -36.589_122_667_683_775);
