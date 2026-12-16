@@ -839,23 +839,29 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             };
             cchg_fixed(original_a, b, original_z, r, target)
         };
-        // Unlike in xsf, retry in fixed point, then at the endpoints if over budget. Near the
-        // negative axis the reflected exponential cancels by exp(r - |Re z|) <= exp(|Im z|).
-        let large = if reflected {
-            let growth = -original_a * r;
-            let cancels = y >= CCHG_ASYMPTOTIC_MIN_RADIUS - CENTERED_MIN_CANCELLATION
-                && r - z.re >= CENTERED_MIN_CANCELLATION;
-            r >= MAXLOG
-                || growth >= (0.5 * (MAXLOG - r)).powi(2)
-                || (b < 0.0 || cancels)
-                    && (r >= CCHG_ASYMPTOTIC_MIN_RADIUS
-                        || growth >= (0.5 * CCHG_ASYMPTOTIC_MIN_RADIUS).powi(2))
-        } else {
-            r - 0.5 * z.re >= CCHG_ASYMPTOTIC_MIN_RADIUS
+        // Unlike in xsf, retry in fixed point when cancellation or overflow threatens, then use the
+        // endpoint expansion if the fixed-point work exceeds the budget.
+        let large = original_a < 0.0 && y > 0.0 && {
+            let limit = CCHG_ASYMPTOTIC_MIN_RADIUS;
+            let growth = 2.0 * (-original_a * r).sqrt();
+            // Compare growth at |z| with the large-order envelope exp(Re(z/2 + 2 sqrt(a z))).
+            let root = (-2.0 * original_a * (r - original_z.re)).sqrt();
+            if !reflected {
+                let threshold = limit + 0.5 * z.re;
+                r >= threshold && (b < 0.0 || r.max(growth) - root >= threshold)
+            } else if b < 0.0 {
+                r.max(growth) >= limit
+            } else if r + growth >= MAXLOG {
+                true
+            } else if r < limit {
+                growth - root >= limit
+            } else {
+                // After a failed expansion, check e^z and the envelope for loss of half the digits.
+                let delta = r - z.re;
+                delta.max(growth - root + 0.5 * delta) >= 0.5 * limit
+            }
         };
-        if original_a < 0.0
-            && y > 0.0
-            && large
+        if large
             && let Some(s) =
                 fixed(C64::NAN).or_else(|| cchg_endpoints(original_a, b, original_z, r, C64::NAN))
         {
