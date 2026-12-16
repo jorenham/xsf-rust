@@ -44,9 +44,6 @@ const CV0_POLY: [(f64, f64, f64, &[f64]); 25] = [
 
 const LOW_MODE_SMALL_Q: f64 = 2.0e-3;
 
-/// The largest q for which `fcoef` anchors the coefficients at the dominant harmonic
-const ANCHORED_Q: f64 = 1.0;
-
 fn cv0(kd: f64, m: f64, q: f64) -> f64 {
     // =====================================================
     // Purpose: Compute the initial characteristic value of
@@ -488,7 +485,7 @@ pub(crate) fn fcoef(kd: i32, m: i32, q: f64, a: f64, fc: &mut [f64]) {
     // Unlike in xsf, for q <= 1 solve the Fourier recurrences (DLMF 28.4.5-8) by continued
     // fractions anchored at the dominant harmonic m. xsf uses a first-order expansion (A&S
     // 20.2.27-28) for q <= 1e-7 and a recurrence above it that can lose small coefficients.
-    if q <= ANCHORED_Q {
+    if q <= 1.0 {
         let f = &mut fc[..km as usize];
         let p = ((m - kd / 2) / 2) as usize;
         let gap = |j: usize| {
@@ -861,18 +858,6 @@ fn first_kind_near_origin(
     fg: &[f64],
     taylor: bool,
 ) -> Option<[(f64, f64); 2]> {
-    // The small-q coefficients are anchored at the dominant harmonic.
-    // Otherwise an O(q²) pivot can spoil the Fourier normalization.
-    let pivot = match (kd, m) {
-        (1, 2) => a - 4.0 - 2.0 * q * q / a,
-        (2 | 3, 1) => a - 1.0 - neg_one_pow(kd) * q,
-        (4, 2) => a - 4.0,
-        _ => a,
-    };
-    if q > ANCHORED_Q && pivot.abs() < a / 64.0 {
-        return None;
-    }
-
     // Unlike in xsf, normalize at zero via the single-Bessel series (DLMF 28.23.7, 9, 11, 13).
     let (norm, abs_sum) = fg
         .iter()
@@ -1368,9 +1353,8 @@ pub(crate) fn mtu12(
     // need not suppress its derivative, and fcoef can leave the top coefficient zero.
     let eps = 1.0e-14;
     let top = fg.iter().rposition(|&c| c != 0.0).unwrap_or(0);
-    let p = (ic - 1) as usize;
     let (mut value, mut deriv) = (0.0, 0.0);
-    let (mut low, mut abs_sum, mut prev, mut step) = ([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
+    let (mut abs_sum, mut prev, mut step) = ([0.0; 2], [0.0; 2], [0.0; 2]);
     for (k, &c) in fg.iter().enumerate() {
         let t = neg_if_odd(ic as usize + k + 1, c);
         let (v, d) = if kd == 1 {
@@ -1385,30 +1369,12 @@ pub(crate) fn mtu12(
         deriv += d;
         abs_sum[0] += v.abs();
         abs_sum[1] += d.abs();
-        if k == p {
-            low = [value, deriv];
-        }
         if k <= top {
             prev = step;
             step = [value - w1, deriv - w2];
         }
     }
 
-    // Unlike in xsf, correct the higher harmonics if the small pivot in fcoef costs more than the
-    // stopping tolerance. The row at m + 2 gives the dominant coefficient without subtracting
-    // nearly equal terms (DLMF 28.4.5-8). The lower harmonics scale with it, as does fg[0].
-    if x < -1.0 && (1..=2).contains(&m) && q > ANCHORED_Q && gap >= 0.0 {
-        let c = (a - f64::from(m + 2).powi(2)) * fg[p + 1] / q - fg[p + 2];
-        let change = (fg[p] - c) / c;
-        for (i, out) in [&mut value, &mut deriv].into_iter().enumerate() {
-            let correction = change * (*out - low[i]);
-            if correction.abs() > eps * out.abs() {
-                *out += correction;
-                step[i] *= 1.0 + change;
-                prev[i] *= 1.0 + change;
-            }
-        }
-    }
     *f2r = value / fg[0];
     *d2r = deriv * q.sqrt() / fg[0];
     let sums = [value, deriv];
