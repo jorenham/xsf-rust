@@ -657,6 +657,9 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
         "scaled Jacobi product",
     );
 
+    // The upper parameter exceeds the recurrence range, so the fallback keeps the NaN from 2F1.
+    assert_nan(|(n, a, b, x)| eval_jacobi(n, a, b, x), &[(24.5, -3.0 + 1e-12, 1e15, 0.0)]);
+
     // Rounding the second upper parameter to zero would give 1.18e-18 instead of 1.75e-187.
     let a = -2.999_999_999_999_999;
     assert!(eval_jacobi(12.5, a, -10.5, (-1.0_f64).next_up()).abs() < 1e-100);
