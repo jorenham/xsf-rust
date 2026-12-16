@@ -404,8 +404,8 @@ class Synthetic(unittest.TestCase):
         def scalar(
             status: int,
             ref: float,
-            tol: float = 0.0,
             *,
+            tol: float = 0.0,
             scale: float = 0.0,
             rule: float | None = None,
         ) -> c.Output:
@@ -418,35 +418,47 @@ class Synthetic(unittest.TestCase):
         gap = scalar(
             c.GAP,
             0.9999998837304237,
-            1.9061552660795398e-8,
+            tol=1.9061552660795398e-8,
             scale=1.5249226768548942,
             rule=1.0 + eps,
         )
         # whether the new output may accept a value that the old one rejects
         cases: list[tuple[c.Output, c.Output, bool]] = [
             # a convention for the rule value of a gap that rejects it, but not 1 + 2^-24
-            (scalar(c.GAP, 1.0, 2.0**-26, rule=rule), scalar(c.CONVENTION, rule), True),
+            (
+                scalar(c.GAP, 1.0, tol=2.0**-26, rule=rule),
+                scalar(c.CONVENTION, rule),
+                True,
+            ),
             # a convention for the reference of a gap without a rule value
-            (scalar(c.GAP, 2.0, 1e-8), scalar(c.CONVENTION, 2.0), True),
+            (scalar(c.GAP, 2.0, tol=1e-8), scalar(c.CONVENTION, 2.0), True),
             # a computed zero also accepts -0
-            (scalar(c.CONVENTION, 0.0, 1e-15), scalar(c.COMPUTED, 0.0, 1e-15), True),
+            (
+                scalar(c.CONVENTION, 0.0, tol=1e-15),
+                scalar(c.COMPUTED, 0.0, tol=1e-15),
+                True,
+            ),
             # a legacy infinity also accepts `f64::MAX`
-            (scalar(c.COMPUTED, inf, 1e-15), scalar(c.LEGACY, inf, 1e-15), True),
+            (
+                scalar(c.COMPUTED, inf, tol=1e-15),
+                scalar(c.LEGACY, inf, tol=1e-15),
+                True,
+            ),
             # NaN, which the gap accepts at any tolerance (`ellipeinc` at (1e-30, 20 / 3))
             (
-                scalar(c.GAP, 1e-30, 2.0**-26, rule=nan),
-                scalar(c.CONVENTION, nan, 2.0**-26),
+                scalar(c.GAP, 1e-30, tol=2.0**-26, rule=nan),
+                scalar(c.CONVENTION, nan, tol=2.0**-26),
                 False,
             ),
             # a NaN tolerance is that of `EPSILON`
-            (scalar(c.LEGACY, 2.0, nan), scalar(c.LEGACY, 2.0, eps), False),
+            (scalar(c.LEGACY, 2.0, tol=nan), scalar(c.LEGACY, 2.0, tol=eps), False),
             # a convention for the rule value of a gap, and a smaller tolerance of a gap, which
             # accept 1 - 2^-50 and 0.9999999999999993 that the gap rejected by a rounding
             (
                 scalar(
                     c.GAP,
                     0.9999993113601826,
-                    1.3897620832552471e-7,
+                    tol=1.3897620832552471e-7,
                     scale=1.238772853284026,
                     rule=1.0,
                 ),
@@ -455,9 +467,17 @@ class Synthetic(unittest.TestCase):
             ),
             (gap, gap._replace(tol=2.0**-26), True),
             # a computed reference that is no longer exact keeps its tolerance
-            (scalar(c.COMPUTED, inf, 1e-8), scalar(c.COMPUTED, 1.0, 1e-8), False),
+            (
+                scalar(c.COMPUTED, inf, tol=1e-8),
+                scalar(c.COMPUTED, 1.0, tol=1e-8),
+                False,
+            ),
             # a legacy NaN at a tolerance that overflows also accepts 1
-            (scalar(c.COMPUTED, nan, 5e307), scalar(c.LEGACY, nan, 5e307), True),
+            (
+                scalar(c.COMPUTED, nan, tol=5e307),
+                scalar(c.LEGACY, nan, tol=5e307),
+                True,
+            ),
         ]
         for old, new, expected in cases:
             with self.subTest(old=old, new=new):
