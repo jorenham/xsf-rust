@@ -30,8 +30,8 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
-    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, sinpi,
-    sinpi_sub, xsf_binom,
+    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
+    nonnegative_degree, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -2525,7 +2525,7 @@ impl PolyArg<i32> for f64 {
             return x;
         }
 
-        let n = legendre_degree(n);
+        let n = nonnegative_degree(n);
 
         if n == 0 {
             1.0
@@ -2570,7 +2570,7 @@ impl PolyArg<i32> for f64 {
     #[inline]
     fn eval_sh_legendre(self, n: i32) -> Self {
         let x = self * 2.0 - 1.0;
-        let n = legendre_degree(n);
+        let n = nonnegative_degree(n);
         match shifted_residual(self) {
             // Unlike in xsf, keep the rounding error of 2t - 1 (here < -1/2) in the recurrence.
             Some(lo) if n >= 2 => neg_one_pow(n) * legendre_recurrence(n, [-x], [-lo])[0],
@@ -2604,12 +2604,6 @@ impl PolyArg<i32> for f64 {
 fn shifted_residual(t: f64) -> Option<f64> {
     let lo = two_sum(2.0 * t, -1.0).1;
     (t.abs() < 0.5 && lo != 0.0).then_some(lo)
-}
-
-#[inline]
-fn legendre_degree(n: i32) -> i32 {
-    // P_{-n-1}(x) = P_n(x); add before negating to avoid overflow.
-    if n < 0 { -(n + 1) } else { n }
 }
 
 /// `P_n(x + lo)` for `n >= 1`, where `lo` is the rounding error of `x`
@@ -2653,7 +2647,7 @@ pub(crate) fn eval_point_blocks(
 /// `eval_legendre` at `points`, or `eval_sh_legendre` if `SHIFTED`
 #[inline]
 fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
-    let n = legendre_degree(n);
+    let n = nonnegative_degree(n);
     let scalar = |t: f64| {
         if SHIFTED {
             t.eval_sh_legendre(n)

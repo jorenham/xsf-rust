@@ -127,7 +127,7 @@ pub(super) fn sinpi_sub_reduce(x: f64, m: f64) -> (f64, f64) {
 /// glibc's `csin`, which, unlike `num_complex::Complex::sin`, doesn't overflow prematurely (to
 /// infinity or NaN) when only `cosh(z.im)` or `sinh(z.im)` overflows.
 pub(crate) fn csin(z: C64) -> C64 {
-    if !z.re.is_finite() || !z.im.is_finite() {
+    if !z.is_finite() {
         return Complex::from(z).sin().into();
     }
 
@@ -144,7 +144,7 @@ pub(crate) fn csin(z: C64) -> C64 {
 /// glibc's `ccos`, i.e. as `ccosh(i z)`, which, unlike `num_complex::Complex::cos`, doesn't
 /// overflow prematurely (to infinity or NaN) when only `cosh(z.im)` or `sinh(z.im)` overflows.
 pub(crate) fn ccos(z: C64) -> C64 {
-    if !z.re.is_finite() || !z.im.is_finite() {
+    if !z.is_finite() {
         return Complex::from(z).cos().into();
     }
 

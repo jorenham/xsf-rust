@@ -2392,7 +2392,7 @@ pub fn legendre_p<T: LegendrePArg>(n: i32, z: T) -> T {
 /// The degree -n - 1 for n < 0, where P_n^m = P_{-n-1}^m (DLMF 14.9.5)
 //
 // Unlike in xsf, where a negative degree gives z for P_n and 0 for P_n^m.
-const fn nonnegative_degree(n: i32) -> c_int {
+pub(crate) const fn nonnegative_degree(n: i32) -> c_int {
     if n < 0 { -(n + 1) } else { n }
 }
 

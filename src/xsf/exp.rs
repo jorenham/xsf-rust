@@ -16,7 +16,7 @@ use crate::xsf::trig::cosm1;
 /// only `exp(z.re)` overflows (instead of NaN, the imaginary part of `exp(x + 0i)` is `0`). The
 /// sign of the zero imaginary part of `exp(-inf + i(+-inf | NaN))` also follows glibc.
 pub(crate) fn cexp(z: C64) -> C64 {
-    if !z.re.is_finite() || !z.im.is_finite() {
+    if !z.is_finite() {
         if z.re == f64::NEG_INFINITY && !z.im.is_finite() {
             // like glibc (`num_complex` returns `0 + 0i` here)
             return c64(0.0, 0.0_f64.copysign(z.im));
@@ -37,7 +37,7 @@ pub(crate) fn cexp(z: C64) -> C64 {
 // doesn't involve computing exp(z.real) and/or cos(z.imag) to higher
 // precision.
 pub(crate) fn cexpm1(z: C64) -> C64 {
-    if !z.re.is_finite() || !z.im.is_finite() {
+    if !z.is_finite() {
         // Unlike in xsf, the zero imaginary part of exp(-inf + iy) takes the sign of sin(y) for
         // finite y, and NaN +- 0i stays NaN +- 0i, as in C99 `cexp`.
         return (Complex::from(z).exp() - 1.0).into();
