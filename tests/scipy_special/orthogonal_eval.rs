@@ -474,6 +474,29 @@ fn test_eval_sh_chebyshev_u_complex_near_zero() {
 }
 
 #[test]
+fn test_eval_jacobi_large_fractional_degree() {
+    // Arb at the exact binary64 inputs.
+    let inputs = [
+        (500.5, 0.5, 30.0, -0.95),
+        (200.5, 10.0, 30.0, -0.9),
+        (100.5, 30.0, 0.25, -0.6),
+        (125.75, -0.9, 3.8, -0.81),
+    ];
+    let expected = [
+        -3.922_928_670_070_875e22,
+        -5.808_125_437_390_03e17,
+        -2.685_357_285_453_618,
+        2.398_350_824_858_791_7,
+    ];
+    assert_close(
+        inputs.map(|(n, a, b, x)| eval_jacobi(n, a, b, x)),
+        expected,
+        f64::EPSILON,
+        inputs,
+    );
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_interior() {
     // Arb at the exact binary64 inputs.
     let actual = [
