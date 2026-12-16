@@ -1896,8 +1896,8 @@ fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f6
 }
 
 /// Jacobi at x = 2t - 1 for fractional degrees above the seed decay length.
-// Unlike in xsf, lower c in both terms of the left connection (DLMF 15.8.4). The seeds decay like
-// t^k even when the direct t series cancel. At t <= 2^-6 this takes about 106/6 terms.
+// Unlike in xsf, use the left connection (DLMF 15.8.4), lowering c when the t series cancel. The
+// seeds decay like t^k, taking about 106/6 terms at t = 2^-6.
 fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     // Balance O(step^2) interpolation against O(eps^2 / step) roundoff at integer beta.
     const STEP: f64 = pow2(-34); // 2^-floor(104/3)
@@ -1915,15 +1915,24 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     let v = n + a + 1.0;
     let log_t = ln_dd(t);
     let (_, sin_n) = reflection_cos_sin(n * 2.0);
-    let pfaff = |n, p, c| {
+    let hypergeom = |n: Dd, p: Dd, c: Dd| {
+        // Skip lowering for short series. With max(n,p) sqrt(t) <= 1 and j >= max(4, -2c), the term
+        // ratios are at most 2 * (1/4) * (1/4 + sqrt(t)) <= 3/16.
+        let k0 = (-2.0 * c.hi).max(4.0);
+        if n.hi.max(p.hi).powi(2) * t <= 1.0
+            && k0 < n.hi
+            && let Some(y) = jacobi_left_series::<true>(-n, p, c, t, k0)
+        {
+            return Some(y);
+        }
         let (y, err) = jacobi_pfaff_dd(n, p, c, a, t.into())?;
         (err <= f64::EPSILON).then_some(y)
     };
     let connection = |b: Dd| {
         let s = n + b;
         let h = v + b;
-        let f = pfaff(n, h, Dd::ONE + b)?;
-        let g = pfaff(s, v, Dd::ONE - b)?;
+        let f = hypergeom(n, h, Dd::ONE + b)?;
+        let g = hypergeom(s, v, Dd::ONE - b)?;
         let u = ln_abs_gamma_ratio_dd([s + 1.0], [Dd::ONE + n, Dd::ONE + b])?.exp() * f;
         let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - log_t * b).exp() * g;
         let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
@@ -1943,6 +1952,31 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     }
 }
 
+/// Sum F(p, q; c; t) where the term ratios after k0 are bounded by 3/8.
+fn jacobi_left_series<const FULL: bool>(p: Dd, q: Dd, c: Dd, t: f64, k0: f64) -> Option<Dd> {
+    // Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
+    if !(k0 <= f64::from(f64::MANTISSA_DIGITS)) {
+        return None;
+    }
+    let tol = if FULL { EPSILON_SQ } else { MACHEP };
+    let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
+    for k in (0..2 * f64::MANTISSA_DIGITS).map(f64::from) {
+        term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
+        sum = sum + term;
+        mass += term.hi.abs();
+        if k >= k0 && term.hi.abs() <= tol * sum.hi.abs() {
+            // In the full-precision connection, keep roundoff within the lowering budget.
+            let resolved = if FULL {
+                (k + 1.0) * mass <= -p.hi * sum.hi.abs()
+            } else {
+                SQRT_EPSILON * mass <= sum.hi.abs()
+            };
+            return resolved.then_some(sum);
+        }
+    }
+    None
+}
+
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
 fn jacobi_left_connection<const EXTEND: bool>(
     n: f64,
@@ -1956,8 +1990,6 @@ fn jacobi_left_connection<const EXTEND: bool>(
     const MIN_DEGREE: f64 = 2.0;
     /// Keep away from the coalescing solutions (and logarithmic limit) at integer beta.
     const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
-    /// Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
-    const GEOMETRIC_TAIL_INDEX_LIMIT: u32 = f64::MANTISSA_DIGITS;
 
     if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
@@ -1969,26 +2001,10 @@ fn jacobi_left_connection<const EXTEND: bool>(
     let v = Dd::new(n) + a + 1.0;
     let h = v + b;
     let k0 = (0.5 * h.hi).max(2.0 * b);
-    if !(k0 <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
-        return None;
-    }
     let s = Dd::new(n) + b;
-    let series = |p: Dd, q: Dd, c: Dd| {
-        let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
-        for k in (0..2 * GEOMETRIC_TAIL_INDEX_LIMIT).map(f64::from) {
-            term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
-            sum = sum + term;
-            mass += term.hi.abs();
-            // The omitted ratios, from j = k + 1 > k0, have |p+j| <= j, q+j <= 3j and
-            // c+j >= j/2, so they are at most 6t <= 3/8 and the tail is at most 3/5 of |term|.
-            if k >= k0 && term.hi.abs() <= MACHEP * sum.hi.abs() {
-                return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
-            }
-        }
-        None
-    };
-    let f = series(Dd::new(-n), h, Dd::ONE + b)?;
-    let g = series(-s, v, Dd::ONE - b)?;
+    // At j > k0, |p+j| <= j, q+j <= 3j and c+j >= j/2, so the ratios are at most 6t <= 3/8.
+    let f = jacobi_left_series::<false>(Dd::new(-n), h, Dd::ONE + b, t, k0)?.hi;
+    let g = jacobi_left_series::<false>(-s, v, Dd::ONE - b, t, k0)?.hi;
     let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
         / sinpi(b)
         * f;
