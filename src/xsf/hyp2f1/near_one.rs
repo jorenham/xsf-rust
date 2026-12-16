@@ -483,12 +483,45 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
 
 /// Gauss series past the lower pole (DLMF 15.2.1).
 /// For a <= 1 and b <= c, allow twice the centered budget for the slow tail near |z| = 1.
-pub(super) fn gauss_dd(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
-    let [p, q, d] = [a, b, c].map(Dd::new);
+pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estimate> {
+    let (p, q, d) = (a.into(), b.into(), c.into());
     let (sum, relative) = offset_sum_dd(p, q, d, z, 4 * HYP2F1_MAXITER)?;
     let value = sum.value;
     let error = (relative + f64::EPSILON) * value.norm();
     error.is_finite().then_some(Estimate { value, error })
+}
+
+// Unlike in xsf, continue from inside the disk when the Gauss tail decays too slowly.
+pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -> Option<Estimate> {
+    ((0.9..1.0).contains(&r) && gap.is_none_or(|d| d > HYP2F1_ETHRESH)).then_some(())?;
+    let (a, b) = (a.min(b), a.max(b));
+    let past = -a < HYP2F1_MAXITER as f64 && a < c && c <= -f64::MIN_POSITIVE;
+    (past && (f64::MIN_POSITIVE..=1.0).contains(&b)).then_some(())?;
+    if (gap.is_some() || z.is_real())
+        && (HYP2F1_EPS..1.0).contains(&(1.0 - z).norm())
+        && let Some((mut f, _)) = offset_connection::<true>([a, b, c], 1.0 - z, true)
+            .or_else(|| offset_connection::<false>([a, b, c], 1.0 - z, false))
+        && 2.0 * f.error < HYP2F1_ETHRESH * f.value.norm()
+    {
+        f.error = 0.5 * HYP2F1_ETHRESH * f.value.norm();
+        return Some(f);
+    }
+    (!z.is_real()).then_some(())?;
+    // Reduce the geometric tail by epsilon within one Gauss series budget.
+    let p = z * f64::EPSILON.powf(1.0 / HYP2F1_MAXITER as f64);
+    let (f, g) = (gauss_dd(b, a, c, p)?, gauss_dd(b, Dd::new(a) - 1.0, c, p)?);
+    // p(1-p) F' = (c-a) F(a-1) + (a-c+bp) F(a) (DLMF 15.5.11, 15.5.1).
+    let (d, h) = (p * (1.0 - p), a - c + b * p);
+    let fp = ((c - a) * g.value + h * f.value) / d;
+    let mass = (c - a) * g.value.norm() + (c - a + b) * f.value.norm();
+    let err = (c - a) * g.error + h.norm() * f.error + SERIES_ROUNDOFF * f64::EPSILON * mass;
+    let (x, errors) = ([f.value.into(), fp.into()], [f.error, err / d.norm()]);
+    let ([y, _], [error, _]) =
+        continuation::hyp2f1_taylor_c64([a, b, c], p.into(), z.into(), x, errors)?;
+    let value = C64::from(y);
+    (error < SQRT_EPSILON * min_component_abs(value)).then_some(())?;
+    let error = error.max(0.5 * HYP2F1_ETHRESH * value.norm());
+    Some(Estimate { value, error })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
