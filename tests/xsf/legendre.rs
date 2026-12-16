@@ -273,6 +273,22 @@ fn test_assoc_legendre_p_fractional_near_minus_one() {
 }
 
 #[test]
+fn test_assoc_legendre_p_fractional_below_order() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        f64::EPSILON,
+        &[
+            ((0.3, 10, -0.35), -3_660_700.225_705_066),
+            ((8.25, 10, -0.35), -70_948_734.898_699_25),
+            ((-1.3, 30, -0.35), -1.319_865_037_460_323_8e35),
+            ((-0.25, 30, 0.0), 1.983_783_263_368_503_2e30),
+            ((-4.54, 9, 0.9999), 3.578_804_137_439_676e-15),
+        ],
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_large_fractional_degree() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
