@@ -1373,7 +1373,15 @@ xsref::tests! {
 #[test]
 fn test_fdtri_upper_tail() {
     // Reference from Arb for the exact f64 inputs.
-    xsref::assert_cases(fdtri, 1e-14, &[((1.0, 1e4, 0.9998), 13.841_345_422_947_809)]);
+    xsref::assert_cases(
+        fdtri,
+        1e-14,
+        &[
+            ((1.0, 1e4, 0.9998), 13.841_345_422_947_809),
+            ((3.0, 1e6, 0.51), 0.806_527_634_576_881_4),
+            ((3.0, 1.2e16, 0.5), 0.788_657_961_458_446_1),
+        ],
+    );
     assert_eq!(xsf::fdtri(1.0, f64::INFINITY, 1.0), f64::INFINITY);
 }
 
@@ -1512,7 +1520,16 @@ fn test_pdtri_k_max() {
 #[test]
 fn test_bdtri_small_y() {
     // mpmath: the p for which bdtr(96, 191, p) == 2.1e-22
-    xsref::assert_cases(bdtri, 1e-14, &[((96.0, 191, 2.1e-22), 0.814_406_563_996_110_7)]);
+    xsref::assert_cases(
+        bdtri,
+        1e-14,
+        &[
+            ((96.0, 191, 2.1e-22), 0.814_406_563_996_110_7),
+            // Arb at the exact f64 inputs.
+            ((0.0, 1_000_000, 0.01), 4.605_159_582_208_148e-6),
+            ((2.0, 1_000_000, 0.01), 8.405_919_990_906_042e-6),
+        ],
+    );
 }
 
 xsref::tests! {
@@ -1757,6 +1774,24 @@ fn test_fdtri_special_values() {
             (ONE_BELOW, ONE_BELOW / (1.0 - ONE_BELOW)),
         ],
     );
+}
+
+#[test]
+fn test_nbdtri_large_k() {
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        |p| xsf::nbdtri(1_000_000, 2, p),
+        1e-14,
+        &[(0.51, 1.710_469_044_784_460_8e-6)],
+    );
+}
+
+#[test]
+fn test_large_count_quantiles_at_median() {
+    let p = 0.5_f64.next_up();
+    assert!(xsf::bdtri(2.0, 100_000, 0.5) >= xsf::bdtri(2.0, 100_000, p));
+    assert!(xsf::nbdtri(1_000_000, 3, 0.5) <= xsf::nbdtri(1_000_000, 3, p));
+    assert!(xsf::fdtri(3.0, 1e6, 0.5) <= xsf::fdtri(3.0, 1e6, p));
 }
 
 #[test]

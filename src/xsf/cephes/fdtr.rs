@@ -11,7 +11,7 @@ use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};
-use crate::xsf::cephes::incbi::{betainccinv_refine, incbi};
+use crate::xsf::cephes::incbi::{betainccinv_refine, incbi, incbi_dist};
 use crate::xsf::cephes::{lgam1p, ln_a_beta, psi};
 use crate::xsf::expint::exp1;
 
@@ -423,7 +423,8 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
             return b * wc / (a * w);
         }
     }
-    let (mut w, mut wc) = incbi(0.5 * a, 0.5 * b, p);
+    // Unlike in xsf, refine small reflected roots and expand about the median.
+    let (mut w, mut wc) = incbi_dist(0.5 * a, 0.5 * b, p, y);
     // Unlike in xsf, `1 - w` is refined for `w > 1/2`, as it has lost the digits of `x` to
     // the rounding of `w` near 1 (e.g. for huge `a`)
     if w > 0.5 {
