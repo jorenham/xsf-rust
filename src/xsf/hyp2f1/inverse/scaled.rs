@@ -389,7 +389,7 @@ impl ScaledInverseSums {
             |s: Option<InverseEstimate>| s.map_or(old, |s| s.select(old, errors, unscaled).0);
         let (params, z) = (self.params, self.z);
         if retry && negative_zero_balance(params) && (1.0 - z).norm() < 1.0 {
-            return pick(scaled_inverse_sum(params, z, self.loss, true));
+            return pick(scaled_inverse_sum::<false>(params, z, self.loss, true));
         }
         let value = pick(self.parts);
         // Unlike in xsf, keep a component that the binary64 Gamma ratio resolves.
