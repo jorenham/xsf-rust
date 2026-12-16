@@ -3996,6 +3996,9 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
 /// Corresponds to `xsf::detail::eval_genlaguerre` in `xsf/cpu/orthogonal_eval.h`
 #[inline]
 fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+    // At most 88 recurrence steps with b + j + k <= 128 keep the products in range.
+    const LIMIT: f64 = 64.0;
+
     if alpha <= -1.0 {
         // polynomial defined only for alpha > -1
         return Z::ZERO + f64::NAN;
@@ -4009,14 +4012,75 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         return l;
     }
 
-    // Unlike in xsf, use the beta prefactor for these positive shapes too (DLMF 5.12.1).
     let b = alpha + 1.0;
-    let d = if n >= 1.0 && n.fract() != 0.0 && b > 1.0 && n + b < MAXGAM {
-        1.0 / n / crate::beta(b, n)
+    let fractional = n.fract() != 0.0;
+    // Unlike in xsf, use the beta prefactor for positive shapes to avoid rounding n + alpha (DLMF
+    // 5.12.1). For alpha = 0 the prefactor is one.
+    let prefactor = || 1.0 / n / crate::beta(b, n);
+    // Unlike in xsf, recur from one short series for bounded real fractional degrees.
+    if fractional
+        && let Some(x) = z.as_f64()
+        && x.abs() <= LIMIT
+        && n.abs() <= LIMIT
+        && b <= LIMIT
+    {
+        if n >= f64::MIN_POSITIVE && x > 0.0 {
+            let scale = if alpha == 0.0 { 1.0 } else { prefactor() };
+            return Z::from(laguerre_fractional(n, alpha, x, scale));
+        }
+        if alpha == 0.0 && n < -1.0 && x < 0.0 {
+            // Kummer's transformation (DLMF 13.2.39).
+            return Z::from(laguerre_fractional(-n - 1.0, 0.0, -x, x.exp()));
+        }
+    }
+    let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
+        prefactor()
     } else {
         binom_alpha(n, alpha)
     };
     z.hyp1f1(-n, b) * d
+}
+
+/// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
+fn laguerre_fractional(n: f64, alpha: f64, x: f64, scale: f64) -> f64 {
+    // Center a at zero. Shift c past x by 3 sqrt(x) to damp seed errors near the zeros.
+    let k = n.round();
+    let b = Dd::new(alpha) + 1.0;
+    let j = (x + 3.0 * x.sqrt() - b.hi - k).ceil().max(0.0);
+    let (a, c) = (k - n, b.hi + j + k);
+    let (mut s, mut sc, mut d, mut dc) = (0.0, 0.0, 0.0, 0.0);
+    let mut term = 1.0;
+    // DLMF 13.2.2 for M - 1 and M'. The ratio for M is <= x/c <= 8/11 and <= 1/2 after 64 terms.
+    // The tail for M' is bounded by sum_{j>=1} (1 + j) (8/11)^j < 13 times the last term.
+    for i in 1..=128 {
+        let i = f64::from(i);
+        let r = i - 1.0;
+        let derivative = term * ((a + r) / (c + r));
+        term = derivative * (x / i);
+        kahan_step(&mut s, &mut sc, term);
+        kahan_step(&mut d, &mut dc, derivative);
+        if derivative.abs() <= MACHEP / 13.0 * d.abs() {
+            break;
+        }
+    }
+
+    // Lower a and c together, then c alone (DLMF 13.2.1, 13.3.15 and 13.3.18). Divide by the common
+    // denominator once at the end, and keep the low words through the cancellation.
+    let (mut s, mut d) = (dd(s, -sc) + 1.0, dd(d, -dc));
+    let mut den = Dd::ONE;
+    let x = Dd::new(x);
+    for i in (0..k as i32).rev() {
+        let i = f64::from(i);
+        let z = b + (j + i);
+        den = den * z;
+        (s, d) = (Dd::dot([(z - x.hi, s), (x, d)]), Dd::new(i - n) * s);
+    }
+    for i in (0..j as i32).rev() {
+        let z = b + f64::from(i);
+        den = den * z;
+        (s, d) = (Dd::dot([(z, s), (x, d)]), Dd::dot([(Dd::new(-n), s), (x, d)]));
+    }
+    (s * Dd::new(scale)).div_corrected(den).hi
 }
 
 #[inline]
