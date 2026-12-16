@@ -5405,9 +5405,10 @@ mod tests {
 
     #[test]
     fn test_laguerre_large_x_fallback() {
-        // A nonfinite remainder factor and a subnormal first correction, respectively.
+        // A nonfinite remainder factor, a subnormal first correction and too many terms.
         assert_eq!(laguerre_large_x(30.5, Dd::new(4981.0), 10100.0), None);
         assert_eq!(laguerre_large_x(0.5, Dd::ONE, f64::MAX), None);
+        assert_eq!(laguerre_large_x(12.5, Dd::new(960.0), 2100.0), None);
     }
 
     #[test]
