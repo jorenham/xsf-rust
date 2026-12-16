@@ -114,6 +114,13 @@ pub(super) fn upper_recurrence(
             return Some(check);
         }
     }
+    // Unlike in xsf, check both orders for a stop before the pole. The Pfaff forms of the 1/z
+    // connection converge for |1 - z| > 1 on either side of the unit circle.
+    let mixed = a < 0.0 && b > 0.0 && c < 0.0 && !z.is_real();
+    let retry = mixed && (0.9..1.1).contains(&z_abs) && cancels(z_abs) && (1.0 - z).norm() > 1.0;
+    if retry && let Some(check) = super::inverse::pfaff_check([a, b, c], z) {
+        return Some(check);
+    }
     // Unlike in xsf, seed the recurrence (DLMF 15.5.11) with the negative-c connection.
     // Near a = 0 its series cancel less and admit tighter bounds on the omitted terms.
     let connection = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0 && z.re >= 0.0;

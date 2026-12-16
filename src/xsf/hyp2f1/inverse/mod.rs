@@ -20,6 +20,7 @@ use crate::utils::{DENORM_MIN, SQRT_EPSILON};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::complex::prepare_cpow;
 use limit::{TRANSFORM2_POLE_OFFSET, hyp2f1_transform2_near_integer, inverse_limit, prefer_paired};
+pub(super) use scaled::pfaff_check;
 use scaled::{ScaledInverseSums, scaled_inverse};
 
 // Unlike in xsf, retry a lossy 1/z sum with a scaled Pfaff series (DLMF 15.8.1).

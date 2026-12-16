@@ -290,6 +290,25 @@ fn test_hyp2f1_tiny_upper_near_negative_c_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_pfaff_near_i() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3165).
+    xsref::assert_cases(
+        both_orders(hyp2f1_complex),
+        3e-15,
+        &[
+            (
+                (-350.2, 1.0, -355.5, c64(-0.001, 1.09)),
+                [c64(0.894_315_560_273_070_8, -8.989_073_895_726_303); 2],
+            ),
+            (
+                (-450.2, 1.0, -455.5, c64(-0.125, 1.09)),
+                [c64(180_742.684_592_472_4, -68_522.916_074_784_9); 2],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_tail_past_pole() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
     xsref::assert_cases(
