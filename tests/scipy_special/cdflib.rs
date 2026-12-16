@@ -243,6 +243,9 @@ fn test_btdtria_btdtrib() {
     // a tiny root, by the symmetry `betainc(a, a, 1/2) = 1/2`
     xsref::assert_close(xsf::btdtria(0.5, 1e-200, 0.5), 1e-200, 1e-13, (0.5, 1e-200, 0.5));
     xsref::assert_close(xsf::btdtrib(1e-200, 0.5, 0.5), 1e-200, 1e-13, (1e-200, 0.5, 0.5));
+    // a tiny root at a tiny probability (mpmath)
+    let expected = 8.295_621_437_086_558e-302;
+    xsref::assert_close(xsf::btdtrib(0.1, 1e-300, 0.9), expected, 1e-13, (0.1, 1e-300, 0.9));
 }
 
 #[test]

@@ -258,7 +258,15 @@ pub fn btdtrib(a: f64, p: f64, x: f64) -> f64 {
     if !btdtr_is_valid(p, a, x) {
         return f64::NAN;
     }
-    // the CDF increases from 0 at b = 0 to 1 at b = inf
+    // At tiny p, seed the power-of-8 search from the interpolation of I_x(a, b) between 0 at b = 0
+    // and x^a at b = 1 (DLMF 8.17.1 and 8.17.2). Roots above 1 still start at 1.
+    if p > 0.0 && p < f64::EPSILON {
+        // Leave the first left step above MIN_POSITIVE.
+        let k = ((p.log2() - a * x.log2()) / 3.0) as i32;
+        let k = k.clamp((f64::MIN_EXP - 1) / 3 + 1, 0);
+        let residual = |b| betainc_xy(a, b, x, 1.0 - x) - p;
+        return find_positive_root_from(residual, k, f64::MIN_POSITIVE, f64::MAX, true);
+    }
     invert_betainc(p, true, f64::MIN_POSITIVE, f64::MAX, x, 1.0 - x, |b| (a, b))
 }
 
