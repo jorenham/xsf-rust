@@ -209,10 +209,15 @@ fn hyp2f1_transform1_limiting_case<
     let abs_sum = finite.norm() + tail_abs;
     let tail = prefactor * series.value;
     let mut series = Cancelled::from_sum(finite + tail, abs_sum);
-    // Unlike in xsf, retry the finite sum in double-double if its roundoff dominates by
-    // half a significand.
+    // Unlike in xsf, retry the finite sum in double-double if its roundoff exceeds the tolerance.
+    // When other retries already apply, reserve this one for a loss of half a significand.
+    let tol = if series.is_lossy() {
+        SQRT_EPSILON
+    } else {
+        HYP2F1_ETHRESH
+    };
     if let Some((scale, finite_abs, rel_error)) = retry
-        && SQRT_EPSILON * finite_abs > abs_sum
+        && finite_abs > (tol / f64::EPSILON) * abs_sum
         // Screen for loss of the tail's imaginary phase.
         && (w.im * rgamma(n + 1.0)).is_normal()
     {
