@@ -110,15 +110,14 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
     let d = bessel_eq_diff(v, z, n, seeds, |size| sizes.push(size));
 
     // Weigh the error of each f^(m) by λ_m = ∂f^(n)/∂f^(m), from the adjoint recurrence.
-    let over = |a: f64, w: C64| w * (a / z);
     let mut lambda = [C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO];
     let mut recurrence_error = sizes[n as usize];
     for m in (0..n).rev() {
         let (k, [a, b, c, d]) = (f64::from(m), lambda);
         // The coefficient of f' vanishes at k = 0 because f' is an independent seed.
-        let l1 = over((2.0 * k - 1.0).max(0.0), a);
-        let l2 = b + over(k - v, over(k + v, b));
-        let l34 = over(2.0 * k + 2.0, c) + over(k + 2.0, over(k + 1.0, d));
+        let l1 = a * ((2.0 * k - 1.0).max(0.0) / z);
+        let l2 = b + b * ((k + v) / z) * ((k - v) / z);
+        let l34 = c * ((2.0 * k + 2.0) / z) + d * ((k + 1.0) / z) * ((k + 2.0) / z);
         let lm = -(l1 + l2 + l34);
         recurrence_error += lm.norm() * sizes[m as usize];
         lambda = [lm, a, b, c];
@@ -133,18 +132,17 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
 
 /// Differentiate Bessel's equation (DLMF 10.2.1), recording the sum of absolute terms at each step.
 fn bessel_eq_diff(v: f64, z: C64, n: u32, [f, df]: [C64; 2], mut record: impl FnMut(f64)) -> C64 {
-    let over = |a: f64, d: C64| d * (a / z);
     // f^(k-2), f^(k-1), f^(k), f^(k+1)
     let mut d = [C64::ZERO, C64::ZERO, f, df];
     for k in (0..n - 1).map(f64::from) {
         // z² f^(k+2) = -(2k+1) z f^(k+1) - (z² + k² - v²) f^(k) - 2k z f^(k-1) - k(k-1) f^(k-2)
         let [d0, d1, d2, d3] = d;
         let t = [
-            over(2.0 * k + 1.0, d3),
+            d3 * ((2.0 * k + 1.0) / z),
             d2,
-            over(k - v, over(k + v, d2)),
-            over(2.0 * k, d1),
-            over(k, over(k - 1.0, d0)),
+            d2 * ((k + v) / z) * ((k - v) / z),
+            d1 * (2.0 * k / z),
+            d0 * ((k - 1.0) / z) * (k / z),
         ];
         d = [d1, d2, d3, -(t[0] + t[1] + t[2] + t[3] + t[4])];
         record(t.into_iter().map(C64::norm).sum());
