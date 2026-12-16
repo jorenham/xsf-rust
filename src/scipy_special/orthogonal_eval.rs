@@ -3740,8 +3740,9 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         // (w = (1 - x) / 2 and n + 2α, exact in double-double)
         let (w, b) = ((Dd::ONE - x).mul_pwr2(0.5), Dd::new(nf) + 2.0 * alpha);
         // Unlike in xsf, sum the 2F1 in w (DLMF 18.5.9) in double-double where its terms, which
-        // cancel by about e^(2√y) for y = n (n + 2α) w, lose at most 1 / ε, i.e. 2√y <= ln(1 / ε):
-        // near x = 1, where the recurrence amplifies rounding errors, and for small n.
+        // away from roots cancel by about e^(2√y) for y = n (n + 2α) w, lose about 1 / ε at most,
+        // i.e. 2√y <= ln(1 / ε): near x = 1, where the recurrence amplifies rounding errors, and
+        // for small n.
         let p = if 4.0 * nf * b.hi * w.hi <= f64::EPSILON.ln().powi(2) {
             let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
             for k in 0..n {
