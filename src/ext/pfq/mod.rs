@@ -1091,8 +1091,11 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             // Positive 2F2 already retries in hyp2f2_estimate.
             let shape = (a.len(), b.len());
             let retry = matches!(shape, (0, 2) | (1..=3, 3)) || (z < 0.0 && shape == (2, 2));
-            (retry && z.is_finite()).then_some(())?;
-            fixed_endpoint::estimate(&descending(a), &descending(b), z)
+            if retry && z.is_finite() {
+                fixed_endpoint::estimate(&descending(a), &descending(b), z)
+            } else {
+                fixed_endpoint::taylor(&descending(a), &descending(b), z)
+            }
         })
     }
 }

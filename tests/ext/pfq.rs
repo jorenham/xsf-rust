@@ -2621,8 +2621,6 @@ fn test_hyppfq_continuation() {
             ),
         ],
     );
-    // The tiny lower parameter is outside the Euler recurrence's safe range.
-    assert_eq!(hyppfq([8.219, 8.2, 8.834], [1e-150, -6.885], -1.0), None);
     // At the Euler work limit, the final error check accepts the tail (Arb).
     let a = [2.9, 0.0013, 0.0527, 97.8, -0.452, -2.35];
     let b = [-0.284, -0.0504, -0.049, -6.23, 2.06];
@@ -2633,6 +2631,26 @@ fn test_hyppfq_continuation() {
     let (a, b) = ([200.0, 200.1, 200.2], [-190.5, -190.2]);
     assert_eq!(hyppfq(a, b, -3.0), None);
     assert_eq!(hyppfq(a, b, -5.0), None);
+}
+
+#[test]
+fn test_hyppfq_taylor() {
+    // Arb at the binary64 inputs. The 4F3 loses over 900 bits in the series at -3/4.
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            // The tiny lower parameter is outside the Euler recurrence's safe range.
+            ((&[8.219, 8.2, 8.834], &[1e-150, -6.885], -1.0), -3.328_489_261_087_344e154),
+            ((&[62.7, 60.7, 72.1], &[0.266, 47.4], -1.0), 5.014_164_060_753_089e-22),
+            ((&[86.0, 12.8, 98.3], &[-0.00331, 0.00389], -0.984), 3.749_142_277_190_315e-8),
+            ((&[77.5, 75.5, 32.3, 11.7], &[-20.3, -26.4, -25.1], -1.0), 2.427_894_157_713_717_4e76),
+            (
+                (&[5.92, 7.19, 8.55, 5.94, 5.84], &[3.37, -0.152, -6.63, -6.75], -1.07),
+                75_794_004_820_866.86,
+            ),
+        ],
+    );
 }
 
 #[test]
