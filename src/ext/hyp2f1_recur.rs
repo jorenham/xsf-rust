@@ -552,7 +552,7 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
 
 /// Double-double seeds for `0 < n < 1` from the series in w or its logarithmic continuation near
 /// the left endpoint, matched at `t = 1/2`.
-fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
     // The denominators are exact doubles, so one residual correction gives the low word.
     let div = |v: Dd, d: f64| {
