@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import diff_coverage as d
-from test_check_loosened_tests import DIFF_CONFIG, Files, Repo
+from test_check_loosened_tests import DIFF_CONFIG, Files, make_repo
 
 DIFF = """\
 diff --git a/src/a.rs b/src/a.rs
@@ -73,10 +73,7 @@ class TestDiffCoverage(unittest.TestCase):
     def added(
         self, before: Files, after: Files, *config: tuple[str, str], staged: bool = True
     ) -> dict[str, dict[int, str]]:
-        repo = Repo(before)
-        self.addCleanup(repo.cleanup)
-        for key, value in config:
-            repo.git("config", key, value)
+        repo = make_repo(self, before, *config)
         repo.stage(after)
         if not staged:
             repo.git("reset", "-q")
