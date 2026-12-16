@@ -806,7 +806,7 @@ fn jacobi_mapped_series(t: C64, v: f64, b: f64, c: f64) -> Option<(C64, C64, f64
     let (mut mass, mut moment, mut last) = (1.0, 0.0, 1.0);
     for k in (0..TERMS).map(f64::from) {
         let next = if k == 1.0 && c < 0.0 {
-            // Factor h_2 (DLMF 15.2.1) to avoid cancellation before division by c + 1.
+            // Factor h_2 to avoid cancellation before division by c + 1.
             v * (d - 1.0) + 8.0 * v * (v - 1.0) * b * (b - c) / (c * (c + 1.0))
         } else {
             (l * (k - v) * h + (k - 1.0 - d) * (k - c - d) * prev) / ((k + 1.0) * (k + c))
