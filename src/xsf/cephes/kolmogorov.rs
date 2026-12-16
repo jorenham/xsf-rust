@@ -1032,15 +1032,15 @@ fn smirnovi_(n: i32, psf: f64, pcdf: f64) -> f64 {
     dx = dxold;
     loop {
         let x0 = x;
-        let (dfdx, deltax, df);
+        let (dfdx, mut deltax, df, ratio);
         debug_assert!(x < 1.0);
         debug_assert!(x > 0.0);
         {
             let probs = smirnov_(n, x0);
-            df = if pcdf < 0.5 {
-                pcdf - probs.cdf
+            (df, ratio) = if pcdf < 0.5 {
+                (pcdf - probs.cdf, probs.cdf / pcdf)
             } else {
-                probs.sf - psf
+                (probs.sf - psf, probs.sf / psf)
             };
             dfdx = -probs.pdf;
         }
@@ -1064,6 +1064,12 @@ fn smirnovi_(n: i32, psf: f64, pcdf: f64) -> f64 {
             deltax = x0 - x;
         } else {
             deltax = df / dfdx;
+            // Unlike in xsf, while the probability is off by more than a factor of 2, take the
+            // Newton step for its log, to reduce bisection for starts far in the tail (not for
+            // subnormal targets, whose few bits leave the root to rounding).
+            if !(0.5..=2.0).contains(&ratio) && psf.min(pcdf).is_normal() {
+                deltax *= ratio * ratio.ln() / (ratio - 1.0);
+            }
             x = x0 - deltax;
         }
         /*
