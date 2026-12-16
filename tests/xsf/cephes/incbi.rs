@@ -168,6 +168,23 @@ fn test_betaincinv_y_max() {
 }
 
 #[test]
+fn test_betaincinv_root_within_eps_of_1() {
+    // roots in (1 - 2^-53, 1), where the result is 1 or 1 - 2^-53, whichever has I_x(a, b) closer
+    // to y (by Arb)
+    xsref::assert_cases(
+        betaincinv,
+        0.0,
+        &[
+            ((1.0, 0.1, 0.999), 1.0),
+            ((3.0, 0.03, 0.99), 1.0),
+            ((1e9, 1.0, 1.0 - 1e-8), 1.0),
+            ((1.0, 0.5, 1.0 - 5.8e-9), 1.0 - f64::EPSILON / 2.0),
+            ((2.0, 0.05, 0.9), 1.0 - f64::EPSILON / 2.0),
+        ],
+    );
+}
+
+#[test]
 fn test_betaincinv_subnormal_root() {
     // the root y^(1/a) for b = 1, correctly rounded, of 1.48e-323, 4.94e-324 (just above the
     // smallest subnormal) and 1.4999 times that

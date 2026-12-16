@@ -315,7 +315,18 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
 
     // done:
     if rflg {
-        (if x <= MACHEP { 1.0 - MACHEP } else { 1.0 - x }, x)
+        // Unlike in xsf, for `x <= MACHEP` the root is 1 instead of `1 - MACHEP` if `y0` is closer
+        // to `I` at 0 than at `MACHEP`.
+        let root = if x <= MACHEP {
+            if 2.0 * y0 < incbet(a, b, MACHEP) {
+                1.0
+            } else {
+                1.0 - MACHEP
+            }
+        } else {
+            1.0 - x
+        };
+        (root, x)
     } else {
         (x, 1.0 - x)
     }
