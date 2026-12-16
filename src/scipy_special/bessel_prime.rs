@@ -1,10 +1,13 @@
 //! Derivatives of Bessel functions
+use core::f64::consts::LN_2;
+
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
     BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, hankel_from_jy, hankel_with_j,
     oscillatory_cutoff,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::lgam1p;
 use crate::{cospi, sinpi};
 
 /// The term of order `u` on the cut of the complex overloads, where `cutoff` holds
@@ -47,6 +50,42 @@ where
     s * (1.0 / f64::from(n).exp2()).into()
 }
 
+/// Derivatives of J and I at small noninteger orders
+fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f64) -> T) -> T {
+    let z = C64::from(z.into());
+    // Unlike in scipy, differentiate the series (DLMF 10.2.2, 10.25.2) for |z| <= 1 when the
+    // relative error O(eps / |v|) in (v - 1) + 1 can cost a quarter of the bits.
+    let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
+    if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
+        return bessel_diff_formula(v, n, f, phase);
+    }
+    // Both imaginary zeros give the upper lip of the cut.
+    let log = c64(z.re, z.im + 0.0).ln();
+    let scale = (v * (log.re - LN_2) - lgam1p(v)).exp();
+    // Normalize even subnormal v before complex division.
+    let first = (v / f64::EPSILON * scale) / (z / f64::EPSILON);
+    let mut sum = C64::ZERO;
+    let (mut k, mut c) = (0, 1.0);
+    loop {
+        // c is the coefficient after 2k derivatives. Differentiate or integrate z^v to get the term
+        // of degree v + m, keeping the factor v in the first derivative.
+        let m = 2 * k - i64::from(n);
+        let term = if m < 0 {
+            (1..-m).rev().fold(first, |t, j| t * (v - j as f64) / z)
+        } else {
+            (1..=m).fold(C64::from(scale), |t, j| t * z / (v + j as f64))
+        };
+        let next = sum + c * term;
+        if !next.is_finite() || m >= 0 && next == sum {
+            return T::from_amos((C64::cis(v * log.im) * next).into());
+        }
+        sum = next;
+        k += 1;
+        let x = k as f64;
+        c *= phase * (v + (2.0 * x - 1.0)) * (v + 2.0 * x) / (4.0 * x * (v + x));
+    }
+}
+
 /// Compute the $n$th derivative of [`bessel_j(v, z)`](crate::bessel_j) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.jvp`][scipy-jvp].
@@ -69,7 +108,7 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
-    let res = bessel_diff_formula(v, n, j, -1.0);
+    let res = bessel_ji_prime(v, z, n, -1.0, j);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -155,7 +194,7 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         return bessel_prime_zero(v, x, n).into();
     }
     // as in xsf, as a sum with a finite and an overflowing part can be inf where xsf is NaN
-    bessel_diff_formula(v, n, |v| z.bessel_i_xsf(v), 1.0)
+    bessel_ji_prime(v, z, n, 1.0, |v| z.bessel_i_xsf(v))
 }
 
 /// Compute the $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`
