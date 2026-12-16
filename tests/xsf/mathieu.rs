@@ -405,7 +405,6 @@ fn test_mathieu_mod_second_kind_negative_x() {
             ((27, 5.0, -2.6), (-7.197_695_105_541_777e50, -2.569_446_252_435_65e51)),
             // below the turning point
             ((30, 2.57, -2.85), (-2.562_550_814_781_889e67, 3.444_775_652_436_838_5e68)),
-            // The higher harmonics need no correction for either output.
             ((2, 0.25, -1.25), (-48.681_906_852_572_47, 70.612_512_001_894_91)),
             // the series converges
             ((12, 2.0, -1.95), (-1.512_251_295_935_060_5e18, 1.133_088_891_276_951e19)),
@@ -479,7 +478,7 @@ fn test_mathieu_mod2_small_q() {
         1e-14,
         &[
             ((4, 1e-8, 1.0), (-5.596_847_006_938_253e15, 2.238_738_795_806_986_8e16)),
-            // Small pivots in the Fourier recurrences for m = 1, 2.
+            // xsf's Fourier recurrences have small pivots for m = 1, 2.
             ((1, 0.003, -2.7), (-160.360_805_921_214_36, 133.210_539_731_360_7)),
             ((2, 0.003, -3.5), (-350_250.433_819_278_6, 493_648.647_584_575_05)),
         ],
@@ -601,6 +600,17 @@ fn test_mathieu_coef() {
         ],
         1e-15,
         "q = 1e-8",
+    );
+
+    // small coefficients just above q = 1e-7 (same references)
+    let a = xsf::mathieu_even_coef(0, 1.355e-7).unwrap();
+    let b = xsf::mathieu_odd_coef(16, 1.513e-5).unwrap();
+    let c = xsf::mathieu_odd_coef(6, 5.21e-7).unwrap();
+    xsref::assert_close(
+        [a[2], b[14], c[9]],
+        [4.057_080_399_775_081e-16, -1.778_882_184_780_741_8e-51, -1.459_035_192_582_294_3e-59],
+        1e-15,
+        "q > 1e-7",
     );
 }
 

@@ -4906,6 +4906,15 @@ def _mathieu_angular(odd: int, rules: tuple[Rule, ...], floor: Floor) -> Entry:
     )
 
 
+MATHIEU_SMALL_Q: Final = Floor(
+    lambda a: a[0] in {1, 2} and 0 < a[1] <= 1,
+    5e-15,
+    "unlike xsf, `fcoef` solves for the coefficients by continued fractions for q <= 1, "
+    "so the Bessel product series of the low modes, where xsf's pivot cancels, rounds "
+    "differently",
+)
+
+
 def _mathieu_long_cvf(odd: int, kind: int, derivative: bool) -> Floor:
     """A floor at the inputs where `refine` (src/xsf/specfun/mathieu.rs) continues the continued
     fraction of `cvf` past m + 10 terms, unlike xsf, and where the errors of xsf's less accurate
@@ -5044,7 +5053,7 @@ def _mathieu_radial2(odd: int) -> Entry:
                         "the xsf series in Y_n(sqrt(q) exp(x)) cancels catastrophically (#1742)",
                     ),
                 ),
-                floors=(_mathieu_long_cvf(odd, 2, derivative),),
+                floors=(MATHIEU_SMALL_Q, _mathieu_long_cvf(odd, 2, derivative)),
             )
             for derivative in (False, True)
         ),
