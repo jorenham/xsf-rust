@@ -307,7 +307,8 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
     }
 }
 
-/// Series for `-m-1 < v < m`, or degree recurrence from two such sums (DLMF 14.3.4).
+/// Series near `x = 1` or for `-m-1 < v < m`, else degree recurrence from two series below order
+/// (DLMF 14.3.4).
 fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, take the zero in DLMF 14.3.4 before the gamma ratio can overflow.
     if x == 1.0 {
