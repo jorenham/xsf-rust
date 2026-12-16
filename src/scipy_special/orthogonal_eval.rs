@@ -1891,12 +1891,15 @@ fn jacobi_left_logs(n: Dd, b: Dd, v: Dd) -> Option<[Dd; 2]> {
 fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
     // At integer b, balance O(step^2) interpolation against O(eps^2 / step) roundoff.
     const STEP: f64 = pow2(-34);
-    // Start at the seed decay length: at t <= 2^-6 the seeds decay like t^k over about 106/6 terms.
-    let degrees = f64::from(f64::MANTISSA_DIGITS) / 3.0..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
+    // Start near the seed decay length, where t^k reaches double-double precision: after 106/6
+    // terms if t <= 2^-6, else after 106/3.
+    let bits_per_term = if t <= pow2(-6) { 6.0 } else { 3.0 };
+    let decay = 2.0 * f64::from(f64::MANTISSA_DIGITS) / bits_per_term;
+    let degrees = decay..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
     // Keep both shapes below the degree and avoid the pole of Gamma(b) near -1.
     let shapes = a > -1.0 && b > -1.0 + SQRT_EPSILON && a < n && b < n;
     // The smallest positive midpoint of 1 and a binary64 x > -1 is 2^-54.
-    let near = (0.5 * MACHEP..=pow2(-6)).contains(&t);
+    let near = (0.5 * MACHEP..=pow2(-3)).contains(&t);
     if !(near && shapes && degrees.contains(&n) && n.fract() != 0.0) {
         return None;
     }
