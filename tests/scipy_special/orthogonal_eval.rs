@@ -2033,6 +2033,32 @@ fn test_eval_chebyshev_u_odd_degree_origin() {
 }
 
 #[test]
+fn test_eval_chebyshev_integer_valued_degree() {
+    // Arb, and U_{-1} = 0 (#4253)
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_t(n, x),
+        1e-15,
+        &[
+            ((700.0, -0.028), 0.729_636_526_493_738_2),
+            ((1e5, 1.0 - f64::EPSILON / 2.0), 0.999_998_889_777_180_8),
+            ((1e5, -1.0 + f64::EPSILON / 2.0), 0.999_998_889_777_180_8),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, x)| eval_chebyshev_u(n, x),
+        1e-15,
+        &[
+            ((998.0, -0.108), -0.280_007_109_615_240_06),
+            ((998.0, 0.5), 0.0),
+            ((-1.0, -1.0), 0.0),
+            ((-1.0, -2.0), 0.0),
+        ],
+    );
+    // the small phase near z = 0
+    xsref::assert_cases(|(n, x)| eval_sh_chebyshev_u(n, x), 1e-15, &[((998.0, 1e-80), 999.0)]);
+}
+
+#[test]
 fn test_eval_gegenbauer_fractional_degree_off_axis() {
     // Arb at the exact binary64 inputs, where the degree recurrence amplifies seed errors.
     xsref::assert_cases(
