@@ -284,7 +284,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     };
     // For an alternating tail (DLMF 16.2.1), require decay by halfway through the full dyadic
     // prefix and budget one bit of cancellation per remaining term.
-    let (check, last, max_bits) = if entire && z < 0.0 {
+    let (decay_at, last, max_bits) = if entire && z < 0.0 {
         let last = 1_u32 << PFQ_MAXITER.ilog2();
         (last / 2, last, last.cast_signed() / 2)
     } else {
@@ -292,8 +292,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         (last, last, MAX_BITS)
     };
     let (model, last) = if entire {
-        (settled <= check).then_some(())?;
-        ratio(check)?;
+        (settled <= decay_at).then_some(())?;
+        ratio(decay_at)?;
         // The factorial has no matching numerator factor (DLMF 16.2.1).
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         (None, last)
