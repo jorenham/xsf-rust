@@ -3567,7 +3567,6 @@ fn trapezoid_cosh(h: f64, f0: f64, mut term: impl FnMut(usize) -> f64) -> f64 {
     let mut error = 0.0;
     for j in 1..=40 {
         let t = term(j);
-        // Sum the quadrature terms with compensation.
         kahan_step(&mut s, &mut error, t);
         if t < 1e-17 * s {
             break;
