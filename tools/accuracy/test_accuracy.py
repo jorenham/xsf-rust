@@ -1,4 +1,5 @@
 import importlib.util
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +36,28 @@ class TestSource(unittest.TestCase):
         self.assertEqual(annotated, base)
         self.assertNotEqual(edited, base)
         self.assertNotEqual(evaluated, base)
+
+
+class TestStats(unittest.TestCase):
+    def test_gmean_floor(self) -> None:
+        u = accuracy.GMEAN_FLOOR
+        cases = [
+            ([0.0, 0.0], 0.0, 0.0),
+            # an exact result counts as the floor
+            ([0.0, 4 * u], 4 * u, 2 * u),
+            # below the floor, the gmean is the peak, never above it
+            ([0.0, u / 4, u / 2], u / 2, u / 2),
+            ([math.inf, u / 2], math.inf, u / 2),
+        ]
+        for errs, peak, gmean in cases:
+            with self.subTest(errs=errs):
+                stats = accuracy.stats(errs)
+                assert stats is not None
+                actual_peak, actual_gmean = stats[:2]
+                self.assertEqual(actual_peak, peak)
+                assert actual_gmean is not None
+                # up to the rounding of the logarithms and the exponential
+                self.assertTrue(math.isclose(actual_gmean, gmean, rel_tol=1e-14))
 
 
 if __name__ == "__main__":
