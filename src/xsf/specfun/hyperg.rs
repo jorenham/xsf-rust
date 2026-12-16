@@ -1238,8 +1238,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         if let Some(series) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
             (chg, estimate) = series;
         }
-        // Unlike in xsf, retry a negative-a result estimated to have lost half the binary64
-        // significand (sqrt(eps) = 2^-26).
+        // Unlike in xsf, retry a negative-a result that is nonfinite or estimated to have lost half
+        // the binary64 significand (sqrt(eps) = 2^-26).
         if (large || reflected_negative) && retry(chg, estimate) {
             // Near b = 0 the reflected seeds can lose precision in the first division by b.
             if reflected
