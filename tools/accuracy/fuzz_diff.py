@@ -59,10 +59,7 @@ import accuracy
 from accuracy import DBL_MAX, DBL_MIN
 
 RTOL: Final = 1e-12
-# a regression has more than `WORSE` times the error of the base, and more than `FLOOR` (4 units
-# of roundoff)
 WORSE: Final = 2
-FLOOR: Final = 2.0**-51
 # a NaN is better than a result with a larger error
 NAN_ERR: Final = 1e-2
 ARB_PRECS: Final = (128, 512, 2048)
@@ -92,7 +89,7 @@ CACHE: Final = accuracy.CACHE / "fuzz-diff"
 ALIGN: Final = "-C llvm-args=-align-all-functions=6"
 IMAG: Final = {imag for _, imag in specs.COMPLEX_ARG_PAIRS}
 # (of a random sign)
-SPECIAL: Final = (0.0, math.ulp(0), DBL_MIN, DBL_MAX, math.inf, math.nan)
+SPECIAL: Final = (0.0, TINY, DBL_MIN, DBL_MAX, math.inf, math.nan)
 KINDS: Final = (
     "regressed",
     "improved",
@@ -512,7 +509,8 @@ def _ref(line: Line) -> accuracy.Ref | str:
 
 
 def verdict(eb: float, eh: float, *, f32: bool = False) -> str:
-    floor = 2 * F32_EPS if f32 else FLOOR
+    # A regression exceeds both WORSE times the base error and four units of roundoff.
+    floor = 2 * (F32_EPS if f32 else sys.float_info.epsilon)
     if eh > max(WORSE * eb, floor):
         return "regressed"
     if eb > max(WORSE * eh, floor):

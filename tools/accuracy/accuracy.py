@@ -89,7 +89,7 @@ OUT: Final = HERE / ".cache"
 
 REPORT_DPS: Final = 30
 SAME_DIGITS: Final = 1  # decimal places in the percentage
-DBL_MIN: Final = 2.2250738585072014e-308
+DBL_MIN: Final = sys.float_info.min
 DBL_MAX: Final = sys.float_info.max
 SUBNORMAL_STEP: Final = math.ulp(0.0)
 # how far (relative to |f|, or to the scale) a reference may be from the Arb ball: well below
@@ -393,6 +393,14 @@ def ref_key(spec: specs.Spec, args: list[Args]) -> str:
     default arguments and captured variables (by name, for functions)."""
     ref = spec.ref
     src = _sources(ref.__code__, {"": _source(ref.__code__)})
+    bound = [
+        *(ref.__defaults__ or ()),
+        *(c.cell_contents for c in ref.__closure__ or ()),
+    ]
+    for f in bound:
+        if inspect.isfunction(f) and getattr(specs, f.__name__, None) is f:
+            _sources(f.__code__, src)
+            src[f.__name__] = _source(f.__code__)
     key: list[object] = [
         args,
         sorted(src.items()),
@@ -400,16 +408,7 @@ def ref_key(spec: specs.Spec, args: list[Args]) -> str:
         REF_DIGITS,
         mp.__version__,
     ]
-    bound = [
-        *(ref.__defaults__ or ()),
-        *(c.cell_contents for c in ref.__closure__ or ()),
-    ]
     if bound:
-        for f in bound:
-            if inspect.isfunction(f) and getattr(specs, f.__name__, None) is f:
-                _sources(f.__code__, src)
-                src[f.__name__] = _source(f.__code__)
-        key[1] = sorted(src.items())
         key.append([getattr(f, "__name__", repr(f)) for f in bound])
     return hashlib.sha256(json.dumps(key).encode()).hexdigest()
 
