@@ -443,8 +443,9 @@ def test_reference_key_dependencies() -> None:
     # the key changes with the Arb functions, the python-flint version, and the constants
     arb, pfq = specs.BY_NAME["hyp0f2"], specs.BY_NAME["hyp3f2"]
     keys = [ref_key(arb, [(1.0,)]), ref_key(pfq, [(1.0,)])]
-    with mock.patch.dict(specs.ARB, {"hyp0f2": specs.ARB["kolmogn1"]}):
-        assert ref_key(arb, [(1.0,)]) != keys[0]
+    for other in ["kolmogn1", "hyppfq#2f3"]:
+        with mock.patch.dict(specs.ARB, {"hyppfq#1f3": specs.ARB[other]}):
+            assert ref_key(arb, [(1.0,)]) != keys[0]
     with mock.patch.object(flint, "__version__", "0"):
         assert ref_key(arb, [(1.0,)]) != keys[0]
     with mock.patch.object(specs, "PFQ_MAX_TERMS", specs.PFQ_MAX_TERMS + 1):

@@ -373,7 +373,9 @@ def _sources(code: CodeType, seen: dict[str, str]) -> dict[str, str]:
             seen[name] = ""
             for k, g in f.items():
                 if inspect.isfunction(g):
-                    seen[f"{name}[{k!r}]"] = _source(g.__code__)
+                    # with the bound defaults, as generated lambdas share their source
+                    defaults = (g.__defaults__, g.__kwdefaults__)
+                    seen[f"{name}[{k!r}]"] = f"{_source(g.__code__)} {defaults!r}"
                     _sources(g.__code__, seen)
                 else:  # e.g. a method of `flint.acb`
                     seen[f"{name}[{k!r}]"] = g.__qualname__
