@@ -465,7 +465,7 @@ fn ikv_temme(mut v: f64, x: f64) -> f64 {
 }
 
 /// Power series for small `x` (DLMF 10.25.2)
-fn iv_power_series(v: f64, x: f64) -> f64 {
+pub(crate) fn iv_power_series(v: f64, x: f64) -> f64 {
     let y = 0.25 * x * x;
     let mut term = 1.0;
     let mut sum = 1.0;

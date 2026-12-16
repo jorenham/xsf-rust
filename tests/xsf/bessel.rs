@@ -507,6 +507,21 @@ xsref::tests! {
 }
 
 #[test]
+fn test_bessel_i0_small() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        xsf::bessel_i0,
+        2e-16,
+        &[
+            (1e-9, 1.0),
+            (5.62e-8, 1.000_000_000_000_000_9),
+            (1e-4, 1.000_000_002_5),
+            (0.75, 1.145_646_778_044_001_4),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_i_ln() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
