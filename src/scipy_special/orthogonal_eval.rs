@@ -3903,7 +3903,15 @@ fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n
     {
         return value;
     }
-    // Unlike in xsf, check the real cut before shifting the argument.
+    // Unlike in xsf, also use the trigonometric forms for integer degrees on the real [-1, 1].
+    if let Some(t) = z.as_f64().map(chebyshev_abscissa::<SHIFTED>)
+        && t.abs() <= Dd::ONE
+        && n.fract() == 0.0
+        && n.abs() <= MAX_DEGREE
+    {
+        return Z::from(chebyshev_integer::<SECOND>(n, t));
+    }
+    // Unlike in xsf, check the real cut using the original argument.
     if z.on_cut(n, if SHIFTED { 0.0 } else { -1.0 }) {
         return Z::from(f64::NAN);
     }
@@ -3978,12 +3986,39 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
     };
 
     if SECOND {
-        let quotient = numerator / sin_theta.hi;
-        // One residual correction against both words of sin(θ).
-        let residual = (-quotient).mul_add(sin_theta.hi, numerator) - quotient * sin_theta.lo;
-        quotient + residual / sin_theta.hi
+        divide_by_sin(numerator, sin_theta)
     } else {
         numerator
+    }
+}
+
+/// `numerator / sin(θ)` with one residual correction against both words of sin(θ).
+#[inline]
+fn divide_by_sin(numerator: f64, sin_theta: Dd) -> f64 {
+    let quotient = numerator / sin_theta.hi;
+    let residual = (-quotient).mul_add(sin_theta.hi, numerator) - quotient * sin_theta.lo;
+    quotient + residual / sin_theta.hi
+}
+
+/// Real Chebyshev T or U of integer degree on [-1, 1].
+fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
+    // U_{-1} = 0, and U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
+    if SECOND && (n == -1.0 || t.abs() == Dd::new(0.5) && (n + 1.0) % 3.0 == 0.0) {
+        0.0
+    } else if t.abs() == Dd::ONE {
+        t.hi.powi(n as i32) * if SECOND { n + 1.0 } else { 1.0 }
+    } else {
+        // T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) for α = asin(t) = π/2 - θ,
+        // which keeps the small values near t = 0.
+        let sin_theta = ((1.0 - t) * (t + 1.0)).sqrt();
+        let (sin, cos) = (chebyshev_frequency::<SECOND>(n) * t.atan2(sin_theta)).sin_cos();
+        let sign = neg_one_pow((0.5 * n).floor() as i32);
+        let numerator = sign * if n % 2.0 == 0.0 { cos } else { sin };
+        if SECOND {
+            divide_by_sin(numerator, sin_theta)
+        } else {
+            numerator
+        }
     }
 }
 
