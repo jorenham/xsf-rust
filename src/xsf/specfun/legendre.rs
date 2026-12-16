@@ -133,8 +133,8 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     let order = f64::from(mx);
     let excess = vx - order;
     // Unlike in xsf, sum the positive series in double-double to a geometric tail bound instead of
-    // stopping at 100 terms, where (2m)! fits and the last 50 terms may not halve each step or 1 -
-    // x*x loses precision near 1. Keep v to avoid rounding -v-1 near zero.
+    // stopping at 100 terms, where (2m)! fits and either the last 50 terms may not halve each step
+    // or x is so close to 1 that 1 - x*x loses precision. Keep v to avoid rounding -v-1 near zero.
     let k = f64::from(TAIL_TERMS);
     if (1..=MIN_SCALED_ORDER).contains(&m)
         && excess < 0.0
