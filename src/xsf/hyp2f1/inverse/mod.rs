@@ -321,6 +321,15 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return retry.value;
     }
+    // Unlike in xsf, retry a cancelled 1/z sum in fixed point to the right of one.
+    if c < small
+        && large < 0.0
+        && z.re > 1.0
+        && unresolved(value)
+        && let Some(f) = fixed_inverse(params, z, z_abs)
+    {
+        return f;
+    }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
     // Unlike in xsf, retry the kept 1/z sum by Taylor continuation seeded near 1.
@@ -342,10 +351,6 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
             .filter(|s| !s.exceeds_endpoint_tolerance())
             .map_or(value, |s| s.keep_if_close(value));
     }
-    // Unlike in xsf, retry a cancelled 1/z sum in fixed point to the right of one.
-    if c < small && large < 0.0 && z.re > 1.0 && unresolved(value) {
-        return fixed_inverse(params, z, z_abs, lip).unwrap_or(value);
-    }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
     if c < 0.0 && unresolved(value) {
         continuation::from_real(params, z, value).unwrap_or(value)
@@ -360,15 +365,7 @@ const GRID: i32 = DIGITS - 1;
 
 /// DLMF 15.8.2 with double-double coefficients and addition for cancellation near integral a - b.
 #[cold]
-fn fixed_inverse(params @ [a, b, _]: [f64; 3], z: C64, r: f64, lip: bool) -> Option<C64> {
-    // Model off-cut loss by P_n(1-2/z) (DLMF 14.3.6, 14.12.8). For integral n, Cauchy-Schwarz on
-    // squared binomials gives mass >= (1+1/sqrt(r))^(2n)/(n+1), the integral |P| <= exp(n growth).
-    if !lip {
-        let n = -a.max(b);
-        let growth = ((1.0 + (1.0 - z).norm()) / r).max(1.0).acosh();
-        let loss = n * (2.0 * r.sqrt().recip().ln_1p() - growth) - n.ln_1p();
-        (loss > -EPSILON_SQ.ln()).then_some(())?;
-    }
+fn fixed_inverse(params: [f64; 3], z: C64, r: f64) -> Option<C64> {
     let fits = |x: f64| x > -f64::from(f64::MAX_EXP) && (x * pow2(GRID)).fract() == 0.0;
     (params.into_iter().all(fits) && z.norm_sqr().is_normal()).then_some(())?;
     let [a, b, c] = params.map(Dd::new);
