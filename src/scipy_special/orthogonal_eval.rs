@@ -3736,32 +3736,7 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     }
     // Odd degrees near the origin, where p_n cancels, keep the 2F1 below.
     if x <= 1.0 && n > 2 && -1.0 < alpha && alpha <= -0.75 && !near_origin(n, x) {
-        let (nf, delta, xm1) = (n as f64, 2.0 * alpha + 1.0, x - 1.0);
-        // (w = (1 - x) / 2 and n + 2α, exact in double-double)
-        let (w, b) = ((Dd::ONE - x).mul_pwr2(0.5), Dd::new(nf) + 2.0 * alpha);
-        // Unlike in xsf, sum the 2F1 in w (DLMF 18.5.9) in double-double where its terms, which
-        // away from roots cancel by about e^(2√y) for y = n (n + 2α) w, lose about 1 / ε at most,
-        // i.e. 2√y <= ln(1 / ε): near x = 1, where the recurrence amplifies rounding errors, and
-        // for small n.
-        let p = if 4.0 * nf * b.hi * w.hi <= f64::EPSILON.ln().powi(2) {
-            let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
-            for k in 0..n {
-                let k = k as f64;
-                term = term * ((b + k) * (k - nf)) * w / ((Dd::new(0.5 * delta) + k) * (k + 1.0));
-                sum = sum + term;
-                if term.hi.abs() <= 0.5 * f64::EPSILON * sum.hi.abs() {
-                    break;
-                }
-            }
-            sum.hi
-        } else {
-            // Unlike in xsf, take the step k = 2 in closed form, as its division by 2 + 2α cancels:
-            // p_2 = (2(α + 1)x^2 - 1) / δ, d_3 = (x - 1)(2(α + 2)x^2 + 2x - 1) / δ.
-            let p = (2.0 * (alpha + 1.0) * x * x - 1.0) / delta;
-            let d = xm1 * ((2.0 * (alpha + 2.0) * x + 2.0) * x - 1.0) / delta;
-            gegenbauer_difference(3..n, alpha, &xm1, d, p + d)
-        };
-        return sign * gegenbauer_binom(nf, 2.0 * alpha) * p;
+        return sign * gegenbauer_near_minus_one(n, alpha, x);
     }
     // Unlike in xsf, use the 2F1 for α < -1/2 unless it is NaN, as the recurrence denominators
     // k + 2α start negative there and can amplify rounding errors, and for α = -1/2, where the
@@ -3811,6 +3786,39 @@ fn gegenbauer_near_minus_half(n: i64, alpha: f64, x: f64) -> f64 {
     let d = (scale * xm1) * (1.0 + delta).mul_add(x, 1.0);
     let p = (scale * delta).mul_add(x, d);
     gegenbauer_difference(2..n, alpha, &xm1, d, p)
+}
+
+/// `C_n^(alpha)(x) = binom(n + 2 alpha - 1, n) 2F1(-n, n + 2 alpha; alpha + 1/2; w)` (DLMF 18.5.9)
+/// for w = (1 - x) / 2, -1 < alpha <= -3/4, n > 2 and x <= 1
+fn gegenbauer_near_minus_one(n: i64, alpha: f64, x: f64) -> f64 {
+    let nf = n as f64;
+    // (exact in double-double)
+    let w = (Dd::ONE - x).mul_pwr2(0.5);
+    let b = Dd::new(nf) + 2.0 * alpha;
+    // Unlike in xsf, sum the 2F1 in double-double near x = 1, where the recurrence amplifies
+    // rounding errors, and at small n. With y = n(n + 2α)w, the terms cancel by about e^(2√y) away
+    // from roots, which double-double absorbs while 2√y <= ln(1 / ε).
+    let p = if 4.0 * nf * b.hi * w.hi <= f64::EPSILON.ln().powi(2) {
+        let c = Dd::new(alpha + 0.5);
+        let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
+        for k in (0..n).map(|k| k as f64) {
+            term = term * ((b + k) * (k - nf)) * w / ((c + k) * (k + 1.0));
+            sum = sum + term;
+            if term.hi.abs() <= 0.5 * f64::EPSILON * sum.hi.abs() {
+                break;
+            }
+        }
+        sum.hi
+    } else {
+        // Unlike in xsf, take the step k = 2 in closed form, as its division by 2 + 2α cancels.
+        // With δ = 2α + 1, p_2 = (2(α + 1)x^2 - 1) / δ and d_3 = (x - 1)(2(α + 2)x^2 + 2x - 1) / δ.
+        let delta = 2.0 * alpha + 1.0;
+        let xm1 = x - 1.0;
+        let p = (2.0 * (alpha + 1.0) * x * x - 1.0) / delta;
+        let d = xm1 * ((2.0 * (alpha + 2.0) * x + 2.0) * x - 1.0) / delta;
+        gegenbauer_difference(3..n, alpha, &xm1, d, p + d)
+    };
+    gegenbauer_binom(nf, 2.0 * alpha) * p
 }
 
 /// `C_n^(alpha)(x) / binom(n + 2 alpha - 1, n)` by the recurrence of `eval_gegenbauer_l`, for
