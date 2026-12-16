@@ -3666,6 +3666,21 @@ fn test_eval_gegenbauer_small_alpha() {
 }
 
 #[test]
+fn test_eval_gegenbauer_near_minus_one() {
+    // Arb at the exact binary64 inputs; the last two guard near and at x = 1
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-14,
+        &[
+            ((300, -0.8, 0.95), 3.705_123_927_015_039_5e-6),
+            ((999, -0.999, -0.999), -1.131_181_564_654_617_6e-10),
+            ((3000, -0.9, 0.999_999_9), 1.003_776_152_082_385_4e-10),
+            ((1_000_000_000, -0.75, 1.0), 1.338_093_089_623_503e-23),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_large_alpha() {
     // mpmath: gegenbauer(n, alpha, x)
     xsref::assert_cases(
