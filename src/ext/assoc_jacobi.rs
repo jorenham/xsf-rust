@@ -191,6 +191,7 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
 /// - $\alpha = \beta = 0$: the associated Legendre polynomials $P_n(x; c)$, see [DLMF 18.30.6]
 /// - $\alpha = \beta$: $B_m = 0$, and $C_m$ takes its limit at $2m + \alpha + \beta = 0$
 /// - NaN if $n < 0$, or if $A_{k+c}$, $B_{k+c}$ or $C_{k+c}$ has a pole for some $0 \le k < n$
+/// - NaN if the recurrence cancels too severely to resolve $p_n$
 ///
 /// [DLMF 18.30.3]: https://dlmf.nist.gov/18.30.E3
 /// [DLMF 18.9.2]: https://dlmf.nist.gov/18.9.E2
