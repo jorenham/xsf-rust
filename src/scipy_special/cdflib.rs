@@ -615,6 +615,22 @@ fn igam_scaled(a: f64, x: f64) -> (f64, i32) {
     igam_exp_scaled(a, x).map_or((p, 0), |(m, ln_f)| scaled_exp(ln_f, m))
 }
 
+/// The factor that makes the last down term `dnterm` of a series in units of `2^scale` equal
+/// `exp(ln_last)` if the series starts scaled (`scale_up < 0`) and `dnterm` is normal, else 1
+///
+/// Unlike in cdflib, as the scaled terms share the `~|ln| eps` rounding error of the first one,
+/// which dominates the sum when the last down term is much larger, e.g. for tiny `x`.
+#[cold]
+fn last_term_norm(scale_up: i32, scale: i32, dnterm: f64, ln_last: impl FnOnce() -> f64) -> f64 {
+    if scale_up < 0 && dnterm >= f64::MIN_POSITIVE {
+        // `scale ln(2)` in double-double, as it would round to `~|scale| eps`
+        let r = ln_last() - LOG2 * f64::from(scale);
+        r.hi.exp() * (1.0 + r.lo) / dnterm
+    } else {
+        1.0
+    }
+}
+
 /// Divides the `values` by powers of 2, adding their exponents to `scale`, while
 /// `peak * num / den > 2^RESCALE` and `scale < 0`, so that the scaled terms stay finite and below
 /// their unscaled values. Returns the sum of the exponents.
@@ -1036,6 +1052,15 @@ fn cumchn_with_norm<const PDF: bool>(
             break;
         }
     }
+    let norm = last_term_norm(scale_up, scale, dnterm, || {
+        let a = df / 2.0 + i;
+        // as `ln_igam_fac_norm` needs `a >= 1`
+        if a < 1.0 {
+            a * chid2.ln() - chid2 - crate::xsf::lgam1p(a)
+        } else {
+            ln_gamma_term_with_norm(a, chid2, ln_igam_fac_norm(a))
+        }
+    });
 
     i = icent;
     wt = centwt;
@@ -1065,7 +1090,7 @@ fn cumchn_with_norm<const PDF: bool>(
 
     // The density sum is usable only when the recurrence starts unscaled.
     let pdf_x = if PDF && scale_up == 0 { pdf_x } else { 0.0 };
-    (ldexp_f64(ssum, scale), pdf_x)
+    (ldexp_f64(ssum * norm, scale), pdf_x)
 }
 
 /// CDF of the noncentral F distribution
@@ -1367,6 +1392,9 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
             break;
         }
     }
+    let norm = last_term_norm(scale_up, scale, dnterm, || {
+        ln_beta_term(adn, b, xx, yy, lnxx, lnyy, ln_beta_norm(adn, b)).0
+    });
 
     i = icent + 1.0;
     xmult = centwt;
@@ -1398,7 +1426,7 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     } else {
         0.0
     };
-    ldexp_f64(ssum * (dfd / (2.0 * b)), scale) + first
+    ldexp_f64(ssum * norm * (dfd / (2.0 * b)), scale) + first
 }
 
 /// Inverse of the noncentral F CDF with respect to `dfd`
