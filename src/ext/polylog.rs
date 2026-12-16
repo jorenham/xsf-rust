@@ -172,13 +172,15 @@ pub(crate) fn polylog_neg_exp(s: f64, x: f64) -> f64 {
     }
 }
 
-/// Sum around the largest term at negative orders and tiny fugacity.
+/// Sum around the largest term at negative orders when it dominates the series.
 fn scaled_negative_series(s: f64, x: f64, sign: f64) -> f64 {
-    // Keep the peak index below |x| on this path and cap the backward sum at 31 terms.
+    // Cap the backward sum at 31 terms.
     const MAX_SERIES_PEAK: u32 = 32;
     // The peak follows the last magnitude ratio exp(x - s*log1p(1/k)) of at least one.
     let peak = ((x / s).exp_m1().recip() as u32).saturating_add(1);
-    if peak > MAX_SERIES_PEAK {
+    // Near the peak the log ratio falls by about |x|/k per step, so below k = |x| the terms decay
+    // within a step of the peak and an alternating sum cannot cancel.
+    if peak > MAX_SERIES_PEAK || f64::from(peak) >= -x {
         let negative = sign < 0.0;
         return pole_sum(s, c64(x, if negative { PI } else { 0.0 }), negative).re;
     }
@@ -276,6 +278,8 @@ fn cpolylog(s: f64, z: C64) -> C64 {
         let mu = z.ln();
         if mu.re > LOG_SERIES_MAX_RE {
             inversion(s, z, mu)
+        } else if s < MIN_DIRECT_ORDER && z.is_real() {
+            scaled_negative_series(s, mu.re, z.re.signum()).into()
         } else if s < -1.0 {
             pole_sum(s, mu, z.is_real() && z.re < 0.0)
         } else {
