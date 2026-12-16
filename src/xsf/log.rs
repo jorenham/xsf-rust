@@ -75,7 +75,7 @@ fn clog1p_ddouble(zr: f64, zi: f64) -> C64 {
 // y = +/-sqrt(2*fabs(x)). To get around this cancellation problem, we use
 // double-double precision when necessary.
 pub(crate) fn clog1p(mut z: C64) -> C64 {
-    if !z.re.is_finite() || !z.im.is_finite() {
+    if !z.is_finite() {
         z += 1.0;
         return clog(z);
     }

@@ -111,6 +111,7 @@ pub use kelvin::{
     keip_zeros, kelvin, kelvin_zeros, ker, ker_zeros, kerp, kerp_zeros,
 };
 pub use lambertw::{lambertw, lambertw_bp};
+pub(crate) use legendre::nonnegative_degree;
 pub use legendre::{
     LegendreTable, assoc_legendre_p, assoc_legendre_p_all, assoc_legendre_p_norm,
     assoc_legendre_p_norm_all, assoc_legendre_q_all, legendre_p, legendre_p_all, legendre_q_all,
