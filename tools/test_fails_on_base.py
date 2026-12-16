@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import fails_on_base as f
-from test_check_loosened_tests import DIFF_CONFIG, Files, Repo
+from test_check_loosened_tests import DIFF_CONFIG, Files, make_repo
 
 TEST = "tests/xsf/f.rs"
 SRC = "src/f.rs"
@@ -27,10 +27,7 @@ def run(code: int, out: str = "") -> subprocess.CompletedProcess[str]:
 
 class FailsOnBase(unittest.TestCase):
     def repo(self, before: Files, after: Files, *config: tuple[str, str]) -> Path:
-        repo = Repo(before)
-        self.addCleanup(repo.cleanup)
-        for key, value in config:
-            repo.git("config", key, value)
+        repo = make_repo(self, before, *config)
         repo.commit(after)
         return repo.root
 

@@ -110,10 +110,17 @@ class Repo:
         self.git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "c")
 
 
+def make_repo(case: unittest.TestCase, before: Files, *config: tuple[str, str]) -> Repo:
+    repo = Repo(before)
+    case.addCleanup(repo.cleanup)
+    for key, value in config:
+        repo.git("config", key, value)
+    return repo
+
+
 class Synthetic(unittest.TestCase):
     def check(self, before: Files, after: Files) -> list[str]:
-        repo = Repo(before)
-        self.addCleanup(repo.cleanup)
+        repo = make_repo(self, before)
         repo.commit(after)
         with contextlib.chdir(repo.root):
             return [f"{f.path}: {f.message}" for f in c.find("HEAD~", "HEAD")]
@@ -174,11 +181,9 @@ class Synthetic(unittest.TestCase):
         )
 
     def test_diff_config(self) -> None:
-        for key, value in DIFF_CONFIG:
-            with self.subTest(key):
-                repo = Repo({F: "let rtol = 1e-14;\n"})
-                self.addCleanup(repo.cleanup)
-                repo.git("config", key, value)
+        for config in DIFF_CONFIG:
+            with self.subTest(config[0]):
+                repo = make_repo(self, {F: "let rtol = 1e-14;\n"}, config)
                 repo.commit({F: "let rtol = 1e-13;\n"})
                 with contextlib.chdir(repo.root):
                     (found,) = c.find("HEAD~", "HEAD")
@@ -187,8 +192,7 @@ class Synthetic(unittest.TestCase):
     def test_moved_test_module(self) -> None:
         # a second scan of `HEAD`, where `#[cfg(test)]` has moved
         path = "src/a.rs"
-        repo = Repo({path: "let rtol = 1e-14;\n\n#[cfg(test)]\n"})
-        self.addCleanup(repo.cleanup)
+        repo = make_repo(self, {path: "let rtol = 1e-14;\n\n#[cfg(test)]\n"})
         repo.commit({path: "let rtol = 1e-13;\n\n#[cfg(test)]\n"})
         with contextlib.chdir(repo.root):
             self.assertEqual(c.find("HEAD~", "HEAD"), [])
@@ -258,28 +262,21 @@ class Synthetic(unittest.TestCase):
         )
 
     def test_removed_rows(self) -> None:
-        self.one(
-            BEFORE,
-            BEFORE.replace("        (3.0, 4.0),\n", ""),
-            [f"{F}: removed 1 row of a test table"],
-        )
-        # replaced by a row with other inputs
-        self.one(
-            BEFORE,
-            BEFORE.replace("(3.0, 4.0)", "(5.0, 4.0)"),
-            [f"{F}: removed 1 row of a test table"],
-        )
+        removed: Final = [f"{F}: removed 1 row of a test table"]
+        for old, new in [
+            ("        (3.0, 4.0),\n", ""),
+            ("(3.0, 4.0)", "(5.0, 4.0)"),
+        ]:
+            self.one(BEFORE, BEFORE.replace(old, new), removed)
         # a rewritten input is flagged, which is accepted
         row = "(0.6, 1.0, 3.0),\n"
-        self.one(
-            row, row.replace("0.6", "0.65"), [f"{F}: removed 1 row of a test table"]
-        )
+        self.one(row, row.replace("0.6", "0.65"), removed)
         # an input that changes its sign
         for old, new in [("(-1.0, 2.0)", "(1.0, 2.0)"), ("(-0.0, 2.0)", "(0.0, 2.0)")]:
             self.one(
                 BEFORE.replace("(1.0, 2.0)", old),
                 BEFORE.replace("(1.0, 2.0)", new),
-                [f"{F}: removed 1 row of a test table"],
+                removed,
             )
         # a new output for the same input, also in another spelling
         for new in ["(3.0, 5.0)", "(3e0, 5.0)", "(3_0.0e-1, 5.0)"]:
@@ -404,88 +401,63 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(self.check({BIN: old}, {BIN: new}), expected)
 
     def test_xsref_acceptance(self) -> None:
+        def scalar(
+            status: int,
+            ref: float,
+            tol: float = 0.0,
+            *,
+            scale: float = 0.0,
+            rule: float | None = None,
+        ) -> c.Output:
+            return c.Output(
+                status, tol, scale, (ref,), None if rule is None else (rule,)
+            )
+
         nan, inf, eps = math.nan, math.inf, c.EPSILON
         rule = 1 + 2.0**-24 + eps
+        gap = scalar(
+            c.GAP,
+            0.9999998837304237,
+            1.9061552660795398e-8,
+            scale=1.5249226768548942,
+            rule=1.0 + eps,
+        )
         # whether the new output may accept a value that the old one rejects
         cases: list[tuple[c.Output, c.Output, bool]] = [
             # a convention for the rule value of a gap that rejects it, but not 1 + 2^-24
-            (
-                c.Output(c.GAP, 2.0**-26, 0.0, (1.0,), (rule,)),
-                c.Output(c.CONVENTION, 0.0, 0.0, (rule,), None),
-                True,
-            ),
+            (scalar(c.GAP, 1.0, 2.0**-26, rule=rule), scalar(c.CONVENTION, rule), True),
             # a convention for the reference of a gap without a rule value
-            (
-                c.Output(c.GAP, 1e-8, 0.0, (2.0,), None),
-                c.Output(c.CONVENTION, 0.0, 0.0, (2.0,), None),
-                True,
-            ),
+            (scalar(c.GAP, 2.0, 1e-8), scalar(c.CONVENTION, 2.0), True),
             # a computed zero also accepts -0
-            (
-                c.Output(c.CONVENTION, 1e-15, 0.0, (0.0,), None),
-                c.Output(c.COMPUTED, 1e-15, 0.0, (0.0,), None),
-                True,
-            ),
+            (scalar(c.CONVENTION, 0.0, 1e-15), scalar(c.COMPUTED, 0.0, 1e-15), True),
             # a legacy infinity also accepts `f64::MAX`
-            (
-                c.Output(c.COMPUTED, 1e-15, 0.0, (inf,), None),
-                c.Output(c.LEGACY, 1e-15, 0.0, (inf,), None),
-                True,
-            ),
+            (scalar(c.COMPUTED, inf, 1e-15), scalar(c.LEGACY, inf, 1e-15), True),
             # NaN, which the gap accepts at any tolerance (`ellipeinc` at (1e-30, 20 / 3))
             (
-                c.Output(c.GAP, 2.0**-26, 0.0, (1e-30,), (nan,)),
-                c.Output(c.CONVENTION, 2.0**-26, 0.0, (nan,), None),
+                scalar(c.GAP, 1e-30, 2.0**-26, rule=nan),
+                scalar(c.CONVENTION, nan, 2.0**-26),
                 False,
             ),
             # a NaN tolerance is that of `EPSILON`
-            (
-                c.Output(c.LEGACY, nan, 0.0, (2.0,), None),
-                c.Output(c.LEGACY, eps, 0.0, (2.0,), None),
-                False,
-            ),
+            (scalar(c.LEGACY, 2.0, nan), scalar(c.LEGACY, 2.0, eps), False),
             # a convention for the rule value of a gap, and a smaller tolerance of a gap, which
             # accept 1 - 2^-50 and 0.9999999999999993 that the gap rejected by a rounding
             (
-                c.Output(
+                scalar(
                     c.GAP,
+                    0.9999993113601826,
                     1.3897620832552471e-7,
-                    1.238772853284026,
-                    (0.9999993113601826,),
-                    (1.0,),
+                    scale=1.238772853284026,
+                    rule=1.0,
                 ),
-                c.Output(c.CONVENTION, 0.0, 0.0, (1.0,), None),
+                scalar(c.CONVENTION, 1.0),
                 True,
             ),
-            (
-                c.Output(
-                    c.GAP,
-                    1.9061552660795398e-8,
-                    1.5249226768548942,
-                    (0.9999998837304237,),
-                    (1.0 + eps,),
-                ),
-                c.Output(
-                    c.GAP,
-                    2.0**-26,
-                    1.5249226768548942,
-                    (0.9999998837304237,),
-                    (1.0 + eps,),
-                ),
-                True,
-            ),
+            (gap, gap._replace(tol=2.0**-26), True),
             # a computed reference that is no longer exact keeps its tolerance
-            (
-                c.Output(c.COMPUTED, 1e-8, 0.0, (inf,), None),
-                c.Output(c.COMPUTED, 1e-8, 0.0, (1.0,), None),
-                False,
-            ),
+            (scalar(c.COMPUTED, inf, 1e-8), scalar(c.COMPUTED, 1.0, 1e-8), False),
             # a legacy NaN at a tolerance that overflows also accepts 1
-            (
-                c.Output(c.COMPUTED, 5e307, 0.0, (nan,), None),
-                c.Output(c.LEGACY, 5e307, 0.0, (nan,), None),
-                True,
-            ),
+            (scalar(c.COMPUTED, nan, 5e307), scalar(c.LEGACY, nan, 5e307), True),
         ]
         for old, new, expected in cases:
             with self.subTest(old=old, new=new):
@@ -580,8 +552,7 @@ class Synthetic(unittest.TestCase):
 
     def test_unreadable_head_table(self) -> None:
         # a changed table whose blob can't be read is an error, not a removal
-        repo = Repo({BIN: table(ROWS)})
-        self.addCleanup(repo.cleanup)
+        repo = make_repo(self, {BIN: table(ROWS)})
         with contextlib.chdir(repo.root):
             old = c.git("rev-parse", f"HEAD:{BIN}").decode().strip()
             with self.assertRaises(subprocess.CalledProcessError):

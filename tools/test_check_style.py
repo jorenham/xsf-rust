@@ -7,7 +7,7 @@ import contextlib
 import unittest
 
 import check_style as c
-from test_check_loosened_tests import Files, Repo
+from test_check_loosened_tests import Files, make_repo
 
 GUARDED = (
     "fn f(x: f64) -> f64 {\n    if x < 0.0 {\n        return 0.0;\n    }\n    x\n}\n"
@@ -28,10 +28,12 @@ def findings(content: str) -> list[str]:
 class Style(unittest.TestCase):
     def staged(self, before: Files, after: Files, merging: bool = False) -> list[str]:
         """The findings of `after`, staged on a commit of `before`."""
-        repo = Repo(before)
-        self.addCleanup(repo.cleanup)
-        repo.git("config", "diff.interHunkContext", "1")
-        repo.git("config", "diff.suppressBlankEmpty", "true")
+        repo = make_repo(
+            self,
+            before,
+            ("diff.interHunkContext", "1"),
+            ("diff.suppressBlankEmpty", "true"),
+        )
         repo.stage(after)
         if merging:
             # as `git merge` leaves it on a conflict (`update-ref` refuses pseudorefs since Git 2.56)
