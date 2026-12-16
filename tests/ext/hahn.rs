@@ -225,6 +225,20 @@ fn test_eval_hahn_huge_shapes() {
 }
 
 #[test]
+fn test_eval_hahn_reflected_seed() {
+    // Exact rational 3F2 sums where Q_n(N) underflows, overflows or is subnormal in binary64.
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((212, 277, 7598.0, 124.4, 186.0), -1.500_704_532_081_544_6e-189),
+            ((534, 759, 210.2, 1933.0, 499.0), 2.045_667_626_021_603_3e210),
+            ((473, 491, 4233.0, 733.7, 173.0), -9.285_054_656_810_51e-106),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_hahn_cancelling_shapes() {
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
     xsref::assert_cases(

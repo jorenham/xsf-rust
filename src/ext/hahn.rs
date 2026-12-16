@@ -9,6 +9,8 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 
 /// The `|q|` above which [`recurrence`] rescales, so that its products stay finite
 const BIG: f64 = pow2(BIG_EXP);
+const SMALL: f64 = pow2(-BIG_EXP);
+const SEED_RANGE: core::ops::RangeInclusive<f64> = SMALL..=BIG;
 pub(super) const BIG_EXP: i32 = f64::MAX_EXP / 2;
 
 /// Scale for the shapes and lattice offsets in the coefficients.
@@ -48,7 +50,7 @@ fn rescale_before_division<T: Real>(q: &mut T, numerator: &mut T, w: T) -> i64 {
 /// `q_n` of `q_{k+1} = (u q_k - v q_{k-1}) / w`, where `(u, v, w) = coef(k)`
 ///
 /// The values are rescaled by powers of 2 to reduce intermediate overflow. `SCALED` also rescales
-/// before the division, and returns the number of rescalings by BIG instead of applying it.
+/// before division and on decay, returning the net number of rescalings by BIG.
 pub(super) fn recurrence<T: Real, const SCALED: bool>(
     n: u32,
     q0: T,
@@ -76,7 +78,7 @@ fn recurrence_steps<T: Real, const SCALED: bool>(
     mut q1: T,
     coef: impl Fn(f64) -> (T, T, T),
 ) -> impl Iterator<Item = (T, i64, [T; 3])> {
-    let big = T::from_f64(BIG);
+    let (big, small) = (T::from_f64(BIG), T::from_f64(SMALL));
     let mut scale = 0;
     (1..n).map(move |k| {
         let (u, v, w) = coef(f64::from(k));
@@ -88,6 +90,9 @@ fn recurrence_steps<T: Real, const SCALED: bool>(
         (q0, q1) = (q1, difference / w);
         if q1.abs() > big {
             (q0, q1, scale) = (q0 / big, q1 / big, scale + 1);
+        } else if SCALED && q0.abs() < small && q1.abs() < small {
+            // A large seed exponent can offset decay through many steps.
+            (q0, q1, scale) = (q0 * big, q1 * big, scale - 1);
         }
         (q1, scale, [p, q, difference])
     })
@@ -239,10 +244,10 @@ fn hahn_x_setup<T: Real, const SCALED: bool>(
     let n = T::from_f64(f64::from(n));
     let big_n = T::from_f64(big_n);
     let one = T::from_f64(1.0);
-    // Scale by the larger shape to keep the lattice products away from underflow. The
-    // normalized seed and the rescaling before the division keep both starting values below BIG.
+    // Scale by max(a1, b1, N) to keep the lattice products in range. The normalized seed and the
+    // rescaling before the division keep both starting values below BIG.
     let unit = if SCALED {
-        let (_, exp) = frexp_f64(a1.to_f64().max(b1.to_f64()));
+        let (_, exp) = frexp_f64(a1.to_f64().max(b1.to_f64()).max(big_n.to_f64()));
         T::from_f64(pow2(SHAPE_EXP - exp))
     } else {
         one
@@ -391,6 +396,18 @@ const CENTER_ERROR: f64 = {
     let u = 9.0 * f64::EPSILON;
     u / (1.0 - u)
 };
+
+/// Reflected lattice recurrence from a seed outside `SEED_RANGE`.
+#[cold]
+fn hahn_q_x_reflected(n: u32, big_n: f64, x: u32, alpha: f64, beta: f64) -> f64 {
+    let (a1, b1) = (Dd::new(alpha) + Dd::ONE, Dd::new(beta) + Dd::ONE);
+    let (seed, exp) = hahn_q_scaled_seed(n, a1, b1);
+    if x == 1 {
+        return ldexp_i64(seed.hi * hahn_q_one(n, big_n, beta, alpha), exp);
+    }
+    let (q, scale, _) = hahn_q_x::<_, true>(n, b1, a1, big_n, x, seed, 0.0);
+    ldexp_i64(q.hi, exp + scale * i64::from(BIG_EXP))
+}
 
 /// Evaluate an interior lattice point with scaled coefficients when `A + C` is nonfinite.
 #[cold]
@@ -542,7 +559,13 @@ fn eval_hahn_scalar(n: u32, N: u32, alpha: f64, beta: f64, x: f64) -> f64 {
         let (x, a, b, q0, reflect) = if x <= center {
             (x as u32, a1, b1, 1.0, false)
         } else {
-            ((big_nf - x) as u32, b1, a1, hahn_q_big_n(n, a1, b1), true)
+            let steps = (big_nf - x) as u32;
+            let seed = hahn_q_big_n(n, a1, b1);
+            // Carry the exponent of a reflection factor out of range through the recurrence.
+            if !SEED_RANGE.contains(&seed.abs()) {
+                return hahn_q_x_reflected(n, big_nf, steps, alpha, beta);
+            }
+            (steps, b1, a1, seed, true)
         };
         if x == 1 {
             let (a, b) = if reflect {
@@ -640,7 +663,7 @@ fn hahn_edge_run<'a, const REFLECT: bool>(
     } else {
         (alpha, beta, 1.0)
     };
-    if !seed.is_normal() || seed.abs() > BIG {
+    if !SEED_RANGE.contains(&seed.abs()) {
         return 0;
     }
     *endpoint = seed;
