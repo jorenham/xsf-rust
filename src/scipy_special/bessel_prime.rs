@@ -23,33 +23,6 @@ fn shifted_cut<T: BesselArg>(
         .map(|value| T::from_amos(value.into()))
 }
 
-/// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
-#[inline]
-fn bessel_diff_formula<T, L>(v: f64, n: u32, bessel_fn: L, phase: f64) -> T
-where
-    T: BesselArg,
-    L: Fn(f64) -> T,
-{
-    if n == 0 {
-        return bessel_fn(v);
-    }
-
-    // p = 1.0
-    let mut p = 1.0;
-    // s = L(v-n, z)
-    let mut s = bessel_fn(v - f64::from(n));
-    // for i in range(1, n+1):
-    for i in 1..=n {
-        let (i, n) = (f64::from(i), f64::from(n));
-        // p = phase * (p * (n-i+1)) / i   # = choose(k, i)
-        p = phase * (p * (n - i + 1.0)) / i;
-        // s += p*L(v-n + i*2, z)
-        s = s + bessel_fn(v - (n - i * 2.0)) * p.into();
-    }
-    // return s / (2.**n)
-    s * (1.0 / f64::from(n).exp2()).into()
-}
-
 /// Derivatives of J and I at small noninteger orders
 fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f64) -> T) -> T {
     let z = C64::from(z.into());
@@ -57,7 +30,7 @@ fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f6
     // relative error O(eps / |v|) in (v - 1) + 1 can cost a quarter of the bits.
     let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
     if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
-        return bessel_diff_formula(v, n, f, phase);
+        return bessel_diff_formula(v, z, n, phase, f);
     }
     // Both imaginary zeros give the upper lip of the cut.
     let log = c64(z.re, z.im + 0.0).ln();
@@ -84,6 +57,97 @@ fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f6
         let x = k as f64;
         c *= phase * (v + (2.0 * x - 1.0)) * (v + 2.0 * x) / (4.0 * x * (v + x));
     }
+}
+
+/// Difference of orders (DLMF 10.6.7, 10.29.5)
+///
+/// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
+#[inline]
+fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl Fn(f64) -> T) -> T {
+    if n == 0 {
+        return f(v);
+    }
+    // Unlike in scipy, also try Bessel's equation if the difference cancels. Keep the central
+    // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence.
+    let check = sign < 0.0 && n >= 3;
+    let mut near = [C64::ZERO; 3];
+    let (nf, mut w) = (f64::from(n), 1.0);
+    let mut diff = f(v - nf);
+    let mut bound = if check { diff.into().norm() } else { 0.0 };
+    for k in (1..=n).map(f64::from) {
+        let shift = nf - 2.0 * k;
+        let y = f(v - shift);
+        w = sign * (w * (nf - k + 1.0)) / k;
+        diff = diff + y * w.into();
+        if check {
+            bound += y.into().norm() * w.abs();
+            if shift.abs() <= 2.0 {
+                near = [near[1], near[2], C64::from(y.into())];
+            }
+        }
+    }
+    let scale = 1.0 / nf.exp2();
+    let (diff, bound) = (diff * scale.into(), bound * scale);
+    // In units of eps the difference costs the sum of absolute terms, the recurrence at least
+    // 2|f^(n)|. Both estimates omit errors in f.
+    if !(check && bound.is_finite() && bound > 2.0 * diff.into().norm()) {
+        return diff;
+    }
+    // f at the orders v - 1, v and v + 1, with their absolute terms (DLMF 10.6.1)
+    let interpolate_order = |(a, x): (C64, f64), (b, y): (C64, f64), u: f64| {
+        let h = z / (2.0 * u);
+        ((a + b) * h, (x + y) * h.norm())
+    };
+    let [p, q, r] = near.map(|w| (w, w.norm()));
+    let [f0, lo, hi] = if n % 2 == 1 {
+        [interpolate_order(q, r, v), q, r]
+    } else {
+        [q, interpolate_order(p, q, v - 1.0), interpolate_order(q, r, v + 1.0)]
+    };
+    let mut sizes = Vec::with_capacity(n as usize + 1);
+    sizes.extend([f0.1, (lo.1 + hi.1) * 0.5]);
+    let seeds = [f0.0, (lo.0 - hi.0) * 0.5];
+    let d = bessel_eq_diff(v, z, n, seeds, |size| sizes.push(size));
+
+    // Weigh the error of each f^(m) by λ_m = ∂f^(n)/∂f^(m), from the adjoint recurrence.
+    let mut lambda = [C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO];
+    let mut recurrence_error = sizes[n as usize];
+    for m in (0..n).rev() {
+        let (k, [a, b, c, d]) = (f64::from(m), lambda);
+        // The coefficient of f' vanishes at k = 0 because f' is an independent seed.
+        let l1 = a * ((2.0 * k - 1.0).max(0.0) / z);
+        let l2 = b + b * ((k + v) / z) * ((k - v) / z);
+        let l34 = c * ((2.0 * k + 2.0) / z) + d * ((k + 1.0) / z) * ((k + 2.0) / z);
+        let lm = -(l1 + l2 + l34);
+        recurrence_error += lm.norm() * sizes[m as usize];
+        lambda = [lm, a, b, c];
+    }
+    // Underflowing seeds give a zero recurrence.
+    if d != C64::ZERO && recurrence_error < bound {
+        T::from_amos(d.into())
+    } else {
+        diff
+    }
+}
+
+/// Differentiate Bessel's equation (DLMF 10.2.1), recording the sum of absolute terms at each step.
+fn bessel_eq_diff(v: f64, z: C64, n: u32, [f, df]: [C64; 2], mut record: impl FnMut(f64)) -> C64 {
+    // f^(k-2), f^(k-1), f^(k), f^(k+1)
+    let mut d = [C64::ZERO, C64::ZERO, f, df];
+    for k in (0..n - 1).map(f64::from) {
+        // z² f^(k+2) = -(2k+1) z f^(k+1) - (z² + k² - v²) f^(k) - 2k z f^(k-1) - k(k-1) f^(k-2)
+        let [d0, d1, d2, d3] = d;
+        let t = [
+            d3 * ((2.0 * k + 1.0) / z),
+            d2,
+            d2 * ((k + v) / z) * ((k - v) / z),
+            d1 * (2.0 * k / z),
+            d0 * ((k - 1.0) / z) * (k / z),
+        ];
+        d = [d1, d2, d3, -(t[0] + t[1] + t[2] + t[3] + t[4])];
+        record(t.into_iter().map(C64::norm).sum());
+    }
+    d[3]
 }
 
 /// Compute the $n$th derivative of [`bessel_j(v, z)`](crate::bessel_j) w.r.t. `z`
@@ -173,7 +237,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
-    bessel_diff_formula(v, n, y, -1.0)
+    bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y)
 }
 
 /// Compute the $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
@@ -210,7 +274,7 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[inline]
 pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let sign = neg_one_pow(n);
-    bessel_diff_formula(v, n, |v| z.bessel_k(v), 1.0) * sign.into()
+    bessel_diff_formula(v, C64::from(z.into()), n, 1.0, |v| z.bessel_k(v)) * sign.into()
 }
 
 /// Compute the $n$th derivative of [`hankel_1(v, z)`](crate::hankel_1) w.r.t. `z`
@@ -247,8 +311,8 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
     let max_order = v.abs() + f64::from(n);
     let cutoff = z.im == 0.0 && oscillatory_cutoff(z.re.abs(), (v, n));
     let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order, cutoff));
-    let derivative = bessel_diff_formula(v, n, h, -1.0);
-    // Off the real axis, recur only for the first derivative of H2.
+    let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);
+    // Off the real axis, use this fallback only for the first derivative of H2.
     if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {
         return derivative;
     }
@@ -256,29 +320,22 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
     // differentiate Bessel's equation (DLMF 10.2.1) for n > 1.
     let (z, h) = (C64::from(z), |v| C64::from(h(v)));
     let s = v.signum();
-    let over = |a: f64, d: C64| d * (a / z);
     let h0 = h(v);
-    // H^(k-2), H^(k-1), H^(k), H^(k+1)
-    let mut d = [C64::ZERO, C64::ZERO, h0, s * (h(v - s) - over(v, h0))];
-    for k in (0..n - 1).map(f64::from) {
-        // z² H^(k+2) = -(2k+1) z H^(k+1) - (z² + k² - v²) H^(k) - 2k z H^(k-1) - k(k-1) H^(k-2)
-        let [d0, d1, d2, d3] = d;
-        let rhs = over(2.0 * k + 1.0, d3) + d2 + over(k - v, over(k + v, d2));
-        d = [d1, d2, d3, -(rhs + over(2.0 * k, d1) + over(k, over(k - 1.0, d0)))];
-    }
+    let dh = s * (h(v - s) - h0 * (v / z));
+    let d = bessel_eq_diff(v, z, n, [h0, dh], |_| {});
     if n > 1 {
         // Unlike in scipy, take the J part on the real axis from the derivative of J at |x|.
         let (cut, x) = (z.re < 0.0, z.re.abs());
         let j = neg_if_odd(if cut { n } else { 0 }, bessel_j_prime(v.abs(), x, n));
         let h = |j, y| hankel_from_jy(v.abs(), m, cut, v < 0.0, (j, y));
-        let value = hankel_with_j(d[3], j, h);
+        let value = hankel_with_j(d, j, h);
         if value.is_finite() {
             return value.into();
         }
         // Where Y overflows, take the components without Y from J, and the others from d.
         let (a, b) = (h(j, 0.0), h(0.0, 1.0));
         let pick = |a, b, d| if b == 0.0 { a } else { d };
-        return c64(pick(a.re, b.re, d[3].re), pick(a.im, b.im, d[3].im)).into();
+        return c64(pick(a.re, b.re, d.re), pick(a.im, b.im, d.im)).into();
     }
-    d[3].into()
+    d.into()
 }

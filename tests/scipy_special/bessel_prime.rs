@@ -146,6 +146,31 @@ fn test_bessel_prime_large_n() {
 }
 
 #[test]
+fn test_bessel_prime_turning_point() {
+    // Arb, even and odd derivatives near x = v
+    let (j, y) = (4.484_829_321_852_227_6e-11, 4.607_661_798_707_402_5e-10);
+    xsref::assert_close(xsf::bessel_j_prime(200.0, 210.0, 30), j, 1e-13, 30);
+    xsref::assert_close(xsf::bessel_y_prime(150.0, 152.0, 31), y, 1e-13, 31);
+    let h1 = c64(1.966_053_107_497_302_4e-15, -3.412_109_532_984_578_4e-12);
+    xsref::assert_close(xsf::hankel_1_prime(200.0, 200.0, 50), h1, 1e-13, 50);
+    let h2 = c64(4.123_013_626_334_048e-7, 2.520_140_967_576_431_5e-7);
+    xsref::assert_close(xsf::hankel_2_prime(100.0, c64(100.0, 1.0), 30), h2, 1e-13, 30);
+    // Arb, where the difference of orders is more accurate
+    let y = 1.304_285_460_498_947e-26;
+    xsref::assert_close(xsf::bessel_y_prime(-120.5, 50.0, 50), y, 1e-9, 50);
+    let y = c64(-0.173_793_699_947_185_05, 701_770_557_269_180.4);
+    xsref::assert_close(xsf::bessel_y_prime(50.0, c64(0.0, 50.0), 50), y, 1e-13, 50);
+    let h2 = c64(1_403_541_114_538_360.8, 0.173_793_699_947_185_05);
+    xsref::assert_close(xsf::hankel_2_prime(50.0, c64(0.0, 50.0), 50), h2, 1e-13, 50);
+    let j = c64(-3.157_875_790_551_61e27, 0.0);
+    xsref::assert_close(xsf::bessel_j_prime(100.0, c64(0.0, 100.0), 50), j, 1e-13, 50);
+    let j = 1.538_974_680_710_955_7e-291;
+    xsref::assert_close(xsf::bessel_j_prime(1000.0, 350.0, 120), j, 1e-11, 120);
+    let j = c64(2.591_236_355_989_371_5e97, -2.665_741_521_515_680_4e97);
+    xsref::assert_close(xsf::bessel_j_prime(0.0, c64(0.8, 229.0), 700), j, 1e-13, 700);
+}
+
+#[test]
 fn test_bessel_jy_prime_c64_cut() {
     // Arb
     let cases = [
