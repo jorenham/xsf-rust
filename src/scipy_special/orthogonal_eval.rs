@@ -1159,8 +1159,8 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     if !(a.hi < -2.0 && a.lo == 0.0 && x.is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))) {
         return false;
     }
-    // Keep B(a + 1, n) in the direct Gamma range.
-    if !((1.0..MAXGAM).contains(&n) && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
+    // Unlike in xsf, use B(a + 1, n) even when Gamma(n) overflows. Beta can use log Gamma.
+    if !(n >= 1.0 && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
         return false;
     }
     let (top, err) = two_sum(n, a.hi);
@@ -1177,7 +1177,9 @@ fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool
     loses(c, err)
         && !loses(top + 1.0, err)
         && !loses(upper, upper_err)
-        && !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs()))
+        // For beta >= 0 the term with 1/Gamma(c - upper) is not dominant at -1 (DLMF 15.8.4).
+        && (b.hi >= 0.0 && top > 0.0
+            || !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs())))
         && (!monic || {
             let p = (a + b + 1.0).hi;
             let u = 2.0 * n + p - 1.0;
@@ -1308,10 +1310,11 @@ trait Jacobi: sealed::OrthoPolyArg {
         ) {
             return p;
         }
+        let lost_offset = loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic);
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c || loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic) {
+        } else if negative_c || lost_offset {
             // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
             // Also do so below the real Pfaff region when rounding n + alpha loses it.
             binom_alpha(n, a)
@@ -1366,6 +1369,19 @@ trait Jacobi: sealed::OrthoPolyArg {
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
         let g = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym);
+        // Unlike in xsf, retry a failed real 2F1 near a pole with the unrounded upper parameter.
+        // Require half precision and a resolved complement for the (1 - w)^(-beta) term.
+        if lost_offset && g.is_nan() && d.is_normal() && z.re.abs() < 1.0 {
+            let w = (Dd::ONE - z.re - lo) * 0.5;
+            let c = alpha + 1.0;
+            if (b * w.lo).abs() <= HYP2F1_RECUR_TOL * (1.0 - w.hi)
+                && let Some((v, err)) = hyp2f1_recur(-n, c + n + beta, c, w.hi).map(Scaled::to_f64)
+                && err <= SQRT_EPSILON
+                && v.is_normal()
+            {
+                return Self::from(v * d);
+            }
+        }
         // Unlike in xsf, retry with combined scales if either factor is nonfinite or the 2F1
         // loses precision to underflow.
         let nonfinite = !d.is_finite() || !g.is_finite();

@@ -620,6 +620,11 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
             eval_jacobi(6.1, -54.0 + 4e-12, 0.25, -0.97),
             eval_sh_jacobi(42.5, -4.0 - 1e-12, 0.625, 0.1),
             eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.0, 0.1),
+            // Gamma(n) overflows. The last two also have integral n + beta.
+            eval_jacobi(200.5, -3.0 + 1e-12, 0.0, 0.0),
+            eval_sh_jacobi(172.5, -4.0 + 1e-14, 5.0, 0.05),
+            eval_jacobi(200.5, -4.0 + 1e-12, 1.5, 0.75),
+            eval_sh_jacobi(200.5, -3.0 + 1e-14, 0.5, 0.5),
             // Both alpha and n + alpha lose a pole offset. Keep the endpoint retry.
             eval_jacobi(1.0_f64.next_up(), (-4.0_f64).next_up(), 0.25, 1.0),
             // The normalization also loses a pole offset in 2n + p - 1.
@@ -630,6 +635,10 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
             -0.003_570_617_956_237_847,
             -0.092_854_057_634_008_46,
             2.796_816_888_484_225_7e-25,
+            -0.019_971_357_709_546_216,
+            94.941_616_067_155_56,
+            0.000_774_360_995_795_413_7,
+            -0.021_911_214_504_602_576,
             -2.0,
             -4.651_374_844_385_547e-29,
         ],
