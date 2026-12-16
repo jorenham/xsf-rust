@@ -706,12 +706,13 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let rec_norm = rec.norm();
     let stable = growth * SQRT_EPSILON <= rec_norm;
     let trusted = stable && seed_error <= 2.0 * SQRT_EPSILON;
-    // Unlike in xsf, replay when the singular solution at -1 amplifies seed errors too much. For
-    // positive c, keep the 1 - w continuation until its series loses a full word.
+    // Unlike in xsf, replay for complex arguments, including the real axis, when the singular
+    // solution at -1 amplifies seed errors too much. For positive c, keep the 1 - w continuation
+    // until its series loses a full word.
     let z = C64::from(x.into());
     let euler = c != 0.0 && beta > 0.0 && v + beta < MAX_RECURRENCE_DEGREE;
     if !shared_only
-        && z.im != 0.0
+        && x.as_f64().is_none()
         && euler
         && growth * seed_error.max(HIDDEN_START_ERROR) > HYP2F1_ETHRESH * rec_norm
         && (shifted || series_loss(-x, n) > -f64::EPSILON.ln())
@@ -3384,13 +3385,29 @@ fn jacobi_replay(n: f64, a: f64, c: f64, z: C64, steps: u32, d: Dd) -> Option<C6
     let b = &v + &a;
     let mut previous = None;
     // Double from two words to the width of the binary64 exponent range.
-    'precision: for bits in [128, 256, 512, 1024, 2048] {
+    let mut widths = [128_i32, 256, 512, 1024, 2048].into_iter();
+    let mut retry = None;
+    'precision: while let Some(bits) = retry.as_mut().map_or_else(|| widths.next(), Iterator::next)
+    {
         // G_v and w dG_v/dw as in jacobi_complex_seeds, w = (1 - z)/2.
         let mut term = Complex::from(BigInt::ONE << bits);
         let (mut p, mut moment) = (term.clone(), Complex::zero());
         for j in 1_u32.. {
             if j > MAX_RECURRENCE_DEGREE as u32 {
-                return None;
+                if retry.is_some() || previous.is_none() {
+                    return None;
+                }
+                // Unlike in xsf, if doubling exhausts the seed series budget, drop bits until both
+                // components of the last term vanish, then check 53 bits lower.
+                let used = i32::try_from(term.re.bits().max(term.im.bits())).ok()?;
+                let high = bits - used - 1;
+                let low = high - f64::MANTISSA_DIGITS.cast_signed();
+                if low <= bits / 2 {
+                    return None;
+                }
+                retry = Some([low, high].into_iter());
+                previous = None;
+                continue 'precision;
             }
             let k = &one * (j - 1);
             let num = (&k - &v) * (&k + &b);
@@ -3418,7 +3435,8 @@ fn jacobi_replay(n: f64, a: f64, c: f64, z: C64, steps: u32, d: Dd) -> Option<C6
         let value = |x: BigInt| fixed::to_f64(&(x * &d), bits + scale);
         let y = c64(value(q.re)?, value(q.im)?);
         if previous == Some(y) && y.norm().is_normal() {
-            return Some(y);
+            // Both shorter sums can round away a tiny imaginary part before the Euler factor.
+            return (retry.is_none() || z.im.is_zero() || y.im != 0.0).then_some(y);
         }
         previous = Some(y);
     }
