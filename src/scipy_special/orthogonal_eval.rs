@@ -3206,17 +3206,68 @@ fn near_binom_zeros(n: f64, s: f64) -> bool {
     (-n..1.0).contains(&s) && s.fract() != 0.0
 }
 
+/// Expand G as (4w)^(-n) sum c_k w^k, where w + 1/w = 2t, t = 2x - 1 and |w| <= 1/2. Substitution
+/// into the Jacobi equation (DLMF Table 18.8.1) gives the recurrence below with d = α - β, c_0 = 1
+/// by monicity and c_(2n-k) = c_k by symmetry under w -> 1/w.
+fn gengegenbauer_exterior(n: f64, p: f64, d: Dd, t: Dd) -> f64 {
+    // For these shapes the multipliers of c_(k-1) and c_(k-2) are at most 9/k and 1 + 8/k, so
+    // induction gives |c_k| <= binom(k + 9, 9). With K the sum of the bit counts, the absolute tail
+    // after m <= K is at most 2 binom(K + 10, 9) r^-m < 2^48 r^-m for r >= 2.
+    const COEFFICIENT_BITS: f64 = 48.0;
+    const TAIL_BITS: f64 = 96.0;
+
+    let r = t.abs() + (t * t - 1.0).sqrt();
+    let w = t.hi.signum() / r;
+    let log_r = ln_dd(r);
+    let terms = ((TAIL_BITS + COEFFICIENT_BITS) * LN_2 / log_r.hi).ceil() as i32;
+    let p = Dd::new(p);
+    let s = p + 2.0 * n;
+    let (mut prev, mut term, mut sum) = (Dd::ZERO, Dd::ONE, Dd::ONE);
+    for k in 1..=terms {
+        let k = f64::from(k);
+        let a = d * (2.0 * (n + 1.0 - k));
+        let b = (p + (k - 2.0)) * (2.0 * n + 2.0 - k);
+        (prev, term) = (term, ((a * term + b * w * prev) * w).div_corrected((s - k) * k));
+        sum = sum + term;
+    }
+    let y = exp_rounded_times((log_r - LOG2 * 2.0) * n, sum);
+    if t.hi < 0.0 {
+        neg_if_odd(n as i32, y)
+    } else {
+        y
+    }
+}
+
 /// G_n^{(p,q)}(z) at a single point, given the normalization `norm`
-fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, n: N, p: f64, q: f64, norm: f64) -> Z
+fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, degree: N, p: f64, q: f64, norm: f64) -> Z
 where
     Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
 {
+    const MAX_SHAPE: f64 = 8.0;
+    const MIN_R: f64 = 2.0;
+
+    let n = degree.into();
+    // Keep t^2 finite. At the clamp G already overflows with the sign of x^n.
+    let max_x = f64::MAX.sqrt() / 2.0;
+    // Unlike in xsf, expand the monic polynomial directly when the binomial overflows. The bound
+    // 2^(2n + MAX_SHAPE - 1) implies n exceeds the term count on overflow.
+    if norm.is_infinite()
+        && let Some(x) = z.as_f64()
+        && n <= MAX_RECURRENCE_DEGREE
+        && n.fract() == 0.0
+        && p.abs() <= MAX_SHAPE
+        && let t = Dd::new(2.0 * x.clamp(-max_x, max_x)) - 1.0
+        && t.abs() >= (MIN_R + 1.0 / MIN_R) / 2.0
+        && let d = Dd::new(p) + 1.0 - 2.0 * q
+        && d.abs() <= MAX_SHAPE
+    {
+        return Z::from(gengegenbauer_exterior(n, p, d, t));
+    }
     // Unlike in xsf, keep both shape residuals for the double-double coefficient retry.
     let shapes = [two_sum(p, -q), two_sum(q, -1.0)];
     // The Jacobi error comparison precedes the rounding of this independent normalization.
-    let jacobi = z.shifted_jacobi::<false>(n, shapes);
+    let jacobi = z.shifted_jacobi::<false>(degree, shapes);
     let g = jacobi / norm;
-    let n = n.into();
     // The retry below accepts a replacement of a nonfinite `g` only within this factor of its f64
     // run. Where the normalization overflows, G rounds to 0 if it stays below half the smallest
     // subnormal even with a classical nonzero `jacobi` off by that factor (with a margin of 2 for
