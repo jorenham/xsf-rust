@@ -914,13 +914,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     }
                     chw = chg;
                 }
-                // Unlike in xsf, retry an unfinished sum in fixed point unless the tail is
-                // negligible even past -b or the real fallback below applies.
+                // Unlike in xsf, retry an unfinished sum at b < 0 in fixed point unless its tail is
+                // negligible even past -b, the real cancellation fallback below applies, or the
+                // retry underflows (it may seed the recurrence in a).
                 if !ended
                     && b < 0.0
                     && (a >= 0.0 || y != 0.0)
                     && !early.is_some_and(|(_, j)| rest_is_negligible(a, 0.0, b, r, f64::from(j)))
-                    && let Some(s) = fixed(chg)
+                    && let Some(s) = fixed(chg).filter(|s| s.linf_norm().is_normal())
                 {
                     return s;
                 }
