@@ -373,6 +373,8 @@ fn test_eval_jacobi_left_connection() {
         (6.074, 6.118, 3.004, -0.9265),
         // The geometric tail starts within the series budget even though n + a + b + 1 > 53.
         (78.5, 0.5, 6.25, -0.975),
+        // Here (n + a + b + 1) / 2 just exceeds the series budget.
+        (71.7, 25.0, 8.4, -0.929),
         // The unscaled singular power overflows.
         (15.9, -0.75, 26.45, -1.0 + 1.5e-12),
     ];
@@ -380,6 +382,7 @@ fn test_eval_jacobi_left_connection() {
         -92.899_803_982_354_04,
         26.904_111_485_619_9,
         82_318.895_183_981_19,
+        -67_897.893_692_735_28,
         2.093_353_501_844_203_2e307,
     ];
     assert_close(inputs.map(|(n, a, b, x)| eval_jacobi(n, a, b, x)), expected, 5e-15, inputs);
@@ -494,6 +497,34 @@ fn test_eval_jacobi_large_fractional_degree() {
         f64::EPSILON,
         inputs,
     );
+}
+
+#[test]
+fn test_large_fractional_degree_near_minus_one() {
+    // Arb at the exact binary64 inputs, including the logarithmic limits at integer beta.
+    let actual = [
+        eval_jacobi(290.5, 10.0, 10.0, -0.999),
+        eval_jacobi(950.5, 1.0, 5.0, -0.999_999_999),
+        // Both near-root cases pass on master. Without the spread and cancellation checks, the left
+        // connection regresses to relative errors of 1.04e-10 and 2.39e-15.
+        eval_jacobi(90.000_000_000_000_01, 1.0, 5.0, -0.979_461_676_613_506),
+        eval_jacobi(120.25, 1.0, 3.000_000_000_058_207_7, -0.981_922_535_643_885_5),
+        eval_gegenbauer(289.7, 0.5, -0.9964),
+        eval_gegenbauer(199.8, -0.0715, -0.9872),
+        eval_sh_jacobi(121.6, 8.56, 9.03, 0.0098),
+        eval_gengegenbauer(329.4, 17.24, 11.0, 0.000_288_75),
+    ];
+    let expected = [
+        5_390_308_657_445_935.0,
+        -3.085_911_995_615_839e32,
+        1.533_185_266_930_527_4e-6,
+        0.024_692_348_466_460_845,
+        0.151_146_820_650_557_12,
+        -0.000_108_529_180_807_575_96,
+        47_767_502.441_720_44,
+        1.793_884_329_717_341_6e-186,
+    ];
+    assert_close(actual, expected, f64::EPSILON, "large fractional degree near -1");
 }
 
 #[test]

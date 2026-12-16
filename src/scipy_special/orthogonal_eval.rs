@@ -35,7 +35,7 @@ use crate::xsf::cephes::hyp2f1::{
 use crate::xsf::cephes::poch;
 use crate::xsf::{
     Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    nonnegative_degree, sinpi, sinpi_sub, xsf_binom,
+    nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -1547,6 +1547,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             && is_classical(a, b)
             && n.fract() != 0.0
         {
+            if let Some(y) = jacobi_large_left(n, a.into(), b.into(), x.midpoint(1.0)) {
+                return Self::from(y.hi);
+            }
             let w = (Dd::ONE - x).mul_pwr2(0.5);
             let decay = -EPSILON_SQ.ln();
             let c = Dd::ONE + a;
@@ -1615,6 +1618,12 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        // Unlike in xsf, use the unrounded shifted argument in the left connection.
+        if let Some(t) = self.as_f64()
+            && let Some(y) = jacobi_large_left(n, a.into(), b.into(), t)
+        {
+            return Self::from(y.hi);
+        }
         self.shifted_jacobi::<true>(n, [(a, 0.0), (b, 0.0)])
     }
 
@@ -1623,6 +1632,13 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // Unlike in xsf, return NaN on the cut even at (n + p)_n = 0 (DLMF 5.2.5).
         if self.on_cut(n, 0.0) {
             Self::from(f64::NAN)
+        } else if let Some(t) = self.as_f64()
+            && let Some(y) = jacobi_large_left(n, Dd::new(p) - q, Dd::new(q) - 1.0, t)
+            && let s = Dd::new(n) + p
+            && let Some(l) = ln_abs_gamma_ratio_dd([Dd::ONE + n, s], [s + n])
+        {
+            // Unlike in xsf, apply the monic normalization before rounding the left connection.
+            Self::from(exp_rounded_times(l, y))
         } else {
             gengegenbauer_point(self, n, p, q, norm)
         }
@@ -1879,6 +1895,88 @@ fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f6
     (n - l + 1..=n).map(move |k| (f64::from(k) + beta) / f64::from(k))
 }
 
+/// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left
+/// connection (DLMF 15.8.4).
+fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
+    // At integer b, balance O(step^2) interpolation against O(eps^2 / step) roundoff.
+    const STEP: f64 = pow2(-34);
+    // Start at the seed decay length: at t <= 2^-6 the seeds decay like t^k over about 106/6 terms.
+    let degrees = f64::from(f64::MANTISSA_DIGITS) / 3.0..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
+    // Keep both shapes below the degree and avoid the pole of Gamma(b) near -1.
+    let shapes = a > -1.0 && b > -1.0 + SQRT_EPSILON && a < n && b < n;
+    // The smallest positive midpoint of 1 and a binary64 x > -1 is 2^-54.
+    let near = (0.5 * MACHEP..=pow2(-6)).contains(&t);
+    if !(near && shapes && degrees.contains(&n) && n.fract() != 0.0) {
+        return None;
+    }
+    // Allow 32 eps^2 per lowering step in each term (jacobi_pfaff_dd), relative to an eps target.
+    let round = 2.0 * 32.0 * f64::EPSILON * n;
+    let n = Dd::new(n);
+    let v = n + a + 1.0;
+    let log_t = ln_dd(t);
+    let (_, sin_n) = reflection_cos_sin(n * 2.0);
+    // Unlike in xsf, sum both series in t, lowering c by the Pfaff recurrence where they cancel.
+    let hypergeom = |n: Dd, p: Dd, c: Dd| {
+        // Skip lowering for short series. With max(n,p) sqrt(t) <= 1 and j >= max(4, -2c), the term
+        // ratios are at most 2 * (1/4) * (1/4 + sqrt(t)) <= 3/16.
+        let k0 = (-2.0 * c.hi).max(4.0);
+        if n.hi.max(p.hi).powi(2) * t <= 1.0
+            && k0 < n.hi
+            && let Some(y) = jacobi_left_series::<true>(-n, p, c, t, k0)
+        {
+            return Some(y);
+        }
+        let (y, err) = jacobi_pfaff_dd(n, p, c, a, t.into())?;
+        (err <= f64::EPSILON).then_some(y)
+    };
+    let connection = |b: Dd| {
+        let s = n + b;
+        let h = v + b;
+        let f = hypergeom(n, h, Dd::ONE + b)?;
+        let g = hypergeom(s, v, Dd::ONE - b)?;
+        let u = ln_abs_gamma_ratio_dd([s + 1.0], [Dd::ONE + n, Dd::ONE + b])?.exp() * f;
+        let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - log_t * b).exp() * g;
+        let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
+        let y = u - w * sin_n * b.hi.signum() / (FRAC_PI_2_DD * 2.0);
+        let resolved = round * u.hi.abs() < y.hi.abs();
+        (resolved && w.hi.is_normal() && y.hi.is_normal()).then_some(y)
+    };
+    if integer_distance(b.hi) < 0.5 * STEP {
+        // Near a zero the interpolation error can dominate even if both terms are resolved. Require
+        // the relative half-spread to be small enough that its square is below eps.
+        let left = connection(b - STEP)?.mul_pwr2(0.5);
+        let right = connection(b + STEP)?.mul_pwr2(0.5);
+        let y = left + right;
+        ((right.hi - left.hi).abs() <= SQRT_EPSILON * y.hi.abs()).then_some(y)
+    } else {
+        connection(b)
+    }
+}
+
+/// Sum F(p, q; c; t) where the term ratios after k0 are bounded by 3/8. `FULL` stops at an eps^2
+/// tolerance and bounds the roundoff by the lowering budget, instead of eps and sqrt(eps).
+fn jacobi_left_series<const FULL: bool>(p: Dd, q: Dd, c: Dd, t: f64, k0: f64) -> Option<Dd> {
+    // Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
+    if !(k0 <= f64::from(f64::MANTISSA_DIGITS)) {
+        return None;
+    }
+    let tol = if FULL { EPSILON_SQ } else { MACHEP };
+    let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
+    let k = (0..2 * f64::MANTISSA_DIGITS).map(f64::from).find(|&k| {
+        term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
+        sum = sum + term;
+        mass += term.hi.abs();
+        k >= k0 && term.hi.abs() <= tol * sum.hi.abs()
+    })?;
+    // In the full-precision connection, keep roundoff within the lowering budget.
+    let resolved = if FULL {
+        (k + 1.0) * mass <= -p.hi * sum.hi.abs()
+    } else {
+        SQRT_EPSILON * mass <= sum.hi.abs()
+    };
+    resolved.then_some(sum)
+}
+
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
 fn jacobi_left_connection<const EXTEND: bool>(
     n: f64,
@@ -1892,8 +1990,6 @@ fn jacobi_left_connection<const EXTEND: bool>(
     const MIN_DEGREE: f64 = 2.0;
     /// Keep away from the coalescing solutions (and logarithmic limit) at integer beta.
     const MIN_BETA_INTEGER_DISTANCE: f64 = 1e-3;
-    /// Allow one term per mantissa bit to reach the geometric tail, then as many to sum it.
-    const GEOMETRIC_TAIL_INDEX_LIMIT: u32 = f64::MANTISSA_DIGITS;
 
     if !(t <= MAX_COMPLEMENT
         && n > MIN_DEGREE
@@ -1905,26 +2001,10 @@ fn jacobi_left_connection<const EXTEND: bool>(
     let v = Dd::new(n) + a + 1.0;
     let h = v + b;
     let k0 = (0.5 * h.hi).max(2.0 * b);
-    if !(k0 <= f64::from(GEOMETRIC_TAIL_INDEX_LIMIT)) {
-        return None;
-    }
     let s = Dd::new(n) + b;
-    let series = |p: Dd, q: Dd, c: Dd| {
-        let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
-        for k in (0..2 * GEOMETRIC_TAIL_INDEX_LIMIT).map(f64::from) {
-            term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
-            sum = sum + term;
-            mass += term.hi.abs();
-            // The omitted ratios, from j = k + 1 > k0, have |p+j| <= j, q+j <= 3j and
-            // c+j >= j/2, so they are at most 6t <= 3/8 and the tail is at most 3/5 of |term|.
-            if k >= k0 && term.hi.abs() <= MACHEP * sum.hi.abs() {
-                return (SQRT_EPSILON * mass <= sum.hi.abs()).then_some(sum.hi);
-            }
-        }
-        None
-    };
-    let f = series(Dd::new(-n), h, Dd::ONE + b)?;
-    let g = series(-s, v, Dd::ONE - b)?;
+    // At j > k0, |p+j| <= j, q+j <= 3j and c+j >= j/2, so the ratios are at most 6t <= 3/8.
+    let f = jacobi_left_series::<false>(Dd::new(-n), h, Dd::ONE + b, t, k0)?.hi;
+    let g = jacobi_left_series::<false>(-s, v, Dd::ONE - b, t, k0)?.hi;
     let u = abs_gamma_ratio_dd([s + 1.0], [Dd::new(n) + 1.0, Dd::ONE + b])? * sinpi_sub(n, -b)
         / sinpi(b)
         * f;
@@ -3258,6 +3338,16 @@ const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
 /// Corresponds to `xsf::detail::eval_gegenbauer`
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+    // Unlike in xsf, scale the Jacobi connection by (2α)_n / (α + 1/2)_n (DLMF 18.7.1).
+    if let Some(x) = z.as_f64()
+        && let a = Dd::new(alpha)
+        && let shape = a - 0.5
+        && let Some(y) = jacobi_large_left(n, shape, shape, x.midpoint(1.0))
+        && let (two_a, c) = (a * 2.0, a + 0.5)
+        && let Some(l) = ln_abs_gamma_ratio_dd([two_a + n, c], [two_a, c + n])
+    {
+        return Z::from(exp_rounded_times(l, y * alpha.signum()));
+    }
     // If n is an integer, use more stable `eval_gegenbauer_l`
     if let Some(x) = z.as_f64()
         && (0.0..1e10).contains(&n)
