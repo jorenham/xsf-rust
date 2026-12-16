@@ -6,7 +6,7 @@ use num_complex::Complex64;
 use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
-use super::{C64, Estimate, HYP2F1_MAXITER, c64, min_component_abs};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::ext::{hyp2f1_recur, ln_dd, mul_gamma_ratio};
 use crate::utils::SQRT_EPSILON;
 use crate::xsf::c64::DIV_SCALE_BELOW;
@@ -296,7 +296,7 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     };
     let terms = INVERSE_TAYLOR_MAX_TERMS;
     let (f, _) = taylor_path(params, z, None, start, f64::NEG_INFINITY, path, Some(old), terms)?;
-    let accurate = f.value.is_finite() && f.error < SQRT_EPSILON * min_component_abs(f.value);
+    let accurate = f.value.is_finite() && f.error < SQRT_EPSILON * f.value.min_component_abs();
     (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
@@ -498,7 +498,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
         + scale.abs() * (f.error + f64::MIN_POSITIVE)
         + (gamma_error + rounding) * value.norm();
 
-    (value.norm().is_normal() && error < SQRT_EPSILON * min_component_abs(value))
+    (value.norm().is_normal() && error < SQRT_EPSILON * value.min_component_abs())
         .then_some(Estimate { value, error })
 }
 
@@ -522,7 +522,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
         return continue_large_uppers(params, z, result);
     }
     if c < 0.0 && m < c && a.max(b) > 0.0 && !z.is_real() {
-        let tolerance = SQRT_EPSILON * min_component_abs(result);
+        let tolerance = SQRT_EPSILON * result.min_component_abs();
         if result.is_finite() && 0.0 < old.error && old.error <= tolerance {
             return None;
         }
@@ -545,7 +545,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
     }
     // (keep a close `result` if the estimate does not resolve a component)
     let close = distance < tolerance && old.error < tolerance;
-    let unresolved = z.re > 1.0 && error >= min_component_abs(f) && close;
+    let unresolved = z.re > 1.0 && error >= f.min_component_abs() && close;
     if !unresolved {
         return Some(Estimate { value: f, error });
     }
@@ -564,7 +564,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
 pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
     let (Estimate { value, error }, _) =
         hyp2f1_continued(params, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
-    let component = min_component_abs(value);
+    let component = value.min_component_abs();
     let error = error + 2.0 * f64::EPSILON * value.norm();
     (component.is_normal() && error <= SQRT_EPSILON * component)
         .then(|| Estimate { value, error }.with_close_components(old))

@@ -2,9 +2,7 @@
 
 use super::power::pfaff_power;
 use super::series::geometric_tail;
-use super::{
-    C64, CERT_FLOOR, Estimate, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, min_component_abs, mod_upper,
-};
+use super::{C64, CERT_FLOOR, Estimate, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, mod_upper};
 use crate::utils::SQRT_EPSILON;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lgam;
@@ -211,7 +209,7 @@ fn retry_centered_pole(a: f64, b: f64, c: f64, z: C64, mut value: C64, component
         && pfaff.resolved()
     {
         // Unlike in xsf, check components separately when the smaller one is unresolved.
-        let unresolved = min_component_abs(pfaff.value) <= pfaff.error;
+        let unresolved = pfaff.value.min_component_abs() <= pfaff.error;
         value = if componentwise && unresolved {
             pfaff.keep_close_components(value)
         } else {

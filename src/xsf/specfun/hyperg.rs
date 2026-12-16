@@ -981,7 +981,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                     let scale = if y == 0.0 {
                         chg.re.abs()
                     } else {
-                        chg.re.abs().min(chg.im.abs())
+                        chg.min_component_abs()
                     };
                     retry_series |= exceeds(f64::EPSILON * scale);
                 } else if dd_series && reflected && nl == 0 && !(band && laguerre) {

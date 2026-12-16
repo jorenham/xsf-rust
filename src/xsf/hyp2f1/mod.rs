@@ -80,10 +80,6 @@ const SERIES_RETRY_MAXITER: u64 = 500;
 /// roundoff of two sums by factors that differ by about 30
 const LOSS_MARGIN: f64 = 100.0;
 
-fn min_component_abs(z: C64) -> f64 {
-    z.re.abs().min(z.im.abs())
-}
-
 fn integer_distance(x: f64) -> f64 {
     (x - x.round()).abs()
 }

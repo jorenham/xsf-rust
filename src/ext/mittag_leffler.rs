@@ -88,7 +88,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             // z^n, n = |1 - b|, errs by n eps in modulus (eps on the axes) and n eps tan θ in
             // angle, for the angle θ to the nearest axis.
             let n = (1.0 - b).abs();
-            let (small, large) = (z.re.abs().min(z.im.abs()), z.re.abs().max(z.im.abs()));
+            let (small, large) = (z.min_component_abs(), z.linf_norm());
             let modulus = if small == 0.0 { 1.0 } else { n };
             let turned = p.norm() * n * (small / large) * f64::EPSILON;
             let p_error = abs(p) * (modulus * f64::EPSILON) + c64(turned, turned);
@@ -520,7 +520,7 @@ fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
 
 /// (ln |v|, arg v) in double-double for finite nonzero v.
 fn ln_dd_c64(v: C64) -> (Dd, Dd) {
-    let e = frexp_f64(v.re.abs().max(v.im.abs())).1;
+    let e = frexp_f64(v.linf_norm()).1;
     let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
     (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
 }

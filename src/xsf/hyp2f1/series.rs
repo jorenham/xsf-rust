@@ -2,7 +2,6 @@
 
 use core::ops::{Add, Div, Mul, Range};
 
-use super::min_component_abs;
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::utils::{DENORM_MIN, pow2};
@@ -69,7 +68,7 @@ pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Optio
         let scale = if real {
             sum.re.abs()
         } else {
-            min_component_abs(sum)
+            sum.min_component_abs()
         };
         // Account for underflow in the division before multiplication by z.
         if norm.max(f64::MIN_POSITIVE * z_abs) < tol * scale {

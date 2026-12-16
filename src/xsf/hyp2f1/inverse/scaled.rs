@@ -7,9 +7,7 @@ use super::super::near_one::{
 };
 use super::super::power::{self, ScaledC64, ldexp_sat};
 use super::super::series::{cancellation_norm, series_term_small, term_tail_bound};
-use super::super::{
-    C64, Estimate, HYP2F1_MAXITER, OUTWARD, SERIES_ROUNDOFF, c64, min_component_abs,
-};
+use super::super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD, SERIES_ROUNDOFF, c64};
 use crate::ext::{fold_exp, scaled_gamma_ratio_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -71,15 +69,16 @@ pub(super) fn scaled_inverse(
     // Rounding the subnormal power perturbs this solution by at most loss times its norm.
     // The other series can take MAXITER updates at SERIES_ROUNDOFF eps each.
     // The budget is a near-agreement heuristic that omits cancellation in that series.
-    let budget = (HYP2F1_MAXITER as f64 * SERIES_ROUNDOFF * f64::EPSILON) * min_component_abs(old);
+    let budget = (HYP2F1_MAXITER as f64 * SERIES_ROUNDOFF * f64::EPSILON) * old.min_component_abs();
     if loss.is_some_and(|loss| loss * large.value.norm() <= large.error + budget) {
         return None;
     }
     let sum = large + part(a, b, loss.is_none())?;
     // Keep half the significand in the norm after cancellation. For a lost power, cap each
     // component's estimated error at its magnitude times SQRT_EPSILON.
-    (sum.accurate() && (loss.is_none() || sum.error <= SQRT_EPSILON * min_component_abs(sum.value)))
-        .then_some(sum)
+    (sum.accurate()
+        && (loss.is_none() || sum.error <= SQRT_EPSILON * sum.value.min_component_abs()))
+    .then_some(sum)
 }
 
 // Unlike in xsf, keep the low part of 1/z: (re + i im)^-1 at the binary exponent it returns.

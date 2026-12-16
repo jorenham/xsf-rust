@@ -7,9 +7,7 @@ use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{
-    C64, Estimate, HYP2F1_MAXITER, c64, integer_distance, min_component_abs, near_one, negative_c,
-};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64, integer_distance, near_one, negative_c};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -120,7 +118,7 @@ fn sorted_upper_recurrence(
     let near_circle = (0.9..1.0).contains(&z_abs) && !z.is_real();
     if past_pole && near_circle && cancels(z_abs) && -a < HYP2F1_MAXITER as f64 && !linear() {
         let seed = |t| near_one::gauss_dd(b, t, c, z);
-        let usable = |f: &Estimate| f.accurate() && f.error < min_component_abs(f.value);
+        let usable = |f: &Estimate| f.accurate() && f.error < f.value.min_component_abs();
         let recur = || {
             // Halve the gap to c to reduce cancellation in the seeds (DLMF 15.5.11).
             let n = ((a - c) * 0.5).ceil();
@@ -156,7 +154,7 @@ fn sorted_upper_recurrence(
         let seeds = [seed(t)?, seed(t - 1.0)?];
         // A tiny b can lose the entire imaginary part to cancellation.
         degree_recurrence(b, c, z, t, n, seeds)
-            .filter(|f| f.accurate() && (z.is_real() || f.error < min_component_abs(f.value)))
+            .filter(|f| f.accurate() && (z.is_real() || f.error < f.value.min_component_abs()))
     } else {
         let large = a.abs() > c.abs() + 1.0 && a.abs() < HYP2F1_MAX_FIXED_TERMS as f64;
         if !(large && cancels(0.9) && (c < 0.0 || a * b > 0.0)) {
@@ -565,7 +563,7 @@ fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
     })?;
     let w = 1.0 - z;
-    let small = min_component_abs(w);
+    let small = w.min_component_abs();
     if power::error(z, b) > HYP2F1_RECUR_TOL || small != 0.0 && below_tilt(b, small, w.linf_norm())
     {
         return None;
@@ -896,7 +894,7 @@ fn euler_cut_lip(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         // The normalized power contributes |d P|/(x-1).
         let (p, _) = polynomial.to_f64();
         let shift = z.im.abs() * (n * z.re.powf(n - 1.0) + d.hi.abs() * p.abs() / r.hi);
-        let limit = f64::EPSILON / 4.0 * p.abs() * min_component_abs(phase);
+        let limit = f64::EPSILON / 4.0 * p.abs() * phase.min_component_abs();
         p.is_normal() && limit.is_normal() && shift <= limit
     };
     let polynomial = certified_lip.then_some(polynomial)?;
