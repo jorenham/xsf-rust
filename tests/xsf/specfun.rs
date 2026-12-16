@@ -162,6 +162,22 @@ fn test_hypu_tiny_a_x_near_b() {
 }
 
 #[test]
+fn test_hypu_moderate_x() {
+    // Arb values for jorenham/xsf-rust#4260.
+    xsref::assert_cases(
+        hypu,
+        4e-16,
+        &[
+            ((0.1, 0.5, 9.0), 0.797_831_004_821_012_3),
+            ((0.25, 1.5, 9.0), 0.581_175_588_665_585_9),
+            ((1.0, 0.5, 4.0), 0.189_291_800_075_301_7),
+            ((1.0, 1.0, 3.0), 0.262_083_740_255_318_5),
+            ((0.3, -171.5, 30.0), 0.203_345_904_740_927_92),
+        ],
+    );
+}
+
+#[test]
 fn test_hypu_x0_b_above_one() {
     let inf = f64::INFINITY;
     for (a, b, expected) in [

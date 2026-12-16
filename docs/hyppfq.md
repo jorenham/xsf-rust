@@ -66,7 +66,7 @@ The same for $`p \ge 2`$, but with $`a_2 = a_1 + k`$ for a random integer $`k`$ 
 
 | pFq |      N | None |                 peak |                gmean |
 | --- | -----: | ---: | -------------------: | -------------------: |
-| 2F0 |  5,184 |   20 | <samp>1.1e-14</samp> | <samp>2.6e-16</samp> |
+| 2F0 |  5,184 |   20 | <samp>1.1e-14</samp> | <samp>2.5e-16</samp> |
 | 2F1 |  7,296 |    0 | <samp>2.0e-12</samp> | <samp>2.8e-16</samp> |
 | 2F2 | 10,368 |   24 | <samp>4.2e-14</samp> | <samp>1.4e-16</samp> |
 | 2F3 | 10,368 |    5 | <samp>1.6e-14</samp> | <samp>1.7e-16</samp> |

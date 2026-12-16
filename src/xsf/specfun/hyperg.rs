@@ -3979,7 +3979,7 @@ const ID_ACCEPT: i32 = 6;
 /// 1. `chgus` (non-integer `b`, or 1), then `chgul` (any of `il1` to `il4`, where `il3` and `il4`
 ///    exclude `b > 1` with `x <= |b - 2a|`). The first with `ID_MIN` digits is returned (`chgus` not
 ///    if `chgus_deferred`); otherwise the better of the two is kept as `(hu0, id0)`.
-/// 2. One method by region:
+/// 2. Try `hypu_miller` for `d == 0`. Below `ID_MIN` digits or on failure, choose by region:
 ///    - `a >= 1`: `chgubi` (nonzero integer `b < 1001`, any of `bl1` to `bl3`); `chguit`
 ///      otherwise, or if `chgubi` has fewer than `ID_MIN` digits and both are finite
 ///      - an overflowing `chguit` is redone without `x^(1-b)` in the integral, unless step 1 has 9
@@ -4112,7 +4112,14 @@ pub(crate) fn chgu(
     }
     // step 1's best
     let (hu0, id0) = (hu, id.max(id1));
-    if a >= 1.0 {
+    // Unlike in xsf, try Miller's algorithm before the slower regional methods.
+    if d == 0.0
+        && let Some((miller, digits)) = super::hypu_miller(a, b, x)
+        && digits >= f64::from(ID_MIN)
+    {
+        hu = miller;
+        id = digits as i32;
+    } else if a >= 1.0 {
         // `chguit` at `(a, b)` and its digits
         let chguit_id = |a: f64, b: f64, kummer: bool| {
             let mut id = 0;
