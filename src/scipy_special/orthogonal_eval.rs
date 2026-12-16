@@ -4164,14 +4164,16 @@ fn chebyshev_needs_trig(n: i32, x: f64) -> bool {
 /// Real Chebyshev T or U of integer degree.
 #[inline]
 fn chebyshev_l<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
-    let t = chebyshev_abscissa::<SHIFTED>(x);
+    let y = if SHIFTED { 2.0 * x - 1.0 } else { x };
+    // The exact shifted argument lies in [-1, 1] only for x in [0, 1], even where y rounds to ±1.
+    let inside = !SHIFTED || (0.0..=1.0).contains(&x);
     // Unlike in xsf, use the trigonometric forms on [-1, 1] at high degrees and near ±1.
-    if chebyshev_needs_trig(n, t.hi) {
-        chebyshev_integer::<SECOND>(f64::from(n), t)
+    if inside && chebyshev_needs_trig(n, y) {
+        chebyshev_integer::<SECOND>(f64::from(n), chebyshev_abscissa::<SHIFTED>(x))
     } else if SECOND {
-        chebyshev_u(n, t.hi)
+        chebyshev_u(n, y)
     } else {
-        chebyshev_t(n, t.hi)
+        chebyshev_t(n, y)
     }
 }
 
