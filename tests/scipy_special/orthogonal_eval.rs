@@ -373,6 +373,8 @@ fn test_eval_jacobi_left_connection() {
         (6.074, 6.118, 3.004, -0.9265),
         // The geometric tail starts within the series budget even though n + a + b + 1 > 53.
         (78.5, 0.5, 6.25, -0.975),
+        // Here (n + a + b + 1) / 2 just exceeds the series budget.
+        (71.7, 25.0, 8.4, -0.929),
         // The unscaled singular power overflows.
         (15.9, -0.75, 26.45, -1.0 + 1.5e-12),
     ];
@@ -380,6 +382,7 @@ fn test_eval_jacobi_left_connection() {
         -92.899_803_982_354_04,
         26.904_111_485_619_9,
         82_318.895_183_981_19,
+        -67_897.893_692_735_28,
         2.093_353_501_844_203_2e307,
     ];
     assert_close(inputs.map(|(n, a, b, x)| eval_jacobi(n, a, b, x)), expected, 5e-15, inputs);

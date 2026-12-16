@@ -1961,21 +1961,19 @@ fn jacobi_left_series<const FULL: bool>(p: Dd, q: Dd, c: Dd, t: f64, k0: f64) ->
     }
     let tol = if FULL { EPSILON_SQ } else { MACHEP };
     let (mut term, mut sum, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
-    for k in (0..2 * f64::MANTISSA_DIGITS).map(f64::from) {
+    let k = (0..2 * f64::MANTISSA_DIGITS).map(f64::from).find(|&k| {
         term = term * (p + k) * (q + k) * t / ((c + k) * (k + 1.0));
         sum = sum + term;
         mass += term.hi.abs();
-        if k >= k0 && term.hi.abs() <= tol * sum.hi.abs() {
-            // In the full-precision connection, keep roundoff within the lowering budget.
-            let resolved = if FULL {
-                (k + 1.0) * mass <= -p.hi * sum.hi.abs()
-            } else {
-                SQRT_EPSILON * mass <= sum.hi.abs()
-            };
-            return resolved.then_some(sum);
-        }
-    }
-    None
+        k >= k0 && term.hi.abs() <= tol * sum.hi.abs()
+    })?;
+    // In the full-precision connection, keep roundoff within the lowering budget.
+    let resolved = if FULL {
+        (k + 1.0) * mass <= -p.hi * sum.hi.abs()
+    } else {
+        SQRT_EPSILON * mass <= sum.hi.abs()
+    };
+    resolved.then_some(sum)
 }
 
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
