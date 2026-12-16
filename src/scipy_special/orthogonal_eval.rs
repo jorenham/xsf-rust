@@ -21,7 +21,7 @@ use crate::ext::{
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
-    is_nonpos_int, neg_one_pow, pow2,
+    is_nonpos_int, neg_if_odd, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
@@ -3903,8 +3903,13 @@ fn chebyshev<const SECOND: bool, const SHIFTED: bool, Z: sealed::OrthoPolyArg>(n
     {
         return value;
     }
+    // Unlike in xsf, U_{-1} = 0 also left of the interval, where (n + 1) 2F1 is 0 · inf.
+    if SECOND && n == -1.0 && z.as_f64().is_some_and(|x| !x.is_nan()) {
+        return Z::ZERO;
+    }
     // Unlike in xsf, also use the trigonometric forms for integer degrees on the real [-1, 1].
     if let Some(t) = z.as_f64().map(chebyshev_abscissa::<SHIFTED>)
+        && t.is_finite()
         && t.abs() <= Dd::ONE
         && n.fract() == 0.0
         && n.abs() <= MAX_DEGREE
@@ -4002,18 +4007,39 @@ fn divide_by_sin(numerator: f64, sin_theta: Dd) -> f64 {
 
 /// Real Chebyshev T or U of integer degree on [-1, 1].
 fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
-    // U_{-1} = 0, and U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
-    if SECOND && (n == -1.0 || t.abs() == Dd::new(0.5) && (n + 1.0) % 3.0 == 0.0) {
+    // the degree of U_n is -n - 2 for n < -1
+    let degree = if SECOND && n < -1.0 {
+        -n - 2.0
+    } else {
+        n.abs()
+    };
+    if SECOND && t.abs() == Dd::new(0.5) && (n + 1.0) % 3.0 == 0.0 {
+        // U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
         0.0
+    } else if degree <= 1.0 {
+        // (1, t or 2t up to sign, exact for an exact t)
+        <f64 as PolyArg<i32>>::eval_chebyshev::<SECOND>(t.hi, n as i32)
     } else if t.abs() == Dd::ONE {
         t.hi.powi(n as i32) * if SECOND { n + 1.0 } else { 1.0 }
     } else {
-        // T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) for α = asin(t) = π/2 - θ,
-        // which keeps the small values near t = 0.
+        // Use the smaller of α = asin(|t|) and the angle θ' = acos(|t|) from the nearer endpoint:
+        // T_n = cos(nπ/2 - nα) and U_n sin(θ) = cos(nπ/2 - (n + 1)α) keep the small values near t =
+        // 0, and T_n(±cos θ') = (±1)^n cos(nθ'), U_n(±cos θ') sin(θ') = (±1)^n sin((n + 1)θ') the
+        // small phase near t = ±1.
         let sin_theta = ((1.0 - t) * (t + 1.0)).sqrt();
-        let (sin, cos) = (chebyshev_frequency::<SECOND>(n) * t.atan2(sin_theta)).sin_cos();
-        let sign = neg_one_pow((0.5 * n).floor() as i32);
-        let numerator = sign * if n % 2.0 == 0.0 { cos } else { sin };
+        let frequency = chebyshev_frequency::<SECOND>(n);
+        let numerator = if t.abs() <= sin_theta {
+            let (sin, cos) = (frequency * t.atan2(sin_theta)).sin_cos();
+            neg_one_pow((0.5 * n).floor() as i32) * if n % 2.0 == 0.0 { cos } else { sin }
+        } else {
+            let (sin, cos) = (frequency * sin_theta.atan2(t.abs())).sin_cos();
+            let value = if SECOND { sin } else { cos };
+            if t.hi < 0.0 {
+                neg_if_odd(n as i32, value)
+            } else {
+                value
+            }
+        };
         if SECOND {
             divide_by_sin(numerator, sin_theta)
         } else {
