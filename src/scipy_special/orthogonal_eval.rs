@@ -35,7 +35,7 @@ use crate::xsf::cephes::hyp2f1::{
 use crate::xsf::cephes::poch;
 use crate::xsf::{
     Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    nonnegative_degree, sinpi, sinpi_sub, xsf_binom,
+    nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -1547,6 +1547,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             && is_classical(a, b)
             && n.fract() != 0.0
         {
+            if let Some(y) = jacobi_large_left(n, a.into(), b.into(), x.midpoint(1.0)) {
+                return Self::from(y.hi);
+            }
             let w = (Dd::ONE - x).mul_pwr2(0.5);
             let decay = -EPSILON_SQ.ln();
             let c = Dd::ONE + a;
@@ -1615,6 +1618,10 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_sh_jacobi(self, n: f64, a: f64, b: f64) -> Self {
+        let left = |t| jacobi_large_left(n, a.into(), b.into(), t);
+        if let Some(y) = self.as_f64().and_then(left) {
+            return Self::from(y.hi);
+        }
         self.shifted_jacobi::<true>(n, [(a, 0.0), (b, 0.0)])
     }
 
@@ -1623,6 +1630,13 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         // Unlike in xsf, return NaN on the cut even at (n + p)_n = 0 (DLMF 5.2.5).
         if self.on_cut(n, 0.0) {
             Self::from(f64::NAN)
+        } else if let Some(t) = self.as_f64()
+            && let Some(y) = jacobi_large_left(n, Dd::new(p) - q, Dd::new(q) - 1.0, t)
+            && let s = Dd::new(n) + p
+            && let Some(l) = ln_abs_gamma_ratio_dd([Dd::ONE + n, s], [s + n])
+        {
+            // Unlike in xsf, apply the monic normalization before rounding the left connection.
+            Self::from(exp_rounded_times(l, y))
         } else {
             gengegenbauer_point(self, n, p, q, norm)
         }
@@ -1877,6 +1891,42 @@ fn jacobi_endpoint_ratio(n: i32, l: i32, beta: f64) -> f64 {
 /// The factors of [`jacobi_endpoint_ratio`].
 fn jacobi_endpoint_factors(n: i32, l: i32, beta: f64) -> impl Iterator<Item = f64> {
     (n - l + 1..=n).map(move |k| (f64::from(k) + beta) / f64::from(k))
+}
+
+/// Jacobi at x = 2t - 1 for fractional degrees above the seed decay length.
+// Unlike in xsf, lower c in both terms of the left connection (DLMF 15.8.4). The seeds decay like
+// t^k even when the direct t series cancel. At t <= 2^-6 this takes about 106/6 terms.
+fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
+    // At coalescing exponents balance O(step^2) interpolation against O(eps^2 / step) roundoff.
+    const STEP: f64 = pow2(-34); // 2^-floor(104/3)
+    let degrees = f64::from(f64::MANTISSA_DIGITS) / 3.0..HYP2F1_MAXITER as f64 - b.hi.max(0.0);
+    // Keep both shapes below the degree and avoid the pole of Gamma(b) near -1.
+    let shapes = a > -1.0 && b > -1.0 + SQRT_EPSILON && a < n && b < n;
+    let near = (0.5 * MACHEP..=pow2(-6)).contains(&t);
+    if !(near && shapes && degrees.contains(&n) && n.fract() != 0.0) {
+        return None;
+    }
+    let n = Dd::new(n);
+    let v = n + a + 1.0;
+    let (_, sin_n) = reflection_cos_sin(n * 2.0);
+    let connection = |b: Dd| {
+        let s = n + b;
+        let h = v + b;
+        let (f, e) = jacobi_pfaff_dd(n, h, Dd::ONE + b, a, t.into())?;
+        let (g, d) = jacobi_pfaff_dd(s, v, Dd::ONE - b, a, t.into())?;
+        let u = ln_abs_gamma_ratio_dd([s + 1.0], [Dd::ONE + n, Dd::ONE + b])?.exp() * f;
+        let w = (ln_abs_gamma_ratio_dd([b, v], [h])? - ln_dd(t) * b).exp() * g;
+        let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
+        let y = u - w * sin_n * b.hi.signum() / (FRAC_PI_2_DD * 2.0);
+        let resolved = f64::EPSILON * n.hi * u.hi.abs() < y.hi.abs();
+        (resolved && e <= f64::EPSILON && d <= f64::EPSILON && w.hi.is_normal() && y.hi.is_normal())
+            .then_some(y)
+    };
+    if integer_distance(b.hi) < 0.5 * STEP {
+        Some(connection(b - STEP)? * 0.5 + connection(b + STEP)? * 0.5)
+    } else {
+        connection(b)
+    }
 }
 
 /// DLMF 15.8.4 with Jacobi normalization in the two Gamma ratios, and its estimated absolute error.
@@ -3258,6 +3308,14 @@ const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
 /// Corresponds to `xsf::detail::eval_gegenbauer`
 #[inline]
 fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+    // Unlike in xsf, scale the Jacobi connection by (2α)_n / (α + 1/2)_n (DLMF 18.7.1).
+    if let Some(x) = z.as_f64()
+        && let a = Dd::new(alpha)
+        && let Some(y) = jacobi_large_left(n, a - 0.5, a - 0.5, x.midpoint(1.0))
+        && let Some(l) = ln_abs_gamma_ratio_dd([a * 2.0 + n, a + 0.5], [a * 2.0, a + 0.5 + n])
+    {
+        return Z::from(exp_rounded_times(l, y * alpha.signum()));
+    }
     // If n is an integer, use more stable `eval_gegenbauer_l`
     if let Some(x) = z.as_f64()
         && (0.0..1e10).contains(&n)
