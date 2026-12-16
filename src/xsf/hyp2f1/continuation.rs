@@ -243,13 +243,18 @@ fn hyp2f1_continued(
     taylor_path(params, z, power, start, end, arc, reference, terms)
 }
 
-/// Check a cancelled sum within one Taylor step of the real axis. Seed F and F' (DLMF 15.5.1) by
-/// the real backward recurrence in c, shifting in double-double to preserve pole distances.
+/// Retry a cancelled sum within one Taylor step of the real axis, keeping `old` if close. Seed F
+/// and F' (DLMF 15.5.1) by the real backward recurrence in c, shifting in double-double to preserve
+/// pole distances.
 #[cold]
 pub(super) fn from_real(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Option<C64> {
     let x = z.re;
     let p = c64(x, 0.0);
-    (x < 1.0 && z.im.abs() <= step_length(params, p, x.abs().min(1.0 - x))).then_some(())?;
+    // The Taylor step divides by p (1 - p) (DLMF 15.10.1).
+    let reachable = || {
+        (x * (1.0 - x)).is_finite() && z.im.abs() <= step_length(params, p, x.abs().min(1.0 - x))
+    };
+    (x < 1.0 && (z.is_real() || reachable())).then_some(())?;
     let (f, err) = hyp2f1_recur(a, b, c, x)?.to_f64();
     f.is_normal().then_some(())?;
     let error = err * f.abs();
