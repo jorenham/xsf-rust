@@ -12,14 +12,17 @@ function.
 
 ## Tools
 
-| `just` recipe | does                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------- |
-| `accuracy`    | regenerates [`accuracy.md`](accuracy.md)                                                             |
-| `bench`       | regenerates [`performance.md`](performance.md)                                                       |
-| `pfq-map`     | regenerates the maps of [`hyppfq.md`](hyppfq.md)                                                     |
-| `fuzz-diff`   | finds random inputs where the working tree (or `--head`) is less accurate than `--base` (Arb checks) |
-| `domain-diff` | counts per domain the better and worse inputs, and the time ratio, of the working tree vs `--base`   |
-| `stale-rows`  | lists the rows of [`accuracy.md`](accuracy.md) that the working tree (or `--head`) leaves stale      |
+| `just` recipe   | does                                                                                                 |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| `accuracy`      | regenerates [`accuracy.md`](accuracy.md), or prints the rows of `--only` or `--section` names        |
+| `bench`         | regenerates [`performance.md`](performance.md)                                                       |
+| `pfq-map`       | regenerates the maps of [`hyppfq.md`](hyppfq.md)                                                     |
+| `fuzz-diff`     | finds random inputs where the working tree (or `--head`) is less accurate than `--base` (Arb checks) |
+| `domain-diff`   | counts per domain the better and worse inputs, and the time ratio, of the working tree vs `--base`   |
+| `stale-rows`    | lists the rows of [`accuracy.md`](accuracy.md) that the working tree (or `--head`) leaves stale      |
+| `fails-on-base` | lists the tests that fail with `src/` of the base, as a regression test of a fix should              |
+| `libm-wobble`   | lists the tests that fail when libm rounds an ulp up or down, but pass on the base                   |
+| `diff-coverage` | lists the lines that the branch adds or changes in `src/` and no test runs                           |
 
 Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` and
 `just domain-diff [--base REV] [--head REV] [--only NAME ...] [--points N] [--phase PHASE]`; see
@@ -29,16 +32,17 @@ Usage: `just fuzz-diff [--base REV] [--head REV] [--only NAME ...] [--cases N]` 
 `--section`, and otherwise rewrites [`performance.md`](performance.md). Quote
 titles that contain spaces, as in `just bench --section "Airy functions"`.
 
-| `domain-diff` exit | meaning (checked in this order)                                                     |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| 1 `FAIL`           | a regression                                                                        |
-| 3 `SLOW`           | a time ratio above 1.25 (`-`: base too fast, a panic, too few runs, or an old base) |
-| 2 `INCONCLUSIVE`   | a comparison or reference is missing                                                |
+| `domain-diff` exit | meaning (checked in this order)                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 1 `FAIL`           | a regression                                                                                                   |
+| 3 `SLOW`           | a time ratio above 1.25 that a rerun confirms                                                                  |
+| 4 `UNCONFIRMED`    | a time ratio above 1.25 whose reruns give no ratio (`-`: base too fast, a panic, too few runs, or an old base) |
+| 2 `INCONCLUSIVE`   | a comparison or reference is missing                                                                           |
 
 `--phase accuracy` or `--phase timing` runs only that phase (without it, both run); the timing runs
 the calls but discards their values, and looks up or computes no references. CI runs the two
-phases in separate jobs, and fails on `SLOW` unless the PR has the label `allow-slowdown`; re-run
-the timing job after adding or removing it.
+phases in separate jobs, and fails on `UNCONFIRMED`, and on `SLOW` unless the PR has the label
+`allow-slowdown`; re-run the timing job after adding or removing it.
 
 `just stale-rows [--base REV] [--head REV] [--only NAME ...] [--budget SECONDS]` checks the rows
 that the changes since `--base` leave unchanged; see
