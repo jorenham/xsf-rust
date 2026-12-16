@@ -534,11 +534,25 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
     None
 }
 
-/// Double-double seeds for `0 < n < 1`: the series in w, or near the left endpoint its
-/// logarithmic continuation matched at `t = 1/2`.
+/// `P_(n-1)(x)` and `P_n(x)` for fractional `n > 1`, with `w = (1-x)/2` and `t = (1+x)/2`.
 #[cold]
 #[inline(never)]
-pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+    let (mut prev, mut p) = legendre_seeds_dd(n.fract(), x, w, t);
+    // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
+    for j in (0..n as u32 - 1).rev() {
+        let v = n - f64::from(j);
+        let r = (v - 1.0) / v;
+        let r = Dd::new(r) + (-r).mul_add(v, v - 1.0) / v;
+        let xp = x * p;
+        (prev, p) = (p, xp + r * (xp - prev));
+    }
+    (prev, p)
+}
+
+/// Double-double seeds for `0 < n < 1` from the series in w or its logarithmic continuation near
+/// the left endpoint, matched at `t = 1/2`.
+fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
     // The denominators are exact doubles, so one residual correction gives the low word.
     let div = |v: Dd, d: f64| {
