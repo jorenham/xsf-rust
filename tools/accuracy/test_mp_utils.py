@@ -1,7 +1,7 @@
 import unittest
 
 import mpmath as mp
-from mp_utils import require_mpf
+from mp_utils import REF_TOL, require_mpf
 
 
 class TestRequireMpf(unittest.TestCase):
@@ -12,7 +12,7 @@ class TestRequireMpf(unittest.TestCase):
     def test_negligibly_complex(self) -> None:
         for z, x in [
             (mp.mpc(2, 1e-45), 2),
-            (mp.mpc(2, 2 * mp.mpf(10) ** -40), 2),
+            (mp.mpc(2, 2 * REF_TOL), 2),
             (mp.mpc(0, 0), 0),
             (mp.mpc(-mp.inf, 0), -mp.inf),
         ]:

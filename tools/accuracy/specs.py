@@ -33,11 +33,10 @@ import gmpy2
 import mpmath as mp
 import numpy as np
 from binary32 import F32_MAX, F32_TINY, as_f32
-from mp_utils import require_mpf
+from mp_utils import DPS, require_mpf
 from mpmath.libmp import NoConvergence, dps_to_prec
 
 DBL_MAX: Final = 1.7976931348623157e308
-DPS: Final = 50  # the working digits of every reference
 
 # Unicode math for the table, escaped to keep the source ASCII
 IN, MINUS, PM, ELLIPSIS, SQRT = "\u2208", "\u2212", "\u00b1", "\u2026", "\u221a"
