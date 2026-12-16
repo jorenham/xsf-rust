@@ -818,15 +818,11 @@ fn same_sign(u: f64, v: f64) -> bool {
     u.is_sign_negative() == v.is_sign_negative()
 }
 
-fn min_component(v: C64) -> f64 {
-    v.re.abs().min(v.im.abs())
-}
-
 fn error_scale(value: C64, normwise: bool) -> f64 {
     if normwise {
         value.max_norm()
     } else {
-        min_component(value)
+        value.min_component_abs()
     }
 }
 
@@ -904,7 +900,7 @@ fn rj_repeated(
             left
         };
         rc_difference(left, right, p - w, normwise)
-            .filter(|&v| allow_unresolved_components || min_component(v).is_normal())
+            .filter(|&v| allow_unresolved_components || v.min_component_abs().is_normal())
     };
     let first = repeated(x)?;
     if x == y {

@@ -19,7 +19,7 @@ use super::series::{
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
-    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, min_component_abs, negative_c,
+    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, negative_c,
 };
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
@@ -528,7 +528,7 @@ pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -
     let ([y, _], [error, _]) =
         continuation::hyp2f1_taylor_c64([a, b, c], p.into(), z.into(), x, errors)?;
     let value = C64::from(y);
-    (error < SQRT_EPSILON * min_component_abs(value)).then_some(())?;
+    (error < SQRT_EPSILON * value.min_component_abs()).then_some(())?;
     Some(floored(Estimate { value, error }))
 }
 
@@ -1022,7 +1022,7 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
             // Unlike in xsf, try Gauss (DLMF 15.2.1) if the limit fails, checking both parts.
             hyp2f1_transform1_limit_dd(params, 0.0, z).or_else(|| {
                 gauss_form(params, z, z, 0.0, 0.0)
-                    .filter(|s| s.error <= SQRT_EPSILON * min_component_abs(s.value))
+                    .filter(|s| s.error <= SQRT_EPSILON * s.value.min_component_abs())
                     // Unlike in xsf, continue from a less cancelled logarithmic limit.
                     .or_else(|| continuation::from_one(params, z).filter(Estimate::accurate))
             })

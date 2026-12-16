@@ -154,6 +154,12 @@ impl C64 {
         self.re.abs().max(self.im.abs())
     }
 
+    /// The smaller part magnitude, `min(|re|, |im|)`
+    #[inline]
+    pub(crate) fn min_component_abs(self) -> f64 {
+        self.re.abs().min(self.im.abs())
+    }
+
     /// `std::log(z)`
     #[inline]
     pub(crate) fn ln(self) -> Self {

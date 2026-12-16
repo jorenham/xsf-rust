@@ -1,7 +1,7 @@
 //! Endpoint expansions of the beta integral.
 
 use super::power::{ScaledC64, one_minus_z_pow};
-use super::{C64, Estimate, UNIT_ROUNDOFF, c64, min_component_abs};
+use super::{C64, Estimate, UNIT_ROUNDOFF, c64};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -95,7 +95,7 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
         left.error + right.error + 4.0 * UNIT_ROUNDOFF * (left.value.norm() + right.value.norm());
     let magnitude = value.norm();
     // The modulus estimate alone does not protect a tiny real or imaginary part.
-    let component = min_component_abs(value);
+    let component = value.min_component_abs();
     if !magnitude.is_finite() {
         None
     } else if accept && error <= TOL * magnitude && error <= 1e-12 * component {

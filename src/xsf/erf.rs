@@ -266,7 +266,7 @@ fn gaussian_tail_zeros(z: C64, k: f64, result: C64) -> C64 {
         let leading = c64(1.0, -y / x) * rotation;
         // Integration by parts bounds the normalized remainder by √2/(k*x²).
         let error = error + (2.0 / k / x) / x + pow2(-44);
-        if leading.re.abs().min(leading.im.abs()) <= error {
+        if leading.min_component_abs() <= error {
             return result;
         }
         leading
@@ -375,8 +375,7 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
     // Allow for phase reduction and floating-point evaluation.
     let error = (8.0 / k / y_abs) / y_abs;
     let pad = pow2(-44);
-    let mut clearance =
-        leading.re.abs().min(leading.im.abs()) - (r2 * r2 * r2 / 600.0 + error + pad);
+    let mut clearance = leading.min_component_abs() - (r2 * r2 * r2 / 600.0 + error + pad);
     // Unlike in xsf, retry with full trigonometry above the near-diagonal cutoff.
     if clearance <= 0.0
         && k == 2.0
@@ -386,7 +385,7 @@ fn erfc_overflow(z: C64, k: f64) -> Option<C64> {
     {
         let (sin, cos) = r.sin_cos();
         leading = project(sin, cos);
-        clearance = leading.re.abs().min(leading.im.abs()) - (error + pad);
+        clearance = leading.min_component_abs() - (error + pad);
     }
     // The exact scale is at least √(k/2) * exp(exponent) / (2*√π*|y|),
     // which exceeds exp(exponent) / (6*|y|).

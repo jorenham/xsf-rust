@@ -1078,7 +1078,7 @@ fn recover_bessel_k(v: f64, z: C64, kode: i32) -> Option<C64> {
         }
         let p = factor * C64::cis(exponent.im);
         let error = AMOS_ERROR_UNITS * f64::EPSILON * v.max(z.norm()) * factor.norm();
-        let min = p.re.abs().min(p.im.abs()) - error;
+        let min = p.min_component_abs() - error;
         if min > 0.0 && exponent.re + min.ln() > MAXLOG {
             return Some(p * f64::INFINITY);
         }
@@ -1274,7 +1274,7 @@ fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
     // The rotation amplifies errors by at most √2 in max norm. Keep
     // components large enough to limit the subsequent relative error.
     let min = (raw.linf_norm() / 32.0).max(2.0 * f64::MIN_POSITIVE);
-    if rotated.re.abs().min(rotated.im.abs()) < min {
+    if rotated.min_component_abs() < min {
         return None;
     }
     // Apply the exponential in two steps, sharing the factor between components.
@@ -1441,7 +1441,7 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     let (sin, cos) = (sign * (order * arg_ratio - si) + shift.im).sin_cos();
     let value = prefactor * c64(cos, sin);
     // A component below the roundoff of the projection has an unresolved sign.
-    if !(value.re.abs().min(value.im.abs()) > f64::EPSILON * factor.norm()) {
+    if !(value.min_component_abs() > f64::EPSILON * factor.norm()) {
         return None;
     }
     let exponent = (order * log_ratio - sr) * sign + shift.re;
@@ -1471,7 +1471,7 @@ fn scaled_hankel_overflow(v: f64, z: C64, m: i32) -> Option<C64> {
     let value = phase * C64::cis(exponent.im);
     // On |w| <= v/2, the K remainder (DLMF 2.7.25) and I term (10.25.2) total < 3/v.
     let phase_roundoff = 32.0 * f64::EPSILON * order;
-    let clearance = value.re.abs().min(value.im.abs()) - 3.0 / order - phase_roundoff;
+    let clearance = value.min_component_abs() - 3.0 / order - phase_roundoff;
     let log_component = exponent.re + 0.5 * (FRAC_2_PI.ln() - log_s.re) + clearance.ln();
     // Leave a factor of two for roundoff in the logarithmic scale.
     (log_component > MAXLOG + LN_2).then(|| {
@@ -1575,7 +1575,7 @@ pub(crate) fn hankel_small_part_from_j(
         && z.is_real()
         && x <= v
         && value.is_finite()
-        && value.re.abs().min(value.im.abs()) < HANKEL_SMALL_PART_MAX * value.linf_norm()
+        && value.min_component_abs() < HANKEL_SMALL_PART_MAX * value.linf_norm()
     {
         return hankel_with_j(value, j(), h);
     }

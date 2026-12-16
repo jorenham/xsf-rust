@@ -219,7 +219,7 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
                 // Each angle doubling can double the phase error.
                 let eps = 16.0 * f64::EPSILON * f64::from(1 << doublings);
                 let margin = (eps * w.linf_norm()).max(f64::from_bits(4));
-                if rotated.re.abs().min(rotated.im.abs()) > margin {
+                if rotated.min_component_abs() > margin {
                     return exp * rotated;
                 }
             }

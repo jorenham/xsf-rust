@@ -601,7 +601,7 @@ fn zeta_reflection(z: C64) -> C64 {
     };
     // Unlike in xsf, scale on Gamma overflow with finite sine power, or on sine-power
     // underflow near the real axis.
-    let tiny = sine_power.re.abs().min(sine_power.im.abs()) < underflow;
+    let tiny = sine_power.min_component_abs() < underflow;
     if (!factor.is_finite() && sine_power.is_finite()) || (z.im.abs() < REFLECTION_HEIGHT && tiny) {
         return zeta_reflection_scaled(z);
     }
