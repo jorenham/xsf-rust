@@ -536,14 +536,31 @@ def evaluate(
         return values
 
 
+# the functions whose outputs the dump programs compute by separate calls (S(z) and C(z))
+SEPARATE_OUTPUTS: Final = frozenset({"fresnel_zeros"})
+
+
 def domain_seed(seed: str, name: str, desc: str) -> int:
     """The seed of the domain `desc` of the spec `name`."""
     return zlib.crc32(f"{seed}:{name}: {desc}".encode())
 
 
+def timing_name(name: str) -> str:
+    """The name of a spec without its output index, as one call times all its outputs, unless
+    its outputs are separate calls (`SEPARATE_OUTPUTS`)."""
+    if name.split(".")[0] in SEPARATE_OUTPUTS:
+        return name
+    return re.sub(r"\.\d+(?=#|$)", "", name)
+
+
 def call_seconds(report: str) -> dict[str, list[float]]:
     """The seconds per call of xsf-rust in each domain of each spec of a `performance.md`, with 0
     where it has no time."""
+    outputs: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for s in specs.SPECS:
+        if (label := timing_name(s.name)) != s.name:
+            for dom in s.domains:
+                outputs[label, dom.pretty(s.args)].append(s.name)
     out: dict[str, list[float]] = {}
     col = 0
     for line in report.splitlines():
@@ -553,7 +570,10 @@ def call_seconds(report: str) -> dict[str, list[float]]:
         elif line.startswith("| `"):
             ns = cells[col].strip("*").replace(",", "")
             secs = float(ns) * 1e-9 if ns.replace(".", "").isdigit() else 0.0
-            out.setdefault(cells[0].strip("`"), []).append(secs)
+            label = cells[0].strip("`")
+            domain = cells[1].replace(r"\|", "|")
+            for name in outputs.get((label, domain), [label]):
+                out.setdefault(name, []).append(secs)
     return out
 
 

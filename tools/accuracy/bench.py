@@ -44,6 +44,7 @@ from domain_diff import (
     positive,
     round_seconds,
     sample,
+    timing_name,
 )
 from scipy import special as sp
 
@@ -313,7 +314,7 @@ def table(results: list[Result]) -> str:
             ratio, radius = ratio_cells(estimate)
         rows.append(
             (
-                f"`{r.spec.name}`",
+                f"`{timing_name(r.spec.name)}`",
                 r.domain,
                 f"{r.inputs:,}",
                 rust,
@@ -533,11 +534,19 @@ def measure(
     chosen: list[specs.Spec], rust: list[str], cpp: list[str], points: int, seed: str
 ) -> Iterator[Result]:
     started: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for spec in chosen:
         if spec.section not in started:
             accuracy.log(f"measuring {spec.section}")
             started.add(spec.section)
+        label = timing_name(spec.name)
         for i, dom in enumerate(spec.domains):
+            # Use the first output available on this domain (not always .0).
+            domain = dom.pretty(spec.args)
+            key = label, domain
+            if key in seen:
+                continue
+            seen.add(key)
             desc = dom.desc(spec.args)
             seed_i = domain_seed(seed, spec.name, desc)
             xs = sample(spec.name, i, min(points, dom.bench_n or points), seed_i)
@@ -563,7 +572,6 @@ def measure(
                 )
                 cpp_timing = other[0] if other else None
             scipy = None if has_cpp else scipy_timing(spec, dom, xs, desc)
-            domain = dom.pretty(spec.args)
             if scipy is not None and dom.note == "kt_arb":
                 domain += "<br>SciPy normal approximation"
             yield Result(spec, domain, len(xs), rust_timing, cpp_timing, scipy)
@@ -589,7 +597,14 @@ def main() -> None:
     # when the rounded point counts also match.
     ap.add_argument("--seed", default="0", help="the seed of the inputs")
     opts = ap.parse_intermixed_args()
-    selected = fuzz_diff.select(ap, opts.functions)
+    outputs: dict[str, list[str]] = {}
+    for s in specs.SPECS:
+        if "." in s.func:
+            for name in {s.func.partition(".")[0], timing_name(s.name)}:
+                outputs.setdefault(name, []).append(s.name)
+    selected = fuzz_diff.select(
+        ap, [name for f in opts.functions for name in outputs.get(f, [f])]
+    )
     titles: set[str] = set()
     if opts.section is not None and not (
         titles := accuracy.section_titles(opts.section)

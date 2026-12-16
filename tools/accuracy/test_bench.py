@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import bench
+import domain_diff
 import numpy as np
 import pytest
 import scipy.special as sp
@@ -21,6 +22,28 @@ import specs
 import accuracy
 
 SIGNALS = signal.SIGTERM, signal.SIGINT
+
+
+def test_tuple_timings(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Kelvin's even and odd outputs cover different domains.
+    chosen = [s for s in specs.SPECS if s.func.startswith("kelvin.")]
+    monkeypatch.setattr(bench, "repetitions", Mock(return_value=1))
+    rounds = Mock(return_value=[[1.0], [1.0]])
+    monkeypatch.setattr(bench, "round_seconds", rounds)
+    rows = list(bench.measure(chosen, [], [], 1, "0"))
+    domains = {d.pretty(s.args) for s in chosen for d in s.domains}
+    assert rounds.call_count == len(rows) == len(domains)
+    assert {r.domain for r in rows} == domains
+    table = bench.table(rows)
+    assert table.count("`kelvin`") == len(rows)
+    calls = domain_diff.call_seconds(table)
+    for s in chosen:
+        assert len(calls[s.name]) == len(s.domains)
+
+
+def test_tuple_names() -> None:
+    assert bench.timing_name("ellipj.0#c") == "ellipj#c"
+    assert bench.timing_name("fresnel_zeros.1") == "fresnel_zeros.1"
 
 
 def test_roots() -> None:

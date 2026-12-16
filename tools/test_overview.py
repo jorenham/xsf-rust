@@ -177,6 +177,19 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     assert list(times[1].formatted())[4] == ("∅\N{NO-BREAK SPACE}4.00×", False, "bad")
 
 
+@pytest.mark.parametrize("peak", [o.BAD, None])
+def test_tuple_peak(tmp_path: Path, peak: float | None) -> None:
+    text = PERFORMANCE.replace("f.0#c", "f#c")
+    errors = [
+        *ERRORS["f"],
+        o.Row("f.1", "|z|", [], [0, 0, peak]),
+        o.Row("f.2", "|z|", [], [0, 0, 0]),
+    ]
+    times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
+    assert times[0].cells[4] == "∅⚡0.0100x"
+    assert times[1].cells[4] == "❗4.00x"
+
+
 def test_unmatched_ratio(tmp_path: Path) -> None:
     text = PERFORMANCE.replace("0.0001 |", "0.0001 |\n")
     with pytest.raises(ValueError, match="fixture:5: no accuracy row"):

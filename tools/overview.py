@@ -292,7 +292,15 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
 
 
 def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row]]:
-    peaks = {(r.label, r.domain): r.values[2] for rows in errors.values() for r in rows}
+    peaks: dict[tuple[str, str], float] = {}
+    for rows in errors.values():
+        for r in rows:
+            peak = r.values[2]
+            # (as `domain_diff.timing_name`, which this cannot import; the exact label is for
+            # outputs timed separately)
+            for label in {r.label, re.sub(r"\.\d+(?=#|$)", "", r.label)}:
+                key = label, r.domain
+                peaks[key] = max(peaks.get(key, 0), math.inf if peak is None else peak)
     result: dict[str, list[Row]] = defaultdict(list)
     for _ in src.tables():
         (column,) = src.take(
@@ -321,7 +329,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
                 key = label, domain.removesuffix("<br>SciPy normal approximation")
                 if key not in peaks:
                     raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
-                if (peak := peaks[key]) is None or peak >= BAD:
+                if peaks[key] >= BAD:
                     ratio = "∅" + ratio
                 else:
                     value = float(ratio.lstrip("⚡❗")[:-1])
