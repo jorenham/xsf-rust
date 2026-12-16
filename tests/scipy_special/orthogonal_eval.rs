@@ -1127,6 +1127,8 @@ fn test_gengegenbauer() {
             // Equal shapes where the monic recurrence divides by zero and the binomial overflows.
             ((521, -8.0, -3.5, -0.125), [-4.549_909_125_700_465e-158; 2]),
             ((600, -1.0, 0.0, 1.5), [8.247_325_954_855_483e-19; 2]),
+            ((600, -1.0, 0.0, 9.0), [f64::INFINITY; 2]),
+            ((521, -8.0, -3.5, -1e200), [f64::NEG_INFINITY; 2]),
             // where the binomial overflows and G underflows (Arb: 1.9e-362, 7.7e-1659, 2.4e-1295)
             ((600, 3.0, 1.0, 0.3), [0.0; 2]),
             ((5000, 3.0, 1.0, 1.1), [0.0; 2]),

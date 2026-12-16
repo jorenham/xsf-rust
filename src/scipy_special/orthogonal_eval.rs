@@ -3210,15 +3210,17 @@ fn near_binom_zeros(n: f64, s: f64) -> bool {
 /// into the Jacobi equation (DLMF Table 18.8.1) gives the recurrence below with d = α - β, c_0 = 1
 /// by monicity and c_(2n-k) = c_k by symmetry under w -> 1/w.
 fn gengegenbauer_exterior(n: f64, p: f64, d: Dd, t: Dd) -> f64 {
+    // For these shapes induction gives |c_k| <= binom(k + 9, 9). With K the sum of the bit counts,
+    // the absolute tail after m <= K is at most 2 binom(K + 10, 9) r^-m < 2^48 r^-m for r >= 2.
+    const COEFFICIENT_BITS: f64 = 48.0;
+    const TAIL_BITS: f64 = 96.0;
+
     let r = t.abs() + (t * t - 1.0).sqrt();
     let w = t.hi.signum() / r;
     let log_r = ln_dd(r);
+    let terms = ((TAIL_BITS + COEFFICIENT_BITS) * LN_2 / log_r.hi).ceil() as i32;
     let p = Dd::new(p);
     let s = p + 2.0 * n;
-    // For |p|, |d| <= 8 and 2 <= k <= n the multipliers of c_(k-1), c_(k-2) are bounded by 9/k and
-    // 1 + 8/k. Thus |c_k| <= binom(k+9, 9) by induction. With binom(153, 9) < 2^48, summing through
-    // |w|^k <= 2^-144 leaves an absolute tail below 2^-96.
-    let terms = (144.0 * LN_2 / log_r.hi).ceil() as i32;
     let (mut prev, mut term, mut sum) = (Dd::ZERO, Dd::ONE, Dd::ONE);
     for k in 1..=terms {
         let k = f64::from(k);
@@ -3240,20 +3242,23 @@ fn gengegenbauer_point<N: Into<f64> + Copy, Z>(z: Z, degree: N, p: f64, q: f64, 
 where
     Z: sealed::OrthoPolyArg + PolyArg<N, Output = Z>,
 {
+    const MAX_SHAPE: f64 = 8.0;
+    const MIN_R: f64 = 2.0;
+
     let n = degree.into();
-    // Unlike in xsf, expand the monic polynomial directly when the binomial overflows.
-    // |2x - 1| >= 5/4 gives |w| <= 1/2, hence at most 144 terms. Stop well before squaring
-    // overflows: beyond 16 even the monic result already overflows at these degrees.
+    // Keep t^2 finite. At the clamp G already overflows with the sign of x^n.
+    let max_x = f64::MAX.sqrt() / 2.0;
+    // Unlike in xsf, expand the monic polynomial directly when the binomial overflows. The bound
+    // 2^(2n + MAX_SHAPE - 1) implies n exceeds the term count on overflow.
     if norm.is_infinite()
         && let Some(x) = z.as_f64()
-        && (144.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+        && n <= MAX_RECURRENCE_DEGREE
         && n.fract() == 0.0
-        && p.abs() <= 8.0
-        && let t = Dd::new(x) * 2.0 - 1.0
-        && t.abs() >= 1.25
-        && t.abs() <= 16.0
+        && p.abs() <= MAX_SHAPE
+        && let t = Dd::new(2.0 * x.clamp(-max_x, max_x)) - 1.0
+        && t.abs() >= (MIN_R + 1.0 / MIN_R) / 2.0
         && let d = Dd::new(p) + 1.0 - 2.0 * q
-        && d.abs() <= 8.0
+        && d.abs() <= MAX_SHAPE
     {
         return Z::from(gengegenbauer_exterior(n, p, d, t));
     }
