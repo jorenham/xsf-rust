@@ -956,25 +956,34 @@ fn huge_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
 }
 
 /// `F(-n, b; c; x) = (c - b)_n / (c)_n F(-n, b; d; 1 - x)` with `d = b - c - n + 1` (DLMF 15.8.7),
-/// for `0 < x < 1`, `b > 0` and `d <= -n` (`c >= b + 1`). The terms of `F(-n, b; d; 1 - x)` are
-/// then positive, and `poly_dd` bounds its tail once they decay like `(1 - x)^k`, past `k = b / x`.
+/// for `d <= -n` (`c >= b + 1`), and `0 < x < 1` if `b > 0` or `0 < x < 2` if `b < 0`.
 #[cold]
 fn reversed_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (a, b) = if a > b { (b, a) } else { (a, b) };
     let (n, cb) = (-a, Dd::new(c) - b);
     let d = 1.0 - cb - n;
-    // From k = 2b/x on, the term ratios are at most 1 - x/2, so `poly_dd` stops after at most
-    // this many terms, once they drop below `DD_ROUNDING` x/2 of the sum.
-    let terms = 2.0 * (b - (DD_ROUNDING * x / 2.0).ln()) / x;
+    // For b < 0, the series approaches the binomial series of x^-b as n grows. Its absolute sum is
+    // at most gap^b, the series with |b| at |1 - x|. Spend at most half the double-double bits on
+    // cancellation (gap^(2b) <= 1/MACHEP).
+    let gap = x.min(2.0 - x);
+    let negative = b < 0.0 && cb.hi >= 1.0 && (gap * gap).powf(-b) >= MACHEP;
+    // Past k = 2|b|/gap the absolute ratios are at most 1 - gap/2. Estimate the work to reach
+    // DD_ROUNDING relative to the peak. poly_dd checks the tail and rounding against the sum.
+    let terms = 2.0 * (b.abs() - (DD_ROUNDING * gap / 2.0).ln()) / gap;
     // `d.hi <= -n` also admits c - b - 1 down to -1/2 (c = fl(b + 1), or d rounded at large n),
     // with a tail at most 2 sqrt(n) larger
-    if !(is_nonpos_int(a) && a >= -pow2(53) && b > 0.0 && d.hi <= -n && 0.0 < x && x < 1.0)
+    if !(is_nonpos_int(a) && a >= -pow2(53) && d.hi <= -n && gap > 0.0)
+        || !(negative || b > 0.0 && x < 1.0)
         || terms > HYP2F1_RECUR_MAXITER
     {
         return None;
     }
     let y = mul_gamma_ratio([cb + n, Dd::new(c)], [cb, Dd::new(c) + n], || {
-        poly_dd(n, Dd::new(b), d, Dd::ONE - x, true)
+        if x == 1.0 {
+            Scaled::new(1.0, 0, 0.0)
+        } else {
+            poly_dd(n, Dd::new(b), d, Dd::ONE - x, true)
+        }
     })?;
     Some(y.to_f64()).filter(is_accurate).map(|(y, _)| y)
 }
