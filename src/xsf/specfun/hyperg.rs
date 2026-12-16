@@ -1724,20 +1724,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         return None;
     }
     let (a, b, ab_shift) = fixed::pair(a, b);
-    let (x, y, z_shift) = fixed::pair(z.re, z.im);
-    let step = BigInt::from(1) << ab_shift;
-    let offset = &step * (n - 1);
-    let (mut ar, mut br) = (a + &offset, b + offset);
-    let one = BigInt::from(1) << prec;
-    let (mut re, mut im) = (one.clone(), BigInt::ZERO);
-    for j in (1..n).rev() {
-        ar -= &step;
-        br -= &step;
-        let den = &br * j;
-        let real = ((&re * &x - &im * &y) * &ar) >> z_shift;
-        let imag = ((&re * &y + &im * &x) * &ar) >> z_shift;
-        (re, im) = (real / &den + &one, imag / den);
-    }
+    let (re, im) = fixed::horner(n, prec, fixed::pair(z.re, z.im), |j| {
+        let k = BigInt::from(j - 1) << ab_shift;
+        (&a + &k, (&b + k) * j)
+    });
     // For negative b there is no final rotation. Resolve both components on the grid.
     let (bits, error_bits) = if negative_b {
         // Shifting then dividing by an integer loses < 1 unit per component. In units
