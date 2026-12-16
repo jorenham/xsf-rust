@@ -14,9 +14,9 @@ use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::fixed;
 use crate::ext::{
-    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd,
-    hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed, legendre_series,
-    ln_abs_gamma_ratio_dd, ln_dd,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, exp_rounded_times,
+    hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd, jacobi_seed, jacobi_tail_ratio,
+    legendre_pair_dd, legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
@@ -1502,6 +1502,28 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             && let Some(y) = jacobi_cut(n, a, b)
         {
             return Self::from(y);
+        }
+        // Unlike in xsf, lower c in double-double before trying the competing Pfaff forms near -1.
+        // As in series_too_long, compare their estimated peak index n*w/(1-w) with the seed's decay
+        // length -ln(eps^2)/(1-w). Only try it if that length fits the iteration limit.
+        if let Some(x) = self.as_f64()
+            && x < -0.5
+            && n < HYP2F1_MAXITER as f64
+            && is_classical(a, b)
+            && n.fract() != 0.0
+        {
+            let w = (Dd::ONE - x).mul_pwr2(0.5);
+            let decay = -EPSILON_SQ.ln();
+            let c = Dd::ONE + a;
+            let top = c + n;
+            if n * w.hi > decay
+                && (1.0 - w.hi) * HYP2F1_MAXITER as f64 > decay
+                && let Some((g, err)) = jacobi_pfaff_dd(n.into(), top + b, c, b.into(), w)
+                && err <= f64::EPSILON
+                && let Some(l) = ln_abs_gamma_ratio_dd([top], [Dd::ONE + n, c])
+            {
+                return Self::from(exp_rounded_times(l, g));
+            }
         }
         // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1, also for
         // complex arguments on the real axis.
