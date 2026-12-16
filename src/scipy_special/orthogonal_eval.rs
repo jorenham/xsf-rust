@@ -3055,9 +3055,11 @@ where
     let n = n.into();
     // The retry below accepts a replacement of a nonfinite `g` only within this factor of its f64
     // run. Where the normalization overflows, G rounds to 0 if it stays below half the smallest
-    // subnormal even with a classical `jacobi` off by that factor.
+    // subnormal even with a classical nonzero `jacobi` off by that factor (with a margin of 2 for
+    // the logarithms).
     let factor = 1.0 + HYP2F1_ETHRESH / f64::EPSILON;
     if norm.is_infinite()
+        && jacobi.norm() > 0.0
         && is_classical(shapes[0].0, shapes[1].0)
         && (jacobi.norm() * factor).ln() - crate::binomln(2.0 * n + p - 1.0, n) < MINLOG - LN_2
     {
@@ -3098,8 +3100,14 @@ where
         }
     }
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y);
-    // Skip the double-double run where every value it can be accepted as rounds to 0.
-    if y == 0.0 && norm.is_infinite() && u != 0.0 && ldexp_f64(u * factor, eu) == 0.0 {
+    // Skip the double-double run where every value it can be accepted as rounds to 0. Unlike in
+    // xsf, return a signed zero rather than NaN.
+    if y == 0.0
+        && norm.is_infinite()
+        && jacobi.norm() > 0.0
+        && u != 0.0
+        && ldexp_f64(u * factor, eu) == 0.0
+    {
         return if g.is_nan() {
             Z::from_parts(ldexp_f64(u, eu), 0.0)
         } else {
