@@ -1078,6 +1078,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .or_better(|| {
             let fixed = || asymptotic::continuation_fixed(&a, &b, z);
             let columns = || euler::columns(&a, &b, z, prefix?);
+            // From 5F4 on, keep the Euler columns first so that their accepted results stay.
             if a.len() <= 4 {
                 fixed().or_better(columns)
             } else {
