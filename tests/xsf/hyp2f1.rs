@@ -1538,6 +1538,17 @@ fn test_hyp2f1_c64_inverse_negative_c_right_of_one() {
 }
 
 #[test]
+fn test_hyp2f1_c64_cancelled_inverse_solutions() {
+    // Arb at the binary64 inputs (#3824), conjugated for the upper lip.
+    let cases = [
+        ((-93.1, -59.1, -153.7, c64(2.5, 0.0)), c64(-9.697e-15, -5.245e-16)),
+        ((-99.8, -90.3, -193.1, c64(1.4, 0.1)), c64(-1.123e-39, 1.853e-39)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 3e-4, &cases);
+    xsref::assert_cases(hyp2f1_conj, 3e-4, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_tiny_imag() {
     // The imaginary part of the Lopez-Temme prefactor underflows, so keep the 1/z sum.
     // Arb at the binary64 inputs, compared componentwise.

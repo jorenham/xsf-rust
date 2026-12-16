@@ -5,6 +5,8 @@ mod scaled;
 
 use core::iter;
 
+use num_bigint::BigInt;
+
 use super::estimate::keep_close_component;
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
@@ -16,9 +18,12 @@ use super::series::{
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, lopez_temme, pfaff,
 };
-use crate::utils::{DENORM_MIN, SQRT_EPSILON};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::ext::{fixed, ln_dd, scaled_gamma_ratio_dd};
+use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, pow2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::prepare_cpow;
+use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
 pub(super) use limit::TRANSFORM2_POLE_OFFSET;
 use limit::{hyp2f1_transform2_near_integer, inverse_limit, prefer_paired};
 pub(super) use scaled::pfaff_check;
@@ -329,12 +334,105 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         return checks.select(f);
     }
     let value = checks.select_parts(value, c64(error, error), unscaled);
+    // Unlike in xsf, check a lossy mixed-sign sum on the cut with the double-double Pfaff forms.
+    let mixed = lip && small < 0.0 && 0.0 < c && c < large;
+    if mixed && value == unpaired.value && kept.exceeds_endpoint_tolerance() {
+        return pfaff_check(params, z)
+            .filter(|s| !s.exceeds_endpoint_tolerance())
+            .map_or(value, |s| s.keep_if_close(value));
+    }
+    // Unlike in xsf, retry a cancelled 1/z sum in fixed point to the right of one.
+    if c < small && large < 0.0 && z.re > 1.0 && unresolved(value) {
+        return fixed_inverse(params, z, z_abs, lip).unwrap_or(value);
+    }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
     if c < 0.0 && unresolved(value) {
         continuation::from_real(params, z, value).unwrap_or(value)
     } else {
         value
     }
+}
+
+// A common binary64 grid keeps all shifted factors exact in i128 and double-double.
+const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
+const GRID: i32 = DIGITS - 1;
+
+/// DLMF 15.8.2 with double-double coefficients and addition for cancellation near integral a - b.
+#[cold]
+fn fixed_inverse(params @ [a, b, _]: [f64; 3], z: C64, r: f64, lip: bool) -> Option<C64> {
+    // Model off-cut loss by P_n(1-2/z) (DLMF 14.3.6, 14.12.8). For integral n, Cauchy-Schwarz on
+    // squared binomials gives mass >= (1+1/sqrt(r))^(2n)/(n+1), the integral |P| <= exp(n growth).
+    if !lip {
+        let n = -a.max(b);
+        let growth = ((1.0 + (1.0 - z).norm()) / r).max(1.0).acosh();
+        let loss = n * (2.0 * r.sqrt().recip().ln_1p() - growth) - n.ln_1p();
+        (loss > -EPSILON_SQ.ln()).then_some(())?;
+    }
+    let fits = |x: f64| x > -f64::from(f64::MAX_EXP) && (x * pow2(GRID)).fract() == 0.0;
+    (params.into_iter().all(fits) && z.norm_sqr().is_normal()).then_some(())?;
+    let [a, b, c] = params.map(Dd::new);
+    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
+    let log_r = 0.5 * ln_dd(x * x + y * y) + LOG2 * f64::from(e);
+    let turns = y.atan2(x) / FRAC_PI_2_DD;
+    let part = |p: Dd, q: Dd| {
+        let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
+        let scale = (g.l + LOG2 * f64::from(g.e) - p * log_r).exp() * g.m;
+        scale.hi.is_normal().then_some(())?;
+        let (cos, sin) = reflection_cos_sin(-p * turns);
+        let sum = fixed_series([p, p - c + 1.0, p - q + 1.0], z, super::OUTWARD / r)?;
+        let value = sum * ComplexDd(scale * cos, scale * sin);
+        let norm = C64::from(value).norm();
+        let loss = 1.0 + g.l.hi.abs() - p.hi * (log_r.hi + core::f64::consts::PI);
+        let error = norm * (g.err + EPSILON_SQ * loss);
+        norm.is_normal().then_some(Estimate { value, error })
+    };
+    let sum = part(a, b)? + part(b, a)?;
+    let value = C64::from(sum.value);
+    (value.is_finite() && sum.error < HYP2F1_ETHRESH * value.norm()).then_some(value)
+}
+
+/// Gauss series at exactly 1/z (DLMF 15.2.1), doubling precision until resolved to two words.
+fn fixed_series(params @ [p, q, d]: [Dd; 3], z: C64, radius: f64) -> Option<ComplexDd> {
+    let (x, y, shift) = fixed::pair(z.re, -z.im);
+    let norm = &x * &x + &y * &y;
+    let [a, b, c] = params.map(|v| (v.hi * pow2(GRID)) as i128 + (v.lo * pow2(GRID)) as i128);
+    let mut terms = hypergeometric_series_generator(params, radius.into());
+    let excess = (p + q - d - 1.0).hi.max(0.0);
+    let mut mass = terms().re;
+    // Start one word higher when (d)_k exceeds k! and suppresses the sum.
+    let mut goal = (2 + i32::from(d > 1.0)) * DIGITS;
+    let limit = super::HYP2F1_MAXITER as i32;
+    for n in 1..=limit {
+        let term = terms().re.abs();
+        mass += term;
+        // Once n+p > 0, later ratios are at most r since p*q < d.
+        let k = f64::from(n);
+        let r = radius * (1.0 + excess / (d + k).hi);
+        if p + k <= 0.0 || term >= (1.0 - r) * pow2(-goal) {
+            continue;
+        }
+        // Two guard bits cover sqrt(2) per Horner step weighted by its prefix, and mass rounding.
+        mass.is_finite().then_some(())?;
+        let growth = mass.log2().ceil() as i32 + 2;
+        let prec = goal + growth;
+        // Limit a complex pass to one full binary64 series worth of grid bits.
+        (prec <= f64::MAX_EXP && (z.is_real() || n * prec <= limit * DIGITS)).then_some(())?;
+        let (re, im) = fixed::horner(n, prec, (x.clone(), y.clone(), GRID), |j| {
+            let k = i128::from(j - 1) << GRID;
+            ((BigInt::from(a + k) * (b + k)) << shift, &norm * (c + k) * j)
+        });
+        if re.bits().max(im.bits()) >= (growth + 2 * DIGITS + 2) as u64 {
+            let convert = |v: BigInt| {
+                let hi = fixed::to_f64(&v, prec)?;
+                let (m, _, e) = fixed::pair(hi, 0.0);
+                Some(Dd::new(hi) + fixed::to_f64(&(v - (m << (prec - e))), prec)?)
+            };
+            return Some(ComplexDd(convert(re)?, convert(im)?));
+        }
+        goal *= 2;
+        (goal < -f64::MIN_EXP).then_some(())?;
+    }
+    None
 }
 
 // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
