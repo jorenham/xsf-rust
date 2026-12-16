@@ -833,6 +833,29 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
         if let Some(s) = trial {
             return s;
         }
+        let fixed = |previous| {
+            let target = FixedTarget::Fallback {
+                previous_zero: previous == C64::ZERO,
+            };
+            cchg_fixed(original_a, b, original_z, r, target)
+        };
+        // Unlike in xsf, retry in fixed point, then at the endpoints if over budget. Estimate a
+        // significand of loss from exp(r) against the oscillatory factor exp(Re z/2). On the left,
+        // allow for growth like exp(2 sqrt(|az|)) even at smaller radii.
+        let large = if reflected {
+            r >= CCHG_ASYMPTOTIC_MIN_RADIUS
+                || -original_a * r >= (0.5 * CCHG_ASYMPTOTIC_MIN_RADIUS).powi(2)
+        } else {
+            r - 0.5 * z.re >= CCHG_ASYMPTOTIC_MIN_RADIUS
+        };
+        if original_a < 0.0
+            && y > 0.0
+            && large
+            && let Some(s) =
+                fixed(C64::NAN).or_else(|| cchg_endpoints(original_a, b, original_z, r, C64::NAN))
+        {
+            return s;
+        }
         // Unlike in xsf, away from the negative real axis (|Re z| <= |Im z|), first try the series
         // (DLMF 13.2.2) at the original arguments if its terms are at most those of the reflected
         // one (2a <= b, b > 0).
@@ -869,12 +892,6 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
             }
             a -= f64::from(la.wrapping_add(1));
         }
-        let fixed = |previous| {
-            let target = FixedTarget::Fallback {
-                previous_zero: previous == C64::ZERO,
-            };
-            cchg_fixed(original_a, b, original_z, r, target)
-        };
         // ns = 0;  (dead store)
         // the sum of |crg|
         let mut rs = 1.0;
@@ -1125,6 +1142,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64) -> C64 {
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
                     chg = s;
                 }
+            } else if reflected
+                && original_a < 0.0
+                && cancellation * SQRT_EPSILON > 1.0
+                && let Some(s) = fixed(chg)
+            {
+                // Unlike in xsf, also retry a reflected sum that lost half its digits.
+                return s;
             } else if !reflected
                 && cancellation.is_finite()
                 && (!ended || cancellation * f64::EPSILON.cbrt() > 1.0)
@@ -1761,7 +1785,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
         return None;
     }
     let log_r = 0.5 * ln_dd(den);
-    let (lg, _, lg_err) = ln_gamma(b)?;
+    let (lg, sign_b, lg_err) = ln_gamma(b)?;
     let a = Dd::new(a);
     let d = Dd::new(b) - a;
     let lg_a = ln_gamma(a)?;
@@ -1837,6 +1861,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
             return None;
         }
         let (sin, cos) = phase.sin_cos();
+        let sign = sign_b * sign;
         let rotated = partial * c64(sign * cos, sign * sin);
         let scaled = |m| {
             let (m, e) = frexp_f64(m);

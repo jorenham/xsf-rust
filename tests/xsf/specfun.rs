@@ -1603,7 +1603,7 @@ fn test_hyp1f1_complex_asymptotic_negligible_term() {
 
 #[test]
 fn test_hyp1f1_complex_cancelling_series() {
-    // Arb, where the series cancels or does not end for Re z >= 0 (jorenham/xsf-rust#3660).
+    // Arb, where the series cancels or does not end (jorenham/xsf-rust#3660).
     xsref::assert_cases(
         |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
         3e-15,
@@ -1619,6 +1619,18 @@ fn test_hyp1f1_complex_cancelling_series() {
             (
                 (-113.5, -38.24, 404.3, 217.8),
                 [5.784_003_123_688_515_6e141, -8.414_578_357_212_795e141],
+            ),
+            ((-3.5, -9.75, -5.0, 33.0), [68.697_856_842_117_19, 59.204_447_998_962_88]),
+            (
+                (-771.9, 25.63, -40.33, 40.33),
+                [7.522_279_854_393_845e125, -4.069_149_181_266_828e126],
+            ),
+            ((-300.5, 2.5, 900.0, 1.0), [-8.149_057_991_291_469e189, -5.922_379_714_878_114e189]),
+            ((-43.87, 85.11, 0.0, 1625.0), [-1.173_191_234_447_467_6e52, -6.451_170_884_050_42e51]),
+            // Beyond the fixed-point work budget, with Gamma(b) < 0.
+            (
+                (-120.5, -4.5, 0.0, 4000.0),
+                [2.264_892_401_326_168_3e244, -1.143_506_870_887_236_2e244],
             ),
         ],
     );
