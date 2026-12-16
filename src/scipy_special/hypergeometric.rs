@@ -343,8 +343,9 @@ fn bessel_below<T: Num>(v: f64, x: T, s: f64, b_v: impl FnOnce() -> T, b: impl F
 /// at `n ~ -v` if `v < 0`.
 fn hyp0f1_series<T: Num>(v: f64, z: T) -> T {
     // a tiny `v + n` can overflow the terms of a finite result: then the sum is retried times
-    // `2^-SHIFT`, but only then, as that underflows tiny results, e.g. for `v = -z << 1`
-    const SHIFT: i32 = 600;
+    // `2^-SHIFT`, but only then, as that underflows tiny results, e.g. for `v = -z << 1`; for
+    // subnormal `v`, `2^-SHIFT / v <= 2^-MIN_EXP`, so the sum, below `2 |z / v| + 1`, is finite
+    const SHIFT: i32 = f64::MANTISSA_DIGITS.cast_signed();
     let sum = hyp0f1_series_scaled(v, z, 0);
     if sum.is_finite() {
         sum

@@ -18,9 +18,6 @@ const PFQ_MEASURED_PARAMS: f64 = 6.0;
 /// Largest size of terms that add nothing to a sum, even if there are `PFQ_MAXITER` of them
 const PFQ_NEGLIGIBLE: f64 = 1e-150;
 
-/// Below the logarithm of the smallest positive normal number
-const PFQ_LN_UNDERFLOW: f64 = -709.0;
-
 /// The factor of the measured rounding errors for more than `PFQ_MEASURED_PARAMS` parameters,
 /// as each of them adds its own to a term
 fn pfq_rounding_scale(a: &[f64], b: &[f64]) -> f64 {
@@ -256,10 +253,9 @@ fn pfq_frexp_ratio_of<T: SeriesReal>(
 fn pfq_checked_ratio<T: SeriesReal>(a: &[f64], b: &[f64], n: f64) -> T {
     let (ratio, e) = pfq_frexp_ratio::<T>(a, b, n);
     let ratio = ldexp_i64(ratio, e);
-    let ln_abs = |params: &[f64]| params.iter().map(|v| (v + n).abs().ln()).sum::<f64>();
     if is_normal(ratio) {
         ratio
-    } else if ln_abs(a) - ln_abs(b) - (1.0 + n).ln() < PFQ_LN_UNDERFLOW {
+    } else if ratio.to_f64().abs() < f64::MIN_POSITIVE {
         T::from_f64(0.0)
     } else {
         T::from_f64(f64::INFINITY)
@@ -644,8 +640,9 @@ fn pfq_endpoint_at_one(
     None
 }
 
-/// Largest partial sum, in units of `unit`, whose square is added to the sums of squares
-const PFQ_SQUARE_MAX: f64 = 1e150;
+/// Largest partial sum, in units of `unit`, whose square is added to the sums of squares, so that
+/// any `u32` count of such squares stays below `2^(MAX_EXP - 2)`
+const PFQ_SQUARE_MAX: f64 = pow2((f64::MAX_EXP - u32::BITS.cast_signed() - 2) / 2);
 
 /// The factor 2^-400 by which the units of those sums shrink once it is exceeded
 const PFQ_UNIT: f64 = pow2(-400);

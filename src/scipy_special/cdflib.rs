@@ -1809,8 +1809,11 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
             }
             nctdtr(df, nc, t) - p
         };
-        let (xl, xr, f_xl, f_xr, bracket_status) =
-            bracket_root_for_cdf_inversion(func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, 64);
+        // k doublings of the unit step reach 2^k - 1, so this many cross `[-x_max, x_max]`
+        let expansions = (2.0 * x_max + 1.0).log2().ceil() as u64;
+        let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
+            func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, expansions,
+        );
         // relative and absolute, as the rounding of `nctdtr` can jump at `t = 0`
         let tol = f64::EPSILON;
         match bracket_status {
