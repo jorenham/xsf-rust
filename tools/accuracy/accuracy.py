@@ -61,7 +61,7 @@ import mpmath as mp
 import scipy_funcs
 import specs
 from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
-from mp_utils import REF_TOL, require_mpf
+from mp_utils import REF_DIGITS, require_mpf
 
 XSF_COMMIT: Final = "92888e60c07b78ee6c6709b1d50a4f6079abf43d"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
@@ -362,7 +362,7 @@ def ref_key(spec: specs.Spec, args: list[Args]) -> str:
         args,
         sorted(src.items()),
         specs.DPS,
-        str(REF_TOL),
+        REF_DIGITS,
         mp.__version__,
     ]
     bound = [

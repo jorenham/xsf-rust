@@ -53,7 +53,7 @@ import flint
 import mpmath as mp
 import specs
 from binary32 import F32_EPS, F32_MIN, F32_TINY, nearest_f32
-from mp_utils import REF_TOL
+from mp_utils import REF_DIGITS
 
 import accuracy
 from accuracy import DBL_MAX, DBL_MIN
@@ -395,7 +395,7 @@ def _value(name: str, args: accuracy.Args) -> accuracy.Ref | str:
         and isinstance(r, list)
         and isinstance(r[0], list)
     ):
-        tol = abs(mp.mpc(*r[0])) * REF_TOL
+        tol = abs(mp.mpc(*r[0])) * mp.mpf(10) ** -REF_DIGITS
         r[0] = ["0" if abs(mp.mpf(p)) < tol else p for p in r[0]]
     return r
 
