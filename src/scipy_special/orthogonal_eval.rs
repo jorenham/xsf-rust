@@ -6,10 +6,13 @@
 
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::{Add, Mul, Range};
+use num_bigint::BigInt;
+use num_complex::Complex;
 use num_traits::Zero;
 
 use self::sealed::{PointBuffer, PointValues};
 
+use crate::ext::fixed;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, hyp2f1_poly_dd,
     hyp2f1_recur, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed, legendre_series,
@@ -19,7 +22,7 @@ use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
     is_nonpos_int, neg_one_pow, pow2,
 };
-use crate::xsf::c64::C64;
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
@@ -3282,8 +3285,12 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     let denom = pg1.norm() + qg0.norm();
     let residual = 2.0 * ((pg1 - qg0) / r1 - g2).norm() * r1;
     let seed_error = residual / denom;
+    // Replay in fixed point if the seeds fail the residual check or the recurrence amplifies their
+    // errors beyond tolerance.
+    let replay =
+        || gegenbauer_replay(n, alpha2, z.into(), steps as u32).map(|p| Z::from_parts(p.re, p.im));
     if !(denom.is_finite() && seed_error <= 2.0 * SQRT_EPSILON) {
-        return None;
+        return replay();
     }
     let (one, zero) = (Z::one(), Z::ZERO);
     // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1)
@@ -3306,7 +3313,73 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     // ~8 roundings per step, amplified as the seeds
     let pole_error = f64::EPSILON / integer_distance(c);
     let error = (seed_error + pole_error + 8.0 * steps * f64::EPSILON) * growth + g1_error;
+    if error > HYP2F1_ETHRESH * y.norm()
+        && let Some(p) = replay()
+    {
+        return Some(p);
+    }
     (y.is_finite() && error < 0.5 * y.norm() && !((y - *series).norm() <= 2.0 * error)).then_some(y)
+}
+
+/// Replay for G_k = C_k(z) / C_k(1) so the Gamma ratio only enters after cancellation. With a = 2α,
+/// (k + a) G_{k+1} = (2k + a) z G_k - k G_{k-1} (DLMF 18.9.1).
+fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> Option<C64> {
+    if n.fract() == 0.0 || !((z - 1.0).norm() < 2.0) {
+        return None;
+    }
+    let log = ln_abs_gamma_ratio_dd([Dd::new(n) + a], [Dd::new(n) + 1.0, Dd::new(a)])?;
+    let d = log.exp().mul_pwr2(crate::gammasgn(a));
+    if !d.hi.is_normal() {
+        return None;
+    }
+    let (hi, lo, scale) = fixed::pair(d.hi, d.lo);
+    let d = hi + lo;
+    let (v, a, shift) = fixed::pair(n - f64::from(steps), a);
+    let one = BigInt::ONE << shift;
+    let b = &v + &a;
+    let (x, y, e) = fixed::pair(z.re, z.im);
+    let z = Complex::new(x, y);
+    let unit = BigInt::ONE << e;
+    let w = -&z + &unit;
+    let mut previous = None;
+    // Double from two words to the width of the binary64 exponent range.
+    'precision: for bits in [128, 256, 512, 1024, 2048] {
+        // G_v and w dG_v/dw as in jacobi_complex_seeds, w = (1 - z)/2.
+        let mut term = Complex::from(BigInt::ONE << bits);
+        let (mut p, mut moment) = (term.clone(), Complex::zero());
+        for j in 1_u32.. {
+            if j > MAX_RECURRENCE_DEGREE as u32 {
+                return None;
+            }
+            let k = &one * (j - 1);
+            let num = (&k - &v) * (&k + &b);
+            let den = ((&k * 2 + &a + &one) * j) << (shift + e);
+            term = term * &w * num / den;
+            if term.is_zero() {
+                // Past v all subsequent term ratios are bounded by |w|.
+                if k < v {
+                    continue 'precision;
+                }
+                break;
+            }
+            p += &term;
+            moment += &term * BigInt::from(j);
+        }
+        let mut q = (&z * &p * &b + (&z + &unit) * moment * &one) / (&b << e);
+        for j in 1..steps {
+            let k = &v + &one * j;
+            let t = &k + &a;
+            let next = (&z * &q * (&k + &t) - p * (k << e)) / (t << e);
+            (p, q) = (q, next);
+        }
+        let value = |x: BigInt| fixed::to_f64(&(x * &d), bits + scale);
+        let y = c64(value(q.re)?, value(q.im)?);
+        if previous == Some(y) && y.norm().is_normal() {
+            return Some(y);
+        }
+        previous = Some(y);
+    }
+    None
 }
 
 /// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
