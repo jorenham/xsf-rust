@@ -3359,7 +3359,8 @@ fn gegenbauer_replay(n: f64, a: f64, z: num_complex::Complex64, steps: u32) -> O
 }
 
 /// Replay d G_n with the seeds of `jacobi_complex_seeds` and the normalized Jacobi recurrence in
-/// first differences (subtract G_k from both sides of `jacobi_pqr`).
+/// first differences (subtract G_k from both sides of `jacobi_pqr`). For positive beta the result
+/// lacks the Euler factor (1 - w)^(-beta).
 fn jacobi_replay(n: f64, a: f64, c: f64, z: C64, steps: u32, d: Dd) -> Option<C64> {
     let (x, y, e) = fixed::pair(z.re, z.im);
     let z = Complex::new(x, y);
