@@ -927,7 +927,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne 
 }
 
 /// Whether `c = a + b` exactly with `a, b < 0`.
-fn negative_zero_balance([a, b, c]: [f64; 3]) -> bool {
+pub(super) fn negative_zero_balance([a, b, c]: [f64; 3]) -> bool {
     a < 0.0 && b < 0.0 && Dd::new(c) - a == b
 }
 
@@ -982,6 +982,8 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
             hyp2f1_transform1_limit_dd(params, 0.0, z).or_else(|| {
                 gauss_form(params, z, z, 0.0, 0.0)
                     .filter(|s| s.error <= SQRT_EPSILON * min_component_abs(s.value))
+                    // Unlike in xsf, continue from a less cancelled logarithmic limit.
+                    .or_else(|| continuation::from_one(params, z).filter(Estimate::accurate))
             })
         } else {
             offset_connection::<false>(params, w, true).map(|(check, _)| check)

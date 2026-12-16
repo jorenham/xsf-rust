@@ -1,5 +1,6 @@
 //! Scaled 1/z solutions and componentwise error comparisons.
 
+use super::super::estimate::CONTINUED_ROUNDOFF;
 use super::super::gamma_ratio::scaled_gamma_ratio;
 use super::super::near_one::{SeriesForm, offset_series, offset_series_or_pfaff};
 use super::super::power::{self, ScaledC64, ldexp_sat};
@@ -372,6 +373,9 @@ impl ScaledInverseSums {
     }
 
     pub(super) fn select_parts(&self, old: C64, errors: C64, unscaled: bool) -> C64 {
+        // Unlike in xsf, check a lossy retained 1/z sum in double-double at zero balance.
+        let lossy = unscaled && errors.re > CONTINUED_ROUNDOFF * old.norm();
+        let retry = lossy && self.loss == [0.0; 2] && self.z.re <= 1.0;
         let (old, errors, unscaled) = self.whole.map_or((old, errors, [unscaled; 2]), |s| {
             let whole = InverseEstimate::from(s);
             let (value, taken) = whole.select(old, errors, [unscaled; 2]);
@@ -381,6 +385,10 @@ impl ScaledInverseSums {
         });
         let pick =
             |s: Option<InverseEstimate>| s.map_or(old, |s| s.select(old, errors, unscaled).0);
+        let (params, z) = (self.params, self.z);
+        if retry && super::near_one::negative_zero_balance(params) && (1.0 - z).norm() < 1.0 {
+            return pick(scaled_inverse_sum(params, z, self.loss, true));
+        }
         let value = pick(self.parts);
         // Unlike in xsf, keep a component that the binary64 Gamma ratio resolves.
         if value.is_nan() && self.loss != [0.0; 2] {
