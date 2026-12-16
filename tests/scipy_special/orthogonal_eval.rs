@@ -646,6 +646,17 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
         "fractional degree near a pole of Gamma(alpha + 1)",
     );
 
+    // B(alpha + 1, n) and the unscaled 2F1 overflow, respectively.
+    assert_close(
+        [
+            eval_jacobi(5000.5, -160.999, 0.0, 0.999),
+            eval_jacobi(100_000.5, -50.0 + 1e-12, 37.0, -0.999_999_99),
+        ],
+        [1.188_584_972_626_994_7e-267, -6.795_021_469_030_22e163],
+        1e-12,
+        "scaled Jacobi product",
+    );
+
     // Rounding the second upper parameter to zero would give 1.18e-18 instead of 1.75e-187.
     let a = -2.999_999_999_999_999;
     assert!(eval_jacobi(12.5, a, -10.5, (-1.0_f64).next_up()).abs() < 1e-100);
