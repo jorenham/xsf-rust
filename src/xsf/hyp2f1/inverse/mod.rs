@@ -307,8 +307,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return checks.select(check.with_close_components(value));
     }
-    if !kept.is_accurate()
-        && (value == kept.value || value.is_nan())
+    let unresolved = |v: C64| !kept.is_accurate() && (v == kept.value || v.is_nan());
+    if unresolved(value)
         && let Some(retry) = hyp2f1_inverse_pfaff(small, large, c, z, value)
     {
         return retry.value;
@@ -326,7 +326,13 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return checks.select(f);
     }
-    checks.select_parts(value, c64(error, error), unscaled)
+    let value = checks.select_parts(value, c64(error, error), unscaled);
+    // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
+    if c < 0.0 && unresolved(value) {
+        continuation::from_real(params, z, value).unwrap_or(value)
+    } else {
+        value
+    }
 }
 
 // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the
