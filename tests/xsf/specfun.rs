@@ -1632,6 +1632,11 @@ fn test_hyp1f1_complex_cancelling_series() {
             ),
             // The recurrence succeeds with double-double seeds.
             ((-40.25, 1.0, 90.0, 1e-8), [1.125_577_444_354_382_1e18, -7_353_567_264.987_307]),
+            // Keep the low parts of the seeds through the long recurrence.
+            ((-2000.5, 1.0, 40.0, 1e-6), [9_908_802.671_434_682, 96.151_283_817_519_29]),
+            // Near b = 0, retry the reflection with the recurrence or the fixed-point series.
+            ((-330.5, 1e-16, -1.0, 46.0), [2.567_556_762_058_209_7e92, -3.105_515_437_784_008e91]),
+            ((-150.5, 1e-250, -150.0, 150.0), [f64::INFINITY, f64::INFINITY]),
             // Near a zero of the recurrence.
             (
                 (-40.25, 1.0, 72.040_614_277_093_91, 1e-6),
@@ -1648,6 +1653,8 @@ fn test_hyp1f1_complex_cancelling_series() {
             ),
             ((-99.75, 2.5, 400.0, 1.0), [3.183_413_229_723_211e82, 1.824_360_959_228_452_6e82]),
             ((-43.87, 85.11, 0.0, 1625.0), [-1.173_191_234_447_467_6e52, -6.451_170_884_050_42e51]),
+            // Both components overflow and neither fallback resolves the result.
+            ((-210.5, -6.5, -200.0, 4000.0), [f64::INFINITY, f64::INFINITY]),
             // Beyond the fixed-point work budget, with Gamma(b) < 0.
             (
                 (-120.5, -4.5, 0.0, 4000.0),
@@ -2741,6 +2748,9 @@ fn test_hyp1f1_complex_neg_int_a() {
                 (-1000.0, -10.5, c64(100.0, 100.0)),
                 c64(-3.502_166_191_466_332e165, 4.720_712_459_278_400_5e165),
             ),
+            // Well-conditioned negative-b polynomials on either side of the cubic cutoff.
+            ((-3.0, -4.5, c64(10.0, 5.0)), c64(28.301_587_301_587_3, 57.301_587_301_587_304)),
+            ((-4.0, -5.5, c64(10.0, 5.0)), c64(17.796_536_796_536_795, 160.634_920_634_920_63)),
             // 1425/1024 is a root of M(-2, -399/1024, x)
             (
                 (-2.0, -0.389_648_437_5, c64(1.391_601_562_5, 1e-24)),
