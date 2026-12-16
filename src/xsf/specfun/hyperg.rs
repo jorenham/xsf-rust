@@ -3080,11 +3080,8 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
     if !(ln_ratio <= 0.0) {
         return None;
     }
-    // Detect overflow before the remainder factor overflows. For b > 1 the prefactor is >= 1 and
-    // the absolute prefix of M through ceil(n) is <= (1+x)^ceil(n) <= x^(2n+2) (DLMF 13.2.2). The
-    // tail has sign -sin(pi n). At k = floor(x/4), x^k/(b)_k >= (4/3)^k > exp(x/16) since b <= x/2.
-    // Also |(-n)_k|/k! = |sin(pi n)| B(n+1, k-n)/pi >= x^(-n-1)/scale by integrating over [1/x,
-    // 2/x].
+    // For b > 1, the term at floor(x/4) alone forces overflow with sign -sin(pi n) after bounding
+    // the alternating prefix (DLMF 13.2.2, 5.5.3 and 5.12.1).
     if b.hi > 1.0 && x / 16.0 > MAXLOG + ln_scale + 3.0 * (n + 1.0) * ln_x {
         return Some(f64::INFINITY.copysign(sin.hi));
     }
