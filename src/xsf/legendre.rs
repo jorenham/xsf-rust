@@ -23,6 +23,7 @@ use num_complex::Complex64;
 
 use crate::utils;
 use crate::xsf::c64::{C64, c64, real_divisor};
+use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
 };
@@ -286,7 +287,7 @@ fn legendre_p_t<T: Num>(n: i32, z: T) -> T {
     replay_cancelled_degree_step(n, 0, res_n[1], lead, || Dd::new(z.real()))
 }
 
-/// The last-step cancellation above which it is replayed: 8 bits, to keep replays rare
+/// Allow eight bits of precision loss before switching to a more expensive degree recurrence.
 const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(-8);
 
 /// `value`, or the last real degree step (DLMF 14.10.3) in double-double where it cancels
@@ -958,7 +959,59 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     // Unlike in xsf, replay the last real degree step using a double-double cosine if it cancels.
     let replay_last = SCALAR && !T::COMPLEX;
     let cosine = || cos_dd(theta.real());
-    if scale == 0 {
+    // At x = |cos θ| = 1 the polynomial part has log derivative (n-|m|)(n+|m|+1)/(2|m|+2) (DLMF
+    // 14.3.4). Estimate the loss in units of ε for a mean rounding error of a quarter ulp (ε/8 just
+    // below 1).
+    let order = f64::from(m.unsigned_abs());
+    let degree = f64::from(n);
+    let per_step = (degree + order + 1.0) / (2.0 * order + 2.0);
+    let loss = (degree - order) * per_step / 8.0;
+    // Unlike in xsf, take first differences after dividing out the polynomial part at the nearer
+    // pole, restoring its scale and sign at each step (DLMF 14.10.3, 14.30.1, 14.7.17).
+    if !T::COMPLEX
+        && theta_cos.abs() >= 1.0 - DEGREE_STEP_CANCELLATION
+        && loss >= 1.0 / DEGREE_STEP_CANCELLATION
+    {
+        // Compare both forms when the estimated cosine error per step is within the roundoff of one
+        // update. Count potentially inexact operations (4 for factor, 6 for diff and 2 for value).
+        const STEP_ROUNDOFF: f64 = (4.0 + 6.0 + 2.0) * MACHEP;
+        let gap = theta.real().sin().powi(2) / (1.0 + theta_cos.abs());
+        let compare = (gap - (1.0 - theta_cos.abs())).abs() * per_step <= STEP_ROUNDOFF;
+        let (mut value, mut diff) = (diagonal.real(), 0.0);
+        f(m_abs, diagonal, exponent(scale));
+        for j in m_abs + 1..=n {
+            let k = f64::from(j);
+            let odd = 2.0 * k - 1.0;
+            let ratio = (odd + 2.0) / (odd * (k - order) * (k + order));
+            let factor = ratio.sqrt().copysign(theta_cos.real());
+            diff = (k - order - 1.0) * factor * diff - odd * gap * factor * value;
+            value = (k + order) * factor * value + diff;
+            if compare && j > m_abs + 1 {
+                let mut c = [T::from(0.0); 2];
+                recurrence(j, &mut c);
+                p = [p[1], dot(&c, &p)];
+            }
+            if value.abs() > SPECFUN_BIG {
+                rescale(&mut p, &mut scale);
+                value /= SPECFUN_BIG;
+                diff /= SPECFUN_BIG;
+            }
+            if !SCALAR || j == n {
+                // Keep the ordinary result within one mean absolute rounding error per step.
+                let tolerance = (k - order) * (MACHEP / 2.0) * value.abs();
+                let ordinary = p[1].real();
+                let close = compare && (ordinary - value).abs() <= tolerance;
+                let y = if close { ordinary } else { value };
+                let y = if SCALAR {
+                    let lead = (value - diff) * odd * theta_cos.abs() / (k + order);
+                    replay_cancelled_degree_step(n, m, y, lead, cosine)
+                } else {
+                    y
+                };
+                f(j, T::from(y), exponent(scale));
+            }
+        }
+    } else if scale == 0 {
         if replay_last {
             // Keep the last lead coefficient so the replay need not recompute its square roots.
             let lead = forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |_, _| {});

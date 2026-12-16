@@ -115,6 +115,24 @@ fn test_sph_legendre_p_near_root() {
 }
 
 #[test]
+fn test_sph_legendre_p_near_poles() {
+    // Arb at the exact binary64 angles.
+    let actual = [
+        xsf::sph_legendre_p(1000, 0, 1e-4),
+        xsf::sph_legendre_p_all(270, 0, 3.139)[(270, 0)],
+        xsf::sph_harm_y(246, 1, 1.25e-8, 0.0).re,
+        xsf::sph_harm_y_all(840, 3, 3.139, 0.0)[(840, -3)].re,
+    ];
+    let expected = [
+        12.587_257_295_091_11,
+        5.779_040_221_037_606,
+        -9.649_716_962_229_656e-6,
+        -1.835_646_229_856_997,
+    ];
+    xsref::assert_close(actual, expected, 5e-14, ());
+}
+
+#[test]
 fn test_sph_legendre_p_scaled_diagonal() {
     // Arb applied to the spherical normalization of P_n^m(cos(theta)).
     let expected = -5.828_985_299_854_025e-252;
