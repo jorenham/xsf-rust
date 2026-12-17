@@ -2454,6 +2454,7 @@ fn test_eval_laguerre_noninteger_degree() {
             ((-19.75, -6.0), -1.193_152_645_330_291_6e-5),
         ],
     );
+    assert_nan(|n| eval_laguerre(n, c64(0.0, 0.0)), &[f64::INFINITY]);
 }
 
 #[test]
