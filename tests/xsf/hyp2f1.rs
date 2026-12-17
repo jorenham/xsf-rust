@@ -3719,6 +3719,10 @@ fn test_hyp2f1_c64_near_terminating_tail() {
             ((-1.0_f64).next_up(), 8001.9, 8000.0, c64(0.999_999_9, 0.0)),
             c64(-0.000_237_399_976_250_016_6, 0.0),
         ),
+        (
+            (-0.999_999_99, 1.999_999_990_000_1, 1.0, c64((1.0_f64).next_down(), 0.0)),
+            c64(-1.000_000_347_368_106_9, 0.0),
+        ),
     ];
     xsref::assert_cases(hyp2f1_complex, 1e-14, &cases);
     xsref::assert_cases(swapped(hyp2f1_complex), 1e-14, &cases);
