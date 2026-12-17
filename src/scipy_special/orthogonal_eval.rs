@@ -2501,6 +2501,28 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
     f64::from(p * binom)
 }
 
+/// Coefficient of t^n in F = (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8). Specialize
+/// `scaled_coeff` to real x and the small integer divisors of `Dd::recip_small`, leaving range loss
+/// to the caller's agreement check.
+fn jacobi_real_coeff(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    let x = dd(x, lo);
+    let (u, v) = ((x + 1.0).mul_pwr2(0.5), (x - 1.0).mul_pwr2(0.5));
+    let uv = u * v;
+    let s = Dd::new(f64::from(n) + 1.0) + a + b;
+    let (mut prev, mut cur) = (Dd::ZERO, Dd::ONE);
+    for i in 0..n {
+        let m = Dd::new(f64::from(n - i));
+        let p = (m + a) * u + (m + b) * v;
+        let q = (s + m.hi) * uv;
+        let next = (p * cur + q * prev) * Dd::recip_small(i as u32 + 1);
+        (prev, cur) = (cur, next);
+    }
+    // 2 F_x = t ((2n + a + b) F - t F_t), so P'_n = s [t^(n-1)] F / 2. Near a root, fall back if
+    // the condition number in the distance to the nearer endpoint costs half the f64 bits.
+    let slope = s.hi * prev.hi * 0.5;
+    (cur.hi.abs() > SQRT_EPSILON * (1.0 - x.hi.abs()) * slope.abs()).then_some(cur.hi)
+}
+
 /// Integer degrees on the left exterior where the terminating 2F1 can cancel.
 fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
     x < -1.0
@@ -2637,12 +2659,24 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         };
     }
     // Unlike in xsf, for α < -1 or β < -1, the recurrence can cancel beyond the error threshold of
-    // the 2F1. Repeat it in double-double, whose error is then about EPSILON times that of `p`, and
+    // the 2F1. Recompute in double-double, whose error is then about EPSILON times that of `p`, and
     // use it while that stays below the threshold. An exact zero of either gives no estimate. `p`
     // is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
     let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
-    if p.is_finite() && !near {
-        return p;
+    if p.is_finite() {
+        if !near {
+            return p;
+        }
+        // Unlike in xsf, for -2 < β < -1 < α first try DLMF 18.5.8, whose divisors are at most n.
+        if alpha > -1.0
+            && beta > -2.0
+            && x.abs() < 1.0
+            && n.unsigned_abs() <= Dd::RECIP_SMALL_MAX
+            && let Some(v) = jacobi_real_coeff(n, alpha, beta, x, lo)
+            && agrees_with_dd(p, v)
+        {
+            return v;
+        }
     }
     let p_dd = if alpha == -1.0 {
         // no p_dd for α = -1
