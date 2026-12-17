@@ -377,9 +377,11 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
     }
 }
 
-/// `U(a, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `a = -m <= 0` (DLMF 13.2.7), if it is
-/// normal. Where `(b)_m = 0`, for an integer `b` in `(a, 0]`, by `U(a, b, x) = x^(1-b) U(a - b + 1,
-/// 2 - b, x)` (DLMF 13.2.40), as `a - b + 1` is an integer `<= 0` too.
+/// `U(-m, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `-m <= 0` (DLMF 13.2.7), if it and the
+/// power below are normal. Where `(b)_m = 0`, for an integer `b` in `(-m, 0]`, it first applies
+/// DLMF 13.2.40, as `a - b + 1` is then an integer `<= 0` too:
+///
+/// `U(a, b, x) = x^(1-b) U(a - b + 1, 2 - b, x)`
 fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
     let (n, c, s) = if is_nonpos_int(b) && a < b {
         (a - b + 1.0, 2.0 - b, x.powf(1.0 - b))
@@ -387,7 +389,7 @@ fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
         (a, b, 1.0)
     };
     let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
-    u.is_normal().then_some(u)
+    (s.is_normal() && u.is_normal()).then_some(u)
 }
 
 /// `U(a, b, x)` for `a < 1` and `b > a` by the backward recurrence in `a` (DLMF 13.3.7), from
