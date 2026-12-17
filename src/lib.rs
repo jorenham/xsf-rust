@@ -219,12 +219,12 @@
 //!
 //! ## Cramér-von Mises
 //!
-//! | Function          | Description                                                         | Notation |
-//! | ----------------- | ------------------------------------------------------------------- | -------- |
-//! | [`cdf_cvm_inf`]   | CDF of the Cramér-von Mises test statistic (infinite sample limit)  |          |
-//! | [`cdf_cvm`]       | CDF of the Cramér-von Mises test statistic for a finite sample size |          |
-//! | [`cdf_cvm_2samp`] | CDF of the two-sample rank statistic                                | $U$      |
-//! | [`sf_cvm_2samp`]  | Survival function of the two-sample rank statistic                  | $U$      |
+//! | Function          | Description                                        | Notation                              |
+//! | ----------------- | -------------------------------------------------- | ------------------------------------- |
+//! | [`cdf_cvm_inf`]   | Limiting CDF of the Cramér-von Mises statistic     | $\lim\_{n \to \infty} \Pr(T_n \le x)$ |
+//! | [`cdf_cvm`]       | CDF of the Cramér-von Mises statistic              | $\Pr(T_n \le x)$                      |
+//! | [`cdf_cvm_2samp`] | CDF of the two-sample rank statistic               | $\Pr(U \le u)$                        |
+//! | [`sf_cvm_2samp`]  | Survival function of the two-sample rank statistic | $\Pr(U > u)$                          |
 //!
 //! ## Wilcoxon signed-rank
 //!
