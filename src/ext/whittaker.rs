@@ -1,4 +1,5 @@
 use crate::utils::{is_neg_int, is_nonpos_int};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::{hyp1f1, hypu, rgamma};
 
 /// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
@@ -27,11 +28,21 @@ pub fn whittaker_m(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     if undefined || ![kappa, mu, z].into_iter().all(f64::is_finite) {
         return Some(f64::NAN);
     }
-    let (b, p) = (1.0 + 2.0 * mu, mu + 0.5);
-    let m = hyp1f1(p - kappa, b, z);
+    let (a, b, p) = parameters(kappa, mu);
+    let m = hyp1f1(a, b, z);
     let y = if m.is_infinite() {
-        // DLMF 13.2.39 moves the exponential growth of M out of the overflowing function.
-        scale(hyp1f1(p + kappa, b, -z), 0.5 * z, p, z)
+        // DLMF 13.2.39 moves the exponential growth of M out of the overflowing function. Its
+        // parameter b - a is interpolated between the nearest floats, as M is linear in a near a
+        // pole of Γ(a) (DLMF 13.7.2), where rounding b - a would change the result entirely.
+        let (c, dc) = two_sum(b, -a);
+        let k = hyp1f1(c, b, -z);
+        let k = if dc == 0.0 {
+            k
+        } else {
+            let c1 = if dc > 0.0 { c.next_up() } else { c.next_down() };
+            k + (hyp1f1(c1, b, -z) - k) * (dc / (c1 - c))
+        };
+        scale(k, 0.5 * z, p, z)
     } else {
         scale(m, -0.5 * z, p, z)
     };
@@ -64,8 +75,7 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     }
     // W is even in μ (DLMF 13.14.31).
     let mu = mu.abs();
-    let p = mu + 0.5;
-    let a = p - kappa;
+    let (a, b, p) = parameters(kappa, mu);
     let y = if z == 0.0 {
         // DLMF 13.14.15 - 13.14.19
         if mu == 0.5 {
@@ -76,17 +86,24 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             return Some(f64::NAN);
         }
     } else {
-        scale(hypu(a, 2.0 * p, z), -0.5 * z, p, z)
+        scale(hypu(a, b, z), -0.5 * z, p, z)
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
 }
 
-/// $e^t z^p f$, in two halves if the factor $e^t z^p$ alone overflows or underflows.
+/// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first computed in double-double, as M and U can
+/// depend strongly on it near a nonpositive integer
+fn parameters(kappa: f64, mu: f64) -> (f64, f64, f64) {
+    let p = Dd::from(mu) + 0.5;
+    ((p - kappa).hi, 2.0 * p.hi, p.hi)
+}
+
+/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
 fn scale(f: f64, t: f64, p: f64, z: f64) -> f64 {
-    let factor = t.exp() * z.powf(p);
-    if factor.is_normal() {
-        factor * f
+    let (e, w) = (t.exp(), z.powf(p));
+    if e.is_normal() && w.is_normal() && (e * w).is_normal() {
+        e * w * f
     } else {
         let h = (0.5 * t).exp() * z.powf(0.5 * p);
         h * f * h
