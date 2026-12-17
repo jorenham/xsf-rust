@@ -133,7 +133,7 @@ pub(super) fn pfq_ratio_bound(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
 /// With `d_i` the `b_j` and the 1 of `n!`, and `c_i = a_i - d_i`, `ln(1 + x) <= x` bounds the log
 /// of the ratio by `ln|z| + sum_i c_i / (d_i + m)`. Each `c_i m / (d_i + m)` is monotone in `m`, so
 /// the sum is at most `h / m` for `h` the sum of their largest values at `m = n` or `m -> inf`, and
-/// the ratio at most `|z| exp(max(h, 0) / n)`.
+/// the ratio at most `|z| exp(max(h, 0) / n)` for `n > 0`.
 pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
     let sums = zip(a, with_one(b)).try_fold((0.0, 0.0), |(h, size), (&ai, di)| {
         let (c, w) = (ai - di, n / (di + n));
@@ -150,7 +150,13 @@ pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
         } else {
             (h / n).exp() * (1.0 + 6.0 * f64::EPSILON)
         };
-        z.abs() * growth
+        let bound = z.abs() * growth;
+        // (a subnormal product can round below the ratio by more than the relative slack)
+        if bound < f64::MIN_POSITIVE {
+            bound.next_up()
+        } else {
+            bound
+        }
     });
     pfq_ratio_bound(a, b, z, n).min(bound)
 }
