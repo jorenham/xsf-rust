@@ -36,9 +36,23 @@ use crate::xsf::{
 ///
 /// [stdtridf]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtridf.html
 ///
+/// # Definition
+///
+/// The $\nu > 0$ with
+///
+/// $$
+/// F_\nu(t) = \frac{1}{\sqrt{\nu} \B\left(\frac{\nu}{2}, \frac{1}{2}\right)}
+/// \int_{-\infty}^t \left(1 + \frac{s^2}{\nu}\right)^{-(\nu+1)/2} \dd s = p,
+/// $$
+///
+/// where $0 \le p \le 1$, $t$ is finite and nonzero, and $\B$ is the beta function.
+///
+/// - Returns `NaN` if $t = 0$, $t$ is infinite, or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`stdtr`](crate::stdtr): Student's t distribution CDF
-/// - [`stdtri`](crate::stdtri): Inverse of [`stdtr`](crate::stdtr) with respect to `x`
+/// - [`stdtr`](crate::stdtr): cumulative distribution function of Student's t distribution
+/// - [`stdtri`](crate::stdtri): inverse of [`stdtr`](crate::stdtr) with respect to `x`
+/// - [`nctdtridf`]: inverse of [`nctdtr`] with respect to `df`
 #[must_use]
 pub fn stdtridf(p: f64, t: f64) -> f64 {
     // stdtr(df, t) is 1/2 if t = 0, and 1 or 0 if t = +-inf, independent of df
@@ -143,14 +157,29 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.fdtridfd`][fdtridfd].
 ///
-/// For `f < 1`, `fdtr` can peak in `dfd`, so that there can be two roots, of which one is returned.
-/// The same goes for [`ncfdtridfd`] and [`ncfdtridfn`].
-///
 /// [fdtridfd]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtridfd.html
 ///
+/// # Definition
+///
+/// The $d_2 > 0$ with
+///
+/// $$
+/// \I_{d_1 f / (d_1 f + d_2)}\left(\frac{d_1}{2}, \frac{d_2}{2}\right) = p,
+/// $$
+///
+/// where $d_1 > 0$ is `dfn`, $0 < f < \infty$, $0 \le p \le 1$, and $\I$ is the regularized
+/// incomplete beta function [^DLMF].
+///
+/// - For $f < 1$, [`fdtr`](crate::fdtr) can peak in `dfd`, so that there can be two roots, of which
+///   one is returned. The same goes for [`ncfdtridfd`] and [`ncfdtridfn`].
+/// - Returns `NaN` if $d_1 \le 0$, $f \le 0$, $f$ is infinite, or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`fdtr`](crate::fdtr): F distribution CDF
-/// - [`fdtri`](crate::fdtri): Inverse of [`fdtr`](crate::fdtr) with respect to `x`
+/// - [`fdtr`](crate::fdtr): cumulative distribution function of the F distribution
+/// - [`fdtri`](crate::fdtri): inverse of [`fdtr`](crate::fdtr) with respect to `x`
+/// - [`ncfdtridfd`]: inverse of [`ncfdtr`] with respect to `dfd`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn fdtridfd(dfn: f64, p: f64, f: f64) -> f64 {
     // fdtr(dfn, dfd, f) is 0 or 1 if f = 0 or inf, independent of dfd
@@ -166,15 +195,27 @@ pub fn fdtridfd(dfn: f64, p: f64, f: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.bdtrik`][bdtrik].
 ///
-/// The CDF $\I_{1-p}(n - k, k + 1)$ is continuous in `k`, so that `k` is real. If `y` lies below
-/// the CDF at $k = 0$, i.e. $(1 - p)^n$, 0 is returned.
-///
 /// [bdtrik]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtrik.html
 ///
+/// # Definition
+///
+/// The real $k$ with
+///
+/// $$
+/// \I_{1-p}(n - k, k + 1) = y,
+/// $$
+///
+/// where $0 \le k \le n$, $0 \le p \le 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete
+/// beta function, which is continuous in $k$ [^DLMF].
+///
+/// - Returns 0 if $y$ lies below $(1 - p)^n$, the value at $k = 0$.
+///
 /// # See also
-/// - [`bdtr`](crate::bdtr): Binomial distribution function
-/// - [`bdtri`](crate::bdtri): Inverse of [`bdtr`](crate::bdtr) with respect to `p`
-/// - [`bdtrin`]: Inverse of [`bdtr`](crate::bdtr) with respect to `n`
+/// - [`bdtr`](crate::bdtr): cumulative distribution function of the binomial distribution
+/// - [`bdtri`](crate::bdtri): inverse of [`bdtr`](crate::bdtr) with respect to `p`
+/// - [`bdtrin`]: inverse of [`bdtr`](crate::bdtr) with respect to `n`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn bdtrik(y: f64, n: f64, p: f64) -> f64 {
     if !((0.0..=1.0).contains(&y) && (0.0..f64::INFINITY).contains(&n) && (0.0..=1.0).contains(&p))
@@ -200,14 +241,27 @@ pub fn bdtrik(y: f64, n: f64, p: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.bdtrin`][bdtrin].
 ///
-/// The CDF $\I_{1-p}(n - k, k + 1)$ is continuous in `n`, so that `n` is real.
-///
 /// [bdtrin]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtrin.html
 ///
+/// # Definition
+///
+/// The real $n \ge k$ with
+///
+/// $$
+/// \I_{1-p}(n - k, k + 1) = y,
+/// $$
+///
+/// where $k \ge 0$, $0 < p < 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta
+/// function, which is continuous in $n$ [^DLMF].
+///
+/// - As in SciPy, returns `NaN` if $p$ is 0 or 1, unless $y$ is 0 or 1.
+///
 /// # See also
-/// - [`bdtr`](crate::bdtr): Binomial distribution function
-/// - [`bdtri`](crate::bdtri): Inverse of [`bdtr`](crate::bdtr) with respect to `p`
-/// - [`bdtrik`]: Inverse of [`bdtr`](crate::bdtr) with respect to `k`
+/// - [`bdtr`](crate::bdtr): cumulative distribution function of the binomial distribution
+/// - [`bdtri`](crate::bdtri): inverse of [`bdtr`](crate::bdtr) with respect to `p`
+/// - [`bdtrik`]: inverse of [`bdtr`](crate::bdtr) with respect to `k`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn bdtrin(k: f64, y: f64, p: f64) -> f64 {
     // As in SciPy, NaN if p is 0 or 1, where the CDF is 1 or 0 for all n > k, unless y is 0 or 1,
@@ -229,10 +283,23 @@ pub fn bdtrin(k: f64, y: f64, p: f64) -> f64 {
 ///
 /// [btdtria]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtria.html
 ///
+/// # Definition
+///
+/// The $a > 0$ with
+///
+/// $$
+/// \I_x(a, b) = \frac{1}{\B(a, b)} \int_0^x t^{a-1} (1 - t)^{b-1} \dd t = p,
+/// $$
+///
+/// where $b > 0$, $0 < x \le 1$, $0 \le p \le 1$, and $\B$ is the beta function [^DLMF].
+///
 /// # See also
-/// - [`betainc`](crate::betainc): Regularized incomplete beta function
-/// - [`betaincinv`](crate::betaincinv): Inverse of [`betainc`](crate::betainc) with respect to `x`
-/// - [`btdtrib`]: Inverse of [`betainc`](crate::betainc) with respect to `b`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+/// - [`betaincinv`](crate::betaincinv): inverse of [`betainc`](crate::betainc) with respect to `x`
+/// - [`btdtrib`]: inverse of [`betainc`](crate::betainc) with respect to `b`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E1> and
+///   <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn btdtria(p: f64, b: f64, x: f64) -> f64 {
     if !btdtr_is_valid(p, b, x) {
@@ -250,10 +317,23 @@ pub fn btdtria(p: f64, b: f64, x: f64) -> f64 {
 ///
 /// [btdtrib]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.btdtrib.html
 ///
+/// # Definition
+///
+/// The $b > 0$ with
+///
+/// $$
+/// \I_x(a, b) = \frac{1}{\B(a, b)} \int_0^x t^{a-1} (1 - t)^{b-1} \dd t = p,
+/// $$
+///
+/// where $a > 0$, $0 < x \le 1$, $0 \le p \le 1$, and $\B$ is the beta function [^DLMF].
+///
 /// # See also
-/// - [`betainc`](crate::betainc): Regularized incomplete beta function
-/// - [`betaincinv`](crate::betaincinv): Inverse of [`betainc`](crate::betainc) with respect to `x`
-/// - [`btdtria`]: Inverse of [`betainc`](crate::betainc) with respect to `a`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+/// - [`betaincinv`](crate::betaincinv): inverse of [`betainc`](crate::betainc) with respect to `x`
+/// - [`btdtria`]: inverse of [`betainc`](crate::betainc) with respect to `a`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E1> and
+///   <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn btdtrib(a: f64, p: f64, x: f64) -> f64 {
     if !btdtr_is_valid(p, a, x) {
@@ -289,10 +369,25 @@ fn btdtr_is_valid(p: f64, shape: f64, x: f64) -> bool {
 ///
 /// [chdtriv]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtriv.html
 ///
+/// # Definition
+///
+/// The $v > 0$ with
+///
+/// $$
+/// P\left(\frac{v}{2}, \frac{x}{2}\right) = p,
+/// $$
+///
+/// where $x > 0$, $0 \le p \le 1$, and $P$ is the regularized lower incomplete gamma function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $x \le 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`chdtr`](crate::chdtr): Chi-squared distribution function
-/// - [`chdtri`](crate::chdtri): Inverse of [`chdtrc`](crate::chdtrc) with respect to `x`
-/// - [`gdtrib`](crate::gdtrib): Inverse of [`gdtr`](crate::gdtr) with respect to `b`
+/// - [`chdtr`](crate::chdtr): cumulative distribution function of the chi-square distribution
+/// - [`chdtri`](crate::chdtri): inverse of [`chdtrc`](crate::chdtrc) with respect to `x`
+/// - [`gdtrib`](crate::gdtrib): inverse of [`gdtr`](crate::gdtr) with respect to `b`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 pub fn chdtriv(p: f64, x: f64) -> f64 {
     if !(x > 0.0) {
@@ -312,15 +407,28 @@ pub fn chdtriv(p: f64, x: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.nbdtrik`][nbdtrik].
 ///
-/// The CDF $\I_p(n, k + 1)$ is continuous in `k`, so that `k` is real. If `y` lies below the CDF at
-/// $k = 0$, i.e. $p^n$, 0 is returned.
-///
 /// [nbdtrik]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtrik.html
 ///
+/// # Definition
+///
+/// The real $k \ge 0$ with
+///
+/// $$
+/// \I_p(n, k + 1) = y,
+/// $$
+///
+/// where $n > 0$, $0 \le p \le 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta
+/// function, which is continuous in $k$ [^DLMF].
+///
+/// - Returns 0 if $y$ lies below $p^n$, the value at $k = 0$.
+///
 /// # See also
-/// - [`nbdtr`](crate::nbdtr): Negative binomial distribution function
-/// - [`nbdtri`](crate::nbdtri): Inverse of [`nbdtr`](crate::nbdtr) with respect to `p`
-/// - [`nbdtrin`]: Inverse of [`nbdtr`](crate::nbdtr) with respect to `n`
+/// - [`nbdtr`](crate::nbdtr): cumulative distribution function of the negative binomial
+///   distribution
+/// - [`nbdtri`](crate::nbdtri): inverse of [`nbdtr`](crate::nbdtr) with respect to `p`
+/// - [`nbdtrin`]: inverse of [`nbdtr`](crate::nbdtr) with respect to `n`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn nbdtrik(y: f64, n: f64, p: f64) -> f64 {
     if !((0.0..=1.0).contains(&y) && is_pos_finite(n) && (0.0..=1.0).contains(&p)) {
@@ -334,16 +442,29 @@ pub fn nbdtrik(y: f64, n: f64, p: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.nbdtrin`][nbdtrin].
 ///
-/// The CDF $\I_p(n, k + 1)$ is continuous in `n`, so that `n` is real. Unlike in SciPy, the limits
-/// inf and 0 are returned if `y` is 0 or 1, instead of NaN. As in SciPy, NaN is returned if `p` is
-/// 0 or 1.
-///
 /// [nbdtrin]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtrin.html
 ///
+/// # Definition
+///
+/// The real $n > 0$ with
+///
+/// $$
+/// \I_p(n, k + 1) = y,
+/// $$
+///
+/// where $k \ge 0$, $0 < p < 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta
+/// function, which is continuous in $n$ [^DLMF].
+///
+/// - Unlike in SciPy, returns the limits $\infty$ at $y = 0$ and 0 at $y = 1$, instead of `NaN`.
+/// - As in SciPy, returns `NaN` if $p$ is 0 or 1.
+///
 /// # See also
-/// - [`nbdtr`](crate::nbdtr): Negative binomial distribution function
-/// - [`nbdtri`](crate::nbdtri): Inverse of [`nbdtr`](crate::nbdtr) with respect to `p`
-/// - [`nbdtrik`]: Inverse of [`nbdtr`](crate::nbdtr) with respect to `k`
+/// - [`nbdtr`](crate::nbdtr): cumulative distribution function of the negative binomial
+///   distribution
+/// - [`nbdtri`](crate::nbdtri): inverse of [`nbdtr`](crate::nbdtr) with respect to `p`
+/// - [`nbdtrik`]: inverse of [`nbdtr`](crate::nbdtr) with respect to `k`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
     // NaN if p is 0 or 1, where the CDF is 0 or 1 for all n > 0
@@ -359,14 +480,27 @@ pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.pdtrik`][pdtrik].
 ///
-/// The CDF $Q(k + 1, m)$ is continuous in `k`, so that `k` is real. If `p` lies below the CDF at
-/// $k = 0$, i.e. $e^{-m}$, 0 is returned. As in SciPy, NaN is returned if $p = 1$.
-///
 /// [pdtrik]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtrik.html
 ///
+/// # Definition
+///
+/// The real $k \ge 0$ with
+///
+/// $$
+/// Q(k + 1, m) = p,
+/// $$
+///
+/// where $m \ge 0$, $0 \le p < 1$, and $Q$ is the regularized upper incomplete gamma function,
+/// which is continuous in $k$ [^DLMF].
+///
+/// - Returns 0 if $p$ lies below $e^{-m}$, the value at $k = 0$.
+/// - As in SciPy, returns `NaN` if $p = 1$.
+///
 /// # See also
-/// - [`pdtr`](crate::pdtr): Poisson distribution function
-/// - [`pdtri`](crate::pdtri): Inverse of [`pdtr`](crate::pdtr) with respect to `m`
+/// - [`pdtr`](crate::pdtr): cumulative distribution function of the Poisson distribution
+/// - [`pdtri`](crate::pdtri): inverse of [`pdtr`](crate::pdtr) with respect to `m`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 pub fn pdtrik(p: f64, m: f64) -> f64 {
     // as in SciPy, 0 if p = 0, also if m = inf
@@ -785,17 +919,27 @@ fn fnc_residual(f: f64, ncf: &Ncf, p: f64) -> f64 {
     })
 }
 
-/// CDF of the noncentral chi-square distribution
+/// Cumulative distribution function of the noncentral chi-square distribution
 ///
 /// Corresponds to [`scipy.special.chndtr`][chndtr].
 ///
 /// [chndtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chndtr.html
 ///
+/// # Definition
+///
+/// $$
+/// F(x; \nu, \lambda) = \sum_{j=0}^\infty \frac{e^{-\lambda/2} (\lambda/2)^j}{j!}
+/// P\left(\frac{\nu}{2} + j, \frac{x}{2}\right),
+/// $$
+///
+/// where $x \ge 0$, $\nu > 0$ is `df`, $\lambda \ge 0$ is `nc`, and $P$ is the regularized lower
+/// incomplete gamma function.
+///
 /// # See also
-/// - [`chdtr`](crate::chdtr): CDF of the (central) chi-square distribution
-/// - [`chndtri`]: Inverse of [`chndtr`] with respect to `x`
-/// - [`chndtridf`]: Inverse of [`chndtr`] with respect to `df`
-/// - [`chndtrinc`]: Inverse of [`chndtr`] with respect to `nc`
+/// - [`chdtr`](crate::chdtr): cumulative distribution function of the chi-square distribution
+/// - [`chndtri`]: inverse of [`chndtr`] with respect to `x`
+/// - [`chndtridf`]: inverse of [`chndtr`] with respect to `df`
+/// - [`chndtrinc`]: inverse of [`chndtr`] with respect to `nc`
 #[must_use]
 pub fn chndtr(x: f64, df: f64, nc: f64) -> f64 {
     // the edge cases of SciPy
@@ -828,9 +972,22 @@ pub fn chndtr(x: f64, df: f64, nc: f64) -> f64 {
 ///
 /// [chndtrix]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chndtrix.html
 ///
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// F(x; \nu, \lambda) = \sum_{j=0}^\infty \frac{e^{-\lambda/2} (\lambda/2)^j}{j!}
+/// P\left(\frac{\nu}{2} + j, \frac{x}{2}\right) = p,
+/// $$
+///
+/// where $\nu > 0$ is `df`, $\lambda \ge 0$ is `nc`, $0 \le p \le 1$, and $P$ is the regularized
+/// lower incomplete gamma function.
+///
 /// # See also
-/// - [`chndtridf`]: Inverse of [`chndtr`] with respect to `df`
-/// - [`chndtrinc`]: Inverse of [`chndtr`] with respect to `nc`
+/// - [`chndtr`]: cumulative distribution function of the noncentral chi-square distribution
+/// - [`chndtridf`]: inverse of [`chndtr`] with respect to `df`
+/// - [`chndtrinc`]: inverse of [`chndtr`] with respect to `nc`
 #[must_use]
 pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
     if !((0.0..=1.0).contains(&p) && is_pos_finite(df) && (0.0..=NC_MAX).contains(&nc)) {
@@ -952,9 +1109,15 @@ fn chndtri_newton(
 ///
 /// [chndtridf]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chndtridf.html
 ///
+/// # Definition
+///
+/// The $\nu > 0$ with $F(x; \nu, \lambda) = p$, where $x \ge 0$, $\lambda \ge 0$ is `nc`, $0 \le p
+/// \le 1$, and $F$ is the noncentral chi-square distribution function [`chndtr`].
+///
 /// # See also
-/// - [`chndtri`]: Inverse of [`chndtr`] with respect to `x`
-/// - [`chndtrinc`]: Inverse of [`chndtr`] with respect to `nc`
+/// - [`chndtr`]: cumulative distribution function of the noncentral chi-square distribution
+/// - [`chndtri`]: inverse of [`chndtr`] with respect to `x`
+/// - [`chndtrinc`]: inverse of [`chndtr`] with respect to `nc`
 #[must_use]
 pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
     if !(is_pos_finite(x) && (0.0..=1.0).contains(&p) && (0.0..=NC_MAX).contains(&nc)) {
@@ -973,9 +1136,15 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
 ///
 /// [chndtrinc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chndtrinc.html
 ///
+/// # Definition
+///
+/// The $\lambda \ge 0$ with $F(x; \nu, \lambda) = p$, where $x \ge 0$, $\nu > 0$ is `df`, $0 \le p
+/// \le 1$, and $F$ is the noncentral chi-square distribution function [`chndtr`].
+///
 /// # See also
-/// - [`chndtri`]: Inverse of [`chndtr`] with respect to `x`
-/// - [`chndtridf`]: Inverse of [`chndtr`] with respect to `df`
+/// - [`chndtr`]: cumulative distribution function of the noncentral chi-square distribution
+/// - [`chndtri`]: inverse of [`chndtr`] with respect to `x`
+/// - [`chndtridf`]: inverse of [`chndtr`] with respect to `df`
 #[must_use]
 pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
     if !(is_pos_finite(x) && is_pos_finite(df) && (0.0..=1.0).contains(&p)) {
@@ -1131,15 +1300,28 @@ fn cumchn_with_norm<const PDF: bool>(
     (ldexp_f64(ssum * norm, scale), pdf_x)
 }
 
-/// CDF of the noncentral F distribution
+/// Cumulative distribution function of the noncentral F distribution
 ///
 /// Corresponds to [`scipy.special.ncfdtr`][ncfdtr].
 ///
 /// [ncfdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ncfdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// F(f; d_1, d_2, \lambda) = \sum_{j=0}^\infty \frac{e^{-\lambda/2} (\lambda/2)^j}{j!}
+/// \I_{d_1 f / (d_1 f + d_2)}\left(\frac{d_1}{2} + j, \frac{d_2}{2}\right),
+/// $$
+///
+/// where $f \ge 0$, $d_1 > 0$ is `dfn`, $d_2 > 0$ is `dfd`, $\lambda \ge 0$ is `nc`, and $\I$ is
+/// the regularized incomplete beta function.
+///
 /// # See also
-/// - [`ncfdtri`]: Inverse of [`ncfdtr`] with respect to `f`
-/// - [`fdtr`](crate::fdtr): CDF of the (central) F distribution
+/// - [`fdtr`](crate::fdtr): cumulative distribution function of the F distribution
+/// - [`ncfdtri`]: inverse of [`ncfdtr`] with respect to `f`
+/// - [`ncfdtridfd`]: inverse of [`ncfdtr`] with respect to `dfd`
+/// - [`ncfdtridfn`]: inverse of [`ncfdtr`] with respect to `dfn`
+/// - [`ncfdtrinc`]: inverse of [`ncfdtr`] with respect to `nc`
 #[must_use]
 pub fn ncfdtr(dfn: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     // as in SciPy, also for infinite parameters
@@ -1160,10 +1342,23 @@ pub fn ncfdtr(dfn: f64, dfd: f64, nc: f64, f: f64) -> f64 {
 ///
 /// [ncfdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ncfdtri.html
 ///
+/// # Definition
+///
+/// The $f \ge 0$ with
+///
+/// $$
+/// F(f; d_1, d_2, \lambda) = \sum_{j=0}^\infty \frac{e^{-\lambda/2} (\lambda/2)^j}{j!}
+/// \I_{d_1 f / (d_1 f + d_2)}\left(\frac{d_1}{2} + j, \frac{d_2}{2}\right) = p,
+/// $$
+///
+/// where $d_1 > 0$ is `dfn`, $d_2 > 0$ is `dfd`, $\lambda \ge 0$ is `nc`, $0 \le p \le 1$, and $\I$
+/// is the regularized incomplete beta function.
+///
 /// # See also
-/// - [`ncfdtridfd`]: Inverse of [`ncfdtr`] with respect to `dfd`
-/// - [`ncfdtridfn`]: Inverse of [`ncfdtr`] with respect to `dfn`
-/// - [`ncfdtrinc`]: Inverse of [`ncfdtr`] with respect to `nc`
+/// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
+/// - [`ncfdtridfd`]: inverse of [`ncfdtr`] with respect to `dfd`
+/// - [`ncfdtridfn`]: inverse of [`ncfdtr`] with respect to `dfn`
+/// - [`ncfdtrinc`]: inverse of [`ncfdtr`] with respect to `nc`
 #[must_use]
 pub fn ncfdtri(dfn: f64, dfd: f64, nc: f64, p: f64) -> f64 {
     if !(is_pos_finite(dfn)
@@ -1472,16 +1667,23 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     ldexp_f64(ssum * norm * (dfd / (2.0 * b)), scale) + first
 }
 
-/// Inverse of the noncentral F CDF with respect to `dfd`
+/// Inverse of [`ncfdtr`] with respect to `dfd`
 ///
 /// Corresponds to [`scipy.special.ncfdtridfd`][ncfdtridfd].
 ///
 /// [ncfdtridfd]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ncfdtridfd.html
 ///
+/// # Definition
+///
+/// The $d_2 > 0$ with $F(f; d_1, d_2, \lambda) = p$, where $f \ge 0$, $d_1 > 0$ is `dfn`, $\lambda
+/// \ge 0$ is `nc`, $0 \le p \le 1$, and $F$ is the noncentral F distribution function [`ncfdtr`].
+///
 /// # See also
-/// - [`ncfdtridfn`]: Inverse of the noncentral F CDF with respect to `dfn`
-/// - [`ncfdtrinc`]: Inverse of the noncentral F CDF with respect to `nc`
-/// - [`fdtridfd`]: Inverse of [`fdtr`](crate::fdtr) with respect to `b`
+/// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
+/// - [`ncfdtri`]: inverse of [`ncfdtr`] with respect to `f`
+/// - [`ncfdtridfn`]: inverse of [`ncfdtr`] with respect to `dfn`
+/// - [`ncfdtrinc`]: inverse of [`ncfdtr`] with respect to `nc`
+/// - [`fdtridfd`]: inverse of [`fdtr`](crate::fdtr) with respect to `dfd`
 #[must_use]
 pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
     if !(dfn > 0.0 && (0.0..=1.0).contains(&p) && (0.0..=NC_MAX).contains(&nc) && is_pos_finite(f))
@@ -1492,15 +1694,22 @@ pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
         .unwrap_or_else(|| find_df_root(|dfd| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p), true))
 }
 
-/// Inverse of the noncentral F CDF with respect to `dfn`
+/// Inverse of [`ncfdtr`] with respect to `dfn`
 ///
 /// Corresponds to [`scipy.special.ncfdtridfn`][ncfdtridfn].
 ///
 /// [ncfdtridfn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ncfdtridfn.html
 ///
+/// # Definition
+///
+/// The $d_1 > 0$ with $F(f; d_1, d_2, \lambda) = p$, where $f \ge 0$, $d_2 > 0$ is `dfd`, $\lambda
+/// \ge 0$ is `nc`, $0 \le p \le 1$, and $F$ is the noncentral F distribution function [`ncfdtr`].
+///
 /// # See also
-/// - [`ncfdtridfd`]: Inverse of the noncentral F CDF with respect to `dfd`
-/// - [`ncfdtrinc`]: Inverse of the noncentral F CDF with respect to `nc`
+/// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
+/// - [`ncfdtri`]: inverse of [`ncfdtr`] with respect to `f`
+/// - [`ncfdtridfd`]: inverse of [`ncfdtr`] with respect to `dfd`
+/// - [`ncfdtrinc`]: inverse of [`ncfdtr`] with respect to `nc`
 #[must_use]
 pub fn ncfdtridfn(p: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     if !(dfd > 0.0 && (0.0..=1.0).contains(&p) && (0.0..=NC_MAX).contains(&nc) && is_pos_finite(f))
@@ -1513,15 +1722,23 @@ pub fn ncfdtridfn(p: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     limit_if_p_is_0_or_1(p, increasing).unwrap_or_else(|| find_df_root(func, increasing))
 }
 
-/// Inverse of the noncentral F CDF with respect to `nc`
+/// Inverse of [`ncfdtr`] with respect to `nc`
 ///
 /// Corresponds to [`scipy.special.ncfdtrinc`][ncfdtrinc].
 ///
 /// [ncfdtrinc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ncfdtrinc.html
 ///
+/// # Definition
+///
+/// The $\lambda \ge 0$ with $F(f; d_1, d_2, \lambda) = p$, where $f \ge 0$, $d_1 > 0$ is `dfn`,
+/// $d_2 > 0$ is `dfd`, $0 \le p \le 1$, and $F$ is the noncentral F distribution function
+/// [`ncfdtr`].
+///
 /// # See also
-/// - [`ncfdtridfd`]: Inverse of the noncentral F CDF with respect to `dfd`
-/// - [`ncfdtridfn`]: Inverse of the noncentral F CDF with respect to `dfn`
+/// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
+/// - [`ncfdtri`]: inverse of [`ncfdtr`] with respect to `f`
+/// - [`ncfdtridfd`]: inverse of [`ncfdtr`] with respect to `dfd`
+/// - [`ncfdtridfn`]: inverse of [`ncfdtr`] with respect to `dfn`
 #[must_use]
 pub fn ncfdtrinc(dfn: f64, dfd: f64, p: f64, f: f64) -> f64 {
     if !(dfn > 0.0 && dfd > 0.0 && (0.0..=1.0).contains(&p) && is_pos_finite(f)) {
@@ -1534,17 +1751,28 @@ pub fn ncfdtrinc(dfn: f64, dfd: f64, p: f64, f: f64) -> f64 {
     })
 }
 
-/// CDF of the noncentral t distribution
+/// Cumulative distribution function of the noncentral t distribution
 ///
 /// Corresponds to [`scipy.special.nctdtr`][nctdtr]. It is slower, but also accurate where SciPy's
 /// loses all digits or returns NaN, e.g. for `t < 0 < nc` or a large `nc`.
 ///
 /// [nctdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nctdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// F(t; \nu, \mu) = \frac{2^{1-\nu/2}}{\Gamma(\nu/2)} \int_0^\infty s^{\nu-1} e^{-s^2/2}
+/// \Phi\left(\frac{t s}{\sqrt{\nu}} - \mu\right) \dd s,
+/// $$
+///
+/// where $\nu > 0$ is `df`, $\mu$ is `nc`, and $\Phi$ is the standard normal distribution function
+/// [`ndtr`](crate::ndtr).
+///
 /// # See also
-/// - [`stdtr`](crate::stdtr): CDF of the (central) Student's t distribution
-/// - [`nctdtridf`]: Inverse of [`nctdtr`] with respect to `df`
-/// - [`nctdtrinc`]: Inverse of [`nctdtr`] with respect to `nc`
+/// - [`stdtr`](crate::stdtr): cumulative distribution function of Student's t distribution
+/// - [`nctdtrit`]: inverse of [`nctdtr`] with respect to `t`
+/// - [`nctdtridf`]: inverse of [`nctdtr`] with respect to `df`
+/// - [`nctdtrinc`]: inverse of [`nctdtr`] with respect to `nc`
 #[must_use]
 pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
     if !(df > 0.0 && !nc.is_nan() && !t.is_nan()) {
@@ -1796,16 +2024,30 @@ fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
     None
 }
 
-/// Inverse of the noncentral t CDF with respect to `t`
+/// Inverse of [`nctdtr`] with respect to `t`
 ///
 /// Corresponds to [`scipy.special.nctdtrit`][nctdtrit]. It is slower, but also accurate where
 /// SciPy's loses all digits or returns NaN, e.g. for a small `df` or a large `nc`.
 ///
 /// [nctdtrit]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nctdtrit.html
 ///
+/// # Definition
+///
+/// The $t$ with
+///
+/// $$
+/// F(t; \nu, \mu) = \frac{2^{1-\nu/2}}{\Gamma(\nu/2)} \int_0^\infty s^{\nu-1} e^{-s^2/2}
+/// \Phi\left(\frac{t s}{\sqrt{\nu}} - \mu\right) \dd s = p,
+/// $$
+///
+/// where $\nu > 0$ is `df`, $\mu$ is `nc`, $0 \le p \le 1$, and $\Phi$ is the standard normal
+/// distribution function [`ndtr`](crate::ndtr).
+///
 /// # See also
-/// - [`nctdtr`]: CDF of the noncentral t distribution
-/// - [`stdtri`](crate::stdtri): Inverse of the (central) Student's t CDF
+/// - [`nctdtr`]: cumulative distribution function of the noncentral t distribution
+/// - [`nctdtridf`]: inverse of [`nctdtr`] with respect to `df`
+/// - [`nctdtrinc`]: inverse of [`nctdtr`] with respect to `nc`
+/// - [`stdtri`](crate::stdtri): inverse of [`stdtr`](crate::stdtr) with respect to `x`
 #[must_use]
 pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
     if !(df > 0.0 && nc.is_finite() && (0.0..=1.0).contains(&p)) {
@@ -2351,15 +2593,22 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     }
 }
 
-/// Inverse of the noncentral t CDF with respect to `df`
+/// Inverse of [`nctdtr`] with respect to `df`
 ///
 /// Corresponds to [`scipy.special.nctdtridf`][nctdtridf].
 ///
 /// [nctdtridf]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nctdtridf.html
 ///
+/// # Definition
+///
+/// The $\nu > 0$ with $F(t; \nu, \mu) = p$, where $\mu$ is `nc`, $0 \le p \le 1$, and $F$ is the
+/// noncentral t distribution function [`nctdtr`].
+///
 /// # See also
-/// - [`nctdtrinc`]: Inverse of the noncentral t CDF with respect to `nc`
-/// - [`stdtridf`]: Inverse of [`stdtr`](crate::stdtr) with respect to `nu`
+/// - [`nctdtr`]: cumulative distribution function of the noncentral t distribution
+/// - [`nctdtrit`]: inverse of [`nctdtr`] with respect to `t`
+/// - [`nctdtrinc`]: inverse of [`nctdtr`] with respect to `nc`
+/// - [`stdtridf`]: inverse of [`stdtr`](crate::stdtr) with respect to `nu`
 #[must_use]
 pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     // the CDF is ndtr(-nc) if t = 0, and 1 or 0 if t = +-inf, independent of df
@@ -2404,15 +2653,22 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     find_df_root(func, increasing)
 }
 
-/// Inverse of the noncentral t CDF with respect to `nc`
+/// Inverse of [`nctdtr`] with respect to `nc`
 ///
 /// Corresponds to [`scipy.special.nctdtrinc`][nctdtrinc].
 ///
 /// [nctdtrinc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nctdtrinc.html
 ///
+/// # Definition
+///
+/// The $\mu$ with $F(t; \nu, \mu) = p$, where $\nu > 0$ is `df`, $0 \le p \le 1$, and $F$ is the
+/// noncentral t distribution function [`nctdtr`].
+///
 /// # See also
-/// - [`nctdtridf`]: Inverse of the noncentral t CDF with respect to `df`
-/// - [`stdtridf`]: Inverse of [`stdtr`](crate::stdtr) with respect to `nu`
+/// - [`nctdtr`]: cumulative distribution function of the noncentral t distribution
+/// - [`nctdtrit`]: inverse of [`nctdtr`] with respect to `t`
+/// - [`nctdtridf`]: inverse of [`nctdtr`] with respect to `df`
+/// - [`stdtridf`]: inverse of [`stdtr`](crate::stdtr) with respect to `nu`
 #[must_use]
 pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
     if !(df > 0.0 && (0.0..=1.0).contains(&p) && t.is_finite()) {
