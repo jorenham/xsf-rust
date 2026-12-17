@@ -1218,6 +1218,25 @@ def _arb_log_beta_lower(
     return total.log() + a * x.log() + b * y.log() - a.log() - _arb_multibetaln(a, b)
 
 
+def _arb_betainc_dab(
+    a: flint.arb, b: flint.arb, x: flint.arb, wrt_b: bool
+) -> flint.arb:
+    """The central difference in a, or in b if wrt_b, with step h = 2^(-prec/3) min(a, b, 1),
+    whose relative error O((h / min(a, b, 1))^2) is negligible, of I_x(a, b) for x at or below the
+    mean, else of I_x(a, b) - 1 = -I_(1-x)(b, a) (DLMF 8.17.4)."""
+    h = flint.arb(2) ** -(flint.ctx.prec // 3) * min(a, b, flint.arb(1))
+    y = 1 - x
+
+    def tail(s: flint.arb, t: flint.arb) -> flint.arb:
+        if a * y >= b * x:
+            return x.beta_lower(s, t, regularized=True)
+        return -y.beta_lower(t, s, regularized=True)
+
+    if wrt_b:
+        return (tail(a, b + h) - tail(a, b - h)) / (2 * h)
+    return (tail(a + h, b) - tail(a - h, b)) / (2 * h)
+
+
 def _arb_log_betainc(
     a: flint.arb, b: flint.arb, x: flint.arb, upper: bool = False
 ) -> flint.arb:
@@ -9048,6 +9067,18 @@ add(
     cpp=False,
     note="arb",
 )
+for f in ("betainc_da", "betainc_db"):
+    add(
+        f,
+        "a b x",
+        lambda a, b, x, f=f: _arb(f, a, b, x),
+        D(U(0, 10), U(0, 10), U(0, 1)),
+        D(LU(1e-3, 1e3), LU(1e-3, 1e3), U(0, 1)),
+        ab_mu_pm_sigma(5),
+        cpp=False,
+        note="beta_dist arb",
+        timeout=120,
+    )
 betainc_refs: list[tuple[str, Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf], bool]] = [
     ("betainc", r_betainc, False),
     ("betaincc", r_betaincc, False),
@@ -11765,6 +11796,8 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "bessel_k": lambda v, x: x.bessel_k(v),
     "bessel_k_dv": _arb_bessel_k_dv,
     "gammainc_da": _arb_gammainc_da,
+    "betainc_da": lambda a, b, x: _arb_betainc_dab(a, b, x, False),
+    "betainc_db": lambda a, b, x: _arb_betainc_dab(a, b, x, True),
     "bessel_k_ln": lambda v, x: (
         x.bessel_k(v).log() if x < 1e6 else x.bessel_k(v, scaled=True).log() - x
     ),

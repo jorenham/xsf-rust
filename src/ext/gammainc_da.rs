@@ -7,7 +7,7 @@ use crate::xsf::cephes::{
     igam_series_capped, igamc_asymptotic_da, ln_igam_fac, ln_sub_psi, rgamma,
 };
 
-/// Compute the derivative of [`gammainc(a, x)`](crate::gammainc) w.r.t. `a`
+/// Derivative of [`gammainc(a, x)`](crate::gammainc) w.r.t. `a`
 ///
 /// # Definition
 ///
@@ -26,6 +26,8 @@ use crate::xsf::cephes::{
 /// - [`gammainc`](crate::gammainc): regularized lower incomplete gamma function $P(a, x)$
 /// - [`gammaincc`](crate::gammaincc): regularized upper incomplete gamma function $Q(a, x)$
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
+/// - [`betainc_da`](crate::betainc_da): derivative of $\I_x(a, b)$ w.r.t. `a`
+/// - [`betainc_db`](crate::betainc_db): derivative of $\I_x(a, b)$ w.r.t. `b`
 #[must_use]
 pub fn gammainc_da(a: f64, x: f64) -> f64 {
     if !(a > 0.0 && a < f64::INFINITY && x >= 0.0) {

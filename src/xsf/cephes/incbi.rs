@@ -334,7 +334,7 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
 
 /// Inverse of the regularized incomplete Beta function, $y = \I_x(a, b)$
 ///
-/// Computes $x \in \[0, 1\]$ such that [^DLMF]:
+/// It is the $x \in \[0, 1\]$ such that [^DLMF]:
 ///
 /// $$
 /// y = \I_x(a, b) = {1 \over \B(a, b)} \int_0^x t^{a-1} (1-t)^{b-1} \dd t ,
@@ -392,7 +392,7 @@ pub fn betaincinv(a: f64, b: f64, y: f64) -> f64 {
 
 /// Inverse of the complement of the regularized incomplete Beta function, $y = 1 - \I_x(a, b)$
 ///
-/// Computes $x \in \[0, 1\]$ such that [^DLMF]:
+/// It is the $x \in \[0, 1\]$ such that [^DLMF]:
 ///
 /// $$
 /// y = 1 - \I_x(a, b) = \I_{1-x}(b, a) ,

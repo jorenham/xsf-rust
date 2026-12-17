@@ -400,7 +400,7 @@ pub(crate) fn incbet_apser(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// The iteration limit of the continued fractions, which bounds the run time
-const INCBET_MAXITER: f64 = 1e6;
+pub(crate) const INCBET_MAXITER: f64 = 1e6;
 
 /// The iteration limit of the continued fractions at `(a, b, x)`
 ///
@@ -1135,7 +1135,7 @@ pub(crate) fn incbet_cf_factor(a: f64, b: f64, x: f64, y: f64) -> (f64, bool) {
 
 /// Regularized incomplete Beta function $\I_x(a,b)$
 ///
-/// Computes the regularized incomplete Beta function, defined as [^DLMF]:
+/// It is defined as [^DLMF]:
 ///
 /// $$
 /// \I_x(a,b)
@@ -1203,7 +1203,7 @@ pub(crate) fn betainc_xy_lambda(
 
 /// Complement of the regularized incomplete Beta function, $1 - \I_x(a,b)$
 ///
-/// Computes [^DLMF]:
+/// It is defined as [^DLMF]:
 ///
 /// $$
 /// 1 - \I_x(a,b)

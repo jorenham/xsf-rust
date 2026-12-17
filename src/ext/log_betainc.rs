@@ -8,7 +8,7 @@ use crate::xsf::cephes::{
 };
 
 /// `log_betainc(a, b, x)` with both `x` and `y = 1 - x`.
-fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
+pub(crate) fn log_betainc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
     if !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite() && x > 0.0 && y > 0.0) {
         return betainc_xy(a, b, x, y).ln();
     }

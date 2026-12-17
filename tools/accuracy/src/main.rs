@@ -288,6 +288,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("log_gammainc", &[a, x]) => xsf::log_gammainc(a, x),
         ("log_gammaincc", &[a, x]) => xsf::log_gammaincc(a, x),
         ("betainc", &[a, b, x]) => xsf::betainc(a, b, x),
+        ("betainc_da", &[a, b, x]) => xsf::betainc_da(a, b, x).unwrap_or(f64::NAN),
+        ("betainc_db", &[a, b, x]) => xsf::betainc_db(a, b, x).unwrap_or(f64::NAN),
         ("betaincc", &[a, b, x]) => xsf::betaincc(a, b, x),
         ("log_betainc", &[a, b, x]) => xsf::log_betainc(a, b, x),
         ("log_betaincc", &[a, b, x]) => xsf::log_betaincc(a, b, x),

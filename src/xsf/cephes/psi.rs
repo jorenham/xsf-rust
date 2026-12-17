@@ -16,6 +16,7 @@ use core::f64::consts::PI;
 
 use crate::utils::EGAMMA;
 use crate::xsf::cephes::polevl::polevl;
+use crate::xsf::log::log1pmx;
 
 const PSI_A: [f64; 7] = [
     8.333_333_333_333_333e-2,
@@ -108,11 +109,11 @@ fn psi_corr_step(x: f64) -> f64 {
     (2.0 * r * z) * p
 }
 
-pub(crate) fn ln_sub_psi(x: f64) -> f64 {
-    // The first omitted term bounds the relative truncation error by
-    // (3617/4080)/x^15. 13 is the first integer making it less than 2^-55.
-    const ASY_MIN: f64 = 13.0;
+// The first omitted term of `psi_asy_corr` bounds the relative truncation error of `ln_sub_psi` by
+// (3617/4080)/x^15. 13 is the first integer making it less than 2^-55.
+const ASY_MIN: f64 = 13.0;
 
+pub(crate) fn ln_sub_psi(x: f64) -> f64 {
     if x <= 0.0 || x.is_nan() {
         return f64::NAN;
     }
@@ -137,6 +138,31 @@ pub(crate) fn ln_sub_psi(x: f64) -> f64 {
         .rev()
         .fold(psi_asy_corr(x + f64::from(n)), |sum, k| sum + psi_corr_step(x + f64::from(k)));
     half_inv + (correction + (-x).mul_add(half_inv, 0.5) / x)
+}
+
+/// `ln_sub_psi(x) - ln_sub_psi(x + h)` for `x, h > 0`, without cancellation if `h < x`
+pub(crate) fn ln_sub_psi_diff(x: f64, h: f64) -> f64 {
+    if h >= x {
+        // `ln_sub_psi` decreases at least as `1 / x`, so that this loses at most a bit.
+        ln_sub_psi(x) - ln_sub_psi(x + h)
+    } else {
+        // ln_sub_psi(t) - ln_sub_psi(t + 1) = 1/t - ln(1 + 1/t) (DLMF 5.5.2), whose difference at
+        // `t` and `t + h` is a sum of two positive terms.
+        let mut t = x;
+        let mut sum = 0.0;
+        while t < ASY_MIN {
+            sum += h / t / (t + h) / (t + h + 1.0) - log1pmx(h / t / (t + h + 1.0));
+            t += 1.0;
+        }
+        // ln_sub_psi(t) = 1/(2t) + psi_asy_corr(t) (DLMF 5.11.2), with the difference of the
+        // polynomial `z P(z)` in `z = 1/t²` as `(z_1 - z_2)` times its divided difference.
+        let th = t + h;
+        let (z1, z2) = ((t * t).recip(), (th * th).recip());
+        let (p2, dp) = PSI_A
+            .iter()
+            .fold((0.0, 0.0), |(p2, dp), &c| (p2 * z2 + c, dp * z1 + p2));
+        sum + h / (2.0 * t * th) + h * (t + th) * z1 * z2 * (z1 * dp + p2)
+    }
 }
 
 /// Psi (digamma) function
