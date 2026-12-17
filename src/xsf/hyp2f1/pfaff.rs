@@ -1,10 +1,11 @@
 //! Pfaff transforms in the argument z/(z−1) (DLMF 15.8.1).
 
 use super::centered::tiny_pole_rounding;
+use super::negative_c_dd::fixed_sum;
 use super::power::{self, pfaff_power};
 use super::series::{
-    gauss_series_conditioned, hypergeometric_series_generator, series_eval_cancellation,
-    series_eval_conditioned, series_eval_settled,
+    gauss_series_conditioned, growth_bounds, hypergeometric_series_generator,
+    series_eval_cancellation, series_eval_conditioned, series_eval_settled,
 };
 use super::{C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, LOSS_MARGIN, centered, continuation};
 use crate::utils::SQRT_EPSILON;
@@ -58,9 +59,12 @@ pub(super) fn retry_negative_upper(
 
 /// F(a, b; c; z) from F - 1 = a (1 - z)^(-a) sum_{k>=1} (a + 1)_(k-1) / k! e_k w^k, the Pfaff
 /// transform (DLMF 15.8.1) minus its b = 0 case (DLMF 15.4.6), for e_k = (c - b)_k / (c)_k - 1 and
-/// w = z / (z - 1), if the roundoff of that sum stays below that of F
+/// w = z / (z - 1), if the roundoff stays below that of F or a fixed-point retry succeeds
 fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
     let (cb, lo) = two_sum(c, -b);
+    // The subtracted b = 0 terms decrease from the start, but the Pfaff terms can regrow past -c.
+    let [zero, root] = growth_bounds(([[a, cb, c]], w.norm()));
+    let first = zero.max(root) + 1.0;
     let (mut weight, mut e, mut ratio) = (w, -b / c, cb / c);
     let im_tol = (w.im * e).abs() * f64::EPSILON;
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| {
@@ -75,9 +79,18 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
             (e * factor - b) / (c + next)
         };
         weight = weight * w * ((a + next) / (next + 1.0));
-        // Wait past the pole for Im to settle too, as Im(w^k) / Re(w^k) grows like k near real w.
-        (term, c + k > 0.0 && term.im.abs() <= im_tol)
+        // Wait for Im to settle too, as Im(w^k) / Re(w^k) grows like k near real w.
+        (term, next >= first && term.im.abs() <= im_tol)
     });
+    // Retry in fixed point if the terms past the pole grow and then cancel in F - 1.
+    let regrows = c < 0.0 && root > -c;
+    if regrows
+        && sum.value.is_finite()
+        && sum.is_continued()
+        && let Some(value) = fixed_sum(a, b, c, z).filter(|v| v.is_finite())
+    {
+        return Some(value);
+    }
     let minus_one = pfaff_power(a, z) * sum.value * a;
     let value = 1.0 + minus_one;
     (sum.cancellation * minus_one.norm() <= value.norm()).then_some(value)
