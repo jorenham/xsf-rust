@@ -17,7 +17,8 @@ use super::series::{
     scaled_series_generator, series_eval_pairs,
 };
 use super::{
-    C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, lopez_temme, pfaff,
+    C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, fixed_ode,
+    lopez_temme, pfaff,
 };
 use crate::ext::{fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, pow2};
@@ -143,7 +144,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     // parameters.
     let euler = c - a < a && c - b < b;
     if super::integer_distance(a - b) < HYP2F1_EPS {
-        return inverse_limit(params, z, euler);
+        // Unlike in xsf, replace an inaccurate limit by fixed-point continuation.
+        return fixed_ode::replace_inaccurate(params, z, inverse_limit(params, z, euler));
     }
     // Unlike in xsf, count both term norms when a is near b.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;
@@ -292,7 +294,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         };
         let retained = (value == sum.value).then_some(retained);
         let (chosen, errors) = select_connection(check, value, lip, retained);
-        return checks.select_parts(chosen, errors, false);
+        // Unlike in xsf, replace an inaccurate result by fixed-point continuation. A kept sum has
+        // its own estimate.
+        let own = (chosen == value).then(|| retained.unwrap_or(retried.error));
+        let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
+        let value = checks.select_parts(chosen, errors, false);
+        return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
@@ -357,11 +364,13 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
             .map_or(value, |s| s.keep_if_close(value));
     }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
-    if c < 0.0 && unresolved(value) {
-        continuation::from_real(params, z, value).unwrap_or(value)
-    } else {
-        value
+    let unresolved = c < 0.0 && unresolved(value);
+    if unresolved && let Some(f) = continuation::from_real(params, z, value) {
+        return f;
     }
+    // Unlike in xsf, replace an unresolved or inaccurate sum by fixed-point continuation.
+    let error = if unresolved { f64::INFINITY } else { error };
+    fixed_ode::replace_inaccurate(params, z, Estimate { value, error })
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.

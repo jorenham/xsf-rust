@@ -7,7 +7,9 @@ use super::series::{
     HYP2F1_MAX_FIXED_TERMS, TermMass, gauss_form, hypergeometric_series_generator,
     series_eval_settled,
 };
-use super::{C64, Estimate, HYP2F1_MAXITER, c64, integer_distance, near_one, negative_c};
+use super::{
+    C64, Estimate, HYP2F1_MAXITER, c64, fixed_ode, integer_distance, near_one, negative_c,
+};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
@@ -47,9 +49,10 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return C64::NAN;
     };
     let sum = evaluate(a, b, c, z, n, other, true);
-    // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate.
+    // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
+    // continue in fixed point if its error may exceed HYP2F1_ETHRESH.
     if sum.accurate() {
-        sum.value
+        fixed_ode::replace_inaccurate([a, b, c], z, sum)
     } else {
         polynomial_recurrence(n, other, c, z, sum.value)
     }
