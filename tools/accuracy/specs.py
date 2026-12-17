@@ -4430,7 +4430,8 @@ def r_sph_legendre_p(n: mp.mpf, m: mp.mpf, theta: mp.mpf) -> Ref:
 
 
 def r_pmv(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> Ref:
-    return _ferrers_p(_legenp(v, m, x), -v - 1 if v < -0.5 else v, m, x)
+    n = -v - 1 if v < -0.5 else v  # DLMF 14.9.5
+    return _ferrers_p(_legenp(n, m, x), n, m, x)
 
 
 def _legenq(n: mp.mpf, m: mp.mpf | int, x: mp.mpf) -> Value:

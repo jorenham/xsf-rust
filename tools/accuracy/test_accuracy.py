@@ -112,6 +112,7 @@ class TestAmplitude(unittest.TestCase):
             ("it2j0y0.1", (3,), True),
             ("it2j0y0.1", (0.01,), False),
             ("besselpoly", (3.5, 1, 0), True),
+            ("besselpoly", (3.5, specs.BESSELPOLY_CROSSOVER, 0), False),
             ("sph_bessel_i#c", (2, 0.01, 5), True),
             ("sici.1", (3,), True),
             ("sici.1", (0.01,), False),
