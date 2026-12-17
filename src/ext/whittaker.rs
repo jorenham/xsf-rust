@@ -1,5 +1,5 @@
 use crate::utils::{is_neg_int, is_nonpos_int};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{gammasgn, hyp1f1, hypu, rgamma};
 
 /// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
@@ -28,19 +28,20 @@ pub fn whittaker_m(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         return Some(f64::NAN);
     }
     let (a, b, p) = parameters(kappa, mu);
-    let m = hyp1f1(a, b, z);
+    let m = hyp1f1(a.hi, b, z);
     let y = if z == f64::INFINITY {
         // DLMF 13.14.20: M grows like Γ(b) / Γ(a) e^{z/2} z^{-κ}, or is e^{-z/2} times a polynomial
-        if is_nonpos_int(a) {
+        let s = rgamma_sign(a) * gammasgn(b);
+        if s == 0.0 {
             0.0
         } else {
-            f64::INFINITY.copysign(gammasgn(a) * gammasgn(b))
+            f64::INFINITY.copysign(s)
         }
     } else if m.is_infinite() {
         // DLMF 13.2.39 moves the exponential growth of M out of the overflowing function. Its
         // parameter b - a is interpolated between the nearest floats, as M is linear in a near a
         // pole of Γ(a) (DLMF 13.7.2), where rounding b - a would change the result entirely.
-        let (c, dc) = two_sum(b, -a);
+        let Dd { hi: c, lo: dc } = b - a;
         let k = hyp1f1(c, b, -z);
         let k = if dc == 0.0 {
             k
@@ -85,28 +86,43 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     let (a, b, p) = parameters(kappa, mu);
     let y = if z == 0.0 {
         // DLMF 13.14.15 - 13.14.19
+        let s = rgamma_sign(a);
         if mu == 0.5 {
             rgamma(1.0 - kappa)
-        } else if mu < 0.5 || is_nonpos_int(a) {
+        } else if mu < 0.5 || s == 0.0 {
             0.0
         } else {
-            f64::INFINITY.copysign(gammasgn(a))
+            f64::INFINITY.copysign(s)
         }
     } else if z == f64::INFINITY {
         // DLMF 13.14.21
         0.0
     } else {
-        scale(hypu(a, b, z), -0.5 * z, p, z)
+        scale(hypu(a.hi, b, z), -0.5 * z, p, z)
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
 }
 
-/// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first computed in double-double, as M and U can
-/// depend strongly on it near a nonpositive integer
-fn parameters(kappa: f64, mu: f64) -> (f64, f64, f64) {
+/// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first in double-double, as M and U can depend
+/// strongly on it near a nonpositive integer
+fn parameters(kappa: f64, mu: f64) -> (Dd, f64, f64) {
     let p = Dd::from(mu) + 0.5;
-    ((p - kappa).hi, 2.0 * p.hi, p.hi)
+    (p - kappa, 2.0 * p.hi, p.hi)
+}
+
+/// The sign of 1/Γ(a), or 0 where a is a nonpositive integer, for a double-double `a`
+fn rgamma_sign(a: Dd) -> f64 {
+    if !is_nonpos_int(a.hi) {
+        gammasgn(a.hi)
+    } else if a.lo == 0.0 {
+        0.0
+    } else if (a.hi % 2.0 == 0.0) == (a.lo > 0.0) {
+        // Γ has the sign (-1)^n on (n, n + 1) for an integer n <= 0.
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
