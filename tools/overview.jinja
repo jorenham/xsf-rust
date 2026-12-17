@@ -1,6 +1,6 @@
 {%
   set notes = {
-    "bad": "Error ≥ %s or time ratio ≥ %s×" % (bad, slow),
+    "bad": "Error ≥ %s (ε of the row's type) or time ratio ≥ %s×" % (bad, slow),
     "fast": "Time ratio ≤ %s×" % fast,
   }
 %}
@@ -320,7 +320,7 @@
         <dt><b>Bold</b></dt>
         <dd>Better on the domains both cover</dd>
         <dt class="bad">{{ bad }}</dt>
-        <dd>Error ≥ {{ bad }}</dd>
+        <dd>Error ≥ {{ bad }} (ε of the row's type)</dd>
         <dt class="bad">{{ slow }}×</dt>
         <dd>Time ratio ≥ {{ slow }}×</dd>
         <dt class="fast">{{ fast }}×</dt>

@@ -1,5 +1,6 @@
 """Fixtures for the checked-in report formats and the rustdoc index."""
 
+import ast
 import math
 import re
 from pathlib import Path
@@ -31,7 +32,7 @@ ERRORS = {
             "f.0",
             "|z|",
             [],
-            [0, 0, math.nextafter(o.BAD, 0)],
+            [0, 0, math.nextafter(o.bad(False), 0)],
             infinite=(3, 0),
         ),
         o.Row("f.1", "x", [], [0, 0, 0]),
@@ -162,7 +163,7 @@ def test_performance(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "peak", [o.BAD, math.nextafter(o.BAD, math.inf), math.inf, None]
+    "peak", [o.bad(True), math.nextafter(o.bad(True), math.inf), math.inf, None]
 )
 def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     text = PERFORMANCE.replace("f.1` | x", "f.1#f32` | x<br>SciPy normal approximation")
@@ -180,7 +181,7 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     assert list(times[1].formatted())[4] == ("∅\N{NO-BREAK SPACE}4.00×", False, "bad")
 
 
-@pytest.mark.parametrize("peak", [o.BAD, None])
+@pytest.mark.parametrize("peak", [o.bad(False), None])
 def test_tuple_peak(tmp_path: Path, peak: float | None) -> None:
     text = PERFORMANCE.replace("f.0#c", "f#c")
     errors = [
@@ -193,11 +194,14 @@ def test_tuple_peak(tmp_path: Path, peak: float | None) -> None:
     assert times[1].cells[4] == "❗4.00x"
 
 
-def test_tuple_peak_f32(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("peak", "ratio"), [(o.bad(True), "∅⚡0.0100x"), (o.bad(False), "⚡0.0100x")]
+)
+def test_tuple_peak_f32(tmp_path: Path, peak: float, ratio: str) -> None:
     text = PERFORMANCE.replace("f.0#c", "f#f32")
-    errors = [*ERRORS["f"], o.Row("f.0 (f32)", "|z|", [], [0, 0, o.BAD])]
+    errors = [*ERRORS["f"], o.Row("f.0 (f32)", "|z|", [], [0, 0, peak])]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
-    assert times[0].cells[4] == "∅⚡0.0100x"
+    assert times[0].cells[4] == ratio
 
 
 def test_unmatched_ratio(tmp_path: Path) -> None:
@@ -247,7 +251,7 @@ def test_metrics() -> None:
     ("ratio", "mark"), [(o.FAST, "fast"), (1, ""), (o.SLOW, "bad")]
 )
 def test_marks(ratio: float, mark: str) -> None:
-    row = o.Row("", "", [], [o.BAD, None, math.inf], infinite=(0, 5), ref="xsf")
+    row = o.Row("", "", [], [o.bad(False), None, math.inf], infinite=(0, 5), ref="xsf")
     time = o.Row("", "", [], [ratio, 1])
     summary = o.metrics([row], [time])
     assert summary["Rust gmean"][2:] == (False, "bad")
@@ -361,7 +365,7 @@ def test_render() -> None:
         katex="",
         repo="r",
         versions={},
-        bad="1e-06",
+        bad="2¹²ε",
         fast=o.FAST,
         slow=o.SLOW,
         public=[("f", "<i>"), ("g", ""), ("h", "")],
@@ -378,7 +382,7 @@ def test_render() -> None:
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
     assert '<td data-sort="0.0"></td>' in page
     assert '<td data-sort=""></td>' in page
-    assert '<dt class="bad">1e-06</dt>' in page
+    assert '<dt class="bad">2¹²ε</dt>' in page
     assert page.count('<th title="Inputs with an infinite error (∞)') == 2
     assert '<tbody id="f">' in page
     assert '<strong><a href="r">xsf-rust</a></strong>' in page
@@ -387,3 +391,20 @@ def test_render() -> None:
     g = page[page.index('<tbody id="g">') : page.index('<tbody id="h">')]
     assert '<td class="text" data-label="Reference"></td>' in g
     assert g.count("<td") == 8
+
+
+@pytest.mark.parametrize(
+    ("module", "name"), [("accuracy", "BAD_EPS"), ("binary32", "F32_EPS")]
+)
+def test_shared_constant(module: str, name: str) -> None:
+    path = Path(__file__).parent / "accuracy" / f"{module}.py"
+    tree = ast.parse(path.read_text())
+    (value,) = (
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == name
+    )
+    assert value is not None
+    assert eval(compile(ast.Expression(value), path, "eval"), {}) == getattr(o, name)

@@ -17,6 +17,7 @@ import argparse
 import itertools
 import math
 import random
+import unicodedata
 from pathlib import Path
 from typing import Any, Final
 
@@ -192,14 +193,22 @@ def summary(ys: list[accuracy.DumpValue], errs: list[float | None]) -> list[str]
     ]
 
 
+def width(cell: str) -> int:
+    """The display width of `cell`, with wide characters such as `accuracy.BAD_MARK` as two."""
+    return sum(1 + (unicodedata.east_asian_width(c) in "WF") for c in cell)
+
+
 def markdown_table(head: list[str], rows: list[list[str]]) -> str:
     """A markdown table with padded columns, the first aligned left and the others right."""
-    widths = [max(map(len, col)) for col in zip(head, *rows, strict=True)]
+    widths = [max(map(width, col)) for col in zip(head, *rows, strict=True)]
     rules = ["-" * widths[0], *("-" * (w - 1) + ":" for w in widths[1:])]
 
     def pad(row: list[str]) -> list[str]:
         first, *rest = row
-        return [first.ljust(widths[0]), *map(str.rjust, rest, widths[1:])]
+        return [
+            first + " " * (widths[0] - width(first)),
+            *(" " * (w - width(c)) + c for c, w in zip(rest, widths[1:], strict=True)),
+        ]
 
     lines = [pad(head), rules, *map(pad, rows)]
     return "\n".join(f"| {' | '.join(line)} |" for line in lines)

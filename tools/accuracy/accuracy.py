@@ -660,8 +660,8 @@ FOOTNOTES: Final = (
     "\u2020\u2020",
     "\u2021\u2021",
 )
-# the smallest error that is marked with `BAD_MARK`
-BAD: Final = 1e-6
+# the smallest error marked with `BAD_MARK`, in units of the machine epsilon of the row's type
+BAD_EPS: Final = 2**12
 BAD_MARK: Final = "\u2757"  # heavy exclamation mark, a red emoji
 
 
@@ -691,11 +691,12 @@ def _err_key(cell: str) -> tuple[float, int] | None:
     return (float(s), 0)
 
 
-def mark(errs: list[str]) -> list[str]:
+def mark(errs: list[str], f32: bool = False) -> list[str]:
     """Make the smallest peaks and the smallest gmean bold, unless all are equal at the displayed
-    precision, and mark errors of at least `BAD`, or infinite errors, with a red `BAD_MARK`
-    (GitHub drops CSS colors, and its math can be neither bold nor monospace); `errs` alternates
-    peak and gmean per implementation."""
+    precision, and mark errors of at least `BAD_EPS` machine epsilons of f32 or f64, or infinite
+    errors, with a red `BAD_MARK` (GitHub drops CSS colors, and its math can be neither bold nor
+    monospace); `errs` alternates peak and gmean per implementation."""
+    bad = BAD_EPS * (F32_EPS if f32 else sys.float_info.epsilon)
     keys = [_err_key(c) for c in errs]
     out = list(errs)
     for j in range(2):
@@ -706,7 +707,7 @@ def mark(errs: list[str]) -> list[str]:
                 if keys[c] == best:
                     out[c] = f"<b>{out[c]}</b>"
     return [
-        c if k is None or k[0] < BAD else BAD_MARK + c
+        c if k is None or k[0] < bad else BAD_MARK + c
         for c, k in zip(out, keys, strict=True)
     ]
 
@@ -726,7 +727,10 @@ def table(names: list[str], rows: list[list[str]]) -> str:
     lines += ["</thead>", "<tbody>"]
     for name, domain, n, *errs, same in rows:
         cells = [f"<td>{name}</td>", f"<td>{domain}</td>"]
-        cells += [f'<td align="right" nowrap>{x}</td>' for x in [n, *mark(errs), same]]
+        cells += [
+            f'<td align="right" nowrap>{x}</td>'
+            for x in [n, *mark(errs, " (f32)" in name), same]
+        ]
         lines.append(f"<tr>{''.join(cells)}</tr>")
     lines += ["</tbody>", "</table>"]
     return "\n".join(lines)
@@ -758,13 +762,15 @@ or NumPy {numpy} takes its place.
 - **\u221e (k)**: $`k`$ infinite errors, e.g. NaN, or a spurious overflow
 - **↓n**: $`n`$ inputs where a severe subnormal miss occurs (see [Method](#method))
 - **bold**: the smallest peak or gmean of a row (unless all are equal at the displayed precision)
-- **\u2757**: an error of {bad} or more, or infinite errors
+- **\u2757**: an error of {bad} or more ($`\\varepsilon`$ of the row's type), or infinite
+  errors
 - **\u2014**: in neither xsf nor SciPy (with the same definition); footnotes mark the rows with
   SciPy or NumPy instead of xsf
 - **same**: the share of inputs where xsf-rust and the comparison return bit-identical values
 - **(log)**: sampled log-uniformly; **$`\\pm`$**: with a random sign
 
-For reference, $`\\varepsilon`$ = 2.2e-16. See [Method](#method) for the details.
+For reference, $`\\varepsilon`$ = 2.2e-16 for f64 and 1.2e-7 for f32. See [Method](#method) for
+the details.
 """
 
 METHOD: Final = """\
@@ -840,7 +846,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
         HEADER.format(
             short=XSF_COMMIT[:7],
             commit=XSF_COMMIT,
-            bad=f"$`10^{{{math.log10(BAD):.0f}}}`$",
+            bad=f"$`2^{{{BAD_EPS.bit_length() - 1}}}\\varepsilon`$",
             **scipy_funcs.VERSIONS,
             **ver,
         ).rstrip("\n")
