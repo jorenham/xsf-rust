@@ -349,6 +349,41 @@ fn test_hyp2f1_c64_pfaff_near_i() {
 }
 
 #[test]
+fn test_hyp2f1_c64_pfaff_small_upper() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4304).
+    let cases = [
+        ((1e-17, 40.6, -40.5, c64(-0.6, 1e-16)), [1.0, -3.195_875_792_889_746_4e-33]),
+        (
+            (0.6, 300.2, 2.5, c64(-0.2, 1.05)),
+            [0.029_346_038_592_695_238, 0.031_951_784_860_034_894],
+        ),
+        ((1e-17, -0.315, -289.1, c64(-0.6, 0.5)), [1.0, 5.455_734_936_921_224e-21]),
+        (
+            (1e-16, -400.2, 60.25, c64(-0.4, 0.75)),
+            [-327.458_849_339_000_2, 451.656_773_389_350_35],
+        ),
+        (
+            (0.5, -200.7, 60.25, c64(-0.4, 0.75)),
+            [0.408_651_961_849_228_6, -0.472_930_952_452_214_95],
+        ),
+        (
+            (-0.6, -400.2, -289.1, c64(-0.4, 0.75)),
+            [2.460_963_874_537_691_7e101, 5.153_343_058_476_475e99],
+        ),
+        (
+            (-0.1, 40.6, -289.1, c64(-0.2, 1.05)),
+            [0.998_206_626_404_070_3, 0.015_033_272_438_284_8],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+    // A tiny real z, where the first DD term underflows before the division by c.
+    assert_eq!(xsf::hyp2f1(0.5, 40.5, 1e-265, c64(-1e-245, 0.0)).re, -2.025e21);
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_tail_past_pole() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
     xsref::assert_cases(
