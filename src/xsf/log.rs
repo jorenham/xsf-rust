@@ -198,7 +198,8 @@ pub fn log1pmx(x: f64) -> f64 {
             xfac *= -x;
             let term = xfac / n as f64;
             res += term;
-            if term.abs() < MACHEP * res.abs() {
+            // Unlike in xsf, `<=` also stops once the terms underflow to zero, e.g. at x = 0
+            if term.abs() <= MACHEP * res.abs() {
                 break;
             }
         }
