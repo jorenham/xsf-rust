@@ -138,8 +138,8 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
 }
 
 // Both denominators in the connection are positive, so the ratio bound holds after the stop.
-// Negative upper parameters warrant it. Otherwise, use it only below 1, and else estimate the tail
-// from the last two terms.
+// Negative upper parameters warrant it. Otherwise, estimate the tail from the last two terms if the
+// bound is at least 1.
 fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f64) {
     let sum = |tol| series_eval_cancellation(hypergeometric_series_generator([a, b, c], z), tol);
     let ratio_bound = |k: f64| {
@@ -161,7 +161,7 @@ fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f
         if rho >= 1.0 {
             return stop.estimated_tail();
         }
-        // Unlike in xsf, if the ratios stay below rho, sum until the bound meets the tolerance.
+        // Unlike in xsf, retry with a tolerance that accounts for the geometric tail.
         let longer = sum(HYP2F1_EPS * (1.0 - rho));
         if longer.sum.value.is_finite() {
             stop = longer;
