@@ -31,3 +31,4 @@ mod polylog;
 mod sequences;
 mod spin_sph_harm_y;
 mod stirling;
+mod whittaker;

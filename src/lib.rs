@@ -369,12 +369,14 @@
 //! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
 //! | $p = 3$ |            |                             | [`hyp3f2`] |
 //!
-//! | Function      | Description                                                                                |
-//! | ------------- | ------------------------------------------------------------------------------------------ |
-//! | [`hyppfq`]    | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
-//! | [`hyp!`]      | Shorthand for [`hyppfq`]                                                                   |
-//! | [`hypu`]      | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
-//! | [`appell_f1`] | Appell function $F_1(a;b_1,b_2;c;x,y)$                                                     |
+//! | Function        | Description                                                                                |
+//! | --------------- | ------------------------------------------------------------------------------------------ |
+//! | [`hyppfq`]      | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]        | Shorthand for [`hyppfq`]                                                                   |
+//! | [`hypu`]        | Confluent hypergeometric function $U(a_1,a_2,x)$                                           |
+//! | [`whittaker_m`] | Whittaker function $M_{\kappa,\mu}(z)$                                                     |
+//! | [`whittaker_w`] | Whittaker function $W_{\kappa,\mu}(z)$                                                     |
+//! | [`appell_f1`]   | Appell function $F_1(a;b_1,b_2;c;x,y)$                                                     |
 //!
 //! # Parabolic cylinder functions
 //!

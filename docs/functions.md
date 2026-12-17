@@ -469,6 +469,8 @@ column shows what it uses instead.
 | [`voigt_profile`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.voigt_profile.html)                   | `voigt_profile`                                     |                        |
 | [`vonmises.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html)                           | `von_mises_cdf`                                     |                        |
 |                                                                                                                            | `weber_e`                                           |                        |
+|                                                                                                                            | `whittaker_m`                                       |                        |
+|                                                                                                                            | `whittaker_w`                                       |                        |
 |                                                                                                                            | `wilcoxon_cdf`                                      |                        |
 |                                                                                                                            | `wilcoxon_cdf_all`                                  |                        |
 |                                                                                                                            | `wilcoxon_pmf`                                      |                        |
