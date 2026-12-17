@@ -84,15 +84,21 @@ impl ExpArg for Complex<f64> {
     }
 }
 
-/// $e^x - 1$ for real or complex input
+/// Exponential minus one, $e^z - 1$, for real or complex $z$
 ///
-/// Corresponds to [`scipy.special.expm1`][expm1]
+/// Corresponds to [`scipy.special.expm1`][expm1].
 ///
 /// [expm1]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expm1.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{expm1}(z) = e^z - 1
+/// $$
+///
 /// # See also
-/// - [`exp2`] for $2^x$
-/// - [`exp10`] for $10^x$
+/// - [`exp2`]: base-2 exponential, $2^x$
+/// - [`exp10`]: base-10 exponential, $10^x$
 #[doc(alias = "exp_m1")]
 #[must_use]
 #[inline]
@@ -100,30 +106,42 @@ pub fn expm1<T: ExpArg>(z: T) -> T {
     z.expm1()
 }
 
-/// $2^x$
+/// Base-2 exponential, $2^x$
 ///
-/// Corresponds to [`scipy.special.exp2`][exp2]
+/// Corresponds to [`scipy.special.exp2`][exp2].
 ///
 /// [exp2]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp2.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{exp2}(x) = 2^x
+/// $$
+///
 /// # See also
-/// - [`expm1`] for $e^x - 1$
-/// - [`exp10`] for $10^x$
+/// - [`expm1`]: exponential minus one, $e^z - 1$
+/// - [`exp10`]: base-10 exponential, $10^x$
 #[must_use]
 #[inline]
 pub fn exp2(x: f64) -> f64 {
     x.exp2()
 }
 
-/// $10^x$
+/// Base-10 exponential, $10^x$
 ///
-/// Corresponds to [`scipy.special.exp10`][exp10]
+/// Corresponds to [`scipy.special.exp10`][exp10].
 ///
 /// [exp10]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp10.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{exp10}(x) = 10^x
+/// $$
+///
 /// # See also
-/// - [`expm1`] for $e^x - 1$
-/// - [`exp2`] for $2^x$
+/// - [`expm1`]: exponential minus one, $e^z - 1$
+/// - [`exp2`]: base-2 exponential, $2^x$
 #[must_use]
 #[inline]
 pub fn exp10(x: f64) -> f64 {

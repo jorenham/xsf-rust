@@ -1,14 +1,23 @@
 //! <https://github.com/numpy/numpy/blob/4992eaf/numpy/lib/_function_base_impl.py>
 use core::f64::consts::PI;
 
-/// Normalized sinc function
+/// Normalized sinc function, $\mathrm{sinc}(x)$
 ///
-/// The sinc function is equal to $\sin(\pi x) / (\pi x)$ for any argument $x \ne 0$.
-/// $\mathrm{sinc}(0)$ takes the limit value 1, making $\mathrm{sinc}$ not only everywhere
-/// continuous but also infinitely differentiable.
+/// Corresponds to [`scipy.special.sinc`][scipy] and [`numpy.sinc`][numpy].
 ///
-/// See [NumPy's documentation](https://numpy.org/doc/stable/reference/generated/numpy.sinc.html)
-/// for more details.
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sinc.html
+/// [numpy]: https://numpy.org/doc/stable/reference/generated/numpy.sinc.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{sinc}(x) = \frac{\sin(\pi x)}{\pi x}
+/// $$
+///
+/// for $x \ne 0$, and $\mathrm{sinc}(0) = 1$, its limit value.
+///
+/// # See also
+/// - [`sinpi`](crate::sinpi): sine of $\pi z$
 #[must_use]
 #[inline]
 pub fn sinc(x: f64) -> f64 {

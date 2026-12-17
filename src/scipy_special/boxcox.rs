@@ -11,43 +11,52 @@ const MIN_ABS_LOG_X: f64 = 1e-289;
 const LOG_F64_MAX: f64 = 709.78;
 const SQRT_F64_MIN_POSITIVE: f64 = pow2((f64::MIN_EXP - 1) / 2);
 
-/// Box-Cox transformation
-///
-/// The Box-Cox transformation is:
-///
-/// - `x.ln()` if `lambda == 0.0`
-/// - `(x.powf(lambda) - 1.0) / lambda` if `lambda != 0.0`
-///
-/// Returns [`f64::NAN`] if `x < 0.0`.
-/// Returns [`f64::NEG_INFINITY`] if `x == 0.0 && lambda < 0.0`.
+/// Box-Cox transformation of $x$
 ///
 /// Corresponds to [`scipy.special.boxcox`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{boxcox}(x, \lambda) = \begin{cases}
+///     \dfrac{x^\lambda - 1}{\lambda} & \lambda \ne 0 \\\\
+///     \ln x                          & \lambda = 0
+/// \end{cases}
+/// $$
+///
+/// - Returns `NaN` if $x < 0$.
+///
 /// # See also
-/// - [`inv_boxcox`]: Inverse of the Box-Cox transformation
-/// - [`boxcox1p`]: Box-Cox transformation of 1 + `x`
+/// - [`inv_boxcox`]: inverse of the Box-Cox transformation of $x$
+/// - [`boxcox1p`]: Box-Cox transformation of $1 + x$
 #[must_use]
 #[inline]
 pub fn boxcox(x: f64, lambda: f64) -> f64 {
     boxcox_from_log(x.ln(), lambda)
 }
 
-/// Box-Cox transformation of 1 + `x`
-///
-/// For small `x` and `lambda`, this transformation is more numerically stable than [`boxcox`].
-///
-/// Returns [`f64::NAN`] if `x < -1.0`.
-/// Returns [`f64::NEG_INFINITY`] if `x == -1.0 && lambda < 0.0`.
+/// Box-Cox transformation of $1 + x$
 ///
 /// Corresponds to [`scipy.special.boxcox1p`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.boxcox1p.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{boxcox1p}(x, \lambda) = \begin{cases}
+///     \dfrac{(1 + x)^\lambda - 1}{\lambda} & \lambda \ne 0 \\\\
+///     \ln(1 + x)                         & \lambda = 0
+/// \end{cases}
+/// $$
+///
+/// - Returns `NaN` if $x < -1$.
+///
 /// # See also
-/// - [`inv_boxcox1p`]: Inverse of the Box-Cox transformation of 1 + `x`
-/// - [`boxcox`]: Box-Cox transformation of `x`
+/// - [`inv_boxcox1p`]: inverse of the Box-Cox transformation of $1 + x$
+/// - [`boxcox`]: Box-Cox transformation of $x$
 #[doc(alias = "boxcox_1p")]
 #[must_use]
 #[inline]
@@ -118,17 +127,28 @@ fn inv_boxcox_log(y: f64, lambda: f64, lambda_y: f64) -> f64 {
     }
 }
 
-/// Inverse of the Box-Cox transformation
-///
-/// Compute the compositional inverse of `y = boxcox(x, lambda)` for `x`.
+/// Inverse of the Box-Cox transformation of $x$
 ///
 /// Corresponds to [`scipy.special.inv_boxcox`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.inv_boxcox.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{inv\\_boxcox}(y, \lambda) = \begin{cases}
+///     (1 + \lambda y)^{1/\lambda} & \lambda \ne 0 \\\\
+///     e^y                         & \lambda = 0
+/// \end{cases}
+/// $$
+///
+/// which solves $\mathrm{boxcox}(x, \lambda) = y$ for $x$.
+///
+/// - Returns `NaN` if $\lambda y < -1$.
+///
 /// # See also
-/// - [`boxcox`]: Box-Cox transformation of `x`
-/// - [`inv_boxcox1p`]: Inverse of the Box-Cox transformation of `1 + x`
+/// - [`boxcox`]: Box-Cox transformation of $x$
+/// - [`inv_boxcox1p`]: inverse of the Box-Cox transformation of $1 + x$
 #[doc(alias = "boxcox_inv")]
 #[must_use]
 #[inline]
@@ -144,17 +164,28 @@ pub fn inv_boxcox(y: f64, lambda: f64) -> f64 {
     inv_boxcox_log(y, lambda, lambda_y).exp()
 }
 
-/// Inverse of the Box-Cox transformation of 1 + `x`
-///
-/// Compute the compositional inverse of `y = boxcox1p(x, lambda)` for `x`.
+/// Inverse of the Box-Cox transformation of $1 + x$
 ///
 /// Corresponds to [`scipy.special.inv_boxcox1p`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.inv_boxcox1p.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{inv\\_boxcox1p}(y, \lambda) = \begin{cases}
+///     (1 + \lambda y)^{1/\lambda} - 1 & \lambda \ne 0 \\\\
+///     e^y - 1                         & \lambda = 0
+/// \end{cases}
+/// $$
+///
+/// which solves $\mathrm{boxcox1p}(x, \lambda) = y$ for $x$.
+///
+/// - Returns `NaN` if $\lambda y < -1$.
+///
 /// # See also
-/// - [`boxcox1p`]: Box-Cox transformation of `1 + x`
-/// - [`inv_boxcox`]: Inverse of the Box-Cox transformation of `x`
+/// - [`boxcox1p`]: Box-Cox transformation of $1 + x$
+/// - [`inv_boxcox`]: inverse of the Box-Cox transformation of $x$
 #[doc(alias = "boxcox_1p_inv", alias = "inv_boxcox_1p")]
 #[must_use]
 #[inline]

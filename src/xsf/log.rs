@@ -164,16 +164,26 @@ impl LogArg for Complex<f64> {
     }
 }
 
-/// $ \log(1+z)$ for real or complex input
+/// Logarithm of one plus the argument, $\ln(1 + z)$, for real or complex $z$
 ///
 /// Corresponds to [`scipy.special.log1p`][log1p].
 ///
 /// [log1p]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log1p.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{log1p}(z) = \ln(1 + z)
+/// $$
+///
+/// where $\ln$ is the principal branch.
+///
+/// - Returns `NaN` for `f64` $z < -1$.
+///
 /// # See also
-/// - [`expm1`](crate::expm1)
-/// - [`cosm1`](crate::cosm1)
-/// - [`log1pmx`]
+/// - [`expm1`](crate::expm1): exponential minus one, $e^z - 1$
+/// - [`cosm1`](crate::cosm1): cosine minus one, $\cos x - 1$
+/// - [`log1pmx`]: $\ln(1 + x) - x$
 #[doc(alias = "ln_1p", alias = "log_1p")]
 #[must_use]
 #[inline]
@@ -181,12 +191,18 @@ pub fn log1p<T: LogArg>(z: T) -> T {
     z.xsf_log1p()
 }
 
-/// Compute $\log(1+x)-x$ for real input
+/// Difference $\ln(1 + x) - x$
 ///
 /// Has no analogue in `scipy.special`.
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{log1pmx}(x) = \ln(1 + x) - x
+/// $$
+///
 /// # See also
-/// - [`log1p`]
+/// - [`log1p`]: logarithm of one plus the argument, $\ln(1 + z)$
 #[must_use]
 #[inline]
 pub fn log1pmx(x: f64) -> f64 {
@@ -209,14 +225,25 @@ pub fn log1pmx(x: f64) -> f64 {
     }
 }
 
-/// Compute $x \log(y)$ for real or complex input
+/// Product $x \ln y$ for real or complex $x$ and $y$
 ///
 /// Corresponds to [`scipy.special.xlogy`][xlogy].
 ///
 /// [xlogy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.xlogy.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{xlogy}(x, y) = x \ln y
+/// $$
+///
+/// where $\ln$ is the principal branch.
+///
+/// - Returns $0$ if $x = 0$, unless $y$ is `NaN`.
+/// - Returns `NaN` for `f64` $x \ne 0$ and $y < 0$.
+///
 /// # See also
-/// - [`xlog1py`]
+/// - [`xlog1py`]: product $x \ln(1 + y)$
 #[doc(alias = "x_ln_y", alias = "x_log_y")]
 #[must_use]
 #[inline]
@@ -224,14 +251,25 @@ pub fn xlogy<T: LogArg>(x: T, y: T) -> T {
     y.xsf_xlogy(x)
 }
 
-/// Compute $x \log(1+y)$ for real or complex input
+/// Product $x \ln(1 + y)$ for real or complex $x$ and $y$
 ///
 /// Corresponds to [`scipy.special.xlog1py`][xlog1py].
 ///
 /// [xlog1py]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.xlog1py.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{xlog1py}(x, y) = x \ln(1 + y)
+/// $$
+///
+/// where $\ln$ is the principal branch.
+///
+/// - Returns $0$ if $x = 0$, unless $y$ is `NaN`.
+/// - Returns `NaN` for `f64` $x \ne 0$ and $y < -1$.
+///
 /// # See also
-/// - [`xlogy`]
+/// - [`xlogy`]: product $x \ln y$
 #[doc(alias = "x_ln_1py", alias = "x_log_1py")]
 #[must_use]
 #[inline]

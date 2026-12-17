@@ -1,13 +1,20 @@
 use num_traits::Float;
 
-/// Expit (a.k.a. logistic sigmoid) function, $1 / (1 + e^{-x})$
+/// Logistic sigmoid function, $\mathrm{expit}(x)$
 ///
-/// Corresponds to [`scipy.special.expit`][expit]. Translated into pure Rust from xsf.
+/// Corresponds to [`scipy.special.expit`][expit].
 ///
 /// [expit]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expit.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{expit}(x) = \frac{1}{1 + e^{-x}}
+/// $$
+///
 /// # See also
-/// - [`logit`]
+/// - [`logit`]: inverse of the logistic sigmoid, $\mathrm{logit}(x)$
+/// - [`log_expit`]: logarithm of the logistic sigmoid, $\ln \mathrm{expit}(x)$
 #[must_use]
 #[inline]
 pub fn expit<T: Float>(x: T) -> T {
@@ -22,12 +29,20 @@ pub fn expit<T: Float>(x: T) -> T {
 
 /// Relative error exponential, $(e^x - 1) / x$
 ///
-/// Corresponds to [`scipy.special.exprel`][exprel]. Translated into pure Rust from xsf.
+/// Corresponds to [`scipy.special.exprel`][exprel].
 ///
 /// [exprel]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exprel.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{exprel}(x) = \frac{e^x - 1}{x}
+/// $$
+///
+/// for $x \ne 0$, and $\mathrm{exprel}(0) = 1$.
+///
 /// # See also
-/// - [`expm1`](crate::expm1)
+/// - [`expm1`](crate::expm1): exponential minus one, $e^z - 1$
 #[must_use]
 #[inline]
 pub fn exprel<T: Float>(x: T) -> T {
@@ -49,14 +64,20 @@ pub fn exprel<T: Float>(x: T) -> T {
     }
 }
 
-/// Logit function, $\ln(x / (1 - x))$
+/// Logit function, $\mathrm{logit}(x)$
 ///
-/// Corresponds to [`scipy.special.logit`][logit]. Translated into pure Rust from xsf.
+/// Corresponds to [`scipy.special.logit`][logit].
 ///
 /// [logit]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logit.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{logit}(x) = \ln \frac{x}{1 - x}
+/// $$
+///
 /// # See also
-/// - [`expit`]
+/// - [`expit`]: logistic sigmoid, the inverse of $\mathrm{logit}(x)$
 #[must_use]
 #[inline]
 #[allow(clippy::missing_panics_doc)]
@@ -76,11 +97,20 @@ pub fn logit<T: Float>(x: T) -> T {
     }
 }
 
-/// Natural logarithm of [`expit`]
+/// Logarithm of the logistic sigmoid, $\ln \mathrm{expit}(x)$
 ///
-/// Corresponds to [`scipy.special.log_expit`][log_expit]. Translated into pure Rust from xsf.
+/// Corresponds to [`scipy.special.log_expit`][log_expit].
 ///
 /// [log_expit]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_expit.html
+///
+/// # Definition
+///
+/// $$
+/// \ln \mathrm{expit}(x) = -\ln\left(1 + e^{-x}\right)
+/// $$
+///
+/// # See also
+/// - [`expit`]: logistic sigmoid, $\mathrm{expit}(x) = 1 / (1 + e^{-x})$
 #[must_use]
 #[inline]
 pub fn log_expit<T: Float>(x: T) -> T {
@@ -91,13 +121,18 @@ pub fn log_expit<T: Float>(x: T) -> T {
     }
 }
 
-/// Compute $\ln(1 - e^x)$
+/// Logarithm of one minus the exponential, $\ln(1 - e^x)$
 ///
-/// Translated into pure Rust from xsf.
 /// This function has no analogue in `scipy.special`.
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{log1mexp}(x) = \ln\left(1 - e^x\right)
+/// $$
+///
 /// # See also
-/// - [`expm1`](crate::expm1)
+/// - [`expm1`](crate::expm1): exponential minus one, $e^z - 1$
 #[must_use]
 pub fn log1mexp<T: Float>(x: T) -> T {
     if x > T::zero() {

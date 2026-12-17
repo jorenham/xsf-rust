@@ -73,19 +73,23 @@ pub(super) fn elliprc_duplication(x: f64, y: f64) -> f64 {
 
 /// Degenerate symmetric elliptic integral $R_C(x, y)$ for real or complex input
 ///
-/// $$
-/// R_C(x, y) = {1 \over 2} \int_0^\infty (t + x)^{-1/2} (t + y)^{-1} \dd t
-/// = R_F(x, y, y)
-/// $$
-///
-/// For $y < 0$, the Cauchy principal value is returned.
-///
-/// Corresponds to [`scipy.special.elliprc`][elliprc] in SciPy
+/// Corresponds to [`scipy.special.elliprc`][elliprc].
 ///
 /// [elliprc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprc.html
 ///
+/// # Definition
+///
+/// $$
+/// R_C(x, y) = \frac{1}{2} \int_0^\infty \frac{\dd t}{\sqrt{t + x} (t + y)} = R_F(x, y, y)
+/// $$
+///
+/// where the square root is principal, and the Cauchy principal value is taken for $y < 0$ [^DLMF].
+///
 /// # See also
 /// - [`elliprf`]: Completely-symmetric elliptic integral of the first kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E17> and
+///   <https://dlmf.nist.gov/19.16.E6>.
 #[must_use]
 #[inline]
 pub fn elliprc<T: CarlsonArg>(x: T, y: T) -> T {
@@ -94,20 +98,23 @@ pub fn elliprc<T: CarlsonArg>(x: T, y: T) -> T {
 
 /// Symmetric elliptic integral of the second kind $R_D(x, y, z)$ for real or complex input
 ///
-/// $$
-/// R_D(x, y, z) = {3 \over 2} \int_0^\infty
-/// {\dd t \over (t + z) \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
-/// = R_J(x, y, z, z)
-/// $$
-///
-/// Each square root is principal.
-///
-/// Corresponds to [`scipy.special.elliprd`][elliprd] in SciPy
+/// Corresponds to [`scipy.special.elliprd`][elliprd].
 ///
 /// [elliprd]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprd.html
 ///
+/// # Definition
+///
+/// $$
+/// R_D(x, y, z) = \frac{3}{2} \int_0^\infty
+/// \frac{\dd t}{\sqrt{t + x} \sqrt{t + y} \sqrt{t + z} (t + z)} = R_J(x, y, z, z)
+/// $$
+///
+/// where each square root is principal [^DLMF].
+///
 /// # See also
 /// - [`elliprj`]: Symmetric elliptic integral of the third kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.16.E5>.
 #[must_use]
 #[inline]
 pub fn elliprd<T: CarlsonArg>(x: T, y: T, z: T) -> T {
@@ -117,21 +124,24 @@ pub fn elliprd<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 /// Completely-symmetric elliptic integral of the first kind $R_F(x, y, z)$ for real or complex
 /// input
 ///
-/// $$
-/// R_F(x, y, z) = {1 \over 2} \int_0^\infty
-/// {\dd t \over \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
-/// $$
-///
-/// Each square root is principal.
-///
-/// Corresponds to [`scipy.special.elliprf`][elliprf] in SciPy
+/// Corresponds to [`scipy.special.elliprf`][elliprf].
 ///
 /// [elliprf]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprf.html
+///
+/// # Definition
+///
+/// $$
+/// R_F(x, y, z) = \frac{1}{2} \int_0^\infty \frac{\dd t}{\sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
+/// $$
+///
+/// where each square root is principal [^DLMF].
 ///
 /// # See also
 /// - [`elliprg`]: Completely-symmetric elliptic integral of the second kind
 /// - [`ellipk`](crate::ellipk): Complete elliptic integral of the first kind, $K(m) = R_F(0, 1 - m,
 ///   1)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.16.E1>.
 #[must_use]
 #[inline]
 pub fn elliprf<T: CarlsonArg>(x: T, y: T, z: T) -> T {
@@ -141,19 +151,25 @@ pub fn elliprf<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 /// Completely-symmetric elliptic integral of the second kind $R_G(x, y, z)$ for real or complex
 /// input
 ///
-/// $$
-/// R_G(x, y, z) = {1 \over 4} \int_0^\infty \left[(t + x) (t + y) (t + z)\right]^{-1/2}
-/// \left({x \over t + x} + {y \over t + y} + {z \over t + z}\right) t \dd t
-/// $$
-///
-/// Corresponds to [`scipy.special.elliprg`][elliprg] in SciPy
+/// Corresponds to [`scipy.special.elliprg`][elliprg].
 ///
 /// [elliprg]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprg.html
+///
+/// # Definition
+///
+/// $$
+/// R_G(x, y, z) = \frac{1}{4} \int_0^\infty \frac{t}{\sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
+/// \left(\frac{x}{t + x} + \frac{y}{t + y} + \frac{z}{t + z}\right) \dd t
+/// $$
+///
+/// where each square root is principal [^DLMF].
 ///
 /// # See also
 /// - [`elliprf`]: Completely-symmetric elliptic integral of the first kind
 /// - [`ellipe`](crate::ellipe): Complete elliptic integral of the second kind,
 ///   $E(m) = 2 R_G(0, 1 - m, 1)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.16.E2_5>.
 #[must_use]
 #[inline]
 pub fn elliprg<T: CarlsonArg>(x: T, y: T, z: T) -> T {
@@ -162,21 +178,27 @@ pub fn elliprg<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 
 /// Symmetric elliptic integral of the third kind $R_J(x, y, z, p)$ for real or complex input
 ///
-/// $$
-/// R_J(x, y, z, p) = {3 \over 2} \int_0^\infty
-/// {\dd t \over (t + p) \sqrt{t + x} \sqrt{t + y} \sqrt{t + z}}
-/// $$
-///
-/// Each square root is principal. For real $x, y, z \ge 0$ and $p < 0$, the Cauchy principal
-/// value is returned. Near the negative real cut, one component of a complex result may be NaN
-/// while the other is finite.
-///
-/// Corresponds to [`scipy.special.elliprj`][elliprj] in SciPy
+/// Corresponds to [`scipy.special.elliprj`][elliprj].
 ///
 /// [elliprj]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprj.html
 ///
+/// # Definition
+///
+/// $$
+/// R_J(x, y, z, p) = \frac{3}{2} \int_0^\infty
+/// \frac{\dd t}{\sqrt{t + x} \sqrt{t + y} \sqrt{t + z} (t + p)}
+/// $$
+///
+/// where each square root is principal, and the Cauchy principal value is taken for real $x, y, z
+/// \ge 0$ and $p < 0$ [^DLMF].
+///
+/// - For complex arguments near the negative real cut, one component of the result may be `NaN`
+///   while the other is finite.
+///
 /// # See also
 /// - [`elliprd`]: Symmetric elliptic integral of the second kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.16.E2>.
 #[must_use]
 #[inline]
 pub fn elliprj<T: CarlsonArg>(x: T, y: T, z: T, p: T) -> T {
