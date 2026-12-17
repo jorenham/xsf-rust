@@ -21,8 +21,9 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_cf_factor,
-    incbet_ln_pow_asymp, lbeta, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
+    INCBET_LN_POW_MIN_GAIN, LGAM_STIRLING_MIN, betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled,
+    igam_fac, igamc, incbd, incbet_cf_factor, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
+    lbeta, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -576,6 +577,20 @@ fn ln_beta_term(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64, t0: f64) -> 
         return (b * lny, false);
     }
     let t = t0 + a * lnx + b * lny;
+    // Unlike in cdflib, by Stirling's formula for large `a` and `b` if `t` cancels more than
+    // `INCBET_LN_POW_MIN_GAIN` times its own rounding (`incbet_lnpow_d` needs `x` below the mean)
+    if a.min(b) >= LGAM_STIRLING_MIN
+        && x.min(y) >= f64::MIN_POSITIVE
+        && t0.abs() + (a * lnx).abs() + (b * lny).abs() >= INCBET_LN_POW_MIN_GAIN * t.abs()
+    {
+        let lambda = incbet_lambda(a, b, x, y).hi;
+        let ln_pow = if lambda >= 0.0 {
+            incbet_lnpow_d(a, b, x, -lambda)
+        } else {
+            incbet_lnpow_d(b, a, y, lambda)
+        };
+        return (ln_pow - a.ln(), true);
+    }
     // Unlike in cdflib, without the cancellation of `lbeta(a, b)` against `a ln(x)` or `b ln(y)`
     // for a huge `b` or `a`, like the `I_x(a, b)` that the terms start from, if `x` or `y` is
     // normal (a subnormal one is rounded here)
