@@ -3222,6 +3222,7 @@ fn test_hyppfq_unity_fixed() {
     // At huge excess even the leading tail coefficient rounds to zero on the fitting grid.
     assert_eq!(xsf::hyppfq([-100.5, 70.5, 5e40], [2.0, 1e41], 1.0), None);
 
-    // The fixed-point tail remains uncertified through the last prefix.
-    assert_eq!(xsf::hyppfq([2.0, 200.0, 200.0], [402.0, 0.125], 1.0), None);
+    // The quadratic correction to the term ratio is still large at the last prefix.
+    let y = xsf::hyppfq([2.0, 200.0, 200.0], [402.0, 0.125], 1.0);
+    assert_eq!(y, Some(2.488_015_561_613_4e127)); // Arb with a bounded rising-factorial tail
 }
