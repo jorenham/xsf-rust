@@ -579,10 +579,27 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Op
         }
 
         let n = f64::from(n);
-        let (correction, tail_error) = endpoint_tail(n, s, &c, term.hi, |j| {
-            let (g, err) = crate::ext::hyp2f1_recur(1.0, n, exponent + n + j as f64, z)?.to_f64();
-            (g >= 1.0).then_some((g, err))
-        })?;
+        // DLMF 15.5.16 with a = 1 gives each kernel F(1, n; c_j; z) from the next one,
+        //   c_j (1 - z) F(1, n; c_j; z) = c_j - (c_j - n) z F(1, n; c_j + 1; z),
+        // while its error bound does not exceed that of the next kernel; else a kernel is evaluated
+        // directly. So is the first kernel: the others have weights O(n^-j) relative to it.
+        let mut kernels = [None; ENDPOINT_ORDER];
+        for j in (0..ENDPOINT_ORDER).rev() {
+            let cj = exponent + n + j as f64;
+            let next = kernels.get(j + 1).copied().flatten().filter(|_| j > 0);
+            let recurred = next.and_then(|(g, err): (f64, f64)| {
+                let u = (exponent + j as f64).hi * z * g;
+                let v = cj.hi - u;
+                // (rounding c_j - n, both products, c_j, the difference, c_j (1 - z), the quotient)
+                let rounding = u.abs() * (err + 3.0 * f64::EPSILON) + cj.hi.abs() * f64::EPSILON;
+                let e = rounding / v.abs() + 4.0 * f64::EPSILON;
+                (e <= err).then(|| (v / (cj.hi * (1.0 - z)), e))
+            });
+            kernels[j] =
+                recurred.or_else(|| Some(crate::ext::hyp2f1_recur(1.0, n, cj, z)?.to_f64()));
+        }
+        let (correction, tail_error) =
+            endpoint_tail(n, s, &c, term.hi, |j| kernels[j].filter(|&(g, _)| g >= 1.0))?;
         let y = (sum + correction).hi;
         let rounding = n * pfq_ratio_roundings(a, b) * Dd::EPSILON * (abs_sum + correction.abs());
         let err = rounding + tail_error + (y - previous).abs();
