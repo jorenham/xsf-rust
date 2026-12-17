@@ -286,9 +286,9 @@
 //! | Gamma, $P(a,x)$                 | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
 //! | Beta, $\I_x(a,b)$               | [`betainc`]  | [`betaincc`]  | [`betaincinv`]  | [`betainccinv`]       | [`log_betainc`]  | [`log_betaincc`]        |
 //!
-//! | Function        | Description                                     |
-//! | --------------- | ----------------------------------------------- |
-//! | [`gammainc_da`] | Shape derivative $\partial P(a,x) / \partial a$ |
+//! | Function        | Description                           |
+//! | --------------- | ------------------------------------- |
+//! | [`gammainc_da`] | Derivative of [`gammainc`] w.r.t. $a$ |
 //!
 //! # Error function and Fresnel integrals
 //!
