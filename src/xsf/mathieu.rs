@@ -272,15 +272,27 @@ fn mathieu_mod2_reflected(
     valid.then_some(((y, dy), first.map(|e| e + residual)))
 }
 
-/// Characteristic value of even Mathieu functions
+/// Characteristic value $a_m(q)$ of the even Mathieu functions
 ///
 /// Corresponds to [`scipy.special.mathieu_a`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_a.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd z^2} + (a - 2q \cos 2z) w = 0,
+/// $$
+///
+/// where $a = a_m(q)$ is the eigenvalue of Mathieu's equation for the even solution
+/// $\mathrm{ce}\_m(z, q)$, which has period $\pi$ if $m$ is even and antiperiod $\pi$ if $m$ is
+/// odd, with $a_m(0) = m^2$ [^DLMF].
+///
 /// # See also
-/// - [`mathieu_b`]: Characteristic value of odd Mathieu functions
-/// - [`mathieu_cem`]: Even Mathieu function
+/// - [`mathieu_b`]: characteristic value $b_m(q)$ of the odd Mathieu functions
+/// - [`mathieu_ce`]: even Mathieu function $\mathrm{ce}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.v>.
 #[doc(alias = "cem_cva")]
 #[must_use]
 #[inline]
@@ -288,15 +300,29 @@ pub fn mathieu_a(m: u32, q: f64) -> f64 {
     cem_cva(f64::from(m), q)
 }
 
-/// Characteristic value of odd Mathieu functions
+/// Characteristic value $b_m(q)$ of the odd Mathieu functions
 ///
 /// Corresponds to [`scipy.special.mathieu_b`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_b.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd z^2} + (b - 2q \cos 2z) w = 0,
+/// $$
+///
+/// where $b = b_m(q)$, $m \ge 1$, is the eigenvalue of Mathieu's equation for the odd solution
+/// $\mathrm{se}\_m(z, q)$, which has period $\pi$ if $m$ is even and antiperiod $\pi$ if $m$ is
+/// odd, with $b_m(0) = m^2$ [^DLMF].
+///
+/// - Returns `NaN` if $m = 0$.
+///
 /// # See also
-/// - [`mathieu_a`]: Characteristic value of even Mathieu functions
-/// - [`mathieu_sem`]: Odd Mathieu function
+/// - [`mathieu_a`]: characteristic value $a_m(q)$ of the even Mathieu functions
+/// - [`mathieu_se`]: odd Mathieu function $\mathrm{se}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.v>.
 #[doc(alias = "sem_cva")]
 #[must_use]
 #[inline]
@@ -304,15 +330,22 @@ pub fn mathieu_b(m: u32, q: f64) -> f64 {
     sem_cva(f64::from(m), q)
 }
 
-/// Even Mathieu function and its derivative
-///
-/// Returns the even Mathieu function, $\mathrm{ce}_m(x,q)$, of order $m$ and parameter $q$
-/// evaluated at $x$ (given in degrees).
-/// Also returns the derivative with respect to $x$ of $\mathrm{ce}_m(x,q)$.
+/// Even Mathieu function $\mathrm{ce}\_m(x, q)$ and its derivative, of an angle in degrees
 ///
 /// Corresponds to [`scipy.special.mathieu_cem`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_cem.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{ce}\_m\left(\frac{\pi x}{180}, q\right),
+/// $$
+///
+/// where $\mathrm{ce}\_m(z, q)$ is the even Mathieu function [`mathieu_ce`] of an angle $z$ in
+/// radians [^DLMF].
+///
+/// - Returns `NaN` if $\abs{q}$ is above about 2103, or $m > 65536$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -323,12 +356,12 @@ pub fn mathieu_b(m: u32, q: f64) -> f64 {
 /// - `y`: value of the function
 /// - `yp`: Value of the derivative w.r.t. $x$ in radians
 ///
-/// Both are NaN for $\abs{q}$ above about 2103, or $m > 65536$.
-///
 /// # See also
-/// - [`mathieu_sem`]: Odd Mathieu function
-/// - [`mathieu_ce`]: The same, of an angle in radians
-/// - [`mathieu_a`]: Characteristic value of even Mathieu functions
+/// - [`mathieu_sem`]: odd Mathieu function $\mathrm{se}\_m(x, q)$, of an angle in degrees
+/// - [`mathieu_ce`]: the same, of an angle in radians
+/// - [`mathieu_a`]: characteristic value $a_m(q)$ of the even Mathieu functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.vi>.
 #[doc(alias = "cem")]
 #[must_use]
 #[inline]
@@ -336,15 +369,23 @@ pub fn mathieu_cem(m: u32, q: f64, x: f64) -> (f64, f64) {
     mathieu_cem_in(AngleUnit::Degrees, m, q, x)
 }
 
-/// Odd Mathieu function and its derivative
-///
-/// Returns the odd Mathieu function, $\mathrm{se}_m(x,q)$, of order $m$ and parameter $q$
-/// evaluated at $x$ (given in degrees).
-/// Also returns the derivative with respect to $x$ of $\mathrm{se}_m(x,q)$.
+/// Odd Mathieu function $\mathrm{se}\_m(x, q)$ and its derivative, of an angle in degrees
 ///
 /// Corresponds to [`scipy.special.mathieu_sem`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_sem.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{se}\_m\left(\frac{\pi x}{180}, q\right),
+/// $$
+///
+/// where $\mathrm{se}\_m(z, q)$ is the odd Mathieu function [`mathieu_se`] of an angle $z$ in
+/// radians [^DLMF].
+///
+/// - Returns `NaN` if $m > 0$ and $\abs{q}$ is above about 2103, or if $m > 65536$.
+/// - Returns `(0, 0)` if $m = 0$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -355,12 +396,12 @@ pub fn mathieu_cem(m: u32, q: f64, x: f64) -> (f64, f64) {
 /// - `y`: value of the function
 /// - `yp`: Value of the derivative w.r.t. $x$ in radians
 ///
-/// Both are NaN for $m > 0$ and $\abs{q}$ above about 2103, or $m > 65536$.
-///
 /// # See also
-/// - [`mathieu_cem`]: Even Mathieu function
-/// - [`mathieu_se`]: The same, of an angle in radians
-/// - [`mathieu_b`]: Characteristic value of odd Mathieu functions
+/// - [`mathieu_cem`]: even Mathieu function $\mathrm{ce}\_m(x, q)$, of an angle in degrees
+/// - [`mathieu_se`]: the same, of an angle in radians
+/// - [`mathieu_b`]: characteristic value $b_m(q)$ of the odd Mathieu functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.vi>.
 #[doc(alias = "sem")]
 #[must_use]
 #[inline]
@@ -368,43 +409,73 @@ pub fn mathieu_sem(m: u32, q: f64, x: f64) -> (f64, f64) {
     mathieu_sem_in(AngleUnit::Degrees, m, q, x)
 }
 
-/// Even Mathieu function and its derivative, of an angle in radians
-///
-/// Returns the even Mathieu function, $\mathrm{ce}_m(x,q)$, of order $m$ and parameter $q$
-/// evaluated at $x$ (in radians), and its derivative with respect to $x$.
+/// Even Mathieu function $\mathrm{ce}\_m(x, q)$ and its derivative
 ///
 /// Corresponds to [`scipy.special.mathieu_ce`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_ce.html
 ///
-/// Both are NaN for $\abs{q}$ above about 2103, or $m > 65536$.
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} + (a_m(q) - 2q \cos 2x) w = 0,
+/// $$
+///
+/// where $w = \mathrm{ce}\_m(x, q)$ is the even solution of Mathieu's equation with the
+/// characteristic value $a_m(q)$ of [`mathieu_a`], normalized by $\int_0^{2\pi} \mathrm{ce}\_m(x,
+/// q)^2 \dd x = \pi$ and with the sign that continues $\mathrm{ce}\_0(x, 0) = 1/\sqrt{2}$ and
+/// $\mathrm{ce}\_m(x, 0) = \cos(m x)$ in $q$ [^DLMF].
+///
+/// - Returns `NaN` if $\abs{q}$ is above about 2103, or $m > 65536$.
+///
+/// # Returns
+/// - `y`: value of the function
+/// - `yp`: value of the derivative w.r.t. $x$
 ///
 /// # See also
-/// - [`mathieu_se`]: Odd Mathieu function
-/// - [`mathieu_cem`]: The same, of an angle in degrees
-/// - [`mathieu_a`]: Characteristic value of even Mathieu functions
+/// - [`mathieu_se`]: odd Mathieu function $\mathrm{se}\_m(x, q)$
+/// - [`mathieu_cem`]: the same, of an angle in degrees
+/// - [`mathieu_a`]: characteristic value $a_m(q)$ of the even Mathieu functions
+/// - [`mathieu_even_coef`]: Fourier coefficients of $\mathrm{ce}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.vi>.
 #[must_use]
 #[inline]
 pub fn mathieu_ce(m: u32, q: f64, x: f64) -> (f64, f64) {
     mathieu_cem_in(AngleUnit::Radians, m, q, x)
 }
 
-/// Odd Mathieu function and its derivative, of an angle in radians
-///
-/// Returns the odd Mathieu function, $\mathrm{se}_m(x,q)$, of order $m$ and parameter $q$
-/// evaluated at $x$ (in radians), and its derivative with respect to $x$.
+/// Odd Mathieu function $\mathrm{se}\_m(x, q)$ and its derivative
 ///
 /// Corresponds to [`scipy.special.mathieu_se`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.mathieu_se.html
 ///
-/// Both are NaN for $m > 0$ and $\abs{q}$ above about 2103, or $m > 65536$, and for an
-/// infinite $q$, also if $m = 0$.
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} + (b_m(q) - 2q \cos 2x) w = 0,
+/// $$
+///
+/// where $w = \mathrm{se}\_m(x, q)$, $m \ge 1$, is the odd solution of Mathieu's equation with the
+/// characteristic value $b_m(q)$ of [`mathieu_b`], normalized by $\int_0^{2\pi} \mathrm{se}\_m(x,
+/// q)^2 \dd x = \pi$ and with the sign that continues $\mathrm{se}\_m(x, 0) = \sin(m x)$ in $q$
+/// [^DLMF].
+///
+/// - Returns `NaN` if $m > 0$ and $\abs{q}$ is above about 2103, or if $m > 65536$.
+/// - Returns `(0, 0)` if $m = 0$ and $q$ is finite.
+///
+/// # Returns
+/// - `y`: value of the function
+/// - `yp`: value of the derivative w.r.t. $x$
 ///
 /// # See also
-/// - [`mathieu_ce`]: Even Mathieu function
-/// - [`mathieu_sem`]: The same, of an angle in degrees
-/// - [`mathieu_b`]: Characteristic value of odd Mathieu functions
+/// - [`mathieu_ce`]: even Mathieu function $\mathrm{ce}\_m(x, q)$
+/// - [`mathieu_sem`]: the same, of an angle in degrees
+/// - [`mathieu_b`]: characteristic value $b_m(q)$ of the odd Mathieu functions
+/// - [`mathieu_odd_coef`]: Fourier coefficients of $\mathrm{se}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.2.vi>.
 #[must_use]
 #[inline]
 pub fn mathieu_se(m: u32, q: f64, x: f64) -> (f64, f64) {
@@ -434,12 +505,22 @@ fn mathieu_sem_in(unit: AngleUnit, m: u32, q: f64, x: f64) -> (f64, f64) {
 
 /// Even modified Mathieu function of the first kind and its derivative
 ///
-/// Evaluates the even modified Mathieu function of the first kind, $\mathrm{Mc1}_m(x, q)$,
-/// and its derivative at $x$ for order $m$ and parameter $q$.
-///
 /// Corresponds to [`scipy.special.mathieu_modcem1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_modcem1.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} - (a_m(q) - 2q \cosh 2x) w = 0,
+/// $$
+///
+/// where $a_m(q)$ is the characteristic value of [`mathieu_a`], and $w = \mathrm{Mc}^{(1)}\_m(x,
+/// h)$ with $h = \sqrt{q}$ is the radial Mathieu function, the solution with $w = J_m(2h \cosh x) +
+/// O((\operatorname{sech} x)^{3/2})$ as $x \to \infty$, where $J_m$ is the Bessel function of the
+/// first kind [^DLMF].
+///
+/// - Returns `NaN` if $q < 0$, and for large $q$ or $m$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -450,12 +531,13 @@ fn mathieu_sem_in(unit: AngleUnit, m: u32, q: f64, x: f64) -> (f64, f64) {
 /// - `y`: value of the function
 /// - `yp`: Derivative with respect to the radial argument $x$
 ///
-/// Both are NaN if more than 250 Fourier coefficients are needed, i.e. for large `|q|` or `m`.
-///
 /// # See also
-/// - [`mathieu_cem`]: Even Mathieu function
-/// - [`mathieu_modcem2`]: Even modified Mathieu function of the second kind
-/// - [`mathieu_modsem1`]: Odd modified Mathieu function of the first kind
+/// - [`mathieu_ce`]: even Mathieu function $\mathrm{ce}\_m(x, q)$
+/// - [`mathieu_modcem2`]: even modified Mathieu function of the second kind
+/// - [`mathieu_modsem1`]: odd modified Mathieu function of the first kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.20.iii> and
+///   <https://dlmf.nist.gov/28.20.E15>.
 #[doc(alias = "mcm1")]
 #[must_use]
 #[inline]
@@ -465,12 +547,22 @@ pub fn mathieu_modcem1(m: u32, q: f64, x: f64) -> (f64, f64) {
 
 /// Odd modified Mathieu function of the first kind and its derivative
 ///
-/// Evaluates the odd modified Mathieu function of the first kind, $\mathrm{Ms1}_m(x, q)$, and its
-/// derivative at $x$ for order $m$ and parameter $q$.
-///
 /// Corresponds to [`scipy.special.mathieu_modsem1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_modsem1.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} - (b_m(q) - 2q \cosh 2x) w = 0,
+/// $$
+///
+/// where $b_m(q)$ is the characteristic value of [`mathieu_b`], and $w = \mathrm{Ms}^{(1)}\_m(x,
+/// h)$ with $h = \sqrt{q}$ is the radial Mathieu function, the solution with $w = J_m(2h \cosh x) +
+/// O((\operatorname{sech} x)^{3/2})$ as $x \to \infty$, where $J_m$ is the Bessel function of the
+/// first kind [^DLMF].
+///
+/// - Returns `NaN` if $m = 0$ or $q < 0$, and for large $q$ or $m$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -481,12 +573,13 @@ pub fn mathieu_modcem1(m: u32, q: f64, x: f64) -> (f64, f64) {
 /// - `y`: value of the function
 /// - `yp`: Derivative with respect to the radial argument $x$
 ///
-/// Both are NaN if more than 250 Fourier coefficients are needed, i.e. for large `|q|` or `m`.
-///
 /// # See also
-/// - [`mathieu_sem`]: Odd Mathieu function
-/// - [`mathieu_modsem2`]: Odd modified Mathieu function of the second kind
-/// - [`mathieu_modcem1`]: Even modified Mathieu function of the first kind
+/// - [`mathieu_se`]: odd Mathieu function $\mathrm{se}\_m(x, q)$
+/// - [`mathieu_modsem2`]: odd modified Mathieu function of the second kind
+/// - [`mathieu_modcem1`]: even modified Mathieu function of the first kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.20.iii> and
+///   <https://dlmf.nist.gov/28.20.E16>.
 #[doc(alias = "msm1")]
 #[must_use]
 #[inline]
@@ -496,12 +589,22 @@ pub fn mathieu_modsem1(m: u32, q: f64, x: f64) -> (f64, f64) {
 
 /// Even modified Mathieu function of the second kind and its derivative
 ///
-/// Evaluates the even modified Mathieu function of the second kind, $\mathrm{Mc2}_m(x, q)$, and
-/// its derivative at $x$ for order $m$ and parameter $q$.
-///
 /// Corresponds to [`scipy.special.mathieu_modcem2`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_modcem2.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} - (a_m(q) - 2q \cosh 2x) w = 0,
+/// $$
+///
+/// where $a_m(q)$ is the characteristic value of [`mathieu_a`], and $w = \mathrm{Mc}^{(2)}\_m(x,
+/// h)$ with $h = \sqrt{q}$ is the radial Mathieu function, the solution with $w = Y_m(2h \cosh x) +
+/// O((\operatorname{sech} x)^{3/2})$ as $x \to \infty$, where $Y_m$ is the Bessel function of the
+/// second kind [^DLMF].
+///
+/// - Returns `NaN` if $q < 0$, and for large $q$ or $m$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -512,12 +615,13 @@ pub fn mathieu_modsem1(m: u32, q: f64, x: f64) -> (f64, f64) {
 /// - `y`: value of the function
 /// - `yp`: Derivative with respect to the radial argument $x$
 ///
-/// Both are NaN if more than 250 Fourier coefficients are needed, i.e. for large `|q|` or `m`.
-///
 /// # See also
-/// - [`mathieu_cem`]: Even Mathieu function
-/// - [`mathieu_modcem1`]: Even modified Mathieu function of the first kind
-/// - [`mathieu_modsem2`]: Odd modified Mathieu function of the second kind
+/// - [`mathieu_ce`]: even Mathieu function $\mathrm{ce}\_m(x, q)$
+/// - [`mathieu_modcem1`]: even modified Mathieu function of the first kind
+/// - [`mathieu_modsem2`]: odd modified Mathieu function of the second kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.20.iii> and
+///   <https://dlmf.nist.gov/28.20.E15>.
 #[doc(alias = "mcm2")]
 #[must_use]
 #[inline]
@@ -527,12 +631,22 @@ pub fn mathieu_modcem2(m: u32, q: f64, x: f64) -> (f64, f64) {
 
 /// Odd modified Mathieu function of the second kind and its derivative
 ///
-/// Evaluates the odd modified Mathieu function of the second kind, $\mathrm{Ms2}_m(x, q)$, and
-/// its derivative at $x$ for order $m$ and parameter $q$.
-///
 /// Corresponds to [`scipy.special.mathieu_modsem2`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_modsem2.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} - (b_m(q) - 2q \cosh 2x) w = 0,
+/// $$
+///
+/// where $b_m(q)$ is the characteristic value of [`mathieu_b`], and $w = \mathrm{Ms}^{(2)}\_m(x,
+/// h)$ with $h = \sqrt{q}$ is the radial Mathieu function, the solution with $w = Y_m(2h \cosh x) +
+/// O((\operatorname{sech} x)^{3/2})$ as $x \to \infty$, where $Y_m$ is the Bessel function of the
+/// second kind [^DLMF].
+///
+/// - Returns `NaN` if $m = 0$ or $q < 0$, and for large $q$ or $m$.
 ///
 /// # Arguments
 /// - `m`: The order of the function
@@ -543,12 +657,13 @@ pub fn mathieu_modcem2(m: u32, q: f64, x: f64) -> (f64, f64) {
 /// - `y`: value of the function
 /// - `yp`: Derivative with respect to the radial argument $x$
 ///
-/// Both are NaN if more than 250 Fourier coefficients are needed, i.e. for large `|q|` or `m`.
-///
 /// # See also
-/// - [`mathieu_sem`]: Odd Mathieu function
-/// - [`mathieu_modsem1`]: Odd modified Mathieu function of the first kind
-/// - [`mathieu_modcem2`]: Even modified Mathieu function of the second kind
+/// - [`mathieu_se`]: odd Mathieu function $\mathrm{se}\_m(x, q)$
+/// - [`mathieu_modsem1`]: odd modified Mathieu function of the first kind
+/// - [`mathieu_modcem2`]: even modified Mathieu function of the second kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.20.iii> and
+///   <https://dlmf.nist.gov/28.20.E16>.
 #[doc(alias = "msm2")]
 #[must_use]
 #[inline]
@@ -629,19 +744,34 @@ fn fcoef<const KD: i32>(m: u32, q: f64) -> Option<([f64; 252], usize)> {
     }
 }
 
-/// Fourier coefficients for even Mathieu and modified Mathieu functions
+/// Fourier coefficients of the even Mathieu functions
 ///
-/// See the SciPy documentation for `scipy.special.mathieu_even_coef` for details:
-/// <https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_even_coef.html>
+/// Corresponds to [`scipy.special.mathieu_even_coef`][scipy].
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_even_coef.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{ce}\_m(x, q) = \sum_{k=0}^\infty A^m_{2k+p}(q) \cos((2k + p) x),
+/// $$
+///
+/// where $p = 0$ if $m$ is even and $p = 1$ if $m$ is odd, and $\mathrm{ce}\_m(x, q)$ is the even
+/// Mathieu function [`mathieu_ce`] [^DLMF].
 ///
 /// # Returns
+/// - the leading coefficients $A^m_{2k+p}(q)$ for $k = 0, 1, \dots$
 /// - `None` if there are more than 251 coefficients (SciPy warns), or their computation fails
 ///
 /// # Panics
 /// - if `q < 0`
 ///
 /// # See also
-/// - [`mathieu_odd_coef`]: Fourier coefficients for odd Mathieu and modified Mathieu functions
+/// - [`mathieu_odd_coef`]: Fourier coefficients of the odd Mathieu functions
+/// - [`mathieu_ce`]: even Mathieu function $\mathrm{ce}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.4.E1> and
+///   <https://dlmf.nist.gov/28.4.E2>.
 #[inline]
 #[must_use]
 pub fn mathieu_even_coef(m: u32, q: f64) -> Option<Vec<f64>> {
@@ -662,19 +792,34 @@ pub fn mathieu_even_coef(m: u32, q: f64) -> Option<Vec<f64>> {
     Some(fc[..km].to_vec())
 }
 
-/// Fourier coefficients for odd Mathieu and modified Mathieu functions
+/// Fourier coefficients of the odd Mathieu functions
 ///
-/// See the SciPy documentation for `scipy.special.mathieu_odd_coef` for details:
-/// <https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_odd_coef.html>
+/// Corresponds to [`scipy.special.mathieu_odd_coef`][scipy].
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.mathieu_odd_coef.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{se}\_m(x, q) = \sum_{k=0}^\infty B^m_{2k+p}(q) \sin((2k + p) x),
+/// $$
+///
+/// where $p = 1$ if $m$ is odd and $p = 2$ if $m$ is even, and $\mathrm{se}\_m(x, q)$ is the odd
+/// Mathieu function [`mathieu_se`] [^DLMF].
 ///
 /// # Returns
+/// - the leading coefficients $B^m_{2k+p}(q)$ for $k = 0, 1, \dots$
 /// - `None` if there are more than 251 coefficients (SciPy warns), or their computation fails
 ///
 /// # Panics
 /// - if `m == 0` or `q < 0`
 ///
 /// # See also
-/// - [`mathieu_even_coef`]: Fourier coefficients for even Mathieu and modified Mathieu functions
+/// - [`mathieu_even_coef`]: Fourier coefficients of the even Mathieu functions
+/// - [`mathieu_se`]: odd Mathieu function $\mathrm{se}\_m(x, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/28.4.E3> and
+///   <https://dlmf.nist.gov/28.4.E4>.
 #[inline]
 #[must_use]
 pub fn mathieu_odd_coef(m: u32, q: f64) -> Option<Vec<f64>> {

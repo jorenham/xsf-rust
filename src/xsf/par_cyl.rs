@@ -1604,17 +1604,29 @@ fn pbvv_maclaurin(v: f64, x: f64) -> (f64, f64) {
     pb_maclaurin(-v - 0.5, x, c0, SQRT_2 * c1 * (lg1 - lg).exp(), e)
 }
 
-/// Parabolic cylinder function $W$
-///
-/// The function is a particular solution to the differential equation:
-///
-/// $$
-/// y\'\' + \left( {1 \over 4} x^2 - a \right) y = 0
-/// $$
+/// Parabolic cylinder function $W(a, x)$ and its derivative
 ///
 /// Corresponds to [`scipy.special.pbwa`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbwa.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} + \left(\frac{x^2}{4} - a\right) w = 0,
+/// $$
+///
+/// where $W(a, x)$ is the solution [^DLMF] with the initial values [^DLMF-init]:
+///
+/// $$
+/// W(a, 0) = 2^{-3/4}
+/// \abs{\frac{\Gamma(\frac{1}{4} + \frac{i a}{2})}{\Gamma(\frac{3}{4} + \frac{i a}{2})}}^{1/2},
+/// \quad
+/// W\'(a, 0) = -2^{-1/4}
+/// \abs{\frac{\Gamma(\frac{3}{4} + \frac{i a}{2})}{\Gamma(\frac{1}{4} + \frac{i a}{2})}}^{1/2}.
+/// $$
+///
+/// - Returns `NaN` if $a$ or $x$ is not finite.
 ///
 /// # Arguments
 /// - `a` - Real parameter
@@ -1624,11 +1636,13 @@ fn pbvv_maclaurin(v: f64, x: f64) -> (f64, f64) {
 /// - *w*: Value of the function
 /// - *wp*: Value of the derivative in `x`
 ///
-/// Both values are NaN for nonfinite inputs or when the result cannot be resolved.
-///
 /// # See also
-/// - [`pbdv`]
-/// - [`pbvv`]
+/// - [`pbdv`]: parabolic cylinder function $D_v(x)$
+/// - [`pbvv`]: parabolic cylinder function $V_v(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E3>.
+/// [^DLMF-init]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.14.E1>
+///   and <https://dlmf.nist.gov/12.14.E2>.
 #[must_use]
 #[inline]
 pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
@@ -1656,14 +1670,20 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
     if flag { (w2f, -w2d) } else { (w1f, w1d) }
 }
 
-/// Parabolic cylinder function $D$
-///
-/// Returns `(d, dp)` the parabolic cylinder function $D_v(x)$ in `d` and the derivative,
-/// $D_v\'(x)$ in `dp`.
+/// Parabolic cylinder function $D_v(x)$ and its derivative
 ///
 /// Corresponds to [`scipy.special.pbdv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdv.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^2 w}{\dd x^2} + \left(v + \frac{1}{2} - \frac{x^2}{4}\right) w = 0,
+/// $$
+///
+/// where $D_v(x) = U(-v - \frac{1}{2}, x)$ is the solution [^DLMF] with $D_v(x) \sim x^v
+/// e^{-x^2/4}$ as $x \to +\infty$ [^DLMF-asymp].
 ///
 /// # Arguments
 /// - `v` - Real parameter
@@ -1674,9 +1694,14 @@ pub fn pbwa(a: f64, mut x: f64) -> (f64, f64) {
 /// - *dp*: Value of the derivative in `x`
 ///
 /// # See also
-/// - [`pbdv_seq`]
-/// - [`pbwa`]
-/// - [`pbvv`]
+/// - [`pbdv_seq`]: $D_v(x)$ for a sequence of orders
+/// - [`pbdn_seq`]: $D_n(z)$ for a sequence of integer orders and complex $z$
+/// - [`pbvv`]: parabolic cylinder function $V_v(x)$
+/// - [`pbwa`]: parabolic cylinder function $W(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E4> and
+///   <https://dlmf.nist.gov/12.2.E5>.
+/// [^DLMF-asymp]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.9.E1>.
 #[must_use]
 #[inline]
 pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
@@ -1759,14 +1784,20 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     pbdv_impl(x, v, &mut buf, num)
 }
 
-/// Parabolic cylinder function $V$
-///
-/// Returns `(v, vp)` the parabolic cylinder function $V_v(x)$ in `v` and the derivative,
-/// $V_v\'(x)$ in `vp`.
+/// Parabolic cylinder function $V_v(x)$ and its derivative
 ///
 /// Corresponds to [`scipy.special.pbvv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbvv.html
+///
+/// # Definition
+///
+/// $$
+/// V_v(x) = \frac{\Gamma(-v)}{\pi} \left(D_v(-x) - \cos(\pi v) D_v(x)\right),
+/// $$
+///
+/// where $V_v(x) = V(-v - \frac{1}{2}, x)$, $D_v(x) = U(-v - \frac{1}{2}, x)$ is [`pbdv`], and the
+/// limit is taken if $v$ is a nonnegative integer [^DLMF].
 ///
 /// # Arguments
 /// - `v` - Real parameter
@@ -1777,9 +1808,12 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
 /// - *vp*: Value of the derivative in `x`
 ///
 /// # See also
-/// - [`pbvv_seq`]
-/// - [`pbwa`]
-/// - [`pbdv`]
+/// - [`pbvv_seq`]: $V_v(x)$ for a sequence of orders
+/// - [`pbdv`]: parabolic cylinder function $D_v(x)$
+/// - [`pbwa`]: parabolic cylinder function $W(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E5> and
+///   <https://dlmf.nist.gov/12.2.E15>.
 #[must_use]
 #[inline]
 pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
@@ -2021,29 +2055,39 @@ fn pb_scaled_backward<const D: bool>(
 
 /// Parabolic cylinder functions $D_v(x)$ and their derivatives for a sequence of orders
 ///
-/// Corresponds to [`scipy.special.pbdv_seq`][scipy]. Unlike in SciPy, which can lose all
-/// accuracy for $x < -5.8$ (scipy/xsf#374), this is about as accurate as [`pbdv`].
+/// Corresponds to [`scipy.special.pbdv_seq`][scipy]. Unlike in SciPy, which can lose all accuracy
+/// for $x < -5.8$ (scipy/xsf#374), this is about as accurate as [`pbdv`].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdv_seq.html
+///
+/// # Definition
+///
+/// $$
+/// D_{v_0 + k}(x) \qquad (k = 0, \dots, n),
+/// $$
+///
+/// the values of [`pbdv`] at the orders $v_0 + k$, with $v_0 = v - \lfloor v\rfloor$ and $n =
+/// \max(\lfloor v\rfloor, 1)$ [^DLMF].
+///
+/// - Like in SciPy, both vectors also contain $D_{v+1}(x)$ if $v < 1$.
 ///
 /// # Arguments
 /// - `v`: Order as a non-negative real number
 /// - `x`: Real argument
 ///
 /// # Returns
-/// - `dv`: Values of $D_{v_i}(x)$ for $v_i = v_0, v_0+1, \ldots, v_0+n$
-/// - `dp`: Derivatives $D_{v_i}\'(x)$ for $v_i = v_0, v_0+1, \ldots, v_0+n$
-///
-/// with $v_0 = v - \lfloor v\rfloor$ and $n = \max(\lfloor v\rfloor, 1)$, i.e. like in SciPy,
-/// both vectors also contain $D_{v+1}(x)$ if $v < 1$.
-///
-/// # See also
-/// - [`pbdv`]
-/// - [`pbvv_seq`]
+/// - `dv`: Values $D_{v_0 + k}(x)$
+/// - `dp`: Derivatives $D_{v_0 + k}\'(x)$
 ///
 /// # Panics
 /// - Panics if `v` is negative (where SciPy returns other orders) or NaN
 /// - Panics if `v` is too large to convert to `c_int`
+///
+/// # See also
+/// - [`pbdv`]: $D_v(x)$ at a single order
+/// - [`pbvv_seq`]: $V_v(x)$ for a sequence of orders
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E5>.
 #[must_use]
 pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     let orders @ (v0, n) = seq_orders(v);
@@ -2094,29 +2138,40 @@ pub fn pbdv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
 
 /// Parabolic cylinder functions $V_v(x)$ and their derivatives for a sequence of orders
 ///
-/// Corresponds to [`scipy.special.pbvv_seq`][scipy]. Unlike in SciPy, which can lose all
-/// accuracy for $|x| > 7.5$ (scipy/xsf#374), this is about as accurate as [`pbvv`].
+/// Corresponds to [`scipy.special.pbvv_seq`][scipy]. Unlike in SciPy, which can lose all accuracy
+/// for $|x| > 7.5$ (scipy/xsf#374), this is about as accurate as [`pbvv`].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbvv_seq.html
+///
+/// # Definition
+///
+/// $$
+/// V_{v_0 + k}(x) \qquad (k = 0, \dots, n),
+/// $$
+///
+/// the values of [`pbvv`] at the orders $v_0 + k$, with $v_0 = v - \lfloor v\rfloor$ and $n =
+/// \max(\lfloor v\rfloor, 1)$ [^DLMF].
+///
+/// - Like in SciPy, both vectors also contain $V_{v+1}(x)$ if $v < 1$.
 ///
 /// # Arguments
 /// - `v`: Order as a non-negative real number
 /// - `x`: Real argument
 ///
 /// # Returns
-/// - `vv`: Values of $V_{v_i}(x)$ for $v_i = v_0, v_0+1, \ldots, v_0+n$
-/// - `vp`: Derivatives $V_{v_i}\'(x)$ for $v_i = v_0, v_0+1, \ldots, v_0+n$
-///
-/// with $v_0 = v - \lfloor v\rfloor$ and $n = \max(\lfloor v\rfloor, 1)$, i.e. like in SciPy,
-/// both vectors also contain $V_{v+1}(x)$ if $v < 1$.
-///
-/// # See also
-/// - [`pbvv`]
-/// - [`pbdv_seq`]
+/// - `vv`: Values $V_{v_0 + k}(x)$
+/// - `vp`: Derivatives $V_{v_0 + k}\'(x)$
 ///
 /// # Panics
 /// - Panics if `v` is negative (where SciPy returns other orders) or NaN
 /// - Panics if `v` is too large to convert to `c_int`
+///
+/// # See also
+/// - [`pbvv`]: $V_v(x)$ at a single order
+/// - [`pbdv_seq`]: $D_v(x)$ for a sequence of orders
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E5> and
+///   <https://dlmf.nist.gov/12.2.E15>.
 #[must_use]
 pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
     let orders @ (v0, n) = seq_orders(v);
@@ -2163,32 +2218,44 @@ pub fn pbvv_seq(v: f64, x: f64) -> (Vec<f64>, Vec<f64>) {
 
 /// Parabolic cylinder functions $D_n(z)$ and their derivatives for the orders $0, \ldots, n$
 ///
-/// Corresponds to [`scipy.special.pbdn_seq`][scipy], and uses a translation of
-/// `xsf::specfun::cpbdn`.
+/// Corresponds to [`scipy.special.pbdn_seq`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdn_seq.html
+///
+/// # Definition
+///
+/// $$
+/// D_k(z) = U(-k - \tfrac{1}{2}, z) \qquad (k = 0, \dots, n),
+/// $$
+///
+/// or $k = 0, -1, \dots, n$ if $n < 0$, the parabolic cylinder function of integer order $k$
+/// [^DLMF].
+///
+/// - Like in SciPy, both vectors also contain $D_1(z)$ if $n = 0$.
+/// - Unlike in SciPy, the results are also correct for non-real $z$, and both vectors have length
+///   $|n| + 1$ if $n < 0$, where SciPy returns $D_1(z)$ in place of $D_{-1}(z)$ for $n = -1$, and 3
+///   values for $n < -1$.
 ///
 /// # Arguments
 /// - `n`: Integer order
 /// - `z`: Complex argument
 ///
 /// # Returns
-/// - `dv`: Values of $D_i(z)$ for $i = 0, 1, \ldots, n$, or $i = 0, -1, \ldots, n$ if $n < 0$
-/// - `dp`: Derivatives $D_i\'(z)$ for the same orders
-///
-/// Like in SciPy, both vectors also contain $D_1(z)$ if $n = 0$.
-///
-/// Unlike in SciPy, the results are also correct for non-real $z$, and both vectors have length
-/// $|n| + 1$ if $n < 0$, where SciPy returns $D_1(z)$ in place of $D_{-1}(z)$ for $n = -1$, and 3
-/// values for $n < -1$.
-///
-/// # See also
-/// - [`pbdv_seq`]
+/// - `dv`: Values $D_k(z)$
+/// - `dp`: Derivatives $D_k\'(z)$
 ///
 /// # Panics
 /// - Panics if $n \le -2^{31} + 100$
+///
+/// # See also
+/// - [`pbdv_seq`]: $D_v(x)$ for a sequence of real orders and real $x$
+/// - [`pbdv`]: $D_v(x)$ at a single real order
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.2.E5>.
 #[must_use]
 pub fn pbdn_seq(n: i32, z: Complex64) -> (Vec<Complex64>, Vec<Complex64>) {
+    // Uses a translation of `xsf::specfun::cpbdn`.
+    //
     // `cpbdn` computes `100 + abs(n)` as an `int`
     assert!(n > i32::MIN + 100, "n is too small");
     // like in SciPy, at least D_0 and D_1 if n >= 0
