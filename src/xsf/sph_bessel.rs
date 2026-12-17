@@ -1018,7 +1018,7 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
     } else {
-        let m = n.wrapping_sub(1);
+        let m = n - 1;
         let (f_m, f_n) = (sph_bessel_i_c64(m, z), sph_bessel_i_c64(n, z));
         if let Some(res) = sph_bessel_ji_jac_underflow::<false>(n, z, f_m, f_n) {
             return res;
