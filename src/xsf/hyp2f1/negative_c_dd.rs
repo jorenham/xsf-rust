@@ -29,6 +29,8 @@ const SCALE_EXP: i32 = HALF / 2;
 const SCALE: f64 = pow2(SCALE_EXP);
 // Use the DD series budget of near_one::gauss_dd for path increments.
 const MAX_STEPS: usize = 4 * HYP2F1_MAXITER as usize;
+// The bound on |w| in finish.
+const FINISH_RADIUS: f64 = 3.0;
 
 fn point(x: f64, y: f64) -> Z {
     Z(Dd::new(x), Dd::new(y))
@@ -299,7 +301,7 @@ fn radial(a: f64, b: f64, c: f64, z: Z, n: usize, start: usize) -> Option<C64> {
     Some(C64::from(pair.0).ldexp(exponent))
 }
 
-/// Multiply a sum scaled by 2^scale by w^(-b) for 0 < |w| < 3 off the negative axis.
+/// Multiply a sum scaled by 2^scale by w^(-b) for 0 < |w| < FINISH_RADIUS off the negative axis.
 fn finish(w: Z, b: f64, sum: Z, scale: f64) -> C64 {
     let n = b.round();
     let (power, exponent) = power::integer_power(w, -n);
@@ -372,11 +374,12 @@ pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Optio
             return None;
         }
     }
+    // Unlike in xsf, retry failed lowering with fixed-point Pfaff (DLMF 15.8.1).
     let mut value = transport(a, b, c, target, r).or_else(|| {
-        // Unlike in xsf, retry failed lowering with fixed-point Pfaff (DLMF 15.8.1). Re z < 1/2
-        // gives |z/(z-1)| < 1. For |1-z| > 1, factoring out (1-z)^(-b) leaves the larger sum. Keep
-        // both uppers within the series budget and |1-z| within the range of finish.
-        (a >= 1.0 && b < HYP2F1_MAXITER as f64 && target.re < 0.5 && (1.0 - target).norm() < 3.0)
+        // Re z < 1/2 gives |z/(z-1)| < 1. For |1-z| > 1, factoring out (1-z)^(-b) leaves the larger
+        // sum. Keep both uppers within the series budget and |1-z| within the range of finish.
+        let radius = (1.0 - target).norm();
+        (a >= 1.0 && b < HYP2F1_MAXITER as f64 && target.re < 0.5 && radius < FINISH_RADIUS)
             .then_some(())?;
         fixed_sum(b, a, c, target)
     })?;

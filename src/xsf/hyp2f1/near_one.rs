@@ -1126,9 +1126,9 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
         if let Some(s) = check {
             value = s.keep_close_components(value);
         } else if a < 0.0 && b < 0.0 {
-            // Unlike in xsf, check the unresolved connection in fixed point. The series
-            // cancellation alone can underestimate the loss in the logarithmic limit.
+            // The series cancellation can underestimate the loss in the logarithmic limit.
             let error = f64::INFINITY;
+            // Unlike in xsf, check the unresolved connection in fixed point.
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
     }
