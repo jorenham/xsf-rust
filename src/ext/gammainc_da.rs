@@ -90,7 +90,7 @@ fn lower_series_da(a: f64, x: f64) -> f64 {
         r += 1.0;
         let term = t * l;
         sum = sum + term;
-        // Estimate the tail with ratio x / r < 1 since r starts here at a + 2.
+        // Estimate the tail with ratio x / r < 1.
         if term.abs() <= MACHEP * (1.0 - x / r) * sum.hi.abs() {
             break;
         }
