@@ -379,6 +379,8 @@ fn test_hyp2f1_c64_pfaff_small_upper() {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
+    // A tiny real z, where the first DD term underflows before the division by c.
+    assert_eq!(xsf::hyp2f1(0.5, 40.5, 1e-265, c64(-1e-245, 0.0)).re, -2.025e21);
 }
 
 #[test]

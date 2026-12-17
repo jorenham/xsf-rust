@@ -164,8 +164,9 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
     let size = q.abs().max(c.abs());
-    // Unlike in xsf, try DD upper shifts for a growing Pfaff series or a possible early stop. As in
-    // negative_c_dd::needed, exp(size) at unit radius can cost a word. Limit the shifts and
+    // Unlike in xsf, try DD upper shifts for a growing Pfaff series or a possible early stop.
+    //
+    // As in negative_c_dd::needed, exp(size) at unit radius can cost a word. Limit the shifts and
     // distance to the lower pole to the series budget.
     let retry = in_pfaff_region(z, z_abs)
         && p.abs() < 1.0

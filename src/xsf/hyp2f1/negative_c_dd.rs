@@ -1,4 +1,4 @@
-//! Double-double analytic continuation and parameter shifts.
+//! Double-double continuation and parameter shifts, with fixed-point Pfaff summation.
 
 use core::f64::consts::SQRT_2;
 
@@ -168,7 +168,8 @@ pub(super) fn shifted(a: f64, b: f64, c: f64, target: C64) -> Option<C64> {
     let upper = if b < 0.0 { Dd::new(c) - b } else { Dd::new(b) };
     let n = (upper - c.max(0.0)).hi.floor();
     let t = upper - n;
-    if n < 1.0 || t <= 0.0 || correction(a, target).abs() < f64::MIN_POSITIVE * SCALE {
+    let floor = f64::MIN_POSITIVE * SCALE;
+    if n < 1.0 || t <= 0.0 || target.norm() < floor || correction(a, target).abs() < floor {
         return None;
     }
     let z = point(target.re, target.im);
@@ -247,8 +248,9 @@ pub(super) fn fixed_sum(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     // coefficient ratio. The common shift of b and c cancels in (c-b+k)/(c+k).
     let (x, y, e) = fixed::pair(z.re, z.im);
     let d = (BigInt::ONE << e) - &x;
-    let norm = &d * &d + &y * &y;
-    let w = (&y * &y - &x * &d, -(y << e), 0);
+    let yy = &y * &y;
+    let norm = &d * &d + &yy;
+    let w = (yy - &x * &d, -(y << e), 0);
     let (numerator, _, ea) = fixed::pair(a, 0.0);
     let (b, c, ec) = fixed::pair(b, c);
     let (re, im) = fixed::horner(n, prec, w, |j| {
