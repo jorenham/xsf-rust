@@ -692,6 +692,20 @@ fn test_ndtr_c64_overflow_like_erfc() {
 }
 
 #[test]
+fn test_log_ndtr_gaussian_branch_cut() {
+    use core::f64::consts::PI;
+
+    // Arb at the exact binary64 inputs. Both CDFs lie just below the negative real axis.
+    for (z, re) in [
+        (c64(-10.2, 8.862_377_017_330_548), -16.272_510_341_068_76),
+        (c64(11.8, 12.179_281_793_843_808), 0.199_478_311_041_230_98),
+    ] {
+        xsref::assert_close(xsf::log_ndtr(z), c64(re, -PI), 2e-15, z);
+        xsref::assert_close(xsf::log_ndtr(z.conj()), c64(re, PI), 2e-15, z.conj());
+    }
+}
+
+#[test]
 fn test_ndtr_complex_gaussian_phase() {
     // Arb at the exact binary64 inputs, before scaling by 1/√2.
     let z = c64(-70.1, 70.3);
@@ -700,6 +714,17 @@ fn test_ndtr_complex_gaussian_phase() {
     // The coordinates coincide after scaling. Arb gives two negative infinities.
     let z_large = c64(-27_021_597_764_223_004.0, 27_021_597_764_223_008.0);
     assert_eq!(xsf::ndtr(z_large), c64(f64::NEG_INFINITY, f64::NEG_INFINITY));
+    xsref::assert_cases(
+        xsf::log_ndtr,
+        5e-15,
+        &[
+            (z, c64(8.523_138_814_206_916, 2.799_440_375_330_489_5)),
+            (c64(70.1, 70.3), c64(8.523_326_088_966_302, 0.342_085_585_458_468_46)),
+            (c64(70.3, 70.1), c64(3.021_253_020_958_211e-9, 1.085_759_737_985_869_9e-9)),
+            // The CDF underflows, but its log is finite.
+            (c64(-45.0, 10.0), c64(-967.250_128_016_776_6, -2.170_872_055_430_518_5)),
+        ],
+    );
 }
 
 #[test]
