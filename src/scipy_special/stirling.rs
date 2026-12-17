@@ -40,6 +40,9 @@ impl Stirling2Output for BigUint {
 }
 
 impl Stirling2Output for f64 {
+    // Dynamic programming for n <= 219 (n <= 50 in SciPy), and else the asymptotic approximation of
+    // N. M. Temme, "Asymptotic estimates of Stirling numbers", Studies in Applied Mathematics,
+    // 89(3):233-243, 1993 (relative error ~1e-6, worse for k close to n).
     #[inline]
     fn stirling2(n: u32, k: u32) -> Self {
         crate::xsf::stirling2_float(n.into(), k.into())
@@ -51,17 +54,17 @@ impl Stirling2Output for f64 {
 /// Stirling numbers of the second kind count the number of ways to partition a set with $n$
 /// elements into $k$ non-empty subsets.
 ///
-/// For an unsigned integer return type `T`, this is a pure rust translation of
-/// [`scipy.special.stirling2(n, k, exact=True)`][stirling2].
-///
-/// For `T = f64`, this corresponds to [`scipy.special.stirling2(n, k, exact=False)`][stirling2],
-/// which uses dynamic programming for $n \le 219$ ($n \le 50$ in SciPy), and else the asymptotic
-/// approximation of Temme \[1\] (relative error $\sim 10^{-6}$, worse for $k$ close to $n$).
+/// For an unsigned integer `T`, this corresponds to [`scipy.special.stirling2(n, k,
+/// exact=True)`][stirling2], and for `T = f64` to [`scipy.special.stirling2(n, k,
+/// exact=False)`][stirling2].
 ///
 /// [stirling2]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stirling2.html
 ///
-/// \[1\] N. M. Temme, "Asymptotic estimates of Stirling numbers", Studies in Applied Mathematics,
-///     89(3):233-243, 1993.
+/// # Definition
+///
+/// $$ S(n,k) = \frac{1}{k!} \sum_{j=0}^k (-1)^{k-j} {k \choose j} j^n $$
+///
+/// where $n, k \ge 0$ [^DLMF].
 ///
 /// # Examples
 ///
@@ -89,6 +92,8 @@ impl Stirling2Output for f64 {
 ///
 /// # Panics
 /// - For an integer `T`, this function will panic if the result does not fit in type `T`.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.8.E6>.
 #[must_use]
 #[inline]
 pub fn stirling2<T: Stirling2Output>(n: u32, k: u32) -> T {

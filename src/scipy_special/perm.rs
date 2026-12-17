@@ -13,13 +13,19 @@ use num_traits::{One, Zero};
 ///
 /// [perm]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html
 ///
+/// # Definition
+///
+/// $$ _nP_k = n(n-1)(n-2) \cdots (n-k+1) $$
+///
+/// where $_nP_0 = 1$ [^DLMF].
+///
 /// # Types
 /// - `N`: A numeric type supporting multiplication and subtraction, including
 ///   [`num_bigint::BigUint`] and [`num_bigint::BigInt`].
 ///
 /// # Returns
-/// The number of $k$-permutations of $n$, i.e. $n(n-1)(n-2) \cdots (n-k+1)$, which is 0 if $n$ is a
-/// non-negative integer below $k$ (unless a partial product overflows)
+/// The number of $k$-permutations of $n$, which is 0 if $n$ is a non-negative integer below $k$
+/// (unless a partial product overflows)
 ///
 /// # Panics
 /// - For an integer `N`, in debug builds, if a factor or partial product overflows (release builds
@@ -29,6 +35,8 @@ use num_traits::{One, Zero};
 /// - [`comb`](crate::comb): $k$-combinations of $n$ things, $_nC_k$
 /// - [`factorial`](crate::factorial): factorial $n!$, the special case $k = n$
 /// - [`pow_falling`](crate::pow_falling): falling factorial power function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.1.E1>.
 #[inline]
 pub fn perm<N: One + Zero + Sub<Output = N> + Clone>(n: N, k: u32) -> N {
     // n, n - 1, ..., up to a zero factor, past which `j - 1` could underflow

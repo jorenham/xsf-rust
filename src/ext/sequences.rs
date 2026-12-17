@@ -9,7 +9,7 @@ use num_traits::{NumAssignRef, Unsigned};
 ///
 /// $$ \frac{t}{e^t - 1} = \sum_{n=0}^\infty B_n \frac{t^n}{n!} $$
 ///
-/// where $|t| < 2\pi$.
+/// where $|t| < 2\pi$ [^DLMF].
 ///
 /// - $B_0 = 1$ and $B_1 = -1/2$.
 /// - $B_n = 0$ for odd $n > 1$.
@@ -17,6 +17,8 @@ use num_traits::{NumAssignRef, Unsigned};
 /// # See also
 /// - [`bernoulli`](crate::bernoulli): the first $N$ Bernoulli numbers as `f64`
 /// - [`euler_exact`]: exact Euler number $E_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E1>.
 #[cfg(feature = "num-rational")]
 #[must_use]
 pub fn bernoulli_exact(n: usize) -> Ratio<BigInt> {
@@ -38,13 +40,15 @@ pub fn bernoulli_exact(n: usize) -> Ratio<BigInt> {
 ///
 /// $$ \frac{1}{\cosh t} = \sum_{n=0}^\infty E_n \frac{t^n}{n!} $$
 ///
-/// where $|t| < \pi/2$.
+/// where $|t| < \pi/2$ [^DLMF].
 ///
 /// - $E_0 = 1$ and $E_2 = -1$.
 /// - $E_n = 0$ for odd $n$.
 ///
 /// # See also
 /// - [`euler`](crate::euler): the first $N$ Euler numbers as `f64`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E6>.
 #[must_use]
 pub fn euler_exact(n: usize) -> BigInt {
     if n % 2 == 1 {
@@ -83,7 +87,7 @@ fn signed_zigzag(n: usize) -> BigInt {
 ///
 /// $$ B_n = \sum_{k=0}^n S(n,k) $$
 ///
-/// See [OEIS A000110](https://oeis.org/A000110).
+/// where $S(n,k)$ is the Stirling number of the second kind [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -101,6 +105,8 @@ fn signed_zigzag(n: usize) -> BigInt {
 ///
 /// # See also
 /// - [`stirling2`](crate::stirling2): Stirling number of the second kind $S(n,k)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.7.E2>.
 #[inline]
 pub fn bell<N: Unsigned + Clone + PartialOrd + NumAssignRef>(mut n: N) -> N {
     let mut row = Vec::new();
@@ -125,7 +131,7 @@ pub fn bell<N: Unsigned + Clone + PartialOrd + NumAssignRef>(mut n: N) -> N {
 ///
 /// $$ \sum_{n\ge 0} p(n) x^n = \prod_{k\ge 1} \frac{1}{1-x^k} $$
 ///
-/// See [OEIS A000041](https://oeis.org/A000041).
+/// where $|x| < 1$ [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -143,6 +149,9 @@ pub fn bell<N: Unsigned + Clone + PartialOrd + NumAssignRef>(mut n: N) -> N {
 ///
 /// # See also
 /// - [`bell`]: number of set partitions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/27.14.E2> and
+///   <https://dlmf.nist.gov/27.14.E3>.
 #[doc(alias = "npartitions")]
 #[inline]
 pub fn partition<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
@@ -178,7 +187,7 @@ pub fn partition<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
 ///
 /// $$ F_0 = 0, \quad F_1 = 1, \quad F_{n+2} = F_{n+1} + F_n $$
 ///
-/// See [OEIS A000045](https://oeis.org/A000045).
+/// where $n \ge 0$ [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -196,6 +205,8 @@ pub fn partition<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
 ///
 /// # See also
 /// - [`lucas`]: Lucas number $L_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.11.E5>.
 #[inline]
 pub fn fibonacci<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     if n.is_zero() { n } else { fibonacci_pair(n).0 }
@@ -207,7 +218,7 @@ pub fn fibonacci<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 ///
 /// $$ L_0 = 2, \quad L_1 = 1, \quad L_{n+2} = L_{n+1} + L_n $$
 ///
-/// See [OEIS A000032](https://oeis.org/A000032).
+/// where $n \ge 0$ [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -225,6 +236,8 @@ pub fn fibonacci<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 ///
 /// # See also
 /// - [`fibonacci`]: Fibonacci number $F_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.15#iv>.
 #[inline]
 pub fn lucas<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     if n.is_zero() {
@@ -259,12 +272,13 @@ fn fibonacci_pair<N: Unsigned + Clone>(n: N) -> (N, N) {
 /// $$ \mathrm{BB}(n) = \max \lbrace s(M) : M \in \mathcal{T}_n \text{ halts} \rbrace $$
 ///
 /// where $\mathcal{T}_n$ is the set of 2-symbol Turing machines with $n$ non-halting states, and
-/// $s(M)$ is the number of steps $M$ takes on a blank tape.
+/// $s(M)$ is the number of steps $M$ takes on a blank tape [^OEIS].
 ///
 /// - $\mathrm{BB}(0) = 0$: with no states, the machine starts in the halt state.
 /// - Saturates at [`u64::MAX`].
 ///
-/// See [bbchallenge](https://bbchallenge.org) and [OEIS A060843](https://oeis.org/A060843).
+/// [^OEIS]: The On-Line Encyclopedia of Integer Sequences, <https://oeis.org/A060843>. See also
+///   <https://bbchallenge.org>.
 #[must_use]
 #[inline]
 pub const fn busy_beaver(n: u32) -> u64 {

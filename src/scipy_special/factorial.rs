@@ -7,9 +7,15 @@ use num_traits::{CheckedMul, Unsigned};
 
 /// Factorial $n!$
 ///
-/// Pure rust implementation of [`scipy.special.factorial(n, exact=True)`][factorial].
+/// Corresponds to [`scipy.special.factorial(n, exact=True)`][factorial].
 ///
 /// [factorial]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.factorial.html
+///
+/// # Definition
+///
+/// $$ n! = \prod_{j=1}^n j $$
+///
+/// where $0! = 1$ [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -34,12 +40,23 @@ use num_traits::{CheckedMul, Unsigned};
 /// # See also
 /// - [`factorial_checked`]: factorial with overflow checking
 /// - [`multifactorial`]: multifactorial $n!_{(k)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, Common Notations and Definitions,
+///   <https://dlmf.nist.gov/front/introduction#common>.
 #[inline]
 pub fn factorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     multifactorial(n, N::one())
 }
 
 /// Factorial $n!$ with overflow checking
+///
+/// # Definition
+///
+/// $$ n! = \prod_{j=1}^n j $$
+///
+/// where $0! = 1$ [^DLMF].
+///
+/// - Returns `None` if the result does not fit in `N`.
 ///
 /// # Types
 /// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
@@ -54,6 +71,9 @@ pub fn factorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 /// # See also
 /// - [`factorial`]: unchecked factorial
 /// - [`multifactorial_checked`]: multifactorial with overflow checking
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, Common Notations and Definitions,
+///   <https://dlmf.nist.gov/front/introduction#common>.
 #[inline]
 pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) -> Option<N> {
     multifactorial_checked(n, N::one())
@@ -65,7 +85,7 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
 ///
 /// $$ \mathrm{sf}(n) = \prod_{k=1}^n k! $$
 ///
-/// See [OEIS A000178](https://oeis.org/A000178).
+/// where $\mathrm{sf}(0) = 1$ [^OEIS].
 ///
 /// # Maximum `n`
 ///
@@ -84,6 +104,8 @@ pub fn factorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(n: N) ->
 /// # See also
 /// - [`factorial`]: factorial $n!$
 /// - [`hyperfactorial`]: hyperfactorial $H(n)$
+///
+/// [^OEIS]: The On-Line Encyclopedia of Integer Sequences, <https://oeis.org/A000178>.
 #[inline]
 pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
     let mut product = N::one();
@@ -103,7 +125,7 @@ pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 ///
 /// $$ H(n) = \prod_{k=1}^n k^k $$
 ///
-/// See [OEIS A002109](https://oeis.org/A002109).
+/// where $H(0) = 1$ [^OEIS].
 ///
 /// # Maximum `n`
 ///
@@ -122,6 +144,8 @@ pub fn superfactorial<N: Unsigned + Clone + PartialOrd>(n: N) -> N {
 /// # See also
 /// - [`factorial`]: factorial $n!$
 /// - [`superfactorial`]: superfactorial $\mathrm{sf}(n)$
+///
+/// [^OEIS]: The On-Line Encyclopedia of Integer Sequences, <https://oeis.org/A002109>.
 #[inline]
 pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
     // n (n - 1) ... k for k = n, ..., 1 has each factor j exactly j times
@@ -140,6 +164,14 @@ pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
 ///
 /// [factorialk]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.factorialk.html
 ///
+/// # Definition
+///
+/// $$ n!\_{(k)} = \prod_{0 \le j < n/k} (n - jk) $$
+///
+/// where $k \ge 1$, so that $n!\_{(1)} = n!$ and $n!\_{(2)} = n!!$ [^DLMF].
+///
+/// - Returns 0 if $n = k = 0$.
+///
 /// # Types
 /// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
@@ -150,6 +182,9 @@ pub fn hyperfactorial<N: Unsigned + Clone + PartialOrd>(mut n: N) -> N {
 /// # See also
 /// - [`multifactorial_checked`]: multifactorial with overflow checking
 /// - [`factorial`]: factorial $n!$, the special case $k = 1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, Common Notations and Definitions,
+///   <https://dlmf.nist.gov/front/introduction#common>.
 #[doc(alias = "factorialk", alias = "factorial2")]
 #[inline]
 pub fn multifactorial<N: Unsigned + Clone + PartialOrd>(n: N, k: N) -> N {
@@ -179,12 +214,24 @@ pub fn multifactorial<N: Unsigned + Clone + PartialOrd>(n: N, k: N) -> N {
 ///
 /// [factorialk]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.factorialk.html
 ///
+/// # Definition
+///
+/// $$ n!\_{(k)} = \prod_{0 \le j < n/k} (n - jk) $$
+///
+/// where $k \ge 1$, so that $n!\_{(1)} = n!$ and $n!\_{(2)} = n!!$ [^DLMF].
+///
+/// - Returns `Some(0)` if $n = k = 0$.
+/// - Returns `None` if $k = 0 < n$, or if the result does not fit in `N`.
+///
 /// # Types
 /// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
 ///
 /// # See also
 /// - [`multifactorial`]: unchecked multifactorial
 /// - [`factorial_checked`]: factorial $n!$ with overflow checking
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, Common Notations and Definitions,
+///   <https://dlmf.nist.gov/front/introduction#common>.
 #[doc(alias = "factorialk_checked", alias = "factorial2_checked")]
 #[inline]
 pub fn multifactorial_checked<N: Unsigned + Clone + PartialOrd + CheckedMul>(

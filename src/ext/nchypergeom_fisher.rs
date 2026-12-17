@@ -217,19 +217,23 @@ pub(super) fn fisher(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probab
 ///
 /// # Definition
 ///
-/// $$ p_X(x) \propto {n \choose x}{M-n \choose N-x}\omega^x $$
+/// $$
+/// p_X(x) = \frac{{n \choose x}{M-n \choose N-x}\omega^x}
+/// {\sum_y {n \choose y}{M-n \choose N-y}\omega^y}
+/// $$
 ///
-/// for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of them red, with odds ratio
-/// $\omega$ (`odds`).
+/// where $x$ and $y$ range over the support, for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of
+/// them red, with odds ratio $\omega$ (`odds`).
 ///
 /// - Support: integers $\max(0, N-M+n) \le x \le \min(n, N)$
-/// - Point masses at the support ends for $\omega = 0$ and $\omega = \infty$
-/// - NaN if $M, n, N$ are nonintegral or outside $0 \le n, N \le M < 2^{31}$, or if $\omega < 0$
+/// - For $\omega = 0$ ($\omega = \infty$), all mass is at the lower (upper) end of the support.
+/// - Returns `NaN` if $M, n, N$ are nonintegral or outside $0 \le n, N \le M < 2^{31}$, or if
+///   $\omega < 0$.
 ///
 /// # See also
-///
-/// - [`nchypergeom_fisher_cdf`]: Cumulative distribution function
-/// - [`nchypergeom_fisher_sf`]: Survival function
+/// - [`nchypergeom_fisher_cdf`]: cumulative distribution function
+/// - [`nchypergeom_fisher_sf`]: survival function
+/// - [`nchypergeom_wallenius_pmf`](crate::nchypergeom_wallenius_pmf): Wallenius' variant
 #[must_use]
 pub fn nchypergeom_fisher_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     fisher(x, m, n, draws, odds, Probability::Mass)
@@ -244,9 +248,9 @@ pub fn nchypergeom_fisher_pmf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 /// where $p_X$ is [`nchypergeom_fisher_pmf`].
 ///
 /// # See also
-///
-/// - [`nchypergeom_fisher_pmf`]: Probability mass function
-/// - [`nchypergeom_fisher_sf`]: Survival function
+/// - [`nchypergeom_fisher_pmf`]: probability mass function
+/// - [`nchypergeom_fisher_sf`]: survival function
+/// - [`nchypergeom_wallenius_cdf`](crate::nchypergeom_wallenius_cdf): Wallenius' variant
 #[must_use]
 pub fn nchypergeom_fisher_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     fisher(x, m, n, draws, odds, Probability::Lower)
@@ -261,9 +265,9 @@ pub fn nchypergeom_fisher_cdf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> 
 /// where $p_X$ is [`nchypergeom_fisher_pmf`].
 ///
 /// # See also
-///
-/// - [`nchypergeom_fisher_pmf`]: Probability mass function
-/// - [`nchypergeom_fisher_cdf`]: Cumulative distribution function
+/// - [`nchypergeom_fisher_pmf`]: probability mass function
+/// - [`nchypergeom_fisher_cdf`]: cumulative distribution function
+/// - [`nchypergeom_wallenius_sf`](crate::nchypergeom_wallenius_sf): Wallenius' variant
 #[must_use]
 pub fn nchypergeom_fisher_sf(x: f64, m: f64, n: f64, draws: f64, odds: f64) -> f64 {
     fisher(x, m, n, draws, odds, Probability::Upper)

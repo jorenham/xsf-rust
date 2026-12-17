@@ -6,9 +6,15 @@ use crate::utils::gcd;
 ///
 /// This is often expressed as "$n$ choose $k$".
 ///
-/// Pure rust implementation of [`scipy.special.comb(n, k, exact=True)`][comb].
+/// Corresponds to [`scipy.special.comb(n, k, exact=True)`][comb].
 ///
 /// [comb]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.comb.html
+///
+/// # Definition
+///
+/// $$ _nC_k = {n \choose k} = \frac{n!}{k! \\, (n-k)!} $$
+///
+/// where $0 \le k \le n$, and $_nC_k = 0$ for $k > n$ [^DLMF].
 ///
 /// # Types
 /// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
@@ -20,6 +26,9 @@ use crate::utils::gcd;
 /// - [`comb_rep`]: choosing with replacement
 /// - [`perm`](crate::perm): $k$-permutations of $n$, $_nP_k$
 /// - [`binom`](crate::binom): the binomial coefficient as a floating point function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.3.E1> and
+///   <https://dlmf.nist.gov/26.3.E2>.
 #[inline]
 pub fn comb<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
     if n < k {
@@ -60,11 +69,17 @@ fn mul_div_exact<N: Unsigned + Clone + CheckedMul>(value: N, factor: &N, divisor
 /// Because this (also) counts the number of multisets of size $k$ drawn from an $n$-element set, it
 /// is also known as the *multiset coefficient*, and sometimes expressed as "$n$ multichoose $k$".
 ///
-/// It is equivalent to [`comb(n + k - 1, k)`](comb).
-///
-/// Pure rust implementation of [`scipy.special.comb(n, k, exact=True, repetition=True)`][comb].
+/// Corresponds to [`scipy.special.comb(n, k, exact=True, repetition=True)`][comb].
 ///
 /// [comb]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.comb.html
+///
+/// # Definition
+///
+/// $$ \left(\\!\\!{n \choose k}\\!\\!\right) = {n + k - 1 \choose k} $$
+///
+/// where ${n \choose k}$ is [`comb`].
+///
+/// - Returns 1 if $n = k = 0$.
 ///
 /// # Types
 /// - `N`: An unsigned integer, including [`num_bigint::BigUint`].
@@ -94,7 +109,7 @@ pub fn comb_rep<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
 ///
 /// $$ C_n = \frac{1}{n+1}{2n \choose n} $$
 ///
-/// See [OEIS A000108](https://oeis.org/A000108).
+/// where $n \ge 0$ [^DLMF].
 ///
 /// # Maximum `n`
 ///
@@ -112,6 +127,8 @@ pub fn comb_rep<N: Unsigned + Clone + Ord + CheckedMul>(n: N, k: N) -> N {
 ///
 /// # See also
 /// - [`comb`]: binomial coefficient
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.5.E1>.
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Keep the same-type public signature"
