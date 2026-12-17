@@ -426,7 +426,7 @@ fn cchg_partial_sum(
     if is_nonpos_int(g.hi) {
         return (g.lo == 0.0).then_some((C64::ZERO, 0.0));
     }
-    let bound = remainder_bound(r, b, g.hi * h.hi, -v, abs_w);
+    let bound = remainder_bound(r, b, g.hi * h.hi, -v, abs_w, MAX_BOUND_EXP);
     let (mut t, mut tail, mut abs_t, mut err) = (C64::ONE, C64::ZERO, 1.0, 0.0);
     let mut smallest = (f64::INFINITY, 0.0, C64::ZERO, 0.0);
     let inv = 1.0 / v;
@@ -2688,25 +2688,27 @@ fn dd_quotient_product(a: Dd, b: f64) -> Dd {
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
-    let next_term = |t: Dd, n: f64| {
-        // The term ratio is off the dependency chain of the terms, with one quotient correction
-        // that the product can take unnormalized.
-        let (mut num, mut den) =
-            (dd_quotient_product(a + n, x), dd_quotient_product(b + n, n + 1.0));
-        // The product residual of `den` is exact (`b` for `n = 0`, and at least `2^-52` after
-        // for non-integer `b`), and so is that of `den q ~ num` if that of `num` is.
-        if num.hi.abs() < MIN_EXACT_PRODUCT && num.hi != 0.0 {
-            let Some(parts) = scaled_ratio_parts(a + n, b + n, x, n + 1.0) else {
-                return Dd::NAN;
-            };
-            (num, den) = parts;
-        }
-        let q = num.hi / den.hi;
-        let lo = quotient_residual(num, den, q) / den.hi;
-        t * dd(q, lo)
-    };
+    let next_term = |t, n| series_term_dd(t, a, b, x, n);
     hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
         .map(|(hg, err)| (hg.hi, err))
+}
+
+/// The term after `t` of DLMF 13.2.2, `t (a + n) x / ((b + n) (n + 1))`, in double-double
+fn series_term_dd(t: Dd, a: Dd, b: Dd, x: f64, n: f64) -> Dd {
+    // The term ratio is off the dependency chain of the terms, with one quotient correction that
+    // the product can take unnormalized.
+    let (mut num, mut den) = (dd_quotient_product(a + n, x), dd_quotient_product(b + n, n + 1.0));
+    // The product residual of `den` is exact (`b` for `n = 0`, and at least `2^-52` after for
+    // non-integer `b`), and so is that of `den q ~ num` if that of `num` is.
+    if num.hi.abs() < MIN_EXACT_PRODUCT && num.hi != 0.0 {
+        let Some(parts) = scaled_ratio_parts(a + n, b + n, x, n + 1.0) else {
+            return Dd::NAN;
+        };
+        (num, den) = parts;
+    }
+    let q = num.hi / den.hi;
+    let lo = quotient_residual(num, den, q) / den.hi;
+    t * dd(q, lo)
 }
 
 /// Horner sum of 2F0(d, 1 - a; ; 1/x) truncated to `terms` terms (DLMF 13.7.2).
@@ -2936,7 +2938,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let (ln_ga, _, err_ga) = ln_gamma(a)?;
     let ln_z = ln_dd(z);
 
-    let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z);
+    let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z, MAX_BOUND_EXP);
     let remainder = bound(x)?;
 
     // Unlike in xsf, sum DLMF 13.7.2 at the original parameters. Allow initial growth for long
@@ -3016,9 +3018,16 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     (rel < 1.0 && rel / (1.0 - rel) <= HYP1F1_ASYMPTOTIC_TOL).then_some(hg)
 }
 
-/// The DLMF 13.7.5 remainder factor for `U(a, b, z)` in Fig. 13.7.1, with `r >= |b - 2a|`
-/// and `aq = a (b - a)`, if the exponential's argument is at most `MAX_BOUND_EXP`.
-fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl Fn(f64) -> f64> {
+/// The DLMF 13.7.5 remainder factor for `U(a, b, z)` in Fig. 13.7.1, if the exponential's argument
+/// is at most `max_exp`, with `r >= |b - 2a|` and `aq = a (b - a)`.
+fn remainder_bound(
+    r: f64,
+    b: f64,
+    aq: f64,
+    z: C64,
+    abs_z: f64,
+    max_exp: f64,
+) -> Option<impl Fn(f64) -> f64> {
     let sigma = r / abs_z;
     let r3 = z.re < 0.0 && z.im.abs() < r;
     let sigma3 = if r3 { sigma } else { 0.0 };
@@ -3039,7 +3048,7 @@ fn remainder_bound(r: f64, b: f64, aq: f64, z: C64, abs_z: f64) -> Option<impl F
     let rho_0 = (b.abs() + 2.0 * aq.abs()) / 2.0;
     let rho = rho_0 + s * (1.0 + s / 4.0) * alpha * alpha;
     let w = 2.0 * alpha * rho * c_n(1.0) / abs_z;
-    (sigma <= 1.0 && sigma3 <= 0.5 && w <= MAX_BOUND_EXP).then(|| {
+    (sigma <= 1.0 && sigma3 <= 0.5 && w <= max_exp).then(|| {
         let factor = 2.0 * alpha * w.exp();
         move |n| factor * c_n(n)
     })
