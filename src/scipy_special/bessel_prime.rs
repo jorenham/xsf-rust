@@ -150,15 +150,27 @@ fn bessel_eq_diff(v: f64, z: C64, n: u32, [f, df]: [C64; 2], mut record: impl Fn
     d[3]
 }
 
-/// Compute the $n$th derivative of [`bessel_j(v, z)`](crate::bessel_j) w.r.t. `z`
+/// $n$th derivative of [`bessel_j(v, z)`](crate::bessel_j) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.jvp`][scipy-jvp].
 ///
 /// [scipy-jvp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jvp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} J_v(z) = \frac{1}{2^n} \sum_{k=0}^n (-1)^k \binom{n}{k} J_{v-n+2k}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
+/// - For real $z < 0$ and non-integer $v$, returns `NaN`.
+///
 /// # See also
 /// - [`bessel_j`](crate::bessel_j): Bessel function $J_v(z)$
 /// - [`sph_bessel_j_prime`](crate::sph_bessel_j_prime): spherical Bessel derivative $j_n\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.6.E7>.
 #[doc(alias = "jvp")]
 #[inline]
 pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
@@ -209,15 +221,27 @@ fn bessel_j_prime_zero(v: f64, x: f64, n: u32) -> f64 {
     }
 }
 
-/// Compute the $n$th derivative of [`bessel_y(v, z)`](crate::bessel_y) w.r.t. `z`
+/// $n$th derivative of [`bessel_y(v, z)`](crate::bessel_y) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.yvp`][scipy-yvp].
 ///
 /// [scipy-yvp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.yvp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} Y_v(z) = \frac{1}{2^n} \sum_{k=0}^n (-1)^k \binom{n}{k} Y_{v-n+2k}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
+/// - For real $z < 0$, returns `NaN`.
+///
 /// # See also
 /// - [`bessel_y`](crate::bessel_y): Bessel function $Y_v(z)$
 /// - [`sph_bessel_y_prime`](crate::sph_bessel_y_prime): spherical Bessel derivative $y_n\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.6.E7>.
 #[doc(alias = "yvp")]
 #[inline]
 pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
@@ -240,15 +264,28 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y)
 }
 
-/// Compute the $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
+/// $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.ivp`][scipy-ivp].
 ///
 /// [scipy-ivp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ivp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} I_v(z) = \frac{1}{2^n} \sum_{k=0}^n \binom{n}{k} I_{v-n+2k}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
+/// - For real $z < 0$ and non-integer $v$, returns `NaN`.
+///
 /// # See also
 /// - [`bessel_i`](crate::bessel_i): modified Bessel function $I_v(z)$
-/// - [`sph_bessel_i_prime`](crate::sph_bessel_i_prime): spherical modified Bessel derivative $i_n\'(z)$
+/// - [`sph_bessel_i_prime`](crate::sph_bessel_i_prime): spherical modified Bessel derivative
+///   $i_n\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.29.E5>.
 #[doc(alias = "ivp")]
 #[inline]
 pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
@@ -261,15 +298,28 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     bessel_ji_prime(v, z, n, 1.0, |v| z.bessel_i_xsf(v))
 }
 
-/// Compute the $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`
+/// $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.kvp`][scipy-kvp].
 ///
 /// [scipy-kvp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kvp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} K_v(z) = \frac{(-1)^n}{2^n} \sum_{k=0}^n \binom{n}{k} K_{v-n+2k}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
+/// - For real $z < 0$, returns `NaN`.
+///
 /// # See also
 /// - [`bessel_k`](crate::bessel_k): modified Bessel function $K_v(z)$
-/// - [`sph_bessel_k_prime`](crate::sph_bessel_k_prime): spherical modified Bessel derivative $k_n\'(z)$
+/// - [`sph_bessel_k_prime`](crate::sph_bessel_k_prime): spherical modified Bessel derivative
+///   $k_n\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.29.E5>.
 #[doc(alias = "kvp")]
 #[inline]
 pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
@@ -277,28 +327,50 @@ pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     bessel_diff_formula(v, C64::from(z.into()), n, 1.0, |v| z.bessel_k(v)) * sign.into()
 }
 
-/// Compute the $n$th derivative of [`hankel_1(v, z)`](crate::hankel_1) w.r.t. `z`
+/// $n$th derivative of [`hankel_1(v, z)`](crate::hankel_1) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.h1vp`][scipy-h1vp].
 ///
 /// [scipy-h1vp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.h1vp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} H_v^{(1)}(z)
+/// = \frac{1}{2^n} \sum_{k=0}^n (-1)^k \binom{n}{k} H_{v-n+2k}^{(1)}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
 /// # See also
 /// - [`hankel_1`](crate::hankel_1): Hankel function $H_v^{(1)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.6.E7>.
 #[doc(alias = "h1vp")]
 #[inline]
 pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
     hankel_prime(v, z.into(), n, 1)
 }
 
-/// Compute the $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
+/// $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
 ///
 /// Pure rust implementation of [`scipy.special.h2vp`][scipy-h2vp].
 ///
 /// [scipy-h2vp]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.h2vp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\dd^n}{\dd z^n} H_v^{(2)}(z)
+/// = \frac{1}{2^n} \sum_{k=0}^n (-1)^k \binom{n}{k} H_{v-n+2k}^{(2)}(z),
+/// $$
+///
+/// for nonnegative integer $n$ [^DLMF].
+///
 /// # See also
 /// - [`hankel_2`](crate::hankel_2): Hankel function $H_v^{(2)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.6.E7>.
 #[doc(alias = "h2vp")]
 #[inline]
 pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {

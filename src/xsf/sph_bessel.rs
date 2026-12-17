@@ -1196,9 +1196,22 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
 ///
 /// [jn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_jn.html
 ///
+/// # Definition
+///
+/// $$
+/// j_n(z) = \sqrt{\frac{\pi}{2z}} J_{n+1/2}(z),
+/// $$
+///
+/// where $n \ge 0$ is an integer and $J$ is the Bessel function of the first kind
+/// ([`bessel_j`](crate::bessel_j)) [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_j_prime`]: derivative $j_n\'(z)$
 /// - [`bessel_j`](crate::bessel_j): Bessel function $J_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.47.E3>.
 #[doc(alias = "spherical_jn")]
 pub fn sph_bessel_j<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_j(n)
@@ -1210,9 +1223,21 @@ pub fn sph_bessel_j<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [jn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_jn.html
 ///
+/// # Definition
+///
+/// $$
+/// j_n\'(z) = \frac{\dd}{\dd z} j_n(z) = j_{n-1}(z) - \frac{n + 1}{z} j_n(z),
+/// $$
+///
+/// for integer $n \ge 1$, with $j_0\'(z) = -j_1(z)$ [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_j`]: spherical Bessel function $j_n(z)$
 /// - [`bessel_j_prime`](crate::bessel_j_prime): derivative of Bessel function $J_v\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.51.E2>.
 #[doc(alias = "spherical_jnp")]
 pub fn sph_bessel_j_prime<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_j_prime(n)
@@ -1224,9 +1249,22 @@ pub fn sph_bessel_j_prime<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [yn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_yn.html
 ///
+/// # Definition
+///
+/// $$
+/// y_n(z) = \sqrt{\frac{\pi}{2z}} Y_{n+1/2}(z),
+/// $$
+///
+/// where $n \ge 0$ is an integer and $Y$ is the Bessel function of the second kind
+/// ([`bessel_y`](crate::bessel_y)) [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_y_prime`]: derivative $y_n\'(z)$
 /// - [`bessel_y`](crate::bessel_y): Bessel function $Y_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.47.E4>.
 #[doc(alias = "spherical_yn")]
 pub fn sph_bessel_y<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_y(n)
@@ -1238,9 +1276,21 @@ pub fn sph_bessel_y<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [yn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_yn.html
 ///
+/// # Definition
+///
+/// $$
+/// y_n\'(z) = \frac{\dd}{\dd z} y_n(z) = y_{n-1}(z) - \frac{n + 1}{z} y_n(z),
+/// $$
+///
+/// for integer $n \ge 1$, with $y_0\'(z) = -y_1(z)$ [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_y`]: spherical Bessel function $y_n(z)$
 /// - [`bessel_y_prime`](crate::bessel_y_prime): derivative of Bessel function $Y_v\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.51.E2>.
 #[doc(alias = "spherical_ynp")]
 pub fn sph_bessel_y_prime<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_y_prime(n)
@@ -1252,9 +1302,22 @@ pub fn sph_bessel_y_prime<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [in_]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_in.html
 ///
+/// # Definition
+///
+/// $$
+/// i_n(z) = \sqrt{\frac{\pi}{2z}} I_{n+1/2}(z),
+/// $$
+///
+/// where $n \ge 0$ is an integer and $I$ is the modified Bessel function of the first kind
+/// ([`bessel_i`](crate::bessel_i)) [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_i_prime`]: derivative $i_n\'(z)$
 /// - [`bessel_i`](crate::bessel_i): modified Bessel function $I_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.47.E7>.
 #[doc(alias = "spherical_in")]
 pub fn sph_bessel_i<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_i(n)
@@ -1266,9 +1329,21 @@ pub fn sph_bessel_i<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [in_]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_in.html
 ///
+/// # Definition
+///
+/// $$
+/// i_n\'(z) = \frac{\dd}{\dd z} i_n(z) = i_{n-1}(z) - \frac{n + 1}{z} i_n(z),
+/// $$
+///
+/// for integer $n \ge 1$, with $i_0\'(z) = i_1(z)$ [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_i`]: spherical modified Bessel function $i_n(z)$
 /// - [`bessel_i_prime`](crate::bessel_i_prime): derivative of modified Bessel function $I_v\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.51.E5>.
 #[doc(alias = "spherical_inp")]
 pub fn sph_bessel_i_prime<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_i_prime(n)
@@ -1280,9 +1355,22 @@ pub fn sph_bessel_i_prime<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [kn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_kn.html
 ///
+/// # Definition
+///
+/// $$
+/// k_n(z) = \sqrt{\frac{\pi}{2z}} K_{n+1/2}(z),
+/// $$
+///
+/// where $n \ge 0$ is an integer and $K$ is the modified Bessel function of the second kind
+/// ([`bessel_k`](crate::bessel_k)) [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_k_prime`]: derivative $k_n\'(z)$
 /// - [`bessel_k`](crate::bessel_k): modified Bessel function $K_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.47.E9>.
 #[doc(alias = "spherical_kn")]
 pub fn sph_bessel_k<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_k(n)
@@ -1294,9 +1382,21 @@ pub fn sph_bessel_k<T: SphBesselArg>(n: i64, z: T) -> T {
 ///
 /// [kn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spherical_kn.html
 ///
+/// # Definition
+///
+/// $$
+/// k_n\'(z) = \frac{\dd}{\dd z} k_n(z) = -k_{n-1}(z) - \frac{n + 1}{z} k_n(z),
+/// $$
+///
+/// for integer $n \ge 1$, with $k_0\'(z) = -k_1(z)$ [^DLMF].
+///
+/// - Returns `NaN` for $n < 0$.
+///
 /// # See also
 /// - [`sph_bessel_k`]: spherical modified Bessel function $k_n(z)$
 /// - [`bessel_k_prime`](crate::bessel_k_prime): derivative of modified Bessel function $K_v\'(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.51.E5>.
 #[doc(alias = "spherical_knp")]
 pub fn sph_bessel_k_prime<T: SphBesselArg>(n: i64, z: T) -> T {
     z.sph_bessel_k_prime(n)
