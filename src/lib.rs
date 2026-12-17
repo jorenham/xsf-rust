@@ -377,10 +377,10 @@
 //!
 //! ## Confluent hypergeometric functions
 //!
-//! | Equation    | Solutions                                                                    |
-//! | ----------- | ---------------------------------------------------------------------------- |
-//! | Kummer's    | [`hyp1f1`], $M(a,b,z)$<br>[`hypu`], $U(a,b,x)$                               |
-//! | Whittaker's | [`whittaker_m`], $M_{\kappa,\mu}(z)$<br>[`whittaker_w`], $W_{\kappa,\mu}(z)$ |
+//! | Equation    | Solutions                                  | Functions                          |
+//! | ----------- | ------------------------------------------ | ---------------------------------- |
+//! | Kummer's    | $M(a,b,z)$<br>$U(a,b,x)$                   | [`hyp1f1`]<br>[`hypu`]             |
+//! | Whittaker's | $M_{\kappa,\mu}(z)$<br>$W_{\kappa,\mu}(z)$ | [`whittaker_m`]<br>[`whittaker_w`] |
 //!
 //! # Parabolic cylinder functions
 //!
