@@ -1031,7 +1031,7 @@ mod tests {
     fn test_pfq_endpoint_underflow_estimate() {
         let a = [-72.5, -74.5, -11.5];
         let b = [4.0, 1.125];
-        let Estimate { y, err } = pfq_endpoint(&a, &b, 1.0, UNITY_LAST_PREFIX).unwrap();
+        let Estimate { y, err } = pfq_endpoint(&a, &b, 1.0, ENDPOINT_LAST_PREFIX).unwrap();
         // Arb at the exact inputs, split into a binary64 value and its residual.
         let (hi, lo) = (3.286_446_952_758_461_4e28, -1.292_769_625_118_631_1e12);
         let actual = ((y - hi) - lo).abs() / y.abs();
