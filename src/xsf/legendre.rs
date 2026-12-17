@@ -926,6 +926,9 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     diagonal: (T, i64),
     mut f: impl FnMut(i32, T, i32),
 ) {
+    // One bit beyond the exponent range shifts even MAX below half the least subnormal.
+    const LIMIT: i64 = (f64::MAX_EXP - utils::MIN_SUBNORMAL_EXP + 1) as i64;
+
     let m_abs = m.wrapping_abs();
     for j in 0..m_abs.min(n.saturating_add(1)) {
         f(j, T::from(0.0), 0);
@@ -934,9 +937,10 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
         return;
     }
 
+    let exponent = |scale: i64| scale.clamp(-LIMIT, LIMIT) as i32;
     let (mut diagonal, mut scale) = diagonal;
     if scale != 0 {
-        let unscaled = diagonal.ldexp(scale.clamp(-4096, 4096) as i32);
+        let unscaled = diagonal.ldexp(exponent(scale));
         if unscaled.abs() >= 1.0 / SPECFUN_BIG {
             (diagonal, scale) = (unscaled, 0);
         }
@@ -945,6 +949,11 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     sph_legendre_p_initializer_n(m, theta_cos, diagonal, &mut p);
     let recurrence = |n, coefficients: &mut _| {
         sph_legendre_p_recurrence_n(m, theta_cos, n, coefficients);
+    };
+    // Unlike in xsf, rescale the degree recurrence (DLMF 14.10.3) as its mantissas grow.
+    let rescale = |pair: &mut [T; 2], scale: &mut i64| {
+        *pair = pair.map(|x| x / SPECFUN_BIG);
+        *scale += i64::from(SPECFUN_BIG_LOG2);
     };
     // Unlike in xsf, replay the last real degree step using a double-double cosine if it cancels.
     let replay_last = SCALAR && !T::COMPLEX;
@@ -958,20 +967,18 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
             forward_recur(m_abs, n.wrapping_add(1), recurrence, &mut p, |n, p| f(n, p[1], 0));
         }
     } else {
-        // Unlike in xsf, rescale the degree recurrence (DLMF 14.10.3) as its mantissas grow.
         let (p, coefficient) = legendre_recur_pair(m_abs, n, p, recurrence, |j, p| {
             if p[0].abs().max(p[1].abs()) > SPECFUN_BIG {
-                *p = p.map(|value| value / SPECFUN_BIG);
-                scale += i64::from(SPECFUN_BIG_LOG2);
+                rescale(p, &mut scale);
             }
             if !replay_last {
-                f(j, p[1], scale.clamp(-4096, 4096) as i32);
+                f(j, p[1], exponent(scale));
             }
         });
         if replay_last {
             // Check and replay in the common scale before rounding the final value.
             let value = replay_cancelled_degree_step(n, m, p[1], coefficient * p[0], cosine);
-            f(n, value, scale.clamp(-4096, 4096) as i32);
+            f(n, value, exponent(scale));
         }
     }
 }
