@@ -287,15 +287,39 @@ fn sum_2f1<const POLE_AHEAD: bool>(
     // largest one.
     let weigh = cross_check || near_pole(c);
     let (mut weighted, mut continued) = (0.0, false);
+    let ratio_at = |k: f64, m: f64| (a + k) * (b + k) * x / ((c + k) * m);
+    let underflows = |t: f64| t.abs() < f64::MIN_POSITIVE;
+    // Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum), and a
+    // quotient above MACHEP cannot round down to it.
+    let is_large = |magnitude: f64, sum: f64| magnitude * (1.0 / MACHEP) > sum.abs();
+
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
-    for i in 0..=maxiter {
+    // Unlike in xsf, defer the pole checks while terms are large and unscaled.
+    if POLE_AHEAD && !weigh {
+        while k < f64::from(maxiter) {
+            let m = k + 1.0;
+            let ratio = ratio_at(k, m);
+            let next = term * ratio;
+            let magnitude = next.abs();
+            let total = sum + next;
+            if underflows(ratio) || magnitude < 1.0 / HYP2F1_SCALE || !is_large(magnitude, total) {
+                break;
+            }
+            if magnitude > max_term {
+                max_term = magnitude;
+            }
+            term = next;
+            sum = total;
+            k = m;
+        }
+    }
+    for i in k as i32..=maxiter {
         let m = k + 1.0;
-        let ratio = (a + k) * (b + k) * x / ((c + k) * m);
+        let ratio = ratio_at(k, m);
         term *= ratio;
         // Unlike in xsf, fail if the term ratio underflows, e.g. for tiny a and b or a subnormal
         // c, but not if only by a tiny x, as the later ratios then are tiny too
-        let underflows = |t: f64| t.abs() < f64::MIN_POSITIVE;
         let lost = || {
             (underflows((a + k) * (b + k) / ((c + k) * m)) || underflows(c))
                 && a + k != 0.0
@@ -327,13 +351,14 @@ fn sum_2f1<const POLE_AHEAD: bool>(
         if magnitude > max_term {
             max_term = magnitude;
         }
-        let relative = || (summand / sum).abs();
-        // Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum),
-        // and a quotient above MACHEP cannot round down to it.
-        let large = magnitude * (1.0 / MACHEP) > sum.abs();
+        let large = is_large(magnitude, sum);
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
-        let grows_back = || relative() * ln_max_growth(a, b, c, x, m).exp() > MACHEP;
+        let grows_back = || {
+            // Here the relative term is already at most MACHEP.
+            let growth = ln_max_growth(a, b, c, x, m);
+            growth > 0.0 && (summand / sum).abs() * growth.exp() > MACHEP
+        };
         let ahead = || POLE_AHEAD && (m < 1.0 - c || ratio.abs() > 1.0) && term != 0.0;
         if !(large || sum == 0.0 || ahead() || grows_back()) {
             if i == maxiter {
@@ -2706,6 +2731,13 @@ fn hypf(a: f64, b: f64, c: f64, x: f64, d: f64, saved: Option<(f64, f64)>) -> f6
 mod tests {
     use super::*;
     use crate::utils::DENORM_MIN;
+
+    #[test]
+    fn test_sum_2f1_small_term_before_pole() {
+        // Arb at the exact inputs. The second term is below rounding, the third is not.
+        let (y, loss, _) = sum_2f1::<true>(-1.0 - f64::EPSILON, 1.0, -2.000_001, 0.5, false);
+        assert!((y / 1.249_999_874_944_551_3 - 1.0).abs() < loss && loss < HYP2F1_ETHRESH);
+    }
 
     /// `times_gamma_ratio` with `q = s^k`
     fn ratio(y: (f64, f64), s: f64, k: f64, num: [f64; 2], den: [f64; 2]) -> (f64, f64) {
