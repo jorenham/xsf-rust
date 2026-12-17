@@ -1,9 +1,9 @@
-//! Analytic continuation and lower-parameter shifts for positive a, b and negative c.
+//! Analytic continuation and lower-parameter shifts for a > -1, b > 0 and c < 0.
 
 use core::f64::consts::SQRT_2;
 
 use super::{C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, power};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, pow2};
+use crate::utils::{EPSILON_SQ, SQRT_EPSILON, integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::exp::cexpm1;
@@ -56,7 +56,7 @@ fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         if last <= tol {
             // From m on, the ratio for D majorizes that for F. Bound the factors (a+m)/m and
             // (b+m)/(t+m) by their current values or their limits at infinity.
-            let rho = radius * (1.0 + a / m) * ((b + m) / (t.hi + m)).max(1.0);
+            let rho = radius * (1.0 + a.max(0.0) / m) * ((b + m) / (t.hi + m)).max(1.0);
             // The geometric bound uses Euclidean lengths. Convert the tail back to the L1 norm.
             if SQRT_2 * last * rho <= tol * (1.0 - rho) {
                 return Some((f, d));
@@ -111,7 +111,7 @@ fn step(a: f64, b: f64, t: Dd, p: Z, q: Z, (mut f, mut d): (Z, Z)) -> Option<(Z,
 fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     // Both large uppers can give initial growth like sum (ab z)^k/(k!)^2, bounded in that model by
     // exp(2 sqrt(ab r)). Allow twice PHASE at the seed, which spans two increments. For t >= a,
-    // (a)_k/(t)_k <= 1 and the binomial series already bounds the absolute terms.
+    // |(a)_k/(t)_k| decreases from k = 1 on, leaving at most binomial growth.
     let mut rate = ((a + b + 1.0) / PHASE).max(4.0);
     if t < a {
         rate = rate.max(2.0 * a * b / (PHASE * PHASE));
@@ -185,11 +185,12 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
     let w = ONE + z * -1.0;
     let n = b.round();
     let (power, mut exponent) = power::integer_power(w, -n);
-    // |arg w| < pi/2 and the fractional exponent is at most 1/2, so no angle reduction is needed.
-    let frac = n - b;
-    let (cos, sin) = Quadrant::Zero.cos_sin_dd(w.1.atan2(w.0) * frac);
-    let magnitude = ((w.0 * w.0 + w.1 * w.1).log() * (0.5 * frac)).exp();
-    let power = power * Z(cos, sin).scale(magnitude);
+    // With |arg w| < pi and |n-b| <= 1/2, the half-angle is within pi/4.
+    let half = w * 0.5;
+    let frac = 0.5 * (n - b);
+    let (cos, sin) = Quadrant::Zero.cos_sin_dd(half.1.atan2(half.0) * frac);
+    let magnitude = ((w.0 * w.0 + w.1 * w.1).log() * frac).exp();
+    let power = power * (Z(cos, sin) * Z(cos, sin)).scale(magnitude);
     let w = z * inv(w);
     let mut pair = (ONE, w * b);
     for j in (0..degree).rev() {
@@ -204,17 +205,22 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
 
 /// Estimate roundoff in the base and logarithm of the Euler power and in recovering a from c-a. As
 /// in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also disappear in
-/// a rotation.
+/// a rotation. Outside the unit disk, rounding 1+b-c can swamp the distance to a pole of c.
 pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
-    let rounding = 2.0 * (a + b - c) + (a - c) / a;
+    let rounding = 2.0 * (a + b - c).abs() + ((a - c) / a).abs();
     f64::EPSILON * rounding > CONTINUED_ROUNDOFF
         || b * r > -f64::EPSILON.ln()
+        || (r >= 1.0 && f64::EPSILON * (1.0 + b - c) > CONTINUED_ROUNDOFF * integer_distance(c))
         || (!z.is_real() && z.im.abs() < f64::EPSILON * r)
 }
 
 pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Option<C64> {
     let floor = f64::MIN_POSITIVE * SCALE;
-    if a < floor || r < floor || -c >= HYP2F1_MAXITER as f64 || !(a + b).is_finite() {
+    if a.abs() < floor || r < floor || -c >= HYP2F1_MAXITER as f64 || !(a + b).is_finite() {
+        return None;
+    }
+    // Only below the branch point does a real target imply a real result.
+    if target.is_real() && target.re >= 1.0 {
         return None;
     }
     // Unlike in xsf, preserve the linear imaginary correction through the scaled seed. Limit the
@@ -267,9 +273,13 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     if outside && recessive && !target.is_real() && target.im.abs() < SQRT_EPSILON * r {
         return retry();
     }
-    // Start at |1-p| = 1, |p| = |z| with t near 2a to balance (b|p|)^(-a) and (b|p|)^(a-t). This
-    // large-b model requires b beyond the shifted parameters, excluding coalescing upper powers.
-    let shifts = n + if outside { (2.0 * a).ceil() } else { 0.0 };
+    // Start at |1-p| = 1, |p| = |z| with t > 0 near 2a to balance (b|p|)^(-a) and (b|p|)^(a-t).
+    // This large-b model requires b beyond the shifted parameters to avoid coalescing upper powers.
+    let shifts = n + if outside && a > 0.0 {
+        (2.0 * a).ceil()
+    } else {
+        0.0
+    };
     if shifts > MAX_STEPS as f64 || outside && b <= c + shifts {
         return None;
     }
@@ -325,8 +335,8 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
         if delta == 0.0 {
             continue;
         }
-        // Here |dp| = r |dθ| and |1-p| >= 1. Limit the phase at both singularities and take at most
-        // a quarter of the distance r to the nearer one per step.
+        // Here |dp| = r |dθ| and |1-p| >= 1. Limit the phase at both singularities and take steps
+        // of at most r/4 < 1/2.
         let rate = (((a + b + 1.0) * r + u.hi.abs()) / PHASE).max(4.0);
         let steps = (delta.abs() * rate).ceil() as usize;
         budget = budget.checked_sub(steps)?;

@@ -157,10 +157,13 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     {
         return value;
     }
-    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision.
+    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision. The seed
+    // needs lo + k > 0 for k >= 1 and a growing (1-z)^(-hi). The starting arc meets |1-z| = 1 at
+    // angle acos(|z|/2) off the cut.
     if c < 0.0
-        && lo > 0.0
-        && z_abs < 1.0
+        && lo > -1.0
+        && hi > 0.0
+        && z_abs < 2.0
         && negative_c_dd::needed(lo, hi, c, z, z_abs)
         && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
     {
