@@ -1070,6 +1070,9 @@ mod tests {
         let u = DENORM_MIN;
         assert!(pfq_ratio_bound(&[], &[4.0], 5.0 * u, 0.0) >= 2.0 * u);
         assert!(pfq_ratio_bound(&[], &[4.0], u, 0.0) >= u);
+        // and so does the log bound (exact ratio 12325/10752 u)
+        let rho = pfq_ratio_bound_log(&[1.125, 0.8125, 0.5625], &[0.75, 0.5], u, 1.0);
+        assert!(rho >= 2.0 * u, "{rho}");
         // reciprocal bound rounds upward even on the exact-z fast path
         assert!(pfq_ratio_bound(&[1.0], &[], recip_up(-3.0), 0.0) > 1.0 / 3.0);
         assert!(pfq_ratio_bound_full(&[1.0], &[2.0], recip_up(-3.0), 0.0) > 1.0 / 3.0);
