@@ -5,6 +5,7 @@ import math
 import os
 import re
 import statistics
+import sys
 import tomllib
 from collections import defaultdict
 from collections.abc import Iterator
@@ -28,7 +29,10 @@ TEMPLATE: Final = Template(
     undefined=StrictUndefined,
 )
 OUTPUT = INDEX.parents[1] / "overview/index.html"
-BAD = 1e-6
+# The smallest bad error in machine epsilons of the row's type, and the f32 epsilon (as `BAD_EPS`
+# in accuracy.py and `F32_EPS` in binary32.py, which this cannot import)
+BAD_EPS = 2**12
+F32_EPS = 2.0**-23
 # The unit roundoff, the least error the domain gmeans count, so an exact domain counts as this
 # instead of making the gmean of a function 0 (it is only 0 if all are exact).
 GMEAN_FLOOR = 2.0**-53
@@ -335,7 +339,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
                 key = label, domain.removesuffix("<br>SciPy normal approximation")
                 if key not in peaks:
                     raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
-                if peaks[key] >= BAD:
+                if peaks[key] >= bad(spec == "#f32"):
                     ratio = "∅" + ratio
                 else:
                     value = float(ratio.lstrip("⚡❗")[:-1])
@@ -348,6 +352,11 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
             if src.line.startswith("#"):
                 break
     return result
+
+
+def bad(f32: bool) -> float:
+    """The smallest bad error of an f32 or f64 row."""
+    return BAD_EPS * (F32_EPS if f32 else sys.float_info.epsilon)
 
 
 def aggregate(rows: list[Row], index: int, floor: float = 0) -> float | None:
@@ -379,7 +388,7 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
             and ours < theirs
         )
         return Cell(
-            str(value), scientific(value), better, "bad" if value >= BAD else ""
+            str(value), scientific(value), better, "bad" if value >= bad(False) else ""
         )
 
     def tally(rows: list[Row], side: int) -> tuple[int, int]:
@@ -490,6 +499,9 @@ def build(output: Path) -> None:
     doc = os.path.relpath(INDEX.parent, output.parent)
     cpp = cpp_names(HARNESS)
     repo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["repository"]
+    power = str(BAD_EPS.bit_length() - 1).translate(
+        str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+    )
     page = TEMPLATE.render(
         docs=doc,
         katex=Path("katex.html").read_text(),
@@ -498,7 +510,7 @@ def build(output: Path) -> None:
             "Accuracy": versions(acc, "xsf-rust", "SciPy", "NumPy", "mpmath"),
             "Timing": versions(perf, "SciPy", "NumPy"),
         },
-        bad=f"{BAD:g}",
+        bad=f"2{power}ε",
         fast=FAST,
         slow=SLOW,
         public=sorted(public.items()),
