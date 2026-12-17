@@ -633,7 +633,7 @@ fn pfq_entire_with_exp(
 ///
 /// # See also
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
-/// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function,
+/// - [`hyp3f2`](crate::hyp3f2): generalized hypergeometric function,
 ///   $\hyp 3 2 {a_1\enspace a_2\enspace a_3} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
@@ -744,9 +744,9 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///
 /// # See also
 /// - [`hyp0f1`](crate::hyp0f1): Confluent hypergeometric limit function, $_0F_1(b; z)$
-/// - [`hyp0f2`]: Generalized hypergeometric function,
+/// - [`hyp0f2`]: generalized hypergeometric function,
 ///   $_0F_2\left[b_1\enspace b_2\middle\| z\right]$
-/// - [`hyp2f2`]: Generalized hypergeometric function,
+/// - [`hyp2f2`]: generalized hypergeometric function,
 ///   $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp1f2(a: f64, b1: f64, b2: f64, z: f64) -> f64 {
@@ -835,7 +835,7 @@ fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
 ///
 /// # See also
 /// - [`hyp0f1`](crate::hyp0f1): Confluent hypergeometric limit function, $_0F_1(b; z)$
-/// - [`hyp1f2`]: Generalized hypergeometric function, $\hyp 1 2 a {b_1\enspace b_2} z$
+/// - [`hyp1f2`]: generalized hypergeometric function, $\hyp 1 2 a {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp0f2(b1: f64, b2: f64, z: f64) -> f64 {
     Estimate::or_nan(pfq_estimate(&[], &[b1, b2], z))
@@ -976,7 +976,7 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 ///
 /// # See also
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $\hyp 2 1 {a_1\enspace a_2} b z$
-/// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function, $\hyp 3 2 {a_1\enspace
+/// - [`hyp3f2`](crate::hyp3f2): generalized hypergeometric function, $\hyp 3 2 {a_1\enspace
 ///   a_2\enspace a_3} {b_1\enspace b_2} z$
 /// - [`pow_rising`](crate::pow_rising): rising factorial $\rpow a n$
 ///

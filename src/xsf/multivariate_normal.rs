@@ -592,8 +592,7 @@ fn tvn_adaptive_integral(h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64
 /// \end{bmatrix} .
 /// $$
 ///
-/// `epsi` is the requested absolute accuracy (`1e-7` by default in xsf), with a lower bound of
-/// `1e-14`.
+/// `epsi` is the requested absolute accuracy, with a lower bound of `1e-14`.
 ///
 /// - Returns `NaN` if the correlation matrix is not positive semidefinite.
 ///

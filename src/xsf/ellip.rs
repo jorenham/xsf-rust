@@ -249,7 +249,8 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
 /// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
 /// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8> and
+///   <https://dlmf.nist.gov/19.2.E7>.
 #[doc(alias = "ellip_pi")]
 #[must_use]
 pub fn ellippi(n: f64, m: f64) -> f64 {

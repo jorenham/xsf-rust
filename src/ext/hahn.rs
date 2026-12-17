@@ -503,7 +503,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 /// # See also
 /// - [`eval_jacobi`](crate::eval_jacobi): Jacobi polynomials $P_n^{(\alpha, \beta)}$
 /// - [`legendre_p`](crate::legendre_p): Legendre polynomials of the first kind $P_n$
-/// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function $_3F_2$
+/// - [`hyp3f2`](crate::hyp3f2): generalized hypergeometric function $_3F_2$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.20.E5>.
 /// [^DLMF-orth]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.19.T1>.
