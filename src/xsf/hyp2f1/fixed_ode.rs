@@ -1,0 +1,314 @@
+//! Continuation of the hypergeometric equation in binary fixed point (DLMF 15.10.1).
+
+use core::f64::consts::LN_2;
+
+use num_bigint::BigInt;
+
+use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
+use super::{C64, Estimate, HYP2F1_MAXITER, c64};
+use crate::ext::fixed;
+use crate::utils::MIN_SUBNORMAL_EXP;
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
+use crate::xsf::complex::Num;
+
+const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
+// Resolve two significands of a result anywhere in the binary64 range below a term near overflow.
+const MAX_PREC: i32 = f64::MAX_EXP - MIN_SUBNORMAL_EXP + 2 * DIGITS;
+
+/// x 2^by, truncated toward zero so that the terms of a convergent sum reach zero
+fn shift(x: BigInt, by: i32) -> BigInt {
+    let (sign, magnitude) = x.into_parts();
+    let magnitude = if by >= 0 {
+        magnitude << by
+    } else {
+        magnitude >> -by
+    };
+    BigInt::from_biguint(sign, magnitude)
+}
+
+/// The complex number (re + i im) 2^-prec
+#[derive(Clone)]
+struct Fix(BigInt, BigInt);
+
+impl Fix {
+    fn point(z: C64, prec: i32) -> Self {
+        let (x, y, s) = fixed::pair(z.re, z.im);
+        Self(shift(x, prec - s), shift(y, prec - s))
+    }
+
+    fn mul(&self, o: &Self, prec: i32) -> Self {
+        let re = &self.0 * &o.0 - &self.1 * &o.1;
+        let im = &self.0 * &o.1 + &self.1 * &o.0;
+        Self(shift(re, -prec), shift(im, -prec))
+    }
+
+    fn scale(&self, r: &BigInt, prec: i32) -> Self {
+        Self(shift(&self.0 * r, -prec), shift(&self.1 * r, -prec))
+    }
+
+    fn div(&self, o: &Self, prec: i32) -> Self {
+        let n = &o.0 * &o.0 + &o.1 * &o.1;
+        let re = &self.0 * &o.0 + &self.1 * &o.1;
+        let im = &self.1 * &o.0 - &self.0 * &o.1;
+        Self((re << prec) / &n, (im << prec) / n)
+    }
+
+    fn add(&mut self, o: &Self) {
+        self.0 += &o.0;
+        self.1 += &o.1;
+    }
+
+    fn sub(&mut self, o: &Self) {
+        self.0 -= &o.0;
+        self.1 -= &o.1;
+    }
+
+    fn times(mut self, n: u64) -> Self {
+        self.0 *= n;
+        self.1 *= n;
+        self
+    }
+
+    fn shift(self, by: i32) -> Self {
+        Self(shift(self.0, by), shift(self.1, by))
+    }
+
+    fn bits(&self) -> u64 {
+        self.0.bits().max(self.1.bits())
+    }
+}
+
+/// F and F' at 1/2 by the Maclaurin series
+fn seed([a, b, c]: [f64; 3], grid: &[BigInt; 3], prec: i32, terms: &mut u64) -> Option<(Fix, Fix)> {
+    let unit = BigInt::from(1) << prec;
+    let [mut ak, mut bk, mut ck] = grid.clone();
+    // The term is m 2^e on the grid, with m kept to prec bits so that terms below the grid can grow
+    // again past the pole of c.
+    let (mut m, mut e) = (unit.clone(), 0);
+    let (mut f, mut d) = (unit.clone(), BigInt::ZERO);
+    for k in 1..=HYP2F1_MAXITER {
+        *terms = terms.checked_sub(1)?;
+        // The ratio (a+k-1)(b+k-1)/((c+k-1)k) times z = 1/2
+        let den = (&ck * k) << (prec + 1);
+        (den.bits() > 0).then_some(())?;
+        m = &m * &ak * &bk / den;
+        let excess = m.bits() as i32 - prec;
+        m = shift(m, -excess);
+        e += excess;
+        let t = shift(m.clone(), e);
+        f += &t;
+        d += &t * k;
+        for x in [&mut ak, &mut bk, &mut ck] {
+            *x += &unit;
+        }
+        // Once every factor is positive, the later term ratios for z F' are at most theta, which
+        // bounds the tail by the rounding of the terms so far.
+        let j = k as f64;
+        let theta =
+            0.5 * ((a + j) / (j + 1.0)).max(1.0) * ((b + j) / (c + j)).max(1.0) * (j + 1.0) / j;
+        let tail = f64::from(prec + e) + (theta / (1.0 - theta)).log2();
+        let positive = a + j > 0.0 && b + j > 0.0 && c + j > 0.0;
+        if m.bits() == 0 || positive && theta < 1.0 && tail <= j.log2() {
+            let zero = BigInt::ZERO;
+            return Some((Fix(f, zero.clone()), Fix(d << 1u8, zero)));
+        }
+    }
+    None
+}
+
+/// F and F' at q from those at p by the Taylor series of DLMF 15.10.1, as in
+/// continuation::taylor_step
+fn step(
+    [a, b, c]: [f64; 3],
+    [pa, pb, pc]: &[BigInt; 3],
+    prec: i32,
+    [p, q]: [C64; 2],
+    (f, fp): (Fix, Fix),
+    terms: &mut u64,
+) -> Option<(Fix, Fix)> {
+    let one = BigInt::from(1) << prec;
+    let x = Fix::point(p, prec);
+    let mut h = Fix::point(q, prec);
+    h.sub(&x);
+    (h.bits() > 0).then_some(())?;
+    let g = h.div(&x.mul(&Fix(&one - &x.0, -&x.1), prec), prec);
+    // e_(k+2) (k+1)(k+2) = (a+k)(b+k) u e_k - (k+1)(v k + s) e_(k+1), with u (a+k)(b+k) and v k + s
+    // updated by exact additions.
+    let u = g.mul(&h, prec);
+    let v = g.mul(&Fix(&one - (&x.0 << 1u8), -(&x.1 << 1u8)), prec);
+    let upper = pa + pb + &one;
+    let t = x.scale(&upper, prec);
+    let mut vk = g.mul(&Fix(pc - t.0, -t.1), prec);
+    let mut uk = u.scale(&shift(pa * pb, -prec), prec);
+    let mut du = u.scale(&upper, prec);
+    let u2 = u.clone().times(2);
+    // For k > -a, -b the bound theta below on the term ratios does not increase with k.
+    let r = (q - p).norm() / (p * (1.0 - p)).norm();
+    let (un, vn) = (r * (q - p).norm(), r * (1.0 - 2.0 * p).norm());
+    let sn = r * (c - (a + b + 1.0) * p - 2.0 * (1.0 - 2.0 * p)).norm();
+    let (mut e0, mut e1) = (f, fp.mul(&h, prec));
+    // With partial sums S_j, the sum of j e_j up to j = k is k S_k - S_0 - ... - S_(k-1).
+    let mut partials = e0.clone();
+    let mut sum = e0.clone();
+    sum.add(&e1);
+    for k in 0..HYP2F1_MAXITER {
+        *terms = terms.checked_sub(1)?;
+        let next = k + 2;
+        let n = (k + 1) * next;
+        let re = &uk.0 * &e0.0 - &uk.1 * &e0.1 - (&vk.0 * &e1.0 - &vk.1 * &e1.1) * (k + 1);
+        let im = &uk.0 * &e0.1 + &uk.1 * &e0.0 - (&vk.0 * &e1.1 + &vk.1 * &e1.0) * (k + 1);
+        let e2 = Fix(shift(re, -prec) / n, shift(im, -prec) / n);
+        partials.add(&sum);
+        sum.add(&e2);
+        uk.add(&du);
+        du.add(&u2);
+        vk.add(&v);
+        // With |e_(k+1)|, |e_(k+2)| < 2^m and theta < 1, the later terms of h F' sum to at most
+        // 2^(m+1) (k+6) / (1-theta)^2, allowed up to the rounding of the terms so far.
+        let m = e1.bits().max(e2.bits());
+        let k = k as f64;
+        let alpha = un * ((a + k) / (k + 1.0)).max(1.0) * ((b + k) / (k + 2.0)).max(1.0);
+        let theta = alpha + vn + sn / (k + 2.0);
+        let tail = m as f64 + 0.5 + (2.0 * (k + 6.0) / ((1.0 - theta) * (1.0 - theta))).log2();
+        if a + k > 0.0 && b + k > 0.0 && theta < 1.0 && (m == 0 || tail <= (k + 1.0).log2()) {
+            let mut derivative = sum.clone().times(next);
+            derivative.sub(&partials);
+            return Some((sum, derivative.div(&h, prec)));
+        }
+        (e0, e1) = (e1, e2);
+    }
+    None
+}
+
+/// The steps [p, q] of the path 1 - z = exp(L) from 1/2 to z, with L linear in the path parameter
+fn path(z: C64) -> impl Iterator<Item = [C64; 2]> {
+    // Take the argument of 1 - z on the lip of a real target.
+    let w = 1.0 - z;
+    let delta = c64(0.5 * w.norm_sqr().ln() + LN_2, (-z.im).atan2(w.re));
+    let (mut s, mut p) = (0.0, c64(0.5, 0.0));
+    core::iter::from_fn(move || {
+        (s < 1.0).then(|| {
+            // Bound |h| by TAYLOR_STEP_RATIO times the distance to 0 and 1, to first order.
+            let distance = p.norm().min((1.0 - p).norm());
+            s += TAYLOR_STEP_RATIO * distance / (delta.norm() * (1.0 - p).norm());
+            let q = if s < 1.0 {
+                1.0 - 0.5 * (delta * s).exp()
+            } else {
+                z
+            };
+            let step = [p, q];
+            p = q;
+            step
+        })
+    })
+}
+
+/// F at z by binary64 Taylor steps along `path`, from Maclaurin sums of F and F' (DLMF 15.5.1)
+fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let half = c64(0.5, 0.0);
+    let (f, _) = continuation::maclaurin(params, half)?;
+    let (g, _) = continuation::maclaurin([a + 1.0, b + 1.0, c + 1.0], half)?;
+    let (mut x, mut scale) = continuation::normalized([f, g * (a * b / c)]);
+    let mut terms = TAYLOR_MAX_TERMS;
+    for [p, q] in path(z) {
+        let ([next], _, left) = continuation::taylor_step(params, p, q - p, [x], terms)?;
+        let (next, shift) = continuation::normalized(next);
+        (x, scale, terms) = (next, scale + shift, left);
+    }
+    Some(x[0].ldexp(scale))
+}
+
+/// F at z, continued from 1/2 along `path`, with the bits of F on the grid
+fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)> {
+    let mut terms = TAYLOR_MAX_TERMS;
+    let grid = params.map(|x| Fix::point(c64(x, 0.0), prec).0);
+    let mut pair = seed(params, &grid, prec, &mut terms)?;
+    let mut exponent = 0;
+    for [p, q] in path(z) {
+        // Rescale the larger of F and F' to one, so that the grid is relative to the solution.
+        let scale = pair.0.bits().max(pair.1.bits()) as i32 - prec;
+        exponent += scale;
+        let pair_scaled = (pair.0.shift(-scale), pair.1.shift(-scale));
+        pair = step(params, &grid, prec, [p, q], pair_scaled, &mut terms)?;
+    }
+    let f = pair.0;
+    let value = c64(fixed::to_f64(&f.0, prec - exponent)?, fixed::to_f64(&f.1, prec - exponent)?);
+    Some((value, f.bits()))
+}
+
+/// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
+/// an approximation to estimate the loss of a binary64 run
+#[cold]
+fn evaluate(params: [f64; 3], z: C64, reference: C64) -> Option<C64> {
+    // A run lost about its precision plus log2 of its relative error. Start with two significands
+    // beyond the loss of the binary64 run.
+    let lost = probe(params, z)
+        .map_or(f64::NAN, |f| f64::from(DIGITS) + ((f - reference) / reference).norm().log2());
+    let mut prec = if lost.is_finite() {
+        (lost as i32).max(0) + 2 * DIGITS
+    } else {
+        2 * DIGITS
+    };
+    let mut last = None;
+    while prec <= MAX_PREC {
+        let (value, bits) = continue_from_half(params, z, prec)?;
+        let Some((old, old_prec)) = last.replace((value, prec)) else {
+            prec += DIGITS;
+            continue;
+        };
+        let error = ((value - old) / value).norm();
+        if bits > u64::from(2 * f64::MANTISSA_DIGITS) && error <= f64::EPSILON {
+            return Some(value);
+        }
+        // Rerun with one more significand, or with two beyond the loss of the last run, or at
+        // double precision without a finite estimate.
+        let lost = f64::from(old_prec) + error.log2();
+        prec = if lost.is_finite() {
+            (lost as i32 + 2 * DIGITS).max(prec + DIGITS)
+        } else {
+            2 * prec
+        };
+    }
+    None
+}
+
+/// The estimate's value, but for finite parameters with c < 0 and 0 < |1 - z| < 1, if its relative
+/// error may exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more
+/// than its error
+#[cfg_attr(not(test), expect(dead_code, reason = "not yet called"))]
+pub(super) fn replace_inaccurate(params @ [_, _, c]: [f64; 3], z: C64, estimate: Estimate) -> C64 {
+    let Estimate { value, error } = estimate;
+    let r = (1.0 - z).norm();
+    if c < 0.0
+        && r > 0.0
+        && r < 1.0
+        && params.iter().all(|x| x.is_finite())
+        && !(error <= HYP2F1_ETHRESH * value.norm())
+    {
+        let reference = if estimate.resolved() { value } else { C64::NAN };
+        evaluate(params, z, reference).map_or(value, |f| {
+            let error = f64::EPSILON * f.norm();
+            Estimate { value: f, error }.keep_close_components(value)
+        })
+    } else {
+        value
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hyp2f1_fixed_ode_replace_inaccurate() {
+        // Without a usable estimate (Arb)
+        let (params, z) = ([5.2, -56.7, -168.6], c64(1.32, -0.91));
+        let value = replace_inaccurate(params, z, C64::NAN.into());
+        xsref::assert_close(
+            [value.re, value.im],
+            [-9.183_089_320_202_665, -6.869_935_003_220_387],
+            1e-15,
+            (params, z),
+        );
+    }
+}
