@@ -67,7 +67,7 @@ const NEG_B_MAX_A: f64 = 1e5;
 /// The relative error above which a series is replayed in double-double
 const REPLAY_TOL: f64 = 1e-13;
 /// The relative size of the last term of the double-double series that replaces an inexact `cchg`
-/// result (`2^-10` ulp, so the omitted tail can only move the rounded result near a tie)
+/// result (ten guard bits beyond binary64 precision, relative to the norm of the sum)
 const CCHG_INEXACT_TOL: f64 = f64::EPSILON / 1024.0;
 
 /// The largest relative error bound that `chgm_neg_x_asymptotic` (and `cchg_asymptotic`) accepts
@@ -1117,19 +1117,16 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         }
         let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
         // Unlike in xsf, retry uncertain seeds or the original series in double-double. To replace
-        // an `inexact` result, correct each term ratio once and stop at `CCHG_INEXACT_TOL`.
-        let series_dd = |a, inexact| {
+        // a result that only `inexact` retries, correct each term ratio once and stop at
+        // `CCHG_INEXACT_TOL`.
+        let series_dd = |a, cheap| {
             let z = original_z;
             let next = |t: ComplexDd, n| {
-                t.scale(kummer_ratio_dd(a, b, n, inexact))
+                t.scale(kummer_ratio_dd(a, b, n, cheap))
                     .mul_components(z.re, z.im)
             };
             let one = ComplexDd(Dd::ONE, Dd::ZERO);
-            let tol = if inexact {
-                CCHG_INEXACT_TOL
-            } else {
-                EPSILON_SQ
-            };
+            let tol = if cheap { CCHG_INEXACT_TOL } else { EPSILON_SQ };
             hyp1f1_sum_impl::<_, false>(a, b, r, next, one, 0.0, None, CCHG_DD_SERIES_TERMS, tol)
                 .filter(|series| series.0.to_c64().is_finite())
         };
@@ -1180,8 +1177,10 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
                     cchg_impl(args[i], b, original_z, cache)
                 });
+                // Propagate the seed errors also where they decide the `inexact` retry below.
+                let propagate = large || r < CCHG_ASYMPTOTIC_MIN_RADIUS;
                 let forward =
-                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large);
+                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, propagate);
                 let (mut s, mut err) = forward(seeds);
                 // Linear growth from the turning point can warrant refining the seeds. Use the
                 // propagated estimate to decide whether the result itself needs a retry.
@@ -1226,14 +1225,16 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         let cross_check = reflected_negative && r + 2.0 * (-original_a * r).sqrt() >= MAXLOG;
         retry_dd |= cross_check || reflected_negative && retry(chg, estimate);
         // Unlike in xsf, retry the series in double-double if the error estimate, or else the
-        // rounding error, exceeds `REPLAY_TOL` below the radius of the bounded expansion, where the
-        // terms grow like e^r < 2^52, within the extra precision of double-double.
+        // rounding error, exceeds `REPLAY_TOL` below the radius of the bounded expansion.
         let uncertainty = error.max(if estimate.is_finite() { estimate } else { 0.0 });
-        let inexact = r < CCHG_ASYMPTOTIC_MIN_RADIUS && !(uncertainty <= REPLAY_TOL * chg.norm());
+        let inexact = r < CCHG_ASYMPTOTIC_MIN_RADIUS
+            && !retry_series
+            && !(uncertainty <= REPLAY_TOL * chg.norm());
+        let cheap = inexact && !retry_dd;
         retry_dd |= inexact;
         let original_dd = || match seed {
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
-            None => series_dd(original_a, inexact),
+            None => series_dd(original_a, cheap),
         };
         if retry_dd
             && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)

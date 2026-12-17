@@ -4866,7 +4866,10 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(l);
     }
-    let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
+    // Unlike in xsf, binom(n + alpha, n) = 1 exactly for alpha = 0.
+    let d = if fractional && alpha == 0.0 {
+        1.0
+    } else if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()
     } else {
         binom_alpha(n, alpha)
