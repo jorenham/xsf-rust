@@ -1818,7 +1818,7 @@ fn test_eval_integer_degree_below_minus_one() {
         ],
     );
 
-    // -2 < beta < -1, where the recurrence lost digits (Arb)
+    // -2 <= beta < -1, where the recurrence lost digits (Arb)
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),
         1e-15,
@@ -1830,13 +1830,13 @@ fn test_eval_integer_degree_below_minus_one() {
             ((30, 0.0, -1.67, 0.12), -0.017_023_549_547_745_608),
             // beta close to -2 near the left endpoint, and x close to an interior root
             (
-                (300, 0.0, -1.999_999_999_999_999_6, -0.999_999_999_999_999_8),
-                -4.950_826_758_825_285e-21,
+                (50, 0.0, -2.0 + 2.0_f64.powi(-51), -1.0 + 2.0_f64.powi(-52)),
+                -1.812_609_019_645_676_8e-19,
             ),
-            (
-                (15, 1.0, -1.801_540_772_533_786, 0.265_747_361_806_686_73),
-                -6.047_629_782_105_531e-18,
-            ),
+            ((2, -0.04, -1.46, 0.104), -2.020_161_815_607_935e-17),
+            // a recurrence zero at a root, and a running binomial close to overflow
+            ((3, 0.8, -2.0, 0.25), 1.922_651_852_540_961_3e-17),
+            ((1025, 302.0, -1.6, 0.99), 2.194_373_211_601_040_4e297),
         ],
     );
 

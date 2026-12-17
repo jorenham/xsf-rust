@@ -2489,7 +2489,7 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
         if final_binom {
             continue;
         }
-        binom = binom * (a1 + k) / (k + 1.0);
+        binom = binom * ((a1 + k) / (k + 1.0));
         // Unlike in xsf, stop once the endpoint factor is unusable.
         if !binom.is_finite() || RETRY && binom.hi.is_subnormal() {
             return f64::NAN;
@@ -2658,10 +2658,10 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             p
         };
     }
-    // Unlike in xsf, for α < -1 or β < -1, the recurrence can cancel beyond the error threshold of
-    // the 2F1. Recompute in double-double, whose error is then about EPSILON times that of `p`, and
-    // use it while that stays below the threshold. An exact zero of either gives no estimate. `p`
-    // is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
+    // Unlike in xsf, recompute in double-double for α < -1 or β < -1, where the recurrence can
+    // cancel beyond the error threshold of the 2F1. Its error is then about EPSILON times that of
+    // `p`, so use it while that stays below the threshold. An exact zero of either gives no
+    // estimate. `p` is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
     let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
     if p.is_finite() {
         if !near {
@@ -2736,12 +2736,17 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     } else {
         x.jacobi::<true>(f64::from(n), alpha.into(), beta.into(), lo)
     };
-    // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
-    // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
-    // `p`, and else `p` where the 2F1 is NaN.
-    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so use the 2F1
-    // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
-    if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
+    // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero unless
+    // the 2F1 is close to `p_dd`. Then use `p_dd` for x >= 0, nearer the start x = 1 of its
+    // recurrence, and else the 2F1. Where the 2F1 is nonfinite, use a finite `p_dd` or `p`, and
+    // else `p` where the 2F1 is NaN.
+    //
+    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so for x >= -1 use
+    // the 2F1 (below, it can cancel, see `try_jacobi_recurrence`).
+    if p == 0.0 && (p_dd.is_finite() || x < -1.0) {
+        if agrees_with_dd(f, p_dd) {
+            return if x >= 0.0 { p_dd } else { f };
+        }
         // Unlike in xsf, retry a recurrence zero with the checked scaled product.
         return jacobi_scaled_retry::<false>(f64::from(n), alpha, beta, x, lo, true).unwrap_or(p);
     }
