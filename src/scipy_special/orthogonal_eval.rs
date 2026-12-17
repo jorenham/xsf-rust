@@ -3280,6 +3280,17 @@ where
     {
         return g;
     }
+    // Unlike in xsf, divide a real value by an overflowing binomial in log form for fractional n.
+    if norm.is_infinite()
+        && n.fract() != 0.0
+        && n > 0.0
+        && n + p > 0.0
+        && let Some(y) = jacobi.as_f64().filter(|y| y.is_normal())
+        && let s = Dd::new(n) + p
+        && let Some(l) = ln_abs_gamma_ratio_dd([Dd::ONE + n, s], [s + n])
+    {
+        return Z::from(exp_rounded_times(l, Dd::new(y)));
+    }
     let settled = g.is_finite() && norm.is_finite();
     let t = if settled { z.as_f64() } else { Some(z.re()) };
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and

@@ -1108,6 +1108,16 @@ fn test_gengegenbauer() {
             ((200, 5e4, 1.0, 0.5), 1.256_351_573_549_650_6e-61),
         ],
     );
+    // Arb where the binomial overflows for a fractional degree
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        2e-13,
+        &[
+            ((510.1, 12.0, 1.3, 0.97), 7.922_204_215_662_031e-303),
+            ((515.5, 3.0, 1.0, 1.0), 5.861_656_924_240_108e-305),
+            ((520.5, 3.0, 1.0, 0.3), 2.066_230_283e-314),
+        ],
+    );
     // Arb references for the normalization and its fallback
     xsref::assert_cases(
         |(n, p, q, t)| [eval_gengegenbauer(n, p, q, t), eval_gengegenbauer(f64::from(n), p, q, t)],
