@@ -37,7 +37,7 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 /// - $\pm\infty$ at $z = 1$ for finite parameters if $b_1 + b_2 \le a_1 + a_2 + a_3$, the sign
 ///   of its limit from below, unless it is a polynomial or that can't be determined (then
 ///   NaN);
-/// - $\pm\infty$ where it detects that it overflows, for $0 < z < 1$;
+/// - $\pm\infty$ where it detects that it overflows;
 /// - NaN for $z > 1$, where it is complex, unless it is a polynomial or cancels to
 ///   $(1 - z)^{-a_i}$ with an integer $a_i$ or to a $_2F_1$ that is a rational function of $z$,
 ///   and if an argument is NaN;

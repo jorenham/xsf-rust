@@ -27,10 +27,9 @@ fn singleton(a: &[f64], j: usize) -> bool {
     skip(a, j).all(|ak| !(Dd::new(ak) - a[j]).is_integer())
 }
 
-/// A normal continuation result and its relative error.
+/// A normal or certainly overflowing continuation result and its relative error.
 fn normal_estimate(s: Scaled) -> Option<Estimate> {
-    let (y, err) = s.to_f64();
-    y.is_normal().then(|| Estimate::new(y, err))
+    Some(Estimate::scaled(s, None)).filter(|y| y.is_normal_or_overflow())
 }
 
 /// Retry the integer-gap limit of DLMF 16.8.8 with double-double Gamma products for mixed
@@ -48,9 +47,11 @@ pub(super) fn continuation_classes(a: &[f64], b: &[f64], z: f64) -> Option<Estim
             // Round once after restoring the scale of the double-double sum.
             let (m, l, err) = sum_exp_in(pfq_alg(a, b, z, Alg::Paired)?, Dd::exp, Dd::EPSILON)?;
             (m.is_finite() && m.hi != 0.0).then_some(())?;
-            let y = exp_rounded_times(l, m);
-            y.is_normal()
-                .then(|| Estimate::new(y, err / m.hi.abs() + f64::EPSILON))
+            let (y, rel) = (exp_rounded_times(l, m), err / m.hi.abs() + f64::EPSILON);
+            if y.is_infinite() {
+                return normal_estimate(Scaled::new(m.hi, 0, rel)?.with_l(l));
+            }
+            y.is_normal().then(|| Estimate::new(y, rel))
         })
 }
 
@@ -164,11 +165,12 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
         None
     };
     let y = Estimate::scaled(add_exp_dd(terms)?, other);
-    (y.y.is_normal() && y.is_accurate()).then_some(y)
+    (y.is_normal_or_overflow() && y.is_accurate()).then_some(y)
 }
 
-/// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
-/// (which may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is not normal
+/// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error (which
+/// may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is neither normal nor a
+/// certain overflow
 ///
 /// This is for `p = q + 1`. It evaluates the algebraic sum via `pfq_alg` (`Alg::Value`), falling
 /// back to `pfq_alg_dd` on failure or inaccuracy when at least one `a_i` is not in an
