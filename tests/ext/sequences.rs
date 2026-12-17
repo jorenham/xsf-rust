@@ -1,4 +1,32 @@
-use num_bigint::BigUint;
+use num_bigint::{BigInt, BigUint};
+
+#[cfg(feature = "num-rational")]
+#[test]
+fn test_bernoulli_exact() {
+    use num_rational::Ratio;
+
+    // OEIS A027641 and A027642
+    let numer = [1, -1, 1, 0, -1, 0, 1, 0, -1, 0, 5, 0, -691];
+    let denom = [1, 2, 6, 1, 30, 1, 42, 1, 30, 1, 66, 1, 2730];
+    for (n, value) in xsf::bernoulli::<13>().into_iter().enumerate() {
+        assert_eq!(xsf::bernoulli_exact(n), Ratio::new(BigInt::from(numer[n]), denom[n].into()));
+        assert_eq!(value, f64::from(numer[n]) / f64::from(denom[n]));
+    }
+
+    let b = xsf::bernoulli_exact(200);
+    assert_eq!(b.numer().magnitude().to_string().len(), 222);
+    assert_eq!(b.denom(), &BigInt::from(1_366_530));
+}
+
+#[test]
+fn test_euler_exact() {
+    // OEIS A122045
+    let expected = [1, 0, -1, 0, 5, 0, -61, 0, 1385, 0, -50_521, 0, 2_702_765];
+    for (n, value) in xsf::euler::<13>().into_iter().enumerate() {
+        assert_eq!(xsf::euler_exact(n), BigInt::from(expected[n]));
+        assert_eq!(value, f64::from(expected[n]));
+    }
+}
 
 #[test]
 fn test_bell() {

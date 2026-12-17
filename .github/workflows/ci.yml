@@ -124,6 +124,8 @@ jobs:
 
       - name: cargo check (ndarray)
         run: cargo check --lib --features ndarray
+      - name: cargo check (num-rational)
+        run: cargo check --lib --features num-rational
 
   package:
     runs-on: ubuntu-latest
