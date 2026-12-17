@@ -402,6 +402,7 @@ fn test_hyp2f1_c64_pfaff_tiny_upper_imaginary() {
             [1.000_000_004_996_240_8, -3.101_677_771_581_215_5e-9],
         ),
     ];
+    let tiny = 2f64.powi(-128);
     let regrowth = [
         // The terms grow again past the pole, up to k = 134.
         (
@@ -412,6 +413,11 @@ fn test_hyp2f1_c64_pfaff_tiny_upper_imaginary() {
         (
             (-1e-8, -64.25, -64.5, c64(-0.1, 1.09)),
             [1.000_000_005_167_952, -3.327_103_424_361_334e-10],
+        ),
+        // The growth bound rounds past the pole, but no integer term regrows (exact inputs).
+        (
+            (-tiny, -tiny, -1.0 + 2f64.powi(-12), c64(-4.885_197_850_511_557e-4, 2f64.powi(-50))),
+            [1.0, 7.664_842_813_091_381e-93],
         ),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
