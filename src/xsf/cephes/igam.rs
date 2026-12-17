@@ -662,7 +662,6 @@ pub(crate) fn igamc_asymptotic_da(a: f64, x: f64) -> f64 {
     let mut sum = 0.0;
     let mut dsum = 0.0;
     let mut afac = 1.0;
-    let mut absoldterm = f64::INFINITY;
     for (k, d) in IGAM_ASYMP_COEFF_D.iter().enumerate() {
         // Horner's scheme for c_k(η) and c_k'(η)
         let (ck, dck) = d
@@ -670,16 +669,11 @@ pub(crate) fn igamc_asymptotic_da(a: f64, x: f64) -> f64 {
             .rev()
             .fold((0.0, 0.0), |(c, dc), &dn| (c * eta + dn, dc * eta + c));
         let term = ck * afac;
-        let absterm = term.abs();
-        if absterm > absoldterm {
-            break;
-        }
         sum += term;
         dsum += (k as f64 * ck + r * dck) * afac;
-        if absterm < MACHEP * sum.abs() {
+        if term.abs() < MACHEP * sum.abs() {
             break;
         }
-        absoldterm = absterm;
         afac /= a;
     }
     let bracket = (r - 0.5 * eta) + (sigma.ln_1p() - 0.5 / a) * sum - dsum / a;
