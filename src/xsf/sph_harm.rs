@@ -55,8 +55,8 @@ fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2
 ///
 /// $$
 /// Y_n^m(\theta, \phi)
-/// = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \,
-///   \mathsf{P}\_n^m(\cos \theta) \, e^{i m \phi}
+/// = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \\,
+///   \mathsf{P}\_n^m(\cos \theta) \\, e^{i m \phi}
 /// $$
 ///
 /// for integer degree $n \ge 0$, integer order $|m| \le n$, polar (colatitudinal) angle $\theta$,
@@ -73,9 +73,9 @@ fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2
 /// $$
 /// \begin{align*}
 /// Y_0^0(\theta, \phi)    &=  \sqrt{1 \over 4\pi} \\\\
-/// Y_1^{-1}(\theta, \phi) &=  \sqrt{3 \over 8\pi} \, \sin \theta \, e^{-i \phi} \\\\
-/// Y_1^0(\theta, \phi)    &=  \sqrt{3 \over 4\pi} \, \cos \theta \\\\
-/// Y_1^1(\theta, \phi)    &= -\sqrt{3 \over 8\pi} \, \sin \theta \, e^{ i \phi}
+/// Y_1^{-1}(\theta, \phi) &=  \sqrt{3 \over 8\pi} \\, \sin \theta \\, e^{-i \phi} \\\\
+/// Y_1^0(\theta, \phi)    &=  \sqrt{3 \over 4\pi} \\, \cos \theta \\\\
+/// Y_1^1(\theta, \phi)    &= -\sqrt{3 \over 8\pi} \\, \sin \theta \\, e^{ i \phi}
 /// \end{align*}
 /// $$
 ///

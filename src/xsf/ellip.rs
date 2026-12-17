@@ -17,7 +17,7 @@ use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
 /// \int_0^{\pi/2}
 /// \frac{a\cos^2\theta + b\sin^2\theta}
 /// {(\cos^2\theta + p\sin^2\theta)\sqrt{\cos^2\theta + k_c^2\sin^2\theta}}
-/// \,\dd\theta ,
+/// \\,\dd\theta ,
 /// $$
 ///
 /// taken as a Cauchy principal value for $p < 0$. With $m = 1 - k_c^2$,

@@ -492,8 +492,8 @@ impl FresnelArg for Complex<f64> {
 /// # Definition
 ///
 /// $$
-/// S(z) = \int_0^z \sin\!\left(\frac{\pi}{2} t^2\right) \dd t, \qquad
-/// C(z) = \int_0^z \cos\!\left(\frac{\pi}{2} t^2\right) \dd t
+/// S(z) = \int_0^z \sin\\!\left(\frac{\pi}{2} t^2\right) \dd t, \qquad
+/// C(z) = \int_0^z \cos\\!\left(\frac{\pi}{2} t^2\right) \dd t
 /// $$
 ///
 /// for real or complex $z$, returned as `(S(z), C(z))` [^DLMF].
@@ -530,8 +530,8 @@ pub fn fresnel<T: FresnelArg>(z: T) -> (T, T) {
 /// K_+(x) = \frac{1}{\sqrt{\pi}} e^{-i(x^2 + \pi/4)} F_+(x)
 /// $$
 ///
-/// for real $x$, returned as `(F_+(x), K_+(x))`, where $F_+(x) = \sqrt{\pi/2} \,
-/// \mathcal{F}(\sqrt{2/\pi} \, x)$ with the complex Fresnel integral $\mathcal{F}$ [^DLMF].
+/// for real $x$, returned as `(F_+(x), K_+(x))`, where $F_+(x) = \sqrt{\pi/2} \\,
+/// \mathcal{F}(\sqrt{2/\pi} \\, x)$ with the complex Fresnel integral $\mathcal{F}$ [^DLMF].
 ///
 /// # See also
 /// - [`fresnel`]: standard Fresnel integrals $S(z)$ and $C(z)$

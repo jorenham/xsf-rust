@@ -186,7 +186,7 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 /// # Definition
 ///
 /// $$
-/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, c^2),
+/// S_{mn}(c, x) = \kappa \\, \mathsf{Ps}^m_n(x, c^2),
 /// $$
 ///
 /// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
@@ -228,7 +228,7 @@ pub fn prolate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// # Definition
 ///
 /// $$
-/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, -c^2),
+/// S_{mn}(c, x) = \kappa \\, \mathsf{Ps}^m_n(x, -c^2),
 /// $$
 ///
 /// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
@@ -450,7 +450,7 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// # Definition
 ///
 /// $$
-/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, c^2),
+/// S_{mn}(c, x) = \kappa \\, \mathsf{Ps}^m_n(x, c^2),
 /// $$
 ///
 /// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
@@ -494,7 +494,7 @@ pub fn prolate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// # Definition
 ///
 /// $$
-/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, -c^2),
+/// S_{mn}(c, x) = \kappa \\, \mathsf{Ps}^m_n(x, -c^2),
 /// $$
 ///
 /// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the

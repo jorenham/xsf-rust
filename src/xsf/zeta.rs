@@ -1074,7 +1074,7 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 /// - [`dirichlet_l`](crate::dirichlet_l): Dirichlet $L$-function $L(s, \chi)$
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
 /// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
-/// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\,\Li_s(i)$
+/// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\\,\Li_s(i)$
 #[must_use]
 pub fn dirichlet_beta(s: f64) -> f64 {
     if s.is_nan() || s == f64::NEG_INFINITY {

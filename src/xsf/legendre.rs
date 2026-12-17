@@ -2501,7 +2501,7 @@ pub fn legendre_p_all<T: LegendrePArg>(n: usize, z: T) -> Vec<T> {
 /// # Definition
 ///
 /// $$
-/// P_n^{(m)}(z) = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \, \mathsf{P}\_n^m(\cos z)
+/// P_n^{(m)}(z) = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \\, \mathsf{P}\_n^m(\cos z)
 /// $$
 ///
 /// for integer degree $n \ge 0$ and order $|m| \le n$, where $\mathsf{P}\_n^m$ is the Ferrers
@@ -2598,7 +2598,7 @@ impl AssocLegendrePDegree<f64> for f64 {
 /// $$
 /// \mathsf{P}\_\nu^m(x)
 /// = \left(\frac{1 + x}{1 - x}\right)^{m/2}
-///   \mathbf{F}\!\left(\nu + 1, -\nu; 1 - m; \frac{1 - x}{2}\right)
+///   \mathbf{F}\\!\left(\nu + 1, -\nu; 1 - m; \frac{1 - x}{2}\right)
 /// $$
 ///
 /// where $\mathbf{F}(a, b; c; u) = {}\_2F_1(a, b; c; u) / \Gamma(c)$ is Olver's regularized
@@ -2666,7 +2666,7 @@ pub fn assoc_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> Legend
 /// # Definition
 ///
 /// $$
-/// \bar{P}\_n^m(z) = \sqrt{\frac{2n + 1}{2} \frac{(n - m)!}{(n + m)!}} \, P_n^m(z)
+/// \bar{P}\_n^m(z) = \sqrt{\frac{2n + 1}{2} \frac{(n - m)!}{(n + m)!}} \\, P_n^m(z)
 /// $$
 ///
 /// for integer degree $n \ge 0$ and order $|m| \le n$, where $P_n^m(z)$ is the unnormalized
@@ -2725,7 +2725,7 @@ pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> L
 /// # Definition
 ///
 /// $$
-/// Q_j(z) = \frac{1}{2} P_j(z) \ln\!\left(\frac{1 + z}{\pm(1 - z)}\right) -
+/// Q_j(z) = \frac{1}{2} P_j(z) \ln\\!\left(\frac{1 + z}{\pm(1 - z)}\right) -
 /// \sum_{k=1}^j \frac{1}{k} P_{k-1}(z) P_{j-k}(z)
 /// $$
 ///

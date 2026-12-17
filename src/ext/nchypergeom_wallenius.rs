@@ -327,7 +327,7 @@ fn wallenius(x: f64, m: f64, n: f64, draws: f64, odds: f64, prob: Probability) -
 ///
 /// $$
 /// p_X(x) = {n \choose x}{M-n \choose N-x}
-/// \int\_0^1 (1-t^{\omega/D})^x (1-t^{1/D})^{N-x}\,dt
+/// \int\_0^1 (1-t^{\omega/D})^x (1-t^{1/D})^{N-x}\\,dt
 /// $$
 ///
 /// where $D = \omega(n-x) + M-n-N+x$, for $N$ (`draws`) draws from $M$ (`m`) items, $n$ of

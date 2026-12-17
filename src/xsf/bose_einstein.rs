@@ -6,7 +6,7 @@ use crate::ext::polylog_exp;
 /// For $j > -1$ and $x < 0$, or $j > 0$ and $x = 0$ [^DLMF],
 ///
 /// $$
-/// G_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}-1}\,\dd t
+/// G_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}-1}\\,\dd t
 ///        = \Li_{j+1}(e^x),
 /// $$
 ///
