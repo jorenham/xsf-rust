@@ -1177,8 +1177,10 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
                     cchg_impl(args[i], b, original_z, cache)
                 });
-                // Propagate the seed errors also where they decide the `inexact` retry below.
-                let propagate = large || r < CCHG_ASYMPTOTIC_MIN_RADIUS;
+                let [known0, known1] = seeds.map(|(_, e)| e.is_finite());
+                // Propagate for large-radius refinement. Below the expansion radius the `inexact`
+                // retry can use the result only if both seed estimates are finite.
+                let propagate = large || r < CCHG_ASYMPTOTIC_MIN_RADIUS && known0 && known1;
                 let forward =
                     |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, propagate);
                 let (mut s, mut err) = forward(seeds);
@@ -1206,7 +1208,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     }
                 }
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
-                    (chg, estimate, error) = (s, err, f64::EPSILON * s.l1_norm());
+                    (chg, estimate) = (s, err);
+                    // Keep the series error if just one seed has an estimate (the seeds can differ
+                    // in precision). With neither, limit this costly check to |a| <= |z| near the
+                    // imaginary axis.
+                    let check_series = known0 != known1 || z.re <= y && -a <= r;
+                    if propagate || !check_series {
+                        error = rounded(s).1;
+                    }
                     // Even after refining the seeds, check against the independent series if the
                     // original seeds were uncertain and the series still has digits.
                     retry_dd = large
@@ -1230,13 +1239,11 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         let inexact = r < CCHG_ASYMPTOTIC_MIN_RADIUS
             && !retry_series
             && !(uncertainty <= REPLAY_TOL * chg.norm());
-        let cheap = inexact && !retry_dd;
-        retry_dd |= inexact;
         let original_dd = || match seed {
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
-            None => series_dd(original_a, cheap),
+            None => series_dd(original_a, !retry_dd),
         };
-        if retry_dd
+        if (retry_dd || inexact)
             && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
             && let Some((s, err)) = original_dd().map(round_dd)
         {
