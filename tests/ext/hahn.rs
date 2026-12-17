@@ -225,6 +225,25 @@ fn test_eval_hahn_huge_shapes() {
 }
 
 #[test]
+fn test_eval_hahn_reflected_seed() {
+    // Exact rational 3F2 sums with a tiny or huge reflection factor, including lattice zeros.
+    xsref::assert_cases(
+        hahn,
+        1e-14,
+        &[
+            ((212, 277, 7598.0, 124.4, 186.0), -1.500_704_532_081_544_6e-189),
+            ((534, 759, 210.2, 1933.0, 499.0), 2.045_667_626_021_603_3e210),
+            ((473, 491, 4233.0, 733.7, 173.0), -9.285_054_656_810_51e-106),
+            ((150, 200, 7598.0, 124.4, 199.0), -2.754_296_948_429_924e-238),
+            ((89, 90, 0.0, 3870.0_f64.next_up(), 88.0), 2.054_900_759_468_575_6e164),
+            ((89, 90, 0.0, 3870.0, 88.0), -0.0),
+            ((499, 500, 500.0, 3500.0, 400.0), -0.0),
+            ((78, 81, 35.0, 7005.0, 79.0), -0.0),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_hahn_cancelling_shapes() {
     // Terminating 3F2 sums evaluated by Arb at the binary64 inputs.
     xsref::assert_cases(
