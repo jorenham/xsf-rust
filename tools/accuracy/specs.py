@@ -1113,6 +1113,25 @@ def r_gammaincc(a: mp.mpf, x: mp.mpf) -> mp.mpf:
     return _gammainc_pq(a, x, True)
 
 
+def _arb_gammainc_da(a: flint.arb, x: flint.arb) -> flint.arb:
+    """The central difference in a with step h = 2^(-prec/3), whose relative error O(h^2) is
+    negligible, of P = x^a e^-x 1F1(1; a + 1; x) / Gamma(a + 1) (DLMF 8.5.1, 13.6.5) for
+    x < a / 2, where Q is close to 1, else of -Q (Arb's gamma_lower is wrong for large a and
+    x < a)."""
+    h = flint.arb(2) ** -(flint.ctx.prec // 3)
+
+    def p(s: flint.arb) -> flint.arb:
+        if 2 * x < a:
+            return x**s * (-x).exp() * x.hypgeom_1f1(1, s + 1, regularized=True)
+        return -x.gamma_upper(s, regularized=1)
+
+    return (p(a + h) - p(a - h)) / (2 * h)
+
+
+def r_gammainc_da(a: mp.mpf, x: mp.mpf) -> mp.mpf:
+    return _arb("gammainc_da", a, x)
+
+
 def _log_gammainc_pq(a: mp.mpf, x: mp.mpf, upper: bool) -> mp.mpf:
     """ln P(a, x) or ln Q(a, x), as the log1p of minus the complement where that is smaller."""
     y = _gammainc_pq(a, x, upper)
@@ -9019,6 +9038,16 @@ for f, r in [
         cpp=not f.startswith("log_"),
         timeout=60,
     )
+add(
+    "gammainc_da",
+    "a x",
+    r_gammainc_da,
+    D(LU(1e-3, 1e3), LU(1e-6, 1e4)),
+    D(U(0, 20), U(0, 50)),
+    A_PM_SQRT_A,
+    cpp=False,
+    note="arb",
+)
 betainc_refs: list[tuple[str, Callable[[mp.mpf, mp.mpf, mp.mpf], mp.mpf], bool]] = [
     ("betainc", r_betainc, False),
     ("betaincc", r_betaincc, False),
@@ -11735,6 +11764,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "bessel_i_ln": _arb_bessel_i_ln,
     "bessel_k": lambda v, x: x.bessel_k(v),
     "bessel_k_dv": _arb_bessel_k_dv,
+    "gammainc_da": _arb_gammainc_da,
     "bessel_k_ln": lambda v, x: (
         x.bessel_k(v).log() if x < 1e6 else x.bessel_k(v, scaled=True).log() - x
     ),

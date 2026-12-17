@@ -284,6 +284,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         // incomplete gamma and beta functions
         ("gammainc", &[a, x]) => xsf::gammainc(a, x),
         ("gammaincc", &[a, x]) => xsf::gammaincc(a, x),
+        ("gammainc_da", &[a, x]) => xsf::gammainc_da(a, x),
         ("log_gammainc", &[a, x]) => xsf::log_gammainc(a, x),
         ("log_gammaincc", &[a, x]) => xsf::log_gammaincc(a, x),
         ("betainc", &[a, b, x]) => xsf::betainc(a, b, x),

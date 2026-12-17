@@ -175,6 +175,7 @@ column shows what it uses instead.
 | [`fresnels_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnels_zeros.html)                 | `fresnel_s_zeros`                                   |                        |
 | [`gamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gamma.html)                                   | `gamma`                                             |                        |
 | [`gammainc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammainc.html)                             | `gammainc`                                          |                        |
+|                                                                                                                            | `gammainc_da`                                       |                        |
 | [`gammaincc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaincc.html)                           | `gammaincc`                                         |                        |
 | [`gammainccinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammainccinv.html)                     | `gammainccinv`                                      |                        |
 | [`gammaincinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaincinv.html)                       | `gammaincinv`                                       |                        |

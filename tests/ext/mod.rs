@@ -9,6 +9,7 @@ mod clausen;
 mod cvm_2samp;
 mod dedekind_eta;
 mod dirichlet_l;
+mod gammainc_da;
 mod hahn;
 mod jacobi_theta;
 mod kendalltau;

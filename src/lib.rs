@@ -286,6 +286,10 @@
 //! | Gamma, $P(a,x) = 1 - Q(a,x)$    | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
 //! | Beta, $\I_x(a,b)$               | [`betainc`]  | [`betaincc`]  | [`betaincinv`]  | [`betainccinv`]       | [`log_betainc`]  | [`log_betaincc`]        |
 //!
+//! | Function        | Description                                     |
+//! | --------------- | ----------------------------------------------- |
+//! | [`gammainc_da`] | Shape derivative $\partial P(a,x) / \partial a$ |
+//!
 //! # Error function and Fresnel integrals
 //!
 //! | Function                   | Description                                                     |

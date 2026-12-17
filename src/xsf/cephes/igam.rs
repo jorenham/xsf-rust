@@ -39,7 +39,7 @@ use crate::xsf::expint::exp1;
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
 
-const IGAM_MAXITER: i32 = 2000;
+pub(crate) const IGAM_MAXITER: i32 = 2000;
 const IGAM: i32 = 1;
 const IGAMC: i32 = 0;
 const IGAM_SMALL: f64 = 20.0;
@@ -60,14 +60,14 @@ const IGAM_SATURATION_SLOPE: f64 = 3.0;
 /// up to 5324.
 /// Above it, the series can need many more terms.
 const IGAM_SERIES_CAP_MIN_RATIO: f64 = 127.0 / 128.0;
-const IGAM_SERIES_MAXITER: i32 = (128.0 * (53.0 + 7.0) * LN_2) as i32 + 1;
+pub(crate) const IGAM_SERIES_MAXITER: i32 = (128.0 * (53.0 + 7.0) * LN_2) as i32 + 1;
 /// Below this, the asymptotic window `|x - a| < 4.5 √a` covers `x` in `[127a/128, a)`.
 const IGAM_SERIES_CAP_MIN_A: f64 = {
     let w = IGAM_LARGERATIO / (1.0 - IGAM_SERIES_CAP_MIN_RATIO);
     w * w
 };
 // `igamc` uses `igamc_cf` only above this
-const IGAMC_CF_MIN_X: f64 = 1.1;
+pub(crate) const IGAMC_CF_MIN_X: f64 = 1.1;
 // where `igamc_exp_scaled` switches from `igamc_cf` to the asymptotic series or `igamc_large_x_sum`
 const IGAMC_CF_MAX_X: f64 = 1e20;
 
@@ -203,7 +203,9 @@ impl IgamFac {
     }
 }
 
-/// `a ln(x / a) + a - x` in double-double for `a >= MAXGAM`, where `igam_fac` can be nonzero
+/// `a ln(x / a) + a - x` in double-double
+///
+/// `None` where it is below MINLOG, or where `igam_fac` underflows (`a > IGAM_STIRLING_MAX_A`).
 fn igam_stirling_exponent(a: f64, x: f64) -> Option<Dd> {
     if a <= IGAM_STIRLING_MAX_A {
         (igam_chernoff_exponent(a, x) > MINLOG).then(|| {
@@ -385,7 +387,8 @@ pub(crate) fn igamc_exp_scaled(a: f64, x: f64) -> (f64, f64) {
     }
 }
 
-fn igamc_ln_fac(a: f64, x: f64) -> f64 {
+/// `ln(igam_fac(a, x))`, also where `igam_fac` underflows
+pub(crate) fn igamc_ln_fac(a: f64, x: f64) -> f64 {
     if a < 1.0 {
         // `ln_igam_fac` overflows for tiny `a`
         a * x.ln() - x - lgam(a)
@@ -463,10 +466,18 @@ fn igam_series<const LOWER: bool>(
     correct_rate_product(a, x, ans * ax / a, ax, dx)
 }
 
+/// Whether `igam` and `igamc` use the asymptotic series, where `a ~ x`
+#[inline]
+pub(crate) fn igam_asymptotic_regime(a: f64, x: f64) -> bool {
+    let absxma_a = (x - a).abs() / a;
+    ((a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO))
+        || ((a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()))
+}
+
 /// Whether, outside the asymptotic window, the power series for `x < a` can need more than
 /// `IGAM_SERIES_MAXITER` terms
 #[inline]
-fn igam_series_capped(a: f64, x: f64) -> bool {
+pub(crate) fn igam_series_capped(a: f64, x: f64) -> bool {
     a >= IGAM_SERIES_CAP_MIN_A && x >= a * IGAM_SERIES_CAP_MIN_RATIO
 }
 
@@ -592,13 +603,7 @@ fn asymptotic_sum(a: f64, sigma: f64) -> (f64, f64) {
     let mut sum = 0.0;
     let mut afac = 1.0;
 
-    let eta = if sigma > 0.0 {
-        (-2.0 * log1pmx(sigma)).sqrt()
-    } else if sigma < 0.0 {
-        -(-2.0 * log1pmx(sigma)).sqrt()
-    } else {
-        0.0
-    };
+    let eta = asymptotic_eta(sigma);
 
     for d in &IGAM_ASYMP_COEFF_D {
         let mut ck = d[0];
@@ -626,6 +631,60 @@ fn asymptotic_sum(a: f64, sigma: f64) -> (f64, f64) {
         afac /= a;
     }
     (eta, sum)
+}
+
+/// `eta` of DLMF 8.12.1 for `sigma = lambda - 1`
+fn asymptotic_eta(sigma: f64) -> f64 {
+    if sigma > 0.0 {
+        (-2.0 * log1pmx(sigma)).sqrt()
+    } else if sigma < 0.0 {
+        -(-2.0 * log1pmx(sigma)).sqrt()
+    } else {
+        0.0
+    }
+}
+
+/// `∂igamc(a, x)/∂a` from DLMF 8.12.3/8.12.4 differentiated in `a` at fixed `x`
+///
+/// With `σ = (x - a) / a`, `η' = -σ / (a η)` and `E = e^(-a η²/2) / √(2π a)`:
+/// - `∂/∂a erfc(η √(a/2)) / 2 = E (σ/η - η/2)`
+/// - `∂E/∂a = E (ln(1 + σ) - 1/(2a))`
+/// - `∂/∂a sum_k c_k(η) / a^k = -sum_k (k c_k(η) + σ/η c_k'(η)) / a^(k+1)`
+pub(crate) fn igamc_asymptotic_da(a: f64, x: f64) -> f64 {
+    let sigma = (x - a) / a;
+    let eta = asymptotic_eta(sigma);
+    // σ/η -> 1 as σ -> 0
+    let r = if eta == 0.0 { 1.0 } else { sigma / eta };
+    // -a η²/2 in double-double, since its rounding error grows with it
+    let Some(e) = igam_stirling_exponent(a, x) else {
+        return 0.0;
+    };
+
+    let mut sum = 0.0;
+    let mut dsum = 0.0;
+    let mut afac = 1.0;
+    let mut absoldterm = f64::INFINITY;
+    for (k, d) in IGAM_ASYMP_COEFF_D.iter().enumerate() {
+        // Horner's scheme for c_k(η) and c_k'(η)
+        let (ck, dck) = d
+            .iter()
+            .rev()
+            .fold((0.0, 0.0), |(c, dc), &dn| (c * eta + dn, dc * eta + c));
+        let term = ck * afac;
+        let absterm = term.abs();
+        if absterm > absoldterm {
+            break;
+        }
+        sum += term;
+        dsum += (k as f64 * ck + r * dck) * afac;
+        if absterm < MACHEP * sum.abs() {
+            break;
+        }
+        absoldterm = absterm;
+        afac /= a;
+    }
+    let bracket = (r - 0.5 * eta) + (sigma.ln_1p() - 0.5 / a) * sum - dsum / a;
+    mul_exp(bracket * (1.0 + e.lo) / (TAU * a).sqrt(), e.hi)
 }
 
 /// Incomplete Gamma integral
@@ -693,10 +752,7 @@ pub(crate) fn igam_with_fac(
     }
 
     /* Asymptotic regime where a ~ x; see [2]. */
-    let absxma_a = (x - a).abs() / a;
-    if ((a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO))
-        || ((a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()))
-    {
+    if igam_asymptotic_regime(a, x) {
         return asymptotic_series(a, x, dx().unwrap_or(0.0), IGAM);
     }
 
@@ -776,10 +832,7 @@ pub(crate) fn igamc_with_fac(
     }
 
     /* Asymptotic regime where a ~ x; see [2]. */
-    let absxma_a = (x - a).abs() / a;
-    if ((a > IGAM_SMALL) && (a < IGAM_LARGE) && (absxma_a < IGAM_SMALLRATIO))
-        || ((a > IGAM_LARGE) && (absxma_a < IGAM_LARGERATIO / a.sqrt()))
-    {
+    if igam_asymptotic_regime(a, x) {
         return asymptotic_series(a, x, dx().unwrap_or(0.0), IGAMC);
     }
 
