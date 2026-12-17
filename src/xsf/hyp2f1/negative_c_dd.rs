@@ -115,8 +115,9 @@ fn step(a: f64, b: f64, t: Dd, p: Z, q: Z, (mut f, mut d): (Z, Z)) -> Option<(Z,
 }
 
 // Follow 1 - (1-z)^s so that the exponential factor (1-z)^(-b) grows monotonically. Intermediate
-// centers are arbitrary f64 points. Only the last one has to equal z.
-fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
+// centers are arbitrary f64 points. Only the last one has to equal z. Return the pair with the
+// binary exponent of its scale.
+fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<((Z, Z), i32)> {
     // Both large uppers can give initial growth like sum (ab z)^k/(k!)^2, bounded in that model by
     // exp(2 sqrt(ab r)). Allow twice PHASE at the seed, which spans two increments. For t >= a,
     // |(a)_k/(t)_k| decreases from k = 1 on, leaving at most binomial growth.
@@ -125,7 +126,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         rate = rate.max(2.0 * a * b / (PHASE * PHASE));
     }
     if C64::from(z).norm() * rate <= 2.0 {
-        return seed(a, b.into(), t, z).map(|s| s.0);
+        return seed(a, b.into(), t, z).map(|s| (s.0, HALF / 2));
     }
     let log = clog1p(-C64::from(z));
     // For t >= a, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). For t > 1, the arc
@@ -148,6 +149,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     let mut j = 2.0;
     let mut p = path(j);
     let mut pair = seed(a, b.into(), t, p)?.0;
+    let mut exponent = HALF / 2;
     let mut budget = MAX_STEPS;
     while j < steps {
         budget = budget.checked_sub(1)?;
@@ -156,9 +158,14 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         j += (PHASE * j / t.hi).min(1.0);
         let q = if j >= steps { z } else { path(j) };
         pair = step(a, b, t, p, q, pair)?;
+        // Keep the DD rounding units of F normal.
+        if norm(pair.0) < f64::MIN_POSITIVE / EPSILON_SQ {
+            pair = (pair.0.ldexp(HALF / 2), pair.1.ldexp(HALF / 2));
+            exponent -= HALF / 2;
+        }
         p = q;
     }
-    Some(pair)
+    Some((pair, exponent))
 }
 
 fn ratio(p: Z) -> Z {
@@ -281,14 +288,14 @@ fn radial(a: f64, b: f64, c: f64, z: Z, n: usize, start: usize) -> Option<C64> {
     // At fixed z the shifted F can grow and then decay by hundreds of digits.
     let center = |j| z * ((n + start - j) as f64 / (n + start) as f64);
     let mut p = center(n);
-    let mut pair = positive(a, b, Dd::new(c) + n as f64, p)?;
+    let (mut pair, exponent) = positive(a, b, Dd::new(c) + n as f64, p)?;
     for j in (0..n).rev() {
         let u = Dd::new(c) + j as f64;
         let q = center(j);
         pair = step(a, b, u, p, q, lower(a, b, u, ratio(p), pair))?;
         p = q;
     }
-    Some(C64::from(pair.0) * SCALE)
+    Some(C64::from(pair.0).ldexp(exponent))
 }
 
 /// Multiply a sum scaled by 2^scale by w^(-b) for 0 < |w| < 3 off the negative axis.
@@ -322,9 +329,10 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
     finish(base, b, pair.0, exponent)
 }
 
-/// Estimate roundoff in the base and logarithm of the Euler power and in recovering a from c-a. As
-/// in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also disappear in
-/// a rotation. Outside the unit disk, rounding 1+b-c can swamp the distance to a pole of c.
+/// For r < 2, estimate roundoff in the base and logarithm of the Euler power and in recovering a
+/// from c-a. As in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also
+/// disappear in a rotation. Outside the unit disk, rounding 1+b-c can swamp the distance to a pole
+/// of c. For r >= 2, estimate the growth of the 1/z series instead.
 pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
     if r >= 2.0 {
         // Both 1/z series have excess c-a-b. Model absolute growth by the singular factor at 1/r
@@ -435,8 +443,8 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     if from_cut && let Some(value) = inverse::direct_dd([a, b, c], target) {
         return Some(value);
     }
-    // For r >= 2 start at 2 on the target lip and follow the cut to r before rotating. Use s =
-    // log((p-1)/(r-1)) on the cut and s = |arg p| on the circle, meeting at s = 0.
+    // For r >= 2 start at 2 on the target lip and follow the cut to r before rotating. On the cut
+    // use s = log((p-1)/(r-1)) and on the circle s = |arg p|, meeting at s = 0.
     let start = if from_cut {
         -(r - 1.0).ln()
     } else {
@@ -458,7 +466,7 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     let mut s = start;
     let mut p = if s == end { z } else { path(s) };
     let mut w = ratio(p);
-    let (mut f, mut d) = positive(a, b, t, p)?;
+    let ((mut f, mut d), exponent) = positive(a, b, t, p)?;
     let mut budget = MAX_STEPS;
     let distance = (1.0 - target.re).hypot(target.im);
     // On both legs |dp/p| <= ds and |dp/(1-p)| <= r ds / max(1, r-1).
@@ -533,11 +541,11 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     if peak * rounding > f64::EPSILON * norm(f) {
         return retry();
     }
-    let mut value = C64::from(f) * SCALE;
+    let mut value = C64::from(f).ldexp(exponent);
     // On rotating back to the negative real axis, use F' for ordinates so small that cancellation
     // in the arc would erase the imaginary part. Odd symmetry leaves a cubic remainder.
     if target.re < 0.0 && (a + b + 1.0 - c) * target.im.abs() < SQRT_EPSILON * r {
-        value.im = d.0.hi * SCALE * (target.im / target.re);
+        value.im = ldexp_f64(d.0.hi, exponent) * (target.im / target.re);
     }
     Some(value)
 }

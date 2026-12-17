@@ -1345,6 +1345,11 @@ fn test_hyp2f1_c64_negative_c_large_z() {
         ),
         // The scaled 1/z series resolve a sum that loses too much precision on the arc.
         ((27.5, 64.0, -175.1, c64(1.0, -16.0)), [4_638.606_415_024_794, -1_700.804_927_257_611]),
+        // At z = 2 the scaled F falls below the normal range of its DD rounding units.
+        (
+            (110.0, 10_800.0, -0.5, c64(2.0, 0.001)),
+            [2.198_358_498_373_210_4e303, 3.099_069_864_017_518_5e302],
+        ),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
         xsref::assert_cases(f, 1e-14, &cases);
