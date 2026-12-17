@@ -118,7 +118,8 @@ fn exp_scaled(m: C64, e: f64, ln: bool) -> C64 {
     // Keep an exact zero component when the other component overflows.
     let scale = |v| if v == 0.0 { v } else { mul_exp(v, e) };
     if ln {
-        m.ln() + e
+        // Adding 0 turns -0 into +0, so the negative real axis has argument +π.
+        c64(m.re, m.im + 0.0).ln() + e
     } else {
         c64(scale(m.re), scale(m.im))
     }
@@ -176,10 +177,9 @@ fn theta_complex(j: i32, z: C64, q: C64, ln: bool) -> C64 {
         // theta_3(z, i*r) = theta_3(2*z, r^4) + i*sign(r)*theta_2(2*z, r^4).
         let t = -log_r.hi;
         let odd_sign = neg_if_odd(j - 3, q.im.signum());
-        if ln || z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
-            let at = |i| {
-                modular_theta(i, x.mul_pwr2(2.0), (2.0 * z.im).into(), Dd::ZERO, 4.0 * b, Dd::ZERO)
-            };
+        let y = 2.0 * z.im;
+        if (ln && y.is_finite()) || z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
+            let at = |i| modular_theta(i, x.mul_pwr2(2.0), y.into(), Dd::ZERO, 4.0 * b, Dd::ZERO);
             let (even, e_even) = at(3);
             let (odd, e_odd) = at(2);
             // Factor out the larger exponential for the logarithm.
@@ -191,7 +191,7 @@ fn theta_complex(j: i32, z: C64, q: C64, ln: bool) -> C64 {
             if !sum.is_nan() && sum.linf_norm() >= 0.5 * even.linf_norm().max(odd.linf_norm()) {
                 return exp_scaled(sum, e, ln);
             }
-        } else if x == 0.0 {
+        } else if x == 0.0 && !ln {
             // At x = 0 the nearest term in each sum is at least exp(y^2/t - t).
             return c64(f64::INFINITY, odd_sign * f64::INFINITY);
         }
