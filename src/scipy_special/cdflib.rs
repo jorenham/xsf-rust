@@ -1785,8 +1785,10 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
         // Unlike in SciPy, invert the heavy tail directly.
         quantile
     } else {
-        // Unlike in SciPy, bracketed, with Chandrupatla in `asinh(t)`, as the tails can be as
-        // heavy as `|t|^-df`
+        // Unlike in SciPy, bracketed, with Chandrupatla in `asinh(t)`, as the tails can be as heavy
+        // as `|t|^-df`. k bracket doublings of the unit step reach 2^k - 1, and 2 x_max < 2
+        // (MAX_EXP + 1) as asinh(MAX) < (MAX_EXP + 1) ln 2.
+        const EXPANSIONS: u64 = (2 * (f64::MAX_EXP + 1)).ilog2() as u64 + 1;
         let x_max = f64::MAX.asinh();
         let x0 = (nc + crate::ndtri(p)).asinh();
         // Unlike in SciPy, use cumtnc away from the root if the first unit step stays on nc's
@@ -1809,10 +1811,8 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
             }
             nctdtr(df, nc, t) - p
         };
-        // k doublings of the unit step reach 2^k - 1, so this many cross `[-x_max, x_max]`
-        let expansions = (2.0 * x_max + 1.0).log2().ceil() as u64;
         let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
-            func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, expansions,
+            func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, EXPANSIONS,
         );
         // relative and absolute, as the rounding of `nctdtr` can jump at `t = 0`
         let tol = f64::EPSILON;

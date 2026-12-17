@@ -18,6 +18,9 @@ const PFQ_MEASURED_PARAMS: f64 = 6.0;
 /// Largest size of terms that add nothing to a sum, even if there are `PFQ_MAXITER` of them
 const PFQ_NEGLIGIBLE: f64 = 1e-150;
 
+/// Below the logarithm of the smallest positive normal number
+const PFQ_LN_UNDERFLOW: f64 = -709.0;
+
 /// The factor of the measured rounding errors for more than `PFQ_MEASURED_PARAMS` parameters,
 /// as each of them adds its own to a term
 fn pfq_rounding_scale(a: &[f64], b: &[f64]) -> f64 {
@@ -253,9 +256,10 @@ fn pfq_frexp_ratio_of<T: SeriesReal>(
 fn pfq_checked_ratio<T: SeriesReal>(a: &[f64], b: &[f64], n: f64) -> T {
     let (ratio, e) = pfq_frexp_ratio::<T>(a, b, n);
     let ratio = ldexp_i64(ratio, e);
+    let ln_abs = |params: &[f64]| params.iter().map(|v| (v + n).abs().ln()).sum::<f64>();
     if is_normal(ratio) {
         ratio
-    } else if ratio.to_f64().abs() < f64::MIN_POSITIVE {
+    } else if ln_abs(a) - ln_abs(b) - (1.0 + n).ln() < PFQ_LN_UNDERFLOW {
         T::from_f64(0.0)
     } else {
         T::from_f64(f64::INFINITY)
