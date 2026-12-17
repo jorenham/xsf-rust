@@ -39,22 +39,22 @@ fn norm(z: Z) -> f64 {
 fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     // Subtracting ordinary F values to form D can erase the contribution of a tiny a.
     let start = ONE * SCALE.recip();
-    let (mut f, mut d, mut term) = (start, ONE * 0.0, start);
+    let (mut f, mut d, mut term) = (start, Z::default(), start);
     let radius = C64::from(z).norm() * OUTWARD;
     for j in 0..HYP2F1_MAXITER {
         let k = j as f64;
-        term = (term * z).scale((Dd::new(a) + k) * (Dd::new(b) + k) / ((t + k) * (k + 1.0)));
+        let m = k + 1.0;
+        term = (term * z).scale((Dd::new(a) + k) * (Dd::new(b) + k) / ((t + k) * m));
         f = f + term;
-        d = d + term * (k + 1.0);
+        d = d + term * m;
         if !norm(f).is_finite() || !norm(term).is_normal() {
             return None;
         }
-        let last = norm(term) * (k + 1.0);
+        let last = norm(term) * m;
         let tol = TOL * norm(d).min(norm(f));
         if last <= tol {
-            // At m >= k+1, the ratio for D majorizes that for F. Bound the two factors (a+m)/m and
+            // From m on, the ratio for D majorizes that for F. Bound the factors (a+m)/m and
             // (b+m)/(t+m) by their current values or their limits at infinity.
-            let m = k + 1.0;
             let rho = radius * (1.0 + a / m) * ((b + m) / (t.hi + m)).max(1.0);
             // The geometric bound uses Euclidean lengths. Convert the tail back to the L1 norm.
             if SQRT_2 * last * rho <= tol * (1.0 - rho) {
@@ -128,7 +128,6 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         let p = -cexpm1(log * (j / steps));
         point(p.re, p.im)
     };
-    // Start two increments from zero to stay within the first Taylor disk.
     let mut j = 2.0;
     let mut p = path(j);
     let mut pair = seed(a, b, t, p)?;
@@ -172,26 +171,17 @@ fn radial(a: f64, b: f64, c: f64, z: Z, n: usize, start: usize) -> Option<C64> {
     Some(C64::from(pair.0) * SCALE)
 }
 
-// The first step has |h/p| = 1/start. Compare the first two subdivisions with |h/p| <= 1/2.
-// Different starting points change the amplification of errors in the second solution. Reject a
-// discrepancy larger than a rounding unit. Agreement cannot exclude a shared error.
-fn checked_radial(a: f64, b: f64, c: f64, z: Z) -> Option<C64> {
-    let n = (-c).ceil() as usize;
-    let f = radial(a, b, c, z, n, 2)?;
-    let g = radial(a, b, c, z, n, 3)?;
-    ((f - g).norm() <= f64::EPSILON * f.norm()).then_some(f)
-}
-
 // Unlike in xsf, use F(a,b;a;z) = (1-z)^(-b) as an exact seed (DLMF 15.4.6). Keep it factored out
 // throughout lowering so continuation cannot introduce a second solution.
 fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
     let w = ONE + z * -1.0;
-    let (mut power, mut exponent) = power::integer_power(w, -b.round());
+    let n = b.round();
+    let (power, mut exponent) = power::integer_power(w, -n);
     // |arg w| < pi/2 and the fractional exponent is at most 1/2, so no angle reduction is needed.
-    let frac = b.round() - b;
+    let frac = n - b;
     let (cos, sin) = Quadrant::Zero.cos_sin_dd(w.1.atan2(w.0) * frac);
     let magnitude = ((w.0 * w.0 + w.1 * w.1).log() * (0.5 * frac)).exp();
-    power = power * Z(cos, sin).scale(magnitude);
+    let power = power * Z(cos, sin).scale(magnitude);
     let w = z * inv(w);
     let mut pair = (ONE, w * b);
     for j in (0..degree).rev() {
@@ -221,8 +211,7 @@ pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Optio
     let mut value = transport(a, b, c, target, r)?;
     if target.is_real() {
         value.im = 0.0;
-    }
-    if tiny {
+    } else if tiny {
         value.im = ldexp_f64(value.im, -HALF);
     }
     value.is_finite().then_some(value)
@@ -233,10 +222,20 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     let n = (-c).ceil();
     // Below the scale of the lower parameter the exponential solution can shrink again.
     let recessive = (a + b) * r < -c;
+    // Compare the first two subdivisions with initial |h/p| = 1/start <= 1/2. Different seeds
+    // change the amplification of errors in the second solution but can share a common error.
+    let retry = || {
+        if !recessive {
+            return None;
+        }
+        let f = radial(a, b, c, z, n as usize, 2)?;
+        let g = radial(a, b, c, z, n as usize, 3)?;
+        ((f - g).norm() <= f64::EPSILON * f.norm()).then_some(f)
+    };
     let degree = Dd::new(a) - c;
     if degree.is_integer() && degree.hi <= HYP2F1_MAXITER as f64 {
         return if recessive {
-            checked_radial(a, b, c, z)
+            retry()
         } else {
             Some(terminating(a, b, c, z, degree.hi as usize))
         };
@@ -248,7 +247,7 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     let outside = target.re < 0.5 * r * r;
     // Rotating back to a nearly real point can lose over half the bits of the imaginary part.
     if outside && recessive && !target.is_real() && target.im.abs() < SQRT_EPSILON * r {
-        return checked_radial(a, b, c, z);
+        return retry();
     }
     // Start at |1-p| = 1, |p| = |z| with t near 2a to balance (b|p|)^(-a) and (b|p|)^(a-t). This
     // large-b model requires b beyond the shifted parameters, excluding coalescing upper powers.
@@ -275,13 +274,6 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     // arc step the same four, whatever its number of Taylor terms, is a heuristic. Reject an arc if
     // peak roundoff could swamp F even if later shifts grow F again.
     let mut rounding = 4.0 * TOL * n as f64;
-    let retry = || {
-        if recessive {
-            checked_radial(a, b, c, z)
-        } else {
-            None
-        }
-    };
     let mut peak = norm(f);
     for j in (0..n).rev() {
         let u = Dd::new(c) + j as f64;
@@ -317,9 +309,8 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
         }
         // Here |dp| = r |dθ| and |1-p| >= 1. Limit the phase at both singularities and take at most
         // a quarter of the distance r to the nearer one per step.
-        let steps = ((delta.abs() * (((a + b + 1.0) * r + u.hi.abs()) / PHASE).max(4.0)).ceil()
-            as usize)
-            .max(1);
+        let rate = (((a + b + 1.0) * r + u.hi.abs()) / PHASE).max(4.0);
+        let steps = (delta.abs() * rate).ceil() as usize;
         budget = budget.checked_sub(steps)?;
         rounding += 4.0 * TOL * steps as f64;
         for k in 1..=steps {
