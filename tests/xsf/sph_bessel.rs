@@ -770,7 +770,7 @@ fn test_sph_bessel_prime_n_min() {
     // `n - 1` overflowed (and panicked in debug builds), and `1 - n` past the AMOS argument limit
     let n = i64::MIN;
     let (c, nan) = (num_complex::c64, f64::NAN);
-    for z in [c(1.0, 1.0), c(1e17, 1.0)] {
+    for (n, z) in [(n, c(1.0, 1.0)), (n, c(1e17, 1.0)), (-1, c(1.0, 1.0))] {
         let derivatives = [
             xsf::sph_bessel_j_prime(n, z),
             xsf::sph_bessel_y_prime(n, z),
