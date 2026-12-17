@@ -297,156 +297,282 @@ fn fill_batch<T: BesselArg>(
     }
 }
 
-macro_rules! sequence {
-    (
-        $name:ident, $scalar:ident, $kind:ident, $kode:literal,
-        $meaning:literal, $term:literal, $description:literal $(, $hankel:ident)?
-    ) => {
-        #[doc = concat!(
-            $meaning, " at $N$ consecutive orders\n\n",
-            "# Definition\n\n$$\n", $term, " \\qquad (k = 0, \\dots, N - 1),\n$$\n\n",
-            "the values of [`", stringify!($scalar), "`] at the orders $v + k$ [^DLMF].\n\n",
-            sequence!(@domain $kind),
-            "# Types\n- `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).\n\n",
-            "# See also\n- [`", stringify!($scalar), "`] for ", $description,
-            " at a single order.\n\n",
-            "[^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/",
-            sequence!(@dlmf $kind), ">.",
-        )]
-        #[must_use]
-        pub fn $name<const N: usize, T: BesselArg>(v: f64, z: T) -> sequence!(@type $($hankel)?) {
-            sequence!(@call $scalar, $kind, $kode, v, z $(, $hankel)?)
-        }
-    };
-    (@domain J) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
-    (@domain I) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
-    (@domain Y) => { "- Returns `NaN` for `f64` $z < 0$.\n\n" };
-    (@domain K) => { "- Returns $+\\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.\n\n" };
-    (@domain $hankel:ident) => { "" };
-    (@dlmf J) => { "10.2.E2" };
-    (@dlmf Y) => { "10.2.E3" };
-    (@dlmf I) => { "10.25.E2" };
-    (@dlmf K) => { "10.27.E4" };
-    (@dlmf $hankel:ident) => { "10.4.E3" };
-    (@type) => { [T; N] };
-    (@type hankel) => { [Complex<f64>; N] };
-    (@call $scalar:ident, $kind:ident, $kode:literal, $v:ident, $z:ident) => {
-        amos_sequence(Kind::$kind, $kode, $v, $z, $scalar)
-    };
-    (@call $scalar:ident, $kind:ident, $kode:literal, $v:ident, $z:ident, hankel) => {
-        amos_sequence(Kind::$kind, $kode, $v, $z.into(), $scalar)
-    };
+/// Bessel function of the first kind, $J_v(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// J_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_j`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ at noninteger orders.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_j`] for $J_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E2>.
+#[must_use]
+pub fn bessel_j_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::J, 1, v, z, bessel_j)
 }
 
-sequence!(
-    bessel_j_seq,
-    bessel_j,
-    J,
-    1,
-    "Bessel function of the first kind, $J_v(z)$,",
-    "J_{v+k}(z)",
-    "$J_v(z)$"
-);
-sequence!(
-    bessel_je_seq,
-    bessel_je,
-    J,
-    2,
-    "Scaled Bessel function $e^{-\\abs{\\mathrm{Im}(z)}} J_v(z)$",
-    "e^{-\\abs{\\mathrm{Im}(z)}} J_{v+k}(z)",
-    "scaled $J_v(z)$"
-);
-sequence!(
-    bessel_y_seq,
-    bessel_y,
-    Y,
-    1,
-    "Bessel function of the second kind, $Y_v(z)$,",
-    "Y_{v+k}(z)",
-    "$Y_v(z)$"
-);
-sequence!(
-    bessel_ye_seq,
-    bessel_ye,
-    Y,
-    2,
-    "Scaled Bessel function $e^{-\\abs{\\mathrm{Im}(z)}} Y_v(z)$",
-    "e^{-\\abs{\\mathrm{Im}(z)}} Y_{v+k}(z)",
-    "scaled $Y_v(z)$"
-);
-sequence!(
-    bessel_i_seq,
-    bessel_i,
-    I,
-    1,
-    "Modified Bessel function of the first kind, $I_v(z)$,",
-    "I_{v+k}(z)",
-    "$I_v(z)$"
-);
-sequence!(
-    bessel_ie_seq,
-    bessel_ie,
-    I,
-    2,
-    "Scaled modified Bessel function $e^{-\\abs{\\mathrm{Re}(z)}} I_v(z)$",
-    "e^{-\\abs{\\mathrm{Re}(z)}} I_{v+k}(z)",
-    "scaled $I_v(z)$"
-);
-sequence!(
-    bessel_k_seq,
-    bessel_k,
-    K,
-    1,
-    "Modified Bessel function of the second kind, $K_v(z)$,",
-    "K_{v+k}(z)",
-    "$K_v(z)$"
-);
-sequence!(
-    bessel_ke_seq,
-    bessel_ke,
-    K,
-    2,
-    "Scaled modified Bessel function $e^z K_v(z)$",
-    "e^z K_{v+k}(z)",
-    "scaled $K_v(z)$"
-);
-sequence!(
-    hankel_1_seq,
-    hankel_1,
-    H1,
-    1,
-    "Hankel function of the first kind, $H_v^{(1)}(z)$,",
-    "H_{v+k}^{(1)}(z)",
-    "$H_v^{(1)}(z)$",
-    hankel
-);
-sequence!(
-    hankel_1e_seq,
-    hankel_1e,
-    H1,
-    2,
-    "Scaled Hankel function $e^{-iz} H_v^{(1)}(z)$",
-    "e^{-iz} H_{v+k}^{(1)}(z)",
-    "scaled $H_v^{(1)}(z)$",
-    hankel
-);
-sequence!(
-    hankel_2_seq,
-    hankel_2,
-    H2,
-    1,
-    "Hankel function of the second kind, $H_v^{(2)}(z)$,",
-    "H_{v+k}^{(2)}(z)",
-    "$H_v^{(2)}(z)$",
-    hankel
-);
-sequence!(
-    hankel_2e_seq,
-    hankel_2e,
-    H2,
-    2,
-    "Scaled Hankel function $e^{iz} H_v^{(2)}(z)$",
-    "e^{iz} H_{v+k}^{(2)}(z)",
-    "scaled $H_v^{(2)}(z)$",
-    hankel
-);
+/// Scaled Bessel function $e^{-\abs{\mathrm{Im}(z)}} J_v(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Im}(z)}} J_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_je`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ at noninteger orders.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_je`] for scaled $J_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E2>.
+#[must_use]
+pub fn bessel_je_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::J, 2, v, z, bessel_je)
+}
+
+/// Bessel function of the second kind, $Y_v(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// Y_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_y`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_y`] for $Y_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E3>.
+#[must_use]
+pub fn bessel_y_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::Y, 1, v, z, bessel_y)
+}
+
+/// Scaled Bessel function $e^{-\abs{\mathrm{Im}(z)}} Y_v(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Im}(z)}} Y_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_ye`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_ye`] for scaled $Y_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E3>.
+#[must_use]
+pub fn bessel_ye_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::Y, 2, v, z, bessel_ye)
+}
+
+/// Modified Bessel function of the first kind, $I_v(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// I_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_i`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ at noninteger orders.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_i`] for $I_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
+#[must_use]
+pub fn bessel_i_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::I, 1, v, z, bessel_i)
+}
+
+/// Scaled modified Bessel function $e^{-\abs{\mathrm{Re}(z)}} I_v(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Re}(z)}} I_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_ie`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ at noninteger orders.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_ie`] for scaled $I_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
+#[must_use]
+pub fn bessel_ie_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::I, 2, v, z, bessel_ie)
+}
+
+/// Modified Bessel function of the second kind, $K_v(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// K_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_k`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns $+\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_k`] for $K_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.27.E4>.
+#[must_use]
+pub fn bessel_k_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::K, 1, v, z, bessel_k)
+}
+
+/// Scaled modified Bessel function $e^z K_v(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^z K_{v+k}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`bessel_ke`] at the orders $v + k$ [^DLMF].
+///
+/// - Returns $+\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`bessel_ke`] for scaled $K_v(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.27.E4>.
+#[must_use]
+pub fn bessel_ke_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [T; N] {
+    amos_sequence(Kind::K, 2, v, z, bessel_ke)
+}
+
+/// Hankel function of the first kind, $H_v^{(1)}(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// H_{v+k}^{(1)}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`hankel_1`] at the orders $v + k$ [^DLMF].
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`hankel_1`] for $H_v^{(1)}(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
+#[must_use]
+pub fn hankel_1_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [Complex<f64>; N] {
+    amos_sequence(Kind::H1, 1, v, z.into(), hankel_1)
+}
+
+/// Scaled Hankel function $e^{-iz} H_v^{(1)}(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^{-iz} H_{v+k}^{(1)}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`hankel_1e`] at the orders $v + k$ [^DLMF].
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`hankel_1e`] for scaled $H_v^{(1)}(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
+#[must_use]
+pub fn hankel_1e_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [Complex<f64>; N] {
+    amos_sequence(Kind::H1, 2, v, z.into(), hankel_1e)
+}
+
+/// Hankel function of the second kind, $H_v^{(2)}(z)$, at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// H_{v+k}^{(2)}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`hankel_2`] at the orders $v + k$ [^DLMF].
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`hankel_2`] for $H_v^{(2)}(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
+#[must_use]
+pub fn hankel_2_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [Complex<f64>; N] {
+    amos_sequence(Kind::H2, 1, v, z.into(), hankel_2)
+}
+
+/// Scaled Hankel function $e^{iz} H_v^{(2)}(z)$ at $N$ consecutive orders
+///
+/// # Definition
+///
+/// $$
+/// e^{iz} H_{v+k}^{(2)}(z) \qquad (k = 0, \dots, N - 1),
+/// $$
+///
+/// the values of [`hankel_2e`] at the orders $v + k$ [^DLMF].
+///
+/// # Types
+/// - `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).
+///
+/// # See also
+/// - [`hankel_2e`] for scaled $H_v^{(2)}(z)$ at a single order.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
+#[must_use]
+pub fn hankel_2e_seq<const N: usize, T: BesselArg>(v: f64, z: T) -> [Complex<f64>; N] {
+    amos_sequence(Kind::H2, 2, v, z.into(), hankel_2e)
+}
