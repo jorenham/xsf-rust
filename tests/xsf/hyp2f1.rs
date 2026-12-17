@@ -1349,6 +1349,30 @@ fn test_hyp2f1_c64_negative_c_lowering() {
 }
 
 #[test]
+fn test_hyp2f1_c64_negative_c_large_z() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4310).
+    let cases = [
+        ((-0.1, 200.0, -100.5, c64(0.0, 2.0)), [1_850_380.539_050_263, 955_180.855_582_704_9]),
+        ((0.1, 200.0, -100.5, c64(3.0, -2.0)), [-41.916_936_893_930_014, 58.061_428_973_461_99]),
+        (
+            (0.0782, 280.6, -125.25, c64(1.82, -2.81)),
+            [1.014_730_585_135_477_5, -0.180_457_872_512_015_28],
+        ),
+        // The scaled 1/z series resolve a sum that loses too much precision on the arc.
+        ((27.5, 64.0, -175.1, c64(1.0, -16.0)), [4_638.606_415_024_794, -1_700.804_927_257_611]),
+        // At z = 2 the scaled F falls below the normal range of its DD rounding units.
+        (
+            (110.0, 10_800.0, -0.5, c64(2.0, 0.001)),
+            [2.198_358_498_373_210_4e303, 3.099_069_864_017_518_5e302],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_accuracy() {
     // Arb at the exact binary64 inputs.
     let (a, b, c) = (8.095_813_935_368_371, 4.001_376_844_959_068_5, 4.078_873_014_294_075);

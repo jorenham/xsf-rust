@@ -82,7 +82,7 @@ pub(super) fn scaled_inverse(
 }
 
 // Unlike in xsf, keep the low part of 1/z: (re + i im)^-1 at the binary exponent it returns.
-fn inverse_argument(re: Dd, im: f64) -> (ComplexDd, i32) {
+pub(super) fn inverse_argument(re: Dd, im: f64) -> (ComplexDd, i32) {
     let (ComplexDd(x, y), n) = power::frexp_dd(ComplexDd(re, Dd::new(im)));
     let norm = x * x + y * y;
     (ComplexDd(x / norm, -y / norm), -n)
@@ -102,15 +102,14 @@ fn inverse_tail_bound([a, b, c]: [f64; 3], radius: f64, k: u64, term: C64) -> f6
     }
 }
 
-// Unlike in xsf, sum a Gauss series (DLMF 15.2.1) of the 1/z connection in double-double with
-// one binary exponent for the term and another for the partial sum, so that neither under- nor
-// overflows. Returns the sum rounded to binary64, its absolute error estimate and its exponent.
-fn inverse_series(
+/// Gauss series (DLMF 15.2.1) in the requested precision, its absolute error and its exponent.
+// Unlike in xsf, sum each 1/z series in double-double with separate term and sum exponents.
+pub(super) fn inverse_series<T: From<ComplexDd>>(
     params: [Dd; 3],
     (w, we): (ComplexDd, i32),
     seed: ScaledC64,
     seed_error: f64,
-) -> Option<(C64, f64, f64)> {
+) -> Option<(T, f64, f64)> {
     let radius = ldexp_sat(C64::from(w).norm(), f64::from(we));
     let args = params.map(f64::from);
     let mut term = ComplexDd(Dd::new(seed.mantissa.re), Dd::new(seed.mantissa.im));
@@ -145,7 +144,7 @@ fn inverse_series(
         };
         if tail <= tolerance * v.linf_norm() {
             let error = seed_error * v.norm() + SERIES_ROUNDOFF * EPSILON_SQ * mass + tail;
-            return Some((v, error, exponent));
+            return Some((value.into(), error, exponent));
         }
         let k = k as f64;
         let [(a, i), (b, j), (c, l)] = params.map(|v| (v + k).frexp());
