@@ -1194,7 +1194,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     }
                 }
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
-                    (chg, estimate) = (s, err);
+                    (chg, estimate, error) = (s, err, f64::EPSILON * s.l1_norm());
                     // Even after refining the seeds, check against the independent series if the
                     // original seeds were uncertain and the series still has digits.
                     retry_dd = large
@@ -1212,6 +1212,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         let reflected_negative = negative && reflected;
         let cross_check = reflected_negative && r + 2.0 * (-original_a * r).sqrt() >= MAXLOG;
         retry_dd |= cross_check || reflected_negative && retry(chg, estimate);
+        // Unlike in xsf, retry the series in double-double if the error estimate, or else the
+        // rounding error, exceeds `REPLAY_TOL` below the radius of the bounded expansion, where the
+        // terms grow like e^r < 2^52, within the extra precision of double-double.
+        let uncertainty = error.max(if estimate.is_finite() { estimate } else { 0.0 });
+        let inexact = r < CCHG_ASYMPTOTIC_MIN_RADIUS && !(uncertainty <= REPLAY_TOL * chg.norm());
+        retry_dd |= inexact;
         let original_dd = || match seed {
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
             None => sum_dd(original_a),
@@ -1230,6 +1236,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             } else if !cross_check || diff <= SKIP_RECURRENCE_TOL * s.linf_norm() {
                 estimate = estimate.min(err + diff);
             }
+        }
+        // Unlike in xsf, if that series is inexact as well, try the bounded expansion below its
+        // usual radius.
+        if inexact
+            && !(estimate <= REPLAY_TOL * chg.norm())
+            && let Some(s) = cchg_asymptotic(Dd::new(original_a), Dd::new(b), original_z, r)
+        {
+            return (s, HYP1F1_ASYMPTOTIC_TOL * s.l1_norm());
         }
         // Unlike in xsf, use the negative-b series if the recurrence disagrees or is nonfinite.
         if let Some(series) = neg_b_series.filter(|&series| cchg_series_replaces(chg, series)) {
