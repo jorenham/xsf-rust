@@ -425,23 +425,25 @@ fn recentered_phase(phase: f64, lo: f64) -> ReducedPhase {
 
 /// Error function $\erf(z)$ for real or complex input
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// \erf(z) = {2 \over \sqrt\pi} \int_0^z e^{-t^2} \dd t .
-/// $$
-///
 /// Corresponds to [`scipy.special.erf`][erf].
 ///
 /// [erf]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
+/// # Definition
+///
+/// $$
+/// \erf(z) = \frac{2}{\sqrt\pi} \int_0^z e^{-t^2} \dd t
+/// $$
+///
+/// for real or complex $z$ [^DLMF].
 ///
 /// # See also
-/// - [`erfc`]: Complementary error function
-/// - [`erfi`]: Imaginary error function
-/// - [`erfinv`](crate::erfinv): Inverse error function
-/// - [`erf_zeros`]: Zeros of the error function
+/// - [`erfc`]: complementary error function $\erfc(z)$
+/// - [`erfi`]: imaginary error function $\erfi(z)$
+/// - [`erfinv`](crate::erfinv): inverse error function $\erf^{-1}(x)$
+/// - [`erf_zeros`]: complex zeros of $\erf(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
 #[inline]
 pub fn erf<T: ErfArg>(z: T) -> T {
     z.erf()
@@ -449,17 +451,19 @@ pub fn erf<T: ErfArg>(z: T) -> T {
 
 /// Error function difference, $\erf(b) - \erf(a)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
-/// \erf(b) - \erf(a) = {2 \over \sqrt\pi} \int_a^b e^{-t^2} \dd t .
+/// \erf(b) - \erf(a) = \frac{2}{\sqrt\pi} \int_a^b e^{-t^2} \dd t
 /// $$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
+/// where $a$ and $b$ are real, and $\erf$ is the error function [^DLMF].
 ///
 /// # See also
-/// - [`erf`]: Error function
-/// - [`erfdiff_ln`]: Logarithm of the absolute error function difference
+/// - [`erf`]: error function $\erf(z)$
+/// - [`erfdiff_ln`]: logarithm of the absolute error function difference
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
 #[must_use]
 pub fn erfdiff(a: f64, b: f64) -> f64 {
     match a.partial_cmp(&b) {
@@ -494,10 +498,20 @@ fn erfdiff_ordered(mut a: f64, mut b: f64) -> f64 {
 
 /// Logarithm of the absolute error function difference, $\ln\abs{\erf(b) - \erf(a)}$
 ///
-/// Near $\abs{\erf(b) - \erf(a)} = 1$, the error is small in absolute rather than relative terms.
+/// # Definition
+///
+/// $$
+/// \ln\abs{\erf(b) - \erf(a)} = \ln\abs{\frac{2}{\sqrt\pi} \int_a^b e^{-t^2} \dd t}
+/// $$
+///
+/// where $a$ and $b$ are real, and $\erf$ is the error function [^DLMF].
+///
+/// - Near $\abs{\erf(b) - \erf(a)} = 1$, the error is small in absolute rather than relative terms.
 ///
 /// # See also
-/// - [`erfdiff`]: Error function difference
+/// - [`erfdiff`]: error function difference $\erf(b) - \erf(a)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
 #[must_use]
 pub fn erfdiff_ln(a: f64, b: f64) -> f64 {
     match a.partial_cmp(&b) {
@@ -561,16 +575,26 @@ fn erfdiff_factor(a: f64, b: f64, h: f64) -> f64 {
     }
 }
 
-/// Complementary error function $1 - \erf(z)$ for real or complex input
+/// Complementary error function $\erfc(z)$ for real or complex input
 ///
 /// Corresponds to [`scipy.special.erfc`][erfc].
 ///
 /// [erfc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfc.html
 ///
+/// # Definition
+///
+/// $$
+/// \erfc(z) = \frac{2}{\sqrt\pi} \int_z^\infty e^{-t^2} \dd t = 1 - \erf(z)
+/// $$
+///
+/// for real or complex $z$, where $\erf$ is the error function [^DLMF].
+///
 /// # See also
-/// - [`erf`]: Error function
-/// - [`erfcinv`](crate::erfcinv): Inverse of the complementary error function
-/// - [`erfcx`]: Scaled complementary error function
+/// - [`erf`]: error function $\erf(z)$
+/// - [`erfcinv`](crate::erfcinv): inverse complementary error function $\erfc^{-1}(x)$
+/// - [`erfcx`]: scaled complementary error function $e^{z^2} \erfc(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E2>.
 #[inline]
 pub fn erfc<T: ErfArg>(z: T) -> T {
     z.erfc()
@@ -582,22 +606,43 @@ pub fn erfc<T: ErfArg>(z: T) -> T {
 ///
 /// [erfcx]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfcx.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{erfcx}(z) = e^{z^2} \erfc(z)
+/// $$
+///
+/// for real or complex $z$, where $\erfc$ is the complementary error function [^DLMF].
+///
 /// # See also
-/// - [`erfc`]: Complementary error function
-/// - [`erf`]: Error function
+/// - [`erfc`]: complementary error function $\erfc(z)$
+/// - [`erf`]: error function $\erf(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E2>.
 #[inline]
 pub fn erfcx<T: ErfArg>(z: T) -> T {
     z.erfcx()
 }
 
-/// Imaginary error function $-i \erf(i z)$ for real or complex input
+/// Imaginary error function $\erfi(z)$ for real or complex input
 ///
 /// Corresponds to [`scipy.special.erfi`][erfi].
 ///
 /// [erfi]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfi.html
 ///
+/// # Definition
+///
+/// $$
+/// \erfi(z) = -i \erf(i z) = \frac{2}{\sqrt\pi} \int_0^z e^{t^2} \dd t
+/// $$
+///
+/// for real or complex $z$, where $\erf$ is the error function [^DLMF].
+///
 /// # See also
-/// - [`erf`]: Error function
+/// - [`erf`]: error function $\erf(z)$
+/// - [`dawsn`]: Dawson's integral $F(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E1>.
 #[inline]
 pub fn erfi<T: ErfArg>(z: T) -> T {
     z.erfi()
@@ -605,19 +650,29 @@ pub fn erfi<T: ErfArg>(z: T) -> T {
 
 /// Zeros of the error function $\erf(z)$ in the first quadrant of the complex plane
 ///
-/// Zeros in the other quadrants can be obtained by using the symmetries $\erf(-z) = -\erf(z)$
-/// and $\erf(\overline z) = \overline{\erf(z)}$.
-///
 /// Corresponds to [`scipy.special.erf_zeros`][erf_zeros].
 ///
 /// [erf_zeros]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf_zeros.html
+///
+/// # Definition
+///
+/// $$
+/// \erf(z_n) = 0, \quad n = 1, 2, \ldots, N
+/// $$
+///
+/// where $z_n$ are the zeros of $\erf$ in the first quadrant, in order of increasing absolute value
+/// [^DLMF].
+///
+/// - The other nonzero zeros are $-z_n$, $\overline{z_n}$ and $-\overline{z_n}$.
 ///
 /// # Panics
 /// - if `N` is too large to fit into a [`c_int`](core::ffi::c_int)
 ///
 /// # See also
-/// - [`erf`]: Error function
-/// - [`erfinv`](crate::erfinv): Inverse error function
+/// - [`erf`]: error function $\erf(z)$
+/// - [`erfinv`](crate::erfinv): inverse error function $\erf^{-1}(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.13.i>.
 #[doc(alias = "cerzo")]
 #[must_use]
 #[inline]
@@ -627,14 +682,24 @@ pub fn erf_zeros<const N: usize>() -> [Complex64; N] {
     zo.map(Into::into)
 }
 
-/// Dawson function $\sqrt\pi e^{-z^2} \erfi(z) / 2$ for real or complex input
+/// Dawson's integral $F(z)$ for real or complex input
 ///
 /// Corresponds to [`scipy.special.dawsn`][dawsn].
 ///
 /// [dawsn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.dawsn.html
 ///
+/// # Definition
+///
+/// $$
+/// F(z) = e^{-z^2} \int_0^z e^{t^2} \dd t = \frac{\sqrt\pi}{2} e^{-z^2} \erfi(z)
+/// $$
+///
+/// for real or complex $z$ [^DLMF].
+///
 /// # See also
-/// - [`erfi`]: Imaginary error function
+/// - [`erfi`]: imaginary error function $\erfi(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E5>.
 #[doc(alias = "dawson")]
 #[must_use]
 #[inline]
@@ -642,16 +707,26 @@ pub fn dawsn<T: ErfArg>(z: T) -> T {
     z.dawsn()
 }
 
-/// Faddeeva function $e^{-z^2} \erfc(-i z)$
+/// Faddeeva function $w(z)$
 ///
 /// Corresponds to [`scipy.special.wofz`][wofz].
 ///
 /// [wofz]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.wofz.html
 ///
+/// # Definition
+///
+/// $$
+/// w(z) = e^{-z^2} \erfc(-i z)
+/// $$
+///
+/// for complex $z$, where $\erfc$ is the complementary error function [^DLMF].
+///
 /// # See also
-/// - [`erfc`]: Complementary error function
-/// - [`erfcx`]: Scaled complementary error function
-/// - [`voigt_profile`]: Voigt profile, which is computed from this function
+/// - [`erfc`]: complementary error function $\erfc(z)$
+/// - [`erfcx`]: scaled complementary error function $e^{z^2} \erfc(z)$
+/// - [`voigt_profile`]: Voigt profile $V(x; \sigma, \gamma)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E3>.
 #[doc(alias = "faddeeva")]
 #[must_use]
 #[inline]
@@ -659,17 +734,30 @@ pub fn wofz(z: Complex64) -> Complex64 {
     z.via(crate::xsf::faddeeva::w)
 }
 
-/// Voigt profile
-///
-/// The convolution of the densities of a normal distribution with standard deviation `sigma` and a
-/// Cauchy distribution with half-width at half-maximum `gamma`, evaluated at `x`.
+/// Voigt profile $V(x; \sigma, \gamma)$
 ///
 /// Corresponds to [`scipy.special.voigt_profile`][voigt].
 ///
 /// [voigt]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.voigt_profile.html
 ///
+/// # Definition
+///
+/// $$
+/// V(x; \sigma, \gamma) = \int_{-\infty}^\infty \frac{e^{-t^2 / (2 \sigma^2)}}{\sigma \sqrt{2\pi}}
+/// \frac{\gamma}{\pi \left((x - t)^2 + \gamma^2\right)} \dd t
+/// $$
+///
+/// where $\sigma, \gamma > 0$: the convolution of the normal density with standard deviation
+/// $\sigma$ and the Cauchy density with half-width at half-maximum $\gamma$. Equivalently, $V =
+/// H(a, u) / (\sigma \sqrt{2\pi})$, where $H$ is the line-broadening function, $a = \gamma /
+/// (\sigma \sqrt 2)$ and $u = x / (\sigma \sqrt 2)$ [^DLMF].
+///
+/// - For $\sigma = 0$ or $\gamma = 0$, returns the limiting Cauchy or normal density, respectively.
+///
 /// # See also
-/// - [`wofz`]: Faddeeva function
+/// - [`wofz`]: Faddeeva function $w(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.19.E4>.
 #[must_use]
 #[inline]
 pub fn voigt_profile(x: f64, sigma: f64, gamma: f64) -> f64 {

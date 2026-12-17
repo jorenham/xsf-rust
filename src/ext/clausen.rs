@@ -7,7 +7,7 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::reduce_radians_dd;
 use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 
-/// Clausen function $\Cl_n(x)$ of positive integer order.
+/// Clausen function $\Cl_n(x)$ of positive integer order
 ///
 /// # Definition
 ///
@@ -18,7 +18,8 @@ use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 /// \end{cases}
 /// $$
 ///
-/// where $n \ge 1$ and $x$ is a real angle in radians.
+/// where $n \ge 1$ and $x$ is a real angle in radians. For $n = 2$, this is Clausen's integral
+/// [^DLMF].
 ///
 /// - The period is $2\pi$. The function is odd in $x$ for even $n$ and even for odd $n$.
 /// - $\Cl_1(x) = -\ln|2\sin(x/2)|$ is $+\infty$ at multiples of $2\pi$.
@@ -30,6 +31,8 @@ use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
 /// # See also
 /// - [`polylog`](crate::polylog): Polylogarithm $\Li_n(e^{ix})$, whose imaginary part for even $n$
 ///   or real part for odd $n$ gives $\Cl_n(x)$.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E9>.
 #[must_use]
 pub fn clausen(n: u32, x: f64) -> f64 {
     assert!(n != 0, "clausen: n must be a positive integer, got n = 0");

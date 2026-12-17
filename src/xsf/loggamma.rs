@@ -625,32 +625,61 @@ impl LogGammaArg for Complex<f64> {
 
 /// Principal branch of the logarithm of $\Gamma(z)$
 ///
-/// Corresponds to [`scipy.special.loggamma`][loggamma] in scipy
+/// Corresponds to [`scipy.special.loggamma`][loggamma].
 ///
 /// [loggamma]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.loggamma.html
 ///
+/// # Definition
+///
+/// $$
+/// \ln \Gamma(z), \qquad \Gamma(z) = \int_0^\infty t^{z-1} e^{-t} \dd t
+/// $$
+///
+/// where $\ln \Gamma$ is real for $z > 0$ and extends to the complex plane by analytic
+/// continuation, with a branch cut along the negative real axis, and $\Gamma$ is the gamma function
+/// [^DLMF].
+///
+/// - $e^{\ln \Gamma(z)} = \Gamma(z)$, but $\ln \Gamma(z)$ can differ from the principal logarithm
+///   of $\Gamma(z)$ by a multiple of $2 \pi i$.
+/// - Returns `NaN` for `f64` $x < 0$.
+///
 /// # See also
-/// - [`gamma`](crate::gamma): Gamma function
+/// - [`gamma`](crate::gamma): gamma function $\Gamma(z)$
+/// - [`gammaln`](crate::gammaln): logarithm of the absolute value of the gamma function,
+///   $\ln\abs{\Gamma(x)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E1>.
 #[doc(alias = "lgamma", alias = "ln_gamma", alias = "log_gamma")]
 #[inline]
 pub fn loggamma<T: LogGammaArg>(z: T) -> T {
     z.xsf_loggamma()
 }
 
-/// Reciprocal Gamma function $1 / \Gamma(z)$
+/// Reciprocal gamma function $1 / \Gamma(z)$ for real or complex argument
 ///
-/// On the negative real axis, the imaginary zero of a finite, nonzero result follows
-/// the sign of `y * (1/Γ)′(x)` for input `x + i y` with `y = ±0`.
-/// An imaginary residual can remain near a stationary point.
-/// Complex overflow with unresolved phase can return positive infinity with a NaN imaginary part.
-/// On the positive real axis where Γ(x) does not overflow, the input imaginary zero is preserved.
-///
-/// Corresponds to [`scipy.special.rgamma`][rgamma] in scipy
+/// Corresponds to [`scipy.special.rgamma`][rgamma].
 ///
 /// [rgamma]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.rgamma.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{rgamma}(z) = \frac{1}{\Gamma(z)}
+/// $$
+///
+/// where $\Gamma$ is the gamma function, so that $1 / \Gamma$ is entire with zeros at $z = 0, -1,
+/// -2, \ldots$ [^DLMF].
+///
+/// - For complex `x + i y` with `y = ±0` on the negative real axis away from stationary points, the
+///   imaginary zero of a finite, nonzero result follows the sign of `y * (1/Γ)′(x)`.
+/// - For complex `x + i y` with `y = ±0` on the positive real axis where Γ(x) does not overflow,
+///   the input imaginary zero is preserved.
+/// - Returns `inf + NaN i` where $\abs{1 / \Gamma(z)}$ overflows and its phase cannot be resolved.
+///
 /// # See also
-/// - [`gamma`](crate::gamma): Gamma function
+/// - [`gamma`](crate::gamma): gamma function $\Gamma(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.i>.
 #[inline]
 pub fn rgamma<T: LogGammaArg>(z: T) -> T {
     z.xsf_rgamma()

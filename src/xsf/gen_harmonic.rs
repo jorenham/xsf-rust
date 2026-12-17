@@ -174,18 +174,25 @@ fn normalized_sum_powers(j: u64, k: u64, n: u64, a: f64) -> f64 {
     numer / denom
 }
 
-/// Generalized harmonic number $H_{n,a} = \sum_{i=1}^n i^{-a}$
+/// Generalized harmonic number $H_{n,a}$
 ///
-/// Returns NaN if $n = 0$.
-///
-/// Corresponds to `xsf::gen_harmonic`, which is used by
-/// [`scipy.stats.zipfian`][zipfian].
+/// Corresponds to `xsf::gen_harmonic`, which is used by [`scipy.stats.zipfian`][zipfian].
 ///
 /// [zipfian]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.zipfian.html
 ///
+/// # Definition
+///
+/// $$
+/// H_{n,a} = \sum_{i=1}^n i^{-a}
+/// $$
+///
+/// where $n \ge 1$ is an integer and $a$ is real.
+///
+/// - Returns `NaN` if $n = 0$.
+///
 /// # See also
-/// - [`normalized_gen_harmonic`]: Ratio of partial sums of $i^{-a}$
-/// - [`zeta`](crate::zeta): Hurwitz zeta function
+/// - [`normalized_gen_harmonic`]: ratio of partial sums of $i^{-a}$
+/// - [`zeta`](crate::zeta): Hurwitz zeta function $\zeta(z, q)$
 #[must_use]
 pub fn gen_harmonic(n: u64, a: f64) -> f64 {
     if n < 1 {
@@ -234,15 +241,23 @@ pub fn gen_harmonic(n: u64, a: f64) -> f64 {
 
 /// Normalized generalized harmonic number $\sum_{i=j}^k i^{-a} \big/ \sum_{i=1}^n i^{-a}$
 ///
-/// Requires $1 \le j \le k \le n$; returns NaN if that is not true.
-///
 /// Corresponds to `xsf::normalized_gen_harmonic`, which is used by
 /// [`scipy.stats.zipfian`][zipfian].
 ///
 /// [zipfian]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.zipfian.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\sum_{i=j}^k i^{-a}}{\sum_{i=1}^n i^{-a}}
+/// $$
+///
+/// where $j$, $k$ and $n$ are integers with $1 \le j \le k \le n$, and $a$ is real.
+///
+/// - Returns `NaN` unless $1 \le j \le k \le n$.
+///
 /// # See also
-/// - [`gen_harmonic`]: Generalized harmonic number $H_{n,a}$
+/// - [`gen_harmonic`]: generalized harmonic number $H_{n,a}$
 #[must_use]
 pub fn normalized_gen_harmonic(j: u64, k: u64, n: u64, a: f64) -> f64 {
     if j < 1 || k < j || n < k {

@@ -57,28 +57,29 @@ pub(crate) fn cgamma(z: C64) -> C64 {
     exp_loggamma(cloggamma(z), z)
 }
 
-/// Gamma function $\Gamma(z)$ for real or complex argument.
+/// Gamma function $\Gamma(z)$ for real or complex argument
 ///
-/// It is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
-/// \Gamma(z) = \int_0^\infty t^{z-1} e^{-t} \dd t ,
+/// \Gamma(z) = \int_0^\infty t^{z-1} e^{-t} \dd t
 /// $$
 ///
-/// for $\Re(z) > 0$, and is extended to the complex plane by analytic continuation.
-/// On the negative real axis away from poles and stationary points, the imaginary zero follows
-/// the sign of `y * Γ′(x)` for input `x + i y` with `y = ±0`.
-/// A small imaginary residual can remain near a stationary point.
-/// On the positive real axis where Γ(x) does not overflow, the input imaginary zero is preserved.
+/// for $\Re z > 0$, and by analytic continuation elsewhere [^DLMF].
+///
+/// - For complex `x + i y` with `y = ±0` on the negative real axis away from poles and stationary
+///   points, the imaginary zero follows the sign of `y * Γ′(x)`.
+/// - For complex `x + i y` with `y = ±0` on the positive real axis where Γ(x) does not overflow,
+///   the input imaginary zero is preserved.
 ///
 /// # Types
 /// - `T`: either [`f64`] or [`Complex<f64>`](num_complex::Complex)
 ///
 /// # See also
-/// - [`gammainc`]: Regularized lower incomplete gamma function, $P(a,x)$
-/// - [`gammaincc`]: Regularized upper incomplete gamma function, $Q(a,x)$
-/// - [`gammaln`]: Natural logarithm of the absolute value of the gamma function
-/// - [`rgamma`](crate::rgamma): Reciprocal of the gamma function, $1 \over \Gamma(z)$
+/// - [`gammainc`]: regularized lower incomplete gamma function $P(a,x)$
+/// - [`gammaincc`]: regularized upper incomplete gamma function $Q(a,x)$
+/// - [`gammaln`]: logarithm of the absolute value of the gamma function, $\ln\abs{\Gamma(x)}$
+/// - [`rgamma`](crate::rgamma): reciprocal gamma function $1 / \Gamma(z)$
 /// - [`scipy.special.gamma`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gamma.html
@@ -92,21 +93,20 @@ pub fn gamma<T: GammaArg>(z: T) -> T {
 
 /// Regularized lower incomplete gamma function $P(a,x)$
 ///
-/// It is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
-/// P(a,x)
-/// = {1 \over \Gamma(a)} \int_0^x t^{a-1} e^{-t} \dd t
-/// = 1 - Q(a,x) ,
+/// P(a,x) = \frac{1}{\Gamma(a)} \int_0^x t^{a-1} e^{-t} \dd t = 1 - Q(a,x)
 /// $$
 ///
-/// for $a > 0$ and $x \ge 0$, with $Q(a,x)$ the regularized upper incomplete gamma function.
+/// where $a > 0$, $x \ge 0$, and $Q(a,x)$ is the regularized upper incomplete gamma function
+/// [^DLMF].
 ///
 /// # See also
-/// - [`gammaincc`]: Regularized upper incomplete gamma function, $Q(a,x)$
-/// - [`gammaincinv`]: Inverse of the regularized lower incomplete gamma function
-/// - [`gammainccinv`]: Inverse of the regularized upper incomplete gamma function
-/// - [`gamma`]: Gamma function $\Gamma(z)$
+/// - [`gammaincc`]: regularized upper incomplete gamma function $Q(a,x)$
+/// - [`gammaincinv`]: inverse of the regularized lower incomplete gamma function
+/// - [`gammainccinv`]: inverse of the regularized upper incomplete gamma function
+/// - [`gamma`]: gamma function $\Gamma(z)$
 /// - [`scipy.special.gammainc`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammainc.html
@@ -121,21 +121,20 @@ pub fn gammainc(a: f64, x: f64) -> f64 {
 
 /// Regularized upper incomplete gamma function $Q(a,x)$
 ///
-/// It is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
-/// Q(a,x)
-/// = {1 \over \Gamma(a)} \int_x^\infty t^{a-1} e^{-t} \dd t
-/// = 1 - P(a,x) ,
+/// Q(a,x) = \frac{1}{\Gamma(a)} \int_x^\infty t^{a-1} e^{-t} \dd t = 1 - P(a,x)
 /// $$
 ///
-/// for $a > 0$ and $x \ge 0$, with $P(a,x)$ the regularized lower incomplete gamma function.
+/// where $a > 0$, $x \ge 0$, and $P(a,x)$ is the regularized lower incomplete gamma function
+/// [^DLMF].
 ///
 /// # See also
-/// - [`gammainc`]: Regularized lower incomplete gamma function, $P(a,x)$
-/// - [`gammaincinv`]: Inverse of the regularized lower incomplete gamma function
-/// - [`gammainccinv`]: Inverse of the regularized upper incomplete gamma function
-/// - [`gamma`]: Gamma function $\Gamma(z)$
+/// - [`gammainc`]: regularized lower incomplete gamma function $P(a,x)$
+/// - [`gammaincinv`]: inverse of the regularized lower incomplete gamma function
+/// - [`gammainccinv`]: inverse of the regularized upper incomplete gamma function
+/// - [`gamma`]: gamma function $\Gamma(z)$
 /// - [`scipy.special.gammaincc`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaincc.html
@@ -148,17 +147,24 @@ pub fn gammaincc(a: f64, x: f64) -> f64 {
     crate::xsf::cephes::igamc(a, x)
 }
 
-/// Inverse of [`gammainc`]
+/// Inverse of [`gammainc`] with respect to $x$
 ///
-/// Given an input $p \in \[0, 1\]$, returns $x$ such that $p = P(a,x)$.
-/// Here, $P$ is the regularized lower incomplete gamma function; see [`gammainc`].
-/// This is well-defined because the lower incomplete gamma function is monotonic [^DLMF].
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// P(a,x) = \frac{1}{\Gamma(a)} \int_0^x t^{a-1} e^{-t} \dd t = p
+/// $$
+///
+/// where $a > 0$, $0 \le p \le 1$, and $P$ is the regularized lower incomplete gamma function
+/// [^DLMF].
 ///
 /// # See also
-/// - [`gammainc`]: Regularized lower incomplete gamma function, $P(a,x)$
-/// - [`gammaincc`]: Regularized upper incomplete gamma function, $Q(a,x)$
-/// - [`gammainccinv`]: Inverse of the regularized upper incomplete gamma function
-/// - [`gamma`]: Gamma function $\Gamma(z)$
+/// - [`gammainc`]: regularized lower incomplete gamma function $P(a,x)$
+/// - [`gammaincc`]: regularized upper incomplete gamma function $Q(a,x)$
+/// - [`gammainccinv`]: inverse of the regularized upper incomplete gamma function
+/// - [`gamma`]: gamma function $\Gamma(z)$
 /// - [`scipy.special.gammaincinv`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaincinv.html
@@ -170,17 +176,24 @@ pub fn gammaincinv(a: f64, p: f64) -> f64 {
     crate::xsf::cephes::igami(a, p)
 }
 
-/// Inverse of [`gammaincc`]
+/// Inverse of [`gammaincc`] with respect to $x$
 ///
-/// Given an input $p \in \[0, 1\]$, returns $x$ such that $p = Q(a,x)$.
-/// Here, $Q$ is the regularized upper incomplete gamma function; see [`gammaincc`].
-/// This is well-defined because the upper incomplete gamma function is monotonic [^DLMF].
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// Q(a,x) = \frac{1}{\Gamma(a)} \int_x^\infty t^{a-1} e^{-t} \dd t = p
+/// $$
+///
+/// where $a > 0$, $0 \le p \le 1$, and $Q$ is the regularized upper incomplete gamma function
+/// [^DLMF].
 ///
 /// # See also
-/// - [`gammainc`]: Regularized lower incomplete gamma function, $P(a,x)$
-/// - [`gammaincc`]: Regularized upper incomplete gamma function, $Q(a,x)$
-/// - [`gammaincinv`]: Inverse of the regularized lower incomplete gamma function
-/// - [`gamma`]: Gamma function $\Gamma(z)$
+/// - [`gammainc`]: regularized lower incomplete gamma function $P(a,x)$
+/// - [`gammaincc`]: regularized upper incomplete gamma function $Q(a,x)$
+/// - [`gammaincinv`]: inverse of the regularized lower incomplete gamma function
+/// - [`gamma`]: gamma function $\Gamma(z)$
 /// - [`scipy.special.gammainccinv`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammainccinv.html
@@ -194,14 +207,24 @@ pub fn gammainccinv(a: f64, p: f64) -> f64 {
 
 /// Logarithm of the absolute value of [`gamma`], $\ln{\abs{\Gamma(x)}}$
 ///
-/// Returns [`f64::INFINITY`] at [`f64::NEG_INFINITY`].
+/// # Definition
+///
+/// $$
+/// \ln\abs{\Gamma(x)}, \qquad \Gamma(x) = \int_0^\infty t^{x-1} e^{-t} \dd t
+/// $$
+///
+/// where $x$ is real, and $\Gamma$ extends to $x \le 0$ by analytic continuation [^DLMF].
+///
+/// - Returns $\infty$ at $x = 0, -1, -2, \ldots$ and at $x = -\infty$.
 ///
 /// # See also
-/// - [`gamma`]: Gamma function $\Gamma(z)$
-/// - [`gammasgn`]: $\sgn \Gamma(x)$
+/// - [`gamma`]: gamma function $\Gamma(z)$
+/// - [`gammasgn`]: sign of the gamma function, $\sgn \Gamma(x)$
 /// - [`scipy.special.gammaln`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammaln.html
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E1>.
 #[doc(alias = "lgamma")]
 #[must_use]
 #[inline]
@@ -214,16 +237,28 @@ pub fn gammaln(x: f64) -> f64 {
     }
 }
 
-/// Sign of the Gamma function, $\sgn \Gamma(x)$
+/// Sign of the gamma function, $\sgn \Gamma(x)$
 ///
-/// Since the Gamma function is never zero, this is always either `1.0` or `-1.0` (or [`f64::NAN`]).
+/// # Definition
+///
+/// $$
+/// \sgn \Gamma(x) = \frac{\Gamma(x)}{\abs{\Gamma(x)}}, \qquad
+/// \Gamma(x) = \int_0^\infty t^{x-1} e^{-t} \dd t
+/// $$
+///
+/// where $x \ne 0, -1, -2, \ldots$ is real, and $\Gamma$ extends to $x < 0$ by analytic
+/// continuation [^DLMF].
+///
+/// - Returns $\pm 1$ at $x = \pm 0$, and `NaN` at $x = -1, -2, \ldots$ and at $x = -\infty$.
 ///
 /// # See also
-/// - [`gamma`]: Gamma function $\Gamma(z)$
-/// - [`gammaln`]: Natural logarithm of the absolute value of the gamma function
+/// - [`gamma`]: gamma function $\Gamma(z)$
+/// - [`gammaln`]: logarithm of the absolute value of the gamma function, $\ln\abs{\Gamma(x)}$
 /// - [`scipy.special.gammasgn`][scipy]: Corresponding function in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gammasgn.html
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E1>.
 #[must_use]
 #[inline]
 pub fn gammasgn(x: f64) -> f64 {

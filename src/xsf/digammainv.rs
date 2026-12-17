@@ -33,17 +33,26 @@ fn digammainv_newton_raphson(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Inverse of the digamma function
-///
-/// Computes $x > 0$ such that $\psi(x) = y$, where $\psi$ is the [`digamma`](crate::digamma)
-/// function.
+/// Inverse of the digamma function, $\psi^{-1}(y)$
 ///
 /// Corresponds to [`scipy.special.digammainv`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html
 ///
+/// # Definition
+///
+/// The $x > 0$ with
+///
+/// $$
+/// \psi(x) = \frac{\Gamma\'(x)}{\Gamma(x)} = y
+/// $$
+///
+/// where $y$ is real, and $\Gamma$ is the gamma function [^DLMF].
+///
 /// # See also
-/// - [`digamma`](crate::digamma): The digamma function, $\psi(z)$
+/// - [`digamma`](crate::digamma): digamma function $\psi(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E2>.
 #[must_use]
 #[inline]
 pub fn digammainv(y: f64) -> f64 {

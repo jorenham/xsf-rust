@@ -33,19 +33,34 @@ fn ndtri_exp_small_y(y: f64) -> f64 {
     }
 }
 
-/// Inverse of [`log_ndtr`](crate::log_ndtr) vs x.
+/// Inverse of [`log_ndtr`](crate::log_ndtr), $\Phi^{-1}(e^y)$
 ///
-/// Allows for greater precision than [`ndtri`](crate::ndtri) composed with [`f64::exp`] for very
-/// small values of `y` and for `y` close to 0.
-///
-/// Corresponds to [`scipy.special.ndtri_exp`][scipy]
+/// Corresponds to [`scipy.special.ndtri_exp`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ndtri_exp.html
 ///
+/// # Definition
+///
+/// The $x$ with
+///
+/// $$
+/// \ln \Phi(x) = y, \qquad
+/// \Phi(x) = \frac{1}{\sqrt{2\pi}} \int_{-\infty}^x e^{-t^2/2} \dd t
+/// = \frac{1}{2} \erfc\left(-\frac{x}{\sqrt{2}}\right),
+/// $$
+///
+/// where $y \le 0$, and $\erfc$ is the complementary error function [^DLMF].
+///
+/// - Returns $-\infty$ at $y = -\infty$, $\infty$ at $y = 0$, and `NaN` if $y > 0$.
+/// - Accurate also for $y$ near 0, where $e^y$ rounds to 1, and for $y$ so negative that $e^y$
+///   underflows.
+///
 /// # See also
-/// - [`log_ndtr`](crate::log_ndtr): log of the standard normal cumulative distribution function
-/// - [`ndtr`](crate::ndtr): standard normal cumulative distribution function
-/// - [`ndtri`](crate::ndtri): standard normal percentile function
+/// - [`log_ndtr`](crate::log_ndtr): logarithm of the standard normal distribution function
+/// - [`ndtr`](crate::ndtr): standard normal distribution function $\Phi(z)$
+/// - [`ndtri`](crate::ndtri): inverse of $\Phi$, the probit function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E2>.
 #[must_use]
 #[inline]
 pub fn ndtri_exp(y: f64) -> f64 {

@@ -26,11 +26,11 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 /// - Overflow gives signed infinity. The value at $+\infty$ is $+\infty$.
 /// - NaN and $-\infty$ give NaN.
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.17.E1>.
-///
 /// # See also
 /// - [`log_barnes_g`]: Natural logarithm of $\abs{G(x)}$
 /// - [`gamma`]: Gamma function $\Gamma(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.17.E1>.
 #[must_use]
 pub fn barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {
@@ -87,7 +87,7 @@ pub fn barnes_g(x: f64) -> f64 {
 /// \end{cases}
 /// $$
 ///
-/// where $x \notin \\{0, -1, -2, \ldots\\}$, $G$ is the [Barnes G-function](barnes_g) and
+/// where $x \notin \\{0, -1, -2, \ldots\\}$, $G$ is the [Barnes G-function](barnes_g) [^DLMF], and
 /// $\Gamma$ is the gamma function.
 ///
 /// - At nonpositive integers the result is $-\infty$.
@@ -97,6 +97,8 @@ pub fn barnes_g(x: f64) -> f64 {
 /// # See also
 /// - [`barnes_g`]: Barnes G-function $G(x)$
 /// - [`gammaln`](crate::gammaln): Natural logarithm of $\abs{\Gamma(x)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.17.E1>.
 #[must_use]
 pub fn log_barnes_g(x: f64) -> f64 {
     if x.abs() <= 0.5 {

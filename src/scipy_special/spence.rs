@@ -91,14 +91,24 @@ impl SpenceArg for Complex64 {
 
 /// Spence's function for real or complex argument, also known as the dilogarithm
 ///
-/// $$ \int_1^z {\log(t) \over 1 - t} \dd t $$
-///
 /// Corresponds to [`scipy.special.spence`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.spence.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{spence}(z) = \int_1^z \frac{\ln t}{1 - t} \dd t = \Li_2(1 - z)
+/// $$
+///
+/// where $\Li_2$ is the dilogarithm [^DLMF], so that $\Li_2(z)$ is `spence(1 - z)`.
+///
+/// - Returns `NaN` for `f64` $x < 0$.
+///
 /// # See also
-/// - [`polylog`](crate::polylog): Polylogarithm $\Li_s(z)$
+/// - [`polylog`](crate::polylog): polylogarithm $\Li_s(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E2>.
 #[doc(alias = "dilogarithm", alias = "li2")]
 #[must_use]
 #[inline]

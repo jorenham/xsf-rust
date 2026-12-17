@@ -132,15 +132,27 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
 
 /// Rising factorial $\rpow x m$
 ///
-/// $$\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$$
-///
-/// Corresponds to [`scipy.special.poch`][poch] in SciPy.
+/// Corresponds to [`scipy.special.poch`][poch].
 ///
 /// [poch]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.poch.html
 ///
+/// # Definition
+///
+/// $$
+/// \rpow x m = \frac{\Gamma(x+m)}{\Gamma(x)}
+/// $$
+///
+/// where $x$ and $m$ are real, and $\rpow x m$ is Pochhammer's symbol for integer $m \ge 0$
+/// [^DLMF], extended to real $m$.
+///
+/// - Where both gamma functions have a pole, the limit is taken with $m$ fixed.
+///
 /// # See also
 /// - [`pow_falling`]: falling factorial $\fpow x m$
-/// - [`gamma`](crate::gamma): gamma function $\Gamma(x)$
+/// - [`pow_rising_ln`]: logarithm of the absolute rising factorial, $\ln\abs{\rpow x d}$
+/// - [`gamma`](crate::gamma): gamma function $\Gamma(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E5>.
 #[doc(alias = "poch")]
 #[must_use]
 #[inline]
@@ -150,13 +162,24 @@ pub fn pow_rising(x: f64, m: f64) -> f64 {
 
 /// Logarithm of the absolute value of [`pow_rising`], $\ln\abs{\rpow x d}$
 ///
-/// $$\ln\abs{\rpow x d} = \ln\abs{\Gamma(x+d) \over \Gamma(x)}$$
+/// # Definition
 ///
-/// Where both gamma functions have a pole, the limit is taken with $d$ fixed.
+/// $$
+/// \ln\abs{\rpow x d} = \ln\abs{\frac{\Gamma(x+d)}{\Gamma(x)}}
+/// $$
+///
+/// where $x$ and $d$ are real, and $\rpow x d$ is Pochhammer's symbol for integer $d \ge 0$
+/// [^DLMF], extended to real $d$.
+///
+/// - Where both gamma functions have a pole, the limit is taken with $d$ fixed.
 ///
 /// # See also
 /// - [`pow_rising`]: rising factorial $\rpow x m$
-/// - [`gammaln`](crate::gammaln): $\ln\abs{\Gamma(x)}$
+/// - [`pow_falling_ln`]: logarithm of the absolute falling factorial, $\ln\abs{\fpow x m}$
+/// - [`gammaln`](crate::gammaln): logarithm of the absolute value of the gamma function,
+///   $\ln\abs{\Gamma(x)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E5>.
 #[must_use]
 pub fn pow_rising_ln(x: f64, d: f64) -> f64 {
     if x.is_nan() || d.is_nan() {
@@ -326,15 +349,23 @@ fn lgam_with_residual(z: Dd) -> f64 {
 
 /// Falling factorial $\fpow x m$
 ///
-/// $$\fpow x m = {\Gamma(x+1) \over \Gamma(x-m+1)}$$
+/// # Definition
 ///
-/// Note that there is no `scipy.special` analogue for this function, but it can be expressed in
-/// terms of the rising factorial as `pow_rising(x - m + 1, m)`.
+/// $$
+/// \fpow x m = \frac{\Gamma(x+1)}{\Gamma(x-m+1)} = \rpow{x-m+1}{m}
+/// $$
+///
+/// where $x$ and $m$ are real, and $\rpow{x-m+1}{m}$ is Pochhammer's symbol for integer $m \ge 0$
+/// [^DLMF], extended to real $m$.
+///
+/// - Where both gamma functions have a pole, the limit is taken with $m$ fixed.
 ///
 /// # See also
-/// - [`pow_falling_ln`]: logarithm of the absolute falling factorial
+/// - [`pow_falling_ln`]: logarithm of the absolute falling factorial, $\ln\abs{\fpow x m}$
 /// - [`pow_rising`]: rising factorial $\rpow x m$
-/// - [`gamma`](crate::gamma): gamma function $\Gamma(x)$
+/// - [`gamma`](crate::gamma): gamma function $\Gamma(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E5>.
 #[must_use]
 #[inline]
 pub fn pow_falling(x: f64, m: f64) -> f64 {
@@ -360,13 +391,24 @@ pub fn pow_falling(x: f64, m: f64) -> f64 {
 
 /// Logarithm of the absolute value of [`pow_falling`], $\ln\abs{\fpow x m}$
 ///
-/// $$\ln\abs{\fpow x m} = \ln\abs{\Gamma(x+1) \over \Gamma(x-m+1)}$$
+/// # Definition
 ///
-/// Where both gamma functions have a pole, the limit is taken with $m$ fixed.
+/// $$
+/// \ln\abs{\fpow x m} = \ln\abs{\frac{\Gamma(x+1)}{\Gamma(x-m+1)}}
+/// $$
+///
+/// where $x$ and $m$ are real, and $\fpow x m = \rpow{x-m+1}{m}$ is Pochhammer's symbol for integer
+/// $m \ge 0$ [^DLMF], extended to real $m$.
+///
+/// - Where both gamma functions have a pole, the limit is taken with $m$ fixed.
 ///
 /// # See also
 /// - [`pow_falling`]: falling factorial $\fpow x m$
-/// - [`pow_rising_ln`]: logarithm of the absolute rising factorial
+/// - [`pow_rising_ln`]: logarithm of the absolute rising factorial, $\ln\abs{\rpow x d}$
+/// - [`gammaln`](crate::gammaln): logarithm of the absolute value of the gamma function,
+///   $\ln\abs{\Gamma(x)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E5>.
 #[must_use]
 pub fn pow_falling_ln(x: f64, m: f64) -> f64 {
     if m == 0.0 || !x.is_finite() || !m.is_finite() {
