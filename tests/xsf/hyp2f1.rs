@@ -1268,6 +1268,24 @@ fn test_hyp2f1_c64_negative_c_lowering() {
         // Cancellation in the Euler series and in all four forms after Pfaff.
         ((0.01, 30.0, -0.5, c64(0.5, 0.0)), [-212_259_661.642_130_05, 0.0]),
         ((2.0, 65.0, -0.5, c64(-0.01, 0.5)), [6.176_768_999_703_460_5, 2.394_806_890_604_402]),
+        // On and beyond the unit circle, including a lower parameter near a pole.
+        ((0.3, 50.0, -20.5, c64(-1.0, 0.0)), [0.551_630_959_635_891_7, 0.0]),
+        (
+            (0.05, 900.0, -100.5, c64(-0.2, -1.0)),
+            [0.882_799_106_564_353_3, -0.065_623_847_915_748_42],
+        ),
+        ((8.001, 2e-8, -7e-15, c64(1.0, 1.0)), [4.181_115_411_808_624, -4_487.987_929_505_651]),
+        // A terminating Euler transform with |arg(1-z)| > pi/2.
+        (
+            (0.5, 50.5, -20.5, c64(1.5, 0.1)),
+            [2.408_830_582_737_659_6e42, 1.682_505_022_300_116_7e43],
+        ),
+        // Negative upper parameters on either side of -1/2.
+        ((-0.05, 200.0, -58.5, c64(-0.2, -0.9)), [9_939_523_967.137_665, -17_974_976_833.208_73]),
+        (
+            (-0.8, 72.8, -22.25, c64(-0.07, 0.615)),
+            [-1_431_193.061_956_714_6, -5_190_208.784_985_376_5],
+        ),
         // Seed underflow, an unsafe rescaling near zero and an integral Euler parameter c-b.
         ((1e-200, 2.0, -0.5, c64(1e-40, 0.0)), [1.0, 0.0]),
         ((1.0, 1.0, -0.5, c64(1e-100, 1e-240)), [1.0, -2e-240]),
@@ -1284,6 +1302,15 @@ fn test_hyp2f1_c64_negative_c_lowering() {
     ];
     xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
     xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
+
+    // Arb takes the lower lip on the cut. The upper lip is its conjugate.
+    let (re, im) = (6.556_367_471_479_289e42, 4.763_479_797_260_678_4e42);
+    let cut = [
+        ((0.3, 50.0, -20.5, c64(1.5, 0.0)), [re, -im]),
+        ((0.3, 50.0, -20.5, c64(1.5, -0.0)), [re, im]),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 2e-14, &cut);
+    xsref::assert_cases(swapped(hyp2f1_parts), 2e-14, &cut);
 }
 
 #[test]
