@@ -9481,6 +9481,7 @@ add(
     D(Int(0, 10), U(-50, 50), U(-1, 1), n=5000),
     D(Int(-12, -1), U(171, 10000), U(-1, 1), n=5000),
     D(Int(1, 12), U(171, 10000), U(-1, -0.9), n=1000),
+    D(Int(-40, -1), U(-80, 80), U(-1, 0), n=2000),
     note="zeros_c",
 )
 for i, r in enumerate([r_legendre_q, r_legendre_qp]):
