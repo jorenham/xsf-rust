@@ -644,8 +644,9 @@ fn pfq_endpoint_at_one(
     None
 }
 
-/// Largest partial sum, in units of `unit`, whose square is added to the sums of squares
-const PFQ_SQUARE_MAX: f64 = 1e150;
+/// Largest partial sum, in units of `unit`, whose square is added to the sums of squares, so that
+/// any `u32` count of such squares stays below `2^(MAX_EXP - 2)`
+const PFQ_SQUARE_MAX: f64 = pow2((f64::MAX_EXP - u32::BITS.cast_signed() - 2) / 2);
 
 /// The factor 2^-400 by which the units of those sums shrink once it is exceeded
 const PFQ_UNIT: f64 = pow2(-400);

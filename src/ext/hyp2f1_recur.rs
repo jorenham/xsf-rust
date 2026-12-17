@@ -340,7 +340,7 @@ fn series_weighted(
     let (mut pk, mut rk, mut ck) = (p.hi, r.hi, c.hi);
     let (mut f0, mut f1) = (pk, rk / ck);
     // As in rescale_exp, absolute binary64 encodings preserve the in-range test.
-    let tame = pow2(-250).to_bits()..=pow2(250).to_bits();
+    let tame = pow2(-RESCALE_LIMIT_EXP / 2).to_bits()..=pow2(RESCALE_LIMIT_EXP / 2).to_bits();
     while k < kmax {
         let fw = f1 * w;
         if [f0, fw]
