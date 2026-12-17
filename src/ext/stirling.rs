@@ -54,10 +54,15 @@ impl Stirling1Output for f64 {
     }
 }
 
-/// Stirling number of the first kind $s(n,k)$.
+/// Stirling number of the first kind $s(n,k)$
 ///
-/// $|s(n,k)|$ counts the permutations of $n$ elements with $k$ cycles, and
-/// $s(n,k) = (-1)^{n-k} |s(n,k)|$ (see <https://dlmf.nist.gov/26.8>).
+/// $\abs{s(n,k)}$ counts the permutations of $n$ elements with $k$ cycles.
+///
+/// # Definition
+///
+/// $$ \sum_{k=0}^n s(n,k) \\, x^k = x(x-1)\cdots(x-n+1) $$
+///
+/// where $n \ge 0$ [^DLMF].
 ///
 /// # Types
 /// - `T`: A signed integer (including [`num_bigint::BigInt`]) for an exact result, or
@@ -68,6 +73,8 @@ impl Stirling1Output for f64 {
 ///
 /// # See also
 /// - [`stirling2`](crate::stirling2): Stirling number of the second kind $S(n,k)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.8.E7>.
 #[must_use]
 #[inline]
 pub fn stirling1<T: Stirling1Output>(n: u32, k: u32) -> T {

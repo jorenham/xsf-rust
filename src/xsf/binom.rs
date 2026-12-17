@@ -23,30 +23,32 @@ const BINOM_ASYMP_MAX: f64 = f64::MAX * (1.0 - 16.0 * f64::EPSILON);
 
 /// Binomial coefficient considered as a function of two real variables
 ///
-/// For real arguments, the binomial coefficient is defined as
-///
-/// $$
-/// \begin{align*}
-/// {n \choose k}
-/// &= {\Gamma(n+1) \over \Gamma(k+1) \\ \Gamma(n-k+1) } \\\\
-/// &= {1 \over (n+1) \\ \Beta(k+1,\\, n-k+1)}
-/// \end{align*}
-/// $$
-///
-/// Where $\Gamma$ is the Gamma function ([`gamma`](crate::gamma)) and $\Beta$ the Beta function
-/// ([`beta`](crate::beta)).
-///
-/// For a negative integer $n$ and an integer $k \ge 0$, this is the polynomial
-/// $n (n - 1) \cdots (n - k + 1) / k! = (-1)^k {k - n - 1 \choose k}$ ([DLMF 1.2.6]). For a
-/// negative integer $n$ and any other $k$, the result is NaN.
-///
 /// Corresponds to [`scipy.special.binom`][binom], which is NaN for every negative integer $n$.
 ///
 /// [binom]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.binom.html
-/// [DLMF 1.2.6]: https://dlmf.nist.gov/1.2.E6
+///
+/// # Definition
+///
+/// $$
+/// {n \choose k} = \frac{\Gamma(n+1)}{\Gamma(k+1) \\, \Gamma(n-k+1)} =
+/// \frac{1}{(n+1) \\, \B(k+1, n-k+1)}
+/// $$
+///
+/// where $n, k \in \mathbb{R}$, which extends $n! / (k! \\, (n-k)!)$ for integers $0 \le k \le n$
+/// [^DLMF] through $m! = \Gamma(m+1)$.
+///
+/// - For a negative integer $n$ and an integer $k \ge 0$, this is the polynomial $n (n - 1) \cdots
+///   (n - k + 1) / k! = (-1)^k {k - n - 1 \choose k}$ [^DLMF].
+/// - Returns `NaN` for a negative integer $n$ and any other $k$.
 ///
 /// # See also
-/// - [`comb`](crate::comb) integer version "$n$ choose $k$"
+/// - [`binomln`]: logarithm of the absolute value of the binomial coefficient
+/// - [`comb`](crate::comb): integer version "$n$ choose $k$"
+/// - [`gamma`](crate::gamma): gamma function $\Gamma(x)$
+/// - [`beta`](crate::beta): beta function $\B(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/26.3.E1>,
+///   <https://dlmf.nist.gov/5.4.E1> and <https://dlmf.nist.gov/1.2.E6>.
 #[must_use]
 #[inline]
 pub fn binom(n: f64, k: f64) -> f64 {
@@ -61,8 +63,19 @@ pub fn binom(n: f64, k: f64) -> f64 {
 
 /// Logarithm of the absolute value of [`binom`], $\ln\abs{n \choose k}$
 ///
+/// # Definition
+///
+/// $$ \ln\abs{n \choose k} = \ln\abs{\frac{\Gamma(n+1)}{\Gamma(k+1) \\, \Gamma(n-k+1)}} $$
+///
+/// where $n, k \in \mathbb{R}$, with the polynomial value of ${n \choose k}$ for a negative integer
+/// $n$ and an integer $k \ge 0$ [^DLMF].
+///
+/// - Returns `NaN` for a negative integer $n$ and any other $k$.
+///
 /// # See also
-/// - [`binom`]: Binomial coefficient
+/// - [`binom`]: binomial coefficient ${n \choose k}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/1.2.E6>.
 #[must_use]
 pub fn binomln(n: f64, k: f64) -> f64 {
     if !n.is_finite() || !k.is_finite() {
