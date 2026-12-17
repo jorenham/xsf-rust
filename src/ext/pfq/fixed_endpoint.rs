@@ -1,4 +1,5 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
+use core::cell::OnceCell;
 use core::iter::zip;
 
 use num_bigint::{BigInt, Sign};
@@ -54,8 +55,8 @@ fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     c
 }
 
-// h(k) = P(k)/(2^FIT_BITS k^power). Fit h(k) - A(k)/B(k) h(k+1) to 1 in descending powers of k,
-// retaining the exact numerator of the defect for these rounded coefficients.
+/// h(k) = P(k)/(2^FIT_BITS k^power). Fit h(k) - A(k)/B(k) h(k+1) to 1 in descending powers of k,
+/// retaining the exact numerator of the defect for these rounded coefficients.
 fn tail_model(
     a: &[BigInt],
     b: &[BigInt],
@@ -321,7 +322,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         ratio(settled.max(PFQ_DD_MAXITER / 2))?;
         (None, 1 << PFQ_MAXITER.ilog2())
     };
-    let extended = core::cell::OnceCell::new();
+    let extended = OnceCell::new();
     let tail = |n, bits: i32| {
         if let Some(model) = &model {
             // Keep the cheaper fit for short prefixes. From the first endpoint checkpoint N, reuse
