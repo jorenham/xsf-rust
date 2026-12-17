@@ -3078,10 +3078,16 @@ impl BesselZerosOrder for f64 {
 /// First `N` positive zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 ///
 /// # Definition
-/// Returns the zeros $j_{v,k}$, $j\'\_{v,k}$, $y_{v,k}$, and $y\'\_{v,k}$ for $k = 1, \dots, N$,
-/// one function per row, in ascending order [^DLMF]. The zero of $J_0\'(x)$ at $x = 0$ is not
-/// included. Zeros that cannot be computed are NaN, as are all zeros for negative or
-/// non-finite $v$.
+///
+/// $$
+/// J_v(j_{v,k}) = 0, \quad J_v\'(j\'\_{v,k}) = 0, \quad
+/// Y_v(y_{v,k}) = 0, \quad Y_v\'(y\'\_{v,k}) = 0 \qquad (k = 1, \dots, N),
+/// $$
+///
+/// returning one function per row in ascending order [^DLMF].
+///
+/// - The zero of $J_0\'(x)$ at $x = 0$ is not included.
+/// - Zeros that cannot be computed are `NaN`, as are all zeros for negative or non-finite $v$.
 ///
 /// # Types
 /// - `v`: either [`u32`] for integer order or [`f64`] for real order
@@ -3097,7 +3103,7 @@ impl BesselZerosOrder for f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jnyn_zeros.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21>.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21.i>.
 #[doc(alias = "jnyn_zeros")]
 #[must_use]
 #[inline]
@@ -3113,14 +3119,22 @@ fn cyzo<const N: usize>(kf: i32, complex: bool) -> [[Complex<f64>; N]; 2] {
     [zo.map(Into::into), zv.map(Into::into)]
 }
 
-/// Compute $N$ zeros $z_k$ of the Bessel function $Y_0(z)$, and the values $Y_1(z_k)$
+/// First `N` zeros $z_k$ of $Y_0(z)$ and corresponding values $Y_1(z_k)$
 ///
 /// Corresponds to [`scipy.special.y0_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.y0_zeros.html
 ///
-/// # Returns
+/// # Definition
 ///
+/// $$
+/// Y_0(z_k) = 0, \qquad Y_1(z_k) = -Y_0\'(z_k) \qquad (k = 1, \dots, N),
+/// $$
+///
+/// for the real positive zeros (`complex = false`) or the complex zeros in the second quadrant
+/// (`complex = true`) [^DLMF].
+///
+/// # Returns
 /// - The real zeros $z_k > 0$ if `complex` is `false`, else the complex zeros with
 ///   $\mathrm{Re}\\, z_k < 0$ and $\mathrm{Im}\\, z_k > 0$ (their conjugates are zeros as well)
 /// - The values $Y_1(z_k) = -Y_0\'(z_k)$ (the SciPy docs call them $Y_0\'(z_k)$)
@@ -3130,6 +3144,8 @@ fn cyzo<const N: usize>(kf: i32, complex: bool) -> [[Complex<f64>; N]; 2] {
 /// - [`bessel_y1_prime_zeros`]: zeros of $Y_1\'(z)$
 /// - [`bessel_zeros`]: real zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 /// - [`bessel_y0`]: Bessel function $Y_0(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21>.
 #[doc(alias = "y0_zeros", alias = "cyzo")]
 #[must_use]
 #[inline]
@@ -3137,14 +3153,22 @@ pub fn bessel_y0_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N]; 2] 
     cyzo(0, complex)
 }
 
-/// Compute $N$ zeros $z_k$ of the Bessel function $Y_1(z)$, and the values $Y_1\'(z_k)$
+/// First `N` zeros $z_k$ of $Y_1(z)$ and corresponding values $Y_1\'(z_k)$
 ///
 /// Corresponds to [`scipy.special.y1_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.y1_zeros.html
 ///
-/// # Returns
+/// # Definition
 ///
+/// $$
+/// Y_1(z_k) = 0, \qquad Y_1\'(z_k) = Y_0(z_k) \qquad (k = 1, \dots, N),
+/// $$
+///
+/// for the real positive zeros (`complex = false`) or the complex zeros in the second quadrant
+/// (`complex = true`) [^DLMF].
+///
+/// # Returns
 /// - The real zeros $z_k > 0$ if `complex` is `false`, else the complex zeros with
 ///   $\mathrm{Re}\\, z_k < 0$ and $\mathrm{Im}\\, z_k > 0$ (their conjugates are zeros as well)
 /// - The values $Y_1\'(z_k) = Y_0(z_k)$
@@ -3154,6 +3178,8 @@ pub fn bessel_y0_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N]; 2] 
 /// - [`bessel_y1_prime_zeros`]: zeros of $Y_1\'(z)$
 /// - [`bessel_zeros`]: real zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 /// - [`bessel_y1`]: Bessel function $Y_1(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21>.
 #[doc(alias = "y1_zeros", alias = "cyzo")]
 #[must_use]
 #[inline]
@@ -3161,14 +3187,22 @@ pub fn bessel_y1_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N]; 2] 
     cyzo(1, complex)
 }
 
-/// Compute $N$ zeros $z_k$ of the derivative $Y_1\'(z)$, and the values $Y_1(z_k)$
+/// First `N` zeros $z_k$ of $Y_1\'(z)$ and corresponding values $Y_1(z_k)$
 ///
 /// Corresponds to [`scipy.special.y1p_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.y1p_zeros.html
 ///
-/// # Returns
+/// # Definition
 ///
+/// $$
+/// Y_1\'(z_k) = 0 \qquad (k = 1, \dots, N),
+/// $$
+///
+/// together with the values $Y_1(z_k)$, for the real positive zeros (`complex = false`) or the
+/// complex zeros in the upper half-plane (`complex = true`) [^DLMF].
+///
+/// # Returns
 /// - The real zeros $z_k > 0$ if `complex` is `false`, else the complex zeros with
 ///   $\mathrm{Im}\\, z_k > 0$, all but the first with $\mathrm{Re}\\, z_k < 0$ (their conjugates
 ///   are zeros as well)
@@ -3179,6 +3213,8 @@ pub fn bessel_y1_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N]; 2] 
 /// - [`bessel_y1_zeros`]: zeros of $Y_1(z)$
 /// - [`bessel_zeros`]: real zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$
 /// - [`bessel_y_prime`](crate::bessel_y_prime): derivatives of $Y_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21>.
 #[doc(alias = "y1p_zeros", alias = "cyzo")]
 #[must_use]
 #[inline]
@@ -3186,15 +3222,22 @@ pub fn bessel_y1_prime_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N
     cyzo(2, complex)
 }
 
-/// Compute the first $N$ zeros of all $J_n(x)$ and $J_n\'(x)$ with integer $n \ge 0$, in ascending
-/// order
+/// First `N` zeros of all $J_n(x)$ and $J_n\'(x)$ with integer $n \ge 0$, in ascending order
 ///
 /// Corresponds to [`scipy.special.jnjnp_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jnjnp_zeros.html
 ///
-/// # Returns
+/// # Definition
 ///
+/// $$
+/// J_{n_l}(x_l) = 0 \quad \text{or} \quad J_{n_l}\'(x_l) = 0 \qquad (l = 1, \dots, N),
+/// $$
+///
+/// merged across all integer orders $n \ge 0$ in ascending order $0 = x_1 < x_2 \le \dots \le x_N$
+/// [^DLMF].
+///
+/// # Returns
 /// - The zeros $x_l$, starting with $x_1 = 0$ (of $J_0\'(x)$)
 /// - The orders $n_l$
 /// - The serial numbers $m_l$ of the zeros $x_l$ of $J_{n_l}(x)$ or $J_{n_l}\'(x)$ (from 0 for
@@ -3207,6 +3250,8 @@ pub fn bessel_y1_prime_zeros<const N: usize>(complex: bool) -> [[Complex<f64>; N
 /// # See also
 /// - [`bessel_zeros`]: zeros of $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$ for a given $v$
 /// - [`bessel_j`]: Bessel function $J_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21.i>.
 #[doc(alias = "jnjnp_zeros", alias = "jdzo")]
 #[must_use]
 pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N], [bool; N]) {
@@ -3333,12 +3378,30 @@ fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
     sum * (jv(nu + 1.0, b) * f + jv(nu + 2.0, b) * g) / (f * f + g * g) / b / c0
 }
 
-/// Weighted integral of the Bessel function of the first kind,
-/// $\int_0^1 x^\lambda \mathop{J}_v(2ax) \dd x$
+/// Weighted integral of the Bessel function of the first kind
 ///
 /// Corresponds to [`scipy.special.besselpoly`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.besselpoly.html
+///
+/// # Definition
+///
+/// $$
+/// \int_0^1 x^\lambda J_v(2ax) \dd x,
+/// $$
+///
+/// where $J_v$ is the Bessel function of the first kind ([`bessel_j`]) [^DLMF].
+///
+/// - Where the integral diverges, $\lambda + n + 1 \le 0$ with $n = |v|$ for integer $v$ and
+///   $n = v$ otherwise, it is continued analytically in $\lambda$. For $a \ne 0$, it returns
+///   $\pm\infty$ at the poles $\lambda + n + 1 \in \\{0, -2, -4, \dots\\}$.
+/// - Returns `NaN` if $a < 0$ and $v$ is not an integer.
+///
+/// # See also
+/// - [`bessel_j`]: Bessel function of the first kind $J_v(z)$
+/// - [`it1j0y0`]: integrals of $J_0(t)$ and $Y_0(t)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.22.E10>.
 #[must_use]
 #[inline]
 pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
@@ -3966,14 +4029,27 @@ fn ittjya(x: f64) -> (f64, f64) {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.itj0y0.html
 ///
+/// # Definition
+///
+/// $$
+/// \left(\int_0^x J_0(t) \dd t, \quad \int_0^x Y_0(t) \dd t\right),
+/// $$
+///
+/// where $J_0$ and $Y_0$ are the Bessel functions of order 0 [^DLMF].
+///
+/// - For $x < 0$, the first integral is odd in $x$ and the second returns `NaN`.
+///
 /// # Returns
 /// - $\int_0^x J_0(t) \dd t$
 /// - $\int_0^x Y_0(t) \dd t$
 ///
 /// # See also
-/// - [`it2j0y0`]
-/// - [`bessel_j0`]
-/// - [`bessel_y0`]
+/// - [`it2j0y0`]: integrals of $(1 - J_0(t))/t$ and $Y_0(t)/t$
+/// - [`bessel_j0`]: Bessel function of the first kind of order 0, $J_0(x)$
+/// - [`bessel_y0`]: Bessel function of the second kind of order 0, $Y_0(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.22.E2>,
+/// with $\nu = 0$.
 #[doc(alias = "itj0y0")]
 #[must_use]
 #[inline]
@@ -4000,14 +4076,27 @@ pub fn it1j0y0(mut x: f64) -> (f64, f64) {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.it2j0y0.html
 ///
+/// # Definition
+///
+/// $$
+/// \left(\int_0^x \frac{1 - J_0(t)}{t} \dd t, \quad \int_x^\infty \frac{Y_0(t)}{t} \dd t\right),
+/// $$
+///
+/// where $J_0$ and $Y_0$ are the Bessel functions of order 0 [^DLMF].
+///
+/// - For $x < 0$, the first integral is even in $x$ and the second returns `NaN`.
+///
 /// # Returns
-/// - $\int_0^x {1 - J_0(t) \over t} \dd t$
-/// - $\int_x^\infty {Y_0(t) \over t} \dd t$
+/// - $\int_0^x \frac{1 - J_0(t)}{t} \dd t$
+/// - $\int_x^\infty \frac{Y_0(t)}{t} \dd t$
 ///
 /// # See also
-/// - [`it1j0y0`]
-/// - [`bessel_j0`]
-/// - [`bessel_y0`]
+/// - [`it1j0y0`]: integrals of $J_0(t)$ and $Y_0(t)$
+/// - [`bessel_j0`]: Bessel function of the first kind of order 0, $J_0(x)$
+/// - [`bessel_y0`]: Bessel function of the second kind of order 0, $Y_0(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.22.E39> and
+/// <https://dlmf.nist.gov/10.22.E40>.
 #[must_use]
 #[inline]
 pub fn it2j0y0(mut x: f64) -> (f64, f64) {
@@ -4032,14 +4121,27 @@ pub fn it2j0y0(mut x: f64) -> (f64, f64) {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.iti0k0.html
 ///
+/// # Definition
+///
+/// $$
+/// \left(\int_0^x I_0(t) \dd t, \quad \int_0^x K_0(t) \dd t\right),
+/// $$
+///
+/// where $I_0$ and $K_0$ are the modified Bessel functions of order 0 [^DLMF].
+///
+/// - For $x < 0$, the first integral is odd in $x$ and the second returns `NaN`.
+///
 /// # Returns
 /// - $\int_0^x I_0(t) \dd t$
 /// - $\int_0^x K_0(t) \dd t$
 ///
 /// # See also
-/// - [`it2i0k0`]
-/// - [`bessel_i0`]
-/// - [`bessel_k0`]
+/// - [`it2i0k0`]: integrals of $(I_0(t) - 1)/t$ and $K_0(t)/t$
+/// - [`bessel_i0`]: modified Bessel function of the first kind of order 0, $I_0(x)$
+/// - [`bessel_k0`]: modified Bessel function of the second kind of order 0, $K_0(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.43.E2>,
+/// with $\nu = 0$.
 #[doc(alias = "iti0k0")]
 #[must_use]
 #[inline]
@@ -4055,20 +4157,33 @@ pub fn it1i0k0(mut x: f64) -> (f64, f64) {
     (i0int, k0int)
 }
 
-/// Integrals related to modified Bessel functions of order 0.
+/// Integrals related to modified Bessel functions of order 0
 ///
 /// Corresponds to [`scipy.special.it2i0k0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.it2i0k0.html
 ///
+/// # Definition
+///
+/// $$
+/// \left(\int_0^x \frac{I_0(t) - 1}{t} \dd t, \quad \int_x^\infty \frac{K_0(t)}{t} \dd t\right),
+/// $$
+///
+/// where $I_0$ and $K_0$ are the modified Bessel functions of order 0 [^DLMF].
+///
+/// - For $x < 0$, the first integral is even in $x$ and the second returns `NaN`.
+///
 /// # Returns
-/// - $\int_0^x {I_0(t) - 1 \over t} \dd t$
-/// - $\int_x^\infty {K_0(t) \over t} \dd t$
+/// - $\int_0^x \frac{I_0(t) - 1}{t} \dd t$
+/// - $\int_x^\infty \frac{K_0(t)}{t} \dd t$
 ///
 /// # See also
-/// - [`it1i0k0`]
-/// - [`bessel_i0`]
-/// - [`bessel_k0`]
+/// - [`it1i0k0`]: integrals of $I_0(t)$ and $K_0(t)$
+/// - [`bessel_i0`]: modified Bessel function of the first kind of order 0, $I_0(x)$
+/// - [`bessel_k0`]: modified Bessel function of the second kind of order 0, $K_0(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.43.E4> and
+/// <https://dlmf.nist.gov/10.43.E5>.
 #[must_use]
 #[inline]
 pub fn it2i0k0(mut x: f64) -> (f64, f64) {
@@ -4244,26 +4359,34 @@ fn rcty(x: f64, ry: &mut [f64], dy: &mut [f64]) {
     dy[n as usize] = mul_div_add(-f64::from(n), rf1, x, rf0);
 }
 
-/// Compute Riccati-Bessel function of the first kind and derivatives for the first $N$ orders
-///
-/// The Riccati-Bessel function of the first kind is defined as $x \mathop{j}_n(x)$, where $j_n$ is
-/// the spherical Bessel function of the first kind of order $n$.
-///
-/// This function computes the value and first derivative of the function for the orders `0..N`.
+/// Riccati-Bessel function of the first kind and its derivative for orders `0..N`
 ///
 /// Corresponds to [`scipy.special.riccati_jn`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_jn.html
+///
+/// # Definition
+///
+/// $$
+/// x j_n(x) = \sqrt{\frac{\pi x}{2}} J_{n+1/2}(x), \quad
+/// \frac{\dd}{\dd x}\bigl(x j_n(x)\bigr) \qquad (n = 0, \dots, N - 1),
+/// $$
+///
+/// where $j_n$ is the spherical Bessel function of the first kind
+/// ([`sph_bessel_j`](crate::sph_bessel_j)) [^DLMF].
+///
+/// - Returns all `NaN` if `x` is `NaN`, or if $N > 2$ and $|x| > 10^9$.
 ///
 /// # Returns
 /// - $\[x j_0(x), \ldots, x j_{N-1}(x)\]$
 /// - Their derivatives with respect to $x$
 ///
 /// # See also
-/// - [`riccati_y`]
-/// - [`bessel_j`]
-/// - [`sph_bessel_j`](crate::sph_bessel_j)
+/// - [`riccati_y`]: Riccati-Bessel function of the second kind and its derivative
+/// - [`bessel_j`]: Bessel function of the first kind $J_v(z)$
+/// - [`sph_bessel_j`](crate::sph_bessel_j): spherical Bessel function of the first kind $j_n(z)$
 ///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21.xi>.
 #[doc(alias = "rctj", alias = "riccati_jn")]
 #[must_use]
 #[inline]
@@ -4290,27 +4413,34 @@ pub fn riccati_j<const N: usize>(x: f64) -> ([f64; N], [f64; N]) {
     (rj, dj)
 }
 
-/// Compute Riccati-Bessel function of the second kind and derivatives for the first $N$ orders
-///
-/// The Riccati-Bessel function of the second kind is defined here as $x \mathop{y}_n(x)$, where
-/// $y_n$ is the spherical Bessel function of the second kind of order $n$.
-/// *Note that this is in contrast to a common convention that includes a minus sign in the
-/// definition.*
-///
-/// This function computes the value and first derivative of the function for the orders `0..N`.
+/// Riccati-Bessel function of the second kind and its derivative for orders `0..N`
 ///
 /// Corresponds to [`scipy.special.riccati_yn`][scipy].
+///
+/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_yn.html
+///
+/// # Definition
+///
+/// $$
+/// x y_n(x) = \sqrt{\frac{\pi x}{2}} Y_{n+1/2}(x), \quad
+/// \frac{\dd}{\dd x}\bigl(x y_n(x)\bigr) \qquad (n = 0, \dots, N - 1),
+/// $$
+///
+/// where $y_n$ is the spherical Bessel function of the second kind
+/// ([`sph_bessel_y`](crate::sph_bessel_y)) [^DLMF].
+///
+/// - Unlike another common convention that defines $-x y_n(x)$, this function omits the minus sign.
 ///
 /// # Returns
 /// - $\[x y_0(x), \ldots, x y_{N-1}(x)\]$
 /// - Their derivatives with respect to $x$
 ///
 /// # See also
-/// - [`riccati_j`]
-/// - [`bessel_y`]
-/// - [`sph_bessel_y`](crate::sph_bessel_y)
+/// - [`riccati_j`]: Riccati-Bessel function of the first kind and its derivative
+/// - [`bessel_y`]: Bessel function of the second kind $Y_v(z)$
+/// - [`sph_bessel_y`](crate::sph_bessel_y): spherical Bessel function of the second kind $y_n(z)$
 ///
-/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_yn.html
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.21.xi>.
 #[doc(alias = "rcty", alias = "riccati_yn")]
 #[must_use]
 #[inline]
@@ -4323,18 +4453,20 @@ pub fn riccati_y<const N: usize>(x: f64) -> ([f64; N], [f64; N]) {
     (ry, dy)
 }
 
-/// Evaluate the Jahnke-Emden Lambda function $\Lambda_v(x)$ and its derivatives
-///
-/// The Jahnke-Emden Lambda function is defined as
-///
-/// $$\Lambda_v(x) = \Gamma(v+1) \left({2 \over x}\right)^v J_v(x)$$
-///
-/// where $\Gamma$ is the [Gamma function](crate::gamma) and $J_v$ is the
-/// [Bessel function of the first kind](crate::bessel_j).
+/// Jahnke-Emden Lambda function $\Lambda_v(x)$ and its derivatives
 ///
 /// Corresponds to [`scipy.special.lmbda`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lmbda.html
+///
+/// # Definition
+///
+/// $$
+/// \Lambda_v(x) = \Gamma(v + 1) \left(\frac{2}{x}\right)^v J_v(x),
+/// $$
+///
+/// where $\Gamma$ is the gamma function ([`gamma`](crate::gamma)) and $J_v$ is the Bessel function
+/// of the first kind ([`bessel_j`]).
 ///
 /// # Arguments
 /// - `v`: Order of the Lambda function as a non-negative real number
@@ -4346,17 +4478,17 @@ pub fn riccati_y<const N: usize>(x: f64) -> ([f64; N], [f64; N]) {
 /// - `dl`: Derivatives $\Lambda_{v_i}\'(x)$ for
 ///   $v_i = v-\lfloor v\rfloor, v-\lfloor v\rfloor+1, \ldots, v$
 ///
-/// Both vectors have length $\lfloor v\rfloor+1$, i.e. `(v as usize) + 1`.
-/// They are all NaN if `x` is NaN or if $|x| > 10^9$.
-///
-/// # See also
-/// - [`bessel_j`]
-/// - [`gamma`](crate::gamma)
-/// - [`sph_bessel_j`](crate::sph_bessel_j)
+/// Both vectors have length $\lfloor v\rfloor+1$, i.e. `(v as usize) + 1`. They are all `NaN` if
+/// `x` is `NaN` or if $|x| > 10^9$.
 ///
 /// # Panics
 /// - Panics if `v` is negative
 /// - Panics if `v` is too large to convert to `c_int`
+///
+/// # See also
+/// - [`bessel_j`]: Bessel function of the first kind $J_v(z)$
+/// - [`gamma`](crate::gamma): Gamma function $\Gamma(z)$
+/// - [`sph_bessel_j`](crate::sph_bessel_j): spherical Bessel function of the first kind $j_n(z)$
 #[doc(alias = "lmbda")]
 #[must_use]
 pub fn jahnke_emden_lambda<V: Into<f64>>(v: V, x: f64) -> (Vec<f64>, Vec<f64>) {
