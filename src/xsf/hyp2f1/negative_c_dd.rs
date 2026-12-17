@@ -276,7 +276,7 @@ pub(super) fn fixed_sum(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let scale = bits - prec;
     (scale > -f64::MANTISSA_DIGITS.cast_signed()).then_some(())?;
     let sum = Z(fixed::to_dd(&re, bits)?, fixed::to_dd(&im, bits)?);
-    Some(finish(ONE + point(-z.re, -z.im), a, sum, f64::from(scale)))
+    Some(finish(ONE + point(-z.re, -z.im), a, sum, f64::from(scale))).filter(|v| v.is_finite())
 }
 
 // Unlike in xsf, lower c by F_u = F_(u+1) + D_(u+1)/u (DLMF 15.2.1).
