@@ -171,7 +171,7 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
 /// incomplete beta function [^DLMF].
 ///
 /// - For $f < 1$, [`fdtr`](crate::fdtr) can peak in `dfd`, so that there can be two roots, of which
-///   one is returned. The same goes for [`ncfdtridfd`] and [`ncfdtridfn`].
+///   one is returned.
 /// - Returns `NaN` if $d_1 \le 0$, $f \le 0$, $f$ is infinite, or $p \notin [0, 1]$.
 ///
 /// # See also
@@ -254,7 +254,7 @@ pub fn bdtrik(y: f64, n: f64, p: f64) -> f64 {
 /// where $k \ge 0$, $0 < p < 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta
 /// function, which is continuous in $n$ [^DLMF].
 ///
-/// - As in SciPy, returns `NaN` if $p$ is 0 or 1, unless $y$ is 0 or 1.
+/// - Returns `NaN` if $p$ is 0 or 1, unless $y$ is 0 or 1.
 ///
 /// # See also
 /// - [`bdtr`](crate::bdtr): cumulative distribution function of the binomial distribution
@@ -455,8 +455,7 @@ pub fn nbdtrik(y: f64, n: f64, p: f64) -> f64 {
 /// where $k \ge 0$, $0 < p < 1$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta
 /// function, which is continuous in $n$ [^DLMF].
 ///
-/// - Unlike in SciPy, returns the limits $\infty$ at $y = 0$ and 0 at $y = 1$, instead of `NaN`.
-/// - As in SciPy, returns `NaN` if $p$ is 0 or 1.
+/// - Returns $\infty$ at $y = 0$, 0 at $y = 1$, and `NaN` if $p$ is 0 or 1.
 ///
 /// # See also
 /// - [`nbdtr`](crate::nbdtr): cumulative distribution function of the negative binomial
@@ -494,7 +493,7 @@ pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
 /// which is continuous in $k$ [^DLMF].
 ///
 /// - Returns 0 if $p$ lies below $e^{-m}$, the value at $k = 0$.
-/// - As in SciPy, returns `NaN` if $p = 1$.
+/// - Returns `NaN` if $p = 1$.
 ///
 /// # See also
 /// - [`pdtr`](crate::pdtr): cumulative distribution function of the Poisson distribution
@@ -1678,6 +1677,9 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
 /// The $d_2 > 0$ with $F(f; d_1, d_2, \lambda) = p$, where $f \ge 0$, $d_1 > 0$ is `dfn`, $\lambda
 /// \ge 0$ is `nc`, $0 \le p \le 1$, and $F$ is the noncentral F distribution function [`ncfdtr`].
 ///
+/// - For $f < 1$, [`ncfdtr`] can peak in `dfd`, so that there can be two roots, of which one is
+///   returned.
+///
 /// # See also
 /// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
 /// - [`ncfdtri`]: inverse of [`ncfdtr`] with respect to `f`
@@ -1704,6 +1706,9 @@ pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
 ///
 /// The $d_1 > 0$ with $F(f; d_1, d_2, \lambda) = p$, where $f \ge 0$, $d_2 > 0$ is `dfd`, $\lambda
 /// \ge 0$ is `nc`, $0 \le p \le 1$, and $F$ is the noncentral F distribution function [`ncfdtr`].
+///
+/// - [`ncfdtr`] need not be monotonic in `dfn`, so that there can be two roots, of which one is
+///   returned.
 ///
 /// # See also
 /// - [`ncfdtr`]: cumulative distribution function of the noncentral F distribution
