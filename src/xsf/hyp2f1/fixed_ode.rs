@@ -8,6 +8,7 @@ use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::ext::fixed;
 use crate::utils::MIN_SUBNORMAL_EXP;
+use crate::xsf::cephes::dd_real::frexp_f64;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 
@@ -31,21 +32,25 @@ fn shift(x: BigInt, by: i32) -> BigInt {
 struct Fix(BigInt, BigInt);
 
 impl Fix {
+    /// Truncate z to the grid.
     fn point(z: C64, prec: i32) -> Self {
         let (x, y, s) = fixed::pair(z.re, z.im);
         Self(shift(x, prec - s), shift(y, prec - s))
     }
 
+    /// Complex product on the grid
     fn mul(&self, o: &Self, prec: i32) -> Self {
         let re = &self.0 * &o.0 - &self.1 * &o.1;
         let im = &self.0 * &o.1 + &self.1 * &o.0;
         Self(shift(re, -prec), shift(im, -prec))
     }
 
+    /// Product with a real number on the same grid
     fn scale(&self, r: &BigInt, prec: i32) -> Self {
         Self(shift(&self.0 * r, -prec), shift(&self.1 * r, -prec))
     }
 
+    /// Complex quotient on the grid for nonzero o
     fn div(&self, o: &Self, prec: i32) -> Self {
         let n = &o.0 * &o.0 + &o.1 * &o.1;
         let re = &self.0 * &o.0 + &self.1 * &o.1;
@@ -53,26 +58,31 @@ impl Fix {
         Self((re << prec) / &n, (im << prec) / n)
     }
 
+    /// Add o exactly.
     fn add(&mut self, o: &Self) {
         self.0 += &o.0;
         self.1 += &o.1;
     }
 
+    /// Subtract o exactly.
     fn sub(&mut self, o: &Self) {
         self.0 -= &o.0;
         self.1 -= &o.1;
     }
 
+    /// Exact product with an integer
     fn times(mut self, n: u64) -> Self {
         self.0 *= n;
         self.1 *= n;
         self
     }
 
+    /// Scale by 2^by, truncating toward zero.
     fn shift(self, by: i32) -> Self {
         Self(shift(self.0, by), shift(self.1, by))
     }
 
+    /// Bit length of the larger component magnitude
     fn bits(&self) -> u64 {
         self.0.bits().max(self.1.bits())
     }
@@ -163,19 +173,18 @@ fn step(
         uk.add(&du);
         du.add(&u2);
         vk.add(&v);
-        // With |e_(k+1)|, |e_(k+2)| < 2^m and theta < 1, the later terms of h F' sum to at most
-        // 2^(m+1) (k+6) / (1-theta)^2, allowed up to the rounding of the terms so far.
-        let m = e1.bits().max(e2.bits());
+        (e0, e1) = (e1, e2);
         let k = k as f64;
+        if e0.bits() != 0 || e1.bits() != 0 || a + k <= 0.0 || b + k <= 0.0 {
+            continue;
+        }
         let alpha = un * ((a + k) / (k + 1.0)).max(1.0) * ((b + k) / (k + 2.0)).max(1.0);
         let theta = alpha + vn + sn / (k + 2.0);
-        let tail = m as f64 + 0.5 + (2.0 * (k + 6.0) / ((1.0 - theta) * (1.0 - theta))).log2();
-        if a + k > 0.0 && b + k > 0.0 && theta < 1.0 && (m == 0 || tail <= (k + 1.0).log2()) {
+        if theta < 1.0 {
             let mut derivative = sum.clone().times(next);
             derivative.sub(&partials);
             return Some((sum, derivative.div(&h, prec)));
         }
-        (e0, e1) = (e1, e2);
     }
     None
 }
@@ -183,8 +192,7 @@ fn step(
 /// The steps [p, q] of the path 1 - z = exp(L) from 1/2 to z, with L linear in the path parameter
 fn path(z: C64) -> impl Iterator<Item = [C64; 2]> {
     // Take the argument of 1 - z on the lip of a real target.
-    let w = 1.0 - z;
-    let delta = c64(0.5 * w.norm_sqr().ln() + LN_2, (-z.im).atan2(w.re));
+    let delta = (1.0 - z).ln() + LN_2;
     let (mut s, mut p) = (0.0, c64(0.5, 0.0));
     core::iter::from_fn(move || {
         (s < 1.0).then(|| {
@@ -239,16 +247,24 @@ fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)>
 /// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
 /// an approximation to estimate the loss of a binary64 run
 #[cold]
-fn evaluate(params: [f64; 3], z: C64, reference: C64) -> Option<C64> {
+fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<C64> {
+    // Both upper factors must be positive by the last Taylor iteration.
+    (a.min(b) > 1.0 - HYP2F1_MAXITER as f64).then_some(())?;
+    // Leave two significands on the grid for each parameter and for a*b, even if the product
+    // underflows in binary64.
+    let [da, db, dc] = params.map(|x| (1 - frexp_f64(x).1).max(0));
+    let mut prec = (da + db).max(dc) + 2 * DIGITS;
+    (prec + DIGITS <= MAX_PREC).then_some(())?;
     // A run lost about its precision plus log2 of its relative error. Start with two significands
     // beyond the loss of the binary64 run.
-    let lost = probe(params, z)
-        .map_or(f64::NAN, |f| f64::from(DIGITS) + ((f - reference) / reference).norm().log2());
-    let mut prec = if lost.is_finite() {
-        (lost as i32).max(0) + 2 * DIGITS
-    } else {
-        2 * DIGITS
-    };
+    if estimate.resolved()
+        && let Some(f) = probe(params, z)
+    {
+        let lost = f64::from(DIGITS) + ((f - estimate.value) / estimate.value).norm().log2();
+        if lost.is_finite() {
+            prec = prec.max(lost as i32 + 2 * DIGITS);
+        }
+    }
     let mut last = None;
     while prec <= MAX_PREC {
         let (value, bits) = continue_from_half(params, z, prec)?;
@@ -274,7 +290,7 @@ fn evaluate(params: [f64; 3], z: C64, reference: C64) -> Option<C64> {
 
 /// The estimate's value, but for finite parameters with c < 0 and 0 < |1 - z| < 1, if its relative
 /// error may exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more
-/// than its error
+/// than twice the continuation's estimated error
 #[cfg_attr(not(test), expect(dead_code, reason = "not yet called"))]
 pub(super) fn replace_inaccurate(params @ [_, _, c]: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let Estimate { value, error } = estimate;
@@ -285,8 +301,7 @@ pub(super) fn replace_inaccurate(params @ [_, _, c]: [f64; 3], z: C64, estimate:
         && params.iter().all(|x| x.is_finite())
         && !(error <= HYP2F1_ETHRESH * value.norm())
     {
-        let reference = if estimate.resolved() { value } else { C64::NAN };
-        evaluate(params, z, reference).map_or(value, |f| {
+        evaluate(params, z, estimate).map_or(value, |f| {
             let error = f64::EPSILON * f.norm();
             Estimate { value: f, error }.keep_close_components(value)
         })
