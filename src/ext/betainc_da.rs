@@ -7,7 +7,7 @@ use crate::xsf::cephes::{
     INCBET_MAXITER, betainc_xy_lambda, incbet_lambda, ln_sub_psi, ln_sub_psi_diff,
 };
 
-/// Compute the derivative of [`betainc(a, b, x)`](crate::betainc) w.r.t. `a`
+/// Derivative of [`betainc(a, b, x)`](crate::betainc) w.r.t. `a`
 ///
 /// # Definition
 ///
@@ -35,7 +35,7 @@ pub fn betainc_da(a: f64, b: f64, x: f64) -> Option<f64> {
     betainc_da_xy(a, b, x, 1.0 - x)
 }
 
-/// Compute the derivative of [`betainc(a, b, x)`](crate::betainc) w.r.t. `b`
+/// Derivative of [`betainc(a, b, x)`](crate::betainc) w.r.t. `b`
 ///
 /// # Definition
 ///

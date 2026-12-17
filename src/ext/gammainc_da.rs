@@ -7,7 +7,7 @@ use crate::xsf::cephes::{
     igam_series_capped, igamc_asymptotic_da, ln_igam_fac, ln_sub_psi, rgamma,
 };
 
-/// Compute the derivative of [`gammainc(a, x)`](crate::gammainc) w.r.t. `a`
+/// Derivative of [`gammainc(a, x)`](crate::gammainc) w.r.t. `a`
 ///
 /// # Definition
 ///

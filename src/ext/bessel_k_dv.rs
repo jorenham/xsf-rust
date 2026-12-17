@@ -7,7 +7,7 @@ use crate::xsf::bessel::bessel_debye_exponent_near_zero;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
-/// Compute the derivative of [`bessel_k(v, x)`](crate::bessel_k) w.r.t. `v`
+/// Derivative of [`bessel_k(v, x)`](crate::bessel_k) w.r.t. `v`
 ///
 /// # Definition
 ///
