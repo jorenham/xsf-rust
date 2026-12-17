@@ -1222,8 +1222,8 @@ def _arb_betainc_dab(
     a: flint.arb, b: flint.arb, x: flint.arb, wrt_b: bool
 ) -> flint.arb:
     """The central difference in a, or in b if wrt_b, with step h = 2^(-prec/3) min(a, b, 1),
-    whose relative error O((h / min(a, b, 1))^2) is negligible, of the smaller tail: I_x(a, b)
-    below the mean, else I_x(a, b) - 1 = -I_(1-x)(b, a) (DLMF 8.17.4)."""
+    whose relative error O((h / min(a, b, 1))^2) is negligible, of I_x(a, b) for x at or below the
+    mean, else of I_x(a, b) - 1 = -I_(1-x)(b, a) (DLMF 8.17.4)."""
     h = flint.arb(2) ** -(flint.ctx.prec // 3) * min(a, b, flint.arb(1))
     y = 1 - x
 

@@ -2,7 +2,7 @@ use xsf::{betainc_da, betainc_db};
 
 #[test]
 fn test_betainc_da() {
-    let f = |(a, b, x)| betainc_da(a, b, x);
+    let f = |(a, b, x)| betainc_da(a, b, x).unwrap();
     xsref::assert_nan(
         f,
         &[
@@ -37,6 +37,7 @@ fn test_betainc_da() {
             ((1000.0, 1000.0, 0.5), -0.008_922_479_336_000_141),
             ((1e5, 1e4, 0.9091), -0.000_380_352_304_563_753_5),
             ((1e-300, 1e-300, 0.3), -2.499_999_999_999_999_8e299),
+            ((1e-300, 2e-300, 0.25), -2.222_222_222_222_222_2e299),
             ((2.0, 3.0, 1e-100), -1.378_051_055_796_427_6e-197),
             ((0.5, 0.5, 1e-320), -4.694_668_742_480_759e-158),
             ((0.001, 0.5, 0.002), -7.539_118_669_086_385),
@@ -46,7 +47,7 @@ fn test_betainc_da() {
 
 #[test]
 fn test_betainc_db() {
-    let f = |(a, b, x)| betainc_db(a, b, x);
+    let f = |(a, b, x)| betainc_db(a, b, x).unwrap();
     xsref::assert_nan(
         f,
         &[
@@ -81,10 +82,23 @@ fn test_betainc_db() {
             ((1000.0, 1000.0, 0.5), 0.008_922_479_336_000_141),
             ((1e5, 1e4, 0.9091), 0.003_803_789_309_185_587_4),
             ((1e-300, 1e-300, 0.3), 2.499_999_999_999_999_8e299),
+            ((1e-300, 2e-300, 0.25), 1.111_111_111_111_111e299),
             ((2.0, 3.0, 1e-100), 3.5e-200),
             ((0.5, 0.5, 1e-320), 8.825_374_880_052_733e-161),
             ((100.0, 0.001, 0.99999), 6.298_129_198_761_594),
             ((0.001, 0.5, 0.002), 0.004_887_128_892_937_767),
         ],
     );
+    // Arb; the tail is below the normal range and is rescaled through its logarithm.
+    xsref::assert_close(
+        betainc_db(100.0, 1e-307, 0.5).unwrap(),
+        1.562_398_503_152_457_8e-32,
+        1e-13,
+        (),
+    );
+    // The continued fraction does not converge within its iteration limit.
+    assert!(betainc_db(1.0, 1e-10, 1.0 - 1e-10).is_none());
+    // The digamma of a subnormal shape overflows.
+    assert!(betainc_db(100.0, 1e-310, 0.5).is_none());
+    assert!(betainc_da(1e-310, 1e-310, 0.5).is_none());
 }

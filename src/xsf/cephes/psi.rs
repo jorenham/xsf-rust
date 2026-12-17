@@ -151,7 +151,7 @@ pub(crate) fn ln_sub_psi_diff(x: f64, h: f64) -> f64 {
         let mut t = x;
         let mut sum = 0.0;
         while t < ASY_MIN {
-            sum += h / (t * (t + h) * (t + h + 1.0)) - log1pmx(h / (t * (t + h + 1.0)));
+            sum += h / t / (t + h) / (t + h + 1.0) - log1pmx(h / t / (t + h + 1.0));
             t += 1.0;
         }
         // ln_sub_psi(t) = 1/(2t) + psi_asy_corr(t) (DLMF 5.11.2), with the difference of the

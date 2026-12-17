@@ -1,3 +1,7 @@
+use core::ops::Neg;
+
+use crate::ext::log_betainc::log_betainc_xy;
+use crate::utils::mul_exp;
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::{
     INCBET_MAXITER, betainc_xy_lambda, incbet_lambda, ln_sub_psi, ln_sub_psi_diff,
@@ -17,15 +21,16 @@ use crate::xsf::cephes::{
 ///
 /// - The derivative of [`betaincc`](crate::betaincc) w.r.t. `a` is its negative.
 /// - At $x = 0$ and $x = 1$ it is 0.
-/// - Returns NaN if $a \le 0$, $b \le 0$, $a$ or $b$ is infinite, $x \notin [0, 1]$, or any
-///   argument is NaN.
+/// - Returns `Some(NaN)` if $a \le 0$, $b \le 0$, $a$ or $b$ is infinite, $x \notin [0, 1]$, or
+///   any argument is NaN.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`betainc_db`]: derivative of $\I_x(a, b)$ w.r.t. `b`
 /// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
 #[must_use]
-pub fn betainc_da(a: f64, b: f64, x: f64) -> f64 {
+pub fn betainc_da(a: f64, b: f64, x: f64) -> Option<f64> {
     betainc_da_xy(a, b, x, 1.0 - x)
 }
 
@@ -43,33 +48,36 @@ pub fn betainc_da(a: f64, b: f64, x: f64) -> f64 {
 ///
 /// - The derivative of [`betaincc`](crate::betaincc) w.r.t. `b` is its negative.
 /// - At $x = 0$ and $x = 1$ it is 0.
-/// - Returns NaN if $a \le 0$, $b \le 0$, $a$ or $b$ is infinite, $x \notin [0, 1]$, or any
-///   argument is NaN.
+/// - Returns `Some(NaN)` if $a \le 0$, $b \le 0$, $a$ or $b$ is infinite, $x \notin [0, 1]$, or
+///   any argument is NaN.
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`betainc_da`]: derivative of $\I_x(a, b)$ w.r.t. `a`
 /// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
 #[must_use]
-pub fn betainc_db(a: f64, b: f64, x: f64) -> f64 {
+pub fn betainc_db(a: f64, b: f64, x: f64) -> Option<f64> {
     // I_x(a, b) = 1 - I_(1-x)(b, a) (DLMF 8.17.4)
-    -betainc_da_xy(b, a, 1.0 - x, x)
+    betainc_da_xy(b, a, 1.0 - x, x).map(Neg::neg)
 }
 
 /// `betainc_da(a, b, x)`, given `y = 1 - x`
-fn betainc_da_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
+fn betainc_da_xy(a: f64, b: f64, x: f64, y: f64) -> Option<f64> {
     if !(a > 0.0 && b > 0.0 && a.max(b) < f64::INFINITY && x >= 0.0 && y >= 0.0) {
-        f64::NAN
+        Some(f64::NAN)
     } else if x == 0.0 || y == 0.0 {
-        -0.0
+        Some(-0.0)
     } else {
         let lambda = incbet_lambda(a, b, x, y).hi;
         // Differentiate the tail below the mean `a / (a + b)`, using DLMF 8.17.4 above it.
-        if lambda >= 0.0 {
+        let d = if lambda >= 0.0 {
             tail_dp::<false>(a, b, x, y, lambda)
         } else {
             -tail_dp::<true>(b, a, y, x, -lambda)
-        }
+        };
+        // With defined arguments, NaN means that the evaluation failed.
+        Some(d).filter(|d| !d.is_nan())
     }
 }
 
@@ -84,7 +92,13 @@ fn tail_dp<const WRT_Q: bool>(p: f64, q: f64, u: f64, v: f64, lambda: f64) -> f6
     // with ψ(z) = ln z - ln_sub_psi(z) and u (p + q) = p - λ, v (p + q) = q + λ, so that the logs
     // cancel analytically near the mean.
     let dln_k = if WRT_Q {
-        (lambda / q).ln_1p() + ln_sub_psi_diff(q, p)
+        let r = lambda / q;
+        let ln_r1 = if r.is_finite() {
+            r.ln_1p()
+        } else {
+            lambda.ln() - q.ln()
+        };
+        ln_r1 + ln_sub_psi_diff(q, p)
     } else {
         let r = (lambda + 1.0) / (p + 1.0);
         let w = u * (s / (p + 1.0));
@@ -103,7 +117,17 @@ fn tail_dp<const WRT_Q: bool>(p: f64, q: f64, u: f64, v: f64, lambda: f64) -> f6
     } else {
         incbd_dln::<WRT_Q>(p, q, u, v)
     };
-    betainc_xy_lambda(p, q, u, v, None, true) * (dln_k + dln_w)
+    let dln = dln_k + dln_w;
+    let i = betainc_xy_lambda(p, q, u, v, None, true);
+    if dln.is_infinite() {
+        // `ln_sub_psi(z) ~ 1 / z` can overflow for a subnormal `z`.
+        f64::NAN
+    } else if i < f64::MIN_POSITIVE {
+        // Rescale a tail below the normal range by its logarithm.
+        mul_exp(dln, log_betainc_xy(p, q, u, v))
+    } else {
+        i * dln
+    }
 }
 
 /// `∂ln W` from the TOMS 708 continued fraction `bfrac` (see `incbet_bfrac`), `W = 1 / H` with
@@ -191,7 +215,7 @@ fn incbd_dln<const WRT_Q: bool>(p: f64, q: f64, u: f64, v: f64) -> f64 {
 /// Δ_n = -α_n D_(n-1) D_n Δ_(n-1).
 /// ```
 ///
-/// As in `incbet_bfrac`, the alternating differences are summed in pairs, `Δ_(n-1) β_n D_n`.
+/// As in `incbet_bfrac`, the successive differences are summed in pairs, `Δ_(n-1) β_n D_n`.
 ///
 /// \[1\] R. J. Boik and J. F. Robison-Cox, "Derivatives of the incomplete beta function", J. Stat.
 /// Softw. 3(1) (1998).
