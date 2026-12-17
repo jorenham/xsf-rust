@@ -113,12 +113,13 @@ fn parameters(kappa: f64, mu: f64) -> (Dd, f64, f64) {
 
 /// The sign of 1/Γ(a), or 0 where a is a nonpositive integer, for a double-double `a`
 fn rgamma_sign(a: Dd) -> f64 {
+    let f = a.lo.floor();
     if !is_nonpos_int(a.hi) {
         gammasgn(a.hi)
-    } else if a.lo == 0.0 {
+    } else if a.lo == f {
         0.0
-    } else if (a.hi % 2.0 == 0.0) == (a.lo > 0.0) {
-        // Γ has the sign (-1)^n on (n, n + 1) for an integer n <= 0.
+    } else if (a.hi % 2.0 == 0.0) == (f % 2.0 == 0.0) {
+        // Γ has the sign (-1)^n on (n, n + 1) for an integer n <= 0, here n = a.hi + f.
         1.0
     } else {
         -1.0

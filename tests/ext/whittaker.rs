@@ -45,6 +45,9 @@ fn test_whittaker_m() {
     assert_eq!(whittaker_m(2.0, 0.5, f64::INFINITY), Some(0.0));
     // 1/2 + μ - κ = -2 - 2^-52, just below a pole of Γ
     assert_eq!(whittaker_m(3.25, 0.75 - f64::EPSILON, f64::INFINITY), Some(f64::NEG_INFINITY));
+    // 1/2 + μ - κ = -10^20 + 1.75 and -10^20 + 3, where |a.lo| > 1
+    assert_eq!(whittaker_m(1e20, 1.25, f64::INFINITY), Some(f64::NEG_INFINITY));
+    assert_eq!(whittaker_m(1e20, 2.5, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_m(318.0, -11.8, 1410.0), None);
 }
 
