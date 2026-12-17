@@ -507,6 +507,10 @@ pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estim
 
 /// Gauss series (DLMF 15.2.1) after the peak or up to the least term.
 fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option<C64> {
+    let radius = C64::from(w).norm() * OUTWARD;
+    if first >= limit || (p < 0.0 && radius >= 1.0) {
+        return None;
+    }
     let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
     let mut sum = term;
     let mut mass = 1.0;
@@ -517,14 +521,22 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
         sum = sum + term;
         let size = C64::from(term).linf_norm();
         mass += size;
-        if first >= limit || !mass.is_finite() {
+        if !mass.is_finite() {
             return None;
         }
-        // Allow for limit omitted terms and limit double-double roundings per term.
         let norm = C64::from(sum).linf_norm();
-        if k > first && size * limit < f64::EPSILON * norm {
-            return (mass * limit * f64::EPSILON < norm).then_some(sum.into());
+        if k <= first || size * limit >= f64::EPSILON * norm {
+            continue;
         }
+        // Only w6 (p > 1) ends at the least term. The other tails are infinite.
+        if p < 0.0 {
+            // For j >= k > -p, (p+j)/(1+j) < 1 and (q+j)/(t+j) is monotone (DLMF 15.2.1).
+            let rho = radius * ((q + k) / (t + k)).hi.max(1.0);
+            if geometric_tail(C64::from(term).norm(), rho) >= f64::EPSILON * norm {
+                continue;
+            }
+        }
+        return (mass * limit * f64::EPSILON < norm).then_some(sum.into());
     }
     None
 }
@@ -533,15 +545,24 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
 #[cold]
 pub(super) fn near_terminating(a: f64, b: f64, c: f64, z: C64, r: f64) -> Option<C64> {
     let limit = GAUSS_MAXITER as f64;
+    let w = 1.0 - z;
     let [x, y] = [z.re, z.im].map(Dd::new);
     let params = [a, b, c].map(Dd::new);
-    let first = max_term_index(a, b, c, r).max(-a);
-    let direct = || gauss_sum(params, ComplexDd(x, y), first, limit);
+    let direct = || {
+        let first = max_term_index(a, b, c, r).max(-a);
+        gauss_sum(params, ComplexDd(x, y), first, limit).or_else(|| {
+            // Near one the geometric tail can outlast the budget. Expand in 1-z (DLMF 15.8.4).
+            if w.norm() * limit >= 1.0 {
+                return None;
+            }
+            offset_connection::<false>([a, b, c], w, false).map(|(f, _)| f.value)
+        })
+    };
 
     // The w6 ratio at k inverts the Gauss ratio for a+1, b+1 at k-a (DLMF 15.10.16). Require a
     // small term by the last crossing and decreasing w3 terms past -a (DLMF 15.10.13).
     let last = max_term_root(a + 1.0, b + 1.0, c, r) + a;
-    if !(last > 0.0 && (1.0 - z).norm() * (b - a) < b - c + 1.0) {
+    if !(last > 0.0 && w.norm() * (b - a) < b - c + 1.0) {
         return direct();
     }
     let [a, b, c] = params;
@@ -559,7 +580,7 @@ pub(super) fn near_terminating(a: f64, b: f64, c: f64, z: C64, r: f64) -> Option
     let head = (phase * head * g.m).ldexp(g.e);
     let p = a - c;
     let power = power::scaled_pow(x, z.im, p.hi) * power::one_minus_z_pow(z, -d.hi);
-    let low = z.powf(p.lo) * (1.0 - z).powf(-d.lo);
+    let low = z.powf(p.lo) * w.powf(-d.lo);
     let tail = (power.mantissa * low * tail * h.m).ldexp((power.exponent + f64::from(h.e)) as i32);
     let value = head + tail;
     let real = c64(value.re, 0.0);
