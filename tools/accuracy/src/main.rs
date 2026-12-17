@@ -584,6 +584,8 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("hyp0f1", &[b, z]) => xsf::hyp0f1(b, z),
         ("hyp1f1", &[a, b, x]) => xsf::hyp1f1(a, b, x),
         ("hypu", &[a, b, x]) => xsf::hypu(a, b, x),
+        ("whittaker_m", &[k, m, z]) => xsf::whittaker_m(k, m, z).unwrap_or(f64::NAN),
+        ("whittaker_w", &[k, m, z]) => xsf::whittaker_w(k, m, z).unwrap_or(f64::NAN),
         ("hyp2f1", &[a, b, c, x]) => xsf::hyp2f1(a, b, c, x),
         ("appell_f1", &[a, b1, b2, c, x, y]) => xsf::appell_f1(a, b1, b2, c, x, y).unwrap_or(f64::NAN),
         ("hyp3f2", &[a1, a2, a3, b1, b2, z]) => xsf::hyp3f2(a1, a2, a3, b1, b2, z),

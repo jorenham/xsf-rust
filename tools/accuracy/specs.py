@@ -122,6 +122,7 @@ GREEK = {
     "theta": "\u03b8",
     "rho": "\u03c1",
     "mu": "\u03bc",
+    "kappa": "\u03ba",
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
@@ -10148,6 +10149,24 @@ add(
     timeout=60,
     note="zeros_c",
 )
+# Hydrogen-like bound states: a = 1/2 + mu - kappa = 1 - j.
+whittaker_hydrogen: Final = correlated(
+    D(Int(0, 19), Int(1, 20), LU(1e-3, 100), n=500),
+    "l j z",
+    lambda _, l, j, z: (l + j, l + 0.5, z),
+    "\u03ba = l + j",
+    "\u03bc = l + 1/2",
+)
+for name in ("whittaker_m", "whittaker_w"):
+    add(
+        name,
+        "kappa mu z",
+        lambda kappa, mu, z, name=name: _arb(name, kappa, mu, z),
+        D(U(-10, 10), U(-10, 10), LU(1e-3, 50), n=1000),
+        D(U(-10, 10), U(-10, 10), LU(50, 1000), n=1000),
+        whittaker_hydrogen,
+        cpp=False,
+    )
 add(
     "hyp2f1",
     "a b c x",
@@ -11817,6 +11836,12 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
     "hyp1f1": arb_hyp1f1,
     "hypu": lambda a, b, x: x.hypgeom_u(a, b),
+    "whittaker_m": lambda k, m, z: (
+        (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_1f1(m + 0.5 - k, 2 * m + 1)
+    ),
+    "whittaker_w": lambda k, m, z: (
+        (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_u(m + 0.5 - k, 2 * m + 1)
+    ),
     "hyp2f1": lambda a, b, c, x: x.hypgeom_2f1(a, b, c),
     "hyp3f2": lambda a1, a2, a3, b1, b2, z: z.hypgeom([a1, a2, a3], [b1, b2]),
     "hyp2f2": lambda a1, a2, b1, b2, z: z.hypgeom([a1, a2], [b1, b2]),
