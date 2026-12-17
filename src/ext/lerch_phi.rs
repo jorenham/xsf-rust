@@ -152,7 +152,8 @@ fn poisson(z: f64, p: f64, a: f64) -> f64 {
     let floor = f64::EPSILON * scale.hi * (1.0 + u2.hi).powf(-0.5 * q.hi);
     // The phase terms after the exact 2ka product span at most p + q quarter turns.
     let rounding = DD_ROUNDING * FRAC_PI_2_DD.hi * (p + q.hi);
-    for k in (1..).step_by(2).map(f64::from) {
+    let mut k = 1.0;
+    loop {
         let weight = scale * (-0.5 * q * ln_dd(u2 + k * k)).exp();
         let phase = Dd::new(2.0 * k) * a - p + q * (u / k).atan() / FRAC_PI_2_DD;
         let term = weight * reflection_cos_sin(phase).1;
@@ -171,8 +172,8 @@ fn poisson(z: f64, p: f64, a: f64) -> f64 {
                 return sum.hi;
             }
         }
+        k += 2.0;
     }
-    unreachable!()
 }
 
 /// Euler-Maclaurin tail starting with z^n (a+n)^(-s), with x = a+n and t = -log(z).
