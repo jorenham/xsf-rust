@@ -192,7 +192,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return value;
     }
     // Unlike in xsf, retry unresolved shifts by fixed-point Pfaff summation before Euler.
-    if retry && let Some(value) = negative_c_dd::fixed_sum(p, q, c, z).filter(|v| v.is_finite()) {
+    if retry && let Some(value) = negative_c_dd::fixed_sum(p, q, c, z) {
         return value;
     }
     let params = [a, b, c];

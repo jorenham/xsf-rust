@@ -87,7 +87,7 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
     if regrows
         && sum.value.is_finite()
         && sum.is_continued()
-        && let Some(value) = fixed_sum(a, b, c, z).filter(|v| v.is_finite())
+        && let Some(value) = fixed_sum(a, b, c, z)
     {
         return Some(value);
     }
