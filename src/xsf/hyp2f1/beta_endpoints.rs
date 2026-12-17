@@ -5,6 +5,7 @@ use super::{C64, Estimate, UNIT_ROUNDOFF, c64};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::{SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 
 const TOL: f64 = 1e-13;
 const MAX_TERMS: i32 = 48;
@@ -83,9 +84,10 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
     let p1 = Dd::new(p) + 1.0;
     let left = (a, d, q);
     let right = (d, a, r);
-    let (left_mean, left_accept) = endpoint_mean(left, p1, check)?;
-    let (right_mean, right_accept) = endpoint_mean(right, p1, check)?;
-    let accept = left_accept && right_accept;
+    let (left_mean, left_converged) = endpoint_mean(left, p1, check)?;
+    let (right_mean, right_converged) = endpoint_mean(right, p1, check)?;
+    let converged = left_converged && right_converged;
+    let accept = converged && shape_within_tolerance(a.hi) && shape_within_tolerance(d.hi);
     let numerator = super::gamma_ratio::scaled_gamma_ratio([c, p1], [])?;
     let shared = (p1, numerator);
     let left = scale_endpoint(left, left_mean, shared, ScaledC64::ONE)?;
@@ -100,8 +102,10 @@ fn contour(a: f64, p: f64, c: f64, z: C64, check: &mut dyn FnMut() -> bool) -> O
         None
     } else if accept && error <= TOL * magnitude && error <= 1e-12 * component {
         Some(Endpoint::Accepted(value))
-    } else if error <= SQRT_EPSILON * component && check() {
-        // Keep the bound to check the selected result.
+    } else if (converged && error <= HYP2F1_ETHRESH * magnitude)
+        || (error <= SQRT_EPSILON * component && check())
+    {
+        // Keep a converged bound, or one that resolves both components, to check the result.
         Some(Endpoint::Bounded(Estimate { value, error }))
     } else {
         None
@@ -123,11 +127,17 @@ fn endpoint_mean(
 ) -> Option<(Estimate, bool)> {
     // The beta mean is F(1-d, a; a+p+1; q). The power q^a amplifies argument error.
     let roundoff = shape_roundoff(a.hi);
-    let exceeds_tol = roundoff >= TOL;
-    if exceeds_tol && (roundoff >= SQRT_EPSILON || !check()) {
+    if roundoff >= HYP2F1_ETHRESH && (roundoff >= SQRT_EPSILON || !check()) {
         return None;
     }
-    let estimate = |value, error, converged| (Estimate { value, error }, converged && !exceeds_tol);
+    let estimate = |value, error, converged| (Estimate { value, error }, converged);
+    // The tail bounds need n > d - 1, so count the work limit from there if d passes its gate.
+    let tail_start = if shape_roundoff(d.hi) < HYP2F1_ETHRESH {
+        d.hi.ceil().max(0.0) as i32
+    } else {
+        0
+    };
+    let max_terms = tail_start + MAX_TERMS;
     let radius = q.norm();
     let min_distance = q.im.abs() / radius * (1.0 - 64.0 * UNIT_ROUNDOFF);
     let beta_sum = p1 + a;
@@ -155,8 +165,8 @@ fn endpoint_mean(
     };
     let mut term = C64::ONE;
     let (mut sum, mut abs_term, mut roundoff_sum) = (term, 1.0, roundoff);
-    for n in 1..=MAX_TERMS {
-        let last = n == MAX_TERMS;
+    for n in 1..=max_terms {
+        let last = n == max_terms;
         let n = f64::from(n);
         let k = n - 1.0;
         let exponent = (d - n).hi;
