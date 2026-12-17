@@ -109,6 +109,11 @@ pub(crate) fn hyp2f1_near_divergence(a: f64, b: f64, c: f64, x: f64) -> bool {
     (1.0 - x).abs() < HYP2F1_EPS && c - a - b <= 0.0
 }
 
+/// In xsf's Pfaff disk, |z/(z-1)| < 1.1 / sqrt(1 + 1.1²) < 3/4.
+fn in_pfaff_region(z: C64, r: f64) -> bool {
+    z.re < 0.0 && r < 1.1
+}
+
 fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
@@ -157,6 +162,23 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     {
         return value;
     }
+    let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
+    let size = q.abs().max(c.abs());
+    // Unlike in xsf, try DD upper shifts for a growing Pfaff series or a possible early stop. As in
+    // negative_c_dd::needed, exp(size) at unit radius can cost a word. Limit the shifts and
+    // distance to the lower pole to the series budget.
+    let retry = in_pfaff_region(z, z_abs)
+        && p.abs() < 1.0
+        && size > -f64::EPSILON.ln()
+        && size < HYP2F1_MAXITER as f64
+        && (q.abs() > c.abs()
+            || (c > 0.0 && (c - q).abs() * z_abs > c * (1.0 - z).norm())
+            || p.abs() < HYP2F1_EPS
+            || is_neg_int(c - p)
+            || is_neg_int(c - q));
+    if retry && let Some(value) = negative_c_dd::shifted(p, q, c, z).filter(|v| v.is_finite()) {
+        return value;
+    }
     // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision. The seed
     // needs lo + k > 0 for k >= 1 and a growing (1-z)^(-hi). The starting arc meets |1-z| = 1 at
     // angle acos(|z|/2) off the cut.
@@ -167,6 +189,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         && negative_c_dd::needed(lo, hi, c, z, z_abs)
         && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
     {
+        return value;
+    }
+    // Unlike in xsf, retry unresolved shifts by fixed-point Pfaff summation before Euler.
+    if retry && let Some(value) = negative_c_dd::fixed_sum(p, q, c, z).filter(|v| v.is_finite()) {
         return value;
     }
     let params = [a, b, c];
@@ -254,7 +280,7 @@ fn hyp2f1_nonterminating(
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         return check_forms(lopez_sum.unwrap_or_else(evaluate_lopez));
     }
-    if z_abs < 1.1 && z.re < 0.0 {
+    if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
         return check_forms(pfaff::hyp2f1_pfaff(params, z));
     }

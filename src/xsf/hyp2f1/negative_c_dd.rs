@@ -1,8 +1,11 @@
-//! Analytic continuation and lower-parameter shifts for a > -1, b > 0 and c < 0.
+//! Double-double analytic continuation and parameter shifts.
 
 use core::f64::consts::SQRT_2;
 
+use num_bigint::BigInt;
+
 use super::{C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, power};
+use crate::ext::fixed;
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::complex::Num;
@@ -36,15 +39,16 @@ fn norm(z: Z) -> f64 {
 }
 
 // Unlike in xsf, sum both F and D = z F' in DD (DLMF 15.2.1).
-fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
+fn seed(a: f64, b: Dd, t: Dd, z: Z) -> Option<((Z, Z), f64, f64)> {
     // Subtracting ordinary F values to form D can erase the contribution of a tiny a.
     let start = ONE * SCALE.recip();
     let (mut f, mut d, mut term) = (start, Z::default(), start);
     let radius = C64::from(z).norm() * OUTWARD;
+    let mut mass = 0.0;
     for j in 0..HYP2F1_MAXITER {
         let k = j as f64;
         let m = k + 1.0;
-        let ab = (Dd::new(a) + k) * (Dd::new(b) + k);
+        let ab = (Dd::new(a) + k) * (b + k);
         term = (term * z).scale(ab.div_corrected((t + k) * Dd::new(m)));
         f = f + term;
         d = d + term.scale(Dd::new(m));
@@ -52,14 +56,15 @@ fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
             break;
         }
         let last = norm(term) * m;
+        mass += last;
         let tol = TOL * norm(d).min(norm(f));
-        if last <= tol {
+        if last <= tol && t + m > 0.0 {
             // From m on, the ratio for D majorizes that for F. Bound the factors (a+m)/m and
             // (b+m)/(t+m) by their current values or their limits at infinity.
-            let rho = radius * (1.0 + a.max(0.0) / m) * ((b + m) / (t.hi + m)).max(1.0);
+            let rho = radius * (1.0 + a.max(0.0) / m) * ((b + m).hi / (t + m).hi).abs().max(1.0);
             // The geometric bound uses Euclidean lengths. Convert the tail back to the L1 norm.
             if SQRT_2 * last * rho <= tol * (1.0 - rho) {
-                return Some((f, d));
+                return Some(((f, d), mass, m));
             }
         }
     }
@@ -117,7 +122,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         rate = rate.max(2.0 * a * b / (PHASE * PHASE));
     }
     if C64::from(z).norm() * rate <= 2.0 {
-        return seed(a, b, t, z);
+        return seed(a, b.into(), t, z).map(|s| s.0);
     }
     let log = clog1p(-C64::from(z));
     // For t >= a, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). For t > 1, the arc
@@ -139,7 +144,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     };
     let mut j = 2.0;
     let mut p = path(j);
-    let mut pair = seed(a, b, t, p)?;
+    let mut pair = seed(a, b.into(), t, p)?.0;
     let mut budget = MAX_STEPS;
     while j < steps {
         budget = budget.checked_sub(1)?;
@@ -155,6 +160,108 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
 
 fn ratio(p: Z) -> Z {
     p * inv(ONE + p * -1.0)
+}
+
+/// Raise c-b at w = z/(z-1) for b < 0, or b at z otherwise. Seed both at w with the Pfaff power
+/// factored out, starting within one of max(c, 0).
+pub(super) fn shifted(a: f64, b: f64, c: f64, target: C64) -> Option<C64> {
+    let upper = if b < 0.0 { Dd::new(c) - b } else { Dd::new(b) };
+    let n = (upper - c.max(0.0)).hi.floor();
+    let t = upper - n;
+    if n < 1.0 || t <= 0.0 || correction(a, target).abs() < f64::MIN_POSITIVE * SCALE {
+        return None;
+    }
+    let z = point(target.re, target.im);
+    let base = ONE + z * -1.0;
+    let h = inv(base);
+    let w = z * h * -1.0;
+    let q = if b < 0.0 { t } else { Dd::new(c) - t };
+    let ((mut f, mut d), mut md, m) = seed(a, q, c.into(), w)?;
+    // h = 1/(1-x), g = axh for x = w or z. Transform D = x F' by the chain rule at z.
+    let (h, g) = if b < 0.0 { (base, z * -a) } else { (h, w * -a) };
+    let (rh, rg) = (C64::from(h).norm(), C64::from(g).norm());
+    let mut mf = SCALE.recip() + md;
+    if b > 0.0 {
+        d = h * d + g * f;
+        md = rh * md + rg * mf;
+    }
+    // DLMF 15.2.1 gives F_(u+1) = F_u + D_u/u. Eliminate F'' by DLMF 15.10.1 for D_(u+1). Propagate
+    // absolute sums for both, starting with the sum of k |term_k| for D.
+    for j in 0..n as usize {
+        let u = t + j as f64;
+        let inv = Dd::ONE / u;
+        let r = (u - c + 1.0) * inv;
+        f = f + d.scale(inv);
+        d = g * f + (h * d).scale(r);
+        mf += md * inv.hi.abs();
+        md = rg * mf + rh * r.hi.abs() * md;
+    }
+    // Budget one DD update per term and shift, resolving the correction to one too.
+    let tol = f64::EPSILON * norm(f).min(norm(f + ONE * -SCALE.recip()));
+    (TOL * (n + m) * mf <= tol).then_some(())?;
+    Some(finish(base, a, f, f64::from(HALF / 2)))
+}
+
+/// Scale of the correction to one, or its imaginary part off the real axis.
+fn correction(a: f64, z: C64) -> f64 {
+    if z.is_real() { a } else { a * z.im }
+}
+
+/// Term count and fractional bits for the Pfaff series with |a| < 1 (DLMF 15.2.1).
+fn series_grid(a: f64, b: f64, c: f64, z: C64) -> Option<(i32, i32)> {
+    let limit = i32::try_from(MAX_STEPS).ok()?;
+    // Keep two words at the scale of a small imaginary correction.
+    let scale = correction(a, z);
+    scale.is_normal().then_some(())?;
+    let goal = 2.0 * f64::from(f64::MANTISSA_DIGITS) - scale.abs().log2().min(0.0);
+    let r = (z / (z - 1.0)).norm() * OUTWARD;
+    let q = Dd::new(c) - b;
+    let (mut peak, mut term) = (0.0_f64, 0.0);
+    for n in 1..=limit {
+        let m = f64::from(n);
+        let k = m - 1.0;
+        // Beyond the pole, |(q+k)/(c+k)| is bounded by its current value or its limit.
+        // |(a+k)/(1+k)| <= 1 throughout. Test the tail starting at the first omitted term.
+        let upper = (q + k).hi;
+        let ratio = upper / (c + k);
+        let factor = r * (a + k).abs() / m * ratio.abs();
+        (upper == 0.0 || factor.is_normal()).then_some(())?;
+        term += factor.log2();
+        let bound = r * ratio.abs().max(1.0);
+        if upper == 0.0 || (c + k > 0.0 && bound < 1.0 && term < (1.0 - bound).log2() - goal) {
+            // Each Horner rounding costs at most sqrt(2) grid units times its prefix magnitude. Two
+            // guard bits cover sqrt(2) and rounding in the log estimate of n * max |term|.
+            let prec = (goal + peak + m.log2()).ceil() as i32 + 2;
+            return (prec <= limit).then_some((n, prec));
+        }
+        peak = peak.max(term);
+    }
+    None
+}
+
+/// Exact rational term ratios at w = z/(z-1), rounding only the Horner steps.
+#[cold]
+pub(super) fn fixed_sum(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
+    let (n, prec) = series_grid(a, b, c, z)?;
+    // For z = (x + i y)/2^e, give Horner the numerator of w and divide by |2^e - x - i y|^2 in the
+    // coefficient ratio. The common shift of b and c cancels in (c-b+k)/(c+k).
+    let (x, y, e) = fixed::pair(z.re, z.im);
+    let d = (BigInt::ONE << e) - &x;
+    let norm = &d * &d + &y * &y;
+    let w = (&y * &y - &x * &d, -(y << e), 0);
+    let (numerator, _, ea) = fixed::pair(a, 0.0);
+    let (b, c, ec) = fixed::pair(b, c);
+    let (re, im) = fixed::horner(n, prec, w, |j| {
+        let u = &c + (BigInt::from(j - 1) << ec);
+        let v = &numerator + (BigInt::from(j - 1) << ea);
+        (v * (&u - &b), (&norm * u * j) << ea)
+    });
+    // Allow one word of absolute accuracy to be lost to a small result.
+    let bits = re.bits().max(im.bits()) as i32;
+    let scale = bits - prec;
+    (scale > -f64::MANTISSA_DIGITS.cast_signed()).then_some(())?;
+    let sum = Z(fixed::to_dd(&re, bits)?, fixed::to_dd(&im, bits)?);
+    Some(finish(ONE + point(-z.re, -z.im), a, sum, f64::from(scale)))
 }
 
 // Unlike in xsf, lower c by F_u = F_(u+1) + D_(u+1)/u (DLMF 15.2.1).
@@ -179,12 +286,10 @@ fn radial(a: f64, b: f64, c: f64, z: Z, n: usize, start: usize) -> Option<C64> {
     Some(C64::from(pair.0) * SCALE)
 }
 
-// Unlike in xsf, use F(a,b;a;z) = (1-z)^(-b) as an exact seed (DLMF 15.4.6). Keep it factored out
-// throughout lowering so continuation cannot introduce a second solution.
-fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
-    let w = ONE + z * -1.0;
+/// Multiply a sum scaled by 2^scale by w^(-b) for 0 < |w| < 3 off the negative axis.
+fn finish(w: Z, b: f64, sum: Z, scale: f64) -> C64 {
     let n = b.round();
-    let (power, mut exponent) = power::integer_power(w, -n);
+    let (power, exponent) = power::integer_power(w, -n);
     // Halving |w| < 3 keeps the atan2 coordinates within 2. With |arg w| < pi and |n-b| <= 1/2, the
     // halved angle is within pi/4.
     let half = w * 0.5;
@@ -192,7 +297,15 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
     let (cos, sin) = Quadrant::Zero.cos_sin_dd(half.1.atan2(half.0) * frac);
     let magnitude = ((w.0 * w.0 + w.1 * w.1).log() * frac).exp();
     let power = power * (Z(cos, sin) * Z(cos, sin)).scale(magnitude);
-    let w = z * inv(w);
+    C64::from(power * sum).ldexp((exponent + scale) as i32)
+}
+
+// Unlike in xsf, use F(a,b;a;z) = (1-z)^(-b) as an exact seed (DLMF 15.4.6). Keep it factored out
+// throughout lowering so continuation cannot introduce a second solution.
+fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
+    let base = ONE + z * -1.0;
+    let w = z * inv(base);
+    let mut exponent = 0.0;
     let mut pair = (ONE, w * b);
     for j in (0..degree).rev() {
         if norm(pair.0).max(norm(pair.1)) > pow2(HALF) {
@@ -201,7 +314,7 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
         }
         pair = lower(a, b, Dd::new(c) + j as f64, w, pair);
     }
-    C64::from(power * pair.0).ldexp(exponent as i32)
+    finish(base, b, pair.0, exponent)
 }
 
 /// Estimate roundoff in the base and logarithm of the Euler power and in recovering a from c-a. As
