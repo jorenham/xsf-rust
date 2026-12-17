@@ -521,9 +521,6 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
         sum = sum + term;
         let size = C64::from(term).linf_norm();
         mass += size;
-        if !mass.is_finite() {
-            return None;
-        }
         let norm = C64::from(sum).linf_norm();
         if k <= first || size * limit >= f64::EPSILON * norm {
             continue;
