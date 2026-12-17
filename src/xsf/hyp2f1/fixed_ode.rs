@@ -316,14 +316,42 @@ mod tests {
 
     #[test]
     fn test_hyp2f1_fixed_ode_replace_inaccurate() {
-        // Without a usable estimate (Arb)
-        let (params, z) = ([5.2, -56.7, -168.6], c64(1.32, -0.91));
-        let value = replace_inaccurate(params, z, C64::NAN.into());
-        xsref::assert_close(
-            [value.re, value.im],
-            [-9.183_089_320_202_665, -6.869_935_003_220_387],
-            1e-15,
-            (params, z),
-        );
+        let missing = C64::NAN.into();
+        let rough = Estimate {
+            value: c64(-20.96, 0.0),
+            error: 0.01,
+        };
+        let one = Estimate {
+            value: C64::ONE,
+            error: 0.001,
+        };
+        let accurate = Estimate {
+            value: c64(0.5 + 1e-13, 0.0),
+            error: 2e-13,
+        };
+        let h = crate::utils::pow2(-64);
+        for (params, z, estimate, expected) in [
+            // Arb references, with and without a usable estimate.
+            (
+                [5.2, -56.7, -168.6],
+                c64(1.32, -0.91),
+                missing,
+                [-9.183_089_320_202_665, -6.869_935_003_220_387],
+            ),
+            ([1.0, 1.0, -0.5], c64(0.6, 0.0), rough, [-20.958_707_146_502_15, 0.0]),
+            // Near a zero of 1 - 2z, two grids agree before enough bits remain.
+            ([-1.0, -1.0, -0.5], c64(0.5, h), missing, [0.0, -2.0 * h]),
+            // The probe agrees exactly for a constant solution.
+            ([0.0, 1.0, -0.5], c64(0.6, 0.0), one, [1.0, 0.0]),
+            // Keep the estimate at the Maclaurin, Taylor and precision limits.
+            ([1.0, 1.0, -3000.5], c64(0.25, 0.0), one, [1.0, 0.0]),
+            ([-1.0, 1.0, -16384.0], c64(0.5625, 0.0), one, [1.0, 0.0]),
+            ([-1.0, -1.0, -0.5625], c64(0.5625, 0.0), Estimate { error: 1.0, ..one }, [1.0, 0.0]),
+            // An accurate estimate needs no replacement.
+            ([-1.0, -1.0, -0.5], c64(0.25, 0.0), accurate, [accurate.value.re, 0.0]),
+        ] {
+            let value = replace_inaccurate(params, z, estimate);
+            xsref::assert_close([value.re, value.im], expected, 1e-15, (params, z));
+        }
     }
 }
