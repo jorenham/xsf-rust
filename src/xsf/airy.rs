@@ -409,17 +409,17 @@ pub fn airy<T: AiryArg>(z: T) -> [T; 4] {
 ///
 /// where $\zeta = \frac{2}{3} z^{3/2}$ [^DLMF].
 ///
-/// - For real $z < 0$, the $\Ai$ and $\Ai\'$ entries are `NaN`, and the $\Bi$ and $\Bi\'$ entries
+/// - For `f64` $z < 0$, the $\Ai$ and $\Ai\'$ entries are `NaN`, and the $\Bi$ and $\Bi\'$ entries
 ///   equal those of [`airy`].
 ///
 /// # Arguments
 /// - `z`: Real ([`f64`]) or complex ([`Complex<f64>`](num_complex::Complex)) argument
 ///
 /// # Returns
-/// - $\exp(\tfrac{2}{3} z^{3/2}) \Ai(z)$
-/// - $\exp(\tfrac{2}{3} z^{3/2}) \Ai\'(z)$
-/// - $\exp(-\tfrac{2}{3} \abs{\mathrm{Re}(z^{3/2})}) \Bi(z)$
-/// - $\exp(-\tfrac{2}{3} \abs{\mathrm{Re}(z^{3/2})}) \Bi\'(z)$
+/// - $e^{\zeta} \Ai(z)$
+/// - $e^{\zeta} \Ai\'(z)$
+/// - $e^{-\abs{\Re(\zeta)}} \Bi(z)$
+/// - $e^{-\abs{\Re(\zeta)}} \Bi\'(z)$
 ///
 /// # See also
 /// - [`airy`]: Airy functions and derivatives
@@ -590,7 +590,7 @@ fn itairy_impl(x: f64) -> [f64; 4] {
 ///   0\right]$ [^DLMF-lim].
 ///
 /// # Arguments
-/// - `x` - Upper limit of the integral
+/// - `x`: Upper limit of the integral
 ///
 /// # Returns
 /// - $\int_0^x \Ai(t) \dd t$

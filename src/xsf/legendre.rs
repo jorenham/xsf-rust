@@ -2733,7 +2733,7 @@ pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> L
 /// (exterior function $Q_j$ [^DLMF-out]) for $|z| > 1$. Returns two vectors of length `n + 1`
 /// holding $Q_j(z)$ and $Q_j\'(z)$ for degrees $j = 0, \dots, n$.
 ///
-/// - At real $z = \pm 1$, returns `1e300` for all entries, matching SciPy.
+/// - At $z = 1$, and at `f64` $z = -1$, returns `1e300` for all entries, matching SciPy.
 ///
 /// # See also
 /// - [`assoc_legendre_q_all`]: all associated Legendre functions of the 2nd kind and derivatives
