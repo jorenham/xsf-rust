@@ -1,10 +1,10 @@
 use std::f64::consts::LN_2;
 use std::ops::{Mul, Sub};
 
-use crate::ext::ln_dd;
+use crate::ext::{DD_ROUNDING, ln_abs_gamma_ratio_dd, ln_dd};
 use crate::xsf::cephes::ZETA_A;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_sum};
-use crate::xsf::{ZETA_BORWEIN_COEFF, kahan_step};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LOG2, dd, two_sum};
+use crate::xsf::{ZETA_BORWEIN_COEFF, kahan_step, reflection_cos_sin};
 use crate::{comb, dirichlet_eta, scaled_expn, zeta};
 
 // At higher degrees the forward differences can exhaust double-double precision.
@@ -67,7 +67,7 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
             return if p * (a + 1.0).recip().ln_1p() <= t {
                 borwein(z, t, p, a)
             } else {
-                f64::NAN
+                poisson(z, p, a)
             };
         }
     } else if z < 0.0 && (-z > DIRECT_RADIUS || first > t - LN_2 || leading.is_infinite()) {
@@ -123,6 +123,57 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
         weight *= z;
     }
     unreachable!()
+}
+
+/// Poisson summation (DLMF 1.8.14) of DLMF 25.14.1 extended to all n + a > 0 gives the paired terms
+/// 2Γ(q) exp(at) Re[exp(iπka) / (t + iπk)^q] for positive odd k, also as t tends to zero.
+fn poisson(z: f64, p: f64, a: f64) -> f64 {
+    // At an even p and t = 0 the sine is linear in a to relative O(a²). Keep its argument normal.
+    if z == -1.0 && a.is_subnormal() && p % 2.0 == 0.0 {
+        return poisson(z, p, f64::MIN_POSITIVE) * (a / f64::MIN_POSITIVE);
+    }
+    let t = -ln_dd(-z);
+    let u = t / (2.0 * FRAC_PI_2_DD);
+    let q = Dd::ONE + p;
+    let log_gamma = ln_abs_gamma_ratio_dd([q], []).unwrap_or(Dd::NAN);
+    let scale = (LOG2 + log_gamma + t * a - q * LN_PI_DD).exp();
+    // Remove the extra terms by DLMF 25.14.4, budgeting one rounding per shift.
+    let shifts = a.ceil() - 1.0;
+    if !scale.is_finite() || shifts > REL_TOL / f64::EPSILON {
+        return f64::NAN;
+    }
+    let (mut sum, mut size) = (Dd::ZERO, 0.0);
+    for j in (1..=shifts as u32).rev() {
+        let power = (ln_dd(a - f64::from(j)) * p).exp();
+        sum = (power - sum) / -z;
+        size = (power.hi + size) / -z;
+    }
+    let u2 = u * u;
+    let floor = f64::EPSILON * scale.hi * (1.0 + u2.hi).powf(-0.5 * q.hi);
+    // The phase terms after the exact 2ka product span at most p + q quarter turns.
+    let rounding = DD_ROUNDING * FRAC_PI_2_DD.hi * (p + q.hi);
+    let mut k = 1.0;
+    loop {
+        let weight = scale * (-0.5 * q * ln_dd(u2 + k * k)).exp();
+        let phase = Dd::new(2.0 * k) * a - p + q * (u / k).atan() / FRAC_PI_2_DD;
+        let term = weight * reflection_cos_sin(phase).1;
+        sum = sum + term;
+        size += if z == -1.0 { term.hi.abs() } else { weight.hi };
+        // Bound the odd tail by half the integral of x^(-q). For integral p at t = 0,
+        // |sin(kθ)| ≤ k |sin θ| also gives the integral of x^(-p) times the first term.
+        let tail = scale.hi * k.powf(-p) / (2.0 * p);
+        if tail <= f64::EPSILON * sum.hi.abs().max(floor) {
+            let budget = REL_TOL * sum.hi.abs() - rounding * size;
+            if !(budget >= 0.0) {
+                return f64::NAN;
+            }
+            let linear = z == -1.0 && p.fract() == 0.0;
+            if tail <= budget || linear && size * k.powf(1.0 - p) <= 2.0 * (p - 1.0) * budget {
+                return sum.hi;
+            }
+        }
+        k += 2.0;
+    }
 }
 
 /// Euler-Maclaurin tail starting with z^n (a+n)^(-s), with x = a+n and t = -log(z).

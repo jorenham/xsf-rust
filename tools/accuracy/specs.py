@@ -11236,6 +11236,7 @@ add(
     D(U(-1, -1), U(-10, 20), LU(1e-3, 100), n=2000, note="zeros_c"),
     D(U(1, 1), Offset(1, LU(2.0**-52, 19)), LU(1e-3, 100), n=2000),
     D(U(-1, 0), Int(-10, 0), LU(1e-3, 100), n=2000, note="zeros_c"),
+    D(U(-1, 0), U(-40, -10), LU(1e-3, 10), n=2000, note="zeros_c"),
     cpp=False,
     note="arb",
 )
