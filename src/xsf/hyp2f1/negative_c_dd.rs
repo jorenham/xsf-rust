@@ -486,3 +486,15 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     }
     Some(value)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::xsf::c64::c64;
+
+    #[test]
+    fn series_grid_gives_up_past_its_budget() {
+        // |w| (c-b+k)/(c+k) stays above 1 for all MAX_STEPS terms, so no tail bound applies.
+        assert_eq!(series_grid(0.5, -1e5, 0.5, c64(-0.5, 0.5)), None);
+    }
+}
