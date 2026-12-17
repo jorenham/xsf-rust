@@ -185,7 +185,8 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
     let w = ONE + z * -1.0;
     let n = b.round();
     let (power, mut exponent) = power::integer_power(w, -n);
-    // With |arg w| < pi and |n-b| <= 1/2, the half-angle is within pi/4.
+    // Halving |w| < 3 keeps the atan2 coordinates within 2. With |arg w| < pi and |n-b| <= 1/2, the
+    // halved angle is within pi/4.
     let half = w * 0.5;
     let frac = 0.5 * (n - b);
     let (cos, sin) = Quadrant::Zero.cos_sin_dd(half.1.atan2(half.0) * frac);
