@@ -364,11 +364,30 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
             // Unlike in xsf, use the falling factorial to avoid rounding a - b + 1 onto a pole.
             crate::pow_falling(-b, -a)
         }
+    } else if is_nonpos_int(a)
+        && a.is_finite()
+        && let Some(u) = hypu_poly(a, b, x)
+    {
+        // Unlike in xsf, the polynomial U(-m, b, x) by `hyp1f1`
+        u
     } else {
         // Unlike in xsf, not by DLMF 13.3.7 for b = 1, small a, and x < 1, which cancels near the
         // zeros of U (`chgu` is accurate there)
         xsf_hypu(a, b, x)
     }
+}
+
+/// `U(a, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `a = -m <= 0` (DLMF 13.2.7), if it is
+/// normal. Where `(b)_m = 0`, for an integer `b` in `(a, 0]`, by `U(a, b, x) = x^(1-b) U(a - b + 1,
+/// 2 - b, x)` (DLMF 13.2.40), as `a - b + 1` is an integer `<= 0` too.
+fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+    let (n, c, s) = if is_nonpos_int(b) && a < b {
+        (a - b + 1.0, 2.0 - b, x.powf(1.0 - b))
+    } else {
+        (a, b, 1.0)
+    };
+    let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
+    u.is_normal().then_some(u)
 }
 
 /// `U(a, b, x)` for `a < 1` and `b > a` by the backward recurrence in `a` (DLMF 13.3.7), from
