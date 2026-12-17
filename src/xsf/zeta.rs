@@ -935,12 +935,18 @@ impl ZetaArg for num_complex::Complex<f64> {
 ///
 /// # Definition
 ///
-/// $$ \zeta(z) = \sum_{k=1}^\infty k^{-z} $$
+/// $$
+/// \zeta(z) = \sum_{k=1}^\infty k^{-z}
+/// $$
+///
+/// for $\Re z > 1$, and by analytic continuation elsewhere [^DLMF].
 ///
 /// # See also
 /// - [`zeta`]: Hurwitz zeta function $\zeta(z, q)$
 /// - [`zetac`]: Riemann zeta function minus one, $\zeta(x) - 1$
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E1>.
 #[must_use]
 #[inline]
 pub fn riemann_zeta<T: ZetaArg>(z: T) -> T {
@@ -955,19 +961,23 @@ pub fn riemann_zeta<T: ZetaArg>(z: T) -> T {
 ///
 /// # Definition
 ///
-/// For $q > 0$ and $\Re z > 1$, the defining series is
+/// $$
+/// \zeta(z, q) = \sum_{k=0}^\infty (k + q)^{-z}
+/// $$
 ///
-/// $$ \zeta(z, q) = \sum_{k=0}^\infty (k + q)^{-z} $$
+/// for $\Re z > 1$ and $q \ne 0, -1, -2, \ldots$ [^DLMF], and by analytic continuation for nonreal
+/// $z$ with $\Re z \le 1$.
 ///
-/// For nonreal $z$ with $\Re z \le 1$, the function is the analytic continuation of this series.
-///
-/// - For $q = 1$, see [`riemann_zeta`].
-/// - For real $z$ and $q \ne 1$, NaN if $z < 1$ or if $z$ and $q$ are both nonintegers and $q < 0$.
-/// - For nonreal $z$ and $q \ne 1$, NaN if $q \le 0$ or either argument is nonfinite.
+/// - At $q = 1$, returns the Riemann zeta function $\zeta(z)$, also for real $z < 1$.
+/// - For real $z$ and $q \ne 1$, returns `NaN` if $z < 1$, or if $z$ and $q$ are both nonintegers
+///   and $q < 0$.
+/// - For nonreal $z$ and $q \ne 1$, returns `NaN` if $q \le 0$ or either argument is nonfinite.
 ///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
 /// - [`zetac`]: Riemann zeta function minus one, $\zeta(x) - 1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.11.E1>.
 #[doc(alias = "hurwitz_zeta")]
 #[must_use]
 #[inline]
@@ -983,11 +993,17 @@ pub fn zeta<T: ZetaArg>(z: T, q: f64) -> T {
 ///
 /// # Definition
 ///
-/// $$ \zeta(x) - 1 = \sum_{k=2}^\infty k^{-x} $$
+/// $$
+/// \zeta(x) - 1 = \sum_{k=2}^\infty k^{-x}
+/// $$
+///
+/// for real $x > 1$, and by analytic continuation elsewhere [^DLMF].
 ///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
 /// - [`zeta`]: Hurwitz zeta function $\zeta(z, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E1>.
 #[doc(alias = "riemann_zetac")]
 #[must_use]
 #[inline]
@@ -999,19 +1015,19 @@ pub fn zetac(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// For $s > 0$ [^DLMF],
+/// $$
+/// \eta(s) = \sum_{k=1}^\infty \frac{(-1)^{k-1}}{k^s} = \left(1 - 2^{1-s}\right) \zeta(s)
+/// $$
 ///
-/// $$ \eta(s) = \sum_{k=1}^\infty \frac{(-1)^{k-1}}{k^s} = \left(1 - 2^{1-s}\right) \zeta(s). $$
-///
-/// The second form extends $\eta$ to all real $s$, with $\eta(1) = \ln 2$.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E3>.
+/// where $s > 0$ [^DLMF]. The second form extends $\eta$ to all real $s$, with $\eta(1) = \ln 2$.
 ///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(z)$
-/// - [`polylog`](crate::polylog): Polylogarithm, with $\eta(s) = -\Li_s(-1)$
-/// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): Complete Fermi-Dirac integral, with
+/// - [`polylog`](crate::polylog): polylogarithm, with $\eta(s) = -\Li_s(-1)$
+/// - [`fermi_dirac_integral`](crate::fermi_dirac_integral): complete Fermi-Dirac integral, with
 ///   $F_j(0) = \eta(j + 1)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.2.E3>.
 #[doc(alias = "alternating_zeta")]
 #[must_use]
 pub fn dirichlet_eta(s: f64) -> f64 {
@@ -1060,21 +1076,24 @@ pub fn dirichlet_eta(s: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}, \qquad s > 0, $$
+/// $$
+/// \beta(s) = \sum_{n=0}^\infty \frac{(-1)^n}{(2n+1)^s}
+/// $$
 ///
-/// where $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4 [^DLMF].
+/// where $s > 0$, and $\beta$ is the Dirichlet $L$-function of the nonprincipal character modulo 4
+/// [^DLMF].
 ///
 /// - Analytic continuation extends $\beta$ to all real $s$.
 /// - $\beta(0) = 1/2$, $\beta(1) = \pi/4$, and $\beta(2)$ is Catalan's constant.
 /// - $+\infty$ gives 1. $-\infty$ and NaN give NaN.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
 ///
 /// # See also
 /// - [`dirichlet_l`](crate::dirichlet_l): Dirichlet $L$-function $L(s, \chi)$
 /// - [`dirichlet_eta`]: Dirichlet eta function $\eta(s)$
 /// - [`zeta`]: Hurwitz zeta function $\zeta(s, q)$
 /// - [`polylog`](crate::polylog): Polylogarithm, with $\beta(s) = \mathrm{Im}\\,\Li_s(i)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15.E1>.
 #[must_use]
 pub fn dirichlet_beta(s: f64) -> f64 {
     if s.is_nan() || s == f64::NEG_INFINITY {

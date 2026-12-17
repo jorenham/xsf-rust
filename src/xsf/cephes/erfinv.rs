@@ -7,20 +7,29 @@ use crate::xsf::cephes::ndtri::ndtri_central;
 
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI, LN_2};
 
-/// Inverse of the error function [$\erf(x)$](crate::erf)
+/// Inverse error function $\erf^{-1}(x)$
 ///
-/// In the complex domain, there is no unique complex number $w$ satisfying $\erf(w) = z$.
-/// This indicates a true inverse function would be multivalued. When the domain restricts to the
-/// real, $-1 < x < 1$, there is a unique real number satisfying $\erf(\erf^{-1}(x)) = x$.
-///
-/// In some regions, this can be less accurate than [`scipy.special.erfinv`][scipy].
+/// Corresponds to [`scipy.special.erfinv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfinv.html
 ///
+/// # Definition
+///
+/// $$
+/// y = \erf^{-1}(x) \iff x = \erf(y)
+/// $$
+///
+/// where $-1 < x < 1$, $y$ is real, and $\erf$ is the error function [^DLMF].
+///
+/// # Notes
+/// In some regions, this can be less accurate than [`scipy.special.erfinv`][scipy].
+///
 /// # See also
-/// - [`erfcinv`]: Inverse of the complementary error function
-/// - [`erf`](crate::erf): Error function
-/// - [`erfc`](crate::erfc): Complementary error function
+/// - [`erfcinv`]: inverse complementary error function $\erfc^{-1}(x)$
+/// - [`erf`](crate::erf): error function $\erf(z)$
+/// - [`erfc`](crate::erfc): complementary error function $\erfc(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.17.E1>.
 #[doc(alias = "erf_inv")]
 #[must_use]
 #[inline]
@@ -71,24 +80,26 @@ pub fn erfinv(y: f64) -> f64 {
     }
 }
 
-/// Inverse of the complementary error function [$\erfc(x)$](crate::erfc)
-///
-/// In the complex domain, there is no unique complex number $w$ satisfying $\erfc(w) = z$.
-/// This indicates a true inverse function would be multivalued. When the domain restricts to the
-/// real, $0 < x < 2$, there is a unique real number satisfying
-/// $\erfc(\erfc^{-1}(x)) = \erfc^{-1}(\erfc(x))$.
-///
-/// It is related to inverse of the error function by $\erfc^{-1}(1 - y) =$
-/// [$\erf^{-1}(y)$](fn.erfinv.html).
+/// Inverse complementary error function $\erfc^{-1}(x)$
 ///
 /// Corresponds to [`scipy.special.erfcinv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfcinv.html
 ///
+/// # Definition
+///
+/// $$
+/// y = \erfc^{-1}(x) \iff x = \erfc(y)
+/// $$
+///
+/// where $0 < x < 2$, $y$ is real, and $\erfc$ is the complementary error function [^DLMF].
+///
 /// # See also
-/// - [`erfinv`]: Inverse of the error function
-/// - [`erf`](crate::erf): Error function
-/// - [`erfc`](crate::erfc): Complementary error function
+/// - [`erfinv`]: inverse error function $\erf^{-1}(x)$
+/// - [`erf`](crate::erf): error function $\erf(z)$
+/// - [`erfc`](crate::erfc): complementary error function $\erfc(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.17.E1>.
 #[doc(alias = "erfc_inv")]
 #[must_use]
 #[inline]

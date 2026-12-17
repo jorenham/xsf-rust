@@ -233,7 +233,7 @@ impl SiciArg for num_complex::Complex64 {
     }
 }
 
-/// Sine and cosine integrals.
+/// Sine and cosine integrals $\Si(z)$ and $\Ci(z)$
 ///
 /// Corresponds to [`scipy.special.sici`][scipy].
 ///
@@ -248,7 +248,9 @@ impl SiciArg for num_complex::Complex64 {
 /// \end{align*}
 /// $$
 ///
-/// where $\gamma$ is Euler's constant and $\ln$ is the principal branch of the logarithm.
+/// where $\gamma$ is Euler's constant and $\ln$ is the principal branch of the logarithm [^DLMF].
+///
+/// - For `f64` $x < 0$, the $\Ci$ entry is $\Re \Ci(x) = \Ci(\abs{x})$.
 ///
 /// # Arguments
 /// - $z$ - real- or complex-valued argument
@@ -258,15 +260,18 @@ impl SiciArg for num_complex::Complex64 {
 /// - $\Ci(z)$ - Cosine integral
 ///
 /// # See also
-/// - [`shichi`]: $\Shi(z)$ and $\Chi(z)$
-/// - [`exp1`](crate::exp1): Exponential integral $E_1$
-/// - [`expi`](crate::expi): Exponential integral $Ei$
+/// - [`shichi`]: hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$
+/// - [`exp1`](crate::exp1): exponential integral $E_1(z)$
+/// - [`expi`](crate::expi): exponential integral $\mathrm{Ei}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/6.2.E9>,
+///   <https://dlmf.nist.gov/6.2.E12> and <https://dlmf.nist.gov/6.2.E13>.
 #[inline]
 pub fn sici<T: SiciArg>(z: T) -> (T, T) {
     z.sici()
 }
 
-/// Hyperbolic sine and cosine integrals.
+/// Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$
 ///
 /// Corresponds to [`scipy.special.shichi`][scipy].
 ///
@@ -281,7 +286,9 @@ pub fn sici<T: SiciArg>(z: T) -> (T, T) {
 /// \end{align*}
 /// $$
 ///
-/// where $\gamma$ is Euler's constant and $\ln$ is the principal branch of the logarithm.
+/// where $\gamma$ is Euler's constant and $\ln$ is the principal branch of the logarithm [^DLMF].
+///
+/// - For `f64` $x < 0$, the $\Chi$ entry is $\Re \Chi(x) = \Chi(\abs{x})$.
 ///
 /// # Arguments
 /// - $z$ - real- or complex-valued argument
@@ -291,9 +298,12 @@ pub fn sici<T: SiciArg>(z: T) -> (T, T) {
 /// - $\Chi(z)$ - Hyperbolic cosine integral
 ///
 /// # See also
-/// - [`sici`]: $\Si(z)$ and $\Ci(z)$
-/// - [`exp1`](crate::exp1): Exponential integral $E_1$
-/// - [`expi`](crate::expi): Exponential integral $Ei$
+/// - [`sici`]: sine and cosine integrals $\Si(z)$ and $\Ci(z)$
+/// - [`exp1`](crate::exp1): exponential integral $E_1(z)$
+/// - [`expi`](crate::expi): exponential integral $\mathrm{Ei}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/6.2.E15> and
+///   <https://dlmf.nist.gov/6.2.E16>.
 #[inline]
 pub fn shichi<T: SiciArg>(z: T) -> (T, T) {
     z.shichi()

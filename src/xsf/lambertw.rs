@@ -825,21 +825,26 @@ fn lambertw_sqrt_delta(z: f64) -> f64 {
     ((z + EXPN1) - EXPN1_ERR).max(0.0).sqrt()
 }
 
-/// Lambert W function.
-///
-/// The Lambert W function $W(z)$ is defined as the inverse function of $w e^w$. In other words,
-/// the value of $W(z)$ is such that $z = W(z) e^{W(z)}$ for any complex number $z$.
-///
-/// The Lambert W function is a multivalued function with infinitely many branches. Each branch
-/// gives a separate solution of the equation $z = w e^w$. Here, the branches are indexed by the
-/// integer `k`.
+/// Lambert W function $W_k(z)$
 ///
 /// Corresponds to [`scipy.special.lambertw`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lambertw.html
 ///
+/// # Definition
+///
+/// $$
+/// W_k(z) e^{W_k(z)} = z
+/// $$
+///
+/// where $z$ is complex, and the integer $k$ selects one of the infinitely many branches $W_k$ of
+/// the solution [^DLMF].
+///
 /// # See also
-/// - [`wrightomega`](crate::wrightomega): Wright Omega function
+/// - [`lambertw_bp`]: Lambert W function relative to its branch point, $1 + W_k(\delta - 1/e)$
+/// - [`wrightomega`](crate::wrightomega): Wright omega function $\omega(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/4.13.E1>.
 #[doc(alias = "lambert_w")]
 #[must_use]
 pub fn lambertw(z: Complex<f64>, k: isize, tol: f64) -> Complex<f64> {
@@ -848,11 +853,21 @@ pub fn lambertw(z: Complex<f64>, k: isize, tol: f64) -> Complex<f64> {
 
 /// Lambert W function relative to its branch point, $1 + W_k(\delta - 1/e)$
 ///
-/// The real branches are $k = 0$ for $\delta \ge 0$, and $k = -1$ for $0 \le \delta < 1/e$.
-/// Other inputs return NaN.
+/// # Definition
+///
+/// $$
+/// 1 + W_k\left(\delta - \frac{1}{e}\right), \qquad W_k(z) e^{W_k(z)} = z
+/// $$
+///
+/// where $W_k$ is branch $k$ of the Lambert W function [^DLMF], with $\delta \ge 0$ for $k = 0$,
+/// and $0 \le \delta < 1/e$ for $k = -1$.
+///
+/// - Returns `NaN` for other $\delta$ and $k$.
 ///
 /// # See also
-/// - [`lambertw`]: Lambert W function
+/// - [`lambertw`]: Lambert W function $W_k(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/4.13.E1>.
 #[must_use]
 pub fn lambertw_bp(delta: f64, k: isize) -> f64 {
     // EXPN1 rounds up to the first f64 outside the lower branch's domain.

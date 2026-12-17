@@ -6,14 +6,23 @@ use crate::xsf::cephes::zeta_normalized;
 
 /// Polygamma function $\psi^{(n)}(x)$
 ///
-/// The $n$-th derivative of the [`digamma`](crate::digamma) function.
-///
-/// Corresponds to [`scipy.special.polygamma`][polygamma] in scipy
+/// Corresponds to [`scipy.special.polygamma`][polygamma].
 ///
 /// [polygamma]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.polygamma.html
 ///
+/// # Definition
+///
+/// $$
+/// \psi^{(n)}(x) = \frac{\mathrm{d}^n}{\mathrm{d}x^n} \psi(x)
+/// $$
+///
+/// where $n \ge 0$ is an integer, $x$ is real, and $\psi$ is the [`digamma`](crate::digamma)
+/// function [^DLMF].
+///
 /// # See also
-/// - [`digamma`](crate::digamma): Digamma function (0th derivative)
+/// - [`digamma`](crate::digamma): digamma function $\psi(z) = \psi^{(0)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.15>.
 #[must_use]
 #[inline]
 pub fn polygamma(n: u32, x: f64) -> f64 {

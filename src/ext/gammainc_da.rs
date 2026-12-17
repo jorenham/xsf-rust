@@ -16,9 +16,11 @@ use crate::xsf::cephes::{
 /// = \frac{1}{\Gamma(a)} \int_0^x t^{a-1} e^{-t} \left(\ln t - \psi(a)\right) \dd t,
 /// $$
 ///
-/// where $a > 0$, $x \ge 0$, and $\psi$ is the digamma function.
+/// where $a > 0$, $x \ge 0$, $P$ is the regularized lower incomplete gamma function [^DLMF], and
+/// $\psi$ is the digamma function.
 ///
-/// - The derivative of [`gammaincc`](crate::gammaincc) w.r.t. `a` is its negative.
+/// - Equals $-\partial Q(a, x) / \partial a$, with $Q$ the regularized upper incomplete gamma
+///   function.
 /// - At $x = 0$ and $x = \infty$ it is 0.
 /// - Returns NaN if $a \le 0$, $a$ is infinite, $x < 0$, or either argument is NaN.
 ///
@@ -28,6 +30,8 @@ use crate::xsf::cephes::{
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
 /// - [`betainc_da`](crate::betainc_da): derivative of $\I_x(a, b)$ w.r.t. `a`
 /// - [`betainc_db`](crate::betainc_db): derivative of $\I_x(a, b)$ w.r.t. `b`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 pub fn gammainc_da(a: f64, x: f64) -> f64 {
     if !(a > 0.0 && a < f64::INFINITY && x >= 0.0) {

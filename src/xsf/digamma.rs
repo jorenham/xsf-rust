@@ -213,22 +213,24 @@ impl DigammaArg for num_complex::Complex<f64> {
 
 /// Digamma function $\psi(z)$ for real or complex input
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// \psi(z) = {\Gamma\'(z) \over \Gamma(z)} ,
-/// $$
-///
-/// where $\Gamma$ is the [Gamma function](crate::gamma).
-///
-/// Corresponds to [`scipy.special.digamma`][digamma] in scipy
+/// Corresponds to [`scipy.special.digamma`][digamma].
 ///
 /// [digamma]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.digamma.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E2>.
+/// # Definition
+///
+/// $$
+/// \psi(z) = \frac{\Gamma\'(z)}{\Gamma(z)}
+/// $$
+///
+/// where $z \ne 0, -1, -2, \ldots$, and $\Gamma$ is the [gamma function](crate::gamma) [^DLMF].
 ///
 /// # See also
-/// - [`polygamma`](crate::polygamma): Polygamma function (n-th derivative)
+/// - [`polygamma`](crate::polygamma): polygamma function $\psi^{(n)}(x)$
+/// - [`digammainv`](crate::digammainv): inverse of the digamma function
+/// - [`ln_sub_digamma`]: difference $\ln x - \psi(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E2>.
 #[doc(alias = "psi")]
 #[must_use]
 #[inline]
@@ -236,22 +238,30 @@ pub fn digamma<T: DigammaArg>(x: T) -> T {
     x.digamma()
 }
 
-/// Difference $\ln x - \psi(x)$ for positive real input.
+/// Difference $\ln x - \psi(x)$ for positive real input
 ///
-/// Here $\psi$ is the digamma function ([DLMF 5.2.2]).
-/// The difference stays accurate for large $x$, where direct subtraction suffers from cancellation.
+/// # Definition
 ///
-/// [DLMF 5.2.2]: https://dlmf.nist.gov/5.2.E2
+/// $$
+/// \ln x - \psi(x), \qquad \psi(x) = \frac{\Gamma\'(x)}{\Gamma(x)}
+/// $$
+///
+/// where $x > 0$, and $\Gamma$ is the gamma function [^DLMF].
+///
+/// - The difference stays accurate for large $x$, where direct subtraction suffers from
+///   cancellation.
 ///
 /// # Arguments
 /// - `x` - Positive real argument.
 ///
 /// # Returns
-/// $\ln x - \psi(x)$. Returns NaN when $x \leq 0$ or the argument is NaN, and $+0$
-/// at $+\infty$. Returns $+\infty$ if the result overflows.
+/// $\ln x - \psi(x)$. Returns NaN when $x \leq 0$ or the argument is NaN, and $+0$ at $+\infty$.
+/// Returns $+\infty$ if the result overflows.
 ///
 /// # See also
-/// - [`digamma`]: The digamma function, $\psi(x)$.
+/// - [`digamma`]: digamma function $\psi(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.2.E2>.
 #[must_use]
 #[inline]
 pub fn ln_sub_digamma(x: f64) -> f64 {

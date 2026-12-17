@@ -7,15 +7,25 @@ use crate::xsf::cephes::{igam, igam_exp_scaled, igamc, igamc_exp_scaled};
 
 /// Log of the regularized lower incomplete gamma function, $\ln P(a,x)$
 ///
-/// Accurate also where $P(a,x)$ underflows, or is close to 1.
-///
 /// Corresponds to [`scipy.special.log_gammainc`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.log_gammainc.html
 ///
+/// # Definition
+///
+/// $$
+/// \ln P(a,x), \qquad P(a,x) = \frac{1}{\Gamma(a)} \int_0^x t^{a-1} e^{-t} \dd t
+/// $$
+///
+/// where $a > 0$ and $x \ge 0$ [^DLMF].
+///
+/// - Accurate also where $P(a,x)$ underflows, or is close to 1.
+///
 /// # See also
-/// - [`gammainc`](crate::gammainc): Regularized lower incomplete gamma function, $P(a,x)$
-/// - [`log_gammaincc`]: Log of the regularized upper incomplete gamma function, $\ln Q(a,x)$
+/// - [`gammainc`](crate::gammainc): regularized lower incomplete gamma function $P(a,x)$
+/// - [`log_gammaincc`]: log of the regularized upper incomplete gamma function, $\ln Q(a,x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn log_gammainc(a: f64, x: f64) -> f64 {
@@ -24,15 +34,25 @@ pub fn log_gammainc(a: f64, x: f64) -> f64 {
 
 /// Log of the regularized upper incomplete gamma function, $\ln Q(a,x)$
 ///
-/// Accurate also where $Q(a,x)$ underflows, or is close to 1.
-///
 /// Corresponds to [`scipy.special.log_gammaincc`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.log_gammaincc.html
 ///
+/// # Definition
+///
+/// $$
+/// \ln Q(a,x), \qquad Q(a,x) = \frac{1}{\Gamma(a)} \int_x^\infty t^{a-1} e^{-t} \dd t
+/// $$
+///
+/// where $a > 0$ and $x \ge 0$ [^DLMF].
+///
+/// - Accurate also where $Q(a,x)$ underflows, or is close to 1.
+///
 /// # See also
-/// - [`gammaincc`](crate::gammaincc): Regularized upper incomplete gamma function, $Q(a,x)$
-/// - [`log_gammainc`]: Log of the regularized lower incomplete gamma function, $\ln P(a,x)$
+/// - [`gammaincc`](crate::gammaincc): regularized upper incomplete gamma function $Q(a,x)$
+/// - [`log_gammainc`]: log of the regularized lower incomplete gamma function, $\ln P(a,x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn log_gammaincc(a: f64, x: f64) -> f64 {

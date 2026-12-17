@@ -315,80 +315,83 @@ impl ExpIntArg for Complex<f64> {
     }
 }
 
-/// Exponential integral $E_1$ for real or complex input
+/// Exponential integral $E_1(z)$ for real or complex input
 ///
-/// Corresponds to [`scipy.special.exp1`][exp1]
+/// Corresponds to [`scipy.special.exp1`][exp1].
 ///
 /// [exp1]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.exp1.html
 ///
 /// # Definition
-/// For complex $z \neq 0$ the exponential integral can be defined as
 ///
-/// $$ E_1(z) = \int_z^\infty \frac{e^{-t}}{t} \dd t $$
+/// $$
+/// E_1(z) = \int_z^\infty \frac{e^{-t}}{t} \dd t
+/// $$
 ///
-/// where the path of the integral does not cross the negative real axis or pass through the origin.
+/// where $z \ne 0$, and the path does not cross the negative real axis or pass through the origin
+/// [^DLMF].
+///
+/// - Returns `NaN` for `f64` $x < 0$.
 ///
 /// # See also
-/// - [`scaled_exp1`]: scaled version of $E_1$
-/// - [`expn`]: Generalized exponential integral, $E_\nu(x)$
-/// - [`expi`]: exponential integral $Ei$
+/// - [`scaled_exp1`]: scaled exponential integral $x e^x E_1(x)$
+/// - [`expn`]: generalized exponential integral $E_\nu(x)$
+/// - [`expi`]: exponential integral $\mathrm{Ei}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/6.2.E1>.
 #[must_use]
 #[inline]
 pub fn exp1<T: ExpIntArg>(z: T) -> T {
     z.exp1()
 }
 
-/// Exponential integral $Ei$ for real or complex input
+/// Exponential integral $\mathrm{Ei}(z)$ for real or complex input
 ///
-/// Corresponds to [`scipy.special.expi`][expi]
+/// Corresponds to [`scipy.special.expi`][expi].
 ///
 /// [expi]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expi.html
 ///
 /// # Definition
-/// For real $x$, the exponential integral is defined as
 ///
-/// $$ Ei(x) = \int_{-\infty}^x \frac{e^t}{t} \dd t $$
+/// $$
+/// \mathrm{Ei}(x) = \int_{-\infty}^x \frac{e^t}{t} \dd t
+/// $$
 ///
-/// For $x > 0$ the integral is understood as a Cauchy principal value.
+/// where $x \ne 0$ is real, and the integral is a Cauchy principal value for $x > 0$ [^DLMF].
 ///
-/// It is extended to the complex plane by analytic continuation of the function on the interval
-/// $(0, \infty)$. The complex variant has a branch cut on the negative real axis.
+/// - For complex $z$, $\mathrm{Ei}$ is the analytic continuation from $(0, \infty)$, with a branch
+///   cut along the negative real axis.
 ///
 /// # See also
-/// - [`exp1`]: exponential integral $E_1$
-/// - [`expn`]: generalization of $E_1$
+/// - [`exp1`]: exponential integral $E_1(z)$
+/// - [`expn`]: generalized exponential integral $E_\nu(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/6.2.E5> and
+///   <https://dlmf.nist.gov/6.2.E6>.
 #[must_use]
 #[inline]
 pub fn expi<T: ExpIntArg>(z: T) -> T {
     z.expi()
 }
 
-/// Scaled version of the exponential integral $E_1$ for real input
-///
-/// There exists no corresponding function in `scipy.special`.
+/// Scaled exponential integral $x e^x E_1(x)$ for real input
 ///
 /// # Definition
-/// This function computes $F(x)$, where $F$ is the factor remaining in $E_1(x)$
-/// when $e^{-x}/x$ is factored out. That is:
 ///
-/// $$ E_1(x) = x^{-1} e^{-x} F(x) $$
+/// $$
+/// F(x) = x e^x E_1(x), \qquad E_1(x) = \int_x^\infty \frac{e^{-t}}{t} \dd t
+/// $$
 ///
-/// or
+/// where $x > 0$ [^DLMF].
 ///
-/// $$ F(x) = x e^{x} E_1(x) $$
-///
-/// The function is defined for real $x \geq 0$. For $x < 0$, NaN is returned.
-///
-/// $F$ has the properties:
-///
-/// - $F(0) = 0$
-/// - $F(x)$ is increasing on $[0, \infty)$.
-/// - $F(x) = 1$ in the limit as $x \to \infty$.
+/// - $F(0) = 0$, $F$ is increasing on $[0, \infty)$, and $F(x) \to 1$ as $x \to \infty$.
+/// - Returns `NaN` for $x < 0$.
 ///
 /// # See also
-/// - [`exp1`]: exponential integral $E_1$
-/// - [`expi`]: exponential integral $Ei$
-/// - [`scaled_expn`]: Scaled generalized exponential integral, $x e^x E_\nu(x)$
+/// - [`exp1`]: exponential integral $E_1(z)$
+/// - [`expi`]: exponential integral $\mathrm{Ei}(z)$
+/// - [`scaled_expn`]: scaled generalized exponential integral $x e^x E_\nu(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/6.2.E1>.
 #[must_use]
 #[inline]
 pub fn scaled_exp1(x: f64) -> f64 {
@@ -445,19 +448,22 @@ impl ExpnOrder for f64 {
 /// Generalized exponential integral, $E_\nu(x)$
 ///
 /// # Definition
-/// For real $\nu$ and $x > 0$, it is defined as [^DLMF]
 ///
-/// $$ E_\nu(x) = x^{\nu-1} \Gamma(1-\nu, x) , $$
+/// $$
+/// E_\nu(x) = x^{\nu-1} \Gamma(1-\nu, x)
+/// $$
 ///
-/// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
+/// where $\nu$ is real, $x > 0$, and $\Gamma(a, x)$ is the upper incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` for $x < 0$.
 ///
 /// # Types
 /// - `N`: either [`u32`] for integer order or [`f64`] for real order
 ///
 /// # See also
-/// - [`scaled_expn`]: Scaled generalized exponential integral, $x e^x E_\nu(x)$
-/// - [`exp1`]: Exponential integral $E_1(x)$
-/// - [`expi`]: Exponential integral $Ei(x)$
+/// - [`scaled_expn`]: scaled generalized exponential integral $x e^x E_\nu(x)$
+/// - [`exp1`]: exponential integral $E_1(z)$
+/// - [`expi`]: exponential integral $\mathrm{Ei}(z)$
 /// - [`scipy.special.expn`][scipy]: Corresponding function in SciPy for integer order
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.expn.html
@@ -471,25 +477,26 @@ pub fn expn<N: ExpnOrder>(n: N, x: f64) -> f64 {
 
 /// Scaled generalized exponential integral, $x e^x E_\nu(x)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
-/// x e^x E_\nu(x) = e^x x^\nu \Gamma(1-\nu, x) ,
+/// x e^x E_\nu(x) = e^x x^\nu \Gamma(1-\nu, x)
 /// $$
 ///
-/// where $\Gamma(a, x)$ is the upper incomplete gamma function. Returns NaN for $x < 0$.
+/// where $\nu$ is real, $x > 0$, and $\Gamma(a, x)$ is the upper incomplete gamma function [^DLMF].
 ///
-/// For orders below $-2^{53}$, where $1 - \nu$ is inexact, results just above $x = 1 - \nu$ can be
-/// inaccurate.
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
+/// - Returns `NaN` for $x < 0$.
+/// - For orders below $-2^{53}$, where $1 - \nu$ is inexact, results just above $x = 1 - \nu$ can
+///   be inaccurate.
 ///
 /// # Types
 /// - `N`: either [`u32`] for integer order or [`f64`] for real order
 ///
 /// # See also
-/// - [`expn`]: Generalized exponential integral, $E_\nu(x)$
-/// - [`scaled_exp1`]: $x e^x E_1(x)$
+/// - [`expn`]: generalized exponential integral $E_\nu(x)$
+/// - [`scaled_exp1`]: scaled exponential integral $x e^x E_1(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.19.E1>.
 #[must_use]
 #[inline]
 pub fn scaled_expn<N: ExpnOrder>(nu: N, x: f64) -> f64 {

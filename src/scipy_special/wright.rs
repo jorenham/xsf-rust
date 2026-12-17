@@ -266,24 +266,24 @@ impl WrightOmegaArg for Complex64 {
     }
 }
 
-/// Wright Omega function, $\omega(z)$
+/// Wright omega function $\omega(z)$
 ///
-/// Translated into pure Rust from [`scipy.special.wrightomega`][scipy].
+/// Corresponds to [`scipy.special.wrightomega`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.wrightomega.html
 ///
 /// # Definition
 ///
-/// Defined as the solution to
-///
 /// $$
-/// \omega + \ln(\omega) = z \\ ,
+/// \omega(z) + \ln \omega(z) = z
 /// $$
 ///
-/// where $\ln$ is the principal branch of the complex logarithm.
+/// where $z$ is real or complex, and $\ln$ is the principal branch of the logarithm [^DLMF].
 ///
 /// # See also
-/// - [`lambertw`](crate::lambertw): Lambert W function
+/// - [`lambertw`](crate::lambertw): Lambert W function $W_k(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/4.13.E1_2>.
 #[must_use]
 #[inline]
 pub fn wrightomega<T: WrightOmegaArg>(z: T) -> T {
