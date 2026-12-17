@@ -2139,6 +2139,21 @@ fn test_hyppfq_infinite() {
 }
 
 #[test]
+fn test_hyppfq_overflow() {
+    // the true values overflow (Arb: 3.018e419 and -9.178e42567; mpmath: -6.371e361 and 9.316e371)
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            ((&[-69.18, 70.86, 63.83], &[38.14, 56.45], -7.176e5), f64::INFINITY),
+            ((&[-44.5, -43.5, -32.42], &[], -9.238e5), f64::NEG_INFINITY),
+            ((&[-78.5, -81.5, 29.09, -50.62], &[39.95, 40.18, 29.32], -5.251e5), f64::INFINITY),
+            ((&[5.088], &[-12.07], 9.784e4), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_polynomial() {
     // the exact sums of the terms (Python `fractions`), rounded
     xsref::assert_cases(

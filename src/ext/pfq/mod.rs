@@ -97,24 +97,38 @@ impl Estimate {
         Self::new(y, if normal { err } else { err + spacing })
     }
 
-    /// `y` as `f64`, with its relative error plus the size of `other` relative to it
+    /// `y` as `f64`, with its relative error plus the size of `other` relative to it, or exact if
+    /// it overflows at both ends of the interval of its error
     fn scaled(y: Scaled, other: Option<Scaled>) -> Self {
         let y = fold_exp(y);
         let err = other.map(fold_exp).map_or(0.0, |v| {
             let size = v.m.abs() * (1.0 + v.err) / y.m.abs();
             ldexp_f64(size, v.e.saturating_sub(y.e))
         });
-        Self::rounded(ldexp_f64(y.m, y.e), y.err + err)
+        Self::folded(y, y.err + err)
     }
 
     /// `scaled`, or `None` if `y` overflows at only one end of the interval of its error
     fn scaled_certain(y: Scaled) -> Option<Self> {
         let y = fold_exp(y);
-        let sum = Self::rounded(ldexp_f64(y.m, y.e), y.err);
-        // (fused, as a rounded `1 + err` can hide an end above the threshold; an end is NaN for
-        // the infinite `m` of an exponent that `fold_exp` clamps)
-        let overflows = |err: f64| !ldexp_f64(y.m.mul_add(err, y.m), y.e).is_finite();
-        (overflows(-sum.err) == overflows(sum.err)).then_some(sum)
+        let sum = Self::folded(y, y.err);
+        (overflows(y, -sum.err) == overflows(y, sum.err)).then_some(sum)
+    }
+
+    /// `rounded` for the folded `y` with the relative error `err`, but exact where it overflows at
+    /// both ends of the interval of its error
+    fn folded(y: Scaled, err: f64) -> Self {
+        let v = ldexp_f64(y.m, y.e);
+        if err < 1.0 && overflows(y, -err) {
+            Self::exact(v)
+        } else {
+            Self::rounded(v, err)
+        }
+    }
+
+    /// Whether `y` is normal, or infinite where it is certain to overflow
+    fn is_normal_or_overflow(self) -> bool {
+        self.y.is_normal() || self.y.is_infinite() && self.err == 0.0
     }
 
     /// Whether its estimated error is at most `PFQ_TOL`
@@ -137,6 +151,13 @@ impl Estimate {
     fn or_nan(y: Option<Self>) -> f64 {
         y.and_then(Self::trusted).unwrap_or(f64::NAN)
     }
+}
+
+/// Whether the folded `y` times `1 + err` overflows
+fn overflows(y: Scaled, err: f64) -> bool {
+    // (fused, as a rounded `1 + err` can hide an end above the threshold; an end is NaN for the
+    // infinite `m` of an exponent that `fold_exp` clamps)
+    !ldexp_f64(y.m.mul_add(err, y.m), y.e).is_finite()
 }
 
 /// The choice between the results of methods that are tried in order
@@ -927,7 +948,7 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 ///   below, for $p = q + 1 \ge 3$ after cancellations and finite parameters if
 ///   $\sum_j b_j \le \sum_i a_i$, unless it is a polynomial or that can't be determined (then
 ///   `None`);
-/// - $\pm\infty$ for $p = q + 1 \ge 3$ and $0 < z < 1$ where it detects that it overflows;
+/// - $\pm\infty$ where it detects that it overflows;
 /// - infinite at $z = \pm\infty$ if it is a polynomial of degree $\ge 1$, and at $z = +\infty$
 ///   for $p \le q$ if it isn't a polynomial;
 /// - 0 at $z = -\infty$ for $q \le p \le q + 1$ if all $a_i > 0$;
@@ -1027,6 +1048,10 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 // As in 2F2 with a canceled parameter, try the large-argument expansion.
                 asymptotic::pfq_asymptotic(&a, &b, z, None)
                     .filter(|v| v.y.is_finite() && v.is_accurate())
+            } else if z > 0.0 {
+                // where `hyp1f1` is NaN, e.g. for b < 0
+                asymptotic::pfq_asymptotic(&a, &b, z, None)
+                    .filter(|v| v.y.is_infinite() && v.is_normal_or_overflow())
             } else {
                 None
             }
