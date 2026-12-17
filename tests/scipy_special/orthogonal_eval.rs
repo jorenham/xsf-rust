@@ -3359,6 +3359,16 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
 #[test]
 #[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_eval_gegenbauer_negative_alpha() {
+    // Arb at exact binary64 inputs, including the upper degree of the short recurrence.
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        f64::EPSILON,
+        &[
+            ((9, -1.25, 0.375), 0.002_647_883_574_695_697_5),
+            ((50, -3.125, 0.75), 1.701_047_345_303_422_7e-7),
+            ((64, -1.25, 0.125), -8.149_690_301_059_86e-7),
+        ],
+    );
     // mpmath: gegenbauer(n, alpha, x)
     xsref::assert_cases(
         |(n, a, x)| eval_gegenbauer(n, a, x),

@@ -3511,9 +3511,8 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 // Gegenbauer (Ultraspherical)
 //
 
-/// The degree that bounds the cost of the real path for complex z in `gegenbauer`, which can grow
-/// linearly in the degree where that of the complex 2F1 doesn't
-const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
+/// Bound the linear cost of the real-axis path for complex z and the double-double recurrence.
+const GEGENBAUER_SHORT_DEGREE: f64 = 64.0;
 
 /// Corresponds to `xsf::detail::eval_gegenbauer`
 #[inline]
@@ -3585,7 +3584,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         && z.as_f64().is_none()
         && let Some(x) = z.as_real()
         && x.abs() < 1.0
-        && (n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
+        && (n.abs() <= GEGENBAUER_SHORT_DEGREE
             || n.fract() == 0.0 && (0.0..=MAX_RECURRENCE_DEGREE).contains(&n))
         && !near_poly(-n, n + 2.0 * alpha, alpha + 0.5)
         && let y = gegenbauer(n, alpha, x)
@@ -4018,6 +4017,16 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     if x <= 1.0 && n > 2 && -1.0 < alpha && alpha <= -0.75 && !near_origin(n, x) {
         return sign * gegenbauer_near_minus_one(n, alpha, x);
     }
+    // Unlike in xsf, try the unnormalized recurrence in double-double for short polynomials. Keep
+    // the limiting formulas at half-integers.
+    if x <= 1.0
+        && alpha < -0.5
+        && alpha.fract() != -0.5
+        && n as f64 <= GEGENBAUER_SHORT_DEGREE
+        && let Some(y) = gegenbauer_short(n, alpha, x)
+    {
+        return sign * y;
+    }
     // Unlike in xsf, use the 2F1 for α < -1/2 unless it is NaN, as the recurrence denominators
     // k + 2α start negative there and can amplify rounding errors, and for α = -1/2, where the
     // first is zero.
@@ -4044,6 +4053,22 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         return sign * 2.0 * alpha / n * p;
     }
     sign * gegenbauer_binom(n, 2.0 * alpha) * p
+}
+
+/// Three-term recurrence (DLMF 18.9.1) with a cancellation check for negative α.
+fn gegenbauer_short(n: i64, alpha: f64, x: f64) -> Option<f64> {
+    let a = Dd::new(alpha);
+    let (mut prev, mut cur) = (Dd::ONE, a * (2.0 * x));
+    let mut peak = 1.0_f64.max(cur.hi.abs());
+    for j in 1..n {
+        let k = j as f64;
+        let next = ((a + k) * (2.0 * x) * cur - (Dd::new(2.0 * alpha) + (k - 1.0)) * prev)
+            .div_corrected(Dd::new(k + 1.0));
+        (prev, cur) = (cur, next);
+        peak = peak.max(cur.hi.abs());
+    }
+    // Reserve n² for accumulated rounding near the endpoints where the roots coincide.
+    (cur.hi.abs() > peak * (n * n) as f64 * f64::EPSILON).then_some(cur.hi)
 }
 
 // Whether the top of binom(n + 2α - 1, n) rounds to n - 2.
