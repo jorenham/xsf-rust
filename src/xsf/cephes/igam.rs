@@ -29,7 +29,7 @@
 use core::f64::consts::{E, LN_2, TAU};
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, mul_exp, pow2};
+use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, SQRT_TAU, mul_exp, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
@@ -387,8 +387,7 @@ pub(crate) fn igamc_exp_scaled(a: f64, x: f64) -> (f64, f64) {
     }
 }
 
-/// `ln(igam_fac(a, x))`, also where `igam_fac` underflows
-pub(crate) fn igamc_ln_fac(a: f64, x: f64) -> f64 {
+fn igamc_ln_fac(a: f64, x: f64) -> f64 {
     if a < 1.0 {
         // `ln_igam_fac` overflows for tiny `a`
         a * x.ln() - x - lgam(a)
@@ -684,7 +683,7 @@ pub(crate) fn igamc_asymptotic_da(a: f64, x: f64) -> f64 {
         afac /= a;
     }
     let bracket = (r - 0.5 * eta) + (sigma.ln_1p() - 0.5 / a) * sum - dsum / a;
-    mul_exp(bracket * (1.0 + e.lo) / (TAU * a).sqrt(), e.hi)
+    mul_exp(bracket * (1.0 + e.lo) / (SQRT_TAU * a.sqrt()), e.hi)
 }
 
 /// Incomplete Gamma integral

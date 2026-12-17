@@ -4,7 +4,7 @@ use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{
     IGAM_MAXITER, IGAM_SERIES_MAXITER, IGAMC_CF_MIN_X, igam_asymptotic_regime, igam_fac,
-    igam_series_capped, igamc_asymptotic_da, igamc_ln_fac, ln_sub_psi, rgamma,
+    igam_series_capped, igamc_asymptotic_da, ln_igam_fac, ln_sub_psi, rgamma,
 };
 
 /// Compute the derivative of [`gammainc(a, x)`](crate::gammainc) w.r.t. `a`
@@ -58,7 +58,7 @@ fn mul_igam_fac(a: f64, x: f64, m: f64, d: f64) -> f64 {
         let h = (-x / 2.0).exp();
         x.powf(a) * h * (rgamma(a) * m / d) * h
     } else {
-        mul_exp(m, igamc_ln_fac(a, x) - d.ln())
+        mul_exp(m, ln_igam_fac(a, x) - d.ln())
     }
 }
 
