@@ -997,8 +997,9 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
                 diff /= SPECFUN_BIG;
             }
             if !SCALAR || j == n {
-                // Keep the ordinary result within one mean absolute rounding error per step.
-                let tolerance = (k - order) * (MACHEP / 2.0) * value.abs();
+                // Keep the ordinary result within the first-difference error: a mean rounding per
+                // step and one rounding per order from the sines in the diagonal.
+                let tolerance = (k + order) * (MACHEP / 2.0) * value.abs();
                 let ordinary = p[1].real();
                 let close = compare && (ordinary - value).abs() <= tolerance;
                 let y = if close { ordinary } else { value };
