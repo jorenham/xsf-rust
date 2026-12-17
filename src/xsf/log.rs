@@ -198,7 +198,8 @@ pub fn log1pmx(x: f64) -> f64 {
             xfac *= -x;
             let term = xfac / n as f64;
             res += term;
-            if term.abs() < MACHEP * res.abs() {
+            // Unlike in xsf, stop even when both the term and tolerance are zero
+            if term.abs() <= MACHEP * res.abs() {
                 break;
             }
         }
