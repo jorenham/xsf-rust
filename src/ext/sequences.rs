@@ -27,7 +27,7 @@ pub fn bernoulli_exact(n: usize) -> Ratio<BigInt> {
         1 => Ratio::new(-BigInt::ONE, 2.into()),
         _ if n % 2 == 1 => Ratio::from_integer(BigInt::ZERO),
         _ => {
-            // B_n = (-1)^(n/2-1) n T_{n-1} / (2^n (2^n - 1)).
+            // DLMF 4.19.3: B_n = (-1)^(n/2-1) n T_{n-1} / (2^n (2^n - 1)).
             let power = BigInt::ONE << n;
             Ratio::new(signed_zigzag(n - 1) * n, (power - 1) << n)
         },
@@ -56,8 +56,8 @@ pub fn euler_exact(n: usize) -> BigInt {
     }
 }
 
-// Seidel's triangle gives secant numbers for even n and tangent numbers for odd n. Each row
-// consists of the previous row's partial sums in reverse reading order.
+/// Seidel's triangle gives secant numbers for even n and tangent numbers for odd n. Each row
+/// consists of the previous row's partial sums in reverse reading order.
 fn signed_zigzag(n: usize) -> BigInt {
     let mut row = Vec::with_capacity(n);
     let mut last = BigInt::ONE;

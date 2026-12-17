@@ -33,7 +33,7 @@ column shows what it uses instead.
 | [`ber`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber.html)                                       | `ber`                                               |                        |
 | [`ber_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber_zeros.html)                           | `ber_zeros`                                         |                        |
 | [`bernoulli`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bernoulli.html)                           | `bernoulli`                                         |                        |
-|                                                                                                                            | `bernoulli_exact` (feature `num-rational`)          |                        |
+|                                                                                                                            | `bernoulli_exact`                                   |                        |
 | [`berp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.berp.html)                                     | `berp`                                              |                        |
 | [`berp_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.berp_zeros.html)                         | `berp_zeros`                                        |                        |
 |                                                                                                                            | `bessel_i_seq`                                      |                        |
