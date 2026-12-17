@@ -577,9 +577,9 @@ fn itairy_impl(x: f64) -> [f64; 4] {
 ///
 /// $$
 /// \left[
-///   \int_0^x \Ai(t) \dd t, \;
-///   \int_0^x \Bi(t) \dd t, \;
-///   \int_0^x \Ai(-t) \dd t, \;
+///   \int_0^x \Ai(t) \dd t, \\;
+///   \int_0^x \Bi(t) \dd t, \\;
+///   \int_0^x \Ai(-t) \dd t, \\;
 ///   \int_0^x \Bi(-t) \dd t
 /// \right]
 /// $$

@@ -9,7 +9,7 @@ use crate::ext::polylog_neg_exp;
 /// $j > -1$ this is the normalized integral [^DLMF]:
 ///
 /// $$
-/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\,\dd t.
+/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\\,\dd t.
 /// $$
 ///
 /// The polylogarithm gives the continuation to $j \le -1$. At $x = -\infty$ the result is $0$.
