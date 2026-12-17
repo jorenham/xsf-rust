@@ -531,12 +531,11 @@ fn endpoint_tail(
     Some((weight * tail, weight.abs() * (omitted + noise)))
 }
 
-/// Inverse-factorial tail with Norlund's coefficients (Karp and Prilepkina, Eq. 19).
-/// See <https://arxiv.org/pdf/1902.04936#page=9>.
+/// Inverse-factorial tail with Norlund's coefficients (Karp and Prilepkina, Eq. 19), after prefixes
+/// of at most `last_prefix` terms below unity. See <https://arxiv.org/pdf/1902.04936#page=9>.
 #[cold]
 #[inline(never)]
-pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    const LAST_PREFIX: u32 = 1 << PFQ_LONG_MAXITER.ilog2();
+pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Option<Estimate> {
     // For positive z below this interval, z^n falls by a factor of e or more every 16 terms.
     const NEAR_ONE: core::ops::RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
 
@@ -565,12 +564,12 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     }
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
     let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
-    (2.0 * start <= f64::from(LAST_PREFIX)).then_some(())?;
+    (2.0 * start <= f64::from(last_prefix)).then_some(())?;
 
     let checked = pfq_extreme(a, b);
     let (mut sum, mut term, mut abs_sum) = (Dd::ZERO, Dd::ONE, 0.0);
     let mut previous = f64::INFINITY;
-    for n in 1..=LAST_PREFIX {
+    for n in 1..=last_prefix {
         sum = sum + term;
         abs_sum += term.hi.abs();
         term = pfq_next(a, b, f64::from(n - 1), z, term, checked);
@@ -608,7 +607,10 @@ pub(super) fn pfq_endpoint_at_one_dd(a: [Dd; 3], b: [Dd; 2], gap: f64) -> Option
     })
 }
 
-// Empirical work cap for the longer dyadic prefixes at unity.
+/// The last dyadic prefix of `pfq_endpoint` below unity, before its longer retry
+pub(super) const ENDPOINT_LAST_PREFIX: u32 = 1 << PFQ_LONG_MAXITER.ilog2();
+
+// Empirical work cap for the longer dyadic prefixes at and near unity.
 pub(super) const UNITY_LAST_PREFIX: u32 = 1 << 16;
 
 #[cold]
@@ -1029,7 +1031,7 @@ mod tests {
     fn test_pfq_endpoint_underflow_estimate() {
         let a = [-72.5, -74.5, -11.5];
         let b = [4.0, 1.125];
-        let Estimate { y, err } = pfq_endpoint(&a, &b, 1.0).unwrap();
+        let Estimate { y, err } = pfq_endpoint(&a, &b, 1.0, UNITY_LAST_PREFIX).unwrap();
         // Arb at the exact inputs, split into a binary64 value and its residual.
         let (hi, lo) = (3.286_446_952_758_461_4e28, -1.292_769_625_118_631_1e12);
         let actual = ((y - hi) - lo).abs() / y.abs();

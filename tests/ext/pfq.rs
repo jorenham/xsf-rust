@@ -3180,6 +3180,33 @@ fn test_hyppfq_fixed_near_one() {
 }
 
 #[test]
+fn test_hyppfq_endpoint_near_one() {
+    // Arb at the exact binary64 inputs. The series needs 2.5e4 to 7.7e4 terms.
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            (
+                (&[-21.4, 21.9, 26.9, 18.1], &[9.01, -9.45, 20.5], 0.9989),
+                3.433_716_742_651_011_7e75,
+            ),
+            (
+                (&[11.8, -0.618, 0.00431, 0.115, 0.2], &[60.3, -48.5, -0.00174, 0.304], 0.9991),
+                -22_158_741.908_834_584,
+            ),
+            (
+                (
+                    &[0.589, -1.41, -50.1, 52.2, 53.8, 69.8],
+                    &[16.9, -16.9, -21.1, -13.5, 56.7],
+                    0.992,
+                ),
+                6.207_738_144_726_129e251,
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_unity_fixed() {
     // The absolute term mass exceeds the result by a factor of 2.5e18.
     let y = xsf::hyppfq([-48.4, -0.00408, -0.597], [0.0197, -4.88], 1.0);
