@@ -22,20 +22,22 @@
 //!
 //! # Elliptic functions and integrals
 //!
-//! | Elliptic integral | 1st kind                                   | 2nd kind                                   | 3rd kind       |
-//! | ----------------- | ------------------------------------------ | ------------------------------------------ | -------------- |
-//! | Complete          | [`ellipk`]<br>[`ellipkm1`], around $m = 1$ | [`ellipe`]                                 | [`ellippi`]    |
-//! | Incomplete        | [`ellipkinc`]                              | [`ellipeinc`]                              | [`ellippiinc`] |
-//! | Carlson symmetric | [`elliprf`]                                | [`elliprg`]<br>[`elliprd`], $R_J(x,y,z,z)$ | [`elliprj`]    |
+//! | Elliptic integral | 1st kind      | 2nd kind      | 3rd kind       |
+//! | ----------------- | ------------- | ------------- | -------------- |
+//! | Complete          | [`ellipk`]    | [`ellipe`]    | [`ellippi`]    |
+//! | Incomplete        | [`ellipkinc`] | [`ellipeinc`] | [`ellippiinc`] |
+//! | Carlson symmetric | [`elliprf`]   | [`elliprg`]   | [`elliprj`]    |
 //!
-//! | Function            | Description                                           |
-//! | ------------------- | ----------------------------------------------------- |
-//! | [`ellipj`]          | Jacobian elliptic functions                           |
-//! | [`jacobi_theta`]    | Jacobi theta functions of the nome $q$                |
-//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`], $\ln\theta_j(z,q)$     |
-//! | [`dedekind_eta`]    | Dedekind eta function $\eta(\tau)$                    |
-//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral         |
-//! | [`elliprc`]         | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
+//! | Function            | Description                                                         |
+//! | ------------------- | ------------------------------------------------------------------- |
+//! | [`ellipkm1`]        | Complete elliptic integral of the 1st kind $K(1 - p)$ for small $p$ |
+//! | [`elliprc`]         | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$               |
+//! | [`elliprd`]         | Carlson's symmetric integral $R_D(x,y,z) = R_J(x,y,z,z)$            |
+//! | [`ellipj`]          | Jacobian elliptic functions                                         |
+//! | [`jacobi_theta`]    | Jacobi theta functions of the nome $q$                              |
+//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`], $\ln\theta_j(z,q)$                   |
+//! | [`dedekind_eta`]    | Dedekind eta function $\eta(\tau)$                                  |
+//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral                       |
 //!
 //! # Ellipsoidal harmonics
 //!
@@ -47,14 +49,18 @@
 //!
 //! # Bessel functions
 //!
-//! | Kind                            | Function     | Exponentially scaled | Logarithm, real $x$ | $n$-th derivative  | Order 0, real $x$                       | Order 1, real $x$                       |
-//! | ------------------------------- | ------------ | -------------------- | ------------------- | ------------------ | --------------------------------------- | --------------------------------------- |
-//! | 1st kind, $J_v(z)$              | [`bessel_j`] | [`bessel_je`]        |                     | [`bessel_j_prime`] | [`bessel_j0`]                           | [`bessel_j1`]                           |
-//! | 2nd kind, $Y_v(z)$              | [`bessel_y`] | [`bessel_ye`]        |                     | [`bessel_y_prime`] | [`bessel_y0`]                           | [`bessel_y1`]                           |
-//! | Modified 1st kind, $I_v(z)$     | [`bessel_i`] | [`bessel_ie`]        | [`bessel_i_ln`]     | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`], scaled | [`bessel_i1`]<br>[`bessel_i1e`], scaled |
-//! | Modified 2nd kind, $K_v(z)$     | [`bessel_k`] | [`bessel_ke`]        | [`bessel_k_ln`]     | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`], scaled | [`bessel_k1`]<br>[`bessel_k1e`], scaled |
-//! | Hankel 1st kind, $H_v^{(1)}(z)$ | [`hankel_1`] | [`hankel_1e`]        |                     | [`hankel_1_prime`] |                                         |                                         |
-//! | Hankel 2nd kind, $H_v^{(2)}(z)$ | [`hankel_2`] | [`hankel_2e`]        |                     | [`hankel_2_prime`] |                                         |                                         |
+//! Bessel functions of the 1st and 2nd kind $J_v(z)$ and $Y_v(z)$, modified Bessel functions
+//! $I_v(z)$ and $K_v(z)$, and Hankel functions $H_v^{(1)}(z)$ and $H_v^{(2)}(z)$. The logarithms
+//! and the functions of order 0 and 1 take a real $x$, and an `e` suffix marks exponential scaling.
+//!
+//! |             | Function     | Scaled        | Logarithm       | Derivative         | Order 0                         | Order 1                         |
+//! | ----------- | ------------ | ------------- | --------------- | ------------------ | ------------------------------- | ------------------------------- |
+//! | $J_v$       | [`bessel_j`] | [`bessel_je`] |                 | [`bessel_j_prime`] | [`bessel_j0`]                   | [`bessel_j1`]                   |
+//! | $Y_v$       | [`bessel_y`] | [`bessel_ye`] |                 | [`bessel_y_prime`] | [`bessel_y0`]                   | [`bessel_y1`]                   |
+//! | $I_v$       | [`bessel_i`] | [`bessel_ie`] | [`bessel_i_ln`] | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`] | [`bessel_i1`]<br>[`bessel_i1e`] |
+//! | $K_v$       | [`bessel_k`] | [`bessel_ke`] | [`bessel_k_ln`] | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`] | [`bessel_k1`]<br>[`bessel_k1e`] |
+//! | $H_v^{(1)}$ | [`hankel_1`] | [`hankel_1e`] |                 | [`hankel_1_prime`] |                                 |                                 |
+//! | $H_v^{(2)}$ | [`hankel_2`] | [`hankel_2e`] |                 | [`hankel_2_prime`] |                                 |                                 |
 //!
 //! | Function                | Description                                                     |
 //! | ----------------------- | --------------------------------------------------------------- |
@@ -183,11 +189,15 @@
 //! | Negative binomial | [`nbdtr`] | [`nbdtrc`] | [`nbdtrik`]         | [`nbdtri`] (`p`)<br>[`nbdtrin`] (`n`) |
 //! | Poisson           | [`pdtr`]  | [`pdtrc`]  | [`pdtrik`]          | [`pdtri`] (`m`)                       |
 //!
-//! | Distribution                        | PMF                                   | CDF                                                                          | SF                           |
-//! | ----------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------- |
-//! | Poisson binomial                    | [`poisson_binom_pmf_all`], all values | [`poisson_binom_cdf`], at one value<br>[`poisson_binom_cdf_all`], all values |                              |
-//! | Fisher noncentral hypergeometric    | [`nchypergeom_fisher_pmf`]            | [`nchypergeom_fisher_cdf`]                                                   | [`nchypergeom_fisher_sf`]    |
-//! | Wallenius noncentral hypergeometric | [`nchypergeom_wallenius_pmf`]         | [`nchypergeom_wallenius_cdf`]                                                | [`nchypergeom_wallenius_sf`] |
+//! | Distribution     | PMF                       | CDF                                                |
+//! | ---------------- | ------------------------- | -------------------------------------------------- |
+//! | Poisson binomial | [`poisson_binom_pmf_all`] | [`poisson_binom_cdf`]<br>[`poisson_binom_cdf_all`] |
+//!
+//! | Noncentral hypergeometric | Fisher                     | Wallenius                     |
+//! | ------------------------- | -------------------------- | ----------------------------- |
+//! | PMF                       | [`nchypergeom_fisher_pmf`] | [`nchypergeom_wallenius_pmf`] |
+//! | CDF                       | [`nchypergeom_fisher_cdf`] | [`nchypergeom_wallenius_cdf`] |
+//! | SF                        | [`nchypergeom_fisher_sf`]  | [`nchypergeom_wallenius_sf`]  |
 //!
 //! # Null distributions
 //!
@@ -281,16 +291,16 @@
 //!
 //! ## Incomplete gamma and beta functions
 //!
-//! | Regularized incomplete function | Function     | Complement    | Inverse         | Inverse of complement | Logarithm        | Logarithm of complement |
-//! | ------------------------------- | ------------ | ------------- | --------------- | --------------------- | ---------------- | ----------------------- |
-//! | Gamma, $P(a,x)$                 | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
-//! | Beta, $\I_x(a,b)$               | [`betainc`]  | [`betaincc`]  | [`betaincinv`]  | [`betainccinv`]       | [`log_betainc`]  | [`log_betaincc`]        |
-//!
-//! | Function        | Description                           |
-//! | --------------- | ------------------------------------- |
-//! | [`gammainc_da`] | Derivative of [`gammainc`] w.r.t. $a$ |
-//! | [`betainc_da`]  | Derivative of [`betainc`] w.r.t. $a$  |
-//! | [`betainc_db`]  | Derivative of [`betainc`] w.r.t. $b$  |
+//! | Regularized             | Gamma, $P(a,x)$   | Beta, $\I_x(a,b)$ |
+//! | ----------------------- | ----------------- | ----------------- |
+//! | Function                | [`gammainc`]      | [`betainc`]       |
+//! | Complement              | [`gammaincc`]     | [`betaincc`]      |
+//! | Inverse                 | [`gammaincinv`]   | [`betaincinv`]    |
+//! | Inverse of complement   | [`gammainccinv`]  | [`betainccinv`]   |
+//! | Logarithm               | [`log_gammainc`]  | [`log_betainc`]   |
+//! | Logarithm of complement | [`log_gammaincc`] | [`log_betaincc`]  |
+//! | Derivative w.r.t. $a$   | [`gammainc_da`]   | [`betainc_da`]    |
+//! | Derivative w.r.t. $b$   |                   | [`betainc_db`]    |
 //!
 //! # Error function and Fresnel integrals
 //!
@@ -317,16 +327,19 @@
 //!
 //! # Legendre functions
 //!
-//! | Function                                                 | One degree                | Through degree $n$                         |
-//! | -------------------------------------------------------- | ------------------------- | ------------------------------------------ |
-//! | Legendre polynomial of the 1st kind, $P_n(z)$            | [`legendre_p`]            | [`legendre_p_all`]                         |
-//! | Associated Legendre function of the 1st kind, $P_n^m(z)$ | [`assoc_legendre_p`]      | [`assoc_legendre_p_all`]                   |
-//! | Normalized associated Legendre polynomial                | [`assoc_legendre_p_norm`] | [`assoc_legendre_p_norm_all`]              |
-//! | Spherical Legendre polynomial of the 1st kind            | [`sph_legendre_p`]        | [`sph_legendre_p_all`]                     |
-//! | Spherical harmonic, $Y_n^m(\theta,\phi)$                 | [`sph_harm_y`]            | [`sph_harm_y_all`]                         |
-//! | Spin-weighted spherical harmonic                         | [`spin_sph_harm_y`]       |                                            |
-//! | Legendre function of the 2nd kind, $Q_n(z)$              |                           | [`legendre_q_all`], with derivatives       |
-//! | Associated Legendre function of the 2nd kind, $Q_n^m(z)$ |                           | [`assoc_legendre_q_all`], with derivatives |
+//! | 1st kind                                  | One degree                | Through degree $n$            |
+//! | ----------------------------------------- | ------------------------- | ----------------------------- |
+//! | Legendre polynomial $P_n(z)$              | [`legendre_p`]            | [`legendre_p_all`]            |
+//! | Associated Legendre function $P_n^m(z)$   | [`assoc_legendre_p`]      | [`assoc_legendre_p_all`]      |
+//! | Normalized associated Legendre polynomial | [`assoc_legendre_p_norm`] | [`assoc_legendre_p_norm_all`] |
+//! | Spherical Legendre polynomial             | [`sph_legendre_p`]        | [`sph_legendre_p_all`]        |
+//! | Spherical harmonic $Y_n^m(\theta,\phi)$   | [`sph_harm_y`]            | [`sph_harm_y_all`]            |
+//! | Spin-weighted spherical harmonic          | [`spin_sph_harm_y`]       |                               |
+//!
+//! | 2nd kind, with derivatives              | Through degree $n$       |
+//! | --------------------------------------- | ------------------------ |
+//! | Legendre function $Q_n(z)$              | [`legendre_q_all`]       |
+//! | Associated Legendre function $Q_n^m(z)$ | [`assoc_legendre_q_all`] |
 //!
 //! # Orthogonal polynomials
 //!
@@ -403,22 +416,25 @@
 //!
 //! # Spheroidal wave functions
 //!
-//! | Spheroidal function                 | Angular, 1st kind      | Radial, 1st kind         | Radial, 2nd kind         | Characteristic value                               |
-//! | ----------------------------------- | ---------------------- | ------------------------ | ------------------------ | -------------------------------------------------- |
-//! | Prolate                             | [`prolate_aswfa_nocv`] | [`prolate_radial1_nocv`] | [`prolate_radial2_nocv`] | [`prolate_segv`]<br>[`prolate_segv_seq`], sequence |
-//! | Oblate                              | [`oblate_aswfa_nocv`]  | [`oblate_radial1_nocv`]  | [`oblate_radial2_nocv`]  | [`oblate_segv`]<br>[`oblate_segv_seq`], sequence   |
-//! | Prolate, given characteristic value | [`prolate_aswfa`]      | [`prolate_radial1`]      | [`prolate_radial2`]      |                                                    |
-//! | Oblate, given characteristic value  | [`oblate_aswfa`]       | [`oblate_radial1`]       | [`oblate_radial2`]       |                                                    |
+//! The functions without `_nocv` take a precomputed characteristic value, and the `_seq` functions
+//! return the characteristic values of consecutive degrees.
+//!
+//! | Spheroid | Angular, 1st kind                           | Radial, 1st kind                                | Radial, 2nd kind                                | Characteristic value                     |
+//! | -------- | ------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ---------------------------------------- |
+//! | Prolate  | [`prolate_aswfa_nocv`]<br>[`prolate_aswfa`] | [`prolate_radial1_nocv`]<br>[`prolate_radial1`] | [`prolate_radial2_nocv`]<br>[`prolate_radial2`] | [`prolate_segv`]<br>[`prolate_segv_seq`] |
+//! | Oblate   | [`oblate_aswfa_nocv`]<br>[`oblate_aswfa`]   | [`oblate_radial1_nocv`]<br>[`oblate_radial1`]   | [`oblate_radial2_nocv`]<br>[`oblate_radial2`]   | [`oblate_segv`]<br>[`oblate_segv_seq`]   |
 //!
 //! # Kelvin functions
 //!
-//! | Kelvin function | Function                                         | Derivative | Zeros                                                          | Zeros of derivative |
-//! | --------------- | ------------------------------------------------ | ---------- | -------------------------------------------------------------- | ------------------- |
-//! | All             | [`kelvin`], as complex numbers, with derivatives |            | [`kelvin_zeros`], zeros of all functions and their derivatives |                     |
-//! | $\ber(x)$       | [`ber`]                                          | [`berp`]   | [`ber_zeros`]                                                  | [`berp_zeros`]      |
-//! | $\bei(x)$       | [`bei`]                                          | [`beip`]   | [`bei_zeros`]                                                  | [`beip_zeros`]      |
-//! | $\ker(x)$       | [`ker`]                                          | [`kerp`]   | [`ker_zeros`]                                                  | [`kerp_zeros`]      |
-//! | $\kei(x)$       | [`kei`]                                          | [`keip`]   | [`kei_zeros`]                                                  | [`keip_zeros`]      |
+//! [`kelvin`] returns all four functions and their derivatives as complex numbers, and
+//! [`kelvin_zeros`] the zeros of all of them.
+//!
+//! |           | Function | Derivative | Zeros         | Derivative zeros |
+//! | --------- | -------- | ---------- | ------------- | ---------------- |
+//! | $\ber(x)$ | [`ber`]  | [`berp`]   | [`ber_zeros`] | [`berp_zeros`]   |
+//! | $\bei(x)$ | [`bei`]  | [`beip`]   | [`bei_zeros`] | [`beip_zeros`]   |
+//! | $\ker(x)$ | [`ker`]  | [`kerp`]   | [`ker_zeros`] | [`kerp_zeros`]   |
+//! | $\kei(x)$ | [`kei`]  | [`keip`]   | [`kei_zeros`] | [`keip_zeros`]   |
 //!
 //! # Combinatorics
 //!
