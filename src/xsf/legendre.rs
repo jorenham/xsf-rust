@@ -287,7 +287,7 @@ fn legendre_p_t<T: Num>(n: i32, z: T) -> T {
     replay_cancelled_degree_step(n, 0, res_n[1], lead, || Dd::new(z.real()))
 }
 
-/// Allow eight bits of precision loss before switching to a more expensive degree recurrence.
+/// Eight-bit threshold for last-step cancellation and estimated precision loss near a pole.
 const DEGREE_STEP_CANCELLATION: f64 = utils::pow2(-8);
 
 /// `value`, or the last real degree step (DLMF 14.10.3) in double-double where it cancels
@@ -973,8 +973,8 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
         && loss >= 1.0 / DEGREE_STEP_CANCELLATION
     {
         // Compare both forms when the estimated cosine error per step is within the roundoff of one
-        // update. Count potentially inexact operations (4 for factor, 6 for diff and 2 for value).
-        const STEP_ROUNDOFF: f64 = (4.0 + 6.0 + 2.0) * MACHEP;
+        // update. Count potentially inexact operations (4 for factor, 6 for diff and 3 for value).
+        const STEP_ROUNDOFF: f64 = (4.0 + 6.0 + 3.0) * MACHEP;
         let gap = theta.real().sin().powi(2) / (1.0 + theta_cos.abs());
         let compare = (gap - (1.0 - theta_cos.abs())).abs() * per_step <= STEP_ROUNDOFF;
         let (mut value, mut diff) = (diagonal.real(), 0.0);
