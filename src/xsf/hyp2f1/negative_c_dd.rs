@@ -25,7 +25,8 @@ const TOL: f64 = 16.0 * EPSILON_SQ;
 const PHASE: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * core::f64::consts::LN_2 / 4.0;
 // Leave a quarter of the binary exponent range for D and the Taylor coefficients near overflow.
 const HALF: i32 = f64::MAX_EXP / 2;
-const SCALE: f64 = pow2(HALF / 2);
+const SCALE_EXP: i32 = HALF / 2;
+const SCALE: f64 = pow2(SCALE_EXP);
 // Use the DD series budget of near_one::gauss_dd for path increments.
 const MAX_STEPS: usize = 4 * HYP2F1_MAXITER as usize;
 
@@ -126,7 +127,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<((Z, Z), i32)> {
         rate = rate.max(2.0 * a * b / (PHASE * PHASE));
     }
     if C64::from(z).norm() * rate <= 2.0 {
-        return seed(a, b.into(), t, z).map(|s| (s.0, HALF / 2));
+        return seed(a, b.into(), t, z).map(|s| (s.0, SCALE_EXP));
     }
     let log = clog1p(-C64::from(z));
     // For t >= a, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). For t > 1, the arc
@@ -149,7 +150,7 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<((Z, Z), i32)> {
     let mut j = 2.0;
     let mut p = path(j);
     let mut pair = seed(a, b.into(), t, p)?.0;
-    let mut exponent = HALF / 2;
+    let mut exponent = SCALE_EXP;
     let mut budget = MAX_STEPS;
     while j < steps {
         budget = budget.checked_sub(1)?;
@@ -160,8 +161,8 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<((Z, Z), i32)> {
         pair = step(a, b, t, p, q, pair)?;
         // Keep the DD rounding units of F normal.
         if norm(pair.0) < f64::MIN_POSITIVE / EPSILON_SQ {
-            pair = (pair.0.ldexp(HALF / 2), pair.1.ldexp(HALF / 2));
-            exponent -= HALF / 2;
+            pair = (pair.0.ldexp(SCALE_EXP), pair.1.ldexp(SCALE_EXP));
+            exponent -= SCALE_EXP;
         }
         p = q;
     }
@@ -210,7 +211,7 @@ pub(super) fn shifted(a: f64, b: f64, c: f64, target: C64) -> Option<C64> {
     // Budget one DD update per term and shift, resolving the correction to one too.
     let tol = f64::EPSILON * norm(f).min(norm(f + ONE * -SCALE.recip()));
     (TOL * (n + m) * mf <= tol).then_some(())?;
-    Some(finish(base, a, f, f64::from(HALF / 2)))
+    Some(finish(base, a, f, f64::from(SCALE_EXP)))
 }
 
 /// Scale of the correction to one, or its imaginary part off the real axis.
