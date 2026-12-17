@@ -1818,6 +1818,28 @@ fn test_eval_integer_degree_below_minus_one() {
         ],
     );
 
+    // -2 <= beta < -1, where the recurrence lost digits (Arb)
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-15,
+        &[
+            ((9, 1.0, -1.95, -0.995), 6.067_642_797_243_454e-4),
+            ((12, -0.6, -1.97, -0.995), 4.896_913_365_711_239_4e-5),
+            ((50, 2.9, -1.7, -0.999), 3.382_370_428_394_741_4e-6),
+            ((40, 1.2, -1.15, -0.16), -0.005_143_334_452_577_006_5),
+            ((30, 0.0, -1.67, 0.12), -0.017_023_549_547_745_608),
+            // beta close to -2 near the left endpoint, and x close to an interior root
+            (
+                (50, 0.0, -2.0 + 2.0_f64.powi(-51), -1.0 + 2.0_f64.powi(-52)),
+                -1.812_609_019_645_676_8e-19,
+            ),
+            ((2, -0.04, -1.46, 0.104), -2.020_161_815_607_935e-17),
+            // a recurrence zero at a root, and a running binomial close to overflow
+            ((3, 0.8, -2.0, 0.25), 1.922_651_852_540_961_3e-17),
+            ((1025, 302.0, -1.6, 0.99), 2.194_373_211_601_040_4e297),
+        ],
+    );
+
     // roots of P_2 there, where the 2F1 was NaN or noise (exact fmpq: 0)
     let roots: [(i32, f64, f64, f64); 5] = [
         (2, -1.000_213_611_871_004, 4.998_992_953_449_488, 0.5),

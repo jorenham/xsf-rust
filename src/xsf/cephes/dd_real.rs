@@ -170,11 +170,14 @@ impl DoubleDouble {
         dd(high, 0.0)
     }
 
-    /// `1/k` for small positive integers. Through 1024, `hi` is a multiple of `2^-62`, so the
-    /// residual of `k * hi` is exact in integer arithmetic.
+    /// The largest `k` that [`Self::recip_small`] accepts
+    pub(crate) const RECIP_SMALL_MAX: u32 = 1024;
+
+    /// `1/k` for small positive integers. Through `RECIP_SMALL_MAX`, `hi` is a multiple of `2^-62`,
+    /// so the residual of `k * hi` is exact in integer arithmetic.
     pub(crate) const fn recip_small(k: u32) -> Self {
         const SCALE: i64 = 1 << 62;
-        assert!(k > 0 && k <= 1024);
+        assert!(k > 0 && k <= Self::RECIP_SMALL_MAX);
         let hi = 1.0 / k as f64;
         let rem = SCALE - (hi * SCALE as f64) as i64 * k as i64;
         dd(hi, rem as f64 / SCALE as f64 * hi)
@@ -841,7 +844,7 @@ mod tests {
 
     #[test]
     fn test_recip_small() {
-        for k in 1..=1024 {
+        for k in 1..=DoubleDouble::RECIP_SMALL_MAX {
             let err = DoubleDouble::recip_small(k) * f64::from(k) - DoubleDouble::ONE;
             assert!(err.hi.abs() <= pow2(-104), "{k}");
         }

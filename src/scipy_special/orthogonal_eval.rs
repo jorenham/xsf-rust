@@ -2453,16 +2453,6 @@ fn jacobi_large_quadratic(a: f64, b: f64, z: num_complex::Complex64) -> Option<f
     Some(8.0 * eighth.hi)
 }
 
-/// max_k |binom(k + e, k)| / |binom(n + e, n)| for 0 <= k <= n
-fn endpoint_growth(n: i32, e: f64) -> f64 {
-    let (mut b, mut max) = (1.0_f64, 1.0_f64);
-    for k in 1..=n {
-        b *= 1.0 + e / f64::from(k);
-        max = max.max(b.abs());
-    }
-    max / b.abs()
-}
-
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
 /// rounded to `f64`, or NaN on range loss. For `α < -n` in the recurrence region, reject subnormal
 /// normalized values unless β is a negative integer. On retry reject them for all β on the left and
@@ -2499,7 +2489,7 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
         if final_binom {
             continue;
         }
-        binom = binom * (a1 + k) / (k + 1.0);
+        binom = binom * ((a1 + k) / (k + 1.0));
         // Unlike in xsf, stop once the endpoint factor is unusable.
         if !binom.is_finite() || RETRY && binom.hi.is_subnormal() {
             return f64::NAN;
@@ -2509,6 +2499,28 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
         binom = Dd::new(jacobi_int_binom(nf, alpha));
     }
     f64::from(p * binom)
+}
+
+/// Coefficient of t^n in F = (1 + u t)^(n + a) (1 + v t)^(n + b) (DLMF 18.5.8). Specialize
+/// `scaled_coeff` to real x and the small integer divisors of `Dd::recip_small`, leaving range loss
+/// to the caller's agreement check.
+fn jacobi_real_coeff(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
+    let x = dd(x, lo);
+    let (u, v) = ((x + 1.0).mul_pwr2(0.5), (x - 1.0).mul_pwr2(0.5));
+    let uv = u * v;
+    let s = Dd::new(f64::from(n) + 1.0) + a + b;
+    let (mut prev, mut cur) = (Dd::ZERO, Dd::ONE);
+    for i in 0..n {
+        let m = Dd::new(f64::from(n - i));
+        let p = (m + a) * u + (m + b) * v;
+        let q = (s + m.hi) * uv;
+        let next = (p * cur + q * prev) * Dd::recip_small(i as u32 + 1);
+        (prev, cur) = (cur, next);
+    }
+    // 2 F_x = t ((2n + a + b) F - t F_t), so P'_n = s [t^(n-1)] F / 2. Near a root, fall back if
+    // the condition number in the distance to the nearer endpoint costs half the f64 bits.
+    let slope = s.hi * prev.hi * 0.5;
+    (cur.hi.abs() > SQRT_EPSILON * (1.0 - x.hi.abs()) * slope.abs()).then_some(cur.hi)
 }
 
 /// Integer degrees on the left exterior where the terminating 2F1 can cancel.
@@ -2646,19 +2658,25 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             p
         };
     }
-    // Unlike in xsf, on the side of an endpoint whose exponent e < -1, the recurrence cancels
-    // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
-    // it in double-double, whose error is then about EPSILON times that of `p`, and use it
-    // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x,
-    // and for β < -2, where the factor k + β of the recurrence is negative at k = 2.
-    let near = alpha != -1.0
-        && ((n > 0 && (alpha < -1.0 || beta < -2.0))
-            || (x < 0.0
-                && beta < -1.0
-                && !(endpoint_growth(n, beta) <= HYP2F1_ETHRESH / f64::EPSILON)));
-    if p.is_finite() && !near {
-        return p;
+    // Unlike in xsf, recompute in double-double for α < -1 or β < -1, where the recurrence can
+    // cancel beyond the error threshold of the 2F1. Its error is then about EPSILON times that of
+    // `p`, so use it while that stays below the threshold. An exact zero of either gives no
+    // estimate. `p` is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
+    let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
+    if p.is_finite() {
+        if !near {
+            return p;
+        }
+        // Unlike in xsf, for -2 < β < -1 < α first try DLMF 18.5.8, whose divisors are at most n.
+        if alpha > -1.0
+            && beta > -2.0
+            && x.abs() < 1.0
+            && n.unsigned_abs() <= Dd::RECIP_SMALL_MAX
+            && let Some(v) = jacobi_real_coeff(n, alpha, beta, x, lo)
+            && agrees_with_dd(p, v)
+        {
+            return v;
+        }
     }
     let p_dd = if alpha == -1.0 {
         // no p_dd for α = -1
@@ -2718,12 +2736,17 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     } else {
         x.jacobi::<true>(f64::from(n), alpha.into(), beta.into(), lo)
     };
-    // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero
-    // unless the 2F1 is close to `p_dd`. Where the 2F1 is nonfinite, use a finite `p_dd` or
-    // `p`, and else `p` where the 2F1 is NaN.
-    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so use the 2F1
-    // for x >= -1 (below, it can cancel, see `try_jacobi_recurrence`).
-    if p == 0.0 && (p_dd.is_finite() || x < -1.0) && !agrees_with_dd(f, p_dd) {
+    // At a root, the 2F1 can be NaN or noise where `p` is an exact zero, so keep that zero unless
+    // the 2F1 is close to `p_dd`. Then use `p_dd` for x >= 0, nearer the start x = 1 of its
+    // recurrence, and else the 2F1. Where the 2F1 is nonfinite, use a finite `p_dd` or `p`, and
+    // else `p` where the 2F1 is NaN.
+    //
+    // Unlike in xsf, where `p_dd` is nonfinite, that zero can be an underflow, so for x >= -1 use
+    // the 2F1 (below, it can cancel, see `try_jacobi_recurrence`).
+    if p == 0.0 && (p_dd.is_finite() || x < -1.0) {
+        if agrees_with_dd(f, p_dd) {
+            return if x >= 0.0 { p_dd } else { f };
+        }
         // Unlike in xsf, retry a recurrence zero with the checked scaled product.
         return jacobi_scaled_retry::<false>(f64::from(n), alpha, beta, x, lo, true).unwrap_or(p);
     }
