@@ -21,11 +21,29 @@ fn agm_iter(a: f64, b: f64) -> f64 {
     amean
 }
 
-/// Arithmetic-geometric mean
+/// Arithmetic-geometric mean $M(a, b)$
 ///
 /// Corresponds to [`scipy.special.agm`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.agm.html
+///
+/// # Definition
+///
+/// $$
+/// M(a, b) = \lim_{n \to \infty} a_n = \lim_{n \to \infty} b_n, \qquad
+/// a_{n+1} = \frac{a_n + b_n}{2}, \quad b_{n+1} = \sqrt{a_n b_n}
+/// $$
+///
+/// where $a_0 = a > 0$ and $b_0 = b > 0$ [^DLMF].
+///
+/// - $M(a, b) = -M(-a, -b)$ for $a, b < 0$.
+/// - $M(a, b) = 0$ if $a$ or $b$ is 0 and the other is finite.
+/// - Returns `NaN` if $a$ and $b$ have opposite signs, or if one is 0 and the other infinite.
+///
+/// # See also
+/// - [`ellipk`](crate::ellipk): complete elliptic integral of the first kind $K(m)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.8.E1>.
 #[must_use]
 #[inline]
 pub fn agm(a: f64, b: f64) -> f64 {

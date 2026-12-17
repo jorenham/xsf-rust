@@ -974,6 +974,12 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// - for the other infinite arguments, unless $p \le 2$ and $q \le 1$ where the function in the
 ///   table has a limit there.
 ///
+/// # See also
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $\hyp 2 1 {a_1\enspace a_2} b z$
+/// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function, $\hyp 3 2 {a_1\enspace
+///   a_2\enspace a_3} {b_1\enspace b_2} z$
+/// - [`pow_rising`](crate::pow_rising): rising factorial $\rpow a n$
+///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
 ///
 /// [^2]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/13.6.E21>

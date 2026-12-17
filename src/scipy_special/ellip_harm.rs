@@ -199,18 +199,20 @@ impl Lame {
 
 /// Ellipsoidal harmonic function $E^p_n(s)$
 ///
-/// Also known as the Lamé function of the first kind, a solution of the Lamé equation
-///
-/// $$
-/// (s^2 - h^2)(s^2 - k^2)E^{\prime\prime}(s) + s(2s^2 - h^2 - k^2)E^\prime(s) +
-/// (a - n(n+1) s^2)E(s) = 0
-/// $$
-///
-/// for an eigenvalue $a$.
-///
 /// Corresponds to [`scipy.special.ellip_harm`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm.html
+///
+/// # Definition
+///
+/// $$
+/// (s^2 - h^2)(s^2 - k^2)E\'\'(s) + s(2s^2 - h^2 - k^2)E\'(s) + (a - n(n+1) s^2)E(s) = 0
+/// $$
+///
+/// where $E^p_n(s)$, also known as the Lamé function of the first kind, is the solution of this
+/// Lamé equation of degree $n$ and order $p$ for an eigenvalue $a$.
+///
+/// - Returns `NaN` if `p` or a sign is invalid.
 ///
 /// # Arguments
 /// - `h2`: $h^2$
@@ -221,13 +223,10 @@ impl Lame {
 /// - `signm`, `signn`: the sign, `+1.0` or `-1.0`, of the prefactor of the functions of type L
 ///   (`signm`), M (`signn`), and N (`signm * signn`), see DLMF 29.12.1
 ///
-/// Returns NaN if `p` or a sign is invalid.
-///
 /// # See also
-/// - [`ellip_harm_2`](crate::ellip_harm_2): Ellipsoidal harmonic function $F^p_n(s)$
-/// - [`ellip_normal`](crate::ellip_normal): Ellipsoidal harmonic normalization constant
+/// - [`ellip_harm_2`](crate::ellip_harm_2): ellipsoidal harmonic function $F^p_n(s)$
+/// - [`ellip_normal`](crate::ellip_normal): ellipsoidal harmonic normalization constant
 ///   $\gamma^p_n$
-/// - [DLMF 29.12](https://dlmf.nist.gov/29.12)
 #[must_use]
 pub fn ellip_harm(h2: f64, k2: f64, n: u32, p: u32, s: f64, signm: f64, signn: f64) -> f64 {
     if signm.abs() != 1.0 || signn.abs() != 1.0 {

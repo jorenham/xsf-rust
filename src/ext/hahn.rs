@@ -473,7 +473,7 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
     hahn_q_n::<_, true>(n, a, b, big_n, x, 0.0).0
 }
 
-/// Evaluate the Hahn polynomial $Q_n(x; \alpha, \beta, N)$ at a point.
+/// Hahn polynomial $Q_n(x; \alpha, \beta, N)$
 ///
 /// An array returns `[f64; L]` and a slice returns `Vec<f64>`, both with values in input order.
 ///
@@ -486,11 +486,10 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 ///   \hyp{3}{2}{-n,\enspace n+\alpha+\beta+1,\enspace -x}{\alpha+1,\enspace -N}{1}
 /// $$
 ///
-/// where $n = 0, 1, \ldots, N$, see [DLMF 18.20.5]. For $\alpha, \beta > -1$ these are
-/// orthogonal on $x \in \\{0, 1, \ldots, N\\}$, see [DLMF Table 18.19.1]. The result is NaN if
-/// `n > N`, or if `alpha` or `beta` isn't greater than -1.
+/// where $n = 0, 1, \ldots, N$ [^DLMF]. For $\alpha, \beta > -1$ these are orthogonal on $x \in
+/// \\{0, 1, \ldots, N\\}$ [^DLMF-orth].
 ///
-/// As $N \to \infty$, they tend to the Jacobi polynomials ([DLMF 18.21.5]):
+/// As $N \to \infty$, they tend to the Jacobi polynomials [^DLMF-limit]:
 ///
 /// $$
 /// \lim_{N \to \infty} Q_n(Nx; \alpha, \beta, N) =
@@ -499,14 +498,16 @@ fn hahn_q_large(n: u32, a1: f64, b1: f64, big_n: f64, x: f64) -> f64 {
 ///
 /// so for $\alpha = \beta = 0$ to the Legendre polynomials $P_n(1 - 2x)$.
 ///
-/// [DLMF 18.20.5]: https://dlmf.nist.gov/18.20.E5
-/// [DLMF Table 18.19.1]: https://dlmf.nist.gov/18.19.T1
-/// [DLMF 18.21.5]: https://dlmf.nist.gov/18.21.E5
+/// - Returns `NaN` if $n > N$, $\alpha \le -1$ or $\beta \le -1$.
 ///
 /// # See also
 /// - [`eval_jacobi`](crate::eval_jacobi): Jacobi polynomials $P_n^{(\alpha, \beta)}$
 /// - [`legendre_p`](crate::legendre_p): Legendre polynomials of the first kind $P_n$
 /// - [`hyp3f2`](crate::hyp3f2): Generalized hypergeometric function $_3F_2$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.20.E5>.
+/// [^DLMF-orth]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.19.T1>.
+/// [^DLMF-limit]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.21.E5>.
 #[must_use]
 #[inline]
 #[allow(non_snake_case)]

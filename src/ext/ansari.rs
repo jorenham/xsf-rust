@@ -490,12 +490,11 @@ fn partition_count(h: u64, m: u64, without: u64, with: u64) -> BigUint {
 /// continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
-/// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
+/// - Returns `NaN` if $m < 1$, $n < 1$, or $w$ is NaN
 /// - Approximate for some sample-size pairs
 ///
 /// # See also
-///
-/// - [`ansaric`]: Survival function
+/// - [`ansaric`]: survival function of $W$
 #[must_use]
 pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
     tail(m, n, w, false)
@@ -512,12 +511,11 @@ pub fn ansari(m: i32, n: i32, w: f64) -> f64 {
 /// continuous distribution.
 ///
 /// - Support: integers from $L(m)$ to $L(m+n)-L(n)$, where $L(k)=\lfloor(k+1)^2/4\rfloor$
-/// - NaN if $m < 1$, $n < 1$, or $w$ is NaN
+/// - Returns `NaN` if $m < 1$, $n < 1$, or $w$ is NaN
 /// - Approximate for some sample-size pairs
 ///
 /// # See also
-///
-/// - [`ansari`]: Cumulative distribution function
+/// - [`ansari`]: cumulative distribution function of $W$
 #[must_use]
 pub fn ansaric(m: i32, n: i32, w: f64) -> f64 {
     tail(m, n, w, true)

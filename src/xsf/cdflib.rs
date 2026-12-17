@@ -17,10 +17,25 @@ use crate::xsf::tools::{bracket_root_for_cdf_inversion, find_root_chandrupatla};
 ///
 /// [gdtria]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtria.html
 ///
+/// # Definition
+///
+/// The rate $a > 0$ with
+///
+/// $$
+/// P(b, a x) = p,
+/// $$
+///
+/// where $b > 0$ is the shape, $x > 0$, $0 \le p \le 1$, and $P$ is the regularized lower
+/// incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $x = 0$, $b < 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`gdtr`](crate::gdtr): Gamma CDF
-/// - [`gdtrib`]: Inverse of [`gdtr`](crate::gdtr) with respect to `b`
-/// - [`gdtrix`]: Inverse of [`gdtr`](crate::gdtr) with respect to `x`
+/// - [`gdtr`](crate::gdtr): cumulative distribution function of the gamma distribution
+/// - [`gdtrib`]: inverse of [`gdtr`](crate::gdtr) with respect to `b`
+/// - [`gdtrix`]: inverse of [`gdtr`](crate::gdtr) with respect to `x`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
@@ -43,10 +58,25 @@ pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
 ///
 /// [gdtrix]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtrix.html
 ///
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// P(b, a x) = p,
+/// $$
+///
+/// where $a > 0$ is the rate, $b > 0$ the shape, $0 \le p \le 1$, and $P$ is the regularized lower
+/// incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $a = b = 0$, $a$ or $b$ is $+\infty$, $b < 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`gdtr`](crate::gdtr): Gamma CDF
-/// - [`gdtria`]: Inverse of [`gdtr`](crate::gdtr) with respect to `a`
-/// - [`gdtrib`]: Inverse of [`gdtr`](crate::gdtr) with respect to `b`
+/// - [`gdtr`](crate::gdtr): cumulative distribution function of the gamma distribution
+/// - [`gdtria`]: inverse of [`gdtr`](crate::gdtr) with respect to `a`
+/// - [`gdtrib`]: inverse of [`gdtr`](crate::gdtr) with respect to `b`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn gdtrix(a: f64, b: f64, p: f64) -> f64 {
@@ -85,9 +115,27 @@ fn gammaincinv_div(b: f64, p: f64, s: f64) -> f64 {
 ///
 /// [gdtrib]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtrib.html
 ///
+/// # Definition
+///
+/// The shape $b > 0$ with
+///
+/// $$
+/// P(b, a x) = p,
+/// $$
+///
+/// where $a > 0$ is the rate, $x \ge 0$, $0 \le p \le 1$, and $P$ is the regularized lower
+/// incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $a \le 0$, $x < 0$, $x = p = 0$, $p \notin [0, 1]$, or $a$ or $x$ is
+///   infinite.
+///
 /// # See also
-/// - [`gdtr`](crate::gdtr): Gamma CDF
-/// - [`gdtrc`](crate::gdtrc): Gamma survival function
+/// - [`gdtr`](crate::gdtr): cumulative distribution function of the gamma distribution
+/// - [`gdtrc`](crate::gdtrc): survival function of the gamma distribution
+/// - [`gdtria`]: inverse of [`gdtr`](crate::gdtr) with respect to `a`
+/// - [`gdtrix`]: inverse of [`gdtr`](crate::gdtr) with respect to `x`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 pub fn gdtrib(a: f64, p: f64, x: f64) -> f64 {
     if p.is_nan() || a.is_nan() || x.is_nan() {

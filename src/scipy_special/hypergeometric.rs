@@ -633,11 +633,16 @@ impl HypergeometricArg for num_complex::Complex<f64> {
 /// _0F_0\left[ \middle\| z\right] = \sum\_{n=0}^\infty {z^n \over n!} = e^z
 /// $$
 ///
+/// where the series converges for all $z$ [^DLMF].
+///
 /// # See also
 /// - [`hyp1f0`]: Hypergeometric function $_1F_0\left[a\middle\| z\right]$
 /// - [`hyp0f1`]: Confluent hypergeometric limit function, $_0F_1\left[b\middle\| z\right]$
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $\hyp 2 1 {a_1\enspace a_2} b z$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/16.2.E1> and
+///   <https://dlmf.nist.gov/4.2.E19>.
 #[inline]
 pub fn hyp0f0<T: HypergeometricArg>(z: T) -> T {
     z.hyp0f0()
@@ -654,15 +659,20 @@ pub fn hyp0f0<T: HypergeometricArg>(z: T) -> T {
 /// _1F_0\left[a\middle\| z\right] = \sum\_{n=0}^\infty \rpow a n {z^n \over n!} = (1 - z)^{-a}
 /// $$
 ///
-/// with the rising factorial $\rpow \square n$ ([`pow_rising`](crate::pow_rising)), where the
-/// series converges for $\abs z < 1$, or terminates. It is NaN at $z = 1$ if $a > 0$, and for a
-/// finite `f64` $z > 1$ if $a$ is finite and not an integer.
+/// where $\rpow \square n$ is the rising factorial ([`pow_rising`](crate::pow_rising)), and the
+/// series converges for $\abs z < 1$, or terminates [^DLMF].
+///
+/// - Returns `NaN` at $z = 1$ if $a > 0$, and for a finite `f64` $z > 1$ if $a$ is finite and not
+///   an integer.
 ///
 /// # See also
 /// - [`hyp0f0`]: Hypergeometric function $_0F_0\left[\middle\| z\right]$
 /// - [`hyp0f1`]: Confluent hypergeometric limit function, $_0F_1\left[b\middle\| z\right]$
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function, $\hyp 1 1 a b z$
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $\hyp 2 1 {a_1\enspace a_2} b z$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/16.2.E1> and
+///   <https://dlmf.nist.gov/15.4.E6>.
 #[inline]
 pub fn hyp1f0<T: HypergeometricArg>(a: f64, z: T) -> T {
     z.hyp1f0(a)

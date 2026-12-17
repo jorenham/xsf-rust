@@ -39,12 +39,11 @@ const PANELS: usize = 128;
 /// - Support: contained in the integers from $1$ to $(mn)^2$. A fractional $u$
 ///   counts through $\lfloor u\rfloor$.
 /// - Approximate for some sample-size pairs
-/// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
+/// - Returns `NaN` if $m < 1$, $n < 1$, or $u$ is NaN
 ///
 /// # See also
-///
-/// - [`sf_cvm_2samp`]: Survival function of $U$
-/// - [`cdf_cvm_inf`]: Cumulative distribution function of the normalized limiting statistic
+/// - [`sf_cvm_2samp`]: survival function of $U$
+/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
 #[must_use]
 pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, false)
@@ -62,11 +61,11 @@ pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
 /// - Support: contained in the integers from $1$ to $(mn)^2$. For the inclusive
 ///   tail at integer $k$, pass $k-1$ when it is exactly representable.
 /// - Approximate for some sample-size pairs
-/// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
+/// - Returns `NaN` if $m < 1$, $n < 1$, or $u$ is NaN
 ///
 /// # See also
-///
-/// - [`cdf_cvm_2samp`]: Cumulative distribution function of $U$
+/// - [`cdf_cvm_2samp`]: cumulative distribution function of $U$
+/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
 #[must_use]
 pub fn sf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, true)

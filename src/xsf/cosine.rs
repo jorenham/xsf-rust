@@ -145,17 +145,25 @@ fn cosine_invcdf_poly_approx(s: f64) -> f64 {
     s * polevl(s2, &COSINE_INVCDF_POLY_COEFFS)
 }
 
-/// CDF of the standard (raised) cosine distribution, $\frac{\pi + x + \sin x}{2\pi}$
-///
-/// The support is $\[-\pi, \pi\]$; this returns 0 for $x < -\pi$ and 1 for $x \ge \pi$.
+/// Cumulative distribution function of the standard (raised) cosine distribution
 ///
 /// Corresponds to `xsf::cosine_cdf`, which is used by
 /// [`scipy.stats.cosine`][cosine].
 ///
 /// [cosine]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cosine.html
 ///
+/// # Definition
+///
+/// $$
+/// F(x) = \frac{1}{2\pi} \int_{-\pi}^x (1 + \cos t) \dd t = \frac{\pi + x + \sin x}{2\pi}
+/// $$
+///
+/// where $-\pi \le x \le \pi$.
+///
+/// - Returns 0 for $x < -\pi$ and 1 for $x \ge \pi$.
+///
 /// # See also
-/// - [`cosine_invcdf`]
+/// - [`cosine_invcdf`]: quantile function of the standard cosine distribution
 #[must_use]
 pub fn cosine_cdf(x: f64) -> f64 {
     // Compute the CDF of the standard cosine distribution.
@@ -210,17 +218,27 @@ pub fn cosine_cdf(x: f64) -> f64 {
 //        y = pi*(2*p - 1)
 //        x = y * _p2(y**2) / _q2(y**2)
 
-/// Inverse of [`cosine_cdf`], the quantile function of the standard (raised) cosine distribution
-///
-/// Returns NaN for `p` outside of $\[0, 1\]$.
+/// Quantile function of the standard (raised) cosine distribution
 ///
 /// Corresponds to `xsf::cosine_invcdf`, which is used by
 /// [`scipy.stats.cosine`][cosine].
 ///
 /// [cosine]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cosine.html
 ///
+/// # Definition
+///
+/// The $x$ with
+///
+/// $$
+/// F(x) = \frac{1}{2\pi} \int_{-\pi}^x (1 + \cos t) \dd t = \frac{\pi + x + \sin x}{2\pi} = p
+/// $$
+///
+/// where $-\pi \le x \le \pi$ and $0 \le p \le 1$.
+///
+/// - Returns `NaN` for $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`cosine_cdf`]
+/// - [`cosine_cdf`]: cumulative distribution function of the standard cosine distribution
 #[must_use]
 pub fn cosine_invcdf(mut p: f64) -> f64 {
     // Compute the inverse CDF of the standard cosine distribution.

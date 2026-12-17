@@ -205,16 +205,24 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
 
 /// Cumulative distribution function of the standard bivariate normal distribution
 ///
-/// Returns $P(X \le h, Y \le k)$, with $h$ = `dh` and $k$ = `dk`, for a standard bivariate
-/// normal vector $(X, Y)$ with correlation $-1 \le r \le 1$.
-///
 /// Corresponds to `xsf::bivariate_normal_cdf`, which is used by
 /// [`scipy.stats.multivariate_normal`][multivariate_normal].
 ///
 /// [multivariate_normal]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_normal.html
 ///
+/// # Definition
+///
+/// $$
+/// P(X_1 \le h,\ X_2 \le k)
+/// $$
+///
+/// where $h$ = `dh`, $k$ = `dk`, and $X$ is a standard bivariate normal vector with correlation $-1
+/// \le r \le 1$.
+///
 /// # See also
 /// - [`trivariate_normal_cdf`]: CDF of the standard trivariate normal distribution
+/// - [`bivariate_t_cdf`](crate::bivariate_t_cdf): CDF of the standard bivariate Student t
+///   distribution
 /// - [`ndtr`](crate::ndtr): CDF of the standard normal distribution
 #[must_use]
 pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
@@ -563,27 +571,36 @@ fn tvn_adaptive_integral(h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64
 
 /// Cumulative distribution function of the standard trivariate normal distribution
 ///
-/// Returns $P(X \le h_1, Y \le h_2, Z \le h_3)$ for a standard trivariate normal vector
-/// $(X, Y, Z)$ with correlation matrix
+/// Corresponds to `xsf::trivariate_normal_cdf`, which is used by
+/// [`scipy.stats.multivariate_normal`][multivariate_normal].
+///
+/// [multivariate_normal]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_normal.html
+///
+/// # Definition
+///
+/// $$
+/// P(X_1 \le h_1,\ X_2 \le h_2,\ X_3 \le h_3)
+/// $$
+///
+/// where $X$ is a standard trivariate normal vector with correlation matrix
 ///
 /// $$
 /// \begin{bmatrix}
 ///     1      & r_{12} & r_{13} \\\\
 ///     r_{12} & 1      & r_{23} \\\\
 ///     r_{13} & r_{23} & 1
-/// \end{bmatrix} ,
+/// \end{bmatrix} .
 /// $$
 ///
-/// which must be positive semidefinite. `epsi` is the requested absolute accuracy (`1e-7` by
-/// default in xsf), with a lower bound of `1e-14`.
+/// `epsi` is the requested absolute accuracy (`1e-7` by default in xsf), with a lower bound of
+/// `1e-14`.
 ///
-/// Corresponds to `xsf::trivariate_normal_cdf`, which is used by
-/// [`scipy.stats.multivariate_normal`][multivariate_normal].
-///
-/// [multivariate_normal]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_normal.html
+/// - Returns `NaN` if the correlation matrix is not positive semidefinite.
 ///
 /// # See also
 /// - [`bivariate_normal_cdf`]: CDF of the standard bivariate normal distribution
+/// - [`trivariate_t_cdf`](crate::trivariate_t_cdf): CDF of the standard trivariate Student t
+///   distribution
 #[must_use]
 pub fn trivariate_normal_cdf(
     h1: f64,
