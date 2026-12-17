@@ -17,14 +17,14 @@ use crate::xsf::tools::{self, series_eval_fixed_length};
 
 // A step is at most this fraction of the distance to the nearest singular point, 0 or 1, for
 // Taylor terms that decay asymptotically as 4^-k.
-const TAYLOR_STEP_RATIO: f64 = 0.25;
+pub(super) const TAYLOR_STEP_RATIO: f64 = 0.25;
 // A step h also has |κ h| at most this, for the local exponents κ of the equation, as
 // the Taylor terms of a solution near exp(κ h) cancel by up to exp(|κ h| - Re(κ h)).
 // (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
 const TAYLOR_STEP_PHASE: f64 = 8.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
-const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
+pub(super) const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
 // Unit perturbations of F and F' give the columns of the transfer matrix.
 const BASIS: [[C64; 2]; 2] = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
 // Triple the shared term budget: the ordinary one for F and each error-transfer column.
@@ -38,7 +38,7 @@ const INVERSE_TAYLOR_MAX_TERMS: u64 = (1 + BASIS.len() as u64) * TAYLOR_MAX_TERM
 // With e_k = F^(k)(p) h^k / k!, the equation gives p (1 - p) (k + 2) (k + 1) e_(k+2) =
 // (k + a) (k + b) h^2 e_k - ((1 - 2p) k + c - (a + b + 1) p) (k + 1) h e_(k+1).
 #[inline(never)]
-fn taylor_step<T: Num + AddAssign, const N: usize>(
+pub(super) fn taylor_step<T: Num + AddAssign, const N: usize>(
     [a, b, c]: [f64; 3],
     p: T,
     h: T,
@@ -141,7 +141,7 @@ impl TaylorStep {
 }
 
 // Sum past the largest Maclaurin term. Return the sum and its error in units of epsilon.
-fn maclaurin([a, b, c]: [f64; 3], start: C64) -> Option<(C64, f64)> {
+pub(super) fn maclaurin([a, b, c]: [f64; 3], start: C64) -> Option<(C64, f64)> {
     // The peak depends on the seed radius because term magnitudes use |x|^k.
     let head = (max_term_index(a, b, c, start.re.abs()) + 1.0).max(2.0);
     if !(head <= HYP2F1_MAXITER as f64) {
@@ -440,7 +440,7 @@ fn propagate_error(
 
 /// `x` times 2^-shift, with its largest component magnitude in [0.5, 1) if finite and nonzero,
 /// and `shift`
-fn normalized(x: [C64; 2]) -> ([C64; 2], i32) {
+pub(super) fn normalized(x: [C64; 2]) -> ([C64; 2], i32) {
     let (_, shift) = frexp_f64(x[0].linf_norm().max(x[1].linf_norm()));
     (x.map(|v| v.ldexp(-shift)), shift)
 }

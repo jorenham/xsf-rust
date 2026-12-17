@@ -50,6 +50,7 @@ mod beta_endpoints;
 mod centered;
 mod continuation;
 mod estimate;
+mod fixed_ode;
 mod gamma_ratio;
 mod inverse;
 mod lopez_temme;
