@@ -128,6 +128,39 @@ pub(super) fn pfq_ratio_bound(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
     pfq_ratio_bound_iter(a, with_one(b), b.len() + 1, z, n)
 }
 
+/// `pfq_ratio_bound` for `p = q + 1`, also from the paired ratios below 1
+///
+/// With `d_i` the `b_j` and the 1 of `n!`, and `c_i = a_i - d_i`, `ln(1 + x) <= x` bounds the log
+/// of the ratio by `ln|z| + sum_i c_i / (d_i + m)`. Each `c_i m / (d_i + m)` is monotone in `m`, so
+/// the sum is at most `h / m` for `h` the sum of their largest values at `m = n` or `m -> inf`, and
+/// the ratio at most `|z| exp(max(h, 0) / n)` for `n > 0`.
+pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
+    let sums = zip(a, with_one(b)).try_fold((0.0, 0.0), |(h, size), (&ai, di)| {
+        let (c, w) = (ai - di, n / (di + n));
+        let v = c * if c > 0.0 { w.max(1.0) } else { w.min(1.0) };
+        (di + n > 0.0).then_some((h + v, size + v.abs()))
+    });
+    let bound = sums.map_or(f64::INFINITY, |(h, size)| {
+        // (each term has 4 roundings, and the sum one per term, with a factor 2 to spare)
+        let h = h + (a.len() + 4) as f64 * f64::EPSILON * size;
+        // (the division, exp and product, each within 1 ulp, with a factor 2 to spare; a NaN `h` of
+        // overflowing terms leaves `pfq_ratio_bound`)
+        let growth = if h <= 0.0 {
+            1.0
+        } else {
+            (h / n).exp() * (1.0 + 6.0 * f64::EPSILON)
+        };
+        let bound = z.abs() * growth;
+        // (a subnormal product can round below the ratio by more than the relative slack)
+        if bound < f64::MIN_POSITIVE {
+            bound.next_up()
+        } else {
+            bound
+        }
+    });
+    pfq_ratio_bound(a, b, z, n).min(bound)
+}
+
 /// Certifies that for `up_s.len() > low_s.len()`, term ratios stay at least 1 once they reach it
 ///
 /// The ratios are at most 1 up to `m0 = n + delta`, where `base` bounds `|z|` times the paired
@@ -1037,6 +1070,9 @@ mod tests {
         let u = DENORM_MIN;
         assert!(pfq_ratio_bound(&[], &[4.0], 5.0 * u, 0.0) >= 2.0 * u);
         assert!(pfq_ratio_bound(&[], &[4.0], u, 0.0) >= u);
+        // and so does the log bound (exact ratio 12325/10752 u)
+        let rho = pfq_ratio_bound_log(&[1.125, 0.8125, 0.5625], &[0.75, 0.5], u, 1.0);
+        assert!(rho >= 2.0 * u, "{rho}");
         // reciprocal bound rounds upward even on the exact-z fast path
         assert!(pfq_ratio_bound(&[1.0], &[], recip_up(-3.0), 0.0) > 1.0 / 3.0);
         assert!(pfq_ratio_bound_full(&[1.0], &[2.0], recip_up(-3.0), 0.0) > 1.0 / 3.0);
