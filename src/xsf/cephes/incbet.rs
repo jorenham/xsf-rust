@@ -237,8 +237,9 @@ pub(crate) fn incbet_pseries_log(
 }
 
 /// The factor by which the rounding of `p ln(v) - lbeta(p, q)` beyond `|t| eps` must exceed all
-/// that of `incbet_ln_pow_asymp`, as the error of either form is random within its bound
-const INCBET_LN_POW_MIN_GAIN: f64 = 2.0;
+/// that of a form without its cancellation (`incbet_ln_pow_asymp`), as the error of either form is
+/// random within its bound
+pub(crate) const INCBET_LN_POW_MIN_GAIN: f64 = 2.0;
 
 /// `p ln(v) - lbeta(p, q)` (`t`) as `p ln(q v) - ln_pow_beta(q, p)` if `q > BETA_ASYMP_FACTOR
 /// max(p, 1)` and the former rounds `INCBET_LN_POW_MIN_GAIN` times more, else `None`
