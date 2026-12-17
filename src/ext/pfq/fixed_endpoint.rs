@@ -4,7 +4,7 @@ use core::iter::zip;
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
 
-use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound};
+use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound, pfq_ratio_bound_log};
 use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, hyp3f2_endpoint::N, pfq_settled};
 use crate::ext::fixed::{pair, to_f64};
 use crate::utils::MIN_SUBNORMAL_EXP;
@@ -274,12 +274,12 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (num, mut den) = polynomials(a, b, z, &mut remaining)?;
     let entire = a.len() <= b.len();
     let ratio = |n: u32| {
-        let rho = pfq_ratio_bound(a, b, z, f64::from(n));
+        let n = f64::from(n);
         if entire {
             // Require at least one bit of decay per term.
-            (rho <= 0.5).then_some(0.5)
+            (pfq_ratio_bound(a, b, z, n) <= 0.5).then_some(0.5)
         } else {
-            (rho < 1.0).then_some(rho)
+            Some(pfq_ratio_bound_log(a, b, z, n)).filter(|&rho| rho < 1.0)
         }
     };
     // For an alternating tail (DLMF 16.2.1), require decay by halfway through the full dyadic
