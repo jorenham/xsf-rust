@@ -21,12 +21,12 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
     SERIES_ROUNDOFF, beta_endpoints, c64, continuation, negative_c,
 };
-use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
+use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index, max_term_root};
 use crate::xsf::cephes::{gamma, poch, rgamma};
-use crate::xsf::complex::cpow_integral;
+use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
 use crate::{cospi, digamma, sinpi};
@@ -493,14 +493,77 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
     Some((sum, error))
 }
 
-/// Gauss series past the lower pole (DLMF 15.2.1).
-/// For a <= 1 and b <= c, allow twice the centered budget for the slow tail near |z| = 1.
+// Twice the centered budget for slow tails near |z| = 1.
+const GAUSS_MAXITER: u64 = 4 * HYP2F1_MAXITER;
+
+/// Gauss series past the lower pole (DLMF 15.2.1) for a <= 1 and b <= c.
 pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estimate> {
     let (p, q, d) = (a.into(), b.into(), c.into());
-    let (sum, relative) = offset_sum_dd(p, q, d, z, 4 * HYP2F1_MAXITER)?;
+    let (sum, relative) = offset_sum_dd(p, q, d, z, GAUSS_MAXITER)?;
     let value = sum.value;
     let error = (relative + f64::EPSILON) * value.norm();
     error.is_finite().then_some(Estimate { value, error })
+}
+
+/// Gauss series (DLMF 15.2.1) after the peak or up to the least term.
+fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option<C64> {
+    let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
+    let mut sum = term;
+    let mut mass = 1.0;
+    for k in 0..limit.ceil() as u64 {
+        let k = k as f64;
+        let ratio = (p + k) * (q + k) / ((t + k) * (k + 1.0));
+        term = term * ComplexDd(w.0 * ratio, w.1 * ratio);
+        sum = sum + term;
+        let size = C64::from(term).linf_norm();
+        mass += size;
+        if first >= limit || !mass.is_finite() {
+            return None;
+        }
+        // Allow for limit omitted terms and limit double-double roundings per term.
+        let norm = C64::from(sum).linf_norm();
+        if k > first && size * limit < f64::EPSILON * norm {
+            return (mass * limit * f64::EPSILON < norm).then_some(sum.into());
+        }
+    }
+    None
+}
+
+/// DLMF 15.10.30 separates the nearly polynomial w3 from w6, proportional to 1/Γ(a).
+#[cold]
+pub(super) fn near_terminating(a: f64, b: f64, c: f64, z: C64, r: f64) -> Option<C64> {
+    let limit = GAUSS_MAXITER as f64;
+    let [x, y] = [z.re, z.im].map(Dd::new);
+    let params = [a, b, c].map(Dd::new);
+    let first = max_term_index(a, b, c, r).max(-a);
+    let direct = || gauss_sum(params, ComplexDd(x, y), first, limit);
+
+    // The w6 ratio at k inverts the Gauss ratio for a+1, b+1 at k-a (DLMF 15.10.16). Require a
+    // small term by the last crossing and decreasing w3 terms past -a (DLMF 15.10.13).
+    let last = max_term_root(a + 1.0, b + 1.0, c, r) + a;
+    if !(last > 0.0 && (1.0 - z).norm() * (b - a) < b - c + 1.0) {
+        return direct();
+    }
+    let [a, b, c] = params;
+    let d = a + b - c;
+    let norm = x * x + y * y;
+    let inv = ComplexDd(x / norm, -y / norm);
+    let Some(tail) = gauss_sum([1.0 - a, c - a, b - a + 1.0], inv, 0.0, last.min(limit)) else {
+        return direct();
+    };
+    let head = gauss_sum([a, b, d + 1.0], ComplexDd(Dd::ONE - x, -y), -a.hi, limit)?;
+    let scale = |p, q| scaled_gamma_ratio_dd([c, b - c + 1.0], [p, q]).map(fold_exp);
+    let g = scale(d + 1.0, c - a)?;
+    let h = scale(a, b - a + 1.0)?;
+    let phase = c64(cospi(a.hi), z.im.signum() * sinpi(a.hi));
+    let head = (phase * head * g.m).ldexp(g.e);
+    let p = a - c;
+    let power = power::scaled_pow(x, z.im, p.hi) * power::one_minus_z_pow(z, -d.hi);
+    let low = z.powf(p.lo) * (1.0 - z).powf(-d.lo);
+    let tail = (power.mantissa * low * tail * h.m).ldexp((power.exponent + f64::from(h.e)) as i32);
+    let value = head + tail;
+    let real = c64(value.re, 0.0);
+    (!value.is_nan()).then_some(if z.is_real() { real } else { value })
 }
 
 /// Whether a < c < 0 < b <= 1, so that the Gauss series terms pass the lower pole.
