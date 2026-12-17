@@ -1,9 +1,10 @@
 use std::f64::consts::LN_2;
 use std::ops::{Mul, Sub};
 
-use crate::ext::ln_dd;
+use crate::ext::{ln_abs_gamma_ratio_dd, ln_dd};
 use crate::xsf::cephes::ZETA_A;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LOG2, dd, two_sum};
+use crate::xsf::phase::Quadrant;
 use crate::xsf::{ZETA_BORWEIN_COEFF, kahan_step};
 use crate::{comb, dirichlet_eta, scaled_expn, zeta};
 
@@ -67,7 +68,7 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
             return if p * (a + 1.0).recip().ln_1p() <= t {
                 borwein(z, t, p, a)
             } else {
-                f64::NAN
+                poisson(z, p, a)
             };
         }
     } else if z < 0.0 && (-z > DIRECT_RADIUS || first > t - LN_2 || leading.is_infinite()) {
@@ -121,6 +122,45 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
             return sum;
         }
         weight *= z;
+    }
+    unreachable!()
+}
+
+/// Poisson summation (DLMF 1.8.14) of DLMF 25.14.1 extended to n + a > 0. Pairing the odd
+/// frequencies of the alternating sum gives 2 Γ(q) exp(at) Re[exp(iπka) / (t + iπk)^q] for positive
+/// odd k, with q = p + 1. Take t down to zero for z = -1.
+fn poisson(z: f64, p: f64, a: f64) -> f64 {
+    // At an even p and t = 0 the sine is linear in a to relative O(a²). Keep its argument normal.
+    if z == -1.0 && a.is_subnormal() && p % 2.0 == 0.0 {
+        return poisson(z, p, f64::MIN_POSITIVE) * (a / f64::MIN_POSITIVE);
+    }
+    let t = -ln_dd(-z);
+    let u = t / (2.0 * FRAC_PI_2_DD);
+    let q = Dd::ONE + p;
+    let log_gamma = ln_abs_gamma_ratio_dd([q], []).unwrap_or(Dd::NAN);
+    let scale = (LOG2 + log_gamma + t * a - q * LN_PI_DD).exp();
+    // Remove the extra terms by DLMF 25.14.4, budgeting one rounding per shift.
+    let shifts = a.ceil() - 1.0;
+    if !scale.is_finite() || shifts > REL_TOL / f64::EPSILON {
+        return f64::NAN;
+    }
+    let mut sum = (1..=shifts as u32)
+        .rev()
+        .fold(Dd::ZERO, |y, j| ((ln_dd(a - f64::from(j)) * p).exp() - y) / -z);
+    let u2 = u * u;
+    // At zeros stop at double-double precision relative to the first weight.
+    let floor = f64::EPSILON * scale.hi * (1.0 + u2.hi).powf(-0.5 * q.hi);
+    for k in (1..).step_by(2).map(f64::from) {
+        let weight = scale * (-0.5 * q * ln_dd(u2 + k * k)).exp();
+        // Reduce in quarter turns to preserve zeros at integral and half-integral a.
+        let phase = Dd::new(2.0 * k) * a - p + q * (u / k).atan() / FRAC_PI_2_DD;
+        let n = phase.hi.round();
+        let quadrant = Quadrant::from_index(n.rem_euclid(4.0) as u64);
+        sum = sum + weight * quadrant.cos_sin_dd((phase - n) * FRAC_PI_2_DD).1;
+        // Bound the remaining weights by half the integral of x^(-q) from k to infinity.
+        if scale.hi * k.powf(-p) <= 2.0 * p * f64::EPSILON * sum.hi.abs().max(floor) {
+            return sum.hi;
+        }
     }
     unreachable!()
 }

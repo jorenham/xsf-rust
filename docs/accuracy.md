@@ -2423,6 +2423,7 @@ the details.
 <tr><td><code>lerch_phi</code><sup>†§</sup></td><td>z ∈ {−1}<br>s ∈ [−10, 20]<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>lerch_phi</code><sup>†</sup></td><td>z ∈ {1}<br>s ∈ 1 + [2.22e-16, 19] (log)<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>7.0e-16</samp></td><td align="right" nowrap><samp>1.3e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 <tr><td><code>lerch_phi</code><sup>†§</sup></td><td>z ∈ [−1, 0]<br>s ∈ {−10, …, 0}<br>a ∈ [10⁻³, 100] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap><samp>1.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>lerch_phi</code><sup>†§</sup></td><td>z ∈ [−1, 0]<br>s ∈ [−40, −10]<br>a ∈ [10⁻³, 10] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>2.3e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
 </tbody>
 </table>
 
