@@ -609,18 +609,22 @@ fn bessel_debye_log_large(eta: Dd, scale: f64, pref: Dd) -> f64 {
     }
 }
 
-// Taylor expansion at η(z0) = 0, with dx = x - v*z0.
-// Slope = √(1 + z0^2)/z0, half-curvature = -1/(2*z0^2*√(1 + z0^2)).
 fn bessel_debye_exponent(v: f64, x: f64, scale: f64, eta: Dd) -> Dd {
+    bessel_debye_exponent_near_zero(v, x, eta.hi).unwrap_or_else(|| eta * scale)
+}
+
+/// Taylor expansion of v η(x/v) at η(z0) = 0, with dx = x - v*z0, slope √(1 + z0^2)/z0 and
+/// half-curvature -1/(2*z0^2*√(1 + z0^2)).
+pub(crate) fn bessel_debye_exponent_near_zero(v: f64, x: f64, normalized_eta: f64) -> Option<Dd> {
     const Z0: [f64; 3] =
         [0.662_743_419_349_181_6, 8.155_323_790_501_267e-18, -8.296_314_376_226_82e-35];
     const SLOPE: Dd = dd(1.810_170_580_698_977_2, 9.153_657_887_938_339e-17);
     const HALF_CURVATURE: f64 = -0.948_886_416_256_837;
-    if eta.hi.abs() < 1e-12 {
+    if normalized_eta.abs() < 1e-12 {
         let dx = Z0.into_iter().fold(Dd::new(x), |dx, z| dx - Dd::new(v) * z);
-        dx * (SLOPE + HALF_CURVATURE * (dx / v))
+        Some(dx * (SLOPE + HALF_CURVATURE * (dx / v)))
     } else {
-        eta * scale
+        None
     }
 }
 

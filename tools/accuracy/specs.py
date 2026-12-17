@@ -2203,6 +2203,16 @@ def r_ivp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
         return require_mpf(_bessel_diff(mp.besseli, v, x, n, 1))
 
 
+def r_bessel_k_dv(v: mp.mpf, x: mp.mpf) -> mp.mpf:
+    return _arb("bessel_k_dv", v, x)
+
+
+def _arb_bessel_k_dv(v: flint.arb, x: flint.arb) -> flint.arb:
+    """The complex step Im K_{v+ih}(x) / h, whose relative error O(h^2) is negligible."""
+    h = flint.arb(2) ** -150
+    return flint.acb(x).bessel_k(flint.acb(v, h)).imag / h
+
+
 def r_kvp(v: mp.mpf, x: mp.mpf, n: SupportsInt) -> mp.mpf:
     with wdps(xd(v, x)):
         return require_mpf(_bessel_diff(mp.besselk, v, x, n, 1))
@@ -6725,6 +6735,15 @@ for f, r in [("j", r_jvp), ("y", r_yvp), ("i", r_ivp), ("k", r_kvp)]:
         cpp=False,
         note="osc" if f in "jy" else "",
     )
+add(
+    "bessel_k_dv",
+    "v x",
+    r_bessel_k_dv,
+    D(LU(1e-3, 100, 0), LU(1e-3, 1e3)),
+    D(LU(0.1, 10), LU(1e-2, 50)),
+    cpp=False,
+    note="arb",
+)
 for f, r in [("j", c_jvp), ("y", c_yvp), ("i", c_ivp), ("k", c_kvp)]:
     add(
         f"bessel_{f}_prime#c",
@@ -11673,6 +11692,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "bessel_i": lambda v, x: x.bessel_i(v),
     "bessel_i_ln": _arb_bessel_i_ln,
     "bessel_k": lambda v, x: x.bessel_k(v),
+    "bessel_k_dv": _arb_bessel_k_dv,
     "bessel_k_ln": lambda v, x: (
         x.bessel_k(v).log() if x < 1e6 else x.bessel_k(v, scaled=True).log() - x
     ),
