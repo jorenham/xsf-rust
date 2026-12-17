@@ -2453,16 +2453,6 @@ fn jacobi_large_quadratic(a: f64, b: f64, z: num_complex::Complex64) -> Option<f
     Some(8.0 * eighth.hi)
 }
 
-/// max_k |binom(k + e, k)| / |binom(n + e, n)| for 0 <= k <= n
-fn endpoint_growth(n: i32, e: f64) -> f64 {
-    let (mut b, mut max) = (1.0_f64, 1.0_f64);
-    for k in 1..=n {
-        b *= 1.0 + e / f64::from(k);
-        max = max.max(b.abs());
-    }
-    max / b.abs()
-}
-
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
 /// rounded to `f64`, or NaN on range loss. For `α < -n` in the recurrence region, reject subnormal
 /// normalized values unless β is a negative integer. On retry reject them for all β on the left and
@@ -2646,17 +2636,11 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
             p
         };
     }
-    // Unlike in xsf, on the side of an endpoint whose exponent e < -1, the recurrence cancels
-    // the growth of P_k there, binom(k + e, k), beyond the error threshold of the 2F1. Repeat
-    // it in double-double, whose error is then about EPSILON times that of `p`, and use it
-    // while that stays below the threshold. An exact zero of either gives no estimate. For
-    // α = -1, `p` is already the 2F1 of P_{n-1}^{(1, β)}. For α < -1, repeat it for every x,
-    // and for β < -2, where the factor k + β of the recurrence is negative at k = 2.
-    let near = alpha != -1.0
-        && ((n > 0 && (alpha < -1.0 || beta < -2.0))
-            || (x < 0.0
-                && beta < -1.0
-                && !(endpoint_growth(n, beta) <= HYP2F1_ETHRESH / f64::EPSILON)));
+    // Unlike in xsf, for α < -1 or β < -1, the recurrence can cancel beyond the error threshold of
+    // the 2F1. Repeat it in double-double, whose error is then about EPSILON times that of `p`, and
+    // use it while that stays below the threshold. An exact zero of either gives no estimate. `p`
+    // is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
+    let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
     if p.is_finite() && !near {
         return p;
     }
