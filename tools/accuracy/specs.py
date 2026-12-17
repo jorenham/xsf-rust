@@ -2404,6 +2404,14 @@ def _csph(
         )
     with wdps(extra):
         z = mp.mpc(re, im)
+        # DLMF 10.27.6, 10.51.2: i_n(z) and its derivative have the moduli of
+        # j_n(i z) and j'_n(i z). Differentiate the companion as well.
+        if f is mp.besseli and abs(im) > n + 0.5:
+            y = _sph(f, n, z, derivative)
+            partner = _sph(mp.bessely, n, mp.mpc(-im, re), derivative)
+            # DLMF 10.54: integrate |t|^d exp(|Re z|) |P_n(t)| / 2 on [-1,1].
+            bound = mp.exp(abs(re)) / (1 + derivative)
+            return y, min(bound, mp.hypot(abs(y), abs(partner)))
         if osc and abs(z) > n + 0.5:
             v = n + mp.mpf(1) / 2
 
@@ -2485,13 +2493,19 @@ def r_ity0(x: mp.mpf) -> mp.mpf:
     return _int_j0(mp.bessely, x)
 
 
+def _osc_ity0(x: mp.mpf) -> RealRef:
+    # Pair the tails (DLMF 10.22.41) only after both have an extremum.
+    y = r_ity0(x)
+    return (y, mp.hypot(y, 1 - r_itj0(x))) if x > mp.besseljzero(0, 1) else y
+
+
 def r_it2j0(x: mp.mpf) -> mp.mpf:
     # int_0^x (1 - J_0(t)) / t dt = x^2/8 2F3(1, 1; 2, 2, 2; -x^2/4)
     with wdps(xd(x) + 10):
         return x * x / 8 * require_mpf(mp.hyper([1, 1], [2, 2, 2], -x * x / 4))
 
 
-def r_it2y0(x: mp.mpf) -> mp.mpf:
+def r_it2y0(x: mp.mpf) -> RealRef:
     # int_x^inf Y_0(t) / t dt = pi/6 - G(x), where G is the antiderivative of Y_0(t) / t that
     # follows from the power series of Y_0 (DLMF 10.8.2), with L = log(x/2) + euler:
     #   G(x) = L^2/pi + 2/pi sum_k>=1 (-1)^k (x/2)^2k / k!^2 (L/(2k) - 1/(4k^2) - H_k/(2k)).
@@ -2506,8 +2520,13 @@ def r_it2y0(x: mp.mpf) -> mp.mpf:
             t = (-1) ** k * p * (L / (2 * k) - mp.mpf(1) / (4 * k * k) - h / (2 * k))
             s += t
             if k > x and abs(t) < tol:
-                return mp.pi / 6 - L * L / mp.pi - 2 / mp.pi * s
+                y = mp.pi / 6 - L * L / mp.pi - 2 / mp.pi * s
+                break
             k += 1
+    # Companion tail int_x^inf J_0(t)/t dt (DLMF 10.22.39).
+    if x <= mp.besseljzero(0, 1):
+        return y
+    return y, mp.hypot(y, require_mpf(r_it2j0(x) - L))
 
 
 def r_iti0(x: mp.mpf) -> mp.mpf:
@@ -2561,6 +2580,23 @@ def r_besselpoly(a: mp.mpf, lmbda: mp.mpf, v: mp.mpf) -> mp.mpf:
             / ((lmbda + v + 1) * mp.gamma(v + 1))
             * mp.hyp1f2(c, v + 1, c + 1, -a * a)
         )
+
+
+# The a^(-3/2) endpoint wave dominates a^(-1-lambda) above this exponent (DLMF 10.17).
+BESSELPOLY_CROSSOVER: Final = 0.5
+
+
+def _osc_besselpoly(a: mp.mpf, lmbda: mp.mpf, v: mp.mpf) -> RealRef:
+    # Use its phase rate in log(2a), but sample the integral itself, bounded
+    # by 1/(lambda+1) since |J_v| <= 1 (DLMF 10.14).
+    if lmbda <= BESSELPOLY_CROSSOVER or 2 * a <= v:
+        return r_besselpoly(a, lmbda, v)
+    return _wave(
+        lambda z: r_besselpoly(z, lmbda, v),
+        a,
+        lambda z: 4 * z * z - v * v,
+        lambda k: k / a,
+    )
 
 
 def r_itstruve0(x: mp.mpf) -> mp.mpf:
@@ -2662,7 +2698,17 @@ def _airy_int(x: mp.mpf) -> list[mp.mpf]:
         return [ai, s * (f + g), gn - fn, -s * (fn + gn)]
 
 
-def r_pbdv(v: mp.mpf, x: mp.mpf) -> tuple[Value, Value]:
+def _osc_airy_int(x: mp.mpf, i: int) -> RealRef:
+    # DLMF 9.10: the negative-axis integrals tend to 2/3 and 0.
+    values = _airy_int(x)
+    y = values[i]
+    # Both tails must have passed their first extremum.
+    if i == 3 and x > -mp.airyaizero(1):
+        return y, mp.hypot(values[2] - mp.mpf(2) / 3, y)
+    return y
+
+
+def r_pbdv(v: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     # D'_v(x) = x/2 D_v(x) - D_{v+1}(x), DLMF 12.8.3
     with wdps(20):
         d = mp.pcfd(v, x)
@@ -2674,6 +2720,20 @@ def r_pbvv(v: mp.mpf, x: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
     with wdps(20):
         a = -v - mp.mpf(1) / 2
         return mp.pcfv(a, x), mp.diff(lambda t: mp.pcfv(a, t), x)
+
+
+# Only the large-order domains use the cylinder modulus.
+CYLINDER_LARGE_ORDER: Final = 20
+
+
+def _cylinder(v: mp.mpf, x: mp.mpf, i: int, second: bool) -> RealRef:
+    # DLMF 12.2, 12.8: D_v and Gamma(v+1) V(-v-1/2,x) are in quadrature.
+    primary, partner = (r_pbvv, r_pbdv) if second else (r_pbdv, r_pbvv)
+    y = primary(v, x)[i]
+    if v < CYLINDER_LARGE_ORDER or x * x >= 4 * v + 2:
+        return y
+    gamma = mp.gamma(v + 1)
+    return y, mp.hypot(y, partner(v, x)[i] * (1 / gamma if second else gamma))
 
 
 def c_pbdn(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> tuple[mp.mpc, mp.mpc]:
@@ -3458,6 +3518,13 @@ def r_ci(x: mp.mpf) -> mp.mpf:
         return require_mpf(mp.ci(abs(x)))
 
 
+def _osc_ci(x: mp.mpf) -> RealRef:
+    # DLMF 6.2.17-18: the real and imaginary parts of the exponential tail.
+    y = r_ci(x)
+    with wdps(xd(x)):
+        return (y, mp.hypot(y, mp.si(abs(x)) - mp.pi / 2)) if abs(x) > mp.pi / 2 else y
+
+
 def r_shi(x: mp.mpf) -> mp.mpf:
     with wdps(xd(x)):
         return mp.shi(x)
@@ -3576,6 +3643,12 @@ def _ellipj(u: mp.mpf, m: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf, mp.mpf]:
         return sn, cn, dn, n * mp.pi + mp.atan2(s * sn, s * cn)
 
 
+def _osc_ellipj(u: mp.mpf, m: mp.mpf, i: int) -> RealRef:
+    # DLMF 22.6.1: sn^2 + cn^2 = 1.
+    y = _ellipj(u, m)[i]
+    return (y, mp.mpf(1)) if i < 2 and m < 1 else y
+
+
 def c_ellipj(re: mp.mpf, im: mp.mpf, m: mp.mpf, i: int) -> mp.mpf | mp.mpc:
     with wdps(xd(re, im)):
         u = mp.mpc(re, im)
@@ -3596,6 +3669,22 @@ def r_hyp1f0(a: mp.mpf, z: mp.mpf | int) -> mp.mpf:
         return mp.mpf(0) if a < 0 else mp.inf if a > 0 else mp.mpf(1)
     with wdps(10):
         return require_mpf((1 - z) ** -a)
+
+
+def _kummer_wave(
+    f: Callable[[mp.mpf], mp.mpf], a: mp.mpf, b: mp.mpf, x: mp.mpf
+) -> RealRef:
+    # DLMF 13.2.1: t = log|x|, u = |x|^((b-1)/2) exp(-x/2) y.
+    def frequency(z: mp.mpf) -> mp.mpf:
+        return (mp.mpf(1) / 2 - a) * z - ((b - 1 - z) / 2) ** 2
+
+    return _wave(f, x, frequency, lambda k: k / abs(x))
+
+
+def _osc_hyp1f1(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
+    if b == 0 or (a if x > 0 else b - a) >= 0:
+        return r_hyp1f1(a, b, x)
+    return _kummer_wave(lambda z: r_hyp1f1(a, b, z), a, b, x)
 
 
 def r_hyp1f1(a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
@@ -3655,6 +3744,16 @@ def _has_nonpos_int(*v: mp.mpf) -> bool:
 HYP2F1_FAR_NEG_X: Final = LU(10, 1e8, -1)
 HYP2F1_CUT_RE: Final = U(0.9, 2)
 HYP2F1_CUT_IM: Final = LU(1e-15, 0.1, 0)
+
+
+def _osc_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf) -> RealRef:
+    # DLMF 18.5.7: Jacobi equation in 1-2x. Keep the original argument exact.
+    if not 0 < x < 1 or a * b >= 0 or c == 0:
+        return r_hyp2f1(a, b, c, x)
+    t = 1 - 2 * x
+    return _jacobi_wave(
+        lambda z: r_hyp2f1(a, b, c, x + (t - z) / 2), -min(a, b), c - 1, a + b - c, t
+    )
 
 
 def r_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf) -> mp.mpf:
@@ -3951,55 +4050,116 @@ def _poly(
         return require_mpf(f(*a))
 
 
-def r_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.jacobi, n, a, b, x)
+def _wave(
+    f: Callable[[mp.mpf], mp.mpf],
+    x: mp.mpf,
+    quadratic: Callable[[mp.mpf], mp.mpf],
+    phase_rate: Callable[[mp.mpf], mp.mpf],
+    *,
+    lattice: bool = False,
+) -> RealRef:
+    """Estimate a crest near a zero from values a quarter period to either side.
+
+    For u'' + K u = 0 the local phase rate in x is sqrt(K)/|dx/dt|. Require K
+    to vary by less than K(x) over the quarter wave. For a quadratic the
+    largest absolute change occurs at one of the endpoints. The recurrence case
+    uses the same test on the squared separation of the characteristic roots.
+    """
+    y = f(x)
+    k2 = quadratic(x)
+    if k2 <= 0:
+        return y
+    radius = mp.pi / (2 * phase_rate(require_mpf(mp.sqrt(k2))))
+    if lattice:
+        radius = mp.nint(radius)
+    left, right = x - radius, x + radius
+    if max(abs(quadratic(left) - k2), abs(quadratic(right) - k2)) >= k2:
+        return y
+    # Take the smaller magnitude to exclude growth on just one side.
+    # Keep the original reference even if a neighboring evaluation fails.
+    try:
+        amplitude = min(abs(f(left)), abs(f(right)))
+    except NoConvergence, ValueError, ZeroDivisionError, OverflowError:
+        return y
+    return (y, amplitude) if mp.isfinite(amplitude) and amplitude > abs(y) else y
 
 
-def r_sh_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.jacobi, n, a, b, 2 * x - 1)
+def _jacobi_wave(
+    f: Callable[[mp.mpf], mp.mpf], n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf
+) -> RealRef:
+    # DLMF 18.8: t = atanh(x), u = sqrt((1-x)^a (1+x)^b) y.
+    if n <= 0 or abs(x) >= 1:
+        return f(x)
+    s = (a + b) / 2
+    coefficient = n * (n + a + b + 1) + s
+
+    def frequency(z: mp.mpf) -> mp.mpf:
+        return (1 - z * z) * coefficient - ((b - a) / 2 - s * z) ** 2
+
+    return _wave(f, x, frequency, lambda k: k / (1 - x * x))
 
 
-def r_gengegenbauer(n: mp.mpf, p: mp.mpf, q: mp.mpf, x: mp.mpf) -> mp.mpf:
+def r_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
+    return _jacobi_wave(lambda z: _poly(mp.jacobi, n, a, b, z), n, a, b, x)
+
+
+def r_sh_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
+    return r_jacobi(n, a, b, 2 * x - 1)
+
+
+def r_gengegenbauer(n: mp.mpf, p: mp.mpf, q: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(n, p) + 20):
-        return require_mpf(mp.jacobi(n, p - q, q - 1, 2 * x - 1)) / mp.binomial(
-            2 * n + p - 1, n
-        )
+        y = r_jacobi(n, p - q, q - 1, 2 * x - 1)
+        c = mp.binomial(2 * n + p - 1, n)
+        return (y[0] / c, y[1] / abs(c)) if isinstance(y, tuple) else y / c
 
 
-def r_gegenbauer(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.gegenbauer, n, a, x)
+def r_gegenbauer(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> RealRef:
+    alpha = a - mp.mpf(1) / 2
+    return _jacobi_wave(lambda z: _poly(mp.gegenbauer, n, a, z), n, alpha, alpha, x)
 
 
-def r_chebyt(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.chebyt, n, x)
+def r_chebyt(n: mp.mpf, x: mp.mpf) -> RealRef:
+    # DLMF 18.5: cos(n theta) and sin((n+1) theta)/sin(theta).
+    y = _poly(mp.chebyt, n, x)
+    return (y, mp.mpf(1)) if n and abs(x) < 1 else y
 
 
-def r_chebyu(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.chebyu, n, x)
+def r_chebyu(n: mp.mpf, x: mp.mpf) -> RealRef:
+    y = _poly(mp.chebyu, n, x)
+    if n <= 0 or abs(x) >= 1:
+        return y
+    amplitude = 1 / require_mpf(mp.sqrt(1 - x * x))
+    # DLMF 18.5.2: |sin((n+1)t)| <= (n+1)|sin(t)| for integer n >= 0.
+    if n == int(n):
+        return y, min(amplitude, n + 1)
+    # For noninteger degree keep a quarter period clear of either pole.
+    return (y, amplitude) if abs(x) < mp.cos(mp.pi / (2 * (n + 1))) else y
 
 
-def r_chebyc(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return 2 * _poly(mp.chebyt, n, x / 2)
+def r_chebyc(n: mp.mpf, x: mp.mpf) -> RealRef:
+    y = r_chebyt(n, x / 2)
+    return (2 * y[0], 2 * y[1]) if isinstance(y, tuple) else 2 * y
 
 
-def r_chebys(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.chebyu, n, x / 2)
+def r_chebys(n: mp.mpf, x: mp.mpf) -> RealRef:
+    return r_chebyu(n, x / 2)
 
 
-def r_sh_chebyt(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.chebyt, n, 2 * x - 1)
+def r_sh_chebyt(n: mp.mpf, x: mp.mpf) -> RealRef:
+    return r_chebyt(n, 2 * x - 1)
 
 
-def r_sh_chebyu(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.chebyu, n, 2 * x - 1)
+def r_sh_chebyu(n: mp.mpf, x: mp.mpf) -> RealRef:
+    return r_chebyu(n, 2 * x - 1)
 
 
-def r_legendre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.legendre, n, x)
+def r_legendre(n: mp.mpf, x: mp.mpf) -> Ref:
+    return _ferrers_p(_poly(mp.legendre, n, x), n, mp.mpf(0), x)
 
 
-def r_sh_legendre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.legendre, n, 2 * x - 1)
+def r_sh_legendre(n: mp.mpf, x: mp.mpf) -> Ref:
+    return r_legendre(n, 2 * x - 1)
 
 
 def _arb_zernike_radial(n: flint.arb, m: flint.arb, rho: flint.arb) -> flint.arb:
@@ -4011,12 +4171,14 @@ def r_zernike_radial(n: mp.mpf, m: mp.mpf, rho: mp.mpf) -> tuple[mp.mpf, int]:
     return _arb("eval_zernike_radial", n, m, rho), 1
 
 
-def r_genlaguerre(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.laguerre, n, a, x)
+def r_genlaguerre(n: mp.mpf, a: mp.mpf, x: mp.mpf) -> RealRef:
+    if n <= 0 or x <= 0:
+        return _poly(mp.laguerre, n, a, x)
+    return _kummer_wave(lambda z: _poly(mp.laguerre, n, a, z), -n, a + 1, x)
 
 
-def r_laguerre(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.laguerre, n, 0, x)
+def r_laguerre(n: mp.mpf, x: mp.mpf) -> RealRef:
+    return r_genlaguerre(n, mp.mpf(0), x)
 
 
 def _cpoly(f: _AcbFn, *a: mp.mpf) -> mp.mpc:
@@ -4092,34 +4254,94 @@ def c_laguerre(n: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _cpoly(flint.acb.laguerre_l, n, re, im)
 
 
-def r_hermite_h(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _poly(mp.hermite, n, x)
+def _hermite(n: mp.mpf, x: mp.mpf, factor: mp.mpf) -> RealRef:
+    # DLMF 18.8, 18.9: exp(-x^2/2) H_n has frequency squared 2n+1-x^2.
+    def value(z: mp.mpf) -> mp.mpf:
+        return factor * _poly(mp.hermite, n, z)
+
+    if n <= 0:
+        return value(x)
+    return _wave(value, x, lambda z: 2 * n + 1 - z * z, lambda k: k)
 
 
-def r_hermite_he(n: mp.mpf, x: mp.mpf) -> mp.mpf:
+def r_hermite_h(n: mp.mpf, x: mp.mpf) -> RealRef:
+    return _hermite(n, x, mp.mpf(1))
+
+
+def r_hermite_he(n: mp.mpf, x: mp.mpf) -> RealRef:
     with wdps(xd(n) + 20):
-        return require_mpf(2 ** (-n / 2) * mp.hermite(n, x / require_mpf(mp.sqrt(2))))
+        return _hermite(n, x / require_mpf(mp.sqrt(2)), require_mpf(2 ** (-n / 2)))
 
 
-def r_hahn_q(
+def r_hahn_q(n: mp.mpf, big_n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
+    # DLMF 18.22: A y(x+1) + B y(x-1) = h y(x), h=A+B-n(n+a+b+1).
+    # D=4AB-h² is quadratic. The phase per step, modulo alternating signs,
+    # is atan2(sqrt(D), |h|). Stay on the same lattice as the input.
+    def value(z: mp.mpf) -> mp.mpf:
+        return _hahn(n, big_n, a, b, z)
+
+    def coefficients(z: mp.mpf) -> tuple[mp.mpf, mp.mpf]:
+        forward = (z + a + 1) * (big_n - z)
+        back = z * (big_n + b + 1 - z)
+        h = forward + back - n * (n + a + b + 1)
+        return 4 * forward * back - h * h, h
+
+    if n == 0 or not 0 < x < big_n:
+        return value(x)
+    _, h = coefficients(x)
+    return _wave(
+        value,
+        x,
+        lambda z: coefficients(z)[0],
+        lambda root: mp.atan2(root, abs(h)),
+        lattice=True,
+    )
+
+
+def _hahn(
     n: SupportsInt,
     big_n: SupportsInt,
     a: SupportsFloat,
     b: SupportsFloat,
-    x: SupportsFloat,
+    x: mp.mpf,
 ) -> mp.mpf:
     """The terminating 3F2 sum (DLMF 18.20.5), in exact rational arithmetic."""
-    a, b, x = (flint.fmpq(*float(v).as_integer_ratio()) for v in (a, b, x))
+    a, b = (flint.fmpq(*float(v).as_integer_ratio()) for v in (a, b))
+    num, den = x.as_integer_ratio()
+    point = flint.fmpq(int(num), int(den))
     n, big_n = int(n), int(big_n)
     s = flint.fmpq(1)
     for k in reversed(range(n)):
-        s = 1 + s * (k - n) * (n + a + b + 1 + k) * (k - x) / (
+        s = 1 + s * (k - n) * (n + a + b + 1 + k) * (k - point) / (
             (a + 1 + k) * (k - big_n) * (k + 1)
         )
     return mp.mpf(int(s.p)) / int(s.q)
 
 
-def r_assoc_jacobi(
+def r_assoc_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, c: mp.mpf, x: mp.mpf) -> RealRef:
+    # DLMF 18.30.3, 18.9.2. For the frozen degree recurrence the phase is
+    # n acos(h(x)/(2 sqrt(AB))), with derivative -n h'(x)/sqrt(4AB-h²).
+    def value(z: mp.mpf) -> mp.mpf:
+        return _assoc_jacobi(n, a, b, c, z)
+
+    if n == 0 or abs(x) >= 1:
+        return value(x)
+    m = n + c
+    t = 2 * m + a + b
+    forward = 2 * (m + 1) * (m + a + b + 1) * t
+    back = 2 * (m + a) * (m + b) * (t + 2)
+    slope = (t + 1) * t * (t + 2)
+    if not slope:
+        return value(x)
+
+    def separation(z: mp.mpf) -> mp.mpf:
+        h = slope * z + (t + 1) * (a * a - b * b)
+        return 4 * forward * back - h * h if abs(z) < 1 else mp.mpf(0)
+
+    return _wave(value, x, separation, lambda root: n * abs(slope) / root)
+
+
+def _assoc_jacobi(
     n: SupportsInt,
     a: SupportsFloat,
     b: SupportsFloat,
@@ -4149,56 +4371,91 @@ def _legenp(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
     """The Ferrers function P_n^m(x), with the Condon-Shortley phase, for integer m. For integer n
     and x < 0, use P_n^m(x) = (-1)^(n+m) P_n^m(-x), since mpmath may not converge near x = -1."""
     with wdps(xd(n) + 20):
+        if x == 0 and (n + m) % 2 == 1:
+            return mp.mpf(0)
         if x < 0 and n == int(n):
             return (-1) ** int(n + m) * require_mpf(mp.legenp(n, m, -x, type=2))
         return require_mpf(mp.legenp(n, m, x, type=2))
 
 
-def r_assoc_legendre_p(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _legenp(n, m, x)
+def _ferrers_p(
+    y: Value,
+    n: mp.mpf,
+    m: mp.mpf,
+    x: mp.mpf,
+    factor: mp.mpf | int = 1,
+) -> Ref:
+    # DLMF 14.2, 14.15: in t = atanh(x), P'' + (n(n+1)(1-x^2)-m^2) P = 0.
+    # Q has pi/2 times the amplitude. The azimuthal phase has unit modulus.
+    k2 = n * (n + 1) * (1 - x * x) - m * m
+    if k2 <= 0 or n <= abs(m):
+        return y
+    # Q vanishes by parity (DLMF 14.7.18). Its hypergeometric form may not converge.
+    if x == 0 and (n + m) % 2 == 0:
+        return y
+    # For nonintegral degree avoid the logarithmic pole where |k'| >= k².
+    if n != int(n) and abs(x) * (k2 + m * m) >= k2 * require_mpf(mp.sqrt(k2)):
+        return y
+    q = _legenq(n, m, x)
+    amplitude = mp.hypot(abs(y), 2 * factor * abs(q) / mp.pi)
+    if n == int(n):
+        # DLMF 14.30.9 at coincident angles. The ±m terms have equal modulus.
+        bound = mp.factorial(n + m) / mp.factorial(n - m)
+        amplitude = min(
+            amplitude, factor * require_mpf(mp.sqrt(bound / (2 if m else 1)))
+        )
+    return y, amplitude
 
 
-def r_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> mp.mpf:
+def _normalization(n: mp.mpf, m: mp.mpf, spherical: bool) -> mp.mpf:
+    c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
+    return require_mpf(mp.sqrt(c / (2 * mp.pi) if spherical else c))
+
+
+def r_assoc_legendre_p(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Ref:
+    return _ferrers_p(_legenp(n, m, x), n, m, x)
+
+
+def r_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Ref:
     with wdps(xd(n) + 20):
-        c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
-        return require_mpf(mp.sqrt(c)) * _legenp(n, m, x)
+        c = _normalization(n, m, False)
+        return _ferrers_p(c * _legenp(n, m, x), n, m, x, c)
 
 
-def r_sph_legendre_p(n: mp.mpf, m: mp.mpf, theta: mp.mpf) -> mp.mpf:
+def r_sph_legendre_p(n: mp.mpf, m: mp.mpf, theta: mp.mpf) -> Ref:
     with wdps(xd(n) + 20):
-        c = (2 * n + 1) / (4 * mp.pi) * mp.factorial(n - m) / mp.factorial(n + m)
-        return require_mpf(mp.sqrt(c)) * _legenp(n, m, mp.cos(theta))
+        x = mp.cos(theta)
+        c = _normalization(n, m, True)
+        return _ferrers_p(c * _legenp(n, m, x), n, m, x, c)
 
 
-def r_pmv(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> mp.mpf:
-    return _legenp(v, m, x)
+def r_pmv(m: mp.mpf, v: mp.mpf, x: mp.mpf) -> Ref:
+    return _ferrers_p(_legenp(v, m, x), -v - 1 if v < -0.5 else v, m, x)
 
 
 def _legenq(n: mp.mpf, m: mp.mpf | int, x: mp.mpf) -> Value:
     """Q_n^m(x): the Ferrers function (mpmath type 2) for |x| < 1, and type 3 for x > 1. For
-    x < 0, Q_n^m(x) = (-1)^(n+m+1) Q_n^m(-x) (DLMF 14.7.18), which for x < -1 is the real
-    extension that `lqn` and `lqmn` compute. Type 3 has a complex exp(i pi m) even for integer m."""
+    integer n and x < 0, Q_n^m(x) = (-1)^(n+m+1) Q_n^m(-x) (DLMF 14.7.18), the real
+    extension for x < -1 used by `lqn` and `lqmn`. Type 3 includes exp(i pi m)."""
     with wdps(xd(n) + 20):
+        if x == 0 and (n + m) % 2 == 0:
+            return mp.mpf(0)
         sign = 1
-        if x < 0:
+        if x < 0 and n == int(n):
             sign, x = (-1) ** int(n + m + 1), -x
         return sign * mp.legenq(n, m, x, type=2 if x < 1 else 3)
 
 
-def r_legendre_q(n: mp.mpf, x: mp.mpf) -> Value:
-    return _legenq(n, 0, x)
-
-
-def r_legendre_qp(n: mp.mpf, x: mp.mpf) -> Value:
-    return mp.diff(lambda t: _legenq(n, 0, t.real), mp.mpc(x))
-
-
-def r_assoc_legendre_q(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Value:
-    return _legenq(n, m, x)
-
-
-def r_assoc_legendre_qp(n: mp.mpf, m: mp.mpf, x: mp.mpf) -> Value:
-    return mp.diff(lambda t: _legenq(n, m, t.real), mp.mpc(x))
+def _ferrers_q(n: mp.mpf, m: mp.mpf, x: mp.mpf, derivative: bool) -> Ref:
+    q = (
+        mp.diff(lambda t: _legenq(n, m, t.real), mp.mpc(x))
+        if derivative
+        else _legenq(n, m, x)
+    )
+    if n * (n + 1) * (1 - x * x) <= m * m:
+        return q
+    p = mp.diff(lambda t: _legenp(n, m, t), x) if derivative else _legenp(n, m, x)
+    return q, mp.hypot(abs(q), mp.pi / 2 * p)
 
 
 def c_legendre_p(n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf) -> mp.mpc:
@@ -5240,9 +5497,11 @@ def c_spin_sph_harm_y(
     return mp.mpc(_arb_ball(harmonic, (theta, phi), mp.mp.prec))
 
 
-def c_sph_harm_y(n: mp.mpf, m: SupportsInt, theta: mp.mpf, phi: mp.mpf) -> mp.mpc:
+def c_sph_harm_y(n: mp.mpf, m: SupportsInt, theta: mp.mpf, phi: mp.mpf) -> Ref:
     with wdps(xd(n) + 20):
-        return mp.spherharm(int(n), int(m), theta, phi)
+        y = mp.spherharm(int(n), int(m), theta, phi)
+        order = mp.mpf(int(m))
+        return _ferrers_p(y, n, order, mp.cos(theta), _normalization(n, order, True))
 
 
 # Functions of arrays: the scalar arguments come first, followed by the elements of the array.
@@ -6145,7 +6404,7 @@ for i in range(4):
     add(
         f"airy_integrals[{i}]",
         "x",
-        lambda x, i=i: _airy_int(x)[i],
+        lambda x, i=i: _osc_airy_int(x, i),
         D(U(0, 30)),
         D(LU(1e-300, 1e3)),
         note="zeros_c" if i == 3 else "",
@@ -6251,7 +6510,7 @@ for i in range(4):
     add(
         f"ellipj.{i}",
         "u m",
-        lambda u, m, i=i: _ellipj(u, m)[i],
+        lambda u, m, i=i: _osc_ellipj(u, m, i),
         D(U(-10, 10), U(0, 1)),
         D(LU(1e-3, 1e3, 0), Offset(1, LU(1e-16, 1), -1)),
         note="zeros_c" if i != 2 else "",
@@ -6777,7 +7036,7 @@ section("Integrals of Bessel functions", 3)
 overflow_hi = {"it1i0k0.0": 713.9, "it2i0k0.0": 720.4}
 for f, r, hi in [
     ("it1j0y0.0", r_itj0, 1e4),
-    ("it1j0y0.1", r_ity0, 1e4),
+    ("it1j0y0.1", _osc_ity0, 1e4),
     ("it2j0y0.0", r_it2j0, 1e4),
     ("it2j0y0.1", r_it2y0, 1e3),
     ("it1i0k0.0", r_iti0, 700),
@@ -6798,7 +7057,7 @@ for f, r, hi in [
 add(
     "besselpoly",
     "a lambda v",
-    r_besselpoly,
+    _osc_besselpoly,
     D(U(0, 10), U(0, 10), U(0, 10)),
     note="zeros_c",
 )
@@ -6912,7 +7171,7 @@ for f, b, (re, im) in [
             *domains,
             sph_turning_complex,
             complex=True,
-            note="osc_sph_c" if f in "jy" else "",
+            note="osc_sph_c" if f in "jy" else "zeros_c" if f == "i" else "",
         )
 
 section("Riccati-Bessel functions", 3)
@@ -9484,20 +9743,20 @@ add(
     D(Int(-40, -1), U(-80, 80), U(-1, 0), n=2000),
     note="zeros_c",
 )
-for i, r in enumerate([r_legendre_q, r_legendre_qp]):
+for i in range(2):
     add(
         f"legendre_q_all.{i}",
         "n x",
-        r,
+        lambda n, x, i=i: _ferrers_q(n, mp.mpf(0), x, bool(i)),
         D(Int(0, 100), U(-1, 1)),
         D(Int(0, 30), LU(1, 1e3, 0)),
         note="zeros_c all",
     )
-for i, r in enumerate([r_assoc_legendre_q, r_assoc_legendre_qp]):
+for i in range(2):
     add(
         f"assoc_legendre_q_all.{i}",
         "n m x",
-        r,
+        lambda n, m, x, i=i: _ferrers_q(n, m, x, bool(i)),
         D(
             sampler=lambda r: (*nm_nonneg(r, 50), r.uniform(-1, 1)),
             label="n in {0, ..., 50}, m in {0, ..., n}, x in [-1, 1]",
@@ -9937,6 +10196,7 @@ def batch_poly(
         f"slice j {args} x",
         lane,
         PointBatchDomain(f"{name}_batch", args, params, x, extra),
+        note="zeros_c",
         cpp=False,
     )
 
@@ -10132,7 +10392,7 @@ add(
 add(
     "hyp1f1",
     "a b x",
-    r_hyp1f1,
+    _osc_hyp1f1,
     D(U(-20, 20), U(-20, 20), U(-50, 50), n=5000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), n=2000),
     hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=False),
@@ -10171,7 +10431,7 @@ for name in ("whittaker_m", "whittaker_w"):
 add(
     "hyp2f1",
     "a b c x",
-    r_hyp2f1,
+    _osc_hyp2f1,
     D(U(-10, 10), U(-10, 10), U(-10, 10), U(-1, 1), n=5000),
     D(LU(1e-3, 100, 0), LU(1e-3, 100, 0), LU(1e-3, 100, 0), U(-10, 1), n=2000),
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), U(-10, 1), n=1000),
@@ -10380,16 +10640,20 @@ add(
 )
 
 section("Parabolic cylinder functions")
-for f, r in [("pbdv", r_pbdv), ("pbvv", r_pbvv)]:
+for f in ["pbdv", "pbvv"]:
     for seq in ["", "_seq"]:
         for i in range(2):
             add(
                 f"{f}{seq}.{i}",
                 "v x",
-                lambda v, x, r=r, i=i: r(v, x)[i],
+                lambda v, x, f=f, i=i: _cylinder(v, x, i, f == "pbvv"),
                 # the sequences have non-negative orders
                 D(U(-10 if not seq else 0, 10), U(-10, 10), n=2000),
-                D(LU(20, 300, 0 if not seq else 1), U(-60, 60), n=2000),
+                D(
+                    LU(CYLINDER_LARGE_ORDER, 300, 0 if not seq else 1),
+                    U(-60, 60),
+                    n=2000,
+                ),
                 note="zeros_c" + (" seq" if seq else ""),
             )
 
@@ -11175,7 +11439,7 @@ add(
 )
 add("diric", "n x", r_diric, D(Int(1, 20), U(-10, 10)), cpp=False, note="zeros_c")
 add("sici.0", "x", r_si, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)))
-add("sici.1", "x", r_ci, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)), note="zeros_c")
+add("sici.1", "x", _osc_ci, D(U(-30, 30)), D(LU(1e-300, 1e300, 0)), note="zeros_c")
 add("shichi.0", "x", r_shi, D(U(-30, 30)), D(LU(1e-300, 1e3, 0)))
 add("shichi.1", "x", r_chi, D(U(-30, 30)), D(LU(1e-300, 1e3, 0)), note="zeros_c")
 add(
