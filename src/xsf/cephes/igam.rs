@@ -634,11 +634,7 @@ fn asymptotic_sum(a: f64, sigma: f64) -> (f64, f64) {
 
 /// `eta` of DLMF 8.12.1 for `sigma = lambda - 1`
 fn asymptotic_eta(sigma: f64) -> f64 {
-    if sigma == 0.0 {
-        0.0
-    } else {
-        (-2.0 * log1pmx(sigma)).sqrt().copysign(sigma)
-    }
+    (-2.0 * log1pmx(sigma)).sqrt().copysign(sigma)
 }
 
 /// `∂igamc(a, x)/∂a` from DLMF 8.12.3/8.12.4 differentiated in `a` at fixed `x`
