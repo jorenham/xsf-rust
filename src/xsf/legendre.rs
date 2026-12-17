@@ -2725,8 +2725,8 @@ pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> L
 /// # Definition
 ///
 /// $$
-/// Q_j(z) = \frac{1}{2} P_j(z) \ln\!\left(\frac{1 + z}{\pm(1 - z)}\right)
-/// - \sum_{k=1}^j \frac{1}{k} P_{k-1}(z) P_{j-k}(z)
+/// Q_j(z) = \frac{1}{2} P_j(z) \ln\!\left(\frac{1 + z}{\pm(1 - z)}\right) -
+/// \sum_{k=1}^j \frac{1}{k} P_{k-1}(z) P_{j-k}(z)
 /// $$
 ///
 /// with the $+$ sign (Ferrers function $\mathsf{Q}\_j$ [^DLMF-in]) for $|z| \le 1$ and the $-$ sign
