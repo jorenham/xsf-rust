@@ -132,8 +132,12 @@ fn endpoint_mean(
     }
     let estimate = |value, error, converged| (Estimate { value, error }, converged);
     // The tail bounds need n > d - 1, so count the work limit from there if d passes its gate.
-    let first = (shape_roundoff(d.hi) < HYP2F1_ETHRESH).then(|| d.hi.ceil().max(0.0) as i32);
-    let max_terms = first.unwrap_or(0) + MAX_TERMS;
+    let tail_start = if shape_roundoff(d.hi) < HYP2F1_ETHRESH {
+        d.hi.ceil().max(0.0) as i32
+    } else {
+        0
+    };
+    let max_terms = tail_start + MAX_TERMS;
     let radius = q.norm();
     let min_distance = q.im.abs() / radius * (1.0 - 64.0 * UNIT_ROUNDOFF);
     let beta_sum = p1 + a;
