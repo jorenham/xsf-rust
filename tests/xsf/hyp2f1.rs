@@ -6852,11 +6852,19 @@ fn test_hyp2f1_c64_continued_beta_endpoints() {
 
 #[test]
 fn test_hyp2f1_c64_bounded_beta_endpoints() {
-    // Arb at the exact binary64 inputs, for the 1-z and Lopez-Temme branches.
+    // Arb at the exact binary64 inputs, for the Maclaurin, 1-z and Lopez-Temme branches.
     xsref::assert_cases(
         hyp2f1_parts,
         1e-13,
         &[
+            (
+                (0.01, -511.25, 18.5, c64(0.6, 0.65)),
+                [0.967_979_874_654_141_3, -0.007_721_775_925_775_515],
+            ),
+            (
+                (0.1, -511.25, 60.25, c64(0.6, 0.65)),
+                [0.807_197_391_822_483, -0.059_627_255_560_974_76],
+            ),
             (
                 (
                     17.436_526_379_426_883,

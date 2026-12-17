@@ -157,15 +157,24 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         return value;
     }
     let params = [a, b, c];
-    let value = hyp2f1_nonterminating(params, z, z_abs);
+    let mut endpoint = None;
+    let value = hyp2f1_nonterminating(params, z, z_abs, &mut endpoint);
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
     // Unlike in xsf, retry past the lower pole near the unit circle.
-    near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result))
+    let result =
+        near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
+    // Unlike in xsf, check the result against a bounded beta contour.
+    endpoint.map_or(result, |estimate| estimate.keep_if_close(result))
 }
 
-fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+fn hyp2f1_nonterminating(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    endpoint: &mut Option<Estimate>,
+) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
     let euler = || is_neg_int(c - a) || is_neg_int(c - b);
@@ -173,7 +182,7 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
     let mut lopez_sum = None;
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
     // Reuse the strict pass only when Lopez-Temme loses precision and Euler cannot return.
-    let endpoint = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
+    *endpoint = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
         a.max(b) > 0.0
             && lopez_temme()
             && !euler()
@@ -230,9 +239,7 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
-        let (value, lossy) = lopez_sum.unwrap_or_else(evaluate_lopez);
-        let value = endpoint.map_or(value, |estimate| estimate.keep_if_close(value));
-        return check_forms((value, lossy));
+        return check_forms(lopez_sum.unwrap_or_else(evaluate_lopez));
     }
     if z_abs < 1.1 && z.re < 0.0 {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
