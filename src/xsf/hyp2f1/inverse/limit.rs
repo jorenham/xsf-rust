@@ -315,8 +315,9 @@ fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
 }
 
 /// `hyp2f1_inverse` for a - b near an integer, from the limit of the 1/z transform, also on the
-/// Euler transform if `euler`
-pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
+/// Euler transform if `euler`, with its estimated error
+// Unlike in xsf, also return the estimated error.
+pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimate {
     let params @ [a, b, c] = if b > a { [b, a, c] } else { [a, b, c] };
     let m = (a - b).round();
     let euler_limit = if euler {
@@ -394,30 +395,34 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         // Keep the real part of the limit where its estimate is more accurate.
         let keep = !value.re.is_nan() && check.value.re.is_finite() && selected.error < check.error;
         let re = if keep { value.re } else { check.value.re };
-        return c64(re, check.value.im);
+        return Estimate {
+            value: c64(re, check.value.im),
+            error: check.error,
+        };
     }
     let check_limit = !(selected.relative_error() <= CONTINUED_ROUNDOFF);
     // Unlike in xsf, retry an inaccurate limit with the Euler limit even if c - a or c - b rounds.
-    let (value, cancellation) = if !accurate
+    let (estimate, cancellation) = if !accurate
         && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z, false)
         && retry.is_accurate()
     {
-        (retry.value, retry.cancellation)
+        (retry.into(), retry.cancellation)
     } else if check_limit && z.re <= 1.0
         // Unlike in xsf, also check a lossy 1/z limit at exact zero balance for Re z <= 1.
         && let Some(check) = near_one::zero_balance_check(params, z, value)
     {
-        return check;
+        return check.into();
     } else if check_limit
         // Unlike in xsf, retry a lossy or unusable 1/z limit from near 1.
         && let Some(check) = near_one_check(params, z)
         && check.accurate()
         && (check.error < selected.error || selected.error.is_nan())
     {
-        return check.value;
+        return check;
     } else {
-        (value, best.cancellation)
+        (selected, best.cancellation)
     };
+    let value = estimate.value;
     // Unlike in xsf, retry the logarithmic series at exact balance to the right of one.
     if z.re > 1.0 && c == a + b && small_balance(a, b, c) == Some(0.0) {
         let cancellation = if value.is_finite() {
@@ -425,10 +430,10 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> C64 {
         } else {
             f64::INFINITY
         };
-        near_one::retry_near_balance(params, w, value.into(), cancellation, true).value
+        near_one::retry_near_balance(params, w, estimate, cancellation, true)
     } else if !accurate && (value == result || value.is_nan()) {
-        hyp2f1_inverse_pfaff(b, a, c, z, value).map_or(value, |v| v.value)
+        hyp2f1_inverse_pfaff(b, a, c, z, value).unwrap_or(estimate)
     } else {
-        value
+        estimate
     }
 }
