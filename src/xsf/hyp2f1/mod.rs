@@ -56,6 +56,7 @@ mod lopez_temme;
 mod maclaurin;
 mod near_one;
 mod negative_c;
+mod negative_c_dd;
 mod paired;
 mod pfaff;
 mod polynomial;
@@ -153,6 +154,15 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
         && hi * z_abs > c
         && gamma_ratio::pole_rounding(lo) >= SQRT_EPSILON
         && let Some(value) = near_one::near_terminating(lo, hi, c, z, z_abs)
+    {
+        return value;
+    }
+    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision.
+    if c < 0.0
+        && lo > 0.0
+        && z_abs < 1.0
+        && negative_c_dd::needed(lo, hi, c, z, z_abs)
+        && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
     {
         return value;
     }

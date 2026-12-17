@@ -1157,6 +1157,19 @@ fn test_hyp2f1_c64_large_uppers_negative_c() {
         hyp2f1_parts,
         1e-13,
         &[
+            // Growth of the Taylor coefficients near zero and loss of precision along the arc.
+            (
+                (100.1, 300.0, -0.5, c64(0.2, 0.8)),
+                [2.747_488_222_739_187_7e66, 3.493_677_156_679_744_6e66],
+            ),
+            (
+                (200.1, 600.0, -0.5, c64(0.2, 0.8)),
+                [-1.555_371_789_401_163e131, -7.846_962_670_432_812e130],
+            ),
+            (
+                (1000.0, 5000.0, -8.25, c64(-0.25, 0.15)),
+                [4.172_639_895_324_354e-83, -5.098_837_619_589_250_4e-83],
+            ),
             (
                 (100.0, 100.0, -0.5, c64(0.0, 0.88)),
                 [4.471_614_611_650_996e26, -5.428_219_138_912_782e27],
@@ -1218,6 +1231,59 @@ fn test_hyp2f1_c64_cancelled_euler_series() {
             ),
         ],
     );
+}
+
+#[test]
+fn test_hyp2f1_c64_negative_c_lowering() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4296).
+    let cases = [
+        // A small correction in the positive-c seed, and cancellation near a zero.
+        (
+            (1e-16, 512.2, -8.5, c64(0.3878, 0.7868)),
+            [-371.610_956_260_166_86, 327.763_311_150_382_83],
+        ),
+        ((1e-8, 2000.0, -10.5, c64(0.005, 0.0)), [0.026_182_035_084_276_186, 0.0]),
+        // Arc outside |1-z| = 1, radial continuation and a terminating Euler transform.
+        (
+            (4.125, 928.0, -23.9, c64(0.057, 0.769)),
+            [-2.445_371_088_784_306e-7, -1.931_742_144_496_560_3e-7],
+        ),
+        (
+            (1e-8, 3040.0, -400.5, c64(0.031, 0.015)),
+            [0.999_999_997_845_195_2, -9.224_355_949_294_022e-10],
+        ),
+        (
+            (0.5, 2682.0, -400.5, c64(0.0, 0.95)),
+            [-6.649_971_033_423_199e77, -2.573_891_993_586_501e77],
+        ),
+        // Growth from both uppers and a tiny ordinate after rotation.
+        (
+            (1e4, 1e4, -0.5, c64(1e-6, 8e-4)),
+            [-1.679_449_560_137_442_4e176, -4.218_201_347_642_915e175],
+        ),
+        (
+            (0.125, 64.0, -0.5, c64(-0.01, 1e-200)),
+            [1.072_909_873_336_105_3, -1.012_498_441_064_602_9e-200],
+        ),
+        // Cancellation in the Euler series and in all four forms after Pfaff.
+        ((0.01, 30.0, -0.5, c64(0.5, 0.0)), [-212_259_661.642_130_05, 0.0]),
+        ((2.0, 65.0, -0.5, c64(-0.01, 0.5)), [6.176_768_999_703_460_5, 2.394_806_890_604_402]),
+        // Seed underflow, an unsafe rescaling near zero and an integral Euler parameter c-b.
+        ((1e-200, 2.0, -0.5, c64(1e-40, 0.0)), [1.0, 0.0]),
+        ((1.0, 1.0, -0.5, c64(1e-100, 1e-240)), [1.0, -2e-240]),
+        ((1.0, 500.5, -0.5, c64(0.001, 0.0)), [-1.420_053_485_559_152_2, 0.0]),
+        // Consecutive Taylor centers round to the same point near 1.
+        ((0.001, 8.0, -0.5, c64(1.0_f64.next_down(), 0.0)), [-4.221_723_944_103_38e133, 0.0]),
+        // Nearly real radial retry, Taylor overflow and a path beyond the step budget.
+        (
+            (0.125, 64.0, -2.5, c64(-0.01, 1e-200)),
+            [1.041_743_432_009_833, -4.988_572_003_685_992_4e-200],
+        ),
+        ((100.0, 100.0, -0.5, c64(0.999, 0.001)), [f64::NEG_INFINITY; 2]),
+        ((300.0, 300.0, -0.5, c64(0.999, 0.001)), [f64::NEG_INFINITY; 2]),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
 }
 
 #[test]

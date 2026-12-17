@@ -1400,7 +1400,7 @@ impl ComplexDd {
         Self(self.0.ldexp(exponent), self.1.ldexp(exponent))
     }
 
-    fn scale<T: Copy>(self, x: T) -> Self
+    pub(crate) fn scale<T: Copy>(self, x: T) -> Self
     where
         Dd: Mul<T, Output = Dd>,
     {
