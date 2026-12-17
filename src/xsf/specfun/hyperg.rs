@@ -1210,8 +1210,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
                     (chg, estimate) = (s, err);
                     // Keep the series error if just one seed has an estimate (the seeds can differ
-                    // in precision). With neither, limit this costly check to |a| <= |z| near the
-                    // imaginary axis.
+                    // in precision). With neither, limit this costly check heuristically to
+                    // |a| <= |z| near the imaginary axis.
                     let check_series = known0 != known1 || z.re <= y && -a <= r;
                     if propagate || !check_series {
                         error = rounded(s).1;
