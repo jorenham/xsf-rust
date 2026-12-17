@@ -2529,7 +2529,7 @@ pub fn bessel_j<T: BesselArg>(v: f64, z: T) -> T {
 ///
 /// # Definition
 ///
-/// $J_0(x)$, see [`bessel_j`].
+/// $J_0(x)$; see [`bessel_j`].
 ///
 /// # See also
 /// - [`bessel_j`]: Bessel function $J_v(z)$ of real order and complex argument
@@ -2549,7 +2549,7 @@ pub fn bessel_j0(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $J_1(x)$, see [`bessel_j`].
+/// $J_1(x)$; see [`bessel_j`].
 ///
 /// # See also
 /// - [`bessel_j`]: Bessel function $J_v(z)$ of real order and complex argument
@@ -2598,7 +2598,7 @@ pub fn bessel_je<T: BesselArg>(v: f64, z: T) -> T {
 ///
 /// # Definition
 ///
-/// $Y_0(x)$, see [`bessel_y`].
+/// $Y_0(x)$; see [`bessel_y`].
 ///
 /// - Returns $-\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
@@ -2620,7 +2620,7 @@ pub fn bessel_y0(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $Y_1(x)$, see [`bessel_y`].
+/// $Y_1(x)$; see [`bessel_y`].
 ///
 /// - Returns $-\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
@@ -2703,7 +2703,7 @@ pub fn bessel_ye<T: BesselArg>(v: f64, z: T) -> T {
 ///
 /// # Definition
 ///
-/// $I_0(x)$, see [`bessel_i`].
+/// $I_0(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function $I_v(z)$ of real order and complex argument
@@ -2724,7 +2724,7 @@ pub fn bessel_i0(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $e^{-\abs{x}} I_0(x)$, see [`bessel_i`].
+/// $e^{-\abs{x}} I_0(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i0`]: modified Bessel function $I_0(x)$
@@ -2744,7 +2744,7 @@ pub fn bessel_i0e(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $I_1(x)$, see [`bessel_i`].
+/// $I_1(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function $I_v(z)$ of real order and complex argument
@@ -2765,7 +2765,7 @@ pub fn bessel_i1(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $e^{-\abs{x}} I_1(x)$, see [`bessel_i`].
+/// $e^{-\abs{x}} I_1(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i1`]: modified Bessel function $I_1(x)$
@@ -2904,7 +2904,7 @@ pub fn bessel_ie<T: BesselArg>(v: f64, z: T) -> T {
 ///
 /// # Definition
 ///
-/// $K_0(x)$, see [`bessel_k`].
+/// $K_0(x)$; see [`bessel_k`].
 ///
 /// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
@@ -2927,7 +2927,7 @@ pub fn bessel_k0(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $e^x K_0(x)$, see [`bessel_k`].
+/// $e^x K_0(x)$; see [`bessel_k`].
 ///
 /// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
@@ -2949,7 +2949,7 @@ pub fn bessel_k0e(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $K_1(x)$, see [`bessel_k`].
+/// $K_1(x)$; see [`bessel_k`].
 ///
 /// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
@@ -2972,7 +2972,7 @@ pub fn bessel_k1(x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $e^x K_1(x)$, see [`bessel_k`].
+/// $e^x K_1(x)$; see [`bessel_k`].
 ///
 /// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///

@@ -321,7 +321,7 @@ macro_rules! sequence {
     (@domain J) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
     (@domain I) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
     (@domain Y) => { "- Returns `NaN` for `f64` $z < 0$.\n\n" };
-    (@domain K) => { "- Returns `NaN` for `f64` $z < 0$.\n\n" };
+    (@domain K) => { "- Returns $+\\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.\n\n" };
     (@domain $hankel:ident) => { "" };
     (@dlmf J) => { "10.2.E2" };
     (@dlmf Y) => { "10.2.E3" };
@@ -343,7 +343,7 @@ sequence!(
     bessel_j,
     J,
     1,
-    "Bessel function of the first kind, $J_v(z)$",
+    "Bessel function of the first kind, $J_v(z)$,",
     "J_{v+k}(z)",
     "$J_v(z)$"
 );
@@ -361,7 +361,7 @@ sequence!(
     bessel_y,
     Y,
     1,
-    "Bessel function of the second kind, $Y_v(z)$",
+    "Bessel function of the second kind, $Y_v(z)$,",
     "Y_{v+k}(z)",
     "$Y_v(z)$"
 );
@@ -379,7 +379,7 @@ sequence!(
     bessel_i,
     I,
     1,
-    "Modified Bessel function of the first kind, $I_v(z)$",
+    "Modified Bessel function of the first kind, $I_v(z)$,",
     "I_{v+k}(z)",
     "$I_v(z)$"
 );
@@ -397,7 +397,7 @@ sequence!(
     bessel_k,
     K,
     1,
-    "Modified Bessel function of the second kind, $K_v(z)$",
+    "Modified Bessel function of the second kind, $K_v(z)$,",
     "K_{v+k}(z)",
     "$K_v(z)$"
 );
@@ -415,7 +415,7 @@ sequence!(
     hankel_1,
     H1,
     1,
-    "Hankel function of the first kind, $H_v^{(1)}(z)$",
+    "Hankel function of the first kind, $H_v^{(1)}(z)$,",
     "H_{v+k}^{(1)}(z)",
     "$H_v^{(1)}(z)$",
     hankel
@@ -435,7 +435,7 @@ sequence!(
     hankel_2,
     H2,
     1,
-    "Hankel function of the second kind, $H_v^{(2)}(z)$",
+    "Hankel function of the second kind, $H_v^{(2)}(z)$,",
     "H_{v+k}^{(2)}(z)",
     "$H_v^{(2)}(z)$",
     hankel
