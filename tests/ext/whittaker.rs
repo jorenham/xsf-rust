@@ -33,12 +33,16 @@ fn test_whittaker_m() {
         &[
             (0.0, -0.5, 3.0),
             (1.0, -1.5, 2.0),
-            (0.3, -0.7, 0.0),
             (0.3, 1.2, -1.0),
             (f64::NAN, 1.2, 1.0),
-            (0.3, 1.2, f64::INFINITY),
+            (f64::INFINITY, 1.2, 1.0),
         ],
     );
+    // Limits at z = 0 (DLMF 13.14.14) and z = ∞ (DLMF 13.14.20)
+    assert_eq!(whittaker_m(0.3, -0.7, 0.0), Some(f64::INFINITY));
+    assert_eq!(whittaker_m(0.3, 1.2, f64::INFINITY), Some(f64::INFINITY));
+    assert_eq!(whittaker_m(0.3, -1.1, f64::INFINITY), Some(f64::NEG_INFINITY));
+    assert_eq!(whittaker_m(2.0, 0.5, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_m(318.0, -11.8, 1410.0), None);
 }
 
@@ -67,13 +71,11 @@ fn test_whittaker_w() {
     assert_eq!(whittaker_w(0.25, -0.5, 0.0), Some(rgamma(0.75)));
     xsref::assert_nan(
         |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
-        &[
-            (0.3, 1.2, 0.0),
-            (1.1, 0.6, 0.0),
-            (0.3, 1.2, -1.0),
-            (0.3, f64::NAN, 1.0),
-            (f64::INFINITY, 1.2, 1.0),
-        ],
+        &[(0.3, 1.2, -1.0), (0.3, f64::NAN, 1.0), (f64::INFINITY, 1.2, 1.0)],
     );
+    // Limits at z = 0 (DLMF 13.14.15, 1/2 + μ - κ = -2^-53 in the second) and z = ∞ (13.14.21)
+    assert_eq!(whittaker_w(0.3, 1.2, 0.0), Some(f64::INFINITY));
+    assert_eq!(whittaker_w(1.1, 0.6, 0.0), Some(f64::NEG_INFINITY));
+    assert_eq!(whittaker_w(0.3, 1.2, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_w(-82.2, 88.9, 2.88), None);
 }

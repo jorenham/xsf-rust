@@ -1,36 +1,42 @@
 use crate::utils::{is_neg_int, is_nonpos_int};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::{hyp1f1, hypu, rgamma};
+use crate::{gammasgn, hyp1f1, hypu, rgamma};
 
 /// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
 ///
 /// # Definition
 ///
-/// $$ M_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2}
-/// M\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right), $$
+/// $$
+/// M_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2} M\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right),
+/// $$
 ///
 /// where $M(a, b, z)$ is Kummer's confluent hypergeometric function [^DLMF].
 ///
-/// - At $z = 0$ the right limit is used if finite, otherwise the result is `Some(NaN)`.
-/// - Returns `Some(NaN)` if $2\mu$ is a negative integer.
-/// - Returns `Some(NaN)` if $z < 0$ or any argument is nonfinite.
+/// - At $z = 0$ and $z = \infty$ it is the limit, which can be $\pm\infty$.
+/// - Returns `Some(NaN)` if $z < 0$, $2\mu$ is a negative integer, $\kappa$ or $\mu$ is
+///   infinite, or any argument is NaN.
 /// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a, b, z)$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, 13.14.2.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E2>.
 #[must_use]
 pub fn whittaker_m(kappa: f64, mu: f64, z: f64) -> Option<f64> {
-    // The limit at z = 0 is finite only for μ > -1/2 (DLMF 13.14.14).
-    let undefined = z < 0.0 || (z == 0.0 && mu <= -0.5) || is_neg_int(2.0 * mu);
-    if undefined || ![kappa, mu, z].into_iter().all(f64::is_finite) {
+    if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) || is_neg_int(2.0 * mu) {
         return Some(f64::NAN);
     }
     let (a, b, p) = parameters(kappa, mu);
     let m = hyp1f1(a, b, z);
-    let y = if m.is_infinite() {
+    let y = if z == f64::INFINITY {
+        // DLMF 13.14.20: M grows like Γ(b) / Γ(a) e^{z/2} z^{-κ}, or is e^{-z/2} times a polynomial
+        if is_nonpos_int(a) {
+            0.0
+        } else {
+            f64::INFINITY.copysign(gammasgn(a) * gammasgn(b))
+        }
+    } else if m.is_infinite() {
         // DLMF 13.2.39 moves the exponential growth of M out of the overflowing function. Its
         // parameter b - a is interpolated between the nearest floats, as M is linear in a near a
         // pole of Γ(a) (DLMF 13.7.2), where rounding b - a would change the result entirely.
@@ -54,23 +60,24 @@ pub fn whittaker_m(kappa: f64, mu: f64, z: f64) -> Option<f64> {
 ///
 /// # Definition
 ///
-/// $$ W_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2}
-/// U\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right), $$
+/// $$
+/// W_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2} U\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right),
+/// $$
 ///
 /// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function [^DLMF].
 ///
-/// - At $z = 0$ the right limit is used if finite, otherwise the result is `Some(NaN)`.
-/// - Returns `Some(NaN)` if $z < 0$ or any argument is nonfinite.
+/// - At $z = 0$ and $z = \infty$ it is the limit, which can be $\pm\infty$ at $z = 0$.
+/// - Returns `Some(NaN)` if $z < 0$, $\kappa$ or $\mu$ is infinite, or any argument is NaN.
 /// - Returns `None` if the evaluation fails numerically.
 ///
 /// # See also
 /// - [`whittaker_m`]: Whittaker function $M_{\kappa,\mu}(z)$
 /// - [`hypu`]: Tricomi's confluent hypergeometric function $U(a, b, x)$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, 13.14.3.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E3>.
 #[must_use]
 pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
-    if z < 0.0 || ![kappa, mu, z].into_iter().all(f64::is_finite) {
+    if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) {
         return Some(f64::NAN);
     }
     // W is even in μ (DLMF 13.14.31).
@@ -83,8 +90,11 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         } else if mu < 0.5 || is_nonpos_int(a) {
             0.0
         } else {
-            return Some(f64::NAN);
+            f64::INFINITY.copysign(gammasgn(a))
         }
+    } else if z == f64::INFINITY {
+        // DLMF 13.14.21
+        0.0
     } else {
         scale(hypu(a, b, z), -0.5 * z, p, z)
     };
