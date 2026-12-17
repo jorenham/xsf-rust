@@ -353,6 +353,26 @@ fn test_assoc_legendre_p_large_fractional_degree() {
 }
 
 #[test]
+fn test_assoc_legendre_p_fractional_degree_negative_x() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        f64::EPSILON,
+        &[
+            ((47.3, 10, -0.8673), 9.883_302_772_075_988e15),
+            ((-48.42, 11, -0.8293), 2.339_723_040_020_629_2e16),
+            ((-47.4, 11, -0.3238), -1.633_233_785_267_691_6e16),
+            ((-36.63, 7, -0.1924), -29_582_163.277_406_525),
+            ((-29.93, -10, -0.8673), 3.575_169_292_489_753e-16),
+            ((-69.6, -38, -0.8706), -9.342_195_995_415_247e-70),
+            ((-1.808, -1, -0.5225), 0.689_188_531_594_108_3),
+            ((20.3, -150, -0.9), 9.051_324_291_298_858e-169),
+            ((3.198e-11, -6, -0.8673), 3.869_875_796_680_268),
+        ],
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_fractional_left_endpoint_series() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(

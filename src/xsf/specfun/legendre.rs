@@ -170,16 +170,19 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     let sum = vx + order;
     let gamma_overflow =
         m < 0 && nv >= 0 && x.abs() <= 1.0 && sum > 170.0 && gamma2(sum + 1.0).is_infinite();
-    // Unlike in xsf, recur in degree at order zero to avoid amplifying the singular seeds on the
-    // left once the accumulated roundoff exceeds the series tolerance.
-    let long_recurrence = mx > 0 && x < 0.0 && excess * f64::EPSILON > LPMV0_EPS;
+    // Unlike in xsf, recur in degree at order zero on the left. There the upward degree recurrence
+    // at order m amplifies the roundoff of its seeds, whose series can also stop at the term cap.
+    let left = mx > 0 && (-1.0..0.0).contains(&x);
     // Unlike in xsf, also step directly to negative orders when Γ(v + |m| + 1) overflows.
-    if (long_recurrence || gamma_overflow) && v0 != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
+    if (left || gamma_overflow) && v0 != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
         let s2 = 1.0 - x * x;
         // DLMF 14.10.1 has complex roots for m² < v(v+1)(1-x²). Beyond that, its root ratio stays
         // below 16, so budget four bits per step of the extra significand.
         let short = mx <= SHORT_ORDER && order * order < 4.0 * excess * (sum + 1.0) * s2;
-        if short || order * order < vx * (vx + 1.0) * s2 {
+        // Toward negative orders on the left, P_v^μ(x) dominates the other solution (-1)^μ
+        // P_v^μ(-x), by about ((1-x)/(1+x))^-μ as μ tends to -∞ at fixed v and x (DLMF 14.3.1).
+        let dominant = left && m < 0 && order <= HYP2F1_RECUR_MAXITER;
+        if dominant || short || order * order < vx * (vx + 1.0) * s2 {
             return lpmv_by_order(x, m, vx);
         }
     }
@@ -362,7 +365,13 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, start below degree one from the next degree.
     let (mut p, mut q) = if v < 1.0 {
         let (p, next) = legendre_seeds_dd(v, x, w, t);
-        (p, (Dd::ONE + v) * (next - x * p) / s)
+        let delta = next - x * p;
+        let q = if m > 0 {
+            (Dd::ONE + v) * delta / s
+        } else {
+            -delta / s / v
+        };
+        (p, q)
     } else {
         let (prev, p) = legendre_pair_dd(v, x, w, t);
         let slope = (x * p - prev) / s;
@@ -378,10 +387,8 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
         let a = t * k * q;
         let b = (v + k) * (v - k + 1.0);
         (p, q) = (q, if m > 0 { a - b * p } else { (a - p) / b });
-        // Unlike in xsf, keep positive orders scaled through overflow.
-        if m > 0 {
-            exponent += ferrers_rescale([&mut p, &mut q]);
-        }
+        // Unlike in xsf, keep the orders scaled through overflow and underflow.
+        exponent += ferrers_rescale([&mut p, &mut q]);
     }
     q.ldexp_rounded(exponent)
 }
