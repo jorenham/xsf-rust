@@ -210,7 +210,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         let euler_series = with_rounding(euler_connection(params, w, pow, [ga, gb], near));
         let euler_series = prefer_paired(euler_series, || pair((ca, a), (cb, b), -a_minus_b))
             .unwrap_or(euler_series);
-        if euler_series.cancellation < series.cancellation
+        // A kept early 1/z sum has its own cancellation, not that of the terms past it.
+        let cancellation = match end {
+            SumEnd::Early(early) if kept_unpaired => early.cancellation,
+            _ => series.cancellation,
+        };
+        if euler_series.cancellation < cancellation
             && let Some(euler_series) = times_euler_power(params, z, euler_series)
         {
             series = euler_series;
