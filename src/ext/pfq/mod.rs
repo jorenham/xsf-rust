@@ -1102,7 +1102,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else {
         let mut prefix = None;
         y.or_better(|| {
-            series::pfq_endpoint(&a, &b, z)
+            series::pfq_endpoint(&a, &b, z, series::ENDPOINT_LAST_PREFIX)
                 .or_else(|| euler::estimate(&mut a, &mut b, z, &mut prefix))
         })
         .or_better(|| {
@@ -1125,6 +1125,11 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         })
         .or_better(|| borel::hyp3f0_direct(&a, &b, z))
+        // The longer prefixes below unity are slow.
+        .or_better(|| {
+            (z < 1.0).then_some(())?;
+            series::pfq_endpoint(&a, &b, z, series::UNITY_LAST_PREFIX)
+        })
         .or_better(|| {
             // The series can cancel past double-double before the asymptotic expansion is accurate,
             // as can the Kummer series of 1F1. Positive 2F2 already retries in hyp2f2_estimate.
