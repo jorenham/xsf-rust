@@ -384,6 +384,20 @@ fn test_hyp2f1_c64_pfaff_small_upper() {
 }
 
 #[test]
+fn test_hyp2f1_c64_pfaff_tiny_upper_imaginary() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#3722).
+    let cases = [
+        ((-0.11, 3e-17, 17.7, c64(-0.52, 1e-5)), [1.0, -1.820_414_043_055_353e-24]),
+        ((1e-15, 0.3, -2.5, c64(-0.6, 0.5)), [1.0, -8.005_097_198_136_812e-17]),
+        ((1e-17, -0.3, 20.5, c64(-0.6, 0.5)), [1.0, -7.178_969_738_565_707e-20]),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_tail_past_pole() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3701).
     xsref::assert_cases(

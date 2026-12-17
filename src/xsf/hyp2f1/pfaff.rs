@@ -4,9 +4,9 @@ use super::centered::tiny_pole_rounding;
 use super::power::{self, pfaff_power};
 use super::series::{
     gauss_series_conditioned, hypergeometric_series_generator, series_eval_cancellation,
-    series_eval_conditioned,
+    series_eval_conditioned, series_eval_settled,
 };
-use super::{C64, Cancelled, HYP2F1_EPS, LOSS_MARGIN, centered, continuation};
+use super::{C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, LOSS_MARGIN, centered, continuation};
 use crate::utils::SQRT_EPSILON;
 use crate::xsf::cephes::dd_real::two_sum;
 
@@ -56,14 +56,40 @@ pub(super) fn retry_negative_upper(
         .filter(|p| p.cancellation < series.cancellation && p.is_accurate())
 }
 
+/// F(a, b; c; z) from F - 1 = a (1 - z)^(-a) sum_{k>=1} (a + 1)_(k-1) / k! e_k w^k, the Pfaff
+/// transform (DLMF 15.8.1) minus its b = 0 case (DLMF 15.4.6), for w = z / (z - 1) and e_k = (c -
+/// b)_k / (c)_k - 1, if the roundoff of that sum stays below that of F
+fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
+    let (mut weight, mut e) = (w, -b / c);
+    let sum = series_eval_settled(HYP2F1_MAXITER, |k| {
+        let (term, next) = (weight * e, k + 1.0);
+        e = (e * (c - b + next) - b) / (c + next);
+        weight = weight * w * ((a + next) / (next + 1.0));
+        // Stop only past the lower pole, as a small denominator c + k can regrow the terms.
+        (term, c + k > 0.0)
+    });
+    let minus_one = pfaff_power(a, z) * sum.value * a;
+    let value = 1.0 + minus_one;
+    (sum.cancellation * minus_one.norm() <= value.norm()).then_some(value)
+}
+
 /// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
 pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
+    let z_pfaff = z / (z - 1.0);
+    // Unlike in xsf, sum F - 1 for |a| or |b| below √ε, as the rounded unit term of the series
+    // loses its imaginary part of that order.
+    let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
+    if p.abs() < SQRT_EPSILON
+        && !z.is_real()
+        && let Some(value) = pfaff_minus_one(p, q, c, z, z_pfaff)
+    {
+        return (value, false);
+    }
     let (a, b) = if 0.0 < b && b < a && a < c {
         (b, a)
     } else {
         (a, b)
     };
-    let z_pfaff = z / (z - 1.0);
     let series_generator = hypergeometric_series_generator([a, c - b, c], z_pfaff);
     if !z.is_real() && super::positive_beta_parameters(a, b, c) {
         // Unlike in xsf, evaluate the Pfaff prefactor without rounding |1-z| first.
