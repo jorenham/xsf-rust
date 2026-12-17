@@ -1343,6 +1343,8 @@ fn test_hyp2f1_c64_negative_c_large_z() {
             (0.0782, 280.6, -125.25, c64(1.82, -2.81)),
             [1.014_730_585_135_477_5, -0.180_457_872_512_015_28],
         ),
+        // The scaled 1/z series resolve a sum that loses too much precision on the arc.
+        ((27.5, 64.0, -175.1, c64(1.0, -16.0)), [4_638.606_415_024_794, -1_700.804_927_257_611]),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
         xsref::assert_cases(f, 1e-14, &cases);

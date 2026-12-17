@@ -4,7 +4,10 @@ use core::f64::consts::SQRT_2;
 
 use num_bigint::BigInt;
 
-use super::{C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, power};
+use super::{
+    C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, gamma_ratio::pole_rounding,
+    inverse, power,
+};
 use crate::ext::fixed;
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
@@ -323,6 +326,13 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
 /// in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also disappear in
 /// a rotation. Outside the unit disk, rounding 1+b-c can swamp the distance to a pole of c.
 pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
+    if r >= 2.0 {
+        // Both 1/z series have excess c-a-b. Model absolute growth by the singular factor at 1/r
+        // and allow for rounding near poles of the connection coefficients (DLMF 15.8.2).
+        let growth = (c - a - b) * (-r.recip()).ln_1p();
+        return growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln()
+            || pole_rounding(c) + pole_rounding(c - a) + pole_rounding(a - b) > CONTINUED_ROUNDOFF;
+    }
     let rounding = 2.0 * (a + b - c).abs() + ((a - c) / a).abs();
     f64::EPSILON * rounding > CONTINUED_ROUNDOFF
         || b * r > -f64::EPSILON.ln()
@@ -420,6 +430,10 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     let mut rounding = unit * shifts;
     if rounding > f64::EPSILON {
         return None;
+    }
+    // Unlike in xsf, try the scaled DD connection before continuing from the cut.
+    if from_cut && let Some(value) = inverse::direct_dd([a, b, c], target) {
+        return Some(value);
     }
     // For r >= 2 start at 2 on the target lip and follow the cut to r before rotating. Use s =
     // log((p-1)/(r-1)) on the cut and s = |arg p| on the circle, meeting at s = 0.

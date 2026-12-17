@@ -19,7 +19,7 @@ use super::series::{
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, lopez_temme, pfaff,
 };
-use crate::ext::{fixed, ln_dd, scaled_gamma_ratio_dd};
+use crate::ext::{fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
@@ -364,6 +364,43 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     }
 }
 
+/// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
+fn inverse_polar(z: C64) -> (Dd, Dd) {
+    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
+    let log_r = 0.5 * ln_dd(x * x + y * y) + LOG2 * f64::from(e);
+    (log_r, y.atan2(x) / FRAC_PI_2_DD)
+}
+
+/// Try both scaled 1/z series with the coefficients and final addition in double-double.
+#[cold]
+pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
+    let [a, b, c] = params.map(Dd::new);
+    if (b - a).is_integer() {
+        return None;
+    }
+    let w = scaled::inverse_argument(z.re.into(), z.im);
+    let (log_r, turns) = inverse_polar(z);
+    let part = |p: Dd, q: Dd| {
+        let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
+        let args = [p, p - c + 1.0, p - q + 1.0];
+        let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi + PI);
+        let rounding = g.err + EPSILON_SQ * loss;
+        let (sum, error, shift) =
+            scaled::inverse_series::<ComplexDd>(args, w, power::ScaledC64::ONE, rounding)?;
+        // Combine the scales before rounding even when (-z)^(-p) alone underflows.
+        let (r, e) = split_exp(g.l - p * log_r, g.e);
+        let scale = r.exp() * g.m;
+        let (cos, sin) = reflection_cos_sin(-p * turns);
+        let exponent = shift + f64::from(e);
+        let value = (sum * ComplexDd(scale * cos, scale * sin)).ldexp(exponent as i32);
+        let error = ldexp_sat(error * scale.hi.abs(), exponent);
+        Some(Estimate { value, error })
+    };
+    let sum = part(a, b)? + part(b, a)?;
+    let value = C64::from(sum.value);
+    (value.is_finite() && sum.error < f64::EPSILON * value.norm()).then_some(value)
+}
+
 // A common binary64 grid keeps all shifted factors exact in i128 and double-double.
 const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
 const GRID: i32 = DIGITS - 1;
@@ -374,9 +411,7 @@ fn fixed_inverse(params: [f64; 3], z: C64, r: f64) -> Option<C64> {
     let fits = |x: f64| x > -f64::from(f64::MAX_EXP) && (x * pow2(GRID)).fract() == 0.0;
     (params.into_iter().all(fits) && z.norm_sqr().is_normal()).then_some(())?;
     let [a, b, c] = params.map(Dd::new);
-    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
-    let log_r = 0.5 * ln_dd(x * x + y * y) + LOG2 * f64::from(e);
-    let turns = y.atan2(x) / FRAC_PI_2_DD;
+    let (log_r, turns) = inverse_polar(z);
     let part = |p: Dd, q: Dd| {
         let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
         let scale = (g.l + LOG2 * f64::from(g.e) - p * log_r).exp() * g.m;
