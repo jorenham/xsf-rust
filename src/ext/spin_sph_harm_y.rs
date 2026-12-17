@@ -14,27 +14,26 @@ use crate::xsf::sph_harm_y_next;
 /// # Definition
 ///
 /// $$
-/// {}\_sY_n^m(\theta, \phi) = (-1)^s \sqrt{\frac{2n+1}{4\pi}}
-/// d^n_{m,-s}(\theta) \\ e^{i m \phi}
+/// {}\_sY_n^m(\theta, \phi) = (-1)^s \sqrt{\frac{2n+1}{4\pi}} \, d^n_{m,-s}(\theta) \, e^{i m \phi}
 /// $$
 ///
-/// where $d^n_{m,-s}$ is Wigner's small $d$-matrix element as defined by Wiaux et al.[^WJV]
+/// where $d^n_{m,-s}$ is Wigner's small $d$-matrix element as defined by Wiaux et al. [^WJV].
 ///
 /// - $\theta$ is the polar angle and $\phi$ the azimuthal angle, in radians.
 /// - For $s = 0$ this is [`sph_harm_y`].
-/// - For $s \ne 0$ the result is NaN if an angle is not finite, and otherwise zero for $|s| > n$ or
-///   $|m| > n$.
-///
-/// [^WJV]: Y. Wiaux, L. Jacques and P. Vandergheynst, *Fast spin ±2 spherical harmonics transforms
-///     and application in cosmology*, J. Comput. Phys. 226 (2007), eq. (4),
-///     <https://arxiv.org/abs/astro-ph/0508514>.
+/// - For $s \ne 0$ the result is `NaN` if an angle is not finite, and otherwise zero for $|s| > n$
+///   or $|m| > n$.
 ///
 /// # Panics
 /// - if `n`, `|s|` or `|m|` is greater than [`i32::MAX`]
 ///
 /// # See also
-/// - [`sph_harm_y`]
-/// - [`eval_jacobi`](crate::eval_jacobi)
+/// - [`sph_harm_y`]: spin-0 spherical harmonics $Y_n^m(\theta, \phi)$
+/// - [`eval_jacobi`](crate::eval_jacobi): Jacobi polynomial $P_n^{(\alpha, \beta)}(z)$
+///
+/// [^WJV]: Y. Wiaux, L. Jacques and P. Vandergheynst, *Fast spin ±2 spherical harmonics transforms
+///     and application in cosmology*, J. Comput. Phys. 226 (2007), eq. (4),
+///     <https://arxiv.org/abs/astro-ph/0508514>.
 #[must_use]
 pub fn spin_sph_harm_y(s: isize, n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
     let k = s.unsigned_abs().max(m.unsigned_abs());

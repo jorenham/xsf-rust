@@ -485,41 +485,59 @@ impl FresnelArg for Complex<f64> {
 
 /// Fresnel integrals $S(z)$ and $C(z)$ for real or complex argument
 ///
-/// The Fresnel integrals are defined as:
-/// - $S(z) = \int_0^z \sin(\pi t^2 / 2) \dd t$
-/// - $C(z) = \int_0^z \cos(\pi t^2 / 2) \dd t$
-///
-/// where the integrals are taken from 0 to $z$.
-///
-/// Corresponds to [`scipy.special.fresnel`][scipy]
+/// Corresponds to [`scipy.special.fresnel`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel.html
 ///
+/// # Definition
+///
+/// $$
+/// S(z) = \int_0^z \sin\!\left(\frac{\pi}{2} t^2\right) \dd t, \qquad
+/// C(z) = \int_0^z \cos\!\left(\frac{\pi}{2} t^2\right) \dd t
+/// $$
+///
+/// for real or complex $z$, returned as `(S(z), C(z))` [^DLMF].
+///
+/// - $S(0) = C(0) = 0$, and for real $x \to \pm\infty$, $(S(x), C(x)) \to (\pm\tfrac{1}{2},
+///   \pm\tfrac{1}{2})$ [^DLMF-lim].
+///
 /// # See also
-/// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
-/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
-/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
-/// - [`modified_fresnel_plus`] - Modified Fresnel positive integrals
-/// - [`modified_fresnel_minus`] - Modified Fresnel negative integrals
+/// - [`fresnel_zeros`]: complex zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`]: complex zeros of $S(z)$
+/// - [`fresnel_c_zeros`]: complex zeros of $C(z)$
+/// - [`modified_fresnel_plus`]: modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
+/// - [`modified_fresnel_minus`]: modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E7> and
+///   <https://dlmf.nist.gov/7.2.E8>.
+/// [^DLMF-lim]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E9>.
 #[must_use]
 #[inline]
 pub fn fresnel<T: FresnelArg>(z: T) -> (T, T) {
     z.fresnel()
 }
 
-/// Modified Fresnel positive integrals
+/// Modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
 ///
-/// Computes the modified Fresnel integrals:
-/// - $F_+(x) = \int_x^\infty \exp(i t^2) \dd t$
-/// - $K_+(x) = F_+(x) \times \exp(-i (x^2 + \pi/4)) / \sqrt\pi$
-///
-/// Corresponds to [`scipy.special.modfresnelp`][scipy]
+/// Corresponds to [`scipy.special.modfresnelp`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelp.html
 ///
+/// # Definition
+///
+/// $$
+/// F_+(x) = \int_x^\infty e^{i t^2} \dd t, \qquad
+/// K_+(x) = \frac{1}{\sqrt{\pi}} e^{-i(x^2 + \pi/4)} F_+(x)
+/// $$
+///
+/// for real $x$, returned as `(F_+(x), K_+(x))`, where $F_+(x) = \sqrt{\pi/2} \,
+/// \mathcal{F}(\sqrt{2/\pi} \, x)$ with the complex Fresnel integral $\mathcal{F}$ [^DLMF].
+///
 /// # See also
-/// - [`fresnel`] - Standard Fresnel integrals
-/// - [`modified_fresnel_minus`] - Modified Fresnel negative integrals
+/// - [`fresnel`]: standard Fresnel integrals $S(z)$ and $C(z)$
+/// - [`modified_fresnel_minus`]: modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E6>.
 #[doc(alias = "modfresnelp")]
 #[must_use]
 #[inline]
@@ -528,19 +546,27 @@ pub fn modified_fresnel_plus(x: f64) -> (Complex<f64>, Complex<f64>) {
     (f.into(), k.into())
 }
 
-/// Modified Fresnel negative integrals
+/// Modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
 ///
-/// Computes the modified Fresnel integrals:
-/// - $F_-(x) = \int_x^\infty \exp(-i t^2) \dd t$
-/// - $K_-(x) = F_-(x) \times \exp(i (x^2 + \pi/4)) / \sqrt\pi$
-///
-/// Corresponds to [`scipy.special.modfresnelm`][scipy]
+/// Corresponds to [`scipy.special.modfresnelm`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.modfresnelm.html
 ///
+/// # Definition
+///
+/// $$
+/// F_-(x) = \int_x^\infty e^{-i t^2} \dd t, \qquad
+/// K_-(x) = \frac{1}{\sqrt{\pi}} e^{i(x^2 + \pi/4)} F_-(x)
+/// $$
+///
+/// for real $x$, returned as `(F_-(x), K_-(x))`, the complex conjugates of
+/// [`modified_fresnel_plus`] [^DLMF].
+///
 /// # See also
-/// - [`fresnel`] - Standard Fresnel integrals $S(z)$ and $C(z)$
-/// - [`modified_fresnel_plus`] - Modified Fresnel positive integrals
+/// - [`fresnel`]: standard Fresnel integrals $S(z)$ and $C(z)$
+/// - [`modified_fresnel_plus`]: modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E6>.
 #[doc(alias = "modfresnelm")]
 #[must_use]
 #[inline]
@@ -549,44 +575,63 @@ pub fn modified_fresnel_minus(x: f64) -> (Complex<f64>, Complex<f64>) {
     (f.into(), k.into())
 }
 
-/// Zeros of Fresnel integrals $S(z)$ and $C(z)$
+/// Complex zeros of the Fresnel integrals $S(z)$ and $C(z)$
 ///
-/// Compute `nt` complex zeros of the Fresnel integrals $S(z)$ and $C(z)$.
-///
-/// Corresponds to [`scipy.special.fresnel_zeros`][scipy]
+/// Corresponds to [`scipy.special.fresnel_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnel_zeros.html
+///
+/// # Definition
+///
+/// $$
+/// S(s_k) = 0, \qquad C(c_k) = 0, \qquad k = 1, \dots, n_t
+/// $$
+///
+/// where $s_k$ and $c_k$ are the first `nt` nonzero complex zeros of $S(z)$ and $C(z)$ in the first
+/// quadrant ($\Re z > 0, \Im z > 0$), arranged in order of increasing modulus, returned as
+/// `(s_zeros, c_zeros)` [^DLMF].
 ///
 /// # Panics
 /// - if `nt` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
 ///
 /// # See also
-/// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
-/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
-/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
-/// - [`modified_fresnel_plus`] - Modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
-/// - [`modified_fresnel_minus`] - Modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
+/// - [`fresnel`]: Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`]: complex zeros of $S(z)$
+/// - [`fresnel_c_zeros`]: complex zeros of $C(z)$
+/// - [`modified_fresnel_plus`]: modified Fresnel positive integrals $F_+(x)$ and $K_+(x)$
+/// - [`modified_fresnel_minus`]: modified Fresnel negative integrals $F_-(x)$ and $K_-(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.13.iii>.
 #[must_use]
 #[inline]
 pub fn fresnel_zeros(nt: usize) -> (Vec<Complex<f64>>, Vec<Complex<f64>>) {
     (fresnel_s_zeros(nt), fresnel_c_zeros(nt))
 }
 
-/// Zeros of the Fresnel integral $S(z)$
+/// Complex zeros of the Fresnel integral $S(z)$
 ///
-/// Compute the first `nt` complex zeros of the Fresnel integral $S(z)$ in the first quadrant.
-///
-/// Corresponds to [`scipy.special.fresnels_zeros`][scipy]
+/// Corresponds to [`scipy.special.fresnels_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnels_zeros.html
+///
+/// # Definition
+///
+/// $$
+/// S(z_k) = 0, \qquad k = 1, \dots, n_t
+/// $$
+///
+/// where $z_k$ are the first `nt` nonzero complex zeros of $S(z)$ in the first quadrant ($\Re z_k >
+/// 0, \Im z_k > 0$), arranged in order of increasing modulus [^DLMF].
 ///
 /// # Panics
 /// - if `nt` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
 ///
 /// # See also
-/// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
-/// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
-/// - [`fresnel_c_zeros`] - Zeros of $C(z)$
+/// - [`fresnel`]: Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_zeros`]: complex zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_c_zeros`]: complex zeros of $C(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.13.iii>.
 #[doc(alias = "fresnels_zeros")]
 #[must_use]
 #[inline]
@@ -594,21 +639,30 @@ pub fn fresnel_s_zeros(nt: usize) -> Vec<Complex<f64>> {
     fcszo_vec(2, nt)
 }
 
-/// Zeros of the Fresnel integral $C(z)$
+/// Complex zeros of the Fresnel integral $C(z)$
 ///
-/// Compute the first `nt` complex zeros of the Fresnel integral $C(z)$ in the first quadrant.
-///
-/// Corresponds to [`scipy.special.fresnelc_zeros`][scipy]
+/// Corresponds to [`scipy.special.fresnelc_zeros`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fresnelc_zeros.html
+///
+/// # Definition
+///
+/// $$
+/// C(z_k) = 0, \qquad k = 1, \dots, n_t
+/// $$
+///
+/// where $z_k$ are the first `nt` nonzero complex zeros of $C(z)$ in the first quadrant ($\Re z_k >
+/// 0, \Im z_k > 0$), arranged in order of increasing modulus [^DLMF].
 ///
 /// # Panics
 /// - if `nt` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
 ///
 /// # See also
-/// - [`fresnel`] - Fresnel integrals $S(z)$ and $C(z)$
-/// - [`fresnel_zeros`] - Zeros of $S(z)$ and $C(z)$
-/// - [`fresnel_s_zeros`] - Zeros of $S(z)$
+/// - [`fresnel`]: Fresnel integrals $S(z)$ and $C(z)$
+/// - [`fresnel_zeros`]: complex zeros of $S(z)$ and $C(z)$
+/// - [`fresnel_s_zeros`]: complex zeros of $S(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.13.iii>.
 #[doc(alias = "fresnelc_zeros")]
 #[must_use]
 #[inline]

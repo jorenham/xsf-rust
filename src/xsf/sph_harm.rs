@@ -45,7 +45,7 @@ fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2
     });
 }
 
-/// Spherical harmonics
+/// Spherical harmonics $Y_n^m(\theta, \phi)$
 ///
 /// Corresponds to [`scipy.special.sph_harm_y`][scipy].
 ///
@@ -54,22 +54,28 @@ fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2
 /// # Definition
 ///
 /// $$
-/// Y_n^m(\theta, \phi) =
-/// \sqrt{ {2n + 1 \over 4\pi} {(n - m)! \over (n + m)!} } \\
-/// P_n^m(\cos \theta) \\
-/// e^{i m \phi}
+/// Y_n^m(\theta, \phi)
+/// = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \,
+///   \mathsf{P}\_n^m(\cos \theta) \, e^{i m \phi}
 /// $$
 ///
-/// where $P_n^m$ are the (unnormalized) associated Legendre polynomials.
+/// for integer degree $n \ge 0$, integer order $|m| \le n$, polar (colatitudinal) angle $\theta$,
+/// and azimuthal angle $\phi$ in radians, where $\mathsf{P}\_n^m$ is the Ferrers function of the
+/// 1st kind with the Condon-Shortley phase $(-1)^m$ (see
+/// [`assoc_legendre_p`](crate::assoc_legendre_p)) [^DLMF].
 ///
-/// With SciPy's convention, the first several spherical harmonics are
+/// - Returns `0` for $|m| > n$.
+/// - For $\theta \notin [0, \pi]$, the odd-order factor $\sqrt{1 - \cos^2 \theta}$ is taken as
+///   $|\sin \theta|$.
+///
+/// With this convention, the first several spherical harmonics are
 ///
 /// $$
 /// \begin{align*}
 /// Y_0^0(\theta, \phi)    &=  \sqrt{1 \over 4\pi} \\\\
-/// Y_1^{-1}(\theta, \phi) &=  \sqrt{3 \over 8\pi} \\ \sin \theta \\ e^{-i \phi} \\\\
-/// Y_1^0(\theta, \phi)    &=  \sqrt{3 \over 4\pi} \\ \cos \theta \\\\
-/// Y_1^1(\theta, \phi)    &= -\sqrt{3 \over 8\pi} \\ \sin \theta \\ e^{ i \phi}
+/// Y_1^{-1}(\theta, \phi) &=  \sqrt{3 \over 8\pi} \, \sin \theta \, e^{-i \phi} \\\\
+/// Y_1^0(\theta, \phi)    &=  \sqrt{3 \over 4\pi} \, \cos \theta \\\\
+/// Y_1^1(\theta, \phi)    &= -\sqrt{3 \over 8\pi} \, \sin \theta \, e^{ i \phi}
 /// \end{align*}
 /// $$
 ///
@@ -78,8 +84,12 @@ fn sph_harm_y_all_t<T: From<C64>>(theta: f64, phi: f64, mut res: Mdspan<'_, T, 2
 /// - if `|m|` is greater than [`c_int::MAX`](core::ffi::c_int::MAX)
 ///
 /// # See also
-/// - [`sph_harm_y_all`]
-/// - [`assoc_legendre_p`](crate::assoc_legendre_p)
+/// - [`sph_harm_y_all`]: all spherical harmonics up to degree `n` and order `m`
+/// - [`sph_legendre_p`](crate::sph_legendre_p): spherical Legendre polynomial ($\phi = 0$ factor)
+/// - [`assoc_legendre_p`](crate::assoc_legendre_p): associated Legendre function of the 1st kind
+/// - [`spin_sph_harm_y`](crate::spin_sph_harm_y): spin-weighted spherical harmonics
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.30.E1>.
 #[must_use]
 #[inline]
 pub fn sph_harm_y(n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
@@ -88,19 +98,26 @@ pub fn sph_harm_y(n: usize, m: isize, theta: f64, phi: f64) -> Complex64 {
     sph_harm_y_t(n.try_into().unwrap(), m.try_into().unwrap(), theta, phi).into()
 }
 
-/// All spherical harmonics up to the specified degree $n$ and order $m$
-///
-/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
+/// All spherical harmonics up to degree `n` and order `m`
 ///
 /// Corresponds to [`scipy.special.sph_harm_y_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_harm_y_all.html
 ///
+/// # Definition
+///
+/// Table of shape `(n + 1, 2 * m + 1)` indexed by degree `0..=n` and order `-m..=m`, holding
+/// $Y_j^k(\theta, \phi)$ (see [`sph_harm_y`]) [^DLMF].
+///
 /// # Panics
 /// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
-/// - [`sph_harm_y`]
+/// - [`sph_harm_y`]: spherical harmonic $Y_n^m(\theta, \phi)$
+/// - [`sph_legendre_p_all`](crate::sph_legendre_p_all): all spherical Legendre polynomials up to
+///   degree `n` and order `m`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.30.E1>.
 #[must_use]
 #[inline]
 pub fn sph_harm_y_all(n: usize, m: usize, theta: f64, phi: f64) -> LegendreTable<Complex64> {
