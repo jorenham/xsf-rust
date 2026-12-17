@@ -1226,9 +1226,8 @@ fn von_mises_cdf_left(k: f64, s: f64, c: f64, a: f64) -> f64 {
 /// F_\kappa(x) = \frac{1}{2\pi I_0(\kappa)} \int_{-\pi}^x e^{\kappa \cos t} \dd t,
 /// $$
 ///
-/// where $\kappa \ge 0$ is `k` and $-\pi \le x \le \pi$, extended to all real $x$ by $F_\kappa(x
-/// + 2\pi) = F_\kappa(x) + 1$, and $I_0$ is the modified Bessel function of the first
-/// kind.
+/// where $\kappa \ge 0$ is `k`, $-\pi \le x \le \pi$, and $I_0$ is the modified Bessel function of
+/// the first kind. Periodicity, $F_\kappa(x + 2\pi) = F_\kappa(x) + 1$, extends it to all real $x$.
 ///
 /// - Returns `NaN` if $\kappa < 0$.
 ///
@@ -1437,7 +1436,7 @@ pub fn kolmogci(x: f64) -> f64 {
 /// # Definition
 ///
 /// $$
-/// -K'(x) = -8 x \sum_{k=1}^\infty (-1)^{k-1} k^2 e^{-2 k^2 x^2},
+/// -K\'(x) = -8 x \sum_{k=1}^\infty (-1)^{k-1} k^2 e^{-2 k^2 x^2},
 /// $$
 ///
 /// where $x > 0$, and $K$ is the Kolmogorov distribution function [`kolmogc`].
@@ -1470,7 +1469,7 @@ pub fn kolmogp(x: f64) -> f64 {
 /// \left(d + \frac{j}{n}\right)^{j-1} \left(1 - d - \frac{j}{n}\right)^{n-j},
 /// $$
 ///
-/// where $n \ge 1$, $0 < d \le 1$, and $D_n^+ = \sup_x (F_n(x) - F(x))$ for the empirical
+/// where $n \ge 1$, $0 < d \le 1$ is `x`, and $D_n^+ = \sup_x (F_n(x) - F(x))$ for the empirical
 /// distribution function $F_n$ of $n$ samples from a continuous distribution function $F$.
 ///
 /// - Returns 1 at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
@@ -1523,8 +1522,8 @@ pub fn smirnovi(n: i32, q: f64) -> f64 {
 /// \left(d + \frac{j}{n}\right)^{j-1} \left(1 - d - \frac{j}{n}\right)^{n-j},
 /// $$
 ///
-/// where $n \ge 1$, $0 < d \le 1$, and $D_n^+$ is the one-sided Kolmogorov-Smirnov statistic of
-/// [`smirnov`].
+/// where $n \ge 1$, $0 < d \le 1$ is `x`, and $D_n^+$ is the one-sided Kolmogorov-Smirnov statistic
+/// of [`smirnov`].
 ///
 /// - Returns 0 at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
 ///
@@ -1572,8 +1571,8 @@ pub fn smirnovci(n: i32, p: f64) -> f64 {
 /// \frac{\partial}{\partial d} \Pr(D_n^+ \ge d),
 /// $$
 ///
-/// where $n \ge 1$, $0 \le d \le 1$, and $D_n^+$ is the one-sided Kolmogorov-Smirnov statistic of
-/// [`smirnov`].
+/// where $n \ge 1$, $0 \le d \le 1$ is `x`, and $D_n^+$ is the one-sided Kolmogorov-Smirnov
+/// statistic of [`smirnov`].
 ///
 /// - Returns the right limit $-1$ at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
 ///
@@ -2303,7 +2302,7 @@ pub fn wilcoxon_cdf_all(n: usize) -> Vec<f64> {
 /// \Pr(T = k),
 /// $$
 ///
-/// where $k$ is truncated towards zero, and $T$ is the signed-rank statistic of the table `pmf`
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table `pmf`
 /// returned by [`wilcoxon_pmf_all`].
 ///
 /// - Returns `pmf[k]`, or 0 if `k` is out of bounds.
@@ -2330,10 +2329,10 @@ pub fn wilcoxon_pmf(k: f64, pmf: impl AsRef<[f64]>) -> f64 {
 /// \Pr(T \le k),
 /// $$
 ///
-/// where $k$ is truncated towards zero, and $T$ is the signed-rank statistic of the table `cdf`
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table `cdf`
 /// returned by [`wilcoxon_cdf_all`].
 ///
-/// - Returns `cdf[k]`, 0 if $k < 0$, or 1 if `k` is at least the last index.
+/// - Returns `cdf[k]`, 0 if $k < 0$, or 1 if $k$ is at least the last index.
 /// - Returns `NaN` if $k$ is `NaN`.
 ///
 /// # See also
@@ -2358,10 +2357,10 @@ pub fn wilcoxon_cdf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
 /// \Pr(T \ge k),
 /// $$
 ///
-/// where $k$ is truncated towards zero, and $T$ is the signed-rank statistic of the table `cdf`,
-/// which must be the one returned by [`wilcoxon_cdf_all`].
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table
+/// `cdf`, which must be the one returned by [`wilcoxon_cdf_all`].
 ///
-/// - Returns 1 if $k \le 0$, and 0 if `k` exceeds the last index.
+/// - Returns 1 if $k \le 0$, and 0 if $k$ exceeds the last index.
 /// - Returns `NaN` if $k$ is `NaN`.
 ///
 /// # See also
