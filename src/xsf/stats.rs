@@ -187,32 +187,30 @@ fn log_ndtr_c64(mut z: C64) -> C64 {
 
 // Student's t
 
-/// Student's t distribution cumulative distribution function
+/// Cumulative distribution function of Student's t distribution
 ///
-/// Rust implementation of [`scipy.special.stdtr`][stdtr].
-///
-/// # Notes
-///
-/// The CDF is given by
-///
-/// $$
-/// \begin{align*}
-/// F_\nu(x)
-/// \&= \frac{1}{\sqrt{\nu} \B \left( \frac{1}{2}, \frac{\nu}{2} \right)}
-///     \int_{-\infty}^x g(u)^{\frac{\nu+1}{2}} \dd u \\\\
-/// \&= 1 - \frac{1}{2} I_{g(x)}\left( \frac{\nu}{2}, \frac{1}{2} \right) \quad (x \ge 0) ,
-/// \end{align*}
-/// $$
-///
-/// with $g(\square) = \frac{\nu}{\square^2 + \nu}$ a helper function, $\B(\cdot, \cdot)$ the Beta
-/// function, and $I_\square(\cdot,\cdot)$ the regularized incomplete Beta function.
-///
-/// # See also
-/// - [`stdtri`]: Inverse of the CDF
-/// - [`beta`](crate::beta): Beta function
-/// - [`betainc`](crate::betainc): Regularized incomplete Beta function
+/// Corresponds to [`scipy.special.stdtr`][stdtr].
 ///
 /// [stdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtr.html
+///
+/// # Definition
+///
+/// $$
+/// F_\nu(x) = \frac{1}{\sqrt{\nu} \B\left(\frac{\nu}{2}, \frac{1}{2}\right)}
+/// \int_{-\infty}^x \left(1 + \frac{t^2}{\nu}\right)^{-(\nu+1)/2} \dd t
+/// = 1 - \frac{1}{2} \I_{\nu/(\nu+x^2)}\left(\frac{\nu}{2}, \frac{1}{2}\right),
+/// $$
+///
+/// where $\nu > 0$ and $x \ge 0$, with $F_\nu(-x) = 1 - F_\nu(x)$, $\B$ the beta function, and $\I$
+/// the regularized incomplete beta function [^DLMF].
+///
+/// # See also
+/// - [`stdtri`]: inverse of [`stdtr`] with respect to `x`
+/// - [`stdtridf`](crate::stdtridf): inverse of [`stdtr`] with respect to `nu`
+/// - [`nctdtr`](crate::nctdtr): cumulative distribution function of the noncentral t distribution
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn stdtr(nu: f64, x: f64) -> f64 {
@@ -410,14 +408,30 @@ fn stdtr_huge_tail(nu: f64, t: f64) -> f64 {
     p
 }
 
-/// Inverse of [`stdtr`]
+/// Inverse of [`stdtr`] with respect to `x`
 ///
-/// Rust implementation of [`scipy.special.stdtrit`][stdtrit] with comparable or better accuracy.
+/// Corresponds to [`scipy.special.stdtrit`][stdtrit], with comparable or better accuracy.
 ///
 /// [stdtrit]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html
 ///
+/// # Definition
+///
+/// The $x$ with
+///
+/// $$
+/// F_\nu(x) = \frac{1}{\sqrt{\nu} \B\left(\frac{\nu}{2}, \frac{1}{2}\right)}
+/// \int_{-\infty}^x \left(1 + \frac{t^2}{\nu}\right)^{-(\nu+1)/2} \dd t = p,
+/// $$
+///
+/// where $\nu > 0$, $0 \le p \le 1$, and $\B$ is the beta function.
+///
+/// - Returns $-\infty$ at $p = 0$, $\infty$ at $p = 1$, and `NaN` if $\nu \le 0$ or
+///   $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`stdtr`]: Student's t distribution CDF
+/// - [`stdtr`]: cumulative distribution function of Student's t distribution
+/// - [`stdtridf`](crate::stdtridf): inverse of [`stdtr`] with respect to `nu`
+/// - [`nctdtrit`](crate::nctdtrit): inverse of [`nctdtr`](crate::nctdtr) with respect to `t`
 #[must_use]
 #[inline]
 pub fn stdtri(nu: f64, p: f64) -> f64 {
@@ -901,30 +915,28 @@ fn stdtri_cornish_fisher(nu: f64, z: f64) -> (f64, f64) {
 
 // Normal
 
-/// CDF of the standard normal distribution, $\Phi(z)$
+/// Cumulative distribution function of the standard normal distribution, $\Phi(z)$
 ///
 /// Corresponds to [`scipy.special.ndtr`][ndtr].
 ///
 /// [ndtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ndtr.html
 ///
-/// # Notes
-///
-/// The CDF is given by
+/// # Definition
 ///
 /// $$
-/// \begin{align*}
-/// \Phi(z)
-/// &= {1 \over \sqrt{2\pi}} \int_{-\infty}^z e^{-t^2 / 2} \dd t \\\\
-/// &= {1 \over 2} + {1 \over 2} \erf \left( {z \over \sqrt{2}} \right) ,
-/// \end{align*}
+/// \Phi(z) = \frac{1}{\sqrt{2\pi}} \int_{-\infty}^z e^{-t^2/2} \dd t
+/// = \frac{1}{2} \erfc\left(-\frac{z}{\sqrt{2}}\right),
 /// $$
 ///
-/// with $\erf(z)$ the [error function](crate::erf).
+/// where $z$ is real or complex, and $\erfc$ is the complementary error function [^DLMF].
 ///
 /// # See also
-/// - [`log_ndtr`]: $\ln \Phi(z)$
-/// - [`ndtri`]: Normal quantile function $\Phi^{-1}(z)$, a.k.a. the probit function
-/// - [`erf`](crate::erf): Error function $\erf(z)$
+/// - [`log_ndtr`]: logarithm of $\Phi(z)$
+/// - [`ndtri`]: inverse of $\Phi$, the probit function
+/// - [`erfc`](crate::erfc): complementary error function $\erfc(z)$
+/// - [`erf`](crate::erf): error function $\erf(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E2>.
 #[must_use]
 #[inline]
 pub fn ndtr<T: StatsArg>(z: T) -> T {
@@ -937,35 +949,52 @@ pub fn ndtr<T: StatsArg>(z: T) -> T {
 ///
 /// [log_ndtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_ndtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \ln \Phi(z), \qquad
+/// \Phi(z) = \frac{1}{\sqrt{2\pi}} \int_{-\infty}^z e^{-t^2/2} \dd t
+/// = \frac{1}{2} \erfc\left(-\frac{z}{\sqrt{2}}\right),
+/// $$
+///
+/// where $z$ is real or complex, and $\erfc$ is the complementary error function [^DLMF].
+///
 /// # See also
-/// - [`ndtr`]: Normal distribution function $\Phi(z)$
-/// - [`erf`](crate::erf): Error function $\erf(z)$
-/// - [`ndtri_exp`](crate::ndtri_exp): Inverse of `log_ndtr`
+/// - [`ndtr`]: cumulative distribution function of the standard normal distribution, $\Phi(z)$
+/// - [`ndtri_exp`](crate::ndtri_exp): inverse of [`log_ndtr`]
+/// - [`erf`](crate::erf): error function $\erf(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/7.2.E2>.
 #[must_use]
 #[inline]
 pub fn log_ndtr<T: StatsArg>(z: T) -> T {
     z.log_ndtr()
 }
 
-/// Inverse of [`ndtr`], the probit function $\Phi^{-1}(p)$
+/// Inverse of [`ndtr`], the probit function $\Phi^{-1}(x)$
 ///
 /// Corresponds to [`scipy.special.ndtri`][ndtri].
 ///
 /// [ndtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ndtri.html
 ///
-/// # Notes
+/// # Definition
 ///
-/// The normal quantile function (probit function) is given by
+/// The $y$ with
 ///
 /// $$
-/// \Phi^{-1}(p) = \sqrt{2}\\,\erf^{-1}(2p-1) ,
+/// \Phi(y) = \frac{1}{\sqrt{2\pi}} \int_{-\infty}^y e^{-t^2/2} \dd t = x,
 /// $$
 ///
-/// with $\erf^{-1}(z)$ the [inverse error function](crate::erfinv) and $p \in (0,1)$.
+/// where $0 \le x \le 1$.
+///
+/// - Returns $-\infty$ at $x = 0$, $\infty$ at $x = 1$, and `NaN` if $x \notin [0, 1]$.
 ///
 /// # See also
-/// - [`ndtr`]: CDF of the standard normal distribution, $\Phi(z)$
-/// - [`crate::erfinv`]: Inverse error function $\erf^{-1}(z)$
+/// - [`ndtr`]: cumulative distribution function of the standard normal distribution, $\Phi(z)$
+/// - [`nrdtrimn`]: inverse of the normal distribution function with respect to the mean
+/// - [`nrdtrisd`]: inverse of the normal distribution function with respect to the standard
+///   deviation
+/// - [`erfinv`](crate::erfinv): inverse error function $\erf^{-1}(z)$
 #[doc(alias = "probit")]
 #[must_use]
 #[inline]
@@ -973,16 +1002,29 @@ pub fn ndtri(x: f64) -> f64 {
     crate::xsf::cephes::ndtri(x)
 }
 
-/// Mean of the normal distribution, given the CDF value `p`, the standard deviation `std`, and the
-/// quantile `x`
+/// Inverse of the normal distribution function with respect to the mean
 ///
 /// Corresponds to [`scipy.special.nrdtrimn`][nrdtrimn], and `xsf::nrdtrimn`.
 ///
 /// [nrdtrimn]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nrdtrimn.html
 ///
+/// # Definition
+///
+/// The $\mu$ with
+///
+/// $$
+/// \Phi\left(\frac{x - \mu}{\sigma}\right) = p,
+/// $$
+///
+/// where $\sigma > 0$ is `std`, $0 < p < 1$, and $\Phi$ is the standard normal distribution
+/// function [`ndtr`].
+///
+/// - Returns `NaN` if $\sigma \le 0$ or $p \notin (0, 1)$.
+///
 /// # See also
-/// - [`ndtri`]: Inverse of [`ndtr`]
-/// - [`nrdtrisd`]: Standard deviation of the normal distribution
+/// - [`nrdtrisd`]: inverse of the normal distribution function with respect to the standard
+///   deviation
+/// - [`ndtri`]: inverse of [`ndtr`], the probit function $\Phi^{-1}(x)$
 #[must_use]
 #[inline]
 pub fn nrdtrimn(p: f64, std: f64, x: f64) -> f64 {
@@ -993,16 +1035,28 @@ pub fn nrdtrimn(p: f64, std: f64, x: f64) -> f64 {
     }
 }
 
-/// Standard deviation of the normal distribution, given the mean `mean`, the CDF value `p`, and
-/// the quantile `x`
+/// Inverse of the normal distribution function with respect to the standard deviation
 ///
 /// Corresponds to [`scipy.special.nrdtrisd`][nrdtrisd], and `xsf::nrdtrisd`.
 ///
 /// [nrdtrisd]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nrdtrisd.html
 ///
+/// # Definition
+///
+/// The $\sigma$ with
+///
+/// $$
+/// \Phi\left(\frac{x - \mu}{\sigma}\right) = p,
+/// $$
+///
+/// where $\mu$ is `mean`, $0 < p < 1$, and $\Phi$ is the standard normal distribution function
+/// [`ndtr`].
+///
+/// - Returns `NaN` if $p \notin (0, 1)$.
+///
 /// # See also
-/// - [`ndtri`]: Inverse of [`ndtr`]
-/// - [`nrdtrimn`]: Mean of the normal distribution
+/// - [`nrdtrimn`]: inverse of the normal distribution function with respect to the mean
+/// - [`ndtri`]: inverse of [`ndtr`], the probit function $\Phi^{-1}(x)$
 #[must_use]
 #[inline]
 pub fn nrdtrisd(mean: f64, p: f64, x: f64) -> f64 {
@@ -1161,12 +1215,27 @@ fn von_mises_cdf_left(k: f64, s: f64, c: f64, a: f64) -> f64 {
     sum.min(0.5)
 }
 
-/// CDF of the von Mises distribution with concentration `k`, extended periodically over `x`
+/// Cumulative distribution function of the von Mises distribution
 ///
 /// Corresponds to `xsf::von_mises_cdf`, which is used by
 /// [`scipy.stats.vonmises`][vonmises].
 ///
 /// [vonmises]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.vonmises.html
+///
+/// # Definition
+///
+/// $$
+/// F_\kappa(x) = \frac{1}{2\pi I_0(\kappa)} \int_{-\pi}^x e^{\kappa \cos t} \dd t,
+/// $$
+///
+/// where $\kappa \ge 0$ is `k`, $-\pi \le x \le \pi$, and $I_0$ is the modified Bessel function of
+/// the first kind. Periodicity, $F_\kappa(x + 2\pi) = F_\kappa(x) + 1$, extends it to all real $x$.
+///
+/// - Returns `NaN` if $\kappa < 0$.
+///
+/// # See also
+/// - [`bessel_i0`](crate::bessel_i0): modified Bessel function of the first kind of order 0,
+///   $I_0(x)$
 #[must_use]
 pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
     // For each (max k, N) pair, the density bound 2*(N+2)*(k/2)^(N+1)/(N+1)! is below EPSILON.
@@ -1236,10 +1305,14 @@ pub fn von_mises_cdf(k: f64, x: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ T(h, a) = {1 \over 2\pi} \int_0^a {e^{-h^2 (1+x^2) / 2} \over 1+x^2} \dd x $$
+/// $$
+/// T(h, a) = \frac{1}{2\pi} \int_0^a \frac{e^{-h^2 (1+x^2) / 2}}{1+x^2} \dd x,
+/// $$
+///
+/// where $h$ and $a$ are real.
 ///
 /// # See also
-/// - [`ndtr`]: CDF of the standard normal distribution, $\Phi(z)$
+/// - [`ndtr`]: cumulative distribution function of the standard normal distribution, $\Phi(z)$
 #[must_use]
 #[inline]
 pub fn owens_t(h: f64, a: f64) -> f64 {
@@ -1254,11 +1327,22 @@ pub fn owens_t(h: f64, a: f64) -> f64 {
 ///
 /// [kolmogorov]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogorov.html
 ///
+/// # Definition
+///
+/// $$
+/// 1 - K(x) = 2 \sum_{k=1}^\infty (-1)^{k-1} e^{-2 k^2 x^2},
+/// $$
+///
+/// where $x > 0$, and $K$ is the limiting distribution function of $\sqrt{n} D_n$ as $n \to
+/// \infty$, with $D_n$ the two-sided Kolmogorov-Smirnov statistic of $n$ samples.
+///
+/// - Returns 1 for $x \le 0$.
+///
 /// # See also
-/// - [`kolmogi`]: Inverse survival function
-/// - [`kolmogc`]: Distribution function
-/// - [`kolmogci`]: Quantile function
-/// - [`kolmogp`]: Derivative of the survival function
+/// - [`kolmogi`]: inverse of [`kolmogorov`]
+/// - [`kolmogc`]: cumulative distribution function of the Kolmogorov distribution
+/// - [`kolmogci`]: inverse of [`kolmogc`]
+/// - [`kolmogp`]: derivative of [`kolmogorov`]
 #[must_use]
 #[inline]
 pub fn kolmogorov(x: f64) -> f64 {
@@ -1271,26 +1355,49 @@ pub fn kolmogorov(x: f64) -> f64 {
 ///
 /// [kolmogi]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kolmogi.html
 ///
+/// # Definition
+///
+/// The $y$ with
+///
+/// $$
+/// 1 - K(y) = 2 \sum_{k=1}^\infty (-1)^{k-1} e^{-2 k^2 y^2} = x,
+/// $$
+///
+/// where $0 \le x \le 1$, and $K$ is the Kolmogorov distribution function [`kolmogc`].
+///
+/// - Returns `NaN` if $x \notin [0, 1]$.
+///
 /// # See also
-/// - [`kolmogorov`]: Survival function
-/// - [`kolmogc`]: Distribution function
-/// - [`kolmogci`]: Quantile function
-/// - [`kolmogp`]: Derivative of the survival function
+/// - [`kolmogorov`]: survival function of the Kolmogorov distribution
+/// - [`kolmogc`]: cumulative distribution function of the Kolmogorov distribution
+/// - [`kolmogci`]: inverse of [`kolmogc`]
+/// - [`kolmogp`]: derivative of [`kolmogorov`]
 #[must_use]
 #[inline]
 pub fn kolmogi(x: f64) -> f64 {
     crate::xsf::cephes::kolmogi(x)
 }
 
-/// CDF of the Kolmogorov distribution
+/// Cumulative distribution function of the Kolmogorov distribution
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// $$
+/// K(x) = 1 - 2 \sum_{k=1}^\infty (-1)^{k-1} e^{-2 k^2 x^2},
+/// $$
+///
+/// where $x > 0$, and $K$ is the limiting distribution function of $\sqrt{n} D_n$ as $n \to
+/// \infty$, with $D_n$ the two-sided Kolmogorov-Smirnov statistic of $n$ samples.
+///
+/// - Returns 0 for $x \le 0$.
+///
 /// # See also
-/// - [`kolmogorov`]: Survival function
-/// - [`kolmogi`]: Inverse survival function
-/// - [`kolmogci`]: Quantile function
-/// - [`kolmogp`]: Derivative of the survival function
+/// - [`kolmogorov`]: survival function of the Kolmogorov distribution
+/// - [`kolmogi`]: inverse of [`kolmogorov`]
+/// - [`kolmogci`]: inverse of [`kolmogc`]
+/// - [`kolmogp`]: derivative of [`kolmogorov`]
 #[must_use]
 #[inline]
 pub fn kolmogc(x: f64) -> f64 {
@@ -1301,11 +1408,23 @@ pub fn kolmogc(x: f64) -> f64 {
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// The $y$ with
+///
+/// $$
+/// K(y) = 1 - 2 \sum_{k=1}^\infty (-1)^{k-1} e^{-2 k^2 y^2} = x,
+/// $$
+///
+/// where $0 \le x \le 1$.
+///
+/// - Returns `NaN` if $x \notin [0, 1]$.
+///
 /// # See also
-/// - [`kolmogorov`]: Survival function
-/// - [`kolmogi`]: Inverse survival function
-/// - [`kolmogc`]: Distribution function
-/// - [`kolmogp`]: Derivative of the survival function
+/// - [`kolmogorov`]: survival function of the Kolmogorov distribution
+/// - [`kolmogi`]: inverse of [`kolmogorov`]
+/// - [`kolmogc`]: cumulative distribution function of the Kolmogorov distribution
+/// - [`kolmogp`]: derivative of [`kolmogorov`]
 #[must_use]
 #[inline]
 pub fn kolmogci(x: f64) -> f64 {
@@ -1316,11 +1435,21 @@ pub fn kolmogci(x: f64) -> f64 {
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// $$
+/// -K\'(x) = -8 x \sum_{k=1}^\infty (-1)^{k-1} k^2 e^{-2 k^2 x^2},
+/// $$
+///
+/// where $x > 0$, and $K$ is the Kolmogorov distribution function [`kolmogc`].
+///
+/// - Returns 0 for $x \le 0$.
+///
 /// # See also
-/// - [`kolmogorov`]: Survival function of the Kolmogorov distribution
-/// - [`kolmogi`]: Inverse of the Kolmogorov survival function
-/// - [`kolmogc`]: CDF of the Kolmogorov distribution
-/// - [`kolmogci`]: Inverse of the Kolmogorov CDF
+/// - [`kolmogorov`]: survival function of the Kolmogorov distribution
+/// - [`kolmogi`]: inverse of [`kolmogorov`]
+/// - [`kolmogc`]: cumulative distribution function of the Kolmogorov distribution
+/// - [`kolmogci`]: inverse of [`kolmogc`]
 #[must_use]
 #[inline]
 pub fn kolmogp(x: f64) -> f64 {
@@ -1329,17 +1458,30 @@ pub fn kolmogp(x: f64) -> f64 {
 
 // Kolmogorov-Smirnov
 
-/// Survival function of the Kolmogorov-Smirnov distribution
+/// Survival function of the one-sided Kolmogorov-Smirnov distribution
 ///
 /// Corresponds to [`scipy.special.smirnov`][smirnov].
 ///
 /// [smirnov]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.smirnov.html
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(D_n^+ \ge d) = d \sum_{j=0}^{\lfloor n (1 - d) \rfloor} \binom{n}{j}
+/// \left(d + \frac{j}{n}\right)^{j-1} \left(1 - d - \frac{j}{n}\right)^{n-j},
+/// $$
+///
+/// where $n \ge 1$, $0 < d \le 1$ is `x`, and $D_n^+ = \sup_x (F_n(x) - F(x))$ for the empirical
+/// distribution function $F_n$ of $n$ samples from a continuous distribution function $F$.
+///
+/// - Returns 1 at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
+///
 /// # See also
-/// - [`smirnovi`]: Inverse survival function
-/// - [`smirnovc`]: Distribution function
-/// - [`smirnovp`]: Derivative of the survival function
-/// - [`smirnovci`]: Quantile function
+/// - [`smirnovi`]: inverse of [`smirnov`]
+/// - [`smirnovc`]: cumulative distribution function of the one-sided Kolmogorov-Smirnov
+///   distribution
+/// - [`smirnovci`]: inverse of [`smirnovc`]
+/// - [`smirnovp`]: derivative of [`smirnov`]
 #[must_use]
 #[inline]
 pub fn smirnov(n: i32, x: f64) -> f64 {
@@ -1352,23 +1494,46 @@ pub fn smirnov(n: i32, x: f64) -> f64 {
 ///
 /// [smirnovi]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.smirnovi.html
 ///
+/// # Definition
+///
+/// The $d$ with $\Pr(D_n^+ \ge d) = q$, where $n \ge 1$, $0 \le q \le 1$, and $D_n^+$ is the
+/// one-sided Kolmogorov-Smirnov statistic of [`smirnov`].
+///
+/// - Returns `NaN` if $n \le 0$ or $q \notin [0, 1]$.
+///
 /// # See also
-/// - [`smirnov`]: Survival function
-/// - [`smirnovc`]: Distribution function
-/// - [`smirnovci`]: Quantile function
+/// - [`smirnov`]: survival function of the one-sided Kolmogorov-Smirnov distribution
+/// - [`smirnovc`]: cumulative distribution function of the one-sided Kolmogorov-Smirnov
+///   distribution
+/// - [`smirnovci`]: inverse of [`smirnovc`]
+/// - [`smirnovp`]: derivative of [`smirnov`]
 #[must_use]
 #[inline]
 pub fn smirnovi(n: i32, q: f64) -> f64 {
     crate::xsf::cephes::smirnovi(n, q)
 }
 
-/// CDF of the Kolmogorov-Smirnov distribution
+/// Cumulative distribution function of the one-sided Kolmogorov-Smirnov distribution
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(D_n^+ < d) = 1 - d \sum_{j=0}^{\lfloor n (1 - d) \rfloor} \binom{n}{j}
+/// \left(d + \frac{j}{n}\right)^{j-1} \left(1 - d - \frac{j}{n}\right)^{n-j},
+/// $$
+///
+/// where $n \ge 1$, $0 < d \le 1$ is `x`, and $D_n^+$ is the one-sided Kolmogorov-Smirnov statistic
+/// of [`smirnov`].
+///
+/// - Returns 0 at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
+///
 /// # See also
-/// - [`smirnov`]: Survival function
-/// - [`smirnovci`]: Quantile function
+/// - [`smirnov`]: survival function of the one-sided Kolmogorov-Smirnov distribution
+/// - [`smirnovi`]: inverse of [`smirnov`]
+/// - [`smirnovci`]: inverse of [`smirnovc`]
+/// - [`smirnovp`]: derivative of [`smirnov`]
 #[must_use]
 #[inline]
 pub fn smirnovc(n: i32, x: f64) -> f64 {
@@ -1379,9 +1544,19 @@ pub fn smirnovc(n: i32, x: f64) -> f64 {
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// The $d$ with $\Pr(D_n^+ < d) = p$, where $n \ge 1$, $0 \le p \le 1$, and $D_n^+$ is the
+/// one-sided Kolmogorov-Smirnov statistic of [`smirnov`].
+///
+/// - Returns `NaN` if $n \le 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`smirnovc`]: Distribution function
-/// - [`smirnov`]: Survival function
+/// - [`smirnov`]: survival function of the one-sided Kolmogorov-Smirnov distribution
+/// - [`smirnovi`]: inverse of [`smirnov`]
+/// - [`smirnovc`]: cumulative distribution function of the one-sided Kolmogorov-Smirnov
+///   distribution
+/// - [`smirnovp`]: derivative of [`smirnov`]
 #[must_use]
 #[inline]
 pub fn smirnovci(n: i32, p: f64) -> f64 {
@@ -1392,8 +1567,23 @@ pub fn smirnovci(n: i32, p: f64) -> f64 {
 ///
 /// Does not have a direct counterpart in SciPy.
 ///
+/// # Definition
+///
+/// $$
+/// \frac{\partial}{\partial d} \Pr(D_n^+ \ge d),
+/// $$
+///
+/// where $n \ge 1$, $0 \le d \le 1$ is `x`, and $D_n^+$ is the one-sided Kolmogorov-Smirnov
+/// statistic of [`smirnov`].
+///
+/// - Returns the right limit $-1$ at $d = 0$, and `NaN` if $n \le 0$ or $d \notin [0, 1]$.
+///
 /// # See also
-/// - [`smirnov`]: Survival function
+/// - [`smirnov`]: survival function of the one-sided Kolmogorov-Smirnov distribution
+/// - [`smirnovi`]: inverse of [`smirnov`]
+/// - [`smirnovc`]: cumulative distribution function of the one-sided Kolmogorov-Smirnov
+///   distribution
+/// - [`smirnovci`]: inverse of [`smirnovc`]
 #[must_use]
 #[inline]
 pub fn smirnovp(n: i32, x: f64) -> f64 {
@@ -1402,11 +1592,27 @@ pub fn smirnovp(n: i32, x: f64) -> f64 {
 
 // Tukey-Lambda
 
-/// CDF of the Tukey-Lambda distribution
+/// Cumulative distribution function of the Tukey-lambda distribution
 ///
 /// Corresponds to [`scipy.special.tklmbda`][tklmbda].
 ///
 /// [tklmbda]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tklmbda.html
+///
+/// # Definition
+///
+/// The $p$ with
+///
+/// $$
+/// Q_\lambda(p) = \frac{p^\lambda - (1 - p)^\lambda}{\lambda} = x,
+/// $$
+///
+/// where $Q_\lambda$ is the quantile function of the Tukey-lambda distribution, with the limit
+/// $Q_0(p) = \ln \frac{p}{1 - p}$ at $\lambda = 0$.
+///
+/// - For $\lambda > 0$, returns 0 for $x \le -1/\lambda$ and 1 for $x \ge 1/\lambda$.
+///
+/// # See also
+/// - [`expit`](crate::expit): logistic sigmoid, the distribution function at $\lambda = 0$
 #[doc(alias = "tklmbda")]
 #[must_use]
 #[inline]
@@ -1416,45 +1622,96 @@ pub fn tukeylambdacdf(x: f64, lambda: f64) -> f64 {
 
 // Chi-squared
 
-/// CDF of the Chi-squared distribution
+/// Cumulative distribution function of the chi-square distribution
 ///
 /// Corresponds to [`scipy.special.chdtr`][chdtr].
 ///
 /// [chdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{1}{2^{\nu/2} \Gamma(\nu/2)} \int_0^x t^{\nu/2-1} e^{-t/2} \dd t
+/// = P\left(\frac{\nu}{2}, \frac{x}{2}\right),
+/// $$
+///
+/// where $\nu > 0$ is `df`, $x \ge 0$, and $P$ is the regularized lower incomplete gamma function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $x < 0$.
+///
 /// # See also
-/// - [`chdtrc`]: Survival function
-/// - [`chdtri`]: Inverse of the survival function
+/// - [`chdtrc`]: survival function of the chi-square distribution
+/// - [`chdtri`]: inverse of [`chdtrc`] with respect to `x`
+/// - [`chdtriv`](crate::chdtriv): inverse of [`chdtr`] with respect to `v`
+/// - [`chndtr`](crate::chndtr): cumulative distribution function of the noncentral chi-square
+///   distribution
+/// - [`gammainc`](crate::gammainc): regularized lower incomplete gamma function $P(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn chdtr(df: f64, x: f64) -> f64 {
     crate::xsf::cephes::chdtr(df, x)
 }
 
-/// Survival function of the Chi-squared distribution
+/// Survival function of the chi-square distribution
 ///
 /// Corresponds to [`scipy.special.chdtrc`][chdtrc].
 ///
 /// [chdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{1}{2^{\nu/2} \Gamma(\nu/2)} \int_x^\infty t^{\nu/2-1} e^{-t/2} \dd t
+/// = Q\left(\frac{\nu}{2}, \frac{x}{2}\right),
+/// $$
+///
+/// where $\nu > 0$ is `df`, $x \ge 0$, and $Q$ is the regularized upper incomplete gamma function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $x < 0$.
+///
 /// # See also
-/// - [`chdtr`]: Distribution function
-/// - [`chdtri`]: Inverse of the survival function
+/// - [`chdtr`]: cumulative distribution function of the chi-square distribution
+/// - [`chdtri`]: inverse of [`chdtrc`] with respect to `x`
+/// - [`gammaincc`](crate::gammaincc): regularized upper incomplete gamma function $Q(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn chdtrc(df: f64, x: f64) -> f64 {
     crate::xsf::cephes::chdtrc(df, x)
 }
 
-/// Inverse of the Chi-squared survival function [`chdtrc`] with respect to `x`
+/// Inverse of [`chdtrc`] with respect to `x`
 ///
 /// Corresponds to [`scipy.special.chdtri`][chdtri].
 ///
 /// [chdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.chdtri.html
 ///
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// Q\left(\frac{\nu}{2}, \frac{x}{2}\right) = y,
+/// $$
+///
+/// where $\nu > 0$ is `df`, $0 \le y \le 1$, and $Q$ is the regularized upper incomplete gamma
+/// function [^DLMF].
+///
+/// - Returns `NaN` if $y \notin [0, 1]$.
+///
 /// # See also
-/// - [`chdtr`]: Distribution function
-/// - [`chdtrc`]: Survival function
+/// - [`chdtr`]: cumulative distribution function of the chi-square distribution
+/// - [`chdtrc`]: survival function of the chi-square distribution
+/// - [`chdtriv`](crate::chdtriv): inverse of [`chdtr`] with respect to `v`
+/// - [`gammainccinv`](crate::gammainccinv): inverse of the regularized upper incomplete gamma
+///   function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn chdtri(df: f64, y: f64) -> f64 {
@@ -1463,45 +1720,93 @@ pub fn chdtri(df: f64, y: f64) -> f64 {
 
 // F
 
-/// CDF of the F distribution with `dfn` and `dfd` degrees of freedom
+/// Cumulative distribution function of the F distribution
 ///
 /// Corresponds to [`scipy.special.fdtr`][fdtr].
 ///
 /// [fdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \I_{d_1 x / (d_1 x + d_2)}\left(\frac{d_1}{2}, \frac{d_2}{2}\right),
+/// $$
+///
+/// where $d_1 > 0$ is `dfn`, $d_2 > 0$ is `dfd`, $x \ge 0$, and $\I$ is the regularized incomplete
+/// beta function [^DLMF].
+///
+/// - Returns `NaN` if $d_1 \le 0$, $d_2 \le 0$, or $x < 0$.
+///
 /// # See also
-/// - [`fdtrc`]: Survival function
-/// - [`fdtri`]: Quantile function
+/// - [`fdtrc`]: survival function of the F distribution
+/// - [`fdtri`]: inverse of [`fdtr`] with respect to `x`
+/// - [`fdtridfd`](crate::fdtridfd): inverse of [`fdtr`] with respect to `dfd`
+/// - [`ncfdtr`](crate::ncfdtr): cumulative distribution function of the noncentral F distribution
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn fdtr(dfn: f64, dfd: f64, x: f64) -> f64 {
     crate::xsf::cephes::fdtr(dfn, dfd, x)
 }
 
-/// Survival function of the F distribution with `dfn` and `dfd` degrees of freedom
+/// Survival function of the F distribution
 ///
 /// Corresponds to [`scipy.special.fdtrc`][fdtrc].
 ///
 /// [fdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// 1 - \I_{d_1 x / (d_1 x + d_2)}\left(\frac{d_1}{2}, \frac{d_2}{2}\right)
+/// = \I_{d_2 / (d_1 x + d_2)}\left(\frac{d_2}{2}, \frac{d_1}{2}\right),
+/// $$
+///
+/// where $d_1 > 0$ is `dfn`, $d_2 > 0$ is `dfd`, $x \ge 0$, and $\I$ is the regularized incomplete
+/// beta function [^DLMF].
+///
+/// - Returns `NaN` if $d_1 \le 0$, $d_2 \le 0$, or $x < 0$.
+///
 /// # See also
-/// - [`fdtr`]: Distribution function
-/// - [`fdtri`]: Quantile function
+/// - [`fdtr`]: cumulative distribution function of the F distribution
+/// - [`fdtri`]: inverse of [`fdtr`] with respect to `x`
+/// - [`betaincc`](crate::betaincc): complement of the regularized incomplete beta function
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2> and
+///   <https://dlmf.nist.gov/8.17.E4>.
 #[must_use]
 #[inline]
 pub fn fdtrc(dfn: f64, dfd: f64, x: f64) -> f64 {
     crate::xsf::cephes::fdtrc(dfn, dfd, x)
 }
 
-/// Quantile function of the F distribution with `dfn` and `dfd` degrees of freedom
+/// Inverse of [`fdtr`] with respect to `x`
 ///
 /// Corresponds to [`scipy.special.fdtri`][fdtri].
 ///
 /// [fdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.fdtri.html
 ///
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// \I_{d_1 x / (d_1 x + d_2)}\left(\frac{d_1}{2}, \frac{d_2}{2}\right) = y,
+/// $$
+///
+/// where $d_1 > 0$ is `dfn`, $d_2 > 0$ is `dfd`, $0 \le y \le 1$, and $\I$ is the regularized
+/// incomplete beta function [^DLMF].
+///
+/// - Returns `NaN` if $d_1 \le 0$, $d_2 \le 0$, or $y \notin [0, 1]$.
+///
 /// # See also
-/// - [`fdtr`]: Distribution function
-/// - [`fdtrc`]: Survival function
+/// - [`fdtr`]: cumulative distribution function of the F distribution
+/// - [`fdtrc`]: survival function of the F distribution
+/// - [`fdtridfd`](crate::fdtridfd): inverse of [`fdtr`] with respect to `dfd`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn fdtri(dfn: f64, dfd: f64, y: f64) -> f64 {
@@ -1510,32 +1815,60 @@ pub fn fdtri(dfn: f64, dfd: f64, y: f64) -> f64 {
 
 // Gamma
 
-/// CDF of the Gamma distribution
+/// Cumulative distribution function of the gamma distribution
 ///
 /// Corresponds to [`scipy.special.gdtr`][gdtr].
 ///
 /// [gdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{a^b}{\Gamma(b)} \int_0^x t^{b-1} e^{-a t} \dd t = P(b, a x),
+/// $$
+///
+/// where $a > 0$ is the rate, $b > 0$ the shape, $x \ge 0$, and $P$ is the regularized lower
+/// incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $x < 0$.
+///
 /// # See also
-/// - [`gdtrc`]: Survival function
-/// - [`gdtria`](crate::gdtria): Inverse of the CDF w.r.t. `a`
-/// - [`gdtrib`](crate::gdtrib): Inverse of the CDF w.r.t. `b`
-/// - [`gdtrix`](crate::gdtrix): Inverse of the CDF w.r.t. `x`
+/// - [`gdtrc`]: survival function of the gamma distribution
+/// - [`gdtria`](crate::gdtria): inverse of [`gdtr`] with respect to `a`
+/// - [`gdtrib`](crate::gdtrib): inverse of [`gdtr`] with respect to `b`
+/// - [`gdtrix`](crate::gdtrix): inverse of [`gdtr`] with respect to `x`
+/// - [`gammainc`](crate::gammainc): regularized lower incomplete gamma function $P(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn gdtr(a: f64, b: f64, x: f64) -> f64 {
     crate::xsf::cephes::gdtr(a, b, x)
 }
 
-/// Survival function of the Gamma distribution
+/// Survival function of the gamma distribution
 ///
 /// Corresponds to [`scipy.special.gdtrc`][gdtrc].
 ///
 /// [gdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{a^b}{\Gamma(b)} \int_x^\infty t^{b-1} e^{-a t} \dd t = Q(b, a x),
+/// $$
+///
+/// where $a > 0$ is the rate, $b > 0$ the shape, $x \ge 0$, and $Q$ is the regularized upper
+/// incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $x < 0$.
+///
 /// # See also
-/// - [`gdtr`]: Cumulative distribution function
-/// - [`gdtrib`](crate::gdtrib): Inverse of the CDF w.r.t. `b`
+/// - [`gdtr`]: cumulative distribution function of the gamma distribution
+/// - [`gdtrib`](crate::gdtrib): inverse of [`gdtr`] with respect to `b`
+/// - [`gammaincc`](crate::gammaincc): regularized upper incomplete gamma function $Q(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.2.E4>.
 #[must_use]
 #[inline]
 pub fn gdtrc(a: f64, b: f64, x: f64) -> f64 {
@@ -1544,45 +1877,90 @@ pub fn gdtrc(a: f64, b: f64, x: f64) -> f64 {
 
 // Poisson
 
-/// Poisson distribution function
+/// Cumulative distribution function of the Poisson distribution
 ///
 /// Corresponds to [`scipy.special.pdtr`][pdtr].
 ///
 /// [pdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=0}^{\lfloor k \rfloor} e^{-m} \frac{m^j}{j!} = Q(\lfloor k \rfloor + 1, m),
+/// $$
+///
+/// where $k \ge 0$, $m \ge 0$, and $Q$ is the regularized upper incomplete gamma function [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $m < 0$.
+///
 /// # See also
-/// - [`pdtri`]: Inverse of the CDF w.r.t. `m`
-/// - [`pdtrc`]: Survival function
+/// - [`pdtrc`]: survival function of the Poisson distribution
+/// - [`pdtri`]: inverse of [`pdtr`] with respect to `m`
+/// - [`pdtrik`](crate::pdtrik): inverse of [`pdtr`] with respect to `k`
+/// - [`gammaincc`](crate::gammaincc): regularized upper incomplete gamma function $Q(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.4.E10>.
 #[must_use]
 #[inline]
 pub fn pdtr(k: f64, m: f64) -> f64 {
     crate::xsf::cephes::pdtr(k, m)
 }
 
-/// Inverse of the Poisson distribution function [`pdtr`] with respect to `m`
+/// Inverse of [`pdtr`] with respect to `m`
 ///
 /// Corresponds to [`scipy.special.pdtri`][pdtri].
 ///
 /// [pdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtri.html
 ///
+/// # Definition
+///
+/// The $m \ge 0$ with
+///
+/// $$
+/// \sum_{j=0}^k e^{-m} \frac{m^j}{j!} = Q(k + 1, m) = y,
+/// $$
+///
+/// where $k \ge 0$, $0 \le y \le 1$, and $Q$ is the regularized upper incomplete gamma function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $y \notin [0, 1]$.
+///
 /// # See also
-/// - [`pdtr`]: Cumulative distribution function
-/// - [`pdtrc`]: Survival function
+/// - [`pdtr`]: cumulative distribution function of the Poisson distribution
+/// - [`pdtrc`]: survival function of the Poisson distribution
+/// - [`pdtrik`](crate::pdtrik): inverse of [`pdtr`] with respect to `k`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.4.E10>.
 #[must_use]
 #[inline]
 pub fn pdtri(k: i32, y: f64) -> f64 {
     crate::xsf::cephes::pdtri(k, y)
 }
 
-/// Poisson survival function
+/// Survival function of the Poisson distribution
 ///
 /// Corresponds to [`scipy.special.pdtrc`][pdtrc].
 ///
 /// [pdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=\lfloor k \rfloor + 1}^\infty e^{-m} \frac{m^j}{j!} = P(\lfloor k \rfloor + 1, m),
+/// $$
+///
+/// where $k \ge 0$, $m \ge 0$, and $P$ is the regularized lower incomplete gamma function, with $P
+/// = 1 - Q$ [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $m < 0$.
+///
 /// # See also
-/// - [`pdtr`]: Cumulative distribution function
-/// - [`pdtri`]: Inverse of the CDF w.r.t. `m`
+/// - [`pdtr`]: cumulative distribution function of the Poisson distribution
+/// - [`pdtri`]: inverse of [`pdtr`] with respect to `m`
+/// - [`gammainc`](crate::gammainc): regularized lower incomplete gamma function $P(a, x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.4.E10> and
+///   <https://dlmf.nist.gov/8.2.E5>.
 #[must_use]
 #[inline]
 pub fn pdtrc(k: f64, m: f64) -> f64 {
@@ -1591,45 +1969,91 @@ pub fn pdtrc(k: f64, m: f64) -> f64 {
 
 // Binomial
 
-/// Binomial distribution function
+/// Cumulative distribution function of the binomial distribution
 ///
 /// Corresponds to [`scipy.special.bdtr`][bdtr].
 ///
 /// [bdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=0}^{\lfloor k \rfloor} \binom{n}{j} p^j (1 - p)^{n-j}
+/// = \I_{1-p}(n - \lfloor k \rfloor, \lfloor k \rfloor + 1),
+/// $$
+///
+/// where $0 \le \lfloor k \rfloor \le n$ and $0 \le p \le 1$, with the second form for $\lfloor k
+/// \rfloor < n$ and $p > 0$, and $\I$ the regularized incomplete beta function [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$, $\lfloor k \rfloor > n$, or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`bdtrc`]: Survival function
-/// - [`bdtri`]: Inverse of the CDF w.r.t. `p`
+/// - [`bdtrc`]: survival function of the binomial distribution
+/// - [`bdtri`]: inverse of [`bdtr`] with respect to `p`
+/// - [`bdtrik`](crate::bdtrik): inverse of [`bdtr`] with respect to `k`
+/// - [`bdtrin`](crate::bdtrin): inverse of [`bdtr`] with respect to `n`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E5>.
 #[must_use]
 #[inline]
 pub fn bdtr(k: f64, n: i32, p: f64) -> f64 {
     crate::xsf::cephes::bdtr(k, n, p)
 }
 
-/// Binomial survival function
+/// Survival function of the binomial distribution
 ///
 /// Corresponds to [`scipy.special.bdtrc`][bdtrc].
 ///
 /// [bdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=\lfloor k \rfloor + 1}^n \binom{n}{j} p^j (1 - p)^{n-j}
+/// = \I_p(\lfloor k \rfloor + 1, n - \lfloor k \rfloor),
+/// $$
+///
+/// where $0 \le \lfloor k \rfloor \le n$ and $0 \le p \le 1$, with the second form for $\lfloor k
+/// \rfloor < n$ and $p < 1$, and $\I$ the regularized incomplete beta function [^DLMF].
+///
+/// - Returns 1 if $k < 0$, and `NaN` if $\lfloor k \rfloor > n$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`bdtr`]: Distribution function
-/// - [`bdtri`]: Inverse of the CDF w.r.t. `p`
+/// - [`bdtr`]: cumulative distribution function of the binomial distribution
+/// - [`bdtri`]: inverse of [`bdtr`] with respect to `p`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E5>.
 #[must_use]
 #[inline]
 pub fn bdtrc(k: f64, n: i32, p: f64) -> f64 {
     crate::xsf::cephes::bdtrc(k, n, p)
 }
 
-/// Inverse of the binomial distribution function [`bdtr`] with respect to `p`
+/// Inverse of [`bdtr`] with respect to `p`
 ///
 /// Corresponds to [`scipy.special.bdtri`][bdtri].
 ///
 /// [bdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bdtri.html
 ///
+/// # Definition
+///
+/// The $p$ with
+///
+/// $$
+/// \sum_{j=0}^{\lfloor k \rfloor} \binom{n}{j} p^j (1 - p)^{n-j} = y,
+/// $$
+///
+/// where $0 \le \lfloor k \rfloor < n$ and $0 \le y \le 1$.
+///
+/// - Returns `NaN` if $k < 0$, $\lfloor k \rfloor \ge n$, or $y \notin [0, 1]$.
+///
 /// # See also
-/// - [`bdtr`]: Distribution function
-/// - [`bdtrc`]: Survival function
+/// - [`bdtr`]: cumulative distribution function of the binomial distribution
+/// - [`bdtrc`]: survival function of the binomial distribution
+/// - [`bdtrik`](crate::bdtrik): inverse of [`bdtr`] with respect to `k`
+/// - [`bdtrin`](crate::bdtrin): inverse of [`bdtr`] with respect to `n`
 #[must_use]
 #[inline]
 pub fn bdtri(k: f64, n: i32, y: f64) -> f64 {
@@ -1671,11 +2095,19 @@ fn poisson_binom_pmf_all_impl(p: &[f64], res: &mut [f64]) {
 ///
 /// [poisson_binom]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.poisson_binom.html
 ///
-/// `p` contains the success probabilities for the $n$ Bernoulli trials. The result at index `k`
-/// contains the probability of observing $k$ successes for $k$ from $0$ to $n$.
+/// # Definition
+///
+/// The probabilities $\Pr(S = k)$ for $k = 0, \ldots, n$, at index `k`, with
+///
+/// $$
+/// \sum_{k=0}^n \Pr(S = k) t^k = \prod_{i=1}^n (1 - p_i + p_i t),
+/// $$
+///
+/// where $S$ is the number of successes in $n$ independent Bernoulli trials with the success
+/// probabilities $p_i$ in `p`.
 ///
 /// # See also
-/// - [`poisson_binom_cdf_all`]: Full CDF of a Poisson-Binomial distribution
+/// - [`poisson_binom_cdf_all`]: full CDF of a Poisson-Binomial distribution
 #[must_use]
 #[inline]
 pub fn poisson_binom_pmf_all(p: impl AsRef<[f64]>) -> Vec<f64> {
@@ -1691,11 +2123,19 @@ pub fn poisson_binom_pmf_all(p: impl AsRef<[f64]>) -> Vec<f64> {
 ///
 /// [poisson_binom]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.poisson_binom.html
 ///
-/// `p` contains the success probabilities for the $n$ Bernoulli trials. The result at index `k`
-/// contains the probability of observing at most $k$ successes for $k$ from $0$ to $n$.
+/// # Definition
+///
+/// The probabilities
+///
+/// $$
+/// \Pr(S \le k) = \sum_{j=0}^k \Pr(S = j)
+/// $$
+///
+/// for $k = 0, \ldots, n$, at index `k`, where $S$ is the number of successes in $n$ independent
+/// Bernoulli trials with the success probabilities in `p`, as in [`poisson_binom_pmf_all`].
 ///
 /// # See also
-/// - [`poisson_binom_pmf_all`]: Full PMF of a Poisson-Binomial distribution
+/// - [`poisson_binom_pmf_all`]: full PMF of a Poisson-Binomial distribution
 /// - [`poisson_binom_cdf`]: CDF at a single `k`
 #[must_use]
 #[inline]
@@ -1714,17 +2154,25 @@ pub fn poisson_binom_cdf_all(p: impl AsRef<[f64]>) -> Vec<f64> {
     res
 }
 
-/// Poisson-Binomial cumulative distribution function
-///
-/// The probability of at most $k$ successes in the $n$ Bernoulli trials with the success
-/// probabilities `p`: $0$ if $k < 0$, and $1$ if $k \ge n$.
+/// Cumulative distribution function of a Poisson-Binomial distribution
 ///
 /// Corresponds to [`scipy.special.poisson_binom_cdf`][scipy].
 ///
 /// [scipy]: https://scipy.github.io/devdocs/reference/generated/scipy.special.poisson_binom_cdf.html
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(S \le k) = \sum_{j=0}^k \Pr(S = j),
+/// $$
+///
+/// where $S$ is the number of successes in $n$ independent Bernoulli trials with the success
+/// probabilities in `p`, as in [`poisson_binom_pmf_all`].
+///
+/// - Returns 0 if $k < 0$, and 1 if $k \ge n$.
+///
 /// # See also
-/// - [`poisson_binom_cdf_all`]: Full CDF, for many `k` with the same `p`
+/// - [`poisson_binom_cdf_all`]: full CDF, for many `k` with the same `p`
 #[must_use]
 #[inline]
 pub fn poisson_binom_cdf(k: i64, p: impl AsRef<[f64]>) -> f64 {
@@ -1785,14 +2233,21 @@ fn wilcoxon_pmf_all_impl(n: usize, res: &mut [f64]) {
 ///
 /// [wilcoxon]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.wilcoxon.html
 ///
-/// The result has length $n (n + 1) / 2 + 1$, and contains the probability that the signed-rank
-/// statistic of a sample of size $n$ equals $k$ at index `k`.
-///
 /// Corresponds to `xsf::wilcoxon_pmf_all`.
 ///
+/// # Definition
+///
+/// The probabilities $\Pr(T = k)$ for $k = 0, \ldots, n (n + 1) / 2$, at index `k`, with
+///
+/// $$
+/// \sum_{k=0}^{n (n + 1) / 2} \Pr(T = k) t^k = \prod_{i=1}^n \frac{1 + t^i}{2},
+/// $$
+///
+/// where $T$ is the signed-rank statistic of a sample of size $n$ under the null hypothesis.
+///
 /// # See also
-/// - [`wilcoxon_cdf_all`]: Full CDF of the Wilcoxon signed-rank statistic
-/// - [`wilcoxon_pmf`]: Look up the PMF in this table
+/// - [`wilcoxon_cdf_all`]: full CDF of the Wilcoxon signed-rank statistic
+/// - [`wilcoxon_pmf`]: look up the PMF in this table
 #[must_use]
 #[inline]
 pub fn wilcoxon_pmf_all(n: usize) -> Vec<f64> {
@@ -1807,15 +2262,23 @@ pub fn wilcoxon_pmf_all(n: usize) -> Vec<f64> {
 ///
 /// [wilcoxon]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.wilcoxon.html
 ///
-/// The result has length $n (n + 1) / 2 + 1$, and contains the probability that the signed-rank
-/// statistic of a sample of size $n$ is at most $k$ at index `k`.
-///
 /// Corresponds to `xsf::wilcoxon_cdf_all`.
 ///
+/// # Definition
+///
+/// The probabilities
+///
+/// $$
+/// \Pr(T \le k) = \sum_{j=0}^k \Pr(T = j)
+/// $$
+///
+/// for $k = 0, \ldots, n (n + 1) / 2$, at index `k`, where $T$ is the signed-rank statistic of a
+/// sample of size $n$ under the null hypothesis, as in [`wilcoxon_pmf_all`].
+///
 /// # See also
-/// - [`wilcoxon_pmf_all`]: Full PMF of the Wilcoxon signed-rank statistic
-/// - [`wilcoxon_cdf`]: Look up the CDF in this table
-/// - [`wilcoxon_sf`]: Look up the survival function in this table
+/// - [`wilcoxon_pmf_all`]: full PMF of the Wilcoxon signed-rank statistic
+/// - [`wilcoxon_cdf`]: look up the CDF in this table
+/// - [`wilcoxon_sf`]: look up the survival function in this table
 #[must_use]
 #[inline]
 pub fn wilcoxon_cdf_all(n: usize) -> Vec<f64> {
@@ -1833,13 +2296,22 @@ pub fn wilcoxon_cdf_all(n: usize) -> Vec<f64> {
 
 /// PMF of the Wilcoxon signed-rank statistic, from a precomputed table
 ///
-/// After truncating `k` towards zero, this returns `pmf[k]`, or `0` if `k` is out of bounds.
-/// `pmf` is the table returned by [`wilcoxon_pmf_all`].
-///
 /// Corresponds to `xsf::wilcoxon_pmf`.
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(T = k),
+/// $$
+///
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table `pmf`
+/// returned by [`wilcoxon_pmf_all`].
+///
+/// - Returns `pmf[k]`, or 0 if `k` is out of bounds.
+/// - Returns `NaN` if $k$ is `NaN`.
+///
 /// # See also
-/// - [`wilcoxon_pmf_all`]: Full PMF of the Wilcoxon signed-rank statistic
+/// - [`wilcoxon_pmf_all`]: full PMF of the Wilcoxon signed-rank statistic
 #[must_use]
 #[inline]
 pub fn wilcoxon_pmf(k: f64, pmf: impl AsRef<[f64]>) -> f64 {
@@ -1851,14 +2323,23 @@ pub fn wilcoxon_pmf(k: f64, pmf: impl AsRef<[f64]>) -> f64 {
 
 /// CDF of the Wilcoxon signed-rank statistic, from a precomputed table
 ///
-/// After truncating `k` towards zero, this returns `cdf[k]`, `0` if `k < 0`, or `1` if `k` is at
-/// least the last index. `cdf` is the table returned by [`wilcoxon_cdf_all`].
-///
 /// Corresponds to `xsf::wilcoxon_cdf`.
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(T \le k),
+/// $$
+///
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table `cdf`
+/// returned by [`wilcoxon_cdf_all`].
+///
+/// - Returns `cdf[k]`, 0 if $k < 0$, or 1 if $k$ is at least the last index.
+/// - Returns `NaN` if $k$ is `NaN`.
+///
 /// # See also
-/// - [`wilcoxon_cdf_all`]: Full CDF of the Wilcoxon signed-rank statistic
-/// - [`wilcoxon_sf`]: Survival function
+/// - [`wilcoxon_cdf_all`]: full CDF of the Wilcoxon signed-rank statistic
+/// - [`wilcoxon_sf`]: survival function of the Wilcoxon signed-rank statistic
 #[must_use]
 #[inline]
 pub fn wilcoxon_cdf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
@@ -1870,15 +2351,23 @@ pub fn wilcoxon_cdf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
 
 /// Survival function of the Wilcoxon signed-rank statistic, from a precomputed table
 ///
-/// After truncating `k` towards zero, this returns the probability that the statistic is at least
-/// `k`, so `1` if `k <= 0` and `0` if `k` exceeds the last index. `cdf` must be the table returned
-/// by [`wilcoxon_cdf_all`].
-///
 /// Corresponds to `xsf::wilcoxon_sf`.
 ///
+/// # Definition
+///
+/// $$
+/// \Pr(T \ge k),
+/// $$
+///
+/// where $k$ is `k` truncated towards zero, and $T$ is the signed-rank statistic of the table
+/// `cdf`, which must be the one returned by [`wilcoxon_cdf_all`].
+///
+/// - Returns 1 if $k \le 0$, and 0 if $k$ exceeds the last index.
+/// - Returns `NaN` if $k$ is `NaN`.
+///
 /// # See also
-/// - [`wilcoxon_cdf_all`]: Full CDF of the Wilcoxon signed-rank statistic
-/// - [`wilcoxon_cdf`]: Cumulative distribution function
+/// - [`wilcoxon_cdf_all`]: full CDF of the Wilcoxon signed-rank statistic
+/// - [`wilcoxon_cdf`]: CDF of the Wilcoxon signed-rank statistic
 #[must_use]
 #[inline]
 pub fn wilcoxon_sf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
@@ -1893,52 +2382,99 @@ pub fn wilcoxon_sf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
 
 // Negative Binomial
 
-/// Negative binomial distribution function
+/// Cumulative distribution function of the negative binomial distribution
 ///
 /// Corresponds to [`scipy.special.nbdtr`][nbdtr].
 ///
 /// [nbdtr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtr.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=0}^k \binom{n + j - 1}{j} p^n (1 - p)^j = \I_p(n, k + 1),
+/// $$
+///
+/// where $k \ge 0$, $n > 0$, $0 \le p \le 1$, and $\I$ is the regularized incomplete beta function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`nbdtrc`]: Survival function
-/// - [`nbdtri`]: Inverse of the CDF w.r.t. `p`
+/// - [`nbdtrc`]: survival function of the negative binomial distribution
+/// - [`nbdtri`]: inverse of [`nbdtr`] with respect to `p`
+/// - [`nbdtrik`](crate::nbdtrik): inverse of [`nbdtr`] with respect to `k`
+/// - [`nbdtrin`](crate::nbdtrin): inverse of [`nbdtr`] with respect to `n`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn nbdtr(k: i32, n: i32, p: f64) -> f64 {
     crate::xsf::cephes::nbdtr(k, n, p)
 }
 
-/// Negative binomial survival function
+/// Survival function of the negative binomial distribution
 ///
 /// Corresponds to [`scipy.special.nbdtrc`][nbdtrc].
 ///
 /// [nbdtrc]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtrc.html
 ///
+/// # Definition
+///
+/// $$
+/// \sum_{j=k+1}^\infty \binom{n + j - 1}{j} p^n (1 - p)^j = \I_{1-p}(k + 1, n),
+/// $$
+///
+/// where $k \ge 0$, $n > 0$, $0 \le p \le 1$, and $\I$ is the regularized incomplete beta function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $p \notin [0, 1]$.
+///
 /// # See also
-/// - [`nbdtr`]: Distribution function
-/// - [`nbdtri`]: Inverse of the CDF w.r.t. `p`
+/// - [`nbdtr`]: cumulative distribution function of the negative binomial distribution
+/// - [`nbdtri`]: inverse of [`nbdtr`] with respect to `p`
+/// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn nbdtrc(k: i32, n: i32, p: f64) -> f64 {
     crate::xsf::cephes::nbdtrc(k, n, p)
 }
 
-/// Inverse of the negative binomial distribution function [`nbdtr`] with respect to `p`
+/// Inverse of [`nbdtr`] with respect to `p`
 ///
 /// Corresponds to [`scipy.special.nbdtri`][nbdtri].
 ///
 /// [nbdtri]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.nbdtri.html
 ///
+/// # Definition
+///
+/// The $p$ with
+///
+/// $$
+/// \sum_{j=0}^k \binom{n + j - 1}{j} p^n (1 - p)^j = \I_p(n, k + 1) = y,
+/// $$
+///
+/// where $k \ge 0$, $n > 0$, $0 \le y \le 1$, and $\I$ is the regularized incomplete beta function
+/// [^DLMF].
+///
+/// - Returns `NaN` if $k < 0$ or $y \notin [0, 1]$.
+///
 /// # See also
-/// - [`nbdtr`]: Distribution function
-/// - [`nbdtrc`]: Survival function
+/// - [`nbdtr`]: cumulative distribution function of the negative binomial distribution
+/// - [`nbdtrc`]: survival function of the negative binomial distribution
+/// - [`nbdtrik`](crate::nbdtrik): inverse of [`nbdtr`] with respect to `k`
+/// - [`nbdtrin`](crate::nbdtrin): inverse of [`nbdtr`] with respect to `n`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/8.17.E2>.
 #[must_use]
 #[inline]
 pub fn nbdtri(k: i32, n: i32, y: f64) -> f64 {
     crate::xsf::cephes::nbdtri(k, n, y)
 }
 
-/// CDF of the Cramér-von Mises test statistic (infinite sample limit)
+/// Limiting cumulative distribution function of the Cramér-von Mises statistic
 ///
 /// Corresponds to `scipy.stats._hypotests._cdf_cvm_inf`, which is used in
 /// [`scipy.stats.cramervonmises`][f1] and [`scipy.stats.cramervonmises_2samp`][f2]
@@ -1946,8 +2482,19 @@ pub fn nbdtri(k: i32, n: i32, y: f64) -> f64 {
 /// [f1]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises.html
 /// [f2]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises_2samp.html
 ///
+/// # Definition
+///
+/// $$
+/// \frac{1}{\pi^{3/2} \sqrt{x}} \sum_{k=0}^\infty \frac{\Gamma(k + 1/2)}{k!} \sqrt{4k + 1}
+/// \\, e^{-y_k} K_{1/4}(y_k), \qquad y_k = \frac{(4k + 1)^2}{16 x},
+/// $$
+///
+/// where $x > 0$, and $K_{1/4}$ is the modified Bessel function of the second kind.
+///
+/// - Returns 0 for $x \le 0$.
+///
 /// # See also
-/// - [`cdf_cvm`]: For a finite sample size
+/// - [`cdf_cvm`]: for a finite sample size
 #[must_use]
 #[inline]
 pub fn cdf_cvm_inf(x: f64) -> f64 {
@@ -2044,7 +2591,7 @@ fn psi1_mod(x: f64) -> f64 {
     tot
 }
 
-/// CDF of the Cramér-von Mises statistic for a finite sample size `n`
+/// Cumulative distribution function of the Cramér-von Mises statistic for a finite sample size `n`
 ///
 /// Corresponds to `scipy.stats._hypotests._cdf_cvm`, which is used in
 /// [`scipy.stats.cramervonmises`][f1] and [`scipy.stats.cramervonmises_2samp`][f2]
@@ -2052,15 +2599,25 @@ fn psi1_mod(x: f64) -> f64 {
 /// [f1]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises.html
 /// [f2]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.cramervonmises_2samp.html
 ///
-/// See equation 1.8 in Csörgő, S. and Faraway, J. (1996) for finite samples, 1.2 for the asymptotic
-/// CDF.
+/// # Definition
 ///
-/// For finite `n`, the approximation is less accurate near the support boundaries `[1/(12*n), n/3]`
-/// and for larger `x` values where the CDF is close to `1`.
-/// The returned value is clipped to `[0, 1]`.
+/// $$
+/// \Pr(T_n \le x), \qquad
+/// T_n = \frac{1}{12 n} + \sum_{i=1}^n \left(U_{(i)} - \frac{2i - 1}{2n}\right)^2,
+/// $$
+///
+/// where $U_{(1)} \le \cdots \le U_{(n)}$ are the order statistics of $n$ independent standard
+/// uniform random variables.
+///
+/// - The value is approximated to first order in $1/n$, as in equation 1.8 in Csörgő, S. and
+///   Faraway, J. (1996), with equation 1.2 for the limit [`cdf_cvm_inf`]. This approximation is
+///   less accurate near the support boundaries $1/(12 n)$ and $n/3$, and for larger $x$ where the
+///   CDF is close to 1. The returned value is clipped to $[0, 1]$.
+/// - Returns 0 for $x \le 1/(12 n)$, and 1 for $x \ge n/3$.
+/// - Returns [`cdf_cvm_inf(x)`](cdf_cvm_inf) if $n = -1$.
 ///
 /// # See also
-/// - [`cdf_cvm_inf`]: The infinite sample limit
+/// - [`cdf_cvm_inf`]: the infinite sample limit
 #[must_use]
 #[inline]
 pub fn cdf_cvm(x: f64, n: i32) -> f64 {
@@ -2097,12 +2654,18 @@ pub fn cdf_cvm(x: f64, n: i32) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ f(x; p, b) = {x^{p-1} \over 2 K_p(b)} \exp\left(-{b \over 2} \left(x + {1 \over x}\right)\right) $$
+/// $$
+/// \ln f(x; p, b), \qquad
+/// f(x; p, b) = \frac{x^{p-1}}{2 K_p(b)}
+/// \exp\left(-\frac{b}{2} \left(x + \frac{1}{x}\right)\right),
+/// $$
 ///
-/// for $x > 0$, where $K_p$ is the modified Bessel function of the second kind.
+/// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
+///
+/// - Returns $-\infty$ for $x \le 0$.
 ///
 /// # See also
-/// - [`geninvgauss_pdf`]: the density itself
+/// - [`geninvgauss_pdf`]: the density $f(x; p, b)$
 #[must_use]
 pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     if x <= 0.0 {
@@ -2136,8 +2699,19 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
 ///
 /// [geninvgauss]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.geninvgauss.html
 ///
+/// # Definition
+///
+/// $$
+/// f(x; p, b) = \frac{x^{p-1}}{2 K_p(b)}
+/// \exp\left(-\frac{b}{2} \left(x + \frac{1}{x}\right)\right),
+/// $$
+///
+/// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
+///
+/// - Returns 0 for $x \le 0$.
+///
 /// # See also
-/// - [`geninvgauss_logpdf`]: its logarithm, and the definition
+/// - [`geninvgauss_logpdf`]: logarithm of the density, $\ln f(x; p, b)$
 #[must_use]
 #[inline]
 pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
@@ -2178,14 +2752,16 @@ fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
 /// # Definition
 ///
 /// $$
-/// f(x; p, a, b) = {(a^2 - b^2)^{p/2} \over \sqrt{2\pi} a^{p-1/2} K_p\left(\sqrt{a^2 - b^2}\right)}
-/// e^{b x} {K_{p-1/2}\left(a \sqrt{1 + x^2}\right) \over \left(\sqrt{1 + x^2}\right)^{1/2-p}}
+/// \ln f(x; p, a, b), \qquad
+/// f(x; p, a, b) = \frac{(a^2 - b^2)^{p/2} \left(1 + x^2\right)^{(p - 1/2)/2}}
+/// {\sqrt{2\pi} \\, a^{p-1/2} K_p\left(\sqrt{a^2 - b^2}\right)}
+/// K_{p-1/2}\left(a \sqrt{1 + x^2}\right) e^{b x},
 /// $$
 ///
-/// for $|b| < a$, where $K_p$ is the modified Bessel function of the second kind.
+/// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
 ///
 /// # See also
-/// - [`genhyperbolic_pdf`]: the density itself
+/// - [`genhyperbolic_pdf`]: the density $f(x; p, a, b)$
 #[must_use]
 pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     let t1 = genhyperbolic_log_norming_constant(p, a, b);
@@ -2225,8 +2801,18 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
 ///
 /// [genhyperbolic]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.genhyperbolic.html
 ///
+/// # Definition
+///
+/// $$
+/// f(x; p, a, b) = \frac{(a^2 - b^2)^{p/2} \left(1 + x^2\right)^{(p - 1/2)/2}}
+/// {\sqrt{2\pi} \\, a^{p-1/2} K_p\left(\sqrt{a^2 - b^2}\right)}
+/// K_{p-1/2}\left(a \sqrt{1 + x^2}\right) e^{b x},
+/// $$
+///
+/// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
+///
 /// # See also
-/// - [`genhyperbolic_logpdf`]: its logarithm, and the definition
+/// - [`genhyperbolic_logpdf`]: logarithm of the density, $\ln f(x; p, a, b)$
 #[must_use]
 #[inline]
 pub fn genhyperbolic_pdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
