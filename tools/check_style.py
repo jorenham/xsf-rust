@@ -16,6 +16,8 @@ Reports with file and line:
   super- and subscripts, and accented Latin letters (in names), e.g. typographic quotes and
   dashes, or a Cyrillic `Г` (skip this job with `LEFTHOOK_EXCLUDE=style` for upstream copies)
 - a `//` comment that spells out `eps` or `pi` and also writes `ε` or `π`, outside code spans
+- a doc comment with a single backslash before `,`, `;` or `!` (a TeX space), outside code spans:
+  Markdown drops it, so the backslash must be doubled
 - a function whose body starts with guards `if c { return x; }` (or `if let`), followed by at most
   `MAX_REST` lines without a `return`, if a guard `return` is added: an if/else expression nests
   no long computation there
@@ -36,6 +38,9 @@ MAX_REST = 20
 MATH = frozenset("≤≥±∓−√∞≈≠×·∑∏∫∂∇∈∉⊂⊆∪∩∘→↦⌊⌋⌈⌉′″²³¹")
 SPELLED = [("ε", re.compile(r"\beps\b")), ("π", re.compile(r"\bpi\b"))]
 CODE_SPAN = re.compile(r"`[^`]*`")
+DOC = re.compile(r"\s*//[/!]")
+# a single backslash before a punctuation mark that Markdown unescapes
+TEX_SPACE = re.compile(r"(?<!\\)\\[,;!]")
 TABLE_ROW = re.compile(r"\s*//[/!]? \|")
 # a full-line comment: indentation and marker, and its text
 COMMENT = re.compile(r"(\s*//[/!]?)(?: (.*))?$")
@@ -83,6 +88,8 @@ def comment_findings(text: str) -> Iterator[str]:
     for symbol, word in SPELLED:
         if symbol in prose and word.search(prose):
             yield f"both {symbol} and {word.pattern[2:-2]!r}"
+    if DOC.match(text) and (tex := TEX_SPACE.search(prose)):
+        yield f"Markdown drops the backslash of `{tex[0]}`: double it"
 
 
 def is_fence(text: str) -> bool:
