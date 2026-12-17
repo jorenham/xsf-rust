@@ -7,6 +7,8 @@ use crate::xsf::cephes::lgam_stirling_corr;
 mod spectral;
 mod tail;
 
+pub(crate) use tail::smirnov_lattice;
+
 /// Cumulative distribution function of the two-sided one-sample Kolmogorov-Smirnov statistic
 ///
 /// # Definition

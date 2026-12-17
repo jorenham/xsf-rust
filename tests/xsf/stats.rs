@@ -931,6 +931,22 @@ fn test_smirnov() {
 }
 
 #[test]
+fn test_smirnov_huge_n() {
+    // The Birnbaum-Tingey sum in Arb for n x < 300, else 40-digit mpmath quadrature of its summand
+    for (n, x, sf, dsf) in [
+        (1_000_001, 2.898e-4, 0.845_217_393_958_897_8, -980.340_279_930_348_1),
+        (1_000_001, 1e-3, 0.135_244_819_274_944_92, -541.070_101_585_947_6),
+        (1_000_001, 1e-2, 1.368_391_509_019_319_2e-87, -5.473_904_817_440_139e-83),
+        (i32::MAX, 8.93e-5, 1.334_481_821_876_919e-15, -1.023_656_755_377_329_7e-9),
+    ] {
+        xsref::assert_close(xsf::smirnov(n, x), sf, 2e-15, (n, x));
+        xsref::assert_close(xsf::smirnovp(n, x), dsf, 2e-15, (n, x));
+    }
+    let cdf = xsf::smirnovc(1_000_001, 2.898e-4);
+    xsref::assert_close(cdf, 0.154_782_606_041_102_14, 2e-15, 2.898e-4);
+}
+
+#[test]
 fn test_smirnovp_large_n() {
     // scipy/xsf#315: `int` overflow made this -0.0
     let (n, x, h) = (50_000, 2e-3, 1e-8);

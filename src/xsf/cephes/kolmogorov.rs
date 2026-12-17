@@ -66,6 +66,7 @@
 
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
+use crate::ext::smirnov_lattice;
 use crate::utils::{LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -91,6 +92,8 @@ const KOLMOG_CUTOVER: f64 = 0.82;
  * n larger than SMIRNOV_MAX_COMPUTE_N will result in an approximation
  */
 const SMIRNOV_MAX_COMPUTE_N: i32 = 1_000_000;
+// x sqrt(n) >= 1/20 keeps the lattice cost, which grows like 1/(n x^2), far below the exact sum's.
+const SMIRNOV_LATTICE_MIN_NXX: f64 = 1.0 / 400.0;
 
 /*
  * Use the upper sum formula, if the number of terms is at most SM_UPPER_MAX_TERMS,
@@ -764,6 +767,15 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     }
     /* Special case:  n is so big, take too long to compute */
     if n > SMIRNOV_MAX_COMPUTE_N {
+        // Unlike in xsf, use the lattice sum where it is fast enough.
+        if nx * x >= SMIRNOV_LATTICE_MIN_NXX {
+            let (sf, dsf) = smirnov_lattice(n, x, 1.0);
+            return ThreeProbs {
+                sf,
+                cdf: 1.0 - sf,
+                pdf: -dsf,
+            };
+        }
         /* p ~ e^(-(6nx+1)^2 / 18n) */
         let t = 6.0 * f64::from(n) * x + 1.0;
         let logp = -(t * t) / 18.0 / f64::from(n);
