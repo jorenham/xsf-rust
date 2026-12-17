@@ -5,8 +5,6 @@ use num_traits::{NumAssignRef, Unsigned};
 
 /// Exact Bernoulli number $B_n$
 ///
-/// Requires the `num-rational` feature.
-///
 /// # Definition
 ///
 /// $$ \frac{t}{e^t - 1} = \sum_{n=0}^\infty B_n \frac{t^n}{n!} $$

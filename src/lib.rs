@@ -543,6 +543,7 @@
 //! | [`sinc`]       | Normalized sinc function, $\sin(\pi x) \over \pi x$ |
 //!
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
 #![warn(
     missing_debug_implementations,

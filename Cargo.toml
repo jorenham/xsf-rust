@@ -18,7 +18,7 @@ exclude = ["testing"]
 
 [package.metadata.docs.rs]
 all-features = true
-rustdoc-args = ["--html-in-header", "katex.html"]
+rustdoc-args = ["--html-in-header", "katex.html", "--cfg", "docsrs"]
 
 [dependencies]
 ndarray = { version = "0.17.2", optional = true, default-features = false }
