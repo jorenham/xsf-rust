@@ -581,8 +581,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Op
         let n = f64::from(n);
         // DLMF 15.5.16 with a = 1 gives each kernel F(1, n; c_j; z) from the next one,
         //   c_j (1 - z) F(1, n; c_j; z) = c_j - (c_j - n) z F(1, n; c_j + 1; z),
-        // while its error bound does not exceed that of the next kernel; else a kernel is evaluated
-        // directly. So is the first kernel: the others have weights O(n^-j) relative to it.
+        // when its error bound does not exceed that of the next kernel; else it is evaluated
+        // directly. The first kernel always is: the others have weights O(n^-j) relative to it.
         let mut kernels = [None; ENDPOINT_ORDER];
         for j in (0..ENDPOINT_ORDER).rev() {
             let cj = exponent + n + j as f64;
