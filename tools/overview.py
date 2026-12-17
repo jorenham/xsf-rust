@@ -120,7 +120,7 @@ def rustdoc(path: Path) -> dict[str, str]:
     entry = re.compile(
         r'<dt><a class="fn" href="fn\.(\w+)\.html"[^>]*>[^<]*(?:<wbr>[^<]*)*</a>'
         # The crate feature badge of `doc(cfg)`
-        r'(?:<wbr><span class="stab portability"[^>]*>.*?</span>)?'
+        r'(?:<wbr><span class="stab portability"[^>]*>(?:(?!</?dt>).)*?</span>)?'
         r"</dt><dd>((?:(?!</?dt>).)+?)</dd>",
         re.DOTALL,
     )
