@@ -202,14 +202,21 @@ pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     if !p.is_finite() {
         return C64::NAN.into();
     }
-    // Exponentiation by squaring with double-double components and a separate scale.
     let n = p.round();
     let w = c64(real.hi, im);
+    let (value, exponent) = integer_power(ComplexDd(real, Dd::new(im)), n);
+    // The remaining exponent is small and barely amplifies rounding in 1-z.
+    let mantissa = C64::from(value) * w.powf(p - n);
+    ScaledC64 { mantissa, exponent }
+}
+
+// Unlike in xsf, keep the integral power in double-double until the final multiplication.
+pub(super) fn integer_power(w: ComplexDd, n: f64) -> (ComplexDd, f64) {
     let multiply = |(z, i): (ComplexDd, f64), (w, j): (ComplexDd, f64)| {
         let (product, shift) = frexp_dd(z * w);
         (product, i + j + f64::from(shift))
     };
-    let (mantissa, shift) = frexp_dd(ComplexDd(real, Dd::new(im)));
+    let (mantissa, shift) = frexp_dd(w);
     let mut base = (mantissa, f64::from(shift));
     let mut value = None;
     let mut degree = n.abs();
@@ -230,9 +237,7 @@ pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
         value = ComplexDd(re / norm, -im / norm);
         exponent = -exponent;
     }
-    // The remaining exponent is small and barely amplifies rounding in 1-z.
-    let mantissa = C64::from(value) * w.powf(p - n);
-    ScaledC64 { mantissa, exponent }
+    (value, exponent)
 }
 
 // A subnormal has an absolute rounding error of at most one unit in its last place; a zero or

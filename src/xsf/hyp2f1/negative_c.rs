@@ -45,21 +45,21 @@ fn steps_for_c_down(a: f64, b: f64, c: f64) -> Option<usize> {
     let n = shift as usize;
     let (_, low) = two_sum(c, (n + 1) as f64);
     let t = c + n as f64;
-    // Lower-index arguments have the same dyadic fractional part and no coarser
-    // grid than c or c+n+1. Check the outer endpoint exactly, without a lattice cutoff.
+    // Lower-index arguments have the same dyadic fractional part and no coarser grid than c or
+    // c+n+1. Check the outer endpoint exactly, without a lattice cutoff.
     (low == 0.0 && t >= a.max(b)).then_some(n)
 }
 
-// DLMF 15.5.18, with t=c+k and F_t=F(a,b;t;z):
-// F_(t-1) = ((1-l*z)*F_t + β*z*F_(t+1))/(1-z).
+// DLMF 15.5.18 gives F_(t-1) = ((1-l*z)*F_t + β*z*F_(t+1))/(1-z) for F_t = F(a, b; t; z).
+//
 // Carry an absolute bound over the vertical segment of width `vertical` from z.
 #[cold]
 fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
     let n = steps_for_c_down(a, b, c)?;
     let r = (mod_upper(z) + vertical) * OUTWARD;
     let k = (1..=4).find(|&k| r <= 1.0 - pow2(-k))?;
-    // At a seed with t >= max(a,b), the absolute series is at most
-    // (1-r)^(-min(a,b)), by comparison with the binomial series.
+    // At a seed with t >= max(a, b), the absolute series is at most (1-r)^(-min(a,b)), by
+    // comparison with the binomial series.
     let e = f64::from(k) * a.min(b).ceil();
     if e > 1023.0 {
         return None;
@@ -79,8 +79,8 @@ fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
         let beta = (t - a) * (t - b) / (t * d);
         let p = 1.0 - l * z;
         let next = (p * f + (beta * z) * fp) * inv;
-        // t and d are exact, and nonzero beta factors stay normal under the
-        // shift cap. The coefficient 1-l*z needs an additive allowance for cancellation.
+        // t and d are exact, and nonzero beta factors stay normal under the shift cap. The
+        // coefficient 1-l*z needs an additive allowance for cancellation.
         let l_error = 16.0 * UNIT_ROUNDOFF * ((2.0 * t).abs() + 1.0 + a + b) / d.abs();
         let p_error = l_error * r + 8.0 * UNIT_ROUNDOFF * (1.0 + l.abs() * r);
         let pa =
@@ -95,9 +95,8 @@ fn c_down(a: f64, b: f64, c: f64, z: C64, vertical: f64) -> Option<(C64, f64)> {
     Some((f, u))
 }
 
-// The true component is at most `bound` in magnitude. If the
-// candidates are separated by more than twice the resulting error radius,
-// the triangle inequality proves that the replacement is closer.
+// The true component is at most `bound` in magnitude. If the candidates are separated by more than
+// twice the resulting error radius, the triangle inequality proves that the replacement is closer.
 fn closer_component(candidate: f64, legacy: f64, bound: f64) -> Option<f64> {
     if candidate == legacy {
         Some(legacy)
@@ -119,8 +118,8 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
         let real_z = c64(z.re, 0.0);
         // Enlarge the segment to keep the coefficient bounds in normal range.
         let vertical = tiny.max(CERT_FLOOR);
-        // DLMF 15.5.1: F'=(ab/c)F(a+1,b+1;c+1). Use the same
-        // enclosure on the shifted function over the segment.
+        // By DLMF 15.5.1, F' = (ab/c)F(a+1, b+1; c+1; z). Use the same enclosure on the shifted
+        // function over the segment.
         let [(ap, da), (bp, db), (cp, dc)] = [a, b, c].map(|v| two_sum(v, 1.0));
         if da != 0.0 || db != 0.0 || dc != 0.0 {
             return None;
@@ -138,8 +137,8 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
     Some(c64(re, closer_component(imag, current.im, im_bound)?))
 }
 
-// Both denominators in the connection are positive. Negative upper parameters warrant
-// a bound on all ratios after the stop. Otherwise estimate the tail from the last two terms.
+// Both denominators in the connection are positive. Negative upper parameters warrant a bound on
+// all ratios after the stop. Otherwise estimate the tail from the last two terms.
 fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f64) {
     let stop = series_eval_cancellation(hypergeometric_series_generator([a, b, c], z), HYP2F1_EPS);
     if !bounded {
@@ -148,8 +147,8 @@ fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f
     stop.bounded_tail(|k| {
         let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
         let ratio = if a > 0.0 && c > a + b {
-            // For f2 with c > a + b, the product's positive excess over 1 decreases.
-            // This needs b > 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0.
+            // For f2 with c > a + b, the product's positive excess over 1 decreases. This needs b >
+            // 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0.
             (p * q).max(1.0)
         } else {
             // For w3 or if rounding closes the f2 gap, bound each factor separately.
