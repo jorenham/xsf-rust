@@ -400,7 +400,7 @@ pub(crate) fn incbet_apser(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// The iteration limit of the continued fractions, which bounds the run time
-const INCBET_MAXITER: f64 = 1e6;
+pub(crate) const INCBET_MAXITER: f64 = 1e6;
 
 /// The iteration limit of the continued fractions at `(a, b, x)`
 ///

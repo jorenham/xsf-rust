@@ -47,6 +47,8 @@ column shows what it uses instead.
 | [`besselpoly`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.besselpoly.html)                         | `besselpoly`                                        |                        |
 | [`beta`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.beta.html)                                     | `beta`                                              |                        |
 | [`betainc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.betainc.html)                               | `betainc`                                           | Boost                  |
+|                                                                                                                            | `betainc_da`                                        |                        |
+|                                                                                                                            | `betainc_db`                                        |                        |
 | [`betaincc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.betaincc.html)                             | `betaincc`                                          | Boost                  |
 | [`betainccinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.betainccinv.html)                       | `betainccinv`                                       | Boost                  |
 | [`betaincinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.betaincinv.html)                         | `betaincinv`                                        | Boost                  |

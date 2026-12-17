@@ -5,6 +5,7 @@ mod assoc_jacobi;
 mod barnes_g;
 mod bernoulli_poly;
 mod bessel_k_dv;
+mod betainc_da;
 mod clausen;
 mod cvm_2samp;
 mod dedekind_eta;

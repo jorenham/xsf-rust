@@ -289,6 +289,8 @@
 //! | Function        | Description                           |
 //! | --------------- | ------------------------------------- |
 //! | [`gammainc_da`] | Derivative of [`gammainc`] w.r.t. $a$ |
+//! | [`betainc_da`]  | Derivative of [`betainc`] w.r.t. $a$  |
+//! | [`betainc_db`]  | Derivative of [`betainc`] w.r.t. $b$  |
 //!
 //! # Error function and Fresnel integrals
 //!
