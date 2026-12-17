@@ -97,6 +97,8 @@ class Style(unittest.TestCase):
             ("// " + "x" * (c.MAX_COLUMNS - 2), LONG),
             ("// “x”", "not ASCII, Greek or math: '“' (U+201C) '”' (U+201D)"),
             ("// eps = ε", "both ε and 'eps'"),
+            ("/// $a \\, b$", "Markdown drops the backslash of `\\,`: double it"),
+            ("//! $\\sin\\!x$", "Markdown drops the backslash of `\\!`: double it"),
             # a brace in a char literal
             (GUARDED.replace("    x\n", "    g(x, '{')\n"), GUARD),
             ("assert!(f::<1>(x).is_nan());", "use `xsref::assert_nan`"),
@@ -113,6 +115,8 @@ class Style(unittest.TestCase):
     def test_no_findings(self) -> None:
         cases = [
             "// ἀ ḗ ≤ x² − 1",
+            "/// $a \\\\, b \\\\; c$ `\\,`",
+            "// $a \\, b$",
             "assert!(f(x).is_nan() || x < 0.0);",
             'assert!(f(x) > 0.0, "{} is NaN: {}", x, y.is_nan());',
             "assert!(!f(x).is_nan());",
