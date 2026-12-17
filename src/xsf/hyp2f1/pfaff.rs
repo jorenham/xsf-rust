@@ -57,8 +57,8 @@ pub(super) fn retry_negative_upper(
 }
 
 /// F(a, b; c; z) from F - 1 = a (1 - z)^(-a) sum_{k>=1} (a + 1)_(k-1) / k! e_k w^k, the Pfaff
-/// transform (DLMF 15.8.1) minus its b = 0 case (DLMF 15.4.6), for w = z / (z - 1) and e_k = (c -
-/// b)_k / (c)_k - 1, if the roundoff of that sum stays below that of F
+/// transform (DLMF 15.8.1) minus its b = 0 case (DLMF 15.4.6), for e_k = (c - b)_k / (c)_k - 1 and
+/// w = z / (z - 1), if the roundoff of that sum stays below that of F
 fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
     let (mut weight, mut e) = (w, -b / c);
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| {
