@@ -2,18 +2,24 @@
 //! with the edge cases of `powm1_wrap` in `scipy/special/boost_special_functions.h`
 //! (scipy/scipy@4fb704a).
 
-/// $x^y - 1$
-///
-/// Accurate when $x^y$ is close to 1, e.g. for $x$ near 1 or small $y$. Returns NaN if $x < 0$
-/// and $y$ is not a finite integer.
+/// Power minus one, $x^y - 1$
 ///
 /// Corresponds to [`scipy.special.powm1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.powm1.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{powm1}(x, y) = x^y - 1
+/// $$
+///
+/// - Returns `NaN` if $x < 0$ and $y$ is not a finite integer.
+/// - Returns $0$ if $y = 0$ or $x = 1$, also if the other argument is `NaN`.
+///
 /// # See also
-/// - [`expm1`](crate::expm1) for $e^x - 1$
-/// - [`log1p`](crate::log1p) for $\ln(1 + x)$
+/// - [`expm1`](crate::expm1): exponential minus one, $e^z - 1$
+/// - [`log1p`](crate::log1p): logarithm of one plus the argument, $\ln(1 + z)$
 #[must_use]
 pub fn powm1(x: f64, y: f64) -> f64 {
     // SciPy's `powm1_wrap`: x^0 = 1^y = 1, also for NaN or infinite x or y

@@ -3,7 +3,13 @@
 
 use core::hint::select_unpredictable;
 
-/// Elementwise function for computing the entropy
+/// Entropy function
+///
+/// Corresponds to [`scipy.special.entr`][entr].
+///
+/// [entr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.entr.html
+///
+/// # Definition
 ///
 /// $$
 /// \mathrm{entr}(x_i) = \begin{cases}
@@ -12,10 +18,6 @@ use core::hint::select_unpredictable;
 ///     -\infty       \& \text{otherwise}
 /// \end{cases}
 /// $$
-///
-/// Translated from [`scipy.special.entr`][entr] into pure Rust.
-///
-/// [entr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.entr.html
 ///
 /// # Notes
 ///
@@ -33,8 +35,8 @@ use core::hint::select_unpredictable;
 ///       <https://doi.org/10.1017/CBO9780511804441>
 ///
 /// # See also
-/// - [`rel_entr`]
-/// - [`kl_div`]
+/// - [`rel_entr`]: relative entropy, $x \ln(x / y)$
+/// - [`kl_div`]: Kullback-Leibler divergence, $x \ln(x / y) - x + y$
 #[must_use]
 #[inline]
 pub fn entr(x_i: f64) -> f64 {
@@ -49,9 +51,13 @@ pub fn entr(x_i: f64) -> f64 {
     }
 }
 
-/// Elementwise function for computing relative entropy
+/// Relative entropy function
 ///
-/// Translated from [`scipy.special.rel_entr`][rel_entr] into pure Rust.
+/// Corresponds to [`scipy.special.rel_entr`][rel_entr].
+///
+/// [rel_entr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.rel_entr.html
+///
+/// # Definition
 ///
 /// $$
 /// \mathrm{rel\\_entr}(x_i,\\, y_i) = \begin{cases}
@@ -60,8 +66,6 @@ pub fn entr(x_i: f64) -> f64 {
 ///     \infty             \& \text{otherwise}
 /// \end{cases}
 /// $$
-///
-/// [rel_entr]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.rel_entr.html
 ///
 /// # Notes
 ///
@@ -81,8 +85,8 @@ pub fn entr(x_i: f64) -> f64 {
 /// [^2]: Kullback-Leibler divergence, <https://wikipedia.org/wiki/KL-divergence>
 ///
 /// # See also
-/// - [`entr`]
-/// - [`kl_div`]
+/// - [`entr`]: entropy, $-x \ln x$
+/// - [`kl_div`]: Kullback-Leibler divergence, $x \ln(x / y) - x + y$
 #[must_use]
 #[inline]
 pub fn rel_entr(x_i: f64, y_i: f64) -> f64 {
@@ -110,7 +114,13 @@ pub fn rel_entr(x_i: f64, y_i: f64) -> f64 {
     }
 }
 
-/// Elementwise function for computing the Kullback-Leibler divergence
+/// Kullback-Leibler divergence function
+///
+/// Corresponds to [`scipy.special.kl_div`][kl_div].
+///
+/// [kl_div]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kl_div.html
+///
+/// # Definition
 ///
 /// $$
 /// \mathrm{kl\\_div}(x_i,\\, y_i) = \begin{cases}
@@ -119,10 +129,6 @@ pub fn rel_entr(x_i: f64, y_i: f64) -> f64 {
 ///     \infty                          \& \text{otherwise}
 /// \end{cases}
 /// $$
-///
-/// Translated from [`scipy.special.kl_div`][kl_div] into pure Rust.
-///
-/// [kl_div]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kl_div.html
 ///
 /// # Notes
 ///
@@ -136,8 +142,8 @@ pub fn rel_entr(x_i: f64, y_i: f64) -> f64 {
 ///       <https://doi.org/10.1017/CBO9780511804441>
 ///
 /// # See also
-/// - [`entr`]
-/// - [`rel_entr`]
+/// - [`entr`]: entropy, $-x \ln x$
+/// - [`rel_entr`]: relative entropy, $x \ln(x / y)$
 #[must_use]
 #[inline]
 pub fn kl_div(x: f64, y: f64) -> f64 {
@@ -167,7 +173,13 @@ pub fn kl_div(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Huber Loss function
+/// Huber loss function $L_\delta(r)$
+///
+/// Corresponds to [`scipy.special.huber`][huber].
+///
+/// [huber]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.huber.html
+///
+/// # Definition
 ///
 /// $$
 /// L_\delta(r) = \begin{cases}
@@ -176,10 +188,6 @@ pub fn kl_div(x: f64, y: f64) -> f64 {
 ///     \delta \left(\|r\| - \frac{1}{2} \delta \right) & \text{otherwise}
 /// \end{cases}
 /// $$
-///
-/// Translated from [`scipy.special.huber`][huber] into pure Rust.
-///
-/// [huber]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.huber.html
 ///
 /// # Notes
 ///
@@ -199,7 +207,7 @@ pub fn kl_div(x: f64, y: f64) -> f64 {
 ///       1964. Annals of Statistics. 53 (1): 73 - 101
 ///
 /// # See also
-/// - [`pseudo_huber`]
+/// - [`pseudo_huber`]: pseudo-Huber loss function, $\widetilde{L}\_\delta(r)$
 #[must_use]
 #[inline]
 pub fn huber(delta: f64, r: f64) -> f64 {
@@ -212,16 +220,22 @@ pub fn huber(delta: f64, r: f64) -> f64 {
     }
 }
 
-/// Pseudo-Huber Loss function
+/// Pseudo-Huber loss function $\widetilde{L}\_\delta(r)$
+///
+/// Corresponds to [`scipy.special.pseudo_huber`][phuber].
+///
+/// [phuber]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pseudo_huber.html
+///
+/// # Definition
 ///
 /// $$
 /// \widetilde{L}_\delta(r) =
 ///     \delta^2 \left( \sqrt{ 1 + \left( \frac{r}{\delta} \right)^2 } - 1 \right)
 /// $$
 ///
-/// Translated from [`scipy.special.pseudo_huber`][phuber] into pure Rust.
+/// for $\delta > 0$.
 ///
-/// [phuber]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pseudo_huber.html
+/// - Returns $0$ if $\delta = 0$, and $\infty$ if $\delta < 0$.
 ///
 /// # Notes
 ///
@@ -243,7 +257,7 @@ pub fn huber(delta: f64, r: f64) -> f64 {
 ///       1997. IEEE Trans. Image Processing. 6 (2): 298 - 311
 ///
 /// # See also
-/// - [`huber`]
+/// - [`huber`]: Huber loss function, $L_\delta(r)$
 #[must_use]
 #[inline]
 pub fn pseudo_huber(delta: f64, r: f64) -> f64 {

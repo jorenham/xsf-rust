@@ -69,7 +69,19 @@ impl LogAddExpArg for f64 {
     }
 }
 
-/// $\ln(e^x + e^y)$
+/// Logarithm of the sum of exponentials, $\ln(e^x + e^y)$
+///
+/// Corresponds to [`numpy.logaddexp`][numpy].
+///
+/// [numpy]: https://numpy.org/doc/stable/reference/generated/numpy.logaddexp.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{logaddexp}(x, y) = \ln\left(e^x + e^y\right)
+/// $$
+///
+/// # Notes
 ///
 /// This function is useful in statistics where the calculated probabilities of events may be so
 /// small as to exceed the range of normal floating point numbers. In such cases the logarithm of
@@ -77,15 +89,25 @@ impl LogAddExpArg for f64 {
 /// a fashion.
 ///
 /// # See also
-/// - [`logaddexp2`]
-/// - [NumPy documentation](https://numpy.org/doc/stable/reference/generated/numpy.logaddexp.html)
-///
+/// - [`logaddexp2`]: base-2 logarithm of the sum of powers of 2, $\log_2(2^x + 2^y)$
 #[inline]
 pub fn logaddexp<T: LogAddExpArg>(x: T, y: T) -> T {
     x.npy_logaddexp(y)
 }
 
-/// $\log_2(2^x + 2^y)$
+/// Base-2 logarithm of the sum of powers of 2, $\log_2(2^x + 2^y)$
+///
+/// Corresponds to [`numpy.logaddexp2`][numpy].
+///
+/// [numpy]: https://numpy.org/doc/stable/reference/generated/numpy.logaddexp2.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{logaddexp2}(x, y) = \log_2\left(2^x + 2^y\right)
+/// $$
+///
+/// # Notes
 ///
 /// This function is useful in machine learning when the calculated probabilities of events may be
 /// so small as to exceed the range of normal floating point numbers. In such cases the base-2
@@ -93,9 +115,7 @@ pub fn logaddexp<T: LogAddExpArg>(x: T, y: T) -> T {
 /// probabilities stored in such a fashion.
 ///
 /// # See also
-/// - [`logaddexp`]
-/// - [NumPy documentation](https://numpy.org/doc/stable/reference/generated/numpy.logaddexp2.html)
-///
+/// - [`logaddexp`]: logarithm of the sum of exponentials, $\ln(e^x + e^y)$
 #[inline]
 pub fn logaddexp2<T: LogAddExpArg>(x: T, y: T) -> T {
     x.npy_logaddexp2(y)

@@ -291,40 +291,60 @@ impl TrigArg for Complex<f64> {
     }
 }
 
-/// $\sin(\pi z)$ for real or complex $z$
+/// Sine of $\pi z$ for real or complex $z$
 ///
 /// Has no corresponding function in `scipy.special`.
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{sinpi}(z) = \sin(\pi z)
+/// $$
+///
 /// # See also
-/// - [`cospi`]
+/// - [`cospi`]: cosine of $\pi z$
+/// - [`sindg`]: sine of an angle in degrees
 #[must_use]
 #[inline]
 pub fn sinpi<T: TrigArg>(z: T) -> T {
     z.sinpi()
 }
 
-/// $\cos(\pi z)$ for real or complex $z$
+/// Cosine of $\pi z$ for real or complex $z$
 ///
 /// Has no corresponding function in `scipy.special`.
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{cospi}(z) = \cos(\pi z)
+/// $$
+///
 /// # See also
-/// - [`sinpi`]
+/// - [`sinpi`]: sine of $\pi z$
+/// - [`cosdg`]: cosine of an angle in degrees
 #[must_use]
 #[inline]
 pub fn cospi<T: TrigArg>(z: T) -> T {
     z.cospi()
 }
 
-/// Sine of the angle $x$ given in degrees.
+/// Sine of an angle $x$ in degrees
 ///
 /// Corresponds to [`scipy.special.sindg`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sindg.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{sindg}(x) = \sin\left(\frac{\pi x}{180}\right)
+/// $$
+///
 /// # See also
-/// - [`cosdg`]
-/// - [`tandg`]
-/// - [`cotdg`]
+/// - [`cosdg`]: cosine of an angle in degrees
+/// - [`tandg`]: tangent of an angle in degrees
+/// - [`cotdg`]: cotangent of an angle in degrees
 #[must_use]
 #[inline]
 pub fn sindg(mut x: f64) -> f64 {
@@ -381,16 +401,22 @@ pub fn sindg(mut x: f64) -> f64 {
     y
 }
 
-/// Cosine of angle in degrees
+/// Cosine of an angle $x$ in degrees
 ///
 /// Corresponds to [`scipy.special.cosdg`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cosdg.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{cosdg}(x) = \cos\left(\frac{\pi x}{180}\right)
+/// $$
+///
 /// # See also
-/// - [`sindg`]
-/// - [`tandg`]
-/// - [`cotdg`]
+/// - [`sindg`]: sine of an angle in degrees
+/// - [`tandg`]: tangent of an angle in degrees
+/// - [`cotdg`]: cotangent of an angle in degrees
 #[must_use]
 #[inline]
 pub fn cosdg(mut x: f64) -> f64 {
@@ -449,47 +475,65 @@ pub fn cosdg(mut x: f64) -> f64 {
     y
 }
 
-/// Tangent of angle $x$ given in degrees
+/// Tangent of an angle $x$ in degrees
 ///
 /// Corresponds to [`scipy.special.tandg`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tandg.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{tandg}(x) = \tan\left(\frac{\pi x}{180}\right)
+/// $$
+///
 /// # See also
-/// - [`sindg`]
-/// - [`cosdg`]
-/// - [`cotdg`]
+/// - [`sindg`]: sine of an angle in degrees
+/// - [`cosdg`]: cosine of an angle in degrees
+/// - [`cotdg`]: cotangent of an angle in degrees
 #[must_use]
 #[inline]
 pub fn tandg(x: f64) -> f64 {
     tancot(x, false)
 }
 
-/// Cotangent of the angle $x$ given in degrees
+/// Cotangent of an angle $x$ in degrees
 ///
 /// Corresponds to [`scipy.special.cotdg`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cotdg.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{cotdg}(x) = \cot\left(\frac{\pi x}{180}\right)
+/// $$
+///
 /// # See also
-/// - [`sindg`]
-/// - [`cosdg`]
-/// - [`tandg`]
+/// - [`sindg`]: sine of an angle in degrees
+/// - [`cosdg`]: cosine of an angle in degrees
+/// - [`tandg`]: tangent of an angle in degrees
 #[must_use]
 #[inline]
 pub fn cotdg(x: f64) -> f64 {
     tancot(x, true)
 }
 
-/// $\cos(x) - 1$, accurate near multiples of $2\pi$.
+/// Cosine minus one, $\cos x - 1$
 ///
 /// Corresponds to [`scipy.special.cosm1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cosm1.html
 ///
+/// # Definition
+///
+/// $$
+/// \mathrm{cosm1}(x) = \cos x - 1
+/// $$
+///
 /// # See also
-/// - [`expm1`](crate::expm1)
-/// - [`log1p`](crate::log1p)
+/// - [`expm1`](crate::expm1): exponential minus one, $e^z - 1$
+/// - [`log1p`](crate::log1p): logarithm of one plus the argument, $\ln(1 + z)$
 #[must_use]
 #[inline]
 pub fn cosm1(x: f64) -> f64 {
@@ -507,13 +551,23 @@ pub fn cosm1(x: f64) -> f64 {
     xx
 }
 
-/// Convert from degrees to radians.
-///
-/// Returns the angle given in (d)egrees, (m)inutes, and (s)econds in radians.
+/// Angle in degrees, arcminutes and arcseconds converted to radians
 ///
 /// Corresponds to [`scipy.special.radian`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.radian.html
+///
+/// # Definition
+///
+/// $$
+/// \mathrm{radian}(d, m, s) = \frac{\pi}{180} \left(d + \frac{m}{60} + \frac{s}{3600}\right)
+/// $$
+///
+/// where $d$, $m$ and $s$ are the degrees, arcminutes and arcseconds of the angle.
+///
+/// # See also
+/// - [`sindg`]: sine of an angle in degrees
+/// - [`cosdg`]: cosine of an angle in degrees
 #[must_use]
 #[inline]
 pub fn radian(d: f64, m: f64, s: f64) -> f64 {
