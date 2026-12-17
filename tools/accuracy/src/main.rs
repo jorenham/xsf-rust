@@ -121,12 +121,12 @@ macro_rules! batch_lane {
 }
 
 macro_rules! theta {
-    ($j:expr, $z:expr, $q:expr) => {
+    ($f:ident, $j:expr, $z:expr, $q:expr) => {
         match $j as i32 {
-            1 => xsf::jacobi_theta::<1, _>($z, $q),
-            2 => xsf::jacobi_theta::<2, _>($z, $q),
-            3 => xsf::jacobi_theta::<3, _>($z, $q),
-            4 => xsf::jacobi_theta::<4, _>($z, $q),
+            1 => xsf::$f::<1, _>($z, $q),
+            2 => xsf::$f::<2, _>($z, $q),
+            3 => xsf::$f::<3, _>($z, $q),
+            4 => xsf::$f::<4, _>($z, $q),
             _ => unreachable!("Jacobi theta index must be in 1..=4"),
         }
     };
@@ -293,7 +293,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("fdtr", &[a, b, x]) => xsf::fdtr(a, b, x),
         ("fdtrc", &[a, b, x]) => xsf::fdtrc(a, b, x),
         // elliptic integrals
-        ("jacobi_theta", &[j, z, q]) => theta!(j, z, q),
+        ("jacobi_theta", &[j, z, q]) => theta!(jacobi_theta, j, z, q),
+        ("jacobi_theta_ln", &[j, z, q]) => theta!(jacobi_theta_ln, j, z, q),
         ("ellipk", &[m]) => xsf::ellipk(m),
         ("ellipe", &[m]) => xsf::ellipe(m),
         ("ellipkinc", &[phi, m]) => xsf::ellipkinc(phi, m),
@@ -1108,7 +1109,10 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("shichi.0", &[x, y]) => xsf::shichi(c(x, y)).0,
         ("shichi.1", &[x, y]) => xsf::shichi(c(x, y)).1,
         ("dedekind_eta", &[x, y]) => xsf::dedekind_eta(c(x, y)),
-        ("jacobi_theta", &[j, x, y, qr, qi]) => theta!(j, c(x, y), c(qr, qi)),
+        ("jacobi_theta", &[j, x, y, qr, qi]) => theta!(jacobi_theta, j, c(x, y), c(qr, qi)),
+        ("jacobi_theta_ln", &[j, x, y, qr, qi]) => {
+            theta!(jacobi_theta_ln, j, c(x, y), c(qr, qi))
+        },
         ("polylog", &[s, x, y]) => xsf::polylog(s, c(x, y)),
         ("spence", &[x, y]) => xsf::spence(c(x, y)),
         ("wrightomega", &[x, y]) => xsf::wrightomega(c(x, y)),
