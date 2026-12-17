@@ -90,12 +90,25 @@ where
     (ret.to_f64(), terms)
 }
 
-/// Compute $I_v(x) / I_{v-1}(x)$ of the modified Bessel function of the first kind
+/// Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions of the first kind
+///
+/// # Definition
+///
+/// $$
+/// \frac{I_v(x)}{I_{v-1}(x)}
+/// $$
+///
+/// where $v \ge 1/2$, $x \ge 0$, and $I_v$ is the modified Bessel function of the first kind
+/// [^DLMF].
+///
+/// - Returns `NaN` if $v < 1/2$ or $x < 0$, or if both $v$ and $x$ are infinite.
 ///
 /// # See also
-/// - [`iv_ratio_c`]: Complement of this ratio
-/// - [`iv_ratioinv`]: Inverse of this ratio with respect to `x`
-/// - [`bessel_i`](crate::bessel_i): Modified Bessel function of the first kind $I_v(z)$
+/// - [`iv_ratio_c`]: complement $1 - I_v(x) / I_{v-1}(x)$ of this ratio
+/// - [`iv_ratioinv`]: inverse of this ratio with respect to `x`
+/// - [`bessel_i`](crate::bessel_i): modified Bessel function of the first kind $I_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[must_use]
 pub fn iv_ratio(v: f64, x: f64) -> f64 {
     if v.is_nan() || x.is_nan() || v < 0.5 || x < 0.0 {
@@ -123,10 +136,24 @@ pub fn iv_ratio(v: f64, x: f64) -> f64 {
     }
 }
 
-/// Compute $1 - I_v(x) / I_{v-1}(x)$ of the modified Bessel function of the first kind
+/// Complement $1 - I_v(x) / I_{v-1}(x)$ of the ratio of modified Bessel functions of the first kind
+///
+/// # Definition
+///
+/// $$
+/// 1 - \frac{I_v(x)}{I_{v-1}(x)}
+/// $$
+///
+/// where $v \ge 1/2$, $x \ge 0$, and $I_v$ is the modified Bessel function of the first kind
+/// [^DLMF].
+///
+/// - Returns `NaN` if $v < 1/2$ or $x < 0$, or if both $v$ and $x$ are infinite.
 ///
 /// # See also
-/// - [`iv_ratio`]: The ratio $I_v(x) / I_{v-1}(x)$ itself
+/// - [`iv_ratio`]: ratio $I_v(x) / I_{v-1}(x)$
+/// - [`bessel_i`](crate::bessel_i): modified Bessel function of the first kind $I_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[must_use]
 pub fn iv_ratio_c(v: f64, x: f64) -> f64 {
     if v.is_nan() || x.is_nan() {
@@ -178,12 +205,26 @@ pub fn iv_ratio_c(v: f64, x: f64) -> f64 {
 
 /// Inverse of [`iv_ratio`] with respect to `x`
 ///
-/// Compute $x$ such that $I_v(x) / I_{v-1}(x) = r$ for $v \ge 0.5$ and $0 \le r \le 1$.
-///
 /// Corresponds to `xsf::iv_ratioinv`.
 ///
+/// # Definition
+///
+/// The $x \ge 0$ with
+///
+/// $$
+/// \frac{I_v(x)}{I_{v-1}(x)} = r
+/// $$
+///
+/// where $v \ge 1/2$, $0 \le r \le 1$, and $I_v$ is the modified Bessel function of the first kind
+/// [^DLMF].
+///
+/// - Returns $+\infty$ at $r = 1$.
+/// - Returns `NaN` if $v < 1/2$, $v$ is infinite, or $r \notin [0, 1]$.
+///
 /// # See also
-/// - [`iv_ratio`]: The ratio $I_v(x) / I_{v-1}(x)$
+/// - [`iv_ratio`]: ratio $I_v(x) / I_{v-1}(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[must_use]
 pub fn iv_ratioinv(v: f64, r: f64) -> f64 {
     if v.is_nan() || r.is_nan() {

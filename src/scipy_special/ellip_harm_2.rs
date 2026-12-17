@@ -20,17 +20,23 @@ type Point = (f64, f64, f64);
 
 /// Ellipsoidal harmonic function $F^p_n(s)$
 ///
-/// Also known as the Lamé function of the second kind, a solution of the Lamé equation (see
-/// [`ellip_harm`](crate::ellip_harm)), related to the one of the first kind by
-///
-/// $$
-/// F^p_n(s) = (2n + 1) E^p_n(s)
-/// \int_0^{1/s} \frac{du}{(E^p_n(1/u))^2 \sqrt{(1 - u^2 k^2)(1 - u^2 h^2)}}
-/// $$
-///
 /// Corresponds to [`scipy.special.ellip_harm_2`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_harm_2.html
+///
+/// # Definition
+///
+/// $$
+/// F^p_n(s) = (2n + 1) E^p_n(s)
+/// \int_0^{1/s} \frac{\dd u}{(E^p_n(1/u))^2 \sqrt{(1 - u^2 k^2)(1 - u^2 h^2)}}
+/// $$
+///
+/// where $E^p_n$ is the [ellipsoidal harmonic function](crate::ellip_harm) of the first kind, and
+/// $F^p_n(s)$, also known as the Lamé function of the second kind, is a second solution of the same
+/// Lamé equation.
+///
+/// - Returns `NaN` if `p` is invalid, or if the integral doesn't converge, e.g. at `s = k` for the
+///   functions of type M and N (see [`ellip_harm`](crate::ellip_harm)).
 ///
 /// # Arguments
 /// - `h2`: $h^2$
@@ -39,12 +45,9 @@ type Point = (f64, f64, f64);
 /// - `p`: order, `1 <= p <= 2n + 1`
 /// - `s`: coordinate, `s >= k`
 ///
-/// Returns NaN if `p` is invalid, or if the integral doesn't converge, e.g. at `s = k` for the
-/// functions of type M and N (see [`ellip_harm`](crate::ellip_harm)).
-///
 /// # See also
-/// - [`ellip_harm`](crate::ellip_harm): Ellipsoidal harmonic function $E^p_n(s)$
-/// - [`ellip_normal`]: Ellipsoidal harmonic normalization constant $\gamma^p_n$
+/// - [`ellip_harm`](crate::ellip_harm): ellipsoidal harmonic function $E^p_n(s)$
+/// - [`ellip_normal`]: ellipsoidal harmonic normalization constant $\gamma^p_n$
 #[must_use]
 pub fn ellip_harm_2(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
     let Some(lame) = Lame::new(h2, k2, n, p) else {
@@ -97,14 +100,20 @@ pub fn ellip_harm_2(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
 
 /// Ellipsoidal harmonic normalization constant $\gamma^p_n$
 ///
-/// $$
-/// \gamma^p_n = 8 \int_0^h dx \int_h^k dy
-/// \frac{(y^2 - x^2) (E^p_n(y) E^p_n(x))^2}{\sqrt{(k^2 - y^2)(y^2 - h^2)(h^2 - x^2)(k^2 - x^2)}}
-/// $$
-///
 /// Corresponds to [`scipy.special.ellip_normal`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellip_normal.html
+///
+/// # Definition
+///
+/// $$
+/// \gamma^p_n = 8 \int_0^h \dd x \int_h^k \dd y
+/// \frac{(y^2 - x^2) (E^p_n(y) E^p_n(x))^2}{\sqrt{(k^2 - y^2)(y^2 - h^2)(h^2 - x^2)(k^2 - x^2)}}
+/// $$
+///
+/// where $E^p_n$ is the [ellipsoidal harmonic function](crate::ellip_harm) of the first kind.
+///
+/// - Returns `NaN` if `p` is invalid, or if the integrals don't converge.
 ///
 /// # Arguments
 /// - `h2`: $h^2$
@@ -112,11 +121,9 @@ pub fn ellip_harm_2(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
 /// - `n`: degree
 /// - `p`: order, `1 <= p <= 2n + 1`
 ///
-/// Returns NaN if `p` is invalid, or if the integrals don't converge.
-///
 /// # See also
-/// - [`ellip_harm`](crate::ellip_harm): Ellipsoidal harmonic function $E^p_n(s)$
-/// - [`ellip_harm_2`]: Ellipsoidal harmonic function $F^p_n(s)$
+/// - [`ellip_harm`](crate::ellip_harm): ellipsoidal harmonic function $E^p_n(s)$
+/// - [`ellip_harm_2`]: ellipsoidal harmonic function $F^p_n(s)$
 #[must_use]
 pub fn ellip_normal(h2: f64, k2: f64, n: u32, p: u32) -> f64 {
     let Some(lame) = Lame::new(h2, k2, n, p) else {

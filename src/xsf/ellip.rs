@@ -10,26 +10,28 @@ use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
 
 /// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
 /// \mathrm{cel}(k_c,p,a,b) =
 /// \int_0^{\pi/2}
 /// \frac{a\cos^2\theta + b\sin^2\theta}
 /// {(\cos^2\theta + p\sin^2\theta)\sqrt{\cos^2\theta + k_c^2\sin^2\theta}}
-/// \\,\dd\theta ,
+/// \\,\dd\theta
 /// $$
 ///
-/// taken as a Cauchy principal value for $p < 0$. With $m = 1 - k_c^2$,
-/// $\mathrm{cel}(k_c,1,1,1) = K(m)$ and $\mathrm{cel}(k_c,1,1,k_c^2) = E(m)$.
+/// taken as a Cauchy principal value for $p < 0$ [^DLMF].
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
+/// - With $m = 1 - k_c^2$, $\mathrm{cel}(k_c,1,1,1) = K(m)$ and $\mathrm{cel}(k_c,1,1,k_c^2) =
+///   E(m)$.
 ///
 /// # See also
-/// - [`ellipk`]: Complete elliptic integral of the first kind
-/// - [`ellipe`]: Complete elliptic integral of the second kind
-/// - [`ellippi`]: Complete elliptic integral of the third kind
-/// - [`elliprj`]: Symmetric elliptic integral of the third kind
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
+/// - [`ellippi`]: complete elliptic integral of the third kind $\Pi(n \vert m)$
+/// - [`elliprj`]: symmetric elliptic integral of the third kind $R_J(x, y, z, p)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E11>.
 #[must_use]
 pub fn ellipcel(kc: f64, p: f64, a: f64, b: f64) -> f64 {
     let kc = kc.abs();
@@ -86,23 +88,26 @@ fn cel_agm(mut kc: f64, mut p: f64, mut a: f64, mut b: f64) -> f64 {
 
 /// Complete elliptic integral of the first kind $K(m)$
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// K(m) = \int_0^{\pi/2} {\dd \theta \over \sqrt{1 - m \sin^2 \theta}} .
-/// $$
-///
 /// Corresponds to [`scipy.special.ellipk`][ellipk] in SciPy
 ///
 /// [ellipk]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipk.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8>, with $m = k^2$.
+/// # Definition
+///
+/// $$
+/// K(m) = \int_0^{\pi/2} {\dd \theta \over \sqrt{1 - m \sin^2 \theta}}
+/// $$
+///
+/// where $m = k^2$ [^DLMF].
 ///
 /// # See also
-/// - [`ellipe`]: Complete elliptic integral of the second kind
-/// - [`ellipkinc`]: Incomplete elliptic integral of the first kind
-/// - [`ellipkm1`]: Complete elliptic integral of the first kind around $m = 1$
+/// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
+/// - [`ellipkinc`]: incomplete elliptic integral of the first kind $F(\phi \vert m)$
+/// - [`ellipkm1`]: complete elliptic integral of the first kind around $m = 1$
 /// - [`ellipj`]: Jacobi elliptic functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8> and
+///   <https://dlmf.nist.gov/19.2.E4>.
 #[doc(alias = "ellip_k")]
 #[must_use]
 #[inline]
@@ -112,16 +117,27 @@ pub fn ellipk(m: f64) -> f64 {
 
 /// Complete elliptic integral of the first kind around $m = 1$
 ///
-/// This computes $K(1 - p)$, where $K$ is [`ellipk`].
-///
 /// Corresponds to [`scipy.special.ellipkm1`][scipy] in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipkm1.html
 ///
+/// # Definition
+///
+/// $$
+/// K(1 - p) = \int_0^{\pi/2} {\dd \theta \over \sqrt{1 - (1 - p) \sin^2 \theta}}
+/// $$
+///
+/// where $K(m)$ with $m = k^2 = 1 - p$ is the complete elliptic integral of the first kind [^DLMF].
+///
+/// - Returns $+\infty$ at $p = 0$, and `NaN` for $p < 0$.
+///
 /// # See also
-/// - [`ellipk`]: Complete elliptic integral of the first kind
-/// - [`ellipkinc`]: Incomplete elliptic integral of the first kind
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipkinc`]: incomplete elliptic integral of the first kind $F(\phi \vert m)$
 /// - [`ellipj`]: Jacobi elliptic functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8> and
+///   <https://dlmf.nist.gov/19.2.E4>.
 #[doc(alias = "ellip_k_m1")]
 #[must_use]
 #[inline]
@@ -131,22 +147,24 @@ pub fn ellipkm1(p: f64) -> f64 {
 
 /// Incomplete elliptic integral of the first kind $F(\phi \vert m)$
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// F(\phi \vert m) = \int_0^\phi {\dd \theta \over \sqrt{1 - m \sin^2 \theta}} .
-/// $$
-///
 /// Corresponds to [`scipy.special.ellipkinc`][scipy] in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipkinc.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E4>, with $m = k^2$.
+/// # Definition
+///
+/// $$
+/// F(\phi \vert m) = \int_0^\phi {\dd \theta \over \sqrt{1 - m \sin^2 \theta}}
+/// $$
+///
+/// where $m = k^2$ [^DLMF].
 ///
 /// # See also
-/// - [`ellipk`]: Complete elliptic integral of the first kind
-/// - [`ellipkm1`]: Complete elliptic integral of the first kind around $m = 1$
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipkm1`]: complete elliptic integral of the first kind around $m = 1$
 /// - [`ellipj`]: Jacobi elliptic functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E4>.
 #[doc(alias = "ellip_k_inc")]
 #[must_use]
 #[inline]
@@ -156,22 +174,25 @@ pub fn ellipkinc(phi: f64, m: f64) -> f64 {
 
 /// Complete elliptic integral of the second kind $E(m)$
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// E(m) = \int_0^{\pi/2} \sqrt{1 - m \sin^2 \theta} \dd \theta .
-/// $$
-///
 /// Corresponds to [`scipy.special.ellipe`][scipy] in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipe.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8>, with $m = k^2$.
+/// # Definition
+///
+/// $$
+/// E(m) = \int_0^{\pi/2} \sqrt{1 - m \sin^2 \theta} \dd \theta
+/// $$
+///
+/// where $m = k^2$ [^DLMF].
 ///
 /// # See also
-/// - [`ellipk`]: Complete elliptic integral of the first kind
-/// - [`ellipeinc`]: Incomplete elliptic integral of the second kind
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipeinc`]: incomplete elliptic integral of the second kind $E(\phi \vert m)$
 /// - [`ellipj`]: Jacobi elliptic functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8> and
+///   <https://dlmf.nist.gov/19.2.E5>.
 #[doc(alias = "ellip_e")]
 #[must_use]
 #[inline]
@@ -181,22 +202,24 @@ pub fn ellipe(m: f64) -> f64 {
 
 /// Incomplete elliptic integral of the second kind $E(\phi \vert m)$
 ///
-/// This function is defined as [^DLMF]:
-///
-/// $$
-/// E(\phi \vert m) = \int_0^\phi \sqrt{1 - m \sin^2 \theta} \dd \theta .
-/// $$
-///
 /// Corresponds to [`scipy.special.ellipeinc`][scipy] in SciPy
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipeinc.html
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E5>, with $m = k^2$.
+/// # Definition
+///
+/// $$
+/// E(\phi \vert m) = \int_0^\phi \sqrt{1 - m \sin^2 \theta} \dd \theta
+/// $$
+///
+/// where $m = k^2$ [^DLMF].
 ///
 /// # See also
-/// - [`ellipe`]: Complete elliptic integral of the second kind
-/// - [`ellipk`]: Complete elliptic integral of the first kind
+/// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
 /// - [`ellipj`]: Jacobi elliptic functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E5>.
 #[doc(alias = "ellip_e_inc")]
 #[must_use]
 #[inline]
@@ -206,26 +229,28 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
 
 /// Complete elliptic integral of the third kind $\Pi(n \vert m)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
 /// \Pi(n \vert m) = \int_0^{\pi/2}
-/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}}
 /// $$
 ///
-/// with $m = k^2$, taken as a Cauchy [principal value][pv] for $n > 1$.
+/// where $m = k^2$ [^DLMF], taken as a Cauchy [principal value][pv] for $n > 1$.
 ///
-/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges,
-/// to $-\infty$ if $n > 1$. Extreme inputs can give inaccurate or nonfinite results.
+/// - Returns `NaN` if $m > 1$ or $n$ is infinite.
+/// - For $n = 1$ or $m = 1$, the integral diverges, to $-\infty$ if $n > 1$.
+/// - Extreme inputs can give inaccurate or nonfinite results.
 ///
 /// [pv]: https://dlmf.nist.gov/19.6.E5
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
-///
 /// # See also
-/// - [`ellippiinc`]: Incomplete elliptic integral of the third kind
-/// - [`ellipk`]: Complete elliptic integral of the first kind
-/// - [`ellipe`]: Complete elliptic integral of the second kind
+/// - [`ellippiinc`]: incomplete elliptic integral of the third kind $\Pi(n, \phi \vert m)$
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E8> and
+///   <https://dlmf.nist.gov/19.2.E7>.
 #[doc(alias = "ellip_pi")]
 #[must_use]
 pub fn ellippi(n: f64, m: f64) -> f64 {
@@ -252,28 +277,29 @@ pub fn ellippi(n: f64, m: f64) -> f64 {
 
 /// Incomplete elliptic integral of the third kind $\Pi(n, \phi \vert m)$
 ///
-/// This function is defined as [^DLMF]:
+/// # Definition
 ///
 /// $$
 /// \Pi(n, \phi \vert m) = \int_0^\phi
-/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}} ,
+/// \frac{\dd\theta}{(1 - n\sin^2\theta)\sqrt{1 - m\sin^2\theta}}
 /// $$
 ///
-/// with $m = k^2$, taken as a Cauchy [principal value][pv] across poles for $n > 1$.
+/// where $m = k^2$ [^DLMF], taken as a Cauchy [principal value][pv] across poles for $n > 1$.
 ///
-/// Returns NaN if $m > 1$ or $n$ is infinite. For $n = 1$ or $m = 1$, the integral diverges
-/// once $\lvert\phi\rvert > \pi/2$, with the sign of $\phi$, or the opposite sign if $m = 1 < n$.
-/// Near a pole or for extreme inputs, results can be inaccurate or nonfinite.
+/// - Returns `NaN` if $m > 1$ or $n$ is infinite.
+/// - For $n = 1$ or $m = 1$, the integral diverges once $\lvert\phi\rvert > \pi/2$, with the sign
+///   of $\phi$, or the opposite sign if $m = 1 < n$.
+/// - Near a pole or for extreme inputs, results can be inaccurate or nonfinite.
 ///
 /// [pv]: https://dlmf.nist.gov/19.7.E8
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
-///
 /// # See also
-/// - [`ellippi`]: Complete elliptic integral of the third kind
-/// - [`ellipkinc`]: Incomplete elliptic integral of the first kind
-/// - [`ellipeinc`]: Incomplete elliptic integral of the second kind
-/// - [`elliprj`]: Symmetric elliptic integral of the third kind
+/// - [`ellippi`]: complete elliptic integral of the third kind $\Pi(n \vert m)$
+/// - [`ellipkinc`]: incomplete elliptic integral of the first kind $F(\phi \vert m)$
+/// - [`ellipeinc`]: incomplete elliptic integral of the second kind $E(\phi \vert m)$
+/// - [`elliprj`]: symmetric elliptic integral of the third kind $R_J(x, y, z, p)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/19.2.E7>.
 #[doc(alias = "ellip_pi_inc")]
 #[must_use]
 pub fn ellippiinc(n: f64, phi: f64, m: f64) -> f64 {
@@ -339,6 +365,21 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ellipj.html
 ///
+/// # Definition
+///
+/// $$
+/// u = \int_0^\phi \frac{\dd\theta}{\sqrt{1 - m \sin^2\theta}}, \qquad
+/// \mathrm{sn}(u \mid m) = \sin\phi, \qquad
+/// \mathrm{cn}(u \mid m) = \cos\phi, \qquad
+/// \mathrm{dn}(u \mid m) = \sqrt{1 - m \sin^2\phi}
+/// $$
+///
+/// where $m = k^2$ and $-K(m) \le u \le K(m)$ [^DLMF], continued analytically to other `u`.
+///
+/// - On the branch cut of $\phi$ along the imaginary axis, the sign of $\Re u = \pm 0$ selects $\Re
+///   \phi = \pm\pi$.
+/// - Returns `NaN` in all four at poles and for some large complex `u`.
+///
 /// # Arguments
 /// - `u` - Real or complex argument
 /// - `m` - Parameter, `m <= 1`
@@ -350,18 +391,19 @@ fn ellippi_reduced(n: f64, s: f64, c: f64, m: f64) -> f64 {
 /// - phase $\phi$ s.t. $\mathrm{sn}(u \mid m) = \sin(\phi)$ and
 ///   $\mathrm{cn}(u \mid m) = \cos(\phi)$
 ///
-/// On the branch cut of $\phi$ along the imaginary axis, the sign of $\Re u = \pm 0$ selects
-/// $\Re \phi = \pm\pi$.
-/// At poles and for some large complex `u`, all four are NaN.
-///
 /// # Types
 /// - `T`: either [`f64`] or [`Complex<f64>`](num_complex::Complex)
 ///
 /// # See also
-/// - [`ellipk`] - Complete elliptic integral of the first kind
-/// - [`ellipe`] - Complete elliptic integral of the second kind
-/// - [`ellipkinc`] - Incomplete elliptic integral of the first kind
-/// - [`ellipeinc`] - Incomplete elliptic integral of the second kind
+/// - [`ellipk`]: complete elliptic integral of the first kind $K(m)$
+/// - [`ellipe`]: complete elliptic integral of the second kind $E(m)$
+/// - [`ellipkinc`]: incomplete elliptic integral of the first kind $F(\phi \vert m)$
+/// - [`ellipeinc`]: incomplete elliptic integral of the second kind $E(\phi \vert m)$
+/// - [`jacobi_theta`](crate::jacobi_theta): Jacobi theta function $\theta_j(z,q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/22.16.E10>,
+///   <https://dlmf.nist.gov/22.16.E12>, <https://dlmf.nist.gov/22.16.E13> and
+///   <https://dlmf.nist.gov/22.6.E1>.
 #[doc(alias = "ellip_j")]
 #[must_use]
 #[inline]

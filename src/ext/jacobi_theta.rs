@@ -25,6 +25,24 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 
 /// Jacobi theta function $\theta_j(z,q)$ with nome $q$
 ///
+/// # Definition
+///
+/// $$
+/// \begin{aligned}
+/// \theta_1(z,q) &= 2\sum_{n=0}^\infty (-1)^n q^{(n+1/2)^2} \sin((2n+1)z), &
+/// \theta_2(z,q) &= 2\sum_{n=0}^\infty q^{(n+1/2)^2} \cos((2n+1)z), \\\\
+/// \theta_3(z,q) &= 1 + 2\sum_{n=1}^\infty q^{n^2} \cos(2nz), &
+/// \theta_4(z,q) &= 1 + 2\sum_{n=1}^\infty (-1)^n q^{n^2} \cos(2nz),
+/// \end{aligned}
+/// $$
+///
+/// where $|q| < 1$, and $q^{(n+1/2)^2} = q^{1/4} q^{n(n+1)}$ with the principal root $q^{1/4}$,
+/// which is $|q|^{1/4}e^{i\pi/4}$ for $q<0$ [^DLMF].
+///
+/// - Returns `NaN` for $\theta_1$ and $\theta_2$ in the `f64` overload with $q<0$, except
+///   $\theta_1(0,q)=0$.
+/// - Returns `NaN` if `z` is not finite or $|q|\ge 1$.
+///
 /// # Arguments
 ///
 /// - `J` selects $\theta_1$, $\theta_2$, $\theta_3$, or $\theta_4$.
@@ -32,23 +50,18 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 /// - `z` is the argument in radians.
 /// - `q` is the nome $e^{i\pi\tau}$, with $|q|<1$.
 ///
-/// # Returns
-///
-/// The Fourier series in [DLMF 20.2(i)](https://dlmf.nist.gov/20.2#i), with:
-///
-/// - $q^{1/4}$ in $\theta_1$ and $\theta_2$ the principal root, $|q|^{1/4}e^{i\pi/4}$ for $q<0$
-/// - NaN for $\theta_1$ and $\theta_2$ in the `f64` overload with $q<0$, except $\theta_1(0,q)=0$
-/// - NaN if `z` is not finite or $|q|\ge 1$
-///
 /// # Types
 ///
 /// Both arguments `z` and `q` and the result have the same type, [`f64`] or [`Complex<f64>`].
 ///
 /// # See also
+/// - [`jacobi_theta_ln`]: logarithm of $\theta_j(z,q)$
+/// - [`ellipj`](crate::ellipj): Jacobi elliptic functions
+/// - [`ellipk`](crate::ellipk): complete elliptic integral of the first kind $K(m)$
 ///
-/// - [`jacobi_theta_ln`] computes its logarithm.
-/// - [`ellipj`](crate::ellipj) computes the Jacobi elliptic functions.
-/// - [`ellipk`](crate::ellipk) computes the complete elliptic integral of the first kind.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/20.2.E1>,
+///   <https://dlmf.nist.gov/20.2.E2>, <https://dlmf.nist.gov/20.2.E3> and
+///   <https://dlmf.nist.gov/20.2.E4>.
 #[must_use]
 #[inline]
 pub fn jacobi_theta<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
@@ -69,12 +82,11 @@ pub fn jacobi_theta<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
 ///
 /// - The [`f64`] overload returns $\ln\abs{\theta_j(z,q)}$.
 /// - At the zeros of $\theta_j$ the result is $-\infty$.
-/// - NaN where [`jacobi_theta`] is NaN: if `z` is not finite or $|q|\ge 1$, and for $\theta_1$
-///   and $\theta_2$ in the `f64` overload with $q<0$, except $\theta_1(0,q)$.
+/// - Returns `NaN` if `z` is not finite or $|q|\ge 1$, and for $\theta_1$ and $\theta_2$ in the
+///   `f64` overload with $q<0$, except $\theta_1(0,q)$.
 ///
 /// # See also
-///
-/// - [`jacobi_theta`] computes the Jacobi theta functions.
+/// - [`jacobi_theta`]: Jacobi theta function $\theta_j(z,q)$
 #[must_use]
 #[inline]
 pub fn jacobi_theta_ln<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {

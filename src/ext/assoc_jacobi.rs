@@ -172,7 +172,7 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     f64::NAN
 }
 
-/// Evaluate associated Jacobi polynomial $P_n^{(\alpha,\beta)}(x; c)$ at a point.
+/// Associated Jacobi polynomial $P_n^{(\alpha,\beta)}(x; c)$
 ///
 /// Not in SciPy.
 ///
@@ -183,22 +183,24 @@ fn replay(n: u32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
 /// \qquad p_{-1} = 0, \quad p_0 = 1
 /// $$
 ///
-/// where $P_n^{(\alpha,\beta)}(x; c) = p_n$, and $A_m$, $B_m$ and $C_m$ are the coefficients of
-/// the recurrence of the Jacobi polynomials, see [DLMF 18.30.3] and [DLMF 18.9.2].
+/// where $P_n^{(\alpha,\beta)}(x; c) = p_n$, and $A_m$, $B_m$ and $C_m$ are the coefficients of the
+/// recurrence of the Jacobi polynomials [^DLMF].
 ///
 /// - $c = 0$: the Jacobi polynomials $P_n^{(\alpha,\beta)}(x)$, with $A_0$ and $B_0$ defined by
 ///   continuity in $\alpha$ and $\beta$
-/// - $\alpha = \beta = 0$: the associated Legendre polynomials $P_n(x; c)$, see [DLMF 18.30.6]
+/// - $\alpha = \beta = 0$: the associated Legendre polynomials $P_n(x; c)$ [^DLMF-legendre]
 /// - $\alpha = \beta$: $B_m = 0$, and $C_m$ takes its limit at $2m + \alpha + \beta = 0$
-/// - NaN if $n < 0$, or if $A_{k+c}$, $B_{k+c}$ or $C_{k+c}$ has a pole for some $0 \le k < n$
-/// - NaN if the recurrence cancels too severely to resolve $p_n$
-///
-/// [DLMF 18.30.3]: https://dlmf.nist.gov/18.30.E3
-/// [DLMF 18.9.2]: https://dlmf.nist.gov/18.9.E2
-/// [DLMF 18.30.6]: https://dlmf.nist.gov/18.30.E6
+/// - Returns `NaN` if $n < 0$, or if for some $0 \le k < n$, $A_{k+c}$, $B_{k+c}$ or $C_{k+c}$ has
+///   a pole
+/// - Returns `NaN` if the recurrence cancels too severely to resolve $p_n$
 ///
 /// # See also
 /// - [`eval_jacobi`](crate::eval_jacobi): Jacobi polynomials $P_n^{(\alpha, \beta)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.30.E3> and
+///   <https://dlmf.nist.gov/18.9.E2>.
+/// [^DLMF-legendre]: NIST Digital Library of Mathematical Functions,
+///   <https://dlmf.nist.gov/18.30.E6>.
 #[must_use]
 pub fn eval_assoc_jacobi(n: i32, alpha: f64, beta: f64, c: f64, x: f64) -> f64 {
     let Ok(n) = u32::try_from(n) else {

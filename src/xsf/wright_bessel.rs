@@ -1346,8 +1346,19 @@ pub fn wright_bessel(a: f64, b: f64, x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_wright_bessel.html
 ///
+/// # Definition
+///
+/// $$
+/// \ln \Phi(a, b; x) = \ln \sum_{k=0}^\infty {x^k \over k! \ \Gamma(a k + b)}
+/// $$
+///
+/// where $\Gamma$ is the [Gamma function](crate::gamma) [^DLMF]. Only non-negative `a`, `b`, and
+/// `x` are supported.
+///
 /// # See also
-/// - [`wright_bessel`]: Wright's generalized Bessel function
+/// - [`wright_bessel`]: Wright's generalized Bessel function $\Phi(a, b; x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.46.E1>.
 #[must_use]
 #[inline]
 pub fn log_wright_bessel(a: f64, b: f64, x: f64) -> f64 {

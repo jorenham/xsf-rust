@@ -11,20 +11,19 @@ fn fmax(xs: &[f64]) -> f64 {
         .fold(NINF, |a, &b| if a >= b || a.is_nan() { a } else { b })
 }
 
-/// Compute the log of the sum of exponentials of input elements
+/// Logarithm of the sum of exponentials of a sequence
 ///
-/// Pure Rust translation of [`scipy.special.logsumexp`][scipy].
+/// Corresponds to [`scipy.special.logsumexp`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logsumexp.html
 ///
 /// # Definition
 ///
-/// For a sequence of real values $\vec{\bm{x}}$, `logsumexp` is defined as
+/// $$
+/// \mathrm{logsumexp}(\bm{x}) = \ln \sum_k e^{x_k}
+/// $$
 ///
-/// $$ \ln \sum_{x \in \vec{\bm{x}}} e^x $$
-///
-/// The implementation uses a numerically stable equivalent algorithm which factors out the maximum
-/// value.
+/// where $\bm{x} = (x_0, \ldots, x_{n-1})$ is a sequence of real values.
 ///
 /// # Notes
 ///
@@ -32,8 +31,9 @@ fn fmax(xs: &[f64]) -> f64 {
 /// support complex numbers at the moment.
 ///
 /// # See also
-/// - [`logaddexp`](crate::logaddexp)
-/// - [`softmax`]
+/// - [`logaddexp`](crate::logaddexp): logarithm of the sum of two exponentials, $\ln(e^x + e^y)$
+/// - [`softmax`]: softmax function $\sigma(\bm{x})$
+/// - [`log_softmax`]: logarithm of the softmax function
 #[must_use]
 #[allow(clippy::missing_panics_doc)]
 pub fn logsumexp(xs: impl AsRef<[f64]>) -> f64 {
@@ -61,28 +61,25 @@ pub fn logsumexp(xs: impl AsRef<[f64]>) -> f64 {
     (s / m).ln_1p() + m.ln() + x_max
 }
 
-/// Compute the softmax function
+/// Softmax function $\sigma(\bm{x})$
 ///
-/// Pure Rust translation of [`scipy.special.softmax`][scipy].
+/// Corresponds to [`scipy.special.softmax`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.softmax.html
 ///
 /// # Definition
 ///
-/// The formula for the softmax function $\sigma(\bm{x})$ for a vector
-/// $\bm{x} = \begin{bmatrix} x_0 & x_1 & \cdots & x_{n-1} \end{bmatrix}$ is
-///
 /// $$
-/// \sigma(\bm{x})_j = {e^{x_j} \over \sum_k e^{x_k}}
+/// \sigma(\bm{x})\_j = \frac{e^{x_j}}{\sum_k e^{x_k}}
 /// $$
 ///
-/// The `softmax` function is the gradient of [`logsumexp`].
+/// where $\bm{x} = (x_0, \ldots, x_{n-1})$ is a sequence of real values.
 ///
-/// The implementation uses shifting to improve numerical stability.
+/// - $\sigma(\bm{x})$ is the gradient of [`logsumexp`].
 ///
 /// # See also
-/// - [`log_softmax`]
-/// - [`logsumexp`]
+/// - [`log_softmax`]: logarithm of the softmax function
+/// - [`logsumexp`]: logarithm of the sum of exponentials of a sequence
 #[must_use]
 pub fn softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
     let xs = xs.as_ref();
@@ -97,11 +94,19 @@ pub fn softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
     exs0.into_iter().map(|ex| ex * s).collect()
 }
 
-/// Compute the logarithm of the [`softmax`] function
+/// Logarithm of the [`softmax`] function
 ///
-/// Pure Rust translation of [`scipy.special.log_softmax`][scipy].
+/// Corresponds to [`scipy.special.log_softmax`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_softmax.html
+///
+/// # Definition
+///
+/// $$
+/// \ln \sigma(\bm{x})\_j = x_j - \ln \sum_k e^{x_k}
+/// $$
+///
+/// where $\bm{x} = (x_0, \ldots, x_{n-1})$ is a sequence of real values.
 ///
 /// # Notes
 ///
@@ -109,8 +114,8 @@ pub fn softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
 /// [`softmax`] saturate.
 ///
 /// # See also
-/// - [`softmax`]
-/// - [`logsumexp`]
+/// - [`softmax`]: softmax function $\sigma(\bm{x})$
+/// - [`logsumexp`]: logarithm of the sum of exponentials of a sequence
 #[must_use]
 pub fn log_softmax(xs: impl AsRef<[f64]>) -> Vec<f64> {
     let xs = xs.as_ref();

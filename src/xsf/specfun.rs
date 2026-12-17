@@ -119,10 +119,17 @@ impl Hyp1F1Arg for Complex<f64> {
 
 /// Bernoulli numbers $B_0, \ldots, B_{N-1}$
 ///
-/// Corresponds to [`scipy.special.bernoulli`][scipy] in SciPy, and uses a translation of
-/// `xsf::specfun::bernob`.
+/// Corresponds to [`scipy.special.bernoulli`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bernoulli.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{t}{e^t - 1} = \sum_{n=0}^\infty B_n \frac{t^n}{n!}
+/// $$
+///
+/// where $|t| < 2\pi$ [^DLMF].
 ///
 /// # Examples
 /// ```
@@ -140,6 +147,9 @@ impl Hyp1F1Arg for Complex<f64> {
     doc = "- [`bernoulli_exact`](crate::bernoulli_exact): exact Bernoulli number $B_n$"
 )]
 /// - [`euler`]: Euler numbers $E_0,\dotsc,E_{N-1}$
+/// - [`eval_bernoulli`](crate::eval_bernoulli): Bernoulli polynomial $B_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E1>.
 #[must_use]
 #[inline]
 pub fn bernoulli<const N: usize>() -> [f64; N] {
@@ -153,6 +163,14 @@ pub fn bernoulli<const N: usize>() -> [f64; N] {
 /// Corresponds to [`scipy.special.euler`][scipy] in SciPy.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{1}{\cosh t} = \sum_{n=0}^\infty E_n \frac{t^n}{n!}
+/// $$
+///
+/// where $|t| < \pi/2$ [^DLMF].
 ///
 /// # Examples
 /// ```
@@ -170,6 +188,9 @@ pub fn bernoulli<const N: usize>() -> [f64; N] {
 /// # See also
 /// - [`euler_exact`](crate::euler_exact): exact Euler number $E_n$
 /// - [`bernoulli`]: Bernoulli numbers $B_0,\dotsc,B_{N-1}$
+/// - [`eval_euler`](crate::eval_euler): Euler polynomial $E_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E6>.
 #[must_use]
 #[inline]
 pub fn euler<const N: usize>() -> [f64; N] {
@@ -276,24 +297,23 @@ fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hyperu.html
 ///
-/// # Notes
-///
-/// It is defined as the solution to the equation
+/// # Definition
 ///
 /// $$
 /// x \frac{\dd^2 w}{\dd x^2} + (b - x) \frac{\dd w}{\dd x} - aw = 0
 /// $$
 ///
-/// which satisfies the property $U(a,b,x) \sim x^{-a}$ as $x \to \infty$.
-/// See [^DLMF] for more details.
+/// where $w = U(a,b,x)$ is the solution with $U(a,b,x) \sim x^{-a}$ as $x \to \infty$ [^DLMF].
 ///
-/// For $x < 0$, it is only computed where it is a polynomial, for $a = 0, -1, -2, \ldots$
-/// (<https://dlmf.nist.gov/13.2#E7>), and NaN otherwise.
+/// - For $x < 0$, it is only computed where it is a polynomial, for $a = 0, -1, -2, \ldots$
+///   [^DLMF-poly], and `NaN` otherwise.
 ///
 /// # See also
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a,b,z)$
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/13.2#E6>
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.2.E1> and
+///   <https://dlmf.nist.gov/13.2.E6>.
+/// [^DLMF-poly]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.2.E7>.
 #[doc(alias = "hyperu")]
 #[must_use]
 pub fn hypu(a: f64, b: f64, x: f64) -> f64 {

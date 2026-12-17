@@ -6,7 +6,7 @@ use crate::utils::{EPSILON_SQ, neg_if_odd, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, LOG2};
 use crate::{bernoulli, cospi, sinpi};
 
-/// Evaluate the Bernoulli polynomial $B_n(x)$ at a point.
+/// Bernoulli polynomial $B_n(x)$
 ///
 /// # Definition
 ///
@@ -14,23 +14,23 @@ use crate::{bernoulli, cospi, sinpi};
 /// \frac{t e^{xt}}{e^t - 1} = \sum\_{n=0}^\infty B_n(x) \frac{t^n}{n!},
 /// $$
 ///
-/// where $|t| < 2\pi$ and $x$ is real, see [DLMF 24.2.3].
+/// where $|t| < 2\pi$ and $x$ is real [^DLMF].
 ///
-/// - A NaN input gives NaN.
 /// - Overflow gives signed infinity.
 ///
-/// [DLMF 24.2.3]: https://dlmf.nist.gov/24.2.E3
-///
 /// # See also
-/// - [`bernoulli`] and [`euler`](crate::euler) for Bernoulli and Euler numbers
-/// - [`eval_euler`] for Euler polynomials
-/// - [`zeta`](crate::zeta) for the Hurwitz zeta function
+/// - [`bernoulli`]: Bernoulli numbers $B_0, \ldots, B_{N-1}$
+/// - [`euler`](crate::euler): Euler numbers $E_0, \ldots, E_{N-1}$
+/// - [`eval_euler`]: Euler polynomial $E_n(x)$
+/// - [`zeta`](crate::zeta): Hurwitz zeta function $\zeta(z, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E3>.
 #[must_use]
 pub fn eval_bernoulli(n: u32, x: f64) -> f64 {
     polynomial(n, x, false)
 }
 
-/// Evaluate the Euler polynomial $E_n(x)$ at a point.
+/// Euler polynomial $E_n(x)$
 ///
 /// # Definition
 ///
@@ -38,17 +38,17 @@ pub fn eval_bernoulli(n: u32, x: f64) -> f64 {
 /// \frac{2 e^{xt}}{e^t + 1} = \sum\_{n=0}^\infty E_n(x) \frac{t^n}{n!},
 /// $$
 ///
-/// where $|t| < \pi$ and $x$ is real, see [DLMF 24.2.8].
+/// where $|t| < \pi$ and $x$ is real [^DLMF].
 ///
-/// - A NaN input gives NaN.
 /// - Overflow gives signed infinity.
 ///
-/// [DLMF 24.2.8]: https://dlmf.nist.gov/24.2.E8
-///
 /// # See also
-/// - [`bernoulli`] and [`euler`](crate::euler) for Bernoulli and Euler numbers
-/// - [`eval_bernoulli`] for Bernoulli polynomials
-/// - [`zeta`](crate::zeta) for the Hurwitz zeta function
+/// - [`bernoulli`]: Bernoulli numbers $B_0, \ldots, B_{N-1}$
+/// - [`euler`](crate::euler): Euler numbers $E_0, \ldots, E_{N-1}$
+/// - [`eval_bernoulli`]: Bernoulli polynomial $B_n(x)$
+/// - [`zeta`](crate::zeta): Hurwitz zeta function $\zeta(z, q)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/24.2.E8>.
 #[must_use]
 pub fn eval_euler(n: u32, x: f64) -> f64 {
     polynomial(n, x, true)

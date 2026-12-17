@@ -2,13 +2,7 @@
 
 use crate::xsf::cephes::dd_real::two_prod;
 
-/// Dirichlet kernel, also known as the periodic sinc function.
-///
-/// It is defined as
-///
-/// $D_n(x) = \sin(n x/2) / (n \sin(x/2))$
-///
-/// for $n > 0$.
+/// Dirichlet kernel $D_n(x)$, also known as the periodic sinc function
 ///
 /// Corresponds to [`scipy.special.diric`][diric] in SciPy.
 ///
@@ -16,8 +10,19 @@ use crate::xsf::cephes::dd_real::two_prod;
 ///
 /// **Note:** The argument order in this crate is `(n, x)`, whereas SciPy uses `(x, n)`.
 ///
+/// # Definition
+///
+/// $$
+/// D_n(x) = \frac{\sin(n x/2)}{n \sin(x/2)}
+/// $$
+///
+/// where $n > 0$.
+///
 /// # Panics
 /// - Panics if `n` is zero.
+///
+/// # See also
+/// - [`sinc`](crate::sinc): normalized sinc function
 #[must_use]
 #[inline]
 pub fn diric(n: u32, x: f64) -> f64 {

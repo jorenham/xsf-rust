@@ -1,14 +1,17 @@
-/// Round to nearest or even integer-valued float
-///
-/// Returns the nearest integer to x as a f64 precision floating point result.
-/// If x ends in 0.5 exactly, the nearest even integer is chosen.
-///
-/// This uses [`f64::round_ties_even`], which, unlike the Cephes implementation in xsf, returns
-/// `-0.0` for `-0.5 <= x < 0`.
+/// Nearest integer to $x$, with ties to even
 ///
 /// Corresponds to [`scipy.special.round`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.round.html
+///
+/// # Definition
+///
+/// The integer $n$ with $\abs{x - n} < 1/2$, or the even $n$ with $\abs{x - n} = 1/2$.
+///
+/// - Returns `-0.0` for $-1/2 \le x < 0$.
+///
+/// # See also
+/// - [`f64::round_ties_even`]: the same rounding in the standard library
 #[doc(alias = "round_even")]
 #[must_use]
 #[inline]

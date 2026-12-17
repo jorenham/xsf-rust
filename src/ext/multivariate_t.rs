@@ -113,8 +113,8 @@ fn scaled_axes(h: f64, k: f64) -> (f64, f64, f64) {
 /// where $Z$ is a standard bivariate normal vector with correlation $r$, and $V \sim \chi^2_\nu$
 /// is independent.
 ///
-/// - NaN if $|r| > 1$ or $\nu \le 0$
-/// - [`bivariate_normal_cdf`] at $\nu = \infty$
+/// - Returns `NaN` if $|r| > 1$ or $\nu \le 0$.
+/// - At $\nu = \infty$, it equals [`bivariate_normal_cdf`].
 ///
 /// # See also
 /// - [`bivariate_normal_cdf`]: standard bivariate normal CDF
@@ -253,8 +253,8 @@ fn singular_probability(
 /// where $Z$ is a standard trivariate normal vector with correlations $r_{12}, r_{13}, r_{23}$,
 /// and $V \sim \chi^2_\nu$ is independent.
 ///
-/// - NaN if the correlation matrix is not positive semidefinite or $\nu \le 0$
-/// - [`trivariate_normal_cdf`] at $\nu = \infty$
+/// - Returns `NaN` if the correlation matrix is not positive semidefinite or $\nu \le 0$.
+/// - At $\nu = \infty$, it equals [`trivariate_normal_cdf`].
 ///
 /// # See also
 /// - [`trivariate_normal_cdf`]: standard trivariate normal CDF

@@ -13,16 +13,18 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 ///
 /// # Definition
 ///
-/// $$ \eta(\tau) = e^{\pi i\tau/12}\prod_{n=1}^\infty (1-e^{2\pi i n\tau}), $$
+/// $$
+/// \eta(\tau) = e^{\pi i\tau/12}\prod_{n=1}^\infty (1-e^{2\pi i n\tau}),
+/// $$
 ///
-/// where `tau` lies in the upper half-plane $\Im\tau > 0$
-/// ([DLMF 27.14.12](https://dlmf.nist.gov/27.14.E12)).
+/// where `tau` lies in the upper half-plane $\Im\tau > 0$ [^DLMF].
 ///
-/// - Both components of the result are NaN if $\Im\tau\le 0$ or `tau` is not finite.
+/// - Returns `NaN` in both components if $\Im\tau\le 0$ or `tau` is not finite.
 ///
 /// # See also
+/// - [`jacobi_theta`](crate::jacobi_theta): Jacobi theta functions $\theta_j(z,q)$
 ///
-/// - [`jacobi_theta`](crate::jacobi_theta) computes the Jacobi theta functions.
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/27.14.E12>.
 #[must_use]
 #[expect(clippy::missing_panics_doc, reason = "bounded shifts and remainders")]
 pub fn dedekind_eta(tau: Complex64) -> Complex64 {
