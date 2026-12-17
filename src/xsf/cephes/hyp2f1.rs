@@ -295,9 +295,7 @@ fn sum_2f1<const POLE_AHEAD: bool>(
 
     // The series index stays exact at the iteration limit.
     let mut k = 0.0;
-    // Unlike in xsf, defer the pole checks while terms are large and unscaled. No such term can
-    // stop the series or start the weighted tail. The full loop resumes at the first small term or
-    // underflowing ratio.
+    // Unlike in xsf, defer the pole checks while terms are large and unscaled.
     if POLE_AHEAD && !weigh {
         while k < f64::from(maxiter) {
             let m = k + 1.0;
