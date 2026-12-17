@@ -1835,11 +1835,9 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
     // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
     // it is accurate.
-    let pole = |t: f64| MACHEP * (t / (t - t.round().min(0.0))).abs();
+    let distance = |t: f64| (t - t.round().min(0.0)).abs();
+    let pole = |t: f64| MACHEP * (t / distance(t)).abs();
     let (pa, pb) = (pole(c - a), pole(c - b));
-    if pfaff_ok && !(pa + pb).is_finite() {
-        return pfaff;
-    }
 
     /* This transform has a pole for b-a integer, and
      * may produce large cancellation errors for |1/x| close 1
@@ -1847,6 +1845,21 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     // Unlike in xsf, round `b - a` only once, since the poles of `Gamma(b - a)` and
     // `Gamma(a - b)` only cancel those of `p` and `q` at the same `b - a`
     let e = b - a;
+    // Unlike in xsf, keep an accurate Pfaff sum near a = b when the opposite poles of Gamma(±e)
+    // suggest a cancellation error above the replacement threshold. Near a zero of a reciprocal
+    // gamma factor, estimate this as MACHEP * distance / |e|.
+    let far = x <= 1.0 - 1.0 / HYP2F1_RECUR_TOL;
+    let threshold = pfaff_err.min(HYP2F1_RECIP_MAX_ERR);
+    let cancels = || {
+        !far && e.abs() <= HYP2F1_RECUR_NEAR_INT
+            && [a, b, c - a, c - b]
+                .into_iter()
+                .all(|t| threshold * e.abs() <= MACHEP * distance(t))
+    };
+    if pfaff_ok && (!(pa + pb).is_finite() || cancels()) {
+        return pfaff;
+    }
+
     // Unlike in xsf, near an integer `b - a`, where `u` and `v` below can cancel, first
     // try `hyp2f1_recur` (as for `near_log`), unless `recur_first` gave a result or the
     // series is accurate
@@ -1886,10 +1899,10 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
     let full = canc + weigh(u, ep + pa) + weigh(v, eq + pb);
     let normal = [p, q, sum].into_iter().all(f64::is_normal);
-    if pfaff_err < canc || pfaff_ok && !(normal && full < pfaff_err.min(HYP2F1_RECIP_MAX_ERR)) {
+    if pfaff_err < canc || pfaff_ok && !(normal && full < threshold) {
         // Unlike in xsf, check the selected Pfaff sum by scaled 1/x when a tiny
         // upper can hide the tail near the endpoint.
-        let suspect = x <= 1.0 - 1.0 / HYP2F1_RECUR_TOL
+        let suspect = far
             && a.abs().min(b.abs()) < HYP2F1_EPS
             && (!sum.is_finite() || less_accurate(pfaff, sum, HYP2F1_RECIP_MAX_ERR));
         let scaled = suspect
