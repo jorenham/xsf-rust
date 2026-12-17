@@ -271,8 +271,9 @@ fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
     let (mut f, mut d) = positive(a, b, Dd::new(c) + n as f64, p)?;
     let mut budget = MAX_STEPS;
     let distance = (1.0 - target.re).hypot(target.im);
-    // Budget four seed updates per shift (two complex scales, product and division) and per arc
-    // step. Reject an arc if peak roundoff could swamp F even if later shifts grow F again.
+    // Budget four seed updates per shift (two complex scales, product and division). Charging each
+    // arc step the same four, whatever its number of Taylor terms, is a heuristic. Reject an arc if
+    // peak roundoff could swamp F even if later shifts grow F again.
     let mut rounding = 4.0 * TOL * n as f64;
     let retry = || {
         if recessive {
