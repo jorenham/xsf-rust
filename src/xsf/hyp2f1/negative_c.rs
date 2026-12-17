@@ -10,7 +10,7 @@ use super::series::{
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    centered, continuation, lopez_temme, mod_upper,
+    centered, continuation, lopez_temme, mod_upper, negative_c_dd,
 };
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
@@ -330,6 +330,14 @@ pub(super) fn check_forms(
             best = Some(form);
         }
     }
+    // Unlike in xsf, retry in DD if even the best form misses the recurrence tolerance.
+    if a > 0.0
+        && b > 0.0
+        && best.is_none_or(|form| form.relative_error() > HYP2F1_RECUR_TOL)
+        && let Some(f) = retry_lowering(params, z)
+    {
+        return f;
+    }
     // Unlike in xsf, try centered beta moments if no form resolves the direct sum.
     match best {
         Some(form) => form.keep_if_close(value),
@@ -340,9 +348,25 @@ pub(super) fn check_forms(
     }
 }
 
-pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
+/// Retry only if the dispatcher has not already tried lowering.
+fn retry_lowering([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let (lo, hi, r) = (a.min(b), a.max(b), z.norm());
+    if r < 1.0 && !negative_c_dd::needed(lo, hi, c, z, r) {
+        negative_c_dd::evaluate(lo, hi, c, z, r)
+    } else {
+        None
+    }
+}
+
+pub(super) fn euler_series(params @ [a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
     let mut stats = TermMass::default();
     let sum = series_eval(stats.measure(hypergeometric_series_generator([c - a, c - b, c], z)));
+    // Unlike in xsf, also lower c in DD when the Euler sum cancels.
+    if !(f64::EPSILON * stats.mass <= CONTINUED_ROUNDOFF * sum.l1_norm())
+        && let Some(f) = retry_lowering(params, z)
+    {
+        return f;
+    }
     let value = prefactor * sum;
     if 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
         return value;

@@ -2,7 +2,7 @@
 
 use core::f64::consts::SQRT_2;
 
-use super::{C64, HYP2F1_MAXITER, OUTWARD, power};
+use super::{C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, power};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::complex::Num;
@@ -44,11 +44,12 @@ fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     for j in 0..HYP2F1_MAXITER {
         let k = j as f64;
         let m = k + 1.0;
-        term = (term * z).scale((Dd::new(a) + k) * (Dd::new(b) + k) / ((t + k) * m));
+        let ab = (Dd::new(a) + k) * (Dd::new(b) + k);
+        term = (term * z).scale(ab.div_corrected((t + k) * Dd::new(m)));
         f = f + term;
-        d = d + term * m;
+        d = d + term.scale(Dd::new(m));
         if !norm(f).is_finite() || !norm(term).is_normal() {
-            return None;
+            break;
         }
         let last = norm(term) * m;
         let tol = TOL * norm(d).min(norm(f));
@@ -89,12 +90,13 @@ fn step(a: f64, b: f64, t: Dd, p: Z, q: Z, (mut f, mut d): (Z, Z)) -> Option<(Z,
     for i in 0..HYP2F1_MAXITER {
         let k = i as f64;
         let ab = (Dd::new(a) + k) * (Dd::new(b) + k);
-        let next = ((u * prev).scale(ab) + (s + v * k) * term * (-(k + 1.0)))
-            .scale(Dd::ONE / ((k + 1.0) * (k + 2.0)));
+        let vs = s + v.scale(Dd::new(k));
+        let next = ((u * prev).scale(ab) + (vs * term).scale(Dd::new(-(k + 1.0))))
+            .scale(Dd::ONE.div_corrected(Dd::new((k + 1.0) * (k + 2.0))));
         f = f + next;
-        d = d + next * (k + 2.0);
+        d = d + next.scale(Dd::new(k + 2.0));
         if !norm(f).is_finite() {
-            return None;
+            break;
         }
         if (norm(next) + norm(term)) * (k + 2.0) <= tol * norm(d).min(norm(f)) {
             return Some((f, d * q * inv(h)));
@@ -118,9 +120,15 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         return seed(a, b, t, z);
     }
     let log = clog1p(-C64::from(z));
-    // At most 1/4 in log distance makes |h/(1-p)| <= exp(1/4)-1 < 1/2. Allow two increments to the
-    // seed and at least as many from the seed to the endpoint.
-    let steps = (log.norm() * rate).ceil().max(4.0);
+    // For a <= t <= 1, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). Keep the step
+    // within |h/(1-p)| <= exp(1/4)-1 < 1/2 and allow at least two increments after the seed.
+    let length = log.norm();
+    let steps = if t >= a && t <= 1.0 {
+        ((length + log.re) * rate).max(4.0 * length)
+    } else {
+        length * rate
+    };
+    let steps = steps.ceil().max(4.0);
     if steps > MAX_STEPS as f64 {
         return None;
     }
@@ -131,18 +139,17 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
     let mut j = 2.0;
     let mut p = path(j);
     let mut pair = seed(a, b, t, p)?;
-    for _ in 0..MAX_STEPS {
+    let mut budget = MAX_STEPS;
+    while j < steps {
+        budget = budget.checked_sub(1)?;
         // Near zero the other solution behaves like p^(1-t). Limit the phase t |h/p| ~ t Δj/j to
         // control the growth of its Taylor coefficients in the first steps.
         j += (PHASE * j / t.hi).min(1.0);
-        if j >= steps {
-            return step(a, b, t, p, z, pair);
-        }
-        let q = path(j);
+        let q = if j >= steps { z } else { path(j) };
         pair = step(a, b, t, p, q, pair)?;
         p = q;
     }
-    None
+    Some(pair)
 }
 
 fn ratio(p: Z) -> Z {
@@ -192,6 +199,16 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
         pair = lower(a, b, Dd::new(c) + j as f64, w, pair);
     }
     C64::from(power * pair.0).ldexp(exponent as i32)
+}
+
+/// Estimate roundoff in the base and logarithm of the Euler power and in recovering a from c-a. As
+/// in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also disappear in
+/// a rotation.
+pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
+    let rounding = 2.0 * (a + b - c) + (a - c) / a;
+    f64::EPSILON * rounding > CONTINUED_ROUNDOFF
+        || b * r > -f64::EPSILON.ln()
+        || (!z.is_real() && z.im.abs() < f64::EPSILON * r)
 }
 
 pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Option<C64> {

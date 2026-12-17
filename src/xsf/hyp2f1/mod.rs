@@ -157,10 +157,11 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     {
         return value;
     }
-    // Unlike in xsf, lower c from a positive parameter before the Euler transform.
+    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision.
     if c < 0.0
         && lo > 0.0
         && z_abs < 1.0
+        && negative_c_dd::needed(lo, hi, c, z, z_abs)
         && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
     {
         return value;

@@ -1250,6 +1250,22 @@ fn test_hyp2f1_c64_negative_c_lowering() {
             (0.125, 64.0, -0.5, c64(-0.01, 1e-200)),
             [1.072_909_873_336_105_3, -1.012_498_441_064_602_9e-200],
         ),
+        // Cancellation in the Euler series and in all four forms after Pfaff.
+        ((0.01, 30.0, -0.5, c64(0.5, 0.0)), [-212_259_661.642_130_05, 0.0]),
+        ((2.0, 65.0, -0.5, c64(-0.01, 0.5)), [6.176_768_999_703_460_5, 2.394_806_890_604_402]),
+        // Seed underflow, an unsafe rescaling near zero and an integral Euler parameter c-b.
+        ((1e-200, 2.0, -0.5, c64(1e-40, 0.0)), [1.0, 0.0]),
+        ((1.0, 1.0, -0.5, c64(1e-100, 1e-240)), [1.0, -2e-240]),
+        ((1.0, 500.5, -0.5, c64(0.001, 0.0)), [-1.420_053_485_559_152_2, 0.0]),
+        // Consecutive Taylor centers round to the same point near 1.
+        ((0.001, 8.0, -0.5, c64(1.0_f64.next_down(), 0.0)), [-4.221_723_944_103_38e133, 0.0]),
+        // Nearly real radial retry, Taylor overflow and a path beyond the step budget.
+        (
+            (0.125, 64.0, -2.5, c64(-0.01, 1e-200)),
+            [1.041_743_432_009_833, -4.988_572_003_685_992_4e-200],
+        ),
+        ((100.0, 100.0, -0.5, c64(0.999, 0.001)), [f64::NEG_INFINITY; 2]),
+        ((300.0, 300.0, -0.5, c64(0.999, 0.001)), [f64::NEG_INFINITY; 2]),
     ];
     xsref::assert_cases(hyp2f1_parts, 1e-14, &cases);
     xsref::assert_cases(swapped(hyp2f1_parts), 1e-14, &cases);
