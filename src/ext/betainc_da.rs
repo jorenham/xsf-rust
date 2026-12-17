@@ -29,6 +29,7 @@ use crate::xsf::cephes::{
 /// - [`betainc_db`]: derivative of $\I_x(a, b)$ w.r.t. `b`
 /// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
+/// - [`gammainc_da`](crate::gammainc_da): derivative of $P(a, x)$ w.r.t. `a`
 #[must_use]
 pub fn betainc_da(a: f64, b: f64, x: f64) -> Option<f64> {
     betainc_da_xy(a, b, x, 1.0 - x)
@@ -56,6 +57,7 @@ pub fn betainc_da(a: f64, b: f64, x: f64) -> Option<f64> {
 /// - [`betainc_da`]: derivative of $\I_x(a, b)$ w.r.t. `a`
 /// - [`betainc`](crate::betainc): regularized incomplete beta function $\I_x(a, b)$
 /// - [`digamma`](crate::digamma): digamma function $\psi(x)$
+/// - [`gammainc_da`](crate::gammainc_da): derivative of $P(a, x)$ w.r.t. `a`
 #[must_use]
 pub fn betainc_db(a: f64, b: f64, x: f64) -> Option<f64> {
     // I_x(a, b) = 1 - I_(1-x)(b, a) (DLMF 8.17.4)
