@@ -2433,17 +2433,30 @@ macro_rules! impl_legendre_q_arg {
 impl_legendre_q_arg!(f64, f64, lqn, lqmn);
 impl_legendre_q_arg!(Complex64, C64, lqn_c64, lqmn_c64);
 
-/// Legendre polynomial of degree `n`
-///
-/// For $n < 0$, this gives $P_{-n-1}(z)$.
+/// Legendre polynomial $P_n(z)$ of degree `n`
 ///
 /// Corresponds to [`scipy.special.legendre_p`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p.html
 ///
+/// # Definition
+///
+/// $$
+/// P_n(z) = \frac{1}{2^n n!} \frac{\dd^n}{\dd z^n} (z^2 - 1)^n
+/// $$
+///
+/// for integer degree $n \ge 0$ and real or complex `z` [^DLMF].
+///
+/// - For $n < 0$, returns $P_{-n-1}(z)$ [^DLMF-neg].
+///
 /// # See also
-/// - [`legendre_p_all`]: All Legendre polynomials up to degree `n`
+/// - [`legendre_p_all`]: all Legendre polynomials up to degree `n`
 /// - [`eval_legendre`](crate::eval_legendre): $P_n(z)$, also for non-integer $n$
+/// - [`assoc_legendre_p`]: associated Legendre function of the 1st kind, $P_n^m(z)$
+/// - [`legendre_q_all`]: Legendre functions of the 2nd kind and their derivatives
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E13>.
+/// [^DLMF-neg]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.9.E5>.
 #[doc(alias = "eval_legendre")]
 #[inline]
 pub fn legendre_p<T: LegendrePArg>(n: i32, z: T) -> T {
@@ -2457,16 +2470,22 @@ pub(crate) const fn nonnegative_degree(n: i32) -> c_int {
     if n < 0 { -(n + 1) } else { n }
 }
 
-/// All Legendre polynomials of the 1st kind
-///
-/// Output length is `n + 1`. The entry at `j` corresponds to degree `j` in `0..=n`.
+/// All Legendre polynomials of the 1st kind up to degree `n`
 ///
 /// Corresponds to [`scipy.special.legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p_all.html
 ///
+/// # Definition
+///
+/// Vector of length `n + 1` whose entry at `j` is $P_j(z)$ (see [`legendre_p`]) for degrees $j = 0,
+/// \dots, n$ [^DLMF].
+///
 /// # See also
-/// - [`legendre_p`]
+/// - [`legendre_p`]: Legendre polynomial $P_n(z)$ of degree `n`
+/// - [`legendre_q_all`]: Legendre functions of the 2nd kind and their derivatives
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E13>.
 #[doc(alias = "lpn", alias = "clpn")]
 #[inline]
 pub fn legendre_p_all<T: LegendrePArg>(n: usize, z: T) -> Vec<T> {
@@ -2475,16 +2494,32 @@ pub fn legendre_p_all<T: LegendrePArg>(n: usize, z: T) -> Vec<T> {
 
 /// Spherical Legendre polynomial of degree `n` and order `m`
 ///
-/// For complex `z` and odd `m` with $|m| \le n$, the factor $\sin z$ is taken as its modulus
-/// $|\sin z|$, as in xsf, so the result is not analytic in `z`.
-///
 /// Corresponds to [`scipy.special.sph_legendre_p`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p.html
 ///
+/// # Definition
+///
+/// $$
+/// P_n^{(m)}(z) = \sqrt{\frac{2n + 1}{4\pi} \frac{(n - m)!}{(n + m)!}} \, \mathsf{P}\_n^m(\cos z)
+/// $$
+///
+/// for integer degree $n \ge 0$ and order $|m| \le n$, where $\mathsf{P}\_n^m$ is the Ferrers
+/// function of the 1st kind with the Condon-Shortley phase $(-1)^m$ (see [`assoc_legendre_p`]).
+/// This is the $\phi = 0$ factor of the spherical harmonic $Y_n^m(z, \phi)$ [^DLMF].
+///
+/// - Returns `0` for $n < 0$ or $|m| > n$.
+/// - For real `z` outside $[0, \pi]$, the odd-order factor $\sqrt{1 - \cos^2 z}$ is taken as
+///   $|\sin z|$.
+/// - For complex `z` and odd `m` with $|m| \le n$, one factor of $\sin z$ is taken as its modulus
+///   $|\sin z|$, as in xsf, so the result is not analytic in `z`.
+///
 /// # See also
-/// - [`sph_legendre_p_all`]: All spherical Legendre polynomials up to degree `n` and order `m`
-/// - [`sph_harm_y`](crate::sph_harm_y): Spherical harmonics
+/// - [`sph_legendre_p_all`]: all spherical Legendre polynomials up to degree `n` and order `m`
+/// - [`sph_harm_y`](crate::sph_harm_y): spherical harmonics $Y_n^m(\theta, \phi)$
+/// - [`assoc_legendre_p_norm`]: normalized associated Legendre polynomial of the 1st kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.30.E1>.
 #[inline]
 pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
     z.sph_legendre_p(n as c_int, m as c_int)
@@ -2492,20 +2527,27 @@ pub fn sph_legendre_p<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 
 /// All spherical Legendre polynomials of the 1st kind
 ///
-/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
-///
-/// For complex `z`, entries of degree `j` and odd order `k` with $|k| \le j$
-/// replace one factor of $\sin z$ with $|\sin z|$ and are nonanalytic in `z`.
-///
 /// Corresponds to the value slice of [`scipy.special.sph_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.sph_legendre_p_all.html
+///
+/// # Definition
+///
+/// Table of shape `(n + 1, 2 * m + 1)` indexed by degree `0..=n` and order `-m..=m`, holding
+/// $P_j^{(k)}(z)$ (see [`sph_legendre_p`]) [^DLMF].
+///
+/// - For complex `z`, entries of degree `j` and odd order `k` with $|k| \le j$ replace one factor
+///   of $\sin z$ with $|\sin z|$ and are nonanalytic in `z`.
 ///
 /// # Panics
 /// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
-/// - [`sph_legendre_p`]
+/// - [`sph_legendre_p`]: spherical Legendre polynomial of degree `n` and order `m`
+/// - [`sph_harm_y_all`](crate::sph_harm_y_all): all spherical harmonics up to degree `n` and order
+///   `m`
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.30.E1>.
 #[inline]
 pub fn sph_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
     z.sph_legendre_p_all(n, m)
@@ -2533,21 +2575,55 @@ impl AssocLegendrePDegree<f64> for f64 {
 
 /// Associated Legendre function of the 1st kind, $P_n^m(z)$
 ///
-/// The degree `n` is an `i32`, or an `f64` for real `z`. For $n \ge 0$, an `i32` degree gives 0
-/// for $|m| > n$, and an integer `f64` degree gives the Ferrers function for $m < -n$ and
-/// $-1 \le z \le 1$, with limits $+\infty$ at $z = -1$ and $0$ at $z = 1$. A degree $n < 0$
-/// gives the same result as the degree $-n-1$, $P_{-n-1}^m(z)$, except at $z = -1$ for an `f64`
-/// degree.
-///
-/// With an `i32` degree, this corresponds to [`scipy.special.assoc_legendre_p`][scipy], and with
-/// an `f64` degree, to [`scipy.special.lpmv`][lpmv].
+/// With an `i32` degree, this corresponds to [`scipy.special.assoc_legendre_p`][scipy], and with an
+/// `f64` degree, to [`scipy.special.lpmv`][lpmv].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p.html
 /// [lpmv]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lpmv.html
 ///
+/// # Definition
+///
+/// For integer degree $n \ge 0$ and integer order $0 \le m \le n$, this is the Ferrers function of
+/// the 1st kind with the Condon-Shortley phase $(-1)^m$ [^DLMF-rodrigues]:
+///
+/// $$
+/// P_n^m(z) = (-1)^m (1 - z^2)^{m/2} \frac{\dd^m}{\dd z^m} P_n(z)
+/// $$
+///
+/// extended to complex `z` with type-2 branch cuts along $(-\infty, -1]$ and $[1, \infty)$ (the
+/// principal branch of $(1 - z^2)^{1/2}$). Negative orders $-n \le m < 0$ satisfy $P_n^{-|m|}(z) =
+/// (-1)^{|m|} \frac{(n - |m|)!}{(n + |m|)!} P_n^{|m|}(z)$ [^DLMF-neg]. For a real (`f64`) degree
+/// $\nu$ and $x \in (-1, 1)$, it is the Ferrers function [^DLMF-ferrers]:
+///
+/// $$
+/// \mathsf{P}\_\nu^m(x)
+/// = \left(\frac{1 + x}{1 - x}\right)^{m/2}
+///   \mathbf{F}\!\left(\nu + 1, -\nu; 1 - m; \frac{1 - x}{2}\right)
+/// $$
+///
+/// where $\mathbf{F}(a, b; c; u) = {}\_2F_1(a, b; c; u) / \Gamma(c)$ is Olver's regularized
+/// hypergeometric function.
+///
+/// - The degree `n` is an `i32` for real or complex `z`, or an `f64` for real `z`.
+/// - For $n \ge 0$, an `i32` degree gives `0` for $|m| > n$, whereas an integer `f64` degree gives
+///   the Ferrers function for $m < -n$ and $-1 \le z \le 1$, with limits $+\infty$ at $z = -1$ and
+///   `0` at $z = 1$.
+/// - A degree $n < 0$ gives the same result as $-n - 1$, $P_{-n-1}^m(z)$ [^DLMF-neg], except at
+///   $z = -1$ for an `f64` degree.
+/// - For real `z` with $|z| > 1$ and $0 < |m| \le n$ (or any `f64` degree with $m \ne 0$), returns
+///   `NaN`.
+///
 /// # See also
-/// - [`assoc_legendre_p_norm`]
-/// - [`assoc_legendre_p_all`]
+/// - [`assoc_legendre_p_norm`]: normalized associated Legendre polynomial of the 1st kind
+/// - [`assoc_legendre_p_all`]: all associated Legendre polynomials up to degree `n` and order `m`
+/// - [`legendre_p`]: Legendre polynomial $P_n(z)$ of degree `n`
+///
+/// [^DLMF-ferrers]: NIST Digital Library of Mathematical Functions,
+///   <https://dlmf.nist.gov/14.3.E1>.
+/// [^DLMF-rodrigues]: NIST Digital Library of Mathematical Functions,
+///   <https://dlmf.nist.gov/14.7.E8>.
+/// [^DLMF-neg]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.9.E3>
+///   and <https://dlmf.nist.gov/14.9.E5>.
 #[doc(alias = "lpmv", alias = "pmv")]
 #[inline]
 pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T {
@@ -2556,18 +2632,25 @@ pub fn assoc_legendre_p<N: AssocLegendrePDegree<T>, T>(n: N, m: i32, z: T) -> T 
 
 /// All associated Legendre polynomials of the 1st kind
 ///
-/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
-///
 /// Corresponds to the value slice of [`scipy.special.assoc_legendre_p_all`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
+///
+/// # Definition
+///
+/// Table of shape `(n + 1, 2 * m + 1)` indexed by degree `0..=n` and order `-m..=m`, holding
+/// $P_j^k(z)$ with the Condon-Shortley phase $(-1)^k$ and type-2 branch cuts along $(-\infty, -1]$
+/// and $[1, \infty)$ (see [`assoc_legendre_p`]) [^DLMF].
 ///
 /// # Panics
 /// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
-/// - [`assoc_legendre_p`]
-/// - [`assoc_legendre_p_norm_all`]
+/// - [`assoc_legendre_p`]: associated Legendre function of the 1st kind, $P_n^m(z)$
+/// - [`assoc_legendre_p_norm_all`]: all normalized associated Legendre polynomials of the 1st kind
+/// - [`assoc_legendre_q_all`]: all associated Legendre functions of the 2nd kind and derivatives
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E8>.
 #[doc(alias = "lpmn")]
 #[inline]
 pub fn assoc_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
@@ -2580,9 +2663,27 @@ pub fn assoc_legendre_p_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> Legend
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p.html
 ///
+/// # Definition
+///
+/// $$
+/// \bar{P}\_n^m(z) = \sqrt{\frac{2n + 1}{2} \frac{(n - m)!}{(n + m)!}} \, P_n^m(z)
+/// $$
+///
+/// for integer degree $n \ge 0$ and order $|m| \le n$, where $P_n^m(z)$ is the unnormalized
+/// associated Legendre polynomial with the Condon-Shortley phase $(-1)^m$ and type-2 branch cuts
+/// along $(-\infty, -1]$ and $[1, \infty)$ (see [`assoc_legendre_p`]). With this normalization,
+/// $\int_{-1}^1 \bar{P}\_l^m(x) \bar{P}\_n^m(x) \dd x = \delta_{l,n}$ for fixed $m$ [^DLMF].
+///
+/// - Returns `0` for $n < 0$ or $|m| > n$.
+/// - For real `z` with $|z| > 1$ and $0 < |m| \le n$, returns `NaN`.
+///
 /// # See also
-/// - [`assoc_legendre_p`]
-/// - [`assoc_legendre_p_norm_all`]
+/// - [`assoc_legendre_p`]: unnormalized associated Legendre function of the 1st kind, $P_n^m(z)$
+/// - [`assoc_legendre_p_norm_all`]: all normalized associated Legendre polynomials up to degree
+///   `n` and order `m`
+/// - [`sph_legendre_p`]: spherical Legendre polynomial (scaled by $1/\sqrt{2\pi}$)
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.17.E6>.
 #[inline]
 pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
     z.assoc_legendre_p(n as c_int, m as c_int, 2, true)
@@ -2590,18 +2691,26 @@ pub fn assoc_legendre_p_norm<T: LegendrePArg>(n: i32, m: i32, z: T) -> T {
 
 /// All normalized associated Legendre polynomials of the 1st kind
 ///
-/// The table has shape `(n + 1, 2 * m + 1)` and is indexed by degree `0..=n` and order `-m..=m`.
-///
-/// Corresponds to the value slice of [`scipy.special.assoc_legendre_p_all`][scipy] with `norm=True`.
+/// Corresponds to the value slice of [`scipy.special.assoc_legendre_p_all`][scipy] with
+/// `norm=True`.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.assoc_legendre_p_all.html
+///
+/// # Definition
+///
+/// Table of shape `(n + 1, 2 * m + 1)` indexed by degree `0..=n` and order `-m..=m`, holding
+/// $\bar{P}\_j^k(z)$ with the Condon-Shortley phase $(-1)^k$ and type-2 branch cuts along
+/// $(-\infty, -1]$ and $[1, \infty)$ (see [`assoc_legendre_p_norm`]) [^DLMF].
 ///
 /// # Panics
 /// If the table size overflows `usize`, or its allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
-/// - [`assoc_legendre_p`]
-/// - [`assoc_legendre_p_norm`]
+/// - [`assoc_legendre_p`]: unnormalized associated Legendre function of the 1st kind, $P_n^m(z)$
+/// - [`assoc_legendre_p_norm`]: normalized associated Legendre polynomial of the 1st kind
+/// - [`assoc_legendre_p_all`]: all unnormalized associated Legendre polynomials of the 1st kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.17.E6>.
 #[inline]
 pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> LegendreTable<T> {
     z.assoc_legendre_p_all(n, m, 2, true)
@@ -2609,15 +2718,30 @@ pub fn assoc_legendre_p_norm_all<T: LegendrePArg>(n: usize, m: usize, z: T) -> L
 
 /// All Legendre functions of the 2nd kind and their derivatives
 ///
-/// Output lengths are `n + 1`. The entry at `j` corresponds to degree `j` in `0..=n`.
-///
 /// Corresponds to [`scipy.special.lqn`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqn.html
 ///
+/// # Definition
+///
+/// $$
+/// Q_j(z) = \frac{1}{2} P_j(z) \ln\!\left(\frac{1 + z}{\pm(1 - z)}\right)
+/// - \sum_{k=1}^j \frac{1}{k} P_{k-1}(z) P_{j-k}(z)
+/// $$
+///
+/// with the $+$ sign (Ferrers function $\mathsf{Q}\_j$ [^DLMF-in]) for $|z| \le 1$ and the $-$ sign
+/// (exterior function $Q_j$ [^DLMF-out]) for $|z| > 1$. Returns two vectors of length `n + 1`
+/// holding $Q_j(z)$ and $Q_j\'(z)$ for degrees $j = 0, \dots, n$.
+///
+/// - At real $z = \pm 1$, returns `1e300` for all entries, matching SciPy.
+///
 /// # See also
-/// - [`assoc_legendre_q_all`]
-/// - [`legendre_p_all`]
+/// - [`assoc_legendre_q_all`]: all associated Legendre functions of the 2nd kind and derivatives
+/// - [`legendre_p_all`]: all Legendre polynomials of the 1st kind up to degree `n`
+///
+/// [^DLMF-in]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E2> and
+///   <https://dlmf.nist.gov/14.7.E4>.
+/// [^DLMF-out]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E7>.
 #[doc(alias = "lqn")]
 #[inline]
 pub fn legendre_q_all<T: LegendreQArg>(n: usize, z: T) -> (Vec<T>, Vec<T>) {
@@ -2626,21 +2750,37 @@ pub fn legendre_q_all<T: LegendreQArg>(n: usize, z: T) -> (Vec<T>, Vec<T>) {
 
 /// All associated Legendre functions of the 2nd kind and their derivatives
 ///
-/// Returns the values and their derivatives with respect to `z`, in that order.
-/// Both tables have shape `(n + 1, m + 1)` and are indexed by degree `0..=n`
-/// and order `0..=m`.
-///
 /// Corresponds to [`scipy.special.lqmn`][scipy] with the degree and order axes swapped.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lqmn.html
+///
+/// # Definition
+///
+/// $$
+/// \mathsf{Q}\_j^k(z) = (-1)^k (1 - z^2)^{k/2} \frac{\dd^k}{\dd z^k} \mathsf{Q}\_j(z)
+/// \quad (|z| \le 1),
+/// \qquad
+/// Q_j^k(z) = (z^2 - 1)^{k/2} \frac{\dd^k}{\dd z^k} Q_j(z)
+/// \quad (|z| > 1)
+/// $$
+///
+/// where the interior branch ($|z| \le 1$) is the Ferrers function of the 2nd kind with the
+/// Condon-Shortley phase $(-1)^k$ [^DLMF-in] and the exterior branch ($|z| > 1$) is the exterior
+/// associated Legendre function of the 2nd kind [^DLMF-out]. Returns the values and their
+/// derivatives with respect to `z`, as two tables indexed by degree `0..=n` and order `0..=m`.
+///
+/// - At $z = \pm 1$, returns `1e300` for all entries, matching SciPy.
 ///
 /// # Panics
 /// If the table size overflows `usize`, or an allocation exceeds `isize::MAX` bytes.
 ///
 /// # See also
-/// - [`assoc_legendre_p_all`]
-/// - [`legendre_p_all`]
-/// - [`legendre_q_all`]
+/// - [`assoc_legendre_p_all`]: all associated Legendre polynomials of the 1st kind
+/// - [`legendre_p_all`]: all Legendre polynomials of the 1st kind up to degree `n`
+/// - [`legendre_q_all`]: all Legendre functions of the 2nd kind and their derivatives
+///
+/// [^DLMF-in]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E9>.
+/// [^DLMF-out]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/14.7.E12>.
 #[doc(alias = "lqmn")]
 #[inline]
 pub fn assoc_legendre_q_all<T: LegendreQArg>(
