@@ -299,24 +299,26 @@ fn lpmv_factor(v: Dd, a: f64, d: f64) -> Dd {
     ((a - 1.0 - v) * (v + a)).div_corrected(Dd::new(d))
 }
 
-/// Positive hypergeometric sum for `-m-1 < v < m` (DLMF 14.3.4 and 15.2.1).
+/// Hypergeometric sum in DLMF 14.3.4 and 15.2.1, positive for `-m-1 < v < m`.
 fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
     let w = (1.0 - x).mul_pwr2(0.5);
+    let vv = v.hi * (v.hi + 1.0);
     let (mut term, mut sum, mut k) = (Dd::ONE, Dd::ONE, 0.0);
     loop {
         k += 1.0;
         let a = f64::from(m) + k;
         term = term * (w * lpmv_factor(v, a, k * a));
         sum = sum + term;
-        // (a-1-v)(a+v) <= a², so all subsequent term ratios are at most rho.
-        let rho = w.hi * a / k;
-        if term.hi * rho <= EPSILON_SQ * sum.hi * (1.0 - rho) {
+        // |(a-1-v)(a+v)| <= max(a², v(v+1)), so all subsequent term ratios are at most rho.
+        let rho = w.hi * a.max(vv / a) / k;
+        if term.hi.abs() * rho <= EPSILON_SQ * sum.hi.abs() * (1.0 - rho) {
             return sum;
         }
     }
 }
 
-/// Series for `-m-1 < v < m`, or degree recurrence from two such sums (DLMF 14.3.4).
+/// Series near `x = 1` or for `-m-1 < v < m`, else degree recurrence from two series below order
+/// (DLMF 14.3.4).
 fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, take the zero in DLMF 14.3.4 before the gamma ratio can overflow.
     if x == 1.0 {
@@ -325,7 +327,9 @@ fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     let (x, v) = (Dd::new(x), Dd::new(v));
     let order = f64::from(m);
     let mut exponent = 0;
-    let sum = if v.hi < order {
+    // Sum directly if the term ratio bound in lpmv_sum is at most 1/2 from the first term.
+    let first = 0.5 * (1.0 - x.hi) * (order + 1.0).max(v.hi * (v.hi + 1.0) / (order + 1.0));
+    let sum = if v.hi < order || first <= 0.5 {
         lpmv_sum(x, m, v)
     } else {
         // Unlike in xsf, divide out the gamma ratio and power in DLMF 14.10.3 before recurring.
