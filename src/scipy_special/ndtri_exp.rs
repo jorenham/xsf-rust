@@ -52,7 +52,8 @@ fn ndtri_exp_small_y(y: f64) -> f64 {
 /// where $y \le 0$, and $\erfc$ is the complementary error function [^DLMF].
 ///
 /// - Returns $-\infty$ at $y = -\infty$, $\infty$ at $y = 0$, and `NaN` if $y > 0$.
-/// - More accurate than `ndtri(y.exp())` for $y$ near 0 and for very negative $y$.
+/// - Accurate also for $y$ near 0, where $e^y$ rounds to 1, and for $y$ so negative that $e^y$
+///   underflows.
 ///
 /// # See also
 /// - [`log_ndtr`](crate::log_ndtr): logarithm of the standard normal distribution function

@@ -670,10 +670,11 @@ pub fn loggamma<T: LogGammaArg>(z: T) -> T {
 /// where $\Gamma$ is the gamma function, so that $1 / \Gamma$ is entire with zeros at $z = 0, -1,
 /// -2, \ldots$ [^DLMF].
 ///
-/// - For complex `x + i y` with `y = ±0` on the negative real axis, the imaginary zero of a finite,
-///   nonzero result follows the sign of `y * (1/Γ)′(x)`.
+/// - For complex `x + i y` with `y = ±0` on the negative real axis away from stationary points, the
+///   imaginary zero of a finite, nonzero result follows the sign of `y * (1/Γ)′(x)`.
 /// - For complex `x + i y` with `y = ±0` on the positive real axis where Γ(x) does not overflow,
 ///   the input imaginary zero is preserved.
+/// - Returns `inf + NaN i` where $\abs{1 / \Gamma(z)}$ overflows and its phase cannot be resolved.
 ///
 /// # See also
 /// - [`gamma`](crate::gamma): gamma function $\Gamma(z)$

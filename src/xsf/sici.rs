@@ -250,7 +250,8 @@ impl SiciArg for num_complex::Complex64 {
 ///
 /// where $\gamma$ is Euler's constant and $\ln$ is the principal branch of the logarithm [^DLMF].
 ///
-/// - For `f64` $x < 0$, the $\Ci$ entry is $\Re \Ci(x) = \Ci(\abs{x})$.
+/// - For finite `f64` $x < 0$, the $\Ci$ entry is $\Re \Ci(x) = \Ci(\abs{x})$; at $x = -\infty$ it
+///   is `NaN`.
 ///
 /// # Arguments
 /// - $z$ - real- or complex-valued argument
