@@ -145,9 +145,9 @@ fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f
     let ratio_bound = |k: f64| {
         let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
         let ratio = if a > 0.0 && c > a + b {
-            // For f2 with c > a + b, the product's positive excess over 1 decreases. This needs b >
-            // 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0, and for w3 with a, b
-            // > 0.
+            // For f2 with c > a + b, the product's positive excess over 1 decreases. This needs a
+            // positive b too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0, and for w3
+            // with positive a, b.
             (p * q).max(1.0)
         } else {
             // For w3 with a, b < 0 or if rounding closes the f2 gap, bound each factor separately.
@@ -207,8 +207,8 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let (f2, f2_tail) = if bounded {
         connection_gauss([1.0 - a, 1.0 - b, 2.0 - c], z, true)
     } else {
-        // Unlike in xsf, evaluate f2 in full, as its series can cancel. Its lower parameter 2 - c >
-        // 0 keeps it out of this negative-c fallback.
+        // Unlike in xsf, evaluate f2 in full, as its series can cancel. Its positive lower
+        // parameter 2 - c keeps it out of this negative-c fallback.
         let value = hyp2f1_c64(1.0 - a, 1.0 - b, 2.0 - c, z);
         (Cancelled::from_sum(value, value.norm()), HYP2F1_EPS)
     };
