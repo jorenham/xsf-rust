@@ -128,7 +128,12 @@ impl Estimate {
 
     /// Whether `y` is normal, or infinite where it is certain to overflow
     fn is_normal_or_overflow(self) -> bool {
-        self.y.is_normal() || self.y.is_infinite() && self.err == 0.0
+        self.y.is_normal() || self.is_certain_overflow()
+    }
+
+    /// Whether it is infinite where it is certain to overflow
+    fn is_certain_overflow(self) -> bool {
+        self.y.is_infinite() && self.err == 0.0
     }
 
     /// Whether its estimated error is at most `PFQ_TOL`
@@ -1050,8 +1055,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                     .filter(|v| v.y.is_finite() && v.is_accurate())
             } else if z > 0.0 {
                 // where `hyp1f1` is NaN, e.g. for b < 0
-                asymptotic::pfq_asymptotic(&a, &b, z, None)
-                    .filter(|v| v.y.is_infinite() && v.is_normal_or_overflow())
+                asymptotic::pfq_asymptotic(&a, &b, z, None).filter(|v| v.is_certain_overflow())
             } else {
                 None
             }
@@ -1422,6 +1426,10 @@ mod tests {
         // (finite at both ends)
         let y = Estimate::scaled_certain(Scaled::new(m, 1024, 0.0).unwrap()).unwrap();
         assert!(y.y < f64::MAX, "{y:?}");
+        // the value overflows, but not the lower end after `fold_exp`
+        assert!(Estimate::scaled_certain(Scaled::new(1.0, 1024, 0.0).unwrap()).is_none());
+        let y = Estimate::scaled(Scaled::new(1.0, 1024, 0.0).unwrap(), None);
+        assert!(y.y.is_infinite() && y.err > 0.0, "{y:?}");
         // an exponent that `fold_exp` clamps overflows at both ends
         let l = Dd::new(2.5e12);
         let y = Estimate::scaled_certain(Scaled::new(-1.0, 0, 0.0).unwrap().with_l(l)).unwrap();

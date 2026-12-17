@@ -168,8 +168,9 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
     (y.is_normal_or_overflow() && y.is_accurate()).then_some(y)
 }
 
-/// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error
-/// (which may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is not normal
+/// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error (which
+/// may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is neither normal nor a
+/// certain overflow
 ///
 /// This is for `p = q + 1`. It evaluates the algebraic sum via `pfq_alg` (`Alg::Value`), falling
 /// back to `pfq_alg_dd` on failure or inaccuracy when at least one `a_i` is not in an
