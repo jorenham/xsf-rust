@@ -1,4 +1,5 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
+use core::cell::OnceCell;
 use core::iter::zip;
 
 use num_bigint::{BigInt, Sign};
@@ -16,6 +17,19 @@ const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
 const MAX_BIT_STEPS: u64 = 1 << 26;
 // As in ENDPOINT_ORDER, each inverse power at N contributes log2(N) nominal bits.
 const TAIL_POWER: usize = FIT_BITS.div_ceil(N.ilog2()) as usize - 1;
+
+// For large parameters the D/k² term of the ratio can dominate the corrections to h(k). Its j-fold
+// contribution relative to the leading term is (D/k)^j / ((s+1)...(s+j)) for excess s. At k >= |D|
+// this is at most 1/j!. Fit through the first j with j! >= 2^FIT_BITS, or k^(1-j). The exact defect
+// still decides whether the fit suffices.
+const LONG_TAIL_POWER: usize = {
+    let (mut j, mut factorial) = (1, 1_u128);
+    while factorial < 1 << FIT_BITS {
+        j += 1;
+        factorial *= j as u128;
+    }
+    j - 1
+};
 
 // Multiply a polynomial (ascending coefficients) by v + d*x.
 fn mul_linear(c: &mut Vec<BigInt>, v: &BigInt, d: &BigInt) {
@@ -41,9 +55,13 @@ fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     c
 }
 
-// h(k) = P(k)/(2^FIT_BITS k^TAIL_POWER). Fit h(k) - A(k)/B(k) h(k+1) to 1 in descending
-// powers of k, retaining the exact numerator of the defect for these rounded coefficients.
-fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<(BigInt, BigInt)>> {
+/// h(k) = P(k)/(2^FIT_BITS k^power). Fit h(k) - A(k)/B(k) h(k+1) to 1 in descending powers of k,
+/// retaining the exact numerator of the defect for these rounded coefficients.
+fn tail_model(
+    a: &[BigInt],
+    b: &[BigInt],
+    power: usize,
+) -> Option<impl Fn(u32, i32) -> Option<(BigInt, BigInt)>> {
     let one = BigInt::one();
     let basis = |c: &[BigInt], zeros: usize, ones: usize| {
         let mut v = c.to_vec();
@@ -54,16 +72,16 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
             .chain(v)
             .collect::<Vec<_>>()
     };
-    let lower = basis(b, 0, TAIL_POWER);
-    let q = basis(&lower, TAIL_POWER, 0);
+    let lower = basis(b, 0, power);
+    let q = basis(&lower, power, 0);
     let mut defect = vec![BigInt::ZERO; q.len()];
-    let mut p = vec![BigInt::ZERO; TAIL_POWER + 2];
-    // Clear denominators with Q = B(k) k^TAIL_POWER (k+1)^TAIL_POWER. The leading powers of the
-    // two basis polynomials cancel, leaving the coefficient at degree d.
+    let mut p = vec![BigInt::ZERO; power + 2];
+    // Clear denominators with Q = B(k) k^power (k+1)^power. The leading powers of the two basis
+    // polynomials cancel, leaving the coefficient at degree d.
     for i in (0..p.len()).rev() {
-        let d = a.len() + TAIL_POWER + i - 2;
-        let (l, r) = (basis(&lower, i, 0), basis(a, TAIL_POWER, i));
-        let lead = &l[d] - &r[d]; // proportional to excess + TAIL_POWER + 1 - i
+        let d = a.len() + power + i - 2;
+        let (l, r) = (basis(&lower, i, 0), basis(a, power, i));
+        let lead = &l[d] - &r[d]; // proportional to excess + power + 1 - i
         (lead.sign() == Sign::Plus).then_some(())?;
         p[i] = ((&q[d] << FIT_BITS) - &defect[d]) / lead;
         for ((x, l), r) in zip(zip(&mut defect, l), r) {
@@ -75,7 +93,7 @@ fn tail_model(a: &[BigInt], b: &[BigInt]) -> Option<impl Fn(u32, i32) -> Option<
     (defect[q.len() - 1].sign() == Sign::Plus).then_some(())?;
     Some(move |n, bits: i32| {
         let h = eval_at(&p, n) << bits;
-        let den = BigInt::from(n).pow(TAIL_POWER as u32);
+        let den = BigInt::from(n).pow(power as u32);
         // Once settled, Q(n+x) has positive coefficients. For x >= 0, Q/C is a weighted
         // mean of its coefficient ratios when the coefficients of C are also positive.
         // Telescoping t_k h(k) (which tends to zero) then encloses tail/t_n.
@@ -298,14 +316,21 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         (None, last)
     } else if z == 1.0 {
-        (Some(tail_model(&num, &den)?), UNITY_LAST_PREFIX)
+        (Some(tail_model(&num, &den, TAIL_POWER)?), UNITY_LAST_PREFIX)
     } else {
         // Require decay by the midpoint of the double-double budget or settlement, if later.
         ratio(settled.max(PFQ_DD_MAXITER / 2))?;
         (None, 1 << PFQ_MAXITER.ilog2())
     };
+    let extended = OnceCell::new();
     let tail = |n, bits: i32| {
         if let Some(model) = &model {
+            // Keep the cheaper fit for short prefixes. From the first endpoint checkpoint N, reuse
+            // the higher-order fit across longer prefixes and precision retries.
+            if n >= N {
+                let fit = extended.get_or_init(|| tail_model(&num, &den, LONG_TAIL_POWER));
+                return fit.as_ref()?(n, bits);
+            }
             model(n, bits)
         } else {
             // After settlement, tail/t_n lies in [0, 1] for decreasing alternating terms
