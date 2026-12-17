@@ -3393,8 +3393,8 @@ fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
 /// where $J_v$ is the Bessel function of the first kind ([`bessel_j`]) [^DLMF].
 ///
 /// - Where the integral diverges, $\lambda + n + 1 \le 0$ with $n = |v|$ for integer $v$ and
-///   $n = v$ otherwise, it is continued analytically in $\lambda$. It returns $\pm\infty$ at the
-///   poles $\lambda + n + 1 \in \\{0, -2, -4, \dots\\}$.
+///   $n = v$ otherwise, it is continued analytically in $\lambda$. For $a \ne 0$, it returns
+///   $\pm\infty$ at the poles $\lambda + n + 1 \in \\{0, -2, -4, \dots\\}$.
 /// - Returns `NaN` if $a < 0$ and $v$ is not an integer.
 ///
 /// # See also
