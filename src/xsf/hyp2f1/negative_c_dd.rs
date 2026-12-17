@@ -120,8 +120,9 @@ fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
         return seed(a, b, t, z);
     }
     let log = clog1p(-C64::from(z));
-    // For a <= t <= 1, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). Keep the step
-    // within |h/(1-p)| <= exp(1/4)-1 < 1/2 and allow at least two increments after the seed.
+    // For t >= a, exp(L) loses (|L| - Re L)/ln(2) bits with L = -b log(1-z). For t > 1, the arc
+    // seed lies on |1-z| = 1, so Re L = 0 and no steps are saved. Keep each step small enough that
+    // |h/(1-p)| <= exp(1/4)-1 < 1/2 and allow at least two increments after the seed.
     let length = log.norm();
     let steps = if t >= a && t <= 1.0 {
         ((length + log.re) * rate).max(4.0 * length)
