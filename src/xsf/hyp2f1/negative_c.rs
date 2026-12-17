@@ -10,7 +10,7 @@ use super::series::{
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    centered, continuation, lopez_temme, mod_upper,
+    centered, continuation, hyp2f1_c64, lopez_temme, mod_upper,
 };
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
@@ -137,25 +137,37 @@ fn certified_c_down(a: f64, b: f64, c: f64, z: C64, current: C64) -> Option<C64>
     Some(c64(re, closer_component(imag, current.im, im_bound)?))
 }
 
-// Both denominators in the connection are positive. Negative upper parameters warrant a bound on
-// all ratios after the stop. Otherwise estimate the tail from the last two terms.
+// Both denominators in the connection are positive, so the ratio bound holds after the stop.
+// Negative upper parameters warrant it. Otherwise, use it only below 1, and else estimate the tail
+// from the last two terms.
 fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f64) {
-    let stop = series_eval_cancellation(hypergeometric_series_generator([a, b, c], z), HYP2F1_EPS);
-    if !bounded {
-        return stop.estimated_tail();
-    }
-    stop.bounded_tail(|k| {
+    let sum = |tol| series_eval_cancellation(hypergeometric_series_generator([a, b, c], z), tol);
+    let ratio_bound = |k: f64| {
         let (p, q) = ((a + k).abs() / (k + 1.0), (b + k).abs() / (c + k));
         let ratio = if a > 0.0 && c > a + b {
             // For f2 with c > a + b, the product's positive excess over 1 decreases. This needs b >
-            // 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0.
+            // 0 too, as for f2 = F(1-a,1-b;2-c;z) with the caller's a, b < 0, and for w3 with a, b
+            // > 0.
             (p * q).max(1.0)
         } else {
-            // For w3 or if rounding closes the f2 gap, bound each factor separately.
+            // For w3 with a, b < 0 or if rounding closes the f2 gap, bound each factor separately.
             p.max(1.0) * q.max(1.0)
         };
         z.norm() * OUTWARD * ratio
-    })
+    };
+    let mut stop = sum(HYP2F1_EPS);
+    if !bounded {
+        let rho = ratio_bound((stop.terms - 1) as f64);
+        if rho >= 1.0 {
+            return stop.estimated_tail();
+        }
+        // Unlike in xsf, if the ratios stay below rho, sum until the bound meets the tolerance.
+        let longer = sum(HYP2F1_EPS * (1.0 - rho));
+        if longer.sum.value.is_finite() {
+            stop = longer;
+        }
+    }
+    stop.bounded_tail(ratio_bound)
 }
 
 // DLMF 15.10.17 solved for w1 = F(a,b;c;z), with w2 = z^(1-c) (1-z)^(c-a-b) F(1-a,1-b;2-c;z)
@@ -192,7 +204,14 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     if !(w3.value.is_finite() && w3_tail.is_finite()) {
         return None;
     }
-    let (f2, f2_tail) = connection_gauss([1.0 - a, 1.0 - b, 2.0 - c], z, bounded);
+    let (f2, f2_tail) = if bounded {
+        connection_gauss([1.0 - a, 1.0 - b, 2.0 - c], z, true)
+    } else {
+        // Unlike in xsf, evaluate f2 in full, as its series can cancel. Its lower parameter 2 - c >
+        // 0 keeps it out of this negative-c fallback.
+        let value = hyp2f1_c64(1.0 - a, 1.0 - b, 2.0 - c, z);
+        (Cancelled::from_sum(value, value.norm()), HYP2F1_EPS)
+    };
     // The gamma ratios can over- or underflow where the terms do not, so keep their logs.
     let one_c = -Dd::new(c) + 1.0;
     let (a1, b1) = (one_c + a, one_c + b);
@@ -344,7 +363,8 @@ pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
     let mut stats = TermMass::default();
     let sum = series_eval(stats.measure(hypergeometric_series_generator([c - a, c - b, c], z)));
     let value = prefactor * sum;
-    if 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
+    let euler_error = 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass;
+    if euler_error <= HYP2F1_RECUR_TOL * sum.l1_norm() {
         return value;
     }
     // Unlike in xsf, try Taylor continuation when cancellation alone exceeds the tolerance.
@@ -354,8 +374,12 @@ pub(super) fn euler_series([a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
         return check.value;
     }
     let current = certified_c_down(a, b, c, z, value).unwrap_or(value);
-    // Keep a current component if it agrees with the connection within twice the estimated error.
     match negative_c_connection([a, b, c], z) {
+        // Unlike in xsf, prefer a connection with a smaller estimated error than the Euler sum.
+        Some(check) if current == value && check.error < euler_error * prefactor.norm() => {
+            check.value
+        },
+        // Keep a current component if it agrees with the connection within twice its error.
         Some(Estimate { value: alt, error }) if error < alt.norm() => {
             let pick = |alt: f64, current: f64| {
                 if (alt - current).abs() <= 2.0 * error {
