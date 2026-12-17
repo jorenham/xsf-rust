@@ -7,20 +7,42 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun::{self, Status, try_zeroed};
 
-/// Characteristic value of prolate spheroidal function
+/// Characteristic value of the prolate spheroidal wave functions
 ///
 /// Corresponds to [`scipy.special.pro_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_cv.html
 ///
+/// # Definition
+///
+/// $$
+/// \lambda^m_n(c^2) + c^2,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$, $n \ge m$, is the eigenvalue $\lambda$ of the spheroidal
+/// differential equation
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda + \gamma^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0
+/// $$
+///
+/// for which it has a solution bounded on $(-1, 1)$, with $\gamma^2 = c^2$ [^DLMF].
+///
+/// - Returns `NaN` if $n < m$ or $n - m > 198$.
+///
 /// # See also
-/// - [`oblate_segv`]: Characteristic value of oblate spheroidal function
-/// - [`prolate_aswfa`]: Prolate spheroidal angular function of the 1st kind for precomputed
+/// - [`oblate_segv`]: characteristic value of the oblate spheroidal wave functions
+/// - [`prolate_segv_seq`]: characteristic values for a sequence of degrees
+/// - [`prolate_aswfa`]: prolate spheroidal angular function of the 1st kind for precomputed
 ///   characteristic value
-/// - [`prolate_radial1`]: Prolate spheroidal radial function of the 1st kind for precomputed
+/// - [`prolate_radial1`]: prolate spheroidal radial function of the 1st kind for precomputed
 ///   characteristic value
-/// - [`prolate_radial2`]: Prolate spheroidal radial function of the 2nd kind for precomputed
+/// - [`prolate_radial2`]: prolate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "pro_cv")]
 #[must_use]
 #[inline]
@@ -32,26 +54,37 @@ pub fn prolate_segv(m: u64, n: u64, c: f64) -> f64 {
     segv(m, n, c, 1).unwrap_or(f64::NAN)
 }
 
-/// Characteristic values of the prolate spheroidal functions for modes `m..=n`
+/// Characteristic values of the prolate spheroidal wave functions for the degrees `m..=n`
 ///
 /// Corresponds to [`scipy.special.pro_cv_seq`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_cv_seq.html
+///
+/// # Definition
+///
+/// $$
+/// \lambda^m_k(c^2) + c^2 \qquad (k = m, \dots, n),
+/// $$
+///
+/// the values of [`prolate_segv`] at the degrees $k$ [^DLMF].
 ///
 /// # Arguments
 /// - `m`, `n`: Mode parameters ($n \ge m$)
 /// - `c`: Spheroidal parameter
 ///
 /// # Returns
-/// - Vector of length `n - m + 1` with the characteristic values for modes $m, \dots, n$; its
-///   last element equals [`prolate_segv`]`(m, n, c)`
+/// - Vector of length `n - m + 1` with the characteristic values for modes $m, \dots, n$; its last
+///   element equals [`prolate_segv`]`(m, n, c)`
 ///
 /// # Panics
 /// - if `n < m` or `n - m > 199`
 ///
 /// # See also
-/// - [`prolate_segv`]: Characteristic value of prolate spheroidal function
-/// - [`oblate_segv_seq`]: Characteristic values of oblate spheroidal functions
+/// - [`prolate_segv`]: characteristic value of the prolate spheroidal wave functions
+/// - [`oblate_segv_seq`]: characteristic values of the oblate spheroidal wave functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "pro_cv_seq")]
 #[inline]
 #[must_use]
@@ -59,20 +92,42 @@ pub fn prolate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
     segv_seq(m, n, c, 1)
 }
 
-/// Characteristic value of oblate spheroidal function
+/// Characteristic value of the oblate spheroidal wave functions
 ///
 /// Corresponds to [`scipy.special.obl_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_cv.html
 ///
+/// # Definition
+///
+/// $$
+/// \lambda^m_n(-c^2) - c^2,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$, $n \ge m$, is the eigenvalue $\lambda$ of the spheroidal
+/// differential equation
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda + \gamma^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0
+/// $$
+///
+/// for which it has a solution bounded on $(-1, 1)$, with $\gamma^2 = -c^2$ [^DLMF].
+///
+/// - Returns `NaN` if $n < m$ or $n - m > 198$.
+///
 /// # See also
-/// - [`prolate_segv`]: Characteristic value of prolate spheroidal function
-/// - [`oblate_aswfa`]: Oblate spheroidal angular function of the 1st kind for precomputed
+/// - [`prolate_segv`]: characteristic value of the prolate spheroidal wave functions
+/// - [`oblate_segv_seq`]: characteristic values for a sequence of degrees
+/// - [`oblate_aswfa`]: oblate spheroidal angular function of the 1st kind for precomputed
 ///   characteristic value
-/// - [`oblate_radial1`]: Oblate spheroidal radial function of the 1st kind for precomputed
+/// - [`oblate_radial1`]: oblate spheroidal radial function of the 1st kind for precomputed
 ///   characteristic value
-/// - [`oblate_radial2`]: Oblate spheroidal radial function of the 2nd kind for precomputed
+/// - [`oblate_radial2`]: oblate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_cv")]
 #[must_use]
 #[inline]
@@ -84,26 +139,37 @@ pub fn oblate_segv(m: u64, n: u64, c: f64) -> f64 {
     segv(m, n, c, -1).unwrap_or(f64::NAN)
 }
 
-/// Characteristic values of the oblate spheroidal functions for modes `m..=n`
+/// Characteristic values of the oblate spheroidal wave functions for the degrees `m..=n`
 ///
 /// Corresponds to [`scipy.special.obl_cv_seq`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_cv_seq.html
+///
+/// # Definition
+///
+/// $$
+/// \lambda^m_k(-c^2) - c^2 \qquad (k = m, \dots, n),
+/// $$
+///
+/// the values of [`oblate_segv`] at the degrees $k$ [^DLMF].
 ///
 /// # Arguments
 /// - `m`, `n`: Mode parameters ($n \ge m$)
 /// - `c`: Spheroidal parameter
 ///
 /// # Returns
-/// - Vector of length `n - m + 1` with the characteristic values for modes $m, \dots, n$; its
-///   last element equals [`oblate_segv`]`(m, n, c)`
+/// - Vector of length `n - m + 1` with the characteristic values for modes $m, \dots, n$; its last
+///   element equals [`oblate_segv`]`(m, n, c)`
 ///
 /// # Panics
 /// - if `n < m` or `n - m > 199`
 ///
 /// # See also
-/// - [`oblate_segv`]: Characteristic value of oblate spheroidal function
-/// - [`prolate_segv_seq`]: Characteristic values of prolate spheroidal functions
+/// - [`oblate_segv`]: characteristic value of the oblate spheroidal wave functions
+/// - [`prolate_segv_seq`]: characteristic values of the prolate spheroidal wave functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_cv_seq")]
 #[inline]
 #[must_use]
@@ -113,12 +179,23 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 
 /// Prolate spheroidal angular function of the 1st kind and its derivative
 ///
-/// Computes the prolate spheroidal angular function of the 1st kind and its derivative (w.r.t.
-/// $x$).
-///
 /// Corresponds to [`scipy.special.pro_ang1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_ang1.html
+///
+/// # Definition
+///
+/// $$
+/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, c^2),
+/// $$
+///
+/// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
+/// solution of the spheroidal differential equation bounded on $(-1, 1)$ [^DLMF], and the constant
+/// $\kappa$ makes $S_{mn}(c, 0) = (-1)^m \mathsf{P}^m_n(0)$ if $n - m$ is even, or $\partial_x
+/// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
+/// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
+///
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -133,6 +210,8 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 /// # See also
 /// - [`prolate_aswfa`]: Prolate spheroidal angular function for precomputed characteristic value
 /// - [`oblate_aswfa_nocv`]: Oblate spheroidal angular function of the 1st kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "pro_ang1")]
 #[must_use]
 #[inline]
@@ -142,11 +221,23 @@ pub fn prolate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal angular function of the 1st kind and its derivative
 ///
-/// Computes the oblate spheroidal angular function of the 1st kind and its derivative (w.r.t. $x$).
-///
 /// Corresponds to [`scipy.special.obl_ang1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_ang1.html
+///
+/// # Definition
+///
+/// $$
+/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, -c^2),
+/// $$
+///
+/// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
+/// solution of the spheroidal differential equation bounded on $(-1, 1)$ [^DLMF], and the constant
+/// $\kappa$ makes $S_{mn}(c, 0) = (-1)^m \mathsf{P}^m_n(0)$ if $n - m$ is even, or $\partial_x
+/// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
+/// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
+///
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -162,6 +253,8 @@ pub fn prolate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - [`oblate_aswfa`]: Oblate spheroidal angular function for precomputed characteristic value
 /// - [`oblate_radial1_nocv`]: Oblate spheroidal radial function of the 1st kind
 /// - [`oblate_radial2_nocv`]: Oblate spheroidal radial function of the 2nd kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_ang1")]
 #[must_use]
 #[inline]
@@ -171,11 +264,22 @@ pub fn oblate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Prolate spheroidal radial function of the 1st kind and its derivative
 ///
-/// Computes the prolate spheroidal radial function of the 1st kind and its derivative (w.r.t. $x$).
-///
 /// Corresponds to [`scipy.special.pro_rad1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_rad1.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda^m_n(c^2) + c^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF]. The radial function of the
+/// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
+/// the spherical Bessel function of the first kind [^DLMF-radial].
+///
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -191,6 +295,11 @@ pub fn oblate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - [`prolate_aswfa_nocv`]: Prolate spheroidal angular function of the 1st kind
 /// - [`prolate_radial1`]: Prolate spheroidal radial function for precomputed characteristic value
 /// - [`prolate_radial2_nocv`]: Prolate spheroidal radial function of the 2nd kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
+/// [^DLMF-radial]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.11.E3>
+///   and <https://dlmf.nist.gov/30.11.E6>.
 #[doc(alias = "pro_rad1")]
 #[must_use]
 #[inline]
@@ -200,11 +309,22 @@ pub fn prolate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal radial function of the 1st kind and its derivative
 ///
-/// Computes the oblate spheroidal radial function of the 1st kind and its derivative (w.r.t. $x$).
-///
 /// Corresponds to [`scipy.special.obl_rad1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad1.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 + x^2) \frac{\dd w}{\dd x}\right) -
+/// \left(\lambda^m_n(-c^2) - c^2 (1 + x^2) - \frac{m^2}{1 + x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF]. The radial function of the
+/// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
+/// the spherical Bessel function of the first kind.
+///
+/// - Returns `NaN` if $x < 0$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -221,6 +341,9 @@ pub fn prolate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - [`oblate_radial1`]: Oblate spheroidal radial function of the 1st kind for precomputed
 ///   characteristic value
 /// - [`oblate_radial2_nocv`]: Oblate spheroidal radial function of the 2nd kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.14.E7> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_rad1")]
 #[must_use]
 #[inline]
@@ -230,11 +353,22 @@ pub fn oblate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Prolate spheroidal radial function of the 2nd kind and its derivative
 ///
-/// Computes the prolate spheroidal radial function of the 2nd kind and its derivative (w.r.t. $x$).
-///
 /// Corresponds to [`scipy.special.pro_rad2`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_rad2.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda^m_n(c^2) + c^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF]. The radial function of the
+/// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
+/// the spherical Bessel function of the second kind [^DLMF-radial].
+///
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -251,6 +385,11 @@ pub fn oblate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - [`prolate_radial1_nocv`]: Prolate spheroidal radial function of the 1st kind
 /// - [`prolate_radial2`]: Prolate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
+/// [^DLMF-radial]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.11.E3>
+///   and <https://dlmf.nist.gov/30.11.E6>.
 #[doc(alias = "pro_rad2")]
 #[must_use]
 #[inline]
@@ -260,11 +399,22 @@ pub fn prolate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal radial function of the 2nd kind and its derivative
 ///
-/// Computes the oblate spheroidal radial function of the 2nd kind and its derivative (w.r.t. $x$).
-///
 /// Corresponds to [`scipy.special.obl_rad2`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 + x^2) \frac{\dd w}{\dd x}\right) -
+/// \left(\lambda^m_n(-c^2) - c^2 (1 + x^2) - \frac{m^2}{1 + x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF]. The radial function of the
+/// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
+/// the spherical Bessel function of the second kind.
+///
+/// - Returns `NaN` if $x < 0$, $n < m$, or $n - m > 198$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -281,6 +431,9 @@ pub fn prolate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - [`oblate_radial1_nocv`]: Oblate spheroidal radial function of the 1st kind
 /// - [`oblate_radial2`]: Oblate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.14.E7> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_rad2")]
 #[must_use]
 #[inline]
@@ -290,12 +443,24 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 
 /// Prolate spheroidal angular function for precomputed characteristic value
 ///
-/// Computes the prolate spheroidal angular function of the 1st kind and its derivative (w.r.t.
-/// $x$). Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.pro_ang1_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_ang1_cv.html
+///
+/// # Definition
+///
+/// $$
+/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, c^2),
+/// $$
+///
+/// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
+/// solution of the spheroidal differential equation bounded on $(-1, 1)$ [^DLMF], `cv` is the
+/// characteristic value from [`prolate_segv`], and the constant $\kappa$ makes $S_{mn}(c, 0) =
+/// (-1)^m \mathsf{P}^m_n(0)$ if $n - m$ is even, or $\partial_x S_{mn}(c, 0) = (-1)^m
+/// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
+/// [`assoc_legendre_p`](crate::assoc_legendre_p).
+///
+/// - Returns `NaN` if $|x| \ge 1$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -309,7 +474,10 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// - $s\'$: Value of the derivative w.r.t. $x$
 ///
 /// # See also
-/// - [`prolate_aswfa_nocv`]: Prolate spheroidal angular function of the 1st kind
+/// - [`prolate_aswfa_nocv`]: prolate spheroidal angular function of the 1st kind
+/// - [`prolate_segv`]: characteristic value of the prolate spheroidal wave functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "pro_ang1_cv")]
 #[must_use]
 #[inline]
@@ -319,12 +487,24 @@ pub fn prolate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal angular function for precomputed characteristic value
 ///
-/// Computes the oblate spheroidal angular function of the 1st kind and its derivative (w.r.t. $x$).
-/// Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.obl_ang1_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_ang1_cv.html
+///
+/// # Definition
+///
+/// $$
+/// S_{mn}(c, x) = \kappa \, \mathsf{Ps}^m_n(x, -c^2),
+/// $$
+///
+/// where $\mathsf{Ps}^m_n(x, \gamma^2)$ is the spheroidal wave function of the first kind, the
+/// solution of the spheroidal differential equation bounded on $(-1, 1)$ [^DLMF], `cv` is the
+/// characteristic value from [`oblate_segv`], and the constant $\kappa$ makes $S_{mn}(c, 0) =
+/// (-1)^m \mathsf{P}^m_n(0)$ if $n - m$ is even, or $\partial_x S_{mn}(c, 0) = (-1)^m
+/// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
+/// [`assoc_legendre_p`](crate::assoc_legendre_p).
+///
+/// - Returns `NaN` if $|x| \ge 1$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -338,7 +518,10 @@ pub fn prolate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// - $s\'$: Value of the derivative w.r.t. $x$
 ///
 /// # See also
-/// - [`oblate_aswfa_nocv`]: Oblate spheroidal angular function of the 1st kind
+/// - [`oblate_aswfa_nocv`]: oblate spheroidal angular function of the 1st kind
+/// - [`oblate_segv`]: characteristic value of the oblate spheroidal wave functions
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_ang1_cv")]
 #[must_use]
 #[inline]
@@ -348,12 +531,23 @@ pub fn oblate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 
 /// Prolate spheroidal radial function of the 1st kind for precomputed characteristic value
 ///
-/// Computes the prolate spheroidal radial function of the 1st kind and its derivative (w.r.t. $x$).
-/// Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.pro_rad1_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_rad1_cv.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda^m_n(c^2) + c^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF], given by `cv` $=
+/// \lambda^m_n(c^2) + c^2$ from [`prolate_segv`]. The radial function of the first kind is the
+/// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
+/// Bessel function of the first kind [^DLMF-radial].
+///
+/// - Returns `NaN` if $x \le 1$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -370,6 +564,11 @@ pub fn oblate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// - [`prolate_radial1_nocv`]: Prolate spheroidal radial function of the 1st kind
 /// - [`prolate_radial2`]: Prolate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
+/// [^DLMF-radial]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.11.E3>
+///   and <https://dlmf.nist.gov/30.11.E6>.
 #[doc(alias = "pro_rad1_cv")]
 #[must_use]
 #[inline]
@@ -379,12 +578,23 @@ pub fn prolate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal radial function of the 1st kind for precomputed characteristic value
 ///
-/// Computes the oblate spheroidal radial function of the 1st kind and its derivative (w.r.t. $x$).
-/// Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.obl_rad1_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad1_cv.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 + x^2) \frac{\dd w}{\dd x}\right) -
+/// \left(\lambda^m_n(-c^2) - c^2 (1 + x^2) - \frac{m^2}{1 + x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF], given by `cv` $=
+/// \lambda^m_n(-c^2) - c^2$ from [`oblate_segv`]. The radial function of the first kind is the
+/// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
+/// Bessel function of the first kind.
+///
+/// - Returns `NaN` if $x < 0$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -401,6 +611,9 @@ pub fn prolate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// - [`oblate_radial1_nocv`]: Oblate spheroidal radial function of the 1st kind
 /// - [`oblate_radial2`]: Oblate spheroidal radial function of the 2nd kind for precomputed
 ///   characteristic value
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.14.E7> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_rad1_cv")]
 #[must_use]
 #[inline]
@@ -410,12 +623,23 @@ pub fn oblate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 
 /// Prolate spheroidal radial function of the 2nd kind for precomputed characteristic value
 ///
-/// Computes the prolate spheroidal radial function of the 2nd kind and its derivative (w.r.t. $x$).
-/// Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.pro_rad2_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pro_rad2_cv.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 - x^2) \frac{\dd w}{\dd x}\right) +
+/// \left(\lambda^m_n(c^2) + c^2 (1 - x^2) - \frac{m^2}{1 - x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF], given by `cv` $=
+/// \lambda^m_n(c^2) + c^2$ from [`prolate_segv`]. The radial function of the second kind is the
+/// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
+/// Bessel function of the second kind [^DLMF-radial].
+///
+/// - Returns `NaN` if $x \le 1$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -432,6 +656,11 @@ pub fn oblate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// - [`prolate_radial1`]: Prolate spheroidal radial function of the 1st kind for precomputed
 ///   characteristic value
 /// - [`prolate_radial2_nocv`]: Prolate spheroidal radial function of the 2nd kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.2.E1> and
+///   <https://dlmf.nist.gov/30.3.i>.
+/// [^DLMF-radial]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.11.E3>
+///   and <https://dlmf.nist.gov/30.11.E6>.
 #[doc(alias = "pro_rad2_cv")]
 #[must_use]
 #[inline]
@@ -441,12 +670,23 @@ pub fn prolate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 
 /// Oblate spheroidal radial function of the 2nd kind for precomputed characteristic value
 ///
-/// Computes the oblate spheroidal radial function of the 2nd kind and its derivative (w.r.t. $x$).
-/// Requires pre-computed characteristic value.
-///
 /// Corresponds to [`scipy.special.obl_rad2_cv`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2_cv.html
+///
+/// # Definition
+///
+/// $$
+/// \frac{\dd}{\dd x}\left((1 + x^2) \frac{\dd w}{\dd x}\right) -
+/// \left(\lambda^m_n(-c^2) - c^2 (1 + x^2) - \frac{m^2}{1 + x^2}\right) w = 0,
+/// $$
+///
+/// where $\lambda^m_n(\gamma^2)$ is the spheroidal eigenvalue [^DLMF], given by `cv` $=
+/// \lambda^m_n(-c^2) - c^2$ from [`oblate_segv`]. The radial function of the second kind is the
+/// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
+/// Bessel function of the second kind.
+///
+/// - Returns `NaN` if $x < 0$ or $n < m$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -463,6 +703,9 @@ pub fn prolate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// - [`oblate_radial1`]: Oblate spheroidal radial function of the 1st kind for precomputed
 ///   characteristic value
 /// - [`oblate_radial2_nocv`]: Oblate spheroidal radial function of the 2nd kind
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/30.14.E7> and
+///   <https://dlmf.nist.gov/30.3.i>.
 #[doc(alias = "obl_rad2_cv")]
 #[must_use]
 #[inline]

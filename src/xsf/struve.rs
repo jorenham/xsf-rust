@@ -186,17 +186,26 @@ fn itsl0(x: f64) -> f64 {
     tl0
 }
 
-/// Integral of the Struve $H_0$ function
-///
-/// $$ \int_0^x H_0(t) \dd t $$
+/// Integral of the Struve function $\mathbf{H}\_0$
 ///
 /// Corresponds to [`scipy.special.itstruve0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.itstruve0.html
 ///
+/// # Definition
+///
+/// $$
+/// \int_0^x \mathbf{H}\_0(t) \dd t,
+/// $$
+///
+/// where $\mathbf{H}\_0$ is the Struve function [^DLMF].
+///
 /// # See also
-/// - [`struve_h`]: Struve $H_v$ function
-/// - [`it2struve0`]
+/// - [`struve_h`]: Struve function $\mathbf{H}\_v(x)$
+/// - [`it2struve0`]: integral of $\mathbf{H}\_0(t) / t$ from $x$ to $\infty$
+/// - [`itmodstruve0`]: integral of the modified Struve function $\mathbf{L}\_0$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.2.E1>.
 #[doc(alias = "itstruve_h0", alias = "it1struve0")]
 #[must_use]
 #[inline]
@@ -208,17 +217,25 @@ pub fn itstruve0(mut x: f64) -> f64 {
     specfun_convinf(itsh0(x))
 }
 
-/// Integral related to the Struve $H_0$ function
-///
-/// $$ \int_x^\infty {H_0(t) \over t} \dd t $$
+/// Integral of $\mathbf{H}\_0(t) / t$ from $x$ to $\infty$
 ///
 /// Corresponds to [`scipy.special.it2struve0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.it2struve0.html
 ///
+/// # Definition
+///
+/// $$
+/// \int_x^\infty \frac{\mathbf{H}\_0(t)}{t} \dd t,
+/// $$
+///
+/// where $\mathbf{H}\_0$ is the Struve function [^DLMF].
+///
 /// # See also
-/// - [`struve_h`]: Struve $H_v$ function
-/// - [`itstruve0`]
+/// - [`struve_h`]: Struve function $\mathbf{H}\_v(x)$
+/// - [`itstruve0`]: integral of $\mathbf{H}\_0$ from $0$ to $x$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.2.E1>.
 #[doc(alias = "it2struve_l0")]
 #[must_use]
 #[inline]
@@ -237,16 +254,25 @@ pub fn it2struve0(mut x: f64) -> f64 {
     out
 }
 
-/// Integral of the modified Struve $L_0$ function
-///
-/// $$ \int_0^x L_0(t) \dd t $$
+/// Integral of the modified Struve function $\mathbf{L}\_0$
 ///
 /// Corresponds to [`scipy.special.itmodstruve0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.itmodstruve0.html
 ///
+/// # Definition
+///
+/// $$
+/// \int_0^x \mathbf{L}\_0(t) \dd t,
+/// $$
+///
+/// where $\mathbf{L}\_0$ is the modified Struve function [^DLMF].
+///
 /// # See also
-/// - [`struve_l`]: Struve $L_v$ function
+/// - [`struve_l`]: modified Struve function $\mathbf{L}\_v(x)$
+/// - [`itstruve0`]: integral of the Struve function $\mathbf{H}\_0$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.2.E2>.
 #[doc(alias = "itstruve_l0")]
 #[must_use]
 #[inline]
@@ -258,7 +284,7 @@ pub fn itmodstruve0(mut x: f64) -> f64 {
     specfun_convinf(itsl0(x))
 }
 
-/// Struve $H_v$ function
+/// Struve function $\mathbf{H}\_v(x)$
 ///
 /// Corresponds to [`scipy.special.struve`][scipy].
 ///
@@ -267,19 +293,22 @@ pub fn itmodstruve0(mut x: f64) -> f64 {
 /// # Definition
 ///
 /// $$
-/// H_v(x) =
-/// (x/2)^{v+1}
-/// \sum_{n=0}^\infty {(-1)^n (x/2)^{2n} \over \Gamma(n+3/2) \\ \Gamma(n+v+3/2)} \\ ,
+/// \mathbf{H}\_v(x) = \left(\frac{x}{2}\right)^{v+1}
+/// \sum_{n=0}^\infty \frac{(-1)^n (x/2)^{2n}}{\Gamma(n + \frac{3}{2}) \Gamma(n + v + \frac{3}{2})},
 /// $$
 ///
-/// where $\Gamma$ is the Gamma function.
+/// where $v$ is real [^DLMF].
+///
+/// - Returns `NaN` for $x < 0$ if $v$ is not an integer.
 ///
 /// # See also
-/// - [`struve_l`]: Struve $L_v$ function
-/// - [`itstruve0`]: Integral of $H_0$
-/// - [`it2struve0`]: Integral related to $H_0$
-/// - [`anger_j`](crate::anger_j): Anger function $\mathbf{J}_\nu(x)$
-/// - [`weber_e`](crate::weber_e): Weber function $\mathbf{E}_\nu(x)$
+/// - [`struve_l`]: modified Struve function $\mathbf{L}\_v(x)$
+/// - [`itstruve0`]: integral of $\mathbf{H}\_0$
+/// - [`it2struve0`]: integral of $\mathbf{H}\_0(t) / t$ from $x$ to $\infty$
+/// - [`anger_j`](crate::anger_j): Anger function $\mathbf{J}\_\nu(x)$
+/// - [`weber_e`](crate::weber_e): Weber function $\mathbf{E}\_\nu(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.2.E1>.
 #[doc(alias = "struve")]
 #[must_use]
 #[inline]
@@ -287,7 +316,7 @@ pub fn struve_h(v: f64, x: f64) -> f64 {
     crate::xsf::cephes::struve_h(v, x)
 }
 
-/// Modified Struve $L_v$ function
+/// Modified Struve function $\mathbf{L}\_v(x)$
 ///
 /// Corresponds to [`scipy.special.modstruve`][scipy].
 ///
@@ -296,18 +325,19 @@ pub fn struve_h(v: f64, x: f64) -> f64 {
 /// # Definition
 ///
 /// $$
-/// \begin{align*}
-/// L_v(x)
-/// &= (x/2)^{v+1} \sum_{n=0}^\infty {(x/2)^{2n} \over \Gamma(n+3/2) \\ \Gamma(n+v+3/2)} \\\\
-/// &= -i e^{-\pi iv/2} H_v(ix) \\ ,
-/// \end{align*}
+/// \mathbf{L}\_v(x) = -i e^{-\pi i v/2} \mathbf{H}\_v(i x) = \left(\frac{x}{2}\right)^{v+1}
+/// \sum_{n=0}^\infty \frac{(x/2)^{2n}}{\Gamma(n + \frac{3}{2}) \Gamma(n + v + \frac{3}{2})},
 /// $$
 ///
-/// where $\Gamma$ is the Gamma function, and $H_v$ the Struve function of order $v$ ([`struve_h`]).
+/// where $v$ is real and $\mathbf{H}\_v$ is the Struve function [`struve_h`] [^DLMF].
+///
+/// - Returns `NaN` for $x < 0$ if $v$ is not an integer.
 ///
 /// # See also
-/// - [`struve_h`]: Struve $H_v$ function
-/// - [`itmodstruve0`]: Integral of $L_0$
+/// - [`struve_h`]: Struve function $\mathbf{H}\_v(x)$
+/// - [`itmodstruve0`]: integral of $\mathbf{L}\_0$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/11.2.E2>.
 #[doc(alias = "modstruve")]
 #[must_use]
 #[inline]
