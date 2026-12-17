@@ -720,6 +720,17 @@ fn test_ncfdtrinc() {
             ((0.1, 0.1, 0.313_633_581_342_323_9, 1.0), 1.0),
         ],
     );
+    // Small nc in the lower tail, from Arb.
+    xsref::assert_cases(
+        ncfdtrinc,
+        2e-12,
+        &[((237.8, 659.9, 2.984_314_426_971_076_3e-178, 0.0105), 0.004_200_000_000_000_137)],
+    );
+    xsref::assert_cases(
+        ncfdtrinc,
+        2e-13,
+        &[((114.3, 229.0, 3.279_372_546_987_973e-10, 0.3382), 0.029_999_999_999_999_86)],
+    );
     // Arb inverse of p = f / (1 + f) * exp(-nc / (2 + 2 f)).
     xsref::assert_cases(
         ncfdtrinc,

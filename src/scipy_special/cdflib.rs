@@ -568,20 +568,35 @@ fn ln_beta_norm(a: f64, b: f64) -> f64 {
     if a == 0.0 { 0.0 } else { -lbeta(a, b) - a.ln() }
 }
 
+/// The estimated rounding of `incbet_lnpow_d` in units of `|t| eps`: evaluating, weighting and
+/// adding its two `log1pmx` terms of the same sign
+const LN_POW_ROUNDINGS: f64 = 3.0;
+
 /// `ln(x^a y^b / (a B(a, b)))`, with `y = 1 - x`, i.e. `ln(I_x(a, b) - I_x(a + 1, b))`
 /// (A&S 26.5.16), and whether it avoids the cancellation of `lbeta(a, b)`, given
 /// `t0 = -ln(a B(a, b))`
-fn ln_beta_term(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64, t0: f64) -> (f64, bool) {
+fn ln_beta_term(
+    a: f64,
+    b: f64,
+    x: f64,
+    y: f64,
+    lnx: f64,
+    lny: f64,
+    t0: f64,
+    stirling: bool,
+) -> (f64, bool) {
     // Unlike in cdflib, the limit if `a = dfn / 2` rounds to 0, as `a B(a, b) -> 1`
     if a == 0.0 {
         return (b * lny, false);
     }
     let t = t0 + a * lnx + b * lny;
-    // Unlike in cdflib, by Stirling's formula for large `a` and `b` if `t` cancels more than
-    // `INCBET_LN_POW_MIN_GAIN` times its own rounding (`incbet_lnpow_d` needs `x` below the mean)
-    if a.min(b) >= LGAM_STIRLING_MIN
+    // Unlike in cdflib, by Stirling's formula for large `a` and `b` where its estimated rounding is
+    // `INCBET_LN_POW_MIN_GAIN` times smaller, with `a` and `b` swapped above the mean
+    if stirling
+        && a.min(b) >= LGAM_STIRLING_MIN
         && x.min(y) >= f64::MIN_POSITIVE
-        && t0.abs() + (a * lnx).abs() + (b * lny).abs() >= INCBET_LN_POW_MIN_GAIN * t.abs()
+        && t0.abs() + (a * lnx).abs() + (b * lny).abs()
+            >= INCBET_LN_POW_MIN_GAIN * LN_POW_ROUNDINGS * t.abs()
     {
         let lambda = incbet_lambda(a, b, x, y).hi;
         let ln_pow = if lambda >= 0.0 {
@@ -611,7 +626,7 @@ fn betainc_scaled(a: f64, b: f64, x: f64, y: f64, lnx: f64, lny: f64) -> (f64, i
     if ix >= f64::MIN_POSITIVE {
         return (ix, 0);
     }
-    let (ln_term, _) = ln_beta_term(a, b, x, y, lnx, lny, ln_beta_norm(a, b));
+    let (ln_term, _) = ln_beta_term(a, b, x, y, lnx, lny, ln_beta_norm(a, b), false);
     if !ln_term.is_finite() {
         return (ix, 0);
     }
@@ -1390,8 +1405,12 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let mut xmult = centwt;
     let mut i = icent;
 
+    // Unlike in cdflib, by Stirling's formula only once the Poisson weight `exp(-nc / 2)` of the
+    // zero term is below `eps`, as the inversion for `nc` amplifies the rounding of the CDF near
+    // the central F limit
+    let stirling = icent > -eps.ln();
     // x^adn y^b / (adn B(adn, b))
-    let (ln_cent, asymp) = ln_beta_term(adn, b, xx, yy, lnxx, lnyy, norm_down);
+    let (ln_cent, asymp) = ln_beta_term(adn, b, xx, yy, lnxx, lnyy, norm_down, stirling);
     let cent_term = (ln_cent - f64::from(scale) * LN_2).exp();
     let mut dnterm = cent_term;
 
@@ -1416,7 +1435,7 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
         }
     }
     let norm = last_term_norm(scale_up, scale, dnterm, || {
-        ln_beta_term(adn, b, xx, yy, lnxx, lnyy, ln_beta_norm(adn, b)).0
+        ln_beta_term(adn, b, xx, yy, lnxx, lnyy, ln_beta_norm(adn, b), stirling).0
     });
 
     i = icent + 1.0;
@@ -1428,7 +1447,8 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let mut upterm = if asymp {
         ldexp_f64(cent_term, scale_up - scale) * aup / ((a + b) * xx)
     } else {
-        (ln_beta_term(a, b, xx, yy, lnxx, lnyy, norm_up).0 - f64::from(scale) * LN_2).exp()
+        (ln_beta_term(a, b, xx, yy, lnxx, lnyy, norm_up, stirling).0 - f64::from(scale) * LN_2)
+            .exp()
     };
     betup = ldexp_f64(betup, scale_up - scale);
 
