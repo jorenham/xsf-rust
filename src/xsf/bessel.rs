@@ -2496,12 +2496,24 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jv.html
 ///
+/// # Definition
+///
+/// $$
+/// J_v(z) = \left(\frac{z}{2}\right)^v \sum_{k=0}^\infty \frac{(-z^2/4)^k}{k! \Gamma(v + k + 1)},
+/// $$
+///
+/// where $v$ is real and $(z/2)^v$ is the principal branch [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ if $v$ is not an integer.
+///
 /// # See also
 /// - [`bessel_j0`]: faster version of $J_0$ for real argument
 /// - [`bessel_j1`]: faster version of $J_1$ for real argument
 /// - [`bessel_je`]: $J_v$ without the leading exponential factor
 /// - [`bessel_j_prime`](crate::bessel_j_prime): derivative $J_v\'(z)$
 /// - [`sph_bessel_j`](crate::sph_bessel_j): spherical Bessel function $j_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E2>.
 #[doc(alias = "jv", alias = "cyl_bessel_j")]
 #[must_use]
 #[inline]
@@ -2514,6 +2526,10 @@ pub fn bessel_j<T: BesselArg>(v: f64, z: T) -> T {
 /// Corresponds to [`scipy.special.j0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.j0.html
+///
+/// # Definition
+///
+/// $J_0(x)$; see [`bessel_j`].
 ///
 /// # See also
 /// - [`bessel_j`]: Bessel function $J_v(z)$ of real order and complex argument
@@ -2531,6 +2547,10 @@ pub fn bessel_j0(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.j1.html
 ///
+/// # Definition
+///
+/// $J_1(x)$; see [`bessel_j`].
+///
 /// # See also
 /// - [`bessel_j`]: Bessel function $J_v(z)$ of real order and complex argument
 /// - [`sph_bessel_j`](crate::sph_bessel_j): spherical Bessel function $j_n(x)$
@@ -2547,8 +2567,20 @@ pub fn bessel_j1(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.jve.html
 ///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Im}(z)}} J_v(z),
+/// $$
+///
+/// where $J_v$ is the Bessel function of the first kind ([`bessel_j`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ if $v$ is not an integer.
+///
 /// # See also
 /// - [`bessel_j`]: Bessel function $J_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E2>.
 #[doc(alias = "jve", alias = "cyl_bessel_je")]
 #[must_use]
 #[inline]
@@ -2563,6 +2595,12 @@ pub fn bessel_je<T: BesselArg>(v: f64, z: T) -> T {
 /// Corresponds to [`scipy.special.y0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.y0.html
+///
+/// # Definition
+///
+/// $Y_0(x)$; see [`bessel_y`].
+///
+/// - Returns $-\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
 /// # See also
 /// - [`bessel_y`]: Bessel function $Y_v(z)$ of real order and complex argument
@@ -2580,6 +2618,12 @@ pub fn bessel_y0(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.y1.html
 ///
+/// # Definition
+///
+/// $Y_1(x)$; see [`bessel_y`].
+///
+/// - Returns $-\infty$ for $x = 0$ and `NaN` for $x < 0$.
+///
 /// # See also
 /// - [`bessel_y`]: Bessel function $Y_v(z)$ of real order and complex argument
 /// - [`sph_bessel_y`](crate::sph_bessel_y): spherical Bessel function $y_n(x)$
@@ -2596,12 +2640,25 @@ pub fn bessel_y1(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.yv.html
 ///
+/// # Definition
+///
+/// $$
+/// Y_v(z) = \frac{J_v(z) \cos(v \pi) - J_{-v}(z)}{\sin(v \pi)},
+/// $$
+///
+/// where $J_v$ is the Bessel function of the first kind ([`bessel_j`]), with the limit for integer
+/// $v$ [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$.
+///
 /// # See also
 /// - [`bessel_y0`]: faster version of $Y_0$ for real argument
 /// - [`bessel_y1`]: faster version of $Y_1$ for real argument
 /// - [`bessel_ye`]: $Y_v$ without the leading exponential factor
 /// - [`bessel_y_prime`](crate::bessel_y_prime): derivative $Y_v\'(z)$
 /// - [`sph_bessel_y`](crate::sph_bessel_y): spherical Bessel function $y_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E3>.
 #[doc(alias = "yv", alias = "cyl_neumann", alias = "cyl_bessel_y")]
 #[must_use]
 #[inline]
@@ -2615,8 +2672,20 @@ pub fn bessel_y<T: BesselArg>(v: f64, z: T) -> T {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.yve.html
 ///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Im}(z)}} Y_v(z),
+/// $$
+///
+/// where $Y_v$ is the Bessel function of the second kind ([`bessel_y`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$.
+///
 /// # See also
 /// - [`bessel_y`]: Bessel function $Y_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.2.E3>.
 #[doc(alias = "yve", alias = "cyl_neumann_e", alias = "cyl_bessel_ye")]
 #[must_use]
 #[inline]
@@ -2631,6 +2700,10 @@ pub fn bessel_ye<T: BesselArg>(v: f64, z: T) -> T {
 /// Corresponds to [`scipy.special.i0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.i0.html
+///
+/// # Definition
+///
+/// $I_0(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function $I_v(z)$ of real order and complex argument
@@ -2649,6 +2722,10 @@ pub fn bessel_i0(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.i0e.html
 ///
+/// # Definition
+///
+/// $e^{-\abs{x}} I_0(x)$; see [`bessel_i`].
+///
 /// # See also
 /// - [`bessel_i0`]: modified Bessel function $I_0(x)$
 /// - [`bessel_ie`]: exponentially scaled $I_v(z)$
@@ -2664,6 +2741,10 @@ pub fn bessel_i0e(x: f64) -> f64 {
 /// Corresponds to [`scipy.special.i1`][i1].
 ///
 /// [i1]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.i1.html
+///
+/// # Definition
+///
+/// $I_1(x)$; see [`bessel_i`].
 ///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function $I_v(z)$ of real order and complex argument
@@ -2682,6 +2763,10 @@ pub fn bessel_i1(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.i1e.html
 ///
+/// # Definition
+///
+/// $e^{-\abs{x}} I_1(x)$; see [`bessel_i`].
+///
 /// # See also
 /// - [`bessel_i1`]: modified Bessel function $I_1(x)$
 /// - [`bessel_ie`]: exponentially scaled $I_v(z)$
@@ -2696,11 +2781,20 @@ pub fn bessel_i1e(x: f64) -> f64 {
 ///
 /// Corresponds to [`scipy.special.iv`][scipy].
 ///
-/// Near overflow, also well below `f64::MAX`, a part of a complex result can be infinite, NaN or 0
-/// although it is finite and nonzero. [`scipy.special.iv`][scipy] has the same cases, and more.
-/// The scaled [`bessel_ie`] avoids most of them.
-///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.iv.html
+///
+/// # Definition
+///
+/// $$
+/// I_v(z) = \left(\frac{z}{2}\right)^v \sum_{k=0}^\infty \frac{(z^2/4)^k}{k! \Gamma(v + k + 1)},
+/// $$
+///
+/// where $v$ is real and $(z/2)^v$ is the principal branch [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ if $v$ is not an integer.
+/// - Near overflow, also well below `f64::MAX`, a part of a complex result can be infinite, NaN or
+///   0 although it is finite and nonzero. [`scipy.special.iv`][scipy] has the same cases, and
+///   more. The scaled [`bessel_ie`] avoids most of them.
 ///
 /// # See also
 /// - [`bessel_i0`]: faster version of $I_0$ for real argument
@@ -2708,6 +2802,8 @@ pub fn bessel_i1e(x: f64) -> f64 {
 /// - [`bessel_ie`]: $I_v$ without the leading exponential factor
 /// - [`bessel_i_prime`](crate::bessel_i_prime): derivative $I_v\'(z)$
 /// - [`sph_bessel_i`](crate::sph_bessel_i): spherical modified Bessel function $i_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[doc(alias = "iv", alias = "cyl_bessel_i")]
 #[must_use]
 #[inline]
@@ -2717,12 +2813,23 @@ pub fn bessel_i<T: BesselArg>(v: f64, z: T) -> T {
 
 /// Logarithm of the modified Bessel function of the first kind, $\ln I_v(x)$
 ///
-/// Returns NaN where $I_v(x)$ is negative or not real, and $-\infty$ where it is zero.
+/// # Definition
+///
+/// $$
+/// \ln I_v(x),
+/// $$
+///
+/// where $I_v$ is the modified Bessel function of the first kind ([`bessel_i`]) [^DLMF].
+///
+/// - Returns `NaN` where $I_v(x)$ is negative or not real, and $-\infty$ where it is zero.
+/// - Returns `NaN` for infinite $v$.
 ///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function of the first kind, $I_v(z)$
 /// - [`bessel_ie`]: $I_v$ without the leading exponential factor
 /// - [`bessel_k_ln`]: logarithm of $K_v(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[must_use]
 pub fn bessel_i_ln(mut v: f64, x: f64) -> f64 {
     if !v.is_finite() || x.is_nan() || (x < 0.0 && v % 2.0 != 0.0) {
@@ -2766,8 +2873,20 @@ pub fn bessel_i_ln(mut v: f64, x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ive.html
 ///
+/// # Definition
+///
+/// $$
+/// e^{-\abs{\mathrm{Re}(z)}} I_v(z),
+/// $$
+///
+/// where $I_v$ is the modified Bessel function of the first kind ([`bessel_i`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ if $v$ is not an integer.
+///
 /// # See also
 /// - [`bessel_i`]: modified Bessel function $I_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.25.E2>.
 #[doc(alias = "ive", alias = "cyl_bessel_ie")]
 #[must_use]
 #[inline]
@@ -2782,6 +2901,12 @@ pub fn bessel_ie<T: BesselArg>(v: f64, z: T) -> T {
 /// Corresponds to [`scipy.special.k0`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.k0.html
+///
+/// # Definition
+///
+/// $K_0(x)$; see [`bessel_k`].
+///
+/// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
 /// # See also
 /// - [`bessel_k`]: modified Bessel function $K_v(z)$ of real order and complex argument
@@ -2800,6 +2925,12 @@ pub fn bessel_k0(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.k0e.html
 ///
+/// # Definition
+///
+/// $e^x K_0(x)$; see [`bessel_k`].
+///
+/// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
+///
 /// # See also
 /// - [`bessel_k0`]: modified Bessel function $K_0(x)$
 /// - [`bessel_ke`]: exponentially scaled $K_v(z)$
@@ -2815,6 +2946,12 @@ pub fn bessel_k0e(x: f64) -> f64 {
 /// Corresponds to [`scipy.special.k1`][scipy].
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.k1.html
+///
+/// # Definition
+///
+/// $K_1(x)$; see [`bessel_k`].
+///
+/// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
 ///
 /// # See also
 /// - [`bessel_k`]: modified Bessel function $K_v(z)$ of real order and complex argument
@@ -2833,6 +2970,12 @@ pub fn bessel_k1(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.k1e.html
 ///
+/// # Definition
+///
+/// $e^x K_1(x)$; see [`bessel_k`].
+///
+/// - Returns $+\infty$ for $x = 0$ and `NaN` for $x < 0$.
+///
 /// # See also
 /// - [`bessel_k1`]: modified Bessel function $K_1(x)$
 /// - [`bessel_ke`]: exponentially scaled $K_v(z)$
@@ -2849,12 +2992,25 @@ pub fn bessel_k1e(x: f64) -> f64 {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kv.html
 ///
+/// # Definition
+///
+/// $$
+/// K_v(z) = \frac{\pi}{2} \frac{I_{-v}(z) - I_v(z)}{\sin(v \pi)},
+/// $$
+///
+/// where $I_v$ is the modified Bessel function of the first kind ([`bessel_i`]), with the limit for
+/// integer $v$ [^DLMF].
+///
+/// - Returns $+\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.
+///
 /// # See also
 /// - [`bessel_k0`]: faster version of $K_0$ for real argument
 /// - [`bessel_k1`]: faster version of $K_1$ for real argument
 /// - [`bessel_ke`]: $K_v$ without the leading exponential factor
 /// - [`bessel_k_prime`](crate::bessel_k_prime): derivative $K_v\'(z)$
 /// - [`sph_bessel_k`](crate::sph_bessel_k): spherical modified Bessel function $k_n(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.27.E4>.
 #[doc(alias = "kv", alias = "cyl_bessel_k")]
 #[must_use]
 #[inline]
@@ -2864,12 +3020,22 @@ pub fn bessel_k<T: BesselArg>(v: f64, z: T) -> T {
 
 /// Logarithm of the modified Bessel function of the second kind, $\ln K_v(x)$
 ///
-/// Returns NaN for $x < 0$.
+/// # Definition
+///
+/// $$
+/// \ln K_v(x),
+/// $$
+///
+/// where $K_v$ is the modified Bessel function of the second kind ([`bessel_k`]) [^DLMF].
+///
+/// - Returns $+\infty$ for $x = 0$, and `NaN` for $x < 0$ or infinite $v$.
 ///
 /// # See also
 /// - [`bessel_k`]: modified Bessel function of the second kind, $K_v(z)$
 /// - [`bessel_ke`]: $K_v$ with the leading exponential factor removed
 /// - [`bessel_i_ln`]: logarithm of $I_v(x)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.27.E4>.
 #[must_use]
 pub fn bessel_k_ln(v: f64, x: f64) -> f64 {
     if !v.is_finite() || x.is_nan() || x < 0.0 {
@@ -2911,8 +3077,20 @@ pub fn bessel_k_ln(v: f64, x: f64) -> f64 {
 ///
 /// [kve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.kve.html
 ///
+/// # Definition
+///
+/// $$
+/// e^z K_v(z),
+/// $$
+///
+/// where $K_v$ is the modified Bessel function of the second kind ([`bessel_k`]) [^DLMF].
+///
+/// - Returns $+\infty$ for `f64` $z = 0$ and `NaN` for `f64` $z < 0$.
+///
 /// # See also
 /// - [`bessel_k`]: modified Bessel function $K_v(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.27.E4>.
 #[doc(alias = "kve", alias = "cyl_bessel_ke")]
 #[must_use]
 #[inline]
@@ -3278,10 +3456,21 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel1.html
 ///
+/// # Definition
+///
+/// $$
+/// H_v^{(1)}(z) = J_v(z) + i Y_v(z),
+/// $$
+///
+/// where $J_v$ and $Y_v$ are the Bessel functions of the first and second kind ([`bessel_j`],
+/// [`bessel_y`]) [^DLMF].
+///
 /// # See also
 /// - [`hankel_1e`]: $H_v^{(1)}$ without the leading exponential factor
 /// - [`hankel_1_prime`](crate::hankel_1_prime): $n$th derivative, ${d^n\over dz^n}H_v^{(1)}(z)$
 /// - [`hankel_2`]: Hankel function of the second kind $H_v^{(2)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
 #[doc(alias = "h1v", alias = "hankel1", alias = "cyl_hankel_1")]
 #[must_use]
 #[inline]
@@ -3294,12 +3483,22 @@ pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// Corresponds to [`scipy.special.hankel1e`][h1ve].
 ///
-/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
-///
 /// [h1ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel1e.html
+///
+/// # Definition
+///
+/// $$
+/// e^{-iz} H_v^{(1)}(z),
+/// $$
+///
+/// where $H_v^{(1)}$ is the Hankel function of the first kind ([`hankel_1`]) [^DLMF].
+///
+/// - For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// # See also
 /// - [`hankel_1`]: Hankel function $H_v^{(1)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
 #[doc(alias = "h1ve", alias = "hankel1e", alias = "cyl_hankel_1e")]
 #[must_use]
 #[inline]
@@ -3316,10 +3515,21 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel2.html
 ///
+/// # Definition
+///
+/// $$
+/// H_v^{(2)}(z) = J_v(z) - i Y_v(z),
+/// $$
+///
+/// where $J_v$ and $Y_v$ are the Bessel functions of the first and second kind ([`bessel_j`],
+/// [`bessel_y`]) [^DLMF].
+///
 /// # See also
 /// - [`hankel_2e`]: $H_v^{(2)}$ without the leading exponential factor
 /// - [`hankel_2_prime`](crate::hankel_2_prime): $n$th derivative, ${d^n\over dz^n}H_v^{(2)}(z)$
 /// - [`hankel_1`]: Hankel function of the first kind $H_v^{(1)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
 #[doc(alias = "h2v", alias = "hankel2", alias = "cyl_hankel_2")]
 #[must_use]
 #[inline]
@@ -3332,12 +3542,22 @@ pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 ///
 /// Corresponds to [`scipy.special.hankel2e`][h2ve].
 ///
-/// For nonreal arguments, each overflowing component may be returned as a signed infinity.
-///
 /// [h2ve]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hankel2e.html
+///
+/// # Definition
+///
+/// $$
+/// e^{iz} H_v^{(2)}(z),
+/// $$
+///
+/// where $H_v^{(2)}$ is the Hankel function of the second kind ([`hankel_2`]) [^DLMF].
+///
+/// - For nonreal arguments, each overflowing component may be returned as a signed infinity.
 ///
 /// # See also
 /// - [`hankel_2`]: Hankel function $H_v^{(2)}(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/10.4.E3>.
 #[doc(alias = "h2ve", alias = "hankel2e", alias = "cyl_hankel_2e")]
 #[must_use]
 #[inline]
