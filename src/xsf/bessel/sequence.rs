@@ -300,25 +300,34 @@ fn fill_batch<T: BesselArg>(
 macro_rules! sequence {
     (
         $name:ident, $scalar:ident, $kind:ident, $kode:literal,
-        $meaning:literal, $description:literal $(, $hankel:ident)?
+        $meaning:literal, $term:literal, $description:literal $(, $hankel:ident)?
     ) => {
         #[doc = concat!(
-            $meaning, " at $N$ consecutive orders.\n\n",
-            "Returns the values at the orders $v, v + 1, \\dots, v + N - 1$.\n",
+            $meaning, " at $N$ consecutive orders\n\n",
+            "# Definition\n\n$$\n", $term, " \\qquad (k = 0, \\dots, N - 1),\n$$\n\n",
+            "the values of [`", stringify!($scalar), "`] at the orders $v + k$ [^DLMF].\n\n",
             sequence!(@domain $kind),
-            "\n# Types\n- `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).\n\n",
-            "# See also\n- [`", stringify!($scalar), "`] for ", $description, " at a single order.",
+            "# Types\n- `T` is [`f64`] or [`Complex<f64>`](num_complex::Complex).\n\n",
+            "# See also\n- [`", stringify!($scalar), "`] for ", $description,
+            " at a single order.\n\n",
+            "[^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/",
+            sequence!(@dlmf $kind), ">.",
         )]
         #[must_use]
         pub fn $name<const N: usize, T: BesselArg>(v: f64, z: T) -> sequence!(@type $($hankel)?) {
             sequence!(@call $scalar, $kind, $kode, v, z $(, $hankel)?)
         }
     };
-    (@domain J) => { "For negative `f64` arguments, noninteger orders give NaNs.\n" };
-    (@domain I) => { "For negative `f64` arguments, noninteger orders give NaNs.\n" };
-    (@domain Y) => { "Negative `f64` arguments give NaNs.\n" };
-    (@domain K) => { "Negative `f64` arguments give NaNs.\n" };
+    (@domain J) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
+    (@domain I) => { "- Returns `NaN` for `f64` $z < 0$ at noninteger orders.\n\n" };
+    (@domain Y) => { "- Returns `NaN` for `f64` $z < 0$.\n\n" };
+    (@domain K) => { "- Returns `NaN` for `f64` $z < 0$.\n\n" };
     (@domain $hankel:ident) => { "" };
+    (@dlmf J) => { "10.2.E2" };
+    (@dlmf Y) => { "10.2.E3" };
+    (@dlmf I) => { "10.25.E2" };
+    (@dlmf K) => { "10.27.E4" };
+    (@dlmf $hankel:ident) => { "10.4.E3" };
     (@type) => { [T; N] };
     (@type hankel) => { [Complex<f64>; N] };
     (@call $scalar:ident, $kind:ident, $kode:literal, $v:ident, $z:ident) => {
@@ -329,22 +338,40 @@ macro_rules! sequence {
     };
 }
 
-sequence!(bessel_j_seq, bessel_j, J, 1, "Bessel function of the first kind, $J_v(z)$", "$J_v(z)$");
+sequence!(
+    bessel_j_seq,
+    bessel_j,
+    J,
+    1,
+    "Bessel function of the first kind, $J_v(z)$",
+    "J_{v+k}(z)",
+    "$J_v(z)$"
+);
 sequence!(
     bessel_je_seq,
     bessel_je,
     J,
     2,
-    "Scaled Bessel function $e^{-\\lvert\\operatorname{Im} z\\rvert} J_v(z)$",
+    "Scaled Bessel function $e^{-\\abs{\\mathrm{Im}(z)}} J_v(z)$",
+    "e^{-\\abs{\\mathrm{Im}(z)}} J_{v+k}(z)",
     "scaled $J_v(z)$"
 );
-sequence!(bessel_y_seq, bessel_y, Y, 1, "Bessel function of the second kind, $Y_v(z)$", "$Y_v(z)$");
+sequence!(
+    bessel_y_seq,
+    bessel_y,
+    Y,
+    1,
+    "Bessel function of the second kind, $Y_v(z)$",
+    "Y_{v+k}(z)",
+    "$Y_v(z)$"
+);
 sequence!(
     bessel_ye_seq,
     bessel_ye,
     Y,
     2,
-    "Scaled Bessel function $e^{-\\lvert\\operatorname{Im} z\\rvert} Y_v(z)$",
+    "Scaled Bessel function $e^{-\\abs{\\mathrm{Im}(z)}} Y_v(z)$",
+    "e^{-\\abs{\\mathrm{Im}(z)}} Y_{v+k}(z)",
     "scaled $Y_v(z)$"
 );
 sequence!(
@@ -353,6 +380,7 @@ sequence!(
     I,
     1,
     "Modified Bessel function of the first kind, $I_v(z)$",
+    "I_{v+k}(z)",
     "$I_v(z)$"
 );
 sequence!(
@@ -360,7 +388,8 @@ sequence!(
     bessel_ie,
     I,
     2,
-    "Scaled modified Bessel function $e^{-\\lvert\\operatorname{Re} z\\rvert} I_v(z)$",
+    "Scaled modified Bessel function $e^{-\\abs{\\mathrm{Re}(z)}} I_v(z)$",
+    "e^{-\\abs{\\mathrm{Re}(z)}} I_{v+k}(z)",
     "scaled $I_v(z)$"
 );
 sequence!(
@@ -369,6 +398,7 @@ sequence!(
     K,
     1,
     "Modified Bessel function of the second kind, $K_v(z)$",
+    "K_{v+k}(z)",
     "$K_v(z)$"
 );
 sequence!(
@@ -377,6 +407,7 @@ sequence!(
     K,
     2,
     "Scaled modified Bessel function $e^z K_v(z)$",
+    "e^z K_{v+k}(z)",
     "scaled $K_v(z)$"
 );
 sequence!(
@@ -385,6 +416,7 @@ sequence!(
     H1,
     1,
     "Hankel function of the first kind, $H_v^{(1)}(z)$",
+    "H_{v+k}^{(1)}(z)",
     "$H_v^{(1)}(z)$",
     hankel
 );
@@ -394,6 +426,7 @@ sequence!(
     H1,
     2,
     "Scaled Hankel function $e^{-iz} H_v^{(1)}(z)$",
+    "e^{-iz} H_{v+k}^{(1)}(z)",
     "scaled $H_v^{(1)}(z)$",
     hankel
 );
@@ -403,6 +436,7 @@ sequence!(
     H2,
     1,
     "Hankel function of the second kind, $H_v^{(2)}(z)$",
+    "H_{v+k}^{(2)}(z)",
     "$H_v^{(2)}(z)$",
     hankel
 );
@@ -412,6 +446,7 @@ sequence!(
     H2,
     2,
     "Scaled Hankel function $e^{iz} H_v^{(2)}(z)$",
+    "e^{iz} H_{v+k}^{(2)}(z)",
     "scaled $H_v^{(2)}(z)$",
     hankel
 );
