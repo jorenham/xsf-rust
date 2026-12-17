@@ -34,7 +34,7 @@
 //! | [`elliprc`]         | Carlson's degenerate integral                           | $R_C(x,y) = R_F(x,y,y)$     |
 //! | [`elliprd`]         | Carlson's symmetric integral                            | $R_D(x,y,z) = R_J(x,y,z,z)$ |
 //! | [`ellipj`]          | Jacobian elliptic functions                             |                             |
-//! | [`jacobi_theta`]    | Jacobi theta functions of the nome                      | $q$                         |
+//! | [`jacobi_theta`]    | Jacobi theta functions                                  | $\theta_j(z,q)$             |
 //! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`]                           | $\ln\theta_j(z,q)$          |
 //! | [`dedekind_eta`]    | Dedekind eta function                                   | $\eta(\tau)$                |
 //! | [`ellipcel`]        | Bulirsch's general complete elliptic integral           |                             |
@@ -79,7 +79,7 @@
 //! | Function                  | Description                                     | Notation                                   |
 //! | ------------------------- | ----------------------------------------------- | ------------------------------------------ |
 //! | [`bessel_zeros`]          | Zeros of Bessel functions and their derivatives | $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, $Y_v\'(x)$ |
-//! | [`bessel_j_jprime_zeros`] | Zeros of all, in ascending order                | $J_n(x)$, $J_n\'(x)$                       |
+//! | [`bessel_j_jprime_zeros`] | Zeros of all integer orders, in ascending order | $J_n(x)$, $J_n\'(x)$                       |
 //! | [`bessel_y0_zeros`]       | Real or complex zeros                           | $Y_0(z)$                                   |
 //! | [`bessel_y1_zeros`]       | Real or complex zeros                           | $Y_1(z)$                                   |
 //! | [`bessel_y1_prime_zeros`] | Real or complex zeros                           | $Y_1\'(z)$                                 |
@@ -240,12 +240,12 @@
 //!
 //! ## Box-Cox transformation
 //!
-//! | Function         | Description                       | Notation |
-//! | ---------------- | --------------------------------- | -------- |
-//! | [`boxcox`]       | Box-Cox transformation of $x$     |          |
-//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |          |
-//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |          |
-//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |          |
+//! | Function         | Description                       |
+//! | ---------------- | --------------------------------- |
+//! | [`boxcox`]       | Box-Cox transformation of $x$     |
+//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |
+//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |
+//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |
 //!
 //! ## Sigmoidal functions
 //!
@@ -488,17 +488,17 @@
 //!
 //! # Bernoulli and Euler numbers and polynomials
 //!
-//! | Function      | Description       | Notation             |
-//! | ------------- | ----------------- | -------------------- |
-//! | [`bernoulli`] | Bernoulli numbers | $B_0,\dotsc,B_{N-1}$ |
+//! | Function           | Description          | Notation             |
+//! | ------------------ | -------------------- | -------------------- |
+//! | [`bernoulli`]      | Bernoulli numbers    | $B_0,\dotsc,B_{N-1}$ |
 #![cfg_attr(
     feature = "num-rational",
-    doc = "| [`bernoulli_exact`] | Exact Bernoulli number $B_n$ (`num-rational`) |"
+    doc = "| [`bernoulli_exact`] | Exact Bernoulli number (`num-rational`) | $B_n$ |"
 )]
-//! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$      |
-//! | [`euler`]          | Euler numbers $E_0,\dotsc,E_{N-1}$ |
-//! | [`euler_exact`]    | Exact Euler number $E_n$           |
-//! | [`eval_euler`]     | Euler polynomial $E_n(x)$          |
+//! | [`eval_bernoulli`] | Bernoulli polynomial | $B_n(x)$             |
+//! | [`euler`]          | Euler numbers        | $E_0,\dotsc,E_{N-1}$ |
+//! | [`euler_exact`]    | Exact Euler number   | $E_n$                |
+//! | [`eval_euler`]     | Euler polynomial     | $E_n(x)$             |
 //!
 //! # Zeta functions
 //!
@@ -566,7 +566,7 @@
 //! | [`powm1`]      | Power minus one                                        | $x^y - 1$                 |
 //! | [`round`]      | Round to nearest or even integer-valued float          |                           |
 //! | [`xlogy`]      | Product with a logarithm, zero for $x = 0$             | $x \ln(y)$                |
-//! | [`xlog1py`]    | Product with a logarithm of one plus, zero for $x = 0$ | $x \ln(1+y)$              |
+//! | [`xlog1py`]    | Product with a shifted logarithm, zero for $x = 0$     | $x \ln(1+y)$              |
 //! | [`logaddexp`]  | Logarithm of a sum of two exponentials                 | $\ln(e^x + e^y)$          |
 //! | [`logaddexp2`] | Base-2 logarithm of a sum of two powers of 2           | $\log_2(2^x + 2^y)$       |
 //! | [`logsumexp`]  | Logarithm of a sum of exponentials                     | $\ln \sum_i e^{x_i}$      |
