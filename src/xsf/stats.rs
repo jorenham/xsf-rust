@@ -144,7 +144,7 @@ fn log_ndtr_f64(x: f64) -> f64 {
 fn log_ndtr_c64(mut z: C64) -> C64 {
     if z.re > 0.0 {
         // Where `ndtr(-z)` is small, the sum below cancels; use `log(1 + w)` with `w = -ndtr(-z)`
-        let w = crate::xsf::faddeeva::erfc_c64::<false>(z * FRAC_1_SQRT_2) * -0.5;
+        let w = crate::xsf::faddeeva::erfc_c64(z, 0.5) * -0.5;
         if w.norm() < 0.5 {
             return crate::xsf::log::clog1p(w);
         }

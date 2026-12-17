@@ -87,7 +87,7 @@ pub(super) fn gaussian_tail<const UNSCALED: bool>(z: C64) -> C64 {
     {
         return result;
     }
-    let result = faddeeva::erfc_c64::<UNSCALED>(z * (0.5 * k).sqrt()) * (0.5 * k);
+    let result = faddeeva::erfc_c64(z, 0.5 * k) * (0.5 * k);
     if result.is_nan() && z.is_finite() && x_abs == y_abs && (k * z.re * z.re).is_infinite() {
         return erfc_overrange_diagonal(z, k, result);
     }

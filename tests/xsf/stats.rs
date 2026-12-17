@@ -692,6 +692,17 @@ fn test_ndtr_c64_overflow_like_erfc() {
 }
 
 #[test]
+fn test_ndtr_complex_gaussian_phase() {
+    // Arb at the exact binary64 inputs, before scaling by 1/√2.
+    let z = c64(-70.1, 70.3);
+    let p = c64(-4_738.261_961_759_104, 1_687.580_892_783_256_8);
+    xsref::assert_close(xsf::ndtr(z), p, 5e-15, z);
+    // The coordinates coincide after scaling. Arb gives two negative infinities.
+    let z_large = c64(-27_021_597_764_223_004.0, 27_021_597_764_223_008.0);
+    assert_eq!(xsf::ndtr(z_large), c64(f64::NEG_INFINITY, f64::NEG_INFINITY));
+}
+
+#[test]
 fn test_log_ndtr_c64_near_0() {
     // mpmath `log1p(-erfc(z / sqrt(2)) / 2)`, where `ndtr(-z)` is small
     xsref::assert_cases(

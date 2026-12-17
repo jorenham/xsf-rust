@@ -143,12 +143,47 @@ const SPI2: f64 = 0.886_226_925_452_758; // sqrt(pi)/2
 pub(super) const GAUSSIAN_UNDERFLOW: f64 = 750.0;
 pub(super) const NEAR_DIAGONAL_MAX_EXP: f64 = 2.0 * MAXLOG;
 
+// Allow for rounding the sum, difference and product in (y - x)(y + x).
+const GROWTH_BOUNDARY: f64 = MAXLOG - 2.0 * f64::EPSILON * MAXLOG;
+
 // At 2^10 the first omitted tail term, 15/(8*|z|^6), is below EPSILON/4.
 pub(super) const MIN_NEAR_DIAGONAL_ARG: f64 = pow2(10);
+
+// Above the maximum |2xy| in Johnson's series box, w uses its continued fraction and the phase
+// spacing is at least 64 ε radians.
+pub(super) const SERIES_MAX_PHASE: f64 = 2.0 * 6.0 * 7.0;
 
 // compute erfcx(z) = exp(z^2) erfz(z)
 pub(crate) fn erfcx_c64(z: C64) -> C64 {
     w(c64(-z.im, z.re))
+}
+
+/// Real part of -scale*z², with power-of-two scale.
+fn gaussian_exponent(x: f64, y: f64, scale: f64) -> Dd {
+    ((Dd::new(y) - x) * (Dd::new(y) + x)).mul_pwr2(scale)
+}
+
+/// factor * exp(-scale*z²) with both product residuals (DLMF 7.2.3).
+fn scaled_gaussian(z: C64, scale: f64, factor: f64) -> C64 {
+    let (x, y) = (z.re, z.im);
+    let e = gaussian_exponent(x, y, scale);
+    let (sin, cos) = (Dd::new(-2.0 * scale * x) * Dd::new(y)).sin_cos();
+    // Scaling by 1/√2 can round distinct coordinates together. Check the original exponent before
+    // linearizing exp(e.lo), since 1 + e.lo can otherwise be negative.
+    let bounded = e.abs() <= NEAR_DIAGONAL_MAX_EXP;
+    let lo = if bounded { e.lo } else { 0.0 };
+    (c64(cos, sin) * (factor * (1.0 + lo))).mul_exp(e.hi)
+}
+
+/// exp(-scale*z²) with mz2 the rounded exponent (DLMF 7.2.3).
+fn gaussian(z: C64, scale: f64, mz2: C64) -> C64 {
+    // Unlike in xsf, keep both residuals for large finite phases.
+    let phase = mz2.im.abs();
+    if phase > SERIES_MAX_PHASE && phase.is_finite() && mz2.re.abs() <= NEAR_DIAGONAL_MAX_EXP {
+        scaled_gaussian(z, scale, 1.0)
+    } else {
+        mz2.exp()
+    }
 }
 
 // compute the error function erf(z)
@@ -181,10 +216,13 @@ pub(crate) fn erf_c64(z: C64) -> C64 {
 
     let mIm_z2 = -2.0 * x * y; // Im(-z^2)
     let rotate = |w: C64| {
+        if mRe_z2 < GROWTH_BOUNDARY && mIm_z2.abs() > SERIES_MAX_PHASE {
+            return gaussian(z, 1.0, c64(mRe_z2, mIm_z2)) * w;
+        }
         /* don't use complex exp function, since that will produce spurious NaN
         values when multiplying w in an overflow situation. */
         let exp = mRe_z2.exp();
-        if mRe_z2 > MAXLOG {
+        if mRe_z2 >= GROWTH_BOUNDARY {
             // Unlike in xsf, compensate the phase and exponent near overflow.
             if z.is_finite()
                 && let Some(scaled) = gaussian_growth(x, y, 1.0, w)
@@ -319,7 +357,7 @@ pub(super) fn gaussian_growth(x: f64, y: f64, scale: f64, factor: C64) -> Option
     if exponent > MAXLOG - MINLOG {
         return Some(rotated.mul_exp(exponent));
     }
-    let e = ((Dd::new(ay) - ax) * (Dd::new(ay) + ax)).mul_pwr2(scale);
+    let e = gaussian_exponent(ax, ay, scale);
     let lo = e.lo.exp();
     let apply = |w: C64| (w * lo).mul_exp(e.hi);
     let scaled = apply(rotated);
@@ -363,9 +401,11 @@ pub(crate) fn erfi_c64(z: C64) -> C64 {
     c64(e.im, -e.re)
 }
 
-// erfc(z) = 1 - erf(z)
-pub(crate) fn erfc_c64<const UNSCALED: bool>(z: C64) -> C64 {
-    let (x, y) = (z.re, z.im);
+/// erfc(z √scale) for scale = 1 (erfc) or 1/2 (ndtr).
+pub(crate) fn erfc_c64(z: C64, scale: f64) -> C64 {
+    // Unlike in xsf, keep the original argument for the Gaussian in ndtr.
+    let t = z * scale.sqrt();
+    let (x, y) = (t.re, t.im);
 
     if x == 0.0 {
         return c64(1.0, -erfi(y));
@@ -392,7 +432,7 @@ pub(crate) fn erfc_c64<const UNSCALED: bool>(z: C64) -> C64 {
     }
 
     // Unlike in xsf, use the exact phase for unscaled near-diagonal arguments.
-    if UNSCALED
+    if scale == 1.0
         && x.abs() >= MIN_NEAR_DIAGONAL_ARG
         && (mRe_z2 <= NEAR_DIAGONAL_MAX_EXP
             || (mRe_z2.is_nan() && x.is_finite() && x.abs() == y.abs()))
@@ -404,11 +444,11 @@ pub(crate) fn erfc_c64<const UNSCALED: bool>(z: C64) -> C64 {
             tail
         };
     }
-    let mIm_z2 = -2.0 * x * y; // Im(-z^2)
+    let g = gaussian(z, scale, c64(mRe_z2, -2.0 * x * y));
     if x >= 0.0 {
-        c64(mRe_z2, mIm_z2).exp() * w(c64(-y, x))
+        g * w(c64(-y, x))
     } else {
-        2.0 - c64(mRe_z2, mIm_z2).exp() * w(c64(y, -x))
+        2.0 - g * w(c64(y, -x))
     }
 }
 
@@ -443,6 +483,13 @@ pub(crate) fn dawson_c64(z: C64) -> C64 {
     let mIm_z2 = -2.0 * x * y; // Im(-z^2)
     let mz2 = c64(mRe_z2, mIm_z2); // -z^2
 
+    // Unlike in xsf, apply √π/2 before the Gaussian can overflow (DLMF 7.2.5).
+    if (GROWTH_BOUNDARY..=NEAR_DIAGONAL_MAX_EXP).contains(&mRe_z2) {
+        let s = y.signum();
+        let res = scaled_gaussian(z, 1.0, SPI2) - SPI2 * w(s * z);
+        return s * c64(-res.im, res.re);
+    }
+
     'taylor_realaxis: {
         'taylor: {
             /* Handle positive and negative x via different formulas,
@@ -456,7 +503,7 @@ pub(crate) fn dawson_c64(z: C64) -> C64 {
                         break 'taylor_realaxis;
                     }
                 }
-                let res = mz2.exp() - w(z);
+                let res = gaussian(z, 1.0, mz2) - w(z);
                 return SPI2 * c64(-res.im, res.re);
             }
             // y < 0
@@ -470,7 +517,7 @@ pub(crate) fn dawson_c64(z: C64) -> C64 {
             } else if y.is_nan() {
                 return c64(if x == 0.0 { 0.0 } else { f64::NAN }, f64::NAN);
             }
-            let res = w(-z) - mz2.exp();
+            let res = w(-z) - gaussian(z, 1.0, mz2);
             return SPI2 * c64(-res.im, res.re);
         }
         // taylor:
@@ -738,7 +785,7 @@ pub(crate) fn w(z: C64) -> C64 {
             // but be careful of overflow in exp(-z*z)
             //                                = exp(-(xs*xs-ya*ya) -2*i*xs*ya)
             let exponent = (ya - xs) * (xs + ya);
-            let reflected = 2.0 * c64(exponent, 2.0 * xs * y).exp() - ret;
+            let reflected = 2.0 * gaussian(z, 1.0, c64(exponent, 2.0 * xs * y)) - ret;
             // Unlike in xsf, compensate the phase and exponent near overflow.
             return if exponent > MAXLOG - LN_2 && z.is_finite() {
                 gaussian_growth(z.re, y, 1.0, c64(2.0, 0.0))
