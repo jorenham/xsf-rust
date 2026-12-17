@@ -50,7 +50,7 @@ pub use cvm_2samp::{cdf_cvm_2samp, sf_cvm_2samp};
 pub use dedekind_eta::dedekind_eta;
 pub use dirichlet_l::dirichlet_l;
 pub use hahn::eval_hahn;
-pub use jacobi_theta::jacobi_theta;
+pub use jacobi_theta::{jacobi_theta, jacobi_theta_ln};
 pub use kendalltau::{kendalltau, kendalltauc};
 pub use kolmogn1::{kolmogn1, kolmogn1c};
 pub use kolmogn2::{kolmogn2, kolmogn2c};

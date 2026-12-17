@@ -18,6 +18,9 @@ const PI_DD: Dd = FRAC_PI_2_DD.mul_pwr2(2.0);
 pub trait JacobiThetaArg: crate::sealed::Sealed {
     /// Evaluate the Jacobi theta function with index `j` and nome `q`.
     fn jacobi_theta(self, j: i32, q: Self) -> Self;
+
+    /// Evaluate the logarithm of the Jacobi theta function with index `j` and nome `q`.
+    fn jacobi_theta_ln(self, j: i32, q: Self) -> Self;
 }
 
 /// Jacobi theta function $\theta_j(z,q)$ with nome $q$
@@ -43,6 +46,7 @@ pub trait JacobiThetaArg: crate::sealed::Sealed {
 ///
 /// # See also
 ///
+/// - [`jacobi_theta_ln`] computes its logarithm.
 /// - [`ellipj`](crate::ellipj) computes the Jacobi elliptic functions.
 /// - [`ellipk`](crate::ellipk) computes the complete elliptic integral of the first kind.
 #[must_use]
@@ -52,21 +56,72 @@ pub fn jacobi_theta<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
     z.jacobi_theta(J.into(), q)
 }
 
+/// Logarithm of the Jacobi theta function $\theta_j(z,q)$ with nome $q$
+///
+/// # Definition
+///
+/// $$
+/// \ln\theta_j(z,q) = \ln\abs{\theta_j(z,q)} + i\arg\theta_j(z,q),
+/// $$
+///
+/// where $\theta_j$ is the [Jacobi theta function](jacobi_theta) selected by `J`, and
+/// $-\pi<\arg\theta_j\le\pi$.
+///
+/// - The [`f64`] overload returns $\ln\abs{\theta_j(z,q)}$.
+/// - At the zeros of $\theta_j$ the result is $-\infty$.
+/// - NaN where [`jacobi_theta`] is NaN: if `z` is not finite or $|q|\ge 1$, and for $\theta_1$
+///   and $\theta_2$ in the `f64` overload with $q<0$, except $\theta_1(0,q)$.
+///
+/// # See also
+///
+/// - [`jacobi_theta`] computes the Jacobi theta functions.
+#[must_use]
+#[inline]
+pub fn jacobi_theta_ln<const J: u8, T: JacobiThetaArg>(z: T, q: T) -> T {
+    const { assert!(1 <= J && J <= 4, "Jacobi theta index must be in 1..=4") };
+    z.jacobi_theta_ln(J.into(), q)
+}
+
 impl JacobiThetaArg for f64 {
     fn jacobi_theta(self, j: i32, q: f64) -> f64 {
-        if !self.is_finite() || !(q.abs() < 1.0) {
-            return f64::NAN;
-        }
-        if q < 0.0 && (j == 2 || (j == 1 && self != 0.0)) {
-            return f64::NAN;
-        }
-        real::theta(j, self, q)
+        let (m, e) = theta_real(j, self, q);
+        mul_exp(m, e)
+    }
+
+    fn jacobi_theta_ln(self, j: i32, q: f64) -> f64 {
+        let (m, e) = theta_real(j, self, q);
+        m.abs().ln() + e
     }
 }
 
 impl JacobiThetaArg for Complex<f64> {
     fn jacobi_theta(self, j: i32, q: Self) -> Self {
-        theta_complex(j, self.into(), q.into()).into()
+        theta_complex(j, self.into(), q.into(), false).into()
+    }
+
+    fn jacobi_theta_ln(self, j: i32, q: Self) -> Self {
+        theta_complex(j, self.into(), q.into(), true).into()
+    }
+}
+
+// The f64 overload as (m, e) with θ_j(z, q) = m * exp(e).
+fn theta_real(j: i32, z: f64, q: f64) -> (f64, f64) {
+    if !z.is_finite() || !(q.abs() < 1.0) || (q < 0.0 && (j == 2 || (j == 1 && z != 0.0))) {
+        (f64::NAN, 0.0)
+    } else {
+        real::theta(j, z, q)
+    }
+}
+
+// m * exp(e), or its principal logarithm if `ln`.
+fn exp_scaled(m: C64, e: f64, ln: bool) -> C64 {
+    // Keep an exact zero component when the other component overflows.
+    let scale = |v| if v == 0.0 { v } else { mul_exp(v, e) };
+    if ln {
+        // Adding 0 turns -0 into +0, so the negative real axis has argument +π.
+        c64(m.re, m.im + 0.0).ln() + e
+    } else {
+        c64(scale(m.re), scale(m.im))
     }
 }
 
@@ -84,18 +139,23 @@ fn real_shift(j: i32, k: i32) -> (i32, f64) {
     (1 + quadrant % 2, neg_one_pow(quadrant / 2))
 }
 
-fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
+// θ_j(z, q), or its principal logarithm if `ln`.
+fn theta_complex(j: i32, z: C64, q: C64, ln: bool) -> C64 {
     let q_max = q.linf_norm();
     if !z.is_finite() || !q.is_finite() || q_max >= 1.0 {
         return C64::NAN;
     }
     if q == C64::ZERO || (z.is_real() && q.is_real()) {
-        let value = real::theta(j, z.re, q.re);
+        let (m, e) = real::theta(j, z.re, q.re);
         return if q.re < 0.0 && j <= 2 {
-            let v = FRAC_1_SQRT_2 * value;
-            c64(v, v)
+            if ln {
+                exp_scaled(FRAC_1_SQRT_2 * c64(m, m), e, true)
+            } else {
+                let v = FRAC_1_SQRT_2 * mul_exp(m, e);
+                c64(v, v)
+            }
         } else {
-            value.into()
+            exp_scaled(m.into(), e, ln)
         };
     }
 
@@ -108,7 +168,7 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         return C64::NAN;
     }
     if j == 1 && z == C64::ZERO {
-        return C64::ZERO;
+        return exp_scaled(C64::ZERO, 0.0, ln);
     }
     let b = -log_r / PI_DD;
     let (x, k) = reduce_radians_dd(z.re);
@@ -117,18 +177,21 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         // theta_3(z, i*r) = theta_3(2*z, r^4) + i*sign(r)*theta_2(2*z, r^4).
         let t = -log_r.hi;
         let odd_sign = neg_if_odd(j - 3, q.im.signum());
-        if z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
-            let at = |i| {
-                modular_theta(i, x.mul_pwr2(2.0), (2.0 * z.im).into(), Dd::ZERO, 4.0 * b, Dd::ZERO)
-            };
-            let even = at(3);
-            let odd = at(2);
+        let y = 2.0 * z.im;
+        if (ln && y.is_finite()) || z.im.abs() <= (t * (MAXLOG + t)).sqrt() {
+            let at = |i| modular_theta(i, x.mul_pwr2(2.0), y.into(), Dd::ZERO, 4.0 * b, Dd::ZERO);
+            let (even, e_even) = at(3);
+            let (odd, e_odd) = at(2);
+            // Factor out the larger exponential for the logarithm.
+            let e = if ln { e_even.max(e_odd) } else { 0.0 };
+            let even = exp_scaled(even, e_even - e, false);
+            let odd = exp_scaled(odd, e_odd - e, false);
             let sum = even + odd_sign * c64(-odd.im, odd.re);
             // Keep (|even| + |odd|) / |sum| <= 4 in the max norm.
             if !sum.is_nan() && sum.linf_norm() >= 0.5 * even.linf_norm().max(odd.linf_norm()) {
-                return sum;
+                return exp_scaled(sum, e, ln);
             }
-        } else if x == 0.0 {
+        } else if x == 0.0 && !ln {
             // At x = 0 the nearest term in each sum is at least exp(y^2/t - t).
             return c64(f64::INFINITY, odd_sign * f64::INFINITY);
         }
@@ -147,11 +210,20 @@ fn theta_complex(j: i32, z: C64, q: C64) -> C64 {
         (im.atan2(re), 0.0)
     };
     let j = shift_nome(j, q.re < 0.0);
-    sign * modular_theta(j, x, z.im.into(), angle / PI_DD, b, phase.into())
+    let (m, e) = modular_theta(j, x, z.im.into(), angle / PI_DD, b, phase.into());
+    exp_scaled(sign * m, e, ln)
 }
 
-// Work in units of pi for tau and the accumulated phase; x and y are radians.
-fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut phase: Dd) -> C64 {
+// Work in units of pi for tau and the accumulated phase; x and y are radians. Returns (m, e) with
+// θ_j = m * exp(e).
+fn modular_theta(
+    mut j: i32,
+    mut x: Dd,
+    mut y: Dd,
+    mut a: Dd,
+    mut b: Dd,
+    mut phase: Dd,
+) -> (C64, f64) {
     let mut growth = Dd::ZERO;
     let mut factor = 1.0;
     let t = b * PI_DD;
@@ -219,20 +291,12 @@ fn modular_theta(mut j: i32, mut x: Dd, mut y: Dd, mut a: Dd, mut b: Dd, mut pha
         phase = phase + a.mul_pwr2(0.25);
     }
     let value = fourier(j, x.hi, y.hi, a.hi, t.hi) * cispi(phase) * (sign * factor);
-    // Keep an exact zero component when the other component overflows.
     let correction = if growth.hi.abs() <= MAXLOG - MINLOG {
         growth.lo.exp()
     } else {
         1.0
     };
-    let scale = |v| {
-        if v == 0.0 {
-            v
-        } else {
-            mul_exp(v * correction, growth.hi)
-        }
-    };
-    c64(scale(value.re), scale(value.im))
+    (value * correction, growth.hi)
 }
 
 // Reduce y by m imaginary periods without forming m or m^2. The two products

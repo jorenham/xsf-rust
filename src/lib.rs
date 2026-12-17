@@ -28,13 +28,14 @@
 //! | Incomplete        | [`ellipkinc`]                              | [`ellipeinc`]                              | [`ellippiinc`] |
 //! | Carlson symmetric | [`elliprf`]                                | [`elliprg`]<br>[`elliprd`], $R_J(x,y,z,z)$ | [`elliprj`]    |
 //!
-//! | Function         | Description                                           |
-//! | ---------------- | ----------------------------------------------------- |
-//! | [`ellipj`]       | Jacobian elliptic functions                           |
-//! | [`jacobi_theta`] | Jacobi theta functions of the nome $q$                |
-//! | [`dedekind_eta`] | Dedekind eta function $\eta(\tau)$                    |
-//! | [`ellipcel`]     | Bulirsch's general complete elliptic integral         |
-//! | [`elliprc`]      | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
+//! | Function            | Description                                           |
+//! | ------------------- | ----------------------------------------------------- |
+//! | [`ellipj`]          | Jacobian elliptic functions                           |
+//! | [`jacobi_theta`]    | Jacobi theta functions of the nome $q$                |
+//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`], $\ln\theta_j(z,q)$     |
+//! | [`dedekind_eta`]    | Dedekind eta function $\eta(\tau)$                    |
+//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral         |
+//! | [`elliprc`]         | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$ |
 //!
 //! # Ellipsoidal harmonics
 //!

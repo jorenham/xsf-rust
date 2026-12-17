@@ -2,23 +2,26 @@ use core::f64::consts::PI;
 
 use super::{real_shift, shift_nome};
 use crate::ext::ln_dd;
-use crate::utils::{mul_exp, neg_if_odd};
+use crate::utils::neg_if_odd;
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 use crate::xsf::reduce_radians_dd;
 
-pub(super) fn theta(j: i32, z: f64, q: f64) -> f64 {
+// θ_j(z, q) as (m, e) with θ_j(z, q) = m * exp(e).
+pub(super) fn theta(j: i32, z: f64, q: f64) -> (f64, f64) {
     if q == 0.0 {
-        return f64::from(j >= 3);
-    }
-    let (x, quadrant) = reduce_radians_dd(z);
-    let (j, sign) = real_shift(shift_nome(j, q < 0.0), quadrant);
-    let q = q.abs();
-    // At exp(-π) the nome and its modular transform coincide.
-    sign * if q <= (-PI).exp() {
-        fourier(j, x.hi, q)
+        (f64::from(j >= 3), 0.0)
     } else {
-        gaussians(j, x, q)
+        let (x, quadrant) = reduce_radians_dd(z);
+        let (j, sign) = real_shift(shift_nome(j, q < 0.0), quadrant);
+        let q = q.abs();
+        // At exp(-π) the nome and its modular transform coincide.
+        let (m, e) = if q <= (-PI).exp() {
+            (fourier(j, x.hi, q), 0.0)
+        } else {
+            gaussians(j, x, q)
+        };
+        (sign * m, e)
     }
 }
 
@@ -45,7 +48,7 @@ fn fourier(j: i32, x: f64, q: f64) -> f64 {
 }
 
 // Pair the modular Gaussians at opposite centers and factor out the nearest one.
-fn gaussians(j: i32, x: Dd, q: f64) -> f64 {
+fn gaussians(j: i32, x: Dd, q: f64) -> (f64, f64) {
     let inv_t = 1.0 / -ln_dd(q);
     let half = i32::from(j == 1 || j == 4);
     let alternating = i32::from(j <= 2);
@@ -69,6 +72,6 @@ fn gaussians(j: i32, x: Dd, q: f64) -> f64 {
     }
     let exponent = -distance * distance * inv_t;
     let scale = (PI * inv_t.hi).sqrt() * exponent.lo.exp();
-    let value = mul_exp(sum * scale, exponent.hi);
-    if j == 1 { value.copysign(x.hi) } else { value }
+    let m = sum * scale;
+    (if j == 1 { m.copysign(x.hi) } else { m }, exponent.hi)
 }

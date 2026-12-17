@@ -6247,6 +6247,13 @@ def r_jacobi_theta(j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc) -> int | m
     return _acb(theta, z, q)
 
 
+def r_jacobi_theta_ln(
+    j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc
+) -> tuple[mp.mpf | mp.mpc, int]:
+    theta = r_jacobi_theta(j, z, q)
+    return (mp.log(theta) if isinstance(z, mp.mpc) else mp.log(abs(theta))), 1
+
+
 def sample_theta_peak(r: Random) -> tuple[int, float, float]:
     j = r.randint(1, 4)
     gap = LU(1e-12, 1e-4).sample(r)
@@ -6259,10 +6266,7 @@ def sample_theta_peak(r: Random) -> tuple[int, float, float]:
     return j, shift + r.uniform(-8, 8) * math.sqrt(gap), q
 
 
-add(
-    "jacobi_theta",
-    "j z q",
-    r_jacobi_theta,
+THETA_DOMAINS = (
     D(Int(1, 4), U(-10, 10), U(0, 1)),
     D(Int(3, 4), U(-10, 10), U(-1, 0)),
     D(Int(1, 4), U(-math.pi, math.pi), Offset(1, LU(1e-8, 0.1), -1)),
@@ -6273,29 +6277,36 @@ add(
         "d = 1-|q| in [1e-12, 1e-4] (log)",
         pretty="j ∈ {1, …, 4}, z within 8√δ of a peak, δ = 1 − |q| ∈ [10⁻¹², 10⁻⁴] (log)",
     ),
+)
+add("jacobi_theta", "j z q", r_jacobi_theta, *THETA_DOMAINS, cpp=False, note="arb")
+add(
+    "jacobi_theta_ln",
+    "j z q",
+    r_jacobi_theta_ln,
+    *THETA_DOMAINS,
+    D(Int(1, 4), U(-math.pi, math.pi), Offset(1, LU(1e-16, 1e-3), -1)),
     cpp=False,
-    note="arb",
+    note="arb_abs zeros_c",
 )
 
 
-def sample_theta_unit(r: Random) -> tuple[int, float, float, float, float]:
-    # Keep exp((Im z)^2 / -log|q|) representable.
-    gap = LU(1e-8, 0.1).sample(r)
+def sample_theta_unit(
+    r: Random, height: float = 4, gaps: LU = LU(1e-8, 0.1)
+) -> tuple[int, float, float, float, float]:
+    # By default, keep exp((Im z)^2 / -log|q|) representable.
+    gap = gaps.sample(r)
     radius = 1 - gap
     angle = r.uniform(-math.pi, math.pi)
     return (
         r.randint(1, 4),
         r.uniform(-math.pi, math.pi),
-        r.uniform(-4, 4) * math.sqrt(gap),
+        r.uniform(-height, height) * math.sqrt(gap),
         radius * math.cos(angle),
         radius * math.sin(angle),
     )
 
 
-add(
-    "jacobi_theta#c",
-    "j re im qr qi",
-    lambda j, re, im, qr, qi: r_jacobi_theta(j, mp.mpc(re, im), mp.mpc(qr, qi)),
+THETA_DOMAINS_C = (
     D(Int(1, 4), U(-4, 4), U(-4, 4), U(-0.7, 0.7), U(-0.7, 0.7), n=5000),
     D(
         sampler=sample_theta_unit,
@@ -6305,9 +6316,40 @@ add(
         "|q| = 1 − δ, δ ∈ [10⁻⁸, 0.1] (log)",
         n=5000,
     ),
+)
+add(
+    "jacobi_theta#c",
+    "j re im qr qi",
+    lambda j, re, im, qr, qi: r_jacobi_theta(j, mp.mpc(re, im), mp.mpc(qr, qi)),
+    *THETA_DOMAINS_C,
     cpp=False,
     complex=True,
     note="arb",
+)
+add(
+    "jacobi_theta_ln#c",
+    "j re im qr qi",
+    lambda j, re, im, qr, qi: r_jacobi_theta_ln(j, mp.mpc(re, im), mp.mpc(qr, qi)),
+    *THETA_DOMAINS_C,
+    D(
+        sampler=lambda r: sample_theta_unit(r, 64, LU(1e-12, 0.1)),
+        label="j in {1, ..., 4}, Re z and arg q in [-pi, pi], Im z in "
+        "[-64, 64] sqrt(d), |q| = 1-d, d in [1e-12, 0.1] (log)",
+        pretty="j ∈ {1, …, 4}, Re z and arg q ∈ [−π, π], Im z ∈ [−64, 64]√δ, "
+        "|q| = 1 − δ, δ ∈ [10⁻¹², 0.1] (log)",
+        n=5000,
+    ),
+    D(
+        Int(1, 4),
+        U(-math.pi, math.pi),
+        LU(10, 1e4, 0),
+        U(-0.7, 0.7),
+        U(-0.7, 0.7),
+        n=5000,
+    ),
+    cpp=False,
+    complex=True,
+    note="arb_abs zeros_c",
 )
 
 add(
@@ -9081,7 +9123,7 @@ add(
         n=2000,
     ),
     cpp=False,
-    note="multibetaln",
+    note="arb_abs",
 )
 add(
     "ln_sub_digamma",
@@ -11383,7 +11425,7 @@ NOTES: dict[str, str] = {
         "relative error within two standard deviations of the mean was about 1.3e-6."
     ),
     "arb": "Arb reference.",
-    "multibetaln": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
+    "arb_abs": "Arb reference. Uses absolute error when the reference magnitude is below 1.",
     "ellipcel": (
         r"Arb reference. For $`f = aF_a + bF_b`$, the error scale is "
         r"$`A = |aF_a| + |bF_b|`$. The integrals $`F_a`$ and $`F_b`$ each have one coefficient "
