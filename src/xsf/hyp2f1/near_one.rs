@@ -19,7 +19,7 @@ use super::series::{
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
-    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, negative_c,
+    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, negative_c,
 };
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
@@ -1123,7 +1123,14 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
         } else {
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };
-        value = check.map_or(value, |s| s.keep_close_components(value));
+        if let Some(s) = check {
+            value = s.keep_close_components(value);
+        } else if a < 0.0 && b < 0.0 {
+            // Unlike in xsf, check the unresolved connection in fixed point. The series
+            // cancellation alone can underestimate the loss in the logarithmic limit.
+            let error = f64::INFINITY;
+            return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
+        }
     }
     value
 }

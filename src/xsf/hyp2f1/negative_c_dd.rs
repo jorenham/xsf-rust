@@ -219,7 +219,7 @@ fn correction(a: f64, z: C64) -> f64 {
     if z.is_real() { a } else { a * z.im }
 }
 
-/// Term count and fractional bits for the Pfaff series with |a| < 1 (DLMF 15.2.1).
+/// Term count and fractional bits for the Pfaff series with a > -1 (DLMF 15.2.1).
 fn series_grid(a: f64, b: f64, c: f64, z: C64) -> Option<(i32, i32)> {
     let limit = i32::try_from(MAX_STEPS).ok()?;
     // Keep two words at the scale of a small imaginary correction.
@@ -232,14 +232,14 @@ fn series_grid(a: f64, b: f64, c: f64, z: C64) -> Option<(i32, i32)> {
     for n in 1..=limit {
         let m = f64::from(n);
         let k = m - 1.0;
-        // Beyond the pole, |(q+k)/(c+k)| is bounded by its current value or its limit.
-        // |(a+k)/(1+k)| <= 1 throughout. Test the tail starting at the first omitted term.
+        // Beyond the pole, each ratio is bounded by its current magnitude or its limit of one.
         let upper = (q + k).hi;
         let ratio = upper / (c + k);
-        let factor = r * (a + k).abs() / m * ratio.abs();
+        let numerator = (a + k).abs();
+        let factor = r * numerator / m * ratio.abs();
         (upper == 0.0 || factor.is_normal()).then_some(())?;
         term += factor.log2();
-        let bound = r * ratio.abs().max(1.0);
+        let bound = r * (numerator / m).max(1.0) * ratio.abs().max(1.0);
         if upper == 0.0 || (c + k > 0.0 && bound < 1.0 && term < (1.0 - bound).log2() - goal) {
             // Each Horner rounding costs at most sqrt(2) grid units times its prefix magnitude. Two
             // guard bits cover sqrt(2) and rounding in the log estimate of n * max |term|.
@@ -372,7 +372,14 @@ pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Optio
             return None;
         }
     }
-    let mut value = transport(a, b, c, target, r)?;
+    let mut value = transport(a, b, c, target, r).or_else(|| {
+        // Unlike in xsf, retry failed lowering with fixed-point Pfaff (DLMF 15.8.1). Re z < 1/2
+        // gives |z/(z-1)| < 1. For |1-z| > 1, factoring out (1-z)^(-b) leaves the larger sum. Keep
+        // both uppers within the series budget and |1-z| within the range of finish.
+        (a >= 1.0 && b < HYP2F1_MAXITER as f64 && target.re < 0.5 && (1.0 - target).norm() < 3.0)
+            .then_some(())?;
+        fixed_sum(b, a, c, target)
+    })?;
     if target.is_real() {
         value.im = 0.0;
     } else if tiny {
