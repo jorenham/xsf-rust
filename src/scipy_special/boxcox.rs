@@ -1,5 +1,6 @@
 // ported from `scipy/special/_boxcox.pxd`
 
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 // Use the product residual when cancellation leaves at most 1/16 of the unit base.
@@ -8,7 +9,7 @@ const MIN_ABS_LAMBDA: f64 = 1e-19;
 const MAX_ABS_LAMBDA: f64 = 1e+273;
 const MIN_ABS_LOG_X: f64 = 1e-289;
 const LOG_F64_MAX: f64 = 709.78;
-const SQRT_F64_MIN_POSITIVE: f64 = 1.49e-154;
+const SQRT_F64_MIN_POSITIVE: f64 = pow2((f64::MIN_EXP - 1) / 2);
 
 /// Box-Cox transformation
 ///
@@ -105,14 +106,16 @@ fn inv_boxcox_boundary(y: f64, lambda: f64, product: f64, offset: f64) -> f64 {
     power * correction + (power - offset)
 }
 
-/// `ln(1 + λ y) / λ`, also where `λ y` overflows
+/// `ln(1 + λ y) / λ`, also where `λ y` overflows or underflows
 fn inv_boxcox_log(y: f64, lambda: f64, lambda_y: f64) -> f64 {
-    let log_base = if lambda_y < f64::MAX {
-        lambda_y.ln_1p()
+    // Unlike in xsf, also use the linear limit in `inv_boxcox`.
+    if lambda_y.abs() < SQRT_F64_MIN_POSITIVE {
+        y
+    } else if lambda_y < f64::MAX {
+        lambda_y.ln_1p() / lambda
     } else {
-        (1.0_f64.copysign(lambda) * (y + 1.0 / lambda)).ln() + lambda.abs().ln()
-    };
-    log_base / lambda
+        ((1.0_f64.copysign(lambda) * (y + 1.0 / lambda)).ln() + lambda.abs().ln()) / lambda
+    }
 }
 
 /// Inverse of the Box-Cox transformation
@@ -160,9 +163,7 @@ pub fn inv_boxcox1p(y: f64, lambda: f64) -> f64 {
         return y.exp_m1();
     }
     let lambda_y = lambda * y;
-    if lambda_y.abs() < SQRT_F64_MIN_POSITIVE {
-        y.exp_m1()
-    } else if lambda_y <= CANCELLING_LAMBDA_Y {
+    if lambda_y <= CANCELLING_LAMBDA_Y {
         inv_boxcox_boundary(y, lambda, lambda_y, 1.0)
     } else {
         inv_boxcox_log(y, lambda, lambda_y).exp_m1()
