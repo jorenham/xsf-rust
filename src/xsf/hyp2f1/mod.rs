@@ -188,10 +188,9 @@ fn hyp2f1_nonterminating(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C6
     if euler() {
         return polynomial::euler(a, b, c, z, z_abs);
     }
-    // Unlike in xsf, resolve small balances with the 1 - z connection off z = 1.
-    // At zero balance the divergence is only logarithmic (DLMF 15.4.21).
+    // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it overflows.
     if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
-        if z.re != 1.0 && near_one::small_balance(a, b, c).is_some() {
+        if z.re != 1.0 {
             let value = near_one::hyp2f1_near_one_checked(params, z, z_abs);
             if value.is_finite() {
                 return value;
