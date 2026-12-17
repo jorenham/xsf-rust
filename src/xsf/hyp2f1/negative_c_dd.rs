@@ -1,0 +1,313 @@
+//! Analytic continuation and lower-parameter shifts for positive a, b and negative c.
+
+use super::{C64, HYP2F1_MAXITER, OUTWARD, power};
+use crate::utils::{EPSILON_SQ, SQRT_EPSILON, pow2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
+use crate::xsf::complex::Num;
+use crate::xsf::exp::cexpm1;
+use crate::xsf::log::clog1p;
+use crate::xsf::phase::Quadrant;
+use crate::xsf::specfun::ComplexDd as Z;
+
+const ONE: Z = Z(Dd::ONE, Dd::ZERO);
+// Allow one DD rounding unit per real operation in the complex seed update.
+const TOL: f64 = 16.0 * EPSILON_SQ;
+// Split the extra significand bits equally between truncation and cancellation. An exponential
+// series of phase length L cancels by at most exp(2L), so allow 2L = -log(sqrt(epsilon)).
+const PHASE: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * core::f64::consts::LN_2 / 4.0;
+// Leave a quarter of the binary exponent range for D and the Taylor coefficients near overflow.
+const HALF: i32 = f64::MAX_EXP / 2;
+const SCALE: f64 = pow2(HALF / 2);
+// Use the DD series budget of near_one::gauss_dd for path increments.
+const MAX_STEPS: usize = 4 * HYP2F1_MAXITER as usize;
+
+fn point(x: f64, y: f64) -> Z {
+    Z(Dd::new(x), Dd::new(y))
+}
+
+fn inv(z: Z) -> Z {
+    Z(z.0, -z.1).scale(Dd::ONE / (z.0 * z.0 + z.1 * z.1))
+}
+
+fn norm(z: Z) -> f64 {
+    C64::from(z).l1_norm()
+}
+
+// Unlike in xsf, sum both F and D = z F' in DD (DLMF 15.2.1). Forming D by subtracting ordinary F
+// values can destroy the entire contribution of a tiny a.
+fn seed(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
+    let start = ONE * SCALE.recip();
+    let (mut f, mut d, mut term) = (start, ONE * 0.0, start);
+    let radius = C64::from(z).norm() * OUTWARD;
+    for j in 0..HYP2F1_MAXITER {
+        let k = j as f64;
+        term = (term * z).scale((Dd::new(a) + k) * (Dd::new(b) + k) / ((t + k) * (k + 1.0)));
+        f = f + term;
+        d = d + term * (k + 1.0);
+        if !norm(f).is_finite() || !norm(term).is_normal() {
+            return None;
+        }
+        let last = norm(term) * (k + 1.0);
+        let tol = TOL * norm(d).min(norm(f));
+        if last <= tol {
+            // At m >= k+1, the ratio for D majorizes that for F. Bound the two factors (a+m)/m and
+            // (b+m)/(t+m) by their current values or their limits at infinity.
+            let m = k + 1.0;
+            let rho = radius * (1.0 + a / m) * ((b + m) / (t.hi + m)).max(1.0);
+            if last * rho <= tol * (1.0 - rho) {
+                return Some((f, d));
+            }
+        }
+    }
+    None
+}
+
+// Unlike in xsf, continue by the ODE in DD (DLMF 15.10.1). As in continuation::taylor_step, advance
+// the terms F^(k)(p) h^k/k!, retaining the full displacement and parameters here.
+fn step(a: f64, b: f64, t: Dd, p: Z, q: Z, (mut f, mut d): (Z, Z)) -> Option<(Z, Z)> {
+    let h = q + p * -1.0;
+    if norm(h) == 0.0 {
+        return Some((f, d));
+    }
+    let g = h * inv(p * (ONE + p * -1.0));
+    let u = g * h;
+    let v = g * (ONE + p * -2.0);
+    let s = g * (Z(t, Dd::ZERO) + p.scale(-(Dd::new(a) + b + 1.0)));
+    // At negative t the solution proportional to z^(1-t) can amplify local errors on the way out.
+    let tol = if t.hi < 0.0 {
+        TOL
+    } else {
+        f64::EPSILON * SQRT_EPSILON
+    };
+    let mut prev = f;
+    let mut term = d * h * inv(p);
+    f = f + term;
+    d = term;
+    for i in 0..HYP2F1_MAXITER {
+        let k = i as f64;
+        let ab = (Dd::new(a) + k) * (Dd::new(b) + k);
+        let next = ((u * prev).scale(ab) + (s + v * k) * term * (-(k + 1.0)))
+            .scale(Dd::ONE / ((k + 1.0) * (k + 2.0)));
+        f = f + next;
+        d = d + next * (k + 2.0);
+        if !norm(f).is_finite() {
+            return None;
+        }
+        if (norm(next) + norm(term)) * (k + 2.0) <= tol * norm(d).min(norm(f)) {
+            return Some((f, d * q * inv(h)));
+        }
+        (prev, term) = (term, next);
+    }
+    None
+}
+
+// Follow 1 - (1-z)^s so that the exponential factor (1-z)^(-b) grows monotonically. Intermediate
+// centers are arbitrary f64 points. Only the last one has to equal z.
+fn positive(a: f64, b: f64, t: Dd, z: Z) -> Option<(Z, Z)> {
+    // Both large uppers can give initial growth like sum (ab z)^k/(k!)^2, bounded in that model by
+    // exp(2 sqrt(ab r)). Allow twice PHASE at the seed, which spans two increments. For t >= a,
+    // (a)_k/(t)_k <= 1 and the binomial series already bounds the absolute terms.
+    let mut rate = ((a + b + 1.0) / PHASE).max(4.0);
+    if t < a {
+        rate = rate.max(2.0 * a * b / (PHASE * PHASE));
+    }
+    if C64::from(z).norm() * rate <= 2.0 {
+        return seed(a, b, t, z);
+    }
+    let log = clog1p(-C64::from(z));
+    // At most 1/4 in log distance makes |h/(1-p)| <= exp(1/4)-1 < 1/2. Allow two increments to the
+    // seed and at least as many from the seed to the endpoint.
+    let steps = ((log.norm() * rate).ceil() as usize).max(4);
+    if steps > MAX_STEPS {
+        return None;
+    }
+    let path = |j| {
+        let p = -cexpm1(log * (j as f64 / steps as f64));
+        point(p.re, p.im)
+    };
+    // Start two increments from zero to stay within the first Taylor disk.
+    let mut p = path(2);
+    let mut pair = seed(a, b, t, p)?;
+    for j in 3..=steps {
+        let q = if j == steps { z } else { path(j) };
+        pair = step(a, b, t, p, q, pair)?;
+        p = q;
+    }
+    Some(pair)
+}
+
+// Unlike in xsf, lower c by F_u = F_(u+1) + D_(u+1)/u (DLMF 15.2.1). Differentiate and eliminate
+// F'' by DLMF 15.10.1 to obtain D_u = p (ab F + (a+b-u) D) / (u (1-p)).
+fn lower(a: f64, b: f64, u: Dd, p: Z, (f, d): (Z, Z)) -> (Z, Z) {
+    let w = p * inv(ONE + p * -1.0);
+    let h = Dd::ONE / u;
+    (f + d.scale(h), (w * (f.scale(Dd::new(a) * b) + d.scale(Dd::new(a) + b - u))).scale(h))
+}
+
+// Unlike in xsf, keep b|p| proportional to the shift when |c| is large relative to b|z|. At fixed z
+// the shifted F can grow and then decay by hundreds of digits.
+fn radial(a: f64, b: f64, c: f64, z: Z, n: usize, start: usize) -> Option<C64> {
+    let center = |j| z * ((n + start - j) as f64 / (n + start) as f64);
+    let mut p = center(n);
+    let mut pair = positive(a, b, Dd::new(c) + n as f64, p)?;
+    for j in (0..n).rev() {
+        let u = Dd::new(c) + j as f64;
+        let q = center(j);
+        pair = step(a, b, u, p, q, lower(a, b, u, p, pair))?;
+        p = q;
+    }
+    Some(C64::from(pair.0) * SCALE)
+}
+
+// The first step has |h/p| = 1/start. Compare the first two subdivisions with |h/p| <= 1/2.
+// Different starting points change the amplification of errors in the second solution. Reject a
+// discrepancy larger than a rounding unit. Agreement cannot exclude a shared error.
+fn checked_radial(a: f64, b: f64, c: f64, z: Z) -> Option<C64> {
+    let n = (-c).ceil() as usize;
+    let f = radial(a, b, c, z, n, 2)?;
+    let g = radial(a, b, c, z, n, 3)?;
+    ((f - g).norm() <= f64::EPSILON * f.norm()).then_some(f)
+}
+
+// Unlike in xsf, use F(a,b;a;z) = (1-z)^(-b) as an exact seed (DLMF 15.4.6). Keep it factored out
+// throughout lowering so continuation cannot introduce a second solution.
+fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
+    let w = ONE + z * -1.0;
+    let (mut power, mut exponent) = power::integer_power(w, -b.round());
+    // |arg w| < pi/2 and the fractional exponent is at most 1/2, so no angle reduction is needed.
+    let frac = b.round() - b;
+    let (cos, sin) = Quadrant::Zero.cos_sin_dd(w.1.atan2(w.0) * frac);
+    let magnitude = ((w.0 * w.0 + w.1 * w.1).log() * (0.5 * frac)).exp();
+    power = power * Z(cos, sin).scale(magnitude);
+    let mut pair = (ONE, z * inv(w) * b);
+    for j in (0..degree).rev() {
+        if norm(pair.0).max(norm(pair.1)) > pow2(HALF) {
+            pair = (pair.0.ldexp(-HALF), pair.1.ldexp(-HALF));
+            exponent += f64::from(HALF);
+        }
+        pair = lower(a, b, Dd::new(c) + j as f64, z, pair);
+    }
+    C64::from(power * pair.0).ldexp(exponent as i32)
+}
+
+pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Option<C64> {
+    let floor = f64::MIN_POSITIVE * SCALE;
+    if a < floor || r < floor || -c >= HYP2F1_MAXITER as f64 || !(a + b).is_finite() {
+        return None;
+    }
+    // Unlike in xsf, preserve the linear imaginary correction through the scaled seed. Limit the
+    // enlarged displacement relative to both singularities, allowing for the local exponents.
+    let tiny = target.re > 0.0 && !target.is_real() && target.im.abs() < floor;
+    if tiny {
+        target.im = ldexp_f64(target.im, HALF);
+        if (a + b + 1.0 - c) * target.im.abs() > SQRT_EPSILON * target.re.min(1.0 - target.re) {
+            return None;
+        }
+    }
+    let mut value = transport(a, b, c, target, r)?;
+    if target.is_real() {
+        value.im = 0.0;
+    }
+    if tiny {
+        value.im = ldexp_f64(value.im, -HALF);
+    }
+    value.is_finite().then_some(value)
+}
+
+fn transport(a: f64, b: f64, c: f64, target: C64, r: f64) -> Option<C64> {
+    let z = point(target.re, target.im);
+    let n = (-c).ceil();
+    // Below the scale of the lower parameter the exponential solution can shrink again.
+    let recessive = (a + b) * r < -c;
+    let degree = Dd::new(a) - c;
+    if degree.is_integer() && degree.hi <= HYP2F1_MAXITER as f64 {
+        return if recessive {
+            checked_radial(a, b, c, z)
+        } else {
+            Some(terminating(a, b, c, z, degree.hi as usize))
+        };
+    }
+    if super::is_neg_int(c - a) || super::is_neg_int(c - b) {
+        return None;
+    }
+    // Unlike in xsf, for |1-z| > 1 start at |1-p| = 1, |p| = |z| and interleave arc steps with
+    // lowering. Start t near 2a to balance (b|p|)^(-a) and (b|p|)^(a-t). This large-b model
+    // requires b beyond the shifted parameters, excluding coalescing upper powers.
+    let outside = target.re < 0.5 * r * r;
+    // Rotating back to a nearly real point can lose over half the bits of the imaginary part.
+    if outside && recessive && !target.is_real() && target.im.abs() < SQRT_EPSILON * r {
+        return checked_radial(a, b, c, z);
+    }
+    let shifts = n + if outside { (2.0 * a).ceil() } else { 0.0 };
+    if shifts > MAX_STEPS as f64 || outside && b <= c + shifts {
+        return None;
+    }
+    let n = shifts as usize;
+    let arc = |angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        point(r * cos, r * sin)
+    };
+    let (mut angle, end) = if outside {
+        ((0.5 * r).acos().copysign(target.im), target.im.atan2(target.re))
+    } else {
+        (0.0, 0.0)
+    };
+    let mut p = if angle == end { z } else { arc(angle) };
+    let (mut f, mut d) = positive(a, b, Dd::new(c) + n as f64, p)?;
+    let mut budget = MAX_STEPS;
+    let mut peak = norm(f);
+    for j in (0..n).rev() {
+        let u = Dd::new(c) + j as f64;
+        (f, d) = lower(a, b, u, p, (f, d));
+        peak = peak.max(norm(f));
+        if !norm(f).is_finite() {
+            return None;
+        }
+        if angle == end {
+            continue;
+        }
+        // Divide the lowering determinant by the squared change ((u-a)/u)^2 of the algebraic
+        // solution's gamma coefficient. Offset this relative growth with the Wronskian's
+        // |1-p|^(u-a-b-1) along the arc (DLMF 15.10.1).
+        let factor = r * (b - u.hi).abs() / (a - u.hi).abs();
+        let modulus = (1.0 - p.0.hi).hypot(p.1.hi);
+        let next = modulus * (factor / modulus).max(1.0).powf(1.0 / (a + b + 1.0 - u.hi));
+        let goal = if j == 0 || next >= (1.0 - target.re).hypot(target.im) {
+            end
+        } else {
+            ((1.0 + r * r - next * next) / (2.0 * r))
+                .clamp(-1.0, 1.0)
+                .acos()
+                .copysign(end)
+        };
+        let delta = goal - angle;
+        // Here |dp| = r |dθ| and |1-p| >= 1. Limit the phase at both singularities and take at most
+        // a quarter of the distance r to the nearer one per step.
+        let steps = ((delta.abs() * (((a + b + 1.0) * r + u.hi.abs()) / PHASE).max(4.0)).ceil()
+            as usize)
+            .max(1);
+        budget = budget.checked_sub(steps)?;
+        for k in 1..=steps {
+            let q = if k == steps && goal == end {
+                z
+            } else {
+                arc(angle + delta * (k as f64 / steps as f64))
+            };
+            (f, d) = step(a, b, u, p, q, (f, d))?;
+            p = q;
+        }
+        angle = goal;
+    }
+    // Budget four seed updates per shift (two complex scales, product and division). Recheck
+    // radially if rounding at the peak alone could exhaust the extra DD significand.
+    if recessive && peak * (4.0 * TOL * n as f64) > f64::EPSILON * norm(f) {
+        return checked_radial(a, b, c, z);
+    }
+    let mut value = C64::from(f) * SCALE;
+    // On rotating back to the negative real axis, use F' for ordinates so small that cancellation
+    // in the arc would erase the imaginary part. Odd symmetry leaves a cubic remainder.
+    if target.re < 0.0 && (a + b + 1.0 - c) * target.im.abs() < SQRT_EPSILON * r {
+        value.im = d.0.hi * SCALE * (target.im / target.re);
+    }
+    Some(value)
+}
