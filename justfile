@@ -63,7 +63,7 @@ lint-py:
     uv run pyrefly coverage check --extend-project-excludes stubs
 
 doc *args:
-    RUSTDOCFLAGS="--html-in-header katex.html" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}
+    RUSTDOCFLAGS="--html-in-header katex.html --cfg docsrs" cargo +nightly doc --all-features --no-deps -Zrustdoc-map {{ args }}
 
 # check that the math of every rustdoc page renders, after `just doc`
 doc-math:
