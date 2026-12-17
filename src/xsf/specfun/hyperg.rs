@@ -1390,7 +1390,7 @@ pub(crate) struct ComplexDd(pub(crate) Dd, pub(crate) Dd);
 
 impl ComplexDd {
     /// Unit phase for a finite angle in radians.
-    fn cis(theta: f64) -> Self {
+    pub(crate) fn cis(theta: f64) -> Self {
         let (y, quadrant) = reduce_radians_dd(theta);
         let (cos, sin) = Quadrant::from_index(quadrant as u64).cos_sin_dd(y);
         Self(cos, sin)

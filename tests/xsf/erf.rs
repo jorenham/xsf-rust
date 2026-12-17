@@ -543,6 +543,51 @@ fn test_complex_erf_finite_diagonal_tail() {
 }
 
 #[test]
+fn test_gaussian_at_maxlog() {
+    // Arb at the exact binary64 inputs. The Gaussian overflows before the final scaling.
+    let z = c64(2.145_096_507_269_399, 26.727_965_727_284_285);
+    let e = c64(3.772_950_554_722_455_4e306, 3.032_269_155_776_999_8e305);
+    xsref::assert_close(xsf::erf(z), e, 2e-15, z);
+    xsref::assert_close(xsf::erfc(z), -e, 2e-15, z);
+    let d = c64(1.593_164_059_816_575_5e308, 9.225_417_782_432_307e293);
+    xsref::assert_cases(xsf::dawsn, 2e-15, &[(z, d), (z.conj(), d.conj())]);
+    xsref::assert_cases(
+        parts(xsf::wofz),
+        2e-15,
+        &[(z.conj(), [2.081_953_846_689_819_3e294, f64::INFINITY])],
+    );
+}
+
+#[test]
+fn test_complex_gaussian_phase() {
+    // Arb at the exact binary64 inputs.
+    let z = c64(70.1, 70.3);
+    let tail = c64(887_285_429.885_326_5, 8_859_195_868.751_667);
+    xsref::assert_cases(
+        xsf::erfc,
+        2e-15,
+        &[
+            (z, tail),
+            // Exact phase, inexact exponent.
+            (c64(64.0, 68.1), c64(-9.523_177_706_901_362e232, -2.979_763_793_298_511_6e232)),
+            // Zero exponent, inexact phase.
+            (c64(999.9, 999.9), c64(-2.393_356_176_981_356e-4, -3.192_260_029_458_766e-4)),
+        ],
+    );
+    xsref::assert_close(xsf::erf(z), 1.0 - tail, 2e-15, z);
+    xsref::assert_close(
+        xsf::dawsn(z),
+        c64(-1_073_535_836_948.429_2, -880_538_176_905.028_6),
+        2e-15,
+        z,
+    );
+    let w = c64(-1_987_161_869_303.790_5, -2_422_710_947_086.109_4);
+    xsref::assert_close(xsf::wofz(z.conj()), w, 2e-15, z.conj());
+    let rotated = c64(-70.3, 70.1);
+    xsref::assert_close(xsf::erfcx(rotated), w.conj(), 2e-15, rotated);
+}
+
+#[test]
 fn test_complex_erf_near_diagonal() {
     let x = 6.8e7_f64;
     let y = x.next_up();

@@ -27,6 +27,7 @@ use crate::xsf::cephes::{
     lgam1p, mul_exp_sq,
 };
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
+use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
@@ -134,6 +135,24 @@ fn log_ndtr_f64(x: f64) -> f64 {
     }
 }
 
+/// Sign of Im Φ(z) near the log cut. Reflection leaves it unchanged (DLMF 7.4.2).
+#[cold]
+fn ndtr_im_sign(z: C64) -> f64 {
+    let (x, y) = (z.re.abs(), z.im);
+    let theta = Dd::new(x) * Dd::new(y);
+    let ComplexDd(cos, sin) = ComplexDd::cis(theta.hi) * ComplexDd::cis(theta.lo);
+    // Conjugate denominator of the Laplace fraction, divided by x (DLMF 7.9.1). For |xy| > 84 the
+    // Hermite remainder factor n! / |2xy|^n is below ε² at n = 27.
+    let t = Dd::new(y) / x;
+    let inv = Dd::ONE / x / x;
+    let (mut u, mut v) = (Dd::ONE, t);
+    for k in (1..27).rev() {
+        let q = inv * f64::from(k) / (u * u + v * v);
+        (u, v) = (Dd::ONE + q * u, t - q * v);
+    }
+    (sin * u + cos * v).hi
+}
+
 /*
  * Log of the normal CDF for complex arguments.
  *
@@ -142,11 +161,27 @@ fn log_ndtr_f64(x: f64) -> f64 {
  * the principal branch of the log function log( exp(-z^2) w(i z) )
  */
 fn log_ndtr_c64(mut z: C64) -> C64 {
+    // Unlike in xsf, take the log of the compensated tail where representable (DLMF 7.2.3).
+    let phase = (z.re * z.im).abs();
+    let large_phase = phase > crate::xsf::faddeeva::SERIES_MAX_PHASE;
+    // Unlike in xsf, recover the side of the cut if rotation loses half the bits of Im Φ.
+    let guard_cut = |mut tail: C64, offset: f64| {
+        let cancelled = tail.im.abs() <= f64::EPSILON.sqrt() * tail.re.abs();
+        if tail.re < -offset && cancelled && phase.is_finite() {
+            tail.im = tail.im.copysign(ndtr_im_sign(z));
+        }
+        tail
+    };
     if z.re > 0.0 {
         // Where `ndtr(-z)` is small, the sum below cancels; use `log(1 + w)` with `w = -ndtr(-z)`
-        let w = crate::xsf::faddeeva::erfc_c64::<false>(z * FRAC_1_SQRT_2) * -0.5;
-        if w.norm() < 0.5 {
-            return crate::xsf::log::clog1p(w);
+        let w = crate::xsf::faddeeva::erfc_c64(z, 0.5) * -0.5;
+        if w.norm() < 0.5 || (large_phase && w.is_finite()) {
+            return crate::xsf::log::clog1p(guard_cut(w, 1.0));
+        }
+    } else if large_phase {
+        let p = ndtr_c64(z);
+        if p.linf_norm().is_normal() {
+            return guard_cut(p, 0.0).ln();
         }
     }
 
