@@ -283,8 +283,12 @@
 //!
 //! | Regularized incomplete function | Function     | Complement    | Inverse         | Inverse of complement | Logarithm        | Logarithm of complement |
 //! | ------------------------------- | ------------ | ------------- | --------------- | --------------------- | ---------------- | ----------------------- |
-//! | Gamma, $P(a,x) = 1 - Q(a,x)$    | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
+//! | Gamma, $P(a,x)$                 | [`gammainc`] | [`gammaincc`] | [`gammaincinv`] | [`gammainccinv`]      | [`log_gammainc`] | [`log_gammaincc`]       |
 //! | Beta, $\I_x(a,b)$               | [`betainc`]  | [`betaincc`]  | [`betaincinv`]  | [`betainccinv`]       | [`log_betainc`]  | [`log_betaincc`]        |
+//!
+//! | Function        | Description                           |
+//! | --------------- | ------------------------------------- |
+//! | [`gammainc_da`] | Derivative of [`gammainc`] w.r.t. $a$ |
 //!
 //! # Error function and Fresnel integrals
 //!
