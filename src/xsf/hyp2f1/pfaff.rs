@@ -60,13 +60,23 @@ pub(super) fn retry_negative_upper(
 /// transform (DLMF 15.8.1) minus its b = 0 case (DLMF 15.4.6), for e_k = (c - b)_k / (c)_k - 1 and
 /// w = z / (z - 1), if the roundoff of that sum stays below that of F
 fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
-    let (mut weight, mut e) = (w, -b / c);
+    let (cb, lo) = two_sum(c, -b);
+    let (mut weight, mut e, mut ratio) = (w, -b / c, cb / c);
+    let im_tol = (w.im * e).abs() * f64::EPSILON;
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| {
         let (term, next) = (weight * e, k + 1.0);
-        e = (e * (c - b + next) - b) / (c + next);
+        // When e is closer to -1 than to 0, recur from the ratio 1 + e. Keep the low part of c - b
+        // so a small numerator factor survives until the pole amplifies it.
+        let factor = cb + next + lo;
+        ratio *= factor / (c + next);
+        e = if e < -0.5 {
+            ratio - 1.0
+        } else {
+            (e * factor - b) / (c + next)
+        };
         weight = weight * w * ((a + next) / (next + 1.0));
-        // Stop only past the lower pole, as a small denominator c + k can regrow the terms.
-        (term, c + k > 0.0)
+        // Wait past the pole for Im to settle too, as Im(w^k) / Re(w^k) grows like k near real w.
+        (term, c + k > 0.0 && term.im.abs() <= im_tol)
     });
     let minus_one = pfaff_power(a, z) * sum.value * a;
     let value = 1.0 + minus_one;
@@ -76,8 +86,7 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
 /// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
 pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
     let z_pfaff = z / (z - 1.0);
-    // Unlike in xsf, sum F - 1 for |a| or |b| below √ε, as the rounded unit term of the series
-    // loses its imaginary part of that order.
+    // Unlike in xsf, sum F - 1 for nonreal z when min(|a|, |b|) < √ε.
     let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
     if p.abs() < SQRT_EPSILON
         && !z.is_real()

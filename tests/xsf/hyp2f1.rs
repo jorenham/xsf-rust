@@ -391,9 +391,22 @@ fn test_hyp2f1_c64_pfaff_tiny_upper_imaginary() {
         ((1e-15, 0.3, -2.5, c64(-0.6, 0.5)), [1.0, -8.005_097_198_136_812e-17]),
         ((1e-17, -0.3, 20.5, c64(-0.6, 0.5)), [1.0, -7.178_969_738_565_707e-20]),
     ];
+    // Rounding b or c to an integer would remove the offsets at the pole.
+    let near_poles = [
+        (
+            (-1e-8, -1.000_000_000_000_000_2, -4.000_000_000_000_001, c64(-1.0, 1e-5)),
+            [1.000_000_002_488_076_2, -2.460_937_500_611_539_6e-14],
+        ),
+        (
+            (-1e-8, -2.999_999_999_999_999, -2.999_999_999_999_999_6, c64(-0.5, 0.5)),
+            [1.000_000_004_996_240_8, -3.101_677_771_581_215_5e-9],
+        ),
+    ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
+        xsref::assert_cases(f, 2e-15, &near_poles);
+        xsref::assert_cases(swapped(f), 2e-15, &near_poles);
     }
 }
 
