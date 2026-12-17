@@ -49,6 +49,7 @@ mod mathieu;
 mod multivariate_normal;
 mod par_cyl;
 pub(crate) mod phase;
+mod round;
 mod sici;
 mod specfun;
 mod sph_bessel;
@@ -83,7 +84,7 @@ pub use cdflib::{gdtria, gdtrib, gdtrix};
 #[doc(inline)]
 pub use cephes::{
     betainc, betaincc, betainccinv, betaincinv, erfcinv, erfinv, lanczos_sum_expg_scaled, lgam1p,
-    pow_falling, pow_falling_ln, pow_rising, pow_rising_ln, round,
+    pow_falling, pow_falling_ln, pow_rising, pow_rising_ln,
 };
 pub use cosine::{cosine_cdf, cosine_invcdf};
 pub use digamma::{digamma, ln_sub_digamma};
@@ -128,6 +129,7 @@ pub(crate) use multivariate_normal::bivariate_normal_cdf_impl;
 pub use multivariate_normal::{bivariate_normal_cdf, trivariate_normal_cdf};
 pub(crate) use par_cyl::hermite_from_pbdv;
 pub use par_cyl::{pbdn_seq, pbdv, pbdv_seq, pbvv, pbvv_seq, pbwa};
+pub use round::round;
 pub use sici::{shichi, sici};
 pub use specfun::{bernoulli, euler, hyp1f1, hypu};
 pub use sph_bessel::{

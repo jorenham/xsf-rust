@@ -40,13 +40,11 @@ mod poch;
 pub(crate) mod polevl;
 mod psi;
 mod rgamma;
-mod round;
 mod scipy_iv;
 mod shichi;
 mod sici;
 mod spence;
 mod struve;
-mod tukey;
 mod unity;
 mod yn;
 mod yv;
@@ -102,7 +100,6 @@ pub(crate) use pdtr::{pdtr, pdtrc, pdtri};
 pub use poch::*;
 pub(crate) use psi::{ln_sub_psi, ln_sub_psi_diff, psi};
 pub(crate) use rgamma::{pow_rgamma, rgamma};
-pub use round::*;
 pub(crate) use scipy_iv::{
     ikv_asymptotic_uniform, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
     ikv_asymptotic_uniform_sums_from, iv, iv_power_series,
@@ -111,7 +108,6 @@ pub(crate) use shichi::shichi;
 pub(crate) use sici::sici;
 pub(crate) use spence::spence;
 pub(crate) use struve::{struve_h, struve_l};
-pub(crate) use tukey::tukeylambdacdf;
 pub use unity::*;
 pub(crate) use yn::yn;
 pub(crate) use yv::yv;

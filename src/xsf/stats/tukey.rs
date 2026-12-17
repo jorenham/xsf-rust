@@ -1,13 +1,6 @@
-//! Translated into pure Rust from `xsf/cephes/tukey.h` (scipy/xsf@665846c). Original header comment
-//! appears below.
-//!
-//! Compute the CDF of the Tukey-Lambda distribution
-//! using a bracketing search with special checks
-//!
-//! The PPF of the Tukey-lambda distribution is
-//! G(p) = (p**lam - (1-p)**lam) / lam
-//!
-//! Author:  Travis Oliphant
+//! The CDF of the Tukey-Lambda distribution, by a bracketing search on its PPF G(p) = (p**lam -
+//! (1-p)**lam) / lam. Rewritten from `xsf/cephes/tukey.h` (scipy/xsf@665846c), original author:
+//! Travis Oliphant.
 
 const TUKEY_SMALLVAL: f64 = 1e-4;
 const TUKEY_EPS: f64 = 1.0e-18;

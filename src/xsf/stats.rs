@@ -30,6 +30,8 @@ use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
 use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
+mod tukey;
+
 pub trait StatsArg: crate::sealed::Sealed {
     fn ndtr(self) -> Self;
     fn log_ndtr(self) -> Self;
@@ -1409,7 +1411,7 @@ pub fn smirnovp(n: i32, x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn tukeylambdacdf(x: f64, lambda: f64) -> f64 {
-    crate::xsf::cephes::tukeylambdacdf(x, lambda)
+    tukey::tukeylambdacdf(x, lambda)
 }
 
 // Chi-squared
