@@ -33,17 +33,15 @@ pub fn gammainc_da(a: f64, x: f64) -> f64 {
     } else if x == 0.0 || x == f64::INFINITY {
         -0.0
     } else if a < f64::MIN_POSITIVE {
-        // Q(a, x) = a Γ(0, x) + O(a²) with Γ(0, x) = E_1(x) (DLMF 8.4.4), where the remainder is
-        // below rounding.
+        // Q(a, x) = a E_1(x) + O(a²) (DLMF 8.4.4). The O(a) correction is negligible here.
         -exp1(x)
     } else if igam_asymptotic_regime(a, x) || igam_series_capped(a, x) {
         -igamc_asymptotic_da(a, x)
     } else if x <= a || x <= IGAMC_CF_MIN_X {
-        // All series terms are negative for x <= a, since then ln x < ψ(a + 1).
-        //
-        // Both parts of the continued fraction form are positive for x > a, since ln x > ψ(a).
+        // For x <= a, ln x < ψ(a + 1), so all series terms are negative.
         mul_igam_fac(a, x, lower_series_da(a, x), a)
     } else {
+        // For x > a, ln x > ψ(a), so both contributions to ∂Q/∂a are positive.
         -mul_igam_fac(a, x, upper_cf_da(a, x), 1.0)
     }
 }
@@ -62,10 +60,10 @@ fn mul_igam_fac(a: f64, x: f64, m: f64, d: f64) -> f64 {
     }
 }
 
-/// `ln(x / y)` for `x, y > 0`
-fn ln_ratio(x: f64, y: f64) -> f64 {
+/// `ln x - ψ(y)` for positive arguments, including large `x ≈ y`
+fn ln_x_sub_psi(x: f64, y: f64) -> f64 {
     let r = x / y;
-    if (0.5 * y..=2.0 * y).contains(&x) {
+    let ln_ratio = if (0.5 * y..=2.0 * y).contains(&x) {
         // `x - y` is exact here (Sterbenz)
         ((x - y) / y).ln_1p()
     } else if r.is_normal() {
@@ -73,18 +71,16 @@ fn ln_ratio(x: f64, y: f64) -> f64 {
     } else {
         // where x / y over- or underflows
         x.ln() - y.ln()
-    }
+    };
+    ln_ratio + ln_sub_psi(y)
 }
 
-/// `∂igam(a, x)/∂a / (igam_fac(a, x) / a)` for `x <= max(a, IGAMC_CF_MIN_X)`
-///
-/// The power series of DLMF 8.11.4 differentiated term by term:
+/// `∂P/∂a` in units of `igam_fac(a, x) / a` from the differentiated series (DLMF 8.11.4)
 ///
 /// `sum_k x^k / ((a + 1) ... (a + k)) (ln x - ψ(a + k + 1))`
 fn lower_series_da(a: f64, x: f64) -> f64 {
     let mut r = a + 1.0;
-    // ln x - ψ(a + k + 1), all negative for x <= a
-    let mut l = ln_ratio(x, r) + ln_sub_psi(r);
+    let mut l = ln_x_sub_psi(x, r);
     let mut t = 1.0;
     let mut sum = Dd::new(l);
     for _ in 0..IGAM_SERIES_MAXITER {
@@ -94,33 +90,28 @@ fn lower_series_da(a: f64, x: f64) -> f64 {
         r += 1.0;
         let term = t * l;
         sum = sum + term;
-        // The term ratio approaches x / r from above.
-        let q = x / r;
-        if q < 1.0 && term.abs() <= MACHEP * (1.0 - q) * sum.hi.abs() {
+        // Estimate the tail with ratio x / r < 1 since r starts here at a + 2.
+        if term.abs() <= MACHEP * (1.0 - x / r) * sum.hi.abs() {
             break;
         }
     }
     sum.hi
 }
 
-/// `∂igamc(a, x)/∂a / igam_fac(a, x)` for `x > a`
-///
-/// Uses the continued fraction `f(a, x)` of DLMF 8.9.2, with `igamc = igam_fac f`, and its
-/// derivative w.r.t. `a`.
+/// `∂Q/∂a` in units of `igam_fac(a, x)` from the differentiated continued fraction (DLMF 8.9.2)
 fn upper_cf_da(a: f64, x: f64) -> f64 {
-    // `f = 1 / h` with `h = b_0 + a_1 / (b_1 + a_2 / (b_2 + ...))`, where `a_k = k (a - k)` and
-    // `b_k = x - a + 2k + 1`.
+    // Q = igam_fac / h with h = b_0 + a_1 / (b_1 + a_2 / (b_2 + ...)).
     //
-    // Steed's algorithm sums `h` and `∂h/∂a` as in `igamc_cf`. The state is `u = q_(k-1) / q_k`,
-    // `du = q_(k-1)' / q_k` and `dv = q_k' / q_k`, where `q_k` are the convergent denominators and
-    // `'` is `∂/∂a`.
+    // Sum successive differences as in igamc_cf (Steed's algorithm). For convergent denominators
+    // q_k, keep (u, du, dv) = (q_(k-1), q_(k-1)', q_k') / q_k.
     let gap = x - a;
     let b1 = gap + 3.0;
-    let (mut u, mut du, mut dv) = (b1.recip(), 0.0, -b1.recip());
-    let mut dh = (a - 1.0) / b1;
-    let mut ddh = (1.0 + dh) / b1;
-    let mut h = Dd::new(gap + 1.0) + dh;
-    let mut h_da = Dd::new(-1.0) + ddh;
+    let mut u = b1.recip();
+    let (mut du, mut dv) = (0.0, -u);
+    let mut delta = (a - 1.0) / b1;
+    let mut delta_da = (1.0 + delta) / b1;
+    let mut h = Dd::new(gap + 1.0) + delta;
+    let mut h_da = Dd::new(-1.0) + delta_da;
     for n in 2..=IGAM_MAXITER {
         let k = f64::from(n);
         let a_k = k * (a - k);
@@ -130,17 +121,15 @@ fn upper_cf_da(a: f64, x: f64) -> f64 {
         let dw = b_k * dv - 1.0 + a_k * du + k * u;
         let ratio = -a_k * u / w;
         let ratio_da = -(k * u + a_k * du + ratio * dw) / w;
-        ddh = ddh * ratio + dh * ratio_da;
-        dh *= ratio;
+        delta_da = delta_da * ratio + delta * ratio_da;
+        delta *= ratio;
         (u, du, dv) = (w.recip(), dv / w, dw / w);
-        h = h + dh;
-        h_da = h_da + ddh;
+        h = h + delta;
+        h_da = h_da + delta_da;
         let tol = MACHEP * (1.0 - ratio.abs());
-        if dh.abs() <= tol * h.hi.abs() && ddh.abs() <= tol * h_da.hi.abs() {
+        if delta.abs() <= tol * h.hi.abs() && delta_da.abs() <= tol * h_da.hi.abs() {
             break;
         }
     }
-    let (h, h_da) = (h.hi, h_da.hi);
-    // f (ln x - ψ(a)) + f' with f' = -h' / h²
-    (ln_ratio(x, a) + ln_sub_psi(a) - h_da / h) / h
+    (ln_x_sub_psi(x, a) - h_da.hi / h.hi) / h.hi
 }
