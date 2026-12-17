@@ -384,6 +384,21 @@ fn test_hyp2f1_rounded_complement_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_pfaff_nearly_equal_uppers() {
+    // Arb at the exact binary64 inputs. Near zero the reciprocal gamma factors suppress
+    // cancellation and the 1/x connection can still improve the sum.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        2e-15,
+        &[
+            ((2.1, 2.100_001, 3.4, -8.0), [0.040_940_651_829_530_89; 2]),
+            ((-3.2, -3.200_01, -4.1, -6.0), [195.227_733_726_011_08; 2]),
+            ((0.0024, 0.0028, -0.15, -8.5), [1.000_081_209_658_900_7; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_pfaff_positive_terms() {
     // Arb at the exact binary64 inputs. The last two cases cover subnormal output and
     // the fallback when the term ratio bound needs more than the iteration budget.
