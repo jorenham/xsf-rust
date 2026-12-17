@@ -190,18 +190,29 @@ fn check_n(n: usize) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_jacobi.html
 ///
-/// The nodes are the roots of the Jacobi polynomial $P_n^{(\alpha,\beta)}$, and the rule is exact
-/// for polynomials of degree $2n - 1$ with the weight function $(1 - x)^\alpha (1 + x)^\beta$ on
-/// $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $P_n^{(\alpha,\beta)}$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-1}^1 f(x) (1 - x)^\alpha (1 + x)^\beta \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$, for $\alpha, \beta > -1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 /// - if $\alpha \le -1$ or $\beta \le -1$
 ///
 /// # See also
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha,\beta)}$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
 ///
 /// [`eval_jacobi`]: crate::eval_jacobi
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     check_jacobi(n, alpha, beta);
@@ -274,18 +285,28 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
 ///
 /// Has no corresponding function in `scipy.special`, see [`roots_gengegenbauer`] instead.
 ///
-/// The nodes are the roots of the shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$, and the rule
-/// is exact for polynomials of degree $2n - 1$ with the weight function
-/// $(1 - x)^\alpha x^\beta$ on $[0, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $P_n^{*(\alpha,\beta)}$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^1 f(x) (1 - x)^\alpha x^\beta \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$, for $\alpha, \beta > -1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 /// - if $\alpha \le -1$ or $\beta \le -1$
 ///
 /// # See also
-/// - [`eval_sh_jacobi`](crate::eval_sh_jacobi): Evaluate shifted Jacobi polynomials,
-///   $P_n^{*(\alpha,\beta)}$
+/// - [`eval_sh_jacobi`](crate::eval_sh_jacobi): Shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$
 /// - [`roots_jacobi`]: Gauss-Jacobi quadrature
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_sh_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     check_jacobi(n, alpha, beta);
@@ -302,19 +323,31 @@ pub fn roots_sh_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) 
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_sh_jacobi.html
 ///
-/// The nodes are the roots of $G_n^{(p,q)}$, and the rule is exact for polynomials of degree
-/// $2n - 1$ with the weight function $(1 - x)^{p-q} x^{q-1}$ on $[0, 1]$.
+/// # Definition
 ///
-/// For small $q$, the nodes and weights have relative errors up to about $2^{-54} / q$, from the
-/// rounding of $q - 1$ (also in SciPy).
+/// Nodes $x_i$ (zeros of $G_n^{(p,q)}$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF]
+///
+/// $$
+/// \int\_0^1 f(x) (1 - x)^{p-q} x^{q-1} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$, for $p - q > -1$ and $q > 0$ [^AS].
+///
+/// - For small $q$, the nodes and weights have relative errors up to about $2^{-54} / q$, from
+///   the rounding of $q - 1$ (also in SciPy).
 ///
 /// # Panics
 /// - if `n` is zero
-/// - if $p - q \le -1$ or $q \le 0$, or if $q - 1$ rounds to $-1$ (for $q < 2^{-54}$)
+/// - if $p - q \le -1$ or $q \le 0$, or if $q - 1$ rounds to $-1$ (for $q \le 2^{-54}$)
 ///
 /// # See also
-/// - [`eval_gengegenbauer`](crate::eval_gengegenbauer): Evaluate generalized Gegenbauer
-///   polynomials, $G_n^{(p,q)}$
+/// - [`eval_gengegenbauer`](crate::eval_gengegenbauer): Generalized Gegenbauer polynomial
+///   $G_n^{(p,q)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.2.2.
 #[must_use]
 pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
     assert!(
@@ -330,20 +363,31 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_gegenbauer.html
 ///
-/// The nodes are the roots of the Gegenbauer polynomial $C_n^{(\alpha)}$, and the rule is exact
-/// for polynomials of degree $2n - 1$ with the weight function $(1 - x^2)^{\alpha - 1/2}$ on
-/// $[-1, 1]$. For $\alpha = 0$, these are the roots of $T_n$, see
-/// [`roots_chebyshev_t`].
+/// # Definition
 ///
-/// The weights are NaN if $C_n^{(\alpha)}$ overflows at all nodes, e.g. for $n = 150$ and
-/// $\alpha = 10^4$ (also in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
+/// Nodes $x_i$ (zeros of $C_n^{(\alpha)}$ in ascending order) and weights $w_i$ of the $n$-point
+/// Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-1}^1 f(x) (1 - x^2)^{\alpha - 1/2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1/2$ [^DLMF-op].
+///
+/// - For $\alpha = 0$, the nodes and weights are those of $T_n$, see [`roots_chebyshev_t`].
+/// - The weights are `NaN` if $C_n^{(\alpha)}$ overflows at all nodes, e.g. for $n = 150$ and
+///   $\alpha = 10^4$ (also in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
 ///
 /// # Panics
 /// - if `n` is zero
 /// - if $\alpha \le -1/2$
 ///
 /// # See also
-/// - [`eval_gegenbauer`]: Evaluate Gegenbauer polynomials, $C_n^{(\alpha)}$
+/// - [`eval_gegenbauer`]: Gegenbauer (ultraspherical) polynomial $C_n^{(\alpha)}$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
@@ -574,14 +618,26 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_legendre.html
 ///
-/// The nodes are the roots of the Legendre polynomial $P_n$, and the rule is exact for
-/// polynomials of degree $2n - 1$ on $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $P_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-1}^1 f(x) \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_legendre`](crate::eval_legendre): Evaluate Legendre polynomials, $P_n$
+/// - [`eval_legendre`](crate::eval_legendre): Legendre polynomial $P_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
@@ -590,8 +646,16 @@ pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// Gauss-Lobatto-Legendre quadrature
 ///
-/// The nodes are $\pm 1$ and the roots of $P_{n-1}\'$, and the rule is exact for polynomials of
-/// degree $2n - 3$ on $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ ($-1$, zeros of $P_{n-1}\'$ in ascending order, and $1$) and weights $w_i$ of the
+/// $n$-point Gauss-Lobatto quadrature [^AS]
+///
+/// $$
+/// \int\_{-1}^1 f(x) \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 3$.
 ///
 /// # Panics
 /// - if `n` is less than two
@@ -599,6 +663,8 @@ pub fn roots_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// # See also
 /// - [`roots_legendre`]: Gauss-Legendre quadrature
 /// - [`roots_legendre_radau`]: Gauss-Radau-Legendre quadrature
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 25.4.32.
 #[must_use]
 pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
     assert!(n >= 2, "n must be at least two");
@@ -617,8 +683,16 @@ pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// Gauss-Radau-Legendre quadrature
 ///
-/// The nodes are $-1$ and the roots of $P_{n-1}^{(0,1)}$, and the rule is exact for polynomials
-/// of degree $2n - 2$ on $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ ($-1$ and zeros of $P_{n-1}^{(0,1)}$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss-Radau quadrature [^AS]
+///
+/// $$
+/// \int\_{-1}^1 f(x) \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 2$.
 ///
 /// # Panics
 /// - if `n` is zero
@@ -626,6 +700,8 @@ pub fn roots_legendre_lobatto(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// # See also
 /// - [`roots_legendre`]: Gauss-Legendre quadrature
 /// - [`roots_legendre_lobatto`]: Gauss-Lobatto-Legendre quadrature
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 25.4.31.
 #[must_use]
 pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
@@ -646,14 +722,26 @@ pub fn roots_legendre_radau(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_sh_legendre.html
 ///
-/// The nodes are the roots of the shifted Legendre polynomial $P_n^*$, and the rule is exact for
-/// polynomials of degree $2n - 1$ on $[0, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $P_n^*$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^1 f(x) \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_sh_legendre`](crate::eval_sh_legendre): Evaluate shifted Legendre polynomials, $P_n^*$
+/// - [`eval_sh_legendre`](crate::eval_sh_legendre): Shifted Legendre polynomial $P_n^*$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_sh_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
@@ -666,15 +754,26 @@ pub fn roots_sh_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyt.html
 ///
-/// The nodes are the roots of the Chebyshev polynomial $T_n$, and the rule is exact for
-/// polynomials of degree $2n - 1$ with the weight function $1 / \sqrt{1 - x^2}$ on $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $T_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-1}^1 \frac{f(x)}{\sqrt{1 - x^2}} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_chebyshev_t`](crate::eval_chebyshev_t): Evaluate Chebyshev polynomials of the first
-///   kind, $T_n$
+/// - [`eval_chebyshev_t`](crate::eval_chebyshev_t): Chebyshev polynomial of the first kind $T_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_chebyt")]
 #[must_use]
 pub fn roots_chebyshev_t(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -691,15 +790,26 @@ pub fn roots_chebyshev_t(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyu.html
 ///
-/// The nodes are the roots of the Chebyshev polynomial $U_n$, and the rule is exact for
-/// polynomials of degree $2n - 1$ with the weight function $\sqrt{1 - x^2}$ on $[-1, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $U_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-1}^1 f(x) \sqrt{1 - x^2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_chebyshev_u`](crate::eval_chebyshev_u): Evaluate Chebyshev polynomials of the second
-///   kind, $U_n$
+/// - [`eval_chebyshev_u`](crate::eval_chebyshev_u): Chebyshev polynomial of the second kind $U_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_chebyu")]
 #[must_use]
 pub fn roots_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -720,14 +830,27 @@ pub fn roots_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyc.html
 ///
-/// The nodes are the roots of $C_n(x) = 2 T_n(x / 2)$, and the rule is exact for polynomials of
-/// degree $2n - 1$ with the weight function $1 / \sqrt{1 - (x/2)^2}$ on $[-2, 2]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $C_n(x) = 2 T_n(x / 2)$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF]
+///
+/// $$
+/// \int\_{-2}^2 \frac{f(x)}{\sqrt{1 - (x / 2)^2}} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^AS].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_chebyshev_c`](crate::eval_chebyshev_c): Evaluate $C_n$
+/// - [`eval_chebyshev_c`](crate::eval_chebyshev_c): Chebyshev polynomial of the first kind $C_n$
+///   on $[-2, 2]$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.2.6.
 #[doc(alias = "roots_chebyc")]
 #[must_use]
 pub fn roots_chebyshev_c(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -740,14 +863,27 @@ pub fn roots_chebyshev_c(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebys.html
 ///
-/// The nodes are the roots of $S_n(x) = U_n(x / 2)$, and the rule is exact for polynomials of
-/// degree $2n - 1$ with the weight function $\sqrt{1 - (x/2)^2}$ on $[-2, 2]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $S_n(x) = U_n(x / 2)$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF]
+///
+/// $$
+/// \int\_{-2}^2 f(x) \sqrt{1 - (x / 2)^2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^AS].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_chebyshev_s`](crate::eval_chebyshev_s): Evaluate $S_n$
+/// - [`eval_chebyshev_s`](crate::eval_chebyshev_s): Chebyshev polynomial of the second kind $S_n$
+///   on $[-2, 2]$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.2.7.
 #[doc(alias = "roots_chebys")]
 #[must_use]
 pub fn roots_chebyshev_s(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -760,14 +896,27 @@ pub fn roots_chebyshev_s(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_sh_chebyt.html
 ///
-/// The nodes are the roots of $T_n^*(x) = T_n(2x - 1)$, and the rule is exact for polynomials of
-/// degree $2n - 1$ with the weight function $1 / \sqrt{x - x^2}$ on $[0, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $T_n^*(x) = T_n(2x - 1)$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^1 \frac{f(x)}{\sqrt{x - x^2}} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_sh_chebyshev_t`](crate::eval_sh_chebyshev_t): Evaluate $T_n^*$
+/// - [`eval_sh_chebyshev_t`](crate::eval_sh_chebyshev_t): Shifted Chebyshev polynomial of the
+///   first kind $T_n^*$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_sh_chebyt")]
 #[must_use]
 pub fn roots_sh_chebyshev_t(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -785,14 +934,27 @@ pub fn roots_sh_chebyshev_t(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_sh_chebyu.html
 ///
-/// The nodes are the roots of $U_n^*(x) = U_n(2x - 1)$, and the rule is exact for polynomials of
-/// degree $2n - 1$ with the weight function $\sqrt{x - x^2}$ on $[0, 1]$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $U_n^*(x) = U_n(2x - 1)$ in ascending order) and weights $w_i$ of the
+/// $n$-point Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^1 f(x) \sqrt{x - x^2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_sh_chebyshev_u`](crate::eval_sh_chebyshev_u): Evaluate $U_n^*$
+/// - [`eval_sh_chebyshev_u`](crate::eval_sh_chebyshev_u): Shifted Chebyshev polynomial of the
+///   second kind $U_n^*$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_sh_chebyu")]
 #[must_use]
 pub fn roots_sh_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -811,16 +973,27 @@ pub fn roots_sh_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_genlaguerre.html
 ///
-/// The nodes are the roots of the generalized Laguerre polynomial $L_n^{(\alpha)}$, and the rule
-/// is exact for polynomials of degree $2n - 1$ with the weight function $x^\alpha e^{-x}$ on
-/// $[0, \infty)$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $L_n^{(\alpha)}$ in ascending order) and weights $w_i$ of the $n$-point
+/// Gauss quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^\infty f(x) x^\alpha e^{-x} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 /// - if $\alpha \le -1$
 ///
 /// # See also
-/// - [`eval_genlaguerre`]: Evaluate generalized Laguerre polynomials, $L_n^{(\alpha)}$
+/// - [`eval_genlaguerre`]: Generalized Laguerre polynomial $L_n^{(\alpha)}$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
@@ -856,14 +1029,26 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_laguerre.html
 ///
-/// The nodes are the roots of the Laguerre polynomial $L_n$, and the rule is exact for
-/// polynomials of degree $2n - 1$ with the weight function $e^{-x}$ on $[0, \infty)$.
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $L_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_0^\infty f(x) e^{-x} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_laguerre`](crate::eval_laguerre): Evaluate Laguerre polynomials, $L_n$
+/// - [`eval_laguerre`](crate::eval_laguerre): Laguerre polynomial $L_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_laguerre(n: usize) -> (Vec<f64>, Vec<f64>) {
     roots_genlaguerre(n, 0.0)
@@ -873,30 +1058,39 @@ pub fn roots_laguerre(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// [`roots_hermite_asy`], like in SciPy
 const HERMITE_GW_MAX: usize = 150;
 
-/// Gauss-Hermite (physicist's) quadrature
+/// Gauss-Hermite (physicists') quadrature
 ///
 /// Corresponds to [`scipy.special.roots_hermite`][docs].
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_hermite.html
 ///
-/// The nodes are the roots of the Hermite polynomial $H_n$, and the rule is exact for polynomials
-/// of degree $2n - 1$ with the weight function $e^{-x^2}$ on $(-\infty, \infty)$.
-/// For $n > 150$, they are computed by the asymptotic method of Townsend, Trogdon, and Olver
-/// [^TTO].
+/// # Definition
 ///
-/// [^TTO]: A. Townsend, T. Trogdon, and S. Olver, "Fast computation of Gauss quadrature nodes and
-///   weights on the whole real line", IMA J. Numer. Anal. 36 (2016),
-///   <https://arxiv.org/abs/1410.5286>
+/// Nodes $x_i$ (zeros of $H_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-\infty}^\infty f(x) e^{-x^2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_hermite_h`]: Evaluate physicist's Hermite polynomials, $H_n$
+/// - [`eval_hermite_h`]: Physicists' Hermite polynomial $H_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_hermite")]
 #[must_use]
 pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
+    // For n > 150, compute nodes and weights by the asymptotic method of Townsend, Trogdon, and
+    // Olver, "Fast computation of Gauss quadrature nodes and weights on the whole real line", IMA
+    // J. Numer. Anal. 36 (2016), <https://arxiv.org/abs/1410.5286>.
     if n > HERMITE_GW_MAX {
         return roots_hermite_asy(n);
     }
@@ -908,21 +1102,32 @@ pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
     gen_roots_and_weights(n, SQRT_PI, an, bn, f, df, |_, _| 1.0, tau, Symmetric)
 }
 
-/// Gauss-Hermite (statistician's) quadrature
+/// Gauss-Hermite (probabilists') quadrature
 ///
 /// Corresponds to [`scipy.special.roots_hermitenorm`][docs].
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_hermitenorm.html
 ///
-/// The nodes are the roots of the Hermite polynomial $He_n$, and the rule is exact for
-/// polynomials of degree $2n - 1$ with the weight function $e^{-x^2/2}$ on $(-\infty, \infty)$.
-/// For $n > 150$, they are scaled from [`roots_hermite_h`].
+/// # Definition
+///
+/// Nodes $x_i$ (zeros of $He_n$ in ascending order) and weights $w_i$ of the $n$-point Gauss
+/// quadrature [^DLMF-quad]
+///
+/// $$
+/// \int\_{-\infty}^\infty f(x) e^{-x^2 / 2} \dd x \approx \sum\_{i=1}^n w_i f(x_i)
+/// $$
+///
+/// exact for polynomials of degree at most $2n - 1$ [^DLMF-op].
 ///
 /// # Panics
 /// - if `n` is zero
 ///
 /// # See also
-/// - [`eval_hermite_he`]: Evaluate probabilist's Hermite polynomials, $He_n$
+/// - [`eval_hermite_he`]: Probabilists' (normalized) Hermite polynomial $He_n$
+///
+/// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
+///
+/// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[doc(alias = "roots_hermitenorm")]
 #[must_use]
 pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {

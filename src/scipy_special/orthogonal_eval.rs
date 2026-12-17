@@ -3047,10 +3047,10 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
     }
 }
 
-/// Evaluate Jacobi polynomial $P_n^{(\alpha, \beta)}$ at a point.
+/// Jacobi polynomial $P_n^{(\alpha,\beta)}(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_jacobi`][jaceval], and `xsf::eval_jacobi`.
 ///
@@ -3058,31 +3058,31 @@ impl<Z: sealed::RealPointInput> PolyArg<i32> for Z {
 ///
 /// # Definition
 ///
-/// The Jacobi polynomials can be defined via the Gauss hypergeometric function $_2F_1$ as
-///
 /// $$
-/// P_n^{(\alpha, \beta)}(z) =
-///   {n + \alpha \choose n} \\,
-///   \hyp{2}{1}{-n,\enspace n+1+\alpha+\beta}{1+\alpha}{-{z-1 \over 2}}
+/// P_n^{(\alpha,\beta)}(z) = {n + \alpha \choose n} \\,
+///   \hyp{2}{1}{-n,\enspace n + \alpha + \beta + 1}{\alpha + 1}{\frac{1 - z}{2}}
 /// $$
 ///
-/// When $n$ is a nonnegative integer the result is a polynomial of degree at most $n$.
-/// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
+/// where $P_n^{(\alpha,\beta)}$ is a polynomial of degree at most $n$ when $n$ is a nonnegative
+/// integer [^DLMF].
 ///
-/// - NaN for `f64` $z < -1$ and noninteger $n$, unless $n+\alpha+\beta+1$ is a nonpositive integer
+/// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$, unless $n + \alpha + \beta + 1$ is a
+///   nonpositive integer.
 ///
 /// # See also
-/// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
+/// - [`eval_legendre`]: Legendre polynomial $P_n$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function $_2F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E7>.
 #[inline]
 pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Output {
     z.eval_jacobi(n, alpha, beta)
 }
 
-/// Evaluate Legendre polynomial $P_n$ at a point.
+/// Legendre polynomial $P_n(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_legendre`][legeval], and `xsf::eval_legendre`.
 ///
@@ -3090,16 +3090,13 @@ pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Ou
 ///
 /// # Definition
 ///
-/// The Legendre polynomials can be defined via the Gauss hypergeometric function $_2F_1$ as
-///
 /// $$
-/// P_n(z) = \hyp{2}{1}{-n,\enspace n+1}{1}{-{z-1 \over 2}}
+/// P_n(z) = \hyp{2}{1}{-n,\enspace n + 1}{1}{\frac{1 - z}{2}}
 /// $$
 ///
-/// When $n$ is an integer the result is a polynomial of degree $n$.
-/// See [DLMF 18.5.7](https://dlmf.nist.gov/18.5.E7).
+/// where $P_n$ is a polynomial of degree $n$ when $n$ is a nonnegative integer [^DLMF].
 ///
-/// - NaN for `f64` $z < -1$ and noninteger $n$
+/// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$.
 ///
 /// # Examples
 ///
@@ -3113,23 +3110,30 @@ pub fn eval_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Ou
 /// ```
 ///
 /// # See also
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function $_2F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/15.9.E7>.
 #[inline]
 pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_legendre(n)
 }
 
-/// Evaluate shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$ at a point.
+/// Shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// # Definition
 ///
-/// $$ P_n^{*(\alpha,\beta)}(z) = P_n^{(\alpha,\beta)}(2z - 1) $$
+/// $$
+/// P_n^{*(\alpha,\beta)}(z) = P_n^{(\alpha,\beta)}(2z - 1)
+/// $$
 ///
-/// - NaN for `f64` $z < 0$ and noninteger $n$, unless $n+\alpha+\beta+1$ is a nonpositive integer
+/// where $P_n^{(\alpha,\beta)}$ is the Jacobi polynomial ([`eval_jacobi`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ and noninteger $n$, unless $n + \alpha + \beta + 1$ is a
+///   nonpositive integer.
 ///
 /// # Notes
 ///
@@ -3139,17 +3143,19 @@ pub fn eval_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_sh_jacobi.html
 ///
 /// # See also
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
-/// - [`eval_gengegenbauer`]: Evaluate generalized Gegenbauer polynomials, $G_n^{(p,q)}$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
+/// - [`eval_gengegenbauer`]: Generalized Gegenbauer polynomial $G_n^{(p,q)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E7>.
 #[inline]
 pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z::Output {
     z.eval_sh_jacobi(n, alpha, beta)
 }
 
-/// Evaluate generalized Gegenbauer polynomial $G_n^{(p,q)}$ at a point.
+/// Generalized Gegenbauer polynomial $G_n^{(p,q)}(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_jacobi`][docs] (and `xsf::eval_sh_jacobi`), which,
 /// despite its name, isn't the shifted Jacobi polynomial [`eval_sh_jacobi`], see scipy/scipy#18988.
@@ -3159,16 +3165,18 @@ pub fn eval_sh_jacobi<N, Z: PolyArg<N>>(n: N, alpha: f64, beta: f64, z: Z) -> Z:
 /// # Definition
 ///
 /// $$
-/// G_n^{(p,q)}(z) = {2n + p - 1 \choose n}^{-1} P_n^{(p-q,\,q-1)}(2z - 1)
+/// G_n^{(p,q)}(z) = {2n + p - 1 \choose n}^{-1} P_n^{(p-q, q-1)}(2z - 1)
 /// $$
 ///
-/// See <https://mathworld.wolfram.com/JacobiPolynomial.html>, eq. 1.
+/// where $P_n^{(\alpha,\beta)}$ is the Jacobi polynomial ([`eval_jacobi`]) [^AS].
 ///
-/// - NaN for `f64` $z < 0$ and noninteger $n$
+/// - Returns `NaN` for `f64` $z < 0$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
-/// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
+/// - [`eval_sh_jacobi`]: Shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.5.2.
 #[inline]
 pub fn eval_gengegenbauer<N: Copy + Into<f64>, Z: PolyArg<N>>(
     n: N,
@@ -3408,10 +3416,10 @@ fn gengegenbauer_monic<T: Real>(
     (next, im, exponent)
 }
 
-/// Evaluate shifted Legendre polynomial $P_n^*$ at a point.
+/// Shifted Legendre polynomial $P_n^*(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_legendre`][docs], and `xsf::eval_sh_legendre`.
 ///
@@ -3419,31 +3427,44 @@ fn gengegenbauer_monic<T: Real>(
 ///
 /// # Definition
 ///
-/// $$ P_n^*(z) = P_n(2z - 1) $$
+/// $$
+/// P_n^*(z) = P_n(2z - 1)
+/// $$
 ///
-/// - NaN for `f64` $z < 0$ and noninteger $n$
+/// where $P_n$ is the Legendre polynomial ([`eval_legendre`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_legendre`]: Evaluate Legendre polynomials, $P_n$
+/// - [`eval_legendre`]: Legendre polynomial $P_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.7.E10>.
 #[inline]
 pub fn eval_sh_legendre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_sh_legendre(n)
 }
 
-/// Evaluate radial Zernike polynomial $R_n^m$ at a point.
+/// Radial Zernike polynomial $R_n^m(\rho)$
 ///
 /// # Definition
 ///
-/// For $n \ge \abs m$ with $n - \abs m$ even,
+/// For integers $n \ge \abs m$ with $n - \abs m$ even [^DLMF],
 ///
 /// $$
-/// R_n^m(\rho) = \rho^{\abs m} P_k^{*(0,\abs m)}(\rho^2), \quad k = {n - \abs m \over 2} ,
+/// R_n^m(\rho) = \rho^{\abs m} P_k^{*(0,\abs m)}(\rho^2)
+///   = \rho^{\abs m} P_k^{(0,\abs m)}(2\rho^2 - 1), \quad k = \frac{n - \abs m}{2}
 /// $$
 ///
-/// where $P_k^{*(\alpha,\beta)}$ is the shifted Jacobi polynomial. Otherwise, $R_n^m = 0$.
+/// where $P_k^{*(\alpha,\beta)}$ is the shifted Jacobi polynomial ([`eval_sh_jacobi`]).
+///
+/// - Returns $0$ if $n < \abs m$ or $n - \abs m$ is odd, unless `rho` is `NaN`.
 ///
 /// # See also
-/// - [`eval_sh_jacobi`]: Evaluate shifted Jacobi polynomials, $P_n^{*(\alpha,\beta)}$
+/// - [`eval_sh_jacobi`]: Shifted Jacobi polynomial $P_n^{*(\alpha,\beta)}$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.37.E1> (disk
+///   polynomial at $\alpha = 0$).
 #[must_use]
 pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
     let m = m.unsigned_abs();
@@ -4199,10 +4220,10 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
     g1
 }
 
-/// Evaluate Gegenbauer polynomial $C_n^{(\alpha)}$ at a point.
+/// Gegenbauer (ultraspherical) polynomial $C_n^{(\alpha)}(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_gegenbauer`][docs], and `xsf::eval_gegenbauer`.
 ///
@@ -4210,23 +4231,22 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 ///
 /// # Definition
 ///
-/// The Gegenbauer polynomials can be defined via the Gauss hypergeometric function $_2F_1$ as
-///
 /// $$
-/// C_n^{(\alpha)}(z) =
-///     {n+2\alpha-1 \choose n}\\,
-///     \hyp{2}{1}{-n,\enspace n+2\alpha}{{1 \over 2}+\alpha}{-{z-1 \over 2}}
+/// C_n^{(\alpha)}(z) = {n + 2\alpha - 1 \choose n} \\,
+///   \hyp{2}{1}{-n,\enspace n + 2\alpha}{\frac{1}{2} + \alpha}{\frac{1 - z}{2}}
 /// $$
 ///
-/// When $n$ is an integer the result is a polynomial of degree $n$.
-/// See [DLMF 18.5.9](https://dlmf.nist.gov/18.5.E9). At $\alpha = -{1 \over 2}, -{3 \over 2},
-/// \ldots$, it is the limit in $\alpha$.
+/// where $C_n^{(\alpha)}$ is a polynomial of degree at most $n$ when $n$ is a nonnegative integer
+/// [^DLMF]. At $\alpha = -\frac{1}{2}, -\frac{3}{2}, \ldots$, it is the limit in $\alpha$.
 ///
-/// - NaN for `f64` $z < -1$ and noninteger $n$, but $0$ for finite $z$ and $\alpha=0, -1, \ldots$
+/// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$, except $0$ for finite $n$, $z$ and
+///   $\alpha = 0, -1, \ldots$.
 ///
 /// # See also
-/// - [`eval_jacobi`]: Evaluate Jacobi polynomials, $P_n^{(\alpha, \beta)}$
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
+/// - [`eval_jacobi`]: Jacobi polynomial $P_n^{(\alpha,\beta)}$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function $_2F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E9>.
 #[doc(alias = "eval_ultraspherical")]
 #[inline]
 pub fn eval_gegenbauer<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
@@ -4555,70 +4575,70 @@ fn chebyshev_batch<const SECOND: bool, const SHIFTED: bool, B: PointBuffer>(
     }
 }
 
-/// Evaluate Chebyshev polynomial of the first kind $T_n$ at a point.
+/// Chebyshev polynomial of the first kind $T_n(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
-/// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyt`][docs].
+/// Corresponds to [`scipy.special.eval_chebyt`][docs].
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyt.html
 ///
 /// # Definition
 ///
-/// The Chebyshev polynomials of the first kind can be defined via Gauss' hypergeometric function,
-/// $_2F_1$, as
+/// $$
+/// T_n(z) = \hyp{2}{1}{-n,\enspace n}{\frac{1}{2}}{\frac{1 - z}{2}}
+/// $$
 ///
-/// $$ T_n(z) = \hyp{2}{1}{-n,\enspace n}{1 \over 2}{-{z-1 \over 2}} $$
+/// where $T_n$ is an orthogonal polynomial of degree $\abs n$ when $n$ is an integer [^DLMF].
 ///
-/// When $n$ is an integer the result is an orthogonal polynomial of degree $\abs n$.
-/// See [DLMF 15.9.5](https://dlmf.nist.gov/15.9.E5).
-///
-/// - NaN for `f64` $z < -1$ and noninteger $n$
+/// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
+/// - [`eval_chebyshev_u`]: Chebyshev polynomial of the second kind $U_n$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function $_2F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/15.9.E5>.
 #[doc(alias = "eval_chebyt")]
 #[inline]
 pub fn eval_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     Z::eval_chebyshev::<false>(z.into(), n)
 }
 
-/// Evaluate Chebyshev polynomial of the second kind $U_n$ at a point.
+/// Chebyshev polynomial of the second kind $U_n(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
-/// This is a pure rust implementation equivalent to [`scipy.special.eval_chebyu`][docs].
+/// Corresponds to [`scipy.special.eval_chebyu`][docs].
 ///
 /// [docs]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyu.html
 ///
 /// # Definition
 ///
-/// The Chebyshev polynomials of the second kind can be defined via Gauss' hypergeometric function,
-/// $_2F_1$, as
+/// $$
+/// U_n(z) = (n + 1) \\, \hyp{2}{1}{-n,\enspace n + 2}{\frac{3}{2}}{\frac{1 - z}{2}}
+/// $$
 ///
-/// $$ U_n(z) = (n+1)\\ \hyp{2}{1}{-n,\enspace 2+n}{3 \over 2}{-{z-1 \over 2}} $$
+/// where $U_n$ is an orthogonal polynomial of degree $n$ when $n$ is a nonnegative integer [^DLMF].
 ///
-/// When $n$ is an integer the result is an orthogonal polynomial of degree $\abs n$.
-/// See [DLMF 15.9.6](https://dlmf.nist.gov/15.9.E6).
-///
-/// - NaN for `f64` $z < -1$ and noninteger $n$
+/// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $_2F_1$
+/// - [`eval_chebyshev_t`]: Chebyshev polynomial of the first kind $T_n$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function $_2F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/15.9.E6>.
 #[doc(alias = "eval_chebyu")]
 #[inline]
 pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     Z::eval_chebyshev::<true>(z.into(), n)
 }
 
-/// Evaluate Chebyshev polynomial of the first kind $C_n$ on $[-2, 2]$ at a point.
+/// Chebyshev polynomial of the first kind $C_n(z)$ on $[-2, 2]$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_chebyc`][docs], and `xsf::eval_chebyc`.
 ///
@@ -4626,22 +4646,28 @@ pub fn eval_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// $$ C_n(z) = 2 T_n(z / 2) $$
+/// $$
+/// C_n(z) = 2 T_n(z / 2)
+/// $$
 ///
-/// - NaN for `f64` $z < -2$ and noninteger $n$
+/// where $T_n$ is the Chebyshev polynomial of the first kind ([`eval_chebyshev_t`]) [^AS].
+///
+/// - Returns `NaN` for `f64` $z < -2$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
+/// - [`eval_chebyshev_t`]: Chebyshev polynomial of the first kind $T_n$
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.5.11.
 #[doc(alias = "eval_chebyc")]
 #[inline]
 pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     Z::eval_chebyshev::<false>(Z::Output::from(z).scale(0.5), n).scale(2.0)
 }
 
-/// Evaluate Chebyshev polynomial of the second kind $S_n$ on $[-2, 2]$ at a point.
+/// Chebyshev polynomial of the second kind $S_n(z)$ on $[-2, 2]$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_chebys`][docs], and `xsf::eval_chebys`.
 ///
@@ -4649,22 +4675,28 @@ pub fn eval_chebyshev_c<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// $$ S_n(z) = U_n(z / 2) $$
+/// $$
+/// S_n(z) = U_n(z / 2)
+/// $$
 ///
-/// - NaN for `f64` $z < -2$ and noninteger $n$
+/// where $U_n$ is the Chebyshev polynomial of the second kind ([`eval_chebyshev_u`]) [^AS].
+///
+/// - Returns `NaN` for `f64` $z < -2$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
+/// - [`eval_chebyshev_u`]: Chebyshev polynomial of the second kind $U_n$
+///
+/// [^AS]: M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (1964), eq. 22.5.13.
 #[doc(alias = "eval_chebys")]
 #[inline]
 pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     Z::eval_chebyshev::<true>(Z::Output::from(z).scale(0.5), n)
 }
 
-/// Evaluate shifted Chebyshev polynomial of the first kind $T_n^*$ at a point.
+/// Shifted Chebyshev polynomial of the first kind $T_n^*(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyt`][docs], and `xsf::eval_sh_chebyt`.
 ///
@@ -4672,22 +4704,28 @@ pub fn eval_chebyshev_s<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// $$ T_n^*(z) = T_n(2z - 1) $$
+/// $$
+/// T_n^*(z) = T_n(2z - 1)
+/// $$
 ///
-/// - NaN for `f64` $z < 0$ and noninteger $n$
+/// where $T_n$ is the Chebyshev polynomial of the first kind ([`eval_chebyshev_t`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_t`]: Evaluate Chebyshev polynomials of the first kind, $T_n$
+/// - [`eval_chebyshev_t`]: Chebyshev polynomial of the first kind $T_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.7.E7>.
 #[doc(alias = "eval_sh_chebyt")]
 #[inline]
 pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_sh_chebyshev::<false>(n)
 }
 
-/// Evaluate shifted Chebyshev polynomial of the second kind $U_n^*$ at a point.
+/// Shifted Chebyshev polynomial of the second kind $U_n^*(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_sh_chebyu`][docs], and `xsf::eval_sh_chebyu`.
 ///
@@ -4695,12 +4733,18 @@ pub fn eval_sh_chebyshev_t<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// $$ U_n^*(z) = U_n(2z - 1) $$
+/// $$
+/// U_n^*(z) = U_n(2z - 1)
+/// $$
 ///
-/// - NaN for `f64` $z < 0$ and noninteger $n$
+/// where $U_n$ is the Chebyshev polynomial of the second kind ([`eval_chebyshev_u`]) [^DLMF].
+///
+/// - Returns `NaN` for `f64` $z < 0$ and noninteger $n$.
 ///
 /// # See also
-/// - [`eval_chebyshev_u`]: Evaluate Chebyshev polynomials of the second kind, $U_n$
+/// - [`eval_chebyshev_u`]: Chebyshev polynomial of the second kind $U_n$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.7.E8>.
 #[doc(alias = "eval_sh_chebyu")]
 #[inline]
 pub fn eval_sh_chebyshev_u<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
@@ -4936,10 +4980,10 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     eval_point_blocks(points.as_mut(), block, scalar);
 }
 
-/// Evaluate generalized Laguerre polynomial $L_n^{(\alpha)}$ at a point.
+/// Generalized Laguerre polynomial $L_n^{(\alpha)}(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_genlaguerre`][glag], and `xsf::eval_genlaguerre`.
 ///
@@ -4947,27 +4991,30 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
 ///
 /// # Definition
 ///
-/// The generalized Laguerre polynomials can be defined via the confluent hypergeometric function
-/// $_1F_1$ as
+/// $$
+/// L_n^{(\alpha)}(z) = {n + \alpha \choose n} \\, \hyp 1 1 {-n} {1 + \alpha} z
+/// $$
 ///
-/// $$ L_n^{(\alpha)}(z) = {n+\alpha \choose n} \\, \hyp 1 1 {-n} {1+\alpha} z $$
+/// where $\alpha > -1$, and $L_n^{(\alpha)}$ is a polynomial of degree $n$ when $n$ is a
+/// nonnegative integer [^DLMF]. The Laguerre polynomials $L_n = L_n^{(0)}$ are the special case
+/// $\alpha = 0$.
 ///
-/// When $n$ is an integer the result is a polynomial of degree $n$, see
-/// [DLMF 18.5.12](https://dlmf.nist.gov/18.5.E12). The Laguerre polynomials, $L_n = L_n^{(0)}$,
-/// are the special case where $\alpha = 0$.
+/// - Returns `NaN` if $\alpha \le -1$.
 ///
 /// # See also
-/// - [`eval_laguerre`]: Evaluate Laguerre polynomials, $L_n = L_n^{(0)}$
-/// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function, $_1F_1$
+/// - [`eval_laguerre`]: Laguerre polynomial $L_n = L_n^{(0)}$
+/// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function $_1F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E12>.
 #[inline]
 pub fn eval_genlaguerre<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
     z.eval_genlaguerre(n, alpha)
 }
 
-/// Evaluate Laguerre polynomial $L_n$ at a point
+/// Laguerre polynomial $L_n(z)$
 ///
-/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `i32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_laguerre`][lag], and `xsf::eval_laguerre`.
 ///
@@ -4975,16 +5022,17 @@ pub fn eval_genlaguerre<N, Z: PolyArg<N>>(n: N, alpha: f64, z: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// The Laguerre polynomials can be defined via the confluent hypergeometric function $_1F_1$ as
+/// $$
+/// L_n(z) = \hyp 1 1 {-n} 1 z
+/// $$
 ///
-/// $$ L_n(z) = \hyp 1 1 {-n} 1 z $$
-///
-/// When $n$ is an integer the result is a polynomial of degree $n$, see
-/// [DLMF 18.5.12](https://dlmf.nist.gov/18.5.E12).
+/// where $L_n = L_n^{(0)}$ is a polynomial of degree $n$ when $n$ is a nonnegative integer [^DLMF].
 ///
 /// # See also
-/// - [`eval_genlaguerre`]: Evaluate generalized Laguerre polynomials, $L_n^{(\alpha)}$
-/// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function, $_1F_1$
+/// - [`eval_genlaguerre`]: Generalized Laguerre polynomial $L_n^{(\alpha)}$
+/// - [`hyp1f1`](crate::hyp1f1): Confluent hypergeometric function $_1F_1$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E12>.
 #[inline]
 pub fn eval_laguerre<N, Z: PolyArg<N>>(n: N, z: Z) -> Z::Output {
     z.eval_genlaguerre(n, 0.0)
@@ -5348,13 +5396,13 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
     }
 }
 
-/// Evaluate probabilists' (normalized) Hermite polynomial $He_n(x)$ at a point
+/// Probabilists' (normalized) Hermite polynomial $He_n(x)$
 ///
-/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
-/// Corresponds to [`scipy.special.eval_hermitenorm`][docs], and `xsf::eval_hermitenorm`, but
-/// also supports negative and non-integer $n$.
+/// Corresponds to [`scipy.special.eval_hermitenorm`][docs], and `xsf::eval_hermitenorm`, but also
+/// supports negative and non-integer $n$.
 ///
 /// `n` can be either `u32` or `f64`.
 ///
@@ -5362,30 +5410,34 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
 ///
 /// # Definition
 ///
-/// For non-negative integer $n$,
+/// For nonnegative integer $n$ [^DLMF-he] [^DLMF-h],
 ///
 /// $$
-/// He_n(x) =
-///     x^n \\
-///     {}_2F_0\left[-{n \over 2}, -{n-1 \over 2} \middle| -{2 \over x^2} \right]
+/// He_n(x) = 2^{-n/2} H_n(x / \sqrt{2})
+///   = x^n \\, {}_2F_0\left[-\frac{n}{2}, -\frac{n - 1}{2} \middle| -\frac{2}{x^2}\right]
 /// $$
 ///
-/// When `n: u32` the result is a polynomial of degree $n$, see
-/// [DLMF 18.5.13](https://dlmf.nist.gov/18.5.E13).
+/// extended to other real $n$ by $He_n(x) = e^{x^2 / 4} D_n(x)$ with the parabolic cylinder
+/// function $D_n$ [^DLMF-pc].
 ///
 /// # See also
-/// - [`eval_hermite_h`]: Evaluate physicists' Hermite polynomials, $H_n$
+/// - [`eval_hermite_h`]: Physicists' Hermite polynomial $H_n$
 ///
+/// [^DLMF-he]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.7.E11>.
+///
+/// [^DLMF-h]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E13>.
+///
+/// [^DLMF-pc]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.7.E2>.
 #[doc(alias = "eval_hermitenorm")]
 #[inline]
 pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
     x.eval_hermite_he(n)
 }
 
-/// Evaluate physicists' Hermite polynomial $H_n(x)$ at a point
+/// Physicists' Hermite polynomial $H_n(x)$
 ///
-/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning
-/// `[f64; L]` and `Vec<f64>`, respectively, in input order.
+/// For `u32` degrees, accepts `[f64; L]` arrays and `&[f64]` slices, returning `[f64; L]` and
+/// `Vec<f64>`, respectively, in input order.
 ///
 /// Corresponds to [`scipy.special.eval_hermite`][docs], and `xsf::eval_hermite`, but also supports
 /// negative and non-integer $n$.
@@ -5396,20 +5448,22 @@ pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
 ///
 /// # Definition
 ///
-/// For non-negative integer $n$,
+/// For nonnegative integer $n$ [^DLMF-h],
 ///
 /// $$
-/// H_n(x) =
-///     (2x)^n \\
-///     {}_2F_0\left[-{n \over 2}, -{n-1 \over 2} \middle| -{1 \over x^2} \right]
+/// H_n(x) = (2x)^n \\,
+///   {}_2F_0\left[-\frac{n}{2}, -\frac{n - 1}{2} \middle| -\frac{1}{x^2}\right]
 /// $$
 ///
-/// When `n: u32` the result is a polynomial of degree $n$, see
-/// [DLMF 18.5.13](https://dlmf.nist.gov/18.5.E13).
+/// extended to other real $n$ by $H_n(x) = 2^{n/2} e^{x^2 / 2} D_n(\sqrt{2} x)$ with the parabolic
+/// cylinder function $D_n$ [^DLMF-pc].
 ///
 /// # See also
-/// - [`eval_hermite_he`]: Evaluate probabilists' (normalized) Hermite polynomials, $He_n$
+/// - [`eval_hermite_he`]: Probabilists' (normalized) Hermite polynomial $He_n$
 ///
+/// [^DLMF-h]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.5.E13>.
+///
+/// [^DLMF-pc]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/12.7.E2>.
 #[doc(alias = "eval_hermite")]
 #[inline]
 pub fn eval_hermite_h<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
