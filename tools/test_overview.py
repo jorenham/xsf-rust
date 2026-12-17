@@ -85,9 +85,12 @@ def test_rustdoc(tmp_path: Path) -> None:
         tmp_path,
         '<a href="fn.other.html">other</a><h2 id="functions">Functions</h2>'
         '<dl class="item-table"><dt><a class="fn" href="fn.a_b.html">'
-        "a_<wbr>b</a></dt><dd>A <code>value</code> &lt; 1</dd></dl>",
+        "a_<wbr>b</a></dt><dd>A <code>value</code> &lt; 1</dd>"
+        '<dt><a class="fn" href="fn.c.html">c</a><wbr><span class="stab portability" '
+        'title="Available on crate feature `f` only"><code>f</code></span></dt>'
+        "<dd>C</dd></dl>",
     )
-    assert o.rustdoc(path) == {"a_b": "A value < 1"}
+    assert o.rustdoc(path) == {"a_b": "A value < 1", "c": "C"}
 
 
 def test_accuracy(tmp_path: Path) -> None:
