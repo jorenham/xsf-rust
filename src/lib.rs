@@ -12,13 +12,13 @@
 //!
 //! # Airy functions
 //!
-//! | Function           | Description                                                      |
-//! | ------------------ | ---------------------------------------------------------------- |
-//! | [`airy`]           | Airy functions and derivatives                                   |
-//! | [`airy_scaled`]    | Exponentially scaled Airy functions and derivatives              |
-//! | [`airy_ai_zeros`]  | Zeros and values of the Airy function Ai and its derivative      |
-//! | [`airy_bi_zeros`]  | Zeros and values of the Airy function Bi and its derivative      |
-//! | [`airy_integrals`] | Integrals of Airy functions                                      |
+//! | Function           | Description                                                 |
+//! | ------------------ | ----------------------------------------------------------- |
+//! | [`airy`]           | Airy functions and derivatives                              |
+//! | [`airy_scaled`]    | Exponentially scaled Airy functions and derivatives         |
+//! | [`airy_ai_zeros`]  | Zeros and values of the Airy function Ai and its derivative |
+//! | [`airy_bi_zeros`]  | Zeros and values of the Airy function Bi and its derivative |
+//! | [`airy_integrals`] | Integrals of Airy functions                                 |
 //!
 //! # Elliptic functions and integrals
 //!
@@ -28,30 +28,31 @@
 //! | Incomplete        | [`ellipkinc`] | [`ellipeinc`] | [`ellippiinc`] |
 //! | Carlson symmetric | [`elliprf`]   | [`elliprg`]   | [`elliprj`]    |
 //!
-//! | Function            | Description                                                         |
-//! | ------------------- | ------------------------------------------------------------------- |
-//! | [`ellipkm1`]        | Complete elliptic integral of the 1st kind $K(1 - p)$ for small $p$ |
-//! | [`elliprc`]         | Carlson's degenerate integral $R_C(x,y) = R_F(x,y,y)$               |
-//! | [`elliprd`]         | Carlson's symmetric integral $R_D(x,y,z) = R_J(x,y,z,z)$            |
-//! | [`ellipj`]          | Jacobian elliptic functions                                         |
-//! | [`jacobi_theta`]    | Jacobi theta functions of the nome $q$                              |
-//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`], $\ln\theta_j(z,q)$                   |
-//! | [`dedekind_eta`]    | Dedekind eta function $\eta(\tau)$                                  |
-//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral                       |
+//! | Function            | Description                                             | Notation                    |
+//! | ------------------- | ------------------------------------------------------- | --------------------------- |
+//! | [`ellipkm1`]        | Complete elliptic integral of the 1st kind near $m = 1$ | $K(1 - p)$                  |
+//! | [`elliprc`]         | Carlson's degenerate integral                           | $R_C(x,y) = R_F(x,y,y)$     |
+//! | [`elliprd`]         | Carlson's symmetric integral                            | $R_D(x,y,z) = R_J(x,y,z,z)$ |
+//! | [`ellipj`]          | Jacobian elliptic functions                             |                             |
+//! | [`jacobi_theta`]    | Jacobi theta functions of the nome                      | $q$                         |
+//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`]                           | $\ln\theta_j(z,q)$          |
+//! | [`dedekind_eta`]    | Dedekind eta function                                   | $\eta(\tau)$                |
+//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral           |                             |
 //!
 //! # Ellipsoidal harmonics
 //!
-//! | Function         | Description                                               |
-//! | ---------------- | --------------------------------------------------------- |
-//! | [`ellip_harm`]   | Ellipsoidal harmonic functions $E^p_n(s)$                 |
-//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions $F^p_n(s)$                 |
-//! | [`ellip_normal`] | Ellipsoidal harmonic normalization constants $\gamma^p_n$ |
+//! | Function         | Description                                  | Notation     |
+//! | ---------------- | -------------------------------------------- | ------------ |
+//! | [`ellip_harm`]   | Ellipsoidal harmonic functions               | $E^p_n(s)$   |
+//! | [`ellip_harm_2`] | Ellipsoidal harmonic functions               | $F^p_n(s)$   |
+//! | [`ellip_normal`] | Ellipsoidal harmonic normalization constants | $\gamma^p_n$ |
 //!
 //! # Bessel functions
 //!
-//! Bessel functions of the 1st and 2nd kind $J_v(z)$ and $Y_v(z)$, modified Bessel functions
-//! $I_v(z)$ and $K_v(z)$, and Hankel functions $H_v^{(1)}(z)$ and $H_v^{(2)}(z)$. The logarithms
-//! and the functions of order 0 and 1 take a real $x$, and an `e` suffix marks exponential scaling.
+//! The rows are the Bessel functions of the 1st and 2nd kind $J_v(z)$ and $Y_v(z)$, modified Bessel
+//! functions $I_v(z)$ and $K_v(z)$, and Hankel functions $H_v^{(1)}(z)$ and $H_v^{(2)}(z)$. The
+//! logarithms and the functions of order 0 and 1 take a real $x$, and an `e` suffix marks
+//! exponential scaling.
 //!
 //! |             | Function     | Scaled        | Logarithm       | Derivative         | Order 0                         | Order 1                         |
 //! | ----------- | ------------ | ------------- | --------------- | ------------------ | ------------------------------- | ------------------------------- |
@@ -62,36 +63,36 @@
 //! | $H_v^{(1)}$ | [`hankel_1`] | [`hankel_1e`] |                 | [`hankel_1_prime`] |                                 |                                 |
 //! | $H_v^{(2)}$ | [`hankel_2`] | [`hankel_2e`] |                 | [`hankel_2_prime`] |                                 |                                 |
 //!
-//! | Function                | Description                                                     |
-//! | ----------------------- | --------------------------------------------------------------- |
-//! | [`wright_bessel`]       | Wright's generalized Bessel function                            |
-//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function       |
-//! | [`mittag_leffler`]      | Two-parameter Mittag-Leffler function $E_{\alpha,\beta}(z)$     |
-//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function $\Lambda_{\nu}(x)$ and derivatives |
-//! | [`bessel_k_dv`]         | Order derivative $\partial K_v(x) / \partial v$                 |
-//! | [`iv_ratio`]            | Ratio $I_v(x) / I_{v-1}(x)$ of modified Bessel functions        |
-//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`], $1 - I_v(x) / I_{v-1}(x)$           |
-//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$                     |
+//! | Function                | Description                                               | Notation                       |
+//! | ----------------------- | --------------------------------------------------------- | ------------------------------ |
+//! | [`wright_bessel`]       | Wright's generalized Bessel function                      |                                |
+//! | [`log_wright_bessel`]   | Natural logarithm of Wright's generalized Bessel function |                                |
+//! | [`mittag_leffler`]      | Two-parameter Mittag-Leffler function                     | $E_{\alpha,\beta}(z)$          |
+//! | [`jahnke_emden_lambda`] | Jahnke-Emden Lambda function and derivatives              | $\Lambda_{\nu}(x)$             |
+//! | [`bessel_k_dv`]         | Order derivative                                          | $\partial K_v(x) / \partial v$ |
+//! | [`iv_ratio`]            | Ratio of modified Bessel functions                        | $I_v(x) / I_{v-1}(x)$          |
+//! | [`iv_ratio_c`]          | Complement of [`iv_ratio`]                                | $1 - I_v(x) / I_{v-1}(x)$      |
+//! | [`iv_ratioinv`]         | Inverse of [`iv_ratio`] with respect to $x$               |                                |
 //!
 //! ## Zeros of Bessel functions
 //!
-//! | Function                  | Description                                                              |
-//! | ------------------------- | ------------------------------------------------------------------------ |
-//! | [`bessel_zeros`]          | Zeros of Bessel functions $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, and $Y_v\'(x)$ |
-//! | [`bessel_j_jprime_zeros`] | Zeros of all $J_n(x)$ and $J_n\'(x)$, in ascending order                 |
-//! | [`bessel_y0_zeros`]       | Real or complex zeros of $Y_0(z)$                                        |
-//! | [`bessel_y1_zeros`]       | Real or complex zeros of $Y_1(z)$                                        |
-//! | [`bessel_y1_prime_zeros`] | Real or complex zeros of $Y_1\'(z)$                                      |
+//! | Function                  | Description                                     | Notation                                   |
+//! | ------------------------- | ----------------------------------------------- | ------------------------------------------ |
+//! | [`bessel_zeros`]          | Zeros of Bessel functions and their derivatives | $J_v(x)$, $J_v\'(x)$, $Y_v(x)$, $Y_v\'(x)$ |
+//! | [`bessel_j_jprime_zeros`] | Zeros of all, in ascending order                | $J_n(x)$, $J_n\'(x)$                       |
+//! | [`bessel_y0_zeros`]       | Real or complex zeros                           | $Y_0(z)$                                   |
+//! | [`bessel_y1_zeros`]       | Real or complex zeros                           | $Y_1(z)$                                   |
+//! | [`bessel_y1_prime_zeros`] | Real or complex zeros                           | $Y_1\'(z)$                                 |
 //!
 //! ## Integrals of Bessel functions
 //!
-//! | Function       | Description                                                                 |
-//! | -------------- | --------------------------------------------------------------------------- |
-//! | [`it1j0y0`]    | Integrals of Bessel functions of order 0                                    |
-//! | [`it2j0y0`]    | Integrals related to Bessel functions of order 0                            |
-//! | [`it1i0k0`]    | Integrals of modified Bessel functions of order 0                           |
-//! | [`it2i0k0`]    | Integrals related to modified Bessel functions of order 0                   |
-//! | [`besselpoly`] | Weighted integral of the Bessel function of the first kind                  |
+//! | Function       | Description                                                |
+//! | -------------- | ---------------------------------------------------------- |
+//! | [`it1j0y0`]    | Integrals of Bessel functions of order 0                   |
+//! | [`it2j0y0`]    | Integrals related to Bessel functions of order 0           |
+//! | [`it1i0k0`]    | Integrals of modified Bessel functions of order 0          |
+//! | [`it2i0k0`]    | Integrals related to modified Bessel functions of order 0  |
+//! | [`besselpoly`] | Weighted integral of the Bessel function of the first kind |
 //!
 //! ## Spherical Bessel functions
 //!
@@ -111,19 +112,19 @@
 //!
 //! # Struve and related functions
 //!
-//! | Function         | Description                                                   |
-//! | ---------------- | ------------------------------------------------------------- |
-//! | [`struve_h`]     | Struve function $H_{\nu}(x)$                                  |
-//! | [`struve_l`]     | Modified Struve function $L_{\nu}(x)$                         |
-//! | [`itstruve0`]    | Integral of the Struve function of order 0, $H_0(x)$          |
-//! | [`it2struve0`]   | Integral related to the Struve function of order 0            |
-//! | [`itmodstruve0`] | Integral of the modified Struve function of order 0, $L_0(x)$ |
-//! | [`anger_j`]      | Anger function $\mathbf{J}_{\nu}(x)$                          |
-//! | [`weber_e`]      | Weber function $\mathbf{E}_{\nu}(x)$                          |
-//! | [`lommel_s1`]    | Lommel function $s_{\mu,\nu}(x)$                              |
-//! | [`lommel_s2`]    | Lommel function $S_{\mu,\nu}(x)$                              |
-//! | [`lommel_u`]     | Lommel function of two variables $U_n(w, z)$                  |
-//! | [`lommel_v`]     | Lommel function of two variables $V_n(w, z)$                  |
+//! | Function         | Description                                         | Notation              |
+//! | ---------------- | --------------------------------------------------- | --------------------- |
+//! | [`struve_h`]     | Struve function                                     | $H_{\nu}(x)$          |
+//! | [`struve_l`]     | Modified Struve function                            | $L_{\nu}(x)$          |
+//! | [`itstruve0`]    | Integral of the Struve function of order 0          | $H_0(x)$              |
+//! | [`it2struve0`]   | Integral related to the Struve function of order 0  |                       |
+//! | [`itmodstruve0`] | Integral of the modified Struve function of order 0 | $L_0(x)$              |
+//! | [`anger_j`]      | Anger function                                      | $\mathbf{J}_{\nu}(x)$ |
+//! | [`weber_e`]      | Weber function                                      | $\mathbf{E}_{\nu}(x)$ |
+//! | [`lommel_s1`]    | Lommel function                                     | $s_{\mu,\nu}(x)$      |
+//! | [`lommel_s2`]    | Lommel function                                     | $S_{\mu,\nu}(x)$      |
+//! | [`lommel_u`]     | Lommel function of two variables                    | $U_n(w, z)$           |
+//! | [`lommel_v`]     | Lommel function of two variables                    | $V_n(w, z)$           |
 //!
 //! # Continuous distributions
 //!
@@ -218,12 +219,12 @@
 //!
 //! ## Cramér-von Mises
 //!
-//! | Function          | Description                                                         |
-//! | ----------------- | ------------------------------------------------------------------- |
-//! | [`cdf_cvm_inf`]   | CDF of the Cramér-von Mises test statistic (infinite sample limit)  |
-//! | [`cdf_cvm`]       | CDF of the Cramér-von Mises test statistic for a finite sample size |
-//! | [`cdf_cvm_2samp`] | CDF of the two-sample rank statistic $U$                            |
-//! | [`sf_cvm_2samp`]  | Survival function of the two-sample rank statistic $U$              |
+//! | Function          | Description                                                         | Notation |
+//! | ----------------- | ------------------------------------------------------------------- | -------- |
+//! | [`cdf_cvm_inf`]   | CDF of the Cramér-von Mises test statistic (infinite sample limit)  |          |
+//! | [`cdf_cvm`]       | CDF of the Cramér-von Mises test statistic for a finite sample size |          |
+//! | [`cdf_cvm_2samp`] | CDF of the two-sample rank statistic                                | $U$      |
+//! | [`sf_cvm_2samp`]  | Survival function of the two-sample rank statistic                  | $U$      |
 //!
 //! ## Wilcoxon signed-rank
 //!
@@ -239,55 +240,55 @@
 //!
 //! ## Box-Cox transformation
 //!
-//! | Function         | Description                       |
-//! | ---------------- | --------------------------------- |
-//! | [`boxcox`]       | Box-Cox transformation of $x$     |
-//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |
-//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |
-//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |
+//! | Function         | Description                       | Notation |
+//! | ---------------- | --------------------------------- | -------- |
+//! | [`boxcox`]       | Box-Cox transformation of $x$     |          |
+//! | [`boxcox1p`]     | Box-Cox transformation of $1 + x$ |          |
+//! | [`inv_boxcox`]   | Inverse of [`boxcox`]             |          |
+//! | [`inv_boxcox1p`] | Inverse of [`boxcox1p`]           |          |
 //!
 //! ## Sigmoidal functions
 //!
-//! | Function      | Description                               |
-//! | ------------- | ----------------------------------------- |
-//! | [`logit`]     | Logit function, $\ln \( \frac{x}{1-x} \)$ |
-//! | [`expit`]     | Expit function, $\frac{1}{1 + \exp(-x)}$  |
-//! | [`log_expit`] | Logarithm of [`expit`]                    |
+//! | Function      | Description            | Notation                  |
+//! | ------------- | ---------------------- | ------------------------- |
+//! | [`logit`]     | Logit function         | $\ln \( \frac{x}{1-x} \)$ |
+//! | [`expit`]     | Expit function         | $\frac{1}{1 + \exp(-x)}$  |
+//! | [`log_expit`] | Logarithm of [`expit`] |                           |
 //!
 //! # Information Theory functions
 //!
-//! | Function         | Description                                                            |
-//! | ---------------- | ---------------------------------------------------------------------- |
-//! | [`entr`]         | Elementwise function for computing entropy, $H\[X\]$                   |
-//! | [`rel_entr`]     | Elementwise function for computing relative entropy, $H\[X \rvert Y\]$ |
-//! | [`kl_div`]       | Elementwise function for computing Kullback-Leibler divergence         |
-//! | [`huber`]        | Huber loss function, $L_\delta(r)$                                     |
-//! | [`pseudo_huber`] | Pseudo-Huber loss function, $\widetilde{L}_\delta(r)$                  |
+//! | Function         | Description                                                    | Notation                  |
+//! | ---------------- | -------------------------------------------------------------- | ------------------------- |
+//! | [`entr`]         | Elementwise function for computing entropy                     | $H\[X\]$                  |
+//! | [`rel_entr`]     | Elementwise function for computing relative entropy            | $H\[X \rvert Y\]$         |
+//! | [`kl_div`]       | Elementwise function for computing Kullback-Leibler divergence |                           |
+//! | [`huber`]        | Huber loss function                                            | $L_\delta(r)$             |
+//! | [`pseudo_huber`] | Pseudo-Huber loss function                                     | $\widetilde{L}_\delta(r)$ |
 //!
 //! # Gamma and related functions
 //!
-//! | Function           | Description                                                       |
-//! | ------------------ | ----------------------------------------------------------------- |
-//! | [`gamma`]          | Gamma function, $\Gamma(z)$                                       |
-//! | [`gammaln`]        | Log-gamma function, $\ln\abs{\Gamma(z)}$                          |
-//! | [`loggamma`]       | Principal branch of $\ln \Gamma(z)$                               |
-//! | [`gammasgn`]       | Sign of [`gamma`], $\sgn(\Gamma(z))$                              |
-//! | [`barnes_g`]       | Barnes G-function, $G(x)$                                         |
-//! | [`log_barnes_g`]   | Logarithm of the absolute Barnes G-function, $\ln\abs{G(x)}$      |
-//! | [`beta`]           | Beta function, $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
-//! | [`betaln`]         | Log-Beta function, $\ln\abs{\B(a,b)}$                             |
-//! | [`multibetaln`]    | Log of the multivariate Beta function                             |
-//! | [`digamma`]        | The digamma function, $\psi(z)$                                   |
-//! | [`digammainv`]     | Inverse of [`digamma`], $\psi^{-1}(y)$                            |
-//! | [`ln_sub_digamma`] | Difference $\ln x - \psi(x)$ for positive real input              |
-//! | [`trigamma`]       | The trigamma function, $\psi\'(z)$                                |
-//! | [`polygamma`]      | The polygamma function, $\psi^{(n)}(x)$                           |
-//! | [`multigammaln`]   | Log of multivariate gamma, sometimes called the generalized gamma |
-//! | [`rgamma`]         | Reciprocal of the gamma function, $\frac{1}{\Gamma(z)}$           |
-//! | [`pow_rising`]     | Rising factorial $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$      |
-//! | [`pow_rising_ln`]  | Natural logarithm of the absolute rising factorial                |
-//! | [`pow_falling`]    | Falling factorial $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$ |
-//! | [`pow_falling_ln`] | Natural logarithm of the absolute falling factorial               |
+//! | Function           | Description                                                       | Notation                                           |
+//! | ------------------ | ----------------------------------------------------------------- | -------------------------------------------------- |
+//! | [`gamma`]          | Gamma function                                                    | $\Gamma(z)$                                        |
+//! | [`gammaln`]        | Log-gamma function                                                | $\ln\abs{\Gamma(z)}$                               |
+//! | [`loggamma`]       | Principal branch of the log-gamma function                        | $\ln \Gamma(z)$                                    |
+//! | [`gammasgn`]       | Sign of [`gamma`]                                                 | $\sgn(\Gamma(z))$                                  |
+//! | [`barnes_g`]       | Barnes G-function                                                 | $G(x)$                                             |
+//! | [`log_barnes_g`]   | Logarithm of the absolute Barnes G-function                       | $\ln\abs{G(x)}$                                    |
+//! | [`beta`]           | Beta function                                                     | $\B(a,b) = {\Gamma(a)\Gamma(b) \over \Gamma(a+b)}$ |
+//! | [`betaln`]         | Log-Beta function                                                 | $\ln\abs{\B(a,b)}$                                 |
+//! | [`multibetaln`]    | Log of the multivariate Beta function                             |                                                    |
+//! | [`digamma`]        | The digamma function                                              | $\psi(z)$                                          |
+//! | [`digammainv`]     | Inverse of [`digamma`]                                            | $\psi^{-1}(y)$                                     |
+//! | [`ln_sub_digamma`] | Logarithm minus digamma, for positive real input                  | $\ln x - \psi(x)$                                  |
+//! | [`trigamma`]       | The trigamma function                                             | $\psi\'(z)$                                        |
+//! | [`polygamma`]      | The polygamma function                                            | $\psi^{(n)}(x)$                                    |
+//! | [`multigammaln`]   | Log of multivariate gamma, sometimes called the generalized gamma |                                                    |
+//! | [`rgamma`]         | Reciprocal of the gamma function                                  | $\frac{1}{\Gamma(z)}$                              |
+//! | [`pow_rising`]     | Rising factorial                                                  | $\rpow x m = {\Gamma(x+m) \over \Gamma(x)}$        |
+//! | [`pow_rising_ln`]  | Natural logarithm of the absolute rising factorial                |                                                    |
+//! | [`pow_falling`]    | Falling factorial                                                 | $\fpow x m = {\Gamma(x+1) \over \Gamma(x+1-m)}$    |
+//! | [`pow_falling_ln`] | Natural logarithm of the absolute falling factorial               |                                                    |
 //!
 //! ## Incomplete gamma and beta functions
 //!
@@ -304,30 +305,30 @@
 //!
 //! # Error function and Fresnel integrals
 //!
-//! | Function                   | Description                                                     |
-//! | -------------------------- | --------------------------------------------------------------- |
-//! | [`erf`]                    | Error function, $\erf(z)$                                       |
-//! | [`erfdiff`]                | Error function difference, $\erf(b) - \erf(a)$                  |
-//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference             |
-//! | [`erfc`]                   | Complementary error function, $\erfc(z) = 1 - \erf(z)$          |
-//! | [`erfcx`]                  | Scaled complementary error function, $e^{z^2} \erfc(z)$         |
-//! | [`erfi`]                   | Imaginary error function $\erfi(z) = -i \erf(i z)$              |
-//! | [`erfinv`]                 | Inverse of [`erf`], $\erf^{-1}(z)$                              |
-//! | [`erfcinv`]                | Inverse of [`erfc`], $\erfc^{-1}(z) = \erf^{-1}(1 - z)$         |
-//! | [`erf_zeros`]              | Zeros (roots) of [`erf`]                                        |
-//! | [`wofz`]                   | Faddeeva function, $w(z) = e^{-z^2} \erfc(-iz)$                 |
-//! | [`dawsn`]                  | Dawson function $D(z) = \frac{\sqrt{\pi}}{2} e^{-z^2} \erfi(z)$ |
-//! | [`fresnel`]                | Fresnel integrals $S(z)$ and $C(z)$                             |
-//! | [`fresnel_zeros`]          | Zeros (roots) of Fresnel integrals $S(z)$ and $C(z)$            |
-//! | [`fresnel_s_zeros`]        | Zeros (roots) of the Fresnel integral $S(z)$                    |
-//! | [`fresnel_c_zeros`]        | Zeros (roots) of the Fresnel integral $C(z)$                    |
-//! | [`modified_fresnel_plus`]  | Modified Fresnel positive integrals                             |
-//! | [`modified_fresnel_minus`] | Modified Fresnel negative integrals                             |
-//! | [`voigt_profile`]          | Voigt profile                                                   |
+//! | Function                   | Description                                         | Notation                                        |
+//! | -------------------------- | --------------------------------------------------- | ----------------------------------------------- |
+//! | [`erf`]                    | Error function                                      | $\erf(z)$                                       |
+//! | [`erfdiff`]                | Error function difference                           | $\erf(b) - \erf(a)$                             |
+//! | [`erfdiff_ln`]             | Logarithm of the absolute error function difference |                                                 |
+//! | [`erfc`]                   | Complementary error function                        | $\erfc(z) = 1 - \erf(z)$                        |
+//! | [`erfcx`]                  | Scaled complementary error function                 | $e^{z^2} \erfc(z)$                              |
+//! | [`erfi`]                   | Imaginary error function                            | $\erfi(z) = -i \erf(i z)$                       |
+//! | [`erfinv`]                 | Inverse of [`erf`]                                  | $\erf^{-1}(z)$                                  |
+//! | [`erfcinv`]                | Inverse of [`erfc`]                                 | $\erfc^{-1}(z) = \erf^{-1}(1 - z)$              |
+//! | [`erf_zeros`]              | Zeros (roots) of [`erf`]                            |                                                 |
+//! | [`wofz`]                   | Faddeeva function                                   | $w(z) = e^{-z^2} \erfc(-iz)$                    |
+//! | [`dawsn`]                  | Dawson function                                     | $D(z) = \frac{\sqrt{\pi}}{2} e^{-z^2} \erfi(z)$ |
+//! | [`fresnel`]                | Fresnel integrals                                   | $S(z)$, $C(z)$                                  |
+//! | [`fresnel_zeros`]          | Zeros of the Fresnel integrals                      | $S(z)$, $C(z)$                                  |
+//! | [`fresnel_s_zeros`]        | Zeros (roots) of the Fresnel integral               | $S(z)$                                          |
+//! | [`fresnel_c_zeros`]        | Zeros (roots) of the Fresnel integral               | $C(z)$                                          |
+//! | [`modified_fresnel_plus`]  | Modified Fresnel positive integrals                 |                                                 |
+//! | [`modified_fresnel_minus`] | Modified Fresnel negative integrals                 |                                                 |
+//! | [`voigt_profile`]          | Voigt profile                                       |                                                 |
 //!
 //! # Legendre functions
 //!
-//! | 1st kind                                  | One degree                | Through degree $n$            |
+//! | Function                                  | One degree                | Through degree $n$            |
 //! | ----------------------------------------- | ------------------------- | ----------------------------- |
 //! | Legendre polynomial $P_n(z)$              | [`legendre_p`]            | [`legendre_p_all`]            |
 //! | Associated Legendre function $P_n^m(z)$   | [`assoc_legendre_p`]      | [`assoc_legendre_p_all`]      |
@@ -382,11 +383,11 @@
 //! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
 //! | $p = 3$ |            |                             | [`hyp3f2`] |
 //!
-//! | Function      | Description                                                                                |
-//! | ------------- | ------------------------------------------------------------------------------------------ |
-//! | [`hyppfq`]    | Generalized hypergeometric function $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
-//! | [`hyp!`]      | Shorthand for [`hyppfq`]                                                                   |
-//! | [`appell_f1`] | Appell function $F_1(a;b_1,b_2;c;x,y)$                                                     |
+//! | Function      | Description                         | Notation                                               |
+//! | ------------- | ----------------------------------- | ------------------------------------------------------ |
+//! | [`hyppfq`]    | Generalized hypergeometric function | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]      | Shorthand for [`hyppfq`]            |                                                        |
+//! | [`appell_f1`] | Appell function                     | $F_1(a;b_1,b_2;c;x,y)$                                 |
 //!
 //! ## Confluent hypergeometric functions
 //!
@@ -416,8 +417,8 @@
 //!
 //! # Spheroidal wave functions
 //!
-//! The functions without `_nocv` take a precomputed characteristic value, and the `_seq` functions
-//! return the characteristic values of consecutive degrees.
+//! The angular and radial functions without `_nocv` take a precomputed characteristic value, and
+//! the `_seq` functions return the characteristic values of consecutive degrees.
 //!
 //! | Spheroid | Angular, 1st kind                           | Radial, 1st kind                                | Radial, 2nd kind                                | Characteristic value                     |
 //! | -------- | ------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ---------------------------------------- |
@@ -438,85 +439,85 @@
 //!
 //! # Combinatorics
 //!
-//! | Function       | Description                                                              |
-//! | -------------- | ------------------------------------------------------------------------ |
-//! | [`comb`]       | $k$-combinations of $n$ things, $_nC_k = {n \choose k}$                  |
-//! | [`comb_rep`]   | $k$-combinations with replacement, $\big(\\!\\!{n \choose k}\\!\\!\big)$ |
-//! | [`perm`]       | $k$-permutations of $n$ things, $_nP_k = {n! \over (n-k)!}$              |
-//! | [`stirling1`]  | Stirling number of the first kind $s(n,k)$                               |
-//! | [`stirling2`]  | Stirling number of the second kind $S(n,k)$                              |
+//! | Function      | Description                        | Notation                              |
+//! | ------------- | ---------------------------------- | ------------------------------------- |
+//! | [`comb`]      | $k$-combinations of $n$ things     | $_nC_k = {n \choose k}$               |
+//! | [`comb_rep`]  | $k$-combinations with replacement  | $\big(\\!\\!{n \choose k}\\!\\!\big)$ |
+//! | [`perm`]      | $k$-permutations of $n$ things     | $_nP_k = {n! \over (n-k)!}$           |
+//! | [`stirling1`] | Stirling number of the first kind  | $s(n,k)$                              |
+//! | [`stirling2`] | Stirling number of the second kind | $S(n,k)$                              |
 //!
 //! # Integer sequences
 //!
-//! | Function        | Description                           |
-//! | --------------- | ------------------------------------- |
-//! | [`partition`]   | Integer partition function $p(n)$     |
-//! | [`bell`]        | Bell number $B_n$                     |
-//! | [`catalan`]     | Catalan number $C_n$                  |
-//! | [`fibonacci`]   | Fibonacci number $F_n$                |
-//! | [`lucas`]       | Lucas number $L_n$                    |
-//! | [`busy_beaver`] | Busy beaver function $\mathrm{BB}(n)$ |
+//! | Function        | Description                | Notation         |
+//! | --------------- | -------------------------- | ---------------- |
+//! | [`partition`]   | Integer partition function | $p(n)$           |
+//! | [`bell`]        | Bell number                | $B_n$            |
+//! | [`catalan`]     | Catalan number             | $C_n$            |
+//! | [`fibonacci`]   | Fibonacci number           | $F_n$            |
+//! | [`lucas`]       | Lucas number               | $L_n$            |
+//! | [`busy_beaver`] | Busy beaver function       | $\mathrm{BB}(n)$ |
 //!
 //! # Factorials
 //!
-//! | Function                   | Description                               |
-//! | -------------------------- | ----------------------------------------- |
-//! | [`factorial`]              | Factorial $n!$                            |
-//! | [`factorial_checked`]      | [`factorial`] with overflow checking      |
-//! | [`hyperfactorial`]         | Hyperfactorial $H(n)$                     |
-//! | [`multifactorial`]         | Multifactorial $n!_{(k)}$                 |
-//! | [`multifactorial_checked`] | [`multifactorial`] with overflow checking |
-//! | [`superfactorial`]         | Superfactorial $\mathrm{sf}(n)$           |
+//! | Function                   | Description                               | Notation         |
+//! | -------------------------- | ----------------------------------------- | ---------------- |
+//! | [`factorial`]              | Factorial                                 | $n!$             |
+//! | [`factorial_checked`]      | [`factorial`] with overflow checking      |                  |
+//! | [`hyperfactorial`]         | Hyperfactorial                            | $H(n)$           |
+//! | [`multifactorial`]         | Multifactorial                            | $n!_{(k)}$       |
+//! | [`multifactorial_checked`] | [`multifactorial`] with overflow checking |                  |
+//! | [`superfactorial`]         | Superfactorial                            | $\mathrm{sf}(n)$ |
 //!
 //! # Exponential integrals
 //!
-//! | Function        | Description                                              |
-//! | --------------- | -------------------------------------------------------- |
-//! | [`expn`]        | Generalized exponential integral $E_\nu(x)$              |
-//! | [`expi`]        | Exponential integral $Ei(x)$                             |
-//! | [`exp1`]        | Exponential integral $E_1(x)$                            |
-//! | [`scaled_exp1`] | Scaled exponential integral $x e^x E_1(x)$               |
-//! | [`scaled_expn`] | Scaled generalized exponential integral $x e^x E_\nu(x)$ |
+//! | Function        | Description                             | Notation         |
+//! | --------------- | --------------------------------------- | ---------------- |
+//! | [`expn`]        | Generalized exponential integral        | $E_\nu(x)$       |
+//! | [`expi`]        | Exponential integral                    | $Ei(x)$          |
+//! | [`exp1`]        | Exponential integral                    | $E_1(x)$         |
+//! | [`scaled_exp1`] | Scaled exponential integral             | $x e^x E_1(x)$   |
+//! | [`scaled_expn`] | Scaled generalized exponential integral | $x e^x E_\nu(x)$ |
 //!
 //! # Fermi-Dirac and Bose-Einstein integrals
 //!
-//! | Function                   | Description                              |
-//! | -------------------------- | ---------------------------------------- |
-//! | [`fermi_dirac_integral`]   | Complete Fermi-Dirac integral $F_j(x)$   |
-//! | [`bose_einstein_integral`] | Complete Bose-Einstein integral $G_j(x)$ |
+//! | Function                   | Description                     | Notation |
+//! | -------------------------- | ------------------------------- | -------- |
+//! | [`fermi_dirac_integral`]   | Complete Fermi-Dirac integral   | $F_j(x)$ |
+//! | [`bose_einstein_integral`] | Complete Bose-Einstein integral | $G_j(x)$ |
 //!
 //! # Bernoulli and Euler numbers and polynomials
 //!
-//! | Function           | Description                            |
-//! | ------------------ | -------------------------------------- |
-//! | [`bernoulli`]      | Bernoulli numbers $B_0,\dotsc,B_{N-1}$ |
+//! | Function      | Description       | Notation             |
+//! | ------------- | ----------------- | -------------------- |
+//! | [`bernoulli`] | Bernoulli numbers | $B_0,\dotsc,B_{N-1}$ |
 #![cfg_attr(
     feature = "num-rational",
     doc = "| [`bernoulli_exact`] | Exact Bernoulli number $B_n$ (`num-rational`) |"
 )]
-//! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$          |
-//! | [`euler`]          | Euler numbers $E_0,\dotsc,E_{N-1}$     |
-//! | [`euler_exact`]    | Exact Euler number $E_n$               |
-//! | [`eval_euler`]     | Euler polynomial $E_n(x)$              |
+//! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$      |
+//! | [`euler`]          | Euler numbers $E_0,\dotsc,E_{N-1}$ |
+//! | [`euler_exact`]    | Exact Euler number $E_n$           |
+//! | [`eval_euler`]     | Euler polynomial $E_n(x)$          |
 //!
 //! # Zeta functions
 //!
-//! | Function           | Description                                                |
-//! | ------------------ | ---------------------------------------------------------- |
-//! | [`zeta`]           | Hurwitz zeta function $\zeta(z,q)$ for real or complex $z$ |
-//! | [`riemann_zeta`]   | Riemann zeta function $\zeta(z)$ for real or complex $z$   |
-//! | [`zetac`]          | $\zeta(x) - 1$ for real $x$                                |
-//! | [`dirichlet_eta`]  | Dirichlet eta function $\eta(s)$ for real $s$              |
-//! | [`dirichlet_beta`] | Dirichlet beta function $\beta(s)$ for real $s$            |
-//! | [`dirichlet_l`]    | Dirichlet $L$-function $L(s,\chi)$ for real or complex $s$ |
-//! | [`lerch_phi`]      | Lerch transcendent $\Phi(z,s,a)$ for real arguments        |
+//! | Function           | Description                                   | Notation       |
+//! | ------------------ | --------------------------------------------- | -------------- |
+//! | [`zeta`]           | Hurwitz zeta function                         | $\zeta(z,q)$   |
+//! | [`riemann_zeta`]   | Riemann zeta function                         | $\zeta(z)$     |
+//! | [`zetac`]          | Riemann zeta function minus one, for real $x$ | $\zeta(x) - 1$ |
+//! | [`dirichlet_eta`]  | Dirichlet eta function, for real $s$          | $\eta(s)$      |
+//! | [`dirichlet_beta`] | Dirichlet beta function, for real $s$         | $\beta(s)$     |
+//! | [`dirichlet_l`]    | Dirichlet $L$-function                        | $L(s,\chi)$    |
+//! | [`lerch_phi`]      | Lerch transcendent, for real arguments        | $\Phi(z,s,a)$  |
 //!
 //! ## Harmonic numbers
 //!
-//! | Function                    | Description                                                 |
-//! | --------------------------- | ----------------------------------------------------------- |
-//! | [`gen_harmonic`]            | Generalized harmonic number $H_{n,a} = \sum_{i=1}^n i^{-a}$ |
-//! | [`normalized_gen_harmonic`] | Normalized partial sum $\sum_{i=j}^k i^{-a} / H_{n,a}$      |
+//! | Function                    | Description                 | Notation                        |
+//! | --------------------------- | --------------------------- | ------------------------------- |
+//! | [`gen_harmonic`]            | Generalized harmonic number | $H_{n,a} = \sum_{i=1}^n i^{-a}$ |
+//! | [`normalized_gen_harmonic`] | Normalized partial sum      | $\sum_{i=j}^k i^{-a} / H_{n,a}$ |
 //!
 //! # Lambert W and related functions
 //!
@@ -528,49 +529,49 @@
 //!
 //! # Other special functions
 //!
-//! | Function        | Description                                                  |
-//! | --------------- | ------------------------------------------------------------ |
-//! | [`agm`]         | Arithmetic-geometric mean of two scalars                     |
-//! | [`binom`]       | Binomial coefficient ${n \choose k}$ for real input          |
-//! | [`binomln`]     | Logarithm of the absolute binomial coefficient               |
-//! | [`clausen`]     | Clausen function $\Cl_n(x)$                                  |
-//! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel     |
-//! | [`sici`]        | Sine and cosine integrals $\Si(z)$ and $\Ci(z)$              |
-//! | [`shichi`]      | Hyperbolic sine and cosine integrals $\Shi(z)$ and $\Chi(z)$ |
-//! | [`softmax`]     | Softmax function                                             |
-//! | [`log_softmax`] | Logarithm of the softmax function                            |
-//! | [`polylog`]     | Polylogarithm $\Li_s(z)$                                     |
-//! | [`spence`]      | Spence's function, also known as the dilogarithm             |
-//! | [`softplus`]    | $\ln(1 + e^x)$                                               |
-//! | [`log1mexp`]    | $\ln(1 - e^x)$                                               |
+//! | Function        | Description                                              | Notation             |
+//! | --------------- | -------------------------------------------------------- | -------------------- |
+//! | [`agm`]         | Arithmetic-geometric mean of two scalars                 |                      |
+//! | [`binom`]       | Binomial coefficient, for real input                     | ${n \choose k}$      |
+//! | [`binomln`]     | Logarithm of the absolute binomial coefficient           |                      |
+//! | [`clausen`]     | Clausen function                                         | $\Cl_n(x)$           |
+//! | [`diric`]       | Periodic sinc function, also called the Dirichlet kernel |                      |
+//! | [`sici`]        | Sine and cosine integrals                                | $\Si(z)$, $\Ci(z)$   |
+//! | [`shichi`]      | Hyperbolic sine and cosine integrals                     | $\Shi(z)$, $\Chi(z)$ |
+//! | [`softmax`]     | Softmax function                                         |                      |
+//! | [`log_softmax`] | Logarithm of the softmax function                        |                      |
+//! | [`polylog`]     | Polylogarithm                                            | $\Li_s(z)$           |
+//! | [`spence`]      | Spence's function, also known as the dilogarithm         |                      |
+//! | [`softplus`]    | Softplus function                                        | $\ln(1 + e^x)$       |
+//! | [`log1mexp`]    | Logarithm of one minus the exponential                   | $\ln(1 - e^x)$       |
 //!
 //! # Convenience functions
 //!
-//! | Function       | Description                                         |
-//! | -------------- | --------------------------------------------------- |
-//! | [`cbrt`]       | $\sqrt\[3\]{x}$                                     |
-//! | [`exp10`]      | $10^x$                                              |
-//! | [`exp2`]       | $2^x$                                               |
-//! | [`radian`]     | Convert from degrees to radians                     |
-//! | [`cosdg`]      | Cosine of an angle in degrees                       |
-//! | [`sindg`]      | Sine of an angle in degrees                         |
-//! | [`tandg`]      | Tangent of an angle in degrees                      |
-//! | [`cotdg`]      | Cotangent of an angle in degrees                    |
-//! | [`cospi`]      | $\cos(\pi z)$                                       |
-//! | [`sinpi`]      | $\sin(\pi z)$                                       |
-//! | [`log1p`]      | $\ln(1+z)$                                          |
-//! | [`log1pmx`]    | $\ln(1+x) - x$                                      |
-//! | [`expm1`]      | $e^x - 1$                                           |
-//! | [`cosm1`]      | $\cos(x) - 1$                                       |
-//! | [`powm1`]      | $x^y - 1$                                           |
-//! | [`round`]      | Round to nearest or even integer-valued float       |
-//! | [`xlogy`]      | $x \ln(y)$ or $0$ if $x = 0$                        |
-//! | [`xlog1py`]    | $x \ln(1+y)$ or $0$ if $x = 0$                      |
-//! | [`logaddexp`]  | $\ln(e^x + e^y)$                                    |
-//! | [`logaddexp2`] | $\log_2(2^x + 2^y)$                                 |
-//! | [`logsumexp`]  | $\ln \sum e^{x_i}$                                  |
-//! | [`exprel`]     | Relative error exponential, $e^x - 1 \over x$       |
-//! | [`sinc`]       | Normalized sinc function, $\sin(\pi x) \over \pi x$ |
+//! | Function       | Description                                            | Notation                  |
+//! | -------------- | ------------------------------------------------------ | ------------------------- |
+//! | [`cbrt`]       | Cube root                                              | $\sqrt\[3\]{x}$           |
+//! | [`exp10`]      | Base-10 exponential                                    | $10^x$                    |
+//! | [`exp2`]       | Base-2 exponential                                     | $2^x$                     |
+//! | [`radian`]     | Convert from degrees to radians                        |                           |
+//! | [`cosdg`]      | Cosine of an angle in degrees                          |                           |
+//! | [`sindg`]      | Sine of an angle in degrees                            |                           |
+//! | [`tandg`]      | Tangent of an angle in degrees                         |                           |
+//! | [`cotdg`]      | Cotangent of an angle in degrees                       |                           |
+//! | [`cospi`]      | Cosine of $\pi$ times the argument                     | $\cos(\pi z)$             |
+//! | [`sinpi`]      | Sine of $\pi$ times the argument                       | $\sin(\pi z)$             |
+//! | [`log1p`]      | Logarithm of one plus the argument                     | $\ln(1+z)$                |
+//! | [`log1pmx`]    | Logarithm of one plus the argument, minus the argument | $\ln(1+x) - x$            |
+//! | [`expm1`]      | Exponential minus one                                  | $e^x - 1$                 |
+//! | [`cosm1`]      | Cosine minus one                                       | $\cos(x) - 1$             |
+//! | [`powm1`]      | Power minus one                                        | $x^y - 1$                 |
+//! | [`round`]      | Round to nearest or even integer-valued float          |                           |
+//! | [`xlogy`]      | Product with a logarithm, zero for $x = 0$             | $x \ln(y)$                |
+//! | [`xlog1py`]    | Product with a logarithm of one plus, zero for $x = 0$ | $x \ln(1+y)$              |
+//! | [`logaddexp`]  | Logarithm of a sum of two exponentials                 | $\ln(e^x + e^y)$          |
+//! | [`logaddexp2`] | Base-2 logarithm of a sum of two powers of 2           | $\log_2(2^x + 2^y)$       |
+//! | [`logsumexp`]  | Logarithm of a sum of exponentials                     | $\ln \sum_i e^{x_i}$      |
+//! | [`exprel`]     | Relative error exponential                             | $e^x - 1 \over x$         |
+//! | [`sinc`]       | Normalized sinc function                               | $\sin(\pi x) \over \pi x$ |
 //!
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
