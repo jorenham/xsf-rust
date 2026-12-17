@@ -3511,7 +3511,11 @@ pub fn eval_zernike_radial(n: i32, m: i32, rho: f64) -> f64 {
 // Gegenbauer (Ultraspherical)
 //
 
-/// Bound the linear cost of the real-axis path for complex z and the double-double recurrence.
+/// The degree that bounds the cost of the real path for complex z in `gegenbauer`, which can grow
+/// linearly in the degree where that of the complex 2F1 doesn't
+const GEGENBAUER_REAL_AXIS_MAX_DEGREE: f64 = 64.0;
+
+/// The degree that bounds the linear cost of the double-double recurrence for α < -1/2
 const GEGENBAUER_SHORT_DEGREE: f64 = 64.0;
 
 /// Corresponds to `xsf::detail::eval_gegenbauer`
@@ -3584,7 +3588,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         && z.as_f64().is_none()
         && let Some(x) = z.as_real()
         && x.abs() < 1.0
-        && (n.abs() <= GEGENBAUER_SHORT_DEGREE
+        && (n.abs() <= GEGENBAUER_REAL_AXIS_MAX_DEGREE
             || n.fract() == 0.0 && (0.0..=MAX_RECURRENCE_DEGREE).contains(&n))
         && !near_poly(-n, n + 2.0 * alpha, alpha + 0.5)
         && let y = gegenbauer(n, alpha, x)
@@ -4013,7 +4017,7 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     if x <= 1.0 && (gegenbauer_rounds_to_pole(n as f64, alpha) || (-0.75 < alpha && alpha < -0.5)) {
         return sign * gegenbauer_near_minus_half(n, alpha, x);
     }
-    // Odd degrees near the origin, where p_n cancels, keep the 2F1 below.
+    // Odd degrees near the origin, where p_n cancels, skip this.
     if x <= 1.0 && n > 2 && -1.0 < alpha && alpha <= -0.75 && !near_origin(n, x) {
         return sign * gegenbauer_near_minus_one(n, alpha, x);
     }
@@ -4067,7 +4071,8 @@ fn gegenbauer_short(n: i64, alpha: f64, x: f64) -> Option<f64> {
         (prev, cur) = (cur, next);
         peak = peak.max(cur.hi.abs());
     }
-    // Reserve n² for accumulated rounding near the endpoints where the roots coincide.
+    // Heuristically reserve n² for accumulated rounding, as the characteristic roots of the
+    // recurrence coincide at |x| = 1.
     (cur.hi.abs() > peak * (n * n) as f64 * f64::EPSILON).then_some(cur.hi)
 }
 
