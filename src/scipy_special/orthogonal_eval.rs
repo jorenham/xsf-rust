@@ -4236,8 +4236,8 @@ fn gegenbauer_hyp2f1_origin<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -
 ///   \hyp{2}{1}{-n,\enspace n + 2\alpha}{\frac{1}{2} + \alpha}{\frac{1 - z}{2}}
 /// $$
 ///
-/// where $C_n^{(\alpha)}$ is a polynomial of degree $n$ when $n$ is a nonnegative integer [^DLMF].
-/// At $\alpha = -\frac{1}{2}, -\frac{3}{2}, \ldots$, it is the limit in $\alpha$.
+/// where $C_n^{(\alpha)}$ is a polynomial of degree at most $n$ when $n$ is a nonnegative integer
+/// [^DLMF]. At $\alpha = -\frac{1}{2}, -\frac{3}{2}, \ldots$, it is the limit in $\alpha$.
 ///
 /// - Returns `NaN` for `f64` $z < -1$ and noninteger $n$, except $0$ for finite $n$, $z$ and
 ///   $\alpha = 0, -1, \ldots$.
@@ -5417,8 +5417,8 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
 ///   = x^n \\, {}_2F_0\left[-\frac{n}{2}, -\frac{n - 1}{2} \middle| -\frac{2}{x^2}\right]
 /// $$
 ///
-/// and for general real $n$, $He_n(x) = e^{x^2 / 4} D_n(x)$ via the parabolic cylinder function
-/// $D_n$ [^DLMF-pc].
+/// extended to other real $n$ by $He_n(x) = e^{x^2 / 4} D_n(x)$ with the parabolic cylinder
+/// function $D_n$ [^DLMF-pc].
 ///
 /// # See also
 /// - [`eval_hermite_h`]: Physicists' Hermite polynomial $H_n$
@@ -5455,7 +5455,7 @@ pub fn eval_hermite_he<N, Z: HermiteArg<N>>(n: N, x: Z) -> Z::Output {
 ///   {}_2F_0\left[-\frac{n}{2}, -\frac{n - 1}{2} \middle| -\frac{1}{x^2}\right]
 /// $$
 ///
-/// and for general real $n$, $H_n(x) = 2^{n/2} e^{x^2 / 2} D_n(\sqrt{2} x)$ via the parabolic
+/// extended to other real $n$ by $H_n(x) = 2^{n/2} e^{x^2 / 2} D_n(\sqrt{2} x)$ with the parabolic
 /// cylinder function $D_n$ [^DLMF-pc].
 ///
 /// # See also

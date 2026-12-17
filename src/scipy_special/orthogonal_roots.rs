@@ -339,7 +339,7 @@ pub fn roots_sh_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) 
 ///
 /// # Panics
 /// - if `n` is zero
-/// - if $p - q \le -1$ or $q \le 0$, or if $q - 1$ rounds to $-1$ (for $q < 2^{-54}$)
+/// - if $p - q \le -1$ or $q \le 0$, or if $q - 1$ rounds to $-1$ (for $q \le 2^{-54}$)
 ///
 /// # See also
 /// - [`eval_gengegenbauer`](crate::eval_gengegenbauer): Generalized Gegenbauer polynomial
@@ -1058,7 +1058,7 @@ pub fn roots_laguerre(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// [`roots_hermite_asy`], like in SciPy
 const HERMITE_GW_MAX: usize = 150;
 
-/// Gauss-Hermite (physicist's) quadrature
+/// Gauss-Hermite (physicists') quadrature
 ///
 /// Corresponds to [`scipy.special.roots_hermite`][docs].
 ///
@@ -1102,7 +1102,7 @@ pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
     gen_roots_and_weights(n, SQRT_PI, an, bn, f, df, |_, _| 1.0, tau, Symmetric)
 }
 
-/// Gauss-Hermite (statistician's) quadrature
+/// Gauss-Hermite (probabilists') quadrature
 ///
 /// Corresponds to [`scipy.special.roots_hermitenorm`][docs].
 ///
