@@ -1,4 +1,79 @@
+use num_bigint::BigInt;
+#[cfg(feature = "num-rational")]
+use num_rational::Ratio;
 use num_traits::{NumAssignRef, Unsigned};
+
+/// Exact Bernoulli number $B_n$
+///
+/// # Definition
+///
+/// $$ \frac{t}{e^t - 1} = \sum_{n=0}^\infty B_n \frac{t^n}{n!} $$
+///
+/// where $|t| < 2\pi$.
+///
+/// - $B_0 = 1$ and $B_1 = -1/2$.
+/// - $B_n = 0$ for odd $n > 1$.
+///
+/// # See also
+/// - [`bernoulli`](crate::bernoulli): the first $N$ Bernoulli numbers as `f64`
+/// - [`euler_exact`]: exact Euler number $E_n$
+#[cfg(feature = "num-rational")]
+#[must_use]
+pub fn bernoulli_exact(n: usize) -> Ratio<BigInt> {
+    match n {
+        0 => Ratio::from_integer(BigInt::ONE),
+        1 => Ratio::new(-BigInt::ONE, 2.into()),
+        _ if n % 2 == 1 => Ratio::from_integer(BigInt::ZERO),
+        _ => {
+            // DLMF 4.19.3: B_n = (-1)^(n/2-1) n T_{n-1} / (2^n (2^n - 1)).
+            let power = BigInt::ONE << n;
+            Ratio::new(signed_zigzag(n - 1) * n, (power - 1) << n)
+        },
+    }
+}
+
+/// Exact Euler number $E_n$
+///
+/// # Definition
+///
+/// $$ \frac{1}{\cosh t} = \sum_{n=0}^\infty E_n \frac{t^n}{n!} $$
+///
+/// where $|t| < \pi/2$.
+///
+/// - $E_0 = 1$ and $E_2 = -1$.
+/// - $E_n = 0$ for odd $n$.
+///
+/// # See also
+/// - [`euler`](crate::euler): the first $N$ Euler numbers as `f64`
+#[must_use]
+pub fn euler_exact(n: usize) -> BigInt {
+    if n % 2 == 1 {
+        BigInt::ZERO
+    } else {
+        signed_zigzag(n)
+    }
+}
+
+/// Seidel's triangle gives secant numbers for even n and tangent numbers for odd n. Each row
+/// consists of the previous row's partial sums in reverse reading order.
+fn signed_zigzag(n: usize) -> BigInt {
+    let mut row = Vec::with_capacity(n);
+    let mut last = BigInt::ONE;
+    for _ in 0..n {
+        row.push(last);
+        row.reverse();
+        last = BigInt::ZERO;
+        for cell in &mut row {
+            *cell += &last;
+            core::mem::swap(cell, &mut last);
+        }
+    }
+    if (n / 2).is_multiple_of(2) {
+        last
+    } else {
+        -last
+    }
+}
 
 /// Bell number $B_n$
 ///

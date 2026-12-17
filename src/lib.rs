@@ -462,8 +462,13 @@
 //! | Function           | Description                            |
 //! | ------------------ | -------------------------------------- |
 //! | [`bernoulli`]      | Bernoulli numbers $B_0,\dotsc,B_{N-1}$ |
+#![cfg_attr(
+    feature = "num-rational",
+    doc = "| [`bernoulli_exact`] | Exact Bernoulli number $B_n$ (`num-rational`) |"
+)]
 //! | [`eval_bernoulli`] | Bernoulli polynomial $B_n(x)$          |
 //! | [`euler`]          | Euler numbers $E_0,\dotsc,E_{N-1}$     |
+//! | [`euler_exact`]    | Exact Euler number $E_n$               |
 //! | [`eval_euler`]     | Euler polynomial $E_n(x)$              |
 //!
 //! # Zeta functions
@@ -540,6 +545,7 @@
 //! | [`sinc`]       | Normalized sinc function, $\sin(\pi x) \over \pi x$ |
 //!
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
 #![warn(
     missing_debug_implementations,

@@ -33,6 +33,7 @@ column shows what it uses instead.
 | [`ber`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber.html)                                       | `ber`                                               |                        |
 | [`ber_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.ber_zeros.html)                           | `ber_zeros`                                         |                        |
 | [`bernoulli`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.bernoulli.html)                           | `bernoulli`                                         |                        |
+|                                                                                                                            | `bernoulli_exact`                                   |                        |
 | [`berp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.berp.html)                                     | `berp`                                              |                        |
 | [`berp_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.berp_zeros.html)                         | `berp_zeros`                                        |                        |
 |                                                                                                                            | `bessel_i_seq`                                      |                        |
@@ -129,6 +130,7 @@ column shows what it uses instead.
 | [`erfi`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfi.html)                                     | `erfi`                                              |                        |
 | [`erfinv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfinv.html)                                 | `erfinv`                                            | Boost                  |
 | [`euler`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.euler.html)                                   | `euler`                                             |                        |
+|                                                                                                                            | `euler_exact`                                       |                        |
 |                                                                                                                            | `eval_assoc_jacobi`                                 |                        |
 |                                                                                                                            | `eval_bernoulli`                                    |                        |
 | [`eval_chebyc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.eval_chebyc.html)                       | `eval_chebyshev_c`                                  | Cython                 |

@@ -135,6 +135,10 @@ impl Hyp1F1Arg for Complex<f64> {
 /// ```
 ///
 /// # See also
+#[cfg_attr(
+    feature = "num-rational",
+    doc = "- [`bernoulli_exact`](crate::bernoulli_exact): exact Bernoulli number $B_n$"
+)]
 /// - [`euler`]: Euler numbers $E_0,\dotsc,E_{N-1}$
 #[must_use]
 #[inline]
@@ -164,6 +168,7 @@ pub fn bernoulli<const N: usize>() -> [f64; N] {
 /// - If `N` is so large that `N - 1` overflows `i32`.
 ///
 /// # See also
+/// - [`euler_exact`](crate::euler_exact): exact Euler number $E_n$
 /// - [`bernoulli`]: Bernoulli numbers $B_0,\dotsc,B_{N-1}$
 #[must_use]
 #[inline]
