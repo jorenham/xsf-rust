@@ -47,7 +47,7 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
 
 /// x^2 mod 4
 fn square_mod_4(x: f64) -> Dd {
-    // x % m for a power of two m, exactly and without calling `fmod`
+    // x % m for a power of two m, exact up to the sign of zero and without calling `fmod`
     let rem = |x: f64, m: f64| x - m * (x / m).trunc();
     // Multiples of 2^53 do not contribute to x^2 mod 4.
     let x = rem(x, pow2(53));

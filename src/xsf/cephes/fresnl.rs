@@ -167,27 +167,24 @@ pub(crate) fn fresnl(xxa: f64) -> (f64, f64) {
 
         // Unlike in xsf, reduce the exact square before rounding the asymptotic phase.
         let (s, c) = sin_cos_half_pi_square(x);
-        if x > 36974.0 {
+        let t = PI * x2;
+        let (f, g) = if x > 36974.0 {
             /*
              * http://functions.wolfram.com/GammaBetaErf/FresnelC/06/02/
              * http://functions.wolfram.com/GammaBetaErf/FresnelS/06/02/
              */
             // Unlike in xsf, include the leading term of g.
-            let g = 1.0 / (PI * x2);
-            let cc = 0.5 + (s - g * c) / (PI * x);
-            let ss = 0.5 - (c + g * s) / (PI * x);
-            break 'done (cc, ss);
-        }
-
-        /*             Asymptotic power series auxiliary functions
-         *             for large argument
-         */
-        let x2 = x * x;
-        let t = PI * x2;
-        let u = 1.0 / (t * t);
-        let t = 1.0 / t;
-        let f = 1.0 - u * polevl(u, &FRESNL_FN) / p1evl(u, &FRESNL_FD);
-        let g = t * polevl(u, &FRESNL_GN) / p1evl(u, &FRESNL_GD);
+            (1.0, 1.0 / t)
+        } else {
+            /*             Asymptotic power series auxiliary functions
+             *             for large argument
+             */
+            let u = 1.0 / (t * t);
+            let t = 1.0 / t;
+            let f = 1.0 - u * polevl(u, &FRESNL_FN) / p1evl(u, &FRESNL_FD);
+            let g = t * polevl(u, &FRESNL_GN) / p1evl(u, &FRESNL_GD);
+            (f, g)
+        };
 
         let t = PI * x;
         let cc = 0.5 + (f * s - g * c) / t;
