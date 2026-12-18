@@ -218,21 +218,22 @@ fn maclaurin_seed(
     }
 }
 
-// Unlike in xsf, use Taylor steps from a Maclaurin seed.
-// After any Pfaff transform, require c > 0, a positive upper parameter, and r = |1 - z| < 1.
-// Continue along the real axis, then around 1. The result flags overflow recovery.
+// Unlike in xsf, use Taylor steps from a Maclaurin seed. After any Pfaff transform, require c > 0,
+// a positive upper parameter unless `negative_uppers`, and r = |1 - z| < 1. Continue along the real
+// axis, then around 1. The result flags overflow recovery.
 fn hyp2f1_continued(
     params: [f64; 3],
     z: C64,
     reference: Option<C64>,
     terms: u64,
+    negative_uppers: bool,
 ) -> Option<(Estimate, bool)> {
     let (power, params @ [a, b, c], z) = pfaff_transform(params, z)?;
     let w = 1.0 - z;
     let r = w.norm();
     let (end, angle) = (1.0 - r, w.im.atan2(w.re));
     let ab = a * b;
-    if !(a.max(b) > 0.0 && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
+    if !((negative_uppers || a.max(b) > 0.0) && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
     }
     let start = maclaurin_seed(params, end, ab)?;
@@ -494,7 +495,7 @@ pub(crate) fn hyp2f1_continued_c64(
     c: f64,
     z: Complex64,
 ) -> Option<(Complex64, f64)> {
-    hyp2f1_continued([a, b, c], z.into(), None, TAYLOR_MAX_TERMS)
+    hyp2f1_continued([a, b, c], z.into(), None, TAYLOR_MAX_TERMS, false)
         .map(|(f, _)| (f.value.into(), f.error))
 }
 
@@ -511,7 +512,7 @@ pub(super) fn small_upper([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     if !(p.abs() >= f64::MIN_POSITIVE / f64::EPSILON) || swapped {
         return None;
     }
-    let (f, _) = hyp2f1_continued([p, q, c], z, None, TAYLOR_MAX_TERMS)?;
+    let (f, _) = hyp2f1_continued([p, q, c], z, None, TAYLOR_MAX_TERMS, true)?;
     (f.relative_error() <= CONTINUED_ROUNDOFF).then_some(f.value)
 }
 
@@ -549,7 +550,7 @@ fn mixed_second_solution(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     if !scale.is_normal() {
         return None;
     }
-    let (f, _) = hyp2f1_continued([p.hi, q.hi, r.hi], z, None, TAYLOR_MAX_TERMS)?;
+    let (f, _) = hyp2f1_continued([p.hi, q.hi, r.hi], z, None, TAYLOR_MAX_TERMS, false)?;
     let value = -scale * (C64::cis(left.im + right.im) * f.value);
     let rounding = f64::EPSILON * (one_c.hi + balance.hi.abs() + left.norm() + right.norm());
     // Cover underflow in the unscaled continuation before applying the prefactor.
@@ -591,7 +592,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
     }
     let reference = (old.error == 0.0 && result.is_finite()).then_some(result);
     let (Estimate { value: f, error }, recovered) =
-        hyp2f1_continued(params, z, reference, TAYLOR_MAX_TERMS)?;
+        hyp2f1_continued(params, z, reference, TAYLOR_MAX_TERMS, false)?;
     // (a first-order estimate, so only if well below one; NaN `result` is less accurate)
     let (tolerance, distance) = (SQRT_EPSILON * f.norm(), (result - f).norm());
     let less_accurate = old.error > error;
@@ -622,7 +623,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
 #[cold]
 pub(super) fn retry_inverse(params: [f64; 3], z: C64, old: C64) -> Option<Estimate> {
     let (Estimate { value, error }, _) =
-        hyp2f1_continued(params, z, Some(old), INVERSE_TAYLOR_MAX_TERMS)?;
+        hyp2f1_continued(params, z, Some(old), INVERSE_TAYLOR_MAX_TERMS, false)?;
     let component = value.min_component_abs();
     let error = error + 2.0 * f64::EPSILON * value.norm();
     (component.is_normal() && error <= SQRT_EPSILON * component)
@@ -764,7 +765,7 @@ mod tests {
     fn test_hyp2f1_continued_maclaurin_overflow_at_0() {
         // The Maclaurin term recurrence overflows for any x0.
         assert!(
-            hyp2f1_continued([0.5, -1.3e308, 1.0], c64(0.25, 0.25), None, TAYLOR_MAX_TERMS)
+            hyp2f1_continued([0.5, -1.3e308, 1.0], c64(0.25, 0.25), None, TAYLOR_MAX_TERMS, false)
                 .is_none()
         );
     }
