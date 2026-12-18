@@ -116,15 +116,7 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_j(v), self.im)
         } else {
-            self.via(|z| {
-                let j = cyl_bessel_j_c64(v, z);
-                // Unlike in xsf, recover a result that AMOS underflows to 0.
-                if j == C64::ZERO && z != C64::ZERO {
-                    bessel_j_series_underflow(v, z).unwrap_or(j)
-                } else {
-                    j
-                }
-            })
+            self.via(|z| recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1))
         }
     }
     #[inline]
@@ -132,7 +124,7 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_je(v), self.im)
         } else {
-            self.via(|z| cyl_bessel_je_c64(v, z))
+            self.via(|z| recover_underflow::<true>(cyl_bessel_je_c64(v, z), v, z, 2))
         }
     }
     #[inline]
@@ -161,7 +153,10 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        self.via(|z| imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_i_amos(v, z, true)))
+        self.via(|z| {
+            let i = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_i_amos(v, z, true));
+            recover_underflow::<false>(i, v, z, 1)
+        })
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -169,7 +164,10 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        self.via(|z| imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true)))
+        self.via(|z| {
+            let ie = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true));
+            recover_underflow::<false>(ie, v, z, 2)
+        })
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
@@ -186,6 +184,42 @@ impl BesselArg for Complex<f64> {
     fn bessel_ke(self, v: f64) -> Self {
         self.via(|z| cyl_bessel_ke_c64(v, z))
     }
+}
+
+/// Recover complex I and J underflows using the right half-plane I (DLMF 10.27.6 and 10.34.1).
+///
+/// Unlike in xsf, keep the result scaled through the phase rotation.
+fn recover_underflow<const J: bool>(value: C64, v: f64, z: C64, kode: i32) -> C64 {
+    // Two significands lift even the least subnormal above exp(-elim).
+    const SHIFT: i32 = 2 * f64::MANTISSA_DIGITS as i32;
+
+    // Negative noninteger orders need Y or K too.
+    if value != C64::ZERO
+        || z == C64::ZERO
+        || v.abs() > AMOS_MAX_ORDER
+        || (v < 0.0 && v != v.trunc())
+    {
+        return value;
+    }
+    let az = z.norm();
+    match amos::i_sequence_method(az, v.abs()) {
+        amos::IMethod::Series => {
+            return bessel_series_underflow::<J>(v, z, az, kode).unwrap_or(value);
+        },
+        amos::IMethod::Uniform => {},
+        _ => return value,
+    }
+    let (w, phase) = if J {
+        let sign = if z.im < 0.0 { -1.0 } else { 1.0 };
+        (c64(z.im.abs(), -sign * z.re), sign * v * 0.5)
+    } else if z.re < 0.0 {
+        (-z, if z.im < 0.0 { -v } else { v })
+    } else {
+        (z, 0.0)
+    };
+    let i = amos::tiny_uniform_i(w, v.abs(), kode, f64::from(SHIFT) * LN_2);
+    let y = rotate(i, phase).ldexp(-SHIFT);
+    if y == C64::ZERO { value } else { y }
 }
 
 // Unlike in xsf, use the real overload on the positive axis within AMOS's range.
@@ -2287,40 +2321,53 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
     })
 }
 
-/// `J_v(z) = (z/2)^v / Gamma(v + 1) 0F1(; v + 1; -z^2/4)` (DLMF 10.16.9) where the AMOS `seri`
-/// sums it (`|z| <= 2` or `|z|^2/4 <= v + 1`), with `J_-n = (-1)^n J_n` (DLMF 10.4.1)
+/// `(z/2)^v / Gamma(v + 1) 0F1(; v + 1; ±z^2/4)` for I and J (DLMF 10.25.2 and 10.16.9) where AMOS
+/// uses `seri`, with `J_-n = (-1)^n J_n` (DLMF 10.4.1).
 ///
 /// A subnormal result is rounded once: for an integer order up to the overflow of its
 /// `Gamma(v + 1)`, the power is a product of `z 2^(k-1)` with `|z 2^(k-1)|^v <= Gamma(v + 1)`,
 /// rescaled by `2^(-k v)`, so the parts that vanish on the axes and diagonals stay exactly 0.
 /// Otherwise the power is scaled by `1 / eps` as in `seri`.
 #[cold]
-fn bessel_j_series_underflow(v: f64, z: C64) -> Option<C64> {
+fn bessel_series_underflow<const J: bool>(v: f64, z: C64, az: f64, kode: i32) -> Option<C64> {
     const SCALE: f64 = 1.0 / f64::EPSILON;
     let order = v.abs();
-    let az = z.norm();
-    if !(az <= 2.0 || 0.25 * az * az <= order + 1.0) {
-        return None;
-    }
+    // Unlike in xsf, retry with a scaled result where `seri` falls below `exp(-elim)`.
+    let damping = if kode == 1 {
+        0.0
+    } else if J {
+        z.im.abs()
+    } else {
+        z.re.abs()
+    };
     let half_z = 0.5 * z;
-    let sum: C64 = crate::hyp0f1(order + 1.0, Complex::from(-(half_z * half_z))).into();
+    let t = half_z * half_z;
+    let sum: C64 = crate::hyp0f1(order + 1.0, Complex::from(if J { -t } else { t })).into();
     let gamma = crate::gamma(order + 1.0);
-    let mut j = if order >= 1.0 && order == order.trunc() && gamma.is_finite() {
+    let mut y = if order >= 1.0 && order == order.trunc() && gamma.is_finite() {
         let n = order as i32;
         let k = (gamma.log2() / order - az.log2() + 1.0).floor() as i32;
-        (z.ldexp(k - 1).powi(n) * sum / gamma).ldexp(-k * n)
+        (z.ldexp(k - 1).powi(n) * sum / gamma * (-damping).exp()).ldexp(-k * n)
     } else {
-        // as in `besj`, the upper lip of the cut for `Im z = -0`; the phase in units of pi keeps
-        // the parts that vanish on the axes exactly 0
+        // Keep the rounding of unscaled J. For I and scaled J, take the angle in half-turns,
+        // rounded on the axes to keep them exact for any atan2. Both imaginary zeros take the upper
+        // lip.
         let w = c64(z.re, z.im + 0.0);
+        let arg = w.im.atan2(w.re);
+        let phase = if J && kode == 1 {
+            order * arg / PI
+        } else if w.re == 0.0 || w.im == 0.0 {
+            order * (2.0 * arg / PI).round() * 0.5
+        } else {
+            order * (arg / PI)
+        };
         let ln = (w.ln().re - LN_2) * order - crate::gammaln(order + 1.0);
-        rotate(sum, order * w.im.atan2(w.re) / PI) * (ln + SCALE.ln()).exp() / SCALE
+        rotate(sum, phase) * (ln - damping + SCALE.ln()).exp() / SCALE
     };
-    // a non-integer `v < 0` also needs `Y_|v|` (DLMF 10.2.3)
-    if v < 0.0 && !reflect_jy(&mut j, order) {
-        return None;
+    if J && v < 0.0 {
+        reflect_jy(&mut y, order);
     }
-    (j.is_finite() && j != C64::ZERO).then_some(j)
+    (y.is_finite() && y != C64::ZERO).then_some(y)
 }
 
 fn bessel_y_axis_continuation(v: f64, z: C64) -> Option<C64> {

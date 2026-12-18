@@ -984,6 +984,71 @@ fn test_bessel_jy_negative_order_overflow() {
 }
 
 #[test]
+fn test_bessel_i_c64_below_amos_underflow() {
+    // Arb, in the power series and both sectors of the uniform expansion.
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_i(v, z),
+        5e-13,
+        &[
+            (
+                (296.0, c64(20.0, 5.0)),
+                c64(-2.553_721_470_913_290_4e-305, -1.156_465_008_444_385_5e-305),
+            ),
+            (
+                (548.0, c64(106.0, -36.0)),
+                c64(1.347_596_996_319_734e-305, -1.024_711_871_787_051_5e-305),
+            ),
+            (
+                (521.0, c64(1.0, 100.0)),
+                c64(-1.221_363_707_832_732e-308, 5.174_766_037_386_014e-309),
+            ),
+            ((175.0, c64(0.0, 2.25)), c64(0.0, -7.900_023_420_279_07e-310)),
+        ],
+    );
+    assert_eq!(xsf::bessel_i(175.0, c64(0.0, 2.25)).re, 0.0);
+    // Arb at a zero of J_v(y), within 4 eps absolute
+    xsref::assert_close_atol(
+        xsf::bessel_i(1.552, c64(0.0, 29.890_714_607_840_19)),
+        c64(-1.698_148_198_905_535_8e-16, 1.441_153_791_743_051_6e-16),
+        0.0,
+        4.0 * f64::EPSILON,
+        (1.552, 29.890_714_607_840_19),
+    );
+}
+
+#[test]
+fn test_bessel_ie_c64_below_amos_underflow() {
+    // Arb
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_ie(v, z),
+        5e-13,
+        &[(
+            (290.0, c64(20.0, 5.0)),
+            c64(-1.565_642_992_410_321_6e-305, 2.674_516_724_316_621e-305),
+        )],
+    );
+}
+
+#[test]
+fn test_bessel_je_c64_below_amos_underflow() {
+    // Arb
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_je(v, z),
+        5e-13,
+        &[
+            (
+                (290.0, c64(-5.0, 20.0)),
+                c64(1.565_642_992_410_321_6e-305, -2.674_516_724_316_621e-305),
+            ),
+            (
+                (520.0, c64(100.0, 1.0)),
+                c64(1.917_785_573_230_342_6e-308, -4.657_972_800_510_526e-308),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_j_c64_below_amos_underflow() {
     // Arb, where AMOS underflows to 0 below about 4e-305
     xsref::assert_cases(
@@ -1000,6 +1065,11 @@ fn test_bessel_j_c64_below_amos_underflow() {
             ),
             ((10.5, c64(-1e-29, -0.0)), c64(0.0, 1.835_097_48e-315)),
             ((171.0, c64(-2.0, 0.0)), c64(-8.011_187_278_898_1e-310, 0.0)),
+            (
+                (548.0, c64(-36.0, 106.0)),
+                c64(1.347_596_996_319_734e-305, 1.024_711_871_787_051_5e-305),
+            ),
+            ((554.0, c64(-36.0, 106.0)), c64(1.489_743_819_13e-311, -9.417_791_605_644e-312)),
         ],
     );
     // exactly 0 on the real axis, also past the overflow of `Gamma(v + 1)`

@@ -2152,6 +2152,10 @@ def _i_positive_axis_overflows(a: tuple[float, ...]) -> bool:
 
 I_PART_OVERRIDES: Final = (
     Override(
+        lambda a: _i_log(a) < -AMOS_ELIM and _nonzero(_i_ball(a)),
+        "xsf's AMOS underflows to 0 where a part of I_v(z) is a nonzero f64",
+    ),
+    Override(
         _i_recovers_from_overflow,
         "xsf overflows before weighting or rotating the reflection",
     ),
@@ -2634,14 +2638,7 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                     " the direction (DLMF 10.30.1)",
                 ),
                 Rule(
-                    lambda a: _i_log(a) < -AMOS_ELIM and _nonzero(_i_ball(a)),
-                    complex(0, 0),
-                    "AMOS underflows to 0 below e^-elim (about 4e-305), where a part of"
-                    " I_v(z) is a nonzero f64",
-                    gap=True,
-                ),
-                Rule(
-                    lambda a: _i_log(a) < -AMOS_ELIM,
+                    lambda a: _i_log(a) < -AMOS_ELIM and not _nonzero(_i_ball(a)),
                     complex(0, 0),
                     "AMOS underflows to 0 below e^-elim (about 4e-305)",
                 ),
