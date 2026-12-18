@@ -269,18 +269,25 @@ fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
     (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
 }
 
-/// Whether `vvsa(x, v + 1)` is estimated to cancel by more than `2^9` for `0 <= v < UNIFORM_V` and
-/// `|x| <= 10`.
+/// Heuristic for losing over nine bits in `pbvv_impl` for `0 <= v < UNIFORM_V` and `|x| <= 10`.
 ///
-/// Its largest Kummer series term (DLMF 12.4.1-12.4.2) is estimated by Stirling's formula at the
-/// saddle point `k = (sqrt(z^2 + 4 a z) - z) / 2`, with `a = (v + 1) / 2` and `z = x^2 / 2`,
-/// against the `e^(z / 2)` prefactor; the excess is at most `a ln 3`, at `z = 4 a / 3`.
-fn vvsa_cancels(v: f64, x: f64) -> bool {
+/// For `vvsa(x, v + 1)`, Stirling's formula at the saddle point `k` estimates the largest Kummer
+/// series term (DLMF 12.4.1-12.4.2), where
+///
+/// - `a = (v + 1) / 2`, `z = x^2 / 2` and `k = (sqrt(z^2 + 4 a z) - z) / 2`.
+///
+/// Its log excess over `e^(z / 2)` peaks at `a ln 3` for `z = 4 a / 3`.
+fn pbvv_impl_loses_accuracy(v: f64, x: f64) -> bool {
     const LN_3: f64 = 1.098_612_288_668_109_8;
-    // Nine lost bits cost about 1e-13, above the error of the recurrence and reflection paths.
+    // 2^9 times machine epsilon is about 1e-13, above the typical error of either fallback.
     const LOG_LIMIT: f64 = 9.0 * LN_2;
-    let a = 0.5 * (v + 1.0);
     let z = 0.5 * x * x;
+    if x < 0.0 && !pbvv_impl_uses_series(x, v + 1.0) {
+        // Forward recurrence can amplify seed errors by the ratio of the growing and decaying
+        // exponentials at low orders, exp(z / 2) / exp(-z / 2) = exp(z).
+        return z > LOG_LIMIT;
+    }
+    let a = 0.5 * (v + 1.0);
     a * LN_3 > LOG_LIMIT && z < 4.0 * a && {
         let k = 0.5 * ((z * z + 4.0 * a * z).sqrt() - z);
         a * (a / (a - k)).ln() + k - 0.5 * z > LOG_LIMIT
@@ -1839,12 +1846,12 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, V_v(x) for |v| >= 20 is computed from the uniform asymptotic expansions of
-    // `pbdv`, or from its Maclaurin series near x = 0, and V_v(x) for 0 <= v < 20 and x > 10 (or
-    // where `vvsa` cancels) by recurrence from an order w >= 20. `pbvv_impl` is inaccurate
+    // `pbdv`, or from its Maclaurin series near x = 0, and V_v(x) for 0 <= v < 20 and x > 0 by
+    // recurrence from an order w >= 20 if x > 10 or `vvsa` cancels. `pbvv_impl` is inaccurate
     //
     //   - for v >= 20,
     //   - for x > 10 if v > x^2 / 4 - 25 or so, where its backward recurrence has not converged,
-    //   - for 0 <= v < 20 where `vvsa` cancels (see `vvsa_cancels`),
+    //   - for 0 <= v < 20 where the series or forward recurrence loses accuracy,
     //   - for v <= -20 if x < 0 and v is near a half-integer, or |x| is tiny and v is near an
     //     integer,
     //
@@ -1869,13 +1876,13 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
         return (w, wp);
     }
-    let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || vvsa_cancels(v, x));
+    let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || pbvv_impl_loses_accuracy(v, x));
     if recur && x > 0.0 {
         return pbvv_recur(v, x);
     }
     if x < 0.0 {
-        // Unlike in xsf (scipy/xsf#374), V_v(x) for 0 <= v < 20 with x < -10 or `vvsa` cancellation
-        // is computed from V_v(-x) and D_v(-x) (DLMF 12.2.16):
+        // Unlike in xsf (scipy/xsf#374), if x < -10 or `pbvv_impl` loses accuracy, compute V_v(x)
+        // for 0 <= v < 20 from V_v(-x) and D_v(-x) (DLMF 12.2.16):
         //
         //   V_v(x) = -s D_v(-x) - c V_v(-x),   c = cos(π v),   s = sin(π v) / Γ(v + 1)
         //
