@@ -162,3 +162,54 @@ fn test_log_wright_bessel_ax_overflow() {
         &[(abx, f64::INFINITY), ((4.9, 1.0, f64::MAX), f64::INFINITY)],
     );
 }
+
+#[test]
+fn test_wright_bessel_small_a() {
+    // Arb references for the small-a central-moment expansion and its gate/scaling edges.
+    xsref::assert_cases(
+        wright_bessel,
+        1e-14,
+        &[
+            ((1e-3, 1e-4, 9.0), 74.162_117_505_790_79),
+            ((1e-3, 0.0, 9.0), 73.343_488_395_151_2),
+            ((1e-3, 2e-3, 1.0), 0.008_170_469_851_098_084),
+            ((3e-5, 0.0, 101.0), 2.217_936_054_752_113_6e41),
+            ((1e-3, 50.0, 9.0), 1.286_243_759_933_415e-59),
+            ((1e-4, 70.0, 100.0), 1.505_653_019_952_824e-55),
+            ((1e-20, 171.5, 1.0), 2.866_367_679_312_861e-308),
+        ],
+    );
+    // Near the u0 = 0.5 gate edge
+    xsref::assert_close(
+        wright_bessel((0.01162, 0.46514, 3.0)),
+        11.329_533_952_166_516,
+        4.0 * f64::EPSILON,
+        (),
+    );
+    xsref::assert_cases(
+        wright_bessel,
+        2e-13,
+        &[
+            ((1e-5, 175.0, 700.0), 1.522_450_567_864_168_3e-12), // exp_rgamma path (v > MAXGAM)
+            ((1e-6, 0.0, 715.0), 2.371_591_621_527_246e307),     // log-space overflow guard
+        ],
+    );
+    xsref::assert_cases(
+        log_wright_bessel,
+        1e-14,
+        &[
+            ((1e-3, 1e-4, 9.0), 4.306_253_474_056_421),
+            ((1e-3, 0.0, 9.0), 4.295_153_726_212_741),
+            ((1e-3, 1e-3, 9.0), 4.401_018_325_823_045),
+            ((1e-3, 2e-3, 1.0), -4.807_228_862_449_492),
+            // Analytical limits: u0 = a x underflows to 0 (k = 1 term), and huge x overflows.
+            ((1e-200, 0.0, 1e-200), -921.034_037_197_618_3),
+            ((1e-200, 1.0, 1e308), 1e308),
+        ],
+    );
+    xsref::assert_cases(
+        wright_bessel,
+        0.0,
+        &[((1e-200, 0.0, 1e-200), 0.0), ((1e-200, 1.0, 1e308), f64::INFINITY)],
+    );
+}

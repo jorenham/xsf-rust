@@ -23,10 +23,12 @@
 
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::utils::{SQRT_TAU_DOWN, neg_one_pow};
-use crate::xsf::cephes::lanczos::LANCZOS_G;
-use crate::xsf::cephes::polevl::polevl;
-use crate::xsf::cephes::{lanczos_sum_expg_scaled, lgam, rgamma, zeta};
+use crate::digamma;
+use crate::utils::{SQRT_EPSILON, SQRT_TAU_DOWN, neg_if_odd, neg_one_pow, pow2};
+use crate::xsf::cephes::{
+    consts::MAXGAM, dd_real::two_sum, lanczos::LANCZOS_G, lanczos_sum_expg_scaled, lgam, rgamma,
+    zeta,
+};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 // rgamma_zero: smallest value x for which rgamma(x) == 0 as x gets large
@@ -144,127 +146,66 @@ fn wb_large_a<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
     res
 }
 
-fn wb_small_a<const LOG_WB: bool>(a: f64, b: f64, x: f64, mut order: usize) -> f64 {
-    /* 3. Taylor series in a=0 up to order 5, for tiny a and not too large x
-    *
-    * Phi(a, b, x) = exp(x)/Gamma(b)
-                     * (1 - a*x * Psi(b) + a^2/2*x*(1+x) * (Psi(b)^2 - Psi'(b)
-                        + ... )
-                     + O(a^6))
-    *
-    * where Psi is the digamma function.
-    *
-    * Parameter order takes effect only when b > 1e-3 and 2 <= order <= 5,
-    * otherwise it defaults to 2, or if b <= 1e-3, to 5. The lower order is,
-    * the fewer polygamma functions have to be computed.
-    *
-    * Call: python _precompute/wright_bessel.py 1
-    *
-    * For small b, i.e. b <= 1e-3, cancellation of poles of digamma(b)/Gamma(b)
-    * and polygamma needs to be carried out => series expansion in a=0 to order 5
-    * and in b=0 to order 4.
-    * Call: python _precompute/wright_bessel.py 2
-    */
-    const C: [f64; 5] = [
-        // coefficients of a^k1 * b^k2
-        1.0,                      // C[0]
-        1.154_431_329_803_065_7,  // C[1]
-        -3.935_268_429_121_523_4, // C[2]
-        -1.008_063_240_818_285_7, // C[3]
-        19.984_633_365_874_98,    // C[4]
+fn wb_small_a<const LOG_WB: bool>(a: f64, x: f64, u0: f64, delta: f64, t: f64) -> f64 {
+    // Unlike in xsf, expand g(b + a K) = 1/Gamma(b + a K) around u0 = b + a x in central moments
+    // m_n = a^n E[(K - x)^n] of Poisson(x) to order 8, shifting via g(u) = u g(u + 1) (DLMF 5.5.1)
+    // for u0 < 0.5 to avoid pole cancellation near 0.
+    if u0 == 0.0 {
+        // Unlike in xsf, evaluate the k = 1 leading term in log-space when u0 underflows to 0.
+        return if LOG_WB {
+            x + a.ln() + x.ln() - lgam(1.0 + a)
+        } else {
+            0.0
+        };
+    }
+    let shift = u0 < 0.5;
+    let v = if shift { u0 + 1.0 } else { u0 };
+    let (a2, a4) = (a * a, a.powi(4));
+    let m = [
+        t,
+        a * t,
+        t * (3.0 * t + a2),
+        a * t * (10.0 * t + a2),
+        t * (t * (15.0 * t + 25.0 * a2) + a4),
+        a * t * (t * (105.0 * t + 56.0 * a2) + a4),
+        t * (t * (t * (105.0 * t + 490.0 * a2) + 119.0 * a4) + a4 * a2),
     ];
-    let mut A = [0.0; 6]; // coefficients of a^k  (1, -x * Psi(b), ...)
-    let mut B = [0.0; 6]; // powers of b^k/k! or terms in polygamma functions
-    let X = [
-        // polynomials in x;
-        1.0,                                                  // X[0]
-        x,                                                    // X[1]
-        x * (x + 1.0),                                        // X[2]
-        x * (x * (x + 3.0) + 1.0),                            // X[3]
-        x * (x * (x * (x + 6.0) + 7.0) + 1.0),                // X[4]
-        x * (x * (x * (x * (x + 10.0) + 25.0) + 15.0) + 1.0), // X[5]
-    ];
-    let mut res;
 
-    if b <= 1E-3 {
-        /* Series expansion of both a and b up to order 5:
-         * M_PI = pi
-         * M_EG = Euler Gamma aka Euler Mascheroni constant
-         * M_Z3 = zeta(3)
-         * C[0] = 1
-         * C[1] = 2*M_EG
-         * C[2] = 3*M_EG^2 - M_PI^2/2
-         * C[3] = 4*M_EG^3 - 2*M_EG*M_PI^2 + 8*M_Z3
-         * C[4] = 5*M_EG^4 - 5*M_EG^2*M_PI^2 + 40*M_EG*M_Z3 + M_PI^4/12
-         */
-        B[0] = 1.;
-        for k in 1..5 {
-            B[k] = b / k as f64 * B[k - 1];
-        }
-        // Note that polevl assumes inverse ordering => A[5] = 0th term
-        A[5] = rgamma(b);
-        A[4] = X[1] * (C[0] + C[1] * b + C[2] * B[2] + C[3] * B[3] + C[4] * B[4]);
-        A[3] = X[2] / 2. * (C[1] + C[2] * b + C[3] * B[2] + C[4] * B[3]);
-        A[2] = X[3] / 6. * (C[2] + C[3] * b + C[4] * B[2]);
-        A[1] = X[4] / 24. * (C[3] + C[4] * b);
-        A[0] = X[5] / 120. * C[4];
-        // res = exp(x) * (A[5] + A[4] * a + A[3] * a^2 + A[2] * a^3 + ...)
-        if !LOG_WB {
-            res = x.exp() * polevl(a, &A[..=5]);
-        } else {
-            // logarithm of Wright's function
-            res = x + polevl(a, &A[..=5]).ln();
-        }
+    // p[k] = (d/dv)^k ln(g(v)) / (k - 1)! and d[n] = g^(n)(v) / (n! g(v)) satisfy n d[n] =
+    // sum_{j=1}^n p[j] d[n - j], with polygamma from Hurwitz zeta (DLMF 25.11.12).
+    let (mut p, mut d) = ([0.0; 9], [0.0; 9]);
+    p[1] = -digamma(v);
+    (d[0], d[1]) = (1.0, p[1]);
+    let coeff = |d: &[f64; 9], n: usize| if shift { u0 * d[n] + d[n - 1] } else { d[n] };
+    let lead = if shift { u0 } else { 1.0 };
+    let mut sum = delta * coeff(&d, 1);
+    for n in 2..=8 {
+        p[n] = neg_if_odd(n + 1, zeta(n as f64, v));
+        d[n] = (1..=n).map(|j| p[j] * d[n - j]).sum::<f64>() / n as f64;
+        sum += coeff(&d, n) * m[n - 2];
+    }
+
+    if LOG_WB {
+        x - lgam(v)
+            + if shift {
+                u0.ln() + (sum / u0).ln_1p()
+            } else {
+                sum.ln_1p()
+            }
     } else {
-        /* Phi(a, b, x) = exp(x)/gamma(b) * sum(A[i] * X[i] * B[i], i=0..5)
-         * A[n] = a^n/n!
-         * But here, we repurpose A[n] = X[n] * B[n] / n!
-         * Note that polevl assumes inverse ordering => A[order] = 0th term */
-        let dg = crate::digamma(b);
-        // pg1 = polygamma(1, b)
-        let pg1 = zeta(2.0, b);
-        if order <= 2 {
-            res = a * x * (-dg + 0.5 * a * (1.0 + x) * (dg * dg - pg1));
+        // Unlike in xsf, use exp(x) * rgamma(v) while Gamma(v) is finite (v <= MAXGAM) to avoid
+        // exp_rgamma's ln(Gamma(v)) rounding, and recover via log-space if scale overflows.
+        let scale = if x < EXP_INF && v <= MAXGAM {
+            x.exp() * rgamma(v)
         } else {
-            if order > 5 {
-                order = 5;
-            }
-            // pg2 = polygamma(2, b)
-            let pg2 = -2.0 * zeta(3.0, b);
-            B[0] = 1.0;
-            B[1] = -dg;
-            B[2] = dg * dg - pg1;
-            B[3] = (-dg * dg + 3.0 * pg1) * dg - pg2;
-            A[order - 1] = X[1] * B[1];
-            A[order - 2] = X[2] * B[2] / 2.;
-            A[order - 3] = X[3] * B[3] / 6.;
-            if order >= 4 {
-                // double pg3 = polygamma(3, b)
-                let pg3 = 6.0 * zeta(4.0, b);
-                B[4] = ((dg * dg - 6.0 * pg1) * dg + 4.0 * pg2) * dg + 3.0 * pg1 * pg1 - pg3;
-                A[order - 4] = X[4] * B[4] / 24.;
-                if order >= 5 {
-                    // pg4 = polygamma(4, b)
-                    let pg4 = -24.0 * zeta(5.0, b);
-                    B[5] = (((-dg * dg + 10.0 * pg1) * dg - 10.0 * pg2) * dg - 15.0 * pg1 * pg1
-                        + 5.0 * pg3)
-                        * dg
-                        + 10.0 * pg1 * pg2
-                        - pg4;
-                    A[order - 5] = X[5] * B[5] / 120.;
-                }
-            }
-            res = polevl(a, &A[..=order]);
-        }
-        // Unlike in xsf, add the leading 1 after summation for the non-log case.
-        if !LOG_WB {
-            res = (1.0 + res) * exp_rgamma(x, b);
+            exp_rgamma(x, v)
+        };
+        if scale.is_finite() {
+            (lead + sum) * scale
         } else {
-            // logarithm of Wright's function
-            res = x - lgam(b) + res.ln_1p();
+            (x - lgam(v) + (lead + sum).ln()).exp()
         }
     }
-    res
 }
 
 #[allow(clippy::needless_range_loop)]
@@ -1160,7 +1101,7 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
      * 1. Taylor series expansion in x=0 [1], for x <= 1.
      *    Involves gamma funtions in each term.
      * 2. Taylor series expansion in x=0 [2], for large a.
-     * 3. Taylor series in a=0, for tiny a and not too large x.
+     * 3. Central-moment expansion around u0 = b + a*x, for small a (unlike in xsf: Taylor in a=0).
      * 4. Asymptotic expansion for large x [3, 4].
      *    Suitable for large x while still small a and b.
      * 5. Integral representation [5], in principle for all arguments.
@@ -1215,51 +1156,25 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
         return x - lgam(b);
     }
 
-    if (a <= 1e-3 && b <= 50.0 && x <= 9.0)
-        || (a <= 1e-4 && b <= 70.0 && x <= 100.0)
-        || (a <= 1e-5 && b <= 170.0 && (x < EXP_INF || (LOG_WB && x <= 1e3)))
-    {
-        /* Taylor Series expansion in a=0 to order=order => precision <= 1e-11
-         * If beta is also small => precision <= 1e-11.
-         * max order = 5 */
-        let order;
-        if a <= 1e-5 {
-            if x <= 1.0 {
-                order = 2;
-            } else if x <= 10.0 {
-                order = 3;
-            } else if x <= 100.0 {
-                order = 4;
-            } else {
-                // x < exp_inf
-                order = 5;
-            }
-        } else if a <= 1e-4 {
-            if x <= 1e-2 {
-                order = 2;
-            } else if x <= 1.0 {
-                order = 3;
-            } else if x <= 10.0 {
-                order = 4;
-            } else {
-                // x <= 100
-                order = 5;
-            }
+    // Unlike in xsf, gate on eta = (a s)^2 (x + 1). The Gaussian estimate eta^4 / 384 of the n = 8
+    // term is eps at eta = (384 eps)^(1/4), the limit for u0 >= 0.5 with s = max(1, ln u0, 1/u0).
+    // For shifted u0 < 0.5, s = 1 and the limit is eps^(1/4) = 2^-13. The sampled n >= 9 remainders
+    // stay below 0.6 eps.
+    let small_a_eta = (384.0 * f64::EPSILON).sqrt().sqrt();
+    let ax = a * x;
+    let t = ax * a;
+    if t + a * a <= small_a_eta {
+        // Unlike in xsf, compensate b + ax with two_sum (exact for addition of the rounded ax;
+        // product rounding in ax and O((delta s)^2), O(delta t s^3) terms are omitted).
+        let (u0, delta) = two_sum(b, ax);
+        let (s, eta_max) = if u0 < 0.5 {
+            (1.0, pow2(-13))
         } else {
-            // a <= 1e-3
-            if x <= 1e-5 {
-                order = 2;
-            } else if x <= 1e-1 {
-                order = 3;
-            } else if x <= 1.0 {
-                order = 4;
-            } else {
-                // x <= 9
-                order = 5;
-            }
+            (u0.ln().max(1.0 / u0).max(1.0), small_a_eta)
+        };
+        if (t + a * a) * (s * s) <= eta_max && (delta * s).abs() <= SQRT_EPSILON {
+            return wb_small_a::<LOG_WB>(a, x, u0, delta, t);
         }
-
-        return wb_small_a::<LOG_WB>(a, b, x, order);
     }
 
     if x <= 2.0 {
