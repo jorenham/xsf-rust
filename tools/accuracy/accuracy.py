@@ -30,7 +30,6 @@ import functools
 import hashlib
 import inspect
 import io
-import itertools
 import json
 import math
 import multiprocessing
@@ -52,6 +51,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
+from multiprocessing.connection import Connection, wait
 from operator import itemgetter
 from pathlib import Path
 from types import CodeType
@@ -421,6 +421,84 @@ def write(path: Path, data: object) -> None:
     part.replace(path)
 
 
+# Recycle workers since mpmath caches grow at high precision.
+REFS_PER_WORKER: Final = 2000
+PROGRESS_INTERVAL: Final = 60
+
+
+def _ref_worker(pipe: Connection) -> None:
+    pipe.send(None)  # ready, so imports do not count against the first timeout
+    while True:
+        pipe.send(timed_ref_task(pipe.recv()))
+
+
+@dataclass
+class _Worker:
+    process: multiprocessing.Process
+    task: tuple[int, int]
+    expires: float = math.inf
+    count: int = 0
+
+
+def _references(
+    jobs: list[Job], tasks: Iterator[tuple[int, int]], nproc: int, deadline: float
+) -> Generator[tuple[int, int, Ref | str, float]]:
+    """One outstanding task per private pipe. A stuck C call cannot run the Python
+    alarm handler, so the parent can kill just that worker without losing other work."""
+    if nproc < 1:
+        raise ValueError("expected at least one worker")
+    workers: dict[Connection, _Worker] = {}
+
+    def stop(pipe: Connection) -> None:
+        process = workers.pop(pipe).process
+        process.kill()
+        process.join()
+        pipe.close()
+
+    try:
+        while True:
+            while len(workers) < nproc and (task := next(tasks, None)) is not None:
+                parent, child = multiprocessing.Pipe()
+                process = multiprocessing.Process(target=_ref_worker, args=(child,))
+                process.start()
+                child.close()
+                workers[parent] = _Worker(process, task)
+            if not workers:
+                return
+            until = min(deadline, *(w.expires for w in workers.values()))
+            ready = wait(
+                workers, None if math.isinf(until) else until - time.monotonic()
+            )
+            now = time.monotonic()
+            if now >= deadline:
+                raise TimeoutError
+            for pipe, worker in list(workers.items()):
+                j, k = worker.task
+                if pipe not in ready:
+                    if now >= worker.expires:
+                        stop(pipe)
+                        yield j, k, "timeout", jobs[j].spec.timeout
+                    continue
+                result: tuple[Ref | str, float] | None = pipe.recv()
+                if result is not None:
+                    r, dt = result
+                    yield j, k, "timeout" if dt >= jobs[j].spec.timeout else r, dt
+                    worker.count += 1
+                    if (
+                        worker.count == REFS_PER_WORKER
+                        or (task := next(tasks, None)) is None
+                    ):
+                        stop(pipe)
+                        continue
+                    worker.task = task
+                    j, k = task
+                worker.expires = time.monotonic() + jobs[j].spec.timeout
+                pipe.send((jobs[j].spec.name, jobs[j].args[k]))
+    finally:
+        for pipe in list(workers):
+            stop(pipe)
+
+
 def compute_refs(
     jobs: list[Job], use_cache: bool, nproc: int, deadline: float = math.inf
 ) -> list[list[Ref | str]]:
@@ -444,33 +522,30 @@ def compute_refs(
     todo = [j for j in range(len(jobs)) if j not in out]
     if todo and time.monotonic() >= deadline:
         raise TimeoutError
-    tasks = [(jobs[j].spec.name, a) for j in todo for a in jobs[j].args]
-    if tasks:
-        log(f"computing {len(tasks)} references ({len(todo)} domains)")
-        t0 = time.time()
-        res: list[Ref | str] = []
+    remaining = {j: len(jobs[j].args) for j in todo}
+    for j, count in remaining.items():
+        out[j] = [""] * count
+        if not count:
+            write(paths[j], {"key": keys[j], "refs": out[j]})
+    total = sum(remaining.values())
+    if total:
+        log(f"computing {total} references ({len(todo)} domains)")
+        t0 = last = time.monotonic()
         cost: defaultdict[str, float] = defaultdict(float)
-        # recycle the workers, since mpmath caches grow at high precision
-        with multiprocessing.Pool(nproc, maxtasksperchild=500) as pool:
-            if math.isinf(deadline):
-                timed = pool.imap(timed_ref_task, tasks, chunksize=4)
-            else:
-                pending = pool.map_async(timed_ref_task, tasks, chunksize=4)
-                try:
-                    timed = iter(pending.get(deadline - time.monotonic()))
-                except multiprocessing.TimeoutError as exc:
-                    raise TimeoutError from exc
-            for i, ((name, _), (r, dt)) in enumerate(zip(tasks, timed, strict=True), 1):
-                res.append(r)
-                cost[name] += dt
-                if i % 20000 == 0:
-                    log(f"  {i}/{len(tasks)} ({time.time() - t0:.0f} s)")
+        tasks = ((j, k) for j in todo for k in range(len(jobs[j].args)))
+        with contextlib.closing(_references(jobs, tasks, nproc, deadline)) as results:
+            for i, (j, k, r, dt) in enumerate(results, 1):
+                out[j][k] = r
+                cost[jobs[j].spec.name] += dt
+                remaining[j] -= 1
+                if not remaining[j]:
+                    write(paths[j], {"key": keys[j], "refs": out[j]})
+                now = time.monotonic()
+                if now - last >= PROGRESS_INTERVAL:
+                    log(f"  {i}/{total} ({now - t0:.0f} s)")
+                    last = now
         top = sorted(cost.items(), key=itemgetter(1), reverse=True)[:10]
         log("most expensive: " + ", ".join(f"{name} {dt:.0f} s" for name, dt in top))
-        it = iter(res)
-        for j in todo:
-            out[j] = list(itertools.islice(it, len(jobs[j].args)))
-            write(paths[j], {"key": keys[j], "refs": out[j]})
     return [out[j] for j in range(len(jobs))]
 
 
