@@ -77,6 +77,12 @@ fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
         return x;
     }
 
+    // Unlike in xsf, compensate standalone values. Keep the Cephes rounding for products that
+    // cancel in hyp2f1 and Struve H and for the last unit interval used by subnormal reduction.
+    if COMPENSATE && x.abs() <= 13.0 {
+        return rgamma_compensated(x);
+    }
+
     if is_neg_int(x) {
         // Gamma poles.
         return 0.0;
@@ -87,10 +93,9 @@ fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
         return x * rgamma_impl::<COMPENSATE>(x + 1.0);
     }
 
-    // Unlike in xsf, compensate standalone values. Keep the Cephes rounding for products that
-    // cancel in hyp2f1 and Struve H and for the last unit interval used by subnormal reduction.
     if COMPENSATE && (-170.0..=MAXGAM - 1.0).contains(&x) {
-        return rgamma_compensated(x);
+        // Unlike in xsf, form the reciprocal directly from the scaled Stirling factors.
+        return rgamma_stirling(x);
     }
 
     if x.abs() > 4.0 {
@@ -122,35 +127,48 @@ fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
 }
 
-/// Reciprocal Gamma away from poles and the limits of the exponent range.
+/// Unlike in xsf, reduce to the series for 1/Γ(1 + d) with |d| <= 1/2 and carry the product
+/// residuals through the shifts (DLMF 5.5.1).
 fn rgamma_compensated(x: f64) -> f64 {
-    // Unlike in xsf, reduce to the series for 1/Γ(1 + d) with |d| <= 1/2. Keep the product
-    // residuals through the shifts (DLMF 5.5.1) and divide at most once.
-    if x.abs() <= 13.0 {
-        let n = x.round();
-        let c = Dd::new(gamma2_poly(x - n, None));
-        let product = (0..(n - 1.0).abs() as i32).fold(Dd::ONE, |p, k| {
-            let t = if n <= 0.0 {
-                x + f64::from(k)
-            } else {
-                x - f64::from(k + 1)
-            };
-            let (hi, err) = two_prod_split(p.hi, t);
-            dd(hi, p.lo * t + err)
-        });
-        if n <= 0.0 {
-            (product * c).hi
-        } else {
-            c.div_corrected(product).hi
-        }
+    let n = x.round();
+    if x == n && n < 0.0 {
+        return 0.0;
+    }
+    let c = Dd::new(gamma2_poly(x - n, None));
+    if n == 1.0 {
+        return c.hi;
+    }
+
+    // The first factor and the unit steps toward the reduced argument are exact.
+    let (mut t, step) = if n <= 0.0 { (x, 1.0) } else { (x - 1.0, -1.0) };
+    let product = (1..(n - 1.0).abs() as i32).fold(Dd::new(t), |p, _| {
+        t += step;
+        let (hi, err) = two_prod_split(p.hi, t);
+        dd(hi, p.lo * t + err)
+    });
+    if n <= 0.0 {
+        (product * c).hi
     } else {
-        // Unlike in xsf, form the reciprocal directly from the scaled Stirling factors.
-        rgamma_stirling(x)
+        c.div_corrected(product).hi
     }
 }
 
 /// Stirling for q = |x| > 13, where the first omitted log term is below 1e-19 (DLMF 5.11.1).
 fn rgamma_stirling(x: f64) -> f64 {
+    // Unlike in xsf, evaluate the reflection sine with reduced sinc and cosine series. Only sinc
+    // keeps `r.lo`, through its final multiplication. On |r| <= π/4 the omitted cosine term
+    // r^20/20! is below 4e-21.
+    let sin = (x < 0.0).then(|| {
+        sinpi_with(x, |r, odd| {
+            let s = -r.hi * r.hi;
+            let z = (1..=9)
+                .rev()
+                .fold(0.0, |a, k| a * s + INV_FACT[2 * k + odd as usize].hi);
+            let (hi, lo) = quick_two_sum(1.0, s * z);
+            dd(hi, lo)
+        })
+    });
+
     // Split q^(q - 1/2) into (q/4)^(q - 1/2) and exp(q ln 4)/2 to avoid overflow. Reflection
     // multiplies Γ(q) by q sin(πx)/π (DLMF 5.5.3).
     let q = x.abs();
@@ -170,17 +188,7 @@ fn rgamma_stirling(x: f64) -> f64 {
     let p = (0.25 * q).powf((q - 0.5).copysign(-x));
     let (v, err) = two_prod(p, h.exp());
     let lo = err + v * correction;
-    if x < 0.0 {
-        // Unlike in xsf, only the sinc branch keeps `r.lo`, through its final multiplication. On
-        // |r| <= π/4 the omitted cosine term r^20/20! is below 4e-21.
-        let sin = sinpi_with(x, |r, odd| {
-            let s = -r.hi * r.hi;
-            let z = (1..=9)
-                .rev()
-                .fold(0.0, |a, k| a * s + INV_FACT[2 * k + odd as usize].hi);
-            let (hi, lo) = quick_two_sum(1.0, s * z);
-            dd(hi, lo)
-        });
+    if let Some(sin) = sin {
         (dd(v, lo) * (sin * Dd::new(q))).hi
     } else {
         v + lo
