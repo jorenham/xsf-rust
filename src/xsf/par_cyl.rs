@@ -269,6 +269,22 @@ fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
     (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
 }
 
+/// Whether `vvsa(x, v + 1)` cancels by more than `2^9` for `0 <= v < UNIFORM_V` and `|x| <= 10`.
+///
+/// Its largest Kummer series term (DLMF 12.4.1-12.4.2) is estimated by Stirling's formula at the
+/// saddle point `k = (sqrt(z^2 + 4 a z) - z) / 2`, with `a = (v + 1) / 2` and `z = x^2 / 2`,
+/// against the `e^(z / 2)` prefactor; the excess is at most `a ln 3`, at `z = 4 a / 3`.
+fn vvsa_cancels(v: f64, x: f64) -> bool {
+    const LN_3: f64 = 1.098_612_288_668_109_8;
+    const LOG_LIMIT: f64 = 9.0 * LN_2;
+    let a = 0.5 * (v + 1.0);
+    let z = 0.5 * x * x;
+    a * LN_3 > LOG_LIMIT && z < 4.0 * a && {
+        let k = 0.5 * ((z * z + 4.0 * a * z).sqrt() - z);
+        a * (a / (a - k)).ln() + k - 0.5 * z > LOG_LIMIT
+    }
+}
+
 /// `pbdv` with `dv` and `dp` as `buf[..num]` and `buf[num..]`, like the C++ `malloc` block
 fn pbdv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     // ====================================================
@@ -1821,11 +1837,12 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, V_v(x) for |v| >= 20 is computed from the uniform asymptotic expansions of
-    // `pbdv`, or from its Maclaurin series near x = 0, and V_v(x) for 0 <= v < 20 and x > 10 by
-    // recurrence from an order w >= 20. `pbvv_impl` is inaccurate
+    // `pbdv`, or from its Maclaurin series near x = 0, and V_v(x) for 0 <= v < 20 and x > 10 (or
+    // where `vvsa` cancels) by recurrence from an order w >= 20. `pbvv_impl` is inaccurate
     //
     //   - for v >= 20,
     //   - for x > 10 if v > x^2 / 4 - 25 or so, where its backward recurrence has not converged,
+    //   - for 0 <= v < 20 inside the turning point where `vvsa` cancels (see `vvsa_cancels`),
     //   - for v <= -20 if x < 0 and v is near a half-integer, or |x| is tiny and v is near an
     //     integer,
     //
@@ -1850,12 +1867,14 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
         return (w, wp);
     }
-    if (0.0..UNIFORM_V).contains(&v) && x > 10.0 {
+    let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || vvsa_cancels(v, x));
+    if recur && x > 0.0 {
         return pbvv_recur(v, x);
     }
     if x < 0.0 {
-        // Unlike in xsf (scipy/xsf#374), V_v(x) for x < -10 and 0 <= v < 20 is computed from
-        // V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(π v) and s = sin(π v) / Γ(v + 1):
+        // Unlike in xsf (scipy/xsf#374), V_v(x) for 0 <= v < 20 with x < -10 or `vvsa` cancellation
+        // is computed from V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(π v) and s = sin(π v) /
+        // Γ(v + 1):
         //
         //   V_v(x) = -s D_v(-x) - c V_v(-x)
         //
@@ -1865,7 +1884,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         // if s is normal (-172 < v < 170): `vvsa` and `vvla` round c to about 1e-16, so that the
         // growing V_v(-x) ~ e^(x^2 / 4) swamps V_v(x) ~ e^(-x^2 / 4).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
-        if (c == 0.0 && s.is_normal()) || (x < -10.0 && (0.0..UNIFORM_V).contains(&v)) {
+        if (c == 0.0 && s.is_normal()) || recur {
             return pbvv_reflect(v, -x, (c, s), |c| {
                 let (y, ub, eb) = pbvv_ubar(v, -x);
                 pbvv_weighted_from_ubar(v, y, (ub[0], ub[1]), eb, c)
