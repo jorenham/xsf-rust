@@ -479,7 +479,19 @@ def _references(
                         stop(pipe)
                         yield j, k, "timeout", jobs[j].spec.timeout
                     continue
-                result: tuple[Ref | str, float] | None = pipe.recv()
+                try:
+                    result: tuple[Ref | str, float] | None = pipe.recv()
+                except EOFError:
+                    # The worker died, e.g. in a C extension. Before its first task that would
+                    # repeat for every replacement.
+                    process = worker.process
+                    stop(pipe)
+                    if math.isinf(worker.expires):
+                        raise RuntimeError(
+                            "a reference worker failed to start"
+                        ) from None
+                    yield j, k, f"worker exit code {process.exitcode}", 0.0
+                    continue
                 if result is not None:
                     r, dt = result
                     yield j, k, "timeout" if dt >= jobs[j].spec.timeout else r, dt
