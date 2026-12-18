@@ -531,21 +531,10 @@ impl DoubleDouble {
     }
 
     /// `atan(self)` for `0 <= self <= 1`.
-    fn atan_reduced<const SHORT: bool>(self) -> Self {
+    fn atan_reduced(self) -> Self {
         const NEG_ONE_THIRD: DoubleDouble = dd(-1.0 / 3.0, -pow2(-54) / 3.0);
         let j = (8.0 * self.hi).round();
         let t0 = j / 8.0;
-        if SHORT {
-            // Unlike in xsf, correct the rounded ratio using atan'(x) = 1/(1+x²). At |r| <= 1/16
-            // the omitted term r^17/17 is below 3e-22.
-            let r = (self.hi - t0) / (1.0 + t0 * self.hi);
-            let square = r * r;
-            let tail = (1..=7)
-                .rev()
-                .fold(0.0, |s, k| -s * square - 1.0 / f64::from(2 * k + 1));
-            let correction = self.lo / (1.0 + self.hi * self.hi) + r * square * tail;
-            return ATAN_EIGHTHS[j as usize] + dd(r, correction);
-        }
         let r = (self - t0).div_corrected(self * Self::new(t0) + 1.0);
         let r2 = r.square();
         // For |r| <= 1/16, the f64 tail starts below 2^-22 and the remainder is below 2^-80.
@@ -556,23 +545,43 @@ impl DoubleDouble {
         ATAN_EIGHTHS[j as usize] + (r + correction)
     }
 
+    /// Unlike in xsf, return the rounded quotient and the residual before dividing again.
+    #[inline]
+    fn quotient_residual(self, rhs: Self) -> (f64, f64) {
+        let q = self.hi / rhs.hi;
+        let (p, err) = two_prod(q, rhs.hi);
+        (q, (self.hi - p) + (self.lo - err - q * rhs.lo))
+    }
+
     /// Quotient with one residual correction.
     #[inline]
     pub(crate) fn div_corrected(self, rhs: Self) -> Self {
-        let q = self.hi / rhs.hi;
-        let (p, err) = two_prod(q, rhs.hi);
-        Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
+        let (q, rem) = self.quotient_residual(rhs);
+        Self::new(q) + rem / rhs.hi
     }
 
     /// `atan2(self, x)` for bounded finite inputs whose larger magnitude is normal.
     pub(crate) fn atan2_stirling(self, x: Self) -> Self {
-        self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced::<false>())
+        self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced())
     }
 
-    /// Shorter atan2 for the bounded reciprocal Gamma expansion.
+    /// Unlike in xsf, reuse 1/|z|² from the bounded reciprocal Gamma expansion to correct atan2.
     #[inline]
-    pub(crate) fn atan2_small(self, x: Self) -> Self {
-        self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced::<true>())
+    pub(crate) fn atan2_small(self, x: Self, inv_norm_sqr: f64) -> Self {
+        self.atan2_with(x, |n, d| {
+            // For q near n/d, atan(n/d) - atan(q) = (n - qd) d/|z|² + O((n/d - q)²).
+            let (q, rem) = n.quotient_residual(d);
+            let correction = rem * (d.hi * inv_norm_sqr);
+            let j = (8.0 * q).round();
+            let t0 = j / 8.0;
+            // At |r| <= 1/16 the omitted term r^17/17 is below 3e-22 (DLMF 4.24.3).
+            let r = (q - t0) / (1.0 + t0 * q);
+            let square = r * r;
+            let tail = (1..=7)
+                .rev()
+                .fold(0.0, |s, k| -s * square - 1.0 / f64::from(2 * k + 1));
+            ATAN_EIGHTHS[j as usize] + dd(r, correction + r * square * tail)
+        })
     }
 
     /// `(sin(self), cos(self))`

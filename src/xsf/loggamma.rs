@@ -437,15 +437,22 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
 #[inline(always)] // Drop the phase for real arguments in gamma_first_order.
 fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
     let z = c64(x.hi, y.hi);
+    let norm_sqr = if N == 1 {
+        // Unlike in xsf, accumulate the bounded squared norm with one final normalization.
+        Dd::dot([(x, x), (y, y)])
+    } else {
+        x * x + y * y
+    };
     // Unlike in xsf, keep the cubic term in double-double outside the box. At |r| <= 1/25 the f64
     // tail of atanh(r) starts below 2^-25 (DLMF 4.38.5). Even scaled by MAX_COORDINATE = 2^20, its
     // rounding error is below ε in both log magnitude and phase.
-    let log_r = ln_dd_series::<N>(x * x + y * y).mul_pwr2(0.5);
+    let log_r = ln_dd_series::<N>(norm_sqr).mul_pwr2(0.5);
     let (arg, tail) = if N == 1 {
         // Unlike in xsf, use Horner for the full correction at these bounded arguments to avoid
         // fused multiply-add calls in the small terms.
-        let rz = z.conj() * z.norm_sqr().recip();
-        (y.atan2_small(x), rz * polevl(rz * rz, &STIRLING_COEFFS))
+        let inv_norm_sqr = z.norm_sqr().recip();
+        let rz = z.conj() * inv_norm_sqr;
+        (y.atan2_small(x, inv_norm_sqr), rz * polevl(rz * rz, &STIRLING_COEFFS))
     } else {
         let rz = 1.0 / z;
         // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude, and at
@@ -458,7 +465,7 @@ fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
     (log_abs, phase, log_r)
 }
 
-/// Shift by DLMF 5.5.1 before Stirling, without rounding the log magnitude or phase to f64.
+/// Unlike in xsf, apply the recurrence product directly and retain both log residuals.
 fn rgamma_shifted(z: C64) -> C64 {
     // At |z| >= 10 the first omitted Stirling term is below 2e-18. On the left also require
     // |Im z| >= 10 for a negligible reflection correction.
@@ -471,9 +478,9 @@ fn rgamma_shifted(z: C64) -> C64 {
     // Unlike in xsf, carry the rounding error of the shift into log Γ.
     let x = Dd::new(z.re) + f64::from(n);
     let (l, p, _) = stirling_dd::<1>(x, Dd::new(z.im), false);
+    let product = (0..n).fold(C64::ONE, |a, k| a * (z + f64::from(k)));
     let (s, c) = p.hi.sin_cos();
     let rotation = c64(c - s * p.lo, -s - c * p.lo);
-    let product = (0..n).fold(C64::ONE, |a, k| a * (z + f64::from(k)));
     (product * rotation) * ((-l.hi).exp() * (1.0 - l.lo))
 }
 
