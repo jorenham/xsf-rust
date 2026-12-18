@@ -4046,7 +4046,7 @@ fn bunk(
     nz
 }
 
-pub(super) fn gamln(z: f64) -> f64 {
+fn gamln(z: f64) -> f64 {
     //***BEGIN PROLOGUE  DGAMLN
     //***DATE WRITTEN   830501   (YYMMDD)
     //***REVISION DATE  830501   (YYMMDD)
@@ -4101,10 +4101,9 @@ pub(super) fn gamln(z: f64) -> f64 {
     let mut zp: f64;
     let zsq: f64;
     let con: f64 = 1.83787706640934548; /* LN(2*PI) */
-    let mut nz = 0;
     if z > 0.0 {
         if z <= 101.0 {
-            nz = z as i32;
+            let nz = z as i32;
             fz = z - f64::from(nz);
             if fz <= 0.0 && nz <= 100 {
                 return DGAMLN_GLN[(nz - 1) as usize];
