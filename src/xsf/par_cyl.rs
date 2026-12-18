@@ -271,12 +271,9 @@ fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
 
 /// Heuristic for losing over nine bits in `pbvv_impl` for `0 <= v < UNIFORM_V` and `|x| <= 10`.
 ///
-/// For `vvsa(x, v + 1)`, Stirling's formula at the saddle point `k` estimates the largest Kummer
-/// series term (DLMF 12.4.1-12.4.2), where
-///
-/// - `a = (v + 1) / 2`, `z = x^2 / 2` and `k = (sqrt(z^2 + 4 a z) - z) / 2`.
-///
-/// Its log excess over `e^(z / 2)` peaks at `a ln 3` for `z = 4 a / 3`.
+/// For `vvsa(x, v + 1)`, Stirling's formula at the saddle point estimates the largest Kummer series
+/// term (DLMF 12.4.1-12.4.2). Its log excess over `e^(z / 2)` peaks at `a ln 3` for `z = 4 a / 3`,
+/// with `a = (v + 1) / 2` and `z = x^2 / 2`.
 fn pbvv_impl_loses_accuracy(v: f64, x: f64) -> bool {
     const LN_3: f64 = 1.098_612_288_668_109_8;
     // 2^9 times machine epsilon is about 1e-13, above the typical error of either fallback.
