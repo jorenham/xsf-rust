@@ -4866,10 +4866,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(l);
     }
-    // Unlike in xsf, take binom(n + alpha, n) = 1 for alpha = 0 and finite fractional n.
-    let d = if fractional && alpha == 0.0 && n.is_finite() {
-        1.0
-    } else if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
+    let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()
     } else {
         binom_alpha(n, alpha)
