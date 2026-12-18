@@ -871,6 +871,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             cchg_fixed(original_a, b, original_z, r, target)
         };
         let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
+        let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
         let track = seed.is_some() || large || negative && reflected;
         let mut estimate = f64::INFINITY;
@@ -996,10 +997,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 let dd_series =
                     original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
                 // (`cchg_series_dd` takes at least 2r terms)
-                if dd_series
-                    && (r < CCHG_ASYMPTOTIC_MIN_RADIUS
-                        || !reflected && 2.0 * r <= f64::from(CCHG_TRIAL_TERMS))
-                {
+                if dd_series && (small || !reflected && 2.0 * r <= f64::from(CCHG_TRIAL_TERMS)) {
                     // Unlike in xsf, retry the defining series when the first omitted terms
                     // are appreciable.
                     let scale = if y == 0.0 {
@@ -1112,11 +1110,22 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             (chg, estimate) = (s, err);
         }
         let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
-        // Unlike in xsf, retry uncertain seeds or the original series in double-double.
-        let sum_dd = |a| {
+        let real_fallback = cancels && y == 0.0;
+        // Unlike in xsf, retry uncertain seeds or the original series in double-double. Keep full
+        // division at large radii or when the last measured cancellation (of the series or the
+        // recurrence seeds) costs over half the binary64 significand.
+        let one_correction = small && cancellation * SQRT_EPSILON <= 1.0;
+        let sum_dd = |a: f64| {
             let z = original_z;
-            let next =
-                |t: ComplexDd, n| t.scale(kummer_ratio_dd(a, b, n)).mul_components(z.re, z.im);
+            let next = |t: ComplexDd, n: f64| {
+                let ratio = if one_correction {
+                    let den = dd_quotient_product(Dd::new(b) + n, n + 1.0);
+                    (Dd::new(a) + n).div_corrected(den)
+                } else {
+                    kummer_ratio_dd(a, b, n)
+                };
+                t.scale(ratio).mul_components(z.re, z.im)
+            };
             let one = ComplexDd(Dd::ONE, Dd::ZERO);
             hyp1f1_sum_impl::<_, false>(a, b, r, next, one, 0.0, None, CCHG_DD_SERIES_TERMS)
                 .filter(|series| series.0.to_c64().is_finite())
@@ -1131,8 +1140,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 .contains(&steps)
                 .then_some(steps)
         };
-        let mut retry_dd = false;
-        if a < 0.0 && !(cancels && y == 0.0) {
+        // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
+        // tolerance. An infinite estimate can mean the seed errors were not tracked.
+        let mut retry_dd = small && !real_fallback && !retry_series && {
+            let tol = REPLAY_TOL * chg.norm();
+            !(error <= tol) || estimate.is_finite() && estimate > tol
+        };
+        if a < 0.0 && !real_fallback {
             // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
             // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
             // and use it if it is finite and within twice the series' rounding error estimate,
@@ -1195,14 +1209,19 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 }
                 if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
                     (chg, estimate) = (s, err);
+                    // Unlike in xsf, cross-check the recurrence if either seed has an estimate.
+                    // Otherwise gauge cancellation in the exponential part (DLMF 13.7.2) by
+                    // exp(|z|) / |exp(z)|.
+                    retry_dd &= seeds.iter().any(|&(_, e)| e.is_finite())
+                        || r - z.re > (REPLAY_TOL / f64::EPSILON).ln();
                     // Even after refining the seeds, check against the independent series if the
                     // original seeds were uncertain and the series still has digits.
-                    retry_dd = large
+                    retry_dd |= large
                         && cancellation * f64::EPSILON < 1.0
                         && steps * (seeds[0].1 + seeds[1].1) > SQRT_EPSILON * s.linf_norm();
                 }
             } else if !reflected && cancellation.is_finite() {
-                retry_dd = !ended
+                retry_dd |= !ended
                     || cancellation * f64::EPSILON.cbrt() > 1.0
                     || large && cancellation * SQRT_EPSILON.sqrt() > 1.0;
             }
@@ -1254,7 +1273,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 return rounded(s);
             }
         }
-        if y == 0.0 && (cancels || original_a < 0.0 && !chg.is_finite()) {
+        if real_fallback || y == 0.0 && original_a < 0.0 && !chg.is_finite() {
             // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
             // doesn't end, or if the result and the small-b series are nonfinite for a < 0.
             let s = (!cancels)
