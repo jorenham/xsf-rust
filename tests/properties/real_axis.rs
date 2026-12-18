@@ -3,7 +3,7 @@
 // exact inputs, e.g. x = -1
 #![allow(clippy::float_cmp)]
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use num_complex::{Complex64, c64};
 use proptest::prelude::*;
@@ -156,24 +156,10 @@ real_axis!(xlog1py(x, y) => |z| [xsf::xlog1py(z(x), z(y))]);
 real_axis!(sinpi(x) => |z| [xsf::sinpi(z(x))]);
 real_axis!(cospi(x) => |z| [xsf::cospi(z(x))]);
 
-/// Within an ulp of `x`, `C` and `S` near 1/2 change by up to `1.5 |x| EPSILON` relative
-/// (exceeding `TOL` from `|x| = TOL / EPSILON` until an arbitrary phase changes the asymptotic
-/// correction by at most `TOL / 2`), and the complex `fresnel` is NaN
-/// once `pi x / 2` overflows (#3756)
+/// Complex `fresnel` returns NaNs once `pi x / 2` overflows (#3756).
 fn known_fresnel(x: f64) -> bool {
-    let (real, complex) = (xsf::fresnel(x), xsf::fresnel(c64(x, 0.0)));
-    let x = x.abs();
-    if x > f64::MAX / FRAC_PI_2 {
-        return complex.0.is_nan() && complex.1.is_nan();
-    }
-    // An arbitrary phase moves the asymptotic correction by at most `2 / (pi |x|)`.
-    let rounded = |r: f64, c: Complex64| {
-        let bound = (1.5 * x * f64::EPSILON * r.abs()).min(2.0 / (PI * x));
-        c.im == 0.0 && (c.re - r).abs() <= bound + 4.0 * f64::EPSILON * r.abs()
-    };
-    (TOL / f64::EPSILON..4.0 / (PI * TOL)).contains(&x)
-        && rounded(real.0, complex.0)
-        && rounded(real.1, complex.1)
+    let (s, c) = xsf::fresnel(c64(x, 0.0));
+    x.abs() > f64::MAX / FRAC_PI_2 && s.is_nan() && c.is_nan()
 }
 
 real_axis!(fresnel(x) unless known_fresnel(x) => |z| {
