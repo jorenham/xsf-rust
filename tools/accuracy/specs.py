@@ -7060,6 +7060,7 @@ add(
     "a lambda v",
     _osc_besselpoly,
     D(U(0, 10), U(0, 10), U(0, 10)),
+    D(U(200, 400), U(0.5, 5), U(500, 600), n=1000),
     note="zeros_c",
 )
 

@@ -3,7 +3,7 @@
 use core::ops::{Add, Mul};
 use std::sync::LazyLock;
 
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
+use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
 
 use num_complex::Complex;
 use num_traits::ToPrimitive;
@@ -3570,11 +3570,10 @@ pub fn hankel_2e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 
 /// `int_0^1 t^lambda J_nu(2a t) dt` as the Neumann series DLMF 10.22.10 with `x = 2a`
 fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
-    // Unlike in xsf, use AMOS where cephes `jv` recurs down from the power series at order
-    // ~ v + x, which cancels for large x and can underflow: for a non-integer order 2x < v < 500
-    // with x ≥ 3.6 √v.
+    // Unlike in xsf, use `cyl_bessel_j_f64` for `v >= 500` and for non-integer `2x < v < 500` with
+    // `x ≥ 3.6 √v`.
     let jv = |v: f64, x: f64| {
-        if v.fract() != 0.0 && v > 2.0 * x && v < 500.0 && x >= 3.6 * v.sqrt() {
+        if v >= 500.0 || (v.fract() != 0.0 && v > 2.0 * x && x >= 3.6 * v.sqrt()) {
             cyl_bessel_j_f64(v, x)
         } else {
             crate::xsf::cephes::jv(v, x)
@@ -3585,7 +3584,10 @@ fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
     let c0 = (lambda + nu + 1.0) / 2.0;
     let c1 = c0 - lambda;
     let (mut f, mut g, mut sum) = (1.0, 0.0, 0.0); // J_mu(b), J_(mu+1)(b) up to a common factor
-    let k_max = (f64::from(specfun::msta2(b, (nu + 1.0).ceil() as i32, 15)) - nu) / 2.0;
+    // Unlike in xsf, double `msta2`'s digit target for `ν + 1 > e·a` (DLMF 10.19.1).
+    let digits = 15;
+    let mp = if nu + 1.0 > E * a { 2 * digits } else { digits };
+    let k_max = (f64::from(specfun::msta2(b, (nu + 1.0).ceil() as i32, mp)) - nu) / 2.0;
     for k in (0..=k_max as i32).rev() {
         let k = f64::from(k);
         let mu = nu + 1.0 + 2.0 * k;
@@ -3652,11 +3654,13 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
     //   decrease from the start.
     // - n > -1: all orders n + 2k + 1 are positive, where Miller's backward recurrence gives J.
     // - lambda >= -1: then c0 > -1/2 and |c1 + k| <= c0 + k + 1, so the coefficients don't grow.
-    // - a < 500: the recurrence isn't rescaled, and f * f overflows from about a = 800.
+    // - a <= 500: the recurrence isn't rescaled, and f * f overflows from about a = 800.
     // For lambda + n + 1 <= 0 the integral diverges, but the Neumann series (like the power
     // series) still converges, since J_(n+2k+1)(2a) decays rapidly in k, to the same analytic
     // continuation in lambda.
-    if (1.5..500.0).contains(&a)
+    //
+    // Unlike in xsf, include `a = 500`.
+    if (1.5..=500.0).contains(&a)
         && n > -1.0
         && n < a * a - 1.0
         && lambda >= -1.0
