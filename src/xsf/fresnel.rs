@@ -45,19 +45,32 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     c64(pick(scaled.re, factor.re, term.re), pick(scaled.im, factor.im, term.im))
 }
 
-// sin and cos of Re(zp) = π (Re(z)^2 - Im(z)^2) / 2
-pub(super) fn sin_cos_re_zp(z: C64) -> (f64, f64) {
-    // Reduce the squared components modulo 4 before rounding their difference.
-    let square_mod_4 = |x: f64| {
-        // Multiples of 2^53 do not contribute to x^2 mod 4.
-        let x = x % pow2(53);
-        let (hi, lo) = two_prod_split(x, x);
-        Dd::new(hi % 4.0) + lo % 4.0
-    };
-    let phase = (square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1);
-    let (sin, cos) = (cephes_sinpi(phase.hi), cephes_cospi(phase.hi));
-    let correction = PI * phase.lo;
+/// x^2 mod 4
+fn square_mod_4(x: f64) -> Dd {
+    // x % m for a power of two m, exactly and without calling `fmod`
+    let rem = |x: f64, m: f64| x - m * (x / m).trunc();
+    // Multiples of 2^53 do not contribute to x^2 mod 4.
+    let x = rem(x, pow2(53));
+    let (hi, lo) = two_prod_split(x, x);
+    Dd::new(rem(hi, 4.0)) + rem(lo, 4.0)
+}
+
+/// sin and cos of π t
+fn sin_cos_pi(t: Dd) -> (f64, f64) {
+    let (sin, cos) = (cephes_sinpi(t.hi), cephes_cospi(t.hi));
+    let correction = PI * t.lo;
     (sin + cos * correction, cos - sin * correction)
+}
+
+/// sin and cos of π x^2 / 2
+pub(super) fn sin_cos_half_pi_square(x: f64) -> (f64, f64) {
+    sin_cos_pi(square_mod_4(x).ldexp(-1))
+}
+
+/// sin and cos of Re(zp) = π (Re(z)^2 - Im(z)^2) / 2
+fn sin_cos_re_zp(z: C64) -> (f64, f64) {
+    // Reduce the squared components modulo 4 before rounding their difference.
+    sin_cos_pi((square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1))
 }
 
 // sin(zp) and cos(zp), as `csin` and `ccos` but with the phase of `sin_cos_re_zp`

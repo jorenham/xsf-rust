@@ -158,8 +158,10 @@ real_axis!(cospi(x) => |z| [xsf::cospi(z(x))]);
 
 /// Complex `fresnel` returns NaNs once `pi x / 2` overflows (#3756).
 fn known_fresnel(x: f64) -> bool {
-    let (s, c) = xsf::fresnel(c64(x, 0.0));
-    x.abs() > f64::MAX / FRAC_PI_2 && s.is_nan() && c.is_nan()
+    x.abs() > f64::MAX / FRAC_PI_2 && {
+        let (s, c) = xsf::fresnel(c64(x, 0.0));
+        s.is_nan() && c.is_nan()
+    }
 }
 
 real_axis!(fresnel(x) unless known_fresnel(x) => |z| {

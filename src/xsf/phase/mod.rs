@@ -239,7 +239,7 @@ pub(super) fn reduce_diagonal_phase(x: f64, k: f64) -> ReducedPhase {
     center_pi_4(quadrant_window(u128::from(mantissa).pow(2), 2 * exponent + i32::from(k == 2.0)))
 }
 
-// Reduce x^2 for finite |x| >= 5.5 (shift in 362..=2404).
+/// Reduce x^2 for finite |x| >= 5.5 (shift in 362..=2404).
 pub(super) fn reduce_square_phase(x: f64) -> ReducedPhase {
     let (mantissa, exponent) = decompose(x);
     center(quadrant_window(u128::from(mantissa).pow(2), 2 * exponent))

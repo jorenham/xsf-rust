@@ -7,9 +7,8 @@
 //! Unlike in xsf, `(S, C)` is returned instead of written to output pointers, and the (unused)
 //! status code is dropped.
 
-use crate::xsf::c64::c64;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use crate::xsf::fresnel::sin_cos_re_zp;
+use crate::xsf::fresnel::sin_cos_half_pi_square;
 use core::f64::consts::PI;
 
 /* S(x) for small x */
@@ -167,14 +166,16 @@ pub(crate) fn fresnl(xxa: f64) -> (f64, f64) {
         }
 
         // Unlike in xsf, reduce the exact square before rounding the asymptotic phase.
-        let (s, c) = sin_cos_re_zp(c64(x, 0.0));
+        let (s, c) = sin_cos_half_pi_square(x);
         if x > 36974.0 {
             /*
              * http://functions.wolfram.com/GammaBetaErf/FresnelC/06/02/
              * http://functions.wolfram.com/GammaBetaErf/FresnelS/06/02/
              */
-            let cc = 0.5 + 1.0 / (PI * x) * s;
-            let ss = 0.5 - 1.0 / (PI * x) * c;
+            // Unlike in xsf, include the leading term of g.
+            let g = 1.0 / (PI * x2);
+            let cc = 0.5 + (s - g * c) / (PI * x);
+            let ss = 0.5 - (c + g * s) / (PI * x);
             break 'done (cc, ss);
         }
 

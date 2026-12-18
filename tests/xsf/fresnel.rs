@@ -25,11 +25,8 @@ fn test_modified_fresnel_square_phase() {
         (1e23, c64(-4.719_742_816_973_382e-24, -1.650_462_887_079_915_7e-24)),
         (1e200, c64(1.514_187_146_296_594_4e-201, -4.765_211_148_101_433e-201)),
     ];
-    let k = [(-1e23, c64(-0.330_092_577_415_983_13, -0.943_948_563_394_676_3))];
     xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).0, 1e-15, &f);
     xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).0.conj(), 1e-15, &f);
-    xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).1, 1e-15, &k);
-    xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).1.conj(), 1e-15, &k);
 }
 
 #[test]
@@ -164,6 +161,7 @@ fn test_modified_fresnel_k_large_x() {
         (1e4, c64(1.994_711_411_980_720_2e-5, 1.994_711_392_033_606_3e-5)),
         (1e200, c64(1.994_711_402_007_163_6e-201, 1.994_711_402_007_163_6e-201)),
         (f64::MAX, c64(1.109_595_048_968_1e-309, 1.109_595_048_968_1e-309)),
+        (-1e23, c64(-0.330_092_577_415_983_13, -0.943_948_563_394_676_3)),
     ];
     xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).1, 1e-15, &k);
     xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).1.conj(), 1e-15, &k);
