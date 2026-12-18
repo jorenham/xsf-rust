@@ -10,6 +10,7 @@ mod erf;
 mod gamma;
 mod hyp1f1_recurrence;
 mod hyperg;
+mod hypu_complex;
 mod legendre;
 mod mathieu;
 mod numbers;
@@ -116,6 +117,24 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
         // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
         // derivative on the real axis.
         hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
+    }
+}
+
+pub trait HypUArg: crate::sealed::Sealed {
+    fn hypu(self, a: f64, b: f64) -> Self;
+}
+
+impl HypUArg for f64 {
+    #[inline]
+    fn hypu(self, a: f64, b: f64) -> Self {
+        hypu_f64(a, b, self)
+    }
+}
+
+impl HypUArg for Complex<f64> {
+    #[inline]
+    fn hypu(self, a: f64, b: f64) -> Self {
+        self.via(|z| hypu_complex::hypu_c64(a, b, z))
     }
 }
 
@@ -292,23 +311,26 @@ fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
     ldexp_f64(r.hi, SHIFT)
 }
 
-// Translated from `xsf/cpu/hyperu.h` (scipy/xsf@470575f).
-/// Tricomi's confluent hypergeometric function $U(a,b,x)$
+/// Tricomi's confluent hypergeometric function $U(a,b,z)$
 ///
-/// Corresponds to [`scipy.special.hyperu`][scipy] in SciPy.
+/// Corresponds to [`scipy.special.hyperu`][scipy] in SciPy, and accepts both `f64` and
+/// `num_complex::Complex<f64>` inputs for `z`.
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.hyperu.html
 ///
 /// # Definition
 ///
 /// $$
-/// x \frac{\dd^2 w}{\dd x^2} + (b - x) \frac{\dd w}{\dd x} - aw = 0
+/// z \frac{\dd^2 w}{\dd z^2} + (b - z) \frac{\dd w}{\dd z} - aw = 0
 /// $$
 ///
-/// where $w = U(a,b,x)$ is the solution with $U(a,b,x) \sim x^{-a}$ as $x \to \infty$ [^DLMF].
+/// where $w = U(a,b,z)$ is the solution with $U(a,b,z) \sim z^{-a}$ as $z \to \infty$ [^DLMF].
 ///
-/// - For $x < 0$, it is only computed where it is a polynomial, for $a = 0, -1, -2, \ldots$
-///   [^DLMF-poly], and `NaN` otherwise.
+/// - For complex $z$, this is the principal branch, with a cut along $(-\infty, 0]$ [^DLMF]. On
+///   the cut, the sign of the imaginary part of $z$ selects the side.
+/// - For `f64` $x < 0$, it is only computed where it is a polynomial, for
+///   $a = 0, -1, -2, \ldots$ [^DLMF-poly], and `NaN` otherwise.
+/// - For complex $z$, the function may return `NaN` if it cannot be computed accurately.
 ///
 /// # See also
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a,b,z)$
@@ -318,7 +340,14 @@ fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
 /// [^DLMF-poly]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.2.E7>.
 #[doc(alias = "hyperu")]
 #[must_use]
-pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
+#[inline]
+pub fn hypu<T: HypUArg>(a: f64, b: f64, z: T) -> T {
+    z.hypu(a, b)
+}
+
+// Translated from `xsf/cpu/hyperu.h` (scipy/xsf@470575f).
+/// `hypu` for real `x`
+fn hypu_f64(a: f64, b: f64, x: f64) -> f64 {
     if a.is_nan() || b.is_nan() || x.is_nan() {
         f64::NAN
     } else if x < 0.0 && is_nonpos_int(a) && a.is_finite() {
@@ -402,22 +431,23 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
 /// `U(-m, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `-m <= 0` (DLMF 13.2.7), if it and the
 /// power in `hypu_poly_params` are normal
 fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
-    let (n, c, reflected) = hypu_poly_params(a, b);
+    let (n, c, reflected) = hypu_poly_params(a, b)?;
     let s = if reflected { x.powf(1.0 - b) } else { 1.0 };
     let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
     (s.is_normal() && u.is_normal()).then_some(u)
 }
 
-/// `(-m, c, reflected)` with `U(a, b, z) = U(-m, c, z)`, times `z^(1-b)` if reflected, for an
-/// integer `a <= 0`. Where `(b)_-a = 0`, for an integer `b` in `(a, 0]`, it applies DLMF 13.2.40,
-/// as `a - b + 1` is then an integer `<= 0` too:
-///
-/// `U(a, b, z) = z^(1-b) U(a - b + 1, 2 - b, z)`
-fn hypu_poly_params(a: f64, b: f64) -> (f64, f64, bool) {
-    if is_nonpos_int(b) && a < b {
-        (a - b + 1.0, 2.0 - b, true)
+/// `(-m, c, reflected)` with `U(a, b, z) = U(-m, c, z)`, times `z^(1-b)` if reflected by DLMF
+/// 13.2.40, for an integer `-m <= 0` with `(c)_m != 0`, where `a` or (exactly) `a - b + 1` is an
+/// integer `<= 0`
+fn hypu_poly_params(a: f64, b: f64) -> Option<(f64, f64, bool)> {
+    let (d, e) = two_sum(a, -b);
+    if is_nonpos_int(a) && !(is_nonpos_int(b) && a < b) {
+        Some((a, b, false))
+    } else if is_nonpos_int(a) || (e == 0.0 && is_nonpos_int(d + 1.0)) {
+        Some((d + 1.0, 2.0 - b, true))
     } else {
-        (a, b, false)
+        None
     }
 }
 
