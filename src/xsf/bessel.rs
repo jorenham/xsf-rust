@@ -187,7 +187,8 @@ impl BesselArg for Complex<f64> {
 }
 
 /// Recover complex I and J underflows using the right half-plane I (DLMF 10.27.6 and 10.34.1).
-// Unlike in xsf, keep the result scaled through the phase rotation.
+///
+/// Unlike in xsf, keep the result scaled through the phase rotation.
 fn recover_underflow<const J: bool>(value: C64, v: f64, z: C64, kode: i32) -> C64 {
     // Two significands lift even the least subnormal above exp(-elim).
     const SHIFT: i32 = 2 * f64::MANTISSA_DIGITS as i32;
@@ -2331,7 +2332,7 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
 fn bessel_series_underflow<const J: bool>(v: f64, z: C64, az: f64, kode: i32) -> Option<C64> {
     const SCALE: f64 = 1.0 / f64::EPSILON;
     let order = v.abs();
-    // Unlike in xsf, apply the exponential scaling before rounding the power to subnormal.
+    // Unlike in xsf, retry with a scaled result where `seri` falls below `exp(-elim)`.
     let damping = if kode == 1 {
         0.0
     } else if J {
