@@ -1,7 +1,7 @@
 name: loosened-tests
 permissions: {}
 
-# labeled and unlabeled: re-checks the label `allow-loosened-tests`, without the rest of CI
+# labeled and unlabeled: re-checks the label `allow:loosened-tests`, without the rest of CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -31,7 +31,7 @@ jobs:
         id: check
         run: python3 tools/check_loosened_tests.py HEAD^1 HEAD
 
-      - name: allow-loosened-tests
+      - name: allow:loosened-tests
         if: steps.check.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,7 +40,7 @@ jobs:
         run: |
           # not from the event, whose labels are those from when the run started
           labels=$(gh pr view "$PR" --json labels --jq '.labels[].name')
-          if ! grep -qx allow-loosened-tests <<< "$labels"; then
-            echo "::error::The PR loosens tests (see the warnings); add the label allow-loosened-tests if that is intended"
+          if ! grep -qx allow:loosened-tests <<< "$labels"; then
+            echo "::error::The PR loosens tests (see the warnings); add the label allow:loosened-tests if that is intended"
             exit 1
           fi

@@ -6,7 +6,7 @@
 # is a regression. Exit code 2 is a comparison that could not be made (e.g. a new function, which
 # the base lacks, or a missing reference), which only warns. Exit code 3 (of the timing) is a
 # function that got slower, also in a rerun, which fails unless the PR has the label
-# `allow-slowdown`; re-run all timing jobs after adding or removing it (a label event starts no
+# `allow:slowdown`; re-run all timing jobs after adding or removing it (a label event starts no
 # run). Exit code 4 (of the timing) is a slowdown whose rerun gave no time, which fails. The last
 # line of the table tells these from a failure of the script itself (e.g. a build error).
 #
@@ -46,15 +46,15 @@ case "$code:$(tail -n 1 "$table")" in
   2:*INCONCLUSIVE) echo "::warning::The comparison is incomplete (see the job summary)" ;;
   3:*SLOW)
     # read live: the labels of the event are those from when the run started
-    query='any(.labels[]; .name == "allow-slowdown")'
+    query='any(.labels[]; .name == "allow:slowdown")'
     if ! allowed=$(gh pr view "$PR" --json labels --jq "$query"); then
       echo "::error::The labels of the PR could not be read"
       exit 1
     elif [ "$allowed" != true ]; then
-      echo "::error::A function got slower (see the job summary); add the label allow-slowdown and re-run the failed timing jobs if that is intended"
+      echo "::error::A function got slower (see the job summary); add the label allow:slowdown and re-run the failed timing jobs if that is intended"
       exit 1
     fi
-    echo "::warning::A function got slower (see the job summary); allowed by the label allow-slowdown"
+    echo "::warning::A function got slower (see the job summary); allowed by the label allow:slowdown"
     ;;
   4:*UNCONFIRMED)
     echo "::error::A rerun could not confirm or clear a slowdown (see the job summary); re-run the failed timing jobs"

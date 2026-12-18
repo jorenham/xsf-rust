@@ -67,7 +67,7 @@ row whose domain ends with "(rerun)", within `RERUN_BUDGET`, until one confirms 
 with 3 if there is no failure, but a rerun ratio is above `SLOWDOWN`, and else with 4 if a rerun has
 no ratio ("UNCONFIRMED"), even if a comparison is inconclusive. The precedence is FAIL (1) over SLOW
 (3) over UNCONFIRMED (4) over INCONCLUSIVE (2). CI fails on SLOW unless the PR has the label
-`allow-slowdown` (re-run the job after adding or removing it), and on UNCONFIRMED.
+`allow:slowdown` (re-run the job after adding or removing it), and on UNCONFIRMED.
 
 With `--phase accuracy` or `--phase timing`, only the accuracy (exit codes 1 and 2) or the timing
 (exit codes 3 and 4) is compared, and without it both are; the timing samples the same inputs and
