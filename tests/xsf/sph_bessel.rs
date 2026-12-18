@@ -414,35 +414,6 @@ fn test_sph_bessel_i_complex_overflow() {
         ],
     );
 
-    // Arb, where even scaled I underflows. Check each part separately on overflow.
-    xsref::assert_cases(
-        |(n, z)| {
-            let (i, di) = (xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z));
-            [i.re, i.im, di.re, di.im]
-        },
-        1e-12,
-        &[
-            (
-                (1500, c(1443.0, 0.1)),
-                [
-                    1.047_992_540_315_484_2e308,
-                    1.521_930_516_934_753e307,
-                    1.511_372_703_961_158_3e308,
-                    2.194_311_435_692_207e307,
-                ],
-            ),
-            (
-                (1500, c(1450.0, f64::from_bits(1))),
-                [inf, 1.800_217_322_818_693_7e-11, inf, 2.589_042_347_330_793e-11],
-            ),
-            (
-                (1501, c(-1450.0, 1e-40)),
-                [-inf, 1.472_762_536_125_201e272, inf, -2.118_832_708_739_776_3e272],
-            ),
-            ((7923, c(7_965.851_505_503_468, -0.285_932_161_969_900_9)), [inf, -inf, inf, -inf]),
-        ],
-    );
-
     // Arb, past the AMOS argument limit
     xsref::assert_cases(
         |(n, z)| [xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z)],
@@ -464,6 +435,61 @@ fn test_sph_bessel_i_complex_overflow() {
     assert_eq!(xsf::sph_bessel_i_prime(1, c(1e17, 0.0)), c(inf, 0.0));
     // past the largest order, both parts stay NaN as in xsf
     xsref::assert_nan(|z| xsf::sph_bessel_i((1 << 20) + 1, z), &[c(0.0, 1e17)]);
+}
+
+#[test]
+fn test_sph_bessel_i_complex_large_order() {
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+
+    // Arb, where the real derivative recovers more digits than the complex recurrence.
+    let z = c(26_904.310_197_852_858, 0.0);
+    let di = xsf::sph_bessel_i_prime(40_000, z);
+    xsref::assert_close(di, c(5.557_337_892_420_241e303, 0.0), 1e-15, z);
+
+    // Arb, where even scaled I underflows. Check each part separately on overflow.
+    xsref::assert_cases(
+        |(n, z)| {
+            let (i, di) = (xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z));
+            [i.re, i.im, di.re, di.im]
+        },
+        1e-12,
+        &[
+            (
+                (1000, c(1000.0, -f64::from_bits(1))),
+                [
+                    6.945_434_117_599_361e227,
+                    -4.851_514_796_391_885e-96,
+                    9.819_575_267_434_758e227,
+                    -6.856_729_256_719_289e-96,
+                ],
+            ),
+            (
+                (1452, c(1_434.305_720_777_162_4, -1e-300)),
+                [inf, -3.396_497_490_881_622_4e21, inf, -4.830_967_130_765_385e21],
+            ),
+            (
+                (1500, c(1443.0, 0.1)),
+                [
+                    1.047_992_540_315_484_2e308,
+                    1.521_930_516_934_753e307,
+                    1.511_372_703_961_158_3e308,
+                    2.194_311_435_692_207e307,
+                ],
+            ),
+            (
+                (1500, c(1450.0, f64::from_bits(1))),
+                [inf, 1.800_217_322_818_693_7e-11, inf, 2.589_042_347_330_793e-11],
+            ),
+            // Arb gives Re i_n = -1.941515526819248e296, lost to phase cancellation.
+            ((1500, c(1450.0, 1.091_938_160_636_662_7)), [f64::NAN, inf, inf, inf]),
+            (
+                (1501, c(-1450.0, 1e-40)),
+                [-inf, 1.472_762_536_125_201e272, inf, -2.118_832_708_739_776_3e272],
+            ),
+            ((7923, c(7_965.851_505_503_468, -0.285_932_161_969_900_9)), [inf, -inf, inf, -inf]),
+        ],
+    );
 }
 
 #[test]

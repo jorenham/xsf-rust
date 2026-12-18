@@ -1232,7 +1232,7 @@ fn scaled_bessel(
 
 /// An empirical estimate of the norm-wise error of AMOS in units of `eps max(10, |v|, |z|)`, its
 /// nominal error (see `besh`), with a margin over the measured 7.3
-const AMOS_ERROR_UNITS: f64 = 16.0;
+pub(super) const AMOS_ERROR_UNITS: f64 = 16.0;
 
 // Unlike in xsf, recur from lower orders where AMOS fails, with f_(v+1) = 2v/z f_v + c f_(v-1)
 // (c = -1 for J, Y, and H, DLMF 10.6.1; c = 1 for K, DLMF 10.29.1), in units of a power of two so
