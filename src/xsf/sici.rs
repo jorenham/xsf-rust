@@ -43,6 +43,16 @@ fn sici_power_series(sgn: i32, z: C64) -> (C64, C64) {
     (s, c)
 }
 
+/// At a tiny offset y from the axis, the odd part is y times the derivative up to O(y^3).
+fn recover_subnormal(part: &mut f64, x: f64, y: f64, trig: fn(f64) -> f64) {
+    if *part == 0.0 && y != 0.0 && y.abs() <= f64::EPSILON {
+        let value = trig(x) / x * y;
+        if value.is_subnormal() {
+            *part = value;
+        }
+    }
+}
+
 fn sici_c64(z: C64) -> (C64, C64) {
     /* Compute sin/cos integrals at complex arguments. The algorithm
      * largely follows that of [1].
@@ -86,10 +96,13 @@ fn sici_c64(z: C64) -> (C64, C64) {
             let e1m = exp1_c64(-jz);
             (c64(0.0, 0.5) * (e1m - e1p), -0.5 * (e1p + e1m))
         };
-        let si = rotation + FRAC_PI_2.copysign(z.re);
+        let mut si = rotation + FRAC_PI_2.copysign(z.re);
         if z.re < 0.0 {
             ci += c64(0.0, PI.copysign(z.im));
         }
+        // Unlike in xsf, recover subnormal parts lost to cancellation near the real axis.
+        recover_subnormal(&mut si.im, z.re, z.im, f64::sin);
+        recover_subnormal(&mut ci.im, z.re, z.im, f64::cos);
         return (si, ci);
     }
 
@@ -142,6 +155,8 @@ fn shichi_c64(z: C64) -> (C64, C64) {
     let term2 = expi_c64(-z);
     let mut shi = 0.5 * (term1 - term2);
     let mut chi = 0.5 * (term1 + term2);
+    // Unlike in xsf, recover the subnormal real part of Shi near the imaginary axis.
+    recover_subnormal(&mut shi.re, z.im, z.re, f64::sin);
     if z.im > 0.0 {
         shi -= c64(0.0, FRAC_PI_2);
         chi += c64(0.0, FRAC_PI_2);
