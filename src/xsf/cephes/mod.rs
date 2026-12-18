@@ -52,7 +52,7 @@ mod zeta;
 mod zetac;
 
 pub(super) use airy::{AIRY_WIDE_NEGATIVE, airy_wide_negative};
-pub(crate) use airy::{TWO_THIRDS, airy, airye, zeta_dd};
+pub(crate) use airy::{C1, C2, TWO_THIRDS, airy, airye, zeta_dd};
 pub(crate) use bdtr::{bdtr, bdtrc, bdtri};
 pub(crate) use besselpoly::besselpoly;
 pub(crate) use beta::{beta, lbeta, lbeta_stirling, ln_a_beta, ln_pow_beta, rgamma_sum};

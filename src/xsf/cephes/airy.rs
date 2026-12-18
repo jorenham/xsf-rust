@@ -14,8 +14,10 @@ use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::phase::{self, ReducedPhase};
 use core::f64::consts::FRAC_PI_4;
 
-const C1: f64 = 0.35502805388781723926;
-const C2: f64 = 0.258819403792806798405;
+/// `Ai(0) = 1 / (3^(2/3) Γ(2/3))`
+pub(crate) const C1: f64 = 0.35502805388781723926;
+/// `-Ai'(0) = 1 / (3^(1/3) Γ(1/3))`
+pub(crate) const C2: f64 = 0.258819403792806798405;
 const MAXAIRY: f64 = 103.892;
 /// The `|x|` from which the asymptotic expansions are used
 const AIRY_ASYMP_MIN: f64 = 2.09;
