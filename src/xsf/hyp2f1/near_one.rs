@@ -1156,7 +1156,8 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
     }
-    // Unlike in xsf, continue in fixed point a lossy sum that no check or continuation changed.
+    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it and no later
+    // check changed it.
     if c > 0.0 && selected.check_offset && value == selected.value {
         let error = selected.relative_error * value.norm();
         return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
