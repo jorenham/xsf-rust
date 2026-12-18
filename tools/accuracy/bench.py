@@ -105,8 +105,9 @@ METHOD: Final = """\
 - Where xsf has no timing command, SciPy `{scipy}` / NumPy `{numpy}` targets the same run
   duration and uses the best of {repeats} separate runs. Every call, including grouped and
   non-ufunc calls, repeats inputs where the probe allows, in batches of up to {batch:,}.
-  Where a pass over the inputs takes over {pass_seconds:g} s, SciPy is timed per call on the
-  leading inputs whose runs fit in the time left. Input arrays are prepared before timing.
+  Input arrays are prepared before timing. Where a pass takes over {pass_seconds:g} s, SciPy
+  is timed per input on the leading batches only, while Rust uses all inputs; the repeat
+  spread excludes this sampling uncertainty.
 - Each timing's relative spread across repeats is the median run time divided by the
   minimum, minus one.
   The typical spread is the median across all timings. The ratio's ± radius covers the range
@@ -487,8 +488,7 @@ def time_scipy(
         return end - start
 
     batches = prepare_batches(1)
-    # The seconds to the end of each batch of the first pass, up to the first past
-    # SCIPY_PASS_SECONDS.
+    # Record cumulative batch times until the probe exceeds its share of the budget.
     start = time.perf_counter()
     ends: list[float] = []
     for batch, _ in batches:
@@ -499,23 +499,23 @@ def time_scipy(
         ends.append(time.perf_counter() - start)
         if ends[-1] > SCIPY_PASS_SECONDS:
             break
-    if len(ends) < len(batches):
+    probe = ends[-1]
+    max_tiles = int(PROBE_SECONDS / probe) if probe else batch_points
+    if probe > SCIPY_PASS_SECONDS:
         # Time a slow reference on the leading batches whose REPEATS passes fit the budget,
         # leaving one pass spare.
         fit = (deadline - time.perf_counter() - SCIPY_PASS_SECONDS) / REPEATS
         if not (kept := bisect.bisect_right(ends, fit)):
             raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
         batches = batches[:kept]
-    probe = ends[len(batches) - 1]
-    size = sum(n for _, n in batches)
-    # Cap repetition using the time for one pass over all of the distinct inputs.
-    max_tiles = int(PROBE_SECONDS / probe) if probe else batch_points
-    if max_tiles > 1:
+        probe = ends[kept - 1]
+    elif max_tiles > 1:
+        # Tiling rebuilds all groups, so only tile a complete pass.
         batches = prepare_batches(max_tiles)
-        tiled_size = sum(n for _, n in batches)
-        if tiled_size > size:
-            probe = elapsed(1)
-        size = tiled_size
+
+    size = sum(n for _, n in batches)
+    if size > len(cols[0]):
+        probe = elapsed(1)
 
     count = 1
     while probe < PROBE_SECONDS:
