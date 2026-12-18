@@ -515,6 +515,14 @@ fn pow2(a: f64, b: f64, m: i32) -> f64 {
  */
 const SM_MAX_EXPONENT: i32 = 960;
 
+/// The lower-sum terms are at most 1/x <= n; scaling them by 2^SM_LOWER_SCALE keeps them and their
+/// low words normal down to subnormal sums.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the binary64 mantissa width fits i32"
+)]
+const SM_LOWER_SCALE: i32 = 2 * f64::MANTISSA_DIGITS as i32;
+
 fn pow2_scaled_d(a: Dd, m: i32) -> (Dd, i32) {
     /* Compute a^m = significand*2^expt and return as (significand, expt) */
     let mut max_expt = SM_MAX_EXPONENT;
@@ -782,7 +790,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     if nxfl >= n - 1 {
         sf = pow2(1.0, -x, n);
         cdf = 1.0 - sf;
-        pdf = f64::from(n) * sf / (1.0 - x);
+        // Unlike in xsf, not as n sf / (1 - x), which amplifies the rounding of a subnormal sf.
+        pdf = f64::from(n) * pow2(1.0, -x, n - 1);
         return ThreeProbs { sf, cdf, pdf };
     }
     /* Special case:  n is so big, take too long to compute */
@@ -841,6 +850,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let one_over_x = Dd::ONE / x;
         // Unlike in xsf, use double-double binary powers for the initial terms at large n.
         let large_n = n >= RECURRENCE_MIN_N;
+        // Unlike in xsf, scale the lower-sum terms by 2^scale.
+        let scale = if use_upper_sum { 0 } else { SM_LOWER_SCALE };
 
         if use_upper_sum {
             start = n;
@@ -858,13 +869,12 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             daj_coeff = f64::from(n - 1) / (Dd::ONE + x);
             daj_coeff = daj_coeff + one_over_x;
         } else {
-            let t2 = if large_n {
-                let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE - x, n);
-                mantissa.ldexp(exponent)
+            let (t2, t2_e) = if large_n {
+                pow2_scaled_binary(Dd::ONE - x, n)
             } else {
-                pow4_d(1.0, -x, 1.0, 0.0, n)
+                pow2_scaled_d(Dd::ONE - x, n)
             };
-            aj = t2 / x;
+            aj = t2.ldexp(t2_e + scale) / x;
 
             daj_coeff = (-1.0 - Dd::new(f64::from(n - 1)) * x) / (Dd::ONE - x);
             daj_coeff = daj_coeff / x;
@@ -892,9 +902,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             {
                 next_av(aj, n, j - 1, nx)
             } else if large_n {
-                compute_av(n, x, v, cman, cexpt, pow2_scaled_binary)
+                compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_binary)
             } else {
-                compute_av(n, x, v, cman, cexpt, pow2_scaled_d)
+                compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_d)
             };
 
             if aj.is_finite() && (aj != 0.0) {
@@ -930,8 +940,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         {
             let deriv_d = x * daj_sum;
             let prob_d = x * aj_sum;
-            let deriv = f64::from(deriv_d);
-            let prob = f64::from(prob_d);
+            let deriv = deriv_d.ldexp_rounded(-scale);
+            let prob = prob_d.ldexp_rounded(-scale);
 
             debug_assert!(nx != 1.0 || alpha > 0.0);
             if step < 0 {
@@ -941,7 +951,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             } else {
                 // Unlike in xsf, take the lower-sum complement before rounding at large n.
                 cdf = if large_n {
-                    f64::from(1.0 - prob_d)
+                    f64::from(1.0 - prob_d.ldexp(-scale))
                 } else {
                     1.0 - prob
                 };

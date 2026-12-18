@@ -999,6 +999,18 @@ xsref::tests! {
 }
 
 #[test]
+fn test_smirnov_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    xsref::assert_cases(|(n, x)| xsf::smirnov(n, x), 0.0, &[((448, 0.8136), 5e-324)]);
+    xsref::assert_cases(|(n, x)| xsf::smirnovp(n, x), 1e-4, &[((897, 0.6117), -7.6234e-320)]);
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovp(n, x),
+        5e-13,
+        &[((800, 0.6381), -6.601_407_956_5e-314), ((136, 0.995), -3.122_406_869_372_08e-309)],
+    );
+}
+
+#[test]
 fn test_tukeylambdacdf_small_p_or_lambda() {
     // mpmath for the first four rows; the first has condition number ~2600.
     for (x, lambda, expected, tol) in [
