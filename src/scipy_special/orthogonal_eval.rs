@@ -3849,8 +3849,9 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     // Unlike in xsf, take the limit at c = α + 1/2 = 1 - h for integers h >= 1, where the 2F1 has
     // poles. The regularized 2F1 (DLMF 15.2.2) contributes F_n = binom(2h, h) w^h 2F1(h - n,
     // n - h + 1; h + 1; w) with w = (1 - z) / 2, which is C_n unless n is an integer in [0, 2h),
-    // where it is C_n + C_{2h-1-n}. Euler's form (DLMF 15.8.1) is the polynomial for n >= 2h. The
-    // recurrences give C_k for integers 1 <= k < 2h, where they divide by k + 2α != 0.
+    // where it is C_n + C_{2h-1-n}. For n >= 2h, Euler's form (DLMF 15.8.1) is the polynomial, or
+    // for noninteger n cancels less than the 2F1 in w, except at z = -1, where its 2F1 diverges.
+    // The recurrences give C_k for integers 1 <= k < 2h, where they divide by k + 2α != 0.
     if alpha.fract() == -0.5 && !z.is_nan() {
         let h = 0.5 - alpha;
         let int_n = n.fract() == 0.0;
@@ -3882,7 +3883,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         // binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5), and the power of u = 4w (or
         // 4w (1 - w)) in two halves, the first times the binomial, as g can be large where the
         // power underflows
-        let (u, g) = if int_n && n >= 2.0 * h {
+        let (u, g) = if n >= 2.0 * h && (z + 1.0).norm() > 0.0 {
             let g = z.hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true);
             ((Z::one() - z) * (z + 1.0), g)
         } else {
