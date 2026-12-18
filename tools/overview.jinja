@@ -447,7 +447,8 @@
         const regex = new RegExp(query, "i")
         match = field => regex.test(field)
       } catch {
-        match = field => field.toLowerCase().includes(query.toLowerCase())
+        const lower = query.toLowerCase()
+        match = field => field.toLowerCase().includes(lower)
       }
       let visible = 0
       for (const body of rows) {
