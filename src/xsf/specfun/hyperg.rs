@@ -584,7 +584,7 @@ impl CchgAsymptoticConnection {
         } else {
             (m_e + m_u, err)
         };
-        let y = exp_rounded_times_parts(l_max, m);
+        let y = exp_rounded_times_parts(l_max, m.re, m.im);
         // (with the rounding of `y`, and an absolute one if subnormal)
         let rel_err = err / m.norm() + MACHEP;
         let magnitude = y.norm().clamp(f64::MIN_POSITIVE, f64::MAX);
@@ -676,9 +676,8 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
         return None;
     }
     let ak = Dd::new(b) - a;
-    let next = |t: ComplexDd, n: f64| {
-        let den = dd_quotient_product(Dd::new(b) + n, n + 1.0);
-        t.scale((ak + n).div_corrected(den))
+    let next = |t: ComplexDd, n| {
+        t.scale(kummer_ratio_corrected(ak, b, n))
             .mul_components(-z.re, -z.im)
     };
     let phase = ComplexDd::cis(z.im);
@@ -688,16 +687,9 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
         return None;
     }
     if z.re <= 0.0 {
-        return Some((sum.to_c64(), err + sum.0.lo.hypot(sum.1.lo)));
+        return Some(round_dd((sum, err)));
     }
-    let scale = |c: Dd| {
-        if c.hi == 0.0 {
-            0.0
-        } else {
-            exp_rounded_times(Dd::new(z.re), c)
-        }
-    };
-    let s = c64(scale(sum.0), scale(sum.1));
+    let s = exp_rounded_times_parts(Dd::new(z.re), sum.0, sum.1);
     let err = mul_exp(err, z.re) + MACHEP * s.norm();
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
@@ -880,7 +872,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 }
                 // Unlike in xsf, try DLMF 13.2.39 in double-double when the direct series cancels.
                 if !reflected
-                    && !neg_b_series.is_some_and(|(s, err)| err <= REPLAY_TOL * s.norm())
+                    && neg_b_series.is_none_or(|(s, err)| err > REPLAY_TOL * s.norm())
                     && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
                 {
                     if err <= f64::EPSILON * s.norm() {
@@ -1100,7 +1092,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
             {
                 let l = LOG2 * f64::from(-e) - z.re;
-                return rounded(exp_rounded_times_parts(l, p * C64::cis(-z.im)));
+                let m = p * C64::cis(-z.im);
+                return rounded(exp_rounded_times_parts(l, m.re, m.im));
             }
             let scale = (-z).exp();
             let scale_norm = scale.norm();
@@ -1148,8 +1141,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             let z = original_z;
             let next = |t: ComplexDd, n: f64| {
                 let ratio = if one_correction {
-                    let den = dd_quotient_product(Dd::new(b) + n, n + 1.0);
-                    (Dd::new(a) + n).div_corrected(den)
+                    kummer_ratio_corrected(Dd::new(a), b, n)
                 } else {
                     kummer_ratio_dd(a, b, n)
                 };
@@ -1159,7 +1151,6 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             hyp1f1_sum_impl::<_, false>(a, b, r, next, one, 0.0, None, CCHG_DD_SERIES_TERMS)
                 .filter(|series| series.0.to_c64().is_finite())
         };
-        let round_dd = |(s, err): (ComplexDd, f64)| (s.to_c64(), err + s.0.lo.hypot(s.1.lo));
         let retry = |s: C64, err| !s.is_finite() || !(err <= SQRT_EPSILON * s.linf_norm());
         // Start where the solution of DLMF 13.3.1 ceases to be recessive.
         let step_count = |c: f64| {
@@ -1350,16 +1341,21 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
     }
 }
 
-/// `m exp(l)` with each nonzero part rounded once by `exp_rounded_times`
-fn exp_rounded_times_parts(l: Dd, m: C64) -> C64 {
-    let part = |c: f64| {
-        if c == 0.0 {
-            c
+/// `(re + i im) exp(l)` with each nonzero part rounded once by `exp_rounded_times`
+fn exp_rounded_times_parts(l: Dd, re: impl Into<Dd>, im: impl Into<Dd>) -> C64 {
+    let part = |c: Dd| {
+        if c.hi == 0.0 {
+            c.hi
         } else {
-            exp_rounded_times(l, Dd::new(c))
+            exp_rounded_times(l, c)
         }
     };
-    c64(part(m.re), part(m.im))
+    c64(part(re.into()), part(im.into()))
+}
+
+/// A double-double sum rounded to binary64, with the dropped low parts added to its error
+fn round_dd((s, err): (ComplexDd, f64)) -> CchgSum {
+    (s.to_c64(), err + s.0.lo.hypot(s.1.lo))
 }
 
 /// Whether `cchg` evaluates `M(-m, b, z)` by `laguerre_poly`
@@ -1387,6 +1383,11 @@ fn cchg_series_replaces(chg: C64, (sum, err): (C64, f64)) -> bool {
 /// 13.2.2
 fn kummer_ratio_dd(a: impl Into<Dd>, b: f64, n: f64) -> Dd {
     (a.into() + n) / ((Dd::new(b) + n) * (n + 1.0))
+}
+
+/// `kummer_ratio_dd` with a corrected double-double quotient
+fn kummer_ratio_corrected(a: Dd, b: f64, n: f64) -> Dd {
+    (a + n).div_corrected(dd_quotient_product(Dd::new(b) + n, n + 1.0))
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
