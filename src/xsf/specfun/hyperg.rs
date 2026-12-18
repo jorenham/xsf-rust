@@ -871,6 +871,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             cchg_fixed(original_a, b, original_z, r, target)
         };
         let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
+        let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
         let track = seed.is_some() || large || negative && reflected;
         let mut estimate = f64::INFINITY;
@@ -996,10 +997,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 let dd_series =
                     original_a > 0.0 && original_a < b && b >= f64::MIN_POSITIVE / EPSILON_SQ;
                 // (`cchg_series_dd` takes at least 2r terms)
-                if dd_series
-                    && (r < CCHG_ASYMPTOTIC_MIN_RADIUS
-                        || !reflected && 2.0 * r <= f64::from(CCHG_TRIAL_TERMS))
-                {
+                if dd_series && (small || !reflected && 2.0 * r <= f64::from(CCHG_TRIAL_TERMS)) {
                     // Unlike in xsf, retry the defining series when the first omitted terms
                     // are appreciable.
                     let scale = if y == 0.0 {
@@ -1113,9 +1111,9 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         }
         let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
         let real_fallback = cancels && y == 0.0;
-        let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         // Unlike in xsf, retry uncertain seeds or the original series in double-double. Keep full
-        // division at large radii or when cancellation costs over half the binary64 significand.
+        // division at large radii or when the last measured cancellation (of the series or the
+        // recurrence seeds) costs over half the binary64 significand.
         let one_correction = small && cancellation * SQRT_EPSILON <= 1.0;
         let sum_dd = |a: f64| {
             let z = original_z;
