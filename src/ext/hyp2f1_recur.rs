@@ -963,6 +963,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let (den, err) = two_sum(m.hi, anchor);
     let q = d.hi / den;
     let rem = (-q).mul_add(den, d.hi) + d.lo - q * (err + m.lo);
+    let log_anchor = LOG_ANCHORS[(k - 6) as usize];
     if N == 1 {
         // Unlike in xsf, use only the linear term in double-double for small Stirling arguments. At
         // |q| <= 1/25 the first omitted term of 2 atanh(q) is below 2e-22.
@@ -970,7 +971,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
         let tail = (1..=6)
             .rev()
             .fold(0.0, |s, k| s * square + 1.0 / f64::from(2 * k + 1));
-        let base = LOG2 * Dd::new(f64::from(e)) + LOG_ANCHORS[(k - 6) as usize];
+        let base = LOG2 * Dd::new(f64::from(e)) + log_anchor;
         return base + dd(q, rem / den + q * square * tail).mul_pwr2(2.0);
     }
     let r = Dd::new(q) + rem / den;
@@ -991,7 +992,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     .into_iter()
     .skip(6 - N)
     .fold(Dd::new(tail), |s, c| s * r2 + c);
-    (LOG2 * f64::from(e) + LOG_ANCHORS[(k - 6) as usize]) + 2.0 * (r + r * r2 * s)
+    (LOG2 * f64::from(e) + log_anchor) + 2.0 * (r + r * r2 * s)
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.

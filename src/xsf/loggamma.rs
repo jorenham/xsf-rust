@@ -254,6 +254,8 @@ const MIN_HEIGHT: f64 = 32.0;
 const MIN_REAL: f64 = 20.0;
 const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
 const ROTATION_ERROR: f64 = 8.0 * f64::EPSILON;
+// At |Im z| >= 10 the reflection correction exp(-2π |Im z|) is below 6e-28.
+const REFLECTION_FREE_HEIGHT: f64 = 10.0;
 
 #[inline]
 pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
@@ -287,7 +289,7 @@ pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
     }
 }
 
-// Unlike in xsf, carry the Stirling residuals into the exponential.
+/// Unlike in xsf, carry the Stirling residuals into the exponential.
 #[cold]
 fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
@@ -330,11 +332,10 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     {
         let (log_abs, phase, _) = stirling_polar::<6>(z, reflect, reciprocal);
         let value = exp_stirling(log_abs, phase);
-        // Unlike in xsf, avoid the reflected phase error in a lone finite component. For
-        // |Im z| >= 10 the reflection correction exp(-2π |Im z|) is below 6e-28.
+        // Unlike in xsf, avoid the reflected phase error in a lone finite component.
         if reciprocal
             && reflect
-            && z.im.abs() >= 10.0
+            && z.im.abs() >= REFLECTION_FREE_HEIGHT
             && value.re.is_infinite() != value.im.is_infinite()
         {
             let (l, p, _) = stirling_polar::<6>(z, false, true);
@@ -380,8 +381,8 @@ fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (D
     }
 }
 
-// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
-// for x < 0 (DLMF 5.2.2).
+/// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
+/// for x < 0 (DLMF 5.2.2).
 fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // ψ'(x) < π²/sin²(πx) ≤ (π/(2d))² for the distance d from x to the nearest pole, and likewise
     // |ψ⁽ⁿ⁾(x)|/n! < (π/(2d))ⁿ⁺¹ for the higher Taylor coefficients (DLMF 5.15.1).
@@ -431,7 +432,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
 }
 
-// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
+/// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
 #[allow(clippy::inline_always)]
 #[inline(always)] // Drop the phase for real arguments in gamma_first_order.
 fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
@@ -460,8 +461,8 @@ fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
 /// Shift by DLMF 5.5.1 before Stirling, without rounding the log magnitude or phase to f64.
 fn rgamma_shifted(z: C64) -> C64 {
     // At |z| >= 10 the first omitted Stirling term is below 2e-18. On the left also require
-    // |Im z| >= 10 so the reflection correction is below 6e-28.
-    const MIN: f64 = 10.0;
+    // |Im z| >= 10 for a negligible reflection correction.
+    const MIN: f64 = REFLECTION_FREE_HEIGHT;
     let n = if z.im.abs() < MIN && z.re < MIN {
         (MIN - z.re).ceil() as i32
     } else {

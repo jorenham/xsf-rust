@@ -198,13 +198,9 @@ fn test_rgamma_c64() {
             [1.797_693_134_861_897e308, f64::INFINITY],
         )],
     );
-}
-
-#[test]
-fn test_rgamma_c64_stirling() {
     // Arb at the exact binary64 components.
     xsref::assert_cases(
-        |z| parts(xsf::rgamma(z)),
+        rgamma,
         1e-15,
         &[
             (
