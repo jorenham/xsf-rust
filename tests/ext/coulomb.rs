@@ -49,6 +49,9 @@ fn test_coulomb_f() {
     assert_eq!(coulomb_f(0.0, 0.0, 1e-310), None);
     assert_eq!(coulomb_f(1e5, 0.0, 1.0), None);
     assert_eq!(coulomb_f(17.0, 185.0, 300.0), None);
+    assert_eq!(coulomb_f(0.0, 1e5, 0.5), None);
+    assert_eq!(coulomb_f(0.0, 1e6, 2.0), None);
+    assert_eq!(coulomb_f(2.0, 300.0, 1.0), None);
 }
 
 #[test]
