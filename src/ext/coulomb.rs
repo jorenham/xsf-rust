@@ -266,6 +266,9 @@ fn cf1(l: f64, eta: f64, rho: f64) -> Option<(f64, f64)> {
         if d == 0.0 {
             d = tiny;
         }
+        if c == 0.0 {
+            c = tiny;
+        }
         d = d.recip();
         let delta = c * d;
         h *= delta;
