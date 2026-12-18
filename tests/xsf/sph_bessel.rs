@@ -371,6 +371,7 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
 /// `Im i_0'` are about 6.27e306, but `sqrt(pi / (2 z))` would mix the finite part of `I` with the
 /// overflowing one
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_sph_bessel_i_complex_overflow() {
     // Arb
     let z = num_complex::c64(716.0, 0.1);
@@ -435,6 +436,65 @@ fn test_sph_bessel_i_complex_overflow() {
     assert_eq!(xsf::sph_bessel_i_prime(1, c(1e17, 0.0)), c(inf, 0.0));
     // past the largest order, both parts stay NaN as in xsf
     xsref::assert_nan(|z| xsf::sph_bessel_i((1 << 20) + 1, z), &[c(0.0, 1e17)]);
+    // Arb, where the real derivative recovers more digits than the complex recurrence.
+    let z = c(26_904.310_197_852_858, 0.0);
+    let di = xsf::sph_bessel_i_prime(40_000, z);
+    xsref::assert_close(di, c(5.557_337_892_420_241e303, 0.0), 1e-15, z);
+    // Arb, including lost phases and scaled I underflow. Check each component separately.
+    xsref::assert_cases(
+        |(n, z)| {
+            let (i, di) = (xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z));
+            [i.re, i.im, di.re, di.im]
+        },
+        1e-12,
+        &[
+            (
+                (1000, c(1000.0, -f64::from_bits(1))),
+                [
+                    6.945_434_117_599_361e227,
+                    -4.851_514_796_391_885e-96,
+                    9.819_575_267_434_758e227,
+                    -6.856_729_256_719_289e-96,
+                ],
+            ),
+            (
+                (1345, c(1_345.904_259_362_98, 1e-300)),
+                [1.271_853_169_204_459_4e308, 179_769_313.486_254_72, inf, 254_027_088.959_997_53],
+            ),
+            (
+                (1350, c(1_349.267_295_658_294_4, 1e-300)),
+                [1.797_693_134_858_570_1e308, 254_248_473.199_529_95, inf, 359_490_361.538_615_64],
+            ),
+            (
+                (1452, c(1_434.305_720_777_162_4, -1e-300)),
+                [inf, -3.396_497_490_881_622_4e21, inf, -4.830_967_130_765_385e21],
+            ),
+            (
+                (1500, c(1443.0, 0.1)),
+                [
+                    1.047_992_540_315_484_2e308,
+                    1.521_930_516_934_753e307,
+                    1.511_372_703_961_158_3e308,
+                    2.194_311_435_692_207e307,
+                ],
+            ),
+            (
+                (1500, c(1450.0, f64::from_bits(1))),
+                [inf, 1.800_217_322_818_693_7e-11, inf, 2.589_042_347_330_793e-11],
+            ),
+            // Arb gives Re i_n = -1.941515526819248e296, lost to phase cancellation.
+            ((1500, c(1450.0, 1.091_938_160_636_662_7)), [f64::NAN, inf, inf, inf]),
+            (
+                (1500, c(1900.0, 3.515_534_544_340_743e-268)),
+                [inf, 1.797_693_134_862_145_5e308, inf, inf],
+            ),
+            (
+                (1501, c(-1450.0, 1e-40)),
+                [-inf, 1.472_762_536_125_201e272, inf, -2.118_832_708_739_776_3e272],
+            ),
+            ((7923, c(7_965.851_505_503_468, -0.285_932_161_969_900_9)), [inf, -inf, inf, -inf]),
+        ],
+    );
 }
 
 #[test]
