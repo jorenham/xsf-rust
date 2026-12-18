@@ -3433,7 +3433,8 @@ def _sw_radial(
     """The radial function of the first or second kind (kf) and its derivative; where they
     oscillate, with the modulus of the first and second kind as the scale."""
     y, dy, cv = _sw_rad(kf, m, n, c, x, kd)
-    if (c * x) ** 2 <= cv + kd * m * m / (x * x - kd):
+    # the Bessel series of the other kind is singular at c x = 0
+    if x == 0 or (c * x) ** 2 <= cv + kd * m * m / (x * x - kd):
         return y, dy
     with mp.workdps(20):
         z, dz, _ = _sw_rad(3 - kf, m, n, c, x, kd)
