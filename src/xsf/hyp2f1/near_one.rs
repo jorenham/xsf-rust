@@ -988,16 +988,17 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne 
         }
         (hyp2f1_transform1_limiting_case(params, z, false, None, c64).series, 0.0)
     } else {
-        // Unlike in xsf, pair the series near zero balance and count both unpaired term norms near
-        // an integer balance, and converge relative to F - 1 for a small upper parameter unless
-        // that sum is lossy.
+        // Unlike in xsf, pair near zero balance and count both norms near an integer balance; for a
+        // small upper parameter, converge relative to the sum after the first pair unless lossy.
         let sum = |minus_first| {
             let terms = hyp2f1_transform1_generator(a, b, c, z);
             series_eval_pairs(terms, near_integer, None, minus_first).0
         };
-        let unpaired = || match super::small_upper(a, b, z).then(|| sum(true)) {
-            Some(small) if !small.is_lossy() => small,
-            _ => sum(false),
+        let unpaired = || {
+            super::small_upper(a, b, z)
+                .then(|| sum(true))
+                .filter(|s| !s.is_lossy())
+                .unwrap_or_else(|| sum(false))
         };
         near_balance_series(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
