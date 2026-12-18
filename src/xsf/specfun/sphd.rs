@@ -1248,7 +1248,9 @@ fn rmn2so(
         return Status::Ok;
     }
 
-    let (Some(mut ck), Some(mut dn)) = (try_zeroed(200), try_zeroed(200)) else {
+    let (Some(mut bk), Some(mut ck), Some(mut dn)) =
+        (try_zeroed(200), try_zeroed(200), try_zeroed(200))
+    else {
         return Status::NoMemory;
     };
 
@@ -1267,12 +1269,15 @@ fn rmn2so(
     if qstar(m, n, c, ck1, &ck, &mut qs, &mut qt, &mut scale) == Status::NoMemory {
         return Status::NoMemory;
     }
+    if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
+        return Status::NoMemory;
+    }
 
     // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
     if x == 0.0 {
-        // Unlike in xsf, skip cbk at zero and use the sdmn normalization and the Wronskian. sdmn
-        // fixes the value or slope to the phase-free Ferrers value (DLMF 14.5.1-2). The opposite
-        // parity follows from R1 R2' - R1' R2 = 1 / c (DLMF 30.11.7).
+        // Unlike in xsf, use the sdmn normalization and the Wronskian at zero. sdmn fixes the value
+        // or slope to the phase-free Ferrers value (DLMF 14.5.1-2). The opposite parity follows
+        // from R1 R2' - R1' R2 = 1 / c (DLMF 30.11.7).
         let mut origin = neg_one_pow((n - m) / 2);
         for k in 1..=(n + m + ip) / 2 {
             origin *= f64::from(2 * k - 1);
@@ -1285,12 +1290,6 @@ fn rmn2so(
         let opp = neg_one_pow(ip) * ck1 / (c * origin);
         (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
     } else {
-        let Some(mut bk) = try_zeroed(200) else {
-            return Status::NoMemory;
-        };
-        if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
-            return Status::NoMemory;
-        }
         let (mut r1f, mut r1d, mut gf, mut gd) = (0.0, 0.0, 0.0, 0.0);
         gmn(m, n, c, x, &bk, &mut gf, &mut gd);
         if rmn1(m, n, c, x, kd, false, NormLoss::Half, df, &mut r1f, &mut r1d) == Status::NoMemory {
