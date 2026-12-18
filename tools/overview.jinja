@@ -454,14 +454,18 @@
         const desc = head.getAttribute("aria-sort") === "ascending"
         for (const th of heads) th.removeAttribute("aria-sort")
         head.setAttribute("aria-sort", desc ? "descending" : "ascending")
+        // A key of several space-separated parts sorts by each part in turn.
         function key(body) {
           const cell = body.rows[0].cells[i]
-          return cell.dataset.sort ?? cell.textContent.trim()
+          return cell.dataset.sort?.split(" ") ?? [cell.textContent.trim()]
+        }
+        function compare(x, y) {
+          return isNaN(x) || isNaN(y) ? x.localeCompare(y) : x - y
         }
         rows.sort((a, b) => {
           const x = key(a), y = key(b)
-          if (!x || !y) return Number(!x) - Number(!y)
-          const diff = isNaN(x) || isNaN(y) ? x.localeCompare(y) : x - y
+          if (!x[0] || !y[0]) return Number(!x[0]) - Number(!y[0])
+          const diff = x.map((v, j) => compare(v, y[j])).find(Boolean) ?? 0
           return desc ? -diff : diff
         })
         table.append(...rows)
