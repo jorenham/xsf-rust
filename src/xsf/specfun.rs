@@ -102,18 +102,20 @@ impl Hyp1F1Arg for f64 {
 impl Hyp1F1Arg for Complex<f64> {
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        // `xsf::hyp1f1`
-        self.via(|z| {
-            if a.is_nan() || b.is_nan() || z.is_nan() {
-                return C64::NAN;
-            }
-            if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
-                return out;
-            }
-            // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
-            // derivative on the real axis.
-            hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
-        })
+        self.via(|z| hyp1f1_c64(a, b, z))
+    }
+}
+
+/// `xsf::hyp1f1` for complex `z`
+fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
+    if a.is_nan() || b.is_nan() || z.is_nan() {
+        C64::NAN
+    } else if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
+        out
+    } else {
+        // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
+        // derivative on the real axis.
+        hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
     }
 }
 
@@ -398,18 +400,25 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `U(-m, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `-m <= 0` (DLMF 13.2.7), if it and the
-/// power below are normal. Where `(b)_m = 0`, for an integer `b` in `(-m, 0]`, it first applies
-/// DLMF 13.2.40, as `a - b + 1` is then an integer `<= 0` too:
-///
-/// `U(a, b, x) = x^(1-b) U(a - b + 1, 2 - b, x)`
+/// power in `hypu_poly_params` are normal
 fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
-    let (n, c, s) = if is_nonpos_int(b) && a < b {
-        (a - b + 1.0, 2.0 - b, x.powf(1.0 - b))
-    } else {
-        (a, b, 1.0)
-    };
+    let (n, c, reflected) = hypu_poly_params(a, b);
+    let s = if reflected { x.powf(1.0 - b) } else { 1.0 };
     let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
     (s.is_normal() && u.is_normal()).then_some(u)
+}
+
+/// `(-m, c, reflected)` with `U(a, b, z) = U(-m, c, z)`, times `z^(1-b)` if reflected, for an
+/// integer `a <= 0`. Where `(b)_-a = 0`, for an integer `b` in `(a, 0]`, it applies DLMF 13.2.40,
+/// as `a - b + 1` is then an integer `<= 0` too:
+///
+/// `U(a, b, z) = z^(1-b) U(a - b + 1, 2 - b, z)`
+fn hypu_poly_params(a: f64, b: f64) -> (f64, f64, bool) {
+    if is_nonpos_int(b) && a < b {
+        (a - b + 1.0, 2.0 - b, true)
+    } else {
+        (a, b, false)
+    }
 }
 
 /// `U(a, b, x)` for `a < 1` and `b > a` by the backward recurrence in `a` (DLMF 13.3.7), from
