@@ -181,7 +181,11 @@ fn test_real_zeta_reflection() {
             (-19.75, 24.014_725_934_183_332),
         ],
     );
+}
 
+#[test]
+fn test_real_zetac_reflection() {
+    // Arb reference at the exact binary64 input.
     xsref::assert_cases(xsf::zetac, 1e-15, &[(-15.5, -0.503_728_780_087_942_4)]);
 }
 
