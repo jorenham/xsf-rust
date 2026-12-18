@@ -783,3 +783,27 @@ fn test_oblate_radial2_small_c_x_gt_1() {
         ],
     );
 }
+
+/// https://github.com/jorenham/xsf-rust/issues/4419
+#[test]
+fn test_oblate_radial2_origin() {
+    // 50-digit mpmath references from tools/accuracy/specs.py::_sw_rad at the binary64 inputs.
+    for ((m, n, c, x), expected) in [
+        ((19, 20, 3.428, 0.0), (-86_530_996_834_578.75, 676_806_253_344_118.6)),
+        ((20, 20, 2.931, 0.0), (-446_062_014_638_462.1, 2_253_366_973_129_009.0)),
+        ((0, 20, 2.365, 0.0), (-6.743_503_975_596_065e21, 1.378_212_936_719_701_6e23)),
+        ((19, 20, 3.428, 1e-12), (-86_530_996_833_901.95, 676_806_253_339_084.6)),
+        ((20, 20, 2.931, 1e-8), (-446_061_992_104_792.8, 2_253_366_884_811_669.5)),
+        // Binary128 continuation from x = 2. The Bessel sequence stops short of order n + 3.
+        ((18, 20, 1.5, 1.1e-8), (-1.058_403_776_826_053_8e22, 1.046_612_855_057_54e23)),
+        ((14, 14, 3.287, 1e-6), (-30_878_206.914_857_55, 129_806_173.602_838_46)),
+        ((10, 10, 2.5, 2e-8), (-184_566.002_546_713_4, 657_112.356_092_765_5)),
+        // Tiny c triggers qstar overflow rescaling (scale == ck1) at x = 0.
+        ((20, 20, 1e-10, 0.0), (-2.582_380_773_330_894_7e234, 1.311_307_045_768_798e235)),
+    ] {
+        let actual = xsf::oblate_radial2_nocv(m, n, c, x);
+        let cv = xsf::oblate_segv(m, n, c);
+        assert_eq!(actual, xsf::oblate_radial2(m, n, c, cv, x));
+        xsref::assert_close(actual, expected, 1e-12, (m, n, c, x));
+    }
+}
