@@ -2,7 +2,7 @@
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use super::hyperg::{ID_ACCEPT, MAX_TERMS};
+use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
 use crate::utils::EGAMMA;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
@@ -171,26 +171,29 @@ fn connection(a: f64, b: f64, z: C64) -> (C64, f64) {
     (u * (PI / crate::sinpi(b)), f64::EPSILON * mass / u.norm())
 }
 
-/// The sum of the moduli of the terms of `M(a, b, z)` (DLMF 13.2.2), or of `e^z M(b - a, b, -z)`
-/// (DLMF 13.2.39) if that is smaller
+/// A bound on the sum of the moduli of the terms of the series that `cchg` sums for `M(a, b, z)`:
+/// DLMF 13.2.2, or `e^z M(b - a, b, -z)` (DLMF 13.2.39) for `Re z < 0`
 fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
-    let r = z.norm();
-    let series = |a: f64| {
-        let (mut sum, mut t, mut k) = (1.0, 1.0, 1.0);
-        // past k = -a and k = -b, up to a negligible term with a ratio below 1
-        loop {
-            let ratio = ((a + (k - 1.0)) / (b + (k - 1.0))).abs() * r / k;
-            t *= ratio;
-            sum += t;
-            if !(k <= -a.min(b) || ratio >= 1.0 || t > f64::EPSILON * sum)
-                || k > f64::from(MAX_TERMS)
-            {
-                return sum;
-            }
-            k += 1.0;
-        }
+    let (a, scale) = if z.re < 0.0 {
+        (b - a, z.re.exp())
+    } else {
+        (a, 1.0)
     };
-    series(a).min(z.re.exp() * series(b - a))
+    let r = z.norm();
+    let (mut sum, mut t, mut k) = (1.0, 1.0, 0.0);
+    while k <= f64::from(MAX_TERMS) {
+        // the tail after the term t_k, whose ratios are at most q
+        if let Some(q) = term_ratio_bound(a, b, r, k) {
+            let tail = t * q / (1.0 - q);
+            if tail <= f64::EPSILON * sum {
+                return scale * (sum + tail);
+            }
+        }
+        t *= ((a + k) / (b + k)).abs() * r / (k + 1.0);
+        sum += t;
+        k += 1.0;
+    }
+    f64::INFINITY
 }
 
 /// DLMF 13.2.9 for an integer `b >= 1`, and its estimated relative error from the cancellation of
@@ -317,6 +320,9 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
             continue;
         }
         let g = rgamma(a0) * h;
+        if !g.is_normal() {
+            return FAILED;
+        }
         if m == 0.0 {
             return (s0.value * g, s0.error() / s0.value.norm());
         }

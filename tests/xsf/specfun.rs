@@ -1392,7 +1392,10 @@ fn test_hypu_complex() {
         ],
     );
     // finite, but not computed accurately
-    xsref::assert_nan(|(a, b, z)| xsf::hypu(a, b, z), &[(-7.324, 173.7, c64(-6.194, 1.505))]);
+    xsref::assert_nan(
+        |(a, b, z)| xsf::hypu(a, b, z),
+        &[(-7.324, 173.7, c64(-6.194, 1.505)), (177.0, 176.5, c64(20.0, 1.0))],
+    );
 }
 
 xsref::tests! {

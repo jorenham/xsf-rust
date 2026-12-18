@@ -106,7 +106,7 @@ fn term_ratio(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
 }
 
 /// Past the pole, |(a + n)/(n + 1)| is bounded by its current value or its limit 1.
-fn term_ratio_bound(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
+pub(super) fn term_ratio_bound(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
     let denom = b + n;
     if denom < abs_z {
         return None;
