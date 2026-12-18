@@ -1006,6 +1006,14 @@ fn test_bessel_i_c64_below_amos_underflow() {
         ],
     );
     assert_eq!(xsf::bessel_i(175.0, c64(0.0, 2.25)).re, 0.0);
+    // Arb at a zero of J_v(y), within 4 eps absolute
+    xsref::assert_close_atol(
+        xsf::bessel_i(1.552, c64(0.0, 29.890_714_607_840_19)),
+        c64(-1.698_148_198_905_535_8e-16, 1.441_153_791_743_051_6e-16),
+        0.0,
+        4.0 * f64::EPSILON,
+        (1.552, 29.890_714_607_840_19),
+    );
 }
 
 #[test]

@@ -202,9 +202,12 @@ fn recover_underflow<const J: bool>(value: C64, v: f64, z: C64, kode: i32) -> C6
         return value;
     }
     let az = z.norm();
-    // The other `binu` methods stay above the underflow.
-    if amos::i_sequence_method(az, v.abs()) == amos::IMethod::Series {
-        return bessel_series_underflow::<J>(v, z, az, kode).unwrap_or(value);
+    match amos::i_sequence_method(az, v.abs()) {
+        amos::IMethod::Series => {
+            return bessel_series_underflow::<J>(v, z, az, kode).unwrap_or(value);
+        },
+        amos::IMethod::Uniform => {},
+        _ => return value,
     }
     let (w, phase) = if J {
         let sign = if z.im < 0.0 { -1.0 } else { 1.0 };
