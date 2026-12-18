@@ -979,7 +979,6 @@ fn rmn1(
     let cv_bound = f64::from(n * (n + 1)).max(c * c);
     let roundoff = f64::from(m) * f64::EPSILON;
     let termwise = even_oblate
-        && first_kind_only
         && last >= n + 3
         && x * x * slope_bound * f64::from(nm) * eps < roundoff
         && x * x * cv_bound * rmn_cv_sensitivity(f64::from(m), &df[..nm as usize]) * eps < roundoff;
@@ -1235,14 +1234,9 @@ fn rmn2so(
 
     let mut ck1 = 0.0;
     let mut ck2 = 0.0;
-    let mut r1f = 0.0;
-    let mut r1d = 0.0;
     let mut qs = 0.0;
     let mut qt = 0.0;
     let mut scale = 1.0;
-    let mut gf = 0.0;
-    let mut gd = 0.0;
-    let eps = R2_SERIES_EPS;
 
     if df[0].abs() <= 1.0e-280 {
         *r2f = SPECFUN_INF;
@@ -1250,13 +1244,10 @@ fn rmn2so(
         return Status::Ok;
     }
 
-    let (Some(mut bk), Some(mut ck), Some(mut dn)) =
-        (try_zeroed(200), try_zeroed(200), try_zeroed(200))
-    else {
+    let (Some(mut ck), Some(mut dn)) = (try_zeroed(200), try_zeroed(200)) else {
         return Status::NoMemory;
     };
 
-    let nm = 25 + (f64::from((n - m) / 2) + c) as i32;
     let ip = (n - m) % 2;
     // NOTE: out of bounds (C++ UB, panics here) for the 200-element buffers: sckb writes ck[0..nm']
     // with nm' = 25 + (int)(0.5 * (n - m) + max(c, 1e-10)) (OOB if nm' > 200); kmn writes
@@ -1272,33 +1263,31 @@ fn rmn2so(
     if qstar(m, n, c, ck1, &ck, &mut qs, &mut qt, &mut scale) == Status::NoMemory {
         return Status::NoMemory;
     }
-    if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
-        return Status::NoMemory;
-    }
 
     // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
     if x == 0.0 {
-        let mut sum = 0.0;
-        let mut sw = 0.0;
-
-        for j in 0..nm {
-            sum += ck[j as usize];
-            if (sum - sw).abs() < sum.abs() * eps {
-                break;
+        // Unlike in xsf, use the exact angular normalization at zero (DLMF 30.3.i, 14.5.1-2)
+        // instead of summing ck, and recover the opposite-parity component from the Wronskian R1
+        // R2' - R1' R2 = 1 / c (DLMF 30.11.7).
+        let mut origin = neg_one_pow((n - m) / 2);
+        for k in 1..=(n + m + ip) / 2 {
+            origin *= f64::from(2 * k - 1);
+            if 2 * k <= n - m {
+                origin /= f64::from(2 * k);
             }
-            sw = sum;
         }
-
-        if ip == 0 {
-            r1f = sum / ck1 * scale;
-            *r2f = -FRAC_PI_2 * qs * r1f;
-            *r2d = qs * r1f + bk[0];
-        } else {
-            r1d = sum / ck1 * scale;
-            *r2f = bk[0];
-            *r2d = -FRAC_PI_2 * qs * r1d;
-        }
+        let r1 = if scale == 1.0 { origin / ck1 } else { origin };
+        let same = -FRAC_PI_2 * qs * r1;
+        let opp = neg_one_pow(ip) * ck1 / (c * origin);
+        (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
     } else {
+        let Some(mut bk) = try_zeroed(200) else {
+            return Status::NoMemory;
+        };
+        if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
+            return Status::NoMemory;
+        }
+        let (mut r1f, mut r1d, mut gf, mut gd) = (0.0, 0.0, 0.0, 0.0);
         gmn(m, n, c, x, &bk, &mut gf, &mut gd);
         if rmn1(m, n, c, x, kd, false, NormLoss::Half, df, &mut r1f, &mut r1d) == Status::NoMemory {
             return Status::NoMemory;
@@ -1913,7 +1902,6 @@ pub(crate) fn rswfo(
     let r1 = if kf == 2 {
         Status::Ok
     } else {
-        // Unlike in xsf, use the wider derivative switch only outside the R2 Wronskian check.
         rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, &df, r1f, r1d)
     };
     if r1 == Status::NoMemory {
@@ -1943,7 +1931,16 @@ pub(crate) fn rswfo(
         // where sphy overflows at small c): rmn2l can still be more accurate than rmn2so, which
         // cancels for x > 1.
         let status = if x <= 1e-8 {
-            small(r2f, r2d)
+            if small(r2f, r2d) == Status::NoMemory {
+                return Status::NoMemory;
+            }
+            // Unlike in xsf, also compute R1 for 0 < x <= 1e-8 so the Wronskian check below can
+            // trigger inward continuation when cbk truncates or cancels.
+            if x > 0.0 && kf == 2 {
+                rmn1(m, n, c, x, kd, false, NormLoss::Half, &df, r1f, r1d)
+            } else {
+                Status::Ok
+            }
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
         };
