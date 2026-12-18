@@ -741,7 +741,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
     if a == b {
         return rounded(z.exp());
     }
-    if a - b == 1.0 {
+    // Unlike in xsf, require a - b = 1 exactly, not only after rounding.
+    if two_sum(a, -b) == (1.0, 0.0) {
         return rounded((1.0 + z / b) * z.exp());
     }
     if (a == 1.0) && (b == 2.0) {

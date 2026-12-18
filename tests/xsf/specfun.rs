@@ -1531,6 +1531,19 @@ fn test_hyp1f1_complex_exprel_overflow() {
 }
 
 #[test]
+fn test_hyp1f1_complex_unit_parameter_gap() {
+    // Arb; 1.6 - 0.6 rounds to 1, but differs from it by 2^-53.
+    xsref::assert_cases(
+        |z| xsf::hyp1f1(1.6, 0.6, z),
+        1e-15,
+        &[
+            (c64(-100.0, 1.0), c64(1.077_700_587_768_782_7e-19, 1.760_597_275_795_694_2e-21)),
+            (c64(2.0, 1.0), c64(6.937_277_022_632_229, 33.597_137_434_329_99)),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_exprel_near_period() {
     // Arb; check each component so the much smaller imaginary part is tested.
     xsref::assert_cases(
