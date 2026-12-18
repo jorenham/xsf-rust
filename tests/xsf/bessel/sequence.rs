@@ -219,6 +219,29 @@ fn bessel_sequence_scaled_j_uni1_seeds() {
 }
 
 #[test]
+fn bessel_i_seq_below_amos_underflow() {
+    // Arb
+    assert_cases(
+        |i| bessel_i_seq::<8, _>(290.0, c64(20.0, 5.0))[i],
+        5e-13,
+        &[(6, c64(-2.553_721_470_913_290_4e-305, -1.156_465_008_444_385_5e-305))],
+    );
+}
+
+#[test]
+fn bessel_j_seq_below_amos_underflow() {
+    // Arb
+    assert_cases(
+        |i| bessel_j_seq::<40, _>(526.0, c64(-36.0, 106.0))[i],
+        5e-13,
+        &[
+            (22, c64(1.347_596_996_319_734e-305, 1.024_711_871_787_051_5e-305)),
+            (28, c64(1.489_743_819_13e-311, -9.417_791_605_644e-312)),
+        ],
+    );
+}
+
+#[test]
 fn bessel_sequence_amos_paths() {
     // Arb at the binary64 inputs and orders.
     assert_cases(

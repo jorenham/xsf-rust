@@ -2684,6 +2684,17 @@ pub(super) fn i_sequence_method(az: f64, v: f64) -> IMethod {
     }
 }
 
+/// Retry the uniform expansion of I in the right half-plane with an extra factor of `exp(shift)`.
+// Unlike in xsf, evaluate just the requested order, bypassing the unshifted `uoik` screen.
+#[cold]
+pub(super) fn tiny_uniform_i(z: C64, v: f64, kode: i32, shift: f64) -> C64 {
+    let (tol, elim, alim, _, fnul) = MACH;
+    let mut y = [C64::ZERO];
+    let uni = if uses_uni2(z) { uni2 } else { uni1 };
+    uni(z, v, kode, 1, &mut y, &mut 0, &mut 0, fnul, tol, elim, alim, shift);
+    y[0]
+}
+
 /// Whether `binu` starts with the power series.
 fn binu_uses_series(az: f64, dfnu: f64) -> bool {
     az <= 2.0 || az * az * 0.25 <= dfnu + 1.0
@@ -3868,9 +3879,9 @@ fn buni(
     let uni2_sector = uses_uni2(z);
     if nui == 0 {
         if !uni2_sector {
-            uni1(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim);
+            uni1(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim, 0.0);
         } else {
-            uni2(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim);
+            uni2(z, fnu, kode, n, y, &mut nw, nlast, fnul, tol, elim, alim, 0.0);
         }
         if nw < 0 {
             nz = -1;
@@ -3890,9 +3901,9 @@ fn buni(
         // ASYMPTOTIC EXPANSION FOR I(FNU,Z) FOR LARGE FNU APPLIED IN
         // -PI/3 <= ARG(Z) <= PI/3
         //
-        uni1(z, gnu, kode, 2, &mut cy, &mut nw, nlast, fnul, tol, elim, alim);
+        uni1(z, gnu, kode, 2, &mut cy, &mut nw, nlast, fnul, tol, elim, alim, 0.0);
     } else {
-        uni2(z, gnu, kode, 2, &mut cy, &mut nw, nlast, fnul, tol, elim, alim);
+        uni2(z, gnu, kode, 2, &mut cy, &mut nw, nlast, fnul, tol, elim, alim, 0.0);
     }
     if nw >= 0 {
         if nw != 0 {
@@ -5262,6 +5273,7 @@ fn uni1(
     tol: f64,
     elim: f64,
     alim: f64,
+    shift: f64,
 ) {
     //***BEGIN PROLOGUE  ZUNI1
     //***REFER TO  ZBESI,ZBESK
@@ -5329,7 +5341,8 @@ fn uni1(
         s1 = -zeta1 + zeta2;
     }
 
-    rs1 = s1.re;
+    // Unlike in xsf, shift both the estimate and the exponent on retry.
+    rs1 = s1.re + shift;
     if !i_on_scale(rs1, elim, emax) {
         if rs1 > 0. {
             *nz = -1;
@@ -5360,6 +5373,7 @@ fn uni1(
                 //
                 // TEST FOR UNDERFLOW AND OVERFLOW
                 //
+                s1.re += shift;
                 rs1 = s1.re;
                 if !i_on_scale(rs1, elim, emax) {
                     break 'l110; // goto L110;
@@ -5482,6 +5496,7 @@ fn uni2(
     tol: f64,
     elim: f64,
     alim: f64,
+    shift: f64,
 ) {
     //***BEGIN PROLOGUE  ZUNI2
     //***REFER TO  ZBESI,ZBESK
@@ -5585,7 +5600,8 @@ fn uni2(
     } else {
         s1 = -zeta1 + zeta2;
     }
-    rs1 = s1.re;
+    // Unlike in xsf, shift both the estimate and the exponent on retry.
+    rs1 = s1.re + shift;
     if !i_on_scale(rs1, elim, emax) {
         if rs1 > 0. {
             *nz = -1;
@@ -5617,6 +5633,7 @@ fn uni2(
                 //
                 // TEST FOR UNDERFLOW AND OVERFLOW
                 //
+                s1.re += shift;
                 rs1 = s1.re;
                 if !i_on_scale(rs1, elim, emax) {
                     break 'l50; // goto L50;
