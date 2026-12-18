@@ -5120,12 +5120,44 @@ def _smirnovc(n: SupportsInt, x: mp.mpf) -> mp.mpf:
         return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1, n + 1)))
 
 
+# Up to this n, smirnov uses its exact sums, which cost O(n) per call (for xsf as well), and so
+# does the Birnbaum-Tingey sum here.
+SMIRNOV_MAX_COMPUTE_N: Final = 10**6
+
+
+def _smirnov_upper(n: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
+    """(smirnov, smirnovc, smirnovp) from the rest of the Birnbaum-Tingey sum (see `_smirnovc`),
+    x sum_{j < nx} (-1)^j binom(n, j) (x - j/n)^j (1 + x - j/n)^(n - j - 1) = 1 - smirnov, and
+    its derivative term by term. Its terms reach about 2^(1.8 nx) relative to the sum."""
+    with flint.ctx.workprec(2 * math.ceil(n * x) + 128):
+        xa = flint.arb(float(x))
+        s, ds, choose = flint.arb(0), flint.arb(0), flint.arb(1)
+        for j in range(math.ceil(n * _exact(x))):
+            a = xa - flint.arb(j) / n
+            t = (-1) ** j * choose * a**j * (1 + a) ** (n - j - 1)
+            s += t
+            ds += t * (j / a + (n - j - 1) / (1 + a))
+            choose *= flint.arb(n - j) / (j + 1)
+        cdf, dcdf = xa * s, s + xa * ds
+        if n * _exact(x) == 1:
+            # the mean of the one-sided derivatives at the kink, like smirnovp
+            dcdf -= flint.arb(1) / 2
+        ys = 1 - cdf, cdf, -dcdf
+        if min(y.rel_accuracy_bits() for y in ys) < 60:
+            raise ArithmeticError("insufficient precision in the upper smirnov sum")
+        return mp.mpf(ys[0]), mp.mpf(ys[1]), mp.mpf(ys[2])
+
+
 def r_smirnov(n: mp.mpf, x: mp.mpf) -> mp.mpf:
+    if n > SMIRNOV_MAX_COMPUTE_N:
+        return _smirnov_upper(int(n), x)[0]
     with wdps(20):
         return _smirnov(n, x)
 
 
 def r_smirnovc(n: mp.mpf, x: mp.mpf) -> mp.mpf:
+    if n > SMIRNOV_MAX_COMPUTE_N:
+        return _smirnov_upper(int(n), x)[1]
     with wdps(20):
         return _smirnovc(n, x)
 
@@ -5134,6 +5166,8 @@ def r_smirnovp(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     # the derivative of the sum of smirnov, term by term, with a = x + j/n and b = 1 - a; the
     # term j = 0 is (1 - x)^n
     n = int(n)
+    if n > SMIRNOV_MAX_COMPUTE_N:
+        return _smirnov_upper(n, x)[2]
     with wdps(20):
         d = -n * (1 - x) ** (n - 1)
         for j in range(1, _smirnov_jmax(n, x) + 1):
@@ -8908,6 +8942,62 @@ add(
 )
 
 section("Kolmogorov-Smirnov", 3)
+# Where smirnov switches from the upper sum to the expansion of ln(sf), for n > 10^6
+SMIRNOV_LN_SF_MIN_NX: Final = 53 * math.log(2) / 2.0888
+# Keeps the precision of `_smirnov_upper`, about 2 n x bits, below 4000.
+SMIRNOV_UPPER_MAX_NX: Final = 1500
+# smirnov uses the lattice sum for n > 10^6 from this x sqrt(n) on
+SMIRNOV_LATTICE_MIN_X_SQRT_N: Final = 1 / 20
+
+
+def _smirnov_large_n(
+    nx_lo: Callable[[float], float],
+    nx_hi: Callable[[float], float],
+    nx_pretty: str,
+    n_max: int = 2**31 - 1,
+    n_pretty: str = f"2\u00b3\u00b9 {MINUS} 1",
+    edges: tuple[tuple[float, ...], ...] = (),
+) -> Domain:
+    """n log-uniform in {10^6 + 1, ..., n_max}, and n x log-uniform in [nx_lo(n), nx_hi(n)]."""
+
+    def sample(r: Random) -> tuple[float, float]:
+        n = ILU(SMIRNOV_MAX_COMPUTE_N + 1, n_max).sample(r)
+        return n, LU(nx_lo(n), nx_hi(n)).sample(r) / n
+
+    ns = f"{{10\u2076 + 1, {ELLIPSIS}, {n_pretty}}}"
+    return D(
+        sampler=sample,
+        label=f"n in {{{SMIRNOV_MAX_COMPUTE_N + 1}, ..., {n_max}}} (log), n x in {nx_pretty} (log)",
+        pretty=f"{nobreak('n', IN, ns)} (log), {nobreak('x', IN, f'{nx_pretty}/n')} (log)",
+        n=1000,
+        edges=edges,
+    )
+
+
+SMIRNOV_LARGE_N: Final = [
+    _smirnov_large_n(
+        lambda _: 1,
+        lambda _: SMIRNOV_LN_SF_MIN_NX,
+        "[1, 17.6]",
+        edges=((2**20, 2**-20),),
+    ),
+    _smirnov_large_n(
+        lambda _: SMIRNOV_LN_SF_MIN_NX,
+        lambda n: min(
+            math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N, SMIRNOV_UPPER_MAX_NX
+        ),
+        f"[17.6, min({SQRT}n/20, 1500)]",
+    ),
+    _smirnov_large_n(
+        lambda n: math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N,
+        lambda _: SMIRNOV_UPPER_MAX_NX,
+        f"[{SQRT}n/20, 1500]",
+        round((SMIRNOV_UPPER_MAX_NX / SMIRNOV_LATTICE_MIN_X_SQRT_N) ** 2),
+        "9\u00b710\u2078",
+    ),
+]
+
+
 for f, r in [
     ("smirnov", r_smirnov),
     ("smirnovc", r_smirnovc),
@@ -8930,7 +9020,7 @@ for f, r in [
                 n=2000,
             )
         )
-    add(f, "n x", r, *domains, timeout=60)
+    add(f, "n x", r, *domains, *SMIRNOV_LARGE_N, timeout=60)
 for f, r in [("smirnovi", r_smirnovi), ("smirnovci", r_smirnovci)]:
     add(
         f,
