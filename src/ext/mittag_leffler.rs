@@ -71,7 +71,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     let integrate = || contour::<false, false>(a, b, z, r);
     let sum = || series::<false>(a, b, z, r);
     let retry = || contour::<true, false>(a, b, z, r);
-    // The double-double retry contour comes last, after every other method fails.
+    // Last in each chain, so values the other methods return stay unchanged.
     let retry_dd = || contour::<true, true>(a, b, z, r);
     let retry_series = || {
         (b < 0.0).then_some(())?;
@@ -489,7 +489,8 @@ fn trapezoid<const RETRY: bool, const DD: bool>(
         let modulus = w.norm_sqr();
         let (log_s, num) = if DD {
             // L and s + p L in double-double at the exact node c + i h k.
-            let (x, y) = (Dd::new(c), Dd::new(w.im) + two_prod_split(h, f64::from(k)).1);
+            let (hi, lo) = two_prod_split(h, f64::from(k));
+            let (x, y) = (Dd::new(c), Dd { hi, lo });
             let (re, im) = (ln_dd_series::<2>(x * x + y * y), y.atan2_stirling(x).mul_pwr2(2.0));
             let e_re = Dd::dot([(x, x), (-y, y), (power, re)]);
             let e_im = Dd::dot([(x.mul_pwr2(2.0), y), (power, im)]);
