@@ -62,7 +62,8 @@ SCIPY_MULTIVARIATE_BATCH_POINTS: Final = 1
 # The probe and the REPEATS runs take a pass each, leaving one pass of the budget spare.
 SCIPY_PASS_SECONDS: Final = BUDGET / (REPEATS + 2)
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
-SLOW_RATIO: Final = 2.0
+SLOW_RATIO: Final = 1.5
+FAST_RATIO: Final = 0.5
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
 SCIPY_MARK: Final = "\u2021"
 CPU_CORE_LIST: Final = Path("/sys/devices/cpu_core/cpus")
@@ -139,7 +140,7 @@ class Ratio:
     def mark(self) -> str:
         if self.value - self.uncertainty >= SLOW_RATIO:
             return accuracy.BAD_MARK
-        if self.value + self.uncertainty <= 1 / SLOW_RATIO:
+        if self.value + self.uncertainty <= FAST_RATIO:
             return FAST_MARK
         return ""
 
@@ -367,7 +368,7 @@ def render(
             cpp_count=len(compared) - scipy_count,
             scipy_count=scipy_count,
             slow=SLOW_RATIO,
-            fast=1 / SLOW_RATIO,
+            fast=FAST_RATIO,
             spread=f"{median(spreads):.2%}" if spreads else accuracy.NA,
             slower=sum(ratio.mark == accuracy.BAD_MARK for _, ratio in compared),
             faster=sum(ratio.mark == FAST_MARK for _, ratio in compared),
