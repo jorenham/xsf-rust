@@ -4495,33 +4495,38 @@ def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         return y * abs(s) / s if m % 2 else y
 
 
-def _clegenq(n: SupportsInt, m: SupportsInt, z: mp.mpc) -> Callable[[mp.mpc], mp.mpc]:
-    """Q_n^m like `lqn` and `lqmn` at z: the Ferrers function for |z| <= 1, else type 3, but with
-    the principal sqrt(z^2 - 1) for (z + 1)^(m/2) (z - 1)^(m/2), which flips the sign for odd m
-    and Re z < 0. As a function with the type and sign at z, so that its derivative does not
-    difference across |z| = 1 or Re z = 0."""
+def _clegenq(
+    n: SupportsInt, m: SupportsInt, z: mp.mpc, derivative: bool = False
+) -> mp.mpc:
+    """Q_n^m like `lqn` and `lqmn` at z, or its derivative: the Ferrers function for |z| <= 1,
+    else type 3, but with the principal sqrt(z^2 - 1) for (z + 1)^(m/2) (z - 1)^(m/2), which flips
+    the sign for odd m and Re z < 0."""
     if z * z == 1:
         raise ValueError("singular at z = +-1")
+    n, m = int(n), int(m)
     t, s = 2, 1
     if abs(z) > 1:
         t = 3
         s = mp.sign(mp.re(mp.sqrt(z * z - 1) / (mp.sqrt(z + 1) * mp.sqrt(z - 1))))
-    return lambda w: s ** int(m) * _acb(lambda u: u.legendre_q(int(n), int(m), t), w)
+
+    def q(w: flint.acb) -> flint.acb:
+        y = w.legendre_q(n, m, t)
+        if not derivative:
+            return y
+        # DLMF 14.10.4, which both types satisfy
+        return ((n - m + 1) * w.legendre_q(n + 1, m, t) - (n + 1) * w * y) / (w * w - 1)
+
+    return s**m * _acb(q, z)
 
 
 def c_legendre_q(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
-        z = mp.mpc(re, im)
-        return _clegenq(n, m, z)(z)
+        return _clegenq(n, m, mp.mpc(re, im))
 
 
 def c_legendre_qp(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
-        z = mp.mpc(re, im)
-        d = mp.diff(_clegenq(n, m, z), z)
-        # mp.diff divides by 2h = 2^-(prec + 9) the parts below 2^-1076 that `_acb` accepts.
-        tiny = mp.ldexp(1, mp.mp.prec + 9 - 1076)
-        return mp.mpc(*(0 if abs(p) < tiny else p for p in (d.real, d.imag)))
+        return _clegenq(n, m, mp.mpc(re, im), derivative=True)
 
 
 def r_bdtr(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
@@ -6641,10 +6646,20 @@ def r_jacobi_theta_ln(
     if not q:
         return mp.log(int(j >= 3)), 1
     theta = _arb_theta(j)
+    log_abs = not isinstance(z, mp.mpc)
+
     # The logarithm in Arb, so that `_acb` resolves it.
-    if isinstance(z, mp.mpc):
-        return _acb(lambda z, q: theta(z, q).log(), z, q), 1
-    return _acb(lambda z, q: flint.acb(abs(theta(z, q)).log()), z, q).real, 1
+    def ln_theta(z: flint.acb, q: flint.acb) -> flint.acb:
+        y = theta(z, q)
+        if y.is_zero():  # exactly, where Arb's logarithm is NaN
+            raise ZeroDivisionError
+        return flint.acb(abs(y).log()) if log_abs else y.log()
+
+    try:
+        y = _acb(ln_theta, z, q)
+    except ZeroDivisionError:
+        y = mp.mpc("-inf")
+    return (y.real if log_abs else y), 1
 
 
 def sample_theta_peak(r: Random) -> tuple[int, float, float]:
