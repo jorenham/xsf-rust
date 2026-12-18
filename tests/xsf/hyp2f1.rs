@@ -435,11 +435,14 @@ fn test_hyp2f1_c64_pfaff_small_upper_imaginary() {
             [1.0, 7.664_842_813_091_381e-93],
         ),
     ];
-    // Im of the Pfaff weights underflows.
-    let underflow = [(
-        (0.5, -30.5, 1.0, c64(-1.0, 1e-305)),
-        [220_384_119.881_201_1, -3.303_781_030_224_972_3e-296],
-    )];
+    // Im of the Pfaff weights underflows before and after the sum settles.
+    let underflow = [
+        (
+            (0.5, -30.5, 1.0, c64(-1.0, 1e-305)),
+            [220_384_119.881_201_1, -3.303_781_030_224_972_3e-296],
+        ),
+        ((-1e-12, -0.125, -85.5, c64(-1e-4, 1e-4)), [1.0, -1.461_989_817_989_047_8e-19]),
+    ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
         let groups = [
             (1e-15, cases.as_slice()),
