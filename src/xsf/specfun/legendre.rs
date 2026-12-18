@@ -138,6 +138,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     let order = f64::from(mx);
     let excess = vx - order;
     let k = f64::from(TAIL_TERMS);
+    let slow_tail = (1.0 - x) * (k + order) > k;
     // Unlike in xsf, step up in order when singular degree seeds can swamp the regular part. At the
     // endpoint series cutoff x = -7/8 their power ratio ((1-x)/(1+x))^m is 15^m. Budget four bits
     // per order and allow for cancellation near integral degree.
@@ -161,7 +162,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         if m < f64::MAX_EXP / 2
             && excess < 0.0
             && (LPMV0_SERIES_X..1.0).contains(&x)
-            && ((1.0 - x) * (k + order) > k || x > -LPMV0_NEAR_X)
+            && (slow_tail || x > -LPMV0_NEAR_X)
         {
             return lpmv_series(x, m, v);
         }
@@ -209,6 +210,19 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             .map(|y| y.mul_exp(power - factorial - shift).to_f64())
             .filter(|&(_, err)| err <= HYP2F1_RECUR_TOL)
             .map_or(f64::NAN, |(value, _)| value);
+    }
+    // Unlike in xsf, sum to a tail bound for negative orders too when the last 50 terms may not
+    // halve. Reflection (DLMF 14.9.3) cancels the gamma ratio in DLMF 14.3.4.
+    if m < 0 && excess < 0.0 && x >= 0.0 && slow_tail {
+        let x = Dd::new(x);
+        let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
+        let mut p = lpmv_sum(x, mx, Dd::new(v));
+        let mut exponent = 0;
+        for j in 1..=mx {
+            exponent += ferrers_rescale([&mut p]);
+            p = p * s / f64::from(j);
+        }
+        return p.ldexp_rounded(exponent);
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
