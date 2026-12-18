@@ -3,7 +3,7 @@
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
-use crate::utils::EGAMMA;
+use crate::utils::{EGAMMA, neg_if_odd};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::rgamma_sum;
@@ -24,7 +24,7 @@ type Method = fn(f64, f64, C64) -> (C64, f64);
 pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     if !(a.is_finite() && b.is_finite()) || z.is_nan() {
         C64::NAN
-    } else if z.im == 0.0 && z.re >= 0.0 {
+    } else if z.is_real() && z.re >= 0.0 {
         c64(super::hypu_f64(a, b, z.re), z.im)
     } else if let Some(u) = polynomial(a, b, z) {
         u
@@ -45,7 +45,7 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
 fn polynomial(a: f64, b: f64, z: C64) -> Option<C64> {
     let (n, c, reflected) = super::hypu_poly_params(a, b)?;
     let s = if reflected { z.powf(1.0 - b) } else { C64::ONE };
-    let u = s * super::hyp1f1_c64(n, c, z) * (crate::cospi(n) * crate::pow_rising(c, -n));
+    let u = s * super::hyp1f1_c64(n, c, z) * neg_if_odd(n, crate::pow_rising(c, -n));
     (s.norm().is_normal() && u.norm().is_normal()).then_some(u)
 }
 
@@ -64,17 +64,13 @@ fn small_z(a: f64, b: f64, z: C64) -> C64 {
 /// `U(a, b, z)` for `b >= 1` by the method with the smallest estimated error, or NaN if that is
 /// above `10^-ID_ACCEPT` as in `chgu`
 fn select(a: f64, b: f64, z: C64) -> C64 {
-    let series = if b == b.round() {
-        integer_b
-    } else {
-        connection
-    };
-    // The terms of the series reach about e^|z| (DLMF 13.2.2), so where that exceeds 1 / sqrt(ε),
-    // only the integral is tried.
-    let methods: &[Method] = if z.norm() < -0.5 * f64::EPSILON.ln() {
-        &[series, integral]
-    } else {
+    // Skip the series when its terms can reach e^|z| >= 1 / sqrt(ε) (DLMF 13.2.2).
+    let methods: &[Method] = if z.norm() >= -0.5 * f64::EPSILON.ln() {
         &[integral]
+    } else if b == b.round() {
+        &[integer_b, integral]
+    } else {
+        &[connection, integral]
     };
     let mut best = asymptotic(a, b, z);
     for method in methods {
@@ -180,8 +176,9 @@ fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
         (a, 1.0)
     };
     let r = z.norm();
-    let (mut sum, mut t, mut k) = (1.0, 1.0, 0.0);
-    while k <= f64::from(MAX_TERMS) {
+    let (mut sum, mut t) = (1.0, 1.0);
+    for k in 0..=MAX_TERMS {
+        let k = f64::from(k);
         // the tail after the term t_k, whose ratios are at most q
         if let Some(q) = term_ratio_bound(a, b, r, k) {
             let tail = t * q / (1.0 - q);
@@ -191,7 +188,6 @@ fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
         }
         t *= ((a + k) / (b + k)).abs() * r / (k + 1.0);
         sum += t;
-        k += 1.0;
     }
     f64::INFINITY
 }
@@ -205,29 +201,28 @@ fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
     }
     let ln_z = z.ln();
     let rz = z.norm();
-    let mut psi = digamma(a) + EGAMMA - digamma(n + 1.0);
+    let mut psi = digamma(a) + EGAMMA - digamma(b);
     let mut t = C64::ONE;
     let mut sum = ln_z + psi;
     let mut mass = sum.norm();
-    let mut k = 1.0;
     let mut settled = false;
-    loop {
+    for k in 1..=MAX_TERMS + 1 {
+        let k = f64::from(k);
         t = t * z * ((a + (k - 1.0)) / ((n + k) * k));
         psi += 1.0 / (a + (k - 1.0)) - 1.0 / k - 1.0 / (n + k);
         let term = t * (ln_z + psi);
         sum += term;
-        mass += term.norm();
-        // One term vanishes where ln z + ψ does, which changes by about 1/k per term, so the sum
-        // has converged after two successive small terms.
-        let small = !(term.norm() > f64::EPSILON * sum.norm());
-        if k > rz && small && settled || k > f64::from(MAX_TERMS) {
+        let size = term.norm();
+        mass += size;
+        // A single term can vanish where ln z + ψ does. Require two successive small terms.
+        let small = !(size > f64::EPSILON * sum.norm());
+        if k > rz && small && settled {
             break;
         }
         settled = small;
-        k += 1.0;
     }
     // (-1)^(n + 1) / (n! Γ(a - n))
-    let c = rgamma_sum(a, -n) * rgamma(n + 1.0) * if n % 2.0 == 0.0 { -1.0 } else { 1.0 };
+    let c = neg_if_odd(b, rgamma_sum(a, -n) * rgamma(b));
     // sum_{k=1}^n (k - 1)! (1 - a + k)_(n - k) / (n - k)! z^-k, by Horner from k = n
     let w = 1.0 / z;
     let (mut poly, mut poly_mass, mut ck) = (C64::ZERO, 0.0, gamma(n));
@@ -264,58 +259,53 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
     let dir = C64::cis(phi);
     // the decay length σ of the exponential
     let ln_sigma = -(z * dir).re.ln();
-    // With τ = σ exp(u - e^-u), the integrand t^(a - 1) e^(-z t) (1 + t)^(b - a - 1) dt/du, its
-    // part r = t / (1 + t) for U(a + 1), and an estimate of the variance of their relative rounding
-    // error, with ε²/12 for one rounding, uniform in ±ε/2: from the terms of the exponent, and from
-    // ln τ times the derivatives in ln τ of the exponent and of ln r
+    // τ = σ exp(u - e^-u). The integrand for U(a0 + 1) has an extra factor r = t / (1 + t).
     let k = b - a0 - 1.0;
-    let f = |u: f64| {
+    let add_node = |u: f64, s0: &mut Sum, s1: &mut Sum| {
         let e_u = (-u).exp();
         let ln_tau = ln_sigma + u - e_u;
         let t = dir * ln_tau.exp();
-        let (ln_t, zt, ln_1t, r) = (c64(ln_tau, phi), z * t, (t + 1.0).ln(), t / (t + 1.0));
-        let v = (ln_t * a0 - zt + ln_1t * k).exp() * (1.0 + e_u);
+        let (zt, r) = (z * t, t / (t + 1.0));
+        let x = c64(ln_tau, phi) * a0;
+        let y = (t + 1.0).ln() * k;
+        let v = (x - zt + y).exp() * (1.0 + e_u);
+        // Relative variance from the exponent terms and the sensitivity of the exponent and ln r to
+        // ln τ, with variance ε²/12 per rounding (uniform in ±ε/2).
         let slope = (r * k - zt + a0).l1_norm() + (1.0 - r).l1_norm();
         let node = (ln_sigma.abs() + u.abs() + e_u) * slope;
-        let terms = (ln_t * a0).norm_sqr() + zt.norm_sqr() + (ln_1t * k).norm_sqr() + node * node;
+        let terms = x.norm_sqr() + zt.norm_sqr() + y.norm_sqr() + node * node;
         let var = f64::EPSILON * f64::EPSILON / 12.0 * terms;
-        (v, v * r, var)
+        if m > 0.0 {
+            s1.add(v * r, var);
+        }
+        s0.add(v, var)
     };
     let mut h = 0.5;
-    let (v, w, var) = f(0.0);
     let (mut s0, mut s1) = (Sum::default(), Sum::default());
-    s0.add(v, var);
-    s1.add(w, var);
-    // The range of u: outward until the terms are below ε of the largest. For large τ, the modulus
-    // is about τ^(b - 1) e^(-τ / σ), largest at τ = (b - 1) σ, and it can dip before that, where
-    // |1 + t| < 1, so the upward walk passes ln(τ / σ) = u - e^-u = ln(b - 1).
+    add_node(0.0, &mut s0, &mut s1);
+    // Stop below ε times the largest term. A dip at |1 + t| < 1 can precede the large-τ peak of
+    // τ^(b - 1) e^(-τ / σ), so walk up to at least ln(τ / σ) = ln(b - 1).
     let ln_peak = (b - 1.0).ln();
-    let mut range = [0.0; 2];
-    for (end, sign) in range.iter_mut().zip([-1.0, 1.0]) {
+    let [lo, hi] = [-1.0, 1.0].map(|sign| {
         let mut u = 0.0;
         loop {
             u += sign * h;
-            let (v, w, var) = f(u);
-            s0.add(v, var);
-            s1.add(w, var);
-            let small = !(v.norm() > f64::EPSILON * s0.max);
+            let size = add_node(u, &mut s0, &mut s1);
+            let small = !(size > f64::EPSILON * s0.max);
             if small && (sign < 0.0 || !(u - (-u).exp() < ln_peak)) {
-                break;
+                break u;
             }
         }
-        *end = u;
-    }
+    });
     (s0.prev, s1.prev) = (s0.value * h, s1.value * h);
     for _ in 0..LEVELS {
         h *= 0.5;
-        let mut u = range[0] + h;
-        while u < range[1] {
-            let (v, w, var) = f(u);
-            s0.add(v, var);
-            s1.add(w, var);
+        let mut u = lo + h;
+        while u < hi {
+            add_node(u, &mut s0, &mut s1);
             u += 2.0 * h;
         }
-        // U(a + m + 1) is only needed for m > 0
+        // Update both previous sums even when the first has yet to converge.
         if !(s0.converged(h) & (m == 0.0 || s1.converged(h))) {
             continue;
         }
@@ -324,7 +314,7 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
             return FAILED;
         }
         if m == 0.0 {
-            return (s0.value * g, s0.error() / s0.value.norm());
+            return (s0.value * g, s0.relative_error());
         }
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
@@ -350,17 +340,16 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
             );
             c -= 1.0;
         }
-        let e = x[0].norm() * (s0.error() / s0.value.norm())
-            + y[0].norm() * (s1.error() / s1.value.norm())
+        let e = x[0].norm() * s0.relative_error()
+            + y[0].norm() * s1.relative_error()
             + v0.sqrt() * (u0.norm() + u1.norm());
         return (u0, e / u0.norm());
     }
     FAILED
 }
 
-/// A compensated sum of terms whose relative rounding errors are taken as independent, for
-/// `integral`
-#[derive(Clone, Copy, Default)]
+/// Compensated quadrature sum assuming independent relative rounding errors in the terms
+#[derive(Default)]
 struct Sum {
     value: C64,
     comp: C64,
@@ -377,10 +366,12 @@ struct Sum {
 }
 
 impl Sum {
-    fn add(&mut self, x: C64, var: f64) {
+    /// Add a term and return its modulus for the range search.
+    fn add(&mut self, x: C64, var: f64) -> f64 {
         kahan_step(&mut self.value, &mut self.comp, x);
         let n = x.norm();
         (self.l1, self.sq, self.max) = (self.l1 + n, self.sq + var * n, self.max.max(n));
+        n
     }
 
     /// Whether the rule with the step h changed by at most the rounding error from the step 2h
@@ -397,8 +388,8 @@ impl Sum {
         f64::EPSILON * self.l1 + self.max.sqrt() * self.sq.sqrt()
     }
 
-    /// The rounding error plus the last change as an estimate of the quadrature error
-    fn error(&self) -> f64 {
-        self.rounding() + self.change
+    /// Relative quadrature error estimated from the rounding error and the last change
+    fn relative_error(&self) -> f64 {
+        (self.rounding() + self.change) / self.value.norm()
     }
 }
