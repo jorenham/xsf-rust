@@ -103,8 +103,14 @@ def test_accuracy(tmp_path: Path) -> None:
     assert row.values == [1e-16, 1e-13, 2e-12]
     summary = o.metrics([row], [])
     assert shown(summary["Rust gmean"]) == ("1.0e-16", True, "")
-    assert summary["Rust failures"].text == "3∞"
-    assert summary["Ref failures"] == ("0.0", "", True, "", "")
+    assert summary["Rust failures"].text == "0.30%∞"
+    assert summary["Ref failures"] == (
+        "-1.0",
+        "",
+        True,
+        "",
+        "0 infinite and 0 missed of 1,000 points",
+    )
     assert row.label == "f[0]"
     assert row.domain == "x < 1<br>y"
     assert list(row.formatted())[1:3] == [
@@ -117,23 +123,30 @@ def test_accuracy(tmp_path: Path) -> None:
 
 def test_failure_counts(tmp_path: Path) -> None:
     text = ACCURACY.replace("(3)</samp>", "(3)</samp><br>↓2").replace(
-        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp><br>↓7000</b>"
+        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp><br>↓700</b>"
     )
     (row,) = o.accuracy(o.Source(fixture(tmp_path, text)))["f"]
     assert row.values == [1e-16, 1e-13, 2e-12]
-    assert list(row.formatted())[4] == ("2.0e-12\n7,000↓", True, "")
-    other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
+    assert list(row.formatted())[4] == ("2.0e-12\n700↓", True, "")
+    other = row._replace(domain="x ≥ 1", infinite=(500, 0), misses=(4, 3))
     summary = o.metrics([row, other], [])
-    assert shown(summary["Rust failures"]) == ("5,003∞\n6↓", False, "")
-    assert shown(summary["Ref failures"]) == ("\n7,003↓", True, "")
+    assert shown(summary["Rust failures"]) == ("25%∞\n0.30%↓", False, "")
+    assert shown(summary["Ref failures"]) == ("\n35%↓", True, "")
+    assert summary["Ref failures"].tip == "0 infinite and 703 missed of 2,000 points"
 
 
 def test_failure_sort() -> None:
     def key(k: int, n: int) -> float:
-        row = o.Row("", "", [], [0, 0, 0], misses=(n, 0), infinite=(k, 0))
+        row = o.Row("", "", [], [0, 0, 0], (n, 0), (k, 0), points=100)
         return float(o.metrics([row], [])["Rust failures"].key)
 
-    assert key(0, 0) < key(0, 10**6) < key(1, 0) < key(1, 1) < key(2, 0)
+    assert key(0, 0) < key(0, 99) < key(1, 0) == key(1, 99) < key(2, 0)
+
+
+def test_percent() -> None:
+    shares = [1, 0.0996, 0.003, 1e-4, 1e-6]
+    texts = ["100%", "10%", "0.30%", "0.010%", "<0.01%"]
+    assert [o.percent(share) for share in shares] == texts
 
 
 def test_f32_without_std_cells(tmp_path: Path) -> None:
@@ -244,8 +257,8 @@ def test_metrics() -> None:
     # The domain without a reference raises the Rust gmean and failures, but the bold
     # compares only the first domain.
     partial = [
-        o.Row("", "", [], [1e-16, 2e-16, None], infinite=(0, 1), ref="xsf"),
-        o.Row("", "", [], [1e-10, None, None], infinite=(2, 0)),
+        o.Row("", "", [], [1e-16, 2e-16, None], infinite=(0, 1), ref="xsf", points=9),
+        o.Row("", "", [], [1e-10, None, None], infinite=(2, 0), points=9),
     ]
     summary = o.metrics(partial, [])
     assert [column for column, cell in summary.items() if cell.bold] == [
@@ -268,11 +281,19 @@ def test_metrics() -> None:
     ("ratio", "mark"), [(o.FAST, "fast"), (1, ""), (o.SLOW, "bad")]
 )
 def test_marks(ratio: float, mark: str) -> None:
-    row = o.Row("", "", [], [o.bad(False), None, math.inf], infinite=(0, 5), ref="xsf")
+    row = o.Row(
+        "",
+        "",
+        [],
+        [o.bad(False), None, math.inf],
+        infinite=(0, 5),
+        ref="xsf",
+        points=100,
+    )
     time = o.Row("", "", [], [ratio, 1, None])
     summary = o.metrics([row], [time])
     assert shown(summary["Rust gmean"])[1:] == (False, "bad")
-    assert shown(summary["Ref failures"]) == ("5∞", False, "")
+    assert shown(summary["Ref failures"]) == ("5.0%∞", False, "")
     assert summary["Rust time"].bold == (ratio < 1)
     assert summary["Time ratio"].mark == mark
 
@@ -397,7 +418,8 @@ def test_bad_performance(tmp_path: Path, old: str, line: int) -> None:
 
 
 def test_render() -> None:
-    row = o.Row("f[0]", "x < 1<br>y", ["**1**", "<b>2</b>"], [None] * 3, ref="xsf")
+    cells = ["**1**", "<b>2</b>"]
+    row = o.Row("f[0]", "x < 1<br>y", cells, [None] * 3, ref="xsf", points=10)
     page = o.TEMPLATE.render(
         docs="docs",
         katex="",
@@ -418,10 +440,13 @@ def test_render() -> None:
     assert "<small>&lt;i&gt;</small>" in page
     assert "<td>x &lt; 1<br>y</td>" in page
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
-    assert '<td data-sort="0.0"></td>' in page
+    assert (
+        '<td data-sort="-1.0" title="0 infinite and 0 missed of 10 points"></td>'
+        in page
+    )
     assert '<td data-sort=""></td>' in page
     assert '<dt class="bad">2¹²ε</dt>' in page
-    assert page.count('<th title="Inputs with an infinite error (∞)') == 2
+    assert page.count('<th title="Share of inputs with an infinite error (∞)') == 2
     assert '<tbody id="f">' in page
     assert '<strong><a href="r">xsf-rust</a></strong>' in page
     assert '<a href="r/blob/HEAD/docs/accuracy.md">Accuracy</a>' in page

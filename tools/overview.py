@@ -37,6 +37,9 @@ F32_EPS = 2.0**-23
 # instead of making the gmean of a function 0 (it is only 0 if all are exact).
 GMEAN_FLOOR = 2.0**-53
 SLOW = 2
+# The least failure share, in percent, printed as a number: two significant digits of a smaller
+# share would widen the column.
+SHARE_FLOOR = 0.01
 FAST = 1 / SLOW
 MARKS = {"❗": "bad", "⚡": "fast"}
 UNITS = ("ns", "µs", "ms", "s")
@@ -157,6 +160,7 @@ class Row(NamedTuple):
     misses: tuple[int, int] = (0, 0)
     infinite: tuple[int, int] = (0, 0)
     ref: str = "—"
+    points: int = 0
 
     def formatted(self) -> Iterator[tuple[str, bool, str]]:
         for cell in self.cells:
@@ -296,9 +300,11 @@ def accuracy(src: Source) -> dict[str, list[Row]]:
             cells = [n, *errors[:2], ref, *errors[2:], same]
             misses = counts(errors, r"↓(\d+)")
             infinite = counts(errors, r"∞\s\((\d+)\)")
-            result[name].append(
-                Row(label, unescape(domain), cells, values, misses, infinite, ref)
+            points = int(n.replace(",", ""))
+            row = Row(
+                label, unescape(domain), cells, values, misses, infinite, ref, points
             )
+            result[name].append(row)
     return result
 
 
@@ -405,17 +411,26 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
     counts = [tally(errors, side) for side in range(2)]
     referenced = [r for r in errors if r.ref != "—"]
     covered = [tally(referenced, side) for side in range(2)]
+    # Each side's share is of the inputs it was compared on.
+    points = [sum(r.points for r in rows) for rows in (errors, referenced)]
 
     def failures(side: int) -> Cell:
-        if not errors:
+        if not points[side]:
             return MISSING
         k, n = counts[side]
-        infinite = f"{k:,}∞" if k else ""
-        misses = f"{n:,}↓" if n else ""
+        infinite, misses = k / points[side], n / points[side]
+        lines = [
+            f"{percent(infinite)}∞" if k else "",
+            f"{percent(misses)}↓" if n else "",
+        ]
         # Keep ↓ on the second line wherever a side shows ∞.
-        text = f"{infinite}\n{misses}".rstrip() if any(k for k, _ in counts) else misses
-        # Sort by k, then n: n / (n + 1) < 1 increases with n.
-        return Cell(str(k + n / (n + 1)), text, covered[side] < covered[1 - side])
+        text = "\n".join(lines).rstrip() if any(k for k, _ in counts) else lines[1]
+        # Sort by the ∞ share, then the ↓ share: sides without ∞ come first, at the ↓ share
+        # minus 1 (equal nonzero ∞ shares are rare and ignore ↓).
+        key = infinite or misses - 1
+        tip = f"{k:,} infinite and {n:,} missed of {points[side]:,} points"
+        better = covered[side] < covered[1 - side]
+        return Cell(str(key), text, better, tip=tip)
 
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
     # Bold the faster time, like the bold ns in the performance report.
@@ -439,6 +454,16 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
         "Ref failures": failures(1),
         "Time ratio": speed,
     }
+
+
+def percent(share: float) -> str:
+    """Format a share in percent with two significant digits, or as below 0.01%."""
+    value = 100 * share
+    if value < SHARE_FLOOR:
+        return f"<{SHARE_FLOOR}%"
+    # Whole percents from 10% avoid the e notation of 100%.
+    text = f"{value:.0f}" if value >= 10 else f"{value:#.2g}".removesuffix(".")
+    return f"{text}%"
 
 
 def domains(n: int) -> str:
