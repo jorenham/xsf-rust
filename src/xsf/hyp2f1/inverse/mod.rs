@@ -158,9 +158,11 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let powers = [pow(-a), pow(-b)];
     let (unpaired, end, loss) = inverse_pair(inner, w, near, [ga, gb], powers);
     let checks = ScaledInverseSums::new(params, z, loss, unpaired.value);
+    // Unlike in xsf, an exhausted sum has no error bound.
     let regrowth_error = match end {
         SumEnd::Converged { regrowth_error } => regrowth_error,
-        _ => 0.0,
+        SumEnd::Early(_) => 0.0,
+        SumEnd::Exhausted => f64::INFINITY,
     };
     let (small, large) = (a.min(b), a.max(b));
     // Unlike in xsf, the unpaired sums also lose the rounding of a - b and a - b ± 1 relative to
@@ -286,7 +288,10 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
         let retained = if kept_unpaired {
             match end {
-                SumEnd::Early(early) => Estimate::from(early).error,
+                // Unlike in xsf, the later terms can change it by up to twice their roundoff.
+                SumEnd::Early(early) => {
+                    Estimate::from(early).error + 2.0 * Estimate::from(unpaired).error
+                },
                 _ => Estimate::from(unpaired).error + regrowth_error,
             }
         } else {

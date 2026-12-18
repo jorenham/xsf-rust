@@ -288,14 +288,13 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
     None
 }
 
-/// The estimate's value, but for finite parameters with c < 0 and 0 < |1 - z| < 1, if its relative
-/// error may exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more
-/// than twice the continuation's estimated error
-pub(super) fn replace_inaccurate(params @ [_, _, c]: [f64; 3], z: C64, estimate: Estimate) -> C64 {
+/// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
+/// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
+/// the continuation's estimated error
+pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let Estimate { value, error } = estimate;
     let r = (1.0 - z).norm();
-    if c < 0.0
-        && r > 0.0
+    if r > 0.0
         && r < 1.0
         && params.iter().all(|x| x.is_finite())
         && !(error <= HYP2F1_ETHRESH * value.norm())
