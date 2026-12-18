@@ -40,7 +40,7 @@ SLOW = 1.5
 # The least failure share, in percent, printed as a number: two significant digits of a smaller
 # share would widen the column.
 SHARE_FLOOR = 0.01
-FAST = 1 / SLOW
+FAST = 0.5
 MARKS = {"❗": "bad", "⚡": "fast"}
 UNITS = ("ns", "µs", "ms", "s")
 NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
