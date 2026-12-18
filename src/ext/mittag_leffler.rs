@@ -550,7 +550,7 @@ fn residue<const RETRY: bool>(a: f64, b: Dd, s: C64, rho: f64, log: (Dd, Dd)) ->
         + rho * size * (size / f64::EPSILON + 2.0);
     // With an uncertain exponent, count the residue only as error, by its upper bound.
     if RETRY && !(shift * f64::EPSILON <= TOL) {
-        let bound = (re.hi + re.lo + shift * f64::EPSILON).exp() / a / f64::EPSILON;
+        let bound = (re.hi + re.lo + shift * f64::EPSILON - a.ln() - f64::EPSILON.ln()).exp();
         return (C64::ZERO, c64(bound, bound));
     }
     let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
