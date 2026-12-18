@@ -909,7 +909,7 @@ pub(super) fn gaussian_cutoff(tail: f64) -> f64 {
 }
 
 /// Recover the common loading and independent residual scale of each coordinate, if they exist.
-fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
+pub(super) fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
     let pivot = cov
         .chunks_exact(n)
         .enumerate()
@@ -947,16 +947,15 @@ fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64)>> {
 }
 
 /// Loadings, independent residual scales, and quadrature nodes for a common Gaussian factor.
-pub(super) struct FactorGrid {
-    loadings: Vec<(f64, f64)>,
+pub(super) struct FactorGrid<'a> {
+    loadings: &'a [(f64, f64)],
     nodes: Vec<(f64, f64)>,
     bandwidth: f64,
     tail: f64,
 }
 
-impl FactorGrid {
-    pub(super) fn new(cov: &[f64], n: usize, max_nodes: usize, tail: f64) -> Option<Self> {
-        let loadings = one_factor_loadings(cov, n)?;
+impl<'a> FactorGrid<'a> {
+    pub(super) fn new(loadings: &'a [(f64, f64)], max_nodes: usize, tail: f64) -> Option<Self> {
         let bandwidth: f64 = loadings.iter().map(|(l, s)| (l / s).powi(2)).sum();
         let nodes = if bandwidth == 0.0 {
             vec![(0.0, 1.0)]
@@ -1001,12 +1000,9 @@ impl FactorGrid {
         self.nodes
             .iter()
             .map(|&(z, w)| {
-                bounds
-                    .iter()
-                    .zip(&self.loadings)
-                    .fold(w, |p, (b, &(l, s))| {
-                        p * b.scaled(scale).conditional_normal(l * z, s).mass
-                    })
+                bounds.iter().zip(self.loadings).fold(w, |p, (b, &(l, s))| {
+                    p * b.scaled(scale).conditional_normal(l * z, s).mass
+                })
             })
             .sum()
     }
@@ -1016,10 +1012,11 @@ impl FactorGrid {
 fn factor_box_probability(cov: &[f64], bounds: &[StandardizedBounds]) -> Option<f64> {
     let n = bounds.len();
     let max_nodes = BOX_POINT_BUDGET.min(CONDITIONAL_EVALUATION_BUDGET / n) / 2;
+    let loadings = one_factor_loadings(cov, n)?;
     // Resolve the box mass to rounding level if the node budget allows.
     let grid = [f64::EPSILON, FACTOR_TAIL]
         .into_iter()
-        .find_map(|tail| FactorGrid::new(cov, n, max_nodes, tail))?;
+        .find_map(|tail| FactorGrid::new(&loadings, max_nodes, tail))?;
     let p = grid.box_mass(bounds, 1.0);
     // Pinsker bounds the covariance error by the Frobenius norm after residual scaling.
     let covariance_error = 16.0 * f64::EPSILON * (n as f64 + grid.bandwidth);
