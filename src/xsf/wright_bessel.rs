@@ -172,7 +172,7 @@ fn wb_small_a<const LOG_WB: bool>(a: f64, x: f64, u0: f64, delta: f64, t: f64) -
     ];
 
     // p[k] = (d/dv)^k ln(g(v)) / (k - 1)! and d[n] = g^(n)(v) / (n! g(v)) satisfy n d[n] =
-    // sum_{j=1}^n p[j] d[n - j], with polygamma from Hurwitz zeta (DLMF 5.15.1).
+    // sum_{j=1}^n p[j] d[n - j], with polygamma from Hurwitz zeta (DLMF 25.11.12).
     let (mut p, mut d) = ([0.0; 9], [0.0; 9]);
     p[1] = -digamma(v);
     (d[0], d[1]) = (1.0, p[1]);
@@ -1156,9 +1156,10 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
         return x - lgam(b);
     }
 
-    // Unlike in xsf, gate on eta = (a s)^2 (x + 1) with s = max(1, ln u0, 1/u0) for u0 >= 0.5,
-    // where eta <= (384 eps)^(1/4) bounds the n = 8 Gaussian term by eps and n >= 9 below 0.6 eps;
-    // for shifted u0 < 0.5, s = 1 and eta <= eps^(1/4) = 2^-13 keep n >= 9 below 0.3 eps.
+    // Unlike in xsf, gate on eta = (a s)^2 (x + 1). The Gaussian estimate eta^4 / 384 of the n = 8
+    // term is eps at eta = (384 eps)^(1/4), the limit for u0 >= 0.5 with s = max(1, ln u0, 1/u0).
+    // For shifted u0 < 0.5, s = 1 and the limit is eps^(1/4) = 2^-13. The sampled n >= 9 remainders
+    // stay below 0.6 eps.
     let small_a_eta = (384.0 * f64::EPSILON).sqrt().sqrt();
     let ax = a * x;
     let t = ax * a;
