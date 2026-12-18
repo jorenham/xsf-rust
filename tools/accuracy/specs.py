@@ -2678,6 +2678,9 @@ def _airy_int(x: mp.mpf) -> list[mp.mpf]:
     where the two terms cancel for large x, use mpmath for x <= 100, and otherwise
     1/3 - int_x^inf Ai(t) dt with int_x^inf Ai(t) dt ~ Ai(x) / sqrt(x) (< 1e-280)."""
     third = mp.mpf(1) / 3
+    if x < 0:
+        apt, bpt, ant, bnt = _airy_int(-x)
+        return [-ant, -bnt, -apt, -bpt]
     with wdps(xd(x) + 20):
         c1 = 1 / (require_mpf(mp.cbrt(9)) * mp.gamma(2 * third))
         c2 = 1 / (require_mpf(mp.cbrt(3)) * mp.gamma(third))
@@ -2706,6 +2709,9 @@ def _osc_airy_int(x: mp.mpf, i: int) -> RealRef:
     # Both tails must have passed their first extremum.
     if i == 3 and x > -mp.airyaizero(1):
         return y, mp.hypot(values[2] - mp.mpf(2) / 3, y)
+    # For x < 0, int_0^x Ai(t), Bi(t) dt mirror the two tails above with the opposite sign.
+    if i == 1 and x < mp.airyaizero(1):
+        return y, mp.hypot(values[0] + mp.mpf(2) / 3, y)
     return y
 
 
@@ -3430,7 +3436,8 @@ def _sw_radial(
     """The radial function of the first or second kind (kf) and its derivative; where they
     oscillate, with the modulus of the first and second kind as the scale."""
     y, dy, cv = _sw_rad(kf, m, n, c, x, kd)
-    if (c * x) ** 2 <= cv + kd * m * m / (x * x - kd):
+    # the Bessel series of the other kind is singular at c x = 0
+    if x == 0 or (c * x) ** 2 <= cv + kd * m * m / (x * x - kd):
         return y, dy
     with mp.workdps(20):
         z, dz, _ = _sw_rad(3 - kf, m, n, c, x, kd)
@@ -6380,6 +6387,7 @@ for i, f in enumerate(["Ai", "Ai'", "Bi", "Bi'"]):
         lambda x, i=i: _airy(x)[i],
         D(U(-20, 20)),
         D(LU(1e-300, 1e6, 0)),
+        D(U(103.9, 106), n=1000),
         note="airy",
     )
 for i in range(4):
@@ -6409,6 +6417,7 @@ for i in range(4):
         lambda x, i=i: _osc_airy_int(x, i),
         D(U(0, 30)),
         D(LU(1e-300, 1e3)),
+        D(U(-50, -0.1), n=2000, note="zeros_c" if i == 1 else ""),
         note="zeros_c" if i == 3 else "",
     )
 
@@ -6490,6 +6499,13 @@ add(
     D(U(0, 10), U(0, 10), U(0, 10), U(0, 10)),
     D(LU(1e-300, 1e300), LU(1e-300, 1e300), LU(1e-300, 1e300), LU(1e-300, 1e300)),
 )
+add(
+    "elliprj#pv",
+    "x y z p",
+    lambda x, y, z, p: mp.re(_acb(flint.acb.elliptic_rj, x, y, z, p)),
+    D(U(0, 5), U(0.1, 5), U(0.1, 5), U(-5, -0.1), n=2000),
+    note="arb",
+)
 # in the right half-plane, where Carlson's duplication algorithm converges to the integral; Arb,
 # since mpmath's complex elliprj can be inaccurate
 for f, r, names in [
@@ -6515,6 +6531,8 @@ for i in range(4):
         lambda u, m, i=i: _osc_ellipj(u, m, i),
         D(U(-10, 10), U(0, 1)),
         D(LU(1e-3, 1e3, 0), Offset(1, LU(1e-16, 1), -1)),
+        D(U(-20, 20), LU(1e-6, 10, -1), n=2000),
+        D(LU(1e-2, 1e8), LU(1e-14, 1e-9), n=2000),
         note="zeros_c" if i != 2 else "",
     )
     add(
@@ -6622,6 +6640,7 @@ add(
     "j re im qr qi",
     lambda j, re, im, qr, qi: r_jacobi_theta(j, mp.mpc(re, im), mp.mpc(qr, qi)),
     *THETA_DOMAINS_C,
+    D(Int(1, 4), U(-2, 2), U(-2, 2), U(0, 0), LU(1e-3, 0.8, 0), n=2000),
     cpp=False,
     complex=True,
     note="arb",
@@ -6767,6 +6786,11 @@ for f, r, v, x_hi, note in [
         domains.append(negative_bessel)
     if f in ("bessel_j", "bessel_y"):
         domains.append(bessel_turning_point)
+    if f == "bessel_j":
+        domains += [
+            D(Int(-100, 100), LU(1e-3, 100), n=2000),
+            D(U(500, 700), U(450, 750), n=2000),
+        ]
     add(f, "v x", r, *domains, note=note)
 # The leading large-order log magnitude of K is v(log(2v/|z|) - 1).
 bessel_large_order: Final = correlated(
@@ -6794,12 +6818,19 @@ for f, r, note in [
     ("bessel_ie#c", c_besselie, ""),
     ("bessel_ke#c", c_besselke, ""),
 ]:
+    extra: tuple[Domain, ...] = ()
+    if f.startswith(("bessel_i", "bessel_k")):
+        extra = (bessel_large_order,)
+    elif f == "hankel_1#c":
+        extra = (D(U(0, 10), U(-10, 10), U(665, 700), n=2000),)
+    elif f == "hankel_2#c":
+        extra = (D(U(0, 10), U(-10, 10), U(-700, -665), n=2000),)
     add(
         f,
         "v re im",
         r,
         D(U(-20, 20), U(-50, 50), U(-50, 50), n=5000),
-        *((bessel_large_order,) if f.startswith(("bessel_i", "bessel_k")) else ()),
+        *extra,
         complex=True,
         note=note,
     )
@@ -6828,6 +6859,7 @@ add(
     "a b x",
     r_wright_bessel,
     D(U(0, 5), U(0, 5), U(0, 100), n=2000),
+    D(LU(1e-6, 1e-3), U(0, 1), LU(0.1, 100), n=2000),
     timeout=60,
 )
 add(
@@ -6835,6 +6867,7 @@ add(
     "a b x",
     r_log_wright_bessel,
     D(U(0, 5), U(0, 5), LU(1e-3, 1e3), n=2000),
+    D(LU(1e-6, 1e-3), U(0, 1), LU(0.1, 100), n=2000),
     timeout=60,
     note="zeros_c",
 )
@@ -6931,6 +6964,14 @@ def bessel_sequence_domains(f: str, *, real: bool) -> tuple[Domain, ...]:
                 nobreak("i", IN, Int(0, 0).pretty())
             ) + nobreak("i = 0")
         domains.append(domain)
+    if not real and f == "bessel_k_seq":
+        kscl = D(U(0, 60), U(660, 700), U(-10, 10), Int(0, 7), n=1000, call=f"{f}.8")
+        kscl.pretty_label = f"{nobreak('N = 8')}<br>{kscl.pretty(long_args.split())}"
+        domains.append(kscl)
+    elif not real and f == "bessel_i_seq":
+        olver = D(U(150, 300), U(1, 50), U(1, 50), Int(0, 7), n=1000, call=f"{f}.8")
+        olver.pretty_label = f"{nobreak('N = 8')}<br>{olver.pretty(long_args.split())}"
+        domains.append(olver)
     return tuple(domains)
 
 
@@ -7070,6 +7111,7 @@ for f, r in [("j", r_jvp), ("y", r_yvp), ("i", r_ivp), ("k", r_kvp)]:
     domains = [D(U(0, 20), U(0, 50), Int(1, 3))]
     if f in "ji":
         domains.append(D(*negative_bessel.dists, Int(1, 3), n=negative_bessel.n))
+        domains.append(D(LU(1e-10, 1e-4), U(0.1, 10), Int(1, 3), n=2000))
     add(
         f"bessel_{f}_prime",
         "v x n",
@@ -7112,6 +7154,7 @@ for f, r in [("hankel_1_prime", c_hankel1p), ("hankel_2_prime", c_hankel2p)]:
         lambda v, x, n, r=r: r(v, x, 0, n),
         D(Int(-2, 2), LU(0.5, 20, 0), Int(1, 3), n=2000),
         D(*real_hankel.dists, Int(1, 3), n=real_hankel.n),
+        D(U(130, 160), U(-1, 1), Int(1, 2), n=2000),
         cpp=False,
         complex=True,
     )
@@ -7196,10 +7239,18 @@ add(
     r_struve_h,
     D(U(0, 10), U(0, 50)),
     D(U(-50, 50), LU(1e-300, 1e3)),
+    D(Int(-10, 10), U(-20, -0.1), n=2000),
     note="osc",
     timeout=60,
 )
-add("struve_l", "v x", r_struve_l, V_NEAR_HALF_INT, timeout=60)
+add(
+    "struve_l",
+    "v x",
+    r_struve_l,
+    V_NEAR_HALF_INT,
+    D(Int(-10, 10), U(-20, -0.1), n=2000),
+    timeout=60,
+)
 add("itstruve0", "x", r_itstruve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("it2struve0", "x", r_it2struve0, D(U(0, 30)), D(LU(1e-300, 1e4)))
 add("itmodstruve0", "x", r_itmodstruve0, D(U(0, 30)), D(LU(1e-300, 700)))
@@ -7407,6 +7458,7 @@ for f, r in [("gdtr", r_gdtr), ("gdtrc", r_gdtrc)]:
             + f"{nobreak('b', IN, LU(10, 1e8).pretty())} (log), {nobreak('ax', IN, f'b {PM} 6{SQRT}b')}",
             n=2000,
         ),
+        D(LU(1e-250, 1e-160), U(0.1, 0.9), LU(1e-160, 1e-100), n=2000),
         timeout=60,
     )
 add(
@@ -7574,6 +7626,7 @@ add(
     r_stdtri,
     D(LU(1e-3, 1e3), U(0, 1), n=2000),
     D(LU(1e3, 1e20), U(0, 1), n=2000),
+    D(LU(1001, 1e7), U(1e-6, 0.5), n=2000),
     D(LU(1, 1e20), LU(1e-323, 1e-10), n=2000),
     D(TailInt(fractional=True), TailProbability(), n=2000),
     cpp=False,
@@ -8964,6 +9017,7 @@ for f, sf in [("kolmogn2", False), ("kolmogn2c", True)]:
         D(Int(1, 64), Int(1, 64), U(0, 1), n=1000),
         two_sample_kolmogorov_domain(Int(450, 540), Int(541, 640), 256, 2.2),
         two_sample_kolmogorov_domain(Int(10320, 10500), Int(420, 10000), 24, 5.0),
+        D(Int(500, 1000), Int(500, 1000), U(0.01, 0.1), n=256),
         cpp=False,
         note="ks2_int",
     )
@@ -9251,6 +9305,7 @@ add(
     r_polygamma,
     D(Int(1, 10), U(-10, 10)),
     D(Int(1, 50), LU(1e-3, 1e5)),
+    D(Int(170, 220), U(5, 50), n=1000),
     cpp=False,
     note="zeros_c",
 )
@@ -9401,6 +9456,9 @@ for f, r in [
     ("loggamma", mp.loggamma),
     ("digamma", mp.digamma),
 ]:
+    extra_gamma = [D(U(-200, 200), LU(10, 1e4, 0))] if f in ("gamma", "rgamma") else []
+    if f == "rgamma":
+        extra_gamma.append(D(Int(-170, 0), LU(1e-300, 1e-9, 0), n=2000))
     add(
         f"{f}#c",
         "re im",
@@ -9408,7 +9466,7 @@ for f, r in [
         CZ,
         gamma_complex_poles,
         gamma_off_axis,
-        *([D(U(-200, 200), LU(10, 1e4, 0))] if f in ("gamma", "rgamma") else []),
+        *extra_gamma,
         complex=True,
         note="zeros_c" if f in ("loggamma", "digamma") else "",
     )
@@ -9575,12 +9633,18 @@ for f, r in [
     ("erfi", mp.erfi),
     ("dawsn", c_dawsn),
 ]:
+    extra_erf: tuple[Domain, ...] = ()
+    if f == "erfc":
+        extra_erf = (D(U(5, 15), U(26, 29), n=2000),)
+    elif f == "dawsn":
+        extra_erf = (D(U(0, 0), U(-20, 20), n=2000),)
     add(
         f"{f}#c",
         "re im",
         _c(r),
         D(U(-10, 10), U(-10, 10), n=5000),
         *ERF_STRIPS,
+        *extra_erf,
         complex=True,
     )
 add("fresnel.0", "x", r_fresnel_s, D(U(-10, 10)), D(LU(1e-300, 1e300, 0)))
@@ -9686,6 +9750,11 @@ for f in ["sph_legendre_p", "sph_legendre_p_all"]:
             label="n in {0, ..., 50}, m in {-n, ..., n}, theta in [0, pi]",
             pretty=f"{NM}, {nobreak(GREEK['theta'], IN, U(0, math.pi).pretty())}",
         ),
+        *(
+            (D(Int(100, 300), Int(0, 10), LU(1e-4, 1e-2), n=1000),)
+            if f == "sph_legendre_p"
+            else ()
+        ),
         note=legendre_note(f),
     )
 for f in ["sph_harm_y", "sph_harm_y_all"]:
@@ -9744,6 +9813,7 @@ add(
     D(Int(-12, -1), U(171, 10000), U(-1, 1), n=5000),
     D(Int(1, 12), U(171, 10000), U(-1, -0.9), n=1000),
     D(Int(-40, -1), U(-80, 80), U(-1, 1), n=2000),
+    D(Int(-100, -50), U(90, 150), U(-0.99, 0.99), n=1000),
     note="zeros_c",
 )
 for i in range(2):
@@ -9852,6 +9922,8 @@ for i, r in enumerate([c_legendre_q, c_legendre_qp]):
             pretty=f"{nobreak('n', IN, Int(0, 30).pretty())}, {UNIT_C}",
             n=2000,
         ),
+        D(Int(1, 20), LU(1e-15, 1e-12, 0), U(-5, 5), n=2000),
+        D(Int(1, 20), U(-5, 5), LU(1e-15, 1e-12, 0), n=2000),
         complex=True,
         note="zeros_c all lq_unit",
     )
@@ -9936,6 +10008,8 @@ poly(
             n=3000,
             call="eval_jacobi_l",
         ),
+        D(Int(1, 50), U(-20, -1.1), U(-20, 5), U(-1, 1), n=3000, call="eval_jacobi_l"),
+        D(U(0, 20), U(-5, 5), U(-5, 5), U(1, 1), n=2000),
     ),
 )
 poly(
@@ -9956,7 +10030,28 @@ add(
     cpp=False,
     note="zeros_c",
 )
-poly("eval_gengegenbauer", "n p q x", r_gengegenbauer, [U(1, 10), U(0.5, 1), U(0, 1)])
+poly(
+    "eval_gengegenbauer",
+    "n p q x",
+    r_gengegenbauer,
+    [U(1, 10), U(0.5, 1), U(0, 1)],
+    extra=(
+        correlated(
+            D(
+                Int(5, 30),
+                Int(-10, -1),
+                LU(1e-12, 1e-6, 0),
+                U(0.5, 3),
+                U(-1, 1),
+                n=500,
+                call="eval_gengegenbauer_l",
+            ),
+            "n j d q x",
+            lambda _r, n, j, d, q, x: (n, j + d, q, x),
+            "p = j + d",
+        ),
+    ),
+)
 GEGENBAUER_NEG_ALPHA = U(-10, -0.5)
 poly(
     "eval_gegenbauer",
@@ -9969,6 +10064,7 @@ poly(
         D(Int(1, 50), GEGENBAUER_NEG_ALPHA, U(-1, 1), n=3000, call="eval_gegenbauer_l"),
         D(Int(1, 50), GEGENBAUER_NEG_ALPHA, EXTERIOR, n=3000, call="eval_gegenbauer_l"),
         D(U(1, 50), GEGENBAUER_NEG_ALPHA, U(-1, 1), n=3000),
+        D(U(1, 30), Offset(0.5, Int(-10, -1)), U(-1, 1), n=3000),
     ),
 )
 poly(
@@ -10057,8 +10153,30 @@ cpoly(
     "n p q",
     c_gengegenbauer,
     [U(1, 10), U(0.5, 1), U(0, 1), U(-0.5, 0.5)],
+    extra=(
+        correlated(
+            D(
+                Int(5, 30),
+                Int(-10, -1),
+                LU(1e-12, 1e-6, 0),
+                U(0.5, 3),
+                U(-1, 1),
+                U(-0.5, 0.5),
+                n=500,
+            ),
+            "n j d q re im",
+            lambda _r, n, j, d, q, re, im: (n, j + d, q, re, im),
+            "p = j + d",
+        ),
+    ),
 )
-cpoly("eval_gegenbauer", "n alpha", c_gegenbauer, [U(-0.5, 10), U(-1, 1), U(-1, 1)])
+cpoly(
+    "eval_gegenbauer",
+    "n alpha",
+    c_gegenbauer,
+    [U(-0.5, 10), U(-1, 1), U(-1, 1)],
+    extra=(D(Int(40, 100), U(-2, 5), U(-1, 1), U(-1, 1), n=2000),),
+)
 cpoly("eval_chebyshev_t", "n", c_chebyt, [U(-1, 1), U(-1, 1)], 100)
 cpoly("eval_chebyshev_u", "n", c_chebyu, [U(-1, 1), U(-1, 1)], 100)
 cpoly("eval_chebyshev_c", "n", c_chebyc, [U(-2, 2), U(-2, 2)], 100)
@@ -10080,6 +10198,7 @@ for f, r, degree in [
         D(Int(0, 50), U(-10, 10), call=f"{f}_l"),
         D(U(0, 50), U(-10, 10), cpp=False),
         D(degree, U(-10, 10), n=3000, cpp=False),
+        D(U(-20, -0.25), U(-20, -10), n=3000, cpp=False),
         note="zeros_c poly",
     )
 
@@ -10338,6 +10457,12 @@ add(
         "a = 5, b\u2082 = -2, c = 7",
         "x = 1 - t, y = 1 - t\u00b2",
     ),
+    correlated(
+        D(*[U(-5, 5)] * 4, U(-0.5, 0.5), n=500),
+        "a b1 b2 c x",
+        lambda _r, a, b1, b2, c, x: (a, b1, b2, c, x, x),
+        "y = x",
+    ),
     cpp=False,
 )
 add(
@@ -10362,6 +10487,7 @@ add(
     D(LU(1.5, 4), U(-5, 5), U(-500, 500), U(-500, 500), n=250),
     D(LU(0.1, 1.5), U(-5, 5), U(-0.7, 0.7), U(-0.7, 0.7), n=250),
     D(LU(0.5, 1.5), U(-15, 0), U(-10, 10), U(-10, 10), n=250),
+    D(U(1, 1), Int(-15, 0), U(-5, 5), U(-5, 5), n=250),
     complex=True,
     cpp=False,
 )
@@ -10401,6 +10527,7 @@ add(
     D(LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), LU(1e-3, 1e3, 0), n=2000),
     hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=False),
     hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=True),
+    D(U(1, 50), U(-20, -0.5), U(20, 200), n=2000),
     timeout=60,
     note="zeros_c",
 )
@@ -10411,6 +10538,8 @@ add(
     D(U(-10, 10), U(-10, 10), U(0, 50), n=2000),
     D(LU(1e-3, 100, 0), LU(1e-3, 100, 0), LU(1e-3, 1e3), n=2000),
     D(U(171, 220), U(10, 80), LU(1e-5, 1), n=2000),
+    D(Int(-30, -1), U(-10, 10), LU(1e-2, 50), n=2000),
+    D(Int(-20, 20), U(-10, 0.9), U(0, 0), n=1000),
     timeout=60,
     note="zeros_c",
 )
@@ -10453,6 +10582,8 @@ add(
         lambda _r, a, d, c, x: (a, a + d, c, x),
         "b = a + d",
     ),
+    D(U(0.5, 20), U(0.5, 20), U(41, 60), U(1, 1), n=1000),
+    D(U(0.5, 5), U(500, 2000), U(501, 2001), U(-5, -1), n=1000),
     timeout=60,
     note="zeros_c",
 )
@@ -10463,6 +10594,7 @@ add(
     D(*[U(-10, 10)] * 5, U(-1, 1), n=5000),
     D(*[LU(1e-3, 100, 0)] * 5, U(-10, 1), n=2000),
     D(Int(-30, -1), *[U(-10, 10)] * 4, U(-10, 10), n=2000),
+    D(*[U(0.1, 2)] * 3, *[U(3.5, 6)] * 2, U(1, 1), n=500),
     cpp=False,
     timeout=60,
     note="nan",
@@ -10581,6 +10713,7 @@ add(
     D(U(-10, 10), U(-10, 10), U(-20, 20), U(-20, 20), n=2000),
     hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=False),
     hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=True),
+    D(U(-10, 10), U(0.5, 10), U(-50, -5), LU(1e-14, 1e-8, 0), n=2000),
     complex=True,
     timeout=60,
 )
@@ -10639,6 +10772,8 @@ add(
         "c - a - b = j + e d",
         "z = 1 + ρ exp(iθ)",
     ),
+    D(U(-20, -1), U(5, 30), U(0.1, 5), U(0.2, 0.7), U(-0.5, 0.5), n=2000),
+    D(U(0.1, 5), U(-20, -5), U(-30, -10), U(-1, 1), U(0.5, 2), n=2000),
     complex=True,
     timeout=60,
 )
@@ -10678,6 +10813,13 @@ for name, other, note in [
 section("Parabolic cylinder functions")
 for f in ["pbdv", "pbvv"]:
     for seq in ["", "_seq"]:
+        extra_pc: tuple[Domain, ...] = ()
+        if not seq:
+            extra_pc = (
+                (D(U(-20, -0.5), U(4, 25), n=2000),)
+                if f == "pbdv"
+                else (D(U(10, 20), U(7.5, 10), n=2000),)
+            )
         for i in range(2):
             add(
                 f"{f}{seq}.{i}",
@@ -10690,6 +10832,7 @@ for f in ["pbdv", "pbvv"]:
                     U(-60, 60),
                     n=2000,
                 ),
+                *extra_pc,
                 note="zeros_c" + (" seq" if seq else ""),
             )
 
@@ -10824,6 +10967,7 @@ for odd, f in enumerate(["mathieu_modcem", "mathieu_modsem"]):
                 mathieu_mod_domain(odd, 10, False, U(-3, 0)),
                 # orders up to 150 keep `km = qm(q) + m / 2` below its limit 251 for q <= 1000
                 D(Int(31, 150), LU(1, 1e3), U(-3, 3), n=2000),
+                *((D(Int(odd, 30), U(1, 50), U(3, 6), n=1000),) if kind == 1 else ()),
                 note="mathieu_mod",
             )
 for odd, f, r in [
@@ -10851,17 +10995,19 @@ _SW_GMPY: Final = SimpleNamespace(
 )
 
 
-def sw_domain(kd: int, c: Dist, x: Dist | None = None, cv: bool = False) -> Domain:
+def sw_domain(
+    kd: int, c: Dist, x: Dist | None = None, cv: bool = False, n: int = 2000
+) -> Domain:
     """(m, n, c, x) with m <= n <= SW_N: without x if it is None, and with the characteristic
     value rounded to f64 after c if `cv`."""
 
     def sampler(r: Random) -> list[float]:
-        n, m = nm_nonneg(r, SW_N)
-        args = [m, n, c.sample(r)]
+        deg, m = nm_nonneg(r, SW_N)
+        args = [m, deg, c.sample(r)]
         if cv:
             with gmpy2.context(precision=_SW_PREC):
                 g2 = kd * gmpy2.mpfr(args[2]) ** 2
-                args.append(float(_sw_cv(m, n, g2, _SW_GMPY)[0]))
+                args.append(float(_sw_cv(m, deg, g2, _SW_GMPY)[0]))
         return args if x is None else [*args, x.sample(r)]
 
     dists = [("c", c)] if x is None else [("c", c), ("x", x)]
@@ -10875,7 +11021,7 @@ def sw_domain(kd: int, c: Dist, x: Dist | None = None, cv: bool = False) -> Doma
             nobreak(a, IN, d.pretty()) + (" (log)" if _is_log(d) else "")
             for a, d in dists
         ),
-        n=2000,
+        n=n,
     )
 
 
@@ -10913,12 +11059,22 @@ for f, kd in SW_KD:
         ("radial2", _sw_rad2, x_rad, "sw_rad"),
     ]:
         for cv in (False, True):
+            extra_sw: tuple[Domain, ...] = ()
+            if not cv and f == "prolate" and g == "radial2":
+                extra_sw = (
+                    sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
+                )
+            elif not cv and f == "prolate" and g == "radial1":
+                extra_sw = (sw_domain(kd, U(1, 20), LU(100, 1000), False, n=1000),)
+            elif not cv and f == "oblate" and g == "radial2":
+                extra_sw = (sw_domain(kd, U(0.5, 5), U(0, 0), False, n=1000),)
             for i in range(2):
                 add(
                     f"{f}_{g}{'' if cv else '_nocv'}.{i}",
                     "m n c cv x" if cv else "m n c x",
                     sw_ref(r, kd, i, cv),
                     *(sw_domain(kd, c, x, cv) for c in SW_C),
+                    *extra_sw,
                     note=f"{note} sw_cv" if cv else note,
                 )
 
@@ -11209,6 +11365,7 @@ add(
     c_riemann_zeta,
     CZ,
     D(U(-20, 20), LU(20, 1e3, 0), n=5000),
+    D(U(-2, 4), U(100, 1000), n=1000),
     complex=True,
 )
 add("zetac", "x", r_zetac, D(U(-20, 20)), D(LU(1e-300, 1e3, 0)), note="zeros")
@@ -11403,6 +11560,15 @@ add(
         )
         for k in (0, -1)
     ),
+    D(
+        LU(1e-300, 7.7e-5, -1),
+        U(0, 0),
+        U(-1, -1),
+        U(lambertw_tol, lambertw_tol),
+        pretty=f"{nobreak('Re z', IN, LU(1e-300, 7.7e-5, -1).pretty())} (log), "
+        f"Im z = 0, k = {MINUS}1, tol = {_u(lambertw_tol)}",
+        n=2000,
+    ),
     complex=True,
 )
 
@@ -11421,7 +11587,14 @@ BINOM_DOMAINS = (
         + nobreak("k", IN, f"{{0, {ELLIPSIS}, n}}"),
     ),
 )
-add("binom", "n k", r_binom, *BINOM_DOMAINS)
+add(
+    "binom",
+    "n k",
+    r_binom,
+    *BINOM_DOMAINS,
+    D(LU(1e10, 1e15), U(0.5, 30), n=2000),
+    D(U(-10, 10), LU(1e9, 1e12), n=2000),
+)
 add(
     "binomln",
     "n k",
@@ -11527,6 +11700,7 @@ for f, (g, h), (re, im) in [
             lambda re, im, r=r: _acb(r, mp.mpc(re, im)),
             D(U(-30, 30), U(-30, 30), n=5000),
             D(LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
+            *((D(U(0, 0), U(-20, 20), n=2000),) if f == "sici" else ()),
             complex=True,
         )
 add(
