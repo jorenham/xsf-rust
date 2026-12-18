@@ -697,13 +697,21 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     let ak = Dd::new(b) - a;
-    // For b > 0, retry only where rounding ends the series early.
+    let r = z.norm();
+    // For b > 0 and b - a = 1 - m + δ, |δ| <= 1/2, rounding b - a moves e^z times the terms in z^k,
+    // k >= m, of DLMF 13.2.2 by at most |ak.lo| e^Re z r^m / ((b)_m (1 - q)), q = r / (b + m).
     let applies = z.re < 0.0
         && !is_nonpos_int(b)
         && rounding_ratio(ak) > REPLAY_TOL
-        && (b < 0.0 || is_nonpos_int(ak.hi));
+        && (b < 0.0 || {
+            let m = 1.0 - ak.hi.round();
+            let ln_shift = ak.lo.abs().ln() + z.re + m * r.ln()
+                - (gammaln(b + m) - gammaln(b))
+                - (1.0 - r / (b + m)).ln();
+            !(ln_shift <= (REPLAY_TOL * chg.norm()).ln())
+        });
     let (s, err) = applies
-        .then(|| cchg_reflected_dd(a, b, z, z.norm()))
+        .then(|| cchg_reflected_dd(a, b, z, r))
         .flatten()?;
     let mag = s.norm();
     (err <= SQRT_EPSILON * mag && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
