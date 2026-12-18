@@ -20,7 +20,7 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, fixed_ode,
     lopez_temme, pfaff,
 };
-use crate::ext::{fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
+use crate::ext::{Scaled, fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
@@ -392,26 +392,54 @@ pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
         return None;
     }
     let w = scaled::inverse_argument(z.re.into(), z.im);
-    let (log_r, turns) = inverse_polar(z);
+    let polar = inverse_polar(z);
     let part = |p: Dd, q: Dd| {
         let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
         let args = [p, p - c + 1.0, p - q + 1.0];
-        let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi + PI);
-        let rounding = g.err + EPSILON_SQ * loss;
-        let (sum, error, shift) =
-            scaled::inverse_series::<ComplexDd>(args, w, power::ScaledC64::ONE, rounding)?;
-        // Combine the scales before rounding even when (-z)^(-p) alone underflows.
-        let (r, e) = split_exp(g.l - p * log_r, g.e);
-        let scale = r.exp() * g.m;
-        let (cos, sin) = reflection_cos_sin(-p * turns);
-        let exponent = shift + f64::from(e);
-        let value = (sum * ComplexDd(scale * cos, scale * sin)).ldexp(exponent as i32);
-        let error = ldexp_sat(error * scale.hi.abs(), exponent);
-        Some(Estimate { value, error })
+        connection_part(args, w, g, p, polar)
     };
     let sum = part(a, b)? + part(b, a)?;
     let value = C64::from(sum.value);
     (value.is_finite() && sum.error < f64::EPSILON * value.norm()).then_some(value)
+}
+
+/// One Gauss series times its gamma coefficient and the power with exponent `-p`.
+fn connection_part(
+    args: [Dd; 3],
+    w: (ComplexDd, i32),
+    g: Scaled,
+    p: Dd,
+    (log_r, turns): (Dd, Dd),
+) -> Option<Estimate<ComplexDd>> {
+    let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi.abs() + PI);
+    let rounding = g.err + EPSILON_SQ * loss;
+    let (sum, error, shift) =
+        scaled::inverse_series::<ComplexDd>(args, w, power::ScaledC64::ONE, rounding)?;
+    // Combine the scales before rounding even when the power alone underflows.
+    let (r, e) = split_exp(g.l - p * log_r, g.e);
+    let scale = r.exp() * g.m;
+    let (cos, sin) = reflection_cos_sin(-p * turns);
+    let exponent = shift + f64::from(e);
+    let value = (sum * ComplexDd(scale * cos, scale * sin)).ldexp(exponent as i32);
+    let error = ldexp_sat(error * scale.hi.abs(), exponent);
+    Some(Estimate { value, error })
+}
+
+/// F(a, b; c; 1 - t) and its relative error estimate given [a, c - b, c] (DLMF 15.8.4).
+pub(crate) fn hyp2f1_at_offset(params: [f64; 3], t: C64) -> Option<(C64, f64)> {
+    let [a, cb, c] = params.map(Dd::new);
+    let (b, d) = (c - cb, cb - a);
+    // At integral d one of the gamma ratios has a pole.
+    let g = scaled_gamma_ratio_dd([c, d], [c - a, cb])?;
+    let h = scaled_gamma_ratio_dd([c, -d], [a, b])?;
+    let w = power::frexp_dd(ComplexDd(t.re.into(), t.im.into()));
+    let first = connection_part([a, b, 1.0 - d], w, g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
+    let second = connection_part([c - a, cb, d + 1.0], w, h, -d, inverse_polar(-t))?;
+    let sum = first + second;
+    let f = C64::from(sum.value);
+    let norm = f.norm();
+    norm.is_normal()
+        .then_some((f, sum.error / norm + f64::EPSILON))
 }
 
 // A common binary64 grid keeps all shifted factors exact in i128 and double-double.

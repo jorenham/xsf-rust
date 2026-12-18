@@ -35,8 +35,9 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
-    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64,
+    kahan_step, laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -499,6 +500,25 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     // for non-integer `a`.
     let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
+        // Unlike in xsf, check nonterminating Pfaff past -1 when -(c - b) > |1 - 1/t|.
+        //
+        // Use the same rounded upper parameter and the exact t in both evaluations. The relative
+        // error estimate e includes cancellation in both series (DLMF 15.8.4).
+        let t = C64::from(((x + 1.0) * 0.5).into());
+        let (cb, r) = (c - b, t.norm());
+        let large = a < 0.0 && c > 0.0 && -cb * r > (1.0 - t).norm();
+        if !seed
+            && t.re < 0.0
+            && t.im != 0.0
+            && large
+            && !is_nonpos_int(cb)
+            && (cb - a) * r.ln() <= MAXLOG
+            && let Some((f, e)) = hyp2f1_at_offset([a, cb, c], t)
+            && e < HYP2F1_ETHRESH
+            && (C64::from(y.into()) - f).norm() > (HYP2F1_ETHRESH + e) * f.norm()
+        {
+            return Some(Z::from_parts(f.re, f.im));
+        }
         return Some(y);
     }
     let y = w.hyp2f1(a, b, c, seed);

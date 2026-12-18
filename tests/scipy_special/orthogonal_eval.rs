@@ -350,6 +350,68 @@ fn test_eval_gegenbauer_complex_ulps_from_minus_one() {
 }
 
 #[test]
+fn test_eval_complex_large_shape_past_minus_one() {
+    // Arb at the exact binary64 inputs (#4461)
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_jacobi(n, a, b, z),
+        2e-13,
+        &[
+            (
+                (2.96, 7.907, 140.9, c64(-1.43, -0.07407)),
+                c64(2.893_131_455_139_541_2e72, 1.270_388_746_006_054e72),
+            ),
+            (
+                (3.03, 196.5, 141.0, c64(-1.26, 0.3275)),
+                c64(-998_403.137_547_402_3, 1_002_349.857_847_449_4),
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, b, z)| eval_sh_jacobi(n, a, b, z),
+        2e-13,
+        &[
+            (
+                (2.96, 7.907, 140.9, c64(-0.215, -0.03704)),
+                c64(2.895_630_136_757_841_4e72, 1.260_337_848_026_648_5e72),
+            ),
+            (
+                (3.03, 196.5, 141.0, c64(-0.13, 0.1638)),
+                c64(-998_224.733_459_199_1, 1_002_680.119_457_783_4),
+            ),
+        ],
+    );
+    let z = c64(-1.03, -0.3968);
+    let expected = c64(3_356_251.560_816_343_4, -3_367_864.550_978_423);
+    assert_close(eval_gegenbauer(1.387, 95.69, z), expected, 2e-13, z);
+
+    // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
+    let q = 2f64.powi(-20);
+    let z = c64(-1.0 + 2.0 * q - 2.0 * q * q + f64::EPSILON / 2.0, q / 8.0);
+    let expected = c64(0.003_891_006_602_750_905_4, 0.062_256_104_885_372_32);
+    assert_close(eval_jacobi(q, 0.0, 1.0 - q, z), expected, 1e-14, z);
+
+    // The direct 2F1 is 1 - (1 - q) w here, which cancels at the rounded w.
+    let q = 2f64.powi(-28);
+    let z = c64(-1.0 - 2.0 * q - f64::EPSILON, 2f64.powi(-33));
+    let expected = c64(-1.660_115_418_096_793e-8, 0.009_947_183_917_558_094);
+    assert_close(eval_jacobi((1.0 - q) / 2.0, -1.5, q / 2.0 - 1.0, z), expected, 1e-14, z);
+
+    // Here the direct 2F1 is 1 + nw/(alpha + 1), next to its zero.
+    let n = 0.75 * (1.0 - q);
+    let z = c64((1.0 - 1.5 / n).next_down(), f64::EPSILON);
+    let expected = c64(-7.825_859_140_343_324e-9, 8.943_839_022_294_998e-9);
+    assert_close(eval_jacobi(n, -1.75, -0.25 - n, z), expected, 1e-14, z);
+
+    // Rounding c - a to -1 gives an Euler polynomial whose linear factor cancels.
+    let q = 2f64.powi(-26);
+    let p = 2.0 * q;
+    let n = p.next_up();
+    let z = c64(-1.0 - 9.0 * q / 4.0 - f64::EPSILON, q / 4.0);
+    let expected = c64(-549_219_314_929_275.56, 439_375_438_761_163.3);
+    assert_close(eval_jacobi(n, -2.0 - p, 1.0 - q * (1.0 + p), z), expected, 1e-14, z);
+}
+
+#[test]
 fn test_eval_chebyshev_u_complex_ulps_from_minus_one() {
     // Arb at the exact binary64 input, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
     let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
