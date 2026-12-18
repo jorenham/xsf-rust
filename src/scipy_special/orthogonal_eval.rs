@@ -500,20 +500,26 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     let w_err = two_sum(0.5, -0.5 * x.re()).1;
     let pfaff_first = w_err != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        // The recurrence checks its seeds, and a terminating Pfaff series is exact.
+        // The recurrence checks its seeds, and a terminating Pfaff series has no truncation error.
         if seed || x.as_real().is_some() || is_nonpos_int(c - b) {
             return Some(y);
         }
         // Unlike in xsf, check Pfaff off the real axis against the 2F1 at the exact w.
         //
-        // To first order, that is `d + F'(w) w_err` with `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF
-        // 15.5.1), with an error of about `r^2` for the relative correction `r`. Where that is
-        // below `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an error of Pfaff.
+        // Within the Taylor radius `|1 - w|`, that is `d + F' w_err` up to about the second-order
+        // term `F'' w_err^2 / 2`, with `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF 15.5.1) and `F''`
+        // from the hypergeometric equation (DLMF 15.10.1). Where its relative size `e` is below
+        // `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an error of Pfaff, unless
+        // the 2F1's part `(1 - w)^(c - a - b)` (DLMF 15.8.4) overflows.
         let d = w.hyp2f1(a, b, c, false);
-        let step = w.hyp2f1(a + 1.0, b + 1.0, c + 1.0, false) * (a * b / c * w_err);
-        let (f, r) = (d + step, step.norm() / d.norm());
-        let checked = f.is_finite() && r * r < HYP2F1_ETHRESH;
-        let pfaff_off = checked && (y - f).norm() > (r * r + HYP2F1_ETHRESH) * f.norm();
+        let d1 = w.hyp2f1(a + 1.0, b + 1.0, c + 1.0, false) * (a * b / c);
+        let d2 = (d1 * (w * -(a + b + 1.0) + c) - d * (a * b)) / (w * (w - 1.0));
+        let f = d + d1 * w_err;
+        let e = (d2 * (0.5 * w_err * w_err)).norm() / f.norm();
+        let euler_ok = (c - a - b) * (w - 1.0).norm().ln() <= MAXLOG;
+        let checked =
+            f.is_finite() && euler_ok && w_err.abs() < (w - 1.0).norm() && e < HYP2F1_ETHRESH;
+        let pfaff_off = checked && (y - f).norm() > (e + HYP2F1_ETHRESH) * f.norm();
         return Some(if pfaff_off { f } else { y });
     }
     let y = w.hyp2f1(a, b, c, seed);
