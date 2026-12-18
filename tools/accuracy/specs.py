@@ -5808,9 +5808,10 @@ def c_hyp1f0(a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         return (1 - mp.mpc(re, im)) ** -a
 
 
-def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc, componentwise: bool = False) -> mp.mpc:
-    """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until it is accurate
-    to the working precision."""
+def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
+    """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until each part is
+    accurate to the working precision (a tiny part can be unresolved when the value is accurate),
+    or is certainly below a quarter of the smallest subnormal, so that it may be exactly 0."""
     prec = mp.mp.prec
     while True:
         with flint.ctx.workprec(prec):
@@ -5820,8 +5821,10 @@ def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc, componentwise: bool = False) -> mp.mpc:
                     for w in map(mp.mpc, z)
                 )
             )
-        parts = (y.real, y.imag) if componentwise else (y,)
-        if all(part.rel_accuracy_bits() >= mp.mp.prec for part in parts):
+        if all(
+            p.rel_accuracy_bits() >= mp.mp.prec or abs(p) < flint.arb(math.ulp(0.0)) / 4
+            for p in (y.real, y.imag)
+        ):
             return mp.mpc(y)
         if prec > 2**14:
             raise NoConvergence
@@ -6567,14 +6570,8 @@ for f, r, names in [
     add(
         f"{f}#c",
         " ".join(f"{v}r {v}i" for v in names.split()),
-        # A tiny component can be unresolved even when the complex value is accurate.
-        # pyrefly: ignore [implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
-        lambda *a, r=r: _acb(
-            # pyrefly: ignore [bad-argument-type]  # the same bug
-            r,
-            *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2)),
-            componentwise=True,
-        ),
+        # pyrefly: ignore [bad-argument-type, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
+        lambda *a, r=r: _acb(r, *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2))),
         complex_parts(names, U(0, 10), U(-10, 10)),
         complex_parts(names, LU(1e-300, 1e300), LU(1e-300, 1e300, 0)),
         complex=True,
@@ -11855,8 +11852,7 @@ for f, (g, h), (re, im) in [
         add(
             f"{f}.{i}#c",
             "re im",
-            # A tiny component can be unresolved even when the complex value is accurate.
-            lambda re, im, r=r: _acb(r, mp.mpc(re, im), componentwise=True),
+            lambda re, im, r=r: _acb(r, mp.mpc(re, im)),
             D(U(-30, 30), U(-30, 30), n=5000),
             D(LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
             *((D(U(0, 0), U(-20, 20), n=2000),) if f == "sici" else ()),
