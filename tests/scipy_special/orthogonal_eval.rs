@@ -785,6 +785,17 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((1500, -1501.75, 0.5, -0.99), 71.526_848_863_883_67),
         ],
     );
+    // Arb at the binary64 inputs, where the recurrence cancels more than the 2F1
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[
+            ((45, -19.59, -2.5, 0.442), -1.410_385_674_743_830_4e-7),
+            ((35, -17.15, 4.128, 0.5181), -3.662_753_583_868_113e-6),
+            ((21, -17.66, 1.804, 1.111), -4.546_234_913_134_021_5e-6),
+            ((48, 4.237, -18.06, -0.4738), 3.763_594_679_063_364_5e-6),
+        ],
+    );
     // above the degree limit of the real-degree recurrence
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),

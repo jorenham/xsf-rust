@@ -2628,10 +2628,20 @@ fn jacobi_left_retry<const TRIED: bool>(n: i32, a: f64, b: f64, x: f64, lo: f64)
 }
 
 /// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
-/// the error threshold of the 2F1, relative to both
-fn agrees_with_dd(u: f64, v: f64) -> bool {
-    (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs())
+/// `tol`, relative to both
+fn dd_error_below(u: f64, v: f64, tol: f64) -> bool {
+    (u - v).abs() * f64::EPSILON < tol * u.abs().min(v.abs())
 }
+
+/// Whether the double-double repeat `v` of `u` is within the error threshold of the 2F1
+fn agrees_with_dd(u: f64, v: f64) -> bool {
+    dd_error_below(u, v, HYP2F1_ETHRESH)
+}
+
+/// The largest estimated relative error of the double-double recurrence that `eval_jacobi_l_real`
+/// prefers to the 2F1 for α < -1 or β < -1. Fitted, not derived: above it, the 2F1 is about ten
+/// times as often the more accurate one for n <= 50, α or β in [-20, -1.1] and |x| <= 1.
+const JACOBI_DD_TOL: f64 = 64.0 * f64::EPSILON;
 
 /// Evaluate the real Jacobi function at integer degree, with optional near-root replay, at
 /// `x + lo` for a small `lo` (see `eval_jacobi_l`).
@@ -2660,7 +2670,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     }
     // Unlike in xsf, recompute in double-double for α < -1 or β < -1, where the recurrence can
     // cancel beyond the error threshold of the 2F1. Its error is then about EPSILON times that of
-    // `p`, so use it while that stays below the threshold. An exact zero of either gives no
+    // `p`, so use it while that stays below `JACOBI_DD_TOL`. An exact zero of either gives no
     // estimate. `p` is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
     let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
     if p.is_finite() {
@@ -2684,7 +2694,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     } else {
         eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo)
     };
-    if agrees_with_dd(p, p_dd) {
+    if dd_error_below(p, p_dd, JACOBI_DD_TOL) {
         return p_dd;
     }
     if !p_dd.is_finite()
