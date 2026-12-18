@@ -332,6 +332,27 @@ fn test_zeta_large_q() {
 }
 
 #[test]
+fn test_zeta_near_underflow() {
+    // Arb references at the exact binary64 inputs where intermediate terms underflow.
+    xsref::assert_cases(
+        zeta,
+        1e-15,
+        &[
+            ((134.5, 184.6), 3.022_021_892_059_726_4e-305),
+            ((135.0, 185.6), 1.073_808_402_583_695_2e-306),
+            ((146.0, 126.2), 2.576_686_993_438_873e-307),
+            ((39.0, 1e8), 2.631_579_447_368_453_5e-306),
+            ((40.5, 1e8), 2.531_647e-318),
+            ((140.0, 160.0), 4.565_660_608_705_37e-309),
+            ((3.018, 1.5e160), crate::DENORM_MIN),
+        ],
+    );
+    assert_eq!(xsf::zeta(41.5, 1e8), 0.0);
+    assert_eq!(xsf::zeta(1e308, 100.0), 0.0);
+    assert_eq!(xsf::zeta(4.0, 1.5e160), 0.0);
+}
+
+#[test]
 fn test_zeta_near_1_tiny_q() {
     // the tail sum ~ 1 / (x - 1) isn't negligible (reference values from mpmath)
     xsref::assert_cases(
