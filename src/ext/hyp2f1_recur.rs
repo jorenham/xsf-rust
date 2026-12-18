@@ -963,6 +963,16 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let (den, err) = two_sum(m.hi, anchor);
     let q = d.hi / den;
     let rem = (-q).mul_add(den, d.hi) + d.lo - q * (err + m.lo);
+    if N == 1 {
+        // Unlike in xsf, use only the linear term in double-double for small Stirling arguments. At
+        // |q| <= 1/25 the first omitted term of 2 atanh(q) is below 2e-22.
+        let square = q * q;
+        let tail = (1..=6)
+            .rev()
+            .fold(0.0, |s, k| s * square + 1.0 / f64::from(2 * k + 1));
+        let base = LOG2 * Dd::new(f64::from(e)) + LOG_ANCHORS[(k - 6) as usize];
+        return base + dd(q, rem / den + q * square * tail).mul_pwr2(2.0);
+    }
     let r = Dd::new(q) + rem / den;
     let r2 = r * r;
     // ln(m/anchor) = 2 atanh(r), |r| <= 1/25. Use N = 6 for full precision (DLMF 4.38.5).
