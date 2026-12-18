@@ -1014,7 +1014,7 @@ fn reversed_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
 }
 
 /// Unlike in xsf, `hyp2f1_recur` is tried first if `max(|a|, |b|, |c|)` is at least this
-const HYP2F1_RECUR_MIN: f64 = 10.0;
+pub(crate) const HYP2F1_RECUR_MIN: f64 = 10.0;
 
 /// The `x` from which `hyp2f1_recur` tries the 1 - x transformation first, as `hyt2f1` does
 pub(crate) const HYP2F1_RECUR_NEAR1: f64 = 0.9;

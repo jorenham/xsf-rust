@@ -30,7 +30,8 @@ use crate::xsf::cephes::dd_real::{
     two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
-    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1, near_pole, near_poly,
+    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
+    near_poly,
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
@@ -574,10 +575,11 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
 ///   `m EPSILON` for the rounding in the steps. The seed error is relative, twice the
 ///   relative residual at `G_{n - m + 2}` for seeds from `hyp2f1`, which can lose accuracy
-///   for nearly degenerate parameters. `tol` is 1 if the seed error exceeds `2 SQRT_EPSILON`, or if
-///   the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond
-///   `1 / SQRT_EPSILON`). With the shorter `m`, the recurrence then gives `None` instead.
-/// - `estimate` is infinite on `-1 < x < 1` or if `tol = 1`. Otherwise it is twice the estimated
+///   for nearly degenerate parameters. `tol` is `max(1, seed_error)` if the seed error exceeds
+///   `2 SQRT_EPSILON`, or if the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an
+///   amplification beyond `1 / SQRT_EPSILON`). With the shorter `m`, the recurrence then gives
+///   `None` instead.
+/// - `estimate` is infinite on `-1 < x < 1` or if `tol >= 1`. Otherwise it is twice the estimated
 ///   error of the recurrence: that of the relative seed error in the starting values, and of twice
 ///   `HIDDEN_START_ERROR` beyond a shared one (by `growth - |G_n|`), plus that of a rounding error
 ///   in each step `G_k = (p G_{k-1} - q G_{k-2}) / r` of `EPSILON` times
@@ -727,7 +729,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let tol = if trusted {
         seed_error.max(HYP2F1_ETHRESH) + if segment { 0.0 } else { m * f64::EPSILON }
     } else {
-        1.0
+        seed_error.max(1.0)
     };
     let mut limit = HYP2F1_ETHRESH * rec_norm;
     if shared_only {
@@ -3880,10 +3882,10 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     }
 
     // Unlike in xsf, take the limit at c = α + 1/2 = 1 - h for integers h >= 1, where the 2F1 has
-    // poles. The regularized 2F1 (DLMF 15.2.2) contributes F_n = binom(2h, h) w^h 2F1(h - n,
-    // n - h + 1; h + 1; w) with w = (1 - z) / 2, which is C_n unless n is an integer in [0, 2h),
-    // where it is C_n + C_{2h-1-n}. Euler's form (DLMF 15.8.1) is the polynomial for n >= 2h. The
-    // recurrences give C_k for integers 1 <= k < 2h, where they divide by k + 2α != 0.
+    // poles. With w = (1 - z) / 2, the regularized 2F1 (DLMF 15.2.2) contributes F_n = binom(2h, h)
+    // w^h 2F1(h - n, n - h + 1; h + 1; w), which is C_n unless n is an integer in [0, 2h), where it
+    // is C_n + C_{2h-1-n}. The recurrences give C_k for integers 1 <= k < 2h, where they divide by
+    // k + 2α != 0.
     if alpha.fract() == -0.5 && !z.is_nan() {
         let h = 0.5 - alpha;
         let int_n = n.fract() == 0.0;
@@ -3912,16 +3914,25 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         if int_n && (n < h || (n < 2.0 * h && origin)) {
             return low(n as i64);
         }
-        // binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5), and the power of u = 4w (or
-        // 4w (1 - w)) in two halves, the first times the binomial, as g can be large where the
-        // power underflows
-        let (u, g) = if int_n && n >= 2.0 * h {
-            let g = z.hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true);
+        // For n >= 2h, Euler's form (DLMF 15.8.1) terminates for integer n and can reduce
+        // cancellation for noninteger n when Re z < 0. Keep the original form when Cephes tries
+        // `hyp2f1_recur` first or when the estimated relative error in (1 - w)^(-h) from rounding w
+        // exceeds HYP2F1_ETHRESH (DLMF 15.4.23). The transformed 2F1 can also overflow.
+        let euler = n >= 2.0 * h
+            && (int_n
+                || 0.5 * (z + 1.0).norm() >= h * (f64::EPSILON / HYP2F1_ETHRESH)
+                    && (z.as_f64().is_none() || n - h + 1.0 < HYP2F1_RECUR_MIN));
+        let (u, g) = if euler
+            && let g = z.hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true)
+            && (int_n || g.is_finite())
+        {
             ((Z::one() - z) * (z + 1.0), g)
         } else {
             let g = z.hyp2f1_sh(n - h, n - h + 1.0, h + 1.0, 1.0, false);
             ((Z::one() - z) * 2.0, g)
         };
+        // Use binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5). Split u^h into two factors to
+        // avoid underflow when g is large.
         let half = num_traits::pow(u, h as usize / 2) * crate::binom(h - 0.5, h);
         let f = g * half * num_traits::pow(u, h as usize - h as usize / 2);
         let reflected = (2.0 * h - 1.0 - n) as i64;
