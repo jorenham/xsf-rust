@@ -4467,15 +4467,20 @@ def _ferrers_q(n: mp.mpf, m: mp.mpf, x: mp.mpf, derivative: bool) -> Ref:
     return q, mp.hypot(abs(q), mp.pi / 2 * p)
 
 
-def c_legendre_p(n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf) -> mp.mpc:
-    """The Ferrers function P_n^m(z) (Arb, mpmath type 2), continued off [-1, 1]."""
-    return _acb(lambda z: z.legendre_p(int(n), int(m), 2), mp.mpc(re, im))
+def c_legendre_p(
+    n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf, scale: Value | int = 1
+) -> mp.mpc:
+    """The Ferrers function P_n^m(z) (Arb, mpmath type 2), continued off [-1, 1], times `scale`
+    (in Arb, so that `_acb` resolves the scaled value)."""
+    return _acb(
+        lambda z, s: s * z.legendre_p(int(n), int(m), 2), mp.mpc(re, im), mp.mpc(scale)
+    )
 
 
 def c_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
-        return mp.sqrt(c) * c_legendre_p(n, m, re, im)
+        return c_legendre_p(n, m, re, im, mp.sqrt(c))
 
 
 def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
@@ -4485,7 +4490,7 @@ def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         t = mp.mpc(re, im)
         z, s = mp.cos(t), mp.sin(t)
         c = (2 * n + 1) / (4 * mp.pi) * mp.factorial(n - m) / mp.factorial(n + m)
-        y = mp.sqrt(c) * c_legendre_p(n, m, z.real, z.imag)
+        y = c_legendre_p(n, m, z.real, z.imag, mp.sqrt(c))
         y *= (s / mp.sqrt(1 - z * z)) ** abs(int(m))
         return y * abs(s) / s if m % 2 else y
 
@@ -5711,31 +5716,38 @@ def c_bessel_seq(
     kind: str, scaled: bool, v: mp.mpf, re: mp.mpf, im: mp.mpf | int, i: mp.mpf
 ) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     v, z = v + i, mp.mpc(re, im)
-    arb_v = flint.arb(v)
-    if kind in ("h1", "h2"):
-        sign = 1 if kind == "h1" else -1
-        y = _acb(
-            lambda w: w.bessel_j(arb_v) + flint.acb(0, sign) * w.bessel_y(arb_v), z
-        )
-        return y * mp.exp(-sign * 1j * z) if scaled else y
+    arb_v, sign = flint.arb(v), flint.acb(0, 1 if kind == "h1" else -1)
 
+    def scale(w: flint.acb) -> flint.acb:
+        if not scaled:
+            return flint.acb(1)
+        match kind:
+            case "j" | "y":
+                return flint.acb((-abs(w.imag)).exp())
+            case "i":
+                return flint.acb((-abs(w.real)).exp())
+            case "k":
+                return w.exp()
+            case _:
+                return (-sign * w).exp()
+
+    def ref(f: Callable[[flint.acb, flint.arb], flint.acb]) -> mp.mpc:
+        # Scaled in Arb, so that `_acb` resolves the scaled value.
+        return _acb(lambda w: f(w, arb_v) * scale(w), z)
+
+    if kind in ("h1", "h2"):
+        return ref(lambda w, v: w.bessel_j(v) + sign * w.bessel_y(v))
     f = {
         "j": flint.acb.bessel_j,
         "y": flint.acb.bessel_y,
         "i": flint.acb.bessel_i,
         "k": flint.acb.bessel_k,
     }[kind]
-    y = _acb(lambda w: f(w, arb_v), z)
-    if kind in ("j", "y"):
-        scale = mp.exp(-abs(im)) if scaled else 1
-        if abs(z) > v:
-            other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
-            amplitude = require_mpf(
-                mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, arb_v), z)) ** 2)
-            )
-            return scale * y, scale * amplitude
-        return scale * y
-    return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
+    y = ref(f)
+    if kind in ("j", "y") and abs(z) > v:
+        other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
+        return y, require_mpf(mp.sqrt(abs(y) ** 2 + abs(ref(other)) ** 2))
+    return y
 
 
 def c_jvp(
@@ -6609,19 +6621,27 @@ add(
 def r_jacobi_theta(j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc) -> int | mp.mpc:
     if not q:
         return int(j >= 3)
+    return _acb(_arb_theta(j), z, q)
 
+
+def _arb_theta(j: mp.mpf) -> Callable[[flint.acb, flint.acb], flint.acb]:
     def theta(z: flint.acb, q: flint.acb) -> flint.acb:
         pi = flint.arb.pi()
         return flint.acb.modular_theta(z / pi, q.log() / flint.acb(0, pi))[int(j) - 1]
 
-    return _acb(theta, z, q)
+    return theta
 
 
 def r_jacobi_theta_ln(
     j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc
 ) -> tuple[mp.mpf | mp.mpc, int]:
-    theta = r_jacobi_theta(j, z, q)
-    return (mp.log(theta) if isinstance(z, mp.mpc) else mp.log(abs(theta))), 1
+    if not q:
+        return mp.log(int(j >= 3)), 1
+    theta = _arb_theta(j)
+    # The logarithm in Arb, so that `_acb` resolves it.
+    if isinstance(z, mp.mpc):
+        return _acb(lambda z, q: theta(z, q).log(), z, q), 1
+    return _acb(lambda z, q: flint.acb(abs(theta(z, q)).log()), z, q).real, 1
 
 
 def sample_theta_peak(r: Random) -> tuple[int, float, float]:
