@@ -4,9 +4,12 @@ use core::f64::consts::TAU;
 
 use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::pole_rounding;
-use super::series::{hypergeometric_series_generator, series_eval_cancellation};
+use super::series::{
+    growth_bounds, hypergeometric_series_generator, series_eval_cancellation, series_eval_settled,
+};
 use super::{
-    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, centered, continuation, near_one, negative_c, pfaff,
+    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, centered, continuation, near_one, negative_c,
+    pfaff, small_upper,
 };
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::xsf::cephes::hyp2f1::{ln_max_growth, max_term_index};
@@ -97,9 +100,28 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     }
 }
 
+/// F(a, b; c; z) = 1 + T from the sum T of the Gauss series (DLMF 15.2.1) after its first term, if
+/// it settles past the growth bounds and sum(|t_k|) <= |F|
+fn maclaurin_minus_one(params: [f64; 3], z: C64, z_abs: f64) -> Option<C64> {
+    let [zero, root] = growth_bounds(([params], z_abs));
+    let first = zero.max(root) + 1.0;
+    let mut terms = hypergeometric_series_generator(params, z);
+    let unit = terms();
+    let tail = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + 1.0 >= first));
+    let value = unit + tail.value;
+    (tail.cancellation * tail.value.norm() <= value.norm()).then_some(value)
+}
+
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
 pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+    // Unlike in xsf, sum F - 1 for a small upper parameter, as both the Euler product and a sum
+    // stopped relative to F lose Im F.
+    if small_upper(a, b, z)
+        && let Some(value) = maclaurin_minus_one(params, z, z_abs)
+    {
+        return value;
+    }
     // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes
     // can grow and cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
     if c - a < a && c - b < b {

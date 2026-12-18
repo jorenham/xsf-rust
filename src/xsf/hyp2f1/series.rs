@@ -379,21 +379,27 @@ pub(super) enum SumEnd {
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, with both norms in the
 /// cancellation if `pairs`, ended by a small term past the growth in `regrowth` or by a first one
-/// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at
-/// most twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|).
-/// On exhaustion, flagged, return the earlier sum or NaN.
+/// that bounds a negligible tail, and if `minus_first` also within HYP2F1_EPS of the sum after the
+/// first term. Keep an earlier small sum if the later terms change it by at most twice their
+/// roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|). On exhaustion,
+/// flagged, return the earlier sum or NaN.
 #[inline]
 pub(super) fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
     regrowth: Option<Regrowth>,
+    minus_first: bool,
 ) -> (Cancelled, SumEnd) {
     let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
+    let mut rest = C64::ZERO;
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
         let term = first + second;
         sum += term;
+        if minus_first && k > 0 {
+            rest += term;
+        }
         // Unlike in xsf, estimate cancellation from the term norms.
         let norm_estimate = cancellation_norm(term);
         abs_sum += if pairs {
@@ -404,6 +410,7 @@ pub(super) fn series_eval_pairs(
         // Assume hypot is at least half the estimated norm.
         if 0.5 * norm_estimate < series_stop_bound(sum, HYP2F1_EPS)
             && series_term_small(term.norm(), sum, HYP2F1_EPS)
+            && (!minus_first || term.norm() <= rest.norm() * HYP2F1_EPS)
         {
             let mut result = Cancelled::from_sum(sum, abs_sum);
             // Unlike in xsf, sum past a small term while later terms can grow again.

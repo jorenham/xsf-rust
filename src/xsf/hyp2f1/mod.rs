@@ -82,6 +82,15 @@ const SERIES_RETRY_MAXITER: u64 = 500;
 /// roundoff of two sums by factors that differ by about 30
 const LOSS_MARGIN: f64 = 100.0;
 
+/// Whether z is nonreal and |p| < 1 for p = a or b, so that F(a, b; c; z) = 1 + O(p), as then
+/// |(p)_k / k!| <= |p| (DLMF 15.2.1)
+//
+// A sum stopped relative to |F| then loses about log2(1/|p|) bits of Im F, so stop it only once it
+// also converges relative to the sum after its first term.
+fn small_upper(a: f64, b: f64, z: C64) -> bool {
+    !z.is_real() && a.abs().min(b.abs()) < 1.0
+}
+
 // F(a,b;c;z) has a positive beta weight and a finite positive power.
 fn positive_beta_parameters(a: f64, b: f64, c: f64) -> bool {
     a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite()
