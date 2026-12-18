@@ -4467,15 +4467,20 @@ def _ferrers_q(n: mp.mpf, m: mp.mpf, x: mp.mpf, derivative: bool) -> Ref:
     return q, mp.hypot(abs(q), mp.pi / 2 * p)
 
 
-def c_legendre_p(n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf) -> mp.mpc:
-    """The Ferrers function P_n^m(z) (Arb, mpmath type 2), continued off [-1, 1]."""
-    return _acb(lambda z: z.legendre_p(int(n), int(m), 2), mp.mpc(re, im))
+def c_legendre_p(
+    n: SupportsInt, m: SupportsInt, re: mp.mpf, im: mp.mpf, scale: Value | int = 1
+) -> mp.mpc:
+    """The Ferrers function P_n^m(z) (Arb, mpmath type 2), continued off [-1, 1], times `scale`
+    (in Arb, so that `_acb` resolves the scaled value)."""
+    return _acb(
+        lambda z, s: s * z.legendre_p(int(n), int(m), 2), mp.mpc(re, im), mp.mpc(scale)
+    )
 
 
 def c_assoc_legendre_p_norm(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         c = (2 * n + 1) / 2 * mp.factorial(n - m) / mp.factorial(n + m)
-        return mp.sqrt(c) * c_legendre_p(n, m, re, im)
+        return c_legendre_p(n, m, re, im, mp.sqrt(c))
 
 
 def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
@@ -4485,35 +4490,43 @@ def c_sph_legendre_p(n: mp.mpf, m: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         t = mp.mpc(re, im)
         z, s = mp.cos(t), mp.sin(t)
         c = (2 * n + 1) / (4 * mp.pi) * mp.factorial(n - m) / mp.factorial(n + m)
-        y = mp.sqrt(c) * c_legendre_p(n, m, z.real, z.imag)
+        y = c_legendre_p(n, m, z.real, z.imag, mp.sqrt(c))
         y *= (s / mp.sqrt(1 - z * z)) ** abs(int(m))
         return y * abs(s) / s if m % 2 else y
 
 
-def _clegenq(n: SupportsInt, m: SupportsInt, z: mp.mpc) -> Callable[[mp.mpc], mp.mpc]:
-    """Q_n^m like `lqn` and `lqmn` at z: the Ferrers function for |z| <= 1, else type 3, but with
-    the principal sqrt(z^2 - 1) for (z + 1)^(m/2) (z - 1)^(m/2), which flips the sign for odd m
-    and Re z < 0. As a function with the type and sign at z, so that its derivative does not
-    difference across |z| = 1 or Re z = 0."""
+def _clegenq(
+    n: SupportsInt, m: SupportsInt, z: mp.mpc, derivative: bool = False
+) -> mp.mpc:
+    """Q_n^m like `lqn` and `lqmn` at z, or its derivative: the Ferrers function for |z| <= 1,
+    else type 3, but with the principal sqrt(z^2 - 1) for (z + 1)^(m/2) (z - 1)^(m/2), which flips
+    the sign for odd m and Re z < 0."""
     if z * z == 1:
         raise ValueError("singular at z = +-1")
+    n, m = int(n), int(m)
     t, s = 2, 1
     if abs(z) > 1:
         t = 3
         s = mp.sign(mp.re(mp.sqrt(z * z - 1) / (mp.sqrt(z + 1) * mp.sqrt(z - 1))))
-    return lambda w: s ** int(m) * _acb(lambda u: u.legendre_q(int(n), int(m), t), w)
+
+    def q(w: flint.acb) -> flint.acb:
+        y = w.legendre_q(n, m, t)
+        if not derivative:
+            return y
+        # DLMF 14.10.4, which both types satisfy
+        return ((n - m + 1) * w.legendre_q(n + 1, m, t) - (n + 1) * w * y) / (w * w - 1)
+
+    return s**m * _acb(q, z)
 
 
 def c_legendre_q(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
-        z = mp.mpc(re, im)
-        return _clegenq(n, m, z)(z)
+        return _clegenq(n, m, mp.mpc(re, im))
 
 
 def c_legendre_qp(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
-        z = mp.mpc(re, im)
-        return mp.diff(_clegenq(n, m, z), z)
+        return _clegenq(n, m, mp.mpc(re, im), derivative=True)
 
 
 def r_bdtr(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
@@ -5711,31 +5724,38 @@ def c_bessel_seq(
     kind: str, scaled: bool, v: mp.mpf, re: mp.mpf, im: mp.mpf | int, i: mp.mpf
 ) -> mp.mpc | tuple[mp.mpc, mp.mpf]:
     v, z = v + i, mp.mpc(re, im)
-    arb_v = flint.arb(v)
-    if kind in ("h1", "h2"):
-        sign = 1 if kind == "h1" else -1
-        y = _acb(
-            lambda w: w.bessel_j(arb_v) + flint.acb(0, sign) * w.bessel_y(arb_v), z
-        )
-        return y * mp.exp(-sign * 1j * z) if scaled else y
+    arb_v, sign = flint.arb(v), flint.acb(0, 1 if kind == "h1" else -1)
 
+    def scale(w: flint.acb) -> flint.acb:
+        if not scaled:
+            return flint.acb(1)
+        match kind:
+            case "j" | "y":
+                return flint.acb((-abs(w.imag)).exp())
+            case "i":
+                return flint.acb((-abs(w.real)).exp())
+            case "k":
+                return w.exp()
+            case _:
+                return (-sign * w).exp()
+
+    def ref(f: Callable[[flint.acb, flint.arb], flint.acb]) -> mp.mpc:
+        # Scaled in Arb, so that `_acb` resolves the scaled value.
+        return _acb(lambda w: f(w, arb_v) * scale(w), z)
+
+    if kind in ("h1", "h2"):
+        return ref(lambda w, v: w.bessel_j(v) + sign * w.bessel_y(v))
     f = {
         "j": flint.acb.bessel_j,
         "y": flint.acb.bessel_y,
         "i": flint.acb.bessel_i,
         "k": flint.acb.bessel_k,
     }[kind]
-    y = _acb(lambda w: f(w, arb_v), z)
-    if kind in ("j", "y"):
-        scale = mp.exp(-abs(im)) if scaled else 1
-        if abs(z) > v:
-            other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
-            amplitude = require_mpf(
-                mp.sqrt(abs(y) ** 2 + abs(_acb(lambda w: other(w, arb_v), z)) ** 2)
-            )
-            return scale * y, scale * amplitude
-        return scale * y
-    return y * mp.exp(-abs(re) if kind == "i" else z) if scaled else y
+    y = ref(f)
+    if kind in ("j", "y") and abs(z) > v:
+        other = flint.acb.bessel_y if kind == "j" else flint.acb.bessel_j
+        return y, require_mpf(mp.sqrt(abs(y) ** 2 + abs(ref(other)) ** 2))
+    return y
 
 
 def c_jvp(
@@ -5808,9 +5828,10 @@ def c_hyp1f0(a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         return (1 - mp.mpc(re, im)) ** -a
 
 
-def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc, componentwise: bool = False) -> mp.mpc:
-    """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until it is accurate
-    to the working precision."""
+def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
+    """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until each part is
+    accurate to the working precision (a tiny part can be unresolved when the value is accurate),
+    or is certainly below a quarter of the smallest subnormal, so that it may be exactly 0."""
     prec = mp.mp.prec
     while True:
         with flint.ctx.workprec(prec):
@@ -5820,8 +5841,10 @@ def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc, componentwise: bool = False) -> mp.mpc:
                     for w in map(mp.mpc, z)
                 )
             )
-        parts = (y.real, y.imag) if componentwise else (y,)
-        if all(part.rel_accuracy_bits() >= mp.mp.prec for part in parts):
+        if all(
+            p.rel_accuracy_bits() >= mp.mp.prec or abs(p) < flint.arb(math.ulp(0.0)) / 4
+            for p in (y.real, y.imag)
+        ):
             return mp.mpc(y)
         if prec > 2**14:
             raise NoConvergence
@@ -6567,14 +6590,8 @@ for f, r, names in [
     add(
         f"{f}#c",
         " ".join(f"{v}r {v}i" for v in names.split()),
-        # A tiny component can be unresolved even when the complex value is accurate.
-        # pyrefly: ignore [implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
-        lambda *a, r=r: _acb(
-            # pyrefly: ignore [bad-argument-type]  # the same bug
-            r,
-            *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2)),
-            componentwise=True,
-        ),
+        # pyrefly: ignore [bad-argument-type, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
+        lambda *a, r=r: _acb(r, *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2))),
         complex_parts(names, U(0, 10), U(-10, 10)),
         complex_parts(names, LU(1e-300, 1e300), LU(1e-300, 1e300, 0)),
         complex=True,
@@ -6612,19 +6629,37 @@ add(
 def r_jacobi_theta(j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc) -> int | mp.mpc:
     if not q:
         return int(j >= 3)
+    return _acb(_arb_theta(j), z, q)
 
+
+def _arb_theta(j: mp.mpf) -> Callable[[flint.acb, flint.acb], flint.acb]:
     def theta(z: flint.acb, q: flint.acb) -> flint.acb:
         pi = flint.arb.pi()
         return flint.acb.modular_theta(z / pi, q.log() / flint.acb(0, pi))[int(j) - 1]
 
-    return _acb(theta, z, q)
+    return theta
 
 
 def r_jacobi_theta_ln(
     j: mp.mpf, z: mp.mpf | mp.mpc, q: mp.mpf | mp.mpc
 ) -> tuple[mp.mpf | mp.mpc, int]:
-    theta = r_jacobi_theta(j, z, q)
-    return (mp.log(theta) if isinstance(z, mp.mpc) else mp.log(abs(theta))), 1
+    if not q:
+        return mp.log(int(j >= 3)), 1
+    theta = _arb_theta(j)
+    log_abs = not isinstance(z, mp.mpc)
+
+    # The logarithm in Arb, so that `_acb` resolves it.
+    def ln_theta(z: flint.acb, q: flint.acb) -> flint.acb:
+        y = theta(z, q)
+        if y.is_zero():  # exactly, where Arb's logarithm is NaN
+            raise ZeroDivisionError
+        return flint.acb(abs(y).log()) if log_abs else y.log()
+
+    try:
+        y = _acb(ln_theta, z, q)
+    except ZeroDivisionError:
+        y = mp.mpc("-inf")
+    return (y.real if log_abs else y), 1
 
 
 def sample_theta_peak(r: Random) -> tuple[int, float, float]:
@@ -11855,8 +11890,7 @@ for f, (g, h), (re, im) in [
         add(
             f"{f}.{i}#c",
             "re im",
-            # A tiny component can be unresolved even when the complex value is accurate.
-            lambda re, im, r=r: _acb(r, mp.mpc(re, im), componentwise=True),
+            lambda re, im, r=r: _acb(r, mp.mpc(re, im)),
             D(U(-30, 30), U(-30, 30), n=5000),
             D(LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
             *((D(U(0, 0), U(-20, 20), n=2000),) if f == "sici" else ()),
