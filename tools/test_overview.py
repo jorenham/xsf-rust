@@ -112,8 +112,8 @@ def test_accuracy(tmp_path: Path) -> None:
 
 
 def test_failure_counts(tmp_path: Path) -> None:
-    text = ACCURACY.replace("(3)</samp>", "(3)</samp> ↓2").replace(
-        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp> ↓7000</b>"
+    text = ACCURACY.replace("(3)</samp>", "(3)</samp><br>↓2").replace(
+        "<samp>2.0e-12</samp>", "<b><samp>2.0e-12</samp><br>↓7000</b>"
     )
     (row,) = o.accuracy(o.Source(fixture(tmp_path, text)))["f"]
     assert row.values == [1e-16, 1e-13, 2e-12]
