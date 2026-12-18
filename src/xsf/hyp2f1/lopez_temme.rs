@@ -1,19 +1,25 @@
 //! López-Temme series for evaluating 2F1 near exp(±iπ/3).
 
-use super::estimate::USABLE_ERROR;
+use super::estimate::{CONTINUED_ROUNDOFF, USABLE_ERROR};
+use super::gamma_ratio::pole_rounding;
 use super::series::{hypergeometric_series_generator, series_eval};
 use super::{
     C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, continuation, near_one,
     negative_c, pfaff,
 };
+use crate::xsf::cephes::dd_real::frexp_f64;
+use crate::xsf::complex::Num;
 
 pub(super) fn lopez_temme_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
+    lopez_temme_terms([a, b, c], z, a, 1.0 - 2.0 * b / c)
+}
+
+fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> impl FnMut() -> C64 {
     // The López-Temme series [5] converges throughout Re z < 1.
     let mut n: u64 = 0;
     let mut phi_previous = 1.0;
-    let mut phi = 1.0 - 2.0 * b / c;
     let denominator = z - 2.0;
-    let mut weight = z * a / denominator;
+    let mut weight = z * first / denominator;
     move || {
         if n == 0 {
             n += 1;
@@ -193,6 +199,36 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
     None
 }
 
+/// F = (1 - z / 2)^(-p) (1 + T) with the Lopez-Temme tail T \[5\] summed relative to itself.
+pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
+    // At coincident poles, division by c + n amplifies cancellation in phi [5]. Near c = 2q the odd
+    // moments share the factor c - 2q, which we can form before division.
+    if pole_rounding(c).min(pole_rounding(q)) > CONTINUED_ROUNDOFF && c.round() != 2.0 * q.round() {
+        return None;
+    }
+    // Scale the first weight to avoid underflow. Skipping the unit term shifts c by one.
+    let (first, exponent) = frexp_f64(p);
+    let mut terms = lopez_temme_terms([p, q, c], z, first, (c - 2.0 * q) / c);
+    let unit = terms();
+    let tail = series_eval_lopez_temme(terms, c + 1.0, Some(f64::INFINITY));
+    let t = tail.value.ldexp(exponent);
+    let sum = unit + t;
+    let prefactor = (1.0 - z * 0.5).powf(-p);
+    let value = prefactor * sum;
+    // Keep the bounded Pfaff retry (DLMF 15.8.1) and estimate roundoff in Im F after rotation.
+    let retry = tail.is_continued() && can_try_pfaff([a, b, c], z.norm());
+    let mass = tail.cancellation * t.norm();
+    let im = Cancelled::from_sum(value.im.into(), mass * prefactor.norm());
+    (mass <= sum.norm() && im.is_accurate() && !retry).then_some(value)
+}
+
+/// Whether `negative_c::bounded_pfaff` applies: two negative upper parameters, outside the beta
+/// endpoint retry
+fn can_try_pfaff([a, b, c]: [f64; 3], z_abs: f64) -> bool {
+    a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0
+}
+
 /// The parameters (p, q) of the Lopez-Temme series F(p, q; c; z) for F(a, b; c; z), its
 /// prefactor, and the Euler transform prefactor if that applies
 fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C64>) {
@@ -219,9 +255,8 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         return (pfaff.value, !pfaff.value.is_finite() || pfaff.exceeds_endpoint_tolerance());
     }
     // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
-    // Its two negative upper parameters are outside the beta endpoint retry.
-    let can_try_pfaff = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0;
-    if can_try_pfaff
+    let pfaff_applies = can_try_pfaff(params, z_abs);
+    if pfaff_applies
         && !series.is_accurate()
         && let Some(pfaff) = negative_c::bounded_pfaff(params, z)
     {
@@ -252,7 +287,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
         // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
-        if !value.is_finite() && can_try_pfaff && series.is_accurate() {
+        if !value.is_finite() && pfaff_applies && series.is_accurate() {
             return (negative_c::bounded_pfaff(params, z).unwrap_or(value), false);
         }
         return (value, lossy || !value.is_finite());
