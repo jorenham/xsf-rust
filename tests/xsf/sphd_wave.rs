@@ -280,6 +280,28 @@ fn test_prolate_radial1_large_argument() {
     );
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4418
+#[test]
+fn test_radial1_bessel_overflow() {
+    // 50-digit mpmath Bessel series at the binary64 inputs.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        1e-12,
+        &[
+            ((0, 0, 12.19, 398.9), (-1.175_639_036_049_632_3e-4, 2.057_179_768_375_298e-3)),
+            ((2, 15, 15.21, 373.9), (1.289_473_138_748_312_6e-4, -1.818_699_351_872_034_8e-3)),
+        ],
+    );
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        1e-12,
+        &[
+            ((1, 4, 5.0, 2000.0), (-3.072_180_836_025_26e-5, -4.758_041_065_516_989_7e-4)),
+            ((3, 8, 12.5, 400.0), (-1.970_532_465_457_864e-4, 4.280_388_371_055_483_4e-4)),
+        ],
+    );
+}
+
 #[test]
 fn test_prolate_radial1_near_stationary_point() {
     let (r, dr) = xsf::prolate_radial1_nocv(3, 3, 50.0, 10.038_989_929_290_016);
