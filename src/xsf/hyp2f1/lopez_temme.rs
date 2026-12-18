@@ -4,7 +4,7 @@ use super::estimate::{CONTINUED_ROUNDOFF, USABLE_ERROR};
 use super::gamma_ratio::pole_rounding;
 use super::series::{hypergeometric_series_generator, series_eval};
 use super::{
-    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, continuation, near_one,
+    C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, c64, continuation, near_one,
     negative_c, pfaff,
 };
 use crate::xsf::cephes::dd_real::frexp_f64;
@@ -199,8 +199,9 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
     None
 }
 
-/// F = (1 - z / 2)^(-p) (1 + T) with the Lopez-Temme tail T \[5\] summed relative to itself.
-pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+/// F = (1 - z / 2)^(-p) (1 + T), the Lopez-Temme tail T \[5\] summed relative to itself, with Im F
+/// continued from the real axis where T loses it
+pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
     // At coincident poles, division by c + n amplifies cancellation in phi [5]. Near c = 2q the odd
     // moments share the factor c - 2q, which we can form before division.
@@ -217,10 +218,26 @@ pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> 
     let prefactor = (1.0 - z * 0.5).powf(-p);
     let value = prefactor * sum;
     // Keep the bounded Pfaff retry (DLMF 15.8.1) and estimate roundoff in Im F after rotation.
-    let retry = tail.is_continued() && can_try_pfaff([a, b, c], z.norm());
+    let retry = tail.is_continued() && can_try_pfaff(params, z.norm());
     let mass = tail.cancellation * t.norm();
-    let im = Cancelled::from_sum(value.im.into(), mass * prefactor.norm());
-    (mass <= sum.norm() && im.is_accurate() && !retry).then_some(value)
+    let roundoff = mass * prefactor.norm();
+    let im = Cancelled::from_sum(value.im.into(), roundoff);
+    let usable = mass <= sum.norm() && im.is_accurate() && !retry;
+    // Unlike in xsf, continue Im F from the real axis if the tail loses it, and keep Re F from the
+    // tail, or else from the full series, unless that is lossy.
+    let continued = im
+        .is_continued()
+        .then(|| continuation::small_upper(params, z));
+    let Some(f) = continued.flatten() else {
+        return usable.then_some(value);
+    };
+    let (old, lossy) = if usable {
+        (value, Cancelled::from_sum(value.re.into(), roundoff).is_continued())
+    } else {
+        hyp2f1_lopez_temme(params, z, z.norm())
+    };
+    let keep = !lossy && old.re.is_finite();
+    Some(if keep { c64(old.re, f.im) } else { f })
 }
 
 /// Whether `negative_c::bounded_pfaff` applies: two negative upper parameters, outside the beta
