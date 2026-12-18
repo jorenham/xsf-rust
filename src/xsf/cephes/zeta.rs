@@ -16,9 +16,9 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 /// Above this q, use the large-q asymptotic expansion.
 pub(crate) const ZETA_ASYMPTOTIC_Q: f64 = 1e8;
 
-/// Whether `zeta(x, q)` rounds to zero for `q > 1`: for finite `q`, `(x - 1) ln q > (1076 ln 2)`
-/// with `ln q <= ln(f64::MAX) < 1076 ln 2` implies `x > 2`, so by the integral bound on DLMF
-/// 25.11.1, `zeta(x, q) <= q^(1 - x) (1/q + 1/(x - 1)) < 2 q^(1 - x) < DENORM_MIN / 2`.
+/// Whether the integral bound guarantees that `zeta(x, q)` rounds to zero for `q > 1`: for finite
+/// `q`, `(x - 1) ln q > (1076 ln 2)` with `ln q <= ln(f64::MAX) < 1076 ln 2` implies `x > 2`, so by
+/// DLMF 25.11.1, `zeta(x, q) <= q^(1 - x) (1/q + 1/(x - 1)) < 2 q^(1 - x) < DENORM_MIN / 2`.
 fn zeta_underflows(x: f64, q: f64) -> bool {
     const UNDERFLOW_LOG: f64 = (2 - MIN_SUBNORMAL_EXP) as f64 * LN_2;
     (x - 1.0) * q.ln() > UNDERFLOW_LOG
