@@ -471,6 +471,22 @@
         table.append(...rows)
       }
     })
+    filter.onkeydown = event => {
+      if (event.isComposing || event.key !== "Escape" || !filter.value) return
+      filter.value = ""
+      filter.oninput()
+    }
+    addEventListener("keydown", event => {
+      if (event.target.closest("input, textarea, select, [contenteditable]")) return
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key.length !== 1 || event.key === " ") return
+      if (event.key === "/") {
+        event.preventDefault()
+        filter.select()
+      }
+      filter.focus({preventScroll: true})
+    })
+    filter.focus({preventScroll: true})
     openHash()
     addEventListener("hashchange", openHash)
     </script>
