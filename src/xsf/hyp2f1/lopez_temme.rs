@@ -199,8 +199,8 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
     None
 }
 
-/// F = (1 - z / 2)^(-p) (1 + T) with the Lopez-Temme tail T \[5\] summed relative to itself, and Im
-/// F continued from the real axis where T loses it
+/// F = (1 - z / 2)^(-p) (1 + T), the Lopez-Temme tail T \[5\] summed relative to itself, with Im F
+/// continued from the real axis where T loses it
 pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
     // At coincident poles, division by c + n amplifies cancellation in phi [5]. Near c = 2q the odd
