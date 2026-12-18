@@ -10,7 +10,7 @@
 
 use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, quick_two_sum, two_sum};
+use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
@@ -202,15 +202,15 @@ fn small_b(a: f64, b: f64) -> bool {
     b.abs() < 1.0 && a > 4.0 && a.is_finite()
 }
 
-/// `1 / Gamma(a + b)` for `|a| >= |b|` and `|a + b| <= MAXGAM`
+/// `1 / Gamma(a + b)` for `|a + b| <= MAXGAM`
 ///
 /// Unlike in xsf, without the rounding error `e` of `y = a + b`: to first order in `e`,
 /// `1 / Gamma(y + e) = (1 - e psi(y)) / Gamma(y)`, with `psi(y) ~ ln(y - 1/2)` for `y > 1`, and
 /// `y < -1/2` is reflected (DLMF 5.5.3), where `sinpi_sub` gives the exact sine, and
 /// `Gamma(1 - y - e) = -y Gamma(-y) (1 - e psi(1 - y))`.
 #[inline]
-fn rgamma_sum(a: f64, b: f64) -> f64 {
-    let (y, e) = quick_two_sum(a, b);
+pub(crate) fn rgamma_sum(a: f64, b: f64) -> f64 {
+    let (y, e) = two_sum(a, b);
     let (r, x) = if y < -0.5 && y > -MAXGAM {
         (sinpi_sub(a, -b) * (-y / PI) * gamma(-y), 0.5 - y)
     } else if y > 1.0 {
