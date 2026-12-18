@@ -464,10 +464,10 @@
 //! | -------------------------- | ----------------------------------------- | ---------------- |
 //! | [`factorial`]              | Factorial                                 | $n!$             |
 //! | [`factorial_checked`]      | [`factorial`] with overflow checking      |                  |
-//! | [`hyperfactorial`]         | Hyperfactorial                            | $H(n)$           |
 //! | [`multifactorial`]         | Multifactorial                            | $n!_{(k)}$       |
 //! | [`multifactorial_checked`] | [`multifactorial`] with overflow checking |                  |
 //! | [`superfactorial`]         | Superfactorial                            | $\mathrm{sf}(n)$ |
+//! | [`hyperfactorial`]         | Hyperfactorial                            | $H(n)$           |
 //!
 //! # Exponential integrals
 //!
