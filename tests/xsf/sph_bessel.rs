@@ -371,6 +371,7 @@ fn test_sph_bessel_k_complex_overflow_subnormal_term() {
 /// `Im i_0'` are about 6.27e306, but `sqrt(pi / (2 z))` would mix the finite part of `I` with the
 /// overflowing one
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_sph_bessel_i_complex_overflow() {
     // Arb
     let z = num_complex::c64(716.0, 0.1);
@@ -435,18 +436,10 @@ fn test_sph_bessel_i_complex_overflow() {
     assert_eq!(xsf::sph_bessel_i_prime(1, c(1e17, 0.0)), c(inf, 0.0));
     // past the largest order, both parts stay NaN as in xsf
     xsref::assert_nan(|z| xsf::sph_bessel_i((1 << 20) + 1, z), &[c(0.0, 1e17)]);
-}
-
-#[test]
-fn test_sph_bessel_i_complex_large_order() {
-    let c = num_complex::c64;
-    let inf = f64::INFINITY;
-
     // Arb, where the real derivative recovers more digits than the complex recurrence.
     let z = c(26_904.310_197_852_858, 0.0);
     let di = xsf::sph_bessel_i_prime(40_000, z);
     xsref::assert_close(di, c(5.557_337_892_420_241e303, 0.0), 1e-15, z);
-
     // Arb, including lost phases and scaled I underflow. Check each component separately.
     xsref::assert_cases(
         |(n, z)| {
