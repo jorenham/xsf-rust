@@ -54,6 +54,10 @@ PERFORMANCE = r"""# Performance
 """
 
 
+def shown(cell: o.Cell) -> tuple[str, bool, str]:
+    return cell.text, cell.bold, cell.mark
+
+
 def fixture(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "fixture"
     path.write_text(text)
@@ -98,7 +102,7 @@ def test_accuracy(tmp_path: Path) -> None:
     (row,) = o.accuracy(o.Source(fixture(tmp_path, ACCURACY)))["f"]
     assert row.values == [1e-16, 1e-13, 2e-12]
     summary = o.metrics([row], [])
-    assert summary["Rust gmean"][1:4] == ("1.0e-16", True, "")
+    assert shown(summary["Rust gmean"]) == ("1.0e-16", True, "")
     assert summary["Rust failures"].text == "3∞"
     assert summary["Ref failures"] == ("0.0", "", True, "", "")
     assert row.label == "f[0]"
@@ -120,8 +124,8 @@ def test_failure_counts(tmp_path: Path) -> None:
     assert list(row.formatted())[4] == ("2.0e-12\n7,000↓", True, "")
     other = row._replace(domain="x ≥ 1", infinite=(5000, 0), misses=(4, 3))
     summary = o.metrics([row, other], [])
-    assert summary["Rust failures"][1:4] == ("5,003∞\n6↓", False, "")
-    assert summary["Ref failures"][1:4] == ("\n7,003↓", True, "")
+    assert shown(summary["Rust failures"]) == ("5,003∞\n6↓", False, "")
+    assert shown(summary["Ref failures"]) == ("\n7,003↓", True, "")
 
 
 def test_failure_sort() -> None:
@@ -172,7 +176,7 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
         o.Row("f.1 (f32)", "x", [], [0, 0, peak]),
     ]
     times = o.performance(o.Source(fixture(tmp_path, text)), {"f": errors})["f"]
-    assert o.metrics(errors, times)["Time ratio"][1:4] == ("0.0100×", False, "fast")
+    assert shown(o.metrics(errors, times)["Time ratio"]) == ("0.0100×", False, "fast")
     assert [row.cells[4] for row in times] == [
         "⚡0.0100x",
         "∅❗4.00x",
@@ -187,7 +191,7 @@ def test_all_ratios_excluded(tmp_path: Path) -> None:
     times = o.performance(o.Source(fixture(tmp_path, PERFORMANCE)), {"f": errors})["f"]
     summary = o.metrics(errors, times)
     # the geometric mean of 0.01 and 4
-    assert summary["Time ratio"][1:4] == ("∅\N{NO-BREAK SPACE}0.200×", False, "fast")
+    assert shown(summary["Time ratio"]) == ("∅\N{NO-BREAK SPACE}0.200×", False, "fast")
     assert not summary["Rust time"].bold
 
 
@@ -267,8 +271,8 @@ def test_marks(ratio: float, mark: str) -> None:
     row = o.Row("", "", [], [o.bad(False), None, math.inf], infinite=(0, 5), ref="xsf")
     time = o.Row("", "", [], [ratio, 1, None])
     summary = o.metrics([row], [time])
-    assert summary["Rust gmean"][2:4] == (False, "bad")
-    assert summary["Ref failures"][1:4] == ("5∞", False, "")
+    assert shown(summary["Rust gmean"])[1:] == (False, "bad")
+    assert shown(summary["Ref failures"]) == ("5∞", False, "")
     assert summary["Rust time"].bold == (ratio < 1)
     assert summary["Time ratio"].mark == mark
 
@@ -278,14 +282,18 @@ def test_ratio_tip() -> None:
         o.Row("", "a", [], [None, 1, 0.268], ref="xsf"),
         o.Row("", "b<br>c", [], [4.48, 1, None]),
         o.Row("", "d", [], [None, 1, None]),
+        o.Row("g.0", "e", [], [2, 1, None]),
+        o.Row("g.1", "e", [], [3, 1, None]),
     ]
     assert o.metrics([], times)["Time ratio"].tip == (
-        "Geometric mean of 1 of 2 domains; ∅ = unreliable reference\n"
+        "Geometric mean of 3 of 4 domains; ∅ = unreliable reference\n"
         "∅ 0.268×: a\n"
-        "4.48×: b, c"
+        "4.48×: b, c\n"
+        "2.00×: e (g.0)\n"
+        "3.00×: e (g.1)"
     )
-    times[1] = times[1]._replace(values=[None, 1, 4.48])
-    assert o.metrics([], times)["Time ratio"].tip.startswith(
+    excluded = [r._replace(values=[None, 1, 4.48]) for r in times[:2]]
+    assert o.metrics([], excluded)["Time ratio"].tip.startswith(
         "Geometric mean of 2 of 2 domains;"
     )
 

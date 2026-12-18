@@ -7,7 +7,7 @@ import re
 import statistics
 import sys
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from html import unescape
 from pathlib import Path
@@ -447,13 +447,17 @@ def domains(n: int) -> str:
 
 def ratio_tip(times: list[Row]) -> str:
     """List the time ratio of each domain, and how many of them the summary averages."""
+    repeated = Counter(r.domain for r in times)
     lines: list[str] = []
     for r in times:
         value, skipped = r.values[0], r.values[2]
         if (ratio := skipped if value is None else value) is not None:
             mark = "∅ " if value is None else ""
-            lines.append(f"{mark}{fixed(ratio)}×: {r.domain.replace('<br>', ', ')}")
-    reliable = sum(not line.startswith("∅") for line in lines)
+            domain = r.domain.replace("<br>", ", ")
+            # Name the output where outputs share a domain.
+            label = f" ({r.label})" if repeated[r.domain] > 1 else ""
+            lines.append(f"{mark}{fixed(ratio)}×: {domain}{label}")
+    reliable = sum(r.values[0] is not None for r in times)
     head = f"Geometric mean of {reliable or len(lines)} of {domains(len(lines))}"
     if reliable < len(lines):
         head += "; ∅ = unreliable reference"
