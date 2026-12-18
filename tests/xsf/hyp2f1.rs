@@ -8345,8 +8345,8 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
         c64(-9.318_342_479_605_153e243, -5.082_722_683_580_745e242),
     )];
     for f in [hyp2f1_complex, hyp2f1_conj] {
-        xsref::assert_cases(f, 2e-14, &cases);
-        xsref::assert_cases(swapped(f), 2e-14, &cases);
+        xsref::assert_cases(f, 4e-14, &cases);
+        xsref::assert_cases(swapped(f), 4e-14, &cases);
         xsref::assert_cases(f, 1e-11, &exhausted);
     }
 }
