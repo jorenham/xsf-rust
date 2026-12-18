@@ -1147,9 +1147,10 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
         };
         if let Some(s) = check {
             value = s.keep_close_components(value);
-        } else if (a < 0.0 && b < 0.0) || (c > 0.0 && c - a - b != 0.0) {
-            // The series cancellation can underestimate the loss at or near an integer balance, for
-            // c > 0 a nonzero one, where the logarithmic limit has a finite sum (DLMF 15.8.10).
+        } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
+            // The series cancellation can underestimate the loss at or near an integer balance. For
+            // c > 0, skip a rounded zero balance, where the logarithmic limit has no finite sum
+            // (DLMF 15.8.10).
             let error = f64::INFINITY;
             // Unlike in xsf, check the unresolved connection in fixed point.
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
