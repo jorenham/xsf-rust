@@ -506,20 +506,23 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
         }
         // Unlike in xsf, check Pfaff off the real axis against the 2F1 at the exact w.
         //
-        // Within the Taylor radius `|1 - w|`, that is `d + F' w_err` up to about the second-order
-        // term `F'' w_err^2 / 2`, with `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF 15.5.1) and `F''`
-        // from the hypergeometric equation (DLMF 15.10.1). Where its relative size `e` is below
-        // `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an error of Pfaff, unless
-        // the 2F1's part `(1 - w)^(c - a - b)` (DLMF 15.8.4) overflows.
+        // Within the Taylor radius `|1 - w|`, that is `d + F' w_err` with an error estimated by the
+        // second-order term `F'' w_err^2 / 2`, where `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF
+        // 15.5.1) and `F''` follows from the hypergeometric equation (DLMF 15.10.1). Where that
+        // estimate `e` is below `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an
+        // error of Pfaff, unless the 2F1's part `(1 - w)^(c - a - b)` (DLMF 15.8.4) overflows. As
+        // the 2F1 can cancel near its zeros, its tolerance is relative to at least the size `1 +
+        // |ab/c w|` of its first two terms.
         let d = w.hyp2f1(a, b, c, false);
         let d1 = w.hyp2f1(a + 1.0, b + 1.0, c + 1.0, false) * (a * b / c);
         let d2 = (d1 * (w * -(a + b + 1.0) + c) - d * (a * b)) / (w * (w - 1.0));
         let f = d + d1 * w_err;
-        let e = (d2 * (0.5 * w_err * w_err)).norm() / f.norm();
-        let euler_ok = (c - a - b) * (w - 1.0).norm().ln() <= MAXLOG;
-        let checked =
-            f.is_finite() && euler_ok && w_err.abs() < (w - 1.0).norm() && e < HYP2F1_ETHRESH;
-        let pfaff_off = checked && (y - f).norm() > (e + HYP2F1_ETHRESH) * f.norm();
+        let (radius, f_abs) = ((w - 1.0).norm(), f.norm());
+        let e = (d2 * (0.5 * w_err * w_err)).norm() / f_abs;
+        let euler_ok = (c - a - b) * radius.ln() <= MAXLOG;
+        let checked = f.is_finite() && euler_ok && w_err.abs() < radius && e < HYP2F1_ETHRESH;
+        let scale = f_abs.max(1.0 + (w * (a * b / c)).norm());
+        let pfaff_off = checked && (y - f).norm() > e * f_abs + HYP2F1_ETHRESH * scale;
         return Some(if pfaff_off { f } else { y });
     }
     let y = w.hyp2f1(a, b, c, seed);

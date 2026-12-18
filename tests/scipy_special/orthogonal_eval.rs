@@ -389,6 +389,18 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-1.0 + 2.0 * q - 2.0 * q * q + f64::EPSILON / 2.0, q / 8.0);
     let expected = c64(0.003_891_006_602_750_905_4, 0.062_256_104_885_372_32);
     assert_close(eval_jacobi(q, 0.0, 1.0 - q, z), expected, 1e-14, z);
+
+    // The direct 2F1 is 1 - (1 - q) w here, which cancels at the rounded w.
+    let q = 2f64.powi(-28);
+    let z = c64(-1.0 - 2.0 * q - f64::EPSILON, 2f64.powi(-33));
+    let expected = c64(-1.660_115_418_096_793e-8, 0.009_947_183_917_558_094);
+    assert_close(eval_jacobi((1.0 - q) / 2.0, -1.5, q / 2.0 - 1.0, z), expected, 1e-14, z);
+
+    // Here the direct 2F1 is 1 + nw/(alpha + 1), next to its zero.
+    let n = 0.75 * (1.0 - q);
+    let z = c64((1.0 - 1.5 / n).next_down(), f64::EPSILON);
+    let expected = c64(-7.825_859_140_343_324e-9, 8.943_839_022_294_998e-9);
+    assert_close(eval_jacobi(n, -1.75, -0.25 - n, z), expected, 1e-14, z);
 }
 
 #[test]
