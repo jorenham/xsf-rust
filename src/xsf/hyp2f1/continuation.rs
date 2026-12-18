@@ -22,8 +22,8 @@ pub(super) const TAYLOR_STEP_RATIO: f64 = 0.25;
 // the Taylor terms of a solution near exp(κ h) cancel by up to exp(|κ h| - Re(κ h)).
 // (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
 const TAYLOR_STEP_PHASE: f64 = 8.0;
-// The target |g h| - Re(g h) per arc step, a local estimate of the cancellation exponent for g =
-// F'/F, and the limit of |κ h| per chord step
+// Target of the estimated cancellation exponent |g h| - Re(g h) per arc step, g = F'/F, and limit
+// of |κ h| per chord step
 const TAYLOR_STEP_CANCEL: f64 = 2.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
@@ -330,9 +330,9 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
-/// An upper bound on the magnitudes of the local exponents κ at p, the roots of p (1 - p) κ^2 + (c
-/// - (a + b + 1) p) κ = a b (DLMF 15.10.1)
+/// An upper bound on the local exponents |κ| at p (DLMF 15.10.1)
 fn local_exponent([a, b, c]: [f64; 3], p: C64) -> f64 {
+    // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
     let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
     (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s)
 }
