@@ -193,6 +193,21 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
     None
 }
 
+/// F(a, b; c; z) = (1 - z / 2)^(-p) (1 + T) from the Lopez-Temme series 1 + T \[5\] in the upper
+/// parameter p of smaller magnitude, with T = sum(t_n) summed relative to itself, if sum(|t_n|) <=
+/// |1 + T|
+pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
+    let mut terms = lopez_temme_series_generator(p, q, c, z);
+    let unit = terms();
+    // Sum past all small denominators as a retry does, since the terms can regrow relative to T.
+    // Term n of T is term n + 1 of the series.
+    let tail = series_eval_lopez_temme(terms, c + 1.0, Some(f64::INFINITY));
+    let value = unit + tail.value;
+    (tail.cancellation * tail.value.norm() <= value.norm())
+        .then(|| (1.0 - z * 0.5).powf(-p) * value)
+}
+
 /// The parameters (p, q) of the Lopez-Temme series F(p, q; c; z) for F(a, b; c; z), its
 /// prefactor, and the Euler transform prefactor if that applies
 fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C64>) {

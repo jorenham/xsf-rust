@@ -217,7 +217,12 @@ fn hyp2f1_nonterminating(
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
     let euler = || is_neg_int(c - a) || is_neg_int(c - b);
-    let evaluate_lopez = || lopez_temme::hyp2f1_lopez_temme(params, z, z_abs);
+    // Unlike in xsf, sum F - 1 for a small upper parameter, as the Euler product and a sum stopped
+    // relative to F can lose Im F. That sum warrants no endpoint check.
+    let evaluate_lopez = || match split.then(|| lopez_temme::lopez_temme_minus_one(params, z)) {
+        Some(Some(value)) => (value, false),
+        _ => lopez_temme::hyp2f1_lopez_temme(params, z, z_abs),
+    };
     let mut lopez_sum = None;
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
     // Reuse the strict pass only when Lopez-Temme loses precision and Euler cannot return.
