@@ -261,7 +261,15 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
-    bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y)
+    let res = bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y);
+    if T::REAL && res.into().re.is_nan() {
+        // Unlike in scipy, sign an overflowing difference as (-1)^n Y_v(x) (DLMF 10.19.2).
+        let y = z.bessel_y(v).into().re;
+        if !y.is_nan() {
+            return neg_if_odd(n, f64::INFINITY.copysign(y)).into();
+        }
+    }
+    res
 }
 
 /// $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
@@ -395,19 +403,32 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
     let h0 = h(v);
     let dh = s * (h(v - s) - h0 * (v / z));
     let d = bessel_eq_diff(v, z, n, [h0, dh], |_| {});
+    if z.im != 0.0 || n == 1 && d.is_finite() {
+        return d.into();
+    }
+    // Unlike in scipy, take the J part on the real axis from the derivative of J at |x|.
+    let (cut, x) = (z.re < 0.0, z.re.abs());
+    let at_x = |f: fn(f64, f64, u32) -> f64| neg_if_odd(if cut { n } else { 0 }, f(v.abs(), x, n));
+    let j = at_x(bessel_j_prime);
+    let h = |j, y| hankel_from_jy(v.abs(), m, cut, v < 0.0, (j, y));
     if n > 1 {
-        // Unlike in scipy, take the J part on the real axis from the derivative of J at |x|.
-        let (cut, x) = (z.re < 0.0, z.re.abs());
-        let j = neg_if_odd(if cut { n } else { 0 }, bessel_j_prime(v.abs(), x, n));
-        let h = |j, y| hankel_from_jy(v.abs(), m, cut, v < 0.0, (j, y));
         let value = hankel_with_j(d, j, h);
         if value.is_finite() {
             return value.into();
         }
-        // Where Y overflows, take the components without Y from J, and the others from d.
-        let (a, b) = (h(j, 0.0), h(0.0, 1.0));
-        let pick = |a, b, d| if b == 0.0 { a } else { d };
-        return c64(pick(a.re, b.re, d.re), pick(a.im, b.im, d.im)).into();
     }
-    d.into()
+    // Where Y overflows, take the components without Y from J, and the others from d, or from Y^(n)
+    // at |x| where d is NaN.
+    let y = at_x(bessel_y_prime);
+    let (a, b) = (h(j, 0.0), h(0.0, 1.0));
+    let part = |a, b, d: f64| {
+        if b == 0.0 {
+            a
+        } else if d.is_nan() {
+            a + b * y
+        } else {
+            d
+        }
+    };
+    c64(part(a.re, b.re, d.re), part(a.im, b.im, d.im)).into()
 }

@@ -57,6 +57,19 @@ fn test_bessel_y_prime() {
             ((-1.25, 0.0, 1), f64::NEG_INFINITY),
             ((-0.5, 0.0, 3), f64::INFINITY),
             ((-1.5, 0.0, 1), -0.0),
+            ((2.0, 0.0, 2), f64::NEG_INFINITY),
+        ],
+    );
+    // Arb, where Y overflows
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(v, x, n)| xsf::bessel_y_prime(v, x, n),
+        0.0,
+        &[
+            ((150.0, 0.5, 1), inf),
+            ((150.0, 0.5, 2), -inf),
+            ((139.6, 0.625, 2), -inf),
+            ((-150.3, 0.5, 1), inf),
         ],
     );
 }
@@ -168,6 +181,38 @@ fn test_bessel_prime_turning_point() {
     xsref::assert_close(xsf::bessel_j_prime(1000.0, 350.0, 120), j, 1e-11, 120);
     let j = c64(2.591_236_355_989_371_5e97, -2.665_741_521_515_680_4e97);
     xsref::assert_close(xsf::bessel_j_prime(0.0, c64(0.8, 229.0), 700), j, 1e-13, 700);
+}
+
+/// Arb, where Y overflows on the real axis
+#[test]
+fn test_hankel_prime_overflow() {
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(v, x, n)| {
+            let h = xsf::hankel_1_prime(v, x, n);
+            [h.re, h.im]
+        },
+        0.0,
+        &[
+            ((137.0, 0.5, 1), [1.799_882_363e-315, inf]),
+            ((150.0, -0.5, 1), [0.0, -inf]),
+            ((150.3, -0.5, 1), [-inf, -inf]),
+            ((-150.3, 0.5, 2), [inf, -inf]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x, n)| {
+            let h = xsf::hankel_2_prime(v, x, n);
+            [h.re, h.im]
+        },
+        0.0,
+        &[
+            ((150.0, 0.5, 1), [0.0, -inf]),
+            ((150.0, 0.5, 2), [0.0, inf]),
+            ((150.3, -0.5, 2), [inf, inf]),
+            ((-150.3, -0.5, 1), [inf, -inf]),
+        ],
+    );
 }
 
 #[test]
