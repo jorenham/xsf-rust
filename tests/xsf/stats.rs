@@ -951,6 +951,10 @@ fn test_smirnov_huge_n() {
     }
     let cdf = xsf::smirnovc(1_000_001, 2.898e-4);
     xsref::assert_close(cdf, 0.154_782_606_041_102_14, 2e-15, 2.898e-4);
+    // Below x sqrt(n) = 1/20 the asymptotic form exp(-(6 n x + 1)^2 / (18 n)) remains.
+    let (n, x) = (1_000_001, 2e-5);
+    let t = 6.0 * f64::from(n) * x + 1.0;
+    xsref::assert_close(xsf::smirnov(n, x), (-(t * t) / 18.0 / f64::from(n)).exp(), 1e-15, x);
 }
 
 #[test]
