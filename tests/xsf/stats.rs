@@ -914,9 +914,19 @@ fn test_kolmogp_near_cutover() {
 
 #[test]
 fn test_kolmogorov_subnormal() {
-    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
     xsref::assert_cases(xsf::kolmogorov, 0.0, &[(19.305, 5e-324)]);
+}
+
+#[test]
+fn test_kolmogc_subnormal() {
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
     xsref::assert_cases(xsf::kolmogc, 0.0, &[(0.0406, 5e-324)]);
+}
+
+#[test]
+fn test_kolmogp_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
     xsref::assert_cases(xsf::kolmogp, 1e-3, &[(0.0405, -5.133e-321), (19.3, -4.45e-322)]);
     xsref::assert_cases(xsf::kolmogp, 1e-9, &[(0.0409, -1.124_960_279_7e-314)]);
 }

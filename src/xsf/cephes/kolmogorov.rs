@@ -239,7 +239,7 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         if v < f64::MIN_POSITIVE {
             let h = (logv / 2.0).exp();
             p = p * 2.0 * h * h;
-            d = d * 8.0 * x * h * h;
+            d = d * 8.0 * (x * h) * h;
         } else {
             p *= 2.0 * v;
             d *= 8.0 * v * x;
