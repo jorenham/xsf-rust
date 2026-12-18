@@ -160,6 +160,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let checks = ScaledInverseSums::new(params, z, loss, unpaired.value);
     let regrowth_error = match end {
         SumEnd::Converged { regrowth_error } => regrowth_error,
+        // Unlike in xsf, an exhausted sum has no error bound where fixed point can replace it.
+        SumEnd::Exhausted if (1.0 - z).norm() < 1.0 => f64::INFINITY,
         _ => 0.0,
     };
     let (small, large) = (a.min(b), a.max(b));
@@ -284,19 +286,21 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let lip = on_cut_lip(w);
     // Unlike in xsf, let the sum before that retry gate the 1 - z check.
     if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
-        let retained = if kept_unpaired {
+        let (retained, later) = if kept_unpaired {
+            let error = Estimate::from(unpaired).error;
             match end {
-                SumEnd::Early(early) => Estimate::from(early).error,
-                _ => Estimate::from(unpaired).error + regrowth_error,
+                // Unlike in xsf, the later terms can change it by up to twice their roundoff.
+                SumEnd::Early(early) => (Estimate::from(early).error, 2.0 * error),
+                _ => (error + regrowth_error, 0.0),
             }
         } else {
-            sum.error
+            (sum.error, 0.0)
         };
         let retained = (value == sum.value).then_some(retained);
         let (chosen, errors) = select_connection(check, value, lip, retained);
         // Unlike in xsf, replace an inaccurate result by fixed-point continuation. A kept sum has
         // its own estimate.
-        let own = (chosen == value).then(|| retained.unwrap_or(retried.error));
+        let own = (chosen == value).then(|| retained.map_or(retried.error, |bound| bound + later));
         let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
         let value = checks.select_parts(chosen, errors, false);
         return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });

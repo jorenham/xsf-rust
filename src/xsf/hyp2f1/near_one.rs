@@ -103,7 +103,11 @@ fn limit_gamma_ratio(
             return (value, Some(error));
         }
     }
-    (ratio, None)
+    // Unlike in xsf, scale the ratio if both rising factorials over- or underflow.
+    scaled_gamma_ratio([c.into()], [a.into(), b.into()])
+        .map(Scaled::to_f64)
+        .filter(|(ratio, _)| ratio.is_normal())
+        .map_or((ratio, None), |(ratio, error)| (ratio, Some(error)))
 }
 
 // Unlike in xsf, `settled` or a recovered gamma ratio sums the series with `series_eval_settled`.
@@ -228,8 +232,12 @@ fn hyp2f1_transform1_limiting_case<
     } else {
         HYP2F1_ETHRESH
     };
-    if let Some((scale, finite_abs, rel_error)) = retry
-        && finite_abs > (tol / f64::EPSILON) * abs_sum
+    // Unlike in xsf, count the finite sum's terms unless the retry resolves them.
+    let lossy = retry.filter(|&(_, finite_abs, _)| finite_abs > (tol / f64::EPSILON) * abs_sum);
+    if let Some((_, finite_abs, _)) = lossy {
+        series = Cancelled::from_sum(series.value, finite_abs + tail_abs);
+    }
+    if let Some((scale, finite_abs, rel_error)) = lossy
         // Screen for loss of the tail's imaginary phase.
         && (w.im * rgamma(n + 1.0)).is_normal()
     {
@@ -952,6 +960,7 @@ fn near_logarithmic_limit(
 /// Value of the 1 − z connection and the independent checks its error warrants.
 struct NearOne {
     value: C64,
+    relative_error: f64,
     try_gauss: bool,
     pair: bool,
     check_offset: bool,
@@ -969,6 +978,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
             } else {
                 value
             },
+            relative_error: error / scale,
             try_gauss: endpoints && c < 0.0,
             pair,
             check_offset: false,
@@ -1137,12 +1147,20 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
         };
         if let Some(s) = check {
             value = s.keep_close_components(value);
-        } else if a < 0.0 && b < 0.0 {
-            // The series cancellation can underestimate the loss in the logarithmic limit.
+        } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
+            // The series cancellation can underestimate the loss at or near an integer balance. For
+            // c > 0, skip a rounded zero balance, where the logarithmic limit has no finite sum
+            // (DLMF 15.8.10).
             let error = f64::INFINITY;
             // Unlike in xsf, check the unresolved connection in fixed point.
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
+    }
+    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it and no later
+    // check changed it.
+    if c > 0.0 && selected.check_offset && value == selected.value {
+        let error = selected.relative_error * value.norm();
+        return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
     }
     value
 }
