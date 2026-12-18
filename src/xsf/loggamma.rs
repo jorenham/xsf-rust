@@ -27,6 +27,7 @@ use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
 };
+use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
 use crate::xsf::gamma::cgamma;
@@ -253,6 +254,8 @@ const MIN_HEIGHT: f64 = 32.0;
 const MIN_REAL: f64 = 20.0;
 const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
 const ROTATION_ERROR: f64 = 8.0 * f64::EPSILON;
+// At |Im z| >= 10 the reflection correction exp(-2π |Im z|) is below 6e-28.
+const REFLECTION_FREE_HEIGHT: f64 = 10.0;
 
 #[inline]
 pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
@@ -277,12 +280,16 @@ pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
             const SCALE: f64 = pow2(64);
             (SCALE / prod) / (SCALE * w)
         }
+    } else if RECIPROCAL && height >= pow2(-26) && z.re.abs() < MIN_REAL {
+        // Unlike in xsf, retain both log residuals through exponentiation. Keep the existing
+        // near-axis paths below sqrt(ε), where a small component can need separate treatment.
+        rgamma_shifted(z)
     } else {
         ordinary(z)
     }
 }
 
-// Unlike in xsf, carry the Stirling residuals into the exponential.
+/// Unlike in xsf, carry the Stirling residuals into the exponential.
 #[cold]
 fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
     // Bound the phase and leave margin beyond MAXLOG - MINLOG for the estimate.
@@ -324,7 +331,17 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
         || sin.abs().min(cos.abs()) <= ROTATION_ERROR
     {
         let (log_abs, phase, _) = stirling_polar::<6>(z, reflect, reciprocal);
-        exp_stirling(log_abs, phase)
+        let value = exp_stirling(log_abs, phase);
+        // Unlike in xsf, avoid the reflected phase error in a lone finite component.
+        if reciprocal
+            && reflect
+            && z.im.abs() >= REFLECTION_FREE_HEIGHT
+            && value.re.is_infinite() != value.im.is_infinite()
+        {
+            let (l, p, _) = stirling_polar::<6>(z, false, true);
+            return exp_stirling(l, p);
+        }
+        value
     } else {
         exp_rotated(log_abs, c64(cos, sin))
     };
@@ -334,7 +351,8 @@ fn gamma_stirling(z: C64, reciprocal: bool, ordinary: fn(C64) -> C64) -> C64 {
 
 /// Log magnitude, phase and quarter turns of Γ(z) or its reciprocal.
 fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (Dd, Dd, u64) {
-    let (log_abs, phase, _) = stirling_dd::<N>(if reflect { -z } else { z }, reflect);
+    let w = if reflect { -z } else { z };
+    let (log_abs, phase, _) = stirling_dd::<N>(Dd::new(w.re), Dd::new(w.im), reflect);
     let (log_abs, phase, turns) = if reflect {
         // Γ(z) = π / (i^k g Γ(1 - z)) with i^k g = sin(πz) and |arg g| ≤ π/4
         let sin = z.sinpi();
@@ -363,8 +381,8 @@ fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (D
     }
 }
 
-// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
-// for x < 0 (DLMF 5.2.2).
+/// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
+/// for x < 0 (DLMF 5.2.2).
 fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // ψ'(x) < π²/sin²(πx) ≤ (π/(2d))² for the distance d from x to the nearest pole, and likewise
     // |ψ⁽ⁿ⁾(x)|/n! < (π/(2d))ⁿ⁺¹ for the higher Taylor coefficients (DLMF 5.15.1).
@@ -381,7 +399,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     }
     // ψ(x) = ψ(1 - x) - π cot(πx) (DLMF 5.5.4), with ψ(1 - x) from the derivative of Stirling's
     // series for ln Γ(1 - x) (DLMF 5.11.2)
-    let (log_abs, _, log_w) = stirling_dd::<2>(c64(-x, 0.0), true);
+    let (log_abs, _, log_w) = stirling_dd::<2>(Dd::new(-x), Dd::ZERO, true);
     let rw2 = (x * x).recip();
     let coeffs = &STIRLING_COEFFS[2..];
     let dtail = coeffs
@@ -414,24 +432,56 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
 }
 
-// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
+/// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
 #[allow(clippy::inline_always)]
 #[inline(always)] // Drop the phase for real arguments in gamma_first_order.
-fn stirling_dd<const N: usize>(z: C64, plus_one: bool) -> (Dd, Dd, Dd) {
-    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
-    // Unlike in xsf, keep at least the cubic term in double-double. At |r| <= 1/25 the f64 tail of
-    // atanh(r) starts below 2^-25 (DLMF 4.38.5). Even scaled by MAX_COORDINATE = 2^20, its rounding
-    // error is below ε in both log magnitude and phase.
-    let log_r = ln_dd_series::<N>(x * x + y * y).mul_pwr2(0.5);
-    let arg = y.atan2_stirling(x);
-    let rz = 1.0 / z;
-    // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude,
-    // and at |z| >= MIN_REAL = 20 less than |B14|/(14*13*20^13) + |B16|/(16*15*20^15) < 7.9e-20.
-    let tail = rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]);
+fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
+    let z = c64(x.hi, y.hi);
+    let norm_sqr = if N == 1 {
+        // Unlike in xsf, accumulate the bounded squared norm with one final normalization.
+        Dd::dot([(x, x), (y, y)])
+    } else {
+        x * x + y * y
+    };
+    // Unlike in xsf, keep the cubic term in double-double outside the box. At |r| <= 1/25 the f64
+    // tail of atanh(r) starts below 2^-25 (DLMF 4.38.5). Even scaled by MAX_COORDINATE = 2^20, its
+    // rounding error is below ε in both log magnitude and phase.
+    let log_r = ln_dd_series::<N>(norm_sqr).mul_pwr2(0.5);
+    let (arg, tail) = if N == 1 {
+        // Unlike in xsf, use Horner for the full correction at these bounded arguments to avoid
+        // fused multiply-add calls in the small terms.
+        let inv_norm_sqr = z.norm_sqr().recip();
+        let rz = z.conj() * inv_norm_sqr;
+        (y.atan2_small(x, inv_norm_sqr), rz * polevl(rz * rz, &STIRLING_COEFFS))
+    } else {
+        let rz = 1.0 / z;
+        // At |z| >= 32 the two omitted stored terms total less than 2e-22 in magnitude, and at
+        // |z| >= MIN_REAL = 20 less than |B14|/(14*13*20^13) + |B16|/(16*15*20^15) < 7.9e-20.
+        (y.atan2_stirling(x), rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]))
+    };
     let xm = x + if plus_one { 0.5 } else { -0.5 };
     let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
     let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
     (log_abs, phase, log_r)
+}
+
+/// Unlike in xsf, apply the recurrence product directly and retain both log residuals.
+fn rgamma_shifted(z: C64) -> C64 {
+    // At |z| >= 10 the first omitted Stirling term is below 2e-18. On the left also require
+    // |Im z| >= 10 for a negligible reflection correction.
+    const MIN: f64 = REFLECTION_FREE_HEIGHT;
+    let n = if z.im.abs() < MIN && z.re < MIN {
+        (MIN - z.re).ceil() as i32
+    } else {
+        0
+    };
+    // Unlike in xsf, carry the rounding error of the shift into log Γ.
+    let x = Dd::new(z.re) + f64::from(n);
+    let (l, p, _) = stirling_dd::<1>(x, Dd::new(z.im), false);
+    let product = (0..n).fold(C64::ONE, |a, k| a * (z + f64::from(k)));
+    let (s, c) = p.hi.sin_cos();
+    let rotation = c64(c - s * p.lo, -s - c * p.lo);
+    (product * rotation) * ((-l.hi).exp() * (1.0 - l.lo))
 }
 
 fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {

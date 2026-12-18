@@ -545,17 +545,43 @@ impl DoubleDouble {
         ATAN_EIGHTHS[j as usize] + (r + correction)
     }
 
+    /// Unlike in xsf, return the rounded quotient and the residual before dividing again.
+    #[inline]
+    fn quotient_residual(self, rhs: Self) -> (f64, f64) {
+        let q = self.hi / rhs.hi;
+        let (p, err) = two_prod(q, rhs.hi);
+        (q, (self.hi - p) + (self.lo - err - q * rhs.lo))
+    }
+
     /// Quotient with one residual correction.
     #[inline]
     pub(crate) fn div_corrected(self, rhs: Self) -> Self {
-        let q = self.hi / rhs.hi;
-        let (p, err) = two_prod(q, rhs.hi);
-        Self::new(q) + ((self.hi - p) + (self.lo - err - q * rhs.lo)) / rhs.hi
+        let (q, rem) = self.quotient_residual(rhs);
+        Self::new(q) + rem / rhs.hi
     }
 
     /// `atan2(self, x)` for bounded finite inputs whose larger magnitude is normal.
     pub(crate) fn atan2_stirling(self, x: Self) -> Self {
         self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced())
+    }
+
+    /// Unlike in xsf, reuse 1/|z|² from the bounded reciprocal Gamma expansion to correct atan2.
+    #[inline]
+    pub(crate) fn atan2_small(self, x: Self, inv_norm_sqr: f64) -> Self {
+        self.atan2_with(x, |n, d| {
+            // For q near n/d, atan(n/d) - atan(q) = (n - qd) d/|z|² + O((n/d - q)²).
+            let (q, rem) = n.quotient_residual(d);
+            let correction = rem * (d.hi * inv_norm_sqr);
+            let j = (8.0 * q).round();
+            let t0 = j / 8.0;
+            // At |r| <= 1/16 the omitted term r^17/17 is below 3e-22 (DLMF 4.24.3).
+            let r = (q - t0) / (1.0 + t0 * q);
+            let square = r * r;
+            let tail = (1..=7)
+                .rev()
+                .fold(0.0, |s, k| -s * square - 1.0 / f64::from(2 * k + 1));
+            ATAN_EIGHTHS[j as usize] + dd(r, correction + r * square * tail)
+        })
     }
 
     /// `(sin(self), cos(self))`
