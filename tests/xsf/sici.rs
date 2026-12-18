@@ -87,6 +87,20 @@ fn test_shichi_c64_beyond_expi_overflow() {
 }
 
 #[test]
+fn test_sici_c64_subnormal_parts() {
+    // Arb at the exact binary64 input.
+    let (si, ci) = xsf::sici(c64(1e200, 1e-120));
+    assert_eq!([si.im, ci.im], [-6.44e-321, 7.65e-321]);
+}
+
+#[test]
+fn test_shichi_c64_subnormal_parts() {
+    // Arb at the exact binary64 input.
+    let (shi, _) = xsf::shichi(c64(1e-120, 1e200));
+    assert_eq!(shi.re, -6.44e-321);
+}
+
+#[test]
 fn test_sici_c64_huge_re() {
     // `Ci` keeps the imaginary part of the small `E1(+-iz)`
     let z = c64(2.981_344_618_416_097e61, 55.611_119_890_015_31);
