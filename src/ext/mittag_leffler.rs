@@ -96,15 +96,14 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
             checked(product, error)
                 .map(|v| v * h * h)
+                .or_else(integrate)
+                .or_else(retry)
                 .or_else(|| {
                     // Off the real axis, the residue at s = z rounds componentwise.
                     (!z.is_real()).then_some(())?;
-                    let t = z.im.atan2(z.re) / PI;
-                    let (v, e) = residue(1.0, Dd::new(b), r, ln_dd_c64(z), t);
-                    checked(v, e * f64::EPSILON)
-                })
-                .or_else(integrate)
-                .or_else(retry)?
+                    let (v, e) = residue::<true>(1.0, Dd::new(b), z, r, ln_dd_c64(z))?;
+                    checked_normal(v, e, false)
+                })?
         },
         _ if r <= 1.0 => sum()
             .or_else(integrate)
@@ -193,6 +192,7 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     };
     let coefficient = coefficient::<RETRY>;
     let first = coefficient(b, 0.0)?;
+    let mut pole = first.0 == 0.0;
     let (mut term, mut error) = if recur(b) {
         (C64::ONE, (C64::ZERO, 0.0))
     } else {
@@ -219,7 +219,9 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             (next, mul_error(error, (z / divisor, r / divisor), rounding))
         } else {
             power = mul_dd(power, unit);
-            bounded(power_term(power, coefficient(x.hi, x.lo)?, exponent), k - 1.0)
+            let coeff = coefficient(x.hi, x.lo)?;
+            pole |= coeff.0 == 0.0;
+            bounded(power_term(power, coeff, exponent), k - 1.0)
         };
         term.is_finite().then_some(())?;
         (sum, sum_lo) = add_term(sum, sum_lo, term);
@@ -254,8 +256,12 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
                 } else {
                     scale + f64::EPSILON + DENORM_MIN / (2.0 * c.abs())
                 };
-            return checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)
-                .map(|s| if recur(b) { s * c / q } else { s });
+            let s = checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)?;
+            // At a Gamma pole, keep a successful contour before using the zero coefficient.
+            if RETRY && r <= 1.0 && pole {
+                return contour::<true>(a, b, z, r).or(Some(s));
+            }
+            return Some(if recur(b) { s * c / q } else { s });
         }
     }
     None
@@ -274,7 +280,7 @@ fn rising_error(x: f64, m: f64, q: f64) -> f64 {
 #[inline]
 fn coefficient<const RETRY: bool>(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
     if RETRY {
-        // 1 / Gamma vanishes at the poles.
+        // 1 / Gamma vanishes at the poles (DLMF 5.2(i), before 5.2.2).
         if d == 0.0 && is_nonpos_int(x) {
             return Some((0.0, 0.0, 1.0, 0.0));
         }
@@ -353,37 +359,41 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     } else {
         (0.0, (3.0 * LN_2).sqrt())
     };
-    let layout = |loss: f64| {
-        let (n, c, h) = strip(&poles, loss, left, cap);
+    let (layout, order, raise) = loop {
+        let layout @ (n, c, h) = strip(&poles, loss, left, cap);
         // c^2 <= |s| <= c^2 + (nh)^2.
-        (n, c, h, (c * c + (n * h).powi(2)).max(1.0 / (c * c)))
-    };
-    let (mut n, mut c, mut h, mut extent) = layout(loss);
-    // The powers grow by at most this exponent, which may use all but one precision of the loss.
-    let growth = |b: f64, extent: f64| a.max((a - b).abs()) * extent.ln();
-    // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The retry
-    // avoids cancellation between the offset and the scaled integral.
-    let raise = !RETRY && b < 0.0 && growth(b, extent) > loss - precision;
-    let (b, offset) = if raise {
-        (Dd::new(a) + b, rgamma(b))
-    } else {
-        (Dd::new(b), 0.0)
-    };
-    // The retry reserves further precisions while the powers stay in range.
-    while growth(b.hi, extent) > loss - precision {
-        (RETRY && growth(b.hi, extent) <= f64::MAX.ln()).then_some(())?;
+        let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
+        let growth = |b: f64| a.max((a - b).abs()) * extent.ln();
+        // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The
+        // retry avoids cancellation between the offset and the scaled integral.
+        let raise = !RETRY && b < 0.0 && growth(b) > loss - precision;
+        let order = if raise { Dd::new(a) + b } else { Dd::new(b) };
+        let exponent = growth(order.hi);
+        (exponent <= f64::MAX.ln()).then_some(())?;
+        // Reserve one precision beyond the growth of the powers.
+        if exponent <= loss - precision {
+            break (layout, order, raise);
+        }
+        RETRY.then_some(())?;
         loss += precision;
-        (n, c, h, extent) = layout(loss);
-    }
-    let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - b, z, (n, c, h));
+    };
+    let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - order, z, layout);
     let log_z = ln_dd_c64(z);
     // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
     let real = z.is_real();
     for (_, t) in poles
         .into_iter()
-        .filter(|p| p.0 > c && (!real || p.1 >= 0.0))
+        .filter(|p| p.0 > layout.1 && (!real || p.1 >= 0.0))
     {
-        let (term, weight) = residue(a, b, rho, log_z, t);
+        // ln s = (ln z + 2πij) / a.
+        let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
+        let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+        let s = if RETRY && a == 1.0 {
+            z
+        } else {
+            c64(cospi(t), sinpi(t)) * rho
+        };
+        let (term, weight) = residue::<RETRY>(a, order, s, rho, log)?;
         let count = if real && t > 0.0 { 2.0 } else { 1.0 };
         sum += term * count;
         scale += weight * count + abs(sum) * 0.5;
@@ -400,6 +410,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
         let error = abs_mul(scale + abs(sum), z / radius) / radius + 2.0 * abs(value);
         (value, error)
     } else if raise {
+        let offset = rgamma(b);
         let product = sum * z;
         let value = product + offset;
         let rounding = mul_rounding(sum, z, product) / f64::EPSILON + abs(value) * 0.5;
@@ -407,9 +418,13 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     } else {
         (sum, scale)
     };
-    // The relative check can underflow for subnormal components or miss one rounded to zero.
-    (sum.re.is_normal() && (real || sum.im.is_normal())).then_some(())?;
-    checked(sum, scale * f64::EPSILON)
+    checked_normal(sum, scale, real)
+}
+
+/// The relative check can underflow for subnormal components or miss one rounded to zero.
+fn checked_normal(value: C64, scale: C64, real: bool) -> Option<C64> {
+    (value.re.is_normal() && (real || value.im.is_normal())).then_some(())?;
+    checked(value, scale * f64::EPSILON)
 }
 
 /// The poles s = ρ e^(iπt), |t| < 1, where s^a = z, as (Re sqrt(s), t) in ascending order.
@@ -517,18 +532,19 @@ fn trapezoid<const RETRY: bool>(
 }
 
 /// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
-fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
-    let s = c64(cospi(t), sinpi(t)) * rho;
-    // ln s = (ln z + 2πij) / a. Correct fl(s) by the residual ln s - ln(fl(s)).
-    let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
-    let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+fn residue<const RETRY: bool>(
+    a: f64,
+    b: Dd,
+    s: C64,
+    rho: f64,
+    log: (Dd, Dd),
+) -> Option<(C64, C64)> {
+    // Correct fl(s) by the residual ln s - ln(fl(s)).
     let (ln_abs, arg) = ln_dd_c64(s);
     let residual = c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
     let ds = s * residual;
     let c = Dd::ONE - b;
     let (re, im) = (c * log.0 + s.re + ds.re, c * log.1 + s.im + ds.im);
-    let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
-    let term = head * tail / a;
     // The error eps² (|ln z|₁ + 2) in ln z scales by (s + c) / a. Since |ln z|₁ / a <= |ln s|₁,
     // only the absolute part grows for a < 1. The error in ln(fl(s)) scales by s.
     let l = log.0.hi.abs() + log.1.hi.abs();
@@ -538,9 +554,17 @@ fn residue(a: f64, b: Dd, rho: f64, log_z: (Dd, Dd), t: f64) -> (C64, C64) {
     let shift = (c.hi.abs() + rho) * log_error
         + rho * f64::EPSILON * (l + 2.0)
         + rho * size * (size / f64::EPSILON + 2.0);
+    // Check the exponent before underflow can erase both the residue and its error bound.
+    if RETRY && !(shift * f64::EPSILON <= TOL) {
+        // A negligible residue is still safe if even its upper bound rounds to zero.
+        let upper = re.hi + re.lo + shift * f64::EPSILON - a.ln();
+        return (upper < DENORM_MIN.ln() - LN_2).then_some((C64::ZERO, C64::ZERO));
+    }
+    let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
+    let term = head * tail / a;
     // Both exponentials, their phases, the product and the quotient round.
     let (rounding, moved) = (abs_mul(abs(head), tail) * (5.0 / a), term.l1_norm() * shift);
-    (term, rounding + c64(moved, moved))
+    Some((term, rounding + c64(moved, moved)))
 }
 
 /// (ln |v|, arg v) in double-double for finite nonzero v.
