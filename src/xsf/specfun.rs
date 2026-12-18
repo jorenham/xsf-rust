@@ -330,7 +330,7 @@ fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
 ///   the cut, the sign of the imaginary part of $z$ selects the side.
 /// - For `f64` $x < 0$, it is only computed where it is a polynomial, for
 ///   $a = 0, -1, -2, \ldots$ [^DLMF-poly], and `NaN` otherwise.
-/// - For complex $z$, the result is `NaN` if it cannot be computed accurately.
+/// - For complex $z$, the function may return `NaN` if it cannot be computed accurately.
 ///
 /// # See also
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a,b,z)$

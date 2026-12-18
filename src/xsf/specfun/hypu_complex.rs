@@ -222,8 +222,8 @@ fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
 /// DLMF 13.4.4 for `U(a + m)` and `U(a + m + 1)` with `a + m >= 1`, and the recurrence DLMF 13.3.7
 /// back to `a`; with its estimated relative error
 fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
-    // The halvings of the step of the double exponential rule, down to 2^-7. As its error about
-    // squares per halving, from 1/2 at h = 1/2, the change falls to rounding by the sixth.
+    // The refinement budget: at most six halvings of the step of the double exponential rule, down
+    // to 2^-7. Its error about squares per halving, from 1/2 at h = 1/2, so it is below ε by then.
     const LEVELS: u32 = 6;
 
     let m = (1.0 - a).ceil().max(0.0);
@@ -239,9 +239,9 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
     // the decay length σ of the exponential
     let ln_sigma = -(z * dir).re.ln();
     // With τ = σ exp(u - e^-u), the integrand t^(a - 1) e^(-z t) (1 + t)^(b - a - 1) dt/du, its
-    // part r = t / (1 + t) for U(a + 1), and the variance of their relative rounding error, with
-    // ε²/12 for one rounding, uniform in ±ε/2: from the terms of the exponent, and from ln τ times
-    // the derivatives in ln τ of the exponent and of ln r
+    // part r = t / (1 + t) for U(a + 1), and an estimate of the variance of their relative rounding
+    // error, with ε²/12 for one rounding, uniform in ±ε/2: from the terms of the exponent, and from
+    // ln τ times the derivatives in ln τ of the exponent and of ln r
     let k = b - a0 - 1.0;
     let f = |u: f64| {
         let e_u = (-u).exp();
@@ -296,9 +296,9 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let g = rgamma(a0) * h;
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
-        // parts x and y of U(a) that start from them. Its rounding errors, about ε (|p u0| + |q
-        // u1|) per step, propagate likewise, as an estimated covariance (v0, v01, v1) of the errors
-        // of u0 and u1 in units of (|u0| + |u1|)².
+        // parts x and y of U(a) that start from them, and the rounding error of each step, about ε
+        // (|p u0| + |q u1|), as an estimated covariance (v0, v01, v1) of the errors of u0 and u1 in
+        // units of (|u0| + |u1|)².
         let (mut x, mut y) = ([u0, C64::ZERO], [C64::ZERO, u1]);
         let (mut v0, mut v01, mut v1) = (0.0, C64::ZERO, 0.0);
         let mut c = a0;
@@ -326,14 +326,15 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
     FAILED
 }
 
-/// A compensated sum of terms with independent relative rounding errors, for `integral`
+/// A compensated sum of terms whose relative rounding errors are taken as independent, for
+/// `integral`
 #[derive(Clone, Copy, Default)]
 struct Sum {
     value: C64,
     comp: C64,
     /// Σ |x|
     l1: f64,
-    /// Σ v |x|, with the variance v of the relative error of x
+    /// Σ v |x|, with the estimated variance v of the relative error of x
     sq: f64,
     /// max |x|
     max: f64,
@@ -357,13 +358,14 @@ impl Sum {
         !(self.change > self.rounding())
     }
 
-    /// The error of the compensated sum, at most about ε Σ |x| (Higham 2002, section 4.3), plus the
-    /// standard deviation of the errors of the terms, sqrt(Σ v |x|²) <= sqrt(max |x| Σ v |x|)
+    /// An estimate of the rounding error: that of the compensated sum, at most about ε Σ |x|
+    /// (Higham 2002, section 4.3), plus the standard deviation sqrt(Σ v |x|²) of the errors of the
+    /// terms, at most sqrt(max |x| Σ v |x|)
     fn rounding(&self) -> f64 {
         f64::EPSILON * self.l1 + self.max.sqrt() * self.sq.sqrt()
     }
 
-    /// The rounding error plus that of the rule, at most its last change
+    /// The rounding error plus the last change as an estimate of the quadrature error
     fn error(&self) -> f64 {
         self.rounding() + self.change
     }
