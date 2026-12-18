@@ -10360,6 +10360,7 @@ add(
     lambda *args: mp.mpc(_arb_ball(_mittag_leffler, args, mp.mp.prec)),
     D(LU(1.5, 4), U(-5, 5), U(-500, 500), U(-500, 500), n=250),
     D(LU(0.1, 1.5), U(-5, 5), U(-0.7, 0.7), U(-0.7, 0.7), n=250),
+    D(LU(0.5, 1.5), U(-15, 0), U(-10, 10), U(-10, 10), n=250),
     complex=True,
     cpp=False,
 )
