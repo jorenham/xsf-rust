@@ -263,7 +263,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
     let res = bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y);
     if T::REAL && res.into().re.is_nan() {
-        // Unlike in scipy, for x <= |v|/2, Y^(k+1) / Y^(k) < -1 (DLMF 10.19.3).
+        // Unlike in scipy, alternate the sign of an overflowing Y_v for x <= |v|/2 (DLMF 10.9.7).
         let y = z.bessel_y(v).into().re;
         if y.is_infinite() && x <= v.abs() / 2.0 {
             return neg_if_odd(n, y).into();
