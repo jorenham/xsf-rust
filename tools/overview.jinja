@@ -4,9 +4,9 @@
     "fast": "Time ratio ≤ %s×" % fast,
   }
 %}
-{% macro marked(mark) %}{% if mark %} class="{{ mark }}" title="{{ notes[mark] }}"{% endif %}{%
-  endmacro
-%}
+{% macro marked(mark, tip="") %}{%
+    set title = [notes[mark] if mark else "", tip]|select|join("\n")
+  %}{{ {"class": mark or none, "title": title or none}|xmlattr }}{% endmacro %}
 {% macro bolded(text, bold) %}{% if bold %}<b>{{ styled(text) }}</b>{% else %}{{ styled(text) }}{%
     endif
   %}{% endmacro %}
@@ -367,7 +367,7 @@
                 <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
                 <small>{{ summary }}</small>
               </td>
-              {% for column, (key, text, bold, mark) in metrics(acc, perf).items() %}
+              {% for column, (key, text, bold, mark, tip) in metrics(acc, perf).items() %}
                 {% if column == "Ref gmean" %}
                   <td class="text" data-label="Reference">
                     {% for url, label in references[name] %}
@@ -380,7 +380,7 @@
                     {% endfor %}
                   </td>
                 {% endif %}
-                <td data-sort="{{ key }}" {{- marked(mark) }}>{{ bolded(text, bold) }}</td>
+                <td data-sort="{{ key }}" {{- marked(mark, tip) }}>{{ bolded(text, bold) }}</td>
               {% endfor %}
             </tr>
             {% if acc or perf %}
