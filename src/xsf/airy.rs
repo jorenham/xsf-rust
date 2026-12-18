@@ -469,8 +469,7 @@ fn itairy_impl(x: f64) -> [f64; 4] {
         0.231369166433050e+12,
         0.358622522796969e+13,
     ];
-    // Unlike in xsf, use Ai(0), -Ai'(0) and sqrt(3) to full precision (xsf truncates them to 15
-    // digits).
+    // Unlike in xsf, use full-precision values of Ai(0), -Ai'(0) and sqrt(3).
     let (c1, c2, sr3) = (cephes::C1, cephes::C2, SQRT_3);
     let q0 = 1.0 / 3.0;
     let q1 = 2.0 / 3.0;
