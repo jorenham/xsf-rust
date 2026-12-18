@@ -575,10 +575,11 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - `tol` is `HYP2F1_ETHRESH`. Off `-1 < x < 1`, it is `max(HYP2F1_ETHRESH, seed_error)` plus
 ///   `m EPSILON` for the rounding in the steps. The seed error is relative, twice the
 ///   relative residual at `G_{n - m + 2}` for seeds from `hyp2f1`, which can lose accuracy
-///   for nearly degenerate parameters. `tol` is 1 if the seed error exceeds `2 SQRT_EPSILON`, or if
-///   the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an amplification beyond
-///   `1 / SQRT_EPSILON`). With the shorter `m`, the recurrence then gives `None` instead.
-/// - `estimate` is infinite on `-1 < x < 1` or if `tol = 1`. Otherwise it is twice the estimated
+///   for nearly degenerate parameters. `tol` is `max(1, seed_error)` if the seed error exceeds
+///   `2 SQRT_EPSILON`, or if the recurrence is unstable (`growth * SQRT_EPSILON > |G_n|`, an
+///   amplification beyond `1 / SQRT_EPSILON`). With the shorter `m`, the recurrence then gives
+///   `None` instead.
+/// - `estimate` is infinite on `-1 < x < 1` or if `tol >= 1`. Otherwise it is twice the estimated
 ///   error of the recurrence: that of the relative seed error in the starting values, and of twice
 ///   `HIDDEN_START_ERROR` beyond a shared one (by `growth - |G_n|`), plus that of a rounding error
 ///   in each step `G_k = (p G_{k-1} - q G_{k-2}) / r` of `EPSILON` times
@@ -728,7 +729,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     let tol = if trusted {
         seed_error.max(HYP2F1_ETHRESH) + if segment { 0.0 } else { m * f64::EPSILON }
     } else {
-        1.0
+        seed_error.max(1.0)
     };
     let mut limit = HYP2F1_ETHRESH * rec_norm;
     if shared_only {
