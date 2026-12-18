@@ -6,11 +6,23 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::SQRT_EPSILON;
+use std::f64::consts::LN_2;
+
+use crate::ext::{exp_rounded_times, ln_dd};
+use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 /// Above this q, use the large-q asymptotic expansion.
 pub(crate) const ZETA_ASYMPTOTIC_Q: f64 = 1e8;
+
+/// Whether the integral bound guarantees that `zeta(x, q)` rounds to zero for `q > 1`: for finite
+/// `q`, `(x - 1) ln q > (1076 ln 2)` with `ln q <= ln(f64::MAX) < 1076 ln 2` implies `x > 2`, so by
+/// DLMF 25.11.1, `zeta(x, q) <= q^(1 - x) (1/q + 1/(x - 1)) < 2 q^(1 - x) < DENORM_MIN / 2`.
+fn zeta_underflows(x: f64, q: f64) -> bool {
+    const UNDERFLOW_LOG: f64 = (2 - MIN_SUBNORMAL_EXP) as f64 * LN_2;
+    (x - 1.0) * q.ln() > UNDERFLOW_LOG
+}
 
 /// Expansion coefficients
 /// for Euler-Maclaurin summation formula
@@ -108,10 +120,32 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
     if q > ZETA_ASYMPTOTIC_Q {
         // 1 / (2 q) + x / (12 q^2), without overflowing q^2, or inf * 0 for x = inf
         let xq = if x.is_infinite() { 0.0 } else { x / q };
-        return (1.0 / (x - 1.0) + (6.0 + xq) / q / 12.0) * q.powf(1.0 - x);
+        let coeff = 1.0 / (x - 1.0) + (6.0 + xq) / q / 12.0;
+        let lead = q.powf(1.0 - x);
+        // Unlike in xsf, round once from double-double when q^(1 - x) is subnormal.
+        return if lead < f64::MIN_POSITIVE {
+            if zeta_underflows(x, q) {
+                0.0
+            } else {
+                exp_rounded_times((Dd::ONE - x) * ln_dd(q), coeff.into())
+            }
+        } else {
+            coeff * lead
+        };
     }
 
-    zeta_sum(x, q, |_, a| a.powf(-x))
+    let lead = q.powf(-x);
+    // Unlike in xsf, rescale by q^x when a significant term could become subnormal: for q > 1, any
+    // term >= MACHEP * s stays normal once q^-x >= MIN_POSITIVE / MACHEP.
+    if q > 1.0 && lead < f64::MIN_POSITIVE / MACHEP {
+        if zeta_underflows(x, q) {
+            0.0
+        } else {
+            exp_rounded_times(-x * ln_dd(q), zeta_normalized(x, q).into())
+        }
+    } else {
+        zeta_sum(x, q, lead, |_, a| a.powf(-x))
+    }
 }
 
 /// Hurwitz zeta scaled by q^x for finite x > 1 and q > 1.
@@ -120,18 +154,18 @@ pub(crate) fn zeta_normalized(x: f64, q: f64) -> f64 {
     if q > ZETA_ASYMPTOTIC_Q && x / q < SQRT_EPSILON.sqrt() {
         return q / (x - 1.0) + 0.5 + x / q / 12.0;
     }
-    zeta_sum(x, q, |k, _| (-x * (f64::from(k) / q).ln_1p()).exp())
+    zeta_sum(x, q, 1.0, |k, _| (-x * (f64::from(k) / q).ln_1p()).exp())
 }
 
 #[inline]
-fn zeta_sum(x: f64, q: f64, power: impl Fn(i32, f64) -> f64) -> f64 {
+fn zeta_sum(x: f64, q: f64, lead: f64, power: impl Fn(i32, f64) -> f64) -> f64 {
     /* Euler-Maclaurin summation formula */
     /* Permit negative q but continue sum until n+q > +9 .
      * This case should be handled by a reflection formula.
      * If q<0 and x is an integer, there is a relation to
      * the polyGamma function.
      */
-    let mut s = power(0, q);
+    let mut s = lead;
     let mut a = q;
     let mut i = 0;
     let mut b = 0.0;
@@ -151,20 +185,18 @@ fn zeta_sum(x: f64, q: f64, power: impl Fn(i32, f64) -> f64) -> f64 {
     let w = a;
     s += b * w / (x - 1.0);
     s -= 0.5 * b;
-    a = 1.0;
     let mut k = 0.0;
     for zeta_a in ZETA_A {
-        a *= x + k;
-        b /= w;
-        let mut t = a * b / zeta_a;
+        // Unlike in xsf, multiply by (x + k) / w together so `b` cannot underflow (nor the rising
+        // factorial overflow) while their product is still significant.
+        b *= (x + k) / w;
+        let t = b / zeta_a;
         s += t;
-        t = (t / s).abs();
-        if t < MACHEP {
+        if (t / s).abs() < MACHEP {
             return s;
         }
         k += 1.0;
-        a *= x + k;
-        b /= w;
+        b *= (x + k) / w;
         k += 1.0;
     }
     s
