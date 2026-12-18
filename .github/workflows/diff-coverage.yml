@@ -1,7 +1,6 @@
 name: diff-coverage
 permissions: {}
 
-# labeled and unlabeled: re-checks the label `allow:uncovered`, without the rest of CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -10,21 +9,17 @@ on:
 # no concurrency group: events often arrive together (opened and labeled, restacks), and
 # cancelling the latest run of a required check can block merging
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   diff-coverage:
     runs-on: ubuntu-latest
     name: Diff coverage
-    timeout-minutes: 12 # two minutes for checkout and reporting beyond setup and measurement
+    timeout-minutes: 12
     permissions:
       contents: read
       pull-requests: read # the labels of the PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # the merge commit and its first parent, the base tip
           fetch-depth: 2
           persist-credentials: false
 
@@ -32,48 +27,23 @@ jobs:
         run: git diff --quiet --no-renames HEAD^1 HEAD -- src || echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - if: steps.inputs.outputs.changed
-        id: toolchain
         timeout-minutes: 2
-        continue-on-error: true
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
+          components: llvm-tools-preview
           cache: false
           matcher: false
-          # (the lint job checks the warnings)
           build-warnings: warn
 
-      # A step can time out even after writing its output. Publish only after success.
-      - if: steps.toolchain.outcome == 'success'
+      - name: Measure coverage
         id: coverage
-        name: diff-coverage
+        if: steps.inputs.outputs.changed
         timeout-minutes: 8
         continue-on-error: true
-        run: |
-          exec > "$RUNNER_TEMP/diagnostics.log" 2>&1
-          rustup component add llvm-tools-preview
-          : > "$RUNNER_TEMP/coverage.md"
-          GITHUB_STEP_SUMMARY="$RUNNER_TEMP/coverage.md" \
-            python3 tools/diff_coverage.py HEAD^1 > "$RUNNER_TEMP/coverage.log"
+        run: python3 tools/diff_coverage.py HEAD^1
 
-      # Show compiler and test diagnostics as plain text, even on failure.
-      - if: steps.toolchain.outcome == 'success'
-        run: |
-          if [[ -s "$RUNNER_TEMP/diagnostics.log" ]]; then
-            token=$(cat /proc/sys/kernel/random/uuid)
-            echo "::stop-commands::$token"
-            cat "$RUNNER_TEMP/diagnostics.log"
-            printf '\n::%s::\n' "$token"
-          fi
-
-      - if: steps.coverage.outcome == 'success'
-        run: |
-          cat "$RUNNER_TEMP/coverage.log"
-          cat "$RUNNER_TEMP/coverage.md" >> "$GITHUB_STEP_SUMMARY"
-
-      - if: steps.inputs.outputs.changed && steps.coverage.outcome != 'success'
-        run: >-
-          printf '## Diff coverage\n\nCoverage unavailable: the toolchain setup, the build or the
-          tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.coverage.outcome == 'failure'
+        run: echo "## Coverage unavailable" >> "$GITHUB_STEP_SUMMARY"
 
       - name: allow:uncovered
         if: steps.coverage.outcome == 'success' && steps.coverage.outputs.found == 'true'

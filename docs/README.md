@@ -56,4 +56,5 @@ the label `allow:loosened-tests`, which re-runs the check when added or removed.
 
 CI also checks added lines in `src/` for zero hits. Add tests or use `allow:uncovered` if the gap is
 intentional, for example when only property tests or doctests cover those lines. Adding or removing
-the label re-runs the check.
+the label re-runs the check. If measurement fails or times out, the check passes and the summary
+says “Coverage unavailable”. Toolchain setup failures fail the job.
