@@ -48,6 +48,20 @@ fn test_pbwa_large_x() {
 }
 
 #[test]
+fn test_pbwa_small_x() {
+    // Arb references at the exact binary64 inputs.
+    xsref::assert_cases(
+        pbwa,
+        5e-16,
+        &[
+            ((2.5, 0.0), (0.565_567_113_412_403_2, -0.884_068_376_930_904_3)),
+            ((3.75, 0.0), (0.509_324_537_591_704_9, -0.981_692_345_639_196_6)),
+            ((-1.5, 0.25), (0.430_713_651_862_522_5, -0.973_861_332_046_617_8)),
+        ],
+    );
+}
+
+#[test]
 #[expect(
     clippy::excessive_precision,
     reason = "keep 17 digits of the Arb references"

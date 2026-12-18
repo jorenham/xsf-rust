@@ -25,6 +25,8 @@ use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
+use crate::xsf::log::clog1p;
+use crate::xsf::loggamma::STIRLING_COEFFS;
 use crate::xsf::phase;
 use crate::xsf::specfun::{cgama, cpbdn, gamma2, gamma2_memo};
 use crate::xsf::tools::INT_OVERFLOW;
@@ -562,6 +564,30 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     (buf[vv(na - 1)], buf[vp(na - 1)])
 }
 
+/// `(2^(-3/4) sqrt(r), 2^(-1/4) / sqrt(r))` for `r = |Γ(1/4 + iy) / Γ(3/4 + iy)|`, from the shifted
+/// factors `|k + 3/4 + iy|^2 / |k + 1/4 + iy|^2` (DLMF 5.5.1) and the difference of Stirling's
+/// series (DLMF 5.11.1) at `w` and `w + 1/2`, with the leading terms combined so that no large
+/// logarithms cancel
+fn pbwa_scales(y: f64) -> (f64, f64) {
+    // The first omitted Stirling term is below 2e-18 at |w| > 10.
+    const SHIFT: u8 = 10;
+    let shifts = (0..SHIFT)
+        .map(|k| {
+            let k = f64::from(k);
+            ((k + 0.75).powi(2) + y * y) / ((k + 0.25).powi(2) + y * y)
+        })
+        .product::<f64>();
+    let w = c64(f64::from(SHIFT) + 0.25, y);
+    let series = |z: C64| {
+        let rz = 1.0 / z;
+        rz * (rz * rz).evalpoly(&STIRLING_COEFFS)
+    };
+    // r = sqrt(q) e^t
+    let q = shifts / w.norm();
+    let t = 0.5 - (w * clog1p(0.5 / w)).re + (series(w) - series(w + 0.5)).re;
+    ((q / 8.0).sqrt().sqrt() * (0.5 * t).exp(), (0.5 / q).sqrt().sqrt() * (-0.5 * t).exp())
+}
+
 fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
     // ======================================================
     // Purpose: Compute parabolic cylinder functions W(a,±x)
@@ -579,21 +605,10 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
     let mut d = [0.0; 80];
     let mut h = [0.0; 100];
     let eps = 1e-15;
-    let p0 = 0.59460355750136;
 
-    let g1;
-    let g2;
-    if a == 0.0 {
-        g1 = 3.625_609_908_221_908_3;
-        g2 = 1.225_416_702_465_177_6;
-    } else {
-        let ug = cgama(c64(0.25, 0.5 * a), 1);
-        g1 = ug.norm();
-        let vg = cgama(c64(0.75, 0.5 * a), 1);
-        g2 = vg.norm();
-    }
-    let f1 = (g1 / g2).sqrt();
-    let f2 = (2.0 * g2 / g1).sqrt();
+    // Unlike in xsf, which divides the moduli of two `cgama` values and multiplies the results by
+    // p0 = 2^(-3/4) truncated to 14 digits, compute p0 f1 and p0 f2 without either.
+    let (f1, f2) = pbwa_scales(0.5 * a);
     let mut h0 = 1.0;
     let mut h1 = a;
     h[0] = a;
@@ -659,12 +674,7 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
             break;
         }
     }
-    [
-        p0 * (f1 * y1f - f2 * y2f),
-        p0 * (f1 * y1d - f2 * y2d),
-        p0 * (f1 * y1f + f2 * y2f),
-        p0 * (f1 * y1d + f2 * y2d),
-    ]
+    [f1 * y1f - f2 * y2f, f1 * y1d - f2 * y2d, f1 * y1f + f2 * y2f, f1 * y1d + f2 * y2d]
 }
 
 /// Half-width of the original Zhang and Jin box in both a and x.
