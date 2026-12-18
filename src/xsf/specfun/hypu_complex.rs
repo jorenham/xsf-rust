@@ -171,8 +171,8 @@ fn connection(a: f64, b: f64, z: C64) -> (C64, f64) {
     (u * (PI / crate::sinpi(b)), f64::EPSILON * mass / u.norm())
 }
 
-/// A bound on the sum of the moduli of the terms of the series that `cchg` sums for `M(a, b, z)`:
-/// DLMF 13.2.2, or `e^z M(b - a, b, -z)` (DLMF 13.2.39) for `Re z < 0`
+/// An estimate of the cancellation in `cchg` for `M(a, b, z)`: the sum of the moduli of the terms
+/// of DLMF 13.2.2, or of `e^z M(b - a, b, -z)` (DLMF 13.2.39) for `Re z < 0`
 fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
     let (a, scale) = if z.re < 0.0 {
         (b - a, z.re.exp())
