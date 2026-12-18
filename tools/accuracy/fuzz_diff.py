@@ -45,6 +45,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, localcontext
+from functools import partial
 from multiprocessing.pool import Pool
 from pathlib import Path
 from typing import Final, TypeGuard
@@ -152,6 +153,17 @@ def _lambertw_c(re: flint.arb, im: flint.arb) -> flint.acb:
     return flint.acb(re, im).lambertw()
 
 
+def _hankel_prime(v: flint.arb, x: flint.arb, n: flint.arb, sign: int) -> flint.acb:
+    """The n-th derivative of J_v(x) + sign i Y_v(x) (DLMF 10.6.7)."""
+    z, k = flint.acb(x), specs._arb_int(n)
+
+    def h(u: flint.arb) -> flint.acb:
+        return z.bessel_j(u) + sign * flint.acb(0, 1) * z.bessel_y(u)
+
+    terms = ((-1) ** i * math.comb(k, i) * h(v - k + 2 * i) for i in range(k + 1))
+    return sum(terms, flint.acb(0)) / 2**k
+
+
 # with the complex functions that `specs.ARB` lacks, since their specs use mpmath (whose
 # `lambertw` ignores an imaginary part of e.g. 2^-1100, and so the side of its cut), and the
 # real functions outside the domains of their specs: None where they reject the input (and are
@@ -164,6 +176,10 @@ ARB: Final[dict[str, Callable[..., flint.arb | flint.acb | None]]] = {
     "sph_bessel_k_prime#c": _sph_k_prime_c,
     "hyp2f1#c": _hyp2f1_c,
     "lambertw#c": _lambertw_c,
+    # (by parts, as a part next to an overflowing one is below the 10^-REF_DIGITS that `_value`
+    # rounds to 0 in mpmath references, but scored by itself)
+    "hankel_1_prime#real": partial(_hankel_prime, sign=1),
+    "hankel_2_prime#real": partial(_hankel_prime, sign=-1),
     "elliprc": _elliprc,
     "elliprj": _elliprj,
     "hypu": _hypu,
