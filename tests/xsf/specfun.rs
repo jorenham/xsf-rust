@@ -1405,7 +1405,8 @@ fn test_hypu_complex() {
             ),
         ],
     );
-    // a NaN argument, and finite values that are not computed accurately
+    // a NaN argument, finite values that are not computed accurately, and values that underflow or
+    // overflow for a huge |a|
     xsref::assert_nan(
         |(a, b, z)| xsf::hypu(a, b, z),
         &[
@@ -1413,6 +1414,8 @@ fn test_hypu_complex() {
             (-7.324, 173.7, c64(-6.194, 1.505)),
             (177.0, 176.5, c64(20.0, 1.0)),
             (0.5, -2e5, c64(0.6, 0.8)),
+            (1e11, 1.5, c64(2.0, 1.0)),
+            (-199_999.75, 0.5, c64(1.0, 1.0)),
         ],
     );
 }
