@@ -269,13 +269,15 @@ fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
     (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
 }
 
-/// Whether `vvsa(x, v + 1)` cancels by more than `2^9` for `0 <= v < UNIFORM_V` and `|x| <= 10`.
+/// Whether `vvsa(x, v + 1)` is estimated to cancel by more than `2^9` for `0 <= v < UNIFORM_V` and
+/// `|x| <= 10`.
 ///
 /// Its largest Kummer series term (DLMF 12.4.1-12.4.2) is estimated by Stirling's formula at the
 /// saddle point `k = (sqrt(z^2 + 4 a z) - z) / 2`, with `a = (v + 1) / 2` and `z = x^2 / 2`,
 /// against the `e^(z / 2)` prefactor; the excess is at most `a ln 3`, at `z = 4 a / 3`.
 fn vvsa_cancels(v: f64, x: f64) -> bool {
     const LN_3: f64 = 1.098_612_288_668_109_8;
+    // Nine lost bits cost about 1e-13, above the error of the recurrence and reflection paths.
     const LOG_LIMIT: f64 = 9.0 * LN_2;
     let a = 0.5 * (v + 1.0);
     let z = 0.5 * x * x;
@@ -1842,7 +1844,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     //
     //   - for v >= 20,
     //   - for x > 10 if v > x^2 / 4 - 25 or so, where its backward recurrence has not converged,
-    //   - for 0 <= v < 20 inside the turning point where `vvsa` cancels (see `vvsa_cancels`),
+    //   - for 0 <= v < 20 where `vvsa` cancels (see `vvsa_cancels`),
     //   - for v <= -20 if x < 0 and v is near a half-integer, or |x| is tiny and v is near an
     //     integer,
     //
@@ -1873,10 +1875,9 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     }
     if x < 0.0 {
         // Unlike in xsf (scipy/xsf#374), V_v(x) for 0 <= v < 20 with x < -10 or `vvsa` cancellation
-        // is computed from V_v(-x) and D_v(-x) (DLMF 12.2.16), with c = cos(π v) and s = sin(π v) /
-        // Γ(v + 1):
+        // is computed from V_v(-x) and D_v(-x) (DLMF 12.2.16):
         //
-        //   V_v(x) = -s D_v(-x) - c V_v(-x)
+        //   V_v(x) = -s D_v(-x) - c V_v(-x),   c = cos(π v),   s = sin(π v) / Γ(v + 1)
         //
         // If |c| < 1, retry an overflowing value or derivative term with c before the exponential.
         //
