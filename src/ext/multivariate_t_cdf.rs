@@ -470,16 +470,20 @@ fn student_factor_box_probability(
 ) -> Result<f64, usize> {
     // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
     let max_nodes = budget / (2 * KRONROD_POINTS);
-    let coarse = FactorGrid::new(cov, bounds.len(), max_nodes, FACTOR_TAIL).ok_or(budget)?;
-    // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid.
-    let fine = FactorGrid::new(cov, bounds.len(), max_nodes, f64::EPSILON);
-    let fine = fine.as_ref().unwrap_or(&coarse);
-    if let Some(p) = chi
-        .integrate_tanh_sinh(budget / fine.node_count(), |s| fine.box_mass(bounds, s))
-        .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
+    // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid. Tanh-sinh
+    // converges to rounding, so it may also spend the budget of the lattice fallback.
+    let grid = |max_nodes, tail| FactorGrid::new(cov, bounds.len(), max_nodes, tail);
+    if let Some(p) = [f64::EPSILON, FACTOR_TAIL]
+        .into_iter()
+        .find_map(|tail| grid(2 * max_nodes, tail))
+        .and_then(|fine| {
+            chi.integrate_tanh_sinh(2 * budget / fine.node_count(), |s| fine.box_mass(bounds, s))
+                .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
+        })
     {
         return Ok(p.min(1.0));
     }
+    let coarse = grid(max_nodes, FACTOR_TAIL).ok_or(budget)?;
     let nodes = coarse.node_count();
     let panels = (max_nodes / nodes).div_ceil(2);
     let radial_integrand = |u| {
