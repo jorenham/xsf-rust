@@ -1010,13 +1010,24 @@ xsref::tests! {
 
 #[test]
 fn test_smirnov_subnormal() {
-    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
     xsref::assert_cases(|(n, x)| xsf::smirnov(n, x), 0.0, &[((448, 0.8136), 5e-324)]);
+}
+
+#[test]
+fn test_smirnovp_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
     xsref::assert_cases(|(n, x)| xsf::smirnovp(n, x), 1e-4, &[((897, 0.6117), -7.6234e-320)]);
     xsref::assert_cases(
         |(n, x)| xsf::smirnovp(n, x),
         5e-13,
         &[((800, 0.6381), -6.601_407_956_5e-314), ((136, 0.995), -3.122_406_869_372_08e-309)],
+    );
+    // -n (1 - x)^(n-1) = -22 * 2^-1074 exactly; (1 - x)^(n-1) alone underflows to 0
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovp(n, x),
+        0.0,
+        &[((44, 1.0 - 2f64.powi(-25)), -1.087e-322)],
     );
 }
 

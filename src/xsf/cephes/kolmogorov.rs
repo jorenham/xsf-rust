@@ -791,7 +791,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         sf = pow2(1.0, -x, n);
         cdf = 1.0 - sf;
         // Unlike in xsf, not as n sf / (1 - x), which amplifies the rounding of a subnormal sf.
-        pdf = f64::from(n) * pow2(1.0, -x, n - 1);
+        let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE - x, n - 1);
+        pdf = (mantissa * f64::from(n)).ldexp_rounded(exponent);
         return ThreeProbs { sf, cdf, pdf };
     }
     /* Special case:  n is so big, take too long to compute */
@@ -940,6 +941,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         {
             let deriv_d = x * daj_sum;
             let prob_d = x * aj_sum;
+            // Unlike in xsf, unscale and round once to preserve subnormal results.
             let deriv = deriv_d.ldexp_rounded(-scale);
             let prob = prob_d.ldexp_rounded(-scale);
 
