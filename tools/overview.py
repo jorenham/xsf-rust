@@ -331,7 +331,7 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
             name, suffix, spec, domain, inputs, rust, *rest = src.take(pattern)
             time, mark, ratio, radius = rest or ["—", "", "", ""]
             ref = "SciPy/NumPy" if column == "scipy" or mark else "xsf"
-            value = None
+            value = excluded = None
             domain = unescape(domain.replace(r"\|", "|"))
             if ratio:
                 label = name + suffix + (" (f32)" if spec == "#f32" else "")
@@ -339,16 +339,19 @@ def performance(src: Source, errors: dict[str, list[Row]]) -> dict[str, list[Row
                 key = label, domain.removesuffix("<br>SciPy normal approximation")
                 if key not in peaks:
                     raise ValueError(f"{src.path}:{line}: no accuracy row for {key}")
+                number = float(ratio.lstrip("⚡❗")[:-1])
                 if peaks[key] >= bad(spec == "#f32"):
-                    ratio = "∅" + ratio
+                    ratio, excluded = "∅" + ratio, number
                 else:
-                    value = float(ratio.lstrip("⚡❗")[:-1])
+                    value = number
             if time == "—":
                 ref = "—"
             cells = [inputs, rust, ref, time, ratio or "—", radius or "—"]
             ns = None if rust == "—" else float(rust.strip("*").replace(",", ""))
             label = name + suffix + spec
-            result[name].append(Row(label, domain, cells, [value, ns], ref=ref))
+            result[name].append(
+                Row(label, domain, cells, [value, ns, excluded], ref=ref)
+            )
             if src.line.startswith("#"):
                 break
     return result
@@ -410,9 +413,11 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
         return Cell(str(k + n / (n + 1)), text, covered[side] < covered[1 - side])
 
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
-    shown = None if ratio is None else fixed(ratio)
     # Bold the faster time, like the bold ns in the performance report.
-    faster = shown is not None and float(shown) < 1
+    faster = ratio is not None and float(fixed(ratio)) < 1
+    # Without a reliable ratio, show the mean of the excluded ones, marked as such.
+    if excluded := ratio is None:
+        ratio = aggregate(times, 2)
     time = MISSING if ns is None else Cell(str(ns), duration(ns), faster)
     rust = {"Rust gmean": gmean(0), "Rust time": time, "Rust failures": failures(0)}
     if all(r.ref == "—" for r in errors + times):
@@ -422,7 +427,8 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
     speed = MISSING
     if ratio is not None:
         mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
-        speed = Cell(str(ratio), f"{shown}×", mark=mark)
+        text = ("∅\N{NO-BREAK SPACE}" if excluded else "") + fixed(ratio)
+        speed = Cell(str(ratio), f"{text}×", mark=mark)
     return rust | {
         "Ref gmean": gmean(1),
         "Ref failures": failures(1),

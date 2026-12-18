@@ -181,6 +181,16 @@ def test_excluded_ratio(tmp_path: Path, peak: float | None) -> None:
     assert list(times[1].formatted())[4] == ("∅\N{NO-BREAK SPACE}4.00×", False, "bad")
 
 
+def test_all_ratios_excluded(tmp_path: Path) -> None:
+    errors = [o.Row("f.0", "|z|", [], [0, 0, o.bad(False)])]
+    errors.append(errors[0]._replace(label="f.1", domain="x"))
+    times = o.performance(o.Source(fixture(tmp_path, PERFORMANCE)), {"f": errors})["f"]
+    summary = o.metrics(errors, times)
+    # the geometric mean of 0.01 and 4
+    assert summary["Time ratio"][1:] == ("∅\N{NO-BREAK SPACE}0.200×", False, "fast")
+    assert not summary["Rust time"].bold
+
+
 @pytest.mark.parametrize("peak", [o.bad(False), None])
 def test_tuple_peak(tmp_path: Path, peak: float | None) -> None:
     text = PERFORMANCE.replace("f.0#c", "f#c")
