@@ -1,4 +1,7 @@
+use core::f64::consts::{SQRT_2, TAU};
+
 use crate::utils::{SQRT_TAU, mul_exp};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::lgam_stirling_corr;
 use crate::xsf::log::log1pmx;
 
@@ -19,7 +22,8 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
 
 /// `scale` times the one-sided Smirnov survival probability `P(D_n^+ >= x)` and, if `SLOPE`, its
 /// derivative in `x`, by trapezoidal sums of the Birnbaum-Tingey terms on the integer lattice, for
-/// `0 < x < 1`.
+/// `0 < x < 1`. With `SLOPE` the stride follows an aliasing bound, otherwise it halves until
+/// neighboring sums agree.
 pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> (f64, f64) {
     /// At this point the DKW bound is less than half the smallest subnormal.
     const ZERO_S: f64 =
@@ -27,9 +31,6 @@ pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> 
     /// Narrower peaks in the deep tail need more initial nodes.
     const MIN_NODES: f64 = 64.0;
     const NODES_PER_SQRT_S: f64 = 16.0;
-    /// Near j = 0 the terms follow `j^(-3/2) exp(-(n x)^2/(2 j))`, a first-passage density up to a
-    /// factor, so they vary on the scale (n x)^2.
-    const NODES_PER_EDGE: f64 = 16.0;
     const REL_TOL: f64 = 1e-12;
     let nf = f64::from(n);
     let s = nf * x * x;
@@ -70,26 +71,53 @@ pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> 
     let add = |(a, b): (f64, f64), (c, d): (f64, f64)| (a + c, b + d);
     let lattice_sum =
         |start: usize, step| (start..=last).step_by(step).map(term).fold((0.0, 0.0), add);
-
-    let max_stride =
-        (nf / (NODES_PER_SQRT_S * s.sqrt()).max(MIN_NODES)).min(t * t / NODES_PER_EDGE) as usize;
-    let mut stride = (max_stride.next_power_of_two() / 2).max(1);
     let trapezoid = |stride: usize, sum| {
         let (value, slope) = add(sum, half_first);
         (stride as f64 * value, stride as f64 * slope)
     };
-    let mut sum = lattice_sum(stride, stride);
-    while stride > 1 {
-        let old = trapezoid(stride, sum);
-        stride /= 2;
-        sum = add(sum, lattice_sum(stride, 2 * stride));
-        // Convergence of neighboring trapezoidal sums on the integer lattice.
-        let estimate = trapezoid(stride, sum);
-        if (estimate.0 - old.0).abs() <= REL_TOL * (estimate.0 + half_first.0) {
-            break;
+
+    let (stride, sum) = if SLOPE {
+        let stride = aliasing_stride(t, s);
+        // Compensated, since the rounding of up to ~10^5 terms would exceed the aliasing error.
+        let (value, slope) = (stride..=last)
+            .step_by(stride)
+            .map(term)
+            .fold((Dd::ZERO, Dd::ZERO), |(a, b), (v, d)| (a + v, b + d));
+        (stride, (value.into(), slope.into()))
+    } else {
+        let max_stride = (nf / (NODES_PER_SQRT_S * s.sqrt()).max(MIN_NODES)) as usize;
+        let mut stride = (max_stride.next_power_of_two() / 2).max(1);
+        let mut sum = lattice_sum(stride, stride);
+        while stride > 1 {
+            let old = trapezoid(stride, sum);
+            stride /= 2;
+            sum = add(sum, lattice_sum(stride, 2 * stride));
+            // Convergence of neighboring trapezoidal sums on the integer lattice.
+            let estimate = trapezoid(stride, sum);
+            if (estimate.0 - old.0).abs() <= REL_TOL * (estimate.0 + half_first.0) {
+                break;
+            }
         }
-    }
+        (stride, sum)
+    };
     // The discrete sum gives the left endpoint full weight at stride one.
     let (value, slope) = add(trapezoid(stride, sum), half_first);
     (mul_exp(scale * value, -shift), mul_exp(scale * slope, -shift))
+}
+
+/// The largest lattice stride whose aliasing error in `smirnov_lattice` stays below rounding, for
+/// both the sum and its slope, given `t = n x` and `s = n x^2`.
+fn aliasing_stride(t: f64, s: f64) -> usize {
+    // A stride h aliases the frequencies 2 pi k / h (Poisson summation), which the edges dominate.
+    // Near j = 0 the terms approach e^(-s/2) times the generalized Poisson law with characteristic
+    // function exp(-t (1 - u)), u e^(-u) = e^(-1 - i w) (Consul and Jain, Technometrics 1973), and
+    // the other edge is smaller. Relative to the sum e^(-2 s), the k = +-1 aliases stay below 4
+    // exp(3 s / 2 - t (1 - Re u)), and those of the slope are at most decay / (2 sqrt(2) s) times
+    // larger.
+    let value = (4.0 / f64::EPSILON).ln() + 1.5 * s;
+    let decay = value + (1.0 + value / (2.0 * SQRT_2 * s)).ln();
+    // Solve 1 - Re u = decay / t on |u| = e^(Re u - 1) for w; past w = pi the NaN gives stride 1.
+    let re = 1.0 - decay / t;
+    let im = ((2.0 * (re - 1.0)).exp() - re * re).sqrt();
+    ((TAU / (im.atan2(re) - im)) as usize).max(1)
 }

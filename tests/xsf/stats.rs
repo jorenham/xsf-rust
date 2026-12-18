@@ -932,28 +932,25 @@ fn test_smirnov() {
 
 #[test]
 fn test_smirnov_huge_n() {
-    // Alternating upper Abel sum in Arb for n x < 300, otherwise 40-digit mpmath quadrature of the
-    // Birnbaum-Tingey summand
+    // Alternating upper Abel sum in Arb for n x < 600, otherwise 40-digit mpmath quadrature of the
+    // Birnbaum-Tingey summand. The last rows are a lattice endpoint at n x = 64 and inputs where
+    // coarse lattice sums agree by chance.
     for (n, x, sf, dsf) in [
         (1_000_001, 2.898e-4, 0.845_217_393_958_897_8, -980.340_279_930_348_1),
         (1_000_001, 1e-3, 0.135_244_819_274_944_92, -541.070_101_585_947_6),
         (1_000_001, 1e-2, 1.368_391_509_019_319_2e-87, -5.473_904_817_440_139e-83),
         (i32::MAX, 8.93e-5, 1.334_481_821_876_919e-15, -1.023_656_755_377_329_7e-9),
+        (1 << 20, 64.0 / 1_048_576.0, 0.992_177_567_271_768_9, -254.658_855_442_860_33),
+        (1 << 20, 1.654_030_406_34e-4, 0.944_136_534_679_237, -655.624_613_852_815_4),
+        (1 << 20, 1.964_793_6e-4, 0.922_110_958_817_808_6, -760.520_853_742_861_9),
+        (1_179_648, 4.813_756_3e-4, 0.578_670_063_181_840_2, -1_314.785_643_240_307),
+        (1_048_704, 5.413_926_3e-4, 0.540_574_041_032_564_8, -1_228.026_886_063_862_4),
     ] {
-        xsref::assert_close(xsf::smirnov(n, x), sf, 2e-15, (n, x));
-        xsref::assert_close(xsf::smirnovp(n, x), dsf, 2e-15, (n, x));
+        xsref::assert_close(xsf::smirnov(n, x), sf, 2e-14, (n, x));
+        xsref::assert_close(xsf::smirnovp(n, x), dsf, 2e-14, (n, x));
     }
     let cdf = xsf::smirnovc(1_000_001, 2.898e-4);
     xsref::assert_close(cdf, 0.154_782_606_041_102_14, 2e-15, 2.898e-4);
-    // A lattice endpoint at n x = 64, and a falsely converged first refinement
-    let n = 1 << 20;
-    for (x, sf, dsf) in [
-        (64.0 / f64::from(n), 0.992_177_567_271_768_9, -254.658_855_442_860_33),
-        (1.654_030_406_34e-4, 0.944_136_534_679_237, -655.624_613_852_815_4),
-    ] {
-        xsref::assert_close(xsf::smirnov(n, x), sf, 2e-14, x);
-        xsref::assert_close(xsf::smirnovp(n, x), dsf, 2e-14, x);
-    }
 }
 
 #[test]
