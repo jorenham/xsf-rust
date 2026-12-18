@@ -1655,12 +1655,17 @@ J_MILLER_FLOOR: Final = Floor(
     " on the platform's libm (1.05e-15 at (6.67, 6.67) on macOS and Windows)",
 )
 # where AMOS sums the series of K_v (`bknu`, also for Y_v by `besh`): 0 < |z| <= 2 and an
-# order that is neither an integer nor a half-integer
+# order up to `fnul` that is neither an integer nor a half-integer
 BKNU_FLOOR: Final = Floor(
-    lambda a: 0 < math.hypot(*a[1:]) <= 2 and not (2 * a[0]).is_integer(),
+    lambda a: (
+        abs(a[0]) <= AMOS_FNUL
+        and 0 < math.hypot(*a[1:]) <= 2
+        and not (2 * a[0]).is_integer()
+    ),
     5e-16,
-    "AMOS's series for K_v (`bknu`) takes 1 / Gamma(1 -+ v) from `rgamma`, unlike xsf, and so"
-    " rounds differently (1.93e-15 at Y_9.51(0.0143), where xsf has 3.4e-16)",
+    "AMOS's series for K_v (`bknu`) takes 1 / Gamma(1 ± dnu) of the reduced fractional order"
+    " dnu from `rgamma`, unlike xsf, and so rounds differently (1.93e-15 at Y_9.51(0.0143),"
+    " where xsf has 3.4e-16)",
 )
 I_FLOOR: Final = Floor(
     lambda a: a[0] < 0 and not a[0].is_integer(),

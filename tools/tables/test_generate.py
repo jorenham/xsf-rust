@@ -113,3 +113,26 @@ def test_mathieu_negative_q() -> None:
         for derivative in (False, True):
             assert isinstance(mathieu.radial(odd, 1, derivative)(m, q, x), mp.mpf)
         assert mathieu.radial1_residual(odd)(m, q, x) < 1e-12
+
+
+def test_bknu_floor() -> None:
+    # (v, x) and (v, Re z, Im z)
+    inside = [
+        (0.25, 1.0),
+        (-5.71, 8.96e-13),
+        (9.51, 2.0),
+        (2.6, 1.2, 1.6),
+        (0.75, 0.0, -2.0),
+    ]
+    outside = [
+        (0.25, 0.0),
+        (0.25, 0.0, 0.0),
+        (0.25, 2.01),
+        (0.25, 1.5, 1.5),
+        (2.0, 1.0),
+        (1.5, 1.0),
+        (-0.5, 0.5, 0.5),
+        (200.00000000000003, 1.6666666666666667),
+    ]
+    assert all(mapping.BKNU_FLOOR.when(a) for a in inside)
+    assert not any(mapping.BKNU_FLOOR.when(a) for a in outside)
