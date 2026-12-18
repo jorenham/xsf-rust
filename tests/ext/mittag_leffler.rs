@@ -12,7 +12,6 @@ fn test_mittag_leffler() {
         &[
             ((0.25, -1.0, 0.0), 0.0),
             ((0.25, -1.0, 0.2), -0.054_150_156_735_188_73),
-            ((0.25, -2.0, -1.0), -0.128_924_230_727_697_83),
             ((0.75, 2.0, 0.5), 1.404_251_138_434_71),
             ((0.75, 2.0, 0.501), 1.405_290_439_604_644_2),
             ((0.1, 1.0, 0.99), 20.592_445_047_918_18),
@@ -153,8 +152,16 @@ fn test_mittag_leffler() {
                 (0.5, 10.0, c64(1e20, 1.1e20)),
                 [-3.793_103_773_843_263e-26, 4.172_414_151_227_589e-26],
             ),
+            // The residue at z^2 is negligible, but does not round to zero.
+            (
+                (0.5, 8.0, c64(1.342e8, 1.342e8)),
+                [-1.991_061_504_982_647_5e-12, 1.991_061_543_542_244_4e-12],
+            ),
         ],
     );
+    // Arb series. The contour is more accurate than the series with a zero coefficient.
+    let v = mittag_leffler(0.25, -2.0, -1.0).unwrap();
+    xsref::assert_close(v, -0.128_924_230_727_697_83, 5e-16, -1.0);
     for x in [-8.0_f64, 0.0, 1.5] {
         xsref::assert_close(mittag_leffler(2.0, 1.0, -x * x).unwrap(), x.cos(), 2e-15, x);
         let z = c64(x, 0.5);

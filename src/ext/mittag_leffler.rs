@@ -101,7 +101,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
                 .or_else(|| {
                     // Off the real axis, the residue at s = z rounds componentwise.
                     (!z.is_real()).then_some(())?;
-                    let (v, e) = residue::<true>(1.0, Dd::new(b), z, r, ln_dd_c64(z))?;
+                    let (v, e) = residue::<true>(1.0, Dd::new(b), z, r, ln_dd_c64(z));
                     checked_normal(v, e, false)
                 })?
         },
@@ -385,15 +385,15 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
         .into_iter()
         .filter(|p| p.0 > layout.1 && (!real || p.1 >= 0.0))
     {
-        // ln s = (ln z + 2πij) / a.
-        let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
-        let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
-        let s = if RETRY && a == 1.0 {
-            z
+        let (s, log) = if RETRY && a == 1.0 {
+            (z, log_z)
         } else {
-            c64(cospi(t), sinpi(t)) * rho
+            // ln s = (ln z + 2πij) / a.
+            let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
+            let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+            (c64(cospi(t), sinpi(t)) * rho, log)
         };
-        let (term, weight) = residue::<RETRY>(a, order, s, rho, log)?;
+        let (term, weight) = residue::<RETRY>(a, order, s, rho, log);
         let count = if real && t > 0.0 { 2.0 } else { 1.0 };
         sum += term * count;
         scale += weight * count + abs(sum) * 0.5;
@@ -532,13 +532,7 @@ fn trapezoid<const RETRY: bool>(
 }
 
 /// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
-fn residue<const RETRY: bool>(
-    a: f64,
-    b: Dd,
-    s: C64,
-    rho: f64,
-    log: (Dd, Dd),
-) -> Option<(C64, C64)> {
+fn residue<const RETRY: bool>(a: f64, b: Dd, s: C64, rho: f64, log: (Dd, Dd)) -> (C64, C64) {
     // Correct fl(s) by the residual ln s - ln(fl(s)).
     let (ln_abs, arg) = ln_dd_c64(s);
     let residual = c64((log.0 - ln_abs).hi, (log.1 - arg).hi);
@@ -554,17 +548,16 @@ fn residue<const RETRY: bool>(
     let shift = (c.hi.abs() + rho) * log_error
         + rho * f64::EPSILON * (l + 2.0)
         + rho * size * (size / f64::EPSILON + 2.0);
-    // Check the exponent before underflow can erase both the residue and its error bound.
+    // With an uncertain exponent, count the residue only as error, by its upper bound.
     if RETRY && !(shift * f64::EPSILON <= TOL) {
-        // A negligible residue is still safe if even its upper bound rounds to zero.
-        let upper = re.hi + re.lo + shift * f64::EPSILON - a.ln();
-        return (upper < DENORM_MIN.ln() - LN_2).then_some((C64::ZERO, C64::ZERO));
+        let bound = (re.hi + re.lo + shift * f64::EPSILON).exp() / a / f64::EPSILON;
+        return (C64::ZERO, c64(bound, bound));
     }
     let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());
     let term = head * tail / a;
     // Both exponentials, their phases, the product and the quotient round.
     let (rounding, moved) = (abs_mul(abs(head), tail) * (5.0 / a), term.l1_norm() * shift);
-    Some((term, rounding + c64(moved, moved)))
+    (term, rounding + c64(moved, moved))
 }
 
 /// (ln |v|, arg v) in double-double for finite nonzero v.
