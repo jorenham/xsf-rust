@@ -557,6 +557,15 @@ fn bessel_i_ln_reflect(v: f64, eta: Dd, terms: &DebyeTerms) -> (Dd, f64) {
     (eta - terms.log_prefactor + ln_dd(i), (ln_dd(2.0 * (a * sinc) * k / i) - 2.0 * eta).hi)
 }
 
+/// `ln I_v(x)` for positive order and large positive x (DLMF 10.41.3).
+// Unlike in xsf, retain both words to resolve overflow of the spherical functions.
+pub(super) fn bessel_i_ln_debye_dd(v: f64, x: f64) -> Dd {
+    let scale = v.max(x);
+    let terms = bessel_debye_terms(v, x, scale);
+    let (i, _) = ikv_asymptotic_uniform_dd(v, terms.t);
+    terms.normalized_eta * scale - terms.log_prefactor + ln_dd(i)
+}
+
 fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
     let v = order.abs();
     let scale = v.max(x);

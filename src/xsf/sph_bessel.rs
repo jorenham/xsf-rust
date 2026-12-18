@@ -8,16 +8,18 @@ use core::f64::consts::{E, FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
+use crate::ext::split_exp;
 use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
-    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64,
-    cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_y_c64,
+    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64,
+    cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_y_c64,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LOG2, dd, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, quick_two_sum, two_prod, two_prod_split,
+    two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::Quadrant;
@@ -1000,8 +1002,8 @@ fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> Option<C64>) -> Option<C64> 
         .map(|w| c64(part(w.re), part(w.im)).mul_exp(x))
 }
 
-// Unlike in xsf, recover i_n and i_n' when scaled I underflows (DLMF 10.41.3, 10.41.12). Only
-// recover the final result so the real derivative fallback still applies.
+// Unlike in xsf, recover lost phases and overflowed results with the Debye expansion (DLMF 10.41.3,
+// 10.41.12). Only recover the final result so the real derivative fallback still applies.
 fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
     // Target ten digits per part unless its lower bound overflows.
     const REL_TOL: f64 = 1e-10;
@@ -1019,11 +1021,38 @@ fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
     if n < 0 || !z.is_finite() || x < MAXLOG || z.im.abs() > x || v.max(x) > AMOS_MAX_ORDER.sqrt() {
         return out;
     }
-    let mut w = if z.re < 0.0 { -z } else { z };
-    // Lift subnormals halfway to sqrt(MIN_POSITIVE), keeping Im i_n linear in Im z.
-    let shift = if tiny { f64::MAX_EXP / 4 } else { 0 };
-    let scale = pow2(shift);
-    w.im *= scale;
+    // Keep each finite part if recovery is uncertain or agrees within tolerance.
+    let select = |original: f64, recovered: f64| {
+        let agrees = (original - recovered).abs() <= REL_TOL * recovered.abs();
+        if original.is_finite() && (recovered.is_nan() || recovered.is_finite() && agrees) {
+            original
+        } else {
+            recovered
+        }
+    };
+    let restore = |y: C64| {
+        let parity = n + i64::from(DERIVATIVE);
+        let y = if z.re < 0.0 { neg_if_odd(parity, y) } else { y };
+        c64(select(out.re, y.re), select(out.im, y.im))
+    };
+    let w = if z.re < 0.0 { -z } else { z };
+    if tiny {
+        // f(x + iy) = f(x) + iy f'(x) to working precision. Keep both words until each component
+        // has its final exponent, even for subnormal y.
+        let log_i = bessel_i_ln_debye_dd(v, x);
+        let (r, k) = split_exp(log_i, 0);
+        let i = (FRAC_PI_2_DD / x).sqrt() * r.exp();
+        let nx = Dd::new(n as f64) / x;
+        // DLMF 10.51.5 and 10.47.2.
+        let di = i * ((bessel_i_ln_debye_dd(v + 1.0, x) - log_i).exp() + nx);
+        let (f, df) = if DERIVATIVE {
+            (di, (Dd::ONE + nx * np1(n) / x) * i - 2.0 * di / x)
+        } else {
+            (i, di)
+        };
+        let (m, e) = frexp_f64(w.im);
+        return restore(c64(f.ldexp_rounded(k), (df * m).ldexp_rounded(k + e)));
+    }
     let Some((a, e)) = amos::debye_parts(v, w, 1) else {
         return out;
     };
@@ -1050,19 +1079,7 @@ fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
             f64::NAN
         }
     };
-    let y = c64(part(p.re) * scale, part(p.im)).mul_exp(-e.re - f64::from(shift) * LN_2);
-    let parity = n + i64::from(DERIVATIVE);
-    let y = if z.re < 0.0 { neg_if_odd(parity, y) } else { y };
-    // For a lost phase, keep the real part and any imaginary part within tolerance.
-    if out.is_nan() {
-        y
-    } else if !y.im.is_nan()
-        && (out.im.is_infinite() || (out.im - y.im).abs() > REL_TOL * y.im.abs())
-    {
-        c64(out.re, y.im)
-    } else {
-        out
-    }
+    restore(c64(part(p.re), part(p.im)).mul_exp(-e.re))
 }
 
 fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {

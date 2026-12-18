@@ -447,7 +447,7 @@ fn test_sph_bessel_i_complex_large_order() {
     let di = xsf::sph_bessel_i_prime(40_000, z);
     xsref::assert_close(di, c(5.557_337_892_420_241e303, 0.0), 1e-15, z);
 
-    // Arb, where even scaled I underflows. Check each part separately on overflow.
+    // Arb, including lost phases and scaled I underflow. Check each component separately.
     xsref::assert_cases(
         |(n, z)| {
             let (i, di) = (xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z));
@@ -463,6 +463,14 @@ fn test_sph_bessel_i_complex_large_order() {
                     9.819_575_267_434_758e227,
                     -6.856_729_256_719_289e-96,
                 ],
+            ),
+            (
+                (1345, c(1_345.904_259_362_98, 1e-300)),
+                [1.271_853_169_204_459_4e308, 179_769_313.486_254_72, inf, 254_027_088.959_997_53],
+            ),
+            (
+                (1350, c(1_349.267_295_658_294_4, 1e-300)),
+                [1.797_693_134_858_570_1e308, 254_248_473.199_529_95, inf, 359_490_361.538_615_64],
             ),
             (
                 (1452, c(1_434.305_720_777_162_4, -1e-300)),
@@ -483,6 +491,10 @@ fn test_sph_bessel_i_complex_large_order() {
             ),
             // Arb gives Re i_n = -1.941515526819248e296, lost to phase cancellation.
             ((1500, c(1450.0, 1.091_938_160_636_662_7)), [f64::NAN, inf, inf, inf]),
+            (
+                (1500, c(1900.0, 3.515_534_544_340_743e-268)),
+                [inf, 1.797_693_134_862_145_5e308, inf, inf],
+            ),
             (
                 (1501, c(-1450.0, 1e-40)),
                 [-inf, 1.472_762_536_125_201e272, inf, -2.118_832_708_739_776_3e272],
