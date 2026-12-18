@@ -118,6 +118,30 @@ def test_scipy_variable_length(monkeypatch: pytest.MonkeyPatch) -> None:
     assert f(*cols) == scipy_funcs.evaluate(spec.name, xs)
 
 
+@pytest.mark.parametrize(
+    ("cheap", "points"),
+    [
+        ((0.25, 0.5), bench.DEFAULT_POINTS),
+        ((0.25, 0.5), 3),  # The slow batch comes last.
+        ((0.001,), 3),  # Tiling would bring back the slow batch.
+    ],
+)
+def test_scipy_subsample(
+    monkeypatch: pytest.MonkeyPatch, cheap: tuple[float, ...], points: int
+) -> None:
+    clock = Mock(return_value=0.0)
+    monkeypatch.setattr(bench, "time", Mock(perf_counter=clock))
+
+    def f(seconds: np.ndarray) -> None:
+        clock.return_value += seconds.sum()
+
+    costs = np.full(points, 0.1)
+    costs[: len(cheap)] = cheap
+    costs[len(cheap)] = 2 * bench.SCIPY_PASS_SECONDS
+    timing = bench.time_scipy(f, (costs,), False, bench.SCIPY_MULTIVARIATE_BATCH_POINTS)
+    assert timing.ns == pytest.approx(np.mean(cheap) * bench.NS_PER_SECOND)
+
+
 @pytest.fixture
 def no_turbo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "no_turbo"
