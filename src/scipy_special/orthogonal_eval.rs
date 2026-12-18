@@ -653,8 +653,8 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
         (p, q, r)
     };
-    // Unlike in xsf, keep the same stopping rule for both recurrence seeds. The recurrence can
-    // amplify their difference if only one seed is summed relative to its tail.
+    // Unlike in xsf, sum both seeds relative to the full 2F1, as the recurrence amplifies the
+    // difference of their truncation errors.
     //
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
     let g = |v: f64| hyp2f1_shifted([-v, v + lam, c], x, w, true);
