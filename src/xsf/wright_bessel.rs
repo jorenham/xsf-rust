@@ -23,20 +23,18 @@
 
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::utils::{SQRT_EPSILON, SQRT_TAU_DOWN, neg_one_pow, pow2};
-use crate::xsf::cephes::lanczos::LANCZOS_G;
-use crate::xsf::cephes::{lanczos_sum_expg_scaled, lgam, rgamma, zeta};
+use crate::digamma;
+use crate::utils::{SQRT_EPSILON, SQRT_TAU_DOWN, neg_if_odd, neg_one_pow, pow2};
+use crate::xsf::cephes::{
+    consts::MAXGAM, dd_real::two_sum, lanczos::LANCZOS_G, lanczos_sum_expg_scaled, lgam, rgamma,
+    zeta,
+};
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 // rgamma_zero: smallest value x for which rgamma(x) == 0 as x gets large
 const RGAMMA_ZERO: f64 = 178.472_411_158_866_38;
 const EXP_INF: f64 = 709.782_712_893_384_1;
 const PEAK_SERIES_MIN_Z: f64 = 10.0;
-// Thresholds on eta = (a s)^2 (x + 1) for the order-8 central-moment expansion: (384 eps)^(1/4)
-// bounds the n = 8 Gaussian-moment term by eps for u0 >= 0.5, and eps^(1/4) = 2^-13 bounds the
-// order-9 term near the pole u0 = 0.
-const SMALL_A_ETA: f64 = 5.403_679_374_912_524e-4;
-const SMALL_A_ETA_POLE: f64 = pow2(-13);
 
 fn exp_rgamma(x: f64, y: f64) -> f64 {
     /* Compute exp(x) / gamma(y) = exp(x) * rgamma(y).
@@ -150,9 +148,10 @@ fn wb_large_a<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
 
 fn wb_small_a<const LOG_WB: bool>(a: f64, x: f64, u0: f64, delta: f64, t: f64) -> f64 {
     // Unlike in xsf, expand g(b + a K) = 1/Gamma(b + a K) around u0 = b + a x in central moments
-    // m_n = a^n E[(K - x)^n] of Poisson(x) up to order 8, shifting via g(u) = u g(u + 1) (DLMF
-    // 5.5.1) for u0 < 0.5 to avoid pole cancellation near 0.
+    // m_n = a^n E[(K - x)^n] of Poisson(x) to order 8, shifting via g(u) = u g(u + 1) (DLMF 5.5.1)
+    // for u0 < 0.5 to avoid pole cancellation near 0.
     if u0 == 0.0 {
+        // Unlike in xsf, evaluate the k = 1 leading term in log-space when u0 underflows to 0.
         return if LOG_WB {
             x + a.ln() + x.ln() - lgam(1.0 + a)
         } else {
@@ -172,17 +171,18 @@ fn wb_small_a<const LOG_WB: bool>(a: f64, x: f64, u0: f64, delta: f64, t: f64) -
         t * (t * (t * (105.0 * t + 490.0 * a2) + 119.0 * a4) + a4 * a2),
     ];
 
+    // p[k] = (d/dv)^k ln(g(v)) / (k - 1)! and d[n] = g^(n)(v) / (n! g(v)) satisfy n d[n] =
+    // sum_{j=1}^n p[j] d[n - j], with polygamma from Hurwitz zeta (DLMF 5.15.1).
     let (mut p, mut d) = ([0.0; 9], [0.0; 9]);
-    d[0] = 1.0;
-    p[1] = -crate::digamma(v);
-    d[1] = p[1];
+    p[1] = -digamma(v);
+    (d[0], d[1]) = (1.0, p[1]);
+    let coeff = |d: &[f64; 9], n: usize| if shift { u0 * d[n] + d[n - 1] } else { d[n] };
     let lead = if shift { u0 } else { 1.0 };
-    let mut sum = delta * if shift { 1.0 + u0 * d[1] } else { d[1] };
+    let mut sum = delta * coeff(&d, 1);
     for n in 2..=8 {
-        let z = zeta(n as f64, v);
-        p[n] = if n % 2 == 1 { z } else { -z };
+        p[n] = neg_if_odd(n + 1, zeta(n as f64, v));
         d[n] = (1..=n).map(|j| p[j] * d[n - j]).sum::<f64>() / n as f64;
-        sum += if shift { u0 * d[n] + d[n - 1] } else { d[n] } * m[n - 2];
+        sum += coeff(&d, n) * m[n - 2];
     }
 
     if LOG_WB {
@@ -193,8 +193,9 @@ fn wb_small_a<const LOG_WB: bool>(a: f64, x: f64, u0: f64, delta: f64, t: f64) -
                 sum.ln_1p()
             }
     } else {
-        // Gamma(171) < f64::MAX, so exp(x) * rgamma(v) avoids exp_rgamma's ln(Gamma(v)) rounding.
-        let scale = if x < EXP_INF && v <= 171.0 {
+        // Unlike in xsf, use exp(x) * rgamma(v) while Gamma(v) is finite (v <= MAXGAM) to avoid
+        // exp_rgamma's ln(Gamma(v)) rounding, and recover via log-space if scale overflows.
+        let scale = if x < EXP_INF && v <= MAXGAM {
             x.exp() * rgamma(v)
         } else {
             exp_rgamma(x, v)
@@ -1100,7 +1101,7 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
      * 1. Taylor series expansion in x=0 [1], for x <= 1.
      *    Involves gamma funtions in each term.
      * 2. Taylor series expansion in x=0 [2], for large a.
-     * 3. Taylor series in a=0, for tiny a and not too large x.
+     * 3. Central-moment expansion around u0 = b + a*x, for small a (unlike in xsf: Taylor in a=0).
      * 4. Asymptotic expansion for large x [3, 4].
      *    Suitable for large x while still small a and b.
      * 5. Integral representation [5], in principle for all arguments.
@@ -1155,22 +1156,20 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
         return x - lgam(b);
     }
 
-    // Unlike in xsf, use a single truncation bound on eta = (a s)^2 (x + 1) instead of x tiers.
+    // Unlike in xsf, gate on eta = (a s)^2 (x + 1) with s = max(1, ln u0, 1/u0) for u0 >= 0.5,
+    // where eta <= (384 eps)^(1/4) bounds the n = 8 Gaussian term by eps and n >= 9 below 0.6 eps;
+    // for shifted u0 < 0.5, s = 1 and eta <= eps^(1/4) = 2^-13 keep n >= 9 below 0.3 eps.
+    let small_a_eta = (384.0 * f64::EPSILON).sqrt().sqrt();
     let ax = a * x;
     let t = ax * a;
-    if t + a * a <= SMALL_A_ETA {
-        let u0 = b + ax;
-        let s = u0.ln().max(1.0);
-        // Exact FastTwoSum remainder delta = (b + a x) - u0; drop O((delta s)^2) only below eps.
-        let delta = if b >= ax {
-            (b - u0) + ax
+    if t + a * a <= small_a_eta {
+        // Unlike in xsf, compensate b + ax with two_sum (exact for addition of the rounded ax;
+        // product rounding in ax and O((delta s)^2), O(delta t s^3) terms are omitted).
+        let (u0, delta) = two_sum(b, ax);
+        let (s, eta_max) = if u0 < 0.5 {
+            (1.0, pow2(-13))
         } else {
-            (ax - u0) + b
-        };
-        let eta_max = if u0 < 0.5 {
-            SMALL_A_ETA_POLE
-        } else {
-            SMALL_A_ETA
+            (u0.ln().max(1.0 / u0).max(1.0), small_a_eta)
         };
         if (t + a * a) * (s * s) <= eta_max && (delta * s).abs() <= SQRT_EPSILON {
             return wb_small_a::<LOG_WB>(a, x, u0, delta, t);
