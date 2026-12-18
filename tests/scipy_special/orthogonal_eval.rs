@@ -2217,7 +2217,7 @@ fn test_eval_gegenbauer_fractional_degree_off_axis() {
 
 #[test]
 fn test_eval_gegenbauer_fractional_degree_fallback() {
-    // Arb where the Gamma ratio is subnormal or the seed series cannot be used.
+    // Arb where the Gamma ratio is subnormal, or the seed series or the seeds cannot be used.
     xsref::assert_cases(
         |(n, a, z)| eval_gegenbauer(n, a, z),
         1e-12,
@@ -2241,6 +2241,10 @@ fn test_eval_gegenbauer_fractional_degree_fallback() {
             (
                 (155.5, 130.5, c64(-0.67, -0.61)),
                 c64(-5.042_986_168_571_47e125, 6.318_815_736_667_809e125),
+            ),
+            (
+                (415.5, -129.5, c64(-0.67, -0.61)),
+                c64(-2.133_337_860_753_316_9e18, 2.473_183_322_982_397e18),
             ),
         ],
     );
@@ -3533,15 +3537,6 @@ fn test_eval_gegenbauer_negative_alpha() {
             (200_000.0, -100_001.5, c64(1e-6, 1e-7)),
             (150_000.0, -150_000.0, c64(0.3, 0.1)),
         ],
-    );
-    // Arb, where the seeds of the degree recurrence are inaccurate
-    xsref::assert_cases(
-        |(n, a, z)| eval_gegenbauer(n, a, z),
-        1e-12,
-        &[(
-            (415.5, -129.5, c64(-0.67, -0.61)),
-            c64(-2.133_337_860_753_316_9e18, 2.473_183_322_982_397e18),
-        )],
     );
 }
 
