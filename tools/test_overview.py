@@ -105,7 +105,7 @@ def test_accuracy(tmp_path: Path) -> None:
     assert shown(summary["Rust gmean"]) == ("1.0e-16", True, "")
     assert summary["Rust failures"].text == "0.30%∞"
     assert summary["Ref failures"] == (
-        "-1.0",
+        "0.0 0.0",
         "",
         True,
         "",
@@ -136,11 +136,11 @@ def test_failure_counts(tmp_path: Path) -> None:
 
 
 def test_failure_sort() -> None:
-    def key(k: int, n: int) -> float:
+    def key(k: int, n: int) -> tuple[float, ...]:
         row = o.Row("", "", [], [0, 0, 0], (n, 0), (k, 0), points=100)
-        return float(o.metrics([row], [])["Rust failures"].key)
+        return tuple(map(float, o.metrics([row], [])["Rust failures"].key.split()))
 
-    assert key(0, 0) < key(0, 99) < key(1, 0) == key(1, 99) < key(2, 0)
+    assert key(0, 0) < key(1, 0) < key(0, 2) < key(1, 1) < key(2, 0) < key(0, 99)
 
 
 def test_percent() -> None:
@@ -443,7 +443,7 @@ def test_render() -> None:
     assert "<td>x &lt; 1<br>y</td>" in page
     assert "<td><b>1</b></td><td><b>2</b></td>" in page
     assert (
-        '<td data-sort="-1.0" title="0 infinite and 0 missed of 10 points"></td>'
+        '<td data-sort="0.0 0.0" title="0 infinite and 0 missed of 10 points"></td>'
         in page
     )
     assert '<td data-sort=""></td>' in page

@@ -425,12 +425,11 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
         ]
         # Keep ↓ on the second line wherever a side shows ∞.
         text = "\n".join(lines).rstrip() if any(k for k, _ in counts) else lines[1]
-        # Sort by the ∞ share, then the ↓ share: sides without ∞ come first, at the ↓ share
-        # minus 1 (equal nonzero ∞ shares are rare and ignore ↓).
-        key = infinite or misses - 1
+        # Sort by the total share, then the ∞ share.
+        key = f"{(k + n) / points[side]} {infinite}"
         tip = f"{k:,} infinite and {n:,} missed of {points[side]:,} points"
         better = covered[side] < covered[1 - side]
-        return Cell(str(key), text, better, tip=tip)
+        return Cell(key, text, better, tip=tip)
 
     ns, ratio = aggregate(times, 1), aggregate(times, 0)
     # Bold the faster time, like the bold ns in the performance report.
