@@ -4,7 +4,7 @@ use crate::xsf::log::log1pmx;
 
 pub(super) fn sf(n: i32, x: f64) -> f64 {
     let s = f64::from(n) * x * x;
-    let (twice, _) = smirnov_lattice(n, x, 2.0);
+    let (twice, _) = smirnov_lattice::<false>(n, x, 2.0);
     if x < 0.5 {
         // The second harmonic of Pelz-Good, matched in log space through order 1/n. The factor
         // (1 - 4*x^2)*exp(4*x^2) preserves that order and makes the correction vanish at x = 1/2.
@@ -17,15 +17,19 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
     }
 }
 
-/// `scale` times the one-sided Smirnov survival probability `P(D_n^+ >= x)` and its derivative in
-/// `x`, by trapezoidal sums of the Birnbaum-Tingey terms on the integer lattice, for `0 < x < 1`.
-pub(crate) fn smirnov_lattice(n: i32, x: f64, scale: f64) -> (f64, f64) {
+/// `scale` times the one-sided Smirnov survival probability `P(D_n^+ >= x)` and, if `SLOPE`, its
+/// derivative in `x`, by trapezoidal sums of the Birnbaum-Tingey terms on the integer lattice, for
+/// `0 < x < 1`.
+pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> (f64, f64) {
     /// At this point the DKW bound is less than half the smallest subnormal.
     const ZERO_S: f64 =
         0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0 - f64::MIN_EXP as f64) * std::f64::consts::LN_2;
     /// Narrower peaks in the deep tail need more initial nodes.
     const MIN_NODES: f64 = 64.0;
     const NODES_PER_SQRT_S: f64 = 16.0;
+    /// Near j = 0 the terms follow `j^(-3/2) exp(-(n x)^2/(2 j))`, a first-passage density up to a
+    /// factor, so they vary on the scale (n x)^2.
+    const NODES_PER_EDGE: f64 = 16.0;
     const REL_TOL: f64 = 1e-12;
     let nf = f64::from(n);
     let s = nf * x * x;
@@ -56,13 +60,19 @@ pub(crate) fn smirnov_lattice(n: i32, x: f64, scale: f64) -> (f64, f64) {
         // Binomial PMF at p = j/n + x, times x/p. The linear terms cancel.
         let log = j * log1pmx(a) + m * right + corr - lgam_stirling_corr(j) - lgam_stirling_corr(m);
         let value = (t / (j + t)) * log.exp() / (SQRT_TAU * (j * (m / nf)).sqrt());
-        (value, value * log_slope(j, m))
+        // The term vanishes at an integer endpoint m = n x, where its log slope is infinite.
+        if SLOPE && value != 0.0 {
+            (value, value * log_slope(j, m))
+        } else {
+            (value, 0.0)
+        }
     };
     let add = |(a, b): (f64, f64), (c, d): (f64, f64)| (a + c, b + d);
     let lattice_sum =
         |start: usize, step| (start..=last).step_by(step).map(term).fold((0.0, 0.0), add);
 
-    let max_stride = (nf / (NODES_PER_SQRT_S * s.sqrt()).max(MIN_NODES)) as usize;
+    let max_stride =
+        (nf / (NODES_PER_SQRT_S * s.sqrt()).max(MIN_NODES)).min(t * t / NODES_PER_EDGE) as usize;
     let mut stride = (max_stride.next_power_of_two() / 2).max(1);
     let trapezoid = |stride: usize, sum| {
         let (value, slope) = add(sum, half_first);

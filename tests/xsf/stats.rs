@@ -932,7 +932,8 @@ fn test_smirnov() {
 
 #[test]
 fn test_smirnov_huge_n() {
-    // The Birnbaum-Tingey sum in Arb for n x < 300, else 40-digit mpmath quadrature of its summand
+    // Alternating upper Abel sum in Arb for n x < 300, otherwise 40-digit mpmath quadrature of the
+    // Birnbaum-Tingey summand
     for (n, x, sf, dsf) in [
         (1_000_001, 2.898e-4, 0.845_217_393_958_897_8, -980.340_279_930_348_1),
         (1_000_001, 1e-3, 0.135_244_819_274_944_92, -541.070_101_585_947_6),
@@ -944,6 +945,15 @@ fn test_smirnov_huge_n() {
     }
     let cdf = xsf::smirnovc(1_000_001, 2.898e-4);
     xsref::assert_close(cdf, 0.154_782_606_041_102_14, 2e-15, 2.898e-4);
+    // A lattice endpoint at n x = 64, and a falsely converged first refinement
+    let n = 1 << 20;
+    for (x, sf, dsf) in [
+        (64.0 / f64::from(n), 0.992_177_567_271_768_9, -254.658_855_442_860_33),
+        (1.654_030_406_34e-4, 0.944_136_534_679_237, -655.624_613_852_815_4),
+    ] {
+        xsref::assert_close(xsf::smirnov(n, x), sf, 2e-14, x);
+        xsref::assert_close(xsf::smirnovp(n, x), dsf, 2e-14, x);
+    }
 }
 
 #[test]

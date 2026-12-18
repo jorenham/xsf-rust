@@ -769,7 +769,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     if n > SMIRNOV_MAX_COMPUTE_N {
         // Unlike in xsf, use the lattice sum where it is fast enough.
         if nx * x >= SMIRNOV_LATTICE_MIN_NXX {
-            let (sf, dsf) = smirnov_lattice(n, x, 1.0);
+            let (sf, dsf) = smirnov_lattice::<true>(n, x, 1.0);
             return ThreeProbs {
                 sf,
                 cdf: 1.0 - sf,
