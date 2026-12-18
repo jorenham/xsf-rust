@@ -5,6 +5,7 @@
 
 use crate::utils::is_neg_int;
 use crate::xsf::cephes::chbevl::chbevl;
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::gamma;
 
 /* Chebyshev coefficients for reciprocal Gamma function
@@ -28,6 +29,9 @@ const RGAMMA_R: [f64; 16] = [
     -4.985_587_286_840_036e-3,
     0.127_546_015_610_523_95,
 ];
+
+/// From here on, `1/Gamma(x) < 2^-1075` rounds to zero (`ln Gamma(178.47) ≈ 1075 ln 2`)
+const MAX_RGAMMA: f64 = 178.5;
 
 /// Reciprocal Gamma function
 ///
@@ -98,6 +102,25 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     }
 
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
+}
+
+// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
+// trigger a fallback use `rgamma` directly.
+pub(crate) fn rgamma_with_subnormals(x: f64) -> f64 {
+    if x >= MAX_RGAMMA {
+        0.0
+    } else if x > MAXGAM {
+        // Reduce x by DLMF 5.5.1. Divide once to avoid repeatedly rounding subnormal results.
+        let mut w = x;
+        let mut z = 1.0;
+        while w > MAXGAM {
+            w -= 1.0;
+            z *= w;
+        }
+        rgamma(w) / z
+    } else {
+        rgamma(x)
+    }
 }
 
 /// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows

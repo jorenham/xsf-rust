@@ -6013,6 +6013,12 @@ fn test_hyp2f1_gauss_sum_at_1() {
         }
     }
 
+    // A denominator Gamma overflows, but its subnormal reciprocal gives a normal product (Arb).
+    for (a, b) in [(-77.875, 99.5), (99.5, -77.875)] {
+        let y = xsf::hyp2f1(a, b, 100.5, 1.0);
+        xsref::assert_close(y, 2.503_849_398_065_287e-52, 5e-15, (a, b));
+    }
+
     // A true pole of a denominator gamma function gives zero.
     assert_eq!(xsf::hyp2f1(1.75, -1.25, 0.75, 1.0).to_bits(), (-0.0_f64).to_bits());
     for im in [0.0_f64, -0.0] {

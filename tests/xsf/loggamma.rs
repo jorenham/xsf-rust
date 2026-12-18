@@ -145,6 +145,16 @@ fn test_rgamma_f64_near_overflow() {
 }
 
 #[test]
+fn test_rgamma_f64_subnormal_past_gamma_overflow() {
+    // Arb references past MAXGAM, where Gamma(x) overflows but its reciprocal is representable.
+    xsref::assert_cases(
+        xsf::rgamma,
+        0.0,
+        &[(172.5, 6.148_558_251_064e-311), (175.0, 1.556_317_1e-316), (177.5, 3.8e-322)],
+    );
+}
+
+#[test]
 fn test_rgamma_c64() {
     xsref::test("rgamma", "cd-cd", |x| xsf::rgamma(c64(x[0], x[1])));
     let rgamma = |z| parts(xsf::rgamma(z));
