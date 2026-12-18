@@ -1344,13 +1344,15 @@ fn test_hypu_int_b_overflow() {
 
 #[test]
 fn test_hypu_complex() {
-    // Arb; U(1, 2, z) = 1 / z, both sides of the cut, integer b, near-integer b, polynomials,
-    // cancellation, a tiny a and a tiny z
+    // Arb; U(1, 2, z) = 1 / z, the positive real axis, both sides of the cut, integer b,
+    // near-integer b, polynomials (one where z^(1 - b) underflows), cancellation, a tiny a, a tiny
+    // z, the asymptotic expansion for Re z < 0, and an integer b where the integral fails
     xsref::assert_cases(
         |(a, b, z)| xsf::hypu(a, b, z),
         5e-15,
         &[
             ((1.0, 2.0, c64(1.0, 1.0)), c64(0.5, -0.5)),
+            ((1.0, 2.0, c64(2.0, 0.0)), c64(0.5, 0.0)),
             ((0.5, 1.5, c64(-2.0, 0.0)), c64(0.0, -core::f64::consts::FRAC_1_SQRT_2)),
             ((0.5, 1.5, c64(-2.0, -0.0)), c64(0.0, core::f64::consts::FRAC_1_SQRT_2)),
             (
@@ -1389,12 +1391,29 @@ fn test_hypu_complex() {
                 (1.2, -20.0, c64(1e-16, 1e-16)),
                 c64(0.025_756_242_833_413_73, -1.545_374_570_004_823_7e-19),
             ),
+            (
+                (1.0, 12.5, c64(-30.0, 5.0)),
+                c64(-0.024_172_074_291_216_125, -0.002_944_932_710_312_953_2),
+            ),
+            (
+                (0.5, 120.5, c64(1000.0, 1.0)),
+                c64(0.033_688_907_018_739_857, -1.911_530_935_269_585_7e-5),
+            ),
+            (
+                (-20.3, 40.0, c64(-1.0, 0.5)),
+                c64(2.219_536_702_839_907_5e60, 3.875_932_468_344_375e57),
+            ),
         ],
     );
-    // finite, but not computed accurately
+    // a NaN argument, and finite values that are not computed accurately
     xsref::assert_nan(
         |(a, b, z)| xsf::hypu(a, b, z),
-        &[(-7.324, 173.7, c64(-6.194, 1.505)), (177.0, 176.5, c64(20.0, 1.0))],
+        &[
+            (f64::NAN, 1.0, c64(1.0, 1.0)),
+            (-7.324, 173.7, c64(-6.194, 1.505)),
+            (177.0, 176.5, c64(20.0, 1.0)),
+            (0.5, -2e5, c64(0.6, 0.8)),
+        ],
     );
 }
 
