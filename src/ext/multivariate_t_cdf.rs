@@ -305,10 +305,15 @@ impl Chi {
     }
 
     /// Integrate over the chi CDF with tanh-sinh steps halved until two sums agree to half the
-    /// digits, or None for df < 1, a tilted chi, or past `max_points` evaluations.
-    fn integrate_tanh_sinh(self, max_points: usize, box_mass: impl Fn(f64) -> f64) -> Option<f64> {
+    /// digits, or None for df < 1, a tilted chi, or past `max_points` evaluations. Start from
+    /// [`tanh_sinh_first_level`].
+    fn integrate_tanh_sinh(
+        self,
+        (mut h, first): (f64, usize),
+        max_points: usize,
+        box_mass: impl Fn(f64) -> f64,
+    ) -> Option<f64> {
         let node = tanh_sinh_node;
-        let (mut h, first) = tanh_sinh_first_level();
         // Skip if the second level cannot fit.
         if self.df < 1.0 || self.tilt != 1.0 || 2 * first > max_points {
             return None;
@@ -384,7 +389,7 @@ fn tanh_sinh_node(t: f64) -> (f64, f64, bool) {
     (PI * t.cosh() * tail * (1.0 - tail), tail, t > 0.0)
 }
 
-/// Initial tanh-sinh step and the number of points on its first level.
+/// Initial tanh-sinh step and a lower bound on the number of points on its first level.
 fn tanh_sinh_first_level() -> (f64, usize) {
     // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
     // sqrt(EPSILON).
@@ -478,14 +483,15 @@ fn student_factor_box_probability(
 ) -> Result<f64, usize> {
     let loadings = one_factor_loadings(cov, bounds.len()).ok_or(budget)?;
     let grid = |max_nodes, tail| FactorGrid::new(&loadings, max_nodes, tail);
-    // Try tanh-sinh, allowed twice the budget, on the finest grid that leaves room for its second
-    // level, then Kronrod on the coarse grid.
-    let (_, first) = tanh_sinh_first_level();
+    // Try tanh-sinh, allowed twice the budget, on the finest grid with room for its estimated
+    // second level, then Kronrod on the coarse grid.
+    let start = tanh_sinh_first_level();
     if let Some(p) = [f64::EPSILON, FACTOR_TAIL]
         .into_iter()
-        .find_map(|tail| grid(budget / first, tail))
+        .find_map(|tail| grid(budget / start.1, tail))
         .and_then(|fine| {
-            chi.integrate_tanh_sinh(2 * budget / fine.node_count(), |s| fine.box_mass(bounds, s))
+            let max_points = 2 * budget / fine.node_count();
+            chi.integrate_tanh_sinh(start, max_points, |s| fine.box_mass(bounds, s))
                 .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
         })
     {
@@ -527,8 +533,9 @@ mod tests {
             correction: 0.0,
             span: 0.0,
         };
-        assert_eq!(chi.integrate_tanh_sinh(usize::MAX, |_| f64::NAN), None);
+        let start = tanh_sinh_first_level();
+        assert_eq!(chi.integrate_tanh_sinh(start, usize::MAX, |_| f64::NAN), None);
         // A step in the radius converges only linearly in h.
-        assert_eq!(chi.integrate_tanh_sinh(200, |r| f64::from(u8::from(r < 1.0))), None);
+        assert_eq!(chi.integrate_tanh_sinh(start, 200, |r| f64::from(u8::from(r < 1.0))), None);
     }
 }

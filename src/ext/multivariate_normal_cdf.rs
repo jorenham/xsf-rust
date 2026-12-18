@@ -947,15 +947,15 @@ pub(super) fn one_factor_loadings(cov: &[f64], n: usize) -> Option<Vec<(f64, f64
 }
 
 /// Loadings, independent residual scales, and quadrature nodes for a common Gaussian factor.
-pub(super) struct FactorGrid {
-    loadings: Vec<(f64, f64)>,
+pub(super) struct FactorGrid<'a> {
+    loadings: &'a [(f64, f64)],
     nodes: Vec<(f64, f64)>,
     bandwidth: f64,
     tail: f64,
 }
 
-impl FactorGrid {
-    pub(super) fn new(loadings: &[(f64, f64)], max_nodes: usize, tail: f64) -> Option<Self> {
+impl<'a> FactorGrid<'a> {
+    pub(super) fn new(loadings: &'a [(f64, f64)], max_nodes: usize, tail: f64) -> Option<Self> {
         let bandwidth: f64 = loadings.iter().map(|(l, s)| (l / s).powi(2)).sum();
         let nodes = if bandwidth == 0.0 {
             vec![(0.0, 1.0)]
@@ -977,7 +977,7 @@ impl FactorGrid {
                 .collect()
         };
         Some(Self {
-            loadings: loadings.to_vec(),
+            loadings,
             nodes,
             bandwidth,
             tail,
@@ -1000,12 +1000,9 @@ impl FactorGrid {
         self.nodes
             .iter()
             .map(|&(z, w)| {
-                bounds
-                    .iter()
-                    .zip(&self.loadings)
-                    .fold(w, |p, (b, &(l, s))| {
-                        p * b.scaled(scale).conditional_normal(l * z, s).mass
-                    })
+                bounds.iter().zip(self.loadings).fold(w, |p, (b, &(l, s))| {
+                    p * b.scaled(scale).conditional_normal(l * z, s).mass
+                })
             })
             .sum()
     }
