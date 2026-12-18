@@ -533,7 +533,7 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
                 continue;
             }
         }
-        // After k + 1 double-double updates, each term errs by at most about (k + 1) EPSILON_SQ.
+        // Estimate the relative roundoff of k + 1 double-double updates as (k + 1) EPSILON_SQ.
         return (mass * (k + 1.0) * EPSILON_SQ < HYP2F1_ETHRESH * norm).then_some(sum.into());
     }
     None
