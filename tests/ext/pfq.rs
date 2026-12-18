@@ -440,6 +440,9 @@ fn test_hyp3f2_inverse_factorial_at_one() {
             (([-9.2, 4.2, 1.4], [-3.8, 5.8], 1.0), -2.808_941_448_810_885_4),
         ],
     );
+    // The -1 pair cancels to 2F1(3, -1.5; 2; 1) = 0, which is not detected.
+    let y = xsf::hyp3f2(-1.0, 3.0, -1.5, -1.0, 2.0, 1.0);
+    assert!(y.is_nan() || y == 0.0, "{y}");
 }
 
 #[test]
