@@ -160,14 +160,37 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
     (z.powf(-a) * best.0, best.1)
 }
 
-/// DLMF 13.2.42 for non-integer `b > 1`, and its estimated relative error from the cancellation of
-/// the terms
+/// DLMF 13.2.42 for non-integer `b > 1`, and its estimated relative error from the moduli of the
+/// terms of both series
 fn connection(a: f64, b: f64, z: C64) -> (C64, f64) {
     let s = a - b + 1.0;
-    let t1 = super::hyp1f1_c64(a, b, z) * (rgamma(b) * rgamma_sum(a, 1.0 - b));
-    let t2 = z.powf(1.0 - b) * super::hyp1f1_c64(s, 2.0 - b, z) * (rgamma(2.0 - b) * rgamma(a));
-    let u = t1 - t2;
-    (u * (PI / crate::sinpi(b)), f64::EPSILON * (t1.norm() + t2.norm()) / u.norm())
+    let (c1, c2) = (rgamma(b) * rgamma_sum(a, 1.0 - b), rgamma(2.0 - b) * rgamma(a));
+    let p = z.powf(1.0 - b);
+    let u = super::hyp1f1_c64(a, b, z) * c1 - p * super::hyp1f1_c64(s, 2.0 - b, z) * c2;
+    let mass = hyp1f1_mass(a, b, z) * c1.abs() + p.norm() * hyp1f1_mass(s, 2.0 - b, z) * c2.abs();
+    (u * (PI / crate::sinpi(b)), f64::EPSILON * mass / u.norm())
+}
+
+/// The sum of the moduli of the terms of `M(a, b, z)` (DLMF 13.2.2), or of `e^z M(b - a, b, -z)`
+/// (DLMF 13.2.39) if that is smaller
+fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
+    let r = z.norm();
+    let series = |a: f64| {
+        let (mut sum, mut t, mut k) = (1.0, 1.0, 1.0);
+        // past k = -a and k = -b, up to a negligible term with a ratio below 1
+        loop {
+            let ratio = ((a + (k - 1.0)) / (b + (k - 1.0))).abs() * r / k;
+            t *= ratio;
+            sum += t;
+            if !(k <= -a.min(b) || ratio >= 1.0 || t > f64::EPSILON * sum)
+                || k > f64::from(MAX_TERMS)
+            {
+                return sum;
+            }
+            k += 1.0;
+        }
+    };
+    series(a).min(z.re.exp() * series(b - a))
 }
 
 /// DLMF 13.2.9 for an integer `b >= 1`, and its estimated relative error from the cancellation of
@@ -290,10 +313,13 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
             u += 2.0 * h;
         }
         // U(a + m + 1) is only needed for m > 0
-        if !(s0.converged(h) & (s1.converged(h) || m == 0.0)) {
+        if !(s0.converged(h) & (m == 0.0 || s1.converged(h))) {
             continue;
         }
         let g = rgamma(a0) * h;
+        if m == 0.0 {
+            return (s0.value * g, s0.error() / s0.value.norm());
+        }
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
         // parts x and y of U(a) that start from them, and the rounding error of each step, about ε
