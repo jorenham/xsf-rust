@@ -161,8 +161,9 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
             pdf: 0.0,
         };
     }
-    /* x <= 0.040611972203751713 */
-    if x <= PI / f64::from(-MIN_EXPABLE * 8).sqrt() {
+    // Unlike in xsf, cut off where u < ε e^MIN_EXPABLE: the pdf u w π^2 / (4x^3) underflows there
+    // too, as w π^2 / (4x^3) < 1/ε.
+    if x <= PI / (-8.0 * (f64::EPSILON.ln() + f64::from(MIN_EXPABLE))).sqrt() {
         return ThreeProbs {
             sf: 1.0,
             cdf: 0.0,
@@ -179,13 +180,12 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         let w = SQRT_TAU_DOWN / x;
         let logu8 = -PI * PI / (x * x); /* log(u^8) */
         let u = (logu8 / 8.0).exp();
-        if u == 0.0 {
-            /*
-             * P = w*u, but u < 1e-308, and w > 1,
-             * so compute as logs, then exponentiate
-             */
-            let log_p = logu8 / 8.0 + w.ln();
-            p = log_p.exp();
+        // Unlike in xsf, not as logs for u = 0, but with u = h^2 for subnormal u, so that only the
+        // last products round to subnormals.
+        if u < f64::MIN_POSITIVE {
+            let h = (logu8 / 16.0).exp();
+            p = w * h * h;
+            d = (PI * PI / 4.0 / (x * x) - 1.0) * (w * h / x) * h;
         } else {
             /* Just unroll the loop, 3 iterations */
             let u8 = logu8.exp();
@@ -235,8 +235,15 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         p = 1.0 - vpwr * p;
         d = 1.0 * 1.0 - vpwr * d;
 
-        p *= 2.0 * v;
-        d *= 8.0 * v * x;
+        // Unlike in xsf, with v = h^2 for subnormal v, as for u above.
+        if v < f64::MIN_POSITIVE {
+            let h = (logv / 2.0).exp();
+            p = p * 2.0 * h * h;
+            d = d * 8.0 * x * h * h;
+        } else {
+            p *= 2.0 * v;
+            d *= 8.0 * v * x;
+        }
         sf = p;
         cdf = 1.0 - sf;
         pdf = d;

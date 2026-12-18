@@ -912,6 +912,15 @@ fn test_kolmogp_near_cutover() {
     xsref::assert_cases(xsf::kolmogorov, 1e-15, &[(0.83, 0.496_190_995_350_505_8)]);
 }
 
+#[test]
+fn test_kolmogorov_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    xsref::assert_cases(xsf::kolmogorov, 0.0, &[(19.305, 5e-324)]);
+    xsref::assert_cases(xsf::kolmogc, 0.0, &[(0.0406, 5e-324)]);
+    xsref::assert_cases(xsf::kolmogp, 1e-3, &[(0.0405, -5.133e-321), (19.3, -4.45e-322)]);
+    xsref::assert_cases(xsf::kolmogp, 1e-9, &[(0.0409, -1.124_960_279_7e-314)]);
+}
+
 xsref::tests! {
     test_smirnovc: "smirnovc", "p_d-d", |x| xsf::smirnovc(x[0] as i32, x[1]);
     test_smirnovi: "smirnovi", "p_d-d", |x| xsf::smirnovi(x[0] as i32, x[1]);
