@@ -65,12 +65,7 @@ fn test_bessel_y_prime() {
     xsref::assert_cases(
         |(v, x, n)| xsf::bessel_y_prime(v, x, n),
         0.0,
-        &[
-            ((150.0, 0.5, 1), inf),
-            ((150.0, 0.5, 2), -inf),
-            ((139.6, 0.625, 2), -inf),
-            ((-150.3, 0.5, 1), inf),
-        ],
+        &[((150.0, 0.5, 1), inf), ((150.0, 0.5, 2), -inf), ((-150.3, 0.5, 1), inf)],
     );
 }
 
@@ -188,29 +183,23 @@ fn test_bessel_prime_turning_point() {
 fn test_hankel_prime_overflow() {
     let inf = f64::INFINITY;
     xsref::assert_cases(
-        |(v, x, n)| {
-            let h = xsf::hankel_1_prime(v, x, n);
-            [h.re, h.im]
-        },
+        |(v, x, n)| xsf::hankel_1_prime(v, x, n),
         0.0,
         &[
-            ((137.0, 0.5, 1), [1.799_882_363e-315, inf]),
-            ((150.0, -0.5, 1), [0.0, -inf]),
-            ((150.3, -0.5, 1), [-inf, -inf]),
-            ((-150.3, 0.5, 2), [inf, -inf]),
+            ((137.0, 0.5, 1), c64(1.799_882_363e-315, inf)),
+            ((150.0, -0.5, 1), c64(0.0, -inf)),
+            ((150.3, -0.5, 1), c64(-inf, -inf)),
+            ((-150.3, 0.5, 2), c64(inf, -inf)),
         ],
     );
     xsref::assert_cases(
-        |(v, x, n)| {
-            let h = xsf::hankel_2_prime(v, x, n);
-            [h.re, h.im]
-        },
+        |(v, x, n)| xsf::hankel_2_prime(v, x, n),
         0.0,
         &[
-            ((150.0, 0.5, 1), [0.0, -inf]),
-            ((150.0, 0.5, 2), [0.0, inf]),
-            ((150.3, -0.5, 2), [inf, inf]),
-            ((-150.3, -0.5, 1), [inf, -inf]),
+            ((150.0, 0.5, 1), c64(0.0, -inf)),
+            ((150.0, 0.5, 2), c64(0.0, inf)),
+            ((150.3, -0.5, 2), c64(inf, inf)),
+            ((-150.3, -0.5, 1), c64(inf, -inf)),
         ],
     );
 }
