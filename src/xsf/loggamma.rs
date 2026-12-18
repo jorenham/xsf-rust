@@ -607,7 +607,7 @@ impl LogGammaArg for f64 {
 
     #[inline]
     fn xsf_rgamma(self) -> f64 {
-        crate::xsf::cephes::rgamma(self)
+        crate::xsf::cephes::rgamma_with_subnormals(self)
     }
 }
 

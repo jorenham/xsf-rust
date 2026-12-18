@@ -9,10 +9,10 @@ use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
 };
-use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma_for_product};
+use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{cexpm1, sinpi_sub};
-use crate::{cospi, erfcx, gamma, pow_rising, rgamma, sinpi};
+use crate::{cospi, erfcx, gamma, pow_rising, sinpi};
 
 /// Argument type for [`mittag_leffler`].
 pub trait MittagLefflerArg: crate::sealed::Sealed + Sized {
@@ -49,7 +49,7 @@ impl MittagLefflerArg for Complex<f64> {
 /// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
 ///
 /// # See also
-/// - [`rgamma`]: Reciprocal gamma function $1/\Gamma(z)$
+/// - [`rgamma`](crate::rgamma): Reciprocal gamma function $1/\Gamma(z)$
 /// - [`wright_bessel`](crate::wright_bessel): Wright's generalized Bessel function
 #[must_use]
 pub fn mittag_leffler<T: MittagLefflerArg>(alpha: f64, beta: f64, z: T) -> Option<T> {
@@ -167,7 +167,7 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
         let y = x - n;
         let q = pow_rising(y, n);
         // The division rounds once more.
-        (rgamma_for_product(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
+        (rgamma(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
     } else {
         (rgamma(x), 1.0, error)
     }

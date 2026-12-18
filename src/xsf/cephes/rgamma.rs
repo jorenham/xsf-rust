@@ -76,10 +76,6 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     }
 
     if x.abs() > 4.0 {
-        // Unlike in xsf, which returns zero where Gamma(x) overflows
-        if x > MAXGAM {
-            return rgamma_subnormal(x);
-        }
         return 1.0 / gamma(x);
     }
 
@@ -108,12 +104,13 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
 }
 
-/// Reduce x to w <= MAXGAM by DLMF 5.5.1. Accumulate the factors before dividing, since each
-/// division of a subnormal can lose precision and even 1/Gamma(w) can be subnormal.
-#[cold]
-#[inline(never)]
-fn rgamma_subnormal(x: f64) -> f64 {
-    if x < MAX_RGAMMA {
+// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
+// trigger a fallback use `rgamma` directly.
+pub(crate) fn rgamma_with_subnormals(x: f64) -> f64 {
+    if x >= MAX_RGAMMA {
+        0.0
+    } else if x > MAXGAM {
+        // Reduce x by DLMF 5.5.1. Divide once to avoid repeatedly rounding subnormal results.
         let mut w = x;
         let mut z = 1.0;
         while w > MAXGAM {
@@ -122,23 +119,17 @@ fn rgamma_subnormal(x: f64) -> f64 {
         }
         rgamma(w) / z
     } else {
-        0.0
+        rgamma(x)
     }
 }
 
-/// Return zero where Gamma overflows, as in xsf. Scaling up a subnormal reciprocal can produce a
-/// normal product with too few accurate digits and bypass the caller's fallback.
-pub(crate) fn rgamma_for_product(x: f64) -> f64 {
-    if x > MAXGAM { 0.0 } else { rgamma(x) }
-}
-
-/// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows, or `Gamma(g)` overflows
+/// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows
 ///
 /// Unlike in xsf, this is used instead of `exp(-lgam(g) + (v+k) ln(h) - scale)`, whose relative
 /// error is about `eps` times the (often large) exponent. Splitting off `h^k` avoids rounding
 /// `v + k`.
 pub(crate) fn pow_rgamma(h: f64, v: f64, k: i32, g: f64, scale: f64) -> Option<f64> {
     let p = h.powf(v / 2.0) * (-scale / 2.0).exp();
-    let t = p * rgamma_for_product(g) * h.powi(k) * p;
+    let t = p * rgamma(g) * h.powi(k) * p;
     (p.is_normal() && t.is_normal()).then_some(t)
 }

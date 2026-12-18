@@ -6,7 +6,7 @@ use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
 use crate::utils::{EGAMMA, neg_if_odd};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
-use crate::xsf::cephes::{rgamma_for_product as rgamma, rgamma_sum};
+use crate::xsf::cephes::{rgamma, rgamma_sum};
 use crate::xsf::kahan_step;
 use crate::{digamma, gamma};
 
