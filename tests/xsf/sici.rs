@@ -87,11 +87,17 @@ fn test_shichi_c64_beyond_expi_overflow() {
 }
 
 #[test]
-fn test_sici_shichi_subnormal_parts() {
-    // Arb at the exact binary64 inputs.
+fn test_sici_c64_subnormal_parts() {
+    // Arb at the exact binary64 input.
     let (si, ci) = xsf::sici(c64(1e200, 1e-120));
+    assert_eq!([si.im, ci.im], [-6.44e-321, 7.65e-321]);
+}
+
+#[test]
+fn test_shichi_c64_subnormal_parts() {
+    // Arb at the exact binary64 input.
     let (shi, _) = xsf::shichi(c64(1e-120, 1e200));
-    assert_eq!([si.im, ci.im, shi.re], [-6.44e-321, 7.65e-321, -6.44e-321]);
+    assert_eq!(shi.re, -6.44e-321);
 }
 
 #[test]
