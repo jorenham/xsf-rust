@@ -152,13 +152,9 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     if a_neg_int || b_neg_int {
         return polynomial::terminating_direct(a, b, c, z);
     }
-    // Unlike in xsf, separate the tail when a+n can lose half its bits to rounding in a. Past -a,
-    // regrowth requires |z| b > c (DLMF 15.2.1).
+    // Unlike in xsf, separate the tail when a+n can lose half its bits to rounding in a.
     let (lo, hi) = (a.min(b), a.max(b));
-    if c > 0.0
-        && z_abs < 1.0
-        && hi * z_abs > c
-        && gamma_ratio::pole_rounding(lo) >= SQRT_EPSILON
+    if gamma_ratio::pole_rounding(lo) >= SQRT_EPSILON
         && let Some(value) = near_one::near_terminating(lo, hi, c, z, z_abs)
     {
         return value;

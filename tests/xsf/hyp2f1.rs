@@ -3950,6 +3950,31 @@ fn test_hyp2f1_c64_near_terminating_tail() {
 }
 
 #[test]
+fn test_hyp2f1_c64_near_terminating_cancelled_sum() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4441).
+    let cases = [
+        (
+            (-1.000_000_1, 50.0, 0.25, c64(0.78, 0.39)),
+            c64(268_635_435.938_029_7, 211_128_225.715_811_6),
+        ),
+        (
+            (-2.000_000_1, 43.0, 0.4, c64(0.86, -0.22)),
+            c64(29_702_962_560_752.84, 26_483_235_582_872.68),
+        ),
+        (
+            (-0.999_999_9, 80.0, 1.5, c64(0.8, 0.3)),
+            c64(-5.208_134_130_034_644e22, 8.173_997_400_820_08e21),
+        ),
+        (
+            (-3.000_000_1, 80.0, 0.25, c64(0.6, -0.4)),
+            c64(-5_068_254.018_046_79, -44_220_080.830_750_58),
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 1e-14, &cases);
+    xsref::assert_cases(swapped(hyp2f1_complex), 1e-14, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_slow_gauss_tail() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#3716).
     let cases = [
