@@ -785,15 +785,25 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((1500, -1501.75, 0.5, -0.99), 71.526_848_863_883_67),
         ],
     );
-    // Arb at the binary64 inputs, where the recurrence cancels more than the 2F1
+    // arb.jacobi_p at the binary64 inputs
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),
-        1e-14,
+        1e-15,
         &[
             ((45, -19.59, -2.5, 0.442), -1.410_385_674_743_830_4e-7),
             ((35, -17.15, 4.128, 0.5181), -3.662_753_583_868_113e-6),
             ((21, -17.66, 1.804, 1.111), -4.546_234_913_134_021_5e-6),
             ((48, 4.237, -18.06, -0.4738), 3.763_594_679_063_364_5e-6),
+            // Near x = -1 with β just below a negative integer
+            ((50, -8.25, -6.000_01, -0.999_99), 1.050_738_996_182_918_7e-13),
+            ((51, -8.25, -6.000_01, -0.999_99), -9.272_038_349_955_518e-14),
+            ((120, -4.23, -4.000_01, -0.999_99), 3.156_884_454_132_997_6e-13),
+            (
+                (50, -19.56, (-2.0_f64).next_down(), (-1.0_f64).next_up()),
+                1.812_609_019_810_126_7e-19,
+            ),
+            // Keep the repeat when the scaled 2F1 cannot bound cancellation tightly enough.
+            ((110, (-18.0_f64).next_down(), 2.5, 0.44), 6.342_339_805_803_061e-7),
         ],
     );
     // above the degree limit of the real-degree recurrence
