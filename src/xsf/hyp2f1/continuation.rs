@@ -22,7 +22,8 @@ pub(super) const TAYLOR_STEP_RATIO: f64 = 0.25;
 // the Taylor terms of a solution near exp(κ h) cancel by up to exp(|κ h| - Re(κ h)).
 // (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
 const TAYLOR_STEP_PHASE: f64 = 8.0;
-// The largest |g h| - Re(g h) per arc step, for g = F'/F, and |κ h| per chord step
+// The target |g h| - Re(g h) per arc step, a local estimate of the cancellation exponent for g =
+// F'/F, and the limit of |κ h| per chord step
 const TAYLOR_STEP_CANCEL: f64 = 2.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
@@ -233,31 +234,42 @@ fn hyp2f1_continued(
         return None;
     }
     let start = maclaurin_seed(params, end, ab)?;
-    let mut turned = 0.0;
-    let arc = |p: C64, x: [C64; 2]| {
-        let mut h = step_length(params, p, r.min(p.norm()));
-        // For Re z < 1, Re(g h) along the arc can be zero or negative, so bound |g h| - Re(g h) for
-        // g = F'/F. Keep Re z >= 1 on the existing step rule used by the cut fallbacks.
-        if z.re < 1.0 {
-            // At most 2 |κ| in the local exponential model g = κ
-            let limit = 2.0 * local_exponent(params, p);
-            let dir = c64(0.0, -angle.signum()) * ((1.0 - p) / r);
-            let rate = if x[0].norm() * limit > x[1].norm() {
-                let g = x[1] / x[0];
-                (g.norm() - (g * dir).re).min(limit)
+    let arc = |cancel_limit: bool| {
+        let mut turned = 0.0;
+        move |p: C64, x: [C64; 2]| {
+            let mut h = step_length(params, p, r.min(p.norm()));
+            // Re(g h) along the arc can be zero or negative, so also limit the estimated
+            // cancellation |g h| - Re(g h) for g = F'/F.
+            if cancel_limit {
+                // At most 2 |κ| in the local exponential model g = κ
+                let limit = 2.0 * local_exponent(params, p);
+                let dir = c64(0.0, -angle.signum()) * ((1.0 - p) / r);
+                let rate = if x[0].norm() * limit > x[1].norm() {
+                    let g = x[1] / x[0];
+                    (g.norm() - (g * dir).re).min(limit)
+                } else {
+                    limit
+                };
+                h = h.min(TAYLOR_STEP_CANCEL / rate);
+            }
+            turned = (turned + h / r).min(angle.abs());
+            if turned < angle.abs() {
+                1.0 - r * C64::cis(turned.copysign(angle))
             } else {
-                limit
-            };
-            h = h.min(TAYLOR_STEP_CANCEL / rate);
-        }
-        turned = (turned + h / r).min(angle.abs());
-        if turned < angle.abs() {
-            1.0 - r * C64::cis(turned.copysign(angle))
-        } else {
-            z
+                z
+            }
         }
     };
-    taylor_path(params, z, power, start, end, arc, reference, terms)
+    // Keep Re z >= 1 on the plain step rule used by the cut fallbacks, and retry with it if the
+    // shorter steps exhaust the terms.
+    let path = |cancel_limit| {
+        taylor_path(params, z, power, start, end, arc(cancel_limit), reference, terms)
+    };
+    if z.re < 1.0 {
+        path(true).or_else(|| path(false))
+    } else {
+        path(false)
+    }
 }
 
 /// Retry a cancelled sum within one Taylor step of the real axis, keeping `old` if close. Seed F
@@ -318,8 +330,8 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
-/// The largest local exponent |κ| at p from p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b (DLMF
-/// 15.10.1)
+/// An upper bound on the magnitudes of the local exponents κ at p, the roots of p (1 - p) κ^2 + (c
+/// - (a + b + 1) p) κ = a b (DLMF 15.10.1)
 fn local_exponent([a, b, c]: [f64; 3], p: C64) -> f64 {
     let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
     (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s)

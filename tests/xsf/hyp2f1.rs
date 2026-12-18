@@ -8335,12 +8335,18 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
         ),
         // The continuation arc starts near a real zero of F, where |F'| >= 2 |κ| |F|.
         (
-            (-1.2, 24.46, 3.018, c64(0.6, 0.509)),
-            c64(-7.185_005_465_499_311, -2.719_962_973_965_994_3),
+            (-1.2, 24.46, 3.018, c64(0.49, 0.399)),
+            c64(-5.292_562_537_165_417, -2.117_161_039_528_149_7),
         ),
     ];
+    // The shorter steps exhaust the terms (Arb via DLMF 15.10.21)
+    let exhausted = [(
+        (-0.5, 1500.0, 0.1, c64(0.65, 0.59)),
+        c64(-9.318_342_479_605_153e243, -5.082_722_683_580_745e242),
+    )];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2e-14, &cases);
         xsref::assert_cases(swapped(f), 2e-14, &cases);
+        xsref::assert_cases(f, 4e-12, &exhausted);
     }
 }
