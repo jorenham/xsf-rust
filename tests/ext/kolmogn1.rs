@@ -49,6 +49,7 @@ fn upper_tail() {
     assert_eq!(kolmogn1c(256, 0.96875), 0.0);
     assert_eq!(kolmogn1c(32, 0.984_375), 2.0_f64.powi(-191));
     assert_eq!(kolmogn1c(600, 0.727), f64::from_bits(3));
+    assert_eq!(kolmogn1c(1000, 0.7), 0.0);
 }
 
 #[test]

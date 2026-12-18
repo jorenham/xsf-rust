@@ -57,6 +57,7 @@ pub use gammainc_da::gammainc_da;
 pub use hahn::eval_hahn;
 pub use jacobi_theta::{jacobi_theta, jacobi_theta_ln};
 pub use kendalltau::{kendalltau, kendalltauc};
+pub(crate) use kolmogn1::smirnov_lattice;
 pub use kolmogn1::{kolmogn1, kolmogn1c};
 pub use kolmogn2::{kolmogn2, kolmogn2c};
 pub use lerch_phi::lerch_phi;
