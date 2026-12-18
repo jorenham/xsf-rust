@@ -428,6 +428,21 @@ fn test_hyp3f2_positive_at_one() {
 }
 
 #[test]
+fn test_hyp3f2_inverse_factorial_at_one() {
+    // Arb references
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        1e-13,
+        &[
+            (([0.17, 0.17, 0.63], [5.27, 5.46], 1.0), 1.000_651_724_852_893_7),
+            (([0.57, 0.48, 0.52], [4.87, 3.91], 1.0), 1.008_006_793_356_075_5),
+            (([-0.4, -5.8, -3.1], [4.9, 6.8], 1.0), 0.769_448_325_490_114_4),
+            (([-9.2, 4.2, 1.4], [-3.8, 5.8], 1.0), -2.808_941_448_810_885_4),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp3f2_thomae_at_one() {
     // Independent beta-negative-binomial mass and survival evaluated in Arb.
     for a in [[1.0, 2.25, 2.75], [2.75, 1.0, 2.25], [2.25, 2.75, 1.0]] {
@@ -480,8 +495,9 @@ fn test_hyp3f2_thomae_at_one() {
         ([1.0, 401.25, 402.25], [2.0, 1000.25], Some(1.814_085_481_913_264e125)),
         ([1.0, 1001.5, 1002.5], [2.0, 2100.25], None),
     ] {
-        assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0).is_nan());
         assert_eq!(hyppfq(a, b, 1.0), expected);
+        let y = hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0);
+        assert_eq!(Some(y).filter(|y| !y.is_nan()), expected);
     }
     let (a, b) = ([1.0, 2.25, 2.75], [2.0, 6.5]);
     let above = 1.0_f64.next_up();
@@ -490,15 +506,17 @@ fn test_hyp3f2_thomae_at_one() {
     assert!(hyppfq(a, b, above).is_some_and(f64::is_nan));
     assert_eq!(hyppfq(a, b, below), None);
 
-    xsref::assert_nan(
-        hyp3f2_at,
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        1e-13,
         &[
-            // Nonpositive new excess, a transformed Gamma pole, and a subnormal first term.
-            ([-0.125, -3.125, -5.875], [0.375, -0.75], 1.0),
-            ([3.5, 0.125, -11.25], [-1.25, 4.875], 1.0),
-            ([1.25, 1.125, -0.75], [1.625, DENORM_MIN], 1.0),
+            // Nonpositive new excess and a transformed Gamma pole (Arb references).
+            (([-0.125, -3.125, -5.875], [0.375, -0.75], 1.0), 218.554_598_431_169_9),
+            (([3.5, 0.125, -11.25], [-1.25, 4.875], 1.0), 1.139_151_259_376_898_5),
         ],
     );
+    // A subnormal first term.
+    xsref::assert_nan(hyp3f2_at, &[([1.25, 1.125, -0.75], [1.625, DENORM_MIN], 1.0)]);
 }
 
 #[test]
@@ -545,8 +563,7 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     xsref::assert_cases(hyp3f2_at, 1e-13, &[((a, b, 1.0), 3.918_615_005_147_226e16)]);
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 3.918_615_005_147_226e16)]);
     let (a, b) = ([1.0, 3.25, 58.0], [2.0, 100.0]);
-    xsref::assert_nan(hyp3f2_at, &[(a, b, 1.0)]);
-    xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 4.824_556_671_331_086)]);
+    xsref::assert_cases(hyp3f2_and_hyppfq, 1e-13, &[((a, b, 1.0), 4.824_556_671_331_086)]);
     for (a, b, z) in [
         ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
         ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_down()),
