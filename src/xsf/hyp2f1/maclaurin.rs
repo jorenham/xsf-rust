@@ -26,18 +26,13 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     let stop = series_eval_cancellation(&mut terms, HYP2F1_EPS);
     let head = stop.sum;
     // Unlike in xsf, continue the series analytically if it cancels.
-    if head.is_continued() {
-        let estimate = if c < 0.0 {
-            head.into()
-        } else {
-            head.value.into()
+    if head.is_continued()
+        && let Some(check) = continuation::check([a, b, c], z, head.into())
+    {
+        return Cancelled {
+            value: check.value,
+            ..head
         };
-        if let Some(check) = continuation::check([a, b, c], z, estimate) {
-            return Cancelled {
-                value: check.value,
-                ..head
-            };
-        }
     }
     let x = z.norm();
     let n = stop.terms as f64;

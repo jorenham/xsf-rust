@@ -22,6 +22,8 @@ pub(super) const TAYLOR_STEP_RATIO: f64 = 0.25;
 // the Taylor terms of a solution near exp(κ h) cancel by up to exp(|κ h| - Re(κ h)).
 // (measured for large a, b and c near a + b: 4 sums up to 45% more terms, 16 cancels too much)
 const TAYLOR_STEP_PHASE: f64 = 8.0;
+// The largest |g h| - Re(g h) per arc step, for g = F'/F, and |κ h| per chord step
+const TAYLOR_STEP_CANCEL: f64 = 2.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
 pub(super) const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
@@ -232,8 +234,23 @@ fn hyp2f1_continued(
     }
     let start = maclaurin_seed(params, end, ab)?;
     let mut turned = 0.0;
-    let arc = |p: C64| {
-        turned = (turned + step_length(params, p, r.min(p.norm())) / r).min(angle.abs());
+    let arc = |p: C64, x: [C64; 2]| {
+        let mut h = step_length(params, p, r.min(p.norm()));
+        // For Re z < 1, Re(g h) along the arc can be zero or negative, so bound |g h| - Re(g h) for
+        // g = F'/F. Keep Re z >= 1 on the existing step rule used by the cut fallbacks.
+        if z.re < 1.0 {
+            // At most 2 |κ| in the local exponential model g = κ
+            let limit = 2.0 * local_exponent(params, p);
+            let dir = c64(0.0, -angle.signum()) * ((1.0 - p) / r);
+            let rate = if x[0].norm() * limit > x[1].norm() {
+                let g = x[1] / x[0];
+                (g.norm() - (g * dir).re).min(limit)
+            } else {
+                limit
+            };
+            h = h.min(TAYLOR_STEP_CANCEL / rate);
+        }
+        turned = (turned + h / r).min(angle.abs());
         if turned < angle.abs() {
             1.0 - r * C64::cis(turned.copysign(angle))
         } else {
@@ -286,10 +303,11 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     let ab = a * b;
     // Target ab |x| = 1 - c and keep the segment away from zero.
     let start = maclaurin_seed(params, (1.0 - c).copysign(z.re) / ab, ab)?;
-    let path = |p: C64| {
+    let path = |p: C64, _| {
         // The chord can follow a decaying solution. Limit |kappa h| to 2 for at most exp(4)
         // cancellation in the local exponential model.
-        let h = step_length(params, p, p.norm().min((p - 1.0).norm())) * (2.0 / TAYLOR_STEP_PHASE);
+        let h = step_length(params, p, p.norm().min((p - 1.0).norm()))
+            * (TAYLOR_STEP_CANCEL / TAYLOR_STEP_PHASE);
         let d = z - p;
         let fraction = h / d.norm();
         if fraction < 1.0 { p + fraction * d } else { z }
@@ -300,12 +318,16 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
-/// The Taylor step from p, given the distance to the nearest singular point
-fn step_length([a, b, c]: [f64; 3], p: C64, distance: f64) -> f64 {
-    // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
+/// The largest local exponent |κ| at p from p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b (DLMF
+/// 15.10.1)
+fn local_exponent([a, b, c]: [f64; 3], p: C64) -> f64 {
     let (s, t) = ((p * (1.0 - p)).norm(), (c - (a + b + 1.0) * p).norm());
-    let kappa = (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s);
-    (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / kappa)
+    (t + t.hypot(2.0 * (s * a * b).abs().sqrt())) / (2.0 * s)
+}
+
+/// The Taylor step from p, given the distance to the nearest singular point
+fn step_length(params: [f64; 3], p: C64, distance: f64) -> f64 {
+    (TAYLOR_STEP_RATIO * distance).min(TAYLOR_STEP_PHASE / local_exponent(params, p))
 }
 
 /// F(z) times `power` (if any) and its error, by Taylor steps from `start` (point, [F, F'],
@@ -317,7 +339,7 @@ fn taylor_path(
     power: Option<C64>,
     (mut p, mut x, errors, mut recovered): (C64, [C64; 2], [f64; 2], bool),
     end: f64,
-    mut path: impl FnMut(C64) -> C64,
+    mut path: impl FnMut(C64, [C64; 2]) -> C64,
     reference: Option<C64>,
     mut terms: u64,
 ) -> Option<(Estimate, bool)> {
@@ -329,7 +351,7 @@ fn taylor_path(
         let q = if radial {
             c64((p.re + step_length(params, p, p.re.min(1.0 - p.re))).min(end), 0.0)
         } else {
-            path(p)
+            path(p, x)
         };
         if q == p {
             return None;
@@ -606,7 +628,7 @@ pub(super) fn from_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
     // Forming a b / c and scaling F' round three times.
     let derivative_error = g.error * ab_c.abs() + 3.0 * f64::EPSILON * x[1].norm();
     let errors = [f.error, derivative_error].map(|e| e / f64::EPSILON);
-    let path = |p: C64| {
+    let path = |p: C64, _| {
         let h = step_length(params, p, p.norm().min((p - 1.0).norm()));
         // Limit the local phase increment to one at zero balance.
         let h = if zero { h / TAYLOR_STEP_PHASE } else { h };
