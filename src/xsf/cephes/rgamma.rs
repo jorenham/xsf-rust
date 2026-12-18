@@ -70,6 +70,7 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     rgamma_impl::<false>(x)
 }
 
+/// Reciprocal Gamma, with `COMPENSATE` selecting the compensated path for standalone values.
 fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
     if x.abs() < f64::MIN_POSITIVE {
         // 1/Gamma(x) = x + gamma x^2 + ... rounds to x (DLMF 5.7.1), with the sign of zero.
@@ -170,8 +171,8 @@ fn rgamma_stirling(x: f64) -> f64 {
     let (v, err) = two_prod(p, h.exp());
     let lo = err + v * correction;
     if x < 0.0 {
-        // Unlike in xsf, retain the low part of the reduced angle. On |r| <= π/4 the omitted cosine
-        // term r^20/20! is below 4e-21.
+        // Unlike in xsf, only the sinc branch keeps `r.lo`, through its final multiplication. On
+        // |r| <= π/4 the omitted cosine term r^20/20! is below 4e-21.
         let sin = sinpi_with(x, |r, odd| {
             let s = -r.hi * r.hi;
             let z = (1..=9)
@@ -186,8 +187,8 @@ fn rgamma_stirling(x: f64) -> f64 {
     }
 }
 
-// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
-// trigger a fallback use `rgamma` directly.
+/// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
+/// trigger a fallback use `rgamma` directly.
 pub(crate) fn rgamma_with_subnormals(x: f64) -> f64 {
     if x >= MAX_RGAMMA {
         0.0
