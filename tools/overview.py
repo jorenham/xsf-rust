@@ -36,7 +36,7 @@ F32_EPS = 2.0**-23
 # The unit roundoff, the least error the domain gmeans count, so an exact domain counts as this
 # instead of making the gmean of a function 0 (it is only 0 if all are exact).
 GMEAN_FLOOR = 2.0**-53
-SLOW = 2
+SLOW = 1.5
 # The least failure share, in percent, printed as a number: two significant digits of a smaller
 # share would widen the column.
 SHARE_FLOOR = 0.01
