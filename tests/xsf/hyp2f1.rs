@@ -414,6 +414,11 @@ fn test_hyp2f1_c64_small_upper_right() {
             1e-14,
         ),
         (
+            (-0.2, -0.3, -200.5, c64(0.51, 1e-250)),
+            [0.952_190_705_306_678, -3.828_152_065_911_389e-249],
+            1e-13,
+        ),
+        (
             (0.25, -2.2, -900.5, c64(0.6, 1e-6)),
             [2.830_775_694_499_163e148, 1.061_228_149_970_556_5e146],
             1e-13,
@@ -444,7 +449,7 @@ fn test_hyp2f1_c64_small_upper_right() {
             [1.000_000_008_257_186_7, 6.835_086_968_989_284e-9],
             1e-10,
         ),
-        // Im as on master, where the 1 - z remainder cancels.
+        // The 1 - z remainder cancels, so use the full sum's stopping criterion.
         ((-1e-25, -2.82, 93.25, c64(0.7687, 0.6444)), [1.0, 1.919_968_239_496_425_7e-27], 1e-2),
     ];
     for ((a, b, c, z), expected, rtol) in cases {

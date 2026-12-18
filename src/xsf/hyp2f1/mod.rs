@@ -82,12 +82,6 @@ const SERIES_RETRY_MAXITER: u64 = 500;
 /// roundoff of two sums by factors that differ by about 30
 const LOSS_MARGIN: f64 = 100.0;
 
-/// Whether z is nonreal and |p| < 1 for p = a or b, so that F(a, b; c; z) = 1 + O(p), as then
-/// |(p)_k / k!| <= |p| (DLMF 15.2.1)
-fn small_upper(a: f64, b: f64, z: C64) -> bool {
-    !z.is_real() && a.abs().min(b.abs()) < 1.0
-}
-
 // F(a,b;c;z) has a positive beta weight and a finite positive power.
 fn positive_beta_parameters(a: f64, b: f64, c: f64) -> bool {
     a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite()
@@ -121,7 +115,7 @@ fn in_pfaff_region(z: C64, r: f64) -> bool {
     z.re < 0.0 && r < 1.1
 }
 
-fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
+fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
     }
@@ -199,7 +193,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64) -> C64 {
     }
     let params = [a, b, c];
     let mut endpoint = None;
-    let value = hyp2f1_nonterminating(params, z, z_abs, &mut endpoint);
+    // Unlike in xsf, resolve the tail for a small upper parameter p except for recurrence seeds.
+    // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
+    let split = !seed && !z.is_real() && p.abs() < 1.0;
+    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut endpoint);
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
@@ -214,6 +211,7 @@ fn hyp2f1_nonterminating(
     params @ [a, b, c]: [f64; 3],
     z: C64,
     z_abs: f64,
+    split: bool,
     endpoint: &mut Option<Estimate>,
 ) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
@@ -262,7 +260,7 @@ fn hyp2f1_nonterminating(
     // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it overflows.
     if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
         if z.re != 1.0 {
-            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs);
+            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false);
             if value.is_finite() {
                 return value;
             }
@@ -276,6 +274,11 @@ fn hyp2f1_nonterminating(
     // Unlike in xsf, check a lossy result against other series forms for c < 0.
     let check_forms = |series| negative_c::check_forms(params, z, series, false);
     if z_abs < 0.9 && z.re >= 0.0 {
+        // Unlike in xsf, sum F - 1 directly, as both the Euler product and a sum stopped relative
+        // to F can lose Im F.
+        if split && let Some(value) = maclaurin::maclaurin_minus_one(params, z, z_abs) {
+            return value;
+        }
         return maclaurin::hyp2f1_maclaurin(params, z, z_abs);
     }
     if lopez_sum.is_some() || lopez_temme() {
@@ -287,7 +290,7 @@ fn hyp2f1_nonterminating(
         return check_forms(pfaff::hyp2f1_pfaff(params, z));
     }
     if in_annulus {
-        return near_one::hyp2f1_near_one_checked(params, z, z_abs);
+        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split);
     }
     let value = inverse::hyp2f1_inverse(params, z, z_abs);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
@@ -304,7 +307,7 @@ fn hyp2f1_nonterminating(
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {
-    fn hyp2f1(self, a: f64, b: f64, c: f64) -> Self;
+    fn hyp2f1(self, a: f64, b: f64, c: f64, seed: bool) -> Self;
 }
 
 // Unlike in xsf, use the symmetric quadratic transform (DLMF 15.8.21)
@@ -330,7 +333,7 @@ fn hyp2f1_symmetric_real(h: f64, b: f64, c: f64, z: f64) -> Option<f64> {
 
 impl Hyp2F1Arg for f64 {
     #[inline]
-    fn hyp2f1(self, a: f64, b: f64, c: f64) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, _seed: bool) -> Self {
         // Unlike in xsf, try the symmetric real fast path before Cephes.
         hyp2f1_symmetric_real(a, b, c, self)
             .unwrap_or_else(|| crate::xsf::cephes::hyp2f1(a, b, c, self))
@@ -339,14 +342,14 @@ impl Hyp2F1Arg for f64 {
 
 impl Hyp2F1Arg for num_complex::Complex<f64> {
     #[inline]
-    fn hyp2f1(self, a: f64, b: f64, c: f64) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, seed: bool) -> Self {
         // Unlike in xsf, exactly real arguments can use the symmetric real fast path.
         if self.im == 0.0
             && let Some(value) = hyp2f1_symmetric_real(a, b, c, self.re)
         {
             return Self::new(value, 0.0);
         }
-        self.via(|z| hyp2f1_c64(a, b, c, z))
+        self.via(|z| hyp2f1_c64(a, b, c, z, seed))
     }
 }
 
@@ -398,5 +401,5 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hyp2f1<T: Hyp2F1Arg>(a: f64, b: f64, c: f64, z: T) -> T {
-    z.hyp2f1(a, b, c)
+    z.hyp2f1(a, b, c, false)
 }

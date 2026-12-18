@@ -300,9 +300,9 @@ pub(super) fn gauss_form(
 }
 
 /// Whether a partial product that gives term `k + 1` of F(p, q; c; x) before `first` can underflow
-pub(super) fn gauss_term_underflows([p, q, _]: [f64; 3], k: f64, first: f64, term: C64) -> bool {
+pub(super) fn gauss_term_underflows([p, q, _]: [f64; 3], k: f64, first: f64, size: f64) -> bool {
     // (a lower bound of the partial products that give the next term)
-    let smallest = term.norm() * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
+    let smallest = size * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
     k < first && !(smallest >= f64::MIN_POSITIVE)
 }
 
@@ -318,7 +318,7 @@ pub(super) fn gauss_series_conditioned(
     let (mut k, mut underflow) = (0.0, false);
     let terms = || {
         let term = generator();
-        underflow |= gauss_term_underflows(params, k, first, term);
+        underflow |= gauss_term_underflows(params, k, first, term.norm());
         k += 1.0;
         term
     };
