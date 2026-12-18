@@ -98,7 +98,7 @@ fn test_whittaker_m_complex() {
                 (2.1, 0.6, c64(49.0, 1.0)),
                 c64(-3.007_759_958_726_632_7e-8, 1.628_413_486_659_617_7e-8),
             ),
-            // The 1F1 parameters differ by 1 + O(ε), not exactly 1
+            // The 1F1 parameters differ by 1 + O(ε), not exactly 1 (Arb at 400 bits)
             ((-1.3, -0.2, c64(-100.0, 1.0)), c64(998.817_878_320_675_4, 489.665_288_442_344_24)),
             (
                 (1.3, -0.2, c64(800.0, 1.0)),
