@@ -500,18 +500,21 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     let w_err = two_sum(0.5, -0.5 * x.re()).1;
     let pfaff_first = w_err != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        // Unlike in xsf, off the real axis and except for the seeds the recurrence checks, keep
-        // Pfaff only if it agrees with the 2F1 at the rounded w within twice the error of that
-        // rounding, or if that leaves no digits. That error is about `|c - a - b| + 1` (one for the
-        // logarithmic cases) times the relative error `w_err / t` of t.
-        let t = 0.5 * (x + 1.0).norm();
-        let tol = 2.0 * ((c - a - b).abs() + 1.0) * (w_err / t).abs() + HYP2F1_ETHRESH;
-        if seed || x.as_real().is_some() || tol >= 1.0 {
+        // The recurrence checks its seeds, and a terminating Pfaff series is exact.
+        if seed || x.as_real().is_some() || is_nonpos_int(c - b) {
             return Some(y);
         }
+        // Unlike in xsf, check Pfaff off the real axis against the 2F1 at the exact w.
+        //
+        // To first order, that is `d + F'(w) w_err` with `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF
+        // 15.5.1), with an error of about `r^2` for the relative correction `r`. Where that is
+        // below `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an error of Pfaff.
         let d = w.hyp2f1(a, b, c, false);
-        let agrees = !d.is_finite() || (y - d).norm() <= tol * d.norm();
-        return Some(if agrees { y } else { d });
+        let step = w.hyp2f1(a + 1.0, b + 1.0, c + 1.0, false) * (a * b / c * w_err);
+        let (f, r) = (d + step, step.norm() / d.norm());
+        let checked = f.is_finite() && r * r < HYP2F1_ETHRESH;
+        let pfaff_off = checked && (y - f).norm() > (r * r + HYP2F1_ETHRESH) * f.norm();
+        return Some(if pfaff_off { f } else { y });
     }
     let y = w.hyp2f1(a, b, c, seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
