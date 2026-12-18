@@ -94,6 +94,19 @@ const KOLMOG_CUTOVER: f64 = 0.82;
 const SMIRNOV_MAX_COMPUTE_N: i32 = 1_000_000;
 // x sqrt(n) >= 1/20 keeps the lattice cost, which grows like 1/(n x^2), far below the exact sum's.
 const SMIRNOV_LATTICE_MIN_NXX: f64 = 1.0 / 400.0;
+// ln(sf) = sum_k n^(-k/2) L_k(x sqrt(n)), coefficients of L_k in ascending powers, from the upper
+// sum for the cdf expanded in 1/n at fixed n x. Where it is used, the omitted n^(-5/2) L_5 is below
+// f64::EPSILON relative to 1 - sf.
+const SMIRNOV_LN_SF: [&[f64]; 5] = [
+    &[0.0, 0.0, -2.0],
+    &[0.0, -2.0 / 3.0],
+    &[0.0, 0.0, 4.0 / 9.0, 0.0, -4.0 / 9.0],
+    &[0.0, 4.0 / 45.0, 0.0, -88.0 / 405.0],
+    &[0.0, 0.0, -4.0 / 45.0, 0.0, 128.0 / 405.0, 0.0, -32.0 / 135.0],
+];
+// The expansion also omits terms e^(s n x), with s = -2.0888 +- 7.4615i the roots of s = 1 - e^(-s)
+// nearest 0. From here on, they are below 2^-53.
+const SMIRNOV_LN_SF_MIN_NX: f64 = f64::MANTISSA_DIGITS as f64 * LN_2 / 2.088_8;
 
 /*
  * Use the upper sum formula, if the number of terms is at most SM_UPPER_MAX_TERMS,
@@ -776,19 +789,26 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
                 pdf: -dsf,
             };
         }
-        /* p ~ e^(-(6nx+1)^2 / 18n) */
-        let t = 6.0 * f64::from(n) * x + 1.0;
-        let logp = -(t * t) / 18.0 / f64::from(n);
-        /* Maximise precision for small p-value. */
-        if logp < -LN_2 {
-            sf = logp.exp();
-            cdf = 1.0 - sf;
-        } else {
-            cdf = -logp.exp_m1();
-            sf = 1.0 - cdf;
+        // Unlike in xsf, expand ln(sf) through n^-2, not as -(6nx+1)^2/(18n), and use the upper sum
+        // below SMIRNOV_LN_SF_MIN_NX.
+        if nx >= SMIRNOV_LN_SF_MIN_NX {
+            let r = f64::from(n).sqrt().recip();
+            let y = (nx * x).sqrt();
+            // (value, slope in y) of sum_k r^k L_k(y), by Horner in r and y.
+            let (logp, dlogp) = SMIRNOV_LN_SF.iter().rev().fold((0.0, 0.0), |(v, d), lk| {
+                let (p, dp) = lk
+                    .iter()
+                    .rev()
+                    .fold((0.0, 0.0), |(p, dp), &c| (p * y + c, dp * y + p));
+                (v * r + p, d * r + dp)
+            });
+            let sf = logp.exp();
+            return ThreeProbs {
+                sf,
+                cdf: -logp.exp_m1(),
+                pdf: -sf * dlogp / r,
+            };
         }
-        pdf = (6.0 * f64::from(n) * x + 1.0) * 2.0 * sf / 3.0;
-        return ThreeProbs { sf, cdf, pdf };
     }
     {
         /*
@@ -797,7 +817,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
          * Otherwise it just drops accuracy, about 1.6bits * nUpperTerms
          */
         let n_upper_terms = n - n1mxceil + 1;
-        use_upper_sum = n_upper_terms <= 1 && x < 0.5;
+        // Unlike in xsf, n > SMIRNOV_MAX_COMPUTE_N gets here only for n x < 18.
+        use_upper_sum = (n_upper_terms <= 1 && x < 0.5) || n > SMIRNOV_MAX_COMPUTE_N;
         use_upper_sum = use_upper_sum
             || ((n >= SM_UPPERSUM_MIN_N)
                 && (n_upper_terms <= SM_UPPER_MAX_TERMS)
@@ -871,8 +892,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
 
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
-                daj_coeff = (f64::from(n) * f64::from(v - 1))
-                    / (Dd::new(f64::from(nxfl + v)) + alpha)
+                // Unlike in xsf, keep n (v - 1) exact and nxfl + v from overflowing at large n.
+                daj_coeff = (Dd::new(f64::from(n)) * f64::from(v - 1))
+                    / (Dd::new(f64::from(nxfl) + f64::from(v)) + alpha)
                     - (f64::from(n - v) * f64::from(n))
                         / (Dd::new(f64::from(n - nxfl - v)) - alpha);
                 daj_coeff = daj_coeff + one_over_x;
