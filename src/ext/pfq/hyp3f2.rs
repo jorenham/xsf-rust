@@ -47,7 +47,7 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 ///
 /// Where its internal error estimate says that none of its digits are correct:
 ///
-/// - for many $1 - 10^{-5} \lesssim z \le 1$, also where an $a_i$ cancels a $b_j$;
+/// - for many $1 - 10^{-5} \lesssim z \lt 1$, also where an $a_i$ cancels a $b_j$;
 /// - for many $z \lesssim -10^{30}$;
 /// - if the terms cancel too much (e.g. for large parameters), overflow, or underflow;
 /// - for some infinite arguments, as for [`hyppfq`](crate::hyppfq).
@@ -62,10 +62,17 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 #[must_use]
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
     let (mut a, mut b) = ([a1, a2, a3], [b1, b2]);
-    let y = estimate(a1, a2, a3, b1, b2, z).or_else(|| thomae_twice_at_one(&a, &b, z));
+    let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
+    let y = estimate(a1, a2, a3, b1, b2, z).or_else(|| {
+        // The endpoint sums need every term: no terminating, singular or cancelling parameter.
+        if a.into_iter().chain(b).all(regular) && !a.iter().any(|v| b.contains(v)) {
+            series::pfq_endpoint(&a, &b, z, series::ENDPOINT_LAST_PREFIX)
+        } else {
+            thomae_twice_at_one(&a, &b, z)
+        }
+    });
     // For z < 0 the series in z or 1/z can cancel (DLMF 16.2.1, 16.8.8), but 0 < z/(z-1) < 1.
     Estimate::or_nan(y.or_better(|| {
-        let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
         (z < 0.0 && z.is_finite() && a.into_iter().chain(b).all(regular)).then_some(())?;
         let mut prefix = None;
         asymptotic::continuation_fixed(&a, &b, z)
