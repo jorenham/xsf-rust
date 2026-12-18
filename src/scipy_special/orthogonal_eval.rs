@@ -3850,10 +3850,8 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     // Unlike in xsf, take the limit at c = α + 1/2 = 1 - h for integers h >= 1, where the 2F1 has
     // poles. With w = (1 - z) / 2, the regularized 2F1 (DLMF 15.2.2) contributes F_n = binom(2h, h)
     // w^h 2F1(h - n, n - h + 1; h + 1; w), which is C_n unless n is an integer in [0, 2h), where it
-    // is C_n + C_{2h-1-n}. For n >= 2h, Euler's form (DLMF 15.8.1) terminates for integer n, and
-    // for noninteger n it cancels less when Re z < 0 than the 2F1 in w, unless that one goes to
-    // `hyp2f1_recur`. Its nonterminating 2F1 diverges at z = -1 and can overflow near it. The
-    // recurrences give C_k for integers 1 <= k < 2h, where they divide by k + 2α != 0.
+    // is C_n + C_{2h-1-n}. The recurrences give C_k for integers 1 <= k < 2h, where they divide by
+    // k + 2α != 0.
     if alpha.fract() == -0.5 && !z.is_nan() {
         let h = 0.5 - alpha;
         let int_n = n.fract() == 0.0;
@@ -3882,12 +3880,13 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         if int_n && (n < h || (n < 2.0 * h && origin)) {
             return low(n as i64);
         }
-        // binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5), and the power of u = 4w (or
-        // 4w (1 - w)) in two halves, the first times the binomial, as g can be large where the
-        // power underflows
+        // For n >= 2h, Euler's form (DLMF 15.8.1) terminates for integer n and can reduce
+        // cancellation for noninteger n when Re z < 0. Keep the original form when Cephes tries
+        // `hyp2f1_recur` first or when the estimated relative error in (1 - w)^(-h) from rounding w
+        // exceeds HYP2F1_ETHRESH (DLMF 15.4.23). The transformed 2F1 can also overflow.
         let euler = n >= 2.0 * h
             && (int_n
-                || z.as_real() != Some(-1.0)
+                || 0.5 * (z + 1.0).norm() >= h * (f64::EPSILON / HYP2F1_ETHRESH)
                     && (z.as_f64().is_none() || n - h + 1.0 < HYP2F1_RECUR_MIN));
         let (u, g) = if euler
             && let g = z.hyp2f1_sh(n - 2.0 * h, n + 1.0, h + 1.0, 2.0 * h + 1.0, true)
@@ -3898,6 +3897,8 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
             let g = z.hyp2f1_sh(n - h, n - h + 1.0, h + 1.0, 1.0, false);
             ((Z::one() - z) * 2.0, g)
         };
+        // Use binom(2h, h) = binom(h - 1/2, h) 4^h (DLMF 5.5.5). Split u^h into two factors to
+        // avoid underflow when g is large.
         let half = num_traits::pow(u, h as usize / 2) * crate::binom(h - 0.5, h);
         let f = g * half * num_traits::pow(u, h as usize - h as usize / 2);
         let reflected = (2.0 * h - 1.0 - n) as i64;
