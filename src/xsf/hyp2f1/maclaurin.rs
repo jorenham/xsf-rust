@@ -35,8 +35,7 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
         };
     }
     let x = z.norm();
-    // Unlike in xsf, separate the nearly polynomial part (DLMF 15.10.30) of a sum that loses half
-    // its digits.
+    // Unlike in xsf, evaluate a sum that loses half its digits as nearly terminating.
     if !head.is_accurate()
         && let Some(value) = near_one::near_terminating(a.min(b), a.max(b), c, z, x)
     {
