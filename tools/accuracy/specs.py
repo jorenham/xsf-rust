@@ -5120,8 +5120,9 @@ def _smirnovc(n: SupportsInt, x: mp.mpf) -> mp.mpf:
         return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1, n + 1)))
 
 
-# Beyond this n, the Birnbaum-Tingey sum, with its n (1 - x) terms, is too slow.
-SMIRNOV_SUM_MAX_N: Final = 10**4
+# Up to this n, smirnov uses its exact sums, which cost O(n) per call (for xsf as well), and so
+# does the Birnbaum-Tingey sum here.
+SMIRNOV_MAX_COMPUTE_N: Final = 10**6
 
 
 def _smirnov_upper(n: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
@@ -5145,14 +5146,14 @@ def _smirnov_upper(n: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
 
 
 def r_smirnov(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    if n > SMIRNOV_SUM_MAX_N:
+    if n > SMIRNOV_MAX_COMPUTE_N:
         return _smirnov_upper(int(n), x)[0]
     with wdps(20):
         return _smirnov(n, x)
 
 
 def r_smirnovc(n: mp.mpf, x: mp.mpf) -> mp.mpf:
-    if n > SMIRNOV_SUM_MAX_N:
+    if n > SMIRNOV_MAX_COMPUTE_N:
         return _smirnov_upper(int(n), x)[1]
     with wdps(20):
         return _smirnovc(n, x)
@@ -5162,7 +5163,7 @@ def r_smirnovp(n: SupportsInt, x: mp.mpf) -> mp.mpf:
     # the derivative of the sum of smirnov, term by term, with a = x + j/n and b = 1 - a; the
     # term j = 0 is (1 - x)^n
     n = int(n)
-    if n > SMIRNOV_SUM_MAX_N:
+    if n > SMIRNOV_MAX_COMPUTE_N:
         return _smirnov_upper(n, x)[2]
     with wdps(20):
         d = -n * (1 - x) ** (n - 1)
@@ -8938,8 +8939,6 @@ add(
 )
 
 section("Kolmogorov-Smirnov", 3)
-# Up to this n, smirnov uses its exact sums, which cost O(n) per call (for xsf as well).
-SMIRNOV_MAX_COMPUTE_N: Final = 10**6
 # Where smirnov switches from the upper sum to the expansion of ln(sf), for n > 10^6
 SMIRNOV_LN_SF_MIN_NX: Final = 53 * math.log(2) / 2.0888
 # Keeps the precision of `_smirnov_upper`, about 2 n x bits, below 4000.
@@ -8947,12 +8946,13 @@ SMIRNOV_UPPER_MAX_NX: Final = 1500
 
 
 def _smirnov_large_n(
-    n_hi: tuple[int, str],
-    nx: tuple[Callable[[float], float], Callable[[float], float], str],
+    nx_lo: Callable[[float], float],
+    nx_hi: Callable[[float], float],
+    nx_pretty: str,
+    n_max: int = 2**31 - 1,
+    n_pretty: str = f"2\u00b3\u00b9 {MINUS} 1",
 ) -> Domain:
-    """n log-uniform in {10^6 + 1, ..., n_hi}, and n x log-uniform in [lo(n), hi(n)], each with
-    its pretty upper bounds."""
-    (n_max, n_pretty), (nx_lo, nx_hi, nx_pretty) = n_hi, nx
+    """n log-uniform in {10^6 + 1, ..., n_max}, and n x log-uniform in [nx_lo(n), nx_hi(n)]."""
 
     def sample(r: Random) -> tuple[float, float]:
         n = ILU(SMIRNOV_MAX_COMPUTE_N + 1, n_max).sample(r)
@@ -8968,26 +8968,19 @@ def _smirnov_large_n(
 
 
 SMIRNOV_LARGE_N: Final = [
+    _smirnov_large_n(lambda _: 1, lambda _: SMIRNOV_LN_SF_MIN_NX, "[1, 17.6]"),
     _smirnov_large_n(
-        (2**31 - 1, f"2\u00b3\u00b9 {MINUS} 1"),
-        (lambda _: 1, lambda _: SMIRNOV_LN_SF_MIN_NX, "[1, 17.6]"),
-    ),
-    _smirnov_large_n(
-        (2**31 - 1, f"2\u00b3\u00b9 {MINUS} 1"),
-        (
-            lambda _: SMIRNOV_LN_SF_MIN_NX,
-            lambda n: min(math.sqrt(n) / 20, SMIRNOV_UPPER_MAX_NX),
-            f"[17.6, min({SQRT}n/20, 1500)]",
-        ),
+        lambda _: SMIRNOV_LN_SF_MIN_NX,
+        lambda n: min(math.sqrt(n) / 20, SMIRNOV_UPPER_MAX_NX),
+        f"[17.6, min({SQRT}n/20, 1500)]",
     ),
     # x sqrt(n) >= 1/20, up to n x = 1500
     _smirnov_large_n(
-        ((20 * SMIRNOV_UPPER_MAX_NX) ** 2, "9\u00b710\u2078"),
-        (
-            lambda n: math.sqrt(n) / 20,
-            lambda n: min(3 * math.sqrt(n), SMIRNOV_UPPER_MAX_NX),
-            f"[{SQRT}n/20, min(3{SQRT}n, 1500)]",
-        ),
+        lambda n: math.sqrt(n) / 20,
+        lambda n: min(3 * math.sqrt(n), SMIRNOV_UPPER_MAX_NX),
+        f"[{SQRT}n/20, min(3{SQRT}n, 1500)]",
+        (20 * SMIRNOV_UPPER_MAX_NX) ** 2,
+        "9\u00b710\u2078",
     ),
 ]
 
