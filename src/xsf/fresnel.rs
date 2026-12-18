@@ -5,7 +5,7 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use core::ffi::c_int;
 use num_complex::Complex;
 
-use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
+use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU};
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
@@ -289,7 +289,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     // ======================================================
 
     const EPS: f64 = 1.0e-15;
-    const PP2: f64 = 1.253_314_137_315_5;
+    // Unlike in xsf, use sqrt(pi/2) correctly rounded (xsf truncates it to 14 digits).
+    const PP2: f64 = 0.5 * SQRT_TAU;
 
     let mut f = C64::ZERO;
     let mut g = C64::ZERO;
@@ -300,7 +301,7 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     let sgn = neg_one_pow(ks);
 
     if x == 0.0 {
-        f.re = 0.5 * FRAC_PI_2.sqrt();
+        f.re = 0.5 * PP2;
         f.im = sgn * f.re;
         g = c64(0.5, 0.0);
     } else {
@@ -389,8 +390,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
 
             // K+-(x) = (xg +- i xf) e^(-+i pi/4) / (2 sqrt(pi) x), DLMF 7.5.10, 7.12.2, 7.12.3;
             // avoids the rounding error of the phase x^2 + pi/4 below
-            g.re = (xf + xg) / (2.0 * SQRT_TAU_DOWN) / xa;
-            g.im = sgn * (xf - xg) / (2.0 * SQRT_TAU_DOWN) / xa;
+            g.re = (xf + xg) / (2.0 * SQRT_TAU) / xa;
+            g.im = sgn * (xf - xg) / (2.0 * SQRT_TAU) / xa;
         }
         f.im = sgn * fi0;
 
