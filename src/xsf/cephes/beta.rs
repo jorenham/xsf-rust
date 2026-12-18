@@ -209,7 +209,7 @@ fn small_b(a: f64, b: f64) -> bool {
 /// `y < -1/2` is reflected (DLMF 5.5.3), where `sinpi_sub` gives the exact sine, and
 /// `Gamma(1 - y - e) = -y Gamma(-y) (1 - e psi(1 - y))`.
 #[inline]
-fn rgamma_sum(a: f64, b: f64) -> f64 {
+pub(crate) fn rgamma_sum(a: f64, b: f64) -> f64 {
     let (y, e) = two_sum(a, b);
     let (r, x) = if y < -0.5 && y > -MAXGAM {
         (sinpi_sub(a, -b) * (-y / PI) * gamma(-y), 0.5 - y)

@@ -393,7 +393,7 @@
 //!
 //! | Equation     | Solutions                                  | Functions                                                                |
 //! | ------------ | ------------------------------------------ | ------------------------------------------------------------------------ |
-//! | Kummer's     | $M(a,b,z)$<br>$U(a,b,x)$                   | [`hyp1f1`]<br>[`hypu`]                                                   |
+//! | Kummer's     | $M(a,b,z)$<br>$U(a,b,z)$                   | [`hyp1f1`]<br>[`hypu`]                                                   |
 //! | Whittaker's  | $M_{\kappa,\mu}(z)$<br>$W_{\kappa,\mu}(z)$ | [`whittaker_m`]<br>[`whittaker_w`]                                       |
 //! | Coulomb wave | $F_\ell(\eta,\rho)$<br>$G_\ell(\eta,\rho)$ | [`coulomb_f`], [`coulomb_f_prime`]<br>[`coulomb_g`], [`coulomb_g_prime`] |
 //!

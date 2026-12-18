@@ -34,9 +34,9 @@ use crate::xsf::trig::cephes_sinpi;
 use crate::xsf::{cospi, sinpi};
 use crate::{digamma, exprel, gamma, gammaln, gammasgn, hyp0f1, hyp1f1};
 
-/// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an
-/// overflowing sum in `chgul`, and of `hypu_neg_x`
-const MAX_TERMS: i32 = 100_000;
+/// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
+/// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
+pub(super) const MAX_TERMS: i32 = 100_000;
 
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
 const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
@@ -4107,8 +4107,9 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
 /// once (step 1); chgubi needs as many to be kept as is (step 2).
 pub(super) const ID_MIN: i32 = 12;
 
-/// The digits below which `chgu` flags its result (NaN in `hypu`)
-const ID_ACCEPT: i32 = 6;
+/// The digits below which `chgu` flags its result (NaN in `hypu`), and the estimated digits below
+/// which complex `hypu` is NaN
+pub(super) const ID_ACCEPT: i32 = 6;
 
 /// Tricomi's function `U(a, b, x)`.
 ///

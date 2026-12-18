@@ -5390,6 +5390,10 @@ def c_whittaker_m(kappa: mp.mpf, mu: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     return _acb(_arb_whittaker_m, kappa, mu, mp.mpc(re, im))
 
 
+def c_hypu(a: mp.mpf, b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
+    return _acb(lambda z, a, b: z.hypgeom_u(a, b), mp.mpc(re, im), a, b)
+
+
 def c_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     if (
         HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi
@@ -10834,6 +10838,34 @@ add(
     hyp1f1_terminating("re im", U(-20, 20), 1500, adjacent=True),
     D(U(-10, 10), U(0.5, 10), U(-50, -5), LU(1e-14, 1e-8, 0), n=2000),
     complex=True,
+    timeout=60,
+)
+add(
+    "hypu#c",
+    "a b re im",
+    c_hypu,
+    D(U(-10, 10), U(-10, 10), U(-20, 20), U(-20, 20), n=2000),
+    correlated(
+        D(U(-10, 10), U(-10, 10), LU(20, 1000), U(-math.pi, math.pi), n=1000),
+        "a b ρ θ",
+        lambda _r, a, b, rho, theta: (
+            a,
+            b,
+            rho * math.cos(theta),
+            rho * math.sin(theta),
+        ),
+        "z = ρ exp(iθ)",
+    ),
+    D(U(-10, 10), U(-10, 10), U(-50, 0), LU(1e-10, 1e-2, 0), n=1000),
+    D(U(-10, 10), Int(-10, 10), U(-20, 20), U(-20, 20), n=1000),
+    correlated(
+        D(U(-10, 10), Int(-10, 10), HYP_DELTA, U(-20, 20), U(-20, 20), n=1000),
+        "a j d re im",
+        lambda _r, a, j, d, re, im: (a, j + d, re, im),
+        "b = j + d",
+    ),
+    complex=True,
+    cpp=False,
     timeout=60,
 )
 add(
