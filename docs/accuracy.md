@@ -1959,6 +1959,35 @@ the details.
 
 <sup>**</sup> Arb reference.
 
+### Coulomb wave functions
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>coulomb_f</code><sup>*†</sup></td><td>l ∈ {0, …, 50}<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.6e-14</samp></td><td align="right" nowrap><samp>7.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_f</code><sup>*†</sup></td><td>l ∈ [0, 50]<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.4e-14</samp></td><td align="right" nowrap><samp>1.8e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_f</code><sup>*†</sup></td><td>l ∈ {0, …, 10}<br>η ∈ [−10, 10]<br>ρ ∈ [0, 100]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>7.8e-15</samp></td><td align="right" nowrap><samp>8.2e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g</code><sup>*†</sup></td><td>l ∈ {0, …, 50}<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>6.9e-14</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g</code><sup>*†</sup></td><td>l ∈ [0, 50]<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.4e-13</samp></td><td align="right" nowrap><samp>1.7e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g</code><sup>*†</sup></td><td>l ∈ {0, …, 10}<br>η ∈ [−10, 10]<br>ρ ∈ [0, 100]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>8.2e-15</samp></td><td align="right" nowrap><samp>8.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_f_prime</code><sup>*‡</sup></td><td>l ∈ {0, …, 50}<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>9.4e-14</samp></td><td align="right" nowrap><samp>8.0e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_f_prime</code><sup>*‡</sup></td><td>l ∈ [0, 50]<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>8.5e-14</samp></td><td align="right" nowrap><samp>2.0e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_f_prime</code><sup>*‡</sup></td><td>l ∈ {0, …, 10}<br>η ∈ [−10, 10]<br>ρ ∈ [0, 100]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>9.2e-15</samp></td><td align="right" nowrap><samp>8.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g_prime</code><sup>*‡</sup></td><td>l ∈ {0, …, 50}<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.3e-14</samp></td><td align="right" nowrap><samp>1.0e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g_prime</code><sup>*‡</sup></td><td>l ∈ [0, 50]<br>η ∈ [−50, 50]<br>ρ ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>9.6e-14</samp></td><td align="right" nowrap><samp>1.7e-15</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>coulomb_g_prime</code><sup>*‡</sup></td><td>l ∈ {0, …, 10}<br>η ∈ [−10, 10]<br>ρ ∈ [0, 100]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>1.1e-14</samp></td><td align="right" nowrap><samp>8.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Arb reference.
+
+<sup>†</sup> For $`\rho > \eta + \sqrt{\eta^2 + l(l+1)}`$: $`A = \sqrt{F_l(\eta,\rho)^2 + G_l(\eta,\rho)^2}`$.
+
+<sup>‡</sup> For $`\rho > \eta + \sqrt{\eta^2 + l(l+1)}`$: $`A = \sqrt{F_l'(\eta,\rho)^2 + G_l'(\eta,\rho)^2}`$.
+
 ## Parabolic cylinder functions
 
 <table>

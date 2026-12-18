@@ -89,6 +89,8 @@ column shows what it uses instead.
 | [`cosm1`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cosm1.html)                                   | `cosm1`                                             |                        |
 |                                                                                                                            | `cospi`                                             |                        |
 | [`cotdg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.cotdg.html)                                   | `cotdg`                                             |                        |
+|                                                                                                                            | `coulomb_f`, `coulomb_f_prime`                      |                        |
+|                                                                                                                            | `coulomb_g`, `coulomb_g_prime`                      |                        |
 | [`dawsn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.dawsn.html)                                   | `dawsn`                                             |                        |
 | [`digamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.digamma.html)                               | `digamma`                                           |                        |
 |                                                                                                                            | `hankel_1_seq`                                      |                        |

@@ -121,6 +121,7 @@ GREEK = {
     "gamma": "\u03b3",
     "theta": "\u03b8",
     "rho": "\u03c1",
+    "eta": "\u03b7",
     "mu": "\u03bc",
     "kappa": "\u03ba",
     "nu": "\u03bd",
@@ -10640,6 +10641,38 @@ add(
     timeout=60,
 )
 
+section("Coulomb wave functions", 3)
+
+
+def _osc_coulomb(name: str, other: str, l: mp.mpf, eta: mp.mpf, rho: mp.mpf) -> RealRef:
+    """Use the modulus sqrt(F^2 + G^2), or that of the derivatives, as error scale beyond the
+    turning point (DLMF 33.2.2), where F and G oscillate."""
+    f = _arb(name, l, eta, rho)
+    if rho > eta + require_mpf(mp.sqrt(eta**2 + l * (l + 1))):
+        return (f, require_mpf(mp.hypot(f, _arb(other, l, eta, rho))))
+    return f
+
+
+for name, other, note in [
+    ("coulomb_f", "coulomb_g", "osc_coulomb"),
+    ("coulomb_g", "coulomb_f", "osc_coulomb"),
+    ("coulomb_f_prime", "coulomb_g_prime", "osc_coulomb_prime"),
+    ("coulomb_g_prime", "coulomb_f_prime", "osc_coulomb_prime"),
+]:
+    add(
+        name,
+        "l eta rho",
+        lambda l, eta, rho, name=name, other=other: _osc_coulomb(
+            name, other, l, eta, rho
+        ),
+        D(Int(0, 50), U(-50, 50), LU(1e-3, 1e3), n=2000),
+        D(U(0, 50), U(-50, 50), LU(1e-3, 1e3), n=1000),
+        D(Int(0, 10), U(-10, 10), U(0, 100), n=1000),
+        cpp=False,
+        note=f"arb {note}",
+    )
+
+
 section("Parabolic cylinder functions")
 for f in ["pbdv", "pbvv"]:
     for seq in ["", "_seq"]:
@@ -11833,6 +11866,14 @@ NOTES |= {
         r"$`A = \sqrt{\pi/(2x)}\,\sqrt{J_{n+1/2}(x)^2 + Y_{n+1/2}(x)^2}`$."
     ),
     "osc_c": r"$`A = \sqrt{\lvert J_v(z)\rvert^2 + \lvert Y_v(z)\rvert^2}`$.",
+    "osc_coulomb": (
+        r"For $`\rho > \eta + \sqrt{\eta^2 + l(l+1)}`$: "
+        r"$`A = \sqrt{F_l(\eta,\rho)^2 + G_l(\eta,\rho)^2}`$."
+    ),
+    "osc_coulomb_prime": (
+        r"For $`\rho > \eta + \sqrt{\eta^2 + l(l+1)}`$: "
+        r"$`A = \sqrt{F_l'(\eta,\rho)^2 + G_l'(\eta,\rho)^2}`$."
+    ),
     "osc_sph_c": (
         r"For $`\lvert z\rvert > n + 1/2`$: "
         r"$`A = \sqrt{\pi/(2\lvert z\rvert)}\,"
@@ -12039,6 +12080,17 @@ def arb_hyp1f1(
     return s
 
 
+def _arb_coulomb(l: flint.arb, eta: flint.arb, rho: flint.arb, i: int) -> flint.arb:
+    """F, G, F' or G' for i = 0, 1, 2, 3, with u' = S u_l - R u_(l+1) (DLMF 33.4.4)."""
+    u = rho.coulomb(l, eta)
+    if i < 2:
+        return u[i]
+    k = l + 1
+    s = k / rho + eta / k
+    r = (1 + (eta / k) ** 2).sqrt()
+    return s * u[i - 2] - r * rho.coulomb(k, eta)[i - 2]
+
+
 # the same functions in Arb (python-flint), on balls, to check the references (`--arb-check`)
 ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "kolmogn1": _arb_kolmogn,
@@ -12109,6 +12161,10 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "whittaker_w": lambda k, m, z: (
         (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_u(m + 0.5 - k, 2 * m + 1)
     ),
+    "coulomb_f": lambda l, eta, rho: _arb_coulomb(l, eta, rho, 0),
+    "coulomb_g": lambda l, eta, rho: _arb_coulomb(l, eta, rho, 1),
+    "coulomb_f_prime": lambda l, eta, rho: _arb_coulomb(l, eta, rho, 2),
+    "coulomb_g_prime": lambda l, eta, rho: _arb_coulomb(l, eta, rho, 3),
     "hyp2f1": lambda a, b, c, x: x.hypgeom_2f1(a, b, c),
     "hyp3f2": lambda a1, a2, a3, b1, b2, z: z.hypgeom([a1, a2, a3], [b1, b2]),
     "hyp2f2": lambda a1, a2, b1, b2, z: z.hypgeom([a1, a2], [b1, b2]),
@@ -12126,4 +12182,4 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
 # the loop variables of the registrations above
 del i, f, dom, scaled, r, names, v, x_hi, note, domains, kind, family, hi, rp, g, ref
 del b, re, im, d, name, center, sf, log, degree, args, params, p, call, zmax, seq, odd
-del kd, j, modulus, reference, h
+del kd, j, modulus, reference, h, other

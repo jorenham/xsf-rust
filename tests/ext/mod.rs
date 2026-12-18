@@ -7,6 +7,7 @@ mod bernoulli_poly;
 mod bessel_k_dv;
 mod betainc_da;
 mod clausen;
+mod coulomb;
 mod cvm_2samp;
 mod dedekind_eta;
 mod dirichlet_l;
