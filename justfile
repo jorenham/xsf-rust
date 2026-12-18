@@ -40,6 +40,10 @@ stale-rows *args:
     uv run --project tools tools/accuracy/stale_rows.py "$@"
 
 [positional-arguments]
+bias *args:
+    uv run --project tools tools/accuracy/bias.py "$@"
+
+[positional-arguments]
 bench *args:
     uv run --project tools tools/accuracy/bench.py "$@"
 
