@@ -37,18 +37,23 @@ impl WhittakerMArg for Complex<f64> {
 /// where $M(a, b, z)$ is Kummer's confluent hypergeometric function, with the principal branch of
 /// $z^{\mu+1/2}$ cut along the negative real axis [^DLMF].
 ///
-/// - At $z = 0$ and $z = +\infty$ it is the limit, which can be $\pm\infty$.
+/// - At $z = 0$ and $z = +\infty$ it is the limit along the positive real axis, which can be
+///   $\pm\infty$.
 /// - For complex $z$ on the negative real axis, the sign of the zero imaginary part selects the
 ///   side of the branch cut.
 /// - Returns `Some(NaN)` if real $z < 0$, $2\mu$ is a negative integer, $\kappa$ or $\mu$ is
-///   infinite, complex $z$ is nonfinite other than $+\infty$, or any argument is NaN.
+///   infinite, complex $z$ is nonfinite other than $+\infty$, or any argument is NaN. For complex
+///   $z$ both components are NaN.
 /// - Returns `None` if the evaluation fails numerically.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E2>.
+///
+/// # Types
+/// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
 ///
 /// # See also
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a, b, z)$
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E2>.
 #[must_use]
 pub fn whittaker_m<T: WhittakerMArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
     z.whittaker_m(kappa, mu)
@@ -77,28 +82,20 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             f64::INFINITY.copysign(s)
         })
     } else {
-        let m = z.hyp1f1(a.hi, b);
-        let reflect = if z.real() > 0.0 {
-            m.real().is_infinite() || m.imag().is_infinite()
+        // As b = 1 + 2μ rounds, keep exact the parameter at whose poles of Γ the dominant term of M
+        // vanishes (DLMF 13.7.2): a for Re z >= 0, else b - a.
+        let q = if z.real() < 0.0 {
+            b - (Dd::from(mu) + 0.5 + kappa)
         } else {
-            z.real() < 0.0 && !is_normal(m) && !is_nan(m) && rgamma_sign(b - a) == 0.0
+            a
         };
-        if reflect {
-            // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
-            // function. Its parameter b - a is interpolated between the nearest floats, as M is
-            // linear in a near a pole of Γ(a) (DLMF 13.7.2), where rounding b - a would change the
-            // result entirely.
-            let Dd { hi: c, lo: dc } = b - a;
-            let k = (-z).hyp1f1(c, b);
-            let k = if dc == 0.0 {
-                k
-            } else {
-                let c1 = if dc > 0.0 { c.next_up() } else { c.next_down() };
-                k + ((-z).hyp1f1(c1, b) - k) * (dc / (c1 - c))
-            };
-            scale(k, z * 0.5, p, z)
+        let f = hyp1f1_dd(q, b, z);
+        if is_normal(f) || is_nan(f) {
+            scale(f, z * -0.5, p, z)
         } else {
-            scale(m, z * -0.5, p, z)
+            // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
+            // function.
+            scale(hyp1f1_dd(b - q, b, -z), z * 0.5, p, z)
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
@@ -174,7 +171,25 @@ fn rgamma_sign(a: Dd) -> f64 {
     }
 }
 
-/// Real or complex functions shared by `whittaker_m` and `scale`
+/// M(a, b, z), interpolated between the floats around `a` where its rounding moves `a` or `b - a`
+/// by more than ε times its distance to a pole of Γ, near which M is linear in `a` (DLMF 13.7.2)
+fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
+    let Dd { hi, lo } = a;
+    let m = z.hyp1f1(hi, b);
+    let pole_distance = |x: f64| (x - x.round().min(0.0)).abs();
+    if !m.is_finite() || lo.abs() <= f64::EPSILON * pole_distance(hi).min(pole_distance(b - hi)) {
+        m
+    } else {
+        let next = if lo > 0.0 {
+            hi.next_up()
+        } else {
+            hi.next_down()
+        };
+        m + (z.hyp1f1(next, b) - m) * (lo / (next - hi))
+    }
+}
+
+/// Real or complex functions for `whittaker_m`
 trait Scalar: Num + PartialEq {
     const NAN: Self;
 
