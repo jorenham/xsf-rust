@@ -7,11 +7,11 @@ use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, scaled_gamma_ratio_dd};
 use crate::utils::{DENORM_MIN, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
+    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
-use crate::xsf::{cexpm1, sinpi_sub};
+use crate::xsf::{ComplexDd, cexpm1, sinpi_sub};
 use crate::{cospi, erfcx, gamma, pow_rising, sinpi};
 
 /// Argument type for [`mittag_leffler`].
@@ -68,11 +68,26 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         return Some(v);
     }
     let r = z.norm();
-    let integrate = || contour::<false, false>(a, b, z, r);
+    let integrate = || contour::<false>(a, b, z, r, Precision::Standard);
     let sum = || series::<false>(a, b, z, r);
-    let retry = || contour::<true, false>(a, b, z, r);
+    let retry = || contour::<true>(a, b, z, r, Precision::Standard);
     // Last in each chain, so values the other methods return stay unchanged.
-    let retry_dd = || contour::<true, true>(a, b, z, r);
+    let retry_dd = || {
+        contour::<true>(a, b, z, r, Precision::Exponents)
+            .or_else(|| {
+                // Split even and odd powers (DLMF 10.46.3) to isolate a tiny component. Require
+                // exact arguments and a normal odd part before scaling.
+                (a == 0.5 && z.re == 0.0).then_some(())?;
+                let (x, dx) = two_prod(-z.im, z.im);
+                let (t, dt) = two_sum(b, 0.5);
+                // Keep the residual of the square representable.
+                ((pow2(-970)..=f64::MAX).contains(&-x) && dx == 0.0 && dt == 0.0).then_some(())?;
+                let re = evaluate(1.0, b, x.into())?.re;
+                let im = evaluate(1.0, t, x.into())?.re;
+                im.is_normal().then(|| c64(re, z.im * im))
+            })
+            .or_else(|| contour::<true>(a, b, z, r, Precision::Full))
+    };
     let retry_series = || {
         (b < 0.0).then_some(())?;
         series::<true>(a, b, z, r)
@@ -264,7 +279,7 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             let s = checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)?;
             // At a Gamma pole, keep a successful contour before using the zero coefficient.
             if RETRY && r <= 1.0 && pole {
-                return contour::<true, false>(a, b, z, r).or(Some(s));
+                return contour::<true>(a, b, z, r, Precision::Standard).or(Some(s));
             }
             return Some(if recur(b) { s * c / q } else { s });
         }
@@ -341,15 +356,26 @@ fn power_term(
     (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))
 }
 
+/// Which parts of the quadrature use double-double arithmetic.
+#[derive(Clone, Copy)]
+enum Precision {
+    Standard,
+    Exponents,
+    Full,
+}
+
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
 /// poles right of the contour.
-fn contour<const RETRY: bool, const DD: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
-    // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power.
-    let shift = b == a && radius > 1.0;
+fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precision) -> Option<C64> {
+    // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power. On the last attempt
+    // avoid mixing components in the final division by z.
+    let full = matches!(mode, Precision::Full);
+    let shift = !full && b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
-    // Reserve a second precision for algebraic factors.
+    // Keep the discretization and tail errors at the working precision after algebraic growth.
     let precision = -f64::EPSILON.ln();
-    let mut loss = 2.0 * precision;
+    let reserve = if full { 2.0 * precision } else { precision };
+    let mut loss = reserve + precision;
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
@@ -358,6 +384,14 @@ fn contour<const RETRY: bool, const DD: bool>(a: f64, b: f64, z: C64, radius: f6
         // strip away from the singularity at zero.
         let saddle = (b - a - 0.5).sqrt();
         (0.5 * saddle, saddle)
+    } else if full {
+        // Put nearby poles to the left to avoid cancellation with separately rounded residues.
+        // Allow one unit of c² beyond the pole, keeping exp(2 c²) below 1 / sqrt(eps).
+        let left = poles
+            .last()
+            .filter(|p| p.0 * p.0 + 1.0 <= precision / 4.0)
+            .map_or(0.0, |p| p.0);
+        (left, (left * left + 1.0).sqrt())
     } else if RETRY {
         // Limit phase cancellation with 2 |a - b| c <= 1 when 1/c² <= loss allows it.
         (0.0, (0.5 / (a - b).abs().max(1.0)).max(1.0 / loss.sqrt()))
@@ -375,14 +409,18 @@ fn contour<const RETRY: bool, const DD: bool>(a: f64, b: f64, z: C64, radius: f6
         let order = if raise { Dd::new(a) + b } else { Dd::new(b) };
         let exponent = growth(order.hi);
         (exponent <= f64::MAX.ln()).then_some(())?;
-        // Reserve one precision beyond the growth of the powers.
-        if exponent <= loss - precision {
+        if exponent <= loss - reserve {
             break (layout, order, raise);
         }
         RETRY.then_some(())?;
         loss += precision;
     };
-    let (mut sum, mut scale) = trapezoid::<RETRY, DD>(a, a - order, z, layout);
+    let quadrature = match mode {
+        Precision::Standard => trapezoid::<RETRY, false>,
+        Precision::Exponents => trapezoid::<true, true>,
+        Precision::Full => trapezoid_dd,
+    };
+    let (mut sum, mut scale) = quadrature(a, a - order, z, layout);
     let log_z = ln_dd_c64(z);
     // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
     let real = z.is_real();
@@ -554,6 +592,36 @@ fn trapezoid<const RETRY: bool, const DD: bool>(
     // Include rounding in the final sum and scaling by h / π.
     let error = scale * (1.0 + n * n * f64::EPSILON) + abs(value) * 2.0;
     (value * (h / PI), error * (h / PI))
+}
+
+/// Keep the entire trapezoid sum in double-double when rounding individual quotients to f64 loses a
+/// small component to cancellation.
+fn trapezoid_dd(a: f64, p: Dd, z: C64, (n, c, h): (f64, f64, f64)) -> (C64, C64) {
+    let exp = |u: Dd, v: Dd| (ComplexDd::cis(v.hi) * ComplexDd::cis(v.lo)).scale(u.exp());
+    let x = Dd::new(c);
+    let x2 = x * x;
+    let mut sum = ComplexDd(Dd::ZERO, Dd::ZERO);
+    let mut scale = 0.0;
+    for k in -(n as i32)..=n as i32 {
+        let y = Dd::new(h) * f64::from(k);
+        let y2 = y * y;
+        let e = frexp_f64(c.max(y.hi.abs())).1;
+        let u = ln_dd(x2 + y2);
+        let v = y.ldexp(-e).atan2(x.ldexp(-e)).mul_pwr2(2.0);
+        let num = ComplexDd(x, y) * exp(x2 - y2 + p * u, x.mul_pwr2(2.0) * y + p * v);
+        let sa = exp(u * a, v * a);
+        let (re, im) = (sa.0 - z.re, sa.1 - z.im);
+        let norm = re * re + im * im;
+        let term = (num * ComplexDd(re, -im)).scale(Dd::ONE / norm);
+        sum = sum + term;
+        // Propagate the log error through both powers, including the sensitivity of the divisor.
+        let amplification = C64::from(sa).norm() / norm.hi.sqrt();
+        scale += C64::from(term).norm() * (1.0 + p.hi.abs() + (a + 1.0) * amplification);
+    }
+    let value = C64::from(sum);
+    // Allow TOL² for the double-double node arithmetic and (2n eps)² for the sum.
+    let error = scale * ((TOL * TOL + (2.0 * n * f64::EPSILON).powi(2)) / f64::EPSILON);
+    (value * (h / PI), (c64(error, error) + abs(value) * 2.0) * (h / PI))
 }
 
 /// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
