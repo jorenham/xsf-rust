@@ -289,27 +289,38 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
             s1.add(w, var);
             u += 2.0 * h;
         }
-        if !(s0.converged(h) & s1.converged(h)) {
+        // U(a + m + 1) is only needed for m > 0
+        if !(s0.converged(h) & (s1.converged(h) || m == 0.0)) {
             continue;
         }
         let g = rgamma(a0) * h;
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
-        // parts x and y of U(a) that start from them, and its roundings as at most ε of each part
-        // per step.
+        // parts x and y of U(a) that start from them. Its rounding errors, about ε (|p u0| + |q
+        // u1|) per step, propagate likewise, as an estimated covariance (v0, v01, v1) of the errors
+        // of u0 and u1 in units of (|u0| + |u1|)².
         let (mut x, mut y) = ([u0, C64::ZERO], [C64::ZERO, u1]);
+        let (mut v0, mut v01, mut v1) = (0.0, C64::ZERO, 0.0);
         let mut c = a0;
         for _ in 0..m as u32 {
             // U(c - 1) = (2c - b + z) U(c) - c (c - b + 1) U(c + 1)
             let (p, q) = (z + (2.0 * c - b), c * (c - b + 1.0));
-            (u0, u1) = (p * u0 - u1 * q, u0);
+            let (pu, qu, n) = (p * u0, u1 * q, u0.norm() + u1.norm());
+            (u0, u1) = (pu - qu, u0);
             x = [p * x[0] - x[1] * q, x[0]];
             y = [p * y[0] - y[1] * q, y[0]];
+            let d = f64::EPSILON * (pu.norm() + qu.norm()) / n;
+            let scale = (n / (u0.norm() + u1.norm())).powi(2);
+            (v0, v01, v1) = (
+                (p.norm_sqr() * v0 - 2.0 * q * (p * v01).re + q * q * v1 + d * d) * scale,
+                (p * v0 - v01.conj() * q) * scale,
+                v0 * scale,
+            );
             c -= 1.0;
         }
-        let steps = m * f64::EPSILON;
-        let e = x[0].norm() * (s0.error() / s0.value.norm() + steps)
-            + y[0].norm() * (s1.error() / s1.value.norm() + steps);
+        let e = x[0].norm() * (s0.error() / s0.value.norm())
+            + y[0].norm() * (s1.error() / s1.value.norm())
+            + v0.sqrt() * (u0.norm() + u1.norm());
         return (u0, e / u0.norm());
     }
     FAILED
