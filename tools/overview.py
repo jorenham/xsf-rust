@@ -7,7 +7,7 @@ import re
 import statistics
 import sys
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from html import unescape
 from pathlib import Path
@@ -171,12 +171,13 @@ class Row(NamedTuple):
 
 
 class Cell(NamedTuple):
-    """A summary cell: sort key, text, boldness and mark class."""
+    """A summary cell: sort key, text, boldness, mark class and tooltip."""
 
     key: str = ""
     text: str = ""
     bold: bool = False
     mark: str = ""
+    tip: str = ""
 
 
 MISSING = Cell()
@@ -390,9 +391,13 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
             and scientific(ours) != scientific(theirs)
             and ours < theirs
         )
-        return Cell(
-            str(value), scientific(value), better, "bad" if value >= bad(False) else ""
-        )
+        tip = domains(sum(r.values[side] is not None for r in errors))
+        rust, ref = paired
+        if rust is not None and ref is not None:
+            tip += f", {len(shared)} shared: Rust {scientific(rust)}"
+            tip += f", reference {scientific(ref)}"
+        mark = "bad" if value >= bad(False) else ""
+        return Cell(str(value), scientific(value), better, mark, tip)
 
     def tally(rows: list[Row], side: int) -> tuple[int, int]:
         return sum(r.infinite[side] for r in rows), sum(r.misses[side] for r in rows)
@@ -428,12 +433,35 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
     if ratio is not None:
         mark = "bad" if ratio >= SLOW else "fast" if ratio <= FAST else ""
         text = ("∅\N{NO-BREAK SPACE}" if excluded else "") + fixed(ratio)
-        speed = Cell(str(ratio), f"{text}×", mark=mark)
+        speed = Cell(str(ratio), f"{text}×", mark=mark, tip=ratio_tip(times))
     return rust | {
         "Ref gmean": gmean(1),
         "Ref failures": failures(1),
         "Time ratio": speed,
     }
+
+
+def domains(n: int) -> str:
+    return f"{n} domain{'s' * (n != 1)}"
+
+
+def ratio_tip(times: list[Row]) -> str:
+    """List the time ratio of each domain, and how many of them the summary averages."""
+    repeated = Counter(r.domain for r in times)
+    lines: list[str] = []
+    for r in times:
+        value, skipped = r.values[0], r.values[2]
+        if (ratio := skipped if value is None else value) is not None:
+            mark = "∅ " if value is None else ""
+            domain = r.domain.replace("<br>", ", ")
+            # Name the output where outputs share a domain.
+            label = f" ({r.label})" if repeated[r.domain] > 1 else ""
+            lines.append(f"{mark}{fixed(ratio)}×: {domain}{label}")
+    reliable = sum(r.values[0] is not None for r in times)
+    head = f"Geometric mean of {reliable or len(lines)} of {domains(len(lines))}"
+    if reliable < len(lines):
+        head += "; ∅ = unreliable reference"
+    return "\n".join([head, *lines])
 
 
 def versions(src: Source, *names: str) -> tuple[str, str, str]:
