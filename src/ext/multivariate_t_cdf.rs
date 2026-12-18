@@ -4,7 +4,7 @@ use super::multivariate_normal_cdf::{
     BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
     MarkovChain, RadialLattice, SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U,
     box_probability, chain_box_probability, cubic_coordinate, gaussian_cutoff, hypot_norm,
-    integrate_box, multivariate_normal_cdf,
+    integrate_box, multivariate_normal_cdf, one_factor_loadings,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
 use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
@@ -307,21 +307,9 @@ impl Chi {
     /// Integrate over the chi CDF with tanh-sinh steps halved until two sums agree to half the
     /// digits, or None for df < 1, a tilted chi, or past `max_points` evaluations.
     fn integrate_tanh_sinh(self, max_points: usize, box_mass: impl Fn(f64) -> f64) -> Option<f64> {
-        // At t the chi CDF is (1 + tanh(x))/2 with x = π/2 sinh(t). Return its derivative, the
-        // smaller tail, and whether it is the upper one.
-        let node = |t: f64| {
-            let x = FRAC_PI_2 * t.sinh();
-            let e = (-2.0 * x.abs()).exp();
-            let tail = e / (1.0 + e);
-            (PI * t.cosh() * tail * (1.0 - tail), tail, t > 0.0)
-        };
-        // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
-        // sqrt(EPSILON).
-        let mut h = PI * PI / -f64::EPSILON.ln();
-        // The weighted sum is at most 1/h, so the first level keeps at least the nodes with weights
-        // above EPSILON/h. Skip if the second level cannot fit.
-        let above = |k: &i32| node(f64::from(*k) * h).0 > f64::EPSILON / h;
-        let first = 1 + 2 * (1..i32::MAX).take_while(above).count();
+        let node = tanh_sinh_node;
+        let (mut h, first) = tanh_sinh_first_level();
+        // Skip if the second level cannot fit.
         if self.df < 1.0 || self.tilt != 1.0 || 2 * first > max_points {
             return None;
         }
@@ -385,6 +373,26 @@ impl Chi {
         }
         narrow
     }
+}
+
+/// At t the chi CDF is (1 + tanh(x))/2 with x = π/2 sinh(t). Return its derivative, the smaller
+/// tail, and whether it is the upper one.
+fn tanh_sinh_node(t: f64) -> (f64, f64, bool) {
+    let x = FRAC_PI_2 * t.sinh();
+    let e = (-2.0 * x.abs()).exp();
+    let tail = e / (1.0 + e);
+    (PI * t.cosh() * tail * (1.0 - tail), tail, t > 0.0)
+}
+
+/// Initial tanh-sinh step and the number of points on its first level.
+fn tanh_sinh_first_level() -> (f64, usize) {
+    // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
+    // sqrt(EPSILON).
+    let h = PI * PI / -f64::EPSILON.ln();
+    // The weighted sum is at most 1/h, so the first level keeps at least the nodes with weights
+    // above EPSILON/h.
+    let above = |k: &i32| tanh_sinh_node(f64::from(*k) * h).0 > f64::EPSILON / h;
+    (h, 1 + 2 * (1..i32::MAX).take_while(above).count())
 }
 
 /// Maximize the supporting half-space distance to the box in whitened coordinates.
@@ -468,14 +476,14 @@ fn student_factor_box_probability(
     chi: Chi,
     budget: usize,
 ) -> Result<f64, usize> {
-    // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
-    let max_nodes = budget / (2 * KRONROD_POINTS);
-    // Try tanh-sinh on the finest grid that fits, then Kronrod on the coarse grid. Tanh-sinh
-    // converges to rounding, so it may also spend the budget of the lattice fallback.
-    let grid = |max_nodes, tail| FactorGrid::new(cov, bounds.len(), max_nodes, tail);
+    let loadings = one_factor_loadings(cov, bounds.len()).ok_or(budget)?;
+    let grid = |max_nodes, tail| FactorGrid::new(&loadings, max_nodes, tail);
+    // Try tanh-sinh, allowed twice the budget, on the finest grid that leaves room for its second
+    // level, then Kronrod on the coarse grid.
+    let (_, first) = tanh_sinh_first_level();
     if let Some(p) = [f64::EPSILON, FACTOR_TAIL]
         .into_iter()
-        .find_map(|tail| grid(2 * max_nodes, tail))
+        .find_map(|tail| grid(budget / first, tail))
         .and_then(|fine| {
             chi.integrate_tanh_sinh(2 * budget / fine.node_count(), |s| fine.box_mass(bounds, s))
                 .filter(|&p| fine.integration_error() < BOX_RELATIVE_TOLERANCE * p)
@@ -483,6 +491,8 @@ fn student_factor_box_probability(
     {
         return Ok(p.min(1.0));
     }
+    // A refinement replaces one Kronrod panel by two. Reserve half the budget for a possible retry.
+    let max_nodes = budget / (2 * KRONROD_POINTS);
     let coarse = grid(max_nodes, FACTOR_TAIL).ok_or(budget)?;
     let nodes = coarse.node_count();
     let panels = (max_nodes / nodes).div_ceil(2);
