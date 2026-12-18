@@ -751,6 +751,8 @@ fn test_jacobi_integer_degree_near_negative_integer_alpha() {
             ),
             ((90, -30.000_002, -81.0, -0.15), [1.871_619_989_823_579_3e-58; 2]),
             ((10, -3.000_000_1, -8.0, 0.13), [-3.257_314_520_253_844_6e-11; 2]),
+            // arb.jacobi_p with a subnormal binomial for both degree types
+            ((1040, -519.999_999_9, -950.1, 1.5), [-1.853_048_804_280_907_2e-240; 2]),
         ],
     );
     xsref::assert_cases(
@@ -804,6 +806,8 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ),
             // Keep the repeat when the scaled 2F1 cannot bound cancellation tightly enough.
             ((110, (-18.0_f64).next_down(), 2.5, 0.44), 6.342_339_805_803_061e-7),
+            // The reflected binomial is subnormal but the product is normal.
+            ((1050, -950.1, -525.2, -2.0), -2.098_985_655_984_692e-176),
         ],
     );
     // above the degree limit of the real-degree recurrence
