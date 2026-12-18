@@ -5808,7 +5808,7 @@ def c_hyp1f0(a: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         return (1 - mp.mpc(re, im)) ** -a
 
 
-def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
+def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc, componentwise: bool = False) -> mp.mpc:
     """Arb's `f` of `acb` balls at the complex `z`, with increasing precision until it is accurate
     to the working precision."""
     prec = mp.mp.prec
@@ -5820,7 +5820,8 @@ def _acb(f: _AcbFn, *z: mp.mpf | mp.mpc) -> mp.mpc:
                     for w in map(mp.mpc, z)
                 )
             )
-        if y.rel_accuracy_bits() >= mp.mp.prec:
+        parts = (y.real, y.imag) if componentwise else (y,)
+        if all(part.rel_accuracy_bits() >= mp.mp.prec for part in parts):
             return mp.mpc(y)
         if prec > 2**14:
             raise NoConvergence
@@ -11848,7 +11849,8 @@ for f, (g, h), (re, im) in [
         add(
             f"{f}.{i}#c",
             "re im",
-            lambda re, im, r=r: _acb(r, mp.mpc(re, im)),
+            # A tiny component can be unresolved even when the complex value is accurate.
+            lambda re, im, r=r: _acb(r, mp.mpc(re, im), componentwise=True),
             D(U(-30, 30), U(-30, 30), n=5000),
             D(LU(1e-300, re, 0), LU(1e-300, im, 0), n=5000),
             *((D(U(0, 0), U(-20, 20), n=2000),) if f == "sici" else ()),
