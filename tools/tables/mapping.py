@@ -1654,6 +1654,14 @@ J_MILLER_FLOOR: Final = Floor(
     "AMOS's Miller algorithm (`mlri`) is more accurate than in xsf, but its rounding depends"
     " on the platform's libm (1.05e-15 at (6.67, 6.67) on macOS and Windows)",
 )
+# where AMOS sums the series of K_v (`bknu`, also for Y_v by `besh`): 0 < |z| <= 2 and an
+# order that is neither an integer nor a half-integer
+BKNU_FLOOR: Final = Floor(
+    lambda a: 0 < math.hypot(*a[1:]) <= 2 and not (2 * a[0]).is_integer(),
+    5e-16,
+    "AMOS's series for K_v (`bknu`) takes 1 / Gamma(1 -+ v) from `rgamma`, unlike xsf, and so"
+    " rounds differently (1.93e-15 at Y_9.51(0.0143), where xsf has 3.4e-16)",
+)
 I_FLOOR: Final = Floor(
     lambda a: a[0] < 0 and not a[0].is_integer(),
     3e-16,
@@ -1753,7 +1761,7 @@ def _bessel_v() -> dict[tuple[str, str], Entry]:
                 cut("Y_v"),
                 *_poles_at_0("Y_v", _y_pole),
                 overrides=Y_OVERRIDES,
-                floors=(Y_FLOOR,),
+                floors=(Y_FLOOR, BKNU_FLOOR),
             ),
             entry("ye", specs.r_yv, specs.ARB["bessel_y"], cut("Y_v")),
             entry(
@@ -1771,6 +1779,7 @@ def _bessel_v() -> dict[tuple[str, str], Entry]:
                 _bessel_arb("k"),
                 cut("K_v"),
                 k0,
+                floors=(BKNU_FLOOR,),
             ),
             entry("ke", specs.r_ke, ke, cut("K_v"), k0),
         ]
@@ -2542,6 +2551,7 @@ def _bessel_y_c_entry() -> tuple[tuple[str, str], Entry]:
                 "the Hankel Miller normalization uses the platform complex norm twice",
             ),
             Y_FLOOR,
+            BKNU_FLOOR,
         ),
         reals=1,
         scale_at=_y_local_scale,
@@ -2625,7 +2635,7 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                         " K_10(-1e-30 - 1e-30 i) of about 5.8e306 does",
                     ),
                 ),
-                floors=(MLRI_FLOOR,),
+                floors=(MLRI_FLOOR, BKNU_FLOOR),
             ),
             entry(
                 "i",

@@ -127,7 +127,7 @@ use crate::consts::SQRT_3;
 use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::{gamma, poch};
+use crate::xsf::cephes::{gamma, lgam, poch, rgamma};
 
 #[rustfmt::skip]
 const D1MACH: [f64; 5] = [
@@ -3376,8 +3376,10 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                 //
                 // GAM(1-Z)*GAM(1+Z)=PI*Z/SIN(PI*Z), T1=1/GAM(1-DNU), T2=1/GAM(1+DNU)
                 //
-                t2 = (-gamln(a2)).exp();
-                t1 = 1. / (t2 * fc);
+                // Unlike in xsf, `t1` and `t2` come from `rgamma`, as the series amplifies the
+                // rounding errors of `exp(-gamln(a2))` and `1 / (t2 * fc)`.
+                t2 = rgamma(a2);
+                t1 = rgamma(1. - dnu);
                 if dnu.abs() <= 0.1 {
                     //
                     // SERIES FOR F0 TO RESOLVE INDETERMINACY FOR SMALL ABS(DNU)
@@ -4094,8 +4096,6 @@ pub(super) fn gamln(z: f64) -> f64 {
     let tst: f64;
     let t1: f64;
     let wdtol: f64;
-    let mut zdmy: f64;
-    let mut zinc: f64;
     let zm: f64;
     let zmin: f64;
     let mut zp: f64;
@@ -4117,13 +4117,12 @@ pub(super) fn gamln(z: f64) -> f64 {
         zm = 1.8 + 0.3875 * fln;
         mz = (zm as i32) + 1;
         zmin = f64::from(mz);
-        zdmy = z;
-        zinc = 0.0;
+        // Unlike in xsf, `z < zmin` uses `lgam` instead of the asymptotic expansion at `z + zinc`,
+        // as subtracting the log of the shift product cancels.
         if z < zmin {
-            zinc = zmin - f64::from(nz);
-            zdmy = z + zinc;
+            return lgam(z);
         }
-        zp = 1. / zdmy;
+        zp = 1. / z;
         t1 = DGAMLN_CF[0] * zp;
         s = t1;
         if zp >= wdtol {
@@ -4139,17 +4138,8 @@ pub(super) fn gamln(z: f64) -> f64 {
             }
         }
 
-        if zinc == 0. {
-            tlg = z.ln();
-            return z * (tlg - 1.0) + 0.5 * (con - tlg) + s;
-        }
-        zp = 1.0;
-        nz = zinc as i32;
-        for i in 0..nz {
-            zp *= z + f64::from(i);
-        }
-        tlg = zdmy.ln();
-        return zdmy * (tlg - 1.0) - zp.ln() + 0.5 * (con - tlg) + s;
+        tlg = z.ln();
+        return z * (tlg - 1.0) + 0.5 * (con - tlg) + s;
     }
     // Zero or negative argument
     f64::NAN
