@@ -2709,6 +2709,9 @@ def _osc_airy_int(x: mp.mpf, i: int) -> RealRef:
     # Both tails must have passed their first extremum.
     if i == 3 and x > -mp.airyaizero(1):
         return y, mp.hypot(values[2] - mp.mpf(2) / 3, y)
+    # For x < 0, int_0^x Ai(t), Bi(t) dt mirror the two tails above with the opposite sign.
+    if i == 1 and x < mp.airyaizero(1):
+        return y, mp.hypot(values[0] + mp.mpf(2) / 3, y)
     return y
 
 
