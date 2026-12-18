@@ -384,6 +384,7 @@ fn test_hyp2f1_c64_pfaff_small_upper() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one row per reference")]
 fn test_hyp2f1_c64_small_upper_right() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#4410).
     let cases = [
@@ -472,7 +473,30 @@ fn test_hyp2f1_c64_small_upper_right() {
             [0.999_999_988_886_476_2, -1.554_102_928_448_018_4e-8],
             1e-14,
         ),
-        // The Lopez-Temme tail regrows past n = -c and cancels, so use the full sum.
+        // Near coincident poles, with and without a small first odd moment.
+        (
+            (-0.999_999_999_999_99, 0.1, -1.999_999_999_999_97, c64(0.5, 0.86)),
+            [1.024_740_052_863_285_7, 0.049_874_525_102_943_44],
+            1e-14,
+        ),
+        (
+            (-0.999, 0.1, -2.997, c64(0.5, 0.86)),
+            [1.019_884_189_182_340_7, 0.030_227_121_130_203_42],
+            1e-14,
+        ),
+        // A subnormal weight multiplies a large moment.
+        ((4.94e-321, 1e-17, 1e-40, c64(0.0, 0.9)), [1.0, 3.620_587_665_463_692_5e-298], 1e-14),
+        // The Lopez-Temme tail regrows past n = -c and cancels.
+        (
+            (-4e-8, -3.99, -124.5, c64(0.0, 0.9)),
+            [1.000_000_000_012_569, -1.153_612_424_228_71e-9],
+            1e-14,
+        ),
+        (
+            (-4e-8, -3.99, -136.5, c64(0.0, 0.9)),
+            [1.000_000_000_010_448_8, -1.052_214_930_482_242_2e-9],
+            1e-14,
+        ),
         (
             (-4.378, -2.137e-7, -72.27, c64(0.4594, 0.7918)),
             [0.999_999_994_185_731_6, -1.047_349_171_251_452e-8],
