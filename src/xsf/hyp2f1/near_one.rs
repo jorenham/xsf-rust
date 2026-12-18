@@ -997,21 +997,25 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
             return retry(series_eval(hypergeometric_series_generator(params, z)), 0.0, 1.0);
         }
         (hyp2f1_transform1_limiting_case(params, z, false, None, c64).series, 0.0)
+    } else if let Some(paired) = near_balance_series(a, b, c, w) {
+        // Unlike in xsf, pair near zero balance.
+        (paired, 0.0)
     } else {
-        // Unlike in xsf, pair near zero balance and count both norms near an integer balance; for a
-        // small upper parameter, converge relative to the sum after the first pair unless lossy.
+        // Unlike in xsf, count both norms near an integer balance; for a small upper parameter,
+        // converge relative to the sum after the first pair unless lossy, and then continue from
+        // the real axis instead.
         let sum = |minus_first| {
             let terms = hyp2f1_transform1_generator(a, b, c, z);
             series_eval_pairs(terms, near_integer, None, minus_first).0
         };
-        let unpaired = || {
-            split
-                .then(|| sum(true))
-                .filter(|s| !s.is_lossy())
-                .unwrap_or_else(|| sum(false))
-        };
-        near_balance_series(a, b, c, w)
-            .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
+        let split_sum = split.then(|| sum(true)).filter(|s| !s.is_lossy());
+        if split
+            && split_sum.is_none()
+            && let Some(value) = continuation::small_upper(params, z)
+        {
+            return retry(value, 0.0, 1.0);
+        }
+        (split_sum.unwrap_or_else(|| sum(false)), 1.0 / balance.abs())
     };
     let initial = estimate.value;
     // Unlike in xsf, retry a lossy sum with Maclaurin, stopping when it cannot win.

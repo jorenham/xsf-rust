@@ -4,6 +4,7 @@ use core::cell::Cell;
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
+use super::estimate::CONTINUED_ROUNDOFF;
 use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
@@ -495,6 +496,23 @@ pub(crate) fn hyp2f1_continued_c64(
 ) -> Option<(Complex64, f64)> {
     hyp2f1_continued([a, b, c], z.into(), None, TAYLOR_MAX_TERMS)
         .map(|(f, _)| (f.value.into(), f.error))
+}
+
+/// `hyp2f1_continued` for a small upper parameter p, unless its estimated relative error exceeds
+/// `CONTINUED_ROUNDOFF`
+//
+// The derivatives of F carry the factor p (DLMF 15.5.1), so the Taylor steps from the real axis
+// keep Im F at the scale of p, whereas the transforms stop or round relative to |F|.
+pub(super) fn small_upper([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
+    // Keep the terms down to ε |p| normal, and skip the Pfaff transform that puts q first: its
+    // factor (1 - z)^(-q) would round Im F.
+    let swapped = (1.0 - z).norm() > 1.0 && p < 0.0 && 0.0 < q && c <= q;
+    if !(p.abs() >= f64::MIN_POSITIVE / f64::EPSILON) || swapped {
+        return None;
+    }
+    let (f, _) = hyp2f1_continued([p, q, c], z, None, TAYLOR_MAX_TERMS)?;
+    (f.relative_error() <= CONTINUED_ROUNDOFF).then_some(f.value)
 }
 
 // Unlike in xsf, continue the second solution at zero if it dominates in DLMF 15.10.19.

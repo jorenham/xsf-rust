@@ -199,13 +199,15 @@ fn lopez_temme_paired(a: f64, b: f64, c: f64, z: C64, max_terms: u64) -> Option<
     None
 }
 
-/// F = (1 - z / 2)^(-p) (1 + T) with the Lopez-Temme tail T \[5\] summed relative to itself.
-pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+/// F = (1 - z / 2)^(-p) (1 + T) with the Lopez-Temme tail T \[5\] summed relative to itself, or
+/// else continued from the real axis where T loses Im F
+pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let continued = || continuation::small_upper(params, z);
     let [p, q] = if b.abs() < a.abs() { [b, a] } else { [a, b] };
     // At coincident poles, division by c + n amplifies cancellation in phi [5]. Near c = 2q the odd
     // moments share the factor c - 2q, which we can form before division.
     if pole_rounding(c).min(pole_rounding(q)) > CONTINUED_ROUNDOFF && c.round() != 2.0 * q.round() {
-        return None;
+        return continued();
     }
     // Scale the first weight to avoid underflow. Skipping the unit term shifts c by one.
     let (first, exponent) = frexp_f64(p);
@@ -217,10 +219,15 @@ pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> 
     let prefactor = (1.0 - z * 0.5).powf(-p);
     let value = prefactor * sum;
     // Keep the bounded Pfaff retry (DLMF 15.8.1) and estimate roundoff in Im F after rotation.
-    let retry = tail.is_continued() && can_try_pfaff([a, b, c], z.norm());
+    let retry = tail.is_continued() && can_try_pfaff(params, z.norm());
     let mass = tail.cancellation * t.norm();
     let im = Cancelled::from_sum(value.im.into(), mass * prefactor.norm());
-    (mass <= sum.norm() && im.is_accurate() && !retry).then_some(value)
+    let usable = mass <= sum.norm() && im.is_accurate() && !retry;
+    if usable && !im.is_continued() {
+        Some(value)
+    } else {
+        continued().or(usable.then_some(value))
+    }
 }
 
 /// Whether `negative_c::bounded_pfaff` applies: two negative upper parameters, outside the beta
