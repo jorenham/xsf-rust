@@ -2485,7 +2485,7 @@ fn loses_upper(a: f64, b: f64, c: f64) -> bool {
 fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     let d = c - a - b;
     let y = gamma(c) * gamma(d) * (rgamma(c - a) * rgamma(c - b));
-    // Unlike in xsf, retry a non-normal product if a Gamma factor overflows or underflows.
+    // Unlike in xsf, retry a non-normal product.
     if !y.is_normal() && d.is_finite() {
         let c_dd = Dd::new(c);
         return hyp2f1_series_at_1(a, b, c)
