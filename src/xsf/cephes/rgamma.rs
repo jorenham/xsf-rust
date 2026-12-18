@@ -5,6 +5,7 @@
 
 use crate::utils::is_neg_int;
 use crate::xsf::cephes::chbevl::chbevl;
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::gamma;
 
 /* Chebyshev coefficients for reciprocal Gamma function
@@ -28,6 +29,9 @@ const RGAMMA_R: [f64; 16] = [
     -4.985_587_286_840_036e-3,
     0.127_546_015_610_523_95,
 ];
+
+/// From here on, `1/Gamma(x) < 2^-1075` rounds to zero (`ln Gamma(178.47) = 1075 ln 2`)
+const MAX_RGAMMA: f64 = 178.5;
 
 /// Reciprocal Gamma function
 ///
@@ -72,6 +76,10 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     }
 
     if x.abs() > 4.0 {
+        // Unlike in xsf, which returns zero where Gamma(x) overflows
+        if x > MAXGAM {
+            return rgamma_subnormal(x);
+        }
         return 1.0 / gamma(x);
     }
 
@@ -100,7 +108,25 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
 }
 
-/// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows
+/// 1/Gamma(x) for x > MAXGAM, by dividing out (x - 1)...w for w <= MAXGAM, so that the subnormal
+/// result is rounded once
+#[cold]
+#[inline(never)]
+fn rgamma_subnormal(x: f64) -> f64 {
+    if x < MAX_RGAMMA {
+        let mut w = x;
+        let mut z = 1.0;
+        while w > MAXGAM {
+            w -= 1.0;
+            z *= w;
+        }
+        rgamma(w) / z
+    } else {
+        0.0
+    }
+}
+
+/// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows, or `Gamma(g)` overflows
 ///
 /// Unlike in xsf, this is used instead of `exp(-lgam(g) + (v+k) ln(h) - scale)`, whose relative
 /// error is about `eps` times the (often large) exponent. Splitting off `h^k` avoids rounding
@@ -108,5 +134,6 @@ pub(crate) fn rgamma(x: f64) -> f64 {
 pub(crate) fn pow_rgamma(h: f64, v: f64, k: i32, g: f64, scale: f64) -> Option<f64> {
     let p = h.powf(v / 2.0) * (-scale / 2.0).exp();
     let t = p * rgamma(g) * h.powi(k) * p;
-    (p.is_normal() && t.is_normal()).then_some(t)
+    // Past MAXGAM, the subnormal 1/Gamma(g) has too few digits to scale up.
+    (g <= MAXGAM && p.is_normal() && t.is_normal()).then_some(t)
 }

@@ -166,8 +166,11 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
         let n = f64::from(f64::MANTISSA_DIGITS);
         let y = x - n;
         let q = pow_rising(y, n);
+        // Past MAXGAM, 1/Gamma(y) is subnormal, too imprecise for the error bound, and 1/Gamma(x)
+        // underflows anyway.
+        let c = if y > MAXGAM { 0.0 } else { rgamma(y) };
         // The division rounds once more.
-        (rgamma(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
+        (c, q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
     } else {
         (rgamma(x), 1.0, error)
     }
