@@ -1002,8 +1002,8 @@ fn sph_bessel_i_unscale(z: C64, w: impl FnOnce() -> Option<C64>) -> Option<C64> 
         .map(|w| c64(part(w.re), part(w.im)).mul_exp(x))
 }
 
-// Unlike in xsf, recover lost phases and overflowed results with the Debye expansion (DLMF 10.41.3,
-// 10.41.12). Only recover the final result so the real derivative fallback still applies.
+/// Unlike in xsf, recover lost phases and overflowed results with the Debye expansion (DLMF
+/// 10.41.3, 10.41.12). Only recover the final result so the real derivative fallback still applies.
 fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
     // Target ten digits per part unless its lower bound overflows.
     const REL_TOL: f64 = 1e-10;
