@@ -51,7 +51,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let sum = evaluate(a, b, c, z, n, other, true);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
     // continue in fixed point if its error may exceed HYP2F1_ETHRESH (for c > 0, unless the
-    // recurrence agrees with it to that tolerance or resolves it).
+    // recurrence past degree one agrees with it to that tolerance or resolves it).
     if !sum.accurate() {
         return polynomial_recurrence(n, other, c, z)
             .map_or(sum.value, |f| f.keep_if_close(sum.value));
@@ -59,7 +59,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     let tol = HYP2F1_ETHRESH * sum.value.norm();
     let recurrence = (c > 0.0 && sum.error > tol).then(|| polynomial_recurrence(n, other, c, z));
     match recurrence.flatten() {
-        Some(f) if (f.value - sum.value).norm() <= tol => sum.value,
+        Some(f) if n > 1 && (f.value - sum.value).norm() <= tol => sum.value,
         Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)),
         None => fixed_ode::replace_inaccurate([a, b, c], z, sum),
     }
