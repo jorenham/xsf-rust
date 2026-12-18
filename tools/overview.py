@@ -44,7 +44,7 @@ NAME = r"(\w+)((?:\[\d+\]|\.\d+)?)"
 COUNT = r"\d{1,3}(?:,\d{3})*"
 MARK = r"[*†‡§‖¶]+"
 NUMBER = r"\d+(?:\.\d*)?(?:e[+-]\d+)?"
-MISSES = r" ↓[1-9]\d*"
+MISSES = r"<br>↓[1-9]\d*"
 ITEM = r"((?:#\[[^\]]*\]\s*)+)pub fn (\w+)"
 ZERO_FAMILIES = {
     "fresnel_zeros.0": "fresnel_s_zeros",
@@ -161,7 +161,7 @@ class Row(NamedTuple):
     def formatted(self) -> Iterator[tuple[str, bool, str]]:
         for cell in self.cells:
             bold = cell.startswith("**") or "<b>" in cell
-            text = re.sub(r"<[^>]+>", "", cell).strip("*")
+            text = re.sub(r"<[^>]+>", "", cell.replace("<br>", " ")).strip("*")
             text = re.sub(r"∞\s\((\d+)\)|↓(\d+)", symbol_last, text)
             text = re.sub(r"(\d)x$", r"\1×", text)
             text = re.sub(r" (?=[\d,]+[∞↓])", "\n", text)

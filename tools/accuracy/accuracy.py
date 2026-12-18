@@ -873,7 +873,7 @@ def render(results: list[Result], ver: dict[str, str]) -> str:
                     row += [NA, NA] if impl == "cpp" else ["", ""]
                 else:
                     peak, mean, ninf, misses = s
-                    count = f" ↓{misses}" if misses else ""
+                    count = f"<br>↓{misses}" if misses else ""
                     row += [fmt(peak, ninf) + count, fmt(mean)]
             if r.same is None:
                 row.append(NA)
