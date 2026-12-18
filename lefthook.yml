@@ -42,7 +42,7 @@ pre-push:
       root: tools/
       glob: ["*.pyi", "*uv.lock"]
       run: uv run --locked stubtest --mypy-config-file pyproject.toml --ignore-missing-stub mpmath gmpy2 --concise
-    # only reports: the CI job then needs the `allow-loosened-tests` label
+    # only reports: the CI job then needs the `allow:loosened-tests` label
     - name: loosened tests
       run: python3 tools/check_loosened_tests.py || true
 

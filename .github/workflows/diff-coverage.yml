@@ -3,25 +3,23 @@ permissions: {}
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
+# zizmor: ignore[concurrency-limits]
+# no concurrency group: events often arrive together (opened and labeled, restacks), and
+# cancelling the latest run of a required check can block merging
 
 jobs:
   diff-coverage:
     runs-on: ubuntu-latest
     name: Diff coverage
-    timeout-minutes: 10
+    timeout-minutes: 12
     permissions:
       contents: read
+      pull-requests: read # the labels of the PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # the merge commit and its first parent, the base tip
           fetch-depth: 2
           persist-credentials: false
 
@@ -29,23 +27,34 @@ jobs:
         run: git diff --quiet --no-renames HEAD^1 HEAD -- src || echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - if: steps.inputs.outputs.changed
+        timeout-minutes: 2
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
+          components: llvm-tools-preview
           cache: false
-          # (the lint job checks the warnings)
+          matcher: false
           build-warnings: warn
 
-      # warns about the added lines in src/ with zero hits in the tests (not blocking)
-      - if: steps.inputs.outputs.changed
+      - name: Measure coverage
         id: coverage
-        name: diff-coverage
-        timeout-minutes: 5
+        if: steps.inputs.outputs.changed
+        timeout-minutes: 8
         continue-on-error: true
-        run: |
-          rustup component add llvm-tools-preview
-          python3 tools/diff_coverage.py HEAD^1
+        run: python3 tools/diff_coverage.py HEAD^1
 
-      - if: steps.inputs.outputs.changed && steps.coverage.outcome != 'success'
-        run: >-
-          printf '## Diff coverage\n\nCoverage unavailable: the LLVM tools install, the build or the
-          tests failed or timed out.\n' >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.coverage.outcome == 'failure'
+        run: echo "## Coverage unavailable" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: allow:uncovered
+        if: steps.coverage.outcome == 'success' && steps.coverage.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # not from the event, whose labels are those from when the run started
+          labels=$(gh pr view "$PR" --json labels --jq '.labels[].name')
+          if ! grep -qx allow:uncovered <<< "$labels"; then
+            echo "::error::Added lines in src/ have zero hits (see the warnings). Add tests or apply the allow:uncovered label if intentional, for example if only property tests or doctests cover these lines."
+            exit 1
+          fi

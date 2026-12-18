@@ -7,10 +7,14 @@ Usage (from the repository root, with the `llvm-tools-preview` component):
 Runs the tests (without the property tests and doctests) with `-C instrument-coverage` in a
 temporary target directory, and reports the lines with zero hits in the diff of the working tree
 against its merge base with `BASE` (default: `origin/master`), where renamed files only count their
-changed lines. Only lines with coverage records count, so comments, braces and blank lines never
-do. The tests are skipped if there are no added lines in `src/`. The exit status is 1 if there are
-lines with zero hits. On GitHub Actions, each run of them is a warning annotation, the code is in
-the job summary, and the exit status is 0.
+changed lines. This measures line coverage only. It skips lines without coverage records and
+lone closing braces. It does not check branch coverage, so an untested fallthrough can go
+undetected.
+
+The tests are skipped if there are no added lines in `src/`. Lines with zero hits give exit
+status 1 locally. On GitHub Actions, the script annotates them with warnings, includes their code
+in the job summary and sets the `found` output instead of failing. The workflow fails on findings
+unless the PR has the `allow:uncovered` label.
 """
 
 import json
@@ -92,7 +96,8 @@ def uncovered(
         records = hits.get(path, {})
         runs: list[list[int]] = []
         for no in sorted(lines):
-            if records.get(no, 1) == 0:
+            # LLVM can count the fallthrough of an early return on the closing brace.
+            if records.get(no, 1) == 0 and lines[no].strip() != "}":
                 if runs and all(
                     n in lines and n not in records for n in range(runs[-1][-1] + 1, no)
                 ):
@@ -155,7 +160,8 @@ def coverage_lcov(tmp: Path) -> str:
         and msg["profile"]["test"]
         and msg["executable"]
     ]
-    subprocess.run([*TEST, *TEST_ARGS], env=env, check=True)
+    # Keep test logs separate from the annotations on stdout.
+    subprocess.run([*TEST, *TEST_ARGS], env=env, check=True, stdout=sys.stderr)
 
     profdata = str(tmp / "tests.profdata")
     profraws = map(str, tmp.glob("*.profraw"))
@@ -195,12 +201,14 @@ def main(argv: list[str]) -> int:
                 print(f"::warning file={escape(path)},{lines}::{message}")
             else:
                 print(f"{path}:{run[0]}-{run[-1]}: {ZERO_HITS}")
-    if not on_github:
-        return 1 if found else 0
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if on_github and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
         with Path(summary).open("a", encoding="utf-8") as fh:
             fh.write("\n".join(report(found, added)) + "\n")
-    return 0
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a", encoding="utf-8") as fh:
+            fh.write(f"found={str(bool(found)).lower()}\n")
+        return 0
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

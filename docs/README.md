@@ -42,7 +42,7 @@ titles that contain spaces, as in `just bench --section "Airy functions"`.
 `--phase accuracy` or `--phase timing` runs only that phase (without it, both run); the timing runs
 the calls but discards their values, and looks up or computes no references. CI runs the two
 phases in separate jobs. It fails on `FAIL` and `UNCONFIRMED`, and on `SLOW` unless the PR has the
-label `allow-slowdown` (re-run the timing job after adding or removing it); `INCONCLUSIVE` only
+label `allow:slowdown` (re-run the timing job after adding or removing it); `INCONCLUSIVE` only
 warns.
 
 `just stale-rows [--base REV] [--head REV] [--only NAME ...] [--budget SECONDS]` checks the rows
@@ -52,4 +52,9 @@ whose references are not computed within the budget.
 
 CI runs [`check_loosened_tests.py`](../tools/check_loosened_tests.py), which warns about loosened
 tolerances, new property-test exclusions, and removed or ignored tests. It fails the PR unless it has
-the label `allow-loosened-tests`, which re-runs the check when added or removed.
+the label `allow:loosened-tests`, which re-runs the check when added or removed.
+
+CI also checks added lines in `src/` for zero hits. Add tests or use `allow:uncovered` if the gap is
+intentional, for example when only property tests or doctests cover those lines. Adding or removing
+the label re-runs the check. If measurement fails or times out, the check passes and the summary
+says “Coverage unavailable”. Toolchain setup failures fail the job.

@@ -5,8 +5,10 @@ python3 -m unittest discover -s tools -p 'test_diff*.py'
 
 import contextlib
 import io
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import diff_coverage as d
 from test_check_loosened_tests import DIFF_CONFIG, Files, make_repo
@@ -50,6 +52,34 @@ end_of_record
 
 
 class TestDiffCoverage(unittest.TestCase):
+    def test_exit_status(self) -> None:
+        repo = make_repo(self, {"src/a.rs": "// comment\n"})
+        repo.stage({"src/a.rs": "fn f() {}\n"})
+        argv = ["diff_coverage.py", "HEAD"]
+        for hits, status, expected in [(0, 1, "found=true"), (1, 0, "found=false")]:
+            output = repo.root / f"output-{hits}"
+            lcov = f"SF:{repo.root}/src/a.rs\nDA:1,{hits}\n"
+            with (
+                self.subTest(hits=hits),
+                contextlib.chdir(repo.root),
+                mock.patch.object(d, "coverage_lcov", return_value=lcov),
+                mock.patch.dict(os.environ, GITHUB_ACTIONS="", GITHUB_OUTPUT=""),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                self.assertEqual(d.main(argv), status)
+                summary = repo.root / f"summary-{hits}"
+                os.environ.update(
+                    GITHUB_ACTIONS="true",
+                    GITHUB_OUTPUT=str(output),
+                    GITHUB_STEP_SUMMARY=str(summary),
+                )
+                self.assertEqual(d.main(argv), 0)
+                self.assertEqual(
+                    "::warning file=src/a.rs" in stdout.getvalue(), not hits
+                )
+                self.assertEqual(output.read_text(), expected + "\n")
+                self.assertEqual("fn f()" in summary.read_text(), not hits)
+
     def test_added_lines(self) -> None:
         added = d.added_lines(DIFF)
         self.assertEqual(list(added["src/a.rs"]), [3, 4, 5, 6, 7, 8, 16])
@@ -61,6 +91,16 @@ class TestDiffCoverage(unittest.TestCase):
         # the largest count of a line, and no file outside the root
         self.assertEqual(hits["src/a.rs"], {3: 0, 5: 0, 7: 1, 8: 0, 16: 2})
         self.assertEqual(hits[""], {7: 0})
+
+    def test_early_return(self) -> None:
+        added = {"src/a.rs": {269: "    return y;", 270: "}", 271: "res"}}
+        # A hit in one instantiation, a zero in another, and no fallthrough.
+        lcov = (
+            "SF:/repo/src/a.rs\nDA:269,4\nDA:270,0\nDA:271,0\nend_of_record\n"
+            "SF:/repo/src/a.rs\nDA:269,0\nend_of_record\n"
+        )
+        hits = d.line_hits(lcov, Path("/repo"))
+        self.assertEqual(d.uncovered(added, hits), {"src/a.rs": [[271]]})
 
     def test_src_hits(self) -> None:
         stderr = io.StringIO()
