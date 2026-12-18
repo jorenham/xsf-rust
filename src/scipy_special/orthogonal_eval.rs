@@ -497,9 +497,21 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
+    let w_err = two_sum(0.5, -0.5 * x.re()).1;
+    let pfaff_first = w_err != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        return Some(y);
+        // Unlike in xsf, off the real axis and except for the seeds the recurrence checks, keep
+        // Pfaff only if it agrees with the 2F1 at the rounded w within twice the error of that
+        // rounding, or if that leaves no digits. That error is about `|c - a - b| + 1` (one for the
+        // logarithmic cases) times the relative error `w_err / t` of t.
+        let t = 0.5 * (x + 1.0).norm();
+        let tol = 2.0 * ((c - a - b).abs() + 1.0) * (w_err / t).abs() + HYP2F1_ETHRESH;
+        if seed || x.as_real().is_some() || tol >= 1.0 {
+            return Some(y);
+        }
+        let d = w.hyp2f1(a, b, c, false);
+        let agrees = !d.is_finite() || (y - d).norm() <= tol * d.norm();
+        return Some(if agrees { y } else { d });
     }
     let y = w.hyp2f1(a, b, c, seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
