@@ -3894,7 +3894,7 @@ fn buni(
     let dfnu: f64 = fnu + f64::from(n - 1);
     let gnu: f64 = dfnu + fnui;
     //
-    // ASYMPTOTIC EXPANSION FOR I(FNU,Z) FOR LARGE FNU APPLIED IN -PI/3 <= ARG(Z) <= PI/3
+    // ASYMPTOTIC EXPANSION FOR I(FNU,Z) FOR LARGE FNU, UNI1 IN |ARG(Z)| <= PI/3, ELSE UNI2
     //
     uni(z, gnu, kode, 2, &mut cy, &mut nw, nlast, fnul, tol, elim, alim, 0.0);
     if nw >= 0 {
