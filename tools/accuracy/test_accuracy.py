@@ -1,16 +1,85 @@
 import importlib.util
 import math
+import os
+import signal
 import sys
 import tempfile
+import time
 import unittest
+from dataclasses import replace
+from multiprocessing.connection import Connection
 from pathlib import Path
 from types import FunctionType
 
 import mpmath as mp
+import pytest
 import scipy_funcs
 import specs
 
 import accuracy
+from accuracy import _ref_worker
+
+
+def _blocked_ref(x: mp.mpf) -> mp.mpf:
+    if x < 0:
+        os._exit(3)
+    if not x:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+        time.sleep(30)
+    return x
+
+
+def _blocked_worker(pipe: Connection) -> None:
+    specs.BY_NAME["cbrt"].ref = _blocked_ref
+    specs.BY_NAME["cbrt"].timeout = 1
+    _ref_worker(pipe)
+
+
+def _ready_then_exit(pipe: Connection) -> None:
+    pipe.send(None)
+    os._exit(4)
+
+
+def test_worker_exit_before_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(accuracy, "CACHE", tmp_path)
+    monkeypatch.setattr(accuracy, "_ref_worker", _ready_then_exit)
+    job = accuracy.Job(specs.BY_NAME["cbrt"], 0, [(1.0,)])
+    assert accuracy.compute_refs([job], False, 1) == [["worker exit code 4"]]
+
+
+def test_hard_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(accuracy, "CACHE", tmp_path)
+    monkeypatch.setattr(accuracy, "_ref_worker", _blocked_worker)
+    spec = replace(specs.BY_NAME["cbrt"], ref=_blocked_ref, timeout=1)
+    job = accuracy.Job(spec, 0, [(1.0,), (0.0,), (2.0,)])
+    start = time.monotonic()
+    [refs] = accuracy.compute_refs([job], False, 1)
+    assert time.monotonic() - start < 10
+    assert refs == [["1.0", None], "timeout", ["2.0", None]]
+
+
+def test_worker_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(accuracy, "CACHE", tmp_path)
+    monkeypatch.setattr(accuracy, "_ref_worker", _blocked_worker)
+    spec = replace(specs.BY_NAME["cbrt"], ref=_blocked_ref)
+    job = accuracy.Job(spec, 0, [(1.0,), (-1.0,), (2.0,)])
+    [refs] = accuracy.compute_refs([job], False, 1)
+    assert refs == [["1.0", None], "worker exit code 3", ["2.0", None]]
+
+
+def test_cache_before_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(accuracy, "CACHE", tmp_path)
+    monkeypatch.setattr(accuracy, "_ref_worker", _blocked_worker)
+    spec = replace(specs.BY_NAME["cbrt"], ref=_blocked_ref)
+    slow = accuracy.Job(spec, 0, [(0.0,)])
+    fast = accuracy.Job(spec, 1, [(2.0,), (1.0,)])
+    with pytest.raises(TimeoutError):
+        accuracy.compute_refs([slow, fast], False, 2, time.monotonic() + 15)
+    assert accuracy.compute_refs([fast], True, 1, 0) == [[["2.0", None], ["1.0", None]]]
+    with pytest.raises(TimeoutError):
+        accuracy.compute_refs([slow], True, 1, 0)
 
 
 def _source(text: str) -> str:
