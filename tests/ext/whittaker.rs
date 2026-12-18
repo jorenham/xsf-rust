@@ -1,3 +1,4 @@
+use num_complex::c64;
 use xsf::{rgamma, whittaker_m, whittaker_w};
 
 #[test]
@@ -51,6 +52,58 @@ fn test_whittaker_m() {
     assert_eq!(whittaker_m(1e20, 1.25, f64::INFINITY), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_m(1e20, 2.5, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_m(318.0, -11.8, 1410.0), None);
+}
+
+#[test]
+fn test_whittaker_m_complex() {
+    // mpmath whitm at 50 digits, DLMF 13.14.2.
+    xsref::assert_cases(
+        |(kappa, mu, z)| whittaker_m(kappa, mu, z).unwrap(),
+        2e-14,
+        &[
+            ((0.3, 1.2, c64(2.5, 1.5)), c64(2.993_647_237_671_086, 4.667_540_171_114_003)),
+            ((-1.5, 0.75, c64(-3.0, 4.0)), c64(1.070_918_089_870_275_5, -1.599_615_494_552_111_7)),
+            ((2.0, -0.75, c64(-2.0, -5.0)), c64(-228.333_155_947_769_23, 268.165_904_031_437_83)),
+            ((0.5, 1.0, c64(0.0, 2.5)), c64(-1.129_481_060_837_814_7, 3.114_507_176_123_892)),
+            // Both sides of the branch cut on the negative real axis (Im z = +0.0 and -0.0)
+            ((0.5, 1.25, c64(-2.5, 0.0)), c64(5.799_913_817_641_117, -5.799_913_817_641_117)),
+            ((0.5, 1.25, c64(-2.5, -0.0)), c64(5.799_913_817_641_117, 5.799_913_817_641_117)),
+            // Overflow reflection (DLMF 13.2.39) with half-scaling and with dc != 0
+            (
+                (0.3, 1.2, c64(1400.0, 1.0)),
+                c64(3.401_954_356_127_185_5e303, 1.857_551_497_190_026_2e303),
+            ),
+            (
+                (1.1, 0.6, c64(800.0, 1.0)),
+                c64(-3.603_456_937_901_241e154, -1.962_132_699_414_897_8e154),
+            ),
+            // Underflow reflection (Re z < 0, b - a = 0) and half-scaling without reflection
+            (
+                (-10.0, 9.5, c64(-1490.0, 1.0)),
+                c64(1.340_732_950_725_125_8e-292, 7.208_045_675_643_093e-293),
+            ),
+            (
+                (10.0, 9.5, c64(1490.0, 1.0)),
+                c64(1.340_732_950_725_125_8e-292, -7.208_045_675_643_093e-293),
+            ),
+        ],
+    );
+    // Limits at z = 0 (DLMF 13.14.14) and z = +∞ (DLMF 13.14.20)
+    assert_eq!(whittaker_m(2.0, 0.5, c64(0.0, 0.0)), Some(c64(0.0, 0.0)));
+    assert_eq!(whittaker_m(0.3, -0.7, c64(0.0, 0.0)), Some(c64(f64::INFINITY, 0.0)));
+    assert_eq!(whittaker_m(0.3, 1.2, c64(f64::INFINITY, 0.0)), Some(c64(f64::INFINITY, 0.0)));
+    assert_eq!(whittaker_m(2.0, 0.5, c64(f64::INFINITY, 0.0)), Some(c64(0.0, 0.0)));
+    xsref::assert_nan(
+        |(kappa, mu, z)| whittaker_m(kappa, mu, z).unwrap(),
+        &[
+            (0.0, -0.5, c64(1.0, 1.0)),
+            (0.3, 1.2, c64(f64::NAN, 1.0)),
+            (0.3, 1.2, c64(f64::NEG_INFINITY, 0.0)),
+            (0.3, 1.2, c64(0.0, f64::INFINITY)),
+            (f64::INFINITY, 1.2, c64(1.0, 1.0)),
+        ],
+    );
+    assert_eq!(whittaker_m(318.0, -11.8, c64(1410.0, 0.0)), None);
 }
 
 #[test]
