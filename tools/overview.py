@@ -416,7 +416,8 @@ def metrics(errors: list[Row], times: list[Row]) -> dict[str, Cell]:
     # Bold the faster time, like the bold ns in the performance report.
     faster = ratio is not None and float(fixed(ratio)) < 1
     # Without a reliable ratio, show the mean of the excluded ones, marked as such.
-    excluded = ratio is None and (ratio := aggregate(times, 2)) is not None
+    if excluded := ratio is None:
+        ratio = aggregate(times, 2)
     time = MISSING if ns is None else Cell(str(ns), duration(ns), faster)
     rust = {"Rust gmean": gmean(0), "Rust time": time, "Rust failures": failures(0)}
     if all(r.ref == "—" for r in errors + times):
