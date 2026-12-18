@@ -35,8 +35,9 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
-    Real, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64,
+    kahan_step, laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -497,33 +498,28 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    let w_err = two_sum(0.5, -0.5 * x.re()).1;
-    let pfaff_first = w_err != 0.0 && a.fract() != 0.0;
+    let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        // The recurrence checks its seeds, and a terminating Pfaff series has no truncation error.
-        if seed || x.as_real().is_some() || is_nonpos_int(c - b) {
-            return Some(y);
-        }
-        // Unlike in xsf, check Pfaff off the real axis against the 2F1 at the exact w.
+        // Unlike in xsf, check nonterminating Pfaff past -1 when -(c - b) > |1 - 1/t|.
         //
-        // Within the Taylor radius `|1 - w|`, that is `d + F' w_err` with an error estimated by the
-        // second-order term `F'' w_err^2 / 2`, where `F' = ab/c 2F1(a+1, b+1; c+1; w)` (DLMF
-        // 15.5.1) and `F''` follows from the hypergeometric equation (DLMF 15.10.1). Where that
-        // estimate `e` is below `HYP2F1_ETHRESH`, a larger difference from Pfaff is taken as an
-        // error of Pfaff, unless the 2F1's part `(1 - w)^(c - a - b)` (DLMF 15.8.4) overflows. As
-        // the 2F1 can cancel near its zeros, its tolerance is relative to at least the size `1 +
-        // |ab/c w|` of its first two terms.
-        let d = w.hyp2f1(a, b, c, false);
-        let d1 = w.hyp2f1(a + 1.0, b + 1.0, c + 1.0, false) * (a * b / c);
-        let d2 = (d1 * (w * -(a + b + 1.0) + c) - d * (a * b)) / (w * (w - 1.0));
-        let f = d + d1 * w_err;
-        let (radius, f_abs) = ((w - 1.0).norm(), f.norm());
-        let e = (d2 * (0.5 * w_err * w_err)).norm() / f_abs;
-        let euler_ok = (c - a - b) * radius.ln() <= MAXLOG;
-        let checked = f.is_finite() && euler_ok && w_err.abs() < radius && e < HYP2F1_ETHRESH;
-        let scale = f_abs.max(1.0 + (w * (a * b / c)).norm());
-        let pfaff_off = checked && (y - f).norm() > e * f_abs + HYP2F1_ETHRESH * scale;
-        return Some(if pfaff_off { f } else { y });
+        // Use the same rounded upper parameter and the exact t in both evaluations. The relative
+        // error estimate e includes cancellation in both series (DLMF 15.8.4).
+        let t = C64::from(((x + 1.0) * 0.5).into());
+        let (cb, r) = (c - b, t.norm());
+        let large = a < 0.0 && c > 0.0 && -cb * r > (1.0 - t).norm();
+        if !seed
+            && t.re < 0.0
+            && t.im != 0.0
+            && large
+            && !is_nonpos_int(cb)
+            && (cb - a) * r.ln() <= MAXLOG
+            && let Some((f, e)) = hyp2f1_at_offset([a, cb, c], t)
+            && e < HYP2F1_ETHRESH
+            && (C64::from(y.into()) - f).norm() > (HYP2F1_ETHRESH + e) * f.norm()
+        {
+            return Some(Z::from_parts(f.re, f.im));
+        }
+        return Some(y);
     }
     let y = w.hyp2f1(a, b, c, seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.

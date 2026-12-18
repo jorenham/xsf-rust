@@ -401,6 +401,14 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64((1.0 - 1.5 / n).next_down(), f64::EPSILON);
     let expected = c64(-7.825_859_140_343_324e-9, 8.943_839_022_294_998e-9);
     assert_close(eval_jacobi(n, -1.75, -0.25 - n, z), expected, 1e-14, z);
+
+    // Rounding c - a to -1 gives an Euler polynomial whose linear factor cancels.
+    let q = 2f64.powi(-26);
+    let p = 2.0 * q;
+    let n = p.next_up();
+    let z = c64(-1.0 - 9.0 * q / 4.0 - f64::EPSILON, q / 4.0);
+    let expected = c64(-549_219_314_929_275.56, 439_375_438_761_163.3);
+    assert_close(eval_jacobi(n, -2.0 - p, 1.0 - q * (1.0 + p), z), expected, 1e-14, z);
 }
 
 #[test]
