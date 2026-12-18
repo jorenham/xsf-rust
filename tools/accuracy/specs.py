@@ -6567,8 +6567,14 @@ for f, r, names in [
     add(
         f"{f}#c",
         " ".join(f"{v}r {v}i" for v in names.split()),
-        # pyrefly: ignore [bad-argument-type, implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
-        lambda *a, r=r: _acb(r, *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2))),
+        # A tiny component can be unresolved even when the complex value is accurate.
+        # pyrefly: ignore [implicit-any-lambda]  # pyrefly bug: keyword-only lambda defaults
+        lambda *a, r=r: _acb(
+            # pyrefly: ignore [bad-argument-type]  # the same bug
+            r,
+            *(mp.mpc(*a[i : i + 2]) for i in range(0, len(a), 2)),
+            componentwise=True,
+        ),
         complex_parts(names, U(0, 10), U(-10, 10)),
         complex_parts(names, LU(1e-300, 1e300), LU(1e-300, 1e300, 0)),
         complex=True,
