@@ -5,21 +5,24 @@ use crate::ext::polylog_neg_exp;
 /// Complete Fermi-Dirac integral, $F_j(x)$
 ///
 /// # Definition
-/// For real $j$ and $x$, $F_j(x) = -\Li_{j+1}(-e^x)$, where $\Li_s$ is the polylogarithm. For
-/// $j > -1$ this is the normalized integral [^DLMF]:
 ///
 /// $$
-/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\\,\dd t.
+/// F_j(x) = \frac{1}{\Gamma(j+1)} \int_0^\infty \frac{t^j}{e^{t-x}+1}\\,\dd t = -\Li_{j+1}(-e^x)
 /// $$
 ///
-/// The polylogarithm gives the continuation to $j \le -1$. At $x = -\infty$ the result is $0$.
-/// At $x = +\infty$ it is $+\infty$ for $j > -1$, $1$ for $j = -1$, and $0$ for $j < -1$.
-/// Infinite orders return NaN.
+/// where $j > -1$ and $x$ are real, and $\Li_s$ is the polylogarithm [^DLMF].
 ///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
+/// - For $j \le -1$, returns the continuation $-\Li_{j+1}(-e^x)$.
+/// - For $x = -\infty$, returns $0$.
+/// - For $x = +\infty$, returns $+\infty$ if $j > -1$, $1$ if $j = -1$, and $0$ if $j < -1$.
+/// - Returns `NaN` for infinite $j$.
 ///
 /// # See also
+/// - [`bose_einstein_integral`](crate::bose_einstein_integral): Complete Bose-Einstein integral
+///   $G_j(x)$
 /// - [`polylog`](crate::polylog): Polylogarithm $\Li_s(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.12.E14>.
 #[must_use]
 pub fn fermi_dirac_integral(j: f64, x: f64) -> f64 {
     match j {
