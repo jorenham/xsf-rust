@@ -18,6 +18,7 @@ import argparse
 import cmath
 import math
 import sys
+from fractions import Fraction
 from typing import Final, NamedTuple
 
 import fuzz_diff
@@ -36,7 +37,7 @@ class Part(NamedTuple):
     domain: str
     n: int
     balance: float
-    p: float
+    p: Fraction  # exact, since it underflows f64 for large unanimous samples
     mean: float
 
 
@@ -58,14 +59,14 @@ def signed_error(y: complex, ref: accuracy.Ref, f32: bool = False) -> complex | 
     return complex(e)
 
 
-def sign_test(k: int, n: int) -> float:
+def sign_test(k: int, n: int) -> Fraction:
     """The two-sided binomial sign-test p-value of `k` positive signs out of `n` (exact)."""
     k = min(k, n - k)
     term, tail = 1, 0
     for i in range(k + 1):
         tail += term
         term = term * (n - i) // (i + 1)
-    return min(1.0, 2 * tail / 2**n)
+    return min(Fraction(1), Fraction(2 * tail, 2**n))
 
 
 def summarize(row: str, domain: str, errs: list[float]) -> Part:
@@ -84,16 +85,19 @@ def parts(
     errs = [
         e
         for y, r in zip(ys, refs, strict=True)
-        if isinstance(r, list)
-        and (e := signed_error(y, r, spec.f32)) is not None
-        and eps < abs(e) < accuracy.BAD_EPS * eps
+        if isinstance(r, list) and (e := signed_error(y, r, spec.f32)) is not None
     ]
     domain = spec.domains[job.di].desc(spec.args)
+
+    def core(part: list[float]) -> list[float]:
+        return [e for e in part if eps < abs(e) < accuracy.BAD_EPS * eps]
+
+    re = core([e.real for e in errs])
     if not spec.complex:
-        return [summarize(spec.name, domain, [e.real for e in errs])]
+        return [summarize(spec.name, domain, re)]
     return [
-        summarize(f"{spec.name} Re", domain, [e.real for e in errs]),
-        summarize(f"{spec.name} Im", domain, [e.imag for e in errs]),
+        summarize(f"{spec.name} Re", domain, re),
+        summarize(f"{spec.name} Im", domain, core([e.imag for e in errs])),
     ]
 
 
@@ -127,14 +131,13 @@ def main() -> None:
     found: list[Part] = []
     missing: list[str] = []
     for spec in fuzz_diff.select(ap, list(filter(None, opts.only.split(",")))):
-        jobs = [accuracy.make_job(spec, di) for di in range(len(spec.domains))]
-        refs = [accuracy.cached_refs(job) for job in jobs]
-        missing += [
-            f"{spec.name} [{spec.domains[job.di].desc(spec.args)}]"
-            for job, rr in zip(jobs, refs, strict=True)
-            if rr is None
-        ]
-        cached = [(j, rr) for j, rr in zip(jobs, refs, strict=True) if rr is not None]
+        cached: list[tuple[accuracy.Job, list[accuracy.Ref | str]]] = []
+        for di, dom in enumerate(spec.domains):
+            job = accuracy.make_job(spec, di)
+            if (rr := accuracy.cached_refs(job)) is None:
+                missing.append(f"{spec.name} [{dom.desc(spec.args)}]")
+            else:
+                cached.append((job, rr))
         if cached:
             ys = iter(accuracy.run(cmd, accuracy.calls([job for job, _ in cached])))
             for job, rr in cached:
