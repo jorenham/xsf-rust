@@ -22,7 +22,7 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
 
 /// `scale` times the one-sided Smirnov survival probability `P(D_n^+ >= x)` and, if `SLOPE`, its
 /// derivative in `x`, by trapezoidal sums of the Birnbaum-Tingey terms on the integer lattice, for
-/// `0 < x < 1`. With `SLOPE` the stride follows an aliasing bound, otherwise it halves until
+/// `0 < x < 1`. With `SLOPE` the stride follows an aliasing estimate, otherwise it halves until
 /// neighboring sums agree.
 pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> (f64, f64) {
     /// At this point the DKW bound is less than half the smallest subnormal.
@@ -105,15 +105,15 @@ pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> 
     (mul_exp(scale * value, -shift), mul_exp(scale * slope, -shift))
 }
 
-/// The largest lattice stride whose aliasing error in `smirnov_lattice` stays below rounding, for
-/// both the sum and its slope, given `t = n x` and `s = n x^2`.
+/// A lattice stride whose estimated aliasing error in `smirnov_lattice` is near rounding, for both
+/// the sum and its slope, given `t = n x` and `s = n x^2`.
 fn aliasing_stride(t: f64, s: f64) -> usize {
     // A stride h aliases the frequencies 2 pi k / h (Poisson summation), which the edges dominate.
     // Near j = 0 the terms approach e^(-s/2) times the generalized Poisson law with characteristic
     // function exp(-t (1 - u)), u e^(-u) = e^(-1 - i w) (Consul and Jain, Technometrics 1973), and
-    // the other edge is smaller. Relative to the sum e^(-2 s), the k = +-1 aliases stay below 4
-    // exp(3 s / 2 - t (1 - Re u)), and those of the slope are at most decay / (2 sqrt(2) s) times
-    // larger.
+    // the other edge is smaller. Relative to the sum e^(-2 s), this edge model puts the k = +-1
+    // aliases near 4 exp(3 s / 2 - t (1 - Re u)). For the slope, multiply by decay / (2 sqrt(2) s).
+    // Both are asymptotic estimates, measured with a 2x margin.
     let value = (4.0 / f64::EPSILON).ln() + 1.5 * s;
     let decay = value + (1.0 + value / (2.0 * SQRT_2 * s)).ln();
     // Solve 1 - Re u = decay / t on |u| = e^(Re u - 1) for w; past w = pi the NaN gives stride 1.
