@@ -268,6 +268,8 @@ def test_metrics() -> None:
     shared = "1 shared: Rust 1.0e-16, reference 2.0e-16"
     assert summary["Rust gmean"].tip == f"2 domains, {shared}"
     assert summary["Ref gmean"].tip == f"1 domain, {shared}"
+    assert summary["Rust failures"].tip == "2 infinite and 0 missed of 18 points"
+    assert summary["Ref failures"].tip == "1 infinite and 0 missed of 9 points"
     # The f32 rows stay out of the summary.
     f32 = [o.Row("f (f32)", "", [], [1e-7, 1e-7, None], (1, 0), ref="xsf")]
     f32_time = [o.Row("f#f32", "", [], [9, 9], ref="xsf")]
