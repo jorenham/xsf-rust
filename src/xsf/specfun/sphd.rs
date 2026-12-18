@@ -925,10 +925,13 @@ fn rmn1(
     } else {
         sphj(cx, nm2, &mut last, &mut sj, &mut dj);
     }
-    // The termwise derivative needs j_(m+1) and j_(m+2) even when n == m.
     let even_oblate = kd == -1 && ip == 0 && m > 0 && cx > 0.0;
     let tiny = even_oblate && 1.0 + x * x == 1.0;
-    if tiny || (last < n && cx > 0.0) {
+    // The difference m/x - m/(x*(1+x^2)) loses half the mantissa when x^2 < sqrt(EPSILON).
+    let r2_cancels = even_oblate && !first_kind_only && x * x < f64::EPSILON.sqrt();
+    // Unlike in xsf, recover missing orders for the termwise derivative in the R2 check.
+    let needed = if r2_cancels { n + 3 } else { n };
+    if tiny || (last < needed && cx > 0.0) {
         for l in last + 1..=nm2 {
             sj[l as usize] = crate::sph_bessel_j(i64::from(l), cx);
             if !tiny {
@@ -979,6 +982,7 @@ fn rmn1(
     let cv_bound = f64::from(n * (n + 1)).max(c * c);
     let roundoff = f64::from(m) * f64::EPSILON;
     let termwise = even_oblate
+        && (first_kind_only || r2_cancels)
         && last >= n + 3
         && x * x * slope_bound * f64::from(nm) * eps < roundoff
         && x * x * cv_bound * rmn_cv_sensitivity(f64::from(m), &df[..nm as usize]) * eps < roundoff;
@@ -1266,9 +1270,9 @@ fn rmn2so(
 
     // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
     if x == 0.0 {
-        // Unlike in xsf, use the exact angular normalization at zero (DLMF 30.3.i, 14.5.1-2)
-        // instead of summing ck, and recover the opposite-parity component from the Wronskian R1
-        // R2' - R1' R2 = 1 / c (DLMF 30.11.7).
+        // Unlike in xsf, skip cbk at zero and use the sdmn normalization and the Wronskian. sdmn
+        // fixes the value or slope to the phase-free Ferrers value (DLMF 14.5.1-2). The opposite
+        // parity follows from R1 R2' - R1' R2 = 1 / c (DLMF 30.11.7).
         let mut origin = neg_one_pow((n - m) / 2);
         for k in 1..=(n + m + ip) / 2 {
             origin *= f64::from(2 * k - 1);
@@ -1899,10 +1903,12 @@ pub(crate) fn rswfo(
         return Status::NoMemory;
     }
 
-    let r1 = if kf == 2 {
-        Status::Ok
-    } else {
+    // Unlike in xsf, also compute R1 for the Wronskian check at 0 < x <= 1e-8.
+    let small_x = x <= 1e-8;
+    let r1 = if kf != 2 || (small_x && x > 0.0) {
         rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, &df, r1f, r1d)
+    } else {
+        Status::Ok
     };
     if r1 == Status::NoMemory {
         return Status::NoMemory;
@@ -1930,17 +1936,8 @@ pub(crate) fn rswfo(
         // or only the residual of rmn2l is NaN, also if id > -1 (e.g. for a series truncated
         // where sphy overflows at small c): rmn2l can still be more accurate than rmn2so, which
         // cancels for x > 1.
-        let status = if x <= 1e-8 {
-            if small(r2f, r2d) == Status::NoMemory {
-                return Status::NoMemory;
-            }
-            // Unlike in xsf, also compute R1 for 0 < x <= 1e-8 so the Wronskian check below can
-            // trigger inward continuation when cbk truncates or cancels.
-            if x > 0.0 && kf == 2 {
-                rmn1(m, n, c, x, kd, false, NormLoss::Half, &df, r1f, r1d)
-            } else {
-                Status::Ok
-            }
+        let status = if small_x {
+            small(r2f, r2d)
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
         };
@@ -2415,18 +2412,21 @@ mod tests {
 
     #[test]
     fn oblate_derivative_sensitive_to_cv() {
-        // The coefficient error dominates here. Check the switch without relying on the rounding of
-        // the two terms in the subtraction.
         let c = 11.002_875_715_494_156;
         let x = 0.004_807_324_151_057_278;
         let mut df = [0.0; 200];
         sdmn(11, 15, c, crate::oblate_segv(11, 15, c), -1, &mut df, true);
-        let derivative = |first_kind_only| {
+        let derivative = |x, first_kind_only| {
             let mut d = 0.0;
             rmn1(11, 15, c, x, -1, first_kind_only, NormLoss::Half, &df, &mut 0.0, &mut d);
             d
         };
-        assert_eq!(derivative(true), derivative(false));
+        // Sensitivity to cv rules out the termwise derivative at x. Only R1 switches at the R2
+        // cutoff, and both switch just below it.
+        assert_eq!(derivative(x, true), derivative(x, false));
+        let cutoff = f64::EPSILON.sqrt().sqrt();
+        assert_ne!(derivative(cutoff, true), derivative(cutoff, false));
+        assert_eq!(derivative(cutoff.next_down(), true), derivative(cutoff.next_down(), false));
     }
 
     #[test]
