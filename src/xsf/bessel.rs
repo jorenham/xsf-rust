@@ -202,12 +202,9 @@ fn recover_underflow<const J: bool>(value: C64, v: f64, z: C64, kode: i32) -> C6
         return value;
     }
     let az = z.norm();
-    match amos::i_sequence_method(az, v.abs()) {
-        amos::IMethod::Series => {
-            return bessel_series_underflow::<J>(v, z, az, kode).unwrap_or(value);
-        },
-        amos::IMethod::Uniform => {},
-        _ => return value,
+    // The other `binu` methods stay above the underflow.
+    if amos::i_sequence_method(az, v.abs()) == amos::IMethod::Series {
+        return bessel_series_underflow::<J>(v, z, az, kode).unwrap_or(value);
     }
     let (w, phase) = if J {
         let sign = if z.im < 0.0 { -1.0 } else { 1.0 };
@@ -2349,12 +2346,15 @@ fn bessel_series_underflow<const J: bool>(v: f64, z: C64, az: f64, kode: i32) ->
         let k = (gamma.log2() / order - az.log2() + 1.0).floor() as i32;
         (z.ldexp(k - 1).powi(n) * sum / gamma * (-damping).exp()).ldexp(-k * n)
     } else {
-        // Keep the rounding of unscaled J. For I and scaled J, divide the angle by pi first to keep
-        // half-turns exact on the axes. Both imaginary zeros take the upper lip.
+        // Keep the rounding of unscaled J. For I and scaled J, take the angle in half-turns,
+        // rounded on the axes to keep them exact for any atan2. Both imaginary zeros take the upper
+        // lip.
         let w = c64(z.re, z.im + 0.0);
         let arg = w.im.atan2(w.re);
         let phase = if J && kode == 1 {
             order * arg / PI
+        } else if w.re == 0.0 || w.im == 0.0 {
+            order * (2.0 * arg / PI).round() * 0.5
         } else {
             order * (arg / PI)
         };
