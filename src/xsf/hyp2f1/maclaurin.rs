@@ -25,7 +25,14 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     let mut terms = hypergeometric_series_generator([a, b, c], z);
     let stop = series_eval_cancellation(&mut terms, HYP2F1_EPS);
     let head = stop.sum;
-    // Unlike in xsf, continue the series analytically if it cancels.
+    let x = z.norm();
+    // Unlike in xsf, evaluate a sum that loses half its digits as nearly terminating.
+    if !head.is_accurate()
+        && let Some(value) = near_one::near_terminating(a.min(b), a.max(b), c, z, x)
+    {
+        return Cancelled { value, ..head };
+    }
+    // Unlike in xsf, otherwise continue the series analytically if it cancels.
     if head.is_continued()
         && let Some(check) = continuation::check([a, b, c], z, head.into())
     {
@@ -33,13 +40,6 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
             value: check.value,
             ..head
         };
-    }
-    let x = z.norm();
-    // Unlike in xsf, evaluate a sum that loses half its digits as nearly terminating.
-    if !head.is_accurate()
-        && let Some(value) = near_one::near_terminating(a.min(b), a.max(b), c, z, x)
-    {
-        return Cancelled { value, ..head };
     }
     let n = stop.terms as f64;
     let growth = ln_max_growth(a, b, c, x, n - 1.0);
