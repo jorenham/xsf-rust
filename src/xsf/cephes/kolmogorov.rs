@@ -789,8 +789,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
                 pdf: -dsf,
             };
         }
-        // Unlike in xsf, expand ln(sf) through n^-2, not as -(6nx+1)^2/(18n), and use the upper sum
-        // below SMIRNOV_LN_SF_MIN_NX.
+        // Unlike in xsf, expand ln(sf) through n^-2, not as -(6nx+1)^2/(18n), get cdf from expm1,
+        // not as 1 - sf, and use the upper sum below SMIRNOV_LN_SF_MIN_NX.
         if nx >= SMIRNOV_LN_SF_MIN_NX {
             let r = f64::from(n).sqrt().recip();
             let y = (nx * x).sqrt();

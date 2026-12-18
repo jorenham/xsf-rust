@@ -964,7 +964,7 @@ fn test_smirnov_huge_n() {
     }
     // Arb roots of the upper Abel sum
     let x = xsf::smirnovi(1_000_001, 0.999);
-    xsref::assert_close(x, 2.220_021_872_610_714_3e-5, 1e-14, 0.999);
+    xsref::assert_close(x, 2.220_021_872_610_714_3e-5, 2e-15, 0.999);
     let x = xsf::smirnovci(i32::MAX, 1e-8);
     xsref::assert_close(x, 1.450_279_235_771_409_5e-9, 2e-15, 1e-8);
 }
