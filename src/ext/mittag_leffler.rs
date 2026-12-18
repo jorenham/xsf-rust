@@ -68,9 +68,11 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         return Some(v);
     }
     let r = z.norm();
-    let integrate = || contour::<false>(a, b, z, r);
+    let integrate = || contour::<false, false>(a, b, z, r);
     let sum = || series::<false>(a, b, z, r);
-    let retry = || contour::<true>(a, b, z, r);
+    let retry = || contour::<true, false>(a, b, z, r);
+    // The double-double retry contour comes last, after every other method fails.
+    let retry_dd = || contour::<true, true>(a, b, z, r);
     let retry_series = || {
         (b < 0.0).then_some(())?;
         series::<true>(a, b, z, r)
@@ -103,12 +105,14 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
                     (!z.is_real()).then_some(())?;
                     let (v, e) = residue::<true>(1.0, Dd::new(b), z, r, ln_dd_c64(z));
                     checked_normal(v, e, false)
-                })?
+                })
+                .or_else(retry_dd)?
         },
         _ if r <= 1.0 => sum()
             .or_else(integrate)
             .or_else(retry_series)
-            .or_else(retry)?,
+            .or_else(retry)
+            .or_else(retry_dd)?,
         // Every term ratio is at most r / Gamma(1 + a) <= sqrt(eps/2) by log convexity.
         _ if a > MAXGAM - 1.0 => {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
@@ -117,7 +121,8 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         _ => integrate()
             .or_else(sum)
             .or_else(retry)
-            .or_else(retry_series)?,
+            .or_else(retry_series)
+            .or_else(retry_dd)?,
     };
     value.is_finite().then_some(value)
 }
@@ -259,7 +264,7 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             let s = checked(value, sum_error + c64(tail, im_tail) + abs(value) * relative)?;
             // At a Gamma pole, keep a successful contour before using the zero coefficient.
             if RETRY && r <= 1.0 && pole {
-                return contour::<true>(a, b, z, r).or(Some(s));
+                return contour::<true, false>(a, b, z, r).or(Some(s));
             }
             return Some(if recur(b) { s * c / q } else { s });
         }
@@ -338,7 +343,7 @@ fn power_term(
 
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
 /// poles right of the contour.
-fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
+fn contour<const RETRY: bool, const DD: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64> {
     // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power.
     let shift = b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
@@ -377,7 +382,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
         RETRY.then_some(())?;
         loss += precision;
     };
-    let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - order, z, layout);
+    let (mut sum, mut scale) = trapezoid::<RETRY, DD>(a, a - order, z, layout);
     let log_z = ln_dd_c64(z);
     // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
     let real = z.is_real();
@@ -466,8 +471,8 @@ fn add_term(sum: C64, lo: C64, term: C64) -> (C64, C64) {
     (c64(re.0, im.0), lo + c64(re.1, im.1))
 }
 
-/// The trapezoid sum and its componentwise error bound in eps.
-fn trapezoid<const RETRY: bool>(
+/// The trapezoid sum and its componentwise error bound in eps (exponents in double-double if `DD`).
+fn trapezoid<const RETRY: bool, const DD: bool>(
     a: f64,
     power: Dd,
     z: C64,
@@ -482,7 +487,7 @@ fn trapezoid<const RETRY: bool>(
     for k in 0..=n as i32 {
         let w = c64(c, h * f64::from(k));
         let modulus = w.norm_sqr();
-        let (log_s, num) = if RETRY {
+        let (log_s, num) = if DD {
             // L and s + p L in double-double at the exact node c + i h k.
             let (x, y) = (Dd::new(c), Dd::new(w.im) + two_prod_split(h, f64::from(k)).1);
             let (re, im) = (ln_dd_series::<2>(x * x + y * y), y.atan2_stirling(x).mul_pwr2(2.0));
@@ -510,7 +515,7 @@ fn trapezoid<const RETRY: bool>(
         let weight = if k == 0 { 0.5 } else { 1.0 };
         (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
         let l = log_s.norm_sqr().sqrt();
-        let (log_error, exponent) = if RETRY {
+        let (log_error, exponent) = if DD {
             // L errs by under 2^-71 and s + p L by under 2^-71 (|p| (1 + |L|) + |s|), as the f64
             // tails of the log and atan series, below 2^-22, round within 4 eps. In eps, rounding L
             // and scaling it cost |L| / 2 each, and the rounded node, the low exponential and the
