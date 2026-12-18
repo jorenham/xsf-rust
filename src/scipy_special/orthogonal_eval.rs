@@ -455,7 +455,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
     let w = x * -0.5 + 0.5;
     let mut y = None;
-    let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted(-n, b, c, x, w));
+    let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted([-n, b, c], x, w, false));
     // the analytic continuation of the complex `hyp2f1` and its estimated error
     let continued = || match x.as_f64() {
         Some(_) => None,
@@ -475,7 +475,8 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
-fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -> Option<Z> {
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: bool) -> Option<Z> {
+    let [a, b, c] = params;
     let pfaff = || {
         x.as_real()
             .filter(|&x| -1.0 < x && x < -0.5)
@@ -500,7 +501,7 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(a: f64, b: f64, c: f64, x: Z, w: Z) -
     if pfaff_first && let Some(y) = pfaff() {
         return Some(y);
     }
-    let y = crate::hyp2f1(a, b, c, w);
+    let y = w.hyp2f1(a, b, c, seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
         Some(y)
@@ -652,8 +653,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
         (p, q, r)
     };
+    // Unlike in xsf, sum both seeds relative to the full 2F1, as the recurrence amplifies the
+    // difference of their truncation errors.
+    //
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
-    let g = |v: f64| hyp2f1_shifted(-v, v + lam, c, x, w);
+    let g = |v: f64| hyp2f1_shifted([-v, v + lam, c], x, w, true);
     // `n - j` is exact for integer `0 <= j <= n`
     let v = n - m;
     // Unlike in xsf, try a shared series for the two complex seeds.

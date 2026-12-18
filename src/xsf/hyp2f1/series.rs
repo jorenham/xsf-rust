@@ -299,10 +299,17 @@ pub(super) fn gauss_form(
     estimate.resolved().then_some(estimate)
 }
 
+/// Whether a partial product that gives term `k + 1` of F(p, q; c; x) before `first` can underflow
+pub(super) fn gauss_term_underflows([p, q, _]: [f64; 3], k: f64, first: f64, size: f64) -> bool {
+    // (a lower bound of the partial products that give the next term)
+    let smallest = size * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
+    k < first && !(smallest >= f64::MIN_POSITIVE)
+}
+
 /// `series_eval_conditioned` of the Gauss series F(p, q; c; x), unless a product that gives one
 /// of its terms before `first` underflows
 pub(super) fn gauss_series_conditioned(
-    params @ [p, q, _]: [f64; 3],
+    params: [f64; 3],
     x: C64,
     tol: f64,
     first: f64,
@@ -311,9 +318,7 @@ pub(super) fn gauss_series_conditioned(
     let (mut k, mut underflow) = (0.0, false);
     let terms = || {
         let term = generator();
-        // (a lower bound of the partial products that give the next term)
-        let smallest = term.norm() * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
-        underflow |= k < first && !(smallest >= f64::MIN_POSITIVE);
+        underflow |= gauss_term_underflows(params, k, first, term.norm());
         k += 1.0;
         term
     };
@@ -379,33 +384,46 @@ pub(super) enum SumEnd {
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, with both norms in the
 /// cancellation if `pairs`, ended by a small term past the growth in `regrowth` or by a first one
-/// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at
-/// most twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|).
-/// On exhaustion, flagged, return the earlier sum or NaN.
+/// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at most
+/// twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|). On
+/// exhaustion, flagged, return the earlier sum or NaN. If `minus_first`, also converge relative to
+/// the sum after the first pair and fail if that remainder cancels past `CONTINUED_ROUNDOFF`.
 #[inline]
 pub(super) fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
     pairs: bool,
     regrowth: Option<Regrowth>,
+    minus_first: bool,
 ) -> (Cancelled, SumEnd) {
     let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
+    let (mut rest, mut rest_abs) = (C64::ZERO, 0.0);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
         let term = first + second;
         sum += term;
         // Unlike in xsf, estimate cancellation from the term norms.
         let norm_estimate = cancellation_norm(term);
-        abs_sum += if pairs {
+        let term_abs = if pairs {
             cancellation_norm(first) + cancellation_norm(second)
         } else {
             norm_estimate
         };
+        abs_sum += term_abs;
+        if minus_first && k > 0 {
+            rest += term;
+            rest_abs += term_abs;
+        }
         // Assume hypot is at least half the estimated norm.
         if 0.5 * norm_estimate < series_stop_bound(sum, HYP2F1_EPS)
             && series_term_small(term.norm(), sum, HYP2F1_EPS)
+            && (!minus_first || term.norm() <= rest.norm() * HYP2F1_EPS)
         {
-            let mut result = Cancelled::from_sum(sum, abs_sum);
+            let mut result = if minus_first && Cancelled::from_sum(rest, rest_abs).is_continued() {
+                Cancelled::FAILED
+            } else {
+                Cancelled::from_sum(sum, abs_sum)
+            };
             // Unlike in xsf, sum past a small term while later terms can grow again.
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
             let past_growth = k as f64 > zero && (root.is_nan() || k as f64 - 1.0 >= root);

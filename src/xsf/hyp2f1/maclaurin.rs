@@ -4,7 +4,10 @@ use core::f64::consts::TAU;
 
 use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::pole_rounding;
-use super::series::{hypergeometric_series_generator, series_eval_cancellation};
+use super::series::{
+    gauss_term_underflows, growth_bounds, hypergeometric_series_generator,
+    series_eval_cancellation, series_eval_settled,
+};
 use super::{
     C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, centered, continuation, near_one, negative_c, pfaff,
 };
@@ -97,11 +100,38 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
     }
 }
 
+/// F(a, b; c; z) = 1 + T from the sum T of the Gauss series (DLMF 15.2.1) after its first term, if
+/// it settles past the growth bounds without underflow and sum(|t_k|) <= |F|
+pub(super) fn maclaurin_minus_one(params: [f64; 3], z: C64, z_abs: f64) -> Option<C64> {
+    let [zero, root] = growth_bounds(([params], z_abs));
+    let first = zero.max(root) + 1.0;
+    let mut terms = hypergeometric_series_generator(params, z);
+    let unit = terms();
+    // Near the real axis Im(t_k) is of order k |t_k| |Im z| / |z|. Guard even the scale
+    // |t_k| |Im z| against underflow before regrowth, since |z| < 1.
+    let underflows =
+        |k, term: C64| gauss_term_underflows(params, k, first, term.norm() * z.im.abs());
+    let mut underflow = underflows(0.0, unit);
+    let (mut im_sum, mut im_small) = (0.0, false);
+    let tail = series_eval_settled(HYP2F1_MAXITER, |k| {
+        let term = terms();
+        underflow |= underflows(k + 1.0, term);
+        im_sum += term.im;
+        let small = term.im.abs() <= im_sum.abs() * f64::EPSILON;
+        // Require two small imaginary parts since a single power of nonreal z can be real.
+        let ready = k + 1.0 >= first && small && im_small;
+        im_small = small;
+        (term, ready)
+    });
+    let value = unit + tail.value;
+    (!underflow && tail.cancellation * tail.value.norm() <= value.norm()).then_some(value)
+}
+
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
 pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
-    // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes
-    // can grow and cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
+    // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes can grow and
+    // cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
     if c - a < a && c - b < b {
         negative_c::check_forms(params, z, euler_maclaurin(params, z, z_abs), false)
     } else {

@@ -957,7 +957,7 @@ struct NearOne {
     check_offset: bool,
 }
 
-fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne {
+fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool) -> NearOne {
     // Unlike in xsf, retry with bounded endpoints when the selected result loses precision.
     let retry = |value: C64, error: f64, scale: f64| {
         let failed = !value.is_finite();
@@ -988,10 +988,18 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> NearOne 
         }
         (hyp2f1_transform1_limiting_case(params, z, false, None, c64).series, 0.0)
     } else {
-        // Unlike in xsf, pair the series near zero balance and count both unpaired term norms
-        // near an integer balance.
-        let unpaired =
-            || series_eval_pairs(hyp2f1_transform1_generator(a, b, c, z), near_integer, None).0;
+        // Unlike in xsf, pair near zero balance and count both norms near an integer balance; for a
+        // small upper parameter, converge relative to the sum after the first pair unless lossy.
+        let sum = |minus_first| {
+            let terms = hyp2f1_transform1_generator(a, b, c, z);
+            series_eval_pairs(terms, near_integer, None, minus_first).0
+        };
+        let unpaired = || {
+            split
+                .then(|| sum(true))
+                .filter(|s| !s.is_lossy())
+                .unwrap_or_else(|| sum(false))
+        };
         near_balance_series(a, b, c, w)
             .map_or_else(|| (unpaired(), 1.0 / balance.abs()), |paired| (paired, 0.0))
     };
@@ -1075,17 +1083,18 @@ pub(super) fn zero_balance_check(params: [f64; 3], z: C64, value: C64) -> Option
     hyp2f1_transform1_limit_dd(params, 0.0, z).map(|s| s.keep_close_components(value))
 }
 
-pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, split: bool) -> C64 {
     // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
     // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
     // 2^7 * 4^n here and the rest are positive (DLMF 15.8.10).
     const N: f64 = (f64::MAX_EXP - 7) as f64 / 2.0;
+    let [a, b, c] = params;
     let w = 1.0 - z;
     let below_one = w.is_real() && 0.0 < w.re && w.re < HYP2F1_EPS;
     if below_one && a >= N && b >= N && c > 0.0 && Dd::new(c) - a <= b {
         return C64::INFINITY;
     }
-    let selected = hyp2f1_near_one(params, z, z_abs);
+    let selected = hyp2f1_near_one(params, z, z_abs, split);
     let mut value = selected.value;
     // Unlike in xsf, retain lower pole offsets and pair cancelling tails near unit balance.
     if let Some(check) = lower_pole(a, b, c, w, value) {
@@ -1095,7 +1104,7 @@ pub(super) fn hyp2f1_near_one_checked(params @ [a, b, c]: [f64; 3], z: C64, z_ab
     let d = c - b - a;
     let limit = d != c - a - b && super::integer_distance(d) < HYP2F1_EPS;
     if value.is_nan() && limit && b.abs() <= 1.0 && z_abs < 1.0 {
-        let retry = hyp2f1_near_one([b, a, c], z, z_abs).value;
+        let retry = hyp2f1_near_one([b, a, c], z, z_abs, split).value;
         let tol = HYP2F1_ETHRESH * retry.linf_norm();
         if centered_series([b, a, c], z, 0.0, None)
             .is_some_and(|s| s.error + (s.value - retry).norm() < tol)

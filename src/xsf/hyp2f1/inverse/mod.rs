@@ -82,12 +82,12 @@ fn inverse_pair(
         let in_range = |t: C64| t.linf_norm() >= HALF_EXPONENT_RANGE.start;
         underflow |= !(in_range(x) && in_range(y));
     });
-    let (mut sum, mut end) = series_eval_pairs(g, near, Some(regrowth));
+    let (mut sum, mut end) = series_eval_pairs(g, near, Some(regrowth), false);
     // Unlike in xsf, resum with a separate scale for terms that underflow, as they can grow again.
     if underflow {
         let [mut first, mut second] =
             [0, 1].map(|i| scaled_series_generator::<true, _, _>(params[i], w, factors[i]));
-        (sum, end) = series_eval_pairs(|| (first(), second()), near, Some(regrowth));
+        (sum, end) = series_eval_pairs(|| (first(), second()), near, Some(regrowth), false);
     }
     // Unlike in xsf, where the recurrence may have left the exponent range, also count the
     // rounding of its visited terms and their products with the seed.
@@ -136,7 +136,7 @@ fn euler_connection(
     // Use 1-a and 1-b directly so tiny upper parameters survive the Euler transform.
     let regrowth = ([[ca, 1.0 - a, b - a + 1.0], [cb, 1.0 - b, a - b + 1.0]], w.norm());
     let g = connection_terms(regrowth.0, w, factors, |_, _| {});
-    series_eval_pairs(g, near, Some(regrowth)).0
+    series_eval_pairs(g, near, Some(regrowth), false).0
 }
 
 pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
