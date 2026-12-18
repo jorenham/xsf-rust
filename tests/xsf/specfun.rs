@@ -1714,6 +1714,12 @@ fn test_hyp1f1_complex_cancelling_series() {
             ),
         ],
     );
+    // DLMF 13.2.39 is less accurate than the direct series here (condition number about 300).
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        3e-12,
+        &[((10.0, -100.5, 20.0, 10.0), [-1.124_094_910_159_931, -3.670_790_988_020_659_3])],
+    );
 }
 
 #[test]
