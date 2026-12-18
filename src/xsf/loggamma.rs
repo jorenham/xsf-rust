@@ -544,15 +544,16 @@ fn crgamma(z: C64) -> C64 {
     } else {
         None
     };
+    // Unlike in xsf, match the compensated real reciprocal on both sides of zero.
     if let Some(psi_negative) = psi_negative {
-        let re = crate::xsf::cephes::rgamma(z.re);
+        let re = crate::xsf::cephes::rgamma_with_subnormals(z.re);
         if re.is_finite() && re != 0.0 {
             let derivative_negative = re.is_sign_negative() == psi_negative;
             return c64(re, if derivative_negative { -z.im } else { z.im });
         }
     } else if MIN_REAL < z.re && z.re < MAXGAM && z.is_real() {
         // The real 1/Gamma is more accurate, and does not underflow or overflow too early here.
-        return c64(crate::xsf::cephes::rgamma(z.re), z.im);
+        return c64(crate::xsf::cephes::rgamma_with_subnormals(z.re), z.im);
     }
     // Unlike in xsf, recover the signs from the reflected phase (DLMF 5.5.3).
     if let Some(w) = rgamma_large_negative(z) {
