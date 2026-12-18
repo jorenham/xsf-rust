@@ -696,7 +696,12 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
 
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
-    let applies = z.re < 0.0 && !is_nonpos_int(b) && rounding_ratio(Dd::new(b) - a) > REPLAY_TOL;
+    let ak = Dd::new(b) - a;
+    // For b > 0, retry only where rounding ends the series early.
+    let applies = z.re < 0.0
+        && !is_nonpos_int(b)
+        && rounding_ratio(ak) > REPLAY_TOL
+        && (b < 0.0 || is_nonpos_int(ak.hi));
     let (s, err) = applies
         .then(|| cchg_reflected_dd(a, b, z, z.norm()))
         .flatten()?;
