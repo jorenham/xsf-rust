@@ -4518,7 +4518,10 @@ def c_legendre_q(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
 def c_legendre_qp(n: mp.mpf, m: mp.mpf | int, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     with wdps(xd(n) + 20):
         z = mp.mpc(re, im)
-        return mp.diff(_clegenq(n, m, z), z)
+        d = mp.diff(_clegenq(n, m, z), z)
+        # mp.diff divides by 2h = 2^-(prec + 9) the parts below 2^-1076 that `_acb` accepts.
+        tiny = mp.ldexp(1, mp.mp.prec + 9 - 1076)
+        return mp.mpc(*(0 if abs(p) < tiny else p for p in (d.real, d.imag)))
 
 
 def r_bdtr(k: mp.mpf, n: mp.mpf, p: mp.mpf) -> mp.mpf:
