@@ -606,8 +606,9 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
     let mut h = [0.0; 100];
     let eps = 1e-15;
 
-    // Unlike in xsf, which divides the moduli of two `cgama` values and multiplies the results by
-    // p0 = 2^(-3/4) truncated to 14 digits, compute p0 f1 and p0 f2 without either.
+    // Unlike in xsf, which uses literal gamma values for a = 0 and else divides the moduli of two
+    // `cgama` values, and multiplies the results by p0 = 2^(-3/4) truncated to 14 digits, compute
+    // p0 f1 and p0 f2 directly, with p0 folded into exact scalings.
     let (f1, f2) = pbwa_scales(0.5 * a);
     let mut h0 = 1.0;
     let mut h1 = a;
