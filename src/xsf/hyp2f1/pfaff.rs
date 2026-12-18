@@ -99,9 +99,11 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
 /// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
 pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
     let z_pfaff = z / (z - 1.0);
-    // Unlike in xsf, sum F - 1 for nonreal z when min(|a|, |b|) < √ε.
+    // Unlike in xsf, sum F - 1 for nonreal z when min(|a|, |b|) < 1: each Pfaff weight (DLMF
+    // 15.8.1) is then at most |p| in modulus, and rounding the unit term would lose about
+    // log2(1/|p|) bits of Im F.
     let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
-    if p.abs() < SQRT_EPSILON
+    if p.abs() < 1.0
         && !z.is_real()
         && let Some(value) = pfaff_minus_one(p, q, c, z, z_pfaff)
     {
