@@ -1053,33 +1053,34 @@ fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
         let (m, e) = frexp_f64(w.im);
         return restore(c64(f.ldexp_rounded(k), (df * m).ldexp_rounded(k + e)));
     }
-    let Some((a, e)) = amos::debye_parts(v, w, 1) else {
-        return out;
-    };
-    // Combine i_{n+1} + n i_n / z (DLMF 10.51.5) with a common exponential.
-    let factor = if DERIVATIVE {
-        let Some((b, f)) = amos::debye_parts(v + 1.0, w, 1) else {
-            return out;
-        };
-        b * (e - f).exp() + n as f64 * a / w
-    } else {
-        a
-    };
-    let p = sqrt_pi_2_div(w) * factor * C64::cis(-e.im);
-    // Exponent roundoff scales each part by O(eps max(v, |w|)), but the phase error rotates the
-    // whole vector by O(eps |Im e|).
-    let size = v.max(w.norm());
-    let phase = e.im.abs() * p.norm();
-    let part = |t: f64| {
-        let a = t.abs();
-        let err = AMOS_ERROR_UNITS * f64::EPSILON * (size * a + phase);
-        if (a - err).ln() - e.re > MAXLOG || err <= REL_TOL * a && (a + err).ln() - e.re < MAXLOG {
-            t
+    let recover = || {
+        let (a, e) = amos::debye_parts(v, w, 1)?;
+        // Combine i_{n+1} + n i_n / z (DLMF 10.51.5) with a common exponential.
+        let factor = if DERIVATIVE {
+            let (b, f) = amos::debye_parts(v + 1.0, w, 1)?;
+            b * (e - f).exp() + n as f64 * a / w
         } else {
-            f64::NAN
-        }
+            a
+        };
+        let p = sqrt_pi_2_div(w) * factor * C64::cis(-e.im);
+        // Exponent roundoff scales each part by O(eps max(v, |w|)), but the phase error rotates the
+        // whole vector by O(eps |Im e|).
+        let size = v.max(w.norm());
+        let phase = e.im.abs() * p.norm();
+        let part = |t: f64| {
+            let a = t.abs();
+            let err = AMOS_ERROR_UNITS * f64::EPSILON * (size * a + phase);
+            if (a - err).ln() - e.re > MAXLOG
+                || err <= REL_TOL * a && (a + err).ln() - e.re < MAXLOG
+            {
+                t
+            } else {
+                f64::NAN
+            }
+        };
+        Some(restore(c64(part(p.re), part(p.im)).mul_exp(-e.re)))
     };
-    restore(c64(part(p.re), part(p.im)).mul_exp(-e.re))
+    recover().unwrap_or(out)
 }
 
 fn sph_bessel_i_jac_f64(n: i64, z: f64) -> f64 {
