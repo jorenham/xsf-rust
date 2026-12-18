@@ -96,6 +96,13 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             let error = abs_mul(p_error, e) + mul_rounding(p, e, product);
             checked(product, error)
                 .map(|v| v * h * h)
+                .or_else(|| {
+                    // Off the real axis, the residue at s = z rounds componentwise.
+                    (!z.is_real()).then_some(())?;
+                    let t = z.im.atan2(z.re) / PI;
+                    let (v, e) = residue(1.0, Dd::new(b), r, ln_dd_c64(z), t);
+                    checked(v, e * f64::EPSILON)
+                })
                 .or_else(integrate)
                 .or_else(retry)?
         },
@@ -108,7 +115,10 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
                 .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
         },
-        _ => integrate().or_else(sum).or_else(retry)?,
+        _ => integrate()
+            .or_else(sum)
+            .or_else(retry)
+            .or_else(retry_series)?,
     };
     value.is_finite().then_some(value)
 }
@@ -165,8 +175,9 @@ fn series<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
     // The terms shrink once x - 1 > r^(1/a).
     (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
-    // For |z| > 1, terms from x >= 2 on follow by recurrence, scaled by Gamma(b) if b >= 2.
-    let recur = |x: f64| r > 1.0 && x >= 2.0;
+    // For |z| > 1, terms from x >= 2 on follow by recurrence, scaled by Gamma(b) if b >= 2. The
+    // retry computes every term directly, so its rounding errors do not accumulate.
+    let recur = |x: f64| !RETRY && r > 1.0 && x >= 2.0;
     // Scale z by 2^-e so that its powers cannot underflow.
     let e = frexp_f64(r).1.min(0);
     let unit = z.ldexp(-e);
@@ -263,6 +274,10 @@ fn rising_error(x: f64, m: f64, q: f64) -> f64 {
 #[inline]
 fn coefficient<const RETRY: bool>(x: f64, d: f64) -> Option<(f64, f64, f64, f64)> {
     if RETRY {
+        // 1 / Gamma vanishes at the poles.
+        if d == 0.0 && is_nonpos_int(x) {
+            return Some((0.0, 0.0, 1.0, 0.0));
+        }
         (x.abs() <= MAXGAM).then_some(())?;
         let g = scaled_gamma_ratio_dd([], [Dd { hi: x, lo: d }])?;
         // exp_rounded_times adds one rounding to the double-double Gamma ratio.
@@ -322,7 +337,8 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     let shift = b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
     // Reserve a second precision for algebraic factors.
-    let loss = -2.0 * f64::EPSILON.ln();
+    let precision = -f64::EPSILON.ln();
+    let mut loss = 2.0 * precision;
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
@@ -337,19 +353,28 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64) -> Option<C64
     } else {
         (0.0, (3.0 * LN_2).sqrt())
     };
-    let (n, c, h) = strip(&poles, loss, left, cap);
-    // c^2 <= |s| <= c^2 + (nh)^2. The powers may grow by one precision.
-    let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
-    let fits = |b: f64| a.max((a - b).abs()) * extent.ln() <= loss / 2.0;
+    let layout = |loss: f64| {
+        let (n, c, h) = strip(&poles, loss, left, cap);
+        // c^2 <= |s| <= c^2 + (nh)^2.
+        (n, c, h, (c * c + (n * h).powi(2)).max(1.0 / (c * c)))
+    };
+    let (mut n, mut c, mut h, mut extent) = layout(loss);
+    // The powers grow by at most this exponent, which may use all but one precision of the loss.
+    let growth = |b: f64, extent: f64| a.max((a - b).abs()) * extent.ln();
     // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The retry
     // avoids cancellation between the offset and the scaled integral.
-    let raise = !RETRY && b < 0.0 && !fits(b);
+    let raise = !RETRY && b < 0.0 && growth(b, extent) > loss - precision;
     let (b, offset) = if raise {
         (Dd::new(a) + b, rgamma(b))
     } else {
         (Dd::new(b), 0.0)
     };
-    fits(b.hi).then_some(())?;
+    // The retry reserves further precisions while the powers stay in range.
+    while growth(b.hi, extent) > loss - precision {
+        (RETRY && growth(b.hi, extent) <= f64::MAX.ln()).then_some(())?;
+        loss += precision;
+        (n, c, h, extent) = layout(loss);
+    }
     let (mut sum, mut scale) = trapezoid::<RETRY>(a, a - b, z, (n, c, h));
     let log_z = ln_dd_c64(z);
     // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
