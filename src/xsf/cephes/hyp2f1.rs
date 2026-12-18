@@ -24,7 +24,9 @@ use crate::ext::{
 use crate::utils::{I32_MAX, integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
-use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
+use crate::xsf::cephes::{
+    LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma_for_product as rgamma,
+};
 use crate::xsf::hyp2f1_cut_limit;
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
@@ -2485,8 +2487,8 @@ fn loses_upper(a: f64, b: f64, c: f64) -> bool {
 fn hyp2f1_gauss(a: f64, b: f64, c: f64) -> f64 {
     let d = c - a - b;
     let y = gamma(c) * gamma(d) * (rgamma(c - a) * rgamma(c - b));
-    // Unlike in xsf, if a factor over- or underflows (e.g. `Gamma(c)` for
-    // c > 171.6, where xsf can give inf or NaN)
+    // Unlike in xsf, retry a non-normal product. Use zero for an overflowing denominator Gamma so
+    // its subnormal reciprocal cannot mask the overflow.
     if !y.is_normal() && d.is_finite() {
         let c_dd = Dd::new(c);
         return hyp2f1_series_at_1(a, b, c)

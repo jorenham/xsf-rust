@@ -14,7 +14,7 @@ use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
-    psi, rgamma,
+    psi, rgamma, rgamma_for_product,
 };
 use crate::xsf::trig::{cephes_sinpi, sinpi_sub};
 
@@ -214,7 +214,7 @@ pub(crate) fn rgamma_sum(a: f64, b: f64) -> f64 {
     let (r, x) = if y < -0.5 && y > -MAXGAM {
         (sinpi_sub(a, -b) * (-y / PI) * gamma(-y), 0.5 - y)
     } else if y > 1.0 {
-        (rgamma(y), y - 0.5)
+        (rgamma_for_product(y), y - 0.5)
     } else {
         return rgamma(y);
     };

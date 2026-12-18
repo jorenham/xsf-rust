@@ -34,7 +34,9 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
-use crate::xsf::cephes::{erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma};
+use crate::xsf::cephes::{
+    erfc, gamma, lgam, lgam_stirling_corr, lgam1p, rgamma, rgamma_for_product,
+};
 use crate::xsf::expint::exp1;
 use crate::xsf::faddeeva::erfcx;
 use crate::xsf::log::log1pmx;
@@ -164,7 +166,7 @@ impl IgamFac {
             // Unlike in xsf, rgamma is used for all a < 1, not only below MACHEP (scipy/xsf#456).
             // `e^-x` is split, since it is subnormal for x > 708 where the result can still be
             // normal.
-            let rgamma = *self.rgamma.get_or_insert_with(|| rgamma(a));
+            let rgamma = *self.rgamma.get_or_insert_with(|| rgamma_for_product(a));
             if a < 1.0 {
                 let h = (-x / 2.0).exp();
                 return x.powf(a) * h * rgamma * h;

@@ -9,7 +9,7 @@ use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
 };
-use crate::xsf::cephes::{consts::MAXGAM, psi};
+use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma_for_product};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{cexpm1, sinpi_sub};
 use crate::{cospi, erfcx, gamma, pow_rising, rgamma, sinpi};
@@ -166,11 +166,8 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
         let n = f64::from(f64::MANTISSA_DIGITS);
         let y = x - n;
         let q = pow_rising(y, n);
-        // Past MAXGAM, 1/Gamma(y) is subnormal, too imprecise for the error bound, and 1/Gamma(x)
-        // underflows anyway.
-        let c = if y > MAXGAM { 0.0 } else { rgamma(y) };
         // The division rounds once more.
-        (c, q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
+        (rgamma_for_product(y), q, error + rising_error(y, n, q) + 0.5 * f64::EPSILON)
     } else {
         (rgamma(x), 1.0, error)
     }

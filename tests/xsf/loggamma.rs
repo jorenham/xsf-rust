@@ -146,7 +146,7 @@ fn test_rgamma_f64_near_overflow() {
 
 #[test]
 fn test_rgamma_f64_subnormal_past_gamma_overflow() {
-    // Gamma(x) overflows for x > 171.62, while 1 / Gamma(x) is subnormal up to x = 178.47 (Arb)
+    // Arb references past MAXGAM, where Gamma(x) overflows but its reciprocal is representable.
     xsref::assert_cases(
         xsf::rgamma,
         0.0,

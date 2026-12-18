@@ -25,7 +25,7 @@ use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index, max_term_root};
-use crate::xsf::cephes::{gamma, poch, rgamma};
+use crate::xsf::cephes::{gamma, poch, rgamma_for_product as rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;

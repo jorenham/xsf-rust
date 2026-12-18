@@ -30,7 +30,7 @@ const RGAMMA_R: [f64; 16] = [
     0.127_546_015_610_523_95,
 ];
 
-/// From here on, `1/Gamma(x) < 2^-1075` rounds to zero (`ln Gamma(178.47) = 1075 ln 2`)
+/// From here on, `1/Gamma(x) < 2^-1075` rounds to zero (`ln Gamma(178.47) ≈ 1075 ln 2`)
 const MAX_RGAMMA: f64 = 178.5;
 
 /// Reciprocal Gamma function
@@ -108,8 +108,8 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
 }
 
-/// 1/Gamma(x) for x > MAXGAM, by dividing out (x - 1)...w for w <= MAXGAM, so that the subnormal
-/// result is rounded once
+/// Reduce x to w <= MAXGAM by DLMF 5.5.1. Accumulate the factors before dividing, since each
+/// division of a subnormal can lose precision and even 1/Gamma(w) can be subnormal.
 #[cold]
 #[inline(never)]
 fn rgamma_subnormal(x: f64) -> f64 {
@@ -126,6 +126,12 @@ fn rgamma_subnormal(x: f64) -> f64 {
     }
 }
 
+/// Return zero where Gamma overflows, as in xsf. Scaling up a subnormal reciprocal can produce a
+/// normal product with too few accurate digits and bypass the caller's fallback.
+pub(crate) fn rgamma_for_product(x: f64) -> f64 {
+    if x > MAXGAM { 0.0 } else { rgamma(x) }
+}
+
 /// `h^(v+k) / Gamma(g) / exp(scale)`, unless it over- or underflows, or `Gamma(g)` overflows
 ///
 /// Unlike in xsf, this is used instead of `exp(-lgam(g) + (v+k) ln(h) - scale)`, whose relative
@@ -133,7 +139,6 @@ fn rgamma_subnormal(x: f64) -> f64 {
 /// `v + k`.
 pub(crate) fn pow_rgamma(h: f64, v: f64, k: i32, g: f64, scale: f64) -> Option<f64> {
     let p = h.powf(v / 2.0) * (-scale / 2.0).exp();
-    let t = p * rgamma(g) * h.powi(k) * p;
-    // Past MAXGAM, the subnormal 1/Gamma(g) has too few digits to scale up.
-    (g <= MAXGAM && p.is_normal() && t.is_normal()).then_some(t)
+    let t = p * rgamma_for_product(g) * h.powi(k) * p;
+    (p.is_normal() && t.is_normal()).then_some(t)
 }

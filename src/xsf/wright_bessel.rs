@@ -27,7 +27,7 @@ use crate::digamma;
 use crate::utils::{SQRT_EPSILON, SQRT_TAU_DOWN, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::{
     consts::MAXGAM, dd_real::two_sum, lanczos::LANCZOS_G, lanczos_sum_expg_scaled, lgam, rgamma,
-    zeta,
+    rgamma_for_product, zeta,
 };
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
@@ -56,7 +56,7 @@ fn ln_add(x: f64, y: f64) -> f64 {
     }
 }
 
-fn wb_series(a: f64, b: f64, x: f64, nstart: u32, mut nstop: u32) -> f64 {
+fn wb_series<const LOG_WB: bool>(a: f64, b: f64, x: f64, mut nstop: u32) -> f64 {
     /* 1. Taylor series expansion in x=0 for x <= 1.
      *
      * Phi(a, b, x) = sum_k x^k / k! / Gamma(a*k + b)
@@ -64,7 +64,15 @@ fn wb_series(a: f64, b: f64, x: f64, nstart: u32, mut nstop: u32) -> f64 {
      * Note that every term, and therefore also Phi(a, b, x) is
      * monotone decreasing with increasing a or b.
      */
-    let mut xk_k = x.powf(f64::from(nstart)) * rgamma(f64::from(nstart + 1)); // x^k/k!
+    // Unlike in xsf, keep terms past Gamma overflow unless forming the log's relative correction
+    // with finite Gamma(b). For b > MAXGAM the whole sum would otherwise vanish.
+    let nstart = u32::from(LOG_WB);
+    let rgamma = if LOG_WB && b <= MAXGAM {
+        rgamma_for_product
+    } else {
+        rgamma
+    };
+    let mut xk_k = if LOG_WB { x } else { 1.0 }; // x^k/k!
     let mut res = xk_k * rgamma(f64::from(nstart) * a + b);
     // term k=nstart+1, +2, +3, ...
     if nstop > nstart {
@@ -1184,14 +1192,14 @@ fn wright_bessel_t<const LOG_WB: bool>(a: f64, b: f64, x: f64) -> f64 {
         if LOG_WB {
             // Split off the k=0 term to keep the accuracy when Phi is close to 1.
             let t0 = rgamma(b);
-            let tail = wb_series(a, b, x, 1, nstop);
+            let tail = wb_series::<true>(a, b, x, nstop);
             if tail < t0 {
                 return -crate::loggamma(b) + (tail / t0).ln_1p();
             }
             // Unlike in xsf, use ln_1p for t0 >= 0.5 to avoid rounding t0 + tail near 1.
             return ln_add(t0, tail);
         }
-        return wb_series(a, b, x, 0, nstop);
+        return wb_series::<false>(a, b, x, nstop);
     }
     if a >= 5.0 {
         // Taylor series around the approximate maximum term.
