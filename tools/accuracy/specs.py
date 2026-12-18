@@ -5346,6 +5346,16 @@ def c_hyp1f1(a: mp.mpf, b: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
         return mp.hyp1f1(a, b, mp.mpc(re, im), maxterms=10**6)
 
 
+def _arb_whittaker_m[BallT: (flint.arb, flint.acb)](
+    k: BallT, m: BallT, z: BallT
+) -> BallT:
+    return (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_1f1(m + 0.5 - k, 2 * m + 1)
+
+
+def c_whittaker_m(kappa: mp.mpf, mu: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
+    return _acb(_arb_whittaker_m, kappa, mu, mp.mpc(re, im))
+
+
 def c_hyp2f1(a: mp.mpf, b: mp.mpf, c: mp.mpf, re: mp.mpf, im: mp.mpf) -> mp.mpc:
     if (
         HYP2F1_CUT_RE.lo <= re <= HYP2F1_CUT_RE.hi
@@ -10562,6 +10572,14 @@ for name in ("whittaker_m", "whittaker_w"):
         cpp=False,
     )
 add(
+    "whittaker_m#c",
+    "kappa mu re im",
+    c_whittaker_m,
+    D(U(-10, 10), U(-5, 5), U(-20, 20), U(-20, 20), n=1000),
+    complex=True,
+    cpp=False,
+)
+add(
     "hyp2f1",
     "a b c x",
     _osc_hyp2f1,
@@ -12331,9 +12349,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
     "hyp1f1": arb_hyp1f1,
     "hypu": lambda a, b, x: x.hypgeom_u(a, b),
-    "whittaker_m": lambda k, m, z: (
-        (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_1f1(m + 0.5 - k, 2 * m + 1)
-    ),
+    "whittaker_m": _arb_whittaker_m,
     "whittaker_w": lambda k, m, z: (
         (-z / 2).exp() * z ** (m + 0.5) * z.hypgeom_u(m + 0.5 - k, 2 * m + 1)
     ),

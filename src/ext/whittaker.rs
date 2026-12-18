@@ -1,8 +1,32 @@
+use num_complex::Complex;
+
 use crate::utils::{is_neg_int, is_nonpos_int};
+use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::complex::Num;
 use crate::{gammasgn, hyp1f1, hypu, rgamma};
 
-/// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
+/// Argument type for [`whittaker_m`].
+pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
+    /// Evaluate $M_{\kappa,\mu}(z)$.
+    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self>;
+}
+
+impl WhittakerMArg for f64 {
+    #[inline]
+    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_m_impl(kappa, mu, self)
+    }
+}
+
+impl WhittakerMArg for Complex<f64> {
+    #[inline]
+    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_m_impl(kappa, mu, C64::from(self)).map(Into::into)
+    }
+}
+
+/// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and real or complex argument
 ///
 /// # Definition
 ///
@@ -10,51 +34,72 @@ use crate::{gammasgn, hyp1f1, hypu, rgamma};
 /// M_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2} M\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right),
 /// $$
 ///
-/// where $M(a, b, z)$ is Kummer's confluent hypergeometric function [^DLMF].
+/// where $M(a, b, z)$ is Kummer's confluent hypergeometric function, with the principal branch of
+/// $z^{\mu+1/2}$ cut along the negative real axis [^DLMF].
 ///
-/// - At $z = 0$ and $z = \infty$ it is the limit, which can be $\pm\infty$.
-/// - Returns `Some(NaN)` if $z < 0$, $2\mu$ is a negative integer, $\kappa$ or $\mu$ is
-///   infinite, or any argument is NaN.
+/// - At $z = 0$ and $z = +\infty$ it is the limit along the positive real axis, which can be
+///   $\pm\infty$.
+/// - For complex $z$ on the negative real axis, the sign of the zero imaginary part selects the
+///   side of the branch cut.
+/// - Returns `Some(NaN)` if real $z < 0$, $2\mu$ is a negative integer, $\kappa$ or $\mu$ is
+///   infinite, complex $z$ is nonfinite other than $+\infty$, or any argument is NaN. For complex
+///   $z$ both components are NaN.
 /// - Returns `None` if the evaluation fails numerically.
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E2>.
+///
+/// # Types
+/// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
 ///
 /// # See also
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a, b, z)$
-///
-/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E2>.
 #[must_use]
-pub fn whittaker_m(kappa: f64, mu: f64, z: f64) -> Option<f64> {
-    if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) || is_neg_int(2.0 * mu) {
-        return Some(f64::NAN);
+pub fn whittaker_m<T: WhittakerMArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    z.whittaker_m(kappa, mu)
+}
+
+/// Evaluate $M_{\kappa,\mu}(z)$ for real or complex `z`
+fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    let valid_z = if T::COMPLEX {
+        z.is_finite() || z == T::from(f64::INFINITY)
+    } else {
+        z.real() >= 0.0
+    };
+    if !(valid_z && kappa.is_finite() && mu.is_finite()) || is_neg_int(2.0 * mu) {
+        return Some(T::NAN);
     }
     let (a, b, p) = parameters(kappa, mu);
-    let m = hyp1f1(a.hi, b, z);
-    let y = if z == f64::INFINITY {
+    let y = if z == T::from(0.0) {
+        // DLMF 13.14.14: M_{κ,μ}(z) ~ z^{μ+1/2} as z -> 0
+        T::from(if p > 0.0 { 0.0 } else { f64::INFINITY })
+    } else if z == T::from(f64::INFINITY) {
         // DLMF 13.14.20: M grows like Γ(b) / Γ(a) e^{z/2} z^{-κ}, or is e^{-z/2} times a polynomial
         let s = rgamma_sign(a) * gammasgn(b);
-        if s == 0.0 {
+        T::from(if s == 0.0 {
             0.0
         } else {
             f64::INFINITY.copysign(s)
-        }
-    } else if m.is_infinite() {
-        // DLMF 13.2.39 moves the exponential growth of M out of the overflowing function. Its
-        // parameter b - a is interpolated between the nearest floats, as M is linear in a near a
-        // pole of Γ(a) (DLMF 13.7.2), where rounding b - a would change the result entirely.
-        let Dd { hi: c, lo: dc } = b - a;
-        let k = hyp1f1(c, b, -z);
-        let k = if dc == 0.0 {
-            k
-        } else {
-            let c1 = if dc > 0.0 { c.next_up() } else { c.next_down() };
-            k + (hyp1f1(c1, b, -z) - k) * (dc / (c1 - c))
-        };
-        scale(k, 0.5 * z, p, z)
+        })
     } else {
-        scale(m, -0.5 * z, p, z)
+        // As b = 1 + 2μ rounds, keep exact the parameter at whose poles of Γ the dominant term of M
+        // vanishes (DLMF 13.7.2): a for Re z >= 0, else b - a.
+        let q = if z.real() < 0.0 {
+            b - (Dd::from(mu) + 0.5 + kappa)
+        } else {
+            a
+        };
+        let f = hyp1f1_dd(q, b, z);
+        if is_normal(f) || is_nan(f) {
+            scale(f, z * -0.5, p, z)
+        } else {
+            // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
+            // function.
+            scale(hyp1f1_dd(b - q, b, -z), z * 0.5, p, z)
+        }
     };
     // With defined arguments, NaN means that the evaluation failed.
-    Some(y).filter(|y| !y.is_nan())
+    Some(y).filter(|&y| !is_nan(y))
 }
 
 /// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
@@ -126,13 +171,87 @@ fn rgamma_sign(a: Dd) -> f64 {
     }
 }
 
-/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
-fn scale(f: f64, t: f64, p: f64, z: f64) -> f64 {
-    let (e, w) = (t.exp(), z.powf(p));
-    if e.is_normal() && w.is_normal() && (e * w).is_normal() {
-        e * w * f
+/// M(a, b, z), interpolated between the floats around `a` where its rounding moves `a` or `b - a`
+/// by more than ε times its distance to a pole of Γ, near which M is linear in `a` (DLMF 13.7.2)
+fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
+    let Dd { hi, lo } = a;
+    let m = z.hyp1f1(hi, b);
+    let pole_distance = |x: f64| (x - x.round().min(0.0)).abs();
+    if !m.is_finite() || lo.abs() <= f64::EPSILON * pole_distance(hi).min(pole_distance(b - hi)) {
+        m
     } else {
-        let h = (0.5 * t).exp() * z.powf(0.5 * p);
+        let next = if lo > 0.0 {
+            hi.next_up()
+        } else {
+            hi.next_down()
+        };
+        m + (z.hyp1f1(next, b) - m) * (lo / (next - hi))
+    }
+}
+
+/// Real or complex functions for `whittaker_m`
+trait Scalar: Num + PartialEq {
+    const NAN: Self;
+
+    fn exp(self) -> Self;
+    fn powf(self, p: f64) -> Self;
+    fn hyp1f1(self, a: f64, b: f64) -> Self;
+}
+
+impl Scalar for f64 {
+    const NAN: Self = Self::NAN;
+
+    #[inline]
+    fn exp(self) -> Self {
+        Self::exp(self)
+    }
+    #[inline]
+    fn powf(self, p: f64) -> Self {
+        Self::powf(self, p)
+    }
+    #[inline]
+    fn hyp1f1(self, a: f64, b: f64) -> Self {
+        hyp1f1(a, b, self)
+    }
+}
+
+impl Scalar for C64 {
+    const NAN: Self = Self::NAN;
+
+    #[inline]
+    fn exp(self) -> Self {
+        Self::exp(self)
+    }
+    #[inline]
+    fn powf(self, p: f64) -> Self {
+        Self::powf(self, p)
+    }
+    #[inline]
+    fn hyp1f1(self, a: f64, b: f64) -> Self {
+        hyp1f1(a, b, Complex::from(self)).into()
+    }
+}
+
+/// Whether either component is NaN
+#[inline]
+fn is_nan<T: Num>(z: T) -> bool {
+    z.real().is_nan() || z.imag().is_nan()
+}
+
+/// Whether `z` is finite with a normal largest component
+#[inline]
+fn is_normal<T: Num>(z: T) -> bool {
+    z.is_finite() && z.real().abs().max(z.imag().abs()).is_normal()
+}
+
+/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
+fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
+    let (e, w) = (t.exp(), z.powf(p));
+    let ew = e * w;
+    if is_normal(e) && is_normal(w) && is_normal(ew) {
+        ew * f
+    } else {
+        let h = (t * 0.5).exp() * z.powf(0.5 * p);
         h * f * h
     }
 }
