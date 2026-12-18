@@ -130,6 +130,21 @@ fn test_rgamma_f64_subnormal() {
 }
 
 #[test]
+fn test_rgamma_f64_reduction() {
+    // Arb at the exact binary64 arguments.
+    xsref::assert_cases(
+        xsf::rgamma,
+        3e-16,
+        &[
+            (-12.100_967_413_669_55, -61_397_578.030_573_376),
+            (-29.025_683_099_397_5, 2.474_399_952_119_403_3e29),
+            (24.786_880_948_955_485, 3.183_866_375_567_064e-24),
+            (-167.875, 1.621_179_972_156_895_3e301),
+        ],
+    );
+}
+
+#[test]
 fn test_rgamma_f64_near_overflow() {
     // no spurious overflow for `-178 < x < -170` (mpmath)
     xsref::assert_cases(

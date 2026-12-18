@@ -203,12 +203,17 @@ pub(super) fn cos_dd(theta: f64) -> Dd {
 
 /// Double-double `sin(pi x)` for fractional binary64 `x` (`|x| < 2^52`).
 pub(crate) fn sinpi_dd(x: f64) -> Dd {
+    sinpi_with(x, |r, odd| trig_series(-(r * r), odd))
+}
+
+/// Evaluate sin(πx) with a cosine or sinc series on the reduced argument.
+pub(crate) fn sinpi_with(x: f64, series: impl FnOnce(Dd, i32) -> Dd) -> Dd {
     // For the nearest integer q, 2x - q is exact (Sterbenz), so |r| <= pi/4.
     let q = (2.0 * x).round();
-    let r = FRAC_PI_2_DD * (2.0 * x - q);
-    let quadrant = q.rem_euclid(4.0) as i32;
+    let r = FRAC_PI_2_DD * Dd::new(2.0 * x - q);
+    let quadrant = (q as i64 & 3) as i32;
     let odd = quadrant & 1;
-    let sum = trig_series(-(r * r), 1 - odd);
+    let sum = series(r, 1 - odd);
     let sin = if odd == 0 { r * sum } else { sum };
     if quadrant < 2 { sin } else { -sin }
 }

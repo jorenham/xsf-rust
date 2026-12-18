@@ -6,7 +6,14 @@
 use crate::utils::is_neg_int;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, INV_FACT, LN_SQRT_2PI_DD, LOG2, dd, quick_two_sum, two_prod, two_prod_split,
+};
 use crate::xsf::cephes::gamma;
+use crate::xsf::cephes::polevl::polevl;
+use crate::xsf::loggamma::STIRLING_COEFFS;
+use crate::xsf::phase::sinpi_with;
+use crate::xsf::specfun::gamma2_poly;
 
 /* Chebyshev coefficients for reciprocal Gamma function
  * in interval 0 to 1.  Function is 1/(x Gamma(x)) - 1
@@ -60,9 +67,20 @@ const MAX_RGAMMA: f64 = 178.5;
 /// For arguments less than -34.034 the peak error is 6.9e-16
 /// (IEEE, -170,-34.034, 10000 trials), excepting overflow or underflow.
 pub(crate) fn rgamma(x: f64) -> f64 {
+    rgamma_impl::<false>(x)
+}
+
+/// Reciprocal Gamma, with `COMPENSATE` selecting the compensated path for standalone values.
+fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
     if x.abs() < f64::MIN_POSITIVE {
         // 1/Gamma(x) = x + gamma x^2 + ... rounds to x (DLMF 5.7.1), with the sign of zero.
         return x;
+    }
+
+    // Unlike in xsf, compensate standalone values. Keep the Cephes rounding for products that
+    // cancel in hyp2f1 and Struve H and for the last unit interval used by subnormal reduction.
+    if COMPENSATE && x.abs() <= 13.0 {
+        return rgamma_compensated(x);
     }
 
     if is_neg_int(x) {
@@ -72,7 +90,12 @@ pub(crate) fn rgamma(x: f64) -> f64 {
 
     if -178.0 < x && x < -170.0 {
         // Gamma(x) underflows here, so use 1/Gamma(x) = x/Gamma(x + 1).
-        return x * rgamma(x + 1.0);
+        return x * rgamma_impl::<COMPENSATE>(x + 1.0);
+    }
+
+    if COMPENSATE && (-170.0..=MAXGAM - 1.0).contains(&x) {
+        // Unlike in xsf, form the reciprocal directly from the scaled Stirling factors.
+        return rgamma_stirling(x);
     }
 
     if x.abs() > 4.0 {
@@ -104,8 +127,76 @@ pub(crate) fn rgamma(x: f64) -> f64 {
     w * (1.0 + chbevl(4.0 * w - 2.0, &RGAMMA_R)) / z
 }
 
-// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
-// trigger a fallback use `rgamma` directly.
+/// Unlike in xsf, reduce to the series for 1/Γ(1 + d) with |d| <= 1/2 and carry the product
+/// residuals through the shifts (DLMF 5.5.1).
+fn rgamma_compensated(x: f64) -> f64 {
+    let n = x.round();
+    if x == n && n < 0.0 {
+        return 0.0;
+    }
+    let c = Dd::new(gamma2_poly(x - n, None));
+    if n == 1.0 {
+        return c.hi;
+    }
+
+    // The first factor and the unit steps toward the reduced argument are exact.
+    let (mut t, step) = if n <= 0.0 { (x, 1.0) } else { (x - 1.0, -1.0) };
+    let product = (1..(n - 1.0).abs() as i32).fold(Dd::new(t), |p, _| {
+        t += step;
+        let (hi, err) = two_prod_split(p.hi, t);
+        dd(hi, p.lo * t + err)
+    });
+    if n <= 0.0 {
+        (product * c).hi
+    } else {
+        c.div_corrected(product).hi
+    }
+}
+
+/// Stirling for q = |x| > 13, where the first omitted log term is below 1e-19 (DLMF 5.11.1).
+fn rgamma_stirling(x: f64) -> f64 {
+    // Unlike in xsf, evaluate the reflection sine with reduced sinc and cosine series. Only sinc
+    // keeps `r.lo`, through its final multiplication. On |r| <= π/4 the omitted cosine term
+    // r^20/20! is below 4e-21.
+    let sin = (x < 0.0).then(|| {
+        sinpi_with(x, |r, odd| {
+            let s = -r.hi * r.hi;
+            let z = (1..=9)
+                .rev()
+                .fold(0.0, |a, k| a * s + INV_FACT[2 * k + odd as usize].hi);
+            let (hi, lo) = quick_two_sum(1.0, s * z);
+            dd(hi, lo)
+        })
+    });
+
+    // Split q^(q - 1/2) into (q/4)^(q - 1/2) and exp(q ln 4)/2 to avoid overflow. Reflection
+    // multiplies Γ(q) by q sin(πx)/π (DLMF 5.5.3).
+    let q = x.abs();
+    let r = q.recip();
+    let tail = r * polevl(r * r, &STIRLING_COEFFS);
+    let scale = LOG2.mul_pwr2(2.0) - 1.0;
+    let (a, b) = two_prod_split(scale.hi, -x);
+    let offset = if x < 0.0 {
+        -LN_SQRT_2PI_DD
+    } else {
+        LOG2 - LN_SQRT_2PI_DD
+    };
+    // |a| > 5 dominates both corrections. Only their sum needs the product residual.
+    let (h, e) = quick_two_sum(a, offset.hi);
+    let (h, f) = quick_two_sum(h, tail.copysign(-x));
+    let correction = (b - scale.lo * x) + offset.lo + e + f;
+    let p = (0.25 * q).powf((q - 0.5).copysign(-x));
+    let (v, err) = two_prod(p, h.exp());
+    let lo = err + v * correction;
+    if let Some(sin) = sin {
+        (dd(v, lo) * (sin * Dd::new(q))).hi
+    } else {
+        v + lo
+    }
+}
+
+/// Unlike in xsf, preserve subnormal reciprocals past Gamma overflow. Products that rely on zero to
+/// trigger a fallback use `rgamma` directly.
 pub(crate) fn rgamma_with_subnormals(x: f64) -> f64 {
     if x >= MAX_RGAMMA {
         0.0
@@ -119,7 +210,7 @@ pub(crate) fn rgamma_with_subnormals(x: f64) -> f64 {
         }
         rgamma(w) / z
     } else {
-        rgamma(x)
+        rgamma_impl::<true>(x)
     }
 }
 
