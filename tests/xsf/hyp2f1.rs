@@ -8337,3 +8337,45 @@ fn test_hyp2f1_c64_inverse_large_upper() {
         xsref::assert_cases(swapped(f), 0.0, &lips);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4416).
+    let cases = [
+        (
+            (-1.2, 24.46, 3.018, c64(0.687, 0.29)),
+            c64(82.775_482_898_509_76, 62.018_221_198_537_37),
+        ),
+        (
+            (-2.8, 27.4, 0.5, c64(0.65, 0.31)),
+            c64(11_860.821_489_027_392, -2_650.047_965_732_078_4),
+        ),
+        (
+            (-1.95, 29.1, 2.6, c64(0.64, -0.31)),
+            c64(-5.257_888_416_338_019_5, -43.268_286_343_169_05),
+        ),
+        (
+            (-1.55, 23.9, 4.0, c64(0.67, 0.32)),
+            c64(-4.150_248_734_074_322, 3.418_967_282_992_986_2),
+        ),
+        (
+            (-2.5, 60.0, 1.5, c64(0.65, 0.3)),
+            c64(-2_360_206_926_246.101_6, -234_841_858_736.173_13),
+        ),
+        // The continuation arc starts near a real zero of F, where |F'| >= 2 |κ| |F|.
+        (
+            (-1.2, 24.46, 3.018, c64(0.49, 0.399)),
+            c64(-5.292_562_537_165_417, -2.117_161_039_528_149_7),
+        ),
+    ];
+    // The shorter steps exhaust the terms (Arb via DLMF 15.10.21)
+    let exhausted = [(
+        (-0.5, 1500.0, 0.1, c64(0.65, 0.59)),
+        c64(-9.318_342_479_605_153e243, -5.082_722_683_580_745e242),
+    )];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 4e-14, &cases);
+        xsref::assert_cases(swapped(f), 4e-14, &cases);
+        xsref::assert_cases(f, 1e-11, &exhausted);
+    }
+}
