@@ -1881,6 +1881,11 @@ fn test_hyp2f1_c64_inverse_lopez_temme() {
         // The paired Lopez-Temme retry exhausts its term limit without converging
         // (jorenham/xsf-rust#3701).
         ((43.0, 1.5, 96.0, c64(0.8, 1.2)), c64(0.648_866_608_323_537_4, 1.112_865_364_377_821)),
+        // The 1/z sum exhausts its term limit.
+        (
+            (180.25, 0.5, 12.0, c64(-1.1, 0.12)),
+            c64(0.231_649_403_096_075_82, 0.011_958_760_755_305_328),
+        ),
     ];
     xsref::assert_cases(hyp2f1_complex, 1.9e-14, &cases);
     xsref::assert_cases(hyp2f1_conj, 1.9e-14, &cases);
@@ -7883,7 +7888,7 @@ fn test_hyp2f1_c64_positive_c_fixed_point() {
                 (1.8, 119.2, 61.3, c64(1.073, 0.368)),
                 [-0.046_193_878_967_082_9, -0.589_690_905_733_796],
             ),
-            // The 1 - z connection at or near c - a - b = -170
+            // The 1 - z connection at large balances of either sign
             (
                 (-1.75, 342.75, 171.0, c64(1.0, -0.25)),
                 [-0.033_108_628_830_462_4, -1.216_378_866_685_492_4],

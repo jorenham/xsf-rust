@@ -294,6 +294,7 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let Estimate { value, error } = estimate;
     let r = (1.0 - z).norm();
+    // Unlike in xsf, continue an inaccurate estimate in fixed point.
     if r > 0.0
         && r < 1.0
         && params.iter().all(|x| x.is_finite())

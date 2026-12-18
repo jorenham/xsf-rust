@@ -50,18 +50,23 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     };
     let sum = evaluate(a, b, c, z, n, other, true);
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
-    // continue in fixed point if its error may exceed HYP2F1_ETHRESH.
-    if sum.accurate() {
-        fixed_ode::replace_inaccurate([a, b, c], z, sum)
-    } else {
-        polynomial_recurrence(n, other, c, z, sum.value)
+    // continue in fixed point if its error may exceed HYP2F1_ETHRESH (for c > 0, if the recurrence
+    // does not resolve it).
+    if !sum.accurate() {
+        return polynomial_recurrence(n, other, c, z, sum).value;
     }
+    let sum = if c > 0.0 && sum.error > HYP2F1_ETHRESH * sum.value.norm() {
+        polynomial_recurrence(n, other, c, z, sum)
+    } else {
+        sum
+    };
+    fixed_ode::replace_inaccurate([a, b, c], z, sum)
 }
 
 // F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11.
 #[cold]
 #[inline(never)]
-fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
+fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: Estimate) -> Estimate {
     let slope = b / c;
     // Four epsilons allow one each for division, scaling and subtraction, plus rounding the bound.
     let seed = (4.0 * f64::EPSILON) * (1.0 + z.norm() * slope.abs());
@@ -71,7 +76,7 @@ fn polynomial_recurrence(n: u64, b: f64, c: f64, z: C64, sum: C64) -> C64 {
     };
     degree_recurrence(b, c, z, 0.0, -(n as f64), [C64::ONE.into(), linear])
         .filter(Estimate::accurate)
-        .map_or(sum, |estimate| estimate.keep_if_close(sum))
+        .map_or(sum, |estimate| estimate.with_close_value(sum.value))
 }
 
 // Unlike in xsf, check a large upper parameter by its recurrence (DLMF 15.5.11), as Cephes
