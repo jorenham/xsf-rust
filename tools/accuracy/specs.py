@@ -10143,13 +10143,20 @@ def cpoly(
     )
 
 
+# Shapes that give the 2F1 at w = (1 - x)/2 a large |c - a - b|, used with 1 < Re w < 3/2
+LARGE_SHAPE = U(20, 250)
+
+
 # Im z in +-1/2 the width of the real domain of Re z
 cpoly(
     "eval_jacobi",
     "n alpha beta",
     c_jacobi,
     [U(-1, 10), U(-1, 10), U(-1, 1), U(-1, 1)],
-    extra=(D(U(1, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-1, 1), U(-1, 1), n=5000),),
+    extra=(
+        D(U(1, 50), JACOBI_NONCLASSICAL, U(-0.9, 5), U(-1, 1), U(-1, 1), n=5000),
+        D(U(1, 50), LARGE_SHAPE, LARGE_SHAPE, U(-2, -1), U(-0.5, 0.5), n=1000),
+    ),
 )
 cpoly(
     "eval_sh_jacobi",
@@ -10157,6 +10164,7 @@ cpoly(
     c_sh_jacobi,
     [U(-1, 10), U(-1, 10), U(0, 1), U(-0.5, 0.5)],
     cpp=False,
+    extra=(D(U(1, 50), LARGE_SHAPE, LARGE_SHAPE, U(-0.5, 0), U(-0.25, 0.25), n=1000),),
 )
 cpoly(
     "eval_gengegenbauer",
@@ -10185,7 +10193,10 @@ cpoly(
     "n alpha",
     c_gegenbauer,
     [U(-0.5, 10), U(-1, 1), U(-1, 1)],
-    extra=(D(Int(40, 100), U(-2, 5), U(-1, 1), U(-1, 1), n=2000),),
+    extra=(
+        D(Int(40, 100), U(-2, 5), U(-1, 1), U(-1, 1), n=2000),
+        D(U(1, 50), LARGE_SHAPE, U(-2, -1), U(-0.5, 0.5), n=1000),
+    ),
 )
 cpoly("eval_chebyshev_t", "n", c_chebyt, [U(-1, 1), U(-1, 1)], 100)
 cpoly("eval_chebyshev_u", "n", c_chebyu, [U(-1, 1), U(-1, 1)], 100)
