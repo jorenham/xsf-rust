@@ -513,6 +513,21 @@ def _references(
             stop(pipe)
 
 
+def ref_path(job: Job, key: str) -> Path:
+    """The cache file of the references of a job with the cache key `key`."""
+    return CACHE / "refs" / f"{job.spec.name}-{job.di}-{key[:16]}.json"
+
+
+def cached_refs(job: Job, key: str | None = None) -> list[Ref | str] | None:
+    """The cached references of a job, if any (`key` defaults to its `ref_key`)."""
+    key = key or ref_key(job.spec, job.args)
+    try:
+        data = json.loads(ref_path(job, key).read_text())
+    except OSError, ValueError:
+        return None
+    return data["refs"] if data["key"] == key else None
+
+
 def compute_refs(
     jobs: list[Job], use_cache: bool, nproc: int, deadline: float = math.inf
 ) -> list[list[Ref | str]]:
@@ -520,19 +535,12 @@ def compute_refs(
     `TimeoutError` once computing passes the `time.monotonic()` `deadline`."""
     (CACHE / "refs").mkdir(parents=True, exist_ok=True)
     keys = [ref_key(job.spec, job.args) for job in jobs]
-    paths = [
-        CACHE / "refs" / f"{job.spec.name}-{job.di}-{key[:16]}.json"
-        for job, key in zip(jobs, keys, strict=True)
-    ]
+    paths = [ref_path(job, key) for job, key in zip(jobs, keys, strict=True)]
     out: dict[int, list[Ref | str]] = {}
     if use_cache:
-        for j, path in enumerate(paths):
-            try:
-                data = json.loads(path.read_text())
-            except OSError, ValueError:
-                continue
-            if data["key"] == keys[j]:
-                out[j] = data["refs"]
+        for j, job in enumerate(jobs):
+            if (refs := cached_refs(job, keys[j])) is not None:
+                out[j] = refs
     todo = [j for j in range(len(jobs)) if j not in out]
     if todo and time.monotonic() >= deadline:
         raise TimeoutError
