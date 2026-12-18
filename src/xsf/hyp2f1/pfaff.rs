@@ -67,6 +67,7 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
     let first = zero.max(root) + 1.0;
     let (mut weight, mut e, mut ratio) = (w, -b / c, cb / c);
     let im_tol = (w.im * e).abs() * f64::EPSILON;
+    let mut im_underflow = false;
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| {
         let (term, next) = (weight * e, k + 1.0);
         // When e is closer to -1 than to 0, recur from the ratio 1 + e. Keep the low part of c - b
@@ -79,6 +80,7 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
             (e * factor - b) / (c + next)
         };
         weight = weight * w * ((a + next) / (next + 1.0));
+        im_underflow |= weight.im.is_subnormal();
         // Wait for Im to settle too, as Im(w^k) / Re(w^k) grows like k near real w.
         (term, next >= first && term.im.abs() <= im_tol)
     });
@@ -93,15 +95,14 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
     }
     let minus_one = pfaff_power(a, z) * sum.value * a;
     let value = 1.0 + minus_one;
-    (sum.cancellation * minus_one.norm() <= value.norm()).then_some(value)
+    (!im_underflow && sum.cancellation * minus_one.norm() <= value.norm()).then_some(value)
 }
 
 /// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
 pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
     let z_pfaff = z / (z - 1.0);
-    // Unlike in xsf, sum F - 1 for nonreal z when min(|a|, |b|) < 1: each Pfaff weight (DLMF
-    // 15.8.1) is then at most |p| in modulus, and rounding the unit term would lose about
-    // log2(1/|p|) bits of Im F.
+    // Unlike in xsf, sum F - 1 for nonreal z when |p| = min(|a|, |b|) < 1, so the Pfaff weights
+    // satisfy |(p)_k / k!| <= |p| for k >= 1 (DLMF 15.8.1).
     let (p, q) = if a.abs() < b.abs() { (a, b) } else { (b, a) };
     if p.abs() < 1.0
         && !z.is_real()

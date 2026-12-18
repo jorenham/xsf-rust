@@ -435,8 +435,19 @@ fn test_hyp2f1_c64_pfaff_small_upper_imaginary() {
             [1.0, 7.664_842_813_091_381e-93],
         ),
     ];
+    // Im of the Pfaff weights underflows.
+    let underflow = [(
+        (0.5, -30.5, 1.0, c64(-1.0, 1e-305)),
+        [220_384_119.881_201_1, -3.303_781_030_224_972_3e-296],
+    )];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        for (rtol, cases) in [(1e-15, cases.as_slice()), (2e-15, &near_poles), (1e-14, &regrowth)] {
+        let groups = [
+            (1e-15, cases.as_slice()),
+            (2e-15, &near_poles),
+            (1e-14, &regrowth),
+            (1e-14, &underflow),
+        ];
+        for (rtol, cases) in groups {
             xsref::assert_cases(f, rtol, cases);
             xsref::assert_cases(swapped(f), rtol, cases);
         }
