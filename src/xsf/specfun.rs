@@ -402,23 +402,22 @@ pub fn hypu(a: f64, b: f64, x: f64) -> f64 {
 /// `U(-m, b, x) = (-1)^m (b)_m M(-m, b, x)` for an integer `-m <= 0` (DLMF 13.2.7), if it and the
 /// power in `hypu_poly_params` are normal
 fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
-    let (n, c, reflected) = hypu_poly_params(a, b)?;
+    let (n, c, reflected) = hypu_poly_params(a, b);
     let s = if reflected { x.powf(1.0 - b) } else { 1.0 };
     let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
     (s.is_normal() && u.is_normal()).then_some(u)
 }
 
-/// `(-m, c, reflected)` with `U(a, b, z) = U(-m, c, z)`, times `z^(1-b)` if reflected by DLMF
-/// 13.2.40, for an integer `-m <= 0` with `(c)_m != 0`, where `a` or (exactly) `a - b + 1` is an
-/// integer `<= 0`
-fn hypu_poly_params(a: f64, b: f64) -> Option<(f64, f64, bool)> {
-    let (d, e) = two_sum(a, -b);
-    if is_nonpos_int(a) && !(is_nonpos_int(b) && a < b) {
-        Some((a, b, false))
-    } else if is_nonpos_int(a) || (e == 0.0 && is_nonpos_int(d + 1.0)) {
-        Some((d + 1.0, 2.0 - b, true))
+/// `(-m, c, reflected)` with `U(a, b, z) = U(-m, c, z)`, times `z^(1-b)` if reflected, for an
+/// integer `a <= 0`. Where `(b)_-a = 0`, for an integer `b` in `(a, 0]`, it applies DLMF 13.2.40,
+/// as `a - b + 1` is then an integer `<= 0` too:
+///
+/// `U(a, b, z) = z^(1-b) U(a - b + 1, 2 - b, z)`
+fn hypu_poly_params(a: f64, b: f64) -> (f64, f64, bool) {
+    if is_nonpos_int(b) && a < b {
+        (a - b + 1.0, 2.0 - b, true)
     } else {
-        None
+        (a, b, false)
     }
 }
 
