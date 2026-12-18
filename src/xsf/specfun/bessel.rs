@@ -1267,7 +1267,13 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
         }
         let cs = if sa.abs() > sb.abs() { sa / f } else { sb / f0 };
         for k in 0..=*nm {
-            sj[k as usize] *= cs;
+            // Unlike in xsf, evaluate each order directly if the recurrence overflows, which it
+            // does for large x since msta2 then starts far above x.
+            sj[k as usize] = if f.is_finite() {
+                sj[k as usize] * cs
+            } else {
+                crate::sph_bessel_j(i64::from(k), x)
+            };
         }
     }
     for k in 1..=*nm {
