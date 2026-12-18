@@ -3,8 +3,8 @@ use core::iter::once;
 
 use num_complex::Complex;
 
-use crate::ext::{exp_rounded_times, ln_dd, scaled_gamma_ratio_dd};
-use crate::utils::{DENORM_MIN, is_nonpos_int};
+use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, scaled_gamma_ratio_dd};
+use crate::utils::{DENORM_MIN, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod_split, two_sum,
@@ -481,10 +481,19 @@ fn trapezoid<const RETRY: bool>(
     let shifted = if near_one { z - 1.0 } else { z };
     for k in 0..=n as i32 {
         let w = c64(c, h * f64::from(k));
-        let s = w * w;
         let modulus = w.norm_sqr();
-        let log_s = c64(modulus.ln(), 2.0 * (w.im / c).atan());
-        let num = w * (s + log_s * p).exp();
+        let (log_s, num) = if RETRY {
+            // L and s + p L in double-double at the exact node c + i h k.
+            let (x, y) = (Dd::new(c), Dd::new(w.im) + two_prod_split(h, f64::from(k)).1);
+            let (re, im) = (ln_dd_series::<2>(x * x + y * y), y.atan2_stirling(x).mul_pwr2(2.0));
+            let e_re = Dd::dot([(x, x), (-y, y), (power, re)]);
+            let e_im = Dd::dot([(x.mul_pwr2(2.0), y), (power, im)]);
+            let e = c64(e_re.hi, e_im.hi).exp() * c64(e_re.lo, e_im.lo).exp();
+            (c64(re.hi, im.hi), w * e)
+        } else {
+            let log_s = c64(modulus.ln(), 2.0 * (w.im / c).atan());
+            (log_s, w * (w * w + log_s * p).exp())
+        };
         let den = if near_one {
             cexpm1(log_s * a)
         } else {
@@ -500,12 +509,22 @@ fn trapezoid<const RETRY: bool>(
         };
         let weight = if k == 0 { 0.5 } else { 1.0 };
         (sum, lo) = add_term(sum, lo, c64(f.re + g.re, 2.0 * im.re) * weight);
-        // For L = log(s), p L costs |p| (2.5 + 1.5 |L|) eps from w, log, atan and scaling.
         let l = log_s.norm_sqr().sqrt();
-        let log_error = 2.5 + 1.5 * l;
-        // Propagate the errors in w², p log(s) and the omitted low part of a - b.
-        let exponent =
-            2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
+        let (log_error, exponent) = if RETRY {
+            // L errs by under 2^-71 and s + p L by under 2^-71 (|p| (1 + |L|) + |s|), as the f64
+            // tails of the log and atan series, below 2^-22, round within 4 eps. In eps, rounding L
+            // and scaling it cost |L| / 2 each, and the rounded node, the low exponential and the
+            // product 2.5.
+            let dd = pow2(-71) / f64::EPSILON;
+            (l + dd, 2.5 + dd * (p.abs() * (1.0 + l) + modulus))
+        } else {
+            // For L = log(s), p L costs |p| (2.5 + 1.5 |L|) eps from w, log, atan and scaling.
+            let log_error = 2.5 + 1.5 * l;
+            // Propagate the errors in w², p log(s) and the omitted low part of a - b.
+            let exponent =
+                2.5 * modulus + p.abs() * (log_error + 0.5 * l) + dp.abs() / f64::EPSILON * l;
+            (log_error, exponent)
+        };
         // Use the nearer denominator for both terms. In eps, exp costs 1 + 1 + 0.5 and cexpm1 costs
         // sqrt(18² + 3²) < 19 for its real and imaginary parts together.
         let distance = d.re.abs().max((den.im.abs() - shifted.im.abs()).abs());
