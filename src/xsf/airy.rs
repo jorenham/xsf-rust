@@ -4,7 +4,7 @@ use core::f64::consts::{PI, SQRT_2};
 
 use num_complex::Complex64;
 
-use crate::utils::{mul_exp, pow2};
+use crate::utils::{SQRT_3, mul_exp, pow2};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -469,9 +469,8 @@ fn itairy_impl(x: f64) -> [f64; 4] {
         0.231369166433050e+12,
         0.358622522796969e+13,
     ];
-    let c1 = 0.355028053887817;
-    let c2 = 0.258819403792807;
-    let sr3 = 1.732050807568877;
+    // Unlike in xsf, use full-precision values of Ai(0), -Ai'(0) and sqrt(3).
+    let (c1, c2, sr3) = (cephes::C1, cephes::C2, SQRT_3);
     let q0 = 1.0 / 3.0;
     let q1 = 2.0 / 3.0;
     let q2 = SQRT_2;
