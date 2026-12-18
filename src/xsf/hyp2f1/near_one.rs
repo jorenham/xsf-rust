@@ -533,7 +533,8 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
                 continue;
             }
         }
-        return (mass * limit * f64::EPSILON < norm).then_some(sum.into());
+        // After k + 1 double-double updates, each term errs by at most about (k + 1) EPSILON_SQ.
+        return (mass * (k + 1.0) * EPSILON_SQ < HYP2F1_ETHRESH * norm).then_some(sum.into());
     }
     None
 }
