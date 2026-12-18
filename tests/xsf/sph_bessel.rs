@@ -414,6 +414,35 @@ fn test_sph_bessel_i_complex_overflow() {
         ],
     );
 
+    // Arb, where even scaled I underflows. Check each part separately on overflow.
+    xsref::assert_cases(
+        |(n, z)| {
+            let (i, di) = (xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z));
+            [i.re, i.im, di.re, di.im]
+        },
+        1e-12,
+        &[
+            (
+                (1500, c(1443.0, 0.1)),
+                [
+                    1.047_992_540_315_484_2e308,
+                    1.521_930_516_934_753e307,
+                    1.511_372_703_961_158_3e308,
+                    2.194_311_435_692_207e307,
+                ],
+            ),
+            (
+                (1500, c(1450.0, f64::from_bits(1))),
+                [inf, 1.800_217_322_818_693_7e-11, inf, 2.589_042_347_330_793e-11],
+            ),
+            (
+                (1501, c(-1450.0, 1e-40)),
+                [-inf, 1.472_762_536_125_201e272, inf, -2.118_832_708_739_776_3e272],
+            ),
+            ((7923, c(7_965.851_505_503_468, -0.285_932_161_969_900_9)), [inf, -inf, inf, -inf]),
+        ],
+    );
+
     // Arb, past the AMOS argument limit
     xsref::assert_cases(
         |(n, z)| [xsf::sph_bessel_i(n, z), xsf::sph_bessel_i_prime(n, z)],
