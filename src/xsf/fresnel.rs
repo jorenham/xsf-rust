@@ -301,6 +301,7 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     let sgn = neg_one_pow(ks);
 
     if x == 0.0 {
+        // Unlike in xsf, use the correctly rounded sqrt(pi/2) instead of sqrt(0.5 * pi).
         f.re = 0.5 * PP2;
         f.im = sgn * f.re;
         g = c64(0.5, 0.0);
@@ -390,6 +391,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
 
             // K+-(x) = (xg +- i xf) e^(-+i pi/4) / (2 sqrt(pi) x), DLMF 7.5.10, 7.12.2, 7.12.3;
             // avoids the rounding error of the phase x^2 + pi/4 below
+            //
+            // Unlike in xsf, divide by the correctly rounded sqrt(2 pi).
             g.re = (xf + xg) / (2.0 * SQRT_TAU) / xa;
             g.im = sgn * (xf - xg) / (2.0 * SQRT_TAU) / xa;
         }
