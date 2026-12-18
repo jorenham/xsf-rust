@@ -698,12 +698,13 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     let ak = Dd::new(b) - a;
     let r = z.norm();
-    // For b > 0 and b - a = 1 - m + δ, |δ| <= 1/2, rounding b - a moves e^z times the terms in z^k,
-    // k >= m, of DLMF 13.2.2 by at most |ak.lo| e^Re z r^m / ((b)_m (1 - q)), q = r / (b + m).
+    // A rounded integer b - a ends the series early. Rounding other b - a = 1 - m + δ, |δ| <= 1/2,
+    // with b > 0 moves e^z times the terms k >= m of the reflected series of DLMF 13.2.2 by at most
+    // |ak.lo| e^Re z r^m / ((b)_m (1 - q)) if q = r / (b + m) < 1.
     let applies = z.re < 0.0
         && !is_nonpos_int(b)
         && rounding_ratio(ak) > REPLAY_TOL
-        && (b < 0.0 || {
+        && (b < 0.0 || is_nonpos_int(ak.hi) || {
             let m = 1.0 - ak.hi.round();
             let ln_shift = ak.lo.abs().ln() + z.re + m * r.ln()
                 - (gammaln(b + m) - gammaln(b))

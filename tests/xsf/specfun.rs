@@ -1532,7 +1532,7 @@ fn test_hyp1f1_complex_exprel_overflow() {
 
 #[test]
 fn test_hyp1f1_complex_unit_parameter_gap() {
-    // Arb; a - b is within a few ulp of 1, and differs from its rounding by 2^-53 or 2^-54.
+    // Arb; a - b is within a few ulp of a positive integer, but differs from its rounding.
     xsref::assert_cases(
         |(a, b, z)| xsf::hyp1f1(a, b, z),
         1e-15,
@@ -1553,6 +1553,10 @@ fn test_hyp1f1_complex_unit_parameter_gap() {
             (
                 (1.300_000_000_000_000_3, 0.3, c64(-35.0, 1.0)),
                 c64(-4.116_350_237_822_121_5e-14, -6.023_188_628_166_993e-14),
+            ),
+            (
+                (32.1, 0.1, c64(-8.345, 1e-8)),
+                c64(-6.601_535_194_307_036e-5, 4.874_533_916_986_113e-9),
             ),
         ],
     );
