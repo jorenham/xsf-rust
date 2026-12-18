@@ -8,7 +8,7 @@
 //! status code is dropped.
 
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use crate::xsf::trig::{cephes_cospi as cospi, cephes_sinpi as sinpi};
+use crate::xsf::fresnel::sin_cos_half_pi_square;
 use core::f64::consts::PI;
 
 /* S(x) for small x */
@@ -165,28 +165,27 @@ pub(crate) fn fresnl(xxa: f64) -> (f64, f64) {
             break 'done (cc, ss);
         }
 
-        if x > 36974.0 {
+        // Unlike in xsf, reduce the exact square before rounding the asymptotic phase.
+        let (s, c) = sin_cos_half_pi_square(x);
+        let t = PI * x2;
+        let (f, g) = if x > 36974.0 {
             /*
              * http://functions.wolfram.com/GammaBetaErf/FresnelC/06/02/
              * http://functions.wolfram.com/GammaBetaErf/FresnelS/06/02/
              */
-            let cc = 0.5 + 1.0 / (PI * x) * sinpi(x * x / 2.0);
-            let ss = 0.5 - 1.0 / (PI * x) * cospi(x * x / 2.0);
-            break 'done (cc, ss);
-        }
+            // Unlike in xsf, include the leading term of g.
+            (1.0, 1.0 / t)
+        } else {
+            /*             Asymptotic power series auxiliary functions
+             *             for large argument
+             */
+            let u = 1.0 / (t * t);
+            let t = 1.0 / t;
+            let f = 1.0 - u * polevl(u, &FRESNL_FN) / p1evl(u, &FRESNL_FD);
+            let g = t * polevl(u, &FRESNL_GN) / p1evl(u, &FRESNL_GD);
+            (f, g)
+        };
 
-        /*             Asymptotic power series auxiliary functions
-         *             for large argument
-         */
-        let x2 = x * x;
-        let t = PI * x2;
-        let u = 1.0 / (t * t);
-        let t = 1.0 / t;
-        let f = 1.0 - u * polevl(u, &FRESNL_FN) / p1evl(u, &FRESNL_FD);
-        let g = t * polevl(u, &FRESNL_GN) / p1evl(u, &FRESNL_GD);
-
-        let c = cospi(x2 / 2.0);
-        let s = sinpi(x2 / 2.0);
         let t = PI * x;
         let cc = 0.5 + (f * s - g * c) / t;
         let ss = 0.5 - (f * c + g * s) / t;

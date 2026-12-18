@@ -5,6 +5,31 @@ xsref::tests! {
 }
 
 #[test]
+fn test_fresnel_square_phase() {
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        xsf::fresnel,
+        3e-16,
+        &[
+            (999.9, (0.499_681_697_551_08, 0.500_005_000_193_053_4)),
+            (1e8 + 0.5, (0.499_999_997_059_200_1, 0.500_000_001_218_119_2)),
+        ],
+    );
+}
+
+#[test]
+fn test_modified_fresnel_square_phase() {
+    // Arb at the exact f64 inputs, including a square that overflows.
+    let f = [
+        (123.4, c64(0.001_043_124_542_863_883, -0.003_915_289_493_545_616_5)),
+        (1e23, c64(-4.719_742_816_973_382e-24, -1.650_462_887_079_915_7e-24)),
+        (1e200, c64(1.514_187_146_296_594_4e-201, -4.765_211_148_101_433e-201)),
+    ];
+    xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).0, 1e-15, &f);
+    xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).0.conj(), 1e-15, &f);
+}
+
+#[test]
 fn test_fresnel_f64_huge() {
     // x * x overflows; S(x) and C(x) round to +-1/2 (mpmath)
     xsref::assert_cases(
@@ -136,6 +161,8 @@ fn test_modified_fresnel_k_large_x() {
         (1e4, c64(1.994_711_411_980_720_2e-5, 1.994_711_392_033_606_3e-5)),
         (1e200, c64(1.994_711_402_007_163_6e-201, 1.994_711_402_007_163_6e-201)),
         (f64::MAX, c64(1.109_595_048_968_1e-309, 1.109_595_048_968_1e-309)),
+        (f64::INFINITY, c64(0.0, 0.0)),
+        (-1e23, c64(-0.330_092_577_415_983_13, -0.943_948_563_394_676_3)),
     ];
     xsref::assert_cases(|x| xsf::modified_fresnel_plus(x).1, 1e-15, &k);
     xsref::assert_cases(|x| xsf::modified_fresnel_minus(x).1.conj(), 1e-15, &k);

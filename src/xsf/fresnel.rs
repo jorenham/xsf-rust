@@ -45,19 +45,32 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
     c64(pick(scaled.re, factor.re, term.re), pick(scaled.im, factor.im, term.im))
 }
 
-// sin and cos of Re(zp) = π (Re(z)^2 - Im(z)^2) / 2
+/// x^2 mod 4
+fn square_mod_4(x: f64) -> Dd {
+    // x % m for a power of two m, exact up to the sign of zero and without calling `fmod`
+    let rem = |x: f64, m: f64| x - m * (x / m).trunc();
+    // Multiples of 2^53 do not contribute to x^2 mod 4.
+    let x = rem(x, pow2(53));
+    let (hi, lo) = two_prod_split(x, x);
+    Dd::new(rem(hi, 4.0)) + rem(lo, 4.0)
+}
+
+/// sin and cos of π t
+fn sin_cos_pi(t: Dd) -> (f64, f64) {
+    let (sin, cos) = (cephes_sinpi(t.hi), cephes_cospi(t.hi));
+    let correction = PI * t.lo;
+    (sin + cos * correction, cos - sin * correction)
+}
+
+/// sin and cos of π x^2 / 2
+pub(super) fn sin_cos_half_pi_square(x: f64) -> (f64, f64) {
+    sin_cos_pi(square_mod_4(x).ldexp(-1))
+}
+
+/// sin and cos of Re(zp) = π (Re(z)^2 - Im(z)^2) / 2
 fn sin_cos_re_zp(z: C64) -> (f64, f64) {
     // Reduce the squared components modulo 4 before rounding their difference.
-    let square_mod_4 = |x: f64| {
-        // Multiples of 2^53 do not contribute to x^2 mod 4.
-        let x = x % pow2(53);
-        let (hi, lo) = two_prod_split(x, x);
-        Dd::new(hi % 4.0) + lo % 4.0
-    };
-    let phase = (square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1);
-    let (sin, cos) = (cephes_sinpi(phase.hi), cephes_cospi(phase.hi));
-    let correction = PI * phase.lo;
-    (sin + cos * correction, cos - sin * correction)
+    sin_cos_pi((square_mod_4(z.re) - square_mod_4(z.im)).ldexp(-1))
 }
 
 // sin(zp) and cos(zp), as `csin` and `ccos` but with the phase of `sin_cos_re_zp`
@@ -290,7 +303,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
         f.im = sgn * f.re;
         g = c64(0.5, 0.0);
     } else {
-        let (c1, s1);
+        let mut phase = None;
+        let fi0;
         if xa <= 2.5 {
             let mut xr = SQRT_FRAC_2_PI * xa;
             let mut c = xr;
@@ -316,10 +330,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
                 }
             }
 
-            (c1, s1) = (c, s);
-            f.re = PP2 * (0.5 - c1);
-            let fi0 = PP2 * (0.5 - s1);
-            f.im = sgn * fi0;
+            f.re = PP2 * (0.5 - c);
+            fi0 = PP2 * (0.5 - s);
         } else if xa < 5.5 {
             let m = (42.0 + 1.75 * x2) as i32;
             let mut xsu = 0.0;
@@ -342,8 +354,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
 
             let xq = xsu.sqrt();
             let xw = SQRT_FRAC_2_PI * xa / xq;
-            c1 = xc * xw;
-            s1 = xs * xw;
+            f.re = PP2 * (0.5 - xc * xw);
+            fi0 = PP2 * (0.5 - xs * xw);
         } else {
             let mut xr = 1.0;
             let mut xf = 1.0;
@@ -363,18 +375,22 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
                 xg += xr;
             }
 
-            let (sin, cos) = x2.sin_cos();
-            c1 = 0.5 + (xf * sin - xg * cos) / SQRT_TAU_DOWN / xa;
-            s1 = 0.5 - (xf * cos + xg * sin) / SQRT_TAU_DOWN / xa;
+            // Unlike in xsf, reduce the exact square and form F directly to avoid losing the tail
+            // when subtracting C and S from 1/2.
+            let (cos, sin) = if xa.is_finite() {
+                super::phase::reduce_square_phase(xa).cos_sin()
+            } else {
+                (f64::NAN, f64::NAN)
+            };
+            phase = Some((sin, cos));
+            f.re = 0.5 * (xg * cos - xf * sin) / xa;
+            fi0 = 0.5 * (xf * cos + xg * sin) / xa;
 
             // K+-(x) = (xg +- i xf) e^(-+i pi/4) / (2 sqrt(pi) x), DLMF 7.5.10, 7.12.2, 7.12.3;
             // avoids the rounding error of the phase x^2 + pi/4 below
             g.re = (xf + xg) / (2.0 * SQRT_TAU_DOWN) / xa;
             g.im = sgn * (xf - xg) / (2.0 * SQRT_TAU_DOWN) / xa;
         }
-
-        f.re = PP2 * (0.5 - c1);
-        let fi0 = PP2 * (0.5 - s1);
         f.im = sgn * fi0;
 
         if xa < 5.5 {
@@ -389,7 +405,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
             f.re = PP2 - f.re;
             // Unlike in xsf (scipy/xsf#367), this subtracts `f.im` instead of the updated `f.re`
             f.im = sgn * PP2 - f.im;
-            let (sin, cos) = x2.sin_cos();
+            // Unlike in xsf, reuse the reduced phase for negative arguments.
+            let (sin, cos) = phase.unwrap_or_else(|| x2.sin_cos());
             g.re = cos - g.re;
             g.im = -sgn * sin - g.im;
         }
