@@ -125,6 +125,21 @@ fn test_erfc_f64_subnormal() {
 }
 
 #[test]
+fn test_erfcx_f64_negative() {
+    xsref::assert_cases(
+        xsf::erfcx,
+        3e-16,
+        &[
+            // Arb at the exact f64 inputs.
+            (-6.1, 2.891_529_765_367_185_6e16),
+            (-26.6, 3.894_337_719_605_585e307),
+            (-26.628_735_713_751_49, 1.797_693_134_862_248_4e308),
+            (-26.628_735_713_751_492, f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_erfi_f64_near_overflow() {
     let inf = f64::INFINITY;
     xsref::assert_cases(

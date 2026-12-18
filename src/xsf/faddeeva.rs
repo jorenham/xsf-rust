@@ -1128,12 +1128,17 @@ pub(crate) fn erfcx(x: f64) -> f64 {
     }
     if x < -26.7 {
         f64::INFINITY
-    } else if x < -6.1 {
-        2.0 * (x * x).exp()
     } else if x >= -TINY {
         1.0
     } else {
-        2.0 * (x * x).exp() - erfcx_y100(400.0 / (4.0 - x))
+        // Unlike in xsf, restore the rounding error in x² using exp(lo) ≈ 1 + lo.
+        let (hi, lo) = two_prod(x, x);
+        let scale = 2.0 * hi.exp() * (1.0 + lo);
+        if x < -6.1 {
+            scale
+        } else {
+            scale - erfcx_y100(400.0 / (4.0 - x))
+        }
     }
 }
 
