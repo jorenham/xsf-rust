@@ -333,7 +333,7 @@
       <input
         type="search"
         aria-label="Filter"
-        placeholder="Filter by function, summary or reference"
+        placeholder="Filter by function, summary or reference (regex)"
       >
       <output aria-live="polite">{{ public|length }} functions</output>
     </p>
@@ -409,9 +409,9 @@
     const text = new Map()
     for (const body of rows) {
       const cells = body.rows[0].cells
-      const fields = cells[0].textContent + " "
-        + body.querySelector("[data-label=Reference]").textContent
-      text.set(body, fields.replace(/\s+/g, " ").toLowerCase())
+      const fields = cells[0].querySelectorAll("a, small")
+      const refs = body.querySelector("[data-label=Reference]").children
+      text.set(body, [...fields, ...refs].map(f => f.textContent.replace(/\s+/g, " ").trim()))
       const toggle = cells[0].querySelector("button")
       if (toggle) {
         toggle.onclick = () => {
@@ -441,10 +441,17 @@
       scrollBy(0, -table.tHead.offsetHeight)
     }
     filter.oninput = () => {
-      const query = filter.value.trim().toLowerCase()
+      const query = filter.value.trim()
+      let match
+      try {
+        const regex = new RegExp(query, "i")
+        match = field => regex.test(field)
+      } catch {
+        match = field => field.toLowerCase().includes(query.toLowerCase())
+      }
       let visible = 0
       for (const body of rows) {
-        body.hidden = !text.get(body).includes(query)
+        body.hidden = !text.get(body).some(match)
         if (!body.hidden) visible++
       }
       count.textContent = visible + " of " + rows.length + " functions"
