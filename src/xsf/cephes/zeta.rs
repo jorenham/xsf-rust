@@ -16,9 +16,13 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 /// Above this q, use the large-q asymptotic expansion.
 pub(crate) const ZETA_ASYMPTOTIC_Q: f64 = 1e8;
 
-/// If `(x - 1) ln q > UNDERFLOW_LOG` for `q > 1`, then `x > 2` and by the integral bound on DLMF
+/// Whether `zeta(x, q)` rounds to zero for `q > 1`: for finite `q`, `(x - 1) ln q > (1076 ln 2)`
+/// with `ln q <= ln(f64::MAX) < 1076 ln 2` implies `x > 2`, so by the integral bound on DLMF
 /// 25.11.1, `zeta(x, q) <= q^(1 - x) (1/q + 1/(x - 1)) < 2 q^(1 - x) < DENORM_MIN / 2`.
-const UNDERFLOW_LOG: f64 = (2 - MIN_SUBNORMAL_EXP) as f64 * LN_2;
+fn zeta_underflows(x: f64, q: f64) -> bool {
+    const UNDERFLOW_LOG: f64 = (2 - MIN_SUBNORMAL_EXP) as f64 * LN_2;
+    (x - 1.0) * q.ln() > UNDERFLOW_LOG
+}
 
 /// Expansion coefficients
 /// for Euler-Maclaurin summation formula
@@ -120,7 +124,7 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
         let lead = q.powf(1.0 - x);
         // Unlike in xsf, round once from double-double when q^(1 - x) is subnormal.
         return if lead < f64::MIN_POSITIVE {
-            if (x - 1.0) * q.ln() > UNDERFLOW_LOG {
+            if zeta_underflows(x, q) {
                 0.0
             } else {
                 exp_rounded_times((Dd::ONE - x) * ln_dd(q), coeff.into())
@@ -134,7 +138,7 @@ pub(crate) fn zeta(x: f64, q: f64) -> f64 {
     // Unlike in xsf, rescale by q^x when a significant term could become subnormal: for q > 1, any
     // term >= MACHEP * s stays normal once q^-x >= MIN_POSITIVE / MACHEP.
     if q > 1.0 && lead < f64::MIN_POSITIVE / MACHEP {
-        if (x - 1.0) * q.ln() > UNDERFLOW_LOG {
+        if zeta_underflows(x, q) {
             0.0
         } else {
             exp_rounded_times(-x * ln_dd(q), zeta_normalized(x, q).into())
