@@ -2162,9 +2162,54 @@ fn real_bessel_jy(v: f64, x: f64) -> Option<(f64, f64)> {
     }
 }
 
-// Unlike in xsf, sum the scalar J series directly at small x (DLMF 10.2.2).
+/// Unlike in xsf, evaluate the small-order series (DLMF 10.2.2) with a direct power. The AMOS
+/// prefactor rounds v ln(x/2), which costs up to |v ln(x/2)| times roundoff.
+fn bessel_j_small_order(v: f64, h: f64) -> Option<f64> {
+    // Reflect integer orders only (DLMF 10.4.1). For negative noninteger orders, bound |v + k| from
+    // below by the distance to the nearest integer.
+    let reflect = is_neg_int(v);
+    let v = if reflect { -v } else { v };
+    let d = if v < -0.5 {
+        integer_distance(v)
+    } else {
+        v + 1.0
+    };
+    let h2 = h * h;
+    // At the normal boundary, x/2 can round up where J_1(x) rounds down.
+    if !(h > f64::MIN_POSITIVE && h2 <= 0.5 * d) {
+        return None;
+    }
+
+    // Each term is at most 1/(2k) times the previous one, so the tail after the constant is bounded
+    // by exp(1/2) - 1 and the terms decrease to below roundoff.
+    let (mut term, mut tail, mut k) = (1.0_f64, 0.0, 1.0);
+    while term.abs() > f64::EPSILON / 4.0 {
+        term *= -h2 / (k * (v + k));
+        tail += term;
+        k += 1.0;
+    }
+    // Keep v exact in 1/Γ(v+1) (DLMF 5.5.1) and split the power to avoid premature overflow.
+    let r = if v.abs() <= 0.5 {
+        specfun::gamma2_poly(v, None)
+    } else {
+        crate::rgamma(v) / v
+    };
+    let factor = r * (1.0 + tail);
+    let j = if v < 0.0 {
+        let p = h.powf(0.5 * v);
+        (factor * p) * p
+    } else {
+        factor * h.powf(v)
+    };
+    Some(if reflect { neg_if_odd(v as i32, j) } else { j })
+}
+
+/// Unlike in xsf, sum the scalar J series directly at small x (DLMF 10.2.2).
 fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
     let h = 0.5 * x;
+    if v.abs() < LARGE_ORDER_MIN_V {
+        return bessel_j_small_order(v, h);
+    }
     // For q = h^2/(v+1) <= 2 (up to rounding), the absolute sum is at most exp(q) and the
     // Euler product gives a lower bound exp(-3q) (DLMF 10.21.15; x^2/v^2 < 0.9).
     if !((LARGE_ORDER_MIN_V..=AMOS_MAX_ORDER).contains(&v) && h > 0.0 && h * h <= 2.0 * (v + 1.0)) {
@@ -2525,6 +2570,19 @@ fn bessel_y_leading(v: f64, z: C64) -> Option<C64> {
 fn real_bessel_y_override(v: f64, x: f64) -> Option<f64> {
     if x < 0.0 {
         return Some(f64::NAN);
+    }
+    // Unlike in xsf, avoid rounding the logarithm in the small-argument Hankel kernels. For h = x/2
+    // and a = |v|, the corrections to the leading term (DLMF 10.2.2-3, 10.4.6) scale as h^2 and
+    // h^(2a). Keep both below ε²/4 even before division by a small sine or cosine, and leave
+    // negative half-integers (zero leading term) to AMOS.
+    let a = v.abs();
+    let h = 0.5 * x;
+    if x <= f64::EPSILON && h > f64::MIN_POSITIVE && a < LARGE_ORDER_MIN_V {
+        let t = h.powf(-0.5 * a);
+        let c = if v < 0.0 { cephes_cospi(v) } else { 1.0 };
+        if t >= (2.0 / f64::EPSILON).sqrt() && c != 0.0 {
+            return Some((-c * crate::gamma(a) / PI * t) * t);
+        }
     }
     // Unlike in xsf, avoid cancellation in Cephes's reflection near integer orders.
     real_bessel_jy(v, x).map(|(_, y)| y)
