@@ -711,9 +711,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
                 - (1.0 - r / (b + m)).ln();
             !(ln_shift <= (REPLAY_TOL * chg.norm()).ln())
         });
-    let (s, err) = applies
-        .then(|| cchg_reflected_dd(a, b, z, r))
-        .flatten()?;
+    let (s, err) = applies.then(|| cchg_reflected_dd(a, b, z, r)).flatten()?;
     let mag = s.norm();
     (err <= SQRT_EPSILON * mag && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
         .then_some(s)
