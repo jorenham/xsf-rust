@@ -668,33 +668,50 @@ pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
 }
 
-/// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
-fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
-    if !(z.re < 0.0 && b < 0.0 && b != b.trunc()) {
-        return None;
-    }
-    let ak = Dd::new(b) - a;
-    if !(rounding_ratio(ak) > REPLAY_TOL) {
-        return None;
-    }
+/// `e^z M(b - a, b, -z)` (DLMF 13.2.39) in double-double with exact `b - a`, and its error bound.
+fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     // The geometric tail bound needs b + n >= |z|.
-    let r = z.norm();
     let limit = CCHG_DD_SERIES_TERMS;
     if !(r <= b + f64::from(limit)) {
         return None;
     }
-    let next = |t: ComplexDd, n| {
-        t.scale(kummer_ratio_dd(ak, b, n))
+    let ak = Dd::new(b) - a;
+    let next = |t: ComplexDd, n: f64| {
+        let den = dd_quotient_product(Dd::new(b) + n, n + 1.0);
+        t.scale((ak + n).div_corrected(den))
             .mul_components(-z.re, -z.im)
     };
     let phase = ComplexDd::cis(z.im);
-    let (sum, err) = hyp1f1_sum_impl::<_, false>(ak.hi, b, r, next, phase, z.re, None, limit)?;
-    let s = sum.to_c64();
+    let (sum, err) =
+        hyp1f1_sum_impl::<_, false>(ak.hi, b, r, next, phase, z.re.min(0.0), None, limit)?;
+    if !(sum.norm().is_normal() && err.is_finite()) {
+        return None;
+    }
+    if z.re <= 0.0 {
+        return Some((sum.to_c64(), err + sum.0.lo.hypot(sum.1.lo)));
+    }
+    let scale = |c: Dd| {
+        if c.hi == 0.0 {
+            0.0
+        } else {
+            exp_rounded_times(Dd::new(z.re), c)
+        }
+    };
+    let s = c64(scale(sum.0), scale(sum.1));
+    let err = mul_exp(err, z.re) + MACHEP * s.norm();
+    (s.is_finite() && err.is_finite()).then_some((s, err))
+}
+
+/// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
+fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
+    let applies =
+        z.re < 0.0 && b < 0.0 && b != b.trunc() && rounding_ratio(Dd::new(b) - a) > REPLAY_TOL;
+    let (s, err) = applies
+        .then(|| cchg_reflected_dd(a, b, z, z.norm()))
+        .flatten()?;
     let mag = s.norm();
-    (mag.is_normal()
-        && err <= SQRT_EPSILON * mag
-        && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
-    .then_some(s)
+    (err <= SQRT_EPSILON * mag && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
+        .then_some(s)
 }
 
 /// Complex Kummer series, transformations and recurrences.
@@ -860,6 +877,18 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     && err <= SKIP_RECURRENCE_TOL * sum.norm()
                 {
                     return (sum, err);
+                }
+                // Unlike in xsf, try DLMF 13.2.39 in double-double when the direct series cancels.
+                if !reflected
+                    && !neg_b_series.is_some_and(|(s, err)| err <= REPLAY_TOL * s.norm())
+                    && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
+                {
+                    if err <= f64::EPSILON * s.norm() {
+                        return (s, err);
+                    }
+                    if neg_b_series.is_none_or(|(_, prev)| err < prev) {
+                        neg_b_series = Some((s, err));
+                    }
                 }
             }
             a -= f64::from(la.wrapping_add(1));
@@ -1142,10 +1171,11 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         };
         // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
         // tolerance. An infinite estimate can mean the seed errors were not tracked.
-        let mut retry_dd = small && !real_fallback && !retry_series && {
+        let inexact = {
             let tol = REPLAY_TOL * chg.norm();
             !(error <= tol) || estimate.is_finite() && estimate > tol
         };
+        let mut retry_dd = small && !real_fallback && !retry_series && inexact;
         if a < 0.0 && !real_fallback {
             // Unlike in xsf, if the series cancels by more than `CCHG_CANCELLATION_LIMIT` per
             // step, retry with the forward recurrence in a (DLMF 13.3.1) from just below `a_c`,
@@ -1235,6 +1265,18 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
             None => sum_dd(original_a),
         };
+        // Unlike in xsf, retry inexact b < 0 < a results with DLMF 13.2.39 in double-double.
+        if nl == 0
+            && !reflected
+            && b < 0.0
+            && original_a > 0.0
+            && inexact
+            && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
+            && cchg_series_replaces(chg, (s, err))
+        {
+            (chg, estimate) = (s, err);
+            retry_dd &= err > REPLAY_TOL * s.norm();
+        }
         if retry_dd
             && (b < 0.0 || b + f64::from(CCHG_DD_SERIES_TERMS) >= r)
             && let Some((s, err)) = original_dd().map(round_dd)
