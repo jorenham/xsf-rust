@@ -207,7 +207,7 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     // At coincident poles, division by c + n amplifies cancellation in phi [5]. Near c = 2q the odd
     // moments share the factor c - 2q, which we can form before division.
     if pole_rounding(c).min(pole_rounding(q)) > CONTINUED_ROUNDOFF && c.round() != 2.0 * q.round() {
-        return continued();
+        return None;
     }
     // Scale the first weight to avoid underflow. Skipping the unit term shifts c by one.
     let (first, exponent) = frexp_f64(p);
@@ -223,6 +223,7 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let mass = tail.cancellation * t.norm();
     let im = Cancelled::from_sum(value.im.into(), mass * prefactor.norm());
     let usable = mass <= sum.norm() && im.is_accurate() && !retry;
+    // Unlike in xsf, continue from the real axis if the tail loses Im F.
     if usable && !im.is_continued() {
         Some(value)
     } else {
