@@ -751,6 +751,8 @@ fn test_jacobi_integer_degree_near_negative_integer_alpha() {
             ),
             ((90, -30.000_002, -81.0, -0.15), [1.871_619_989_823_579_3e-58; 2]),
             ((10, -3.000_000_1, -8.0, 0.13), [-3.257_314_520_253_844_6e-11; 2]),
+            // arb.jacobi_p with a subnormal binomial for both degree types
+            ((1040, -519.999_999_9, -950.1, 1.5), [-1.853_048_804_280_907_2e-240; 2]),
         ],
     );
     xsref::assert_cases(
@@ -783,6 +785,29 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((150, -170.0, -20.5, 0.75), 5.850_264_252_315_372e22),
             // where the recurrence underflows
             ((1500, -1501.75, 0.5, -0.99), 71.526_848_863_883_67),
+        ],
+    );
+    // arb.jacobi_p at the binary64 inputs
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-15,
+        &[
+            ((45, -19.59, -2.5, 0.442), -1.410_385_674_743_830_4e-7),
+            ((35, -17.15, 4.128, 0.5181), -3.662_753_583_868_113e-6),
+            ((21, -17.66, 1.804, 1.111), -4.546_234_913_134_021_5e-6),
+            ((48, 4.237, -18.06, -0.4738), 3.763_594_679_063_364_5e-6),
+            // Near x = -1 with β just below a negative integer
+            ((50, -8.25, -6.000_01, -0.999_99), 1.050_738_996_182_918_7e-13),
+            ((51, -8.25, -6.000_01, -0.999_99), -9.272_038_349_955_518e-14),
+            ((120, -4.23, -4.000_01, -0.999_99), 3.156_884_454_132_997_6e-13),
+            (
+                (50, -19.56, (-2.0_f64).next_down(), (-1.0_f64).next_up()),
+                1.812_609_019_810_126_7e-19,
+            ),
+            // Keep the repeat when the scaled 2F1 cannot bound cancellation tightly enough.
+            ((110, (-18.0_f64).next_down(), 2.5, 0.44), 6.342_339_805_803_061e-7),
+            // The reflected binomial is subnormal but the product is normal.
+            ((1050, -950.1, -525.2, -2.0), -2.098_985_655_984_692e-176),
         ],
     );
     // above the degree limit of the real-degree recurrence

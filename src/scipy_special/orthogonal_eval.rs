@@ -14,10 +14,10 @@ use self::sealed::{PointBuffer, PointValues};
 
 use crate::ext::fixed;
 use crate::ext::{
-    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, exp_rounded,
-    exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd, jacobi_pfaff_pair,
-    jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed, legendre_series,
-    ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
+    HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
+    exp_rounded, exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
+    jacobi_pfaff_pair, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed,
+    legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
 };
 use crate::utils::{
     DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
@@ -2132,7 +2132,13 @@ fn is_near_int_alpha(n: f64, a: f64) -> bool {
 /// terminating 2F1 (DLMF 15.2.4, or 15.2.5 for an integer `α < -n`) at the double-double
 /// `w = (1 - x)/2` in scaled double-double, if that bound is at most `HYP2F1_RECUR_TOL`
 fn jacobi_near_int_alpha(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
-    let binom = hyp2f1_poly_dd(-n, -a, 1.0, 1.0)?;
+    // Unlike in xsf, keep even a subnormal binomial scaled until the multiplication. For a positive
+    // integer α, the polynomial can terminate earlier at α.
+    let binom = if a < 0.0 && n <= HYP2F1_RECUR_MAXITER {
+        chu_vandermonde(n, (-a).into(), Dd::ONE, false)
+    } else {
+        hyp2f1_poly_dd(-n, -a, 1.0, 1.0)
+    }?;
     let c = Dd::new(a) + 1.0;
     let q = c + n + b;
     let p = hyp2f1_poly_dd(-n, q, c, w)?;
@@ -2628,9 +2634,14 @@ fn jacobi_left_retry<const TRIED: bool>(n: i32, a: f64, b: f64, x: f64, lo: f64)
 }
 
 /// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
-/// the error threshold of the 2F1, relative to both
+/// `tol`, relative to both
+fn dd_error_below(u: f64, v: f64, tol: f64) -> bool {
+    (u - v).abs() * f64::EPSILON < tol * u.abs().min(v.abs())
+}
+
+/// Whether the estimated error of the double-double repeat is below the 2F1 threshold
 fn agrees_with_dd(u: f64, v: f64) -> bool {
-    (u - v).abs() * f64::EPSILON < HYP2F1_ETHRESH * u.abs().min(v.abs())
+    dd_error_below(u, v, HYP2F1_ETHRESH)
 }
 
 /// Evaluate the real Jacobi function at integer degree, with optional near-root replay, at
@@ -2659,9 +2670,9 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         };
     }
     // Unlike in xsf, recompute in double-double for α < -1 or β < -1, where the recurrence can
-    // cancel beyond the error threshold of the 2F1. Its error is then about EPSILON times that of
-    // `p`, so use it while that stays below the threshold. An exact zero of either gives no
-    // estimate. `p` is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
+    // cancel. Keep the repeat if its estimated error (about EPSILON times that of `p`) is below the
+    // 2F1 threshold, unless the scaled 2F1 has an equal or tighter bound. An exact zero of either
+    // gives no estimate. `p` is already the 2F1 of P_{n-1}^{(1, β)} for α = -1.
     let near = alpha != -1.0 && n > 0 && (alpha < -1.0 || beta < -1.0);
     if p.is_finite() {
         if !near {
@@ -2684,6 +2695,28 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     } else {
         eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo)
     };
+    // Unlike in xsf, compare the repeat with the scaled 2F1 of DLMF 18.5.7 from the nearer endpoint
+    // (Table 18.6.1). Its bound includes rounding both factors and their product, so it cannot
+    // improve an estimate below EPSILON. Leave negative integers to the limits below.
+    if p.is_normal()
+        && p_dd.is_normal()
+        && !dd_error_below(p, p_dd, f64::EPSILON)
+        && !is_neg_int(alpha)
+        && !is_neg_int(beta)
+    {
+        let (a, b, w, sign) = if x < 0.0 {
+            (beta, alpha, ((Dd::ONE + x) + lo) * 0.5, neg_one_pow(n))
+        } else {
+            (alpha, beta, ((Dd::ONE - x) - lo) * 0.5, 1.0)
+        };
+        if let Some((y, err)) = jacobi_near_int_alpha(f64::from(n), a, b, w)
+            && y.is_normal()
+            && err < HYP2F1_ETHRESH
+            && !dd_error_below(p, p_dd, err)
+        {
+            return sign * y;
+        }
+    }
     if agrees_with_dd(p, p_dd) {
         return p_dd;
     }
