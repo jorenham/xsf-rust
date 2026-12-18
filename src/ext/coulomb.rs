@@ -1,5 +1,7 @@
 use core::f64::consts::{LN_2, TAU};
 
+use crate::ext::split_exp;
+use crate::utils::{SQRT_TAU, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{FRAC_PI_2_DD, frexp_f64, ldexp_f64};
 use crate::xsf::cloggamma;
@@ -47,7 +49,7 @@ pub fn coulomb_f(l: f64, eta: f64, rho: f64) -> Option<f64> {
 /// Tricomi's confluent hypergeometric function, and $F_\ell$ is the regular Coulomb wave function
 /// [^DLMF].
 ///
-/// - At $\rho = 0$ it is the limit, which can be $\pm\infty$.
+/// - At $\rho = 0$ it is the limit, which can be $+\infty$.
 /// - Returns `Some(NaN)` if $\ell \le -1/2$, $\rho < 0$, any argument is infinite, or any
 ///   argument is NaN.
 /// - Returns `None` if the evaluation fails numerically.
@@ -73,7 +75,7 @@ pub fn coulomb_g(l: f64, eta: f64, rho: f64) -> Option<f64> {
 ///
 /// where $F_\ell$ is the regular Coulomb wave function [^DLMF].
 ///
-/// - At $\rho = 0$ it is the limit, which can be $\pm\infty$.
+/// - At $\rho = 0$ it is the limit, which can be $+\infty$.
 /// - Returns `Some(NaN)` if $\ell \le -1/2$, $\rho < 0$, any argument is infinite, or any
 ///   argument is NaN.
 /// - Returns `None` if the evaluation fails numerically.
@@ -123,7 +125,7 @@ const RHO_TAYLOR: f64 = 1.0;
 /// The largest accepted relative error of `F` at `l0` in units of `f64::EPSILON`, as estimated from
 /// the cancellation in Steed's method or in the power series of `F`: 2^12, from which on
 /// `docs/accuracy.md` flags an error
-const MAX_LOSS: f64 = 4096.0;
+const MAX_LOSS: f64 = pow2(12);
 
 /// `F_l`, `G_l` and their derivatives w.r.t. `rho`
 struct Coulomb {
@@ -160,9 +162,10 @@ fn coulomb(l: f64, eta: f64, rho: f64) -> Option<Coulomb> {
     for j in (1..=n as u32).rev() {
         let (r, s) = coefficients(l0 + f64::from(j), eta, rho);
         let fm = (s * fk + fpk) / r;
-        (fpk, fk) = (s * fm - r * fk, fm);
-        let (_, e) = frexp_f64(fk);
-        (fk, fpk, exp) = (ldexp_f64(fk, -e), ldexp_f64(fpk, -e), exp + e);
+        let (m, e) = frexp_f64(fm);
+        fpk = ldexp_f64(s * fm - r * fk, -e);
+        fk = m;
+        exp += e;
     }
 
     let c0 = if rho >= RHO_TAYLOR {
@@ -209,12 +212,12 @@ fn coulomb(l: f64, eta: f64, rho: f64) -> Option<Coulomb> {
 fn at_zero(l: f64, eta: f64) -> Coulomb {
     let inf = f64::INFINITY;
     if l == 0.0 {
-        let c = norm(0.0, eta);
+        let (c, e) = norm(0.0, eta);
         let gp = if eta == 0.0 { -0.0 } else { inf.copysign(-eta) };
         Coulomb {
             f: 0.0,
-            g: c.recip(),
-            fp: c,
+            g: ldexp_f64(c.recip(), -e),
+            fp: ldexp_f64(c, e),
             gp,
         }
     } else if l > 0.0 {
@@ -243,9 +246,11 @@ fn coefficients(k: f64, eta: f64, rho: f64) -> (f64, f64) {
 /// `F_l'/F_l` and the sign of `F_l`, from the continued fraction DLMF 33.8.1 by the modified Lentz
 /// method
 fn cf1(l: f64, eta: f64, rho: f64) -> Option<(f64, f64)> {
-    let tiny = f64::MIN_POSITIVE;
     let mut k = l + 1.0;
-    let mut h = k / rho + eta / k;
+    let e = eta / k;
+    // Scale the Lentz floor with |e| so a / c fits for h = 0 and finite a = -(1 + e²).
+    let tiny = f64::MIN_POSITIVE.sqrt() * e.abs().max(1.0);
+    let mut h = k / rho + e;
     if h == 0.0 {
         h = tiny;
     }
@@ -267,6 +272,9 @@ fn cf1(l: f64, eta: f64, rho: f64) -> Option<(f64, f64)> {
         d = d.recip();
         let delta = c * d;
         h *= delta;
+        if !h.is_finite() {
+            return None;
+        }
         // The denominators are the ratios F_(k-1)/F_k, and F_k > 0 for large k.
         if d < 0.0 {
             sign = -sign;
@@ -409,7 +417,8 @@ fn taylor_step(lambda: f64, eta: f64, r: f64, beta: f64, [w, wp]: [f64; 2]) -> [
         let converged =
             dval.abs() <= f64::EPSILON * val.abs() && dder.abs() <= f64::EPSILON * der.abs();
         small = if converged { small + 1 } else { 0 };
-        if small == 2 {
+        // Every coefficient in d can contribute to the next term.
+        if small == d.len() {
             break;
         }
     }
@@ -434,21 +443,32 @@ fn series(l: f64, eta: f64, rho: f64) -> Option<(f64, f64, f64)> {
         // The terms decrease once n (n + 2l + 1) exceeds 2|η|ρ + ρ².
         let decreasing = n * (n + 2.0 * l + 1.0) > (2.0 * eta.abs() + rho) * rho;
         if decreasing && t0.abs() + t1.abs() <= f64::EPSILON * sum.abs() {
-            let c = norm(l, eta) * rho.powf(l + 1.0);
-            return Some((c * sum, c * sum_prime / rho, abs_sum / sum.abs()));
+            let (c, e) = norm(l, eta);
+            // C_l can underflow on its own, and the sums can be near overflow.
+            let (m, k) = frexp_f64(c * rho.powf(l + 1.0));
+            let f = ldexp_f64(m * sum, e + k);
+            let fp = ldexp_f64(m * sum_prime / rho, e + k);
+            return Some((f, fp, abs_sum / sum.abs()));
         }
     }
     None
 }
 
-/// `C_l(eta)` (DLMF 33.2.5), from `C_0(eta)` (DLMF 33.2.6)
-fn norm(l: f64, eta: f64) -> f64 {
+/// `(c, e)` with `C_l(eta) = c 2^e` (DLMF 33.2.5), from `C_0(eta)` (DLMF 33.2.6)
+fn norm(l: f64, eta: f64) -> (f64, i32) {
     // C_0² = x / (e^x - 1) = e^-x / exprel(-x) with x = 2πη, and e^(-x/2) from πη in double-double,
     // as e^(-x/2) amplifies the rounding error of x/2 by x/2.
     let x = TAU * eta;
-    let damping = (-(FRAC_PI_2_DD.mul_pwr2(2.0) * eta.max(0.0))).exp().hi;
-    let c0 = damping / exprel(-x.abs()).sqrt();
+    if x.is_infinite() {
+        return (SQRT_TAU * (-eta).max(0.0).sqrt(), 0);
+    }
+    let (r, e) = split_exp(-FRAC_PI_2_DD.mul_pwr2(2.0) * eta.max(0.0), 0);
+    let c0 = r.exp().hi / exprel(-x.abs()).sqrt();
     // C_l / C_0 = 2^l |Γ(l + 1 + iη) / Γ(1 + iη)| / Γ(2l + 2), which is 1 at l = 0
+    if l == 0.0 {
+        return (c0, e);
+    }
     let ln_gamma_ratio = (cloggamma(c64(1.0 + l, eta)) - cloggamma(c64(1.0, eta))).re;
-    c0 * (l * LN_2 + ln_gamma_ratio - gammaln(2.0 * l + 2.0)).exp()
+    let ratio = (l * LN_2 + ln_gamma_ratio - gammaln(2.0 * l + 2.0)).exp();
+    (c0 * ratio, e)
 }
