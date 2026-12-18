@@ -35,6 +35,20 @@ def _blocked_worker(pipe: Connection) -> None:
     _ref_worker(pipe)
 
 
+def _ready_then_exit(pipe: Connection) -> None:
+    pipe.send(None)
+    os._exit(4)
+
+
+def test_worker_exit_before_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(accuracy, "CACHE", tmp_path)
+    monkeypatch.setattr(accuracy, "_ref_worker", _ready_then_exit)
+    job = accuracy.Job(specs.BY_NAME["cbrt"], 0, [(1.0,)])
+    assert accuracy.compute_refs([job], False, 1) == [["worker exit code 4"]]
+
+
 def test_hard_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(accuracy, "CACHE", tmp_path)
     monkeypatch.setattr(accuracy, "_ref_worker", _blocked_worker)

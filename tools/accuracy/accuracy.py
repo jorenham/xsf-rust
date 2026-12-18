@@ -481,7 +481,7 @@ def _references(
                     continue
                 try:
                     result: tuple[Ref | str, float] | None = pipe.recv()
-                except EOFError:
+                except EOFError, OSError:
                     # The worker died, e.g. in a C extension. Before its first task that would
                     # repeat for every replacement.
                     process = worker.process
@@ -505,7 +505,9 @@ def _references(
                     worker.task = task
                     j, k = task
                 worker.expires = time.monotonic() + jobs[j].spec.timeout
-                pipe.send((jobs[j].spec.name, jobs[j].args[k]))
+                # If the worker died meanwhile, its pipe reads EOF in the next round.
+                with contextlib.suppress(OSError):
+                    pipe.send((jobs[j].spec.name, jobs[j].args[k]))
     finally:
         for pipe in list(workers):
             stop(pipe)
