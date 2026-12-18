@@ -667,6 +667,9 @@ pub(crate) const FRAC_2_PI_DD: DoubleDouble = dd(FRAC_2_PI, -3.935_735_335_036_4
 /// `ln(2 pi) / 2` in double-double precision
 pub(crate) const LN_SQRT_2PI_DD: DoubleDouble = dd(LN_SQRT_TAU, -3.878_294_158_067_241_4e-17);
 
+/// `2 pi e` in double-double precision
+pub(crate) const TAU_E_DD: DoubleDouble = dd(17.079_468_445_347_135, -1.354_763_058_100_484_9e-15);
+
 /// `pi / 2` in double-double precision
 pub(crate) const FRAC_PI_2_DD: DoubleDouble = dd(FRAC_PI_2, 6.123_233_995_736_766e-17);
 
@@ -806,8 +809,16 @@ impl DoubleDouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{DoubleDouble, FRAC_PI_2_DD, dd};
+    use super::{DoubleDouble, E_DD, FRAC_PI_2_DD, TAU_E_DD, dd};
     use crate::utils::pow2;
+
+    #[test]
+    fn test_tau_e() {
+        // the product is accurate to a few units of 2^-104
+        let tau_e = FRAC_PI_2_DD.mul_pwr2(4.0) * E_DD;
+        assert_eq!(tau_e.hi, TAU_E_DD.hi);
+        assert!((tau_e.lo - TAU_E_DD.lo).abs() <= f64::EPSILON * TAU_E_DD.lo.abs());
+    }
 
     #[test]
     fn test_dot() {
