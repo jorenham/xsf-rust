@@ -541,6 +541,8 @@ fn gauss_sum([p, q, t]: [Dd; 3], w: ComplexDd, first: f64, limit: f64) -> Option
 /// DLMF 15.10.30 separates the nearly polynomial w3 from w6, proportional to 1/Γ(a).
 #[cold]
 pub(super) fn near_terminating(a: f64, b: f64, c: f64, z: C64, r: f64) -> Option<C64> {
+    // Past -a, regrowth requires |z| b > c (DLMF 15.2.1).
+    (a < 0.0 && c > 0.0 && r < 1.0 && b * r > c).then_some(())?;
     let limit = GAUSS_MAXITER as f64;
     let w = 1.0 - z;
     let [x, y] = [z.re, z.im].map(Dd::new);
