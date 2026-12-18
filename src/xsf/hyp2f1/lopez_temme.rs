@@ -217,10 +217,16 @@ pub(super) fn lopez_temme_minus_one([a, b, c]: [f64; 3], z: C64) -> Option<C64> 
     let prefactor = (1.0 - z * 0.5).powf(-p);
     let value = prefactor * sum;
     // Keep the bounded Pfaff retry (DLMF 15.8.1) and estimate roundoff in Im F after rotation.
-    let retry = tail.is_continued() && a.max(b) < 0.0 && c < a + b && z.norm() < 1.0;
+    let retry = tail.is_continued() && can_try_pfaff([a, b, c], z.norm());
     let mass = tail.cancellation * t.norm();
     let im = Cancelled::from_sum(value.im.into(), mass * prefactor.norm());
     (mass <= sum.norm() && im.is_accurate() && !retry).then_some(value)
+}
+
+/// Whether `negative_c::bounded_pfaff` applies: two negative upper parameters, outside the beta
+/// endpoint retry
+fn can_try_pfaff([a, b, c]: [f64; 3], z_abs: f64) -> bool {
+    a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0
 }
 
 /// The parameters (p, q) of the Lopez-Temme series F(p, q; c; z) for F(a, b; c; z), its
@@ -249,9 +255,8 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         return (pfaff.value, !pfaff.value.is_finite() || pfaff.exceeds_endpoint_tolerance());
     }
     // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
-    // Its two negative upper parameters are outside the beta endpoint retry.
-    let can_try_pfaff = a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0;
-    if can_try_pfaff
+    let pfaff_applies = can_try_pfaff(params, z_abs);
+    if pfaff_applies
         && !series.is_accurate()
         && let Some(pfaff) = negative_c::bounded_pfaff(params, z)
     {
@@ -282,7 +287,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
         // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
-        if !value.is_finite() && can_try_pfaff && series.is_accurate() {
+        if !value.is_finite() && pfaff_applies && series.is_accurate() {
             return (negative_c::bounded_pfaff(params, z).unwrap_or(value), false);
         }
         return (value, lossy || !value.is_finite());
