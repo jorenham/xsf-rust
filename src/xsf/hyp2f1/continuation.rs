@@ -1,5 +1,6 @@
 //! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
 
+use core::cell::Cell;
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
@@ -234,8 +235,10 @@ fn hyp2f1_continued(
         return None;
     }
     let start = maclaurin_seed(params, end, ab)?;
+    let shortened = Cell::new(false);
     let arc = |cancel_limit: bool| {
         let mut turned = 0.0;
+        let shortened = &shortened;
         move |p: C64, x: [C64; 2]| {
             let mut h = step_length(params, p, r.min(p.norm()));
             // Re(g h) along the arc can be zero or negative, so also limit the estimated
@@ -250,7 +253,11 @@ fn hyp2f1_continued(
                 } else {
                     limit
                 };
-                h = h.min(TAYLOR_STEP_CANCEL / rate);
+                let limited = TAYLOR_STEP_CANCEL / rate;
+                if limited < h {
+                    h = limited;
+                    shortened.set(true);
+                }
             }
             turned = (turned + h / r).min(angle.abs());
             if turned < angle.abs() {
@@ -260,13 +267,13 @@ fn hyp2f1_continued(
             }
         }
     };
-    // Keep Re z >= 1 on the plain step rule used by the cut fallbacks, and retry with it if the
-    // shorter steps exhaust the terms.
+    // Keep Re z >= 1 on the plain step rule used by the cut fallbacks. Retry with it if the limited
+    // path shortened a step and fails, e.g. by exhausting the terms.
     let path = |cancel_limit| {
         taylor_path(params, z, power, start, end, arc(cancel_limit), reference, terms)
     };
     if z.re < 1.0 {
-        path(true).or_else(|| path(false))
+        path(true).or_else(|| if shortened.get() { path(false) } else { None })
     } else {
         path(false)
     }
