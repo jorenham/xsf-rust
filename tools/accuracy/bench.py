@@ -12,6 +12,7 @@ to print a filtered report.
 """
 
 import argparse
+import bisect
 import fcntl
 import math
 import os
@@ -58,6 +59,8 @@ PROBE_SECONDS: Final = MIN_SECONDS / REPEATS
 SCIPY_BATCH_POINTS: Final = 2**10
 # Each multivariate CDF input runs its own integration.
 SCIPY_MULTIVARIATE_BATCH_POINTS: Final = 1
+# The probe and the REPEATS runs take a pass each, leaving one pass of the budget spare.
+SCIPY_PASS_SECONDS: Final = BUDGET / (REPEATS + 2)
 NS_PER_SECOND: Final = 10**9  # nanoseconds in one second
 SLOW_RATIO: Final = 2.0
 FAST_MARK: Final = "\u26a1"  # high voltage, a yellow emoji
@@ -102,7 +105,8 @@ METHOD: Final = """\
 - Where xsf has no timing command, SciPy `{scipy}` / NumPy `{numpy}` targets the same run
   duration and uses the best of {repeats} separate runs. Every call, including grouped and
   non-ufunc calls, repeats inputs where the probe allows, in batches of up to {batch:,}.
-  Input arrays are prepared before timing.
+  Where a pass over the inputs takes over {pass_seconds:g} s, SciPy is timed per call on the
+  leading inputs whose runs fit in the time left. Input arrays are prepared before timing.
 - Each timing's relative spread across repeats is the median run time divided by the
   minimum, minus one.
   The typical spread is the median across all timings. The ratio's ± radius covers the range
@@ -384,6 +388,7 @@ def render(
             seconds=MIN_SECONDS,
             repeats=REPEATS,
             batch=SCIPY_BATCH_POINTS,
+            pass_seconds=SCIPY_PASS_SECONDS,
             **scipy_funcs.VERSIONS,
         ).rstrip("\n")
     )
@@ -423,6 +428,15 @@ class ScipyCallError(RuntimeError):
     """An error raised by the SciPy call itself."""
 
 
+SCIPY_ERRORS: Final = (
+    ArithmeticError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+    sp.SpecialFunctionError,
+)
+
+
 def time_scipy(
     f: Callable[..., object],
     cols: tuple[np.ndarray, ...],
@@ -441,53 +455,64 @@ def time_scipy(
 
     def prepare_batches(
         max_tiles: int,
-    ) -> tuple[list[tuple[np.ndarray | int, ...]], int]:
-        prepared: list[tuple[np.ndarray | int, ...]] = []
-        points = 0
+    ) -> list[tuple[tuple[np.ndarray | int, ...], int]]:
+        """The batches of calls and their numbers of points."""
+        prepared: list[tuple[tuple[np.ndarray | int, ...], int]] = []
         for arrays, scalar in groups:
             size = len(arrays[0])
             if size > batch_points:
-                prepared.extend(
-                    (*[col[i : i + batch_points] for col in arrays], *scalar)
-                    for i in range(0, size, batch_points)
-                )
+                for i in range(0, size, batch_points):
+                    chunk = tuple(col[i : i + batch_points] for col in arrays)
+                    prepared.append(((*chunk, *scalar), len(chunk[0])))
             else:
                 tiles = min(max_tiles, batch_points // size)
                 if tiles > 1:
                     arrays = tuple(np.tile(col, tiles) for col in arrays)
-                prepared.append((*arrays, *scalar))
-                size *= tiles
-            points += size
-        return prepared, points
-
-    batches, size = prepare_batches(1)
+                prepared.append(((*arrays, *scalar), size * tiles))
+        return prepared
 
     def elapsed(count: int) -> float:
         end = start = time.perf_counter()
         if start >= deadline:
             raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
         for _ in range(count):
-            for batch in batches:
+            for batch, _ in batches:
                 try:
                     f(*batch)
-                except (
-                    ArithmeticError,
-                    RuntimeError,
-                    TypeError,
-                    ValueError,
-                    sp.SpecialFunctionError,
-                ) as error:
+                except SCIPY_ERRORS as error:
                     raise ScipyCallError(str(error)) from error
                 end = time.perf_counter()
                 if end > deadline:
                     raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
         return end - start
 
-    probe = elapsed(1)
+    batches = prepare_batches(1)
+    # The seconds to the end of each batch of the first pass, up to the first past
+    # SCIPY_PASS_SECONDS.
+    start = time.perf_counter()
+    ends: list[float] = []
+    for batch, _ in batches:
+        try:
+            f(*batch)
+        except SCIPY_ERRORS as error:
+            raise ScipyCallError(str(error)) from error
+        ends.append(time.perf_counter() - start)
+        if ends[-1] > SCIPY_PASS_SECONDS:
+            break
+    if len(ends) < len(batches):
+        # Time a slow reference on the leading batches whose REPEATS passes fit the budget,
+        # leaving one pass spare.
+        fit = (deadline - time.perf_counter() - SCIPY_PASS_SECONDS) / REPEATS
+        if not (kept := bisect.bisect_right(ends, fit)):
+            raise TimeoutError(f"exceeded {BUDGET:g} s timing budget")
+        batches = batches[:kept]
+    probe = ends[len(batches) - 1]
+    size = sum(n for _, n in batches)
     # Cap repetition using the time for one pass over all of the distinct inputs.
     max_tiles = int(PROBE_SECONDS / probe) if probe else batch_points
     if max_tiles > 1:
-        batches, tiled_size = prepare_batches(max_tiles)
+        batches = prepare_batches(max_tiles)
+        tiled_size = sum(n for _, n in batches)
         if tiled_size > size:
             probe = elapsed(1)
         size = tiled_size

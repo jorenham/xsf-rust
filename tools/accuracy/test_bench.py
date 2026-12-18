@@ -118,6 +118,21 @@ def test_scipy_variable_length(monkeypatch: pytest.MonkeyPatch) -> None:
     assert f(*cols) == scipy_funcs.evaluate(spec.name, xs)
 
 
+def test_scipy_subsample(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Mock(return_value=0.0)
+    monkeypatch.setattr(bench, "time", Mock(perf_counter=clock))
+
+    def f(seconds: np.ndarray) -> None:
+        clock.return_value += seconds.sum()
+
+    # The third input ends the probe and takes too long to repeat within the budget.
+    seconds = bench.SCIPY_PASS_SECONDS / 8
+    cols = (np.full(128, seconds),)
+    cols[0][2] = 2 * bench.SCIPY_PASS_SECONDS
+    timing = bench.time_scipy(f, cols, False, 1)
+    assert timing.ns == pytest.approx(seconds * bench.NS_PER_SECOND)
+
+
 @pytest.fixture
 def no_turbo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "no_turbo"
