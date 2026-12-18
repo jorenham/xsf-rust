@@ -5139,6 +5139,9 @@ def _smirnov_upper(n: int, x: mp.mpf) -> tuple[mp.mpf, mp.mpf, mp.mpf]:
             ds += t * (j / a + (n - j - 1) / (1 + a))
             choose *= flint.arb(n - j) / (j + 1)
         cdf, dcdf = xa * s, s + xa * ds
+        if n * _exact(x) == 1:
+            # the mean of the one-sided derivatives at the kink, like smirnovp
+            dcdf -= flint.arb(1) / 2
         ys = 1 - cdf, cdf, -dcdf
         if min(y.rel_accuracy_bits() for y in ys) < 60:
             raise ArithmeticError("insufficient precision in the upper smirnov sum")
@@ -8943,6 +8946,8 @@ section("Kolmogorov-Smirnov", 3)
 SMIRNOV_LN_SF_MIN_NX: Final = 53 * math.log(2) / 2.0888
 # Keeps the precision of `_smirnov_upper`, about 2 n x bits, below 4000.
 SMIRNOV_UPPER_MAX_NX: Final = 1500
+# smirnov uses the lattice sum for n > 10^6 from this x sqrt(n) on
+SMIRNOV_LATTICE_MIN_X_SQRT_N: Final = 1 / 20
 
 
 def _smirnov_large_n(
@@ -8951,6 +8956,7 @@ def _smirnov_large_n(
     nx_pretty: str,
     n_max: int = 2**31 - 1,
     n_pretty: str = f"2\u00b3\u00b9 {MINUS} 1",
+    edges: tuple[tuple[float, ...], ...] = (),
 ) -> Domain:
     """n log-uniform in {10^6 + 1, ..., n_max}, and n x log-uniform in [nx_lo(n), nx_hi(n)]."""
 
@@ -8964,22 +8970,29 @@ def _smirnov_large_n(
         label=f"n in {{{SMIRNOV_MAX_COMPUTE_N + 1}, ..., {n_max}}} (log), n x in {nx_pretty} (log)",
         pretty=f"{nobreak('n', IN, ns)} (log), {nobreak('x', IN, f'{nx_pretty}/n')} (log)",
         n=1000,
+        edges=edges,
     )
 
 
 SMIRNOV_LARGE_N: Final = [
-    _smirnov_large_n(lambda _: 1, lambda _: SMIRNOV_LN_SF_MIN_NX, "[1, 17.6]"),
+    _smirnov_large_n(
+        lambda _: 1,
+        lambda _: SMIRNOV_LN_SF_MIN_NX,
+        "[1, 17.6]",
+        edges=((2**20, 2**-20),),
+    ),
     _smirnov_large_n(
         lambda _: SMIRNOV_LN_SF_MIN_NX,
-        lambda n: min(math.sqrt(n) / 20, SMIRNOV_UPPER_MAX_NX),
+        lambda n: min(
+            math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N, SMIRNOV_UPPER_MAX_NX
+        ),
         f"[17.6, min({SQRT}n/20, 1500)]",
     ),
-    # x sqrt(n) >= 1/20, up to n x = 1500
     _smirnov_large_n(
-        lambda n: math.sqrt(n) / 20,
-        lambda n: min(3 * math.sqrt(n), SMIRNOV_UPPER_MAX_NX),
-        f"[{SQRT}n/20, min(3{SQRT}n, 1500)]",
-        (20 * SMIRNOV_UPPER_MAX_NX) ** 2,
+        lambda n: math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N,
+        lambda _: SMIRNOV_UPPER_MAX_NX,
+        f"[{SQRT}n/20, 1500]",
+        round((SMIRNOV_UPPER_MAX_NX / SMIRNOV_LATTICE_MIN_X_SQRT_N) ** 2),
         "9\u00b710\u2078",
     ),
 ]
