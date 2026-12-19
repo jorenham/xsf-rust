@@ -188,13 +188,15 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
     let lo = a.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(-v));
-    let ln_gamma = |v: &[f64]| v.iter().map(|&v| gammaln(v)).sum::<f64>();
-    let ln_norm = ln_gamma(b) - ln_gamma(a);
-    let norm_rounding = a.iter().chain(b).map(|&v| gammaln(v).abs()).sum::<f64>();
-    let sign: f64 = a.iter().chain(b).map(|&v| gammasgn(v)).product();
-    // The integrand Γ(-s) Π Γ(a_i + s) / Π Γ(b_j + s) (-z)^s Π Γ(b_j) / Π Γ(a_i) at s = σ + iτ, and
-    // the sum of the magnitudes of the parts of its logarithm that depend on s, which bounds its
-    // relative rounding error in epsilons
+    // ln|Π Γ(b_j) / Π Γ(a_i)|, the sum of the magnitudes of its terms, and its sign
+    let (ln_norm, norm_rounding, sign) = (a.iter().map(|&v| (v, -1.0)))
+        .chain(b.iter().map(|&v| (v, 1.0)))
+        .fold((0.0, 0.0, 1.0), |(ln, l1, sign), (v, e)| {
+            let g = gammaln(v);
+            (ln + e * g, l1 + g.abs(), sign * gammasgn(v))
+        });
+    // f(s) = Γ(-s) Π Γ(a_i + s) / Π Γ(b_j + s) (-z)^s |Π Γ(b_j) / Π Γ(a_i)|, and l1, the sum of the
+    // magnitudes of the parts of its logarithm, bounding its relative rounding error in epsilons
     let integrand = |s: C64| {
         let parts = (a.iter().map(|&v| cloggamma(s + v)))
             .chain([cloggamma(-s), s * (-z).ln()])
@@ -202,17 +204,15 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         let (v, l1) = parts.fold((C64::from(ln_norm), 0.0), |(v, l1), u| (v + u, l1 + u.l1_norm()));
         (v.exp(), l1)
     };
-    // The integral along the line by the trapezoidal rule with steps h and 2h, and the integrals of
-    // the magnitude and of the magnitude times `l1`. As the integrand decays at least like
-    // e^(-3πτ/2) for large τ (DLMF 5.11.9), the sums end past its peak, at a magnitude below `tol`
-    // times the integral of the magnitude. None if the integrand is not finite, or if it is not
-    // normal at τ = 0, as it can still peak far from there.
+    // Trapezoidal sums on the line with steps h and 2h, and those of |f| and |f| l1, over τ >= 0 by
+    // conjugate symmetry. As f decays like e^(-3πτ/2) (DLMF 5.11.9), they stop past its peak, once
+    // |f| <= `tol` times the |f| sum. None if that sum is not normal, even at τ = 0, as f can still
+    // peak far from there.
     let trapezoid = |sigma: f64, h: f64, tol: f64| {
         let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
         let (mut prev, mut sums) = (f64::INFINITY, None);
         for k in 0..PFQ_MAXITER {
             let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
-            // (the point τ = 0 has half the weight, as the integrand is conjugate symmetric)
             let w = if k == 0 { 0.5 } else { 1.0 };
             let (re, m) = (w * g.re, w * g.norm());
             fine += re;
@@ -231,17 +231,17 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         }
         sums
     };
-    // The line halfway between the pole n of Γ(-s) and the nearest pole left of it, at the distance
-    // δ from both (n >= n0 makes the gap at least 1/2 wide)
+    // The line midway between the pole n of Γ(-s) and the next pole left of it, and its distance δ
+    // to both (a gap of at least 1/2 for n >= n0)
     let gap = |n: f64| {
         let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
         ((left + n) / 2.0, (n - left) / 2.0)
     };
-    // Take the line for which the absolute terms left of it plus the absolute integral (roughly,
-    // with steps of 1/2) are smallest.
+    // Take the n with the least absolute terms plus absolute integral, the latter with steps 1/2.
     let n0 = (lo + 0.5).ceil().max(0.0);
-    let terms = once(1.0).chain(pfq_terms::<f64>(a, b, z));
-    let (mut best, mut series, mut series_abs) = (None::<(f64, f64, f64, f64)>, 0.0, 0.0);
+    let terms = once(1.0).chain(pfq_terms(a, b, z));
+    let mut best: Option<(f64, f64, f64, f64)> = None;
+    let (mut series, mut series_abs) = (0.0, 0.0);
     for (n, t) in (0..PFQ_MAXITER).map(f64::from).zip(terms) {
         if n >= n0 {
             let Some((.., abs, _)) = trapezoid(gap(n).0, 0.5, SQRT_EPSILON) else {
@@ -257,8 +257,8 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         series_abs += t.abs();
     }
     let (_, n, series, series_abs) = best?;
-    // The error of the steps 2h is about e^(-2πδ/2h) = epsilon, and that of the steps h far
-    // smaller, but past a distance 1/2 the integrand can grow away from the line.
+    // Steps 2h err by about e^(-2πδ/2h) = epsilon, steps h far less. δ is capped at 1/2, as the
+    // integrand can grow away from the line.
     let (sigma, delta) = gap(n);
     let (integral, coarse, _, rounding) =
         trapezoid(sigma, PI * delta.min(0.5) / -LN_EPSILON, f64::EPSILON)?;
