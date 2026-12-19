@@ -67,7 +67,7 @@
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
 use crate::ext::smirnov_lattice;
-use crate::utils::{LN_SQRT_TAU, SQRT_TAU_DOWN};
+use crate::utils::{FRAC_PI_SQ_4, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
@@ -185,7 +185,7 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         if u < f64::MIN_POSITIVE {
             let h = (logu8 / 16.0).exp();
             p = w * h * h;
-            d = (PI * PI / 4.0 / (x * x) - 1.0) * (w * h / x) * h;
+            d = (FRAC_PI_SQ_4 / (x * x) - 1.0) * (w * h / x) * h;
         } else {
             /* Just unroll the loop, 3 iterations */
             let u8 = logu8.exp();
@@ -197,7 +197,7 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
             p = 1.0 + u8 * p;
             d = 1.0 * 1.0 + u8 * d;
 
-            d = PI * PI / 4.0 / (x * x) * d - p;
+            d = FRAC_PI_SQ_4 / (x * x) * d - p;
             d *= w * u / x;
             p *= w * u;
         }
@@ -241,8 +241,8 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
             p = p * 2.0 * h * h;
             d = d * 8.0 * (x * h) * h;
         } else {
-            p *= 2.0 * v;
-            d *= 8.0 * v * x;
+            p = p * 2.0 * v;
+            d = d * 8.0 * (x * v);
         }
         sf = p;
         cdf = 1.0 - sf;

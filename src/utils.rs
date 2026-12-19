@@ -29,6 +29,8 @@ pub(crate) const I32_MAX: f64 = i32::MAX as f64;
 pub(crate) const MIN_SUBNORMAL_EXP: i32 = f64::MIN_EXP - f64::MANTISSA_DIGITS as i32;
 /// pi^2 / 6
 pub(crate) const FRAC_PI_SQ_6: f64 = PI * PI / 6.0;
+/// pi^2 / 4
+pub(crate) const FRAC_PI_SQ_4: f64 = PI * PI / 4.0;
 /// Euler-Mascheroni constant
 pub(crate) const EGAMMA: f64 = 0.577_215_664_901_532_9;
 /// sqrt(1/pi)
