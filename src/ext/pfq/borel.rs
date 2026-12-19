@@ -207,8 +207,7 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
     // Trapezoidal sums on the line with steps h and 2h, and those of |f| and |f| l1, over τ >= 0 by
     // conjugate symmetry. As f decays at least like e^(-3πτ/2) (DLMF 5.11.9), they stop past its
     // peak, once |f| <= `tol` times the integral of |f|. None after `PFQ_MAXITER` steps, if that
-    // integral is not finite, or if it is not normal already at τ = 0, as f can still peak far
-    // away.
+    // integral is not finite, or if it is not normal already at τ = 0, as f can still peak later.
     let trapezoid = |sigma: f64, h: f64, tol: f64| {
         let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
         let (mut prev, mut sums) = (f64::INFINITY, None);
