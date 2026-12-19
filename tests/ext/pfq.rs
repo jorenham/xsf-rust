@@ -1957,6 +1957,21 @@ fn test_hyppfq_borel() {
 }
 
 #[test]
+fn test_hyppfq_3f1_laplace() {
+    // the Borel sum of 3F1 for small |z| and large a_i or a large negative b (Arb)
+    for (a, b, z, expected) in [
+        ([26.25, 23.25, 36.5], 33.9, -0.0484, 4.598_518_740_825_475_6e-8),
+        ([6.447, 8.078, 8.091], -4.064, -0.051_49, -21.392_901_962_067_34),
+        ([-0.0031, 6.0, -0.3716], -75.62, -0.2132, 1.000_019_612_055_43),
+        ([13.46, 39.07, 3.59], 0.009_227, -0.1395, 0.000_349_933_417_705_605_5),
+        ([0.0025, 0.003, 0.0014], -74.85, -0.05, 1.000_000_000_007_016_4),
+    ] {
+        let actual = hyppfq(a, [b], z).unwrap_or(f64::NAN);
+        xsref::assert_close(actual, expected, 1e-14, (a, b, z));
+    }
+}
+
+#[test]
 fn test_hyppfq_near_coincident_3f0() {
     let delta = 2f64.powi(-38);
     let (a, b, c) = (1.0 - delta, 1.0, 1.0 + delta);

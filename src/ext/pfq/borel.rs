@@ -14,8 +14,9 @@ use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
+use crate::xsf::cephes::igam_fac;
 use crate::xsf::xsf_hypu_digits;
-use crate::{bessel_k, gamma};
+use crate::{bessel_k, gamma, gammaln};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
@@ -148,6 +149,34 @@ pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Esti
     let y = 4.0 * sum / (gamma(b) * gamma(c));
     ((f64::MIN_POSITIVE..=1.0).contains(&y) && (check.hi / steps - sum).abs() <= error)
         .then(|| Estimate::new(y, error / sum + rounding))
+}
+
+/// 3F1 for `z < 0` as the Laplace transform of 2F1 in its largest upper parameter `c > 0`, the
+/// Borel sum of its series (DLMF 16.5.3)
+#[cold]
+pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let [c, a1, a2] = descending(<[f64; 3]>::try_from(a).ok()?);
+    let &[b1] = b else { return None };
+    (c > 0.0 && z < 0.0).then_some(())?;
+    let f = |t: f64| crate::hyp2f1(a1, a2, b1, z * t);
+    // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), up to a log factor if a1 = a2 < 0, the integrand
+    // is O(t^k e^(-t)) for t >= 1, and t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi`
+    // is at most C epsilon^2 in absolute terms, with an input-dependent C. The error estimate is
+    // the quadrature error alone, trusting `hyp2f1`.
+    let k = (c - 1.0 - a2.min(0.0)).max(1.0);
+    let hi = 2.0 * (k * ((2.0 * k).ln() - 1.0) + LN_2 - gammaln(c) - 2.0 * LN_EPSILON);
+    let (sum, err) = if c >= 1.0 {
+        quad(|t| igam_fac(c, t) / t * f(t), 0.0, hi, 0.0, PFQ_TOL / 4.0)
+    } else {
+        // t = u^(1/c) removes the singularity of t^(c - 1)
+        let norm = gamma(c + 1.0).recip();
+        let g = |u: f64| {
+            let t = u.powf(c.recip());
+            norm * (-t).exp() * f(t)
+        };
+        quad(g, 0.0, hi.powf(c), 0.0, PFQ_TOL / 4.0)
+    };
+    Some(Estimate::absolute((sum, err)))
 }
 
 /// Cached evaluation of the Borel sum `x^a1 U(a1, a1 - a2 + 1, x)` for `2F0(a1, a2;; -1/x)`,
