@@ -7,7 +7,8 @@
 #![allow(clippy::let_and_return)]
 
 use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
-use crate::utils::{DENORM_MIN, SQRT_EPSILON, neg_if_odd, neg_one_pow, pow2};
+use crate::consts::{DENORM_MIN, SQRT_EPSILON};
+use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
 

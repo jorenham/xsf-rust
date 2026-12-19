@@ -15,11 +15,9 @@ use core::ops::{Add, Mul, Sub};
 use num_complex::Complex64;
 use num_traits::ToPrimitive;
 
+use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU};
 use crate::ext::{exp_rounded, ln_dd};
-use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, SQRT_TAU, integer_distance,
-    mul_exp, neg_one_pow, pow2,
-};
+use crate::utils::{integer_distance, mul_exp, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, two_sum};

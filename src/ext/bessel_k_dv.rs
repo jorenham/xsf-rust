@@ -1,8 +1,9 @@
 use core::f64::consts::PI;
 
+use crate::consts::LN_EPSILON;
 use crate::ext::ln_dd;
 use crate::log1pmx;
-use crate::utils::{LN_EPSILON, mul_exp};
+use crate::utils::mul_exp;
 use crate::xsf::bessel::bessel_debye_exponent_near_zero;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;

@@ -6,7 +6,7 @@
 use core::iter::once;
 use core::ops::Range;
 
-use crate::utils::EPSILON_SQ;
+use crate::consts::EPSILON_SQ;
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 
 /// Maximum number of QL iterations per eigenvalue, like in EISPACK's `tql1`

@@ -5,10 +5,9 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::consts::{EGAMMA, FRAC_PI_SQ_6, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_TAU_DOWN};
 use crate::ext::ln_dd;
-use crate::utils::{
-    EGAMMA, FRAC_PI_SQ_6, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_TAU_DOWN, mul_exp, pow2,
-};
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::cephes::beta::BETA_ASYMP_FACTOR;
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};

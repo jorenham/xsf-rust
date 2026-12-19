@@ -5,7 +5,8 @@ use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
-use crate::utils::{LN_EPSILON, gcd, pow2};
+use crate::consts::LN_EPSILON;
+use crate::utils::{gcd, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::kahan_step;
 use crate::{cexpm1, comb, ndtr};

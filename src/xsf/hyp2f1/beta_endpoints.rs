@@ -2,8 +2,9 @@
 
 use super::power::{ScaledC64, one_minus_z_pow};
 use super::{C64, Estimate, UNIT_ROUNDOFF, c64};
+use crate::consts::SQRT_EPSILON;
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
-use crate::utils::{SQRT_EPSILON, pow2};
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 

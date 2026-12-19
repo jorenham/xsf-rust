@@ -13,7 +13,8 @@ use core::f64::consts::{FRAC_PI_2, PI};
 
 use num_traits::ToPrimitive;
 
-use crate::utils::{I32_MAX, SQRT_EPSILON, neg_one_pow};
+use crate::consts::{I32_MAX, SQRT_EPSILON};
+use crate::utils::neg_one_pow;
 use crate::xsf::specfun::{
     MathieuEstimate, Status, cva2, fcoef as specfun_fcoef, jynb_overflows, mtu0, mtu12,
     past_turning_point,

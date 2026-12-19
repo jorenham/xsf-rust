@@ -5,8 +5,9 @@ use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, asymptotic,
     descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real, series, sort_descending,
 };
+use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
-use crate::utils::{EPSILON_SQ, is_nonpos_int};
+use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 
 /// Generalized hypergeometric function $_3F_2$ for real arguments

@@ -3,7 +3,7 @@
 use super::power::pfaff_power;
 use super::series::geometric_tail;
 use super::{C64, CERT_FLOOR, Estimate, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, mod_upper};
-use crate::utils::SQRT_EPSILON;
+use crate::consts::SQRT_EPSILON;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lgam;
 

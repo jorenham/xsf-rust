@@ -10,12 +10,10 @@
 use core::cell::OnceCell;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
+use crate::consts::{DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI};
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
-use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI, exp_remainder_coeffs,
-    pow2,
-};
+use crate::utils::{exp_remainder_coeffs, pow2};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
 };

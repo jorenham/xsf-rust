@@ -4,7 +4,8 @@ use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::utils::{DENORM_MIN, pow2};
+use crate::consts::DENORM_MIN;
+use crate::utils::pow2;
 use crate::xsf::cephes::hyp2f1::max_term_root;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
@@ -582,7 +583,7 @@ where
 mod tests {
     use super::super::power::ldexp_sat;
     use super::*;
-    use crate::utils::DENORM_MIN;
+    use crate::consts::DENORM_MIN;
     use crate::xsf::c64::c64;
     use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 

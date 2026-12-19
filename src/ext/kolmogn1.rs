@@ -1,6 +1,7 @@
 use std::f64::consts::LN_2;
 
-use crate::utils::{SQRT_TAU, pow2};
+use crate::consts::SQRT_TAU;
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, ldexp_f64};
 use crate::xsf::cephes::lgam_stirling_corr;
 

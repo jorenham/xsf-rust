@@ -3,7 +3,8 @@
 use num_bigint::BigInt;
 
 use super::fixed;
-use crate::utils::{MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
+use crate::consts::MIN_SUBNORMAL_EXP;
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 

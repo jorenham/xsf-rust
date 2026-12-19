@@ -279,7 +279,7 @@ pub fn xlog1py<T: LogArg>(x: T, y: T) -> T {
 
 #[cfg(test)]
 mod tests {
-    use crate::utils::DENORM_MIN;
+    use crate::consts::DENORM_MIN;
     use crate::xsf::c64::c64;
 
     #[test]

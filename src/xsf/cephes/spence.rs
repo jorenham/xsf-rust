@@ -5,7 +5,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::FRAC_PI_SQ_6;
+use crate::consts::FRAC_PI_SQ_6;
 use crate::xsf::cephes::polevl::polevl;
 
 const SPENCE_A: [f64; 8] = [

@@ -14,7 +14,7 @@
 
 use core::f64::consts::PI;
 
-use crate::utils::EGAMMA;
+use crate::consts::EGAMMA;
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::log::log1pmx;
 

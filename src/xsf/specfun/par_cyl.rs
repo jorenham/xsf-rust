@@ -2,7 +2,8 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{SQRT_TAU, neg_if_odd, pow2};
+use crate::consts::SQRT_TAU;
+use crate::utils::{neg_if_odd, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::lgam;
 use crate::xsf::complex::Num;

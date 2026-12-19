@@ -21,7 +21,6 @@ use core::ops::{Index, IndexMut};
 use core::ffi::c_int;
 use num_complex::Complex64;
 
-use crate::utils;
 use crate::xsf::c64::{C64, c64, real_divisor};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
@@ -30,6 +29,7 @@ use crate::xsf::cephes::dd_real::{
 use crate::xsf::complex::Num;
 use crate::xsf::phase::cos_dd;
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
+use crate::{consts, utils};
 
 /// A mutable view of a row-major array, like `std::mdspan` with `R` extents and `int` indices
 pub(crate) struct Mdspan<'a, T, const R: usize> {
@@ -785,8 +785,8 @@ fn assoc_legendre_p_all_t<const NORM: bool, T: Num, U: From<T>>(
 }
 
 fn sph_legendre_p_initializer_m_abs_m<T: Num>(m_signbit: bool, theta_sin: T, res: &mut [T; 2]) {
-    let fac0 = T::from(1.0) / (T::from(2.0) * T::from(utils::SQRT_PI));
-    let mut fac1 = -T::from(3.0).sqrt() / (T::from(2.0) * T::from(utils::SQRT_TAU_DOWN));
+    let fac0 = T::from(1.0) / (T::from(2.0) * T::from(consts::SQRT_PI));
+    let mut fac1 = -T::from(3.0).sqrt() / (T::from(2.0) * T::from(consts::SQRT_TAU_DOWN));
     if m_signbit {
         fac1 = -fac1;
     }
@@ -928,7 +928,7 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     mut f: impl FnMut(i32, T, i32),
 ) {
     // One bit beyond the exponent range shifts even MAX below half the least subnormal.
-    const LIMIT: i64 = (f64::MAX_EXP - utils::MIN_SUBNORMAL_EXP + 1) as i64;
+    const LIMIT: i64 = (f64::MAX_EXP - consts::MIN_SUBNORMAL_EXP + 1) as i64;
 
     let m_abs = m.wrapping_abs();
     for j in 0..m_abs.min(n.saturating_add(1)) {
@@ -1635,8 +1635,9 @@ fn lqmn_extreme(z: C64, mut qm: Mdspan<'_, C64, 2>, mut qd: Mdspan<'_, C64, 2>) 
             let e = a.1.max(b.1);
             // A negligible part stays as a sticky least subnormal, below the precision of the
             // other.
-            let align =
-                |(m, k): Part| m.ldexp((k - e).max(i64::from(utils::MIN_SUBNORMAL_EXP + 1)) as i32);
+            let align = |(m, k): Part| {
+                m.ldexp((k - e).max(i64::from(consts::MIN_SUBNORMAL_EXP + 1)) as i32)
+            };
             norm((align(a) + align(b), e))
         }
     };
@@ -1694,7 +1695,7 @@ fn lqmn_extreme(z: C64, mut qm: Mdspan<'_, C64, 2>, mut qd: Mdspan<'_, C64, 2>) 
         if e >= i64::from(f64::MIN_EXP) {
             ldexp_f64(m.hi, e.min(i64::from(i32::MAX)) as i32)
         } else {
-            m.ldexp((e - i64::from(utils::MIN_SUBNORMAL_EXP)).max(i64::from(i32::MIN)) as i32)
+            m.ldexp((e - i64::from(consts::MIN_SUBNORMAL_EXP)).max(i64::from(i32::MIN)) as i32)
                 .round_subnormal_units()
         }
     };
@@ -1749,12 +1750,12 @@ fn lqmn_extreme_real<T>(
         if e > i64::from(f64::MIN_EXP) {
             return ldexp_f64(a.hi, e.min(i64::from(i32::MAX)) as i32);
         }
-        if e < i64::from(utils::MIN_SUBNORMAL_EXP - 1) {
+        if e < i64::from(consts::MIN_SUBNORMAL_EXP - 1) {
             return 0.0_f64.copysign(a.hi);
         }
         // Round in units of the least subnormal. At an exact midpoint
         // the first omitted term increases the magnitude.
-        let units = ldexp_f64(a.hi, (e - i64::from(utils::MIN_SUBNORMAL_EXP)) as i32);
+        let units = ldexp_f64(a.hi, (e - i64::from(consts::MIN_SUBNORMAL_EXP)) as i32);
         let rounded = if units.fract().abs() == 0.5
             && a.lo != 0.0
             && a.lo.is_sign_negative() != a.hi.is_sign_negative()
@@ -1763,7 +1764,7 @@ fn lqmn_extreme_real<T>(
         } else {
             units.round()
         };
-        ldexp_f64(rounded, utils::MIN_SUBNORMAL_EXP)
+        ldexp_f64(rounded, consts::MIN_SUBNORMAL_EXP)
     };
     for n in 0..int(qm.extent(1)) {
         let next = f64::from(n) + 1.0;

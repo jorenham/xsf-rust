@@ -15,8 +15,9 @@ use std::sync::LazyLock;
 
 use num_complex::Complex64;
 
+use crate::consts::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd};
-use crate::utils::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU, pow2};
+use crate::utils::pow2;
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;

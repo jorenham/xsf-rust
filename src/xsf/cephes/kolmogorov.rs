@@ -66,8 +66,8 @@
 
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
+use crate::consts::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::ext::smirnov_lattice;
-use crate::utils::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 

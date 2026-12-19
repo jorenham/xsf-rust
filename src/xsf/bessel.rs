@@ -8,11 +8,9 @@ use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2,
 use num_complex::Complex;
 use num_traits::ToPrimitive;
 
+use crate::consts::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI};
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{
-    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI, integer_distance,
-    is_neg_int, mul_exp, neg_if_odd,
-};
+use crate::utils::{integer_distance, is_neg_int, mul_exp, neg_if_odd};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};

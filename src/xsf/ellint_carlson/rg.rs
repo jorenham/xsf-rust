@@ -17,7 +17,7 @@ use super::common::{self, ExitStatus, abscmp, config, constants, is_horrible, so
 use super::rd::rd;
 use super::rf::agm_update;
 use super::typing::Num;
-use crate::utils::EPSILON_SQ;
+use crate::consts::EPSILON_SQ;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::two_prod;
 

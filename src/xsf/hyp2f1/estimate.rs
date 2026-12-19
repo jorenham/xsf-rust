@@ -3,7 +3,7 @@
 use core::ops::{Add, Sub};
 
 use super::{C64, HYP2F1_EPS, c64, power};
-use crate::utils::SQRT_EPSILON;
+use crate::consts::SQRT_EPSILON;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 

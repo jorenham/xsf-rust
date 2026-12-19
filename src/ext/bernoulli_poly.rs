@@ -2,7 +2,8 @@
 
 use super::clausen::fourier_coefficients;
 use super::{exp_rounded_times, ln_dd, ln_gamma_stirling};
-use crate::utils::{EPSILON_SQ, neg_if_odd, pow2};
+use crate::consts::EPSILON_SQ;
+use crate::utils::{neg_if_odd, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, LOG2};
 use crate::{bernoulli, cospi, sinpi};
 

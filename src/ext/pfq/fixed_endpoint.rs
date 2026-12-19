@@ -7,8 +7,8 @@ use num_traits::{One, Signed};
 
 use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound, pfq_ratio_bound_log};
 use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, hyp3f2_endpoint::N, pfq_settled};
+use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed::{pair, to_f64};
-use crate::utils::MIN_SUBNORMAL_EXP;
 
 const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
 const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;

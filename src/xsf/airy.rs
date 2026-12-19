@@ -4,7 +4,8 @@ use core::f64::consts::{PI, SQRT_2};
 
 use num_complex::Complex64;
 
-use crate::utils::{SQRT_3, mul_exp, pow2};
+use crate::consts::SQRT_3;
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;

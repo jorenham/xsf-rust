@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 
 use super::multivariate_t::{bivariate_t_cdf, trivariate_t_cdf_impl};
 use super::multivariate_t_cdf::{T_RELATIVE_TOLERANCE, student_box_probability, student_interval};
-use crate::utils::{DENORM_MIN, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_TAU, neg_if_odd};
+use crate::consts::{DENORM_MIN, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_TAU};
+use crate::utils::neg_if_odd;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod, two_sum};
 use crate::xsf::{bivariate_normal_cdf_impl, erfdiff, ndtr, ndtri, stdtr, trivariate_normal_cdf};
 

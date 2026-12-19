@@ -132,8 +132,9 @@
 use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
+use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::numpy::sinc;
-use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, neg_one_pow, pow2};
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
@@ -1945,7 +1946,8 @@ mod tests {
         Dd, HYP2F1_RECUR_TOL, Scaled, coefs_c, dd, exp_rounded, gamma_quot, hyp2f1_recur, ln_dd,
         ln_gamma, psi_dd, recur_down,
     };
-    use crate::utils::{DENORM_MIN, pow2};
+    use crate::consts::DENORM_MIN;
+    use crate::utils::pow2;
 
     #[test]
     fn test_ln_dd_near_one() {

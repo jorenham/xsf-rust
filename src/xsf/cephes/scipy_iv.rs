@@ -50,8 +50,9 @@
 
 use core::f64::consts::{FRAC_2_PI, PI, TAU};
 
+use crate::consts::EGAMMA;
 use crate::ext::ln_dd;
-use crate::utils::{EGAMMA, mul_exp, neg_if_odd};
+use crate::utils::{mul_exp, neg_if_odd};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{gamma, gammasgn, rgamma};

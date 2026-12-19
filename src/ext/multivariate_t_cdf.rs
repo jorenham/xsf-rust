@@ -7,7 +7,8 @@ use super::multivariate_normal_cdf::{
     integrate_box, multivariate_normal_cdf, one_factor_loadings,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
-use crate::utils::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON, mul_exp};
+use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
+use crate::utils::mul_exp;
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{erfcinv, erfinv, gammaincinv, log1pmx, ndtri, stdtr};
 

@@ -1,6 +1,7 @@
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI};
 
-use crate::utils::{LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU, gcd, mul_exp, pow2};
+use crate::consts::{LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU};
+use crate::utils::{gcd, mul_exp, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64};
 use crate::{binomln, comb, kolmogc, kolmogorov, nchypergeom_fisher_sf, pow_rising, sinpi};
 

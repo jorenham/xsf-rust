@@ -342,7 +342,7 @@ mod tests {
     use core::f64::consts::{LN_2, PI};
 
     use super::*;
-    use crate::utils::EGAMMA;
+    use crate::consts::EGAMMA;
 
     const ZETA_3: f64 = 1.202_056_903_159_594_2;
 

@@ -2,8 +2,9 @@
 
 use core::f64::consts::{LN_2, PI};
 
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{exp_rounded, ln_dd};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_nonpos_int};
+use crate::utils::is_nonpos_int;
 use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;

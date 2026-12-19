@@ -3,8 +3,8 @@
 use core::ops::{Div, Mul};
 
 use super::{C64, c64};
+use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::HYP2F1_RECUR_TOL;
-use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::specfun::ComplexDd;

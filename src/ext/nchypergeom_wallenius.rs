@@ -2,7 +2,8 @@ use core::f64::consts::TAU;
 
 use super::ln_dd;
 use super::nchypergeom_fisher::{Probability, SUM_TOL, add_weight, fisher, support, weight_ratio};
-use crate::utils::{MIN_SUBNORMAL_EXP, exp_remainder_coeffs, pow2};
+use crate::consts::MIN_SUBNORMAL_EXP;
+use crate::utils::{exp_remainder_coeffs, pow2};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{incbet_corr, polevl::polevl};

@@ -1,6 +1,6 @@
 use num_complex::Complex64;
 
-use crate::utils::FRAC_PI_SQ_6;
+use crate::consts::FRAC_PI_SQ_6;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::polevl::polevl;
 

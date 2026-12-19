@@ -8,7 +8,8 @@
 //! Unlike in xsf (scipy/xsf#338), the negative integer helpers take any non-positive integer `a`
 //! and integer `b`, not only those that fit in an `int`.
 
-use crate::utils::{LN_SQRT_TAU, is_nonpos_int, neg_one_pow};
+use crate::consts::LN_SQRT_TAU;
+use crate::utils::{is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;

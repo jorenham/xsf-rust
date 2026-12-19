@@ -3,8 +3,9 @@ use core::iter::once;
 
 use num_complex::Complex;
 
+use crate::consts::{DENORM_MIN, LN_EPSILON};
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, scaled_gamma_ratio_dd};
-use crate::utils::{DENORM_MIN, LN_EPSILON, is_nonpos_int, pow2};
+use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod, two_prod_split, two_sum,

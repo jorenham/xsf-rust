@@ -1,4 +1,5 @@
-use crate::utils::{I32_MAX, MIN_SUBNORMAL_EXP, pow2};
+use crate::consts::{I32_MAX, MIN_SUBNORMAL_EXP};
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, quick_two_sum, two_prod};
 
 /// Keep odds and the running term within a quarter of the binary64 exponent range.

@@ -6,7 +6,8 @@ use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 
 use super::rank_distribution::{exact_ratio, rounded_div};
-use crate::utils::{SQRT_PI, gcd, mul_exp};
+use crate::consts::SQRT_PI;
+use crate::utils::{gcd, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{binomln, cdf_cvm_inf, comb};
 

@@ -43,7 +43,8 @@ use super::rf::rf;
 use super::rg::rg;
 use super::typing::Num;
 use super::{ELLINT_CARLSON_RERR, argcheck, common};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, pow2};
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
+use crate::utils::pow2;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::complex::atanh;
@@ -810,7 +811,7 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
     // At strip width 7π/16 the trapezoid error is below unit roundoff:
     // each |t + arg| loses less than a factor 11, against exp(-2π*width/STEP).
     let samples = (hi - lo + 1) * 4;
-    let radius = SAMPLE_RERR * mass + f64::from(samples) * crate::utils::DENORM_MIN;
+    let radius = SAMPLE_RERR * mass + f64::from(samples) * crate::consts::DENORM_MIN;
     (sum + correction, radius)
 }
 
@@ -962,7 +963,7 @@ fn rj_midpoint_re(a: DoubleDouble, z: f64, p: f64) -> (f64, f64) {
         // at t = p/z gives the RC difference, with relative remainder O(t^2).
         let sz = z.sqrt();
         let re = 0.75 * (1.0 - 2.0 * rjimpl::ln_ratio(2.0, sz, p.sqrt())) / sz / z;
-        let error = FIXED_ROUNDINGS * f64::EPSILON * re.abs() + crate::utils::DENORM_MIN;
+        let error = FIXED_ROUNDINGS * f64::EPSILON * re.abs() + crate::consts::DENORM_MIN;
         return (re, error);
     }
     // Leave room for the low words of the squared roots.
@@ -1572,7 +1573,7 @@ fn rj_unscaled<T: Num>(
 mod tests {
     use super::rjimpl::rc_term;
     use super::{C64, Cell, ExitStatus, Num, pow2, rj_far_p, rj_nested};
-    use crate::utils::DENORM_MIN;
+    use crate::consts::DENORM_MIN;
     use crate::xsf::c64::c64;
 
     /// Whether `rj` nests `n` evaluations: it is finite with that many, and NaN with fewer

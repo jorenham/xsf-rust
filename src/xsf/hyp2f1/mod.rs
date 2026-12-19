@@ -64,7 +64,8 @@ mod polynomial;
 mod power;
 mod series;
 
-use crate::utils::{LN_EPSILON, SQRT_EPSILON, integer_distance, is_neg_int, is_nonpos_int, pow2};
+use crate::consts::{LN_EPSILON, SQRT_EPSILON};
+use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};

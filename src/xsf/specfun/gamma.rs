@@ -7,7 +7,7 @@
 use core::f64::consts::PI;
 
 use super::SPECFUN_INF;
-use crate::utils::{EGAMMA, LN_TAU};
+use crate::consts::{EGAMMA, LN_TAU};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::complex::Num;
 

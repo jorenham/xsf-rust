@@ -8,7 +8,8 @@
 //! Unlike in xsf, the parity of `floor(|x|)` is determined with an `i64` instead of an `int`, which
 //! overflows (UB) for `|x| > 2^31`.
 
-use crate::utils::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU, neg_one_pow};
+use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
+use crate::utils::neg_one_pow;
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
