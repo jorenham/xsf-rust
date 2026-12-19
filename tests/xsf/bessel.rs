@@ -1421,6 +1421,30 @@ fn test_bessel_k_huge_order_overflow() {
 }
 
 #[test]
+fn test_bessel_k_fractional_order() {
+    // Arb
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_k(v, x),
+        4e-15,
+        &[
+            ((0.25, 1.9), 0.130_600_563_447_080_04),
+            ((0.75, 1.9), 0.145_437_696_392_766_9),
+            ((1.25, 1.9), 0.179_806_265_720_945_88),
+        ],
+    );
+}
+
+#[test]
+fn test_bessel_ie_fractional_order() {
+    // Arb
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_ie(v, x),
+        1e-15,
+        &[((2.6, 0.3), 0.001_445_659_718_664_873_2), ((2.6, 1.1), 0.020_567_888_819_588_05)],
+    );
+}
+
+#[test]
 fn test_bessel_k_complex_near_overflow() {
     // Arb gives -1.05e385 + 1.24e385i and -5.83e408 - 1.85e411i after scaling.
     let inf = f64::INFINITY;
