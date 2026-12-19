@@ -8707,6 +8707,18 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         (-0.95, -210.2, 100.5, c64(0.5, 1.0)),
         c64(2.016_354_198_871_735_3, 1.904_079_605_978_439),
     )];
+    // On the cut, the 1 - z check is more accurate than the mixed sum.
+    let lip = [
+        (
+            (-0.9, -20.8, 0.637, c64(1.7, 0.0)),
+            c64(39.931_209_764_520_37, 1.091_606_447_064_390_2e-7),
+        ),
+        (
+            (-1.7, -20.8, 0.637, c64(1.9, 0.0)),
+            c64(630.339_858_584_472_8, -5.090_119_232_010_690_5e-6),
+        ),
+        ((-0.9, -20.8, 1.9, c64(1.8, 0.0)), c64(15.628_164_649_268_884, 9.420_221_591_693_51e-9)),
+    ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
@@ -8716,5 +8728,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         xsref::assert_cases(swapped(f), 1e-15, &contour);
         xsref::assert_cases(f, 1e-13, &exhausted);
         xsref::assert_cases(swapped(f), 1e-13, &exhausted);
+        xsref::assert_cases(f, 4.0 * f64::EPSILON, &lip);
+        xsref::assert_cases(swapped(f), 4.0 * f64::EPSILON, &lip);
     }
 }

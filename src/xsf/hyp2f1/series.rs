@@ -3,9 +3,10 @@
 use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
-use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
+use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64};
 use crate::consts::DENORM_MIN;
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::hyp2f1::max_term_root;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
@@ -305,6 +306,30 @@ pub(super) fn gauss_term_underflows([p, q, _]: [f64; 3], k: f64, first: f64, siz
     // (a lower bound of the partial products that give the next term)
     let smallest = size * (p + k).abs().min(1.0) * (q + k).abs().min(1.0);
     k < first && !(smallest >= f64::MIN_POSITIVE)
+}
+
+/// `series_eval_conditioned` with the rounding errors of the additions carried and added at the
+/// end. The bound weights each |term k| by k + 1, plus |sum| for the final addition.
+pub(super) fn series_eval_compensated(
+    mut g: impl FnMut() -> C64,
+    tol: f64,
+    first: f64,
+) -> (Cancelled, f64) {
+    let (mut sum, mut lost, mut bound) = (C64::ZERO, C64::ZERO, 0.0);
+    for n in 1..=HYP2F1_MAXITER {
+        let term = g();
+        let [(re, re_lost), (im, im_lost)] =
+            [(sum.re, term.re), (sum.im, term.im)].map(|(x, y)| two_sum(x, y));
+        sum = c64(re, im);
+        lost += c64(re_lost, im_lost);
+        let term_norm = term.norm();
+        bound += n as f64 * term_norm;
+        if term_norm < sum.norm() * tol && (n - 1) as f64 >= first {
+            let sum = sum + lost;
+            return (Cancelled::from_sum(sum, bound + sum.norm()), (n - 1) as f64);
+        }
+    }
+    (Cancelled::FAILED, f64::INFINITY)
 }
 
 /// `series_eval_conditioned` of the Gauss series F(p, q; c; x), unless a product that gives one

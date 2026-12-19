@@ -14,7 +14,7 @@ use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, TermMass, connection_terms, gauss_form, geometric_tail, growth_bounds,
     hypergeometric_series_generator, scaled_series_generator, series_eval,
-    series_eval_cancellation, series_eval_conditioned, series_eval_finite,
+    series_eval_cancellation, series_eval_compensated, series_eval_conditioned, series_eval_finite,
     series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled, weighted,
 };
 use super::{
@@ -645,13 +645,15 @@ pub(super) enum SeriesForm {
     Pfaff,
 }
 
-/// One series of the offset-preserving connection, including its coefficient and power of w.
+/// One series of the offset-preserving connection, including its coefficient and power of w. With
+/// `compensated`, a binary64 sum carries the rounding errors of its additions.
 pub(super) fn offset_series<const DD: bool>(
     [p, q, d]: [Dd; 3],
     w: C64,
     (g, error): (f64, f64),
     power: impl Mul<C64, Output = C64>,
     form: SeriesForm,
+    compensated: bool,
 ) -> Option<Estimate> {
     g.is_normal().then_some(())?;
     let k = d.hi.round().max(0.0);
@@ -670,8 +672,15 @@ pub(super) fn offset_series<const DD: bool>(
         offset_sum_dd(p, q, 1.0 - d, w, SERIES_RETRY_MAXITER)?
     } else {
         let terms = || scaled_series_generator::<false, _, _>([p, q, 1.0 - d], w, 1.0);
+        let sum_from = |terms: &mut _, first| {
+            if compensated {
+                series_eval_compensated(terms, f64::EPSILON, first)
+            } else {
+                series_eval_conditioned(terms, f64::EPSILON, first)
+            }
+        };
         let mut rest = terms();
-        let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
+        let (sum, stop) = sum_from(&mut rest, k);
         // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
         let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
         let growth = k.max(zero).max(root + 1.0);
@@ -684,7 +693,7 @@ pub(super) fn offset_series<const DD: bool>(
                     .take(pending as usize)
                     .any(|t| t.norm() >= tol));
         let sum = if regrows {
-            series_eval_conditioned(terms(), f64::EPSILON, growth).0
+            sum_from(&mut terms(), growth).0
         } else {
             sum
         };
@@ -715,13 +724,14 @@ pub(super) fn offset_series_or_pfaff<const DD: bool>(
     g: (f64, f64),
     power: impl Mul<C64, Output = C64> + Copy,
     pfaff: bool,
+    compensated: bool,
 ) -> Option<Estimate> {
-    let plain = offset_series::<DD>([p, q, d], w, g, power, SeriesForm::Direct);
+    let plain = offset_series::<DD>([p, q, d], w, g, power, SeriesForm::Direct, compensated);
     if !pfaff || plain.is_some_and(|e| e.accurate()) {
         return plain;
     }
     let [pfaff_p, pfaff_q] = [[p, q, d], [q, p, d]]
-        .map(|form| offset_series::<DD>(form, w, g, power, SeriesForm::Pfaff));
+        .map(|form| offset_series::<DD>(form, w, g, power, SeriesForm::Pfaff, compensated));
     // Unlike in xsf, also try the Euler form (DLMF 15.8.1), with the rounding of its power:
     // (1 - w)^(1 - d - p - q) F(1 - d - p, 1 - d - q; 1 - d; w)
     let log_factor = (1.0 - w).ln() * (1.0 - d - p - q).hi;
@@ -730,7 +740,7 @@ pub(super) fn offset_series_or_pfaff<const DD: bool>(
     let subnormal = [factor, power].map(|v| rounding_loss(v.linf_norm()));
     let g_euler = (g.0, g.1 + f64::EPSILON * log_factor.norm() + subnormal.iter().sum::<f64>());
     let euler = [1.0 - d - p, 1.0 - d - q, d];
-    let euler = offset_series::<DD>(euler, w, g_euler, power, SeriesForm::Direct);
+    let euler = offset_series::<DD>(euler, w, g_euler, power, SeriesForm::Direct, compensated);
     [plain, pfaff_p, pfaff_q, euler]
         .into_iter()
         .flatten()
@@ -744,9 +754,27 @@ pub(super) fn on_cut_lip(w: C64) -> bool {
 
 /// The 1 - z connection, and the estimated errors of its real and imaginary parts
 pub(super) fn offset_connection<const DD: bool>(
+    params: [f64; 3],
+    w: C64,
+    pfaff: bool,
+) -> Option<(Estimate, [f64; 2])> {
+    offset_connection_summed::<DD>(params, w, pfaff, false)
+}
+
+/// `offset_connection` in binary64 with compensated series sums
+pub(super) fn compensated_offset_connection(
+    params: [f64; 3],
+    w: C64,
+    pfaff: bool,
+) -> Option<(Estimate, [f64; 2])> {
+    offset_connection_summed::<false>(params, w, pfaff, true)
+}
+
+fn offset_connection_summed<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
+    compensated: bool,
 ) -> Option<(Estimate, [f64; 2])> {
     let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
     let d = c - a - b;
@@ -784,9 +812,11 @@ pub(super) fn offset_connection<const DD: bool>(
         power.norm().is_normal().then_some(())?;
         ((g, err), power, exponent + f64::from(e))
     };
-    let series = offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff)?;
+    let series =
+        offset_series_or_pfaff::<DD>([c - a, c - b, -d], w, second, power, pfaff, compensated)?;
     let second = series.ldexp(exponent);
-    let first = offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff)?;
+    let first =
+        offset_series_or_pfaff::<DD>([a, b, d], w, first.to_f64(), 1.0, pfaff, compensated)?;
     let sum = first + second;
     if sum.value.is_finite() && !sum.accurate() {
         return None;
@@ -915,12 +945,14 @@ fn lower_pole(a: f64, b: f64, c: f64, w: C64, old: C64) -> Option<C64> {
     };
     let form = SeriesForm::BoundedTail;
     let second_series = if w.is_real() || paired.is_none() {
-        offset_series::<false>([c - a, c - b, -d], w, second, power, form)
+        offset_series::<false>([c - a, c - b, -d], w, second, power, form, false)
     } else {
         None
     };
     let direct = second_series
-        .and_then(|second| Some(offset_series::<false>([a, b, d], w, first, 1.0, form)? + second))
+        .and_then(|second| {
+            Some(offset_series::<false>([a, b, d], w, first, 1.0, form, false)? + second)
+        })
         .filter(Estimate::accurate);
     let direct_im = second_series.and_then(|series| offset_imaginary(w, series, direct));
 
