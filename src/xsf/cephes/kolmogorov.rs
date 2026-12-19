@@ -67,7 +67,7 @@
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
 use crate::ext::smirnov_lattice;
-use crate::utils::{LN_SQRT_TAU, SQRT_TAU_DOWN};
+use crate::utils::{FRAC_PI_SQ_4, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
@@ -161,8 +161,9 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
             pdf: 0.0,
         };
     }
-    /* x <= 0.040611972203751713 */
-    if x <= PI / f64::from(-MIN_EXPABLE * 8).sqrt() {
+    // Unlike in xsf, cut off where u < ε e^MIN_EXPABLE: the pdf u w π^2 / (4x^3) underflows there
+    // too, as w π^2 / (4x^3) < 1/ε.
+    if x <= PI / (-8.0 * (f64::EPSILON.ln() + f64::from(MIN_EXPABLE))).sqrt() {
         return ThreeProbs {
             sf: 1.0,
             cdf: 0.0,
@@ -179,13 +180,12 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         let w = SQRT_TAU_DOWN / x;
         let logu8 = -PI * PI / (x * x); /* log(u^8) */
         let u = (logu8 / 8.0).exp();
-        if u == 0.0 {
-            /*
-             * P = w*u, but u < 1e-308, and w > 1,
-             * so compute as logs, then exponentiate
-             */
-            let log_p = logu8 / 8.0 + w.ln();
-            p = log_p.exp();
+        // Unlike in xsf, not as logs for u = 0, but with u = h^2 for subnormal u, so that only the
+        // last products round to subnormals.
+        if u < f64::MIN_POSITIVE {
+            let h = (logu8 / 16.0).exp();
+            p = w * h * h;
+            d = (FRAC_PI_SQ_4 / (x * x) - 1.0) * (w * h / x) * h;
         } else {
             /* Just unroll the loop, 3 iterations */
             let u8 = logu8.exp();
@@ -197,7 +197,7 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
             p = 1.0 + u8 * p;
             d = 1.0 * 1.0 + u8 * d;
 
-            d = PI * PI / 4.0 / (x * x) * d - p;
+            d = FRAC_PI_SQ_4 / (x * x) * d - p;
             d *= w * u / x;
             p *= w * u;
         }
@@ -235,8 +235,15 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
         p = 1.0 - vpwr * p;
         d = 1.0 * 1.0 - vpwr * d;
 
-        p *= 2.0 * v;
-        d *= 8.0 * v * x;
+        // Unlike in xsf, with v = h^2 for subnormal v, as for u above.
+        if v < f64::MIN_POSITIVE {
+            let h = (logv / 2.0).exp();
+            p = p * 2.0 * h * h;
+            d = d * 8.0 * (x * h) * h;
+        } else {
+            p = p * 2.0 * v;
+            d = d * 8.0 * (x * v);
+        }
         sf = p;
         cdf = 1.0 - sf;
         pdf = d;
@@ -508,6 +515,14 @@ fn pow2(a: f64, b: f64, m: i32) -> f64 {
  */
 const SM_MAX_EXPONENT: i32 = 960;
 
+/// The lower-sum terms are at most 1/x <= n; scaling them by 2^SM_LOWER_SCALE keeps them and their
+/// low words normal down to subnormal sums.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "the binary64 mantissa width fits i32"
+)]
+const SM_LOWER_SCALE: i32 = 2 * f64::MANTISSA_DIGITS as i32;
+
 fn pow2_scaled_d(a: Dd, m: i32) -> (Dd, i32) {
     /* Compute a^m = significand*2^expt and return as (significand, expt) */
     let mut max_expt = SM_MAX_EXPONENT;
@@ -775,7 +790,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     if nxfl >= n - 1 {
         sf = pow2(1.0, -x, n);
         cdf = 1.0 - sf;
-        pdf = f64::from(n) * sf / (1.0 - x);
+        // Unlike in xsf, not as n sf / (1 - x), which amplifies the rounding of a subnormal sf.
+        let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE - x, n - 1);
+        pdf = (mantissa * f64::from(n)).ldexp_rounded(exponent);
         return ThreeProbs { sf, cdf, pdf };
     }
     /* Special case:  n is so big, take too long to compute */
@@ -834,6 +851,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let one_over_x = Dd::ONE / x;
         // Unlike in xsf, use double-double binary powers for the initial terms at large n.
         let large_n = n >= RECURRENCE_MIN_N;
+        // Unlike in xsf, scale the lower-sum terms by 2^scale.
+        let scale = if use_upper_sum { 0 } else { SM_LOWER_SCALE };
 
         if use_upper_sum {
             start = n;
@@ -851,13 +870,12 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             daj_coeff = f64::from(n - 1) / (Dd::ONE + x);
             daj_coeff = daj_coeff + one_over_x;
         } else {
-            let t2 = if large_n {
-                let (mantissa, exponent) = pow2_scaled_binary(Dd::ONE - x, n);
-                mantissa.ldexp(exponent)
+            let (t2, t2_e) = if large_n {
+                pow2_scaled_binary(Dd::ONE - x, n)
             } else {
-                pow4_d(1.0, -x, 1.0, 0.0, n)
+                pow2_scaled_d(Dd::ONE - x, n)
             };
-            aj = t2 / x;
+            aj = t2.ldexp(t2_e + scale) / x;
 
             daj_coeff = (-1.0 - Dd::new(f64::from(n - 1)) * x) / (Dd::ONE - x);
             daj_coeff = daj_coeff / x;
@@ -885,9 +903,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             {
                 next_av(aj, n, j - 1, nx)
             } else if large_n {
-                compute_av(n, x, v, cman, cexpt, pow2_scaled_binary)
+                compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_binary)
             } else {
-                compute_av(n, x, v, cman, cexpt, pow2_scaled_d)
+                compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_d)
             };
 
             if aj.is_finite() && (aj != 0.0) {
@@ -923,8 +941,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         {
             let deriv_d = x * daj_sum;
             let prob_d = x * aj_sum;
-            let deriv = f64::from(deriv_d);
-            let prob = f64::from(prob_d);
+            // Unlike in xsf, unscale and round once to preserve subnormal results.
+            let deriv = deriv_d.ldexp_rounded(-scale);
+            let prob = prob_d.ldexp_rounded(-scale);
 
             debug_assert!(nx != 1.0 || alpha > 0.0);
             if step < 0 {
@@ -934,7 +953,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             } else {
                 // Unlike in xsf, take the lower-sum complement before rounding at large n.
                 cdf = if large_n {
-                    f64::from(1.0 - prob_d)
+                    f64::from(1.0 - prob_d.ldexp(-scale))
                 } else {
                     1.0 - prob
                 };

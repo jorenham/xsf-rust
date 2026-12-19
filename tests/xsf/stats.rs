@@ -912,6 +912,25 @@ fn test_kolmogp_near_cutover() {
     xsref::assert_cases(xsf::kolmogorov, 1e-15, &[(0.83, 0.496_190_995_350_505_8)]);
 }
 
+#[test]
+fn test_kolmogorov_subnormal() {
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
+    xsref::assert_cases(xsf::kolmogorov, 0.0, &[(19.305, 5e-324)]);
+}
+
+#[test]
+fn test_kolmogc_subnormal() {
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
+    xsref::assert_cases(xsf::kolmogc, 0.0, &[(0.0406, 5e-324)]);
+}
+
+#[test]
+fn test_kolmogp_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    xsref::assert_cases(xsf::kolmogp, 1e-3, &[(0.0405, -5.133e-321), (19.3, -4.45e-322)]);
+    xsref::assert_cases(xsf::kolmogp, 1e-9, &[(0.0409, -1.124_960_279_7e-314)]);
+}
+
 xsref::tests! {
     test_smirnovc: "smirnovc", "p_d-d", |x| xsf::smirnovc(x[0] as i32, x[1]);
     test_smirnovi: "smirnovi", "p_d-d", |x| xsf::smirnovi(x[0] as i32, x[1]);
@@ -987,6 +1006,29 @@ fn test_smirnovp_signed_zero() {
 
 xsref::tests! {
     test_smirnovp: "smirnovp", "p_d-d", |x| xsf::smirnovp(x[0] as i32, x[1]);
+}
+
+#[test]
+fn test_smirnov_subnormal() {
+    // Arb, for the exact f64 input, rounded to the nearest subnormal
+    xsref::assert_cases(|(n, x)| xsf::smirnov(n, x), 0.0, &[((448, 0.8136), 5e-324)]);
+}
+
+#[test]
+fn test_smirnovp_subnormal() {
+    // Arb, for the exact f64 inputs, rounded to the nearest subnormal
+    xsref::assert_cases(|(n, x)| xsf::smirnovp(n, x), 1e-4, &[((897, 0.6117), -7.6234e-320)]);
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovp(n, x),
+        5e-13,
+        &[((800, 0.6381), -6.601_407_956_5e-314), ((136, 0.995), -3.122_406_869_372_08e-309)],
+    );
+    // -n (1 - x)^(n-1) = -22 * 2^-1074 exactly; (1 - x)^(n-1) alone underflows to 0
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovp(n, x),
+        0.0,
+        &[((44, 1.0 - 2f64.powi(-25)), -1.087e-322)],
+    );
 }
 
 #[test]
