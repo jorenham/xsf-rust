@@ -35,8 +35,10 @@ impl GammaArg for f64 {
 fn gamma_local(x: f64) -> f64 {
     let n = x.round_ties_even() as i32;
     let t = x - f64::from(n);
-    if n <= 0 && t == 0.0 {
-        return f64::NAN;
+    let c = &table::COEFF[(n + GAMMA_STIRLING_CUTOFF as i32) as usize];
+    // At positive integers the constant coefficient is the correctly rounded (n - 1)!.
+    if t == 0.0 {
+        return if n <= 0 { f64::NAN } else { c[c.len() - 1] };
     }
 
     // Factor out exp(a*t) to keep the polynomial nearly flat. Powers of two make a*t exact.
@@ -47,7 +49,7 @@ fn gamma_local(x: f64) -> f64 {
         _ => 4.0,
     };
     let e = (a * t).exp();
-    let p = polevl(t, &table::COEFF[(n + GAMMA_STIRLING_CUTOFF as i32) as usize]);
+    let p = polevl(t, c);
     // For n <= 1 approximate the reciprocal, removing its zero at each pole.
     if n <= 0 {
         e / (t * p)
