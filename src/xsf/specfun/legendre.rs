@@ -1,5 +1,5 @@
 //! Associated Legendre functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
-//! (scipy/xsf@60e72c6).
+//! (scipy/xsf@ad9b289).
 
 use core::f64::consts::PI;
 
@@ -16,6 +16,7 @@ use crate::xsf::tools::int_x86;
 /// The relative tolerance of the series in `lpmv0`
 const LPMV0_EPS: f64 = 1e-14;
 const LPMV0_MAX_TERMS: u32 = 100;
+const LPMV0_SERIES_MAX_TERMS: u32 = 1000;
 const LPMV0_SERIES_X: f64 = -0.35;
 // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
 const LPMV0_NEAR_X: f64 = -1.0 + f64::EPSILON / LPMV0_EPS;
@@ -653,7 +654,7 @@ fn lpmv0<const ENDPOINT: bool>(
         // DLMF 14.3.4, 15.2.1
         let mut pmv = 1.0;
         let mut r = 1.0;
-        for k in 1..=LPMV0_MAX_TERMS {
+        for k in 1..=LPMV0_SERIES_MAX_TERMS {
             r = 0.5
                 * r
                 * (-v + f64::from(m) + f64::from(k) - 1.0)
