@@ -275,7 +275,7 @@ fn hyp2f1_continued(
 
 /// F(z) by Taylor steps from a Maclaurin seed in the Pfaff plane along a level curve of the ratio
 /// of two solutions, if `old` may exceed `HYP2F1_ETHRESH` and the continuation is accurate and
-/// differs from it by more than twice its estimated error and `HYP2F1_ETHRESH`
+/// differs from it by more than twice the continuation's estimated error and `HYP2F1_ETHRESH`
 pub(super) fn along_level([a, b, c]: [f64; 3], z: C64, old: Estimate) -> Option<C64> {
     let Estimate { value, error } = old;
     if error <= HYP2F1_ETHRESH * value.norm() {
@@ -290,13 +290,14 @@ pub(super) fn along_level([a, b, c]: [f64; 3], z: C64, old: Estimate) -> Option<
     // the modulus of their ratio is near exp(level(w)), so that a level curve keeps the rounding of
     // either relative.
     let (e0, e1) = (2.0 * a * b / (a + b + 1.0) - c, c - a - b - 1.0);
-    (e0.max(e1) < 0.0 && c > 0.0 && !w.is_real()).then_some(())?;
+    let saddle = e0 / (e0 + e1);
+    (e0.max(e1) < 0.0 && 0.0 < saddle && saddle < 1.0 && c > 0.0 && !w.is_real()).then_some(())?;
     let level = |p: C64| e0 * p.norm().ln() + e1 * (1.0 - p).norm().ln();
     let slope = |p: C64| e0 / p - e1 / (1.0 - p);
     let target = level(w);
     // On (0, 1), the level falls to a saddle and rises again. Seed where it reaches the target on
     // the right, or at the saddle if the target lies lower.
-    let (mut end, mut above) = (e0 / (e0 + e1), 1.0);
+    let (mut end, mut above) = (saddle, 1.0);
     loop {
         let mid = 0.5 * (end + above);
         if mid == end || mid == above {
@@ -333,7 +334,7 @@ pub(super) fn along_level([a, b, c]: [f64; 3], z: C64, old: Estimate) -> Option<
     let reference = value.is_finite().then_some(value);
     let terms = INVERSE_TAYLOR_MAX_TERMS;
     let (f, _) = taylor_path(params, w, Some(power), start, end, path, reference, terms)?;
-    let close = (f.value - value).norm() <= HYP2F1_ETHRESH * f.value.norm();
+    let close = (f.value - value).norm() <= (2.0 * f.error).max(HYP2F1_ETHRESH * f.value.norm());
     (f.accurate() && !close).then_some(f.value)
 }
 

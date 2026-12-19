@@ -172,7 +172,12 @@ fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<C
     (!matches!(end, SumEnd::Exhausted)).then_some(sum)
 }
 
-pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+pub(super) fn hyp2f1_inverse(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    bounded_endpoint: bool,
+) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
     let euler = c - a < a && c - b < b;
@@ -389,12 +394,20 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return f;
     }
+    // A bounded beta endpoint checks the result more accurately in `hyp2f1`.
+    let along_level = |old| {
+        if bounded_endpoint {
+            None
+        } else {
+            continuation::along_level(params, z, old)
+        }
+    };
     // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less, unless a
     // continuation along a level curve resolves it.
     if unresolved(value)
         && let Some(mixed) = mixed
     {
-        return continuation::along_level(params, z, mixed.into()).unwrap_or(mixed.value);
+        return along_level(mixed.into()).unwrap_or(mixed.value);
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
@@ -426,8 +439,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     // continuation along a level curve where |1 - z| > 1.
     let error = if unresolved { f64::INFINITY } else { error };
     let estimate = Estimate { value, error };
-    continuation::along_level(params, z, estimate)
-        .unwrap_or_else(|| fixed_ode::replace_inaccurate(params, z, estimate))
+    along_level(estimate).unwrap_or_else(|| fixed_ode::replace_inaccurate(params, z, estimate))
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.

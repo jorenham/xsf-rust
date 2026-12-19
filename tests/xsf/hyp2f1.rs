@@ -8715,4 +8715,8 @@ fn test_hyp2f1_c64_inverse_level_continuation() {
         xsref::assert_cases(f, 1e-13, &cases);
         xsref::assert_cases(swapped(f), 1e-13, &cases);
     }
+    // No hang where 2ab overflows in the Pfaff transform, but NaN instead of F = 1 + 3.8e-307i (a
+    // known limitation).
+    let value = xsf::hyp2f1(-2.25, -8.5, 1e308, c64(0.0, 2.0));
+    assert!(value.is_nan() || (value - 1.0).norm() < 1e-15);
 }
