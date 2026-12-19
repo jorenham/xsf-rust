@@ -3,7 +3,7 @@
 mod limit;
 mod scaled;
 
-use core::f64::consts::PI;
+use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 
 use num_bigint::BigInt;
@@ -13,18 +13,19 @@ use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, SumEnd, connection_terms, hypergeometric_series_generator,
+    HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
     scaled_series_generator, series_eval_pairs,
 };
 use super::{
-    C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, fixed_ode,
-    lopez_temme, pfaff,
+    C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
+    fixed_ode, lopez_temme, pfaff,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fixed, fold_exp, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
+use crate::xsf::cephes::lgam;
 use crate::xsf::complex::prepare_cpow;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
 pub(super) use limit::TRANSFORM2_POLE_OFFSET;
@@ -143,12 +144,7 @@ fn euler_connection(
 /// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
 /// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
 /// gamma ratios and powers are formed in double-double from the exact parameters and z.
-fn mixed_connection(
-    [p, q, c]: [f64; 3],
-    z: C64,
-    w: C64,
-    near: bool,
-) -> Option<(Cancelled, impl Fn() -> C64)> {
+fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<Cancelled> {
     let [c_dd, p_dd, q_dd] = [c, p, q].map(Dd::new);
     // Γ(c) Γ(y - x) / (Γ(y) Γ(c - x)), the coefficient of the solution with power (-z)^(-x)
     let ratio = |x: Dd, y: Dd| scaled_gamma_ratio_dd([c_dd, y - x], [y, c_dd - x]);
@@ -167,7 +163,7 @@ fn mixed_connection(
     let factors = [(minus_z(-q) * gamma(gq)).to_c64(), (euler * gamma(gp)).to_c64() * residual];
     let seeds = factors.map(C64::norm);
     seeds.iter().all(|s| s.is_normal()).then_some(())?;
-    let params = [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]];
+    let params = mixed_series([p, q, c]);
     let g = connection_terms(params, w, factors, |_, _| {});
     let (mut sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
     // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
@@ -177,15 +173,37 @@ fn mixed_connection(
     (!matches!(end, SumEnd::Exhausted)).then_some(())?;
     // Unlike in xsf, refine a sum that skips continuation if a seed is within `CONTINUED_ROUNDOFF`
     // of it: its series can still grow past the pole, or the other power can decide the result.
-    let refine =
-        !sum.is_continued() && seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm();
-    let refined = move || {
-        let value = refine
-            .then(|| mixed_dd([p_dd, q_dd, c_dd], z, gq, gp))
-            .flatten();
-        value.unwrap_or(sum.value)
-    };
-    Some((sum, refined))
+    // Keep the unrefined estimate for selection.
+    if !sum.is_continued()
+        && seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm()
+        && let Some(value) = mixed_dd([p_dd, q_dd, c_dd], z, gq, gp)
+    {
+        sum.value = value;
+    }
+    Some(sum)
+}
+
+/// The parameters of the two Gauss series in 1/z of `mixed_connection`
+fn mixed_series([p, q, c]: [f64; 3]) -> [[f64; 3]; 2] {
+    [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]]
+}
+
+/// Whether a `mixed_connection` sum with the seed norms `[s_q, s_p]` continues: it cannot stop
+/// before a term k with the roundoff (k + 1) eps sum(|term|) above `CONTINUED_ROUNDOFF`, and the
+/// series of p regrows past the pole of p - q + 1 by more than twice the roundoff of the seeds,
+/// with its terms there within a quarter turn, so that they cannot cancel.
+fn mixed_continues(params: [[f64; 3]; 2], w: C64, [s_q, s_p]: [f64; 2]) -> bool {
+    let w_abs = w.norm();
+    let [zero, root] = growth_bounds((params, w_abs));
+    let [alpha, beta, gamma] = params[1];
+    // the largest term past the pole
+    let k = max_term_index(alpha, beta, gamma, w_abs).max((-gamma).floor() + 1.0);
+    let ln_pochhammer = |x: f64| lgam(x + k) - lgam(x);
+    let ln_peak = ln_pochhammer(alpha) + ln_pochhammer(beta) - ln_pochhammer(gamma) - lgam(k + 1.0)
+        + k * w_abs.ln();
+    w.im.atan2(w.re).abs() * HYP2F1_MAXITER as f64 <= FRAC_PI_2
+        && (zero + 1.0).max(root + 2.0) * f64::EPSILON > CONTINUED_ROUNDOFF
+        && s_p.ln() + ln_peak > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
 }
 
 /// Sum both series separately with bounded tails, keeping the low parts of 1/z and the parameters.
@@ -301,20 +319,29 @@ pub(super) fn hyp2f1_inverse(
     // Unlike in xsf, try `mixed_connection` for negative upper parameters and c > 0, unless the
     // scaled sums retry a lost seed, or the caller's beta contour, which keeps any value within
     // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
-    let mixed = (large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2])
-        .then(|| mixed_connection([small, large, c], z, w, near))
-        .flatten()
-        .map(|(mixed, refined)| (with_rounding(mixed), refined))
-        .filter(|(mixed, _)| mixed.cancellation < series.cancellation)
-        .filter(|&(mixed, _)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error));
-    // Keep the unrefined mixed sum for selection, and refine it only once selected or returned.
-    if let Some((mixed, refined)) = &mixed
-        && !mixed.is_continued()
-    {
-        series = Cancelled {
-            value: refined(),
-            ..*mixed
+    let tried = large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2];
+    let cancellation = series.cancellation;
+    let mixed_sum = || {
+        mixed_connection([small, large, c], z, w, near)
+            .map(with_rounding)
+            .filter(|mixed| mixed.cancellation < cancellation)
+            .filter(|&mixed| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
+    };
+    // The seed norms of `mixed_connection` from the unpaired coefficients and powers
+    let seeds = || {
+        let [(g_small, p_small), (g_large, p_large)] = if a < b {
+            [(ga, powers[0]), (gb, powers[1])]
+        } else {
+            [(gb, powers[1]), (ga, powers[0])]
         };
+        let euler = (1.0 - w).norm().powf(c - small - large);
+        [g_large.abs() * p_large.norm(), g_small.abs() * p_small.norm() * euler]
+    };
+    // Try a sum that would continue only as the fallback.
+    let deferred = tried && mixed_continues(mixed_series([small, large, c]), w, seeds());
+    let mixed = (tried && !deferred).then(mixed_sum).flatten();
+    if let Some(mixed) = mixed.filter(|mixed| !mixed.is_continued()) {
+        series = mixed;
         kept_unpaired = false;
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
@@ -439,9 +466,9 @@ pub(super) fn hyp2f1_inverse(
     }
     // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
     if unresolved(value)
-        && let Some((_, refined)) = &mixed
+        && let Some(mixed) = mixed.or_else(|| deferred.then(mixed_sum).flatten())
     {
-        return refined();
+        return mixed.value;
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
