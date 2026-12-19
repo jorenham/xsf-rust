@@ -613,7 +613,16 @@ fn connection_part(
 }
 
 /// F(a, b; c; 1 - t) and its relative error estimate given [a, c - b, c] (DLMF 15.8.4).
-pub(crate) fn hyp2f1_at_offset(params @ [a, cb, c]: [Dd; 3], t: C64) -> Option<(C64, f64)> {
+pub(crate) fn hyp2f1_at_offset(params: [Dd; 3], t: C64) -> Option<(C64, f64)> {
+    let (f, error) = hyp2f1_at_offset_dd(params, t)?;
+    Some((f.into(), error + f64::EPSILON))
+}
+
+/// `hyp2f1_at_offset` before rounding, with the relative error estimate of the double-double sum
+pub(crate) fn hyp2f1_at_offset_dd(
+    params @ [a, cb, c]: [Dd; 3],
+    t: C64,
+) -> Option<(ComplexDd, f64)> {
     let (b, d) = (c - cb, cb - a);
     // At integral d one of the gamma ratios has a pole.
     let g = scaled_gamma_ratio_dd([c, d], [c - a, cb])?;
@@ -621,18 +630,20 @@ pub(crate) fn hyp2f1_at_offset(params @ [a, cb, c]: [Dd; 3], t: C64) -> Option<(
     offset_terms(params, t, [g, h])
 }
 
-/// The sum of both terms of DLMF 15.8.4 given [a, c - b, c] and their gamma coefficients, and its
-/// relative error estimate.
-pub(crate) fn offset_terms([a, cb, c]: [Dd; 3], t: C64, [g, h]: [Scaled; 2]) -> Option<(C64, f64)> {
+/// The sum of both terms of DLMF 15.8.4 given [a, c - b, c] and their gamma coefficients, and the
+/// relative error estimate of that double-double sum.
+pub(crate) fn offset_terms(
+    [a, cb, c]: [Dd; 3],
+    t: C64,
+    [g, h]: [Scaled; 2],
+) -> Option<(ComplexDd, f64)> {
     let (b, d) = (c - cb, cb - a);
     let w = power::frexp_dd(ComplexDd(t.re.into(), t.im.into()));
     let first = connection_part([a, b, 1.0 - d], w, g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
     let second = connection_part([c - a, cb, d + 1.0], w, h, -d, inverse_polar(-t))?;
     let sum = first + second;
-    let f = C64::from(sum.value);
-    let norm = f.norm();
-    norm.is_normal()
-        .then_some((f, sum.error / norm + f64::EPSILON))
+    let norm = C64::from(sum.value).norm();
+    norm.is_normal().then_some((sum.value, sum.error / norm))
 }
 
 // A common binary64 grid keeps all shifted factors exact in i128 and double-double.

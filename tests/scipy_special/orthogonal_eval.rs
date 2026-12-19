@@ -391,8 +391,13 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-1.45, 0.07);
     let expected = c64(3.525_871_810_428_574_5e49, -5.882_219_030_570_86e48);
     assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 5e-16, z);
+    // The recurrence amplifies by about 110 here too.
+    let z = c64(-1.01, 0.126);
+    let expected = c64(3.476_638_639_972_941e18, 1.014_839_247_988_773_6e18);
+    assert_close(eval_gegenbauer(55.07, 7.82, z), expected, 5e-16, z);
 
-    // Rounding n + β in the connection, the recurrence steps or the binomial costs tens of ulps.
+    // Rounding n + β in the connection, the recurrence steps or the binomial costs up to hundreds
+    // of ulps.
     let z = c64(-1.086, -0.1188);
     let expected = c64(-1.247_799_389_273_034_4e49, 5.541_494_425_105_433e48);
     assert_close(eval_gegenbauer(1.513, 98.77, z), expected, 5e-16, z);
@@ -402,6 +407,18 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-0.1436, 0.1635);
     let expected = c64(-4_385_084_550_347_514.5, -356_004_971_269_978.2);
     assert_close(eval_sh_jacobi(16.3, 26.08, 38.81, z), expected, 5e-16, z);
+    let z = c64(-1.074, -0.2066);
+    let expected = c64(4.624_399_966_864_186e26, 3.405_097_913_662_002e26);
+    assert_close(eval_gegenbauer(64.65, 9.508, z), expected, 5e-16, z);
+    let z = c64(-1.205, -0.2503);
+    let expected = c64(3_547_482_776_915.786, 269_813_114_260.859_65);
+    assert_close(eval_jacobi(32.85, -0.1761, 6.473, z), expected, 5e-16, z);
+    let z = c64(-1.077, 0.2484);
+    let expected = c64(3.578_929_869_345_398e33, -1.309_764_461_951_290_5e34);
+    assert_close(eval_jacobi(85.8, 116.8, 7.993, z), expected, 5e-16, z);
+    let z = c64(-0.1592, -0.1792);
+    let expected = c64(1.202_353_047_780_567_9e32, 5.041_141_228_700_687e31);
+    assert_close(eval_sh_jacobi(62.53, 64.4, 4.031, z), expected, 5e-16, z);
 
     // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
     let q = 2f64.powi(-20);

@@ -32,9 +32,9 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::poch;
 use crate::xsf::{
-    Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64,
-    kahan_step, laguerre_large_x, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi,
-    sinpi_sub, xsf_binom,
+    ComplexDd, Real, hyp2f1_at_offset, hyp2f1_at_offset_dd, hyp2f1_continued_c64,
+    hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x, nonnegative_degree,
+    offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -178,16 +178,39 @@ mod sealed {
         /// `lam + 1 = 2c` (the Gegenbauer case), with an exact `lam` for real x
         #[inline]
         fn hyp2f1_sh(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Self {
+            let shapes = [super::two_sum(c, -1.0), super::two_sum(lam, -c)];
+            self.hyp2f1_sh_shapes(n, b, c, lam, sym, shapes).0
+        }
+
+        /// `hyp2f1_sh`, with the unrounded Jacobi shapes `[c - 1, lam - c]` (as high and low words)
+        /// for its degree recurrence, and whether that gave the value
+        #[inline]
+        fn hyp2f1_sh_shapes(
+            self,
+            n: f64,
+            b: f64,
+            c: f64,
+            lam: f64,
+            sym: bool,
+            shapes: [(f64, f64); 2],
+        ) -> (Self, bool) {
             self.hyp2f1_sh_recurrence(n, b, c, lam, sym)
-                .unwrap_or_else(|| self.hyp2f1_sh_series(n, b, c, lam))
+                .map_or_else(|| self.hyp2f1_sh_series(n, b, c, lam, shapes), |y| (y, false))
         }
 
         /// `hyp2f1_sh` by the recurrence of the integer degrees of the Gegenbauer case, if it
         /// is used for `Self` and those parameters, and finite
         fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self>;
 
-        /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
-        fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self;
+        /// `hyp2f1_sh_shapes` without `hyp2f1_sh_recurrence`
+        fn hyp2f1_sh_series(
+            self,
+            n: f64,
+            b: f64,
+            c: f64,
+            lam: f64,
+            shapes: [(f64, f64); 2],
+        ) -> (Self, bool);
 
         /// `2F1(a, b; c; (1 - x) / 2)` by Pfaff's transformation (DLMF 15.8.1) in the exact
         /// `t = (1 + x) / 2`, for complex x near -1 where that is more accurate
@@ -256,8 +279,15 @@ mod sealed {
         }
 
         #[inline]
-        fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self {
-            super::hyp2f1_sh_series(self, n, b, c, lam)
+        fn hyp2f1_sh_series(
+            self,
+            n: f64,
+            b: f64,
+            c: f64,
+            lam: f64,
+            shapes: [(f64, f64); 2],
+        ) -> (Self, bool) {
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes)
         }
 
         #[inline]
@@ -337,7 +367,14 @@ mod sealed {
         }
 
         #[inline]
-        fn hyp2f1_sh_series(self, n: f64, b: f64, c: f64, lam: f64) -> Self {
+        fn hyp2f1_sh_series(
+            self,
+            n: f64,
+            b: f64,
+            c: f64,
+            lam: f64,
+            shapes: [(f64, f64); 2],
+        ) -> (Self, bool) {
             // Unlike in xsf, use `2F1(-n, n; 1/2; (1 - x) / 2) = cos(n acos(x))` (DLMF 15.4.12)
             // beyond the degrees of the recurrence, where the series cancels by more than the
             // `n eps` error of `n acos(x)`. At `x = -1`, `hyp2f1` uses Gauss's sum (DLMF 15.4.20).
@@ -350,9 +387,9 @@ mod sealed {
                 // `acos(x) = -2i ln(sqrt((1 + x) / 2) + i sqrt((1 - x) / 2))`, without `1 - x^2`
                 let i = Self::i();
                 let w = ((self + 1.0) * 0.5).sqrt() + i * ((1.0 - self) * 0.5).sqrt();
-                return (w.ln() * (-2.0 * i) * n).cos();
+                return ((w.ln() * (-2.0 * i) * n).cos(), false);
             }
-            super::hyp2f1_sh_series(self, n, b, c, lam)
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes)
         }
 
         #[inline]
@@ -438,7 +475,14 @@ fn right_pfaff(u: f64, lam: f64, c: f64, x: f64) -> Option<f64> {
 }
 
 /// `hyp2f1_sh` without `hyp2f1_sh_recurrence`
-fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: f64) -> Z {
+fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
+    x: Z,
+    n: f64,
+    b: f64,
+    c: f64,
+    lam: f64,
+    shapes: [(f64, f64); 2],
+) -> (Z, bool) {
     // Unlike in xsf, sum Pfaff's series directly with compensation for real 1 < x <= 7.
     if let Some(r) = x.as_f64()
         && r > 1.0
@@ -446,7 +490,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
         && n.fract() != 0.0
         && let Some(y) = right_pfaff(symmetric_degree(n, b, lam, 0.0), lam, c, r)
     {
-        return Z::from(y);
+        return (Z::from(y), false);
     }
     // Unlike in xsf, try the recurrence in the degree where the hypergeometric series cancels
     // catastrophically for large non-integer degrees.
@@ -460,16 +504,19 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(x: Z, n: f64, b: f64, c: f64, lam: 
         None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
     // Unlike in xsf, try the shared seeds alone off the real axis.
-    let mut recur =
-        |shared_only| jacobi_hyp2f1_recurrence(x, nu, lam, c, &mut series, continued, shared_only);
+    let mut recur = |shared_only| {
+        let shapes = shapes.map(|(hi, lo)| dd(hi, lo));
+        jacobi_hyp2f1_recurrence(x, nu, [lam, c], shapes, &mut series, continued, shared_only)
+    };
     if w.into().im != 0.0
         && let Some(value) = recur(true)
     {
         return value;
     }
-    recur(false)
-        .or_else(series)
-        .unwrap_or_else(|| crate::hyp2f1(-n, b, c, w))
+    recur(false).unwrap_or_else(|| {
+        let y = series().unwrap_or_else(|| crate::hyp2f1(-n, b, c, w));
+        (y, false)
+    })
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
@@ -608,12 +655,12 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
     n: f64,
-    lam: f64,
-    c: f64,
+    [lam, c]: [f64; 2],
+    shapes: [Dd; 2],
     mut series: impl FnMut() -> Option<Z>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
     shared_only: bool,
-) -> Option<Z> {
+) -> Option<(Z, bool)> {
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
         return None;
     }
@@ -656,15 +703,20 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let near_left_endpoint = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
         if !near_left_endpoint && error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol
         {
-            return Some(Z::from(rec));
+            return Some((Z::from(rec), false));
         }
         let series = series()?;
         let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
-        return better.then(|| Z::from(rec));
+        return better.then(|| (Z::from(rec), false));
     }
+    let z = C64::from(x.into());
     // Unlike in xsf, reduce beta before the degree recurrence so the seeds stay small near -1.
-    if shared_only && let Some(y) = jacobi_reduced(C64::from(x.into()), n, m as u32, lam, c) {
-        return Some(Z::from_parts(y.re, y.im));
+    if shared_only && let Some(y) = jacobi_reduced(z, n, m as u32, lam, c) {
+        return Some((Z::from_parts(y.re, y.im), false));
+    }
+    // Unlike in xsf, first recur in double-double from seeds in the unrounded shapes.
+    if !shared_only && let Some(y) = jacobi_offset_recurrence(z, n, m, shapes) {
+        return Some((Z::from_parts(y.re, y.im), true));
     }
     let pqr = |v: f64| {
         let (p, q, r, _) = jacobi_pqr(x, v, lam, c);
@@ -721,7 +773,6 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // Unlike in xsf, replay for complex arguments, including the real axis, when the singular
     // solution at -1 amplifies seed errors too much. For positive c, keep the 1 - w continuation
     // until its series loses a full word.
-    let z = C64::from(x.into());
     let euler = c != 0.0 && beta > 0.0 && v + beta < MAX_RECURRENCE_DEGREE;
     if !shared_only
         && x.as_f64().is_none()
@@ -739,7 +790,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         let p = Z::from_parts(y.re, y.im);
         let close = |s: Z| (s - p).norm() <= 2.0 * HYP2F1_ETHRESH * y.norm();
         if !series().is_some_and(close) {
-            return Some(if close(rec) { rec } else { p });
+            return Some((if close(rec) { rec } else { p }, false));
         }
     }
     // Unlike in xsf, reject an unstable recurrence or inconsistent seeds after shifting.
@@ -784,7 +835,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
                 2.0 * (v.re.abs() + v.im.abs())
             };
             if estimate_with_norm(upper_norm, true) <= limit {
-                return Some(rec);
+                return Some((rec, false));
             }
         }
         estimate_with_norm(|v| v.norm(), false)
@@ -797,13 +848,13 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return None;
     }
     if estimate <= limit {
-        return Some(rec);
+        return Some((rec, false));
     }
     if shared_only {
         return None;
     }
     let Some(series) = series().filter(sealed::OrthoPolyArg::is_finite) else {
-        return Some(rec);
+        return Some((rec, false));
     };
     let gap = (rec - series).norm();
     let disagrees = gap > estimate.min(tol * growth);
@@ -815,7 +866,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         },
         None => disagrees,
     };
-    better.then_some(rec)
+    better.then_some((rec, false))
 }
 
 /// Estimate the roundoff in `G_n` by `sqrt(n)` roundings of the first peak term (DLMF 15.2.1).
@@ -1061,6 +1112,40 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
     (e0 <= HYP2F1_ETHRESH && e1 <= HYP2F1_ETHRESH).then_some((value, raised, e0.max(e1)))
 }
 
+/// `G_n` of `jacobi_hyp2f1_recurrence` in the unrounded shapes `[alpha, beta]`, for complex x near
+/// -1 with `Re x < -1`, by the recurrence in double-double from `n - m`, with seeds by the
+/// connection at `1 - t` (DLMF 15.8.4) in the exact `t = (1 + x) / 2`, if their estimated error,
+/// amplified by the recurrence, stays below one rounding
+fn jacobi_offset_recurrence(x: C64, n: f64, m: f64, [alpha, beta]: [Dd; 2]) -> Option<C64> {
+    // `1 + Re x` is exact by Sterbenz's lemma for `|t| < 1/4`, as in `hyp2f1_left_pfaff`
+    let t = (x + 1.0) * 0.5;
+    let r = t.norm();
+    // `c - a - b = -beta` keeps `t^(-beta)` finite
+    if !(t.re < 0.0 && t.im != 0.0 && r < 0.25 && alpha > -1.0 && -beta.hi * r.ln() <= MAXLOG) {
+        return None;
+    }
+    let v = n - m;
+    // `growth >= |y|` below, so each seed needs an error below one rounding
+    let seed = |u: f64| {
+        hyp2f1_at_offset_dd([Dd::new(-u), Dd::new(-u) - beta, alpha + 1.0], t)
+            .filter(|&(_, e)| e <= f64::EPSILON)
+    };
+    let ((g0, e0), (g1, e1)) = (seed(v)?, seed(v + 1.0)?);
+    // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1) for its growth
+    let start = ((g0, g1), [(C64::ONE, C64::ZERO), (C64::ZERO, C64::ONE)]);
+    let ((_, g), [(_, u), (_, s)]) = (0..m as u32 - 1).rev().fold(start, |(g, sols), j| {
+        let (p, q, r) = jacobi_pqr_dd(x, n - f64::from(j), [alpha, beta]);
+        let next = (p * g.1 + g.0.scale(-q)).scale(Dd::ONE / r);
+        let (p, q, r) = (C64::from(p), q.hi, r.hi);
+        ((g.1, next), sols.map(|(a, b)| (b, (p * b - a * q) / r)))
+    });
+    let y = C64::from(g);
+    let growth = (u * C64::from(g0)).norm() + (s * C64::from(g1)).norm();
+    // with a rounding of double-double per step
+    let error = e0.max(e1) + m * EPSILON_SQ;
+    (error * growth <= f64::EPSILON * y.norm()).then_some(y)
+}
+
 /// `(p, q, r)` of the recurrence `G_v = (p G_{v-1} - q G_{v-2}) / r` of `jacobi_hyp2f1_recurrence`,
 /// and a bound of the sum of the absolute values of the terms of `p` for `|x| <= 1`
 fn jacobi_pqr<Z>(x: Z, v: f64, lam: f64, c: f64) -> (Z, f64, f64, f64)
@@ -1074,6 +1159,17 @@ where
     let q = 2.0 * (v - 1.0) * (v + beta - 1.0) * t;
     let r = 2.0 * (v + ab) * (t - 2.0) * (v + alpha);
     (p, q, r, (tt.abs() + ab_term.abs()) * (t - 1.0).abs())
+}
+
+/// `jacobi_pqr` in double-double from the unrounded shapes `[alpha, beta]`, without the bound
+fn jacobi_pqr_dd(x: C64, v: f64, [alpha, beta]: [Dd; 2]) -> (ComplexDd, Dd, Dd) {
+    let ab = alpha + beta;
+    let t = ab + 2.0 * v;
+    let (tt, ab_term) = (t * (t - 2.0), (alpha - beta) * ab);
+    let p = ComplexDd((tt * x.re + ab_term) * (t - 1.0), tt * x.im * (t - 1.0));
+    let q = (Dd::new(v) - 1.0) * (beta + v - 1.0) * t * 2.0;
+    let r = (ab + v) * (t - 2.0) * (alpha + v) * 2.0;
+    (p, q, r)
 }
 
 /// The rounding errors in a step of `jacobi_segment_recurrence`, relative to
@@ -1385,7 +1481,14 @@ trait Jacobi: sealed::OrthoPolyArg {
         let exact_lam = self.as_f64().is_none() || two_sum(a + b, 1.0).1 == 0.0;
         // Unlike in xsf, use the symmetric recurrence only for finite parameters.
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
-        let g = self.hyp2f1_sh(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym);
+        let shapes = [alpha, beta].map(|s| (s.hi, s.lo));
+        let (g, exact) =
+            self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes);
+        // Unlike in xsf, keep the unrounded `n + alpha` of a recurrence in the unrounded shapes.
+        let d = exact
+            .then(|| binom_dd(n, alpha + 1.0))
+            .flatten()
+            .unwrap_or(d);
         let nonfinite = !d.is_finite() || !g.is_finite();
         // Unlike in xsf, retry near a pole with the unrounded upper parameter and combined scales.
         // B(alpha + 1, n) can overflow even when the binomial is representable.
@@ -1966,7 +2069,8 @@ fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: 
     let h = times(h?, sin_pi(Dd::new(n)) * Dd::FRAC_2_PI * -0.5)?;
     let (y, e) = offset_terms([Dd::new(-n), Dd::new(-n) - b, c], t, [g, h])?;
     // Allow one epsilon for cancellation in addition to the final rounding.
-    (e <= 2.0 * f64::EPSILON).then(|| Z::from_parts(y.re, y.im))
+    let y = C64::from(y);
+    (e + f64::EPSILON <= 2.0 * f64::EPSILON).then(|| Z::from_parts(y.re, y.im))
 }
 
 /// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left
@@ -4027,7 +4131,8 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     let alpha2 = 2.0 * alpha;
     let b = n + alpha2;
     let c = alpha + 0.5;
-    let g = z.hyp2f1_sh(n, b, c, alpha2, true);
+    let shape = two_sum(alpha, -0.5);
+    let (g, exact) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, [shape, shape]);
 
     // Gamma(n + 2 alpha) / Gamma(n + 1) / Gamma(2 alpha) = 1 / (n B(2 alpha, n))
     // (DLMF 5.12.1), avoiding overflow of the Gamma factors. At the poles of Gamma(2 alpha)
@@ -4051,6 +4156,11 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
             d
         }
     };
+    // Unlike in xsf, keep the unrounded `n + 2 alpha` of a recurrence in the unrounded shapes.
+    let d = exact
+        .then(|| binom_dd(n, alpha2.into()))
+        .flatten()
+        .unwrap_or(d);
 
     // Unlike in xsf, scale a finite 2F1 by 2 alpha first for subnormal prefactors.
     if n > 0.0 && alpha2 != 0.0 && alpha < 0.25 && d.abs() < f64::MIN_POSITIVE {
@@ -4061,6 +4171,14 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         }
     }
     g * d
+}
+
+/// `binom(n + c - 1, n) = Gamma(n + c) / (Gamma(n + 1) Gamma(c))` for `n, c > 0`, if normal
+fn binom_dd(n: f64, c: Dd) -> Option<f64> {
+    (n > 0.0 && c > 0.0)
+        .then(|| ln_abs_gamma_ratio_dd([c + n], [Dd::ONE + n, c]))?
+        .map(exp_rounded)
+        .filter(|d| d.is_normal())
 }
 
 /// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`
