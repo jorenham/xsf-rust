@@ -383,6 +383,9 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-1.03, -0.3968);
     let expected = c64(3_356_251.560_816_343_4, -3_367_864.550_978_423);
     assert_close(eval_gegenbauer(1.387, 95.69, z), expected, 2e-13, z);
+    let z = c64(-1.373, -0.05);
+    let expected = c64(12_058.890_853_784_75, -44_885.463_631_587_634);
+    assert_close(eval_gegenbauer(2.445, 46.52, z), expected, 2e-13, z);
 
     // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
     let q = 2f64.powi(-20);
