@@ -147,7 +147,7 @@ fn euler_connection(
 /// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
 /// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
 /// gamma ratios and powers are formed in double-double from the exact parameters and z. Also return
-/// the rounding of the term recurrences, k eps |term k| summed over both series.
+/// the rounding of the term recurrences, k eps max(|Re|, |Im|) of term k summed over both series.
 fn mixed_connection(
     [p, q, c]: [f64; 3],
     z: C64,
@@ -175,7 +175,7 @@ fn mixed_connection(
     let params = mixed_series([p, q, c]);
     let (mut k, mut weighted) = (0.0, 0.0);
     let g = connection_terms(params, w, factors, |x, y| {
-        weighted += k * (x.norm() * seeds[0] + y.norm() * seeds[1]);
+        weighted += k * (x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1]);
         k += 1.0;
     });
     let (mut sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
