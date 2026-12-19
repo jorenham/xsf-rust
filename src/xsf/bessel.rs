@@ -1638,12 +1638,11 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
             (re, im)
         }));
     }
-    // Unlike in xsf, avoid unk2 on the real axis within AMOS's range (DLMF 10.4.3, 10.11.5).
-    // Include the shifted orders below fnul of a derivative (DLMF 10.6.7). Leave a Y that may
-    // overflow, and the real part 3 J of H2 at an integer order on the upper lip for a subnormal J,
-    // to AMOS.
+    // Unlike in xsf, use the large-order J and Y on the real axis within AMOS's range (DLMF 10.4.3,
+    // 10.11.5). Leave a Y that may overflow, and the real part 3 J of H2 at an integer order on the
+    // upper lip for a subnormal J, to AMOS.
     if z.is_real()
-        && max_order + 1.0 > amos::MACH.4
+        && v >= LARGE_ORDER_MIN_V
         && max_order.max(x) <= AMOS_MAX_ORDER
         && !(x <= 1.0
             && bessel_y_axis_log_leading(v, x) + 0.5 * x >= MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN)
