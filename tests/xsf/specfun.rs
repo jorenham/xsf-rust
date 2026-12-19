@@ -1431,6 +1431,26 @@ xsref::tests! {
 }
 
 #[test]
+fn test_pmv_noninteger_degree_large_order_near_series_cutoff() {
+    // Regression test: the series for x >= -0.35 was capped at 100 terms, too few for m >= 5.
+    //
+    // If you want to check the expected values below with mpmath, this is the script:
+    //
+    // import mpmath
+    //
+    // mpmath.mp.dps = 50
+    //
+    // for m, v, x in [(10, 0.3, -0.35), (30, -1.3, -0.35), (20, 40.7, -0.3)]:
+    //     print(f"lpmv({x!r}, {m}, {v}) = {float(mpmath.legenp(v, m, x, type=2))!r}")
+    let cases = [
+        ((10, 0.3, -0.35), -3_660_700.225_705_073_7),
+        ((30, -1.3, -0.35), -1.319_865_037_460_332_1e35),
+        ((20, 40.7, -0.3), 9.981_574_017_765_641e30),
+    ];
+    xsref::assert_cases(|(m, v, x)| xsf::assoc_legendre_p(v, m, x), 1e-13, &cases);
+}
+
+#[test]
 fn test_pmv_integer_degree_near_parity_zero() {
     // Arb at the exact binary64 arguments.
     let cases = [
