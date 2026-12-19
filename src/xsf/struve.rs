@@ -8,7 +8,7 @@
 
 #![allow(clippy::needless_late_init)]
 
-use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
+use core::f64::consts::{FRAC_1_PI, FRAC_2_PI, FRAC_PI_2, PI, TAU};
 use core::hint::black_box;
 
 use crate::xsf::bessel::{IT0_ASYMP, bessel_j_miller, itj0y0_asymp};
@@ -119,7 +119,8 @@ fn itsh0(x: f64) -> f64 {
                 break;
             }
         }
-        th0 = FRAC_2_PI * x * x * s;
+        // Unlike in xsf, halve before squaring, so that x^2/pi rounds once in the subnormal range.
+        th0 = FRAC_1_PI * x * x * (2.0 * s);
     } else {
         s = 1.0;
         for k in 1..13 {
@@ -161,7 +162,8 @@ fn itsl0(x: f64) -> f64 {
                 break;
             }
         }
-        tl0 = FRAC_2_PI * x * x * s;
+        // Unlike in xsf, halve before squaring, so that x^2/pi rounds once in the subnormal range.
+        tl0 = FRAC_1_PI * x * x * (2.0 * s);
     } else {
         s = 1.0;
         for k in 1..11 {

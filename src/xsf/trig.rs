@@ -547,9 +547,10 @@ pub fn cosm1(x: f64) -> f64 {
         }
         return c - 1.0;
     }
-    let mut xx = x * x;
-    xx = -0.5 * xx + xx * xx * polevl(xx, &UNITY_COSCOF);
-    xx
+    // Unlike in xsf, scale before squaring, so that a subnormal -x^2/2 rounds once.
+    let half_xx = x * (-0.5 * x);
+    let xx = -2.0 * half_xx;
+    half_xx + xx * xx * polevl(xx, &UNITY_COSCOF)
 }
 
 /// Angle in degrees, arcminutes and arcseconds converted to radians
