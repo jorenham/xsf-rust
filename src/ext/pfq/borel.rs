@@ -196,7 +196,7 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
             (ln + e * g, l1 + g.abs(), sign * gammasgn(v))
         });
     // f(s) = Γ(-s) Π Γ(a_i + s) / Π Γ(b_j + s) (-z)^s |Π Γ(b_j) / Π Γ(a_i)|, and l1, the sum of the
-    // magnitudes of the parts of its logarithm, bounding its relative rounding error in epsilons
+    // magnitudes of the s-dependent parts of its logarithm, which bounds its rounding error in ε
     let integrand = |s: C64| {
         let parts = (a.iter().map(|&v| cloggamma(s + v)))
             .chain([cloggamma(-s), s * (-z).ln()])
@@ -205,9 +205,10 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         (v.exp(), l1)
     };
     // Trapezoidal sums on the line with steps h and 2h, and those of |f| and |f| l1, over τ >= 0 by
-    // conjugate symmetry. As f decays like e^(-3πτ/2) (DLMF 5.11.9), they stop past its peak, once
-    // |f| <= `tol` times the |f| sum. None if that sum is not normal, even at τ = 0, as f can still
-    // peak far from there.
+    // conjugate symmetry. As f decays at least like e^(-3πτ/2) (DLMF 5.11.9), they stop past its
+    // peak, once |f| <= `tol` times the integral of |f|. None after `PFQ_MAXITER` steps, if that
+    // integral is not finite, or if it is not normal already at τ = 0, as f can still peak far
+    // away.
     let trapezoid = |sigma: f64, h: f64, tol: f64| {
         let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
         let (mut prev, mut sums) = (f64::INFINITY, None);
@@ -237,7 +238,8 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
         ((left + n) / 2.0, (n - left) / 2.0)
     };
-    // Take the n with the least absolute terms plus absolute integral, the latter with steps 1/2.
+    // Take the first n at which the sum of |t_k| for k < n plus the integral of |f| (with steps
+    // 1/2) stops falling.
     let n0 = (lo + 0.5).ceil().max(0.0);
     let terms = once(1.0).chain(pfq_terms(a, b, z));
     let mut best: Option<(f64, f64, f64, f64)> = None;
