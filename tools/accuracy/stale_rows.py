@@ -71,15 +71,15 @@ def rows(page: str, unique: bool = True) -> dict[Key, tuple[int, str]]:
 GMEAN_CELL: Final = 4
 
 
-def displayed(cell: str) -> tuple[str, str]:
-    """The cell without its displayed number, and that number: the error of a `<samp>` or the
-    final percentage."""
+def displayed(cell: str) -> tuple[str, str, bool]:
+    """The cell without its displayed number, that number, and whether it is the error of a
+    `<samp>` rather than the final percentage."""
     left, samp, right = cell.partition("<samp>")
     if samp:
         number, _, after = right.partition("</samp>")
-        return left + after, number
+        return left + after, number, True
     left, _, number = cell.rpartition(">")
-    return left, number
+    return left, number, False
 
 
 def one_step(a: str, b: str) -> bool:
@@ -87,6 +87,8 @@ def one_step(a: str, b: str) -> bool:
     smaller, e.g. 9.9e-16 and 1.0e-15."""
     try:
         x, y = Decimal(a.removesuffix("%")), Decimal(b.removesuffix("%"))
+        if not x or not y:
+            return False
         exponent = int(min(x, y).as_tuple().exponent)  # of the last displayed digit
         return abs(x - y) == Decimal(1).scaleb(exponent)
     except ArithmeticError:  # e.g. infinite errors and dashes
@@ -101,10 +103,10 @@ def step_warning(base: str, head: str) -> str | None:
     if len(old) != len(new) or len(diff) != 1:
         return None
     [i] = diff
-    (left, a), (right, b) = displayed(old[i]), displayed(new[i])
+    (left, a, samp), (right, b, samp_new) = displayed(old[i]), displayed(new[i])
     if left != right or not one_step(a, b):
         return None
-    if i == GMEAN_CELL:
+    if i == GMEAN_CELL and samp and samp_new:
         return f"warning: gmean changed from {a} to {b}"
     if i == len(old) - 2 and a.endswith("%") and b.endswith("%"):  # before "</tr>"
         return f"warning: same changed from {a} to {b}"

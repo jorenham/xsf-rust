@@ -59,17 +59,16 @@ class TestStaleRows(unittest.TestCase):
         self.assertIsNone(stale_rows.step_warning(base, one.replace("1e", "2e")))
 
     def test_gmean_warning(self) -> None:
-        def row(peak: float, gmean: float) -> str:
-            cells = [
-                "f",
-                "x",
-                "1,000",
-                accuracy.fmt(peak),
-                accuracy.fmt(gmean),
-                "—",
-                "100%",
-            ]
-            return "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+        def row(peak: float, gmean: float, same: str = "100%") -> str:
+            errs = [
+                accuracy.fmt(x) for x in [peak, gmean, 1.0e-13, 1.0e-13]
+            ]  # xsf-rust, xsf
+            page = accuracy.table(
+                ["xsf-rust", "xsf"], [["f", "x", "1,000", *errs, same]]
+            )
+            return next(
+                line for line in page.splitlines() if line.startswith("<tr><td>f")
+            )
 
         base = row(1.0e-14, 9.4e-16)
         self.assertEqual(
@@ -82,6 +81,10 @@ class TestStaleRows(unittest.TestCase):
         )
         self.assertIsNone(stale_rows.step_warning(base, row(1.0e-14, 9.2e-16)))
         self.assertIsNone(stale_rows.step_warning(base, row(1.1e-14, 9.4e-16)))
+        self.assertIsNone(stale_rows.step_warning(row(1.0e-14, 0), row(1.0e-14, 1.0)))
+        self.assertIsNone(
+            stale_rows.step_warning(base, row(1.0e-14, 9.3e-16, same="99.9%"))
+        )
 
     def test_duplicate_key(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate row .*lines 2 and 3"):
