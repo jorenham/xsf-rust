@@ -8719,6 +8719,21 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         ),
         ((-0.9, -20.8, 1.9, c64(1.8, 0.0)), c64(15.628_164_649_268_884, 9.420_221_591_693_51e-9)),
     ];
+    // The rounding of the term recurrences makes the mixed sum lossy here.
+    let recurrence = [
+        (
+            (-0.4, -19.5, 2.1, c64(1.84, 0.0)),
+            c64(3.370_295_794_921_287, -6.834_741_979_018_418e-7),
+        ),
+        (
+            (-2.4, -21.3, 0.5, c64(2.0, 1e-10)),
+            c64(8_124.534_124_436_915, -2.242_267_300_156_501e-5),
+        ),
+        (
+            (-1.7, -20.6, 0.7, c64(1.78, 1e-8)),
+            c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
+        ),
+    ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
@@ -8730,5 +8745,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         xsref::assert_cases(swapped(f), 1e-13, &exhausted);
         xsref::assert_cases(f, 4.0 * f64::EPSILON, &lip);
         xsref::assert_cases(swapped(f), 4.0 * f64::EPSILON, &lip);
+        xsref::assert_cases(f, f64::EPSILON, &recurrence);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &recurrence);
     }
 }

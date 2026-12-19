@@ -309,7 +309,7 @@ pub(super) fn gauss_term_underflows([p, q, _]: [f64; 3], k: f64, first: f64, siz
 }
 
 /// `series_eval_conditioned` with the rounding errors of the additions carried and added at the
-/// end. The bound weights each |term k| by k + 1, plus |sum| for the final addition.
+/// end. The estimate weights each |term k| by k + 1, plus |sum| for the final addition.
 pub(super) fn series_eval_compensated(
     mut g: impl FnMut() -> C64,
     tol: f64,

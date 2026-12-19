@@ -646,7 +646,7 @@ pub(super) enum SeriesForm {
 }
 
 /// One series of the offset-preserving connection, including its coefficient and power of w. With
-/// `compensated`, a binary64 sum carries the rounding errors of its additions.
+/// `compensated`, a binary64 sum carries the rounding errors of its additions; `DD` ignores it.
 pub(super) fn offset_series<const DD: bool>(
     [p, q, d]: [Dd; 3],
     w: C64,
@@ -761,16 +761,8 @@ pub(super) fn offset_connection<const DD: bool>(
     offset_connection_summed::<DD>(params, w, pfaff, false)
 }
 
-/// `offset_connection` in binary64 with compensated series sums
-pub(super) fn compensated_offset_connection(
-    params: [f64; 3],
-    w: C64,
-    pfaff: bool,
-) -> Option<(Estimate, [f64; 2])> {
-    offset_connection_summed::<false>(params, w, pfaff, true)
-}
-
-fn offset_connection_summed<const DD: bool>(
+/// `offset_connection`, with compensated binary64 series sums if `compensated`
+pub(super) fn offset_connection_summed<const DD: bool>(
     [a, b, c]: [f64; 3],
     w: C64,
     pfaff: bool,
