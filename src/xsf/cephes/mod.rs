@@ -67,7 +67,8 @@ pub(crate) use expn::expn;
 pub(crate) use fdtr::{fdtr, fdtr_w, fdtrc, fdtri};
 pub(crate) use fresnl::{fresnl, fresnl_aux};
 pub(crate) use gamma::{
-    LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio_integrate, lgam_sgn, lgam_stirling_corr,
+    GAMMA_STIRLING_CUTOFF, LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio_integrate,
+    lgam_sgn, lgam_stirling_corr,
 };
 pub(crate) use gdtr::{gdtr, gdtrc};
 pub(crate) use hyp2f1::hyp2f1;

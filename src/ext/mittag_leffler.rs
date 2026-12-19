@@ -10,10 +10,10 @@ use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, frexp_f64, two_prod, two_prod_split, two_sum,
 };
-use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma};
+use crate::xsf::cephes::{consts::MAXGAM, gamma, psi, rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
 use crate::xsf::{ComplexDd, cexpm1, sinpi_sub};
-use crate::{cospi, erfcx, gamma, pow_rising, sinpi};
+use crate::{cospi, erfcx, pow_rising, sinpi};
 
 /// Argument type for [`mittag_leffler`].
 pub trait MittagLefflerArg: crate::sealed::Sealed + Sized {
