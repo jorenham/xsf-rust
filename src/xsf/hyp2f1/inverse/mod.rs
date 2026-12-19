@@ -753,9 +753,7 @@ fn select_connection(
 ) -> (C64, C64) {
     // Unlike in xsf, prefer the 1 - z check when it has the smaller estimated error.
     let smaller = |error| retained.is_some_and(|bound| error < bound);
-    let chosen = if !check.value.is_finite()
-        || retained.is_some_and(|bound| replaces((check, [re, im]), lip, bound))
-    {
+    let chosen = if !check.value.is_finite() || (!lip && smaller(check.error)) {
         check.value
     } else if lip {
         let pick = |old, new, error| {
