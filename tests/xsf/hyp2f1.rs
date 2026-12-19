@@ -8681,6 +8681,22 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(8.997_892_752_170_493e40, -9.828_297_112_807_136e40),
         ),
     ];
+    // The Euler series is suppressed before its lower pole. Check the regrowing tail and the power
+    // of 1 - z even when the tail is negligible.
+    let refined = [
+        (
+            (-7.63, -74.8, 40.3, c64(-3.65, -4.83)),
+            c64(-1.388_616_701_712_888_2e21, -1.915_687_108_406_174_4e20),
+        ),
+        (
+            (-5.55, -94.1, 38.3, c64(2.69, -0.117)),
+            c64(54_702.834_843_357_086, -11_405.650_455_872_94),
+        ),
+        (
+            (-0.22, -141.66, 0.64, c64(4.57, 0.171)),
+            c64(2.344_218_472_121_439_3e73, -6.832_778_066_030_175e75),
+        ),
+    ];
     // The beta contour has a smaller error estimate than the mixed sum here.
     let contour = [(
         (-4.7, -92.3, 9.69, c64(3.02, 0.0077)),
@@ -8694,6 +8710,8 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
+        xsref::assert_cases(f, f64::EPSILON, &refined);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &refined);
         xsref::assert_cases(f, 1e-15, &contour);
         xsref::assert_cases(swapped(f), 1e-15, &contour);
         xsref::assert_cases(f, 1e-13, &exhausted);

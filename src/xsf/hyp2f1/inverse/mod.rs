@@ -8,7 +8,7 @@ use core::iter;
 
 use num_bigint::BigInt;
 
-use super::estimate::keep_close_component;
+use super::estimate::{CONTINUED_ROUNDOFF, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
@@ -143,13 +143,20 @@ fn euler_connection(
 /// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
 /// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
 /// gamma ratios and powers are formed in double-double from the exact parameters and z.
-fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<Cancelled> {
+fn mixed_connection(
+    [p, q, c]: [f64; 3],
+    z: C64,
+    w: C64,
+    near: bool,
+) -> Option<(Cancelled, impl Fn() -> C64)> {
     let [c_dd, p_dd, q_dd] = [c, p, q].map(Dd::new);
     // Γ(c) Γ(y - x) / (Γ(y) Γ(c - x)), the coefficient of the solution with power (-z)^(-x)
-    let gamma = |x: Dd, y: Dd| {
-        let g = fold_exp(scaled_gamma_ratio_dd([c_dd, y - x], [y, c_dd - x])?);
+    let ratio = |x: Dd, y: Dd| scaled_gamma_ratio_dd([c_dd, y - x], [y, c_dd - x]);
+    let (gq, gp) = (ratio(q_dd, p_dd)?, ratio(p_dd, q_dd)?);
+    let gamma = |g| {
+        let g = fold_exp(g);
         let (mantissa, exponent) = (c64(g.m, 0.0), f64::from(g.e));
-        Some(power::ScaledC64 { mantissa, exponent })
+        power::ScaledC64 { mantissa, exponent }
     };
     let minus_z = |e| power::scaled_pow(Dd::new(-z.re), -z.im, e);
     // (1 - 1/z)^(e + r) (-z)^(-p) from the exact bases, with c - p - q = e + r in double-double and
@@ -157,11 +164,9 @@ fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<C
     let Dd { hi: e, lo: r } = c_dd - p - q;
     let euler = power::one_minus_z_pow(z, e) * minus_z(-e) * minus_z(-p);
     let residual = 1.0 + r * (1.0 - w).ln();
-    let factors = [
-        (minus_z(-q) * gamma(q_dd, p_dd)?).to_c64(),
-        (euler * gamma(p_dd, q_dd)?).to_c64() * residual,
-    ];
-    factors.iter().all(|f| f.norm().is_normal()).then_some(())?;
+    let factors = [(minus_z(-q) * gamma(gq)).to_c64(), (euler * gamma(gp)).to_c64() * residual];
+    let seeds = factors.map(C64::norm);
+    seeds.iter().all(|s| s.is_normal()).then_some(())?;
     let params = [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]];
     let g = connection_terms(params, w, factors, |_, _| {});
     let (mut sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
@@ -169,7 +174,36 @@ fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<C
     if let SumEnd::Converged { regrowth_error } = end {
         sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
     }
-    (!matches!(end, SumEnd::Exhausted)).then_some(sum)
+    (!matches!(end, SumEnd::Exhausted)).then_some(())?;
+    // Unlike in xsf, refine a sum that skips continuation if a seed is within `CONTINUED_ROUNDOFF`
+    // of it: its series can still grow past the pole, or the other power can decide the result.
+    let refine =
+        !sum.is_continued() && seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm();
+    let refined = move || {
+        let value = refine
+            .then(|| mixed_dd([p_dd, q_dd, c_dd], z, gq, gp))
+            .flatten();
+        value.unwrap_or(sum.value)
+    };
+    Some((sum, refined))
+}
+
+/// Sum both series separately with bounded tails, keeping the low parts of 1/z and the parameters.
+fn mixed_dd([p, q, c]: [Dd; 3], z: C64, gq: Scaled, gp: Scaled) -> Option<C64> {
+    let w = scaled::inverse_argument(z.re.into(), z.im);
+    let polar = inverse_polar(z);
+    let first = connection_part([q, q - c + 1.0, q - p + 1.0], w, gq, q, polar)?;
+    // (-z)^(-p) (1 - 1/z)^d = (-z)^(q - c) (1 - z)^d. Fold the modulus into the gamma ratio before
+    // scaling, then rotate by the phase of (1 - z)^d.
+    let (log_r, turns) = polar_dd(1.0 - Dd::new(z.re), -z.im);
+    let d = c - p - q;
+    let mut gp = gp.mul_exp(d * log_r);
+    // As the power loss in `connection_part`, for (1 - z)^d
+    gp.err += EPSILON_SQ * d.hi.abs() * (log_r.hi.abs() + PI);
+    let mut second = connection_part([c - q, 1.0 - q, p - q + 1.0], w, gp, c - q, polar)?;
+    let (cos, sin) = reflection_cos_sin(d * turns);
+    second.value = second.value * ComplexDd(cos, sin);
+    resolved_dd(first + second)
 }
 
 pub(super) fn hyp2f1_inverse(
@@ -268,12 +302,19 @@ pub(super) fn hyp2f1_inverse(
     // scaled sums retry a lost seed, or the caller's beta contour, which keeps any value within
     // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
     let mixed = (large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2])
-        .then(|| mixed_connection([small, large, c], z, w, near).map(with_rounding))
+        .then(|| mixed_connection([small, large, c], z, w, near))
         .flatten()
-        .filter(|mixed| mixed.cancellation < series.cancellation)
-        .filter(|&mixed| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error));
-    if let Some(mixed) = mixed.filter(|mixed| !mixed.is_continued()) {
-        series = mixed;
+        .map(|(mixed, refined)| (with_rounding(mixed), refined))
+        .filter(|(mixed, _)| mixed.cancellation < series.cancellation)
+        .filter(|&(mixed, _)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error));
+    // Keep the unrefined mixed sum for selection, and refine it only once selected or returned.
+    if let Some((mixed, refined)) = &mixed
+        && !mixed.is_continued()
+    {
+        series = Cancelled {
+            value: refined(),
+            ..*mixed
+        };
         kept_unpaired = false;
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
@@ -398,9 +439,9 @@ pub(super) fn hyp2f1_inverse(
     }
     // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
     if unresolved(value)
-        && let Some(mixed) = mixed
+        && let Some((_, refined)) = &mixed
     {
-        return mixed.value;
+        return refined();
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
@@ -435,7 +476,12 @@ pub(super) fn hyp2f1_inverse(
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
 fn inverse_polar(z: C64) -> (Dd, Dd) {
-    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
+    polar_dd(Dd::new(-z.re), -z.im)
+}
+
+/// Log modulus and argument in quarter turns of x + i y, retaining the low part of x.
+fn polar_dd(x: Dd, y: f64) -> (Dd, Dd) {
+    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, Dd::new(y)));
     let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
 }
@@ -454,7 +500,11 @@ pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
         let args = [p, p - c + 1.0, p - q + 1.0];
         connection_part(args, w, g, p, polar)
     };
-    let sum = part(a, b)? + part(b, a)?;
+    resolved_dd(part(a, b)? + part(b, a)?)
+}
+
+/// Accept a double-double connection only below one binary64 epsilon of relative error.
+fn resolved_dd(sum: Estimate<ComplexDd>) -> Option<C64> {
     let value = C64::from(sum.value);
     (value.is_finite() && sum.error < f64::EPSILON * value.norm()).then_some(value)
 }
