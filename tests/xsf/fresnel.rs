@@ -44,6 +44,12 @@ fn test_fresnel_f64_huge() {
     );
 }
 
+#[test]
+fn test_fresnel_subnormal() {
+    // Arb: S(1.5e-108) ≈ 1.8e-324, which rounds to zero
+    assert_eq!(xsf::fresnel(1.5e-108).0, 0.0);
+}
+
 /// `fresnel(z)` as `[S.re, S.im, C.re, C.im]`, to check each part on its own
 fn fresnel_parts(z: Complex64) -> [f64; 4] {
     let (s, c) = xsf::fresnel(z);
