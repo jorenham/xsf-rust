@@ -159,8 +159,10 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let &[b1] = b else { return None };
     (c > 0.0 && z < 0.0).then_some(())?;
     let f = |t: f64| crate::hyp2f1(a1, a2, b1, z * t);
-    // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), the integrand is O(t^k e^(-t)) for t >= 1, and
-    // t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi` is O(epsilon^2).
+    // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), up to a log factor if a1 = a2 < 0, the integrand
+    // is O(t^k e^(-t)) for t >= 1, and t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi`
+    // is at most C epsilon^2 in absolute terms, with an input-dependent C. The error estimate is
+    // the quadrature error alone, trusting `hyp2f1`.
     let k = (c - 1.0 - a2.min(0.0)).max(1.0);
     let hi = 2.0 * (k * ((2.0 * k).ln() - 1.0) + LN_2 - gammaln(c) - 2.0 * LN_EPSILON);
     let (sum, err) = if c >= 1.0 {
