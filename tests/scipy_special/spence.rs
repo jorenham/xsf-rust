@@ -1,3 +1,4 @@
+use crate::DENORM_MIN;
 use num_complex::c64;
 
 xsref::tests! {
@@ -50,4 +51,13 @@ fn test_spence_huge_c64() {
             (c64(f64::MAX, f64::MAX), c64(-252_143.138_269_828_16, -557.734_237_379_010_1)),
         ],
     );
+}
+
+#[test]
+fn test_spence_subnormal_im_c64() {
+    // Arb: Im polylog(2, 1 - z), subnormal, so to within one subnormal spacing
+    for (z, im) in [(c64(1e200, 1e-125), -4.605e-323), (c64(1e130, 1e-195), -2.993e-323)] {
+        xsref::assert_close_atol(xsf::spence(z).im, im, 0.0, DENORM_MIN, z);
+    }
+    assert_eq!(xsf::spence(c64(3.0, 1e-323)).im, -DENORM_MIN);
 }

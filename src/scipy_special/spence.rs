@@ -58,7 +58,12 @@ fn cspence(z: C64) -> C64 {
     }
 
     let log_v = v.ln();
-    let half_log_sq = 0.5 * (log_v * log_v);
+    let mut half_log_sq = 0.5 * (log_v * log_v);
+    if log_v.im.abs() < f64::MIN_POSITIVE && y.is_normal() {
+        // Unlike in xsf, keep a subnormal Im(log(v)^2/2) accurate: here Im(log(v)) ≈ y/Re(v), which
+        // loses bits once rounded.
+        half_log_sq.im = log_v.re * y / v.re;
+    }
     if !r2.is_finite() {
         // If |v|^2 overflows, the reciprocal series is smaller than 2^-511.
         return -FRAC_PI_SQ_6 - half_log_sq;
