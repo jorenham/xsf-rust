@@ -163,6 +163,13 @@ fn test_bessel_prime_turning_point() {
     xsref::assert_close(xsf::hankel_1_prime(200.0, 200.0, 50), h1, 1e-13, 50);
     let h2 = c64(4.123_013_626_334_048e-7, 2.520_140_967_576_431_5e-7);
     xsref::assert_close(xsf::hankel_2_prime(100.0, c64(100.0, 1.0), 30), h2, 1e-13, 30);
+    // Arb, second derivatives near x = ±v
+    xsref::assert_close(xsf::bessel_j_prime(25.0, 25.0, 2), -0.001_873_204_103_701_397_6, 4e-15, 2);
+    xsref::assert_close(xsf::bessel_y_prime(20.5, 20.49, 2), -0.005_051_257_690_216_522, 4e-15, 2);
+    let h1 = c64(-0.002_441_391_134_606_734_4, -0.005_051_257_690_216_522);
+    xsref::assert_close(xsf::hankel_1_prime(20.5, 20.49, 2), h1, 1e-14, 2);
+    let h2 = c64(-0.008_604_379_418_560_5, 0.004_682_655_926_599_138_5);
+    xsref::assert_close(xsf::hankel_2_prime(20.0, -20.01, 2), h2, 4e-15, 2);
     // Arb, where the difference of orders is more accurate
     let y = 1.304_285_460_498_947e-26;
     xsref::assert_close(xsf::bessel_y_prime(-120.5, 50.0, 50), y, 1e-9, 50);

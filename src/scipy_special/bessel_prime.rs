@@ -68,11 +68,12 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
         return f(v);
     }
     // Unlike in scipy, also try Bessel's equation if the difference cancels. Keep the central
-    // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence.
-    let check = sign < 0.0 && n >= 3;
-    let mut near = [C64::ZERO; 3];
+    // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence. Only n = 2 keeps
+    // the initial f(v - n).
+    let check = sign < 0.0 && n >= 2;
     let (nf, mut w) = (f64::from(n), 1.0);
     let mut diff = f(v - nf);
+    let mut near = [C64::ZERO, C64::ZERO, C64::from(diff.into())];
     let mut bound = if check { diff.into().norm() } else { 0.0 };
     for k in (1..=n).map(f64::from) {
         let shift = nf - 2.0 * k;
@@ -116,7 +117,7 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
         let (k, [a, b, c, d]) = (f64::from(m), lambda);
         // The coefficient of f' vanishes at k = 0 because f' is an independent seed.
         let l1 = a * ((2.0 * k - 1.0).max(0.0) / z);
-        let l2 = b + b * ((k + v) / z) * ((k - v) / z);
+        let l2 = b * bessel_eq_coef(v, z, k);
         let l34 = c * ((2.0 * k + 2.0) / z) + d * ((k + 1.0) / z) * ((k + 2.0) / z);
         let lm = -(l1 + l2 + l34);
         recurrence_error += lm.norm() * sizes[m as usize];
@@ -130,6 +131,12 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
     }
 }
 
+/// (z² + k² - v²) / z², with z² - v² = (z - v)(z + v) free of cancellation near z = ±v
+#[inline]
+fn bessel_eq_coef(v: f64, z: C64, k: f64) -> C64 {
+    (z - v) / z * ((z + v) / z) + (k / z) * (k / z)
+}
+
 /// Differentiate Bessel's equation (DLMF 10.2.1), recording the sum of absolute terms at each step.
 fn bessel_eq_diff(v: f64, z: C64, n: u32, [f, df]: [C64; 2], mut record: impl FnMut(f64)) -> C64 {
     // f^(k-2), f^(k-1), f^(k), f^(k+1)
@@ -139,12 +146,11 @@ fn bessel_eq_diff(v: f64, z: C64, n: u32, [f, df]: [C64; 2], mut record: impl Fn
         let [d0, d1, d2, d3] = d;
         let t = [
             d3 * ((2.0 * k + 1.0) / z),
-            d2,
-            d2 * ((k + v) / z) * ((k - v) / z),
+            d2 * bessel_eq_coef(v, z, k),
             d1 * (2.0 * k / z),
             d0 * ((k - 1.0) / z) * (k / z),
         ];
-        d = [d1, d2, d3, -(t[0] + t[1] + t[2] + t[3] + t[4])];
+        d = [d1, d2, d3, -(t[0] + t[1] + t[2] + t[3])];
         record(t.into_iter().map(C64::norm).sum());
     }
     d[3]
