@@ -109,7 +109,7 @@ const FRESNL_GD: [f64; 11] = [
     1.869_587_101_627_832_4e-22,
 ];
 
-/// The auxiliary functions f and g at `t` = π x^2, for x^2 >= 2.5625
+/// The auxiliary functions f and g at `t` = π x^2, for x^2 >= 2.5625 (checked down to x^2 = 8/π)
 pub(crate) fn fresnl_aux(t: f64) -> (f64, f64) {
     let u = 1.0 / (t * t);
     let t = 1.0 / t;

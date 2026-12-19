@@ -312,7 +312,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     } else {
         let mut phase = None;
         let fi0;
-        // Unlike in xsf, sum the series only for x < 1 instead of x <= 2.5.
+        // Unlike in xsf, sum the series only for x < 1 instead of x <= 2.5, where the cancellation
+        // in 1/2 - C and 1/2 - S stays within about 2 ulp.
         if xa < 1.0 {
             let mut xr = SQRT_FRAC_2_PI * xa;
             let mut c = xr;
@@ -353,9 +354,13 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
             fi0 = f.im;
             g = c64(k.re, sgn * k.im);
         } else {
-            let (xf, xg) = if xa < 6.0 {
-                // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for 2 <= x < 6.
-                fresnl_aux(2.0 * x2)
+            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for 2 <= x < 6.5 (they
+            // need 2 x^2 >= 2.5625, checked down to x = 2; the asymptotic series below loses
+            // accuracy for x < 6.5), and reduce the exact square and form F directly to avoid the
+            // cancellation in 1/2 - C and 1/2 - S.
+            let (xf, xg, (sin, cos)) = if xa < 6.5 {
+                let (xf, xg) = fresnl_aux(2.0 * x2);
+                (xf, xg, (Dd::new(xa) * xa).sin_cos())
             } else {
                 let mut xr = 1.0;
                 let mut xf = 1.0;
@@ -374,19 +379,16 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
                     xr = -0.25 * xr * (4.0 * k + 1.0) * (4.0 * k - 1.0) / x4;
                     xg += xr;
                 }
-                (xf, xg)
+
+                let phase = if xa.is_finite() {
+                    let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
+                    (sin, cos)
+                } else {
+                    (f64::NAN, f64::NAN)
+                };
+                (xf, xg, phase)
             };
 
-            // Unlike in xsf, reduce the exact square and form F directly to avoid losing the tail
-            // when subtracting C and S from 1/2.
-            let (sin, cos) = if xa < 6.0 {
-                (Dd::new(xa) * xa).sin_cos()
-            } else if xa.is_finite() {
-                let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
-                (sin, cos)
-            } else {
-                (f64::NAN, f64::NAN)
-            };
             phase = Some((sin, cos));
             f.re = 0.5 * (xg * cos - xf * sin) / xa;
             fi0 = 0.5 * (xf * cos + xg * sin) / xa;
