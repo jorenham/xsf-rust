@@ -8741,7 +8741,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
         ),
     ];
-    // The compensated 1 - z check doesn't converge here.
+    // Covers an exhausted compensated 1 - z check, which does not converge here.
     let unconverged = [(
         (-0.27, -20.7, 1.93, c64(1.99, 0.0)),
         c64(2.438_304_980_202_017_4, 3.406_278_826_345_399e-5),
