@@ -34,6 +34,9 @@ const MILLER_EXTRA_STEPS: i64 = 36;
 // The final power of x is at least 2^-288. For 1 <= n <= 96, j_n(x) > 2^-1018.
 const MILLER_MIN_X: f64 = 1.0 / 8.0;
 
+// AMOS takes about as long as this many steps of the complex upward recurrence of j_n.
+const RECUR_MAX_N: i64 = 256;
+
 // A bound on the rounding error per step in the complex overflow fallback.
 const OVERFLOW_ROUNDINGS: f64 = 8.0;
 
@@ -630,6 +633,33 @@ fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
     sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
 }
 
+/// `(j_{n-1}(z), j_n(z))` as in [`sph_bessel_j_recur`], or `(j_0(z), j_0(z))` for `n = 0`, or
+/// `None` unless `0 <= n <= RECUR_MAX_N`, `|z| > 2n` (so that the coefficients `(2k + 1) / z` stay
+/// below 1), `sin z` is finite, the estimated error amplification `exp(min(2 |Im z|, n (n + 1) /
+/// |z|))` of [`sph_bessel_overflow`] is at most `e`, and AMOS would use neither its power series
+/// nor its large-argument expansion
+fn sph_bessel_j_recur_c64(n: i64, z: C64) -> Option<(C64, C64)> {
+    let nf = n as f64;
+    // max(|Re z|, |Im z|) <= max(n, 1) implies |z| <= 2n or |z| <= 2, where AMOS uses its power
+    // series; test it first, as z.norm() is slower.
+    if !(0..=RECUR_MAX_N).contains(&n) || z.re.abs().max(z.im.abs()) <= nf.max(1.0) {
+        return None;
+    }
+    let r = z.norm();
+    let growth = (2.0 * z.im.abs()).min(nf * np1(n) / r);
+    let stable = r > 2.0 * nf && growth <= 1.0 && z.re.is_finite() && z.im.abs() < MAXLOG;
+    (stable && !amos::ji_uses_series_or_large_argument(r, nf + 0.5)).then(|| {
+        let j_0 = z.sin() / z;
+        let j_1 = if n == 0 { j_0 } else { (j_0 - z.cos()) / z };
+        (1..n).fold((j_0, j_1), |(s0, s1), k| (s1, (2 * k + 1) as f64 * s1 / z - s0))
+    })
+}
+
+/// `j_n'(z) = j_{n-1}(z) - (n + 1) j_n(z) / z` (DLMF 10.51.2) from [`sph_bessel_j_recur_c64`]
+fn sph_bessel_j_jac_recur_c64(n: i64, z: C64) -> Option<C64> {
+    sph_bessel_j_recur_c64(n, z).map(|(f_m, f_n)| f_m - c64(np1(n), 0.0) * f_n / z)
+}
+
 // Unlike in xsf, use Miller's backward recurrence for moderate n and x <= n.
 fn sph_bessel_j_backward<const DERIVATIVE: bool>(n: i64, x: f64) -> f64 {
     // Recur on x^(m - k) j_k without divisions.
@@ -762,6 +792,9 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
     } else if !z.is_real() && z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
         sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.0)
+    } else if let Some((_, f)) = sph_bessel_j_recur_c64(n, z) {
+        // Unlike in xsf, recur upward where AMOS loses accuracy and the recurrence does not.
+        f
     } else {
         let out = sph_bessel_ji_c64::<true>(n, z, || cyl_bessel_j_c64(half(n), z));
         if z.is_real() {
@@ -790,6 +823,9 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
         sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.1)
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
+        res
+    } else if let Some(res) = sph_bessel_j_jac_recur_c64(n, z) {
+        // Unlike in xsf, recur upward where AMOS loses accuracy.
         res
     } else {
         let (f_m, f_n) = (sph_bessel_j_c64(n.wrapping_sub(1), z), sph_bessel_j_c64(n, z));
@@ -968,6 +1004,9 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     } else if n <= N_MAX && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
         mul_i_pow(-(n % 4), sph_bessel_j_c64(n, mul_i_pow(1, z)))
+    } else if let Some((_, f)) = sph_bessel_j_recur_c64(n, mul_i_pow(1, z)) {
+        // Unlike in xsf, use i_n(z) = i^-n j_n(iz) where the recurrence of j_n beats AMOS.
+        mul_i_pow(-(n % 4), f)
     } else {
         let out = sph_bessel_ji_c64::<false>(n, z, || cyl_bessel_i_c64(half(n), z));
         // Unlike in xsf, unscale e^-|Re z| i_n(z) where AMOS overflows.
@@ -1101,6 +1140,9 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
         mul_i_pow(1 - n % 4, sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
     } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
         res
+    } else if let Some(res) = sph_bessel_j_jac_recur_c64(n, mul_i_pow(1, z)) {
+        // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) where the recurrence of j_n beats AMOS.
+        mul_i_pow(1 - n % 4, res)
     } else {
         let m = n - 1;
         let (f_m, f_n) = (sph_bessel_i_c64(m, z), sph_bessel_i_c64(n, z));

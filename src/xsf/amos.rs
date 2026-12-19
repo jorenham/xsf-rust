@@ -2718,6 +2718,13 @@ pub(super) fn k_uses_uniform(az: f64, fnu: f64, fn_: f64) -> bool {
     fnu > fnul && !binu_uses_large_argument(az, fn_, rl)
 }
 
+/// Whether `besj` and `besi` use the power series or the large-argument expansion for the order
+/// `fnu`.
+pub(super) fn ji_uses_series_or_large_argument(az: f64, fnu: f64) -> bool {
+    let (.., rl, _) = MACH;
+    binu_uses_series(az, fnu) || binu_uses_large_argument(az, fnu, rl)
+}
+
 /// The increment `binu` uses to raise the top order before calling `buni`.
 fn uniform_order_increment(v: f64, fnul: f64) -> i32 {
     (fnul - v).max(-1.0) as i32 + 1

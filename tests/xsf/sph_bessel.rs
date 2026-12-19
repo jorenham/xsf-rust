@@ -195,6 +195,24 @@ fn test_sph_bessel_complex_real_axis() {
     );
 }
 
+#[test]
+fn test_sph_bessel_complex_large_z() {
+    // Arb: |z| > 2n, where AMOS loses digits
+    let c = num_complex::c64;
+    let z = c(3000.0, 0.5);
+    let expected = c(-0.000_373_733_158_020_369_15, -1.870_457_771_544_109e-5);
+    xsref::assert_close(xsf::sph_bessel_j(100, z), expected, 1e-15, z);
+    let z = c(1119.0, 0.001);
+    let expected = c(-0.000_546_739_749_095_384_3, -7.045_441_137_388_272e-7);
+    xsref::assert_close(xsf::sph_bessel_j_prime(60, z), expected, 1e-15, z);
+    let z = c(0.5, -3350.0);
+    let expected = c(0.000_114_698_804_378_195_27, -0.000_227_273_012_240_057_28);
+    xsref::assert_close(xsf::sph_bessel_i(91, z), expected, 1e-15, z);
+    let z = c(1e-80, -1275.0);
+    let expected = c(7.780_954_957_240_231e-84, 8.378_390_584_955_358e-5);
+    xsref::assert_close(xsf::sph_bessel_i_prime(70, z), expected, 1e-15, z);
+}
+
 /// The real and imaginary parts, where the sign of a zero part is ignored
 fn parts([a, b, c, d]: [num_complex::Complex64; 4]) -> [f64; 8] {
     // `-0.0 + 0.0` is `+0.0`
