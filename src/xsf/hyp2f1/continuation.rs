@@ -10,7 +10,7 @@ use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::ext::{hyp2f1_recur, ln_dd, mul_gamma_ratio};
-use crate::utils::SQRT_EPSILON;
+use crate::utils::{LN_EPSILON, SQRT_EPSILON};
 use crate::xsf::c64::DIV_SCALE_BELOW;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::max_term_index;
@@ -571,7 +571,7 @@ pub(super) fn check(params @ [a, b, c]: [f64; 3], z: C64, old: Estimate) -> Opti
     // and the connection at one (exponent c - a - b) to risk cancellation beyond 1/epsilon.
     let m = a.min(b);
     let r2 = z.norm_sqr();
-    let large = |p: f64, radius_sq: f64| p * radius_sq.sqrt() > -f64::EPSILON.ln();
+    let large = |p: f64, radius_sq: f64| p * radius_sq.sqrt() > -LN_EPSILON;
     if c < 0.0
         && m > 1.0 - c
         && !z.is_real()

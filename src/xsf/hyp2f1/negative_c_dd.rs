@@ -9,7 +9,7 @@ use super::{
     inverse, power,
 };
 use crate::ext::fixed;
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, integer_distance, pow2};
+use crate::utils::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON, integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::exp::cexpm1;
@@ -346,7 +346,7 @@ pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
     }
     let rounding = 2.0 * (a + b - c).abs() + ((a - c) / a).abs();
     f64::EPSILON * rounding > CONTINUED_ROUNDOFF
-        || b * r > -f64::EPSILON.ln()
+        || b * r > -LN_EPSILON
         || (r >= 1.0 && f64::EPSILON * (1.0 + b - c) > CONTINUED_ROUNDOFF * integer_distance(c))
         || (!z.is_real() && z.im.abs() < f64::EPSILON * r)
 }

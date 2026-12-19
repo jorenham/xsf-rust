@@ -11,7 +11,7 @@ use super::{
     descending, ldexp_i64, pfq_settled, quad,
 };
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
-use crate::utils::{SQRT_EPSILON, is_nonpos_int, pow2};
+use crate::utils::{LN_EPSILON, SQRT_EPSILON, is_nonpos_int, pow2};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::xsf_hypu_digits;
 use crate::{bessel_k, gamma};
@@ -330,7 +330,7 @@ fn hyp2f0_miller(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
     // (DLMF 13.8.11), which decays by exp(-m) once 2 sqrt(k x) is |a1 - a2| + m, but for the power
     // of k. So the steps double while the truncation error exceeds the rounding errors, and
     // there is no result if it still does at `PFQ_DD_MAXITER` steps.
-    let (m, max) = (-f64::EPSILON.ln(), f64::from(PFQ_DD_MAXITER));
+    let (m, max) = (-LN_EPSILON, f64::from(PFQ_DD_MAXITER));
     let n = (m + ((a1 - a2).abs() + m).powi(2) / (4.0 * x.hi)).ceil();
     successors((shift <= max).then_some(n.min(max)), |&n| (n < max).then(|| (2.0 * n).min(max)))
         .map(ratio)

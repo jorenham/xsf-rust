@@ -5,7 +5,7 @@ use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
 use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
-use crate::utils::{gcd, pow2};
+use crate::utils::{LN_EPSILON, gcd, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::kahan_step;
 use crate::{cexpm1, comb, ndtr};
@@ -151,7 +151,7 @@ fn fourier_tilt(h: u64, m: u64, mid: f64) -> f64 {
 /// (pi/2) if Cauchy's bound cannot reach eps.
 fn fourier_cutoff(m: u64, t: f64, ratio: f64, log_count: f64) -> f64 {
     // Newton's inequalities and Stirling's bound give sum <= 3 sqrt(m) times the modal term.
-    let budget = 0.5 * (log_count - (3.0 * (m as f64).sqrt()).ln()) + f64::EPSILON.ln();
+    let budget = 0.5 * (log_count - (3.0 * (m as f64).sqrt()).ln()) + LN_EPSILON;
     // Shrink the radius for sparse selections to minimize peak / (budget - m*shrink).
     let shrink = (budget / m as f64 - 1.0).max(0.0);
     let peak = (2.0 * (t * (m.div_ceil(2) - 1) as f64 - shrink).exp() / ratio.sqrt()).min(1.0);
@@ -206,7 +206,7 @@ fn negligible_mode(m: u64, t: f64, theta: f64, log_count: f64) -> bool {
     } else {
         (1.0, t / 2.0)
     };
-    let mut budget = log_count + f64::EPSILON.ln() - loss;
+    let mut budget = log_count + LN_EPSILON - loss;
     let mut power = p;
     for j in 1..=f64::MANTISSA_DIGITS {
         // Sum harmonic j of log(1 + x q^i) over i. In the centered case sum the bilateral geometric

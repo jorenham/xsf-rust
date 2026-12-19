@@ -10,8 +10,8 @@ use num_traits::ToPrimitive;
 
 use crate::ext::{ln_dd, ln_gamma_stirling};
 use crate::utils::{
-    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_PI, SQRT_FRAC_2_PI, integer_distance, is_neg_int,
-    mul_exp, neg_if_odd,
+    EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI, integer_distance,
+    is_neg_int, mul_exp, neg_if_odd,
 };
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
@@ -1428,7 +1428,7 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
     // besh flags a loss of precision.
     let use_i = !direct && exponent.re < 0.0 && z.norm() <= AMOS_MAX_ORDER.sqrt();
     // Omit I for Y and continued H when I/K is of order epsilon squared or less, and K when K/I is.
-    if !(exponent.re > 0.0 || use_i) || (!direct && exponent.re.abs() < -f64::EPSILON.ln()) {
+    if !(exponent.re > 0.0 || use_i) || (!direct && exponent.re.abs() < -LN_EPSILON) {
         return None;
     }
     let factor = if use_i {
@@ -2103,7 +2103,7 @@ fn bessel_jy_airy_recur(v: f64, x: f64) -> Option<(f64, f64)> {
     }
     // r = J_n / J_(n-1) at n = v - m + k; the tail of its continued fraction after k terms
     // decays as ((1 - w) / (1 + w))^k
-    let mut k = m + (-f64::EPSILON.ln() / (2.0 * a)).ceil();
+    let mut k = m + (-LN_EPSILON / (2.0 * a)).ceil();
     let mut r = 0.0;
     while k > 0.0 {
         r = 1.0 / (2.0 * (v - m + k) / x - r);

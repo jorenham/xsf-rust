@@ -20,7 +20,7 @@ use crate::ext::{
     legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
 };
 use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
+    DENORM_MIN, EPSILON_SQ, LN_EPSILON, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
     is_nonpos_int, neg_if_odd, neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, c64};
@@ -730,7 +730,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         && x.as_f64().is_none()
         && euler
         && growth * seed_error.max(HIDDEN_START_ERROR) > HYP2F1_ETHRESH * rec_norm
-        && (shifted || series_loss(-x, n) > -f64::EPSILON.ln())
+        && (shifted || series_loss(-x, n) > -LN_EPSILON)
         && let scale = ((z + 1.0) * 0.5).powf(-beta)
         && scale.norm().is_normal()
         // Raising the first seed divides by v + c, so skip a zero there.
@@ -2048,7 +2048,7 @@ fn jacobi_near_axis<Z: sealed::OrthoPolyArg>(x: Z, n: f64, a: f64, b: f64) -> Op
         && step.abs() * (c.hi / w.hi + (b + 1.0) / t.hi) < 1.0
         && n * p.hi * step * step < w.hi * t.hi
         && n * f64::EPSILON > HYP2F1_ETHRESH * t.hi.powf(b)
-        && series_loss(-x, n) > -f64::EPSILON.ln())
+        && series_loss(-x, n) > -LN_EPSILON)
     {
         return None;
     }
@@ -4220,7 +4220,7 @@ fn gegenbauer_near_minus_one(n: i64, alpha: f64, x: f64) -> f64 {
     // Unlike in xsf, sum the 2F1 in double-double near x = 1, where the recurrence amplifies
     // rounding errors, and at small n. With y = n(n + 2α)w, the terms cancel by about e^(2√y) away
     // from roots, which double-double absorbs while 2√y <= ln(1 / ε).
-    let p = if 4.0 * nf * b.hi * w.hi <= f64::EPSILON.ln().powi(2) {
+    let p = if 4.0 * nf * b.hi * w.hi <= LN_EPSILON.powi(2) {
         let c = Dd::new(alpha + 0.5);
         let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
         for k in (0..n).map(|k| k as f64) {

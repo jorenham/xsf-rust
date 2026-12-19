@@ -7,7 +7,7 @@ use super::multivariate_normal_cdf::{
     integrate_box, multivariate_normal_cdf, one_factor_loadings,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
-use crate::utils::{DENORM_MIN, SQRT_EPSILON, mul_exp};
+use crate::utils::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON, mul_exp};
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{erfcinv, erfinv, gammaincinv, log1pmx, ndtri, stdtr};
 
@@ -393,7 +393,7 @@ fn tanh_sinh_node(t: f64) -> (f64, f64, bool) {
 fn tanh_sinh_first_level() -> (f64, usize) {
     // Halving h squares the error (Takahasi and Mori 1974). Start where exp(-π²/(2h)) is
     // sqrt(EPSILON).
-    let h = PI * PI / -f64::EPSILON.ln();
+    let h = PI * PI / -LN_EPSILON;
     // The weighted sum is at most 1/h, so the first level keeps at least the nodes with weights
     // above EPSILON/h.
     let above = |k: &i32| tanh_sinh_node(f64::from(*k) * h).0 > f64::EPSILON / h;

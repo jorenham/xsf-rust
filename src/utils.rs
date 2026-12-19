@@ -1,4 +1,4 @@
-use core::f64::consts::PI;
+use core::f64::consts::{LN_2, PI};
 use core::ops::Neg;
 
 /// ln(pi)
@@ -31,6 +31,8 @@ pub(crate) const MIN_SUBNORMAL_EXP: i32 = f64::MIN_EXP - f64::MANTISSA_DIGITS as
 pub(crate) const FRAC_PI_SQ_6: f64 = PI * PI / 6.0;
 /// pi^2 / 4
 pub(crate) const FRAC_PI_SQ_4: f64 = PI * PI / 4.0;
+/// ln(ε)
+pub(crate) const LN_EPSILON: f64 = -52.0 * LN_2;
 /// Euler-Mascheroni constant
 pub(crate) const EGAMMA: f64 = 0.577_215_664_901_532_9;
 /// sqrt(1/pi)
@@ -174,6 +176,7 @@ mod tests {
         assert_eq!(SQRT_TAU.to_bits(), (SQRT_2 * black_box(SQRT_PI)).to_bits());
         assert_eq!(SQRT_3.to_bits(), black_box(3.0_f64).sqrt().to_bits());
         assert_eq!(FRAC_PI_SQ_6.to_bits(), 1.644_934_066_848_226_4_f64.to_bits());
+        assert_eq!(LN_EPSILON.to_bits(), black_box(f64::EPSILON).ln().to_bits());
         assert_eq!(SQRT_EPSILON.to_bits(), black_box(f64::EPSILON).sqrt().to_bits());
         assert_eq!(FRAC_1_SQRT_PI.to_bits(), (1.0 / pi.sqrt()).to_bits());
         assert_eq!(SQRT_FRAC_2_PI.to_bits(), (2.0 / pi).sqrt().to_bits());
