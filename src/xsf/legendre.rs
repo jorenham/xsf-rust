@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@60177e9) and `xsf/cpu/recur.h`
+//! Translated into pure Rust from `xsf/cpu/legendre.h` (scipy/xsf@913b320) and `xsf/cpu/recur.h`
 //! (scipy/xsf@b1eb270), for `T` either `double` or `std::complex<double>`. The dual numbers of
 //! `xsf/cpu/dual.h`, which xsf uses for derivatives, are not translated.
 //!
@@ -7,8 +7,6 @@
 //!   instead of `int` (scipy/scipy#26574).
 //! - Other `int` arithmetic that can overflow wraps (like C++ does in practice), instead of
 //!   panicking in debug builds.
-//! - The real `lqmn` uses `log(|x| - 1)` (like the complex `lqmn`) instead of `log(x - 1)`
-//!   (scipy/xsf#368).
 //! - `lqmn` keeps the scale of each value of its rescaled backward recurrences apart, instead of
 //!   rescaling the stored values, which can become subnormal (scipy/xsf#571).
 //! - The complex `lqn` and `lqmn` take the imaginary parts for a tiny `Im z` from a lifted one,
