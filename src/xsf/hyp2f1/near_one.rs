@@ -1151,7 +1151,12 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };
         if let Some(s) = check {
-            value = s.keep_close_components(value);
+            let checked = s.with_close_components(value);
+            value = checked.value;
+            // Unlike in xsf, retry an inaccurate check in fixed point.
+            if c > 0.0 && value.is_finite() && value != selected.value {
+                return fixed_ode::replace_inaccurate(params, z, checked);
+            }
         } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
             // The series cancellation can underestimate the loss at or near an integer balance. For
             // c > 0, skip a rounded zero balance, where the logarithmic limit has no finite sum
@@ -1161,9 +1166,10 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
     }
-    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it and no later
-    // check changed it.
-    if c > 0.0 && selected.check_offset && value == selected.value {
+    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or is inaccurate,
+    // and no later check changed it.
+    let inaccurate = selected.check_offset || selected.relative_error > HYP2F1_ETHRESH;
+    if c > 0.0 && inaccurate && value == selected.value {
         let error = selected.relative_error * value.norm();
         return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
     }
