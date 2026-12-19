@@ -349,12 +349,15 @@ pub(super) fn hyp2f1_inverse(
     // Try a sum that would continue only as the fallback.
     let deferred = tried && mixed_continues(mixed_series([small, large, c]), w, seeds());
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
+    // The 1 - z check of an unrefined selected sum
+    let mut mixed_check = None;
     if let Some((sum, ratios)) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
         // Refine it unless a 1 - z check with a smaller error replaces it.
         let lip = on_cut_lip(1.0 - z);
         let kept = |_: &_| {
-            inverse_offset_check(params, z, lip, sum.value, sum, unpaired, &end)
-                .is_none_or(|check| !replaces(check, lip, Estimate::from(sum).error))
+            let check = inverse_offset_check(params, z, lip, sum.value, sum, unpaired, &end);
+            mixed_check = Some((sum, check));
+            check.is_none_or(|check| !replaces(check, lip, Estimate::from(sum).error))
         };
         series = refined((sum, ratios.filter(kept)));
         kept_unpaired = false;
@@ -418,7 +421,17 @@ pub(super) fn hyp2f1_inverse(
     let value = retried.value;
     let lip = on_cut_lip(w);
     // Unlike in xsf, let the sum before that retry gate the 1 - z check.
-    if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
+    let check = match mixed_check {
+        Some((mixed, check))
+            if sum.value == mixed.value
+                && kept.value == mixed.value
+                && kept.cancellation == mixed.cancellation =>
+        {
+            check
+        },
+        _ => inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end),
+    };
+    if let Some(check) = check {
         let (retained, later) = if kept_unpaired {
             let error = Estimate::from(unpaired).error;
             match end {
