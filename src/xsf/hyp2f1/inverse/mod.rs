@@ -143,8 +143,7 @@ fn euler_connection(
 /// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
 /// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
 /// gamma ratios and powers are formed in double-double from the exact parameters and z.
-fn mixed_connection([a, b, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<Cancelled> {
-    let (p, q) = (a.min(b), a.max(b));
+fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<Cancelled> {
     let [c_dd, p_dd, q_dd] = [c, p, q].map(Dd::new);
     // Γ(c) Γ(y - x) / (Γ(y) Γ(c - x)), the coefficient of the solution with power (-z)^(-x)
     let gamma = |x: Dd, y: Dd| {
@@ -153,24 +152,24 @@ fn mixed_connection([a, b, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<C
         Some(power::ScaledC64 { mantissa, exponent })
     };
     let minus_z = |e| power::scaled_pow(Dd::new(-z.re), -z.im, e);
-    // (1 - 1/z)^e (-z)^(-p), where the rounding of e = c - a - b cancels
-    let e = c - a - b;
+    // (1 - 1/z)^(e + r) (-z)^(-p) from the exact bases, with c - p - q = e + r in double-double and
+    // (1 - 1/z)^r ≈ 1 + r ln(1 - 1/z)
+    let Dd { hi: e, lo: r } = c_dd - p - q;
     let euler = power::one_minus_z_pow(z, e) * minus_z(-e) * minus_z(-p);
-    let factors =
-        [(minus_z(-q) * gamma(q_dd, p_dd)?).to_c64(), (euler * gamma(p_dd, q_dd)?).to_c64()];
+    let residual = 1.0 + r * (1.0 - w).ln();
+    let factors = [
+        (minus_z(-q) * gamma(q_dd, p_dd)?).to_c64(),
+        (euler * gamma(p_dd, q_dd)?).to_c64() * residual,
+    ];
     factors.iter().all(|f| f.norm().is_normal()).then_some(())?;
     let params = [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]];
     let g = connection_terms(params, w, factors, |_, _| {});
-    let (sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
-    let SumEnd::Converged { regrowth_error } = end else {
-        return Some(sum);
-    };
+    let (mut sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
     // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
-    let cancellation = sum.cancellation + regrowth_error / (f64::EPSILON * sum.value.norm());
-    Some(Cancelled {
-        cancellation,
-        ..sum
-    })
+    if let SumEnd::Converged { regrowth_error } = end {
+        sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
+    }
+    (!matches!(end, SumEnd::Exhausted)).then_some(sum)
 }
 
 pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
@@ -263,7 +262,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     // Unlike in xsf, try `mixed_connection` for negative upper parameters and c > 0, unless the
     // scaled sums retry a lost seed. Keep a lossy one for when the later retries fail.
     let mixed = (large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2])
-        .then(|| mixed_connection(params, z, w, near).map(with_rounding))
+        .then(|| mixed_connection([small, large, c], z, w, near).map(with_rounding))
         .flatten()
         .filter(|mixed| mixed.cancellation < series.cancellation);
     if let Some(mixed) = mixed.filter(|mixed| !mixed.is_continued()) {

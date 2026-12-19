@@ -8681,8 +8681,15 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(8.997_892_752_170_493e40, -9.828_297_112_807_136e40),
         ),
     ];
+    // The mixed sum is exhausted here.
+    let exhausted = [(
+        (-0.95, -210.2, 100.5, c64(0.5, 1.0)),
+        c64(2.016_354_198_871_735_3, 1.904_079_605_978_439),
+    )];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
+        xsref::assert_cases(f, 1e-13, &exhausted);
+        xsref::assert_cases(swapped(f), 1e-13, &exhausted);
     }
 }
