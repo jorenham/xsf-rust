@@ -2494,6 +2494,20 @@ def _y_rotated_mlri(a: tuple[float, ...]) -> bool:
     )
 
 
+# where AMOS's `gamln` returns `lgam`, unlike xsf (`zmin` of `gamln` in `amos.rs`)
+AMOS_GAMLN_ZMIN: Final = int(1.8 + 0.3875 * (53 * math.log10(2) - 3)) + 1
+
+
+def _y_rotated_seri(a: tuple[float, ...]) -> bool:
+    v, x, y = a
+    return (
+        not v.is_integer()
+        and (y != 0 or x < 0 or v < 0)
+        and abs(v) + 1 < AMOS_GAMLN_ZMIN
+        and _amos_seri(abs(v), math.hypot(x, y))
+    )
+
+
 # Relative error limits after moving the Miller normalization's complex norm by
 # one ULP in either direction for positive real 2 < x < v <= AMOS_FNUL.
 _Y_MILLER_NORM_LIMITS: Final = {
@@ -2557,6 +2571,13 @@ def _bessel_y_c_entry() -> tuple[tuple[str, str], Entry]:
             ),
             Y_FLOOR,
             BKNU_FLOOR,
+            Floor(
+                _y_rotated_seri,
+                3e-16,
+                "the rotated Hankel continuation takes ln Gamma(v + 1) of AMOS's power series"
+                " (`seri`) from `lgam`, unlike xsf, so its rounding depends on the platform's"
+                " libm (9.5e-16 at (0.833, 2.5, 1.41e-15) on macOS and Windows)",
+            ),
         ),
         reals=1,
         scale_at=_y_local_scale,
