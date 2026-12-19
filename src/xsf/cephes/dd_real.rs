@@ -474,15 +474,16 @@ impl DoubleDouble {
     /// `atan(self)` for `self >= 0`
     pub(crate) fn atan(self) -> Self {
         if self > 1.0 {
-            return FRAC_PI_2_DD - (1.0 / self).atan();
+            Self::FRAC_PI_2 - (1.0 / self).atan()
+        } else {
+            // atan(t) = atan(t0) + atan(r), with t0 = j / 8 the multiple of 1/8 nearest to t
+            let j = (8.0 * self.hi).round();
+            let t0 = j / 8.0;
+            let r = (self - t0) / (self * t0 + 1.0);
+            let r2 = -r.square();
+            let sum = Self::atan_tail(r2) * r2 + ATAN_LCM;
+            ATAN_EIGHTHS[j as usize] + sum * r / ATAN_LCM
         }
-        // atan(t) = atan(t0) + atan(r), with t0 = j / 8 the multiple of 1/8 nearest to t
-        let j = (8.0 * self.hi).round();
-        let t0 = j / 8.0;
-        let r = (self - t0) / (self * t0 + 1.0);
-        let r2 = -r.square();
-        let sum = Self::atan_tail(r2) * r2 + ATAN_LCM;
-        ATAN_EIGHTHS[j as usize] + sum * r / ATAN_LCM
     }
 
     #[inline]
@@ -513,14 +514,14 @@ impl DoubleDouble {
         let angle = if b.hi == 0.0 {
             Self::ZERO
         } else if a.hi == 0.0 {
-            FRAC_PI_2_DD
+            Self::FRAC_PI_2
         } else if b > a {
-            FRAC_PI_2_DD - atan_ratio(a, b)
+            Self::FRAC_PI_2 - atan_ratio(a, b)
         } else {
             atan_ratio(b, a)
         };
         let angle = if x.hi.is_sign_negative() {
-            2.0 * FRAC_PI_2_DD - angle
+            2.0 * Self::FRAC_PI_2 - angle
         } else {
             angle
         };
@@ -617,6 +618,28 @@ impl DoubleDouble {
     pub(crate) const NAN: Self = dd(f64::NAN, f64::NAN);
 
     pub(crate) const INFINITY: Self = dd(f64::INFINITY, f64::INFINITY);
+
+    // Math constants
+
+    pub(crate) const E: Self = dd(E_HI, 1.445_646_891_729_250_2e-16);
+
+    /// `ln(2)` in double-double precision
+    pub(crate) const LN_2: Self = dd(LN_2, 2.319_046_813_846_299_6e-17);
+
+    /// `ln(pi)` in double-double precision
+    pub(crate) const LN_PI: Self = dd(LN_PI, 1.026_595_116_270_782_6e-17);
+
+    /// `2 / pi` in double-double precision
+    pub(crate) const FRAC_2_PI: Self = dd(FRAC_2_PI, -3.935_735_335_036_497e-17);
+
+    /// `ln(2 pi) / 2` in double-double precision
+    pub(crate) const LN_SQRT_TAU: Self = dd(LN_SQRT_TAU, -3.878_294_158_067_241_4e-17);
+
+    /// `pi / 2` in double-double precision
+    pub(crate) const FRAC_PI_2: Self = dd(FRAC_PI_2, 6.123_233_995_736_766e-17);
+
+    /// `2 pi e` in double-double precision
+    pub(crate) const TAU_E: Self = dd(17.079_468_445_347_135, -1.354_763_058_100_484_9e-15);
 }
 
 // Unlike in xsf, include 1/0! through 1/27! to share the table with the phase series.
@@ -652,27 +675,6 @@ pub(crate) const INV_FACT: [DoubleDouble; 28] = [
     dd(2.479_596_263_224_797_6e-27, -1.295_373_096_476_522_9e-43),
     dd(9.183_689_863_795_546e-29, 1.430_315_039_678_732_2e-45),
 ];
-
-// Math constants
-pub(crate) const E_DD: DoubleDouble = dd(E_HI, 1.445_646_891_729_250_2e-16);
-
-/// `ln(2)` in double-double precision
-pub(crate) const LOG2: DoubleDouble = dd(LN_2, 2.319_046_813_846_299_6e-17);
-
-/// `ln(pi)` in double-double precision
-pub(crate) const LN_PI_DD: DoubleDouble = dd(LN_PI, 1.026_595_116_270_782_6e-17);
-
-/// `2 / pi` in double-double precision
-pub(crate) const FRAC_2_PI_DD: DoubleDouble = dd(FRAC_2_PI, -3.935_735_335_036_497e-17);
-
-/// `ln(2 pi) / 2` in double-double precision
-pub(crate) const LN_SQRT_2PI_DD: DoubleDouble = dd(LN_SQRT_TAU, -3.878_294_158_067_241_4e-17);
-
-/// `2 pi e` in double-double precision
-pub(crate) const TAU_E_DD: DoubleDouble = dd(17.079_468_445_347_135, -1.354_763_058_100_484_9e-15);
-
-/// `pi / 2` in double-double precision
-pub(crate) const FRAC_PI_2_DD: DoubleDouble = dd(FRAC_PI_2, 6.123_233_995_736_766e-17);
 
 /// `atan(j / 8)` in double-double precision
 #[rustfmt::skip]
@@ -729,11 +731,11 @@ impl DoubleDouble {
         }
 
         if self == 1.0 {
-            return E_DD;
+            return Self::E;
         }
 
-        let m = (self.hi / LOG2.hi + 0.5).floor();
-        let r = (self - LOG2 * m).mul_pwr2(INV_K);
+        let m = (self.hi / Self::LN_2.hi + 0.5).floor();
+        let r = (self - Self::LN_2 * m).mul_pwr2(INV_K);
 
         let mut p = r.square();
         let mut s = r + p.mul_pwr2(0.5);
@@ -810,15 +812,18 @@ impl DoubleDouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{DoubleDouble, E_DD, FRAC_PI_2_DD, TAU_E_DD, dd};
+    use super::{DoubleDouble, dd};
     use crate::utils::pow2;
 
     #[test]
     fn test_tau_e() {
         // the product is accurate to a few units of 2^-104
-        let tau_e = FRAC_PI_2_DD.mul_pwr2(4.0) * E_DD;
-        assert_eq!(tau_e.hi, TAU_E_DD.hi);
-        assert!((tau_e.lo - TAU_E_DD.lo).abs() <= f64::EPSILON * TAU_E_DD.lo.abs());
+        let tau_e = DoubleDouble::FRAC_PI_2.mul_pwr2(4.0) * DoubleDouble::E;
+        assert_eq!(tau_e.hi, DoubleDouble::TAU_E.hi);
+        assert!(
+            (tau_e.lo - DoubleDouble::TAU_E.lo).abs()
+                <= f64::EPSILON * DoubleDouble::TAU_E.lo.abs()
+        );
     }
 
     #[test]
@@ -850,7 +855,7 @@ mod tests {
             atan(1.0, 3.0) * 2.0 + atan(1.0, 7.0),
             atan(1.0, 5.0) * 4.0 - atan(1.0, 239.0),
         ] {
-            assert!((y * 2.0 - FRAC_PI_2_DD).hi.abs() <= pow2(-104));
+            assert!((y * 2.0 - DoubleDouble::FRAC_PI_2).hi.abs() <= pow2(-104));
         }
         // references from mpmath
         for (p, q, hi, lo) in [
@@ -868,7 +873,7 @@ mod tests {
         for (y, x, quadrant) in
             [(1.0, 1.0, 0.5), (1.0, -1.0, 1.5), (-1.0, -1.0, -1.5), (-1.0, 1.0, -0.5)]
         {
-            let err = atan2(y, x) - quadrant * FRAC_PI_2_DD;
+            let err = atan2(y, x) - quadrant * DoubleDouble::FRAC_PI_2;
             assert!(err.hi.abs() <= pow2(-103));
         }
         for y in [0.0_f64, -0.0] {
@@ -876,8 +881,8 @@ mod tests {
                 assert_eq!(atan2(y, x).hi.to_bits(), y.atan2(x).to_bits());
             }
         }
-        assert_eq!(atan2(1.0, -0.0), FRAC_PI_2_DD);
-        assert_eq!(atan2(-1.0, 0.0), -FRAC_PI_2_DD);
+        assert_eq!(atan2(1.0, -0.0), DoubleDouble::FRAC_PI_2);
+        assert_eq!(atan2(-1.0, 0.0), -DoubleDouble::FRAC_PI_2);
     }
 
     #[test]

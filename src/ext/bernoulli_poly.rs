@@ -4,7 +4,7 @@ use super::clausen::fourier_coefficients;
 use super::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::consts::EPSILON_SQ;
 use crate::utils::{neg_if_odd, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, LOG2};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{bernoulli, cospi, sinpi};
 
 /// Bernoulli polynomial $B_n(x)$
@@ -108,21 +108,21 @@ fn expansion(n: u32, x: f64, euler: bool, large: bool) -> f64 {
 fn fourier(n: u32, x: f64, euler: bool) -> (Dd, Dd) {
     let degree = f64::from(n);
     let order = degree + f64::from(euler);
-    let mut scale = ln_gamma_stirling(Dd::new(degree + 1.0)) - LN_PI_DD * order;
-    scale = scale + LOG2 * if euler { 2.0 } else { 1.0 - degree };
+    let mut scale = ln_gamma_stirling(Dd::new(degree + 1.0)) - Dd::LN_PI * order;
+    scale = scale + Dd::LN_2 * if euler { 2.0 } else { 1.0 - degree };
     let phase = if euler { x } else { 2.0 * x };
     let sine = n.is_multiple_of(2) == euler;
     let mut cos = cospi(phase);
     if !euler && !sine && cos == 0.0 {
         // Only even harmonics survive at quarter periods. Keep 2^-n in the scale.
         cos = -1.0;
-        scale = scale - LOG2 * degree;
+        scale = scale - Dd::LN_2 * degree;
     }
     let (first, second) = fourier_coefficients(order, cos, euler);
     let wave = if sine {
         // Lift subnormal phases by a mantissa width before applying the factorial.
         let sin = if phase < f64::MIN_POSITIVE {
-            scale = scale - LOG2 * f64::from(f64::MANTISSA_DIGITS);
+            scale = scale - Dd::LN_2 * f64::from(f64::MANTISSA_DIGITS);
             sinpi(phase * pow2(f64::MANTISSA_DIGITS.cast_signed()))
         } else {
             sinpi(phase)

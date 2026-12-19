@@ -4,7 +4,7 @@ use crate::consts::SQRT_TAU;
 use crate::ext::split_exp;
 use crate::utils::pow2;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{FRAC_PI_2_DD, frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, ldexp_f64};
 use crate::xsf::cloggamma;
 use crate::{exprel, gammaln};
 
@@ -463,7 +463,7 @@ fn norm(l: f64, eta: f64) -> (f64, i32) {
     if x.is_infinite() {
         return (SQRT_TAU * (-eta).max(0.0).sqrt(), 0);
     }
-    let (r, e) = split_exp(-FRAC_PI_2_DD.mul_pwr2(2.0) * eta.max(0.0), 0);
+    let (r, e) = split_exp(-DoubleDouble::FRAC_PI_2.mul_pwr2(2.0) * eta.max(0.0), 0);
     let c0 = r.exp().hi / exprel(-x.abs()).sqrt();
     // C_l / C_0 = 2^l |Γ(l + 1 + iη) / Γ(1 + iη)| / Γ(2l + 2), which is 1 at l = 0
     if l == 0.0 {

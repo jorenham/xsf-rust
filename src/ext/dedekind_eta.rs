@@ -7,7 +7,7 @@ use num_traits::{Euclid, ToPrimitive};
 use super::{fixed, jacobi_theta::cispi};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 /// Dedekind eta function $\eta(\tau)$
 ///
@@ -77,7 +77,7 @@ pub fn dedekind_eta(tau: Complex64) -> Complex64 {
     let phase = cispi((Dd::new(f64::from(k % 24)) + x) / 12.0);
     // Split the exponential so the reciprocal root can rescue an underflowing leading term.
     // The leading -y/8 is exact, leaving only (π - 3)y/24 subject to rounding.
-    let residual = ((FRAC_PI_2_DD - 1.5) / 12.0).hi;
+    let residual = ((Dd::FRAC_PI_2 - 1.5) / 12.0).hi;
     let h = (-0.125 * y).exp() * (-residual * y).exp();
     (phase * series / root.sqrt() * h * h).into()
 }

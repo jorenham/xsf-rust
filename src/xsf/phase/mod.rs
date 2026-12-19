@@ -1,7 +1,7 @@
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, INV_FACT};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, INV_FACT};
 
 mod airy;
 
@@ -179,7 +179,7 @@ pub(crate) fn reduce_radians_dd(theta: f64) -> (Dd, i32) {
         + f64::from((lo >> HALF) as u32) * pow2(-2 * WORD - HALF)
         + f64::from(lo as u32) * pow2(-3 * WORD);
     let quadrant = (q + (hi >> (WORD - 1))) as i32;
-    let angle = r * FRAC_PI_2_DD;
+    let angle = r * Dd::FRAC_PI_2;
     let (angle, quadrant) = if theta < 0.0 {
         (-angle, -quadrant)
     } else {
@@ -210,7 +210,7 @@ pub(crate) fn sinpi_dd(x: f64) -> Dd {
 pub(crate) fn sinpi_with(x: f64, series: impl FnOnce(Dd, i32) -> Dd) -> Dd {
     // For the nearest integer q, 2x - q is exact (Sterbenz), so |r| <= pi/4.
     let q = (2.0 * x).round();
-    let r = FRAC_PI_2_DD * Dd::new(2.0 * x - q);
+    let r = Dd::FRAC_PI_2 * Dd::new(2.0 * x - q);
     let quadrant = (q as i64 & 3) as i32;
     let odd = quadrant & 1;
     let sum = series(r, 1 - odd);

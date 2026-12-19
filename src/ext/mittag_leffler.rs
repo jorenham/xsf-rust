@@ -8,7 +8,7 @@ use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, scaled_gamma_ratio_dd};
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod, two_prod_split, two_sum,
+    DoubleDouble as Dd, frexp_f64, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::cephes::{consts::MAXGAM, psi, rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
@@ -434,7 +434,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
         } else {
             // ln s = (ln z + 2πij) / a.
             let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
-            let log = (log_z.0 / a, (log_z.1 + FRAC_PI_2_DD * (4.0 * j)) / a);
+            let log = (log_z.0 / a, (log_z.1 + Dd::FRAC_PI_2 * (4.0 * j)) / a);
             (c64(cospi(t), sinpi(t)) * rho, log)
         };
         let (term, weight) = residue::<RETRY>(a, order, s, rho, log);
@@ -658,7 +658,7 @@ fn residue<const RETRY: bool>(a: f64, b: Dd, s: C64, rho: f64, log: (Dd, Dd)) ->
 fn ln_dd_c64(v: C64) -> (Dd, Dd) {
     let e = frexp_f64(v.linf_norm()).1;
     let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
-    (ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e), im.atan2(re))
+    (ln_dd(re * re + im * im).mul_pwr2(0.5) + Dd::LN_2 * f64::from(e), im.atan2(re))
 }
 
 /// The double-double product (hi + lo) w, exact for hi + lo = 1, errs by less than 3 eps^2 |hi| |w|

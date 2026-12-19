@@ -24,8 +24,7 @@ use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod,
-    two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
@@ -1956,7 +1955,7 @@ fn jacobi_large_left(n: f64, a: Dd, b: Dd, t: f64) -> Option<Dd> {
         let u = regular.exp() * f;
         let w = (singular - log_t * b).exp() * g;
         let u = u * reflection_cos_sin(s * 2.0).1 / reflection_cos_sin(b * 2.0).1;
-        let y = u - w * sin_n * b.hi.signum() / (FRAC_PI_2_DD * 2.0);
+        let y = u - w * sin_n * b.hi.signum() / (Dd::FRAC_PI_2 * 2.0);
         let resolved = round * u.hi.abs() < y.hi.abs();
         (resolved && w.hi.is_normal() && y.hi.is_normal()).then_some(y)
     };
@@ -3318,7 +3317,7 @@ fn gengegenbauer_exterior(n: f64, p: f64, d: Dd, t: Dd) -> f64 {
         (prev, term) = (term, ((a * term + b * w * prev) * w).div_corrected((s - k) * k));
         sum = sum + term;
     }
-    let y = exp_rounded_times((log_r - LOG2 * 2.0) * n, sum);
+    let y = exp_rounded_times((log_r - Dd::LN_2 * 2.0) * n, sum);
     if t.hi < 0.0 {
         neg_if_odd(n as i32, y)
     } else {
@@ -4440,7 +4439,7 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
         };
         let zero = if SECOND { k } else { k + 0.5 };
         let angle = sin_theta.atan2(-x);
-        let phase = (frequency - zero) * (2.0 * FRAC_PI_2_DD) - frequency * angle;
+        let phase = (frequency - zero) * (2.0 * Dd::FRAC_PI_2) - frequency * angle;
         neg_one_pow(k as i32 + i32::from(!SECOND)) * phase.sin_cos().0
     } else {
         chebyshev_trig::<SECOND>(sin_theta.atan2(x) * frequency).0
@@ -5254,7 +5253,7 @@ fn hermite_negative_integer(x: f64, degree: u32, scale: f64) -> f64 {
             shift -= SHIFT;
         }
     }
-    let residual = f64::from(exponent - LOG2 * power);
+    let residual = f64::from(exponent - Dd::LN_2 * power);
     ldexp_f64(current * residual.exp(), power as i32 + shift)
 }
 
@@ -5273,7 +5272,7 @@ fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     }
     let z = exponent.hi;
     let power = (z / LN_2).round() as i32;
-    let residual = f64::from(exponent - LOG2 * f64::from(power));
+    let residual = f64::from(exponent - Dd::LN_2 * f64::from(power));
     let factor = crate::xsf::chgm_neg_x_asymptotic(-z, 1.0 - 0.5 * p, 1.5)?;
     let (mantissa, exponent_p) = frexp_f64(p);
     let w = 2.0 * scale.sqrt() * x;

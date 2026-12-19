@@ -2,7 +2,7 @@ use std::f64::consts::LN_2;
 
 use crate::consts::SQRT_TAU;
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, ldexp_f64};
 use crate::xsf::cephes::lgam_stirling_corr;
 
 mod spectral;
@@ -221,7 +221,7 @@ fn durbin(n: i32, x: f64) -> f64 {
 
     // Split n!/n^n into a significand and a power of two, retaining the low bits of n.
     let shift = (nf / LN_2) as i64;
-    let residual = (LOG2 * shift as f64 - nf).hi;
+    let residual = (DoubleDouble::LN_2 * shift as f64 - nf).hi;
     let factor = (residual + log_factorial_correction(nf)).exp();
     let scale = (exponent - shift).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     ldexp_f64(row[center] * factor, scale)

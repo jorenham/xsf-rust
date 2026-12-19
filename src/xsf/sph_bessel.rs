@@ -19,8 +19,7 @@ use crate::xsf::bessel::{
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, quick_two_sum, two_prod, two_prod_split,
-    two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::Quadrant;
@@ -512,7 +511,7 @@ fn sph_bessel_overflow(
     // `exp(-x) = 2^q exp(t)` for `|t| <= ln(2) / 2` (reduced in double-double), so that only the
     // final `ldexp` can overflow
     let q = (-x * LOG2_E).round();
-    let exp_t = (-f64::from(LOG2 * q + x)).exp();
+    let exp_t = (-f64::from(Dd::LN_2 * q + x)).exp();
     // The error is the smaller of the normwise `tol |f|` and the partwise `tol_a |a / z|`
     let [tol, tol_a] = [GROWTH_MAX, OVERFLOW_ROUNDINGS].map(|c| c * np1(n) * f64::EPSILON);
     // `p 2^e exp(t)` for a part, with its own scale so that a subnormal one rounds only once
@@ -1042,7 +1041,7 @@ fn sph_bessel_i_debye<const DERIVATIVE: bool>(n: i64, z: C64, out: C64) -> C64 {
         // has its final exponent, even for subnormal y.
         let log_i = bessel_i_ln_debye_dd(v, x);
         let (r, k) = split_exp(log_i, 0);
-        let i = (FRAC_PI_2_DD / x).sqrt() * r.exp();
+        let i = (Dd::FRAC_PI_2 / x).sqrt() * r.exp();
         let nx = Dd::new(n as f64) / x;
         // DLMF 10.51.5 and 10.47.2.
         let di = i * ((bessel_i_ln_debye_dd(v + 1.0, x) - log_i).exp() + nx);

@@ -25,9 +25,7 @@ use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::complex::Num;
 use crate::xsf::digamma::{negative_real_psi_sign, reflection_margin};
@@ -210,7 +208,7 @@ fn scaled_stirling_terms(z: C64, exponent: i32) -> (Dd, Dd, Dd, Dd) {
     let scale = pow2(exponent);
     let x = Dd::new(z.re / scale);
     let y = Dd::new(z.im / scale);
-    let log_r_minus_one = (x * x + y * y).sqrt().log() + (LOG2 * f64::from(exponent) - 1.0);
+    let log_r_minus_one = (x * x + y * y).sqrt().log() + (Dd::LN_2 * f64::from(exponent) - 1.0);
     (x, y, log_r_minus_one, y.atan2(x))
 }
 
@@ -365,10 +363,10 @@ fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (D
         };
         let (re, im) = Quadrant::from_index(4 - turns).rotate(sin.im, sin.re);
         // sin(πz) rounds π y; add the first-order change i δ cot(πz) of its logarithm.
-        let delta = (FRAC_PI_2_DD.mul_pwr2(2.0) * z.im - PI * z.im).hi;
+        let delta = (Dd::FRAC_PI_2.mul_pwr2(2.0) * z.im - PI * z.im).hi;
         let cot = z.cospi() / sin;
         (
-            LN_PI_DD - ln_dd(sin.norm()) + delta * cot.im - log_abs,
+            Dd::LN_PI - ln_dd(sin.norm()) + delta * cot.im - log_abs,
             -(Dd::new(im).atan2_stirling(Dd::new(re)) + delta * cot.re + phase),
             turns,
         )
@@ -407,7 +405,7 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
         .iter()
         .zip((1..2 * coeffs.len()).rev().step_by(2))
         .fold(0.0, |s, (c, k)| (s - k as f64 * c) * rw2);
-    let (sin, pi) = (cephes_sinpi(x), FRAC_PI_2_DD.mul_pwr2(2.0));
+    let (sin, pi) = (cephes_sinpi(x), Dd::FRAC_PI_2.mul_pwr2(2.0));
     let psi = log_w - pi * (cephes_cospi(x) / sin) + (dtail - 0.5 / x);
     // Near the zeros of ψ, where its terms cancel, take them in double-double.
     let psi = if psi.hi.abs() > reflection_margin(log_w.hi) {
@@ -461,7 +459,7 @@ fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
         (y.atan2_stirling(x), rz * (rz * rz).evalpoly(&STIRLING_COEFFS[2..]))
     };
     let xm = x + if plus_one { 0.5 } else { -0.5 };
-    let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + LN_SQRT_2PI_DD + tail.re;
+    let log_abs = Dd::dot([(xm, log_r), (-y, arg), (-x, Dd::ONE)]) + Dd::LN_SQRT_TAU + tail.re;
     let phase = Dd::dot([(y, log_r - 1.0), (xm, arg)]) + tail.im;
     (log_abs, phase, log_r)
 }
@@ -503,7 +501,7 @@ fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
     if log_abs.hi < LN_MIN_NORMAL {
         // Defer subnormal rounding until after applying the rotation.
         const SCALE: i32 = f64::MAX_EXP / 2;
-        let scaled = log_abs + f64::from(SCALE) * LOG2;
+        let scaled = log_abs + f64::from(SCALE) * Dd::LN_2;
         return pow2(-SCALE) * exp_rotated(scaled, rotation);
     }
     exp_rotated(log_abs, rotation)
@@ -517,9 +515,9 @@ fn exp_rotated(log_abs: Dd, rotation: C64) -> C64 {
 fn exp_stirling_at_edge(log_abs: Dd, phase: Dd) -> C64 {
     let (r, q) = reduce_radians_dd(phase.hi);
     let r = r + phase.lo;
-    let step = i32::from(r.abs() > FRAC_PI_2_DD.mul_pwr2(0.5)) * r.hi.signum() as i32;
+    let step = i32::from(r.abs() > Dd::FRAC_PI_2.mul_pwr2(0.5)) * r.hi.signum() as i32;
     let (cos, sin) =
-        Quadrant::from_index((q + step) as u64).cos_sin_dd(r - f64::from(step) * FRAC_PI_2_DD);
+        Quadrant::from_index((q + step) as u64).cos_sin_dd(r - f64::from(step) * Dd::FRAC_PI_2);
     let scale = |r: Dd| {
         if r.hi == 0.0 {
             r.hi

@@ -20,7 +20,7 @@ use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::{integer_distance, mul_exp, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{lgam, lgam_stirling_corr, mul_exp_sq, zeta_dd};
 use crate::xsf::log::clog1p;
@@ -807,7 +807,7 @@ fn pbwa_phase(y: f64, delta: Dd) -> C64 {
         let phase::ReducedPhase { quadrant, angle } = phase::reduce_diagonal_phase(y, 1.0);
         (quadrant, delta + angle)
     } else {
-        let offset = delta + FRAC_PI_2_DD * 0.5;
+        let offset = delta + Dd::FRAC_PI_2 * 0.5;
         if y * y > 2.0 / f64::EPSILON {
             let phase::ReducedPhase { quadrant, angle } = phase::reduce_product_phase(0.5 * y, y);
             (quadrant, offset + angle)
@@ -847,7 +847,7 @@ fn pbwa_uniform(a: f64, x: f64) -> (f64, f64) {
 /// Oscillatory exponent -pi a / 2 for positive a, with a capped at `f64::MAX_EXP`.
 fn pbwa_osc_exp(a: f64) -> Dd {
     // Beyond this cap exp(π a / 2) overflows even with a subnormal prefactor.
-    FRAC_PI_2_DD * -a.min(f64::from(f64::MAX_EXP))
+    Dd::FRAC_PI_2 * -a.min(f64::from(f64::MAX_EXP))
 }
 
 /// Airy expansions through the turning point (DLMF 12.14.32-33).
@@ -937,7 +937,7 @@ fn pbwa_elementary(a: f64, x: f64, root: Dd, t: Dd, inv: f64, l: f64) -> (f64, f
     let w = osc * sum(&U_POLY);
     let dw = C64::I * osc * sum(&V_POLY);
     let e = if a > 0.0 {
-        pbwa_osc_exp(a) - LOG2 * 0.5
+        pbwa_osc_exp(a) - Dd::LN_2 * 0.5
     } else {
         Dd::ZERO
     };
@@ -1348,7 +1348,7 @@ pub(crate) fn hermite_from_pbdv(n: f64, x: f64, scale: f64) -> Option<f64> {
     let t = Dd::new(-x) * Dd::new(0.5 * scale).sqrt() / root_a;
     let h = (t * t + 1.0).sqrt();
     let r = t + h;
-    let l = t * r + ln_dd(r) - 0.5 * ln_dd(a) + 0.5 + LOG2 * ((scale - 0.5) * n) / a;
+    let l = t * r + ln_dd(r) - 0.5 * ln_dd(a) + 0.5 + Dd::LN_2 * ((scale - 0.5) * n) / a;
     let [d, _] = pbdv_elementary_parts(a.hi, -t.hi, root_a.hi * h.hi);
     let e = l.hi * a.hi;
     Some(if e.abs() > 2.0 * MAXLOG {

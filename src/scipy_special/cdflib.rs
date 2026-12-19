@@ -14,9 +14,7 @@ use crate::consts::{DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_P
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{exp_remainder_coeffs, pow2};
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64, ldexp_f64, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     INCBET_LN_POW_MIN_GAIN, LGAM_STIRLING_MIN, betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled,
@@ -71,7 +69,7 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
                     1.0 - f64::from(2 * k - 1) * u * s / (Dd::ONE + f64::from(2 * k) / df)
                 })
             };
-            let target = ln_p + 0.5 * t2 + LN_SQRT_2PI_DD;
+            let target = ln_p + 0.5 * t2 + Dd::LN_SQRT_TAU;
             if target <= ln_dd(-mills(f64::INFINITY) / t) {
                 return f64::INFINITY;
             }
@@ -93,7 +91,7 @@ pub fn stdtridf(p: f64, t: f64) -> f64 {
             };
             return find_df_root(residual, false);
         }
-        let ln_2p = ln_p + LOG2;
+        let ln_2p = ln_p + Dd::LN_2;
         let residual = |df: f64| {
             let a = 0.5 * df;
             let w = df / (t2 + df);
@@ -793,7 +791,7 @@ fn igam_scaled(a: f64, x: f64) -> (f64, i32) {
 fn last_term_norm(scale_up: i32, scale: i32, dnterm: f64, ln_last: impl FnOnce() -> f64) -> f64 {
     if scale_up < 0 && dnterm >= f64::MIN_POSITIVE {
         // `scale ln(2)` in double-double, as it would round to `~|scale| eps`
-        let r = ln_last() - LOG2 * f64::from(scale);
+        let r = ln_last() - Dd::LN_2 * f64::from(scale);
         r.hi.exp() * (1.0 + r.lo) / dnterm
     } else {
         1.0
@@ -1898,7 +1896,7 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     }
 
     let even_weight = exp(-lambda);
-    let mut weights = (even_weight, even_weight * FRAC_2_PI_DD.sqrt() * nc.abs());
+    let mut weights = (even_weight, even_weight * Dd::FRAC_2_PI.sqrt() * nc.abs());
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let ay = half_t2 * x;
     let (even_diff, seed) = if heavy {
@@ -2000,7 +1998,7 @@ fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
     let nc_squared = Dd::new(nc) * nc;
     let half_df = Dd::new(0.5 * df);
     let mut even_weight = nct_beta_norm(half_df)?;
-    let mut odd_weight = FRAC_2_PI_DD.sqrt() * nc.abs();
+    let mut odd_weight = Dd::FRAC_2_PI.sqrt() * nc.abs();
     let (mut leading_moment, mut higher_moment) = (Dd::ZERO, 0.0);
     for pair in 0..MAX_MOMENT_PAIRS {
         // Expanding exp(|nc| x) leaves chi-square moments with df+k and df+k+1 degrees of freedom.
@@ -2288,7 +2286,7 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     let shift = lambda + beta + a * ln_dd_series::<3>(den.div_corrected(Dd::new(h)));
     let k = r.div_corrected(den).hi;
     let integral = nct_mixed_trapezoid(a, y, lambda.hi, h, k, beta.hi);
-    let p = nct_exp(-shift) * (integral * FRAC_2_PI_DD.mul_pwr2(0.5));
+    let p = nct_exp(-shift) * (integral * Dd::FRAC_2_PI.mul_pwr2(0.5));
     p.hi.is_normal()
         .then(|| if nc < 0.0 { (1.0 - p).hi } else { p.hi })
 }

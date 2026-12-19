@@ -5,7 +5,7 @@ use num_complex::Complex64;
 use super::ellint_carlson::elliprc_duplication;
 use super::{elliprf, elliprj, phase::Quadrant};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, dd};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
 use crate::xsf::cephes::{ELLPJ_TINY_M, ellpj};
 
 /// Bulirsch's general complete elliptic integral $\mathrm{cel}(k_c, p, a, b)$
@@ -469,7 +469,7 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
     let Ok((s, c, d, q)) = reduced else {
         let (s, c, d, am) = ellpj(u, m);
         let am = if let Err(ReductionError::QuarterCountOverflow(period)) = reduced {
-            let rate = FRAC_PI_2_DD / period;
+            let rate = Dd::FRAC_PI_2 / period;
             // The bounded periodic correction is sub-ulp.
             let am = if x.is_finite() {
                 (rate * x).hi
@@ -497,7 +497,7 @@ fn ellipj_real_reduced(u: f64, m: f64) -> (f64, f64, f64, f64) {
     let quadrant = q.integer_mod(4);
     let side = if quadrant < 2 { 1.0 } else { -1.0 };
     let angle = (side * s).atan2(side * c);
-    let am = (FRAC_PI_2_DD * (q - f64::from(quadrant & 1)) + angle).hi;
+    let am = (Dd::FRAC_PI_2 * (q - f64::from(quadrant & 1)) + angle).hi;
     (s * u.signum(), c, d, am.copysign(u))
 }
 
@@ -608,7 +608,7 @@ fn ellipj_c64(u: C64, m: f64) -> [C64; 4] {
             if quarters == Dd::ZERO {
                 angle
             } else {
-                (FRAC_PI_2_DD * quarters + angle).hi
+                (Dd::FRAC_PI_2 * quarters + angle).hi
             }
         }
     };
@@ -646,7 +646,7 @@ fn quarter_residual(
             (a, b) = ((a + b).mul_pwr2(0.5), sqrt(a * b));
             error_ops += 2.0;
         }
-        let period = FRAC_PI_2_DD / (a + b).mul_pwr2(0.5);
+        let period = Dd::FRAC_PI_2 / (a + b).mul_pwr2(0.5);
         (period.hi, Dd::new(period.lo), error_ops * DD_EPS * period.hi)
     };
     // Below 2^106, two 53-bit words retain the integer quarter count.
