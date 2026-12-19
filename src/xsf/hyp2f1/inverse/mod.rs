@@ -613,8 +613,7 @@ fn connection_part(
 }
 
 /// F(a, b; c; 1 - t) and its relative error estimate given [a, c - b, c] (DLMF 15.8.4).
-pub(crate) fn hyp2f1_at_offset(params: [f64; 3], t: C64) -> Option<(C64, f64)> {
-    let [a, cb, c] = params.map(Dd::new);
+pub(crate) fn hyp2f1_at_offset([a, cb, c]: [Dd; 3], t: C64) -> Option<(C64, f64)> {
     let (b, d) = (c - cb, cb - a);
     // At integral d one of the gamma ratios has a pole.
     let g = scaled_gamma_ratio_dd([c, d], [c - a, cb])?;

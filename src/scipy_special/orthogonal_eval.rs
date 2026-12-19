@@ -510,7 +510,7 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
             && large
             && !is_nonpos_int(cb)
             && (cb - a) * r.ln() <= MAXLOG
-            && let Some((f, e)) = hyp2f1_at_offset([a, cb, c], t)
+            && let Some((f, e)) = hyp2f1_at_offset([a, cb, c].map(Dd::new), t)
             && e < HYP2F1_ETHRESH
             && (C64::from(y.into()) - f).norm() > 2.0 * e * f.norm()
         {
@@ -1257,6 +1257,15 @@ trait Jacobi: sealed::OrthoPolyArg {
         if let Some((p, _)) = connect(n, a) {
             return Self::from(p);
         }
+        // Unlike in xsf, keep the low word of 2t - 1 in the complex left connection.
+        if !monic
+            && z.re <= -1.0
+            && z.im != 0.0
+            && let c = alpha + 1.0
+            && let Some(y) = jacobi_complex_left(n, b, (self + 1.0 + lo) * 0.5, c, c)
+        {
+            return y;
+        }
         let negative_c =
             a < -1.0 && n > -a && !is_neg_int(a) && n.fract() != 0.0 && self.as_f64().is_none();
         // Unlike in xsf (scipy/xsf#457), shift alpha up (DLMF 18.5.7) near -1, and for complex
@@ -1726,8 +1735,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                     .map_or_else(|| z.eval::<false>(n, alpha, beta, lo, monic), Self::from);
             }
         }
-        // Unlike in xsf, bypass eval_jacobi for integer degrees to retain the low word of 2z - 1.
-        if CHECKED && !on_cut && n.fract() != 0.0 {
+        // Unlike in xsf, keep the low word of 2z - 1 for integer degrees and the complex left
+        // connection past -1.
+        if CHECKED && !on_cut && n.fract() != 0.0 && (t.is_some() || self.re() >= 0.0) {
             z.eval_jacobi(n, a, b)
         } else {
             z.eval::<true>(n, alpha, beta, lo, monic)
@@ -1912,6 +1922,28 @@ fn jacobi_left_logs(n: Dd, b: Dd, v: Dd) -> Option<[Dd; 2]> {
     let regular = ln_abs_gamma_ratio_dd([n + b + 1.0], [Dd::ONE + n, Dd::ONE + b])?;
     let singular = ln_abs_gamma_ratio_dd([b, v], [v + b])?;
     Some([regular, singular])
+}
+
+/// Jacobi or Gegenbauer at 2t - 1, with c = α + 1 and normalization (s)_n / Γ(n + 1).
+fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: Dd) -> Option<Z> {
+    let t = C64::from(t.into());
+    // Use the Pfaff region of hyp2f1_shifted where even the first seed has β > |1 - 1/t|.
+    (t.re < 0.0
+        && t.im != 0.0
+        && n > 0.0
+        && n.fract() != 0.0
+        && c > 0.0
+        && n + b < HYP2F1_MAXITER as f64)
+        .then_some(())?;
+    let r = t.norm();
+    (r < 0.25 && b * r > (1.0 - t).norm()).then_some(())?;
+    // Unlike in xsf, form both terms of DLMF 15.8.4 before rounding n + β or the recurrence seeds.
+    // Allow one epsilon for cancellation in addition to the final rounding.
+    let (f, e) = hyp2f1_at_offset([Dd::new(-n), Dd::new(-n) - b, c], t)?;
+    (e <= 2.0 * f64::EPSILON).then_some(())?;
+    let d = abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
+    let y = f * d;
+    (d.is_normal() && y.norm().is_normal()).then(|| Z::from_parts(y.re, y.im))
 }
 
 /// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left
@@ -3629,6 +3661,10 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     // Unlike in xsf, scale the Jacobi connection by (2α)_n / (α + 1/2)_n (DLMF 18.7.1).
     let two_a = Dd::new(2.0 * alpha);
     let c = Dd::new(alpha) + 0.5;
+    // Unlike in xsf, use the same complex left connection with the Gegenbauer normalization.
+    if let Some(y) = jacobi_complex_left(n, alpha - 0.5, (z + 1.0) * 0.5, c, two_a) {
+        return y;
+    }
     let jacobi_scale = || ln_abs_gamma_ratio_dd([two_a + n, c], [two_a, c + n]);
     if let Some(x) = z.as_f64()
         && let shape = Dd::new(alpha) - 0.5

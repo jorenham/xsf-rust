@@ -394,6 +394,17 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let expected = c64(3.525_871_810_428_574_5e49, -5.882_219_030_570_86e48);
     assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 1e-14, z);
 
+    // Rounding n + β in the connection, the recurrence steps or the binomial costs tens of ulps.
+    let z = c64(-1.086, -0.1188);
+    let expected = c64(-1.247_799_389_273_034_4e49, 5.541_494_425_105_433e48);
+    assert_close(eval_gegenbauer(1.513, 98.77, z), expected, 5e-16, z);
+    let z = c64(-1.265, -0.0281);
+    let expected = c64(2.010_735_127_829_628e36, -1.531_081_124_080_921e36);
+    assert_close(eval_jacobi(42.64, 125.0, 61.11, z), expected, 5e-16, z);
+    let z = c64(-0.1436, 0.1635);
+    let expected = c64(-4_385_084_550_347_514.5, -356_004_971_269_978.2);
+    assert_close(eval_sh_jacobi(16.3, 26.08, 38.81, z), expected, 5e-16, z);
+
     // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
     let q = 2f64.powi(-20);
     let z = c64(-1.0 + 2.0 * q - 2.0 * q * q + f64::EPSILON / 2.0, q / 8.0);
