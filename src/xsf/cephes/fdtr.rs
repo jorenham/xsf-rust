@@ -420,7 +420,7 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
                 wc = betainccinv_refine(0.5 * a, 0.5 * b, y, wc, 0.0);
                 w = 1.0 - wc;
             }
-            return b * wc / (a * w);
+            return fdtri_x(a, b, p, wc, w);
         }
     }
     // Unlike in xsf, refine small reflected roots and expand about the median.
@@ -430,6 +430,23 @@ pub(crate) fn fdtri(a: f64, b: f64, mut y: f64) -> f64 {
     if w > 0.5 {
         wc = betainccinv_refine(0.5 * b, 0.5 * a, p, wc, 0.0);
         w = 1.0 - wc;
+    }
+    fdtri_x(a, b, p, w, wc)
+}
+
+/// `x = b w / (a (1 - w))` of `fdtri(a, b, p)`, given `w = a x / (b + a x)` and `1 - w`
+///
+/// Unlike in xsf, if `w` is subnormal, where it has lost digits, and `a x < eps`, `x` is the root
+/// of the first term `w^A / (A B(A, B))` of `I_w(A, B) = p` (DLMF 8.17.7), which is within a
+/// relative `O(a x)` of `I_w(A, B)`, with `A = a / 2` and `B = b / 2`.
+fn fdtri_x(a: f64, b: f64, p: f64, w: f64, wc: f64) -> f64 {
+    if w < f64::MIN_POSITIVE {
+        let x = ((p.ln() + ln_a_beta(0.5 * a, 0.5 * b)) / (0.5 * a) + (b / a).ln()).exp();
+        // a Newton step in `ln(x)`, as the argument of `exp` errs by up to `~|ln(x)| eps`
+        let x = x * ((p / fdtr(a, b, x)).ln() / (0.5 * a)).exp();
+        if a * x < f64::EPSILON {
+            return x;
+        }
     }
     b * w / (a * wc)
 }
