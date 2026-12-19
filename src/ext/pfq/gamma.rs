@@ -3,7 +3,7 @@
 use super::asymptotic::Alg;
 use super::{Dd, Scaled, SeriesReal, ln_dd, ln_gamma};
 use crate::ext::exp_rounded;
-use crate::xsf::cephes::dd_real::{DoubleDouble, dd, frexp_f64};
+use crate::xsf::cephes::dd_real::{dd, frexp_f64};
 
 /// The `|x|` below which `ln_gamma` is by `lgam`, so that `mul_gammas` shifts `x` to Stirling's
 /// formula
@@ -44,7 +44,7 @@ const PFQ_GAMMA_DD_MIN: f64 = -1024.0;
 fn ln_gamma_stirling(g: Dd) -> (Dd, f64, f64) {
     let w = Dd::ONE / (g * g);
     let corr = STIRLING_DD.iter().fold(Dd::ZERO, |s, &c| s * w + c) / g;
-    let v = (g - 0.5) * ln_dd(g) - g + DoubleDouble::LN_SQRT_TAU + corr;
+    let v = (g - 0.5) * ln_dd(g) - g + Dd::LN_SQRT_TAU + corr;
     (v, 1.0, STIRLING_DD_REST + Dd::EPSILON * v.hi.abs())
 }
 
@@ -209,9 +209,7 @@ pub(crate) fn ln_abs_gamma_ratio_dd(
 ) -> Option<Dd> {
     let scaled_ratio = scaled_gamma_ratio_dd(numerator, denominator)?;
     (scaled_ratio.err <= 0.5 * f64::EPSILON).then(|| {
-        scaled_ratio.l
-            + ln_dd(scaled_ratio.m.abs())
-            + DoubleDouble::LN_2 * f64::from(scaled_ratio.e)
+        scaled_ratio.l + ln_dd(scaled_ratio.m.abs()) + Dd::LN_2 * f64::from(scaled_ratio.e)
     })
 }
 
