@@ -1638,15 +1638,14 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
             (re, im)
         }));
     }
-    // Unlike in xsf, avoid unk2 on the real axis within AMOS's range (DLMF 10.4.3, 10.11.5).
-    // Include the shifted orders below fnul of a derivative (DLMF 10.6.7). Leave a Y that may
-    // overflow, and the real part 3 J of H2 at an integer order on the upper lip for a subnormal J,
-    // to AMOS.
+    let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
+    // Unlike in xsf, use the large-order J and Y on the real axis within AMOS's range, and up to
+    // the turning point at an integer order (DLMF 10.4.3, 10.11.5). Leave an infinite Y, a Y that
+    // may overflow off that range, and the real part 3 J of H2 at an integer order on the upper lip
+    // for a subnormal J, to AMOS.
     if z.is_real()
-        && max_order + 1.0 > amos::MACH.4
-        && max_order.max(x) <= AMOS_MAX_ORDER
-        && !(x <= 1.0
-            && bessel_y_axis_log_leading(v, x) + 0.5 * x >= MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN)
+        && v >= LARGE_ORDER_MIN_V
+        && (axis.is_some() || max_order.max(x) <= AMOS_MAX_ORDER && !bessel_y_may_overflow(v, x))
         && let Some((j, y)) = bessel_jy_large_order(v, x)
         && y.is_finite()
         && (j.is_normal() || !(m == 2 && cut && v.fract() == 0.0))
@@ -1657,13 +1656,6 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
         } else {
             value
         };
-    }
-    let axis = hankel_axis_coefficients(v, z, kode, m, sign < 0);
-    let jy = axis.and_then(|_| bessel_jy_large_order(v, x));
-    if let (Some(coeffs), Some(jy)) = (axis, jy)
-        && let Some(value) = hankel_from_axis_jy(coeffs, jy)
-    {
-        return value;
     }
     let nz = amos::besh(z, v, kode, m, n, core::slice::from_mut(&mut cy), &mut ierr);
     // Unlike in xsf, recover a damped H that AMOS flushes to zero for |Im z| > ~665 although it can
@@ -1758,7 +1750,7 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
     if hankel_small_real_part(cy) {
         let j = if v == 1.0 {
             bessel_j1(x)
-        } else if let Some((j, _)) = jy
+        } else if let Some((j, _)) = bessel_jy_large_order(v, x)
             && j.is_finite()
         {
             j
@@ -2457,6 +2449,11 @@ const BESSEL_Y_OVERFLOW_LOG_MARGIN: f64 = 1e-8;
 /// DLMF 10.9.7 with u = exp(t) bounds |Y_v(x)| by exp(x/2) times the factor plus 1 + 1/(pi v).
 fn bessel_y_axis_log_leading(v: f64, x: f64) -> f64 {
     crate::gammaln(v) + v * (LN_2 - x.ln()) - LN_PI
+}
+
+/// Whether the bound above lets `Y_v(x)` overflow, for `v >= 1` and `0 < x <= 1`; false for `x > 1`
+fn bessel_y_may_overflow(v: f64, x: f64) -> bool {
+    x <= 1.0 && bessel_y_axis_log_leading(v, x) + 0.5 * x >= MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN
 }
 
 fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -> bool {
