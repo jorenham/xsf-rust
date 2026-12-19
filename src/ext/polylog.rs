@@ -3,7 +3,7 @@ use core::f64::consts::{LN_2, PI, TAU};
 use num_complex::Complex;
 
 use super::quadpack::quad;
-use crate::utils::EGAMMA;
+use crate::utils::{EGAMMA, LN_EPSILON};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};
@@ -553,7 +553,7 @@ fn hermite(s: f64, q: C64, real: bool) -> C64 {
     let power = |z: C64, t: f64| scaled_power(z, s - 1.0, -lg - t);
     let f = |t: f64| (power(q + t, t) - power(q - t, t)) / -(-t).exp_m1();
     // Split at the branch point and bound the gamma tail by Chernoff's inequality.
-    let l = -f64::EPSILON.ln();
+    let l = -LN_EPSILON;
     let end = q.re + s + 2.0 * ((s * l).sqrt() + l);
     // Measured: twice REL_TOL times the envelope avoids excess subdivision under cancellation.
     let epsabs = 2.0 * REL_TOL * (s + 1.0).sqrt() * f((s - q.re).max(1.0)).norm();

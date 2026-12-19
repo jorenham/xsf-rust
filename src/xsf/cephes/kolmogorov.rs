@@ -67,7 +67,7 @@
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
 use crate::ext::smirnov_lattice;
-use crate::utils::{FRAC_PI_SQ_4, LN_SQRT_TAU, SQRT_TAU_DOWN};
+use crate::utils::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
@@ -163,7 +163,7 @@ fn kolmogorov_(x: f64) -> ThreeProbs {
     }
     // Unlike in xsf, cut off where u < ε e^MIN_EXPABLE: the pdf u w π^2 / (4x^3) underflows there
     // too, as w π^2 / (4x^3) < 1/ε.
-    if x <= PI / (-8.0 * (f64::EPSILON.ln() + f64::from(MIN_EXPABLE))).sqrt() {
+    if x <= PI / (-8.0 * (LN_EPSILON + f64::from(MIN_EXPABLE))).sqrt() {
         return ThreeProbs {
             sf: 1.0,
             cdf: 0.0,

@@ -10,7 +10,8 @@ use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, LN_2, PI, TAU
 
 use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::utils::{
-    DENORM_MIN, EGAMMA, I32_MAX, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd, neg_one_pow, pow2,
+    DENORM_MIN, EGAMMA, I32_MAX, LN_EPSILON, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd,
+    neg_one_pow, pow2,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
@@ -823,7 +824,7 @@ fn hurwitz_zeta<const REGULAR: bool>(z: C64, q: f64) -> C64 {
     // DLMF 2.10.2. Bound the geometric mean of |z+k| by its root mean square even near a zero. Take
     // 2m >= ln(1/eps) so eps^(-1/(2m)) <= e. Add |Im z| up to the 50 tabulated orders. Raise m for
     // Re z < -98 to keep Re z + 2m - 1 >= 1.
-    let m = ((-f64::EPSILON.ln() + z.im.abs()).min(100.0).max(2.0 - z.re) / 2.0).ceil() as usize;
+    let m = ((-LN_EPSILON + z.im.abs()).min(100.0).max(2.0 - z.re) / 2.0).ceil() as usize;
     let r = (2 * m - 1) as f64;
     let rms = ((z + 0.5 * r).norm_sqr() + r * (r + 2.0) / 12.0).sqrt();
     let log = zeta_em_log_abs_coeff(m) + (r + 1.0) * rms.ln() - ((z.re + r) * f64::EPSILON).ln();

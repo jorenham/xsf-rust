@@ -4,7 +4,7 @@ use core::iter::once;
 use num_complex::Complex;
 
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, scaled_gamma_ratio_dd};
-use crate::utils::{DENORM_MIN, is_nonpos_int, pow2};
+use crate::utils::{DENORM_MIN, LN_EPSILON, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64, two_prod, two_prod_split, two_sum,
@@ -373,7 +373,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
     let shift = !full && b == a && radius > 1.0;
     let b = if shift { 0.0 } else { b };
     // Keep the discretization and tail errors at the working precision after algebraic growth.
-    let precision = -f64::EPSILON.ln();
+    let precision = -LN_EPSILON;
     let reserve = if full { 2.0 * precision } else { precision };
     let mut loss = reserve + precision;
     let rho = radius.powf(1.0 / a);
@@ -643,7 +643,7 @@ fn residue<const RETRY: bool>(a: f64, b: Dd, s: C64, rho: f64, log: (Dd, Dd)) ->
         + rho * size * (size / f64::EPSILON + 2.0);
     // With an uncertain exponent, count the residue only as error, by its upper bound.
     if RETRY && !(shift * f64::EPSILON <= TOL) {
-        let bound = (re.hi + re.lo + shift * f64::EPSILON - a.ln() - f64::EPSILON.ln()).exp();
+        let bound = (re.hi + re.lo + shift * f64::EPSILON - a.ln() - LN_EPSILON).exp();
         return (C64::ZERO, c64(bound, bound));
     }
     let (head, tail) = (c64(re.hi, im.hi).exp(), c64(re.lo, im.lo).exp());

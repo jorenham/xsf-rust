@@ -1,5 +1,5 @@
 use super::pfq::{is_pole, scaled_gamma_ratio_dd};
-use crate::utils::{I32_MAX, neg_if_odd};
+use crate::utils::{I32_MAX, LN_EPSILON, neg_if_odd};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::sinpi_sub;
 use crate::{gamma, hyp1f2, hyppfq};
@@ -277,7 +277,7 @@ fn lommel(n: i32, w: f64, z: f64, v: bool) -> Option<f64> {
     let x = z.max(f64::from(n).abs());
     // Beyond x, d(x)/d(x+i) <= x/(x+i). After m steps the product is at most exp(-m^2/(2(x+m))).
     // Solve for eps, allowing two more orders for reflection.
-    let l = -f64::EPSILON.ln();
+    let l = -LN_EPSILON;
     let top = (x + l + (l * (l + 2.0 * x)).sqrt()).ceil() + 2.0;
     if !w.is_finite() || !z.is_finite() || (w == 0.0 && (v || n < 0)) {
         return Some(f64::NAN);

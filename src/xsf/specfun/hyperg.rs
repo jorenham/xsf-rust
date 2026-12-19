@@ -15,8 +15,8 @@ use crate::ext::{
 };
 use crate::numpy::sinc;
 use crate::utils::{
-    DENORM_MIN, EGAMMA, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, integer_distance, is_neg_int,
-    is_nonpos_int, mul_exp, neg_if_odd, next_down_nonneg, pow2,
+    DENORM_MIN, EGAMMA, EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_EPSILON, integer_distance,
+    is_neg_int, is_nonpos_int, mul_exp, neg_if_odd, next_down_nonneg, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
@@ -554,7 +554,7 @@ impl CchgAsymptoticConnection {
         let algebraic_axis = if self.near_cut { axis } else { axis + 2.0 };
         // (`1 / Gamma(p)` in double-double only where the first term can exceed `eps` times
         // the second)
-        let precise = ln_ratio > f64::EPSILON.ln();
+        let precise = ln_ratio > LN_EPSILON;
         let (l_u, m_u, err_u) = self.term(p, q, e, sum_u, precise, algebraic_axis)?;
         let (l_e, m_e, err_e) = self.term(q, p, e + 1.0, sum_e, true, axis)?;
         let l_max = if l_u.hi >= l_e.hi { l_u } else { l_e };
@@ -1675,11 +1675,7 @@ fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
     let q = w * ComplexDd(x, y).scale((b - a) / b);
     let (p_abs, q_abs) = (p.norm(), q.norm());
     let slope = q_abs / (1.0 - p_abs);
-    let max_slope = if band {
-        -EPSILON_SQ.ln()
-    } else {
-        -f64::EPSILON.ln()
-    };
+    let max_slope = if band { -EPSILON_SQ.ln() } else { -LN_EPSILON };
     if !(p_abs <= MAX_P && slope <= max_slope) {
         return None;
     }
@@ -1779,7 +1775,7 @@ fn cchg_laguerre(a: f64, b: f64, z: C64) -> Option<C64> {
 fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     // Limit exp(r) in the Taylor majorant to 1/ε before the Pochhammer weights.
     // On retry the weights for b - a < 2 can offset larger radii.
-    if !RETRY && r >= -f64::EPSILON.ln() {
+    if !RETRY && r >= -LN_EPSILON {
         return None;
     }
     // Reflection for a > b reduces both the term sizes and the final scale.

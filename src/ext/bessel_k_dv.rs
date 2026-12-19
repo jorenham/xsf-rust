@@ -2,7 +2,7 @@ use core::f64::consts::PI;
 
 use crate::ext::ln_dd;
 use crate::log1pmx;
-use crate::utils::mul_exp;
+use crate::utils::{LN_EPSILON, mul_exp};
 use crate::xsf::bessel::bessel_debye_exponent_near_zero;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -72,7 +72,7 @@ fn k_dv_trapezoid(v: f64, x: f64) -> f64 {
     // Step heuristic from the strip bound of Trefethen and Weideman (2014, Theorem 5.1), checked by
     // a parameter sweep. With u = 2π/(hr), it sets the approximate decay rate to L = -ln ε:
     //     r (u atan(u) - ln √(1 + u^2)) ≈ r u^2 / (2 + 2u/π) = L.
-    let l = -f64::EPSILON.ln();
+    let l = -LN_EPSILON;
     let h = 2.0 * PI * PI / (l + (l * l + 2.0 * PI * PI * l * r).sqrt());
 
     // Step in integer offsets from j0, which can be too large for j0 + 1 to differ from j0.

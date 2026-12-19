@@ -64,7 +64,7 @@ mod polynomial;
 mod power;
 mod series;
 
-use crate::utils::{SQRT_EPSILON, integer_distance, is_neg_int, is_nonpos_int, pow2};
+use crate::utils::{LN_EPSILON, SQRT_EPSILON, integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
@@ -168,7 +168,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // distance to the lower pole to the series budget.
     let retry = in_pfaff_region(z, z_abs)
         && p.abs() < 1.0
-        && size > -f64::EPSILON.ln()
+        && size > -LN_EPSILON
         && size < HYP2F1_MAXITER as f64
         && (q.abs() > c.abs()
             || (c > 0.0 && (c - q).abs() * z_abs > c * (1.0 - z).norm())
