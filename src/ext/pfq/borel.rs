@@ -1,22 +1,24 @@
 //! Divergent `p > q + 1` Borel summation and `2F0` evaluation via `hypu`.
 
 use core::cell::OnceCell;
-use core::f64::consts::LN_2;
+use core::f64::consts::{LN_2, PI};
 use core::iter::{once, successors};
 
 use super::asymptotic::{Alg, asymptotic_sum, pfq_alg, pfq_alg_dd};
 use super::series::{pfq_terms, pfq_weniger_dd};
 use super::{
-    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_TOL, SeriesReal, add_exp,
-    descending, ldexp_i64, pfq_settled, quad,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_MAXITER, PFQ_TOL, SeriesReal,
+    add_exp, descending, ldexp_i64, pfq_settled, quad,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
 use crate::utils::{is_nonpos_int, pow2};
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::igam_fac;
+use crate::xsf::cloggamma;
 use crate::xsf::xsf_hypu_digits;
-use crate::{bessel_k, gamma, gammaln};
+use crate::{bessel_k, gamma, gammaln, gammasgn};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
@@ -177,6 +179,95 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         quad(g, 0.0, hi.powf(c), 0.0, PFQ_TOL / 4.0)
     };
     Some(Estimate::absolute((sum, err)))
+}
+
+/// pFq for `p > q + 1` and `z < 0`: its Mellin-Barnes integral (DLMF 16.5.1) on a line `Re s = σ`
+/// right of the poles of all `Γ(a_i + s)`, plus the terms `t_n` for the poles `n < σ` of `Γ(-s)`
+/// left of it
+#[cold]
+pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
+    let lo = a.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(-v));
+    // ln|Π Γ(b_j) / Π Γ(a_i)|, the sum of the magnitudes of its terms, and its sign
+    let (ln_norm, norm_rounding, sign) = (a.iter().map(|&v| (v, -1.0)))
+        .chain(b.iter().map(|&v| (v, 1.0)))
+        .fold((0.0, 0.0, 1.0), |(ln, l1, sign), (v, e)| {
+            let g = gammaln(v);
+            (ln + e * g, l1 + g.abs(), sign * gammasgn(v))
+        });
+    // f(s) = Γ(-s) Π Γ(a_i + s) / Π Γ(b_j + s) (-z)^s |Π Γ(b_j) / Π Γ(a_i)|, and l1, the sum of the
+    // magnitudes of the s-dependent parts of its logarithm, which bounds its rounding error in ε
+    let integrand = |s: C64| {
+        let parts = (a.iter().map(|&v| cloggamma(s + v)))
+            .chain([cloggamma(-s), s * (-z).ln()])
+            .chain(b.iter().map(|&v| -cloggamma(s + v)));
+        let (v, l1) = parts.fold((C64::from(ln_norm), 0.0), |(v, l1), u| (v + u, l1 + u.l1_norm()));
+        (v.exp(), l1)
+    };
+    // Trapezoidal sums on the line with steps h and 2h, and those of |f| and |f| l1, over τ >= 0 by
+    // conjugate symmetry. As f decays at least like e^(-3πτ/2) (DLMF 5.11.9), they stop past its
+    // peak, once |f| <= `tol` times the integral of |f|. None after `PFQ_MAXITER` steps, if that
+    // integral is not finite, or if it is not normal already at τ = 0, as f can still peak later.
+    let trapezoid = |sigma: f64, h: f64, tol: f64| {
+        let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
+        let (mut prev, mut sums) = (f64::INFINITY, None);
+        for k in 0..PFQ_MAXITER {
+            let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
+            let w = if k == 0 { 0.5 } else { 1.0 };
+            let (re, m) = (w * g.re, w * g.norm());
+            fine += re;
+            coarse += if k % 2 == 0 { 2.0 * re } else { 0.0 };
+            abs += m;
+            rounding += m * l1;
+            if !(f64::MIN_POSITIVE..=f64::MAX).contains(&abs) {
+                break;
+            }
+            if m < prev && m <= tol * h * abs {
+                let scale = sign * h / PI;
+                sums = Some((scale * fine, scale * coarse, h / PI * abs, h / PI * rounding));
+                break;
+            }
+            prev = m;
+        }
+        sums
+    };
+    // The line midway between the pole n of Γ(-s) and the next pole left of it, and its distance δ
+    // to both (a gap of at least 1/2 for n >= n0)
+    let gap = |n: f64| {
+        let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
+        ((left + n) / 2.0, (n - left) / 2.0)
+    };
+    // Take the first n at which the sum of |t_k| for k < n plus the integral of |f| (with steps
+    // 1/2) stops falling.
+    let n0 = (lo + 0.5).ceil().max(0.0);
+    let terms = once(1.0).chain(pfq_terms(a, b, z));
+    let mut best: Option<(f64, f64, f64, f64)> = None;
+    let (mut series, mut series_abs) = (0.0, 0.0);
+    for (n, t) in (0..PFQ_MAXITER).map(f64::from).zip(terms) {
+        if n >= n0 {
+            let Some((.., abs, _)) = trapezoid(gap(n).0, 0.5, SQRT_EPSILON) else {
+                break;
+            };
+            let cost = series_abs + abs;
+            if best.is_some_and(|(min, ..)| !(cost < min)) {
+                break;
+            }
+            best = Some((cost, n, series, series_abs));
+        }
+        series += t;
+        series_abs += t.abs();
+    }
+    let (_, n, series, series_abs) = best?;
+    // Steps 2h err by about e^(-2πδ/2h) = epsilon, steps h far less. δ is capped at 1/2, as the
+    // integrand can grow away from the line.
+    let (sigma, delta) = gap(n);
+    let (integral, coarse, _, rounding) =
+        trapezoid(sigma, PI * delta.min(0.5) / -LN_EPSILON, f64::EPSILON)?;
+    // (each step of the terms rounds about p + q + 2 times)
+    let steps = n * (a.len() + b.len() + 2) as f64;
+    let error = (integral - coarse).abs()
+        + f64::EPSILON * (rounding + norm_rounding * integral.abs() + steps * series_abs);
+    Some(Estimate::absolute((series + integral, error)))
 }
 
 /// Cached evaluation of the Borel sum `x^a1 U(a1, a1 - a2 + 1, x)` for `2F0(a1, a2;; -1/x)`,
