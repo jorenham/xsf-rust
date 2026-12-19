@@ -139,6 +139,30 @@ fn test_hankel_2_real_cut() {
 }
 
 #[test]
+fn test_hankel_real_large_order() {
+    // Arb
+    let (v, x) = (141.5, 0.8);
+    xsref::assert_close(
+        re_im(xsf::hankel_1(v, x)),
+        [2.172_251_817_446_039e-301, -1.035_596_227_342_694e298],
+        2e-15,
+        (v, x),
+    );
+    xsref::assert_close(
+        re_im(xsf::hankel_2e(v, -x)),
+        [-7.215_068_397_642_673e297, 7.428_912_613_968_485e297],
+        2e-15,
+        (v, -x),
+    );
+    xsref::assert_close(
+        re_im(xsf::hankel_1_prime(v, x, 1)),
+        [3.842_109_426_140_962_3e-299, 1.831_681_343_705_089_4e300],
+        2e-15,
+        (v, x),
+    );
+}
+
+#[test]
 fn test_hankel_1e_real_cut() {
     check_hankel_cut(xsf::hankel_1e, xsf::hankel_1e);
 }
