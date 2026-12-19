@@ -279,10 +279,10 @@ pub(super) fn gamma_complex<const RECIPROCAL: bool>(z: C64) -> C64 {
             const SCALE: f64 = pow2(64);
             (SCALE / prod) / (SCALE * w)
         }
-    } else if RECIPROCAL && height >= pow2(-26) && z.re.abs() < MIN_REAL {
+    } else if height >= pow2(-26) && z.re.abs() < MIN_REAL {
         // Unlike in xsf, retain both log residuals through exponentiation. Keep the existing
         // near-axis paths below sqrt(ε), where a small component can need separate treatment.
-        rgamma_shifted(z)
+        gamma_shifted::<RECIPROCAL>(z)
     } else {
         ordinary(z)
     }
@@ -464,8 +464,9 @@ fn stirling_dd<const N: usize>(x: Dd, y: Dd, plus_one: bool) -> (Dd, Dd, Dd) {
     (log_abs, phase, log_r)
 }
 
-/// Unlike in xsf, apply the recurrence product directly and retain both log residuals.
-fn rgamma_shifted(z: C64) -> C64 {
+/// Unlike in xsf, apply the recurrence product outside the exponential and retain both log
+/// residuals.
+fn gamma_shifted<const RECIPROCAL: bool>(z: C64) -> C64 {
     // At |z| >= 10 the first omitted Stirling term is below 2e-18. On the left also require
     // |Im z| >= 10 for a negligible reflection correction.
     const MIN: f64 = REFLECTION_FREE_HEIGHT;
@@ -479,8 +480,12 @@ fn rgamma_shifted(z: C64) -> C64 {
     let (l, p, _) = stirling_dd::<1>(x, Dd::new(z.im), false);
     let product = (0..n).fold(C64::ONE, |a, k| a * (z + f64::from(k)));
     let (s, c) = p.hi.sin_cos();
-    let rotation = c64(c - s * p.lo, -s - c * p.lo);
-    (product * rotation) * ((-l.hi).exp() * (1.0 - l.lo))
+    let rotation = c64(c - s * p.lo, s + c * p.lo);
+    if RECIPROCAL {
+        (product * rotation.conj()) * ((-l.hi).exp() * (1.0 - l.lo))
+    } else {
+        rotation * (l.hi.exp() * (1.0 + l.lo)) / product
+    }
 }
 
 fn exp_stirling(log_abs: Dd, phase: Dd) -> C64 {
