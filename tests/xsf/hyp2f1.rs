@@ -8720,3 +8720,30 @@ fn test_hyp2f1_c64_inverse_level_continuation() {
     let value = xsf::hyp2f1(-2.25, -8.5, 1e308, c64(0.0, 2.0));
     assert!(value.is_nan() || (value - 1.0).norm() < 1e-15);
 }
+
+#[test]
+fn test_hyp2f1_c64_near_one_inaccurate_check() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4461).
+    let cases = [
+        (
+            (-2.648, 159.4, 78.87, c64(1.044, 0.1993)),
+            c64(0.684_330_661_758_141_4, -1.315_931_163_865_175),
+        ),
+        (
+            (-2.672, 182.3, 90.31, c64(1.03, -0.1937)),
+            c64(3.178_669_741_445_978, -3.052_595_195_927_593_4),
+        ),
+        (
+            (-0.4891, 182.3, 91.42, c64(1.024, 0.2188)),
+            c64(-4.720_719_576_313_337, -2.492_464_228_880_067),
+        ),
+        (
+            (-3.59, 253.0, 10.3, c64(1.01, 0.0495)),
+            c64(-3.427_806_071_244_715e281, 1.776_833_373_178_234_7e283),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+    }
+}
