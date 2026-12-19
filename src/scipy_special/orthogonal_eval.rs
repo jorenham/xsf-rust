@@ -1936,9 +1936,9 @@ fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: 
     let (nb, nb_lo) = two_sum(n, b);
     (b.fract() != 0.0 && (nb.fract() != 0.0 || nb_lo != 0.0)).then_some(())?;
     // Unlike in xsf, form both terms of DLMF 15.8.4 before rounding n + β or the recurrence seeds.
-    // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) to positive gamma arguments: sin π(n
-    // + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n / (c)_n, which
-    // turns the second into B(β, c) for Gegenbauer.
+    // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) to positive gamma arguments. They are
+    // sin π(n + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n / (c)_n,
+    // which makes the second B(β, c) for Gegenbauer.
     let (n1, b1, bd) = (Dd::ONE + n, Dd::ONE + b, Dd::new(b));
     let [g, h] = if s == c {
         [
