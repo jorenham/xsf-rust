@@ -321,6 +321,23 @@ fn test_hyp3f2_negative_retry() {
 }
 
 #[test]
+fn test_hyp3f2_untrusted_estimate() {
+    // Arb inside the unit disk, mpmath at 60 and 90 digits outside.
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([6.35, -8.16, 5.83], [1.14, 0.584], 0.998_75), -3_605_389.718_482_825_4),
+            (([-9.6, -1.22, 3.29], [-0.699, -5.83], 0.999_98), 104.998_873_419_903_66),
+            (([11.6, 13.6, 29.5], [-0.657, 0.271], -1.98), -6.469_107_949_044_412e-4),
+            (([86.1, 72.0, -0.00369], [0.0363, -0.0246], -2.7), 0.974_635_087_728_083_7),
+            // the integral of arcsin(s)/s from 0 to x, divided by x, at z = x^2 (mpmath)
+            (([0.5; 3], [1.5; 2], 1.0 - 1e-8), 1.088_793_042_742_118),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp3f2_continuation() {
     // mpmath references at 50 and 120 digits, cross-checked with Mathematica
     xsref::assert_cases(
@@ -778,10 +795,10 @@ fn test_hyp3f2_recurrence_large_parameters() {
 
 #[test]
 fn test_hyp3f2_nan() {
-    // Too close to z = 1.
-    assert!(hyp3f2(0.5, 0.5, 0.5, 1.5, 1.5, 1.0 - 1e-8).is_nan());
     // a huge negative parameter
     assert!(hyp3f2(0.5 - 1e12, 1.0, 1.5, 2.0, 2.5, -0.9).is_nan());
+    // large parameters and z, where the Taylor continuation cannot succeed
+    xsref::assert_nan(hyp3f2_at, &[([200.0, 95.0, 100.0], [-5.3, 1.3], -1800.0)]);
     // a method with a NaN error estimate is not trusted, but another one is (Arb reference)
     let input = ([28.5, 1.25, 80.625], [20.125, 5.5], -1.125);
     xsref::assert_cases(hyp3f2_at, 1e-13, &[(input, 0.014_103_262_754_441)]);
