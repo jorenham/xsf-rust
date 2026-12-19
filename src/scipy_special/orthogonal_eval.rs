@@ -497,15 +497,15 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     // for non-integer `a`.
     let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        // Unlike in xsf, check nonterminating Pfaff past -1 when -(c - b) > |1 - 1/t|.
+        // Unlike in xsf, check nonterminating Pfaff past -1 when -(c - b) > |1 - 1/t|, also for
+        // recurrence seeds, whose errors the degree recurrence carries into its result.
         //
         // Use the same rounded upper parameter and the exact t in both evaluations. The relative
         // error estimate e includes cancellation in both series (DLMF 15.8.4).
         let t = C64::from(((x + 1.0) * 0.5).into());
         let (cb, r) = (c - b, t.norm());
         let large = a < 0.0 && c > 0.0 && -cb * r > (1.0 - t).norm();
-        if !seed
-            && t.re < 0.0
+        if t.re < 0.0
             && t.im != 0.0
             && large
             && !is_nonpos_int(cb)
