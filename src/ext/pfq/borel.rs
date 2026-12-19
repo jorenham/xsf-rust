@@ -209,7 +209,7 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
     // normal at τ = 0, as it can still peak far from there.
     let trapezoid = |sigma: f64, h: f64, tol: f64| {
         let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
-        let mut prev = f64::INFINITY;
+        let (mut prev, mut sums) = (f64::INFINITY, None);
         for k in 0..PFQ_MAXITER {
             let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
             // (the point τ = 0 has half the weight, as the integrand is conjugate symmetric)
@@ -220,15 +220,16 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
             abs += m;
             rounding += m * l1;
             if !(f64::MIN_POSITIVE..=f64::MAX).contains(&abs) {
-                return None;
+                break;
             }
             if m < prev && m <= tol * h * abs {
                 let scale = sign * h / PI;
-                return Some((scale * fine, scale * coarse, h / PI * abs, h / PI * rounding));
+                sums = Some((scale * fine, scale * coarse, h / PI * abs, h / PI * rounding));
+                break;
             }
             prev = m;
         }
-        None
+        sums
     };
     // The line halfway between the pole n of Γ(-s) and the nearest pole left of it, at the distance
     // δ from both (n >= n0 makes the gap at least 1/2 wide)
