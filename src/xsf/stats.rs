@@ -21,7 +21,7 @@ use crate::utils::pow2;
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, dd, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
@@ -582,11 +582,11 @@ fn stdtri_log_beta_root(nu: f64, q: f64, norm: impl FnOnce() -> Dd) -> Dd {
             })
         });
         let s = COEFFS.iter().rev().fold(0.0, |s, &c| -nu * (s + c));
-        ln_dd(2.0 * q) / a + 2.0 * (LOG2 + s)
+        ln_dd(2.0 * q) / a + 2.0 * (Dd::LN_2 + s)
     } else {
         // Combine the logarithms after scaling q, including subnormal probabilities.
         let (m, e) = frexp_f64(q);
-        (ln_dd(m * norm()) + LOG2 * f64::from(e)) / a
+        (ln_dd(m * norm()) + Dd::LN_2 * f64::from(e)) / a
     }
 }
 
@@ -1178,7 +1178,7 @@ fn von_mises_cdf_series<const N: usize>(x: f64, scale: f64, step: f64) -> f64 {
         return 0.5 + (area / PI).copysign(x);
     }
     // Unlike in xsf, subtract from split π/2 where the leading subtraction is exact.
-    let tail = ((FRAC_PI_2_DD.hi - area) + (FRAC_PI_2_DD.lo - lo)) / PI;
+    let tail = ((Dd::FRAC_PI_2.hi - area) + (Dd::FRAC_PI_2.lo - lo)) / PI;
     if x > 0.0 { 1.0 - tail } else { tail }
 }
 

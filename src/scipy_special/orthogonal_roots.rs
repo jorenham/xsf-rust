@@ -15,7 +15,7 @@ use crate::consts::{SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::ln_gamma;
 use crate::ext::tridiag::eigvals;
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64, two_sum};
 use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};
 use Nodes::{Plain, Shifted, Symmetric};
 
@@ -165,7 +165,7 @@ fn scale((x, w): (Vec<f64>, Vec<f64>), s: f64) -> (Vec<f64>, Vec<f64>) {
 /// `(m, e)` with `m 2^e = exp(l)`, and `e >= 0` only as large as needed for a finite `m`
 fn exp_scaled(l: Dd) -> (f64, f64) {
     let e = ((l.hi - MAXLOG) / LN_2).ceil().max(0.0);
-    let r = l - LOG2 * e;
+    let r = l - Dd::LN_2 * e;
     (r.hi.exp() * (1.0 + r.lo), e)
 }
 

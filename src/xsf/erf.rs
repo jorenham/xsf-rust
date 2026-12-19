@@ -9,7 +9,7 @@ use num_complex::Complex64;
 use crate::consts::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
 use crate::utils::{mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::cephes::mul_exp_sq;
 use crate::xsf::faddeeva::{
     self, GAUSSIAN_UNDERFLOW, MIN_NEAR_DIAGONAL_ARG, NEAR_DIAGONAL_MAX_EXP,
@@ -414,11 +414,12 @@ fn phase_rotation(ReducedPhase { quadrant, angle: r }: ReducedPhase) -> Option<(
 
 fn recentered_phase(phase: f64, lo: f64) -> ReducedPhase {
     let quadrant = (phase * FRAC_2_PI).round();
-    let r = (-quadrant).mul_add(FRAC_PI_2_DD.hi, phase) + (-quadrant).mul_add(FRAC_PI_2_DD.lo, lo);
+    let r =
+        (-quadrant).mul_add(Dd::FRAC_PI_2.hi, phase) + (-quadrant).mul_add(Dd::FRAC_PI_2.lo, lo);
     // Unlike in xsf, recenter if the rounded product picked a neighboring quadrant.
     if r.abs() > 1.0 {
         let step = 1.0_f64.copysign(r);
-        ReducedPhase::new((quadrant + step) as i64 as u64, r - step * FRAC_PI_2_DD.hi)
+        ReducedPhase::new((quadrant + step) as i64 as u64, r - step * Dd::FRAC_PI_2.hi)
     } else {
         ReducedPhase::new(quadrant as i64 as u64, r)
     }
@@ -814,7 +815,7 @@ fn voigt_cauchy(x: f64, gamma: f64, e: i32) -> f64 {
     let (g, ge) = Dd::new(gamma).frexp();
     let x = Dd::new(x).ldexp(-e);
     let y = g.ldexp(ge - e);
-    (g / (FRAC_PI_2_DD * 2.0 * (x * x + y * y)))
+    (g / (Dd::FRAC_PI_2 * 2.0 * (x * x + y * y)))
         .ldexp_rounded(ge - 2 * e)
         .copysign(gamma)
 }

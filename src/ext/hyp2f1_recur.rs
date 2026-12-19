@@ -136,9 +136,7 @@ use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::numpy::sinc;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64, ldexp_f64, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, lgam_sgn, lgam_stirling_corr, psi};
 use crate::xsf::{Real, cospi, sinpi};
@@ -591,7 +589,7 @@ pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
         let (f, df, s, ds) = series(t, true);
         // From W(F, Q) = 1/(t(1-t)) and the symmetry about t = 1/2:
         // F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
-        let c = s0 + f0 * (-LOG2 - ln_dd(t));
+        let c = s0 + f0 * (-Dd::LN_2 - ln_dd(t));
         let p = f + df0 * (c * f - f0 * s);
         let derivative = df + df0 * (c * df - f0 * (f + ds));
         (p, -w * derivative)
@@ -948,7 +946,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let v = v.into();
     if !(v.hi > 0.0 && v.hi.is_finite() && v.lo.is_finite()) {
         let (_, e) = frexp_f64(v.hi);
-        return v.ldexp(1 - e).log() + LOG2 * f64::from(e - 1);
+        return v.ldexp(1 - e).log() + Dd::LN_2 * f64::from(e - 1);
     }
     if v.hi == 1.0 {
         return Dd::new(v.lo) - 0.5 * (Dd::new(v.lo) * v.lo);
@@ -972,7 +970,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
         let tail = (1..=6)
             .rev()
             .fold(0.0, |s, k| s * square + 1.0 / f64::from(2 * k + 1));
-        let base = LOG2 * Dd::new(f64::from(e)) + log_anchor;
+        let base = Dd::LN_2 * Dd::new(f64::from(e)) + log_anchor;
         return base + dd(q, rem / den + q * square * tail).mul_pwr2(2.0);
     }
     let r = Dd::new(q) + rem / den;
@@ -993,12 +991,12 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     .into_iter()
     .skip(6 - N)
     .fold(Dd::new(tail), |s, c| s * r2 + c);
-    (LOG2 * f64::from(e) + log_anchor) + 2.0 * (r + r * r2 * s)
+    (Dd::LN_2 * f64::from(e) + log_anchor) + 2.0 * (r + r * r2 * s)
 }
 
 // DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
 pub(crate) fn ln_gamma_stirling(g: Dd) -> Dd {
-    (g - 0.5) * ln_dd(g) - g + LN_SQRT_2PI_DD + lgam_stirling_corr(g.hi)
+    (g - 0.5) * ln_dd(g) - g + Dd::LN_SQRT_TAU + lgam_stirling_corr(g.hi)
 }
 
 // Below this midpoint, the nearest integer is a Gamma pole.
@@ -1059,7 +1057,7 @@ pub(crate) fn ln_gamma(g: impl Into<Dd>) -> Option<(Dd, f64, f64)> {
             let (ln_sin, sign, sin_err) = ln_sinpi(g, d)?;
             let (v, _, err) = ln_gamma(-g + 1.0)?;
             let err = err + sin_err + DD_ROUNDING * (v.hi.abs() + ln_sin.hi.abs() + 1.0);
-            Some((LN_PI_DD - v - ln_sin, sign, err))
+            Some((Dd::LN_PI - v - ln_sin, sign, err))
         },
     }
 }
@@ -1090,7 +1088,7 @@ fn ln_sinpi(g: Dd, d: Option<f64>) -> Option<(Dd, f64, f64)> {
         let ln_e = ln_dd(if e.hi < 0.0 { -e } else { e });
         let x2 = (PI * e.hi).powi(2);
         let err = DD_ROUNDING * (ln_e.hi.abs() + 2.0) + F64_ROUNDING * x2 + x2 * x2 / 100.0;
-        (LN_PI_DD + ln_e - x2 / 6.0, cospi(k) * e.hi.signum(), err)
+        (Dd::LN_PI + ln_e - x2 / 6.0, cospi(k) * e.hi.signum(), err)
     });
     [first_order, near_int]
         .into_iter()
@@ -1260,7 +1258,7 @@ pub(super) fn sum_exp_in<T: Real>(
     // tiny value with a large relative error can underflow and discard its uncertainty
     let terms = terms.into_iter().map(|y| {
         let (m, km) = frexp_f64(y.m);
-        let l_val = y.l + LOG2 * (i64::from(y.e) + i64::from(km)) as f64;
+        let l_val = y.l + Dd::LN_2 * (i64::from(y.e) + i64::from(km)) as f64;
         // (3 eps for `exp(r)` and the products; a zero term stores its scaled absolute error
         // in `y.err`)
         let (err_m, ke) = if y.m == 0.0 {
@@ -1270,7 +1268,7 @@ pub(super) fn sum_exp_in<T: Real>(
             let (em, ke) = frexp_f64(y.err + 3.0 * eps);
             (m.abs() * em, i64::from(km) + i64::from(ke))
         };
-        let l_err = y.l + LOG2 * (i64::from(y.e) + ke) as f64;
+        let l_err = y.l + Dd::LN_2 * (i64::from(y.e) + ke) as f64;
         let l_ref = if y.m == 0.0 && y.err == 0.0 {
             Dd::new(f64::NEG_INFINITY)
         } else if y.m == 0.0 {
@@ -1298,14 +1296,14 @@ pub(super) fn sum_exp_in<T: Real>(
             } else {
                 let d = l_err - lmax;
                 // range-reduce the full double-double exponent before `exp` so its low word is
-                // preserved (e.g. `LOG2 * 1024` for `y.err ~ 1e308`)
+                // preserved (e.g. `Dd::LN_2 * 1024` for `y.err ~ 1e308`)
                 if d.hi > 750.0 {
                     f64::INFINITY
                 } else if d.hi < -750.0 {
                     0.0
                 } else {
                     let q = (d.hi * LOG2_E).round() as i32;
-                    let r = d - LOG2 * f64::from(q);
+                    let r = d - Dd::LN_2 * f64::from(q);
                     let scale = r.hi.exp() * (1.0 + r.lo);
                     ldexp_f64(err_m * (1.0 + 8.0 * MACHEP) * scale, q)
                 }
@@ -1802,7 +1800,7 @@ pub(crate) fn split_exp(l: Dd, e: i32) -> (Dd, i32) {
     // (2^1000 per term), and the value overflows or underflows.
     let k = (l.hi / LN_2).round().clamp(-1e12, 1e12);
     let e = (f64::from(e) + k).clamp(-1e9, 1e9) as i32;
-    (l - LOG2 * k, e)
+    (l - Dd::LN_2 * k, e)
 }
 
 /// `exp(l)` rounded once from double-double, also if subnormal

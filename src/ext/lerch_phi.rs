@@ -3,7 +3,7 @@ use std::ops::{Mul, Sub};
 
 use crate::ext::{DD_ROUNDING, ln_abs_gamma_ratio_dd, ln_dd};
 use crate::xsf::cephes::ZETA_A;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LOG2, dd, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_sum};
 use crate::xsf::{ZETA_BORWEIN_COEFF, kahan_step, reflection_cos_sin};
 use crate::{comb, dirichlet_eta, scaled_expn, zeta};
 
@@ -133,10 +133,10 @@ fn poisson(z: f64, p: f64, a: f64) -> f64 {
         return poisson(z, p, f64::MIN_POSITIVE) * (a / f64::MIN_POSITIVE);
     }
     let t = -ln_dd(-z);
-    let u = t / (2.0 * FRAC_PI_2_DD);
+    let u = t / (2.0 * Dd::FRAC_PI_2);
     let q = Dd::ONE + p;
     let log_gamma = ln_abs_gamma_ratio_dd([q], []).unwrap_or(Dd::NAN);
-    let scale = (LOG2 + log_gamma + t * a - q * LN_PI_DD).exp();
+    let scale = (Dd::LN_2 + log_gamma + t * a - q * Dd::LN_PI).exp();
     // Remove the extra terms by DLMF 25.14.4, budgeting one rounding per shift.
     let shifts = a.ceil() - 1.0;
     if !scale.is_finite() || shifts > REL_TOL / f64::EPSILON {
@@ -151,11 +151,11 @@ fn poisson(z: f64, p: f64, a: f64) -> f64 {
     let u2 = u * u;
     let floor = f64::EPSILON * scale.hi * (1.0 + u2.hi).powf(-0.5 * q.hi);
     // The phase terms after the exact 2ka product span at most p + q quarter turns.
-    let rounding = DD_ROUNDING * FRAC_PI_2_DD.hi * (p + q.hi);
+    let rounding = DD_ROUNDING * Dd::FRAC_PI_2.hi * (p + q.hi);
     let mut k = 1.0;
     loop {
         let weight = scale * (-0.5 * q * ln_dd(u2 + k * k)).exp();
-        let phase = Dd::new(2.0 * k) * a - p + q * (u / k).atan() / FRAC_PI_2_DD;
+        let phase = Dd::new(2.0 * k) * a - p + q * (u / k).atan() / Dd::FRAC_PI_2;
         let term = weight * reflection_cos_sin(phase).1;
         sum = sum + term;
         size += if z == -1.0 { term.hi.abs() } else { weight.hi };

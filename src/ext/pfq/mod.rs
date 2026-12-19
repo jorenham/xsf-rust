@@ -14,9 +14,7 @@ use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
 use crate::consts::{DENORM_MIN, EPSILON_SQ};
 use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::Real;
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, frexp_f64, ldexp_f64, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::gammasgn;
 use crate::xsf::cephes::hyp2f1::HYP2F1_LOST;
 use crate::xsf::cospi;
@@ -1278,8 +1276,8 @@ fn hyp0f3_quarter_parameters(z: f64) -> Option<Estimate> {
         return None;
     }
     let t = Dd::new(-z).sqrt().mul_pwr2(8.0).sqrt();
-    let zero = (0.5 * (t.hi / FRAC_PI_2_DD.hi - 1.0)).round();
-    let reduced = t - (2.0 * zero + 1.0) * FRAC_PI_2_DD;
+    let zero = (0.5 * (t.hi / Dd::FRAC_PI_2.hi - 1.0)).round();
+    let reduced = t - (2.0 * zero + 1.0) * Dd::FRAC_PI_2;
     let cosine = neg_one_pow(zero + 1.0) * reduced.hi.sin();
     // Bound the absolute phase error from the two roots and the reduction,
     // then allow for rounding sin, the cosh factor and their product.
@@ -1462,11 +1460,10 @@ mod tests {
     #[test]
     fn test_add_exp_subnormal_with_zero_err() {
         use crate::consts::MIN_SUBNORMAL_EXP;
-        use crate::xsf::cephes::dd_real::LOG2;
         // value 1 represented with subnormal mantissa 2^-1074 and exp(1074 * ln 2), plus 0 +- 0.5
         let sub = Scaled::new(DENORM_MIN, 0, 0.0)
             .unwrap()
-            .with_l(LOG2 * -f64::from(MIN_SUBNORMAL_EXP));
+            .with_l(Dd::LN_2 * -f64::from(MIN_SUBNORMAL_EXP));
         let zero_err = Scaled::new(0.5, 0, 0.0).unwrap().into_zero_err();
         let (y, err) = add_exp([sub, zero_err]).unwrap().to_f64();
         assert!((y - 1.0).abs() <= 1e-14 && (err - 0.5).abs() <= 1e-13, "{y} (err {err})");

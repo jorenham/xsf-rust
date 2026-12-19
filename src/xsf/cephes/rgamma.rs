@@ -7,7 +7,7 @@ use crate::utils::is_neg_int;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, INV_FACT, LN_SQRT_2PI_DD, LOG2, dd, quick_two_sum, two_prod, two_prod_split,
+    DoubleDouble as Dd, INV_FACT, dd, quick_two_sum, two_prod, two_prod_split,
 };
 use crate::xsf::cephes::gamma;
 use crate::xsf::cephes::polevl::polevl;
@@ -174,12 +174,12 @@ fn rgamma_stirling(x: f64) -> f64 {
     let q = x.abs();
     let r = q.recip();
     let tail = r * polevl(r * r, &STIRLING_COEFFS);
-    let scale = LOG2.mul_pwr2(2.0) - 1.0;
+    let scale = Dd::LN_2.mul_pwr2(2.0) - 1.0;
     let (a, b) = two_prod_split(scale.hi, -x);
     let offset = if x < 0.0 {
-        -LN_SQRT_2PI_DD
+        -Dd::LN_SQRT_TAU
     } else {
-        LOG2 - LN_SQRT_2PI_DD
+        Dd::LN_2 - Dd::LN_SQRT_TAU
     };
     // |a| > 5 dominates both corrections. Only their sum needs the product residual.
     let (h, e) = quick_two_sum(a, offset.hi);

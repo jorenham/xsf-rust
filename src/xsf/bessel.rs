@@ -16,8 +16,7 @@ use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, E_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, dd, frexp_f64,
-    ldexp_f64, two_prod, two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
@@ -541,7 +540,7 @@ fn bessel_i_ln_series(v: f64, x: f64) -> f64 {
     } else {
         ln_dd(sum.abs())
     };
-    ((ln_dd(x) - LOG2) * v - lg + log_sum).hi
+    ((ln_dd(x) - Dd::LN_2) * v - lg + log_sum).hi
 }
 
 struct DebyeTerms {
@@ -564,7 +563,7 @@ fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
         ln_dd(b / (a + w))
     };
     let normalized_eta = w + a * log_ratio;
-    let log_prefactor = LN_SQRT_2PI_DD + (log_scale + ln_dd(w)) * 0.5;
+    let log_prefactor = Dd::LN_SQRT_TAU + (log_scale + ln_dd(w)) * 0.5;
     let t = a / w;
     let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, t.hi, 0.0);
     DebyeTerms {
@@ -577,7 +576,7 @@ fn bessel_debye_terms(v: f64, x: f64, scale: f64) -> DebyeTerms {
 }
 
 fn bessel_i_ln_reflect(v: f64, eta: Dd, terms: &DebyeTerms) -> (Dd, f64) {
-    let a = FRAC_PI_2_DD * (2.0 * integer_distance(v));
+    let a = Dd::FRAC_PI_2 * (2.0 * integer_distance(v));
     let a2 = -a * a;
     // The omitted sinc term is bounded by (π/2)^34 / 35! < 2^-110.
     let sinc = (1..=16).rev().fold(Dd::ONE, |s, k| {
@@ -615,7 +614,7 @@ fn bessel_i_ln_debye(order: f64, x: f64) -> f64 {
 
     // DLMF 10.27.2.
     let sin = cephes_sinpi(v);
-    let k = -eta - terms.log_prefactor + LOG2 + ln_dd(sin.abs()) + terms.k_tail.ln_1p();
+    let k = -eta - terms.log_prefactor + Dd::LN_2 + ln_dd(sin.abs()) + terms.k_tail.ln_1p();
     let delta = (k - i).hi;
     if sin > 0.0 {
         let hi = if delta > 0.0 { k } else { i };
@@ -672,7 +671,7 @@ pub(crate) fn bessel_debye_exponent_near_zero(v: f64, x: f64, normalized_eta: f6
 fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     let scale = v.max(x);
     let terms = bessel_debye_terms(v, x, scale);
-    let k_pref = LN_PI_DD - terms.log_prefactor + terms.k_tail.ln_1p();
+    let k_pref = Dd::LN_PI - terms.log_prefactor + terms.k_tail.ln_1p();
     if (terms.normalized_eta.hi * scale).abs() > 0.25 * f64::MAX {
         return bessel_debye_log_large(-terms.normalized_eta, scale, -k_pref);
     }
@@ -751,15 +750,15 @@ fn real_k_debye(v: f64, x: f64, shift: f64) -> f64 {
     } else {
         (m, j)
     };
-    let exponent = LOG2 * f64::from(j) * v - h + shift;
+    let exponent = Dd::LN_2 * f64::from(j) * v - h + shift;
     let k = (exponent.hi / LN_2).round();
     let (p, e) = frexp_f64(m.powf(v));
-    let factor = Dd::new(p) * (exponent - LOG2 * k).hi.exp();
+    let factor = Dd::new(p) * (exponent - Dd::LN_2 * k).hi.exp();
     let (_, tail) = ikv_asymptotic_uniform_sums_from(v, v / r, 0.0);
     // One Newton correction for the prefactor w, with w^4 r^2 = (pi/2)^2.
     let w = (FRAC_PI_2 / r).sqrt();
     let w2 = Dd::new(w) * w;
-    let corr = (FRAC_PI_2_DD * FRAC_PI_2_DD - w2 * w2 * r2).hi / (PI * PI);
+    let corr = (Dd::FRAC_PI_2 * Dd::FRAC_PI_2 - w2 * w2 * r2).hi / (PI * PI);
     let value = factor * w * (Dd::ONE + (tail + corr));
     value.ldexp_rounded(k as i32 + e)
 }
@@ -939,7 +938,7 @@ fn i_reflection_scaled(i: C64, v: f64, z: C64, kode: i32) -> Option<C64> {
     }
     let shift = -w.re * f64::from(kode);
     let scale = (shift / LN_2).ceil();
-    let tail = (Dd::new(shift) - LOG2 * scale).hi.exp();
+    let tail = (Dd::new(shift) - Dd::LN_2 * scale).hi.exp();
     let seed = seeds[usize::from(n != 0)];
     let norm = frexp_f64(seed.linf_norm()).1;
     let exp = (exp + norm).checked_add(scale.to_i32()?)?;
@@ -1960,16 +1959,16 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
         (t * (sum_xv / v)).minus_atan_small()
     } else {
         let u = (1.0 - t) / (t + 1.0);
-        let mut beta = FRAC_PI_2_DD - u.atan().mul_pwr2(2.0);
+        let mut beta = Dd::FRAC_PI_2 - u.atan().mul_pwr2(2.0);
         if order < 0.0 {
-            beta = beta - FRAC_PI_2_DD.mul_pwr2(2.0);
+            beta = beta - Dd::FRAC_PI_2.mul_pwr2(2.0);
         }
         u + beta
     };
     let sum = ikv_asymptotic_uniform_sums(v, c64(0.0, cot)).0;
     let correction = sum.im.atan2(sum.re);
     let (j, y) = if direct {
-        let phase = angle * v - FRAC_PI_2_DD.mul_pwr2(0.5) - correction;
+        let phase = angle * v - Dd::FRAC_PI_2.mul_pwr2(0.5) - correction;
         let (sin, cos) = phase.sin_cos();
         if order < 0.0 {
             let jy = rotate(c64(cos, sin), v);
@@ -1979,7 +1978,7 @@ fn bessel_jy_debye(order: f64, x: f64) -> (f64, f64) {
         }
     } else {
         // ξ - arg(S) = x - shift, as w = x - |v| u
-        let shift = angle * v + FRAC_PI_2_DD.mul_pwr2(0.5) + correction;
+        let shift = angle * v + Dd::FRAC_PI_2.mul_pwr2(0.5) + correction;
         let (hi, lo) = two_sum(x, -shift.hi);
         let (sin, cos) = dd(hi, lo).sin_cos();
         let (sin_lo, cos_lo) = shift.lo.sin_cos();
@@ -2144,7 +2143,7 @@ fn bessel_jy_hankel(v: f64, x: f64) -> (f64, f64) {
     // For |v| < 10 and x > 2^51, terms of order ((1 + v^2)/x)^2 are below roundoff.
     let correction = 0.5 * v.mul_add(v, -0.25) / x;
     let turns = ((v + 0.5) - r.hi * FRAC_2_PI).round();
-    let phase = r - (Dd::new(v) + (0.5 - turns)) * FRAC_PI_2_DD + correction;
+    let phase = r - (Dd::new(v) + (0.5 - turns)) * Dd::FRAC_PI_2 + correction;
     let (sin, cos) = phase.sin_cos();
     let (j, y) = Quadrant::from_index((quadrant - turns as i32) as u64).rotate(sin, cos);
     let amp = SQRT_FRAC_2_PI / x.sqrt();
@@ -2226,7 +2225,7 @@ fn bessel_j_small_x(v: f64, x: f64) -> Option<f64> {
         Dd::new(t) + (((num.hi - prod) - err) + (num.lo - t * den.lo)) * inv
     };
     // Stirling: (e h / v)^v exp(-corr(v)) / √(2π v). Recover the low part of e h / v.
-    let b = quotient(E_DD * h, Dd::new(v));
+    let b = quotient(Dd::E * h, Dd::new(v));
     let p = b.hi.powf(v);
     if !p.is_normal() {
         return None;
@@ -2974,7 +2973,7 @@ pub fn bessel_i_ln(mut v: f64, x: f64) -> f64 {
         cyl_bessel_ie_f64(v, x).ln() + x
     } else {
         // DLMF 10.40.1. The O(v^2/x) correction is below an ulp of the log.
-        x - (LN_SQRT_2PI_DD.hi + 0.5 * x.ln())
+        x - (Dd::LN_SQRT_TAU.hi + 0.5 * x.ln())
     }
 }
 
@@ -3934,7 +3933,7 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
             delta += twice_cosh_h_m1 * (1.0 + cosh_m1);
             (-x * cosh_m1).exp() / (1.0 + cosh_m1)
         }) * (-x).exp();
-        tk = FRAC_PI_2 + (FRAC_PI_2_DD.lo - tail);
+        tk = FRAC_PI_2 + (Dd::FRAC_PI_2.lo - tail);
     } else {
         tk = 1.0;
         r = 1.0;

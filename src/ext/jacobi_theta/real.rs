@@ -4,7 +4,7 @@ use super::{real_shift, shift_nome};
 use crate::ext::ln_dd;
 use crate::utils::neg_if_odd;
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::reduce_radians_dd;
 
 // θ_j(z, q) as (m, e) with θ_j(z, q) = m * exp(e).
@@ -52,7 +52,7 @@ fn gaussians(j: i32, x: Dd, q: f64) -> (f64, f64) {
     let inv_t = 1.0 / -ln_dd(q);
     let half = i32::from(j == 1 || j == 4);
     let alternating = i32::from(j <= 2);
-    let center = if half == 1 { FRAC_PI_2_DD } else { Dd::ZERO };
+    let center = if half == 1 { Dd::FRAC_PI_2 } else { Dd::ZERO };
     let distance = center - x.abs();
     let mut sum = f64::from(1 - half);
     for n in (1 - half).. {

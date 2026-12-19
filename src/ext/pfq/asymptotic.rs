@@ -20,7 +20,7 @@ use crate::ext::fixed;
 use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
 use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::Real;
-use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64};
 use crate::xsf::{cospi, reflection_cos_sin, sinpi};
 
 /// Whether `a[j]` contributes a simple pole outside all integer-gap classes.
@@ -1002,7 +1002,7 @@ fn cos_sin_pi_div(k: usize) -> (Dd, Dd) {
     if k == 2 {
         (Dd::ZERO, Dd::ONE)
     } else {
-        let phi = 2.0 / (FRAC_2_PI_DD * k as f64);
+        let phi = 2.0 / (DoubleDouble::FRAC_2_PI * k as f64);
         // n, and the terms n - 1 of their Taylor series, of the degrees 2 n - 2 and 2 n - 1, which
         // are below 2^-106 from n = 21 on
         let terms = successors(Some((1.0, Dd::ONE, phi)), |&(n, c, _)| {
@@ -1041,7 +1041,7 @@ fn pfq_exp_cos(
     let x = kf * root.hi;
     let (cos, sin) = cos_sin_pi_div(kappa);
     // θ / π in double-double, reduced to [-1, 1], and a bound of the error of θ
-    let turns = root * kf * sin * (FRAC_2_PI_DD * 0.5) + nu / kf;
+    let turns = root * kf * sin * (DoubleDouble::FRAC_2_PI * 0.5) + nu / kf;
     let t = turns - 2.0 * (0.5 * turns.hi).round();
     let dtheta =
         4.0 * EPSILON_SQ * (x + PI * nu.hi.abs()) + (x * sin.hi).abs() * x_rel + PI * nu_err / kf;
@@ -1155,7 +1155,7 @@ fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> 
     };
     // (2 π)^((1 - κ) / 2) κ^(-1/2) |z|^(ν / κ) e^x
     let ln_power = nu / kf * ln_dd(z.abs()) - ln_dd(kf) * 0.5;
-    let l = ln_power - LN_SQRT_2PI_DD * (kf - 1.0) + root * kf * growth;
+    let l = ln_power - DoubleDouble::LN_SQRT_TAU * (kf - 1.0) + root * kf * growth;
     let num = b.iter().copied().map(Dd::new);
     let den = a.iter().copied().map(Dd::new);
     let (sum, err) = series;
@@ -1467,7 +1467,7 @@ mod tests {
         // phase with integer and half-integer hi word and nonzero lo word preserves both
         // `-PI * t.lo * sin0` and `+PI * t.lo * cos0` corrections (omitting them would give 0)
         let root = Dd::new(100.0);
-        let base = root * FRAC_2_PI_DD;
+        let base = root * DoubleDouble::FRAC_2_PI;
         let lo = base.lo;
         assert!(lo.abs() > 1e-18);
         let nu_int = Dd::new(2.0 * (64.0 - base.hi));
@@ -1562,7 +1562,8 @@ mod tests {
         // cross-term `s_err * c_err` with nonzero `nu_err` and an uncertain coefficient at
         // quadrature (`t = 5/6` puts class 1 at `cos(pi / 2) = 0`)
         let (_, sin3) = cos_sin_pi_div(3);
-        let nu_quad = (Dd::new(5.0 / 6.0) - root * 3.0 * sin3 * (FRAC_2_PI_DD * 0.5)) * 3.0;
+        let nu_quad =
+            (Dd::new(5.0 / 6.0) - root * 3.0 * sin3 * (DoubleDouble::FRAC_2_PI * 0.5)) * 3.0;
         let mut quad_terms = [(Dd::ZERO, 0.0); 9];
         quad_terms[1] = (Dd::ZERO, 1.0);
         let ((_, err_quad), _) =

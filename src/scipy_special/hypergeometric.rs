@@ -8,7 +8,7 @@ use crate::utils::is_nonpos_int;
 use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LN_PI_DD, dd, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod, two_sum};
 use crate::xsf::cephes::{ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr};
 use crate::xsf::complex::Num;
 use crate::xsf::log::clog1p;
@@ -149,7 +149,7 @@ fn hyp0f1_hankel(v: f64, z: f64, x: f64) -> f64 {
         Dd::new(crate::gammaln(v))
     };
     let power = (Dd::new(0.5) - v) * ln_dd(-z);
-    exp_rounded((power - LN_PI_DD) * 0.5 + lg + ln_dd(wave.abs())).copysign(wave)
+    exp_rounded((power - Dd::LN_PI) * 0.5 + lg + ln_dd(wave.abs())).copysign(wave)
 }
 
 /// `xsf::hyp0f1` for real `z`

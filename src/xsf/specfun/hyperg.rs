@@ -22,8 +22,7 @@ use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_PI_2_DD, LN_PI_DD, LOG2, dd, frexp_f64, ldexp_f64, quick_two_sum,
-    two_prod, two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, rgamma};
 use crate::xsf::cexpm1;
@@ -476,7 +475,7 @@ impl CchgAsymptoticConnection {
     fn new(b: Dd, w: C64) -> Option<Self> {
         let k = frexp_f64(w.linf_norm()).1;
         let (x, y) = (Dd::new(ldexp_f64(w.re, -k)), Dd::new(ldexp_f64(w.im, -k)));
-        let ln_w = ln_dd(x * x + y * y).mul_pwr2(0.5) + LOG2 * f64::from(k);
+        let ln_w = ln_dd(x * x + y * y).mul_pwr2(0.5) + Dd::LN_2 * f64::from(k);
         // Express -arg(w) on the upper lip as a displacement from the nearer coordinate axis.
         let im = w.im.abs();
         let (axis, delta) = if im > w.re {
@@ -518,7 +517,7 @@ impl CchgAsymptoticConnection {
         // before adding the displacement, which can be much smaller than an ulp of pi/2.
         let steps = axis.abs().max(1.0);
         let anchor = (h.hi * steps).round() / steps;
-        let angle = (h - anchor) * (axis * FRAC_PI_2_DD + self.delta) + anchor * self.delta;
+        let angle = (h - anchor) * (axis * Dd::FRAC_PI_2 + self.delta) + anchor * self.delta;
         // Near the cut combine the small power and exponential phases before rounding.
         let (angle, exponential) = if self.near_cut {
             (angle + e * self.w.im.abs(), C64::ONE)
@@ -1103,7 +1102,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 // eps^(2/3).
                 && m * d.norm() * f64::EPSILON.cbrt() <= p.norm()
             {
-                let l = LOG2 * f64::from(-e) - z.re;
+                let l = Dd::LN_2 * f64::from(-e) - z.re;
                 let m = p * C64::cis(-z.im);
                 return rounded(exp_rounded_times_parts(l, m.re, m.im));
             }
@@ -1958,7 +1957,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         return sum(prec);
     }
     // Rotate at unit scale before rounding either component into the subnormal range.
-    let rotated = sum(bits)? * c64((lift.re - LOG2 * f64::from(exponent)).hi, lift.im).exp();
+    let rotated = sum(bits)? * c64((lift.re - Dd::LN_2 * f64::from(exponent)).hi, lift.im).exp();
     let scale = bits - prec + exponent;
     Some(c64(ldexp_f64(rotated.re, scale), ldexp_f64(rotated.im, scale)))
 }
@@ -2821,7 +2820,7 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let lg = ln_abs_gamma_ratio_dd([b], [a])?;
     let sum = chgm_asymptotic_sum(d, a, x, 32);
     // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
-    let l = lg - d * ln_dd(x) + x - LOG2 * f64::from(LOG2_SCALE);
+    let l = lg - d * ln_dd(x) + x - Dd::LN_2 * f64::from(LOG2_SCALE);
     let value = l.exp() * sum;
     // For 2 <= a < b Jensen gives sum + remainder >= (1-d/x)^(a-1) > 1/10. Else sum >= 1/2
     // since after the initial positive terms the ratios are below 1/3. The truncation is below
@@ -3171,7 +3170,7 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
             return None;
         }
         if err <= TOL {
-            let l = ln_abs_gamma_ratio_dd([d], [])? - LN_PI_DD - ln_dd(x) * d + x;
+            let l = ln_abs_gamma_ratio_dd([d], [])? - Dd::LN_PI - ln_dd(x) * d + x;
             let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms);
             return Some(exp_rounded_times(l, sum * sin));
         }
@@ -3856,7 +3855,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         }
         // Shift the exponential so the product is measured in units of 2^-1074.
         let units =
-            ((Dd::new(b) + x) / b) * (Dd::new(x) + LOG2 * -f64::from(MIN_SUBNORMAL_EXP)).exp();
+            ((Dd::new(b) + x) / b) * (Dd::new(x) + Dd::LN_2 * -f64::from(MIN_SUBNORMAL_EXP)).exp();
         return units.round_subnormal_units();
     }
 
@@ -5168,7 +5167,7 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
 }
 
 /// `pi - PI`, the error of the `f64` pi
-const PI_LO: f64 = 2.0 * FRAC_PI_2_DD.lo;
+const PI_LO: f64 = 2.0 * Dd::FRAC_PI_2.lo;
 
 fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f64 {
     // ======================================================

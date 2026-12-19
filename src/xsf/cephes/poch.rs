@@ -8,7 +8,7 @@ use crate::consts::{FRAC_PI_SQ_6, LN_PI};
 use crate::ext::ln_dd;
 use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::beta::lgam_stirling_ratio;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, dd, quick_two_sum, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::lanczos::gamma_ratio_small_step;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
@@ -262,7 +262,7 @@ fn pow_rising_ln_large(x: f64, d: f64) -> f64 {
     let (x, y) = (Dd::new(x), dd(y, e));
     let (a, b) = if d > 0.0 { (x, y) } else { (y, x) };
     let (a, b) = if b.hi <= 0.0 { (-b, -a) } else { (a, b) };
-    let log_minus_one = |z| ln_dd(z) + LOG2 * 1023.0 - 1.0;
+    let log_minus_one = |z| ln_dd(z) + Dd::LN_2 * 1023.0 - 1.0;
     let value = if a.hi > 0.0 {
         d.abs() * log_minus_one(b) + a * (ln_dd(b) - ln_dd(a))
     } else {

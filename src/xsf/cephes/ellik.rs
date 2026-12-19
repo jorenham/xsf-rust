@@ -9,7 +9,7 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::FRAC_PI_2_DD;
+use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::cephes::ellpk::ellpk;
 use core::f64::consts::{FRAC_PI_2, PI};
 
@@ -168,7 +168,7 @@ pub(crate) fn ellik(mut phi: f64, m: f64) -> f64 {
     }
     let mut k = if npio2 != 0.0 {
         // Unlike in xsf, fuse the high-part subtraction and subtract the low part of π/2.
-        phi = (-npio2).mul_add(FRAC_PI_2, phi) - npio2 * FRAC_PI_2_DD.lo;
+        phi = (-npio2).mul_add(FRAC_PI_2, phi) - npio2 * DoubleDouble::FRAC_PI_2.lo;
         ellpk(a)
     } else {
         0.0

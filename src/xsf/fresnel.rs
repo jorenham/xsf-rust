@@ -9,7 +9,7 @@ use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU};
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod_split};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod_split};
 use crate::xsf::cephes::fresnl_aux;
 use crate::xsf::complex::mul_cosh_sinh;
 use crate::xsf::faddeeva;
@@ -33,7 +33,7 @@ fn fresnel_scaled(z: C64, zp_im: f64, cos_coeff: C64, sin_coeff: C64, term: C64)
         // Recover the low part of π * |Re(z) Im(z)| near the overflow threshold.
         let (xy, xy_lo) = two_prod_split(z.re.abs(), z.im.abs());
         let (x, x_lo) = two_prod_split(PI, xy);
-        (factor * (x_lo + PI * xy_lo + 2.0 * FRAC_PI_2_DD.lo * xy).exp()).mul_exp(x)
+        (factor * (x_lo + PI * xy_lo + 2.0 * Dd::FRAC_PI_2.lo * xy).exp()).mul_exp(x)
     } else {
         factor.mul_exp(exponent)
     };

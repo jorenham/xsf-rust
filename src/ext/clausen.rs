@@ -2,7 +2,7 @@ use core::cmp::Ordering;
 use core::f64::consts::LN_2;
 use std::sync::LazyLock;
 
-use crate::xsf::cephes::dd_real::FRAC_PI_2_DD;
+use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::reduce_radians_dd;
 use crate::{bernoulli, dirichlet_eta, gen_harmonic, riemann_zeta};
@@ -54,8 +54,8 @@ pub fn clausen(n: u32, x: f64) -> f64 {
         // Keep the distance to the nearest multiple of pi, including near the sine zeros.
         let (h, at_pi) = match q {
             0 | 2 => (r.hi, q == 2),
-            _ if r.hi < 0.0 => ((r + FRAC_PI_2_DD).hi, q == 3),
-            _ => ((r - FRAC_PI_2_DD).hi, q == 1),
+            _ if r.hi < 0.0 => ((r + DoubleDouble::FRAC_PI_2).hi, q == 3),
+            _ => ((r - DoubleDouble::FRAC_PI_2).hi, q == 1),
         };
         let series = &SERIES[n as usize - 2];
         let z = -h * h;

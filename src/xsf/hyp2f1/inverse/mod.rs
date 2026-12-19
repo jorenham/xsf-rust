@@ -23,7 +23,7 @@ use super::{
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::prepare_cpow;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
@@ -381,8 +381,8 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
 fn inverse_polar(z: C64) -> (Dd, Dd) {
     let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
-    let log_r = 0.5 * ln_dd(x * x + y * y) + LOG2 * f64::from(e);
-    (log_r, y.atan2(x) / FRAC_PI_2_DD)
+    let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
+    (log_r, y.atan2(x) / Dd::FRAC_PI_2)
 }
 
 /// Try both scaled 1/z series with the coefficients and final addition in double-double.
@@ -456,7 +456,7 @@ fn fixed_inverse(params: [f64; 3], z: C64, r: f64) -> Option<C64> {
     let (log_r, turns) = inverse_polar(z);
     let part = |p: Dd, q: Dd| {
         let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
-        let scale = (g.l + LOG2 * f64::from(g.e) - p * log_r).exp() * g.m;
+        let scale = (g.l + Dd::LN_2 * f64::from(g.e) - p * log_r).exp() * g.m;
         scale.hi.is_normal().then_some(())?;
         let (cos, sin) = reflection_cos_sin(-p * turns);
         let sum = fixed_series([p, p - c + 1.0, p - q + 1.0], z, super::OUTWARD / r)?;

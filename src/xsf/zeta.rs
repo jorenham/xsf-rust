@@ -13,10 +13,7 @@ use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, FRAC_2_PI_DD, FRAC_PI_2_DD, LN_PI_DD, LN_SQRT_2PI_DD, LOG2, frexp_f64,
-    ldexp_f64, two_prod, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cexpm1;
 use crate::xsf::gamma::{cgamma, gamma};
@@ -443,7 +440,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
     }
     let (sigma, t) = (z.re, z.im);
     // a in double-double, as the error eps a of p = 1 - 2 (a - N) is not relative
-    let a_dd = (FRAC_2_PI_DD.mul_pwr2(0.25) * t).sqrt();
+    let a_dd = (Dd::FRAC_2_PI.mul_pwr2(0.25) * t).sqrt();
     let a = a_dd.hi;
     let n_max = a as u32;
     let p = (1.0 - (a_dd - f64::from(n_max)).mul_pwr2(2.0)).hi;
@@ -462,7 +459,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
 
     let (x, y) = dirichlet_sums(z, n_max);
     // phi in double-double, as its f64 rounding error grows like eps t ln(t)
-    let phi = (Dd::new(t).log().mul_pwr2(0.5) - LN_SQRT_2PI_DD - 0.5) * t - FRAC_PI_8;
+    let phi = (Dd::new(t).log().mul_pwr2(0.5) - Dd::LN_SQRT_TAU - 0.5) * t - FRAC_PI_8;
     let (sin, cos) = (-phi).sin_cos();
     let u = c64(cos, sin);
 
@@ -629,7 +626,7 @@ fn zeta_reflection(z: C64) -> C64 {
 /// Cosine and sine of a phase in quarter turns, with exact zeros on the axes.
 pub(crate) fn reflection_cos_sin(turns: Dd) -> (Dd, Dd) {
     let n = turns.hi.round();
-    Quadrant::from_index((n % 4.0) as i64 as u64).cos_sin_dd((turns - n) * FRAC_PI_2_DD)
+    Quadrant::from_index((n % 4.0) as i64 as u64).cos_sin_dd((turns - n) * Dd::FRAC_PI_2)
 }
 
 /// Real and imaginary parts of `log(2 Gamma(w) / (2 pi)^w)` for `w = 1 - z`.
@@ -642,14 +639,14 @@ fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     let x = 1.0 - Dd::new(z.re);
     let r = w.im / x;
     let norm_sq = r * r + 1.0;
-    let log_r_tau = ln_dd(x) + 0.5 * ln_dd(norm_sq) - 2.0 * LN_SQRT_2PI_DD;
+    let log_r_tau = ln_dd(x) + 0.5 * ln_dd(norm_sq) - 2.0 * Dd::LN_SQRT_TAU;
     let arg = r.atan2(Dd::ONE);
     let inv = 1.0 / w;
     let inv_sq = inv * inv;
     let tail = inv * inv_sq * inv_sq.evalpoly(&STIRLING_COEFFS[..STIRLING_COEFFS.len() - 1]);
     // Keep 1/(12w) in double-double for exponent rounding.
     let leading = (1.0 / x) / (norm_sq * 12.0);
-    let scale = x * (log_r_tau - 1.0) - w.im * arg - 0.5 * log_r_tau + LOG2 + leading + tail.re;
+    let scale = x * (log_r_tau - 1.0) - w.im * arg - 0.5 * log_r_tau + Dd::LN_2 + leading + tail.re;
     let phase = w.im * log_r_tau + x * (arg - r) - 0.5 * arg - r * leading + tail.im;
     (scale, phase)
 }
@@ -660,17 +657,17 @@ fn zeta_reflection_scaled(z: C64) -> C64 {
     let z = c64(z.re, ldexp_f64(z.im, lift));
     let (scale, phase) = reflection_scale_phase(z);
     let (cos, sin) = reflection_cos_sin(Dd::new(z.re));
-    let b = FRAC_PI_2_DD * z.im;
+    let b = Dd::FRAC_PI_2 * z.im;
     let (ch, sh, scale) = if z.im.abs() < REFLECTION_HEIGHT {
         let square = b * b;
         (trig_series(square, 0), b * trig_series(square, 1), scale)
     } else {
         // Factor exp(|b|)/2 out of cosh and sinh beyond the cancellation region.
         let e = (-2.0 * b.abs()).exp();
-        (e + 1.0, (1.0 - e) * z.im.signum(), scale + (b.abs() - LOG2))
+        (e + 1.0, (1.0 - e) * z.im.signum(), scale + (b.abs() - Dd::LN_2))
     };
     // The rotation can cancel to less than one ulp of either product.
-    let (c, s) = reflection_cos_sin(phase * FRAC_2_PI_DD);
+    let (c, s) = reflection_cos_sin(phase * Dd::FRAC_2_PI);
     let (re, im) = (sin * ch, cos * sh);
     let (re, im) = (c * re - s * im, c * im + s * re);
     let w = 1.0 - z;
@@ -686,7 +683,7 @@ fn zeta_reflection_scaled(z: C64) -> C64 {
     // Beyond the exponent range of ldexp, every nonzero component overflows even after lifting.
     let (exponent, mantissa) = if scale.hi < I32_MAX * LN_2 {
         let exponent = (scale.hi / LN_2).round();
-        (exponent as i32, (scale - LOG2 * exponent).exp())
+        (exponent as i32, (scale - Dd::LN_2 * exponent).exp())
     } else {
         (i32::MAX, Dd::ONE)
     };
@@ -748,7 +745,7 @@ pub(crate) fn hurwitz_power(x: Dd, s: C64) -> C64 {
     let (u, k) = if u < 0.75 { (2.0 * u, k - 1) } else { (u, k) };
     let (h, l) = two_prod(f64::from(k), LN_2);
     let (log, r) = two_sum(h, u.ln());
-    let delta = r + l + f64::from(k) * LOG2.lo + x.lo / x.hi;
+    let delta = r + l + f64::from(k) * Dd::LN_2.lo + x.lo / x.hi;
     let (a, b) = two_prod(s.im, log);
     let (sin, cos) = a.sin_cos();
     let e = b + s.im * delta;
@@ -768,7 +765,7 @@ fn hurwitz_fourier(z: C64, q: f64) -> C64 {
         sum + sin * hurwitz_power(Dd::new(k), z - 1.0)
     });
     let (s, c) = phase.sin_cos();
-    let l = scale + (FRAC_PI_2_DD * z.im.abs() - LOG2);
+    let l = scale + (Dd::FRAC_PI_2 * z.im.abs() - Dd::LN_2);
     let result = (c64(c, s) * sum).mul_exp(l.hi);
     (1..q.ceil() as u32).fold(result, |a, k| a - hurwitz_power(Dd::new(q) - f64::from(k), -z))
 }
@@ -1044,7 +1041,7 @@ pub fn dirichlet_eta(s: f64) -> f64 {
         // Multiply the zeta Laurent series by -expm1(-d ln 2). On |d| = 1/2,
         // paired terms give |η| ≤ |s| / Re(s) ≤ 3. Thus the tail at 2^-20
         // is bounded by 3 (2|d|)^3 / (1 - 2|d|) < 2^-55.
-        return LN_2 + (LOG2.lo + d * (LINEAR + d * QUADRATIC));
+        return LN_2 + (Dd::LN_2.lo + d * (LINEAR + d * QUADRATIC));
     }
     if s >= 2.0 {
         // Accumulate the correction to 1 without rounding zeta to 1 first.
@@ -1120,7 +1117,10 @@ pub fn dirichlet_beta(s: f64) -> f64 {
             } else {
                 // Include the cosine before rounding to avoid overflow next to a zero.
                 let t = Dd::ONE - s;
-                exp_rounded_times(ln_gamma_stirling(t) + t * (LOG2 - LN_PI_DD), Dd::new(factor))
+                exp_rounded_times(
+                    ln_gamma_stirling(t) + t * (Dd::LN_2 - Dd::LN_PI),
+                    Dd::new(factor),
+                )
             }
         }
     } else if s == 1.0 {

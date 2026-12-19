@@ -11,7 +11,7 @@
 use crate::consts::LN_SQRT_TAU;
 use crate::utils::{is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
-use crate::xsf::cephes::dd_real::{LOG2, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, two_sum};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio, lgam_sgn, lgam_stirling_corr, lgam1p,
@@ -73,8 +73,8 @@ fn beta_lgam_ratio(x: f64, m: f64) -> f64 {
 // Stirling log Γ difference for x and x + m, with endpoint residual dy.
 pub(super) fn lgam_stirling_ratio(x: f64, m: f64, y: f64, dy: f64) -> f64 {
     // Split ln(2) so that multiplying the high part by the binary exponent is exact.
-    const LN_2_HI: f64 = f64::from_bits(LOG2.hi.to_bits() & !0xffff_ffff);
-    const LN_2_LO: f64 = (LOG2.hi - LN_2_HI) + LOG2.lo;
+    const LN_2_HI: f64 = f64::from_bits(DoubleDouble::LN_2.hi.to_bits() & !0xffff_ffff);
+    const LN_2_LO: f64 = (DoubleDouble::LN_2.hi - LN_2_HI) + DoubleDouble::LN_2.lo;
     let (z, k) = frexp_f64(y);
     let (z, k) = if z < FRAC_1_SQRT_2 {
         (2.0 * z, k - 1)

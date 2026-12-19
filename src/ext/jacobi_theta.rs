@@ -7,13 +7,13 @@ use crate::ext::ln_dd;
 use crate::utils::{Integer, mul_exp, neg_if_odd, neg_one_pow};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, frexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::{ReducedPhase, reduce_radians_dd};
 use crate::{cospi, sinpi};
 
 mod real;
 
-const PI_DD: Dd = FRAC_PI_2_DD.mul_pwr2(2.0);
+const PI_DD: Dd = Dd::FRAC_PI_2.mul_pwr2(2.0);
 
 /// Argument type for [`jacobi_theta`].
 pub trait JacobiThetaArg: crate::sealed::Sealed {
@@ -176,7 +176,7 @@ fn theta_complex(j: i32, z: C64, q: C64, ln: bool) -> C64 {
     let (_, e) = frexp_f64(q_max);
     let re = Dd::new(q.re).ldexp(-e);
     let im = Dd::new(q.im).ldexp(-e);
-    let log_r = ln_dd(re * re + im * im).mul_pwr2(0.5) + LOG2 * f64::from(e);
+    let log_r = ln_dd(re * re + im * im).mul_pwr2(0.5) + Dd::LN_2 * f64::from(e);
     if log_r >= 0.0 {
         return C64::NAN;
     }
@@ -280,10 +280,10 @@ fn modular_theta(
     }
 
     // Shift by m half-periods so |Im z| ≤ π*Im(τ)/4.
-    let m = (y / (FRAC_PI_2_DD * b) + 0.5).floor();
+    let m = (y / (Dd::FRAC_PI_2 * b) + 0.5).floor();
     if m != 0.0 {
-        let u = x - m * a * FRAC_PI_2_DD;
-        let v = y - m * b * FRAC_PI_2_DD;
+        let u = x - m * a * Dd::FRAC_PI_2;
+        let v = y - m * b * Dd::FRAC_PI_2;
         growth = growth + m * (y + v) * 0.5;
         phase = phase - m * (x + u) / PI_DD * 0.5;
         if j == 1 || j == 4 {
@@ -294,9 +294,9 @@ fn modular_theta(
         }
         (x, y) = (u, v);
     }
-    let k = (x / FRAC_PI_2_DD + 0.5).floor();
+    let k = (x / Dd::FRAC_PI_2 + 0.5).floor();
     let (j, sign) = real_shift(j, k.integer_mod(4));
-    let x = x - k * FRAC_PI_2_DD;
+    let x = x - k * Dd::FRAC_PI_2;
 
     let t = b * PI_DD;
     if j <= 2 {
@@ -330,7 +330,7 @@ fn reduce_height(j: i32, x: Dd, y: Dd, a: Dd, t: Dd) -> (Dd, Dd, Dd) {
         (v, p)
     };
     let (v, shift) = product(a);
-    let (_, phase) = product(shift - x / FRAC_PI_2_DD + f64::from(j == 1 || j == 4));
+    let (_, phase) = product(shift - x / Dd::FRAC_PI_2 + f64::from(j == 1 || j == 4));
     (x - shift * PI_DD, v, phase)
 }
 
