@@ -1531,6 +1531,15 @@ fn test_fdtri_small_p_large_dfn() {
 }
 
 #[test]
+fn test_fdtri_subnormal_w() {
+    // reference values from Arb; here `w = dfn x / (dfd + dfn x)` is subnormal
+    xsref::assert_cases(fdtri, 1e-12, &[((1e-3, 1e3, 0.7), 1.766_205_451_397_582_4e-307)]);
+    // subnormal results, to within two of their spacings
+    xsref::assert_cases(fdtri, 2e-4, &[((1e-3, 1e3, 0.69), 5.612e-320)]);
+    xsref::assert_cases(fdtri, 1e-7, &[((2e-3, 400.0, 0.48), 9.817_442_6e-317)]);
+}
+
+#[test]
 fn test_fdtri_lgam_overflow_boundary() {
     // At equal degrees of freedom d, the variance is about 4/d. Both quantiles round to 1.
     let d = 2.557e305;
