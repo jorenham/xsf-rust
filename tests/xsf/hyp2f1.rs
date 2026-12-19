@@ -8741,6 +8741,11 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
         ),
     ];
+    // The compensated 1 - z check doesn't converge here.
+    let unconverged = [(
+        (-0.27, -20.7, 1.93, c64(1.99, 0.0)),
+        c64(2.438_304_980_202_017_4, 3.406_278_826_345_399e-5),
+    )];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
@@ -8756,5 +8761,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         xsref::assert_cases(swapped(f), f64::EPSILON, &lip);
         xsref::assert_cases(f, f64::EPSILON, &recurrence);
         xsref::assert_cases(swapped(f), f64::EPSILON, &recurrence);
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &unconverged);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &unconverged);
     }
 }
