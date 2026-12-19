@@ -119,7 +119,7 @@ fn itsh0(x: f64) -> f64 {
                 break;
             }
         }
-        // Unlike in xsf, halve before squaring, so that a subnormal x^2/pi rounds once.
+        // Unlike in xsf, halve before squaring, so that x^2/pi rounds once in the subnormal range.
         th0 = FRAC_1_PI * x * x * (2.0 * s);
     } else {
         s = 1.0;
@@ -162,7 +162,7 @@ fn itsl0(x: f64) -> f64 {
                 break;
             }
         }
-        // Unlike in xsf, halve before squaring, so that a subnormal x^2/pi rounds once.
+        // Unlike in xsf, halve before squaring, so that x^2/pi rounds once in the subnormal range.
         tl0 = FRAC_1_PI * x * x * (2.0 * s);
     } else {
         s = 1.0;
