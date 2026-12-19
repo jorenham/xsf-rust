@@ -354,39 +354,19 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
             fi0 = f.im;
             g = c64(k.re, sgn * k.im);
         } else {
-            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for 2 <= x < 6.5 (they
-            // need 2 x^2 >= 2.5625, checked down to x = 2; the asymptotic series below loses
-            // accuracy for x < 6.5), and reduce the exact square and form F directly to avoid the
-            // cancellation in 1/2 - C and 1/2 - S.
-            let (xf, xg, (sin, cos)) = if xa < 6.5 {
-                let (xf, xg) = fresnl_aux(2.0 * x2);
-                (xf, xg, (Dd::new(xa) * xa).sin_cos())
+            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for x >= 2 instead of
+            // the recurrence and the asymptotic series (they need 2 x^2 >= 2.5625, checked down to
+            // x = 2), and reduce the exact square and form F directly to avoid the cancellation in
+            // 1/2 - C and 1/2 - S.
+            let (xf, xg) = fresnl_aux(2.0 * x2);
+            // The double-double phase is faster; `reduce_square_phase` needs x >= 5.5.
+            let (sin, cos) = if xa < 6.5 {
+                (Dd::new(xa) * xa).sin_cos()
+            } else if xa.is_finite() {
+                let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
+                (sin, cos)
             } else {
-                let mut xr = 1.0;
-                let mut xf = 1.0;
-
-                for k in 1..=12 {
-                    let k = f64::from(k);
-                    xr = -0.25 * xr * (4.0 * k - 1.0) * (4.0 * k - 3.0) / x4;
-                    xf += xr;
-                }
-
-                xr = 1.0 / (2.0 * xa * xa);
-                let mut xg = xr;
-
-                for k in 1..=12 {
-                    let k = f64::from(k);
-                    xr = -0.25 * xr * (4.0 * k + 1.0) * (4.0 * k - 1.0) / x4;
-                    xg += xr;
-                }
-
-                let phase = if xa.is_finite() {
-                    let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
-                    (sin, cos)
-                } else {
-                    (f64::NAN, f64::NAN)
-                };
-                (xf, xg, phase)
+                (f64::NAN, f64::NAN)
             };
 
             phase = Some((sin, cos));
