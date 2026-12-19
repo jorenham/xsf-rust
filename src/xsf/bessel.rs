@@ -1645,11 +1645,7 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
     // for a subnormal J, to AMOS.
     if z.is_real()
         && v >= LARGE_ORDER_MIN_V
-        && (axis.is_some()
-            || max_order.max(x) <= AMOS_MAX_ORDER
-                && !(x <= 1.0
-                    && bessel_y_axis_log_leading(v, x) + 0.5 * x
-                        >= MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN))
+        && (axis.is_some() || max_order.max(x) <= AMOS_MAX_ORDER && !bessel_y_may_overflow(v, x))
         && let Some((j, y)) = bessel_jy_large_order(v, x)
         && y.is_finite()
         && (j.is_normal() || !(m == 2 && cut && v.fract() == 0.0))
@@ -2453,6 +2449,11 @@ const BESSEL_Y_OVERFLOW_LOG_MARGIN: f64 = 1e-8;
 /// DLMF 10.9.7 with u = exp(t) bounds |Y_v(x)| by exp(x/2) times the factor plus 1 + 1/(pi v).
 fn bessel_y_axis_log_leading(v: f64, x: f64) -> f64 {
     crate::gammaln(v) + v * (LN_2 - x.ln()) - LN_PI
+}
+
+/// Whether the bound above lets `Y_v(x)` overflow, for `v >= 1` and `0 < x <= 1`; false for `x > 1`
+fn bessel_y_may_overflow(v: f64, x: f64) -> bool {
+    x <= 1.0 && bessel_y_axis_log_leading(v, x) + 0.5 * x >= MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN
 }
 
 fn bessel_j_axis_rounding_is_clear(v: f64, x: f64, log_y_leading: f64, j: f64) -> bool {
