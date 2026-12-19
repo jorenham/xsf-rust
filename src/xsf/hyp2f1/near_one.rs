@@ -1166,10 +1166,18 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
     }
-    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or is inaccurate,
-    // and no later check changed it.
-    let inaccurate = selected.check_offset || selected.relative_error > HYP2F1_ETHRESH;
-    if c > 0.0 && inaccurate && value == selected.value {
+    // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
+    // inaccurate, and no later check changed it. Up to 32 HYP2F1_ETHRESH, where the error estimate
+    // often overstates the error, retry only if a continuation with half the steps disagrees. Above
+    // it, most sums measured were inaccurate, so retry them directly.
+    let estimate = selected.relative_error;
+    let inaccurate = selected.check_offset || estimate > HYP2F1_ETHRESH;
+    let confirmable = !selected.check_offset && estimate <= 32.0 * HYP2F1_ETHRESH;
+    if c > 0.0
+        && inaccurate
+        && value == selected.value
+        && !(confirmable && continuation::confirms(params, z, value))
+    {
         let error = selected.relative_error * value.norm();
         return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
     }
