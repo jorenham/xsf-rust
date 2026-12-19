@@ -59,8 +59,8 @@ fn cspence(z: C64) -> C64 {
 
     let log_v = v.ln();
     let mut half_log_sq = 0.5 * (log_v * log_v);
-    if log_v.im.abs() < f64::MIN_POSITIVE {
-        // Unlike in xsf, keep a subnormal Im(log(v)^2/2) accurate: here Im(log(v)) = y/Re(v), which
+    if log_v.im.abs() < f64::MIN_POSITIVE && y.is_normal() {
+        // Unlike in xsf, keep a subnormal Im(log(v)^2/2) accurate: here Im(log(v)) ≈ y/Re(v), which
         // loses bits once rounded.
         half_log_sq.im = log_v.re * y / v.re;
     }
