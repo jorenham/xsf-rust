@@ -46,7 +46,7 @@ fn test_fresnel_f64_huge() {
 
 #[test]
 fn test_fresnel_subnormal() {
-    // S(x) = π x^3 / 6 = 1.8e-324 rounds to zero.
+    // Arb: S(1.5e-108) ≈ 1.8e-324, which rounds to zero
     assert_eq!(xsf::fresnel(1.5e-108).0, 0.0);
 }
 
