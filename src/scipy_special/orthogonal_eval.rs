@@ -560,10 +560,6 @@ const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 /// times `EPSILON` that keeps `hyp2f1` at three inputs the recurrence amplifies by 2e4 to 2e6.
 const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 
-/// The amplification `growth / |G_n| - 1` of `HIDDEN_START_ERROR` beyond which its share in the
-/// `estimate` of `jacobi_hyp2f1_recurrence` exceeds `HYP2F1_ETHRESH |G_n| / 2`, about 70
-const HIDDEN_AMPLIFICATION: f64 = HYP2F1_ETHRESH / (8.0 * HIDDEN_START_ERROR);
-
 /// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)` by forward recurrence in `n` from `n - m`, or
 /// `None` if that isn't estimated to be more accurate than `series` (`G_n` itself), which
 /// `continued` may give by another method, with an estimated error.
@@ -588,10 +584,8 @@ const HIDDEN_AMPLIFICATION: f64 = HYP2F1_ETHRESH / (8.0 * HIDDEN_START_ERROR);
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
-///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, unless
-///   `growth - |G_n|` exceeds `HIDDEN_AMPLIFICATION |G_n|` and the recurrence replayed after
-///   Euler's transformation (`jacobi_replay`) is closer to `series`. There, where `series` can
-///   overflow, the recurrence must also be finite.
+///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, and there,
+///   where `series` can overflow, the recurrence must also be finite.
 ///   A finite `estimate` enables a check against `continued`, a `value` with an estimated `error`:
 ///   if `value == series`, the recurrence replaces `series` if `estimate < error`. If not, a
 ///   difference above `2 B` keeps `series`, where `B = error + |value - series|` estimates the
@@ -727,26 +721,23 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // Unlike in xsf, replay for complex arguments, including the real axis, when the singular
     // solution at -1 amplifies seed errors too much. For positive c, keep the 1 - w continuation
     // until its series loses a full word.
-    let mut replayed = None;
-    let mut replay = || {
-        *replayed.get_or_insert_with(|| {
-            let z = C64::from(x.into());
-            (x.as_f64().is_none() && c != 0.0 && beta > 0.0 && v + beta < MAX_RECURRENCE_DEGREE)
-                .then_some(())?;
-            let scale = ((z + 1.0) * 0.5).powf(-beta);
-            scale.norm().is_normal().then_some(())?;
-            // Raising the first seed divides by v + c, so skip a zero there.
-            let steps = m as u32 - u32::from(v + c <= 0.0);
-            let y = jacobi_replay(n, lam, c, z, steps, Dd::ONE)? * scale;
-            y.norm().is_normal().then(|| Z::from_parts(y.re, y.im))
-        })
-    };
+    let z = C64::from(x.into());
+    let euler = c != 0.0 && beta > 0.0 && v + beta < MAX_RECURRENCE_DEGREE;
     if !shared_only
+        && x.as_f64().is_none()
+        && euler
         && growth * seed_error.max(HIDDEN_START_ERROR) > HYP2F1_ETHRESH * rec_norm
         && (shifted || series_loss(-x, n) > -LN_EPSILON)
-        && let Some(p) = replay()
+        && let scale = ((z + 1.0) * 0.5).powf(-beta)
+        && scale.norm().is_normal()
+        // Raising the first seed divides by v + c, so skip a zero there.
+        && let steps = m as u32 - u32::from(v + c <= 0.0)
+        && let Some(y) = jacobi_replay(n, lam, c, z, steps, Dd::ONE)
+        && let y = y * scale
+        && y.norm().is_normal()
     {
-        let close = |s: Z| (s - p).norm() <= 2.0 * HYP2F1_ETHRESH * p.norm();
+        let p = Z::from_parts(y.re, y.im);
+        let close = |s: Z| (s - p).norm() <= 2.0 * HYP2F1_ETHRESH * y.norm();
         if !series().is_some_and(close) {
             return Some(if close(rec) { rec } else { p });
         }
@@ -765,7 +756,6 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if shared_only {
         limit = limit.min(jacobi_series_error(w.into().norm(), n, lam, c));
     }
-    let amplified = !shared_only && growth - rec_norm > HIDDEN_AMPLIFICATION * rec_norm;
     let estimate = if trusted && !segment {
         let near_int = integer_distance(n) < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
@@ -787,7 +777,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
             }
             roundoff(step_error)
         };
-        if !amplified && x.into().im != 0.0 && rec_norm.is_finite() && roundoff(0.0) <= limit {
+        if x.into().im != 0.0 && rec_norm.is_finite() && roundoff(0.0) <= limit {
             // Twice the l1 norm bounds hypot with a factor-of-two error allowance.
             let upper_norm = |v: Z| {
                 let v: num_complex::Complex64 = v.into();
@@ -807,10 +797,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return None;
     }
     if estimate <= limit {
-        // Unlike in xsf, keep `series` where the replay is closer to it than to an amplified
-        // recurrence.
-        let closer = |p: Z| series().is_some_and(|s| (s - p).norm() < (rec - p).norm());
-        return (!(amplified && replay().is_some_and(closer))).then_some(rec);
+        return Some(rec);
     }
     if shared_only {
         return None;
