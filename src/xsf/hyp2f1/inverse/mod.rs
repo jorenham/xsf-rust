@@ -389,11 +389,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return f;
     }
-    // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
+    // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less, unless a
+    // continuation along a level curve resolves it.
     if unresolved(value)
         && let Some(mixed) = mixed
     {
-        return mixed.value;
+        return continuation::along_level(params, z, mixed.into()).unwrap_or(mixed.value);
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
@@ -421,9 +422,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     if unresolved && let Some(f) = continuation::from_real(params, z, value) {
         return f;
     }
-    // Unlike in xsf, replace an unresolved or inaccurate sum by fixed-point continuation.
+    // Unlike in xsf, replace an unresolved or inaccurate sum by fixed-point continuation, or by
+    // continuation along a level curve where |1 - z| > 1.
     let error = if unresolved { f64::INFINITY } else { error };
-    fixed_ode::replace_inaccurate(params, z, Estimate { value, error })
+    let estimate = Estimate { value, error };
+    continuation::along_level(params, z, estimate)
+        .unwrap_or_else(|| fixed_ode::replace_inaccurate(params, z, estimate))
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
