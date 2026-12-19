@@ -10,7 +10,8 @@ Check the head page against the checked-out specs for missing or obsolete domain
 Ignore footnote marks and text. For affected functions (see `affected.py`), compare the
 unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
 stale if the renderings differ on this machine with the same references and comparisons,
-except for a single rounding step in `same` alone, which can depend on the C++ build.
+except for a single rounding step in `same` or the xsf-rust gmean alone, which can depend on
+the C++ build or the platform libm.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
@@ -66,14 +67,47 @@ def rows(page: str, unique: bool = True) -> dict[Key, tuple[int, str]]:
     return out
 
 
-def same_warning(base: str, head: str) -> str | None:
-    """Warn only if the final percentage alone moves by one displayed unit."""
-    left, _, a = base.removesuffix("</td></tr>").rpartition(">")
-    right, _, b = head.removesuffix("</td></tr>").rpartition(">")
-    if left == right and a.endswith("%") and b.endswith("%"):
-        unit = Decimal(10) ** -accuracy.SAME_DIGITS
-        if abs(Decimal(a[:-1]) - Decimal(b[:-1])) == unit:
-            return f"warning: same changed from {a} to {b}"
+# the index of the xsf-rust gmean cell, after the function, domain, N and xsf-rust peak cells
+GMEAN_CELL: Final = 4
+
+
+def displayed(cell: str) -> tuple[str, str]:
+    """The cell without its displayed number, and that number: the error of a `<samp>` or the
+    final percentage."""
+    left, samp, right = cell.partition("<samp>")
+    if samp:
+        number, _, after = right.partition("</samp>")
+        return left + after, number
+    left, _, number = cell.rpartition(">")
+    return left, number
+
+
+def one_step(a: str, b: str) -> bool:
+    """Whether the displayed numbers `a` and `b` differ by one unit in the last digit of the
+    smaller, e.g. 9.9e-16 and 1.0e-15."""
+    try:
+        x, y = Decimal(a.removesuffix("%")), Decimal(b.removesuffix("%"))
+        exponent = int(min(x, y).as_tuple().exponent)  # of the last displayed digit
+        return abs(x - y) == Decimal(1).scaleb(exponent)
+    except ArithmeticError:  # e.g. infinite errors and dashes
+        return False
+
+
+def step_warning(base: str, head: str) -> str | None:
+    """Warn only if the final `same` percentage or the xsf-rust gmean alone moves by one
+    displayed unit."""
+    old, new = base.split("</td>"), head.split("</td>")
+    diff = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
+    if len(old) != len(new) or len(diff) != 1:
+        return None
+    [i] = diff
+    (left, a), (right, b) = displayed(old[i]), displayed(new[i])
+    if left != right or not one_step(a, b):
+        return None
+    if i == GMEAN_CELL:
+        return f"warning: gmean changed from {a} to {b}"
+    if i == len(old) - 2 and a.endswith("%") and b.endswith("%"):  # before "</tr>"
+        return f"warning: same changed from {a} to {b}"
     return None
 
 
@@ -205,7 +239,7 @@ def main() -> None:
         k = key(job.spec, job.di)
         base, head = pair[0][k][1], pair[1][k][1]
         no, name = new[k][0], job.spec.name
-        if warning := same_warning(base, head):
+        if warning := step_warning(base, head):
             print(
                 f"{PAGE}:{no}: {warning}, check locally with `just accuracy --only {name}`"
             )
