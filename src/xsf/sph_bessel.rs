@@ -634,15 +634,16 @@ fn sph_bessel_j_recur(n: i64, x: f64) -> (f64, f64) {
     sph_bessel_recur(n, x, s0, (s0 - x.cos()) / x)
 }
 
-/// `(j_{n-1}(z), j_n(z))` as in [`sph_bessel_j_recur`], or `None` unless `0 <= n <= RECUR_MAX_N`,
-/// `|z| > 2n` (so that the coefficients `(2k + 1) / z` stay below 1), `sin z` is finite, the
-/// rounding errors grow by at most about `e`, as `exp(min(2 |Im z|, n (n + 1) / |z|))` in
-/// [`sph_bessel_overflow`], and AMOS would use neither its power series nor its large-argument
-/// expansion, which are accurate
+/// `(j_{n-1}(z), j_n(z))` as in [`sph_bessel_j_recur`], or `(j_0(z), j_0(z))` for `n = 0`, or
+/// `None` unless `0 <= n <= RECUR_MAX_N`, `|z| > 2n` (so that the coefficients `(2k + 1) / z` stay
+/// below 1), `sin z` is finite, the estimated error amplification `exp(min(2 |Im z|, n (n + 1) /
+/// |z|))` of [`sph_bessel_overflow`] is at most `e`, and AMOS would use neither its power series
+/// nor its large-argument expansion
 fn sph_bessel_j_recur_c64(n: i64, z: C64) -> Option<(C64, C64)> {
     let nf = n as f64;
-    // max(|Re z|, |Im z|) <= n implies |z| <= 2n; test it first, as z.norm() is slower.
-    if !(0..=RECUR_MAX_N).contains(&n) || z.re.abs().max(z.im.abs()) <= nf {
+    // max(|Re z|, |Im z|) <= max(n, 1) implies |z| <= 2n or |z| <= 2, where AMOS uses its power
+    // series; test it first, as z.norm() is slower.
+    if !(0..=RECUR_MAX_N).contains(&n) || z.re.abs().max(z.im.abs()) <= nf.max(1.0) {
         return None;
     }
     let r = z.norm();
