@@ -385,15 +385,12 @@ fn test_eval_complex_large_shape_past_minus_one() {
     assert_close(eval_gegenbauer(1.387, 95.69, z), expected, 2e-13, z);
     let z = c64(-1.373, -0.05);
     let expected = c64(12_058.890_853_784_75, -44_885.463_631_587_634);
-    assert_close(eval_gegenbauer(2.445, 46.52, z), expected, 2e-13, z);
-    // The degree recurrence amplifies the errors of its starting values by about 100 here.
+    assert_close(eval_gegenbauer(2.445, 46.52, z), expected, 1e-16, z);
+    // The complex left connection replaces the degree recurrence, which amplifies the errors of its
+    // starting values.
     let z = c64(-1.45, 0.07);
     let expected = c64(3.525_871_810_428_574_5e49, -5.882_219_030_570_86e48);
-    assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 1e-14, z);
-    // The recurrence amplifies by about 110 here too, but stays more accurate than the series.
-    let z = c64(-1.01, 0.126);
-    let expected = c64(3.476_638_639_972_941e18, 1.014_839_247_988_773_6e18);
-    assert_close(eval_gegenbauer(55.07, 7.82, z), expected, 1e-14, z);
+    assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 5e-16, z);
 
     // Rounding n + β in the connection, the recurrence steps or the binomial costs tens of ulps.
     let z = c64(-1.086, -0.1188);

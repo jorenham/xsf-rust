@@ -18,7 +18,7 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
     exp_rounded, exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
     jacobi_pfaff_pair, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed,
-    legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
+    legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio, scaled_gamma_ratio_dd,
 };
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
@@ -33,8 +33,8 @@ use crate::xsf::cephes::hyp2f1::{
 use crate::xsf::cephes::poch;
 use crate::xsf::{
     Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64,
-    kahan_step, laguerre_large_x, nonnegative_degree, reflection_cos_sin, sinpi, sinpi_sub,
-    xsf_binom,
+    kahan_step, laguerre_large_x, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi,
+    sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -1917,8 +1917,8 @@ fn jacobi_left_logs(n: Dd, b: Dd, v: Dd) -> Option<[Dd; 2]> {
     Some([regular, singular])
 }
 
-/// Jacobi or Gegenbauer at 2t - 1 normalized by (s)_n / Γ(n + 1), with lower parameter c and second
-/// shape b.
+/// Jacobi (`s = c`) or Gegenbauer (`s = c + b`) at 2t - 1 normalized by (s)_n / Γ(n + 1), with
+/// lower parameter c and second shape b.
 fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: Dd) -> Option<Z> {
     let t = C64::from(t.into());
     // Use the Pfaff region of hyp2f1_shifted where even the first seed has β > |1 - 1/t|.
@@ -1931,13 +1931,42 @@ fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: 
         .then_some(())?;
     let r = t.norm();
     (r < 0.25 && b * r > (1.0 - t).norm()).then_some(())?;
+    // Integer β is a limit of DLMF 15.8.4 (DLMF 15.8.10). At an integer n + β its first term
+    // vanishes and Pfaff's series terminates (DLMF 15.8.1).
+    let (nb, nb_lo) = two_sum(n, b);
+    (b.fract() != 0.0 && (nb.fract() != 0.0 || nb_lo != 0.0)).then_some(())?;
     // Unlike in xsf, form both terms of DLMF 15.8.4 before rounding n + β or the recurrence seeds.
+    // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) to positive gamma arguments: sin π(n
+    // + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n / (c)_n, which
+    // turns the second into B(β, c) for Gegenbauer.
+    let (n1, b1, bd) = (Dd::ONE + n, Dd::ONE + b, Dd::new(b));
+    let [g, h] = if s == c {
+        [
+            scaled_gamma_ratio_dd([b1 + n], [n1, b1]),
+            scaled_gamma_ratio_dd([bd, c + n], [c + n + b]),
+        ]
+    } else {
+        [
+            scaled_gamma_ratio_dd([b1 + n, c, s + n], [n1, b1, s, c + n]),
+            scaled_gamma_ratio_dd([bd, c], [s]),
+        ]
+    };
+    let sin_pi = |x: Dd| reflection_cos_sin(x * 2.0).1;
+    // (a few double-double roundings for the sines and products)
+    let times = |y: Scaled, q: Dd| {
+        let p = q * y.m;
+        p.hi.is_normal().then(|| Scaled {
+            m: p.hi,
+            l: y.l + p.lo / p.hi,
+            err: y.err + 2.0 * EPSILON_SQ,
+            ..y
+        })
+    };
+    let g = times(g?, sin_pi(bd + n) / sin_pi(bd))?;
+    let h = times(h?, sin_pi(Dd::new(n)) * Dd::FRAC_2_PI * -0.5)?;
+    let (y, e) = offset_terms([Dd::new(-n), Dd::new(-n) - b, c], t, [g, h])?;
     // Allow one epsilon for cancellation in addition to the final rounding.
-    let (f, e) = hyp2f1_at_offset([Dd::new(-n), Dd::new(-n) - b, c], t)?;
-    (e <= 2.0 * f64::EPSILON).then_some(())?;
-    let d = abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
-    let y = f * d;
-    (d.is_normal() && y.norm().is_normal()).then(|| Z::from_parts(y.re, y.im))
+    (e <= 2.0 * f64::EPSILON).then(|| Z::from_parts(y.re, y.im))
 }
 
 /// Jacobi P_n^(a, b)(2t - 1) of fractional degree n near x = -1, from both terms of the left

@@ -71,7 +71,7 @@ use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
 use estimate::{Cancelled, Estimate};
 use gamma_ratio::four_gammas;
-pub(crate) use inverse::hyp2f1_at_offset;
+pub(crate) use inverse::{hyp2f1_at_offset, offset_terms};
 
 const HYP2F1_EPS: f64 = 1e-15;
 const SERIES_ROUNDOFF: f64 = 8.0; // 8 eps = 16 unit roundoffs per term update and addition.
