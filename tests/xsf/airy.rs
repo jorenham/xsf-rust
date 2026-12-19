@@ -777,6 +777,32 @@ fn test_itairy_2_20() {
 }
 
 #[test]
+fn test_itairy_full_precision() {
+    // Reference values were computed with the Python library mpmath.
+    let cases = [
+        (
+            0.001,
+            [
+                0.000_354_898_644_200_709_35,
+                0.000_615_150_771_650_307_1,
+                0.000_355_157_463_574_916_5,
+                0.000_614_702_483_241_709_4,
+            ],
+        ),
+        (
+            1.0,
+            [
+                0.236_317_341_917_109_8,
+                0.872_769_116_738_008_2,
+                0.465_673_983_467_068_6,
+                0.373_005_009_634_294_95,
+            ],
+        ),
+    ];
+    xsref::assert_cases(xsf::airy_integrals, 5e-16, &cases);
+}
+
+#[test]
 fn test_ai_zeros_0() {
     assert!(xsf::airy_ai_zeros::<0>().iter().all(|a| a.is_empty()));
 }
