@@ -21,7 +21,7 @@ use core::f64::consts::PI;
 // cephes/gamma.h
 
 /// Inclusive upper bound on `|x|` for the Gamma recurrence.
-pub(super) const GAMMA_STIRLING_CUTOFF: f64 = 33.0;
+pub(crate) const GAMMA_STIRLING_CUTOFF: f64 = 33.0;
 
 const GAMMA_P: [f64; 7] = [
     1.601_195_224_767_518_5e-4,

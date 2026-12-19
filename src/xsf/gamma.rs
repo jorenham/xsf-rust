@@ -1,10 +1,15 @@
 use num_complex::Complex;
 
+use crate::consts::EGAMMA;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::GAMMA_STIRLING_CUTOFF;
 use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::digamma::negative_real_psi_sign;
 use crate::xsf::loggamma::{cloggamma, exp_loggamma, gamma_complex, rgamma_large_negative};
+
+mod table;
 
 pub trait GammaArg: crate::sealed::Sealed {
     fn xsf_gamma(self) -> Self;
@@ -13,7 +18,45 @@ pub trait GammaArg: crate::sealed::Sealed {
 impl GammaArg for f64 {
     #[inline]
     fn xsf_gamma(self) -> Self {
-        crate::xsf::cephes::gamma(self)
+        // Unlike in xsf, avoid accumulating recurrence rounding errors in real gamma. Keep the
+        // Cephes recurrence for internal callers sensitive to cancellation.
+        if self.abs() < 1.0e-9 {
+            // Cephes' small-x expansion, also giving the signed infinity at zero.
+            1.0 / ((1.0 + EGAMMA * self) * self)
+        } else if self.abs() <= GAMMA_STIRLING_CUTOFF {
+            gamma_local(self)
+        } else {
+            crate::xsf::cephes::gamma(self)
+        }
+    }
+}
+
+/// Gamma on the unit interval centered at the nearest integer n.
+fn gamma_local(x: f64) -> f64 {
+    let n = x.round_ties_even() as i32;
+    let t = x - f64::from(n);
+    let c = &table::COEFF[(n + GAMMA_STIRLING_CUTOFF as i32) as usize];
+    // At positive integers the constant coefficient is the correctly rounded (n - 1)!.
+    if t == 0.0 {
+        return if n <= 0 { f64::NAN } else { c[c.len() - 1] };
+    }
+
+    // Factor out exp(a*t) to keep the polynomial nearly flat. Powers of two make a*t exact.
+    let a = match n.abs() {
+        0 | 1 => 0.0,
+        2 | 3 => 1.0,
+        4..=15 => 2.0,
+        _ => 4.0,
+    };
+    let e = (a * t).exp();
+    let p = polevl(t, c);
+    // For n <= 1 approximate the reciprocal, removing its zero at each pole.
+    if n <= 0 {
+        e / (t * p)
+    } else if n == 1 {
+        1.0 / p
+    } else {
+        e * p
     }
 }
 
