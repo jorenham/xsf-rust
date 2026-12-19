@@ -512,7 +512,7 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
             && (cb - a) * r.ln() <= MAXLOG
             && let Some((f, e)) = hyp2f1_at_offset([a, cb, c], t)
             && e < HYP2F1_ETHRESH
-            && (C64::from(y.into()) - f).norm() > (HYP2F1_ETHRESH + e) * f.norm()
+            && (C64::from(y.into()) - f).norm() > 2.0 * e * f.norm()
         {
             return Some(Z::from_parts(f.re, f.im));
         }
