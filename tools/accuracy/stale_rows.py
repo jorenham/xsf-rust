@@ -214,7 +214,7 @@ def main() -> None:
 
     for no, name in sorted(stale):
         print(
-            f"{PAGE}:{no}: stale row, regenerate it with `just accuracy --only {name}`"
+            f"{PAGE}:{no}: stale row, paste the row that `just accuracy --only {name}` prints"
         )
     if stale:
         sys.exit(1)
