@@ -209,6 +209,15 @@ pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else {
         l
     };
+    if inverse {
+        // Every step but the last sums the terms k <= 2L, with radius ratios at least
+        // (L+k)/(3(k+1)). As (3/2)^12 > 2^7, the radius grows by at least (3/2)^L/2 >= 2^(7L/12-1)
+        // per step. Give up once the final radius must exceed 2^(MAX_EXP-MANTISSA_DIGITS-1), the
+        // largest half-spacing of f64.
+        let gain = u64::from(end * (7 * l / 12).saturating_sub(1));
+        let limit = bits + f64::MAX_EXP - f64::MANTISSA_DIGITS.cast_signed();
+        (err.bits() + gain <= u64::from(limit.cast_unsigned())).then_some(())?;
+    }
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
     let start = if inverse { 2 * l } else { 6 * l };
     'chain: for i in 0..=end {

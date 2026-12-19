@@ -797,6 +797,8 @@ fn test_hyp3f2_recurrence_large_parameters() {
 fn test_hyp3f2_nan() {
     // a huge negative parameter
     assert!(hyp3f2(0.5 - 1e12, 1.0, 1.5, 2.0, 2.5, -0.9).is_nan());
+    // large parameters and z, where the Taylor continuation cannot succeed
+    xsref::assert_nan(hyp3f2_at, &[([200.0, 95.0, 100.0], [-5.3, 1.3], -1800.0)]);
     // a method with a NaN error estimate is not trusted, but another one is (Arb reference)
     let input = ([28.5, 1.25, 80.625], [20.125, 5.5], -1.125);
     xsref::assert_cases(hyp3f2_at, 1e-13, &[(input, 0.014_103_262_754_441)]);
