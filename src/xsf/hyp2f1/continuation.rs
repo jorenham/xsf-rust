@@ -30,6 +30,10 @@ const TAYLOR_STEP_CANCEL: f64 = 2.0;
 // The Taylor terms of a continuation, as many as of 20 series: about that many were measured for
 // a, b <= 400, c near a + b and |1 - z| near 1, as the steps shrink with the distance to 0
 pub(super) const TAYLOR_MAX_TERMS: u64 = 20 * HYP2F1_MAXITER;
+
+/// Share of `HYP2F1_ETHRESH` by which a half-step continuation may differ in `confirms`, leaving
+/// the rest for its own error
+const CONFIRM_SHARE: f64 = 0.5;
 // Unit perturbations of F and F' give the columns of the transfer matrix.
 const BASIS: [[C64; 2]; 2] = [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]];
 // Triple the shared term budget: the ordinary one for F and each error-transfer column.
@@ -584,11 +588,16 @@ pub(crate) fn hyp2f1_continued_c64(
         .map(|(f, _)| (f.value.into(), f.error))
 }
 
-/// Whether `hyp2f1_continued` with half the steps, which rounds at other points, agrees with
-/// `value` to half of `HYP2F1_ETHRESH`, leaving the other half for its own error
+/// Whether `hyp2f1_continued` with half the steps agrees with `value` to `CONFIRM_SHARE` of
+/// `HYP2F1_ETHRESH`
+//
+// The half steps round at other points but share the Maclaurin seed, so they cannot detect a seed
+// error. The error estimate of the second run is not used: it is of the same order as that of the
+// first and would reject every value.
 pub(super) fn confirms(params: [f64; 3], z: C64, value: C64) -> bool {
-    hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5)
-        .is_some_and(|(f, _)| (f.value - value).norm() <= 0.5 * HYP2F1_ETHRESH * value.norm())
+    hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5).is_some_and(|(f, _)| {
+        (f.value - value).norm() <= CONFIRM_SHARE * HYP2F1_ETHRESH * value.norm()
+    })
 }
 
 /// `hyp2f1_continued` for a small upper parameter p, unless its estimated relative error exceeds

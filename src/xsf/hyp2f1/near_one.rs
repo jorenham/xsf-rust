@@ -505,6 +505,10 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
 // Twice the centered budget for slow tails near |z| = 1.
 const GAUSS_MAXITER: u64 = 4 * HYP2F1_MAXITER;
 
+/// Largest relative error estimate, in units of `HYP2F1_ETHRESH`, that a half-step continuation may
+/// confirm instead of a fixed-point retry. Above it, most measured sums were inaccurate.
+const CONFIRM_BAND: f64 = 32.0;
+
 /// Gauss series past the lower pole (DLMF 15.2.1) for a <= 1 and b <= c.
 pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estimate> {
     let (p, q, d) = (a.into(), b.into(), c.into());
@@ -1167,12 +1171,12 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
         }
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
-    // inaccurate, and no later check changed it. Up to 32 HYP2F1_ETHRESH, where the error estimate
-    // often overstates the error, retry only if a continuation with half the steps disagrees. Above
-    // it, most sums measured were inaccurate, so retry them directly.
+    // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error
+    // estimate often overstates the error, retry only if a continuation with half the steps
+    // disagrees. Above it, retry them directly.
     let estimate = selected.relative_error;
     let inaccurate = selected.check_offset || estimate > HYP2F1_ETHRESH;
-    let confirmable = !selected.check_offset && estimate <= 32.0 * HYP2F1_ETHRESH;
+    let confirmable = !selected.check_offset && estimate <= CONFIRM_BAND * HYP2F1_ETHRESH;
     if c > 0.0
         && inaccurate
         && value == selected.value
