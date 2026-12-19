@@ -48,7 +48,7 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 ///
 /// Where its internal error estimate says that none of its digits are correct:
 ///
-/// - for many $1 - 10^{-5} \lesssim z \lt 1$, also where an $a_i$ cancels a $b_j$;
+/// - for some $1 - 10^{-5} \lesssim z \lt 1$, also where an $a_i$ cancels a $b_j$;
 /// - for many $z \lesssim -10^{30}$;
 /// - if the terms cancel too much (e.g. for large parameters), overflow, or underflow;
 /// - for some infinite arguments, as for [`hyppfq`](crate::hyppfq).
@@ -64,7 +64,7 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
     let (mut a, mut b) = ([a1, a2, a3], [b1, b2]);
     let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
-    let y = estimate(a1, a2, a3, b1, b2, z).or_else(|| {
+    let y = estimate(a1, a2, a3, b1, b2, z).or_better(|| {
         // The endpoint sums need every term: no terminating, singular or cancelling parameter.
         if a.into_iter().chain(b).all(regular) && !a.iter().any(|v| b.contains(v)) {
             series::pfq_endpoint(&a, &b, z, series::ENDPOINT_LAST_PREFIX)
@@ -80,11 +80,7 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
             .filter(|v| v.is_accurate())
             .or_else(|| euler::estimate(&mut a, &mut b, z, &mut prefix))
             .or_else(|| euler::columns(&a, &b, z, prefix?))
-            .or_else(|| {
-                // Run the costly Taylor continuation only where a trusted value would be returned.
-                y?.trusted()?;
-                fixed_endpoint::taylor(&descending(a), &descending(b), z)
-            })
+            .or_else(|| fixed_endpoint::taylor(&descending(a), &descending(b), z))
     }))
 }
 
