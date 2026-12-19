@@ -20,8 +20,9 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, fixed_ode,
     lopez_temme, pfaff,
 };
+use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
-use crate::utils::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON, pow2};
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, LOG2, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::prepare_cpow;

@@ -80,8 +80,9 @@
 
 use core::f64::consts::{FRAC_2_SQRT_PI, TAU};
 
+use crate::consts::SQRT_PI;
 use crate::ext::{ln_dd, ln_gamma};
-use crate::utils::{SQRT_PI, neg_one_pow};
+use crate::utils::neg_one_pow;
 use crate::xsf::bessel::{cyl_bessel_j_f64, cyl_bessel_y_f64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;

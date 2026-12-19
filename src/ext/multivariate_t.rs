@@ -3,8 +3,8 @@
 
 use std::f64::consts::{LN_2, SQRT_2, TAU};
 
+use crate::consts::DENORM_MIN;
 use crate::ext::quadpack::{REL_ROUNDOFF_FLOOR, quad};
-use crate::utils::DENORM_MIN;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{beta, bivariate_normal_cdf, stdtr, trivariate_normal_cdf};
 

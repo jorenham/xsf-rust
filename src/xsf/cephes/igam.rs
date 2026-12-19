@@ -28,8 +28,9 @@
 
 use core::f64::consts::{E, LN_2, TAU};
 
+use crate::consts::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, SQRT_TAU};
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{DENORM_MIN, LN_SQRT_TAU, SQRT_EPSILON, SQRT_TAU, mul_exp, pow2};
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::GAMMA_STIRLING_CUTOFF;

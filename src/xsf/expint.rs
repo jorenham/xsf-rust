@@ -13,7 +13,8 @@ use core::f64::consts::PI;
 
 use num_complex::Complex;
 
-use crate::utils::{EGAMMA, SQRT_TAU, mul_exp};
+use crate::consts::{EGAMMA, SQRT_TAU};
+use crate::utils::mul_exp;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};

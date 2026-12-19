@@ -1,6 +1,7 @@
 use core::f64::consts::{SQRT_2, TAU};
 
-use crate::utils::{SQRT_TAU, mul_exp};
+use crate::consts::SQRT_TAU;
+use crate::utils::mul_exp;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::lgam_stirling_corr;
 use crate::xsf::log::log1pmx;

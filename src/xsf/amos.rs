@@ -123,7 +123,8 @@
 
 use core::f64::consts::{FRAC_PI_2, LN_2, LN_10};
 
-use crate::utils::{SQRT_3, neg_if_odd};
+use crate::consts::SQRT_3;
+use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{gamma, poch};

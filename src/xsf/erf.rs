@@ -6,7 +6,8 @@ use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_2_SQRT_PI, PI};
 
 use num_complex::Complex64;
 
-use crate::utils::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN, mul_exp, pow2};
+use crate::consts::{SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod};
 use crate::xsf::cephes::mul_exp_sq;

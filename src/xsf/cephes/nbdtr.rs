@@ -9,7 +9,8 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{I32_MAX, MIN_SUBNORMAL_EXP, SQRT_EPSILON, pow2};
+use crate::consts::{I32_MAX, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
+use crate::utils::pow2;
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
 use crate::xsf::cephes::incbi::incbi_dist;
 

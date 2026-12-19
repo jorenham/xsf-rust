@@ -608,6 +608,7 @@
     clippy::manual_midpoint
 )]
 
+mod consts;
 mod ext;
 mod numpy;
 mod scipy_special;

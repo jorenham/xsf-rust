@@ -7,7 +7,7 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
+use crate::consts::{EGAMMA, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::igam::{igam, igamc};
 use crate::xsf::cephes::incbet::{betainc_xy, betainc_xy_lambda, incbet};

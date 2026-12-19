@@ -10,11 +10,12 @@ use super::series::{
 use super::{
     C64, Estimate, HYP2F1_MAXITER, c64, fixed_ode, integer_distance, near_one, negative_c,
 };
+use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, chu_vandermonde, fold_exp, hyp2f1_poly_dd,
     ln_dd,
 };
-use crate::utils::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, is_neg_int, neg_one_pow, pow2};
+use crate::utils::{is_neg_int, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::cpow_integral;

@@ -1,6 +1,7 @@
 use std::f64::consts::PI;
 
-use crate::utils::{SQRT_TAU, mul_exp};
+use crate::consts::SQRT_TAU;
+use crate::utils::mul_exp;
 use crate::xsf::cephes::lgam_stirling_corr;
 use crate::xsf::cephes::polevl::polevl;
 

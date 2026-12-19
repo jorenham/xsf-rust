@@ -1,7 +1,7 @@
 use core::f64::consts::{PI, TAU};
 use std::sync::LazyLock;
 
-use crate::utils::{EGAMMA, LN_SQRT_TAU};
+use crate::consts::{EGAMMA, LN_SQRT_TAU};
 use crate::xsf::cephes::ZETA;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;

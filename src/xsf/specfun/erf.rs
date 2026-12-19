@@ -3,7 +3,7 @@
 use core::f64::consts::{FRAC_2_PI, FRAC_2_SQRT_PI, PI, TAU};
 
 use super::deflated_newton_step;
-use crate::utils::SQRT_PI;
+use crate::consts::SQRT_PI;
 use crate::xsf::c64::{C64, c64};
 
 fn cerf(z: C64, cer: &mut C64, cder: &mut C64) {

@@ -7,7 +7,7 @@
 //! Unlike in xsf, `(Shi, Chi)` is returned instead of written to output references, and the
 //! (unused) status code is dropped.
 
-use crate::utils::EGAMMA;
+use crate::consts::EGAMMA;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::consts::MACHEP;
 

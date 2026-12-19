@@ -5,7 +5,7 @@ use num_complex::{Complex, Complex64};
 use num_traits::{Euclid, ToPrimitive};
 
 use super::{fixed, jacobi_theta::cispi};
-use crate::utils::MIN_SUBNORMAL_EXP;
+use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD};
 

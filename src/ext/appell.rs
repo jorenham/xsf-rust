@@ -7,7 +7,8 @@ use super::quadpack::{REL_ROUNDOFF_FLOOR, quad};
 use super::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, hyp2f1_poly_dd, hyp2f1_recur, ln_dd, ln_gamma,
 };
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, is_neg_int, is_nonpos_int, mul_exp};
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
+use crate::utils::{is_neg_int, is_nonpos_int, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::HYP2F1_MAXITER;
 use crate::{hyp2f1, log_expit};

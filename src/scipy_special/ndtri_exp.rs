@@ -3,7 +3,7 @@
 
 use core::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
-use crate::utils::SQRT_FRAC_2_PI;
+use crate::consts::SQRT_FRAC_2_PI;
 use crate::xsf::cephes::ndtri::ndtri_tail;
 
 /// Return inverse of log CDF of normal distribution for very small y

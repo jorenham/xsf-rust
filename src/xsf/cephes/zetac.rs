@@ -4,7 +4,7 @@
 //! Copyright 1984, 1987, 1989 by Stephen L. Moshier
 //! Direct inquiries to 30 Frost Street, Cambridge, MA 02140
 
-use crate::utils::SQRT_FRAC_2_PI;
+use crate::consts::SQRT_FRAC_2_PI;
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, TAU_E_DD, two_prod_split};
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};

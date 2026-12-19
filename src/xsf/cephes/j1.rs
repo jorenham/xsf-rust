@@ -5,7 +5,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI};
+use crate::consts::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI};
 

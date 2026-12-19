@@ -3,7 +3,8 @@
 //! Original authors: Pauli Virtanen, Eric Moore
 
 use crate::betaln;
-use crate::utils::{EGAMMA, FRAC_PI_SQ_6, LN_PI, is_neg_int, neg_one_pow, pow2};
+use crate::consts::{EGAMMA, FRAC_PI_SQ_6, LN_PI};
+use crate::utils::{is_neg_int, neg_one_pow, pow2};
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, ZETA, beta, gamma, gammasgn, lbeta, lbeta_stirling, lgam_ratio,
     lgam_ratio_integrate, lgam1p, poch, psi, rgamma,

@@ -3,7 +3,8 @@ use core::f64::consts::LN_2;
 use num_bigint::BigUint;
 use num_traits::NumAssignRef;
 
-use crate::utils::{SQRT_FRAC_2_PI, pow2};
+use crate::consts::SQRT_FRAC_2_PI;
+use crate::utils::pow2;
 use crate::{comb, factorial, ndtr};
 
 use super::rank_distribution::{

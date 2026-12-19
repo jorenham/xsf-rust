@@ -8,7 +8,7 @@ use super::series::{
     series_eval_cancellation, series_eval_conditioned, series_eval_settled,
 };
 use super::{C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, LOSS_MARGIN, centered, continuation};
-use crate::utils::SQRT_EPSILON;
+use crate::consts::SQRT_EPSILON;
 use crate::xsf::cephes::dd_real::two_sum;
 
 /// The Pfaff transform (1 - z)^(-b) F(b, c - a; c; z / (z - 1)) (DLMF 15.8.1) for b < 0 < a,

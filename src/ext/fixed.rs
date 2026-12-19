@@ -3,7 +3,8 @@
 use num_bigint::{BigInt, Sign};
 use num_traits::{Float, ToPrimitive};
 
-use crate::utils::{MIN_SUBNORMAL_EXP, pow2};
+use crate::consts::MIN_SUBNORMAL_EXP;
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
 /// x / 2^-bits, exact if both parts of x are on the grid of spacing 2^-bits and fit in i128.

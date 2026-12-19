@@ -6,8 +6,8 @@ use num_bigint::BigInt;
 
 use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
+use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
-use crate::utils::MIN_SUBNORMAL_EXP;
 use crate::xsf::cephes::dd_real::frexp_f64;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;

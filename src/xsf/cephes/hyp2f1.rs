@@ -15,13 +15,14 @@
 
 use core::{f64::consts::LN_2, iter};
 
+use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
     exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail,
     hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
     mul_gamma_ratio_subnormal_den, poly_dd,
 };
-use crate::utils::{I32_MAX, integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
@@ -2742,7 +2743,7 @@ fn hypf(a: f64, b: f64, c: f64, x: f64, d: f64, saved: Option<(f64, f64)>) -> f6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::DENORM_MIN;
+    use crate::consts::DENORM_MIN;
 
     #[test]
     fn test_sum_2f1_small_term_before_pole() {

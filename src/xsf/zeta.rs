@@ -8,11 +8,9 @@
 
 use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, LN_2, PI, TAU};
 
+use crate::consts::{DENORM_MIN, EGAMMA, I32_MAX, LN_EPSILON, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP};
 use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
-use crate::utils::{
-    DENORM_MIN, EGAMMA, I32_MAX, LN_EPSILON, LN_PI, LN_TAU, MIN_SUBNORMAL_EXP, neg_if_odd,
-    neg_one_pow, pow2,
-};
+use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{

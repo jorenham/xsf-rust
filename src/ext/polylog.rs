@@ -3,7 +3,7 @@ use core::f64::consts::{LN_2, PI, TAU};
 use num_complex::Complex;
 
 use super::quadpack::quad;
-use crate::utils::{EGAMMA, LN_EPSILON};
+use crate::consts::{EGAMMA, LN_EPSILON};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};

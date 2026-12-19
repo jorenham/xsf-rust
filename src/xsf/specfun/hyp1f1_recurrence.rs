@@ -18,7 +18,7 @@
 //! Boost Software License, Version 1.0. (See accompanying file
 //! LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
 
-use crate::utils::SQRT_EPSILON;
+use crate::consts::SQRT_EPSILON;
 
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
 pub(super) const MAX_SERIES_ITERATIONS: f64 = 1e6;

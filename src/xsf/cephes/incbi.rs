@@ -6,8 +6,8 @@
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use super::incbet::{INCBET_TINY, IncbetNorm, betainc_xy, incbet_lnpow, incbet_xy_with_norm};
+use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::expit;
-use crate::utils::{DENORM_MIN, SQRT_EPSILON};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::gamma::MAXLGM;
 use crate::xsf::cephes::{lbeta, lgam, ndtri};

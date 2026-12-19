@@ -11,9 +11,9 @@ use super::orthogonal_eval::{
     eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
     gegenbauer_hyp2f1_l,
 };
+use crate::consts::{SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::ln_gamma;
 use crate::ext::tridiag::eigvals;
-use crate::utils::{SQRT_PI, SQRT_TAU_DOWN};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, ldexp_f64, two_sum};
 use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};

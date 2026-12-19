@@ -130,7 +130,8 @@
 
 use core::f64::consts::{FRAC_2_SQRT_PI, LN_2};
 
-use crate::utils::{DENORM_MIN, FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, mul_exp, pow2};
+use crate::consts::{DENORM_MIN, FRAC_1_SQRT_PI, SQRT_FRAC_2_PI};
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};

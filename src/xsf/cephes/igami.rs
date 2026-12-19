@@ -8,7 +8,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::EGAMMA;
+use crate::consts::EGAMMA;
 use crate::xsf::cephes::igam::{IgamFac, igam_with_fac, igamc_with_fac};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{gamma, lgam};

@@ -21,8 +21,9 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
     SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, negative_c,
 };
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON, neg_one_pow};
+use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index, max_term_root};
 use crate::xsf::cephes::{gamma, poch, rgamma};

@@ -9,14 +9,14 @@ use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
+use crate::consts::{DENORM_MIN, EGAMMA, EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::{
     Scaled, abs_gamma_ratio_dd, add_exp, exp_rounded_times, fixed, gamma_quot,
     ln_abs_gamma_ratio_dd, ln_dd, ln_gamma, mul_gamma_ratio, quadpack::quad_unimodal,
 };
 use crate::numpy::sinc;
 use crate::utils::{
-    DENORM_MIN, EGAMMA, EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_EPSILON, integer_distance,
-    is_neg_int, is_nonpos_int, mul_exp, neg_if_odd, next_down_nonneg, pow2,
+    integer_distance, is_neg_int, is_nonpos_int, mul_exp, neg_if_odd, next_down_nonneg, pow2,
 };
 use crate::xsf::bessel::cyl_bessel_j_f64;
 use crate::xsf::c64::{C64, c64};

@@ -4,11 +4,12 @@
 use core::f64::consts::PI;
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
+use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd,
     legendre_seeds_dd, ln_dd, ln_gamma,
 };
-use crate::utils::{EPSILON_SQ, MIN_SUBNORMAL_EXP, neg_one_pow, pow2};
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::tools::int_x86;
 

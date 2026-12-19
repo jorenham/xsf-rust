@@ -14,7 +14,7 @@
 
 use core::f64::consts::{FRAC_PI_2, PI};
 
-use crate::utils::EGAMMA;
+use crate::consts::EGAMMA;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::expint::{exp1_c64, exp1_half_c64, expi_c64};

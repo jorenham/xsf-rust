@@ -11,7 +11,8 @@ use core::ops::Add;
 
 use super::quadpack::quad;
 use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
-use crate::utils::{DENORM_MIN, EPSILON_SQ, is_nonpos_int, neg_one_pow, pow2};
+use crate::consts::{DENORM_MIN, EPSILON_SQ};
+use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, FRAC_PI_2_DD, frexp_f64, ldexp_f64, two_sum,
@@ -1375,7 +1376,7 @@ mod tests {
 
     #[test]
     fn test_root_dd() {
-        use crate::utils::EPSILON_SQ;
+        use crate::consts::EPSILON_SQ;
         // of a double-double with a low part
         let v = Dd::new(10.0) / 3.0;
         for k in 1..=5 {
@@ -1460,7 +1461,7 @@ mod tests {
 
     #[test]
     fn test_add_exp_subnormal_with_zero_err() {
-        use crate::utils::MIN_SUBNORMAL_EXP;
+        use crate::consts::MIN_SUBNORMAL_EXP;
         use crate::xsf::cephes::dd_real::LOG2;
         // value 1 represented with subnormal mantissa 2^-1074 and exp(1074 * ln 2), plus 0 +- 0.5
         let sub = Scaled::new(DENORM_MIN, 0, 0.0)

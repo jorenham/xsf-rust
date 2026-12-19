@@ -12,6 +12,7 @@ use num_traits::Zero;
 
 use self::sealed::{PointBuffer, PointValues};
 
+use crate::consts::{DENORM_MIN, EPSILON_SQ, LN_EPSILON, LN_PI, SQRT_EPSILON, SQRT_PI};
 use crate::ext::fixed;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
@@ -19,10 +20,7 @@ use crate::ext::{
     jacobi_pfaff_pair, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed,
     legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
 };
-use crate::utils::{
-    DENORM_MIN, EPSILON_SQ, LN_EPSILON, LN_PI, SQRT_EPSILON, SQRT_PI, integer_distance, is_neg_int,
-    is_nonpos_int, neg_if_odd, neg_one_pow, pow2,
-};
+use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{

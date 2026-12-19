@@ -7,7 +7,7 @@
 
 use core::f64::consts::PI;
 
-use crate::utils::I32_MAX;
+use crate::consts::I32_MAX;
 use crate::xsf::cephes::{jv, yn};
 
 /*

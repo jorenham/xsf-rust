@@ -5,7 +5,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::SQRT_TAU;
+use crate::consts::SQRT_TAU;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 
 /* approximation for 0 <= |y - 0.5| <= 3/8 */

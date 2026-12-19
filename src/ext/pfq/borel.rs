@@ -10,8 +10,9 @@ use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_TOL, SeriesReal, add_exp,
     descending, ldexp_i64, pfq_settled, quad,
 };
+use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
-use crate::utils::{LN_EPSILON, SQRT_EPSILON, is_nonpos_int, pow2};
+use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::xsf_hypu_digits;
 use crate::{bessel_k, gamma};

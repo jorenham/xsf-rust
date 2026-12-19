@@ -15,9 +15,10 @@ use super::{
     SeriesReal, add_exp, add_exp_dd, dd_hi_up, first_zero, first_zero_dd, is_normal, is_pole,
     ldexp_i64, ln_dd, positive_from, recip_up, root_dd, skip, sort_descending_dd, sum_dd,
 };
+use crate::consts::EPSILON_SQ;
 use crate::ext::fixed;
 use crate::ext::hyp2f1_recur::{exp_rounded_times, sum_exp_in};
-use crate::utils::{EPSILON_SQ, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{FRAC_2_PI_DD, LN_SQRT_2PI_DD, frexp_f64};
 use crate::xsf::{cospi, reflection_cos_sin, sinpi};
@@ -1273,7 +1274,8 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::{DENORM_MIN, pow2};
+    use crate::consts::DENORM_MIN;
+    use crate::utils::pow2;
     use crate::xsf::cephes::dd_real::dd;
 
     #[test]

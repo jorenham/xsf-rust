@@ -8,8 +8,8 @@
 
 use std::f64::consts::LN_2;
 
+use crate::consts::{MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::{exp_rounded_times, ln_dd};
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 

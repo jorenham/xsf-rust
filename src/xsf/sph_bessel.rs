@@ -8,8 +8,9 @@ use core::f64::consts::{E, FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
+use crate::consts::{MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::split_exp;
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_EPSILON, mul_exp, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
     AMOS_ERROR_UNITS, AMOS_MAX_ORDER, bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64,

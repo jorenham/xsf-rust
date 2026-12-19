@@ -12,9 +12,10 @@ use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
     centered, continuation, lopez_temme, mod_upper, negative_c_dd,
 };
+use crate::consts::SQRT_EPSILON;
 use crate::ext::HYP2F1_RECUR_TOL;
 use crate::sinpi;
-use crate::utils::{SQRT_EPSILON, pow2};
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 
 fn seed_series(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {

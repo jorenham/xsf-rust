@@ -1042,7 +1042,7 @@ fn with_sorted_parameters<R>(a: &[f64], b: &[f64], f: impl FnOnce(&[f64], &[f64]
 mod tests {
     use super::super::recip_up;
     use super::*;
-    use crate::utils::DENORM_MIN;
+    use crate::consts::DENORM_MIN;
 
     #[test]
     fn test_pfq_endpoint_underflow_estimate() {

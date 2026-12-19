@@ -13,7 +13,7 @@
 
 use std::sync::LazyLock;
 
-use crate::utils::EGAMMA;
+use crate::consts::EGAMMA;
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::{lgam, zeta};
 

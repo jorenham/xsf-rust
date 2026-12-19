@@ -8,8 +8,9 @@
 use super::dd_real::{DoubleDouble, dd, frexp_f64, two_prod_split};
 use super::igam::{igam_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
+use crate::consts::EGAMMA;
 use crate::ext::{exp_rounded, ln_dd};
-use crate::utils::{EGAMMA, pow2};
+use crate::utils::pow2;
 
 /// The Euler-Mascheroni constant γ in double-double
 const EGAMMA_DD: DoubleDouble = dd(EGAMMA, -4.942_915_152_430_645e-18);

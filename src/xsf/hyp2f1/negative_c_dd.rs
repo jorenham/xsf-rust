@@ -8,8 +8,9 @@ use super::{
     C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, gamma_ratio::pole_rounding,
     inverse, power,
 };
+use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::fixed;
-use crate::utils::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON, integer_distance, pow2};
+use crate::utils::{integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::exp::cexpm1;

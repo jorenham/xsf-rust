@@ -1,7 +1,8 @@
 use core::f64::consts::{LN_2, TAU};
 
+use crate::consts::SQRT_TAU;
 use crate::ext::split_exp;
-use crate::utils::{SQRT_TAU, pow2};
+use crate::utils::pow2;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{FRAC_PI_2_DD, frexp_f64, ldexp_f64};
 use crate::xsf::cloggamma;

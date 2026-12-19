@@ -4,8 +4,9 @@
 
 use core::f64::consts::{FRAC_1_PI, PI};
 
+use crate::consts::{FRAC_PI_SQ_6, LN_PI};
 use crate::ext::ln_dd;
-use crate::utils::{FRAC_PI_SQ_6, LN_PI, is_nonpos_int, neg_one_pow, pow2};
+use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::beta::lgam_stirling_ratio;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, LOG2, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::lanczos::gamma_ratio_small_step;

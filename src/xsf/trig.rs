@@ -7,7 +7,8 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
-use crate::utils::{SQRT_EPSILON, neg_if_odd};
+use crate::consts::SQRT_EPSILON;
+use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::polevl::polevl;

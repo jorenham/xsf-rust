@@ -1,6 +1,6 @@
 //! Translated from `scipy/special/_spfun_stats.py`
 
-use crate::utils::LN_PI;
+use crate::consts::LN_PI;
 
 /// Log of multivariate gamma, $\ln \Gamma_d(a)$, sometimes called the generalized gamma
 ///

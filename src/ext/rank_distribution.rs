@@ -3,8 +3,8 @@ use core::f64::consts::FRAC_1_SQRT_2;
 use num_bigint::BigUint;
 use num_traits::{Euclid, ToPrimitive};
 
+use crate::consts::{MIN_SUBNORMAL_EXP, SQRT_FRAC_2_PI};
 use crate::erfcx;
-use crate::utils::{MIN_SUBNORMAL_EXP, SQRT_FRAC_2_PI};
 use crate::xsf::cephes::dd_real::ldexp_f64;
 use crate::xsf::cephes::mul_exp_sq;
 

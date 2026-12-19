@@ -5,7 +5,7 @@
 //! In xsf, the integer arguments are templated on `T`, which is either `long long` or `double`,
 //! where the *values* are expected to be positive integers less than 2**53. Here they are `u64`.
 
-use crate::utils::{EGAMMA, MIN_SUBNORMAL_EXP};
+use crate::consts::{EGAMMA, MIN_SUBNORMAL_EXP};
 use crate::xsf::cephes::{ZETA_A, zeta};
 use crate::xsf::digamma;
 

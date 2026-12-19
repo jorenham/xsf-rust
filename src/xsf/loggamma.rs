@@ -20,8 +20,9 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::consts::{LN_PI, LN_SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
-use crate::utils::{LN_PI, LN_SQRT_TAU, integer_distance, is_nonpos_int, neg_if_odd, pow2};
+use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{

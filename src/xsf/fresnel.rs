@@ -5,7 +5,8 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use core::ffi::c_int;
 use num_complex::Complex;
 
-use crate::utils::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN, neg_one_pow, pow2};
+use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod_split};

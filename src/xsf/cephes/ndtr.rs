@@ -8,7 +8,8 @@
 
 use core::f64::consts::FRAC_1_SQRT_2;
 
-use crate::utils::{SQRT_FRAC_2_PI, mul_exp, pow2};
+use crate::consts::SQRT_FRAC_2_PI;
+use crate::utils::{mul_exp, pow2};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_prod};
 use crate::xsf::cephes::polevl::{p1evl, polevl};

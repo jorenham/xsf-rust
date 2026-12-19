@@ -8,8 +8,8 @@ use super::super::near_one::{
 use super::super::power::{self, ScaledC64, ldexp_sat};
 use super::super::series::{cancellation_norm, series_term_small, term_tail_bound};
 use super::super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD, SERIES_ROUNDOFF, c64};
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{fold_exp, scaled_gamma_ratio_dd};
-use crate::utils::{EPSILON_SQ, SQRT_EPSILON};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::specfun::ComplexDd;
 use crate::{cospi, sinpi};

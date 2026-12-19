@@ -17,7 +17,7 @@
 
 use core::f64::consts::{SQRT_2, TAU};
 
-use crate::utils::SQRT_TAU_DOWN;
+use crate::consts::SQRT_TAU_DOWN;
 use crate::xsf::cephes::{erf, ndtr};
 
 const OWENS_T_SELECT_METHOD: [usize; 120] = [

@@ -166,7 +166,7 @@ pub(crate) fn quad_unimodal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::SQRT_TAU;
+    use crate::consts::SQRT_TAU;
     use core::f64::consts::PI;
 
     #[test]

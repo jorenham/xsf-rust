@@ -23,8 +23,9 @@
 
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::consts::{SQRT_EPSILON, SQRT_TAU_DOWN};
 use crate::digamma;
-use crate::utils::{SQRT_EPSILON, SQRT_TAU_DOWN, neg_if_odd, neg_one_pow, pow2};
+use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::{
     consts::MAXGAM, dd_real::two_sum, lanczos::LANCZOS_G, lanczos_sum_expg_scaled, lgam, rgamma,
     zeta,
