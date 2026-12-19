@@ -987,6 +987,20 @@ fn test_assoc_legendre_q_all_rectangular() {
 }
 
 #[test]
+fn test_assoc_legendre_q_all_real_below_minus_one() {
+    // Regression test: the backward recurrence depth took log(x - 1) of a negative number
+    for x in [-1.05, -1.00012] {
+        // Q_1^2(x) for abs(x) > 1
+        let d = (x - 1.0) * (x + 1.0);
+        let expected = 2.0 / d;
+        // its derivative, odd in x
+        let expected_d = -4.0 * x / (d * d);
+        let [q, dq] = assoc_legendre_q_real((1, 2, x));
+        xsref::assert_close([q, dq], [expected, expected_d], 1e-11, (1, 2, x));
+    }
+}
+
+#[test]
 #[should_panic(expected = "degree or order out of bounds")]
 fn test_assoc_legendre_q_all_negative_order() {
     let (q, _) = xsf::assoc_legendre_q_all(1, 2, 0.0);
