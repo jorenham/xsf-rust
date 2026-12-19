@@ -7,6 +7,7 @@
 //! Unlike in xsf, `(S, C)` is returned instead of written to output pointers, and the (unused)
 //! status code is dropped.
 
+use crate::utils::pow2;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::fresnel::sin_cos_half_pi_square;
 use core::f64::consts::PI;
@@ -168,8 +169,14 @@ pub(crate) fn fresnl(xxa: f64) -> (f64, f64) {
         }
 
         if x2 < 2.5625 {
+            // Unlike in xsf, return S(x) = 0 where x^2 is subnormal, and lift x^3 by 2^512 to a
+            // normal number elsewhere, so that a subnormal S(x) rounds once.
+            const LIFT: f64 = pow2(f64::MAX_EXP / 2);
+            if x2 < f64::MIN_POSITIVE {
+                break 'done (x, 0.0);
+            }
             let t = x2 * x2;
-            let ss = x * x2 * polevl(t, &FRESNL_SN) / p1evl(t, &FRESNL_SD);
+            let ss = x * (LIFT * x2) * polevl(t, &FRESNL_SN) / (LIFT * p1evl(t, &FRESNL_SD));
             let cc = x * polevl(t, &FRESNL_CN) / polevl(t, &FRESNL_CD);
             break 'done (cc, ss);
         }
