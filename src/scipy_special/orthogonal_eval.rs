@@ -1254,8 +1254,6 @@ trait Jacobi: sealed::OrthoPolyArg {
         }
         // Unlike in xsf, keep the low word of 2t - 1 in the complex left connection.
         if !monic
-            && z.re <= -1.0
-            && z.im != 0.0
             && let c = alpha + 1.0
             && let Some(y) = jacobi_complex_left(n, b, (self + 1.0 + lo) * 0.5, c, c)
         {
@@ -1919,7 +1917,8 @@ fn jacobi_left_logs(n: Dd, b: Dd, v: Dd) -> Option<[Dd; 2]> {
     Some([regular, singular])
 }
 
-/// Jacobi or Gegenbauer at 2t - 1, with c = α + 1 and normalization (s)_n / Γ(n + 1).
+/// Jacobi or Gegenbauer at 2t - 1 normalized by (s)_n / Γ(n + 1), with lower parameter c and second
+/// shape b.
 fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: Dd) -> Option<Z> {
     let t = C64::from(t.into());
     // Use the Pfaff region of hyp2f1_shifted where even the first seed has β > |1 - 1/t|.

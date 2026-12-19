@@ -393,7 +393,7 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-1.45, 0.07);
     let expected = c64(3.525_871_810_428_574_5e49, -5.882_219_030_570_86e48);
     assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 1e-14, z);
-    // and by about 110 here, where the series is more accurate
+    // The recurrence amplifies by about 110 here too, but stays more accurate than the series.
     let z = c64(-1.01, 0.126);
     let expected = c64(3.476_638_639_972_941e18, 1.014_839_247_988_773_6e18);
     assert_close(eval_gegenbauer(55.07, 7.82, z), expected, 1e-14, z);
