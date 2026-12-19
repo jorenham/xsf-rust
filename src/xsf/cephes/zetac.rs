@@ -6,7 +6,7 @@
 
 use crate::consts::SQRT_FRAC_2_PI;
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, TAU_E_DD, two_prod_split};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod_split};
 use crate::xsf::cephes::lanczos::{LANCZOS_G, lanczos_sum_expg_scaled};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::zeta;
@@ -224,9 +224,9 @@ fn zeta_reflection(x: f64) -> f64 {
     // Unlike in xsf, correct to first order for the rounding error of the base, which `powf`
     // multiplies by x + 1/2, from x + g + 1/2 and 2 pi e in double-double.
     let q = Dd::new(x) + LANCZOS_G + 0.5;
-    let base = q.hi / TAU_E_DD.hi;
-    let (p, p_lo) = two_prod_split(base, TAU_E_DD.hi);
-    let base_rel_err = ((q.hi - p) - p_lo + q.lo - base * TAU_E_DD.lo) / q.hi;
+    let base = q.hi / Dd::TAU_E.hi;
+    let (p, p_lo) = two_prod_split(base, Dd::TAU_E.hi);
+    let base_rel_err = ((q.hi - p) - p_lo + q.lo - base * Dd::TAU_E.lo) / q.hi;
     small_term += small_term * ((x + 0.5) * base_rel_err);
     let mut large_term = base.powf(x + 0.5);
     if large_term.is_finite() {

@@ -637,6 +637,9 @@ impl DoubleDouble {
 
     /// `pi / 2` in double-double precision
     pub(crate) const FRAC_PI_2: Self = dd(FRAC_PI_2, 6.123_233_995_736_766e-17);
+
+    /// `2 pi e` in double-double precision
+    pub(crate) const TAU_E: Self = dd(17.079_468_445_347_135, -1.354_763_058_100_484_9e-15);
 }
 
 // Unlike in xsf, include 1/0! through 1/27! to share the table with the phase series.
@@ -672,9 +675,6 @@ pub(crate) const INV_FACT: [DoubleDouble; 28] = [
     dd(2.479_596_263_224_797_6e-27, -1.295_373_096_476_522_9e-43),
     dd(9.183_689_863_795_546e-29, 1.430_315_039_678_732_2e-45),
 ];
-
-/// `2 pi e` in double-double precision
-pub(crate) const TAU_E_DD: DoubleDouble = dd(17.079_468_445_347_135, -1.354_763_058_100_484_9e-15);
 
 /// `atan(j / 8)` in double-double precision
 #[rustfmt::skip]
@@ -812,15 +812,18 @@ impl DoubleDouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{DoubleDouble, TAU_E_DD, dd};
+    use super::{DoubleDouble, dd};
     use crate::utils::pow2;
 
     #[test]
     fn test_tau_e() {
         // the product is accurate to a few units of 2^-104
         let tau_e = DoubleDouble::FRAC_PI_2.mul_pwr2(4.0) * DoubleDouble::E;
-        assert_eq!(tau_e.hi, TAU_E_DD.hi);
-        assert!((tau_e.lo - TAU_E_DD.lo).abs() <= f64::EPSILON * TAU_E_DD.lo.abs());
+        assert_eq!(tau_e.hi, DoubleDouble::TAU_E.hi);
+        assert!(
+            (tau_e.lo - DoubleDouble::TAU_E.lo).abs()
+                <= f64::EPSILON * DoubleDouble::TAU_E.lo.abs()
+        );
     }
 
     #[test]
