@@ -389,6 +389,10 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let z = c64(-1.34, -0.32);
     let expected = c64(1.091_205_413_902_438e20, -6.374_667_090_395_225e19);
     assert_close(eval_gegenbauer(15.4, 42.7, z), expected, 4e-15, z);
+    // The degree recurrence amplifies the errors of its starting values by about 100 here.
+    let z = c64(-1.45, 0.07);
+    let expected = c64(3.525_871_810_428_574_5e49, -5.882_219_030_570_86e48);
+    assert_close(eval_jacobi(48.7, 80.0, 110.4, z), expected, 1e-14, z);
 
     // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
     let q = 2f64.powi(-20);

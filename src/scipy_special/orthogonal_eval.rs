@@ -584,8 +584,9 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - Otherwise, the recurrence replaces `series` if that isn't finite, or if they differ by
 ///   more than `min(estimate, tol * growth)`, where `tol * growth` estimates the effect of relative
 ///   errors `tol` in the two starting values.
-///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, and there,
-///   where `series` can overflow, the recurrence must also be finite.
+///   Off `-1 < x < 1`, it also does if `estimate` is at most `HYP2F1_ETHRESH |G_n|`, unless the
+///   share of `HIDDEN_START_ERROR` in `estimate` exceeds half of that, and there, where `series`
+///   can overflow, the recurrence must also be finite.
 ///   A finite `estimate` enables a check against `continued`, a `value` with an estimated `error`:
 ///   if `value == series`, the recurrence replaces `series` if `estimate < error`. If not, a
 ///   difference above `2 B` keeps `series`, where `B = error + |value - series|` estimates the
@@ -756,10 +757,14 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if shared_only {
         limit = limit.min(jacobi_series_error(w.into().norm(), n, lam, c));
     }
+    // Unlike in xsf, compare with `series` where the starting values' hidden error alone, as
+    // `estimate` counts it, could take more than half of `limit`.
+    let hidden = HIDDEN_START_ERROR * (growth - rec_norm);
+    let check_series = !shared_only && 4.0 * hidden > 0.5 * limit;
     let estimate = if trusted && !segment {
         let near_int = integer_distance(n) < HYP2F1_EPS;
         let shared = if near_int { HYP2F1_ETHRESH } else { 0.0 };
-        let start_error = (0.5 * seed_error) * growth + HIDDEN_START_ERROR * (growth - rec_norm);
+        let start_error = (0.5 * seed_error) * growth + hidden;
         let roundoff =
             |step_error| 2.0 * (2.0 * start_error + f64::EPSILON * step_error) + shared * rec_norm;
         // the derivatives `(dG_n / dG_{k-1}, dG_n / dG_k)` from `k = n` down to `n - m + 1`, and
@@ -777,7 +782,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
             }
             roundoff(step_error)
         };
-        if x.into().im != 0.0 && rec_norm.is_finite() && roundoff(0.0) <= limit {
+        if !check_series && x.into().im != 0.0 && rec_norm.is_finite() && roundoff(0.0) <= limit {
             // Twice the l1 norm bounds hypot with a factor-of-two error allowance.
             let upper_norm = |v: Z| {
                 let v: num_complex::Complex64 = v.into();
@@ -796,7 +801,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if !(segment || rec.is_finite()) {
         return None;
     }
-    if estimate <= limit {
+    if estimate <= limit && !check_series {
         return Some(rec);
     }
     if shared_only {
