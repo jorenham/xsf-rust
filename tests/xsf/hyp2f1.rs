@@ -8659,3 +8659,30 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
         xsref::assert_cases(f, 1e-11, &exhausted);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_negative_uppers() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4466).
+    let cases = [
+        (
+            (-2.96, -143.9, 8.907, c64(5.517, -0.7781)),
+            c64(-1.964_738_947_560_248_2e72, 1.944_290_643_548_469_8e71),
+        ),
+        (
+            (-5.098, -188.2, 26.76, c64(2.994, -0.8038)),
+            c64(371_225_835_962.246_1, -8_840_514_534.747_162),
+        ),
+        (
+            (-2.158, -199.5, 15.22, c64(4.029, -0.2157)),
+            c64(3.879_073_548_685_925_5e64, -1.438_733_424_508_892e64),
+        ),
+        (
+            (-3.261, -189.2, 31.14, c64(3.814, 1.177)),
+            c64(8.997_892_752_170_493e40, -9.828_297_112_807_136e40),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+    }
+}
