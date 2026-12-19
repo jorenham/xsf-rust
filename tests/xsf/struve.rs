@@ -1,3 +1,5 @@
+use crate::DENORM_MIN;
+
 xsref::tests! {
     test_itstruve0_f64: "itstruve0", "d-d", |x| xsf::itstruve0(x[0]);
     test_it2struve0_f64: "it2struve0", "d-d", |x| xsf::it2struve0(x[0]);
@@ -22,6 +24,12 @@ fn test_itstruve0_it2struve0_large_x() {
 }
 
 #[test]
+fn test_itstruve0_subnormal() {
+    // x^2/pi = 2.9e-324 rounds to the smallest subnormal.
+    assert_eq!(xsf::itstruve0(3e-162), DENORM_MIN);
+}
+
+#[test]
 fn test_it2struve0_small_x() {
     // the power series (Arb `hypgeom`)
     xsref::assert_cases(xsf::it2struve0, 1e-15, &[(0.25, 1.412_009_245_804_970_7)]);
@@ -29,6 +37,12 @@ fn test_it2struve0_small_x() {
 
 xsref::tests! {
     test_itmodstruve0_f64: "itmodstruve0", "d-d", |x| xsf::itmodstruve0(x[0]);
+}
+
+#[test]
+fn test_itmodstruve0_subnormal() {
+    // x^2/pi = 2.9e-324 rounds to the smallest subnormal.
+    assert_eq!(xsf::itmodstruve0(3e-162), DENORM_MIN);
 }
 
 #[test]

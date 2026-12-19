@@ -207,10 +207,12 @@ pub fn log1p<T: LogArg>(z: T) -> T {
 #[inline]
 pub fn log1pmx(x: f64) -> f64 {
     if x.abs() < 0.5 {
-        let mut xfac = x;
-        let mut res = 0.0;
+        // Unlike in xsf, start with the n = 2 term, scaled before squaring, so that a subnormal
+        // -x^2/2 rounds once. Adding 0.0 keeps the +0 of xsf where it underflows.
+        let mut xfac = -x * x;
+        let mut res = 0.0 + x * (-0.5 * x);
 
-        for n in 2..MAXITER {
+        for n in 3..MAXITER {
             xfac *= -x;
             let term = xfac / n as f64;
             res += term;

@@ -136,6 +136,12 @@ fn test_degrees_loss_threshold() {
 }
 
 #[test]
+fn test_cosm1_subnormal() {
+    // -x^2/2 = -3.1e-324 rounds to the smallest subnormal.
+    assert_eq!(xsf::cosm1(2.5e-162), -DENORM_MIN);
+}
+
+#[test]
 fn test_cosm1_edges() {
     assert_eq!(xsf::cosm1(0.0).to_bits(), 0.0_f64.to_bits());
     assert_eq!(xsf::cosm1(-0.0).to_bits(), 0.0_f64.to_bits());
