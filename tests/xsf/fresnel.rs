@@ -125,23 +125,44 @@ fn test_modified_fresnel_negative_x() {
 }
 
 #[test]
-fn test_modified_fresnel_mid_x() {
+fn test_modified_fresnel_plus_mid_x() {
     // F+(x) = sqrt(pi)/2 e^(i pi/4) erfc(w) and K+(x) = e^(-i x^2) erfc(w) / 2, w = e^(-i pi/4) x
-    // (Arb), and F-, K- their conjugates
+    // (Arb)
     xsref::assert_cases(
         xsf::modified_fresnel_plus,
-        5e-15,
-        &[(
-            3.0,
+        1e-15,
+        &[
             (
-                c64(-0.076_206_489_072_518_6, -0.146_905_458_236_018_9),
-                c64(0.069_474_878_530_462_93, 0.062_380_421_395_377_48),
+                2.49,
+                (
+                    c64(0.031_331_290_327_991_17, 0.195_558_193_136_069_06),
+                    c64(0.084_766_320_784_133_94, 0.072_802_931_648_210_42),
+                ),
             ),
-        )],
+            (
+                3.0,
+                (
+                    c64(-0.076_206_489_072_518_6, -0.146_905_458_236_018_9),
+                    c64(0.069_474_878_530_462_93, 0.062_380_421_395_377_48),
+                ),
+            ),
+            (
+                5.75,
+                (
+                    c64(-0.086_747_174_581_326_79, -0.005_271_707_463_485_174),
+                    c64(0.035_189_865_537_398_335, 0.034_144_170_632_679_32),
+                ),
+            ),
+        ],
     );
+}
+
+#[test]
+fn test_modified_fresnel_minus_mid_x() {
+    // F-(x) and K-(x) are the conjugates of F+(x) and K+(x) (Arb)
     xsref::assert_cases(
         xsf::modified_fresnel_minus,
-        5e-15,
+        1e-15,
         &[(
             4.0,
             (

@@ -1,16 +1,18 @@
 //! Translated into pure Rust from `xsf/cpu/fresnel.h` (scipy/xsf@1cf3a69).
 
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI};
 
 use core::ffi::c_int;
 use num_complex::Complex;
 
-use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
+use crate::consts::{FRAC_1_SQRT_PI, SQRT_FRAC_2_PI, SQRT_TAU};
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, FRAC_PI_2_DD, two_prod_split};
+use crate::xsf::cephes::fresnl_aux;
 use crate::xsf::complex::mul_cosh_sinh;
+use crate::xsf::faddeeva;
 use crate::xsf::specfun::deflated_newton_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
@@ -289,7 +291,10 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     // ======================================================
 
     const EPS: f64 = 1.0e-15;
-    const PP2: f64 = 1.253_314_137_315_5;
+    // Unlike in xsf, use sqrt(pi/2) correctly rounded (xsf truncates it to 14 digits).
+    const PP2: f64 = 0.5 * SQRT_TAU;
+    // 1 / (2 sqrt(2 pi))
+    const FRAC_1_2_SQRT_TAU: f64 = 0.25 * SQRT_FRAC_2_PI;
 
     let mut f = C64::ZERO;
     let mut g = C64::ZERO;
@@ -300,13 +305,16 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     let sgn = neg_one_pow(ks);
 
     if x == 0.0 {
-        f.re = 0.5 * FRAC_PI_2.sqrt();
+        // Unlike in xsf, use the correctly rounded sqrt(pi/2) instead of sqrt(0.5 * pi).
+        f.re = 0.5 * PP2;
         f.im = sgn * f.re;
         g = c64(0.5, 0.0);
     } else {
         let mut phase = None;
         let fi0;
-        if xa <= 2.5 {
+        // Unlike in xsf, sum the series only for x < 1 instead of x <= 2.5, to limit the
+        // cancellation in 1/2 - C and 1/2 - S.
+        if xa < 1.0 {
             let mut xr = SQRT_FRAC_2_PI * xa;
             let mut c = xr;
 
@@ -333,68 +341,49 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
 
             f.re = PP2 * (0.5 - c);
             fi0 = PP2 * (0.5 - s);
-        } else if xa < 5.5 {
-            let m = (42.0 + 1.75 * x2) as i32;
-            let mut xsu = 0.0;
-            let mut xc = 0.0;
-            let mut xs = 0.0;
-            let mut xf1 = 0.0;
-            let mut xf0 = 1.0e-100;
-
-            for k in (0..=m).rev() {
-                let xf = (2.0 * f64::from(k) + 3.0) * xf0 / x2 - xf1;
-                if k % 2 == 0 {
-                    xc += xf;
-                } else {
-                    xs += xf;
-                }
-                xsu += (2.0 * f64::from(k) + 1.0) * xf * xf;
-                xf1 = xf0;
-                xf0 = xf;
-            }
-
-            let xq = xsu.sqrt();
-            let xw = SQRT_FRAC_2_PI * xa / xq;
-            f.re = PP2 * (0.5 - xc * xw);
-            fi0 = PP2 * (0.5 - xs * xw);
+        } else if xa < 2.0 {
+            // Unlike in xsf, use the Faddeeva function w for 1 <= x < 2 to avoid the cancellation
+            // in 1/2 - C and 1/2 - S.
+            //
+            // K+(x) = w(x e^(i pi/4)) / 2 and F+(x) = sqrt(pi) e^(i (x^2 + pi/4)) K+(x)
+            let t = FRAC_1_SQRT_2 * xa;
+            let k = 0.5 * faddeeva::w(c64(t, t));
+            let (sin, cos) = (Dd::new(xa) * xa).sin_cos();
+            phase = Some((sin, cos));
+            f = c64(PP2, PP2) * c64(cos, sin) * k;
+            fi0 = f.im;
+            g = c64(k.re, sgn * k.im);
         } else {
-            let mut xr = 1.0;
-            let mut xf = 1.0;
-
-            for k in 1..=12 {
-                let k = f64::from(k);
-                xr = -0.25 * xr * (4.0 * k - 1.0) * (4.0 * k - 3.0) / x4;
-                xf += xr;
-            }
-
-            xr = 1.0 / (2.0 * xa * xa);
-            let mut xg = xr;
-
-            for k in 1..=12 {
-                let k = f64::from(k);
-                xr = -0.25 * xr * (4.0 * k + 1.0) * (4.0 * k - 1.0) / x4;
-                xg += xr;
-            }
-
-            // Unlike in xsf, reduce the exact square and form F directly to avoid losing the tail
-            // when subtracting C and S from 1/2.
-            let (cos, sin) = if xa.is_finite() {
-                super::phase::reduce_square_phase(xa).cos_sin()
+            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for x >= 2 to avoid
+            // cancellation. Their usual domain is 2 x^2 >= 2.5625 pi, checked down to x = 2.
+            //
+            // Unlike in xsf, reduce the exact square and form F directly to avoid the cancellation
+            // in 1/2 - C and 1/2 - S.
+            let (xf, xg) = fresnl_aux(2.0 * x2);
+            // `reduce_square_phase` needs x >= 5.5.
+            let (sin, cos) = if xa < 5.5 {
+                (Dd::new(xa) * xa).sin_cos()
+            } else if xa.is_finite() {
+                let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
+                (sin, cos)
             } else {
                 (f64::NAN, f64::NAN)
             };
+
             phase = Some((sin, cos));
             f.re = 0.5 * (xg * cos - xf * sin) / xa;
             fi0 = 0.5 * (xf * cos + xg * sin) / xa;
 
             // K+-(x) = (xg +- i xf) e^(-+i pi/4) / (2 sqrt(pi) x), DLMF 7.5.10, 7.12.2, 7.12.3;
             // avoids the rounding error of the phase x^2 + pi/4 below
-            g.re = (xf + xg) / (2.0 * SQRT_TAU_DOWN) / xa;
-            g.im = sgn * (xf - xg) / (2.0 * SQRT_TAU_DOWN) / xa;
+            //
+            // Unlike in xsf, multiply by 1 / (2 sqrt(2 pi)) instead of dividing by 2 sqrt(2 pi).
+            g.re = FRAC_1_2_SQRT_TAU * (xf + xg) / xa;
+            g.im = sgn * FRAC_1_2_SQRT_TAU * (xf - xg) / xa;
         }
         f.im = sgn * fi0;
 
-        if xa < 5.5 {
+        if xa < 1.0 {
             let (ss, cs) = (x2 + FRAC_PI_4).sin_cos();
             let xq2 = FRAC_1_SQRT_PI;
 

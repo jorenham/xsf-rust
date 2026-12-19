@@ -65,7 +65,7 @@ pub(crate) use ellpk::ellpk;
 pub use erfinv::*;
 pub(crate) use expn::expn;
 pub(crate) use fdtr::{fdtr, fdtr_w, fdtrc, fdtri};
-pub(crate) use fresnl::fresnl;
+pub(crate) use fresnl::{fresnl, fresnl_aux};
 pub(crate) use gamma::{
     LGAM_STIRLING_MIN, gamma, gammasgn, lgam, lgam_ratio_integrate, lgam_sgn, lgam_stirling_corr,
 };
