@@ -172,7 +172,12 @@ fn mixed_connection([p, q, c]: [f64; 3], z: C64, w: C64, near: bool) -> Option<C
     (!matches!(end, SumEnd::Exhausted)).then_some(sum)
 }
 
-pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+pub(super) fn hyp2f1_inverse(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    endpoint: Option<Estimate>,
+) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
     let euler = c - a < a && c - b < b;
@@ -260,11 +265,13 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
         }
     }
     // Unlike in xsf, try `mixed_connection` for negative upper parameters and c > 0, unless the
-    // scaled sums retry a lost seed. Keep a lossy one for when the later retries fail.
+    // scaled sums retry a lost seed, or the caller's beta contour, which keeps any value within
+    // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
     let mixed = (large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2])
         .then(|| mixed_connection([small, large, c], z, w, near).map(with_rounding))
         .flatten()
-        .filter(|mixed| mixed.cancellation < series.cancellation);
+        .filter(|mixed| mixed.cancellation < series.cancellation)
+        .filter(|&mixed| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error));
     if let Some(mixed) = mixed.filter(|mixed| !mixed.is_continued()) {
         series = mixed;
         kept_unpaired = false;
