@@ -2503,6 +2503,7 @@ def _y_rotated_seri(a: tuple[float, ...]) -> bool:
     return (
         not v.is_integer()
         and (y != 0 or x < 0 or v < 0)
+        and (x != 0 or y != 0)
         and abs(v) + 1 < AMOS_GAMLN_ZMIN
         and _amos_seri(abs(v), math.hypot(x, y))
     )

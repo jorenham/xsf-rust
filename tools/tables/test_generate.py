@@ -136,3 +136,19 @@ def test_bknu_floor() -> None:
     ]
     assert all(mapping.BKNU_FLOOR.when(a) for a in inside)
     assert not any(mapping.BKNU_FLOOR.when(a) for a in outside)
+
+
+def test_y_rotated_seri() -> None:
+    # (v, Re z, Im z)
+    inside = [
+        (0.8333333333333334, 2.5, 1.414213562373095e-15),
+        (0.8333333333333334, 2.5, -1.414213562373095e-15),
+    ]
+    outside = [
+        (2.0, 2.5, 1.0),
+        (6.5, 2.5, 1.0),
+        (0.8333333333333334, 2.5, 30.0),
+        (-0.5, 0.0, 0.0),
+    ]
+    assert all(mapping._y_rotated_seri(a) for a in inside)
+    assert not any(mapping._y_rotated_seri(a) for a in outside)
