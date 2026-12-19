@@ -1137,6 +1137,8 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             (z < 1.0).then_some(())?;
             series::pfq_endpoint(&a, &b, z, series::UNITY_LAST_PREFIX)
         })
+        // The slow Laplace transform last, to preserve accepted results.
+        .or_better(|| borel::hyp3f1_laplace(&a, &b, z))
         .or_better(|| {
             // The series can cancel past double-double before the asymptotic expansion is accurate,
             // as can the Kummer series of 1F1. Positive 2F2 already retries in hyp2f2_estimate.
