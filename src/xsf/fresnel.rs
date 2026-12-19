@@ -312,8 +312,8 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
     } else {
         let mut phase = None;
         let fi0;
-        // Unlike in xsf, sum the series only for x < 1 instead of x <= 2.5, where the cancellation
-        // in 1/2 - C and 1/2 - S stays within about 2 ulp.
+        // Unlike in xsf, sum the series only for x < 1 instead of x <= 2.5, to limit the
+        // cancellation in 1/2 - C and 1/2 - S.
         if xa < 1.0 {
             let mut xr = SQRT_FRAC_2_PI * xa;
             let mut c = xr;
@@ -354,13 +354,14 @@ fn ffk(ks: i32, x: f64) -> (C64, C64) {
             fi0 = f.im;
             g = c64(k.re, sgn * k.im);
         } else {
-            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for x >= 2 instead of
-            // the recurrence and the asymptotic series (they need 2 x^2 >= 2.5625, checked down to
-            // x = 2), and reduce the exact square and form F directly to avoid the cancellation in
-            // 1/2 - C and 1/2 - S.
+            // Unlike in xsf, use the auxiliary functions of cephes `fresnl` for x >= 2 to avoid
+            // cancellation. Their usual domain is 2 x^2 >= 2.5625 pi, checked down to x = 2.
+            //
+            // Unlike in xsf, reduce the exact square and form F directly to avoid the cancellation
+            // in 1/2 - C and 1/2 - S.
             let (xf, xg) = fresnl_aux(2.0 * x2);
-            // The double-double phase is faster; `reduce_square_phase` needs x >= 5.5.
-            let (sin, cos) = if xa < 6.5 {
+            // `reduce_square_phase` needs x >= 5.5.
+            let (sin, cos) = if xa < 5.5 {
                 (Dd::new(xa) * xa).sin_cos()
             } else if xa.is_finite() {
                 let (cos, sin) = super::phase::reduce_square_phase(xa).cos_sin();
