@@ -1989,6 +1989,27 @@ fn test_hyppfq_3f1_laplace() {
 }
 
 #[test]
+fn test_hyppfq_mellin_barnes() {
+    // the Borel sum of 4F0, 4F1 and 4F2 for small |z| and large a_i or a large negative b_j (Arb)
+    let cases: [(&[f64], &[f64], f64, f64); 5] = [
+        (&[7.274, 6.577, 9.065, 5.796], &[], -0.01014, 0.002_556_619_615_753_691),
+        (&[7.19, 9.361, 3.993, 3.656], &[0.8835], -0.04358, 0.003_001_526_959_448_633_4),
+        (&[40.42, -0.006_018, 37.16, 17.37], &[0.2956], -0.007_499, 1.053_988_575_799_749_4),
+        (&[7.79, 4.734, 9.055, 3.189], &[-1.308, -9.319], -0.04476, 3_468.603_800_891_087_8),
+        (
+            &[-0.004_917, -0.07368, -6.788, -0.2625],
+            &[0.001_522, -85.34],
+            -0.09659,
+            1.000_478_975_954_382_2,
+        ),
+    ];
+    for (a, b, z, expected) in cases {
+        let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
+        xsref::assert_close(actual, expected, 1e-14, (a, b, z));
+    }
+}
+
+#[test]
 fn test_hyppfq_near_coincident_3f0() {
     let delta = 2f64.powi(-38);
     let (a, b, c) = (1.0 - delta, 1.0, 1.0 + delta);
