@@ -169,6 +169,26 @@ fn test_real_zeta_near_reflected_pole() {
     xsref::assert_cases(xsf::zetac, 1e-15, &[(-0.011, -1.490_011_743_135_171)]);
 }
 
+#[test]
+fn test_real_zeta_reflection() {
+    // Arb references at the exact binary64 inputs.
+    xsref::assert_cases(
+        xsf::riemann_zeta,
+        1e-15,
+        &[
+            (-15.5, 0.496_271_219_912_057_6),
+            (-17.25, -3.651_561_168_571_04),
+            (-19.75, 24.014_725_934_183_332),
+        ],
+    );
+}
+
+#[test]
+fn test_real_zetac_reflection() {
+    // Arb reference at the exact binary64 input.
+    xsref::assert_cases(xsf::zetac, 1e-15, &[(-15.5, -0.503_728_780_087_942_4)]);
+}
+
 /// `riemann_zeta(z)` as `[re, im]`, to check each part on its own
 fn riemann_zeta_parts(z: Complex64) -> [f64; 2] {
     let w = xsf::riemann_zeta(z);
