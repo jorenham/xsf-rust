@@ -431,7 +431,7 @@ pub fn airy_scaled<T: AiryArg>(z: T) -> [T; 4] {
 )]
 const ITAIRY_TINY_EXP: i32 = -(f64::MANTISSA_DIGITS.div_ceil(3) as i32);
 
-// Translated from `xsf/cpu/airy.h` (scipy/xsf@313be90)
+// Translated from `xsf/cpu/airy.h` (scipy/xsf@fcd7645)
 fn itairy_impl(x: f64) -> [f64; 4] {
     // ======================================================
     // Purpose: Compute the integrals of Airy fnctions with
@@ -461,7 +461,6 @@ fn itairy_impl(x: f64) -> [f64; 4] {
         0.231369166433050e+12,
         0.358622522796969e+13,
     ];
-    // Unlike in xsf, use full-precision values of Ai(0), -Ai'(0) and sqrt(3).
     let (c1, c2, sr3) = (cephes::C1, cephes::C2, SQRT_3);
     let q0 = 1.0 / 3.0;
     let q1 = 2.0 / 3.0;
