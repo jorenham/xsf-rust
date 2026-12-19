@@ -1990,8 +1990,9 @@ fn test_hyppfq_3f1_laplace() {
 
 #[test]
 fn test_hyppfq_mellin_barnes() {
-    // the Borel sum of 4F0, 4F1 and 4F2 for small |z| and large a_i or a large negative b_j (Arb)
-    let cases: [(&[f64], &[f64], f64, f64); 5] = [
+    // 4F0, 4F1 and 4F2 for small |z| and large a_i or a large negative b_j, and where the line
+    // after the best one passes through a pole of Γ(b + s) (Arb Mellin-Barnes integrals)
+    let cases: [(&[f64], &[f64], f64, f64); 6] = [
         (&[7.274, 6.577, 9.065, 5.796], &[], -0.01014, 0.002_556_619_615_753_691),
         (&[7.19, 9.361, 3.993, 3.656], &[0.8835], -0.04358, 0.003_001_526_959_448_633_4),
         (&[40.42, -0.006_018, 37.16, 17.37], &[0.2956], -0.007_499, 1.053_988_575_799_749_4),
@@ -2002,11 +2003,14 @@ fn test_hyppfq_mellin_barnes() {
             -0.09659,
             1.000_478_975_954_382_2,
         ),
+        (&[-0.5, -1.5, -2.5, 3.2], &[-3.5], -0.3, 0.442_709_550_728_408_3),
     ];
     for (a, b, z, expected) in cases {
         let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
         xsref::assert_close(actual, expected, 1e-14, (a, b, z));
     }
+    // the integrand underflows (e^-1154) at τ = 0 but peaks at e^-187 near τ = 422
+    assert!(hyppfq([1254.5, 372.5, 805.7, 366.1], [-497.4, 60.1], -0.0125).is_none());
 }
 
 #[test]

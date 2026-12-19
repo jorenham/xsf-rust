@@ -205,21 +205,23 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
     // The integral along the line by the trapezoidal rule with steps h and 2h, and the integrals of
     // the magnitude and of the magnitude times `l1`. As the integrand decays at least like
     // e^(-3πτ/2) for large τ (DLMF 5.11.9), the sums end past its peak, at a magnitude below `tol`
-    // times the integral of the magnitude.
+    // times the integral of the magnitude. None if the integrand is not finite, or if it is not
+    // normal at τ = 0, as it can still peak far from there.
     let trapezoid = |sigma: f64, h: f64, tol: f64| {
         let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
         let mut prev = f64::INFINITY;
         for k in 0..PFQ_MAXITER {
             let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
-            let (re, m) = if k == 0 {
-                (g.re / 2.0, g.norm() / 2.0)
-            } else {
-                (g.re, g.norm())
-            };
+            // (the point τ = 0 has half the weight, as the integrand is conjugate symmetric)
+            let w = if k == 0 { 0.5 } else { 1.0 };
+            let (re, m) = (w * g.re, w * g.norm());
             fine += re;
             coarse += if k % 2 == 0 { 2.0 * re } else { 0.0 };
             abs += m;
             rounding += m * l1;
+            if !(f64::MIN_POSITIVE..=f64::MAX).contains(&abs) {
+                return None;
+            }
             if m < prev && m <= tol * h * abs {
                 let scale = sign * h / PI;
                 return Some((scale * fine, scale * coarse, h / PI * abs, h / PI * rounding));
@@ -228,8 +230,8 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         }
         None
     };
-    // The line halves a gap between the poles at least 1/2 wide, as for n - 1/2 if n - 1 >= lo, at
-    // the distance δ from them
+    // The line halfway between the pole n of Γ(-s) and the nearest pole left of it, at the distance
+    // δ from both (n >= n0 makes the gap at least 1/2 wide)
     let gap = |n: f64| {
         let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
         ((left + n) / 2.0, (n - left) / 2.0)
@@ -241,7 +243,10 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
     let (mut best, mut series, mut series_abs) = (None::<(f64, f64, f64, f64)>, 0.0, 0.0);
     for (n, t) in (0..PFQ_MAXITER).map(f64::from).zip(terms) {
         if n >= n0 {
-            let cost = series_abs + trapezoid(gap(n).0, 0.5, SQRT_EPSILON)?.2;
+            let Some((.., abs, _)) = trapezoid(gap(n).0, 0.5, SQRT_EPSILON) else {
+                break;
+            };
+            let cost = series_abs + abs;
             if best.is_some_and(|(min, ..)| !(cost < min)) {
                 break;
             }
