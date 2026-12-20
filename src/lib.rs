@@ -38,7 +38,7 @@
 //! | [`jacobi_theta_ln`]          | Logarithm of [`jacobi_theta`]                           | $\ln\theta_j(z,q)$          |
 //! | [`dedekind_eta`]             | Dedekind eta function                                   | $\eta(\tau)$                |
 //! | [`weierstrass_p`]            | Weierstrass elliptic function                           | $\wp(z;g_2,g_3)$            |
-//! | [`weierstrass_p_prime`]      | Derivative of [`weierstrass_p`]                         | $\wp'(z;g_2,g_3)$           |
+//! | [`weierstrass_p_prime`]      | Derivative of [`weierstrass_p`]                         | $\wp\'(z;g_2,g_3)$          |
 //! | [`weierstrass_zeta`]         | Weierstrass zeta function                               | $\zeta(z;g_2,g_3)$          |
 //! | [`weierstrass_sigma`]        | Weierstrass sigma function                              | $\sigma(z;g_2,g_3)$         |
 //! | [`weierstrass_half_periods`] | Weierstrass half-periods                                | $\omega_1,\omega_3$         |

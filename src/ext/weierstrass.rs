@@ -20,7 +20,7 @@ use crate::xsf::complex::Num as _;
 ///
 /// The even elliptic function with $\wp(z)=z^{-2}+O(z^2)$ at the origin and
 /// $$
-/// \wp'(z)^2=4\wp(z)^3-g_2\wp(z)-g_3.
+/// \wp\'(z)^2=4\wp(z)^3-g_2\wp(z)-g_3.
 /// $$
 ///
 /// The invariants $g_2,g_3$ determine the period lattice [^DLMF].
@@ -39,7 +39,7 @@ pub fn weierstrass_p(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Compl
     evaluate(Function::P, z.into(), g2.into(), g3.into()).map(Into::into)
 }
 
-/// Derivative $\wp'(z;g_2,g_3)$ of the [Weierstrass elliptic function](weierstrass_p)
+/// Derivative $\wp\'(z;g_2,g_3)$ of the [Weierstrass elliptic function](weierstrass_p)
 ///
 /// # Definition
 ///
@@ -59,7 +59,7 @@ pub fn weierstrass_p_prime(z: Complex64, g2: Complex64, g3: Complex64) -> Option
 ///
 /// # Definition
 ///
-/// The odd meromorphic function with $\zeta'(z)=-\wp(z)$ for the same invariants as the
+/// The odd meromorphic function with $\zeta\'(z)=-\wp(z)$ for the same invariants as the
 /// [Weierstrass elliptic function](weierstrass_p) [^DLMF].
 ///
 /// - Returns $+\infty+0i$ at lattice points.
@@ -79,8 +79,8 @@ pub fn weierstrass_zeta(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Co
 ///
 /// # Definition
 ///
-/// The entire function with $\sigma'(0)=1$ and logarithmic derivative $\sigma'/\sigma$ equal to the
-/// [Weierstrass zeta function](weierstrass_zeta) with the same invariants [^DLMF].
+/// The entire function with $\sigma\'(0)=1$ and logarithmic derivative $\sigma\'/\sigma$ equal to
+/// the [Weierstrass zeta function](weierstrass_zeta) with the same invariants [^DLMF].
 ///
 /// - Returns zero at lattice points.
 /// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
