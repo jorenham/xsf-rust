@@ -1,17 +1,24 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
 use core::cell::OnceCell;
+use core::f64::consts::LOG2_E;
 use core::iter::{successors, zip};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
 
-use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound, pfq_ratio_bound_log};
-use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, hyp3f2_endpoint::N, pfq_settled};
+use super::series::{UNITY_LAST_PREFIX, pfq_ratio, pfq_ratio_bound, pfq_ratio_bound_log};
+use super::{
+    Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, entire_cancellation, hyp3f2_endpoint::N, pfq_settled,
+};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed::{pair, to_f64};
+use crate::utils::pow2;
 
 const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
 const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
+// Bound on a tail summed in pairs with norm ratio below 15/16, in units of its first pair: 2
+// (15/16)/(1-15/16)
+const PAIRED_TAIL: u32 = 30;
 // Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
 // and the degree and check count bound the coefficient shifts.
 const MAX_BIT_STEPS: u64 = 1 << 26;
@@ -170,6 +177,26 @@ fn taylor_seed(
     Some((y, (err + radius + t.abs()) * BigInt::from(n).pow(q as u32)))
 }
 
+/// log2 of the error of `taylor_seed` in grid units, by its radius recurrence in f64, which does
+/// not depend on the grid except through the number of terms
+fn seed_error_bits(a: &[f64], b: &[f64], s: i32, bits: i32) -> f64 {
+    // The term is 2^(log_t + bits) grid units. Scale the radius and its sum by 2^-shift, beyond
+    // which the two grid units per term are negligible.
+    let (mut log_t, mut radius, mut sum, mut shift) = (0.0, 0.0_f64, 0.0, 0);
+    let (mut n, scale) = (0, pow2(f64::MAX_EXP / 2));
+    while n < PFQ_MAXITER && log_t + f64::from(bits - shift) > radius.log2() {
+        sum += radius;
+        let rho = f64::from(s) / 4.0 * pfq_ratio::<f64>(a, b, f64::from(n), false).abs();
+        log_t += rho.log2();
+        radius = radius * rho + if shift == 0 { 2.0 } else { 0.0 };
+        if radius > scale {
+            (radius, sum, shift) = (radius / scale, sum / scale, shift + f64::MAX_EXP / 2);
+        }
+        n += 1;
+    }
+    (sum + 2.0 * radius).log2() + f64::from(shift) + b.len() as f64 * f64::from(n).log2()
+}
+
 /// Continue Y_j = θ^j F in z from -3/4 or in 1/z from z = -1/2.
 #[cold]
 #[inline(never)]
@@ -192,7 +219,7 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
     let size = |v: &[f64]| v.iter().map(Signed::abs).sum::<f64>();
     let l = (1.5 * size(a).max(size(b) + q as f64)).ceil() as u32;
     (l <= PFQ_MAXITER / 6).then_some(())?;
-    let (s, bits, end) = if inverse {
+    let (s, max_bits, end) = if inverse {
         // From -c/d = -(3/2)^i / 2, a third of the distance to 1/z = 0 reaches -3c/(2d). Keep c in
         // one u32 and the comparison exact.
         let end = (0..=u32::MAX.ilog(3))
@@ -205,9 +232,8 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
         (3, MAX_BITS + f64::MAX_EXP, 0)
     };
     let mut remaining = MAX_BIT_STEPS;
-    let (num, den) = polynomials(a, b, 1.0, &mut remaining)?;
-    let (mut y, mut err) = taylor_seed(a, b, &num, &den, s, bits)?;
-    let den = shift_origin(&den, -1);
+    let (num, seed_den) = polynomials(a, b, 1.0, &mut remaining)?;
+    let den = shift_origin(&seed_den, -1);
     let scale = &num[p];
     // Tighten L before repeated propagation by testing the two last rows exactly.
     let l = if inverse {
@@ -219,86 +245,128 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
     } else {
         l
     };
-    if inverse {
-        // Every step but the last sums the terms k <= 2L, with radius ratios at least
-        // (L+k)/(3(k+1)). As (3/2)^12 > 2^7, the radius grows by at least (3/2)^L/2 >= 2^(7L/12-1)
-        // per step. Give up once the final radius must exceed 2^(MAX_EXP-MANTISSA_DIGITS-1), the
-        // largest half-spacing of f64.
-        let gain = u64::from(end * (7 * l / 12).saturating_sub(1));
-        let limit = bits + f64::MAX_EXP - f64::MANTISSA_DIGITS.cast_signed();
-        (err.bits() + gain <= u64::from(limit.cast_unsigned())).then_some(())?;
-    }
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
-    let start = if inverse { 2 * l } else { 6 * l };
-    'chain: for i in 0..=end {
-        // DLMF 16.8.3 with companion matrices A, B of num(θ), den(θ-1) and x = u/v gives
-        //   (c+x)(c+d+x) Y' = ((c+x)A+dB) Y for z = -(c+x)/d,
-        //   (d-x)(c+d-x) Y' = (cA+(d-x)B) Y for z = -c/(d-x).
-        let (c, d, r, matrix, sign) = if inverse {
-            (3_u32.pow(i), 2_u32 << i, 2_u32 << i, &den, -1_i32)
+    let (start, matrix, sign) = if inverse {
+        (2 * l, &den, -1_i32)
+    } else {
+        (6 * l, &num, 1)
+    };
+    // Step i continues from -(c+x)/d to -c/(d-x) in z (or from -3/4 to z), with radius ratio r and
+    // x = u/v, also in f64.
+    let params = |i: u32| {
+        if inverse {
+            let (c, d) = (3_u32.pow(i), 2_u32 << i);
+            let (u, v, x) = if i == end {
+                let (n, t, _) = pair(-z, 1.0);
+                (&n * d - t * c, n, f64::from(d) + f64::from(c) / z)
+            } else {
+                (BigInt::from(d), BigInt::from(3), f64::from(d) / 3.0)
+            };
+            (c, d, d, u, v, x)
         } else {
-            (3, 4, 3, &num, 1)
-        };
-        let (u, v) = if !inverse {
             // The subtraction in x = u/v is exact by Sterbenz.
-            let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
-            (u, v)
-        } else if i == end {
-            let (n, t, _) = pair(-z, 1.0);
-            (&n * d - t * c, n)
-        } else {
-            (BigInt::from(d), BigInt::from(3))
-        };
-        let m: Vec<_> = zip(&num, &den).map(|(a, b)| a * c + b * d).collect();
-        let w = &v * (c + d);
-        let h = &v * (c + d + r);
-        let denom = &v * &w * r;
-        let step = &u * sign;
-        let mut prev = vec![BigInt::ZERO; p];
-        let mut sum = prev.clone();
-        let (mut prev_err, mut err_sum) = (BigInt::ZERO, BigInt::ZERO);
-        for k in 0..PFQ_MAXITER {
-            for (s, t) in zip(&mut sum, &y) {
-                *s += t;
-            }
-            err_sum += &err;
-            // For x <= d/3 and d/(c+d) <= 2/3 the norms sum to at most (11L+17k)/(27(k+1)), below
-            // 15/16 for k >= 2L. At -3/4 use (1.5(7L+10k)+2.25(L+k))/(21(k+1)) for k >= 6L. Summing
-            // the tail in pairs costs 2 (15/16)/(1-15/16) = 30.
-            if k >= start {
-                let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
-                let bound = &err_sum + (&mag + (&err).max(&prev_err)) * 30;
-                if i == end {
-                    let lo = to_f64(&(&sum[0] - &bound), bits)?;
-                    if lo.is_normal() && lo == to_f64(&(&sum[0] + &bound), bits)? {
-                        return Some(Estimate::new(lo, f64::EPSILON));
-                    }
-                } else if mag <= err_sum {
-                    // Carry the enclosure once the accumulated error dominates.
-                    (y, err) = (sum, bound);
-                    continue 'chain;
-                }
-            }
-            // One grid unit for truncating the propagated radius and one for the new coefficient.
-            let d = &denom * (k + 1);
-            let hk = &h * k;
-            let r = &u * ((&w * l + &hk) * &err + &u * (l + k) * &prev_err) / &d + 2;
-            (prev_err, err) = (err, r);
-            let hk = hk * sign;
-            let last = -(&v * dot(&m, &y) + &step * dot(matrix, &prev));
-            for j in 0..p {
-                let diagonal = &hk * &y[j] + &u * k.saturating_sub(1) * &prev[j];
-                prev[j] = if j < q {
-                    &u * (&w * &y[j + 1] + &step * &prev[j + 1] - diagonal) / &d
-                } else {
-                    &u * (&last - diagonal * scale) / (&d * scale)
-                };
-            }
-            core::mem::swap(&mut y, &mut prev);
+            let x = -4.0 * z - 3.0;
+            let (u, v, _) = pair(x, 1.0);
+            (3, 4, 3, u, v, x)
         }
-        return None;
-    }
-    None
+    };
+    let chain = |bits: i32| {
+        let (mut y, mut err) = taylor_seed(a, b, &num, &seed_den, s, bits)?;
+        if inverse {
+            // Every step but the last sums the terms k <= 2L, with radius ratios at least
+            // (L+k)/(3(k+1)). As (3/2)^12 > 2^7, the radius grows by at least (3/2)^L/2 >=
+            // 2^(7L/12-1) per step. Give up once the final radius must exceed
+            // 2^(MAX_EXP-MANTISSA_DIGITS-1), the largest half-spacing of f64.
+            let gain = u64::from(end * (7 * l / 12).saturating_sub(1));
+            let limit = bits + f64::MAX_EXP - f64::MANTISSA_DIGITS.cast_signed();
+            (err.bits() + gain <= u64::from(limit.cast_unsigned())).then_some(())?;
+        }
+        'chain: for i in 0..=end {
+            // DLMF 16.8.3 with companion matrices A, B of num(θ), den(θ-1) and x = u/v gives
+            //   (c+x)(c+d+x) Y' = ((c+x)A+dB) Y for z = -(c+x)/d,
+            //   (d-x)(c+d-x) Y' = (cA+(d-x)B) Y for z = -c/(d-x).
+            let (c, d, r, u, v, _) = params(i);
+            let m: Vec<_> = zip(&num, &den).map(|(a, b)| a * c + b * d).collect();
+            let w = &v * (c + d);
+            let h = &v * (c + d + r);
+            let denom = &v * &w * r;
+            let step = &u * sign;
+            let mut prev = vec![BigInt::ZERO; p];
+            let mut sum = prev.clone();
+            let (mut prev_err, mut err_sum) = (BigInt::ZERO, BigInt::ZERO);
+            for k in 0..PFQ_MAXITER {
+                for (s, t) in zip(&mut sum, &y) {
+                    *s += t;
+                }
+                err_sum += &err;
+                // For x <= d/3 and d/(c+d) <= 2/3 the norms sum to at most (11L+17k)/(27(k+1)),
+                // below 15/16 for k >= 2L. At -3/4 use (1.5(7L+10k)+2.25(L+k))/(21(k+1)) for k >=
+                // 6L.
+                if k >= start {
+                    let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
+                    let bound = &err_sum + (&mag + (&err).max(&prev_err)) * PAIRED_TAIL;
+                    if i == end {
+                        let lo = to_f64(&(&sum[0] - &bound), bits)?;
+                        if lo.is_normal() && lo == to_f64(&(&sum[0] + &bound), bits)? {
+                            return Some(Estimate::new(lo, f64::EPSILON));
+                        }
+                        // Leave a coarser grid once its accumulated error dominates.
+                        (bits == max_bits || mag > err_sum).then_some(())?;
+                    } else if mag <= err_sum {
+                        // Carry the enclosure once the accumulated error dominates.
+                        (y, err) = (sum, bound);
+                        continue 'chain;
+                    }
+                }
+                // One grid unit for truncating the propagated radius and one for the new
+                // coefficient.
+                let d = &denom * (k + 1);
+                let hk = &h * k;
+                let r = &u * ((&w * l + &hk) * &err + &u * (l + k) * &prev_err) / &d + 2;
+                (prev_err, err) = (err, r);
+                let hk = hk * sign;
+                let last = -(&v * dot(&m, &y) + &step * dot(matrix, &prev));
+                for j in 0..p {
+                    let diagonal = &hk * &y[j] + &u * k.saturating_sub(1) * &prev[j];
+                    prev[j] = if j < q {
+                        &u * (&w * &y[j + 1] + &step * &prev[j + 1] - diagonal) / &d
+                    } else {
+                        &u * (&last - diagonal * scale) / (&d * scale)
+                    };
+                }
+                core::mem::swap(&mut y, &mut prev);
+            }
+            break;
+        }
+        None
+    };
+    // The finest grid covers results down to the least subnormal. As the radii in grid units do not
+    // depend on the grid, predict the accumulated one by their recurrences in f64, each step's
+    // normalized to its incoming radius, and first try a grid with 2 * MANTISSA_DIGITS more bits.
+    let carried: f64 = (0..=end)
+        .map(|i| {
+            let (c, d, r, _, _, x) = params(i);
+            let (c, d, r) = (f64::from(c), f64::from(d), f64::from(r));
+            let (l, (mut e, mut prev, mut sum)) = (f64::from(l), (1.0, 0.0, 0.0_f64));
+            for k in 0..PFQ_MAXITER {
+                sum += e;
+                if k >= start && e < f64::EPSILON * sum {
+                    break;
+                }
+                let k = f64::from(k);
+                let next = x * (((c + d) * l + (c + d + r) * k) * e + x * (l + k) * prev);
+                (prev, e) = (e, next / ((c + d) * r * (k + 1.0)));
+            }
+            // A carried bound is at most PAIRED_TAIL + 1 times the accumulated radius.
+            let carry = if i == end { 1 } else { PAIRED_TAIL + 1 };
+            (f64::from(carry) * sum).log2()
+        })
+        .sum();
+    let first = seed_error_bits(a, b, s, max_bits) + carried + f64::from(FIT_BITS);
+    (first < f64::from(max_bits))
+        .then(|| chain(first.ceil() as i32))
+        .flatten()
+        .or_else(|| chain(max_bits))
 }
 
 /// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
@@ -321,13 +389,16 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     };
     // For an alternating tail (DLMF 16.2.1), require decay by halfway through the full dyadic
     // prefix and budget one bit of cancellation per remaining term.
-    let (decay_at, last, max_bits) = if entire && z < 0.0 {
+    let (decay_at, last, max_bits, lost) = if entire && z < 0.0 {
         let last = 1_u32 << PFQ_MAXITER.ilog2();
-        (last / 2, last, last.cast_signed() / 2)
+        // Start on a grid that resolves the expected cancellation of an alternating series.
+        let lost = entire_cancellation(a.len(), b.len(), z) * LOG2_E;
+        (last / 2, last, last.cast_signed() / 2, lost)
     } else {
         let last = 1 << PFQ_DD_MAXITER.ilog2();
-        (last, last, MAX_BITS)
+        (last, last, MAX_BITS, 0.0)
     };
+    let first = (f64::from(FIT_BITS) + lost).min(f64::from(max_bits)).ceil() as i32;
     let (model, last) = if entire {
         (settled <= decay_at).then_some(())?;
         ratio(decay_at)?;
@@ -365,9 +436,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
     };
-    let grids = successors(Some(FIT_BITS.cast_signed()), |&bits| {
-        (bits < max_bits).then_some((2 * bits).min(max_bits))
-    });
+    let grids =
+        successors(Some(first), |&bits| (bits < max_bits).then_some((2 * bits).min(max_bits)));
     'precision: for bits in grids {
         let one = BigInt::one() << bits;
         let (mut term_lo, mut term_hi) = (one.clone(), one);
