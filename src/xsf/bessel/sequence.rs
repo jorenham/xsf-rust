@@ -1,6 +1,6 @@
 use super::{
-    AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, Dd, FRAC_2_PI, LARGE_ORDER_MIN_V, amos,
-    amos_hankel, bessel_i, bessel_ie, bessel_j, bessel_j_ratio, bessel_je, bessel_jy_debye,
+    AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, Dd, FRAC_2_PI, amos, amos_hankel,
+    bessel_i, bessel_ie, bessel_j, bessel_j_ratio, bessel_je, bessel_jy_debye,
     bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_y_may_overflow, bessel_ye, c64,
     cyl_bessel_j_f64, cyl_bessel_k_overflows, debye_is_accurate, hankel_1, hankel_1e, hankel_2,
     hankel_2e, hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy,
@@ -153,7 +153,7 @@ fn scalar_override<T: BesselArg>(
 }
 
 /// Unlike in xsf, seed real Hankel sequences with real J and Y when AMOS would use uniform
-/// expansions, including for I in the continuation of H2 to the cut.
+/// expansions, including the raised-uniform I that AMOS uses to continue H2 to the cut.
 fn real_hankel_sequence<T: BesselArg>(
     kind: Kind,
     kode: i32,
@@ -174,8 +174,9 @@ fn real_hankel_sequence<T: BesselArg>(
     ) {
         return None;
     }
-    // The recurrence roots coalesce at the turning point. Bound the condition number sqrt((1 +
-    // r)/(1 - r)) of the normalized eigenvectors at the seeds by 2, r = min(v/x, x/v).
+    // The recurrence roots coalesce at the turning point. With r = min(v/x, x/v), bound the
+    // condition number sqrt((1 + r)/(1 - r)) of the normalized eigenvectors at the seeds by 2.
+    // Later orders may cross the turning point; J then runs downward from the last order.
     if v < 2.0
         || last.max(x) > AMOS_MAX_ORDER
         || 5.0 * v.min(x) > 3.0 * v.max(x)
@@ -187,7 +188,7 @@ fn real_hankel_sequence<T: BesselArg>(
     // v - 1 is exact even when v + 1 rounds. Use Debye's expansion also below the scalar crossover
     // where it is accurate, with both orders at least 1.
     let seed = |n: f64| {
-        let (j, y) = if n < LARGE_ORDER_MIN_V && debye_is_accurate(n, x) {
+        let (j, y) = if debye_is_accurate(n, x) {
             bessel_jy_debye(n, x)
         } else {
             bessel_jy_large_order(n, x)?
@@ -196,6 +197,10 @@ fn real_hankel_sequence<T: BesselArg>(
     };
     let (mut j0, mut y0) = seed(v - 1.0)?;
     let (mut j, mut y) = seed(v)?;
+    // A subnormal J loses precision that the Wronskian normalization spreads to every order.
+    if !(j0.hi.is_normal() && j.hi.is_normal()) {
+        return None;
+    }
     let scale = C64::cis(f64::from(2 * m - 3) * z.re);
     let hankel = |i: usize, j, y| {
         // The cut coefficients are periodic in the order with period 2.
