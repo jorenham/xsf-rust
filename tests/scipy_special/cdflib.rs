@@ -346,6 +346,8 @@ fn test_chndtr() {
             ((9e4, 1e5, 1e3), 1.689_553_370_421_756_6e-141),
         ],
     );
+    // Arb at tiny x, where the leading term dominates.
+    xsref::assert_cases(chndtr, 1e-15, &[((1e-200, 0.01, 0.1), 0.095_065_869_705_146_91)]);
     // The central term of the series underflows, where SciPy returns 0; from Arb
     xsref::assert_cases(
         chndtr,
@@ -467,9 +469,9 @@ fn test_chndtri_chndtridf_chndtrinc() {
     xsref::assert_cases(chndtri, 1e-9, &[((0.193, 0.004, 0.5), 1.307_756_387_649_324e-303)]);
     // a subnormal root, with `d ln(x) / d ln(p) ~ 1000`; from mpmath
     xsref::assert_cases(chndtri, 1e-12, &[((0.3, 0.001_98, 1.0), 1.702_160_569_678_88e-309)]);
-    // The round trip of 8^-340 returns it exactly, although d ln(x) / d ln(p) ~ 2e12.
+    // At 8^-340, d ln(x) / d ln(p) ~ 2e12. Invert the rounded probability (Arb).
     let p = xsf::chndtr(0.125_f64.powi(340), 1e-12, 12.0);
-    xsref::assert_close(xsf::chndtri(p, 1e-12, 12.0), 0.125_f64.powi(340), 0.0, (p, 1e-12, 12.0));
+    xsref::assert_cases(chndtri, 1e-15, &[((p, 1e-12, 12.0), 8.899_447_343_345_035e-308)]);
     // The upper-tail quantile is about 1.6e-9643.
     assert_eq!(xsf::chndtri(1.0_f64.next_down(), 1e-20, 1e-20), 0.0);
     // The search starts at the largest grid point below the mean.
@@ -489,8 +491,43 @@ fn test_chndtri_chndtridf_chndtrinc() {
 
 #[test]
 fn test_chndtri_ill_conditioned() {
-    // The CDF rounds to p at an inaccurate Newton iterate. Reference from Arb.
-    xsref::assert_cases(chndtri, 1.5e-12, &[((0.2909, 1e-4, 2.47), 9.375_974_332_148_14e-4)]);
+    // Arb at the exact f64 inputs, inverting the Poisson mixture by Newton iteration.
+    xsref::assert_cases(
+        chndtri,
+        1e-15,
+        &[
+            ((0.5, 0.002, 0.1), 5.437_933_191_610_127e-280),
+            ((0.9, 0.01, 0.2), 0.124_075_268_884_752_68),
+            // Keep the bracketed root when x is too large for the refinement series.
+            ((0.99, 100.0, 2.0), 138.514_082_779_598_7),
+            // Retain the survival probability when the CDF is one rounding below 1.
+            ((1.0_f64.next_down(), 1e-16, 5e-16), 1.859_476_100_742_974_8),
+            // The CDF rounds to p at an inaccurate Newton iterate.
+            ((0.2909, 1e-4, 2.47), 9.375_974_332_148_137e-4),
+        ],
+    );
+    // Near x = 2, rounding ln Γ(1 + df/2) before the Newton step costs several ulps.
+    xsref::assert_cases(
+        chndtri,
+        f64::EPSILON,
+        &[
+            ((0.938_834_010_740_913_1, 0.44, 0.002), 1.949_999_999_999_999),
+            ((0.929_226_363_062_092_4, 0.51, 0.001), 1.979_999_999_999_999_8),
+        ],
+    );
+}
+
+#[test]
+fn test_chndtrinc_ill_conditioned() {
+    // Arb at the exact f64 inputs, inverting the Poisson mixture by Newton iteration.
+    xsref::assert_cases(
+        chndtrinc,
+        1e-15,
+        &[
+            ((1.0, 100.0, 1e-80), 1.174_576_371_579_343_3),
+            ((0.01, 0.01, 0.97), 0.013_684_598_194_186_246),
+        ],
+    );
 }
 
 #[test]

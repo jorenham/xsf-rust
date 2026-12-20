@@ -19,7 +19,7 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     INCBET_LN_POW_MIN_GAIN, LGAM_STIRLING_MIN, betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled,
     igam_fac, igamc, incbd, incbet_cf_factor, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
-    lbeta, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
+    lbeta, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -830,6 +830,9 @@ fn poisson_weight(k: f64, lambda: f64) -> f64 {
 // Unlike in xsf, switch tails at EPSILON^(1/4), a quarter-significand loss.
 const SF_SWITCH: f64 = 1.0 / 8192.0;
 
+// Refine when CDF rounding costs five bits in the survival probability (32 eps).
+const CHN_UPPER: f64 = 1.0 / 32.0;
+
 fn poisson_shift_lost(df: f64, nc: f64) -> bool {
     let lambda = nc / 2.0;
     // The Poisson Bernstein bound beyond λ + √(2 λ t) + 2t/3 is exp(-t).
@@ -952,6 +955,13 @@ pub fn chndtr(x: f64, df: f64, nc: f64) -> f64 {
         1.0
     } else if nc > NC_MAX {
         f64::NAN
+    } else if nc > 0.0 && df <= 1.0 && x > 0.0 && x * (1.0 + nc) <= EPSILON_SQ {
+        // Unlike in cdflib, use the leading term directly. Recurring down from a + 1 amplifies the
+        // rounding of the shape by |ln(x/2)|.
+        let a = df / 2.0;
+        let l = (ln_dd_series::<1>(x) - Dd::LN_2) * a - nc / 2.0 - crate::xsf::lgam1p(a);
+        let (r, e) = split_exp(l, 0);
+        r.exp_reduced().ldexp_rounded(e)
     } else {
         // Unlike in SciPy, cdflib's series (A&S 26.4.25), as Boost's returns 0 where its central
         // term underflows, e.g. `chndtr(20, 63.5, 774) = 1.9e-147`.
@@ -1001,6 +1011,13 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
             // Unlike in SciPy CDFLIB (cdfchn starts at 5), seed from the small-x asymptote
             // when it estimates a quantile below 1.
             let log_tail = LN_2 + (p.ln() + nc / 2.0 + crate::xsf::lgam1p(a)) / a;
+            // Unlike in cdflib, invert the leading term directly when the omitted terms change
+            // ln(x) by O(x (1 + nc) / a) below a rounding.
+            if log_tail < (EPSILON_SQ * a / (1.0 + nc)).ln()
+                && let Some(lg) = ln_abs_gamma_ratio_dd([Dd::ONE + a], [])
+            {
+                return exp_rounded(Dd::LN_2 + (ln_dd(p) + nc / 2.0 + lg) / a);
+            }
             // Leave room for the first left step, at 8^-358.
             (log_tail / (3.0 * LN_2))
                 .round()
@@ -1029,7 +1046,14 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         {
             x
         } else {
-            find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true)
+            let x = find_positive_root_from(residual, k, DENORM_MIN, f64::MAX, true);
+            // Unlike in cdflib, refine flat lower tails, where d ln(F) / d ln(x) tends to a, and
+            // upper tails still solved with the CDF.
+            if a < 1.0 && x <= 2.0 || 1.0 - p <= CHN_UPPER {
+                chn_refine::<true>(x, df, nc, p).unwrap_or(x)
+            } else {
+                x
+            }
         }
     })
 }
@@ -1151,8 +1175,67 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
         // slots cover nc <= 8, the first right bracket, by the bound in `poisson_shift_lost`.
         let cache = [const { OnceCell::new() }; 80];
         let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None, &cache);
-        find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
+        let nc = find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false);
+        // Unlike in cdflib, refine in the upper tail or when exp(-nc/2) amplifies CDF roundoff of
+        // O(max(1, |ln p|) eps) by at least two bits.
+        if 2.0 * nc < (-p.ln()).max(1.0) || nc <= 2.0 && 1.0 - p <= CHN_UPPER {
+            chn_refine::<false>(x, df, nc, p).unwrap_or(nc)
+        } else {
+            nc
+        }
     })
+}
+
+/// One Newton correction in x or nc, retaining the residual beyond the rounding of the CDF.
+fn chn_refine<const X: bool>(x: f64, df: f64, nc: f64, p: f64) -> Option<f64> {
+    // For m significand bits, allow 2m terms for growth (-2 ln(eps) < 2m), 3m to lose 1.5m bits at
+    // half a bit per term and m for the Poisson tail.
+    const MAX_TERMS: u32 = 6 * f64::MANTISSA_DIGITS;
+
+    // Keep roots found from the survival probability, which can resolve much flatter tails.
+    if 1.0 - p < SF_SWITCH {
+        return None;
+    }
+    let (a, t, b) = (df / 2.0, x / 2.0, nc / 2.0);
+    // Keep the series short. For large t, require t/(a+k) to lose at least half a bit per term.
+    // Otherwise both t/(a+k) and b/k halve or better after -2 ln(eps) terms.
+    let limit = -f64::EPSILON.ln();
+    if b > limit || t > limit.max((a + 1.0) * FRAC_1_SQRT_2) || !t.is_normal() {
+        return None;
+    }
+    // Expand each P(a+j, t) in A&S 26.4.25 by A&S 6.5.21 and collect powers of t. After dividing
+    // out exp(-b-t) t^a / Gamma(a+1), the kth term is t^k / (a+1)_k times sum_{j=0}^k b^j/j!. Only
+    // j=k enters the derivatives.
+    let lg = if X && a <= 0.5 && t <= 1.0 {
+        lgam1p_taylor_dd(a)
+    } else {
+        ln_abs_gamma_ratio_dd([Dd::ONE + a], [])?
+    };
+    let (r, e) = split_exp(ln_dd_series::<2>(p) + b + t + lg - ln_dd_series::<2>(t) * a, 0);
+    let target = r.exp_reduced().ldexp(e);
+    let (mut term, mut diag, mut sum) = (Dd::ONE, Dd::ONE, Dd::ONE);
+    let mut slope = if X { a } else { 1.0 };
+    for k in 1..=MAX_TERMS {
+        let k = f64::from(k);
+        // Once the remaining terms are small their own roundoff is negligible.
+        if term.hi <= SQRT_EPSILON * sum.hi {
+            let ratio = t / (a + k);
+            diag = Dd::new(diag.hi * ratio * b / k);
+            term = Dd::new(term.hi * ratio + diag.hi);
+        } else {
+            let ratio = Dd::new(t).div_corrected(Dd::new(a) + k);
+            diag = (diag * ratio * b).div_corrected(Dd::new(k));
+            term = term * ratio + diag;
+        }
+        sum = sum + term;
+        slope += if X { diag.hi * (a + k) } else { diag.hi };
+        if term.hi <= f64::EPSILON * SQRT_EPSILON * sum.hi {
+            let step = (target - sum).hi / slope;
+            let next = if X { x + x * step } else { nc - 2.0 * step };
+            return is_pos_finite(next).then_some(next);
+        }
+    }
+    None
 }
 
 /// The noncentrality terms of [`cumchn`], cached across trials when `nc` is fixed.
