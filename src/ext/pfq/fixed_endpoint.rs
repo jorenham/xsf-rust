@@ -1,6 +1,6 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
 use core::cell::OnceCell;
-use core::iter::zip;
+use core::iter::{successors, zip};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
@@ -176,12 +176,22 @@ fn taylor_seed(
 pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (p, q) = (a.len(), b.len());
     (p == q + 1 && (3..=8).contains(&p) && z <= -0.75).then_some(())?;
+    taylor_from(a, b, z, z < -1.125).or_else(|| {
+        // At -1 the last seed term at -3/4 can still dwarf the result. Retry from -1/2, where each
+        // term gains log2(3/2) more bits of decay, and continue in two steps in 1/z.
+        (z == -1.0).then_some(())?;
+        taylor_from(a, b, z, true)
+    })
+}
+
+/// Take steps in 1/z from -1/2 if `inverse`, otherwise one step in z from -3/4.
+fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> {
+    let (p, q) = (a.len(), b.len());
     // In max_j |Y_j|/L^j both companion matrices have norm <= L. Their last rows are bounded by L
     // times prod(1+|root|/L)-1, with sum |root|/L at most 2/3 up to rounding, below ln 2.
     let size = |v: &[f64]| v.iter().map(Signed::abs).sum::<f64>();
     let l = (1.5 * size(a).max(size(b) + q as f64)).ceil() as u32;
     (l <= PFQ_MAXITER / 6).then_some(())?;
-    let inverse = z < -1.125;
     let (s, bits, end) = if inverse {
         // From -c/d = -(3/2)^i / 2, a third of the distance to 1/z = 0 reaches -3c/(2d). Keep c in
         // one u32 and the comparison exact.
@@ -355,8 +365,10 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
     };
-    let mut bits = FIT_BITS.cast_signed();
-    'precision: loop {
+    let grids = successors(Some(FIT_BITS.cast_signed()), |&bits| {
+        (bits < max_bits).then_some((2 * bits).min(max_bits))
+    });
+    'precision: for bits in grids {
         let one = BigInt::one() << bits;
         let (mut term_lo, mut term_hi) = (one.clone(), one);
         let (mut sum_lo, mut sum_hi) = (BigInt::ZERO, BigInt::ZERO);
@@ -377,6 +389,16 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             if n < settled || (n != settled && !n.is_power_of_two()) {
                 continue;
             }
+            // At unity all subsequent ratios are positive. Once the term interval contains zero,
+            // every later prefix encloses this one, even if the terms grow again. Refine now if the
+            // prefix through t_n already spans two rounding bins.
+            if z == 1.0
+                && !term_lo.is_positive()
+                && !term_hi.is_negative()
+                && to_f64(&(&sum_lo + &term_lo), bits)? != to_f64(&(&sum_hi + &term_hi), bits)?
+            {
+                continue 'precision;
+            }
             if let Some((l, h)) = tail(n, bits) {
                 let lo_factor = if term_lo.is_negative() { &h } else { &l };
                 let hi_factor = if term_hi.is_negative() { &l } else { &h };
@@ -389,14 +411,13 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
                 let size = term_lo.abs().max(term_hi.abs());
                 if size * (h - l) <= ((&sum_hi - &sum_lo) << bits) {
-                    (bits < max_bits).then_some(())?;
-                    bits = (2 * bits).min(max_bits);
                     continue 'precision;
                 }
             }
         }
-        return None;
+        break;
     }
+    None
 }
 
 #[cfg(test)]

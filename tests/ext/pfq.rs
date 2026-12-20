@@ -2804,6 +2804,11 @@ fn test_hyppfq_taylor() {
             ((&[1.0; 3], &[-10.5; 2], -100.0), 0.622_071_953_287_257_6),
             ((&[76.5, 77.5, 67.2], &[71.5, -28.2], -26.8), -3.163_562_856_210_033_4e-82),
             ((&[1.07, 47.8, 45.3, 10.2], &[-54.01, -31.96, 46.7], -5.49), -555_975_006_033_659.9),
+            // At -1 the series at -3/4 still has large terms after 10,000 steps.
+            ((&[100.0; 3], &[-120.5; 2], -1.0), -1.941_895_074_113_389e123),
+            ((&[99.0; 4], &[-99.5; 3], -1.0), -2.278_421_796_258_510_4e250),
+            ((&[99.0; 5], &[-10.5; 4], -1.0), 4.022_187_416_510_740_6e172),
+            ((&[80.0; 8], &[0.5; 7], -1.0), 8.826_427_344_170_425e257),
         ],
     );
 }
@@ -3320,4 +3325,10 @@ fn test_hyppfq_unity_fixed() {
     // The quadratic correction to the term ratio is still large at the last prefix.
     let y = xsf::hyppfq([2.0, 200.0, 200.0], [402.0, 0.125], 1.0);
     assert_eq!(y, Some(2.488_015_561_613_4e127)); // Arb with a bounded rising-factorial tail
+
+    // The terms shrink below the initial grid, then grow again. Arb with a telescoping tail.
+    let e = 1.0_f64 / 512.0;
+    let a = [0.25, -0.25, 0.25, -0.25, e, e];
+    let b = [99.5, -99.5, 99.5, -99.5, (2.0 * e).next_up()];
+    assert_eq!(hyppfq(a, b, 1.0), Some(3_553_909_472.027_824_4));
 }
