@@ -12,10 +12,10 @@ use super::orthogonal_eval::{
     gegenbauer_hyp2f1_l,
 };
 use crate::consts::{SQRT_PI, SQRT_TAU_DOWN};
-use crate::ext::ln_gamma;
 use crate::ext::tridiag::eigvals;
+use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64, two_sum};
 use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};
 use Nodes::{Plain, Shifted, Symmetric};
 
@@ -184,6 +184,105 @@ fn check_n(n: usize) {
     assert!(n >= 1, "n must be a positive integer");
 }
 
+/// Diagonal and squared off-diagonal entries of the Jacobi matrix (DLMF 18.9.2).
+fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
+    let ab = a + b;
+    let mut coeff = Vec::with_capacity(n + 1);
+    coeff.push(((b - a).div_corrected(ab + 2.0), Dd::ZERO));
+    for j in 1..=n {
+        let k = j as f64;
+        let t = ab + 2.0 * k;
+        let d = ((b - a) * ab).div_corrected(t * (t + 2.0));
+        let r = if j == 1 {
+            Dd::ONE
+        } else {
+            ((ab + k) * k).div_corrected(t - 1.0)
+        };
+        let s = ((a + k) * (b + k) * r)
+            .mul_pwr2(4.0)
+            .div_corrected(t * t * (t + 1.0));
+        coeff.push((d, s));
+    }
+    coeff
+}
+
+/// Jacobi nodes and weights for exponents `a, b`. Return `None` for the general rule.
+fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec<f64>)> {
+    // Keep the general rule if n² is less than the number of Stirling terms in the three log-Gamma
+    // evaluations of ln_abs_gamma_ratio_dd.
+    const MASS_TERMS: usize = 3 * 16;
+    if n.saturating_mul(n) < MASS_TERMS {
+        return None;
+    }
+    let k = f64::from(i32::try_from(n).ok()?);
+    let (p, q) = (a + 1.0, b + 1.0);
+    // Unlike in xsf, keep the beta integral and normalization in double-double.
+    let mut log_mass = ln_abs_gamma_ratio_dd([p, q], [p + q])?;
+    if !matches!(nodes, Shifted) {
+        log_mass = log_mass + (p + q - 1.0) * Dd::LN_2;
+    }
+    let mass = log_mass.exp();
+    if !mass.hi.is_normal() {
+        return None;
+    }
+
+    // Unlike in xsf, reuse the Jacobi matrix coefficients for the final polynomial pair. Scale the
+    // monic polynomials by 2^k to avoid exponential decay (DLMF 18.9.2).
+    let matrix = jacobi_matrix(n, a, b);
+    let coeff = &matrix[..n];
+    let d: Vec<_> = coeff.iter().map(|(d, _)| d.hi).collect();
+    let e: Vec<_> = coeff[1..].iter().map(|(_, s)| s.hi.sqrt()).collect();
+    let mut x = eigvals(&d, &e);
+    // For this scaling, sigma f' = (h - n x) f + c f_{n-1} (DLMF 18.9.15 and 18.9.2).
+    let t = a + b + 2.0 * k;
+    let h = (a - b) * k / t;
+    let c = (t + 1.0) * matrix[n].1.mul_pwr2(2.0);
+    let mut weights = vec![Dd::ZERO; n];
+    let symmetric = matches!(nodes, Symmetric);
+    for i in 0..if symmetric { n.div_ceil(2) } else { n } {
+        let z = if symmetric && i == n - 1 - i {
+            0.0
+        } else {
+            x[i]
+        };
+        let (prev, f) = coeff
+            .iter()
+            .fold((Dd::ZERO, Dd::ONE), |(prev, f), &(d, s)| {
+                (f, Dd::dot([((z - d).mul_pwr2(2.0), f), (s.mul_pwr2(-4.0), prev)]))
+            });
+        let sigma = Dd::ONE - Dd::new(z) * z;
+        let slope = (h - Dd::new(k) * z) * f + c * prev;
+        let dx = (-sigma * f).div_corrected(slope);
+        // Fall back to iterated refinement if the second-order terms can matter.
+        if !(dx.hi.abs() * (k + p.hi + q.hi) < f64::EPSILON.sqrt() * sigma.hi) {
+            return None;
+        }
+        // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
+        // (sigma f'^2)' = (sigma' - 2 tau) f'^2 (DLMF Table 18.8.1).
+        let tau = q.hi - p.hi - (p.hi + q.hi) * z;
+        let w = (sigma + dx * (2.0 * (z + tau))).div_corrected(slope * slope);
+        if !w.hi.is_normal() {
+            return None;
+        }
+        weights[i] = w;
+        let root = dx + z;
+        x[i] = root.hi;
+        match nodes {
+            Symmetric if i < n / 2 => {
+                x[n - 1 - i] = -x[i];
+                weights[n - 1 - i] = w;
+            },
+            Shifted => x[i] = (root + 1.0).hi * 0.5,
+            Plain | Symmetric => {},
+        }
+    }
+    let scale = mass / weights.iter().copied().fold(Dd::ZERO, |s, w| s + w);
+    scale
+        .hi
+        .is_normal()
+        .then(|| (x, weights.into_iter().map(|w| (w * scale).hi).collect()))
+}
+
 /// Gauss-Jacobi quadrature
 ///
 /// Corresponds to [`scipy.special.roots_jacobi`][docs].
@@ -222,10 +321,15 @@ pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     // Unlike in SciPy, the rule for α == β < -1/2 isn't the Gauss-Gegenbauer one, which is
     // less accurate near -1 (see `roots_gegenbauer`).
     if alpha == beta && alpha >= -0.5 {
-        return roots_gegenbauer(n, alpha + 0.5);
+        // Unlike in xsf, keep the Jacobi exponent before the shift to Gegenbauer.
+        return gegenbauer(n, alpha + 0.5, alpha.into());
     }
 
     let (a, b) = (alpha, beta);
+    let nodes = if a == b { Symmetric } else { Plain };
+    if let Some(rule) = jacobi_weights(n, a.into(), b.into(), nodes) {
+        return rule;
+    }
     // Unlike in SciPy, the weights sum to `m` and are then scaled by `2^e`, with
     // `m 2^e = mu0 = 2^s B(p, q)` for `s = a + b + 1`, `p = a + 1` and `q = b + 1`, so that they
     // can be finite where `mu0` overflows. Where `B(p, q)` underflows, `ln(mu0)` is computed by
@@ -240,7 +344,6 @@ pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
         // `ln(2^-(p + q) / B(p, q))` is symmetric, but `incbet_lnpow` needs `p >= q`
         exp_scaled(Dd::new(-incbet_lnpow(p.max(q), p.min(q), 0.5, 0.5) - LN_2))
     };
-    let nodes = if a == b { Symmetric } else { Plain };
     ldexp_weights(jacobi(n, a, b, m, nodes), e)
 }
 
@@ -309,11 +412,18 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
 /// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_sh_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
-    check_jacobi(n, alpha, beta);
+    shifted_jacobi(n, alpha.into(), beta.into())
+}
+
+fn shifted_jacobi(n: usize, alpha: Dd, beta: Dd) -> (Vec<f64>, Vec<f64>) {
+    check_jacobi(n, alpha.hi, beta.hi);
+    if let Some(rule) = jacobi_weights(n, alpha, beta, Shifted) {
+        return rule;
+    }
     // the weights sum to `B(alpha + 1, beta + 1)`, without the factor `2^(alpha + beta + 1)` of
     // `roots_jacobi`, which can overflow
-    let mu0 = crate::beta(alpha + 1.0, beta + 1.0);
-    jacobi(n, alpha, beta, mu0, Shifted)
+    let mu0 = crate::beta(alpha.hi + 1.0, beta.hi + 1.0);
+    jacobi(n, alpha.hi, beta.hi, mu0, Shifted)
 }
 
 /// Gauss-Jacobi quadrature for the generalized Gegenbauer polynomials
@@ -354,7 +464,10 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
         p - q > -1.0 && q > 0.0,
         "(p - q) must be greater than -1, and q must be greater than 0"
     );
-    roots_sh_jacobi(n, p - q, q - 1.0)
+    // Unlike in xsf, retain the rounding errors in both exponents for the weights.
+    let (a, da) = two_sum(p, -q);
+    let (b, db) = two_sum(q, -1.0);
+    shifted_jacobi(n, dd(a, da), dd(b, db))
 }
 
 /// Gauss-Gegenbauer quadrature
@@ -375,7 +488,7 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 /// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1/2$ [^DLMF-op].
 ///
 /// - For $\alpha = 0$, the nodes and weights are those of $T_n$, see [`roots_chebyshev_t`].
-/// - The weights are `NaN` if $C_n^{(\alpha)}$ overflows at all nodes, e.g. for $n = 150$ and
+/// - The weights can be `NaN` if $C_n^{(\alpha)}$ overflows at all nodes, e.g. for $n = 200$ and
 ///   $\alpha = 10^4$ (also in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
 ///
 /// # Panics
@@ -392,6 +505,11 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
     assert!(alpha > -0.5, "alpha must be greater than -0.5");
+    gegenbauer(n, alpha, Dd::new(alpha) - 0.5)
+}
+
+/// Gegenbauer rule with the unrounded Jacobi exponent `a = alpha - 1/2`.
+fn gegenbauer(n: usize, alpha: f64, a: Dd) -> (Vec<f64>, Vec<f64>) {
     // Unlike in SciPy, a subnormal alpha is treated as 0, where `C_n` at the central root would
     // underflow.
     if alpha.abs() < f64::MIN_POSITIVE {
@@ -401,7 +519,7 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
 
     // Unlike in SciPy, `B(1/2, alpha + 1/2)` doesn't overflow, so it needs no approximation for
     // large alpha.
-    let mu0 = crate::beta(0.5, alpha + 0.5);
+    let mu0 = || crate::beta(0.5, alpha + 0.5);
     let an = |_| 0.0;
     let bn = |k: f64| {
         if k == 1.0 {
@@ -417,6 +535,7 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     // the interior weights. Up to δ = 1/8 the two endpoints carry at least 1/34
     // of the total mass for every supported degree.
     if n > 1 && delta <= 0.125 {
+        let mu0 = mu0();
         let ni = i32::try_from(n).expect("n is too large");
         let degree = f64::from(ni);
         let gap = delta / (degree * (degree - 1.0 + delta));
@@ -458,13 +577,16 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
         (x[0], x[n - 1]) = (-outer, outer);
         return (x, w);
     }
+    if let Some(rule) = jacobi_weights(n, a, a, Symmetric) {
+        return rule;
+    }
     let df = |n: i32, x: f64| {
         let c = f64::from(n);
         (-c * x * f(n, x) + ((c - 1.0) + 2.0 * alpha) * f(n - 1, x)) / one_minus_x2(x, 0.0)
     };
     gen_roots_and_weights(
         n,
-        mu0,
+        mu0(),
         an,
         bn,
         f,
