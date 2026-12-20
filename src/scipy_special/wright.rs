@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/wright.h` (scipy/xsf@527cef1). Original author: Piers
+//! Translated into pure Rust from `xsf/wright.h` (scipy/xsf@8b83283). Original author: Piers
 //! Lawrence (ACM TOMS 917).
 
 use crate::xsf::c64::{C64, ViaC64, c64};

@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/struve.h` (scipy/xsf@8d3b0a3). Original header
+//! Translated into pure Rust from `xsf/cephes/struve.h` (scipy/xsf@8b83283). Original header
 //! comment appears below.
 //!
 //! Compute the Struve function.
@@ -333,8 +333,10 @@ fn struve_hl(v: f64, z: f64, is_h: bool) -> f64 {
         }
         return f64::NAN;
     } else if z == 0.0 && !is_neg_half_int {
-        // Unlike in xsf, the half-integer identity below also handles z = 0, where it vanishes.
-        if v < -1.0 {
+        // At orders -n - 1/2, H and L reduce to J and I of order n + 1/2 (DLMF 11.4.3-4), which
+        // vanish at 0. Unlike in xsf, the identity below handles these orders when n fits in i32,
+        // which keeps the sign of zero for H.
+        if v < -1.0 && (v.is_infinite() || v % 1.0 != -0.5) {
             return gammasgn(v + 1.5) * f64::INFINITY;
         } else if v == -1.0 {
             return FRAC_2_SQRT_PI * rgamma(0.5);
