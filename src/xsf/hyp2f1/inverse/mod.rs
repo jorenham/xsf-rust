@@ -194,22 +194,27 @@ fn mixed_connection(
     let (mut sum, end) = series_eval_pairs(&mut terms, near, Some(regrowth), false);
     // An early stop keeps the binary64 sum of `series_eval_pairs`.
     if let SumEnd::Converged { regrowth_error } = end {
-        // Add terms until their tail cannot change the rounded sum, as those after `HYP2F1_EPS` can
-        // add several roundings. Also stop once the tail is unbounded or below the double-double
-        // sum's resolution.
-        let rounded = |shift: f64| {
+        // Add terms until their tail cannot change the rounding of the larger part of the sum, as
+        // those after `HYP2F1_EPS` can add several roundings. The smaller part then changes by less
+        // than half a rounding unit of the larger. Also stop once the tail is unbounded or below
+        // the double-double resolution.
+        let larger = || {
             let ComplexDd(re, im) = accurate.get();
-            c64((re + shift).hi, (im + shift).hi)
+            if re.hi.abs() < im.hi.abs() { im } else { re }
         };
         while k.get() < HYP2F1_MAXITER {
             let (x, y) = terms();
             let tail = tail_bound(regrowth, k.get() - 1, [x, y]);
-            let resolution = EPSILON_SQ * rounded(0.0).norm();
-            if !tail.is_finite() || tail < resolution || rounded(tail) == rounded(-tail) {
+            let part = larger();
+            if !tail.is_finite()
+                || tail < EPSILON_SQ * part.hi.abs()
+                || (part + tail).hi == (part - tail).hi
+            {
                 break;
             }
         }
-        sum.value = rounded(0.0);
+        let ComplexDd(re, im) = accurate.get();
+        sum.value = c64(re.hi, im.hi);
         // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
         sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
     }
