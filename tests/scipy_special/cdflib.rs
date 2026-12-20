@@ -498,6 +498,8 @@ fn test_chndtri_ill_conditioned() {
         &[
             ((0.5, 0.002, 0.1), 5.437_933_191_610_127e-280),
             ((0.9, 0.01, 0.2), 0.124_075_268_884_752_68),
+            // Keep the bracketed root when x is too large for the refinement series.
+            ((0.99, 100.0, 2.0), 138.514_082_779_598_7),
             // Retain the survival probability when the CDF is one rounding below 1.
             ((1.0_f64.next_down(), 1e-16, 5e-16), 1.859_476_100_742_974_8),
             // The CDF rounds to p at an inaccurate Newton iterate.
