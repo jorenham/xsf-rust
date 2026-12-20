@@ -14,7 +14,7 @@ pub(super) fn cancellation(abs_sum: f64, sum: C64) -> f64 {
 }
 
 /// A value with its estimated absolute error
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Estimate<T = C64> {
     pub(super) value: T,
     pub(super) error: f64,

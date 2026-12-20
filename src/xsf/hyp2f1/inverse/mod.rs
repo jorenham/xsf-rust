@@ -596,54 +596,71 @@ fn connection_part(
     w: (ComplexDd, i32),
     g: Scaled,
     p: Dd,
-    (log_r, turns): (Dd, Dd),
+    polar: (Dd, Dd),
 ) -> Option<Estimate<ComplexDd>> {
+    let [part, _] = connection_part_theta::<false, false>(args, w, g, p, polar)?;
+    Some(part)
+}
+
+/// `connection_part` and, if `THETA`, its image under `θ = w d/dw`, with the binary64 tail of
+/// `inverse_series_theta` if `LEAN`.
+fn connection_part_theta<const THETA: bool, const LEAN: bool>(
+    args: [Dd; 3],
+    w: (ComplexDd, i32),
+    g: Scaled,
+    p: Dd,
+    (log_r, turns): (Dd, Dd),
+) -> Option<[Estimate<ComplexDd>; 2]> {
     let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi.abs() + PI);
     let rounding = g.err + EPSILON_SQ * loss;
-    let (sum, error, shift) =
-        scaled::inverse_series::<ComplexDd>(args, w, power::ScaledC64::ONE, rounding)?;
+    let ([sum, theta], [error, theta_error], shift) =
+        scaled::inverse_series_theta::<THETA, LEAN>(args, w, power::ScaledC64::ONE, rounding)?;
     // Combine the scales before rounding even when the power alone underflows.
     let (r, e) = split_exp(g.l - p * log_r, g.e);
     let scale = r.exp() * g.m;
     let (cos, sin) = reflection_cos_sin(-p * turns);
     let exponent = shift + f64::from(e);
-    let value = (sum * ComplexDd(scale * cos, scale * sin)).ldexp(exponent as i32);
-    let error = ldexp_sat(error * scale.hi.abs(), exponent);
-    Some(Estimate { value, error })
+    let factor = ComplexDd(scale * cos, scale * sin);
+    let part = |sum: ComplexDd, error: f64| Estimate {
+        value: (sum * factor).ldexp(exponent as i32),
+        error: ldexp_sat(error * scale.hi.abs(), exponent),
+    };
+    // θ w^(-p) F = w^(-p) (θ F - p F)
+    let theta = if THETA {
+        part(theta + sum.scale(-p), theta_error + p.hi.abs() * error)
+    } else {
+        Estimate::default()
+    };
+    Some([part(sum, error), theta])
 }
 
 /// F(a, b; c; 1 - t) and its relative error estimate given [a, c - b, c] (DLMF 15.8.4).
-pub(crate) fn hyp2f1_at_offset(params: [Dd; 3], t: C64) -> Option<(C64, f64)> {
-    let (f, error) = hyp2f1_at_offset_dd(params, t)?;
-    Some((f.into(), error + f64::EPSILON))
-}
-
-/// `hyp2f1_at_offset` before rounding, with the relative error estimate of the double-double sum
-pub(crate) fn hyp2f1_at_offset_dd(
-    params @ [a, cb, c]: [Dd; 3],
-    t: C64,
-) -> Option<(ComplexDd, f64)> {
+pub(crate) fn hyp2f1_at_offset(params @ [a, cb, c]: [Dd; 3], t: C64) -> Option<(C64, f64)> {
     let (b, d) = (c - cb, cb - a);
     // At integral d one of the gamma ratios has a pole.
     let g = scaled_gamma_ratio_dd([c, d], [c - a, cb])?;
     let h = scaled_gamma_ratio_dd([c, -d], [a, b])?;
-    offset_terms(params, t, [g, h])
+    let [(f, error), _] = offset_terms::<false>(params, t, [g, h])?;
+    Some((f.into(), error + f64::EPSILON))
 }
 
-/// The sum of both terms of DLMF 15.8.4 given [a, c - b, c] and their gamma coefficients, and the
-/// relative error estimate of that double-double sum.
-pub(crate) fn offset_terms(
+/// The sum of both terms of DLMF 15.8.4 given [a, c - b, c] and their gamma coefficients, with the
+/// relative error estimate of that double-double sum, and, if `THETA`, its image under `θ = t d/dt`
+/// with an absolute error estimate.
+pub(crate) fn offset_terms<const THETA: bool>(
     [a, cb, c]: [Dd; 3],
     t: C64,
     [g, h]: [Scaled; 2],
-) -> Option<(ComplexDd, f64)> {
+) -> Option<[(ComplexDd, f64); 2]> {
     let (b, d) = (c - cb, cb - a);
     let w = power::frexp_dd(ComplexDd(t.re.into(), t.im.into()));
-    let first = connection_part([a, b, 1.0 - d], w, g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
-    let second = connection_part([c - a, cb, d + 1.0], w, h, -d, inverse_polar(-t))?;
-    let sum = first + second;
+    let part = |args, g, p, polar| connection_part_theta::<THETA, true>(args, w, g, p, polar);
+    let first = part([a, b, 1.0 - d], g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
+    let second = part([c - a, cb, d + 1.0], h, -d, inverse_polar(-t))?;
+    let [sum, theta] = [0, 1].map(|i| first[i] + second[i]);
     let norm = C64::from(sum.value).norm();
-    norm.is_normal().then_some((sum.value, sum.error / norm))
+    norm.is_normal()
+        .then_some([(sum.value, sum.error / norm), (theta.value, theta.error)])
 }
 
 // A common binary64 grid keeps all shifted factors exact in i128 and double-double.
