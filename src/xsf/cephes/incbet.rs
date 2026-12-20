@@ -293,6 +293,11 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 };
 
 /// `1 - I_x(a, b)` for small `a`, `b x <= 1` and `x <= 0.95`, as `-expm1(ln(I_x(a, b)))`
+fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
+    incbet_pseries_compl_with_sum(a, b, x).0
+}
+
+/// The complement and the series `s` used to compute it.
 ///
 /// Here `I_x(a, b) = x^a (1 + a s) / (a B(a, b))`, with `s` from `incbet_pseries_sum`, and
 ///
@@ -303,7 +308,7 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 ///
 /// from the Taylor series of `lgam1p(a)` and `ln(Gamma(1 + b + a) / Gamma(1 + b))` in `a`
 /// (DLMF 5.7.3 and 5.15.1), which avoids the cancellation of `1 - incbet_pseries`.
-pub(crate) fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn incbet_pseries_compl_with_sum(a: f64, b: f64, x: f64) -> (f64, f64) {
     // `s` is needed up to ~ε, not ~ε / a as in `incbet_pseries`
     let s = incbet_pseries_sum_to(a, b, x, MACHEP);
     let mut ln_i = a * (incbet_ln_x_psi(1.0 + b, x) + EGAMMA) + (a * s).ln_1p() - (a / b).ln_1p();
@@ -356,7 +361,8 @@ pub(crate) fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
             break;
         }
     }
-    -ln_i.exp_m1()
+    // Unlike in xsf, also return the series for the beta recurrence in cumtnc.
+    (-ln_i.exp_m1(), s)
 }
 
 /// `1 - I_x(a, b)` for tiny `a`, `b x <= 1` and `x <= 0.95` (`apser` of TOMS 708 \[1\])

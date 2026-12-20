@@ -1195,7 +1195,7 @@ fn test_nctdtrinc() {
         ],
     );
     // Arb roots where the rounding of the Poisson weights and the central beta terms of the series
-    // shifted the root: an integer `df / 2`, an integer `nc^2 / 2 + 1`, a tiny `df`, and `nc^2 < 2`
+    // shifted the root: an integer `df / 2`, an integer `cent + 1`, a tiny `df`, and `nc^2 < 2`
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),
         4e-16,
