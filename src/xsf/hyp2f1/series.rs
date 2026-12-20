@@ -342,6 +342,11 @@ pub(super) fn cancellation_norm(term: C64) -> f64 {
 /// The parameters `[α, β, γ]` of two Gauss series F(α, β; γ; w) (DLMF 15.2.1), and |w| < 1
 type Regrowth = ([[f64; 3]; 2], f64);
 
+/// Whether term j lies past the growth of a series with the `growth_bounds` [zero, root]
+pub(super) fn past_growth(j: f64, [zero, root]: [f64; 2]) -> bool {
+    j > zero && (root.is_nan() || j - 1.0 >= root)
+}
+
 /// The bounds `[zero, root]` past which the terms of all series decrease: k > zero and
 /// k - 1 >= root, unless root is NaN
 pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64)) -> [f64; 2] {
@@ -357,7 +362,7 @@ pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64
 /// A bound on the sum of the norms of the terms after the terms k of both series
 //
 // 1 + |x - y| / |k + y| bounds each factor |k + x| / |k + y| of the later term ratios.
-fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
+pub(super) fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
     term_tail_bound(params[0], w_abs, k, terms[0]) + term_tail_bound(params[1], w_abs, k, terms[1])
 }
 
@@ -427,8 +432,8 @@ pub(super) fn series_eval_pairs(
             };
             // Unlike in xsf, sum past a small term while later terms can grow again.
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
-            let past_growth = k as f64 > zero && (root.is_nan() || k as f64 - 1.0 >= root);
-            if past_growth || (early.is_none() && regrowth.is_some_and(bounded)) {
+            let past = past_growth(k as f64, [zero, root]);
+            if past || (early.is_none() && regrowth.is_some_and(bounded)) {
                 let mut regrowth_error = 0.0;
                 if let Some(early) = early {
                     let roundoff = f64::EPSILON * abs_sum;

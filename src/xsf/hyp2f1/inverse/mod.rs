@@ -1,30 +1,35 @@
 //! The connection at 1/z (DLMF 15.8.2).
 
+mod cut;
 mod limit;
 mod scaled;
 
-use core::f64::consts::PI;
+use core::cell::Cell;
+use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
+use core::ops::{Add, Sub};
 
 use num_bigint::BigInt;
 
-use super::estimate::keep_close_component;
+use super::estimate::{CONTINUED_ROUNDOFF, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, SumEnd, connection_terms, hypergeometric_series_generator,
-    scaled_series_generator, series_eval_pairs,
+    HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
+    past_growth, scaled_series_generator, series_eval_pairs, tail_bound, term_tail_bound,
 };
 use super::{
-    C64, Cancelled, Estimate, HYP2F1_EPS, SERIES_ROUNDOFF, c64, continuation, fixed_ode,
-    lopez_temme, pfaff,
+    C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
+    fixed_ode, lopez_temme, pfaff,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::pow2;
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
+use crate::xsf::cephes::lgam;
 use crate::xsf::complex::prepare_cpow;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
 pub(super) use limit::TRANSFORM2_POLE_OFFSET;
@@ -140,7 +145,304 @@ fn euler_connection(
     series_eval_pairs(g, near, Some(regrowth), false).0
 }
 
-pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+/// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
+/// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
+/// gamma ratios and powers are formed in double-double from the exact parameters and z. Also return
+/// those gamma ratios where `mixed_dd` should refine the sum.
+fn mixed_connection(
+    [p, q, c]: [f64; 3],
+    z: C64,
+    w: C64,
+    near: bool,
+) -> Option<(Cancelled, Option<[Scaled; 2]>)> {
+    let [c_dd, p_dd, q_dd] = [c, p, q].map(Dd::new);
+    // Γ(c) Γ(y - x) / (Γ(y) Γ(c - x)), the coefficient of the solution with power (-z)^(-x)
+    let ratio = |x: Dd, y: Dd| scaled_gamma_ratio_dd([c_dd, y - x], [y, c_dd - x]);
+    let (gq, gp) = (ratio(q_dd, p_dd)?, ratio(p_dd, q_dd)?);
+    // The factors in double-double, rounded once for the binary64 terms
+    let polar = inverse_polar(z);
+    let (euler, phase) = euler_ratio(gp, c_dd - p_dd - q_dd, z);
+    let factor = |g, power| {
+        let (factor, _, exponent) = power_factor(g, power, polar);
+        factor.ldexp(exponent)
+    };
+    let factors_dd = [factor(gq, q_dd), factor(euler, c_dd - q_dd) * phase];
+    let factors = factors_dd.map(C64::from);
+    let seeds = factors.map(C64::norm);
+    seeds.iter().all(|s| s.is_normal()).then_some(())?;
+    let params = mixed_series([p, q, c]);
+    // The term count, and k max(|Re|, |Im|) of term k summed over both series
+    let (k, weighted) = (Cell::new(0), Cell::new(0.0));
+    // Keep the parameters in double-double, as rounding one near a pole offsets all later terms.
+    let [mut left, mut right] =
+        mixed_series([p_dd, q_dd, c_dd]).map(|series| hypergeometric_series_generator(series, w));
+    // Past its growth, a subnormal term of the series of q has lost its precision and can stay at
+    // the smallest subnormal for ratios above one half, so drop the later ones.
+    let [zero, root] = growth_bounds(([params[0]], w.norm()));
+    let mut dropped = false;
+    let mut g = || {
+        let (x, y) = (if dropped { C64::ZERO } else { left() }, right());
+        let j = k.get() as f64;
+        let past = past_growth(j, [zero, root]);
+        dropped = past && x.linf_norm() < f64::MIN_POSITIVE;
+        let norms = x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1];
+        weighted.set(weighted.get() + j * norms);
+        k.set(k.get() + 1);
+        (factors[0] * x, factors[1] * y)
+    };
+    // Also sum the terms in double-double, as most are small against the sum. Start from the low
+    // parts of the factors, the first terms.
+    let low = factors_dd.map(|ComplexDd(re, im)| ComplexDd(Dd::new(re.lo), Dd::new(im.lo)));
+    let accurate = Cell::new(low[0] + low[1]);
+    let mut terms = || {
+        let (x, y) = g();
+        let ComplexDd(re, im) = accurate.get();
+        accurate.set(ComplexDd(re + x.re + y.re, im + x.im + y.im));
+        (x, y)
+    };
+    let regrowth = (params, w.norm());
+    let (mut sum, end) = series_eval_pairs(&mut terms, near, Some(regrowth), false);
+    // An early stop keeps the binary64 sum of `series_eval_pairs`.
+    if let SumEnd::Converged { regrowth_error } = end {
+        // Add terms until their tail cannot change the rounding of the larger part of the sum, as
+        // those after `HYP2F1_EPS` can add several roundings. The smaller part then changes by less
+        // than half a rounding unit of the larger. Also stop once the tail is unbounded or below
+        // the double-double resolution.
+        let larger = || {
+            let ComplexDd(re, im) = accurate.get();
+            if re.hi.abs() < im.hi.abs() { im } else { re }
+        };
+        while k.get() < HYP2F1_MAXITER {
+            let (x, y) = terms();
+            let tail = tail_bound(regrowth, k.get() - 1, [x, y]);
+            let part = larger();
+            if !tail.is_finite()
+                || tail < EPSILON_SQ * part.hi.abs()
+                || (part + tail).hi == (part - tail).hi
+            {
+                break;
+            }
+        }
+        let ComplexDd(re, im) = accurate.get();
+        sum.value = c64(re.hi, im.hi);
+        // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
+        sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
+    }
+    (!matches!(end, SumEnd::Exhausted)).then_some(())?;
+    // Unlike in xsf, refine a sum with `mixed_dd` if it is lossy, if the term recurrences, at
+    // `SERIES_ROUNDOFF` per step, can make it lossy, or if it skips continuation and a seed is
+    // within `CONTINUED_ROUNDOFF` of the sum: its series can still grow past the pole, or the other
+    // power can decide the result.
+    let close = seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm();
+    let recurrence = SERIES_ROUNDOFF * weighted.get();
+    let refine = sum.is_lossy()
+        || Cancelled::from_sum(sum.value, recurrence).is_lossy()
+        || (!sum.is_continued() && close);
+    Some((sum, refine.then_some([gq, gp])))
+}
+
+/// The parameters of the two Gauss series in 1/z of `mixed_connection`
+fn mixed_series<T>([p, q, c]: [T; 3]) -> [[T; 3]; 2]
+where
+    T: Copy + Add<f64, Output = T> + Sub<Output = T>,
+    f64: Sub<T, Output = T>,
+{
+    [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]]
+}
+
+// Allow a factor two each way on the seed norms and another two for the sums.
+const MIXED_BOUND: f64 = 8.0;
+
+/// Defer a `mixed_connection` sum with estimated seed norms `[s_q, s_p]` for a late peak past the
+/// pole of p - q + 1, or for proven regrowth on the cut. If `turning`, also for a late peak whose
+/// terms turn by more than a quarter turn.
+fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2], turning: bool) -> bool {
+    let params = mixed_series(args);
+    let w_abs = w.norm();
+    let [zero, root] = growth_bounds((params, w_abs));
+    let [alpha, beta, gamma] = params[1];
+    let ln_term = |k: f64| {
+        let poch = |x: f64| lgam(x + k) - lgam(x);
+        let term = poch(alpha) + poch(beta) - poch(gamma) - lgam(k + 1.0) + k * w_abs.ln();
+        s_p.ln() + term
+    };
+    if (zero + 1.0).max(root + 2.0) * f64::EPSILON > CONTINUED_ROUNDOFF {
+        // the largest term past the pole
+        let k = max_term_index(alpha, beta, gamma, w_abs).max((-gamma).floor() + 1.0);
+        let n = HYP2F1_MAXITER as f64;
+        if w.im.atan2(w.re).abs() * n <= FRAC_PI_2 {
+            ln_term(k) > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
+        } else if turning && k < n {
+            // The terms past the pole can cancel, so sum them, less their rounding, and require
+            // more than the roundoff of the whole sum, also over their norms.
+            let (sum, mass, omitted) = regrowth_sum(params[1], z, w, k);
+            let roundoff = MIXED_BOUND * n * f64::EPSILON;
+            let lower = sum - omitted - (SERIES_ROUNDOFF * n * f64::EPSILON + roundoff) * mass;
+            lower > 0.0 && ln_term(k) + lower.ln() > (roundoff * (s_q + s_p)).ln()
+        } else {
+            false
+        }
+    } else {
+        // Avoid the proof if even its last term looks small against the seed of q.
+        let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
+        z.is_real()
+            && w.re > 0.5
+            && w.re < 1.0
+            && ln_term(f64::from(last) - 1.0) > (MIXED_BOUND * HYP2F1_EPS * s_q).ln()
+            && mixed_regrows(args, z.re, w.re, [zero, root], last)
+    }
+}
+
+/// Past the pole of F(α, β; γ; w) and up to the term limit: the norm of the sum of the terms and
+/// the sum of their norms, both relative to term k, and a bound on the norms omitted
+fn regrowth_sum([alpha, beta, gamma]: [f64; 3], z: C64, w: C64, k: f64) -> (f64, f64, f64) {
+    let n = HYP2F1_MAXITER as f64;
+    let w_abs = w.norm();
+    // the ratio of the terms j + 1 and j, positive past the pole
+    let ratio = |j: f64| (j + alpha) * (j + beta) / ((j + 1.0) * (j + gamma));
+    let (mut sum, mut mass) = (C64::ONE, 1.0);
+    // With all term ratios positive, as at the caller (large < 0 < c), the terms decrease from term
+    // k back to the pole, so bound those left by the last.
+    let first = (-gamma).floor().max(-1.0) + 1.0;
+    let (mut term, mut norm, mut j) = (C64::ONE, 1.0, k);
+    while j > first && (j - first) * norm >= f64::EPSILON * mass {
+        j -= 1.0;
+        let r = ratio(j);
+        term *= z / r;
+        norm /= w_abs * r;
+        sum += term;
+        mass += norm;
+    }
+    let head = (j - first) * norm;
+    (term, norm, j) = (C64::ONE, 1.0, k);
+    // The terms after k below the term limit, until a negligible tail bound
+    let tail = (1..HYP2F1_MAXITER - k as u64).find_map(|_| {
+        let r = ratio(j);
+        term *= w * r;
+        norm *= w_abs * r;
+        j += 1.0;
+        sum += term;
+        mass += norm;
+        // (a cheap check before the tail bound)
+        let bound = (norm * n < f64::EPSILON * mass)
+            .then(|| term_tail_bound([alpha, beta, gamma], w_abs, j as u64, c64(norm, 0.0)));
+        bound.filter(|&tail| tail < f64::EPSILON * mass)
+    });
+    (sum.norm(), mass, head + tail.unwrap_or(0.0))
+}
+
+/// On the cut, also defer a sum that saves a small term before the pole, grows past it and cannot
+/// converge until the regrowth roundoff alone forces continuation.
+fn mixed_regrows([p, q, c]: [f64; 3], z: f64, w: f64, [zero, root]: [f64; 2], last: u32) -> bool {
+    let d = q - p;
+    // Keep the shifts within the factorial range and away from Gamma poles.
+    let near_pole = |x| super::integer_distance(x) < SQRT_EPSILON;
+    if !(d > 2.0 && c - p < MAXGAM - 1.0)
+        || c < SQRT_EPSILON
+        || [p, q, d].into_iter().any(near_pole)
+    {
+        return false;
+    }
+    // Shift each Gamma argument to [1, 2]. Log convexity gives 3/4 < (1 + t)^(t - 1) <= Gamma(1 +
+    // t) <= 1 there. Omitting two such factors above and two below costs at most (4/3)^2 per seed,
+    // below 2 including rounding.
+    let scale = |x: f64| {
+        let n = 1 - x.floor() as i32;
+        if n > 0 {
+            1.0 / (0..n).map(|k| (x + f64::from(k)).abs()).product::<f64>()
+        } else {
+            (n..0).map(|k| x + f64::from(k)).product()
+        }
+    };
+    let g = scale(c);
+    let sq = g * (scale(-d) / scale(p)) / scale(c - q) * z.powf(-q);
+    let power = (z - 1.0).powf(c - p - q);
+    let sp = g * (scale(d) / scale(c - p)) / scale(q) * power / z.powf(c - q);
+    if !power.is_normal()
+        || !HALF_EXPONENT_RANGE.contains(&sq)
+        || !HALF_EXPONENT_RANGE.contains(&sp)
+    {
+        return false;
+    }
+    let params = mixed_series([p, q, c]);
+    let [a, b, gamma] = params[1];
+    // Bound both subsequent ratios by one before rounding. Both factors in the upper bound for p
+    // decrease, and those for q are already below one.
+    let k = f64::from(last);
+    if !(w * (k + a.max(1.0)) * (k + b) < (k + 1.0) * (k + gamma)) {
+        return false;
+    }
+    let (mut terms, mut saved) = ([1.0; 2], false);
+    let (mut rest, mut tail) = (0.0, 0.0);
+    for k in (0..last).map(f64::from) {
+        let [x, y] = terms;
+        // Keep the unweighted recurrence in range when forming the ratios first.
+        let range = f64::MIN_POSITIVE / f64::EPSILON..HALF_EXPONENT_RANGE.end;
+        if !range.contains(&x) || !range.contains(&y) {
+            return false;
+        }
+        let (u, v) = (sq * x, sp * y);
+        if k > 0.0 {
+            rest += u;
+        }
+        if k <= -gamma {
+            // Before the pole the tail bound has ratio > 1, so a small term is saved.
+            rest += v;
+            saved |= MIXED_BOUND * (u + v) < HYP2F1_EPS * (sq - MIXED_BOUND * rest);
+        } else {
+            // The terms of p now point the same way. Past growth require the lower bound on |term|
+            // to exceed HYP2F1_EPS * |sum| even for aligned summands.
+            tail += v;
+            let past_growth = k > zero && !(k - 1.0 < root);
+            let large = v > MIXED_BOUND * (u + HYP2F1_EPS * (sq + rest + tail));
+            if !saved || (past_growth && !large) {
+                return false;
+            }
+        }
+        let next = |term: f64, [a, b, c]: [f64; 3]| {
+            term * (w * (a + k) * (b + k) / ((k + 1.0) * (c + k))).abs()
+        };
+        terms = [next(x, params[0]), next(y, params[1])];
+    }
+    // Even subtracting everything except the first q term (already saved), the change exceeds twice
+    // the roundoff. Bound all later terms by their first.
+    let n = HYP2F1_MAXITER as f64;
+    let [x, y] = terms;
+    let rest = rest + n * sq * x;
+    let mass = sq + rest + tail + n * sp * y;
+    mass < f64::MAX / MIXED_BOUND && tail > MIXED_BOUND * (rest + n * f64::EPSILON * mass)
+}
+
+/// Sum both series separately with bounded tails, keeping the low parts of 1/z and the parameters.
+fn mixed_dd([p, q, c]: [Dd; 3], z: C64, [gq, gp]: [Scaled; 2]) -> Option<C64> {
+    let w = scaled::inverse_argument(z.re.into(), z.im);
+    let polar = inverse_polar(z);
+    let [first, second] = mixed_series([p, q, c]);
+    let first = connection_part(first, w, gq, q, polar)?;
+    let (gp, phase) = euler_ratio(gp, c - p - q, z);
+    let mut second = connection_part(second, w, gp, c - q, polar)?;
+    second.value = second.value * phase;
+    resolved_dd(first + second)
+}
+
+/// The gamma ratio `gp` of `mixed_connection` times |1 - z|^d, and the phase of (1 - z)^d, as
+/// (-z)^(-p) (1 - 1/z)^d = (-z)^(q - c) (1 - z)^d for d = c - p - q.
+fn euler_ratio(gp: Scaled, d: Dd, z: C64) -> (Scaled, ComplexDd) {
+    // Fold the modulus into the gamma ratio before scaling.
+    let (log_r, turns) = polar_dd(1.0 - Dd::new(z.re), -z.im);
+    let mut gp = gp.mul_exp(d * log_r);
+    // As the power loss in `connection_part`, for (1 - z)^d
+    gp.err += EPSILON_SQ * d.hi.abs() * (log_r.hi.abs() + PI);
+    let (cos, sin) = reflection_cos_sin(d * turns);
+    (gp, ComplexDd(cos, sin))
+}
+
+pub(super) fn hyp2f1_inverse(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    endpoint: Option<Estimate>,
+) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
     let euler = c - a < a && c - b < b;
@@ -227,6 +529,54 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
             kept_unpaired = false;
         }
     }
+    // Unlike in xsf, try `mixed_connection` for negative upper parameters and c > 0, unless the
+    // scaled sums retry a lost seed, or the caller's beta contour, which keeps any value within
+    // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
+    let tried = large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2];
+    let cancellation = series.cancellation;
+    let mixed_sum = || {
+        mixed_connection([small, large, c], z, w, near)
+            .map(|(mixed, ratios)| (with_rounding(mixed), ratios))
+            .filter(|(mixed, ..)| mixed.cancellation < cancellation)
+            .filter(|&(mixed, ..)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
+    };
+    // The sum refined by `mixed_dd` where requested. A resolved refinement is within one rounding.
+    let refined = |(mixed, ratios): (Cancelled, Option<_>)| {
+        let value = ratios.and_then(|ratios| mixed_dd([small, large, c].map(Dd::new), z, ratios));
+        value.map_or(mixed, |value| Cancelled {
+            value,
+            cancellation: 1.0,
+        })
+    };
+    // The seed norms of `mixed_connection` from the unpaired coefficients and powers
+    let seeds = || {
+        let [(g_small, p_small), (g_large, p_large)] = if a < b {
+            [(ga, powers[0]), (gb, powers[1])]
+        } else {
+            [(gb, powers[1]), (ga, powers[0])]
+        };
+        let euler = (1.0 - w).norm().powf(c - small - large);
+        [g_large.abs() * p_large.norm(), g_small.abs() * p_small.norm() * euler]
+    };
+    // Try a sum that would continue only as the fallback.
+    let deferred = tried && mixed_continues([small, large, c], z, w, seeds(), false);
+    // Unlike in xsf, use the shorter Pfaff series of the 1 - z connection where |1 - z| < 1 < Re z.
+    if tried
+        && !deferred
+        && z.re > 1.0
+        && (1.0 - z).norm() < 1.0
+        && let Some(value) = cut::evaluate([small, large, c], z)
+    {
+        return value;
+    }
+    // Only then also defer a sum whose late peak turns off the real axis.
+    let deferred = deferred
+        || (tried && !z.is_real() && mixed_continues([small, large, c], z, w, seeds(), true));
+    let mixed = (tried && !deferred).then(mixed_sum).flatten();
+    if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
+        series = refined(mixed);
+        kept_unpaired = false;
+    }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
     let pfaff = pfaff::retry_negative_upper(params, z, series);
     kept_unpaired &= pfaff.is_none();
@@ -286,7 +636,7 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     let value = retried.value;
     let lip = on_cut_lip(w);
     // Unlike in xsf, let the sum before that retry gate the 1 - z check.
-    if let Some(check) = inverse_offset_check(params, z, lip, sum.value, kept, unpaired, &end) {
+    if let Some(check) = inverse_offset_check(params, z, sum.value, kept, unpaired, &end) {
         let (retained, later) = if kept_unpaired {
             let error = Estimate::from(unpaired).error;
             match end {
@@ -347,6 +697,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
     {
         return f;
     }
+    // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
+    if unresolved(value)
+        && let Some(mixed) = mixed.or_else(|| deferred.then(mixed_sum).flatten())
+    {
+        return refined(mixed).value;
+    }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
     // Unlike in xsf, retry the kept 1/z sum by Taylor continuation seeded near 1.
@@ -380,7 +736,12 @@ pub(super) fn hyp2f1_inverse(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
 fn inverse_polar(z: C64) -> (Dd, Dd) {
-    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(Dd::new(-z.re), Dd::new(-z.im)));
+    polar_dd(Dd::new(-z.re), -z.im)
+}
+
+/// Log modulus and argument in quarter turns of x + i y, retaining the low part of x.
+fn polar_dd(x: Dd, y: f64) -> (Dd, Dd) {
+    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, Dd::new(y)));
     let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
 }
@@ -399,7 +760,11 @@ pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
         let args = [p, p - c + 1.0, p - q + 1.0];
         connection_part(args, w, g, p, polar)
     };
-    let sum = part(a, b)? + part(b, a)?;
+    resolved_dd(part(a, b)? + part(b, a)?)
+}
+
+/// Accept a double-double connection only below one binary64 epsilon of relative error.
+fn resolved_dd(sum: Estimate<ComplexDd>) -> Option<C64> {
     let value = C64::from(sum.value);
     (value.is_finite() && sum.error < f64::EPSILON * value.norm()).then_some(value)
 }
@@ -410,37 +775,77 @@ fn connection_part(
     w: (ComplexDd, i32),
     g: Scaled,
     p: Dd,
-    (log_r, turns): (Dd, Dd),
+    polar: (Dd, Dd),
 ) -> Option<Estimate<ComplexDd>> {
+    let [part, _] = connection_part_theta::<false, false>(args, w, g, p, polar)?;
+    Some(part)
+}
+
+/// `connection_part` and, if `THETA`, its image under `θ = w d/dw`, with the binary64 tail of
+/// `inverse_series_theta` if `LEAN`.
+fn connection_part_theta<const THETA: bool, const LEAN: bool>(
+    args: [Dd; 3],
+    w: (ComplexDd, i32),
+    g: Scaled,
+    p: Dd,
+    (log_r, turns): (Dd, Dd),
+) -> Option<[Estimate<ComplexDd>; 2]> {
     let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi.abs() + PI);
     let rounding = g.err + EPSILON_SQ * loss;
-    let (sum, error, shift) =
-        scaled::inverse_series::<ComplexDd>(args, w, power::ScaledC64::ONE, rounding)?;
+    let ([sum, theta], [error, theta_error], shift) =
+        scaled::inverse_series_theta::<THETA, LEAN>(args, w, power::ScaledC64::ONE, rounding)?;
+    let (factor, scale, e) = power_factor(g, p, (log_r, turns));
+    let exponent = shift + f64::from(e);
+    let part = |sum: ComplexDd, error: f64| Estimate {
+        value: (sum * factor).ldexp(exponent as i32),
+        error: ldexp_sat(error * scale.hi.abs(), exponent),
+    };
+    // θ w^(-p) F = w^(-p) (θ F - p F)
+    let theta = if THETA {
+        part(theta + sum.scale(-p), theta_error + p.hi.abs() * error)
+    } else {
+        Estimate::default()
+    };
+    Some([part(sum, error), theta])
+}
+
+/// `g (-z)^(-p)` as `m 2^e`, with `m` in double-double, from the log modulus and quarter turns of
+/// -z, and also the real scale `g |z|^(-p) 2^(-e)` of `m`
+fn power_factor(g: Scaled, p: Dd, (log_r, turns): (Dd, Dd)) -> (ComplexDd, Dd, i32) {
     // Combine the scales before rounding even when the power alone underflows.
     let (r, e) = split_exp(g.l - p * log_r, g.e);
     let scale = r.exp() * g.m;
     let (cos, sin) = reflection_cos_sin(-p * turns);
-    let exponent = shift + f64::from(e);
-    let value = (sum * ComplexDd(scale * cos, scale * sin)).ldexp(exponent as i32);
-    let error = ldexp_sat(error * scale.hi.abs(), exponent);
-    Some(Estimate { value, error })
+    (ComplexDd(scale * cos, scale * sin), scale, e)
 }
 
 /// F(a, b; c; 1 - t) and its relative error estimate given [a, c - b, c] (DLMF 15.8.4).
-pub(crate) fn hyp2f1_at_offset(params: [f64; 3], t: C64) -> Option<(C64, f64)> {
-    let [a, cb, c] = params.map(Dd::new);
+pub(crate) fn hyp2f1_at_offset(params @ [a, cb, c]: [Dd; 3], t: C64) -> Option<(C64, f64)> {
     let (b, d) = (c - cb, cb - a);
     // At integral d one of the gamma ratios has a pole.
     let g = scaled_gamma_ratio_dd([c, d], [c - a, cb])?;
     let h = scaled_gamma_ratio_dd([c, -d], [a, b])?;
+    let [(f, error), _] = offset_terms::<false>(params, t, [g, h])?;
+    Some((f.into(), error + f64::EPSILON))
+}
+
+/// The sum of both terms of DLMF 15.8.4 given [a, c - b, c] and their gamma coefficients, with the
+/// relative error estimate of that double-double sum, and, if `THETA`, its image under `θ = t d/dt`
+/// with an absolute error estimate.
+pub(crate) fn offset_terms<const THETA: bool>(
+    [a, cb, c]: [Dd; 3],
+    t: C64,
+    [g, h]: [Scaled; 2],
+) -> Option<[(ComplexDd, f64); 2]> {
+    let (b, d) = (c - cb, cb - a);
     let w = power::frexp_dd(ComplexDd(t.re.into(), t.im.into()));
-    let first = connection_part([a, b, 1.0 - d], w, g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
-    let second = connection_part([c - a, cb, d + 1.0], w, h, -d, inverse_polar(-t))?;
-    let sum = first + second;
-    let f = C64::from(sum.value);
-    let norm = f.norm();
+    let part = |args, g, p, polar| connection_part_theta::<THETA, true>(args, w, g, p, polar);
+    let first = part([a, b, 1.0 - d], g, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?;
+    let second = part([c - a, cb, d + 1.0], h, -d, inverse_polar(-t))?;
+    let [sum, theta] = [0, 1].map(|i| first[i] + second[i]);
+    let norm = C64::from(sum.value).norm();
     norm.is_normal()
-        .then_some((f, sum.error / norm + f64::EPSILON))
+        .then_some([(sum.value, sum.error / norm), (theta.value, theta.error)])
 }
 
 // A common binary64 grid keeps all shifted factors exact in i128 and double-double.
@@ -518,13 +923,13 @@ fn fixed_series(params @ [p, q, d]: [Dd; 3], z: C64, radius: f64) -> Option<Comp
 fn inverse_offset_check(
     params @ [a, b, c]: [f64; 3],
     z: C64,
-    lip: bool,
     value: C64,
     kept: Cancelled,
     unpaired: Cancelled,
     end: &SumEnd,
 ) -> Option<(Estimate, [f64; 2])> {
     let w = 1.0 - z;
+    let lip = on_cut_lip(w);
     let exhausted = matches!(end, SumEnd::Exhausted);
     let kept_value = value == kept.value;
     if !((exhausted || lip || (kept.is_lossy() && kept_value)) && w.norm() < 1.0) {
@@ -590,4 +995,20 @@ fn times_euler_power([a, b, c]: [f64; 3], z: C64, series: Cancelled) -> Option<C
     let prefactor = (1.0 - z).powf(c - a - b);
     let normal = prefactor.norm().is_normal() && series.value.norm().is_normal();
     normal.then(|| series.times(prefactor))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_regrows_power_underflow() {
+        // The parameters are in range, but (z - 1)^(c - p - q) = 1e-4^101.4 underflows.
+        let args = [-100.3, -0.4, 0.7];
+        let (z, w) = (1.0001, 1.0 / 1.0001);
+        // Any bounds and term count do, as the guard returns first.
+        let bounds = growth_bounds((mixed_series(args), w));
+        let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
+        assert!(!mixed_regrows(args, z, w, bounds, last));
+    }
 }

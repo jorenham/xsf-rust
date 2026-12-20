@@ -8659,3 +8659,196 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
         xsref::assert_cases(f, 1e-11, &exhausted);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_regrowth_proof() {
+    // On the cut, the mixed sum is deferred to the fallback where its regrowth is proven.
+    let proven = [(
+        (-45.2, -0.9, 1.9, c64(1.2, 0.0)),
+        c64(21.514_631_722_741_68, -1.903_500_488_976_603e-40),
+    )];
+    // Off the cut, a sum whose late peak turns off the real axis is deferred where those terms
+    // regrow past the roundoff of the whole sum. This covers a speed-only deferral, so it also
+    // passes before it; expected value from Arb.
+    let turning = [(
+        (-3.29, -172.6, 7.54, c64(1.223, -0.00339)),
+        c64(41_952.555_133_751_535, -365.531_798_849_458_94),
+    )];
+    // The proof gives up outside its parameter range, where it cannot bound the term ratios by one,
+    // or where an unweighted term leaves the binary64 range.
+    let unproven = [
+        (
+            (-169.2, -20.48, 3.7, c64(1.754, 0.0)),
+            c64(6.137_806_297_828_795e28, -1.554_175_511_473_012_8e-65),
+        ),
+        (
+            (-100.7, -0.1, 0.1, c64(1.287, 0.0)),
+            c64(3.370_042_233_689_985, 5.431_584_519_734_658e-56),
+        ),
+        (
+            (-148.2, -1.714, 14.77, c64(1.8, 0.0)),
+            c64(150.272_502_004_776_6, -5.346_933_059_323_064e-47),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &proven);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &proven);
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &turning);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &turning);
+        xsref::assert_cases(f, f64::EPSILON, &unproven);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &unproven);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_late_first_small_term() {
+    // The first small term in 1/z at k = 696 carries no regrowth charge. The shorter Pfaff series
+    // at 1 - z also resolves the small imaginary part (Arb at the exact binary64 inputs).
+    let value = xsf::hyp2f1(-0.1, -15.6, 0.1, c64(1.1, 0.0));
+    assert_eq!(value, c64(2.748_744_364_847_232_7, -7.551_712_799_023_255e-17));
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_pfaff_regrowth() {
+    // Near balance 22, terms of the first Pfaff series shrink below 4e-14 then regrow past 0.02.
+    // Arb at the exact binary64 inputs.
+    let expected = c64(7.595_142_597_674_788, -9.157_901_515_800_796e-5);
+    for (a, b) in [(-0.28, -21.55), (-21.55, -0.28)] {
+        assert_eq!(xsf::hyp2f1(a, b, 0.17001, c64(1.7, 0.0)), expected);
+        assert_eq!(xsf::hyp2f1(a, b, 0.17001, c64(1.7, -0.0)), expected.conj());
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_mixed_compensated() {
+    // Arb at the exact binary64 inputs. Near an integer balance on the cut, most terms of the mixed
+    // 1/z sum are small against it.
+    let cases = [
+        (
+            (-13.83, -0.0028, 0.1671, c64(1.99, 0.0)),
+            c64(1.020_605_889_643_734_7, -0.003_902_543_041_452_981_7),
+        ),
+        (
+            (-0.003, -9.85, 0.1468, c64(1.99, -0.0)),
+            c64(1.020_896_056_057_451_2, 0.005_002_994_850_399_001),
+        ),
+        (
+            (-0.000_177, -22.9, 0.099_82, c64(1.999, 0.0)),
+            c64(1.003_596_452_404_484_3, 0.000_347_459_457_900_385_15),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, f64::EPSILON, &cases);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_negative_uppers() {
+    // Arb at the exact binary64 inputs (jorenham/xsf-rust#4466).
+    let cases = [
+        (
+            (-2.96, -143.9, 8.907, c64(5.517, -0.7781)),
+            c64(-1.964_738_947_560_248_2e72, 1.944_290_643_548_469_8e71),
+        ),
+        (
+            (-5.098, -188.2, 26.76, c64(2.994, -0.8038)),
+            c64(371_225_835_962.246_1, -8_840_514_534.747_162),
+        ),
+        (
+            (-2.158, -199.5, 15.22, c64(4.029, -0.2157)),
+            c64(3.879_073_548_685_925_5e64, -1.438_733_424_508_892e64),
+        ),
+        (
+            (-3.261, -189.2, 31.14, c64(3.814, 1.177)),
+            c64(8.997_892_752_170_493e40, -9.828_297_112_807_136e40),
+        ),
+    ];
+    // The Euler series is suppressed before its lower pole. Check the regrowing tail and the power
+    // of 1 - z even when the tail is negligible.
+    let refined = [
+        (
+            (-7.63, -74.8, 40.3, c64(-3.65, -4.83)),
+            c64(-1.388_616_701_712_888_2e21, -1.915_687_108_406_174_4e20),
+        ),
+        (
+            (-5.55, -94.1, 38.3, c64(2.69, -0.117)),
+            c64(54_702.834_843_357_086, -11_405.650_455_872_94),
+        ),
+        (
+            (-0.22, -141.66, 0.64, c64(4.57, 0.171)),
+            c64(2.344_218_472_121_439_3e73, -6.832_778_066_030_175e75),
+        ),
+    ];
+    // The beta contour has a smaller error estimate than the mixed sum here.
+    let contour = [(
+        (-4.7, -92.3, 9.69, c64(3.02, 0.0077)),
+        c64(3_721_022.951_680_160_6, 45_034.686_589_121_55),
+    )];
+    let exhausted = [
+        // The mixed sum is exhausted here.
+        (
+            (-0.95, -210.2, 100.5, c64(0.5, 1.0)),
+            c64(2.016_354_198_871_735_3, 1.904_079_605_978_439),
+        ),
+        // The Pfaff series at 1 - z exhausts its budget and falls back to the mixed sum.
+        ((-99.2, -4.3, 0.2, c64(1.01, 0.94)), c64(-612_275_064.974_230_9, -4_099_048.268_563_726)),
+    ];
+    // The mixed sum would continue here, so it is deferred to the fallback.
+    let deferred = [(
+        (-0.22, -141.7, 0.64, c64(1.2, 0.0)),
+        c64(3.941_738_645_655_330_5, -5.725_491_787_389_027e-103),
+    )];
+    // On the cut, the double-double Pfaff series improve on the plain 1 - z check.
+    let lip = [(
+        (-0.95, -21.2, 2.4, c64(1.57, 0.0)),
+        c64(13.108_275_113_295_582, -2.291_624_052_400_010_4e-13),
+    )];
+    // The rounding of the term recurrences makes the mixed sum lossy here.
+    let recurrence = [
+        (
+            (-0.9, -20.8, 0.637, c64(1.7, 0.0)),
+            c64(39.931_209_764_520_37, 1.091_606_447_064_390_2e-7),
+        ),
+        (
+            (-1.7, -20.8, 0.637, c64(1.9, 0.0)),
+            c64(630.339_858_584_472_8, -5.090_119_232_010_690_5e-6),
+        ),
+        ((-0.9, -20.8, 1.9, c64(1.8, 0.0)), c64(15.628_164_649_268_884, 9.420_221_591_693_51e-9)),
+        (
+            (-0.4, -19.5, 2.1, c64(1.84, 0.0)),
+            c64(3.370_295_794_921_287, -6.834_741_979_018_418e-7),
+        ),
+        (
+            (-2.4, -21.3, 0.5, c64(2.0, 1e-10)),
+            c64(8_124.534_124_436_915, -2.242_267_300_156_501e-5),
+        ),
+        (
+            (-1.7, -20.6, 0.7, c64(1.78, 1e-8)),
+            c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
+        ),
+    ];
+    // Near z = 2 on the cut, where the 1 - z series converge slowly.
+    let unconverged = [(
+        (-0.27, -20.7, 1.93, c64(1.99, 0.0)),
+        c64(2.438_304_980_202_017_4, 3.406_278_826_345_399e-5),
+    )];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+        xsref::assert_cases(f, f64::EPSILON, &refined);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &refined);
+        xsref::assert_cases(f, 1e-15, &contour);
+        xsref::assert_cases(swapped(f), 1e-15, &contour);
+        xsref::assert_cases(f, 1e-13, &exhausted);
+        xsref::assert_cases(swapped(f), 1e-13, &exhausted);
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &deferred);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &deferred);
+        xsref::assert_cases(f, f64::EPSILON, &lip);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &lip);
+        xsref::assert_cases(f, f64::EPSILON, &recurrence);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &recurrence);
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &unconverged);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &unconverged);
+    }
+}
