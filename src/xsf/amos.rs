@@ -127,7 +127,7 @@ use crate::consts::SQRT_3;
 use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::{gamma, lgam, poch, rgamma};
+use crate::xsf::cephes::{lgam, rgamma};
 
 #[rustfmt::skip]
 const D1MACH: [f64; 5] = [
@@ -4170,16 +4170,13 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     let mut ak: f64;
     let mut ap: f64;
     let mut at: f64;
-    let mut bk: f64;
     let mut fkap: f64;
-    let mut fkk: f64;
     let mut flam: f64;
     let mut rho: f64;
     let mut tst: f64;
     let mut i: i32;
     let mut itime: i32;
     let mut k: i32;
-    let mut m: i32;
     let scle: f64 = D1MACH[0] / tol;
     let nz: i32 = 0;
     let az: f64 = z.norm();
@@ -4261,7 +4258,6 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     //
     k += 1;
     let kk: i32 = f64::from(i + iaz).max(f64::from(k + inu)) as i32;
-    fkk = f64::from(kk);
     p1 = C64::ZERO;
     //
     // SCALE P2 AND SUM BY SCLE
@@ -4269,58 +4265,27 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     p2 = c64(scle, 0.0);
     let fnf: f64 = fnu - f64::from(ifnu);
     let tfnf: f64 = fnf + fnf;
-    // Unlike in xsf, this binomial coefficient isn't `exp` of a difference of `gamln`s, which
-    // loses up to ~250 eps for `|z|` near `rl`
-    bk = poch(fkk + 1.0, tfnf) / gamma(tfnf + 1.0);
+    // Unlike in xsf, carry the sum divided by the current binomial coefficient B_k. B_k / B_(k-1) =
+    // 1 + 2 fnf / k and B_0 = 1, so the initial Gamma ratio drops out.
     sum = C64::ZERO;
-    let km: i32 = kk - inu;
-    for _ in 1..=km {
+    // Unlike in xsf, use one loop for the recurrence before, within and after the output range.
+    for k in (1..=kk).rev() {
+        let fkk = f64::from(k);
         pt = p2;
         p2 = p1 + (fkk + fnf) * rz * p2;
         p1 = pt;
-        ak = 1. - tfnf / (fkk + tfnf);
-        ack = bk * ak;
-        sum += (ack + bk) * p1;
-        bk = ack;
-        fkk -= 1.;
-    }
-    y[(n - 1) as usize] = p2;
-    if n != 1 {
-        for i in 2..=n {
-            pt = p2;
-            p2 = p1 + (fkk + fnf) * rz * p2;
-            p1 = pt;
-            ak = 1. - tfnf / (fkk + tfnf);
-            ack = bk * ak;
-            sum += (ack + bk) * p1;
-            bk = ack;
-            fkk -= 1.;
-            m = n - i + 1;
-            y[(m - 1) as usize] = p2;
-        }
-    }
-    if ifnu > 0 {
-        for _ in 1..=ifnu {
-            pt = p2;
-            p2 = p1 + (fkk + fnf) * rz * p2;
-            p1 = pt;
-            ak = 1. - tfnf / (fkk + tfnf);
-            ack = bk * ak;
-            sum += (ack + bk) * p1;
-            bk = ack;
-            fkk -= 1.;
+        sum = sum * ((fkk + tfnf) / fkk) + p1 * (2.0 * (fkk + fnf) / fkk);
+        if (ifnu..=inu).contains(&(k - 1)) {
+            y[(k - 1 - ifnu) as usize] = p2;
         }
     }
     pt = z;
     if kode == 2 {
         pt -= x;
     }
-    // Unlike in xsf, `exp(z)` is a separate factor, as the rounding of the sum in its argument
-    // loses ~|z| ε
-    p1 = -fnf * rz.ln();
-    ap = gamln(1. + fnf);
-    let ez = pt.exp();
-    pt = p1 - ap;
+    // Unlike in xsf, form (z/2)^fnf / Gamma(1 + fnf) directly, avoiding the logarithm of the
+    // rounded reciprocal and cancellation against log Gamma.
+    let numerator = pt.exp() * (z * 0.5).powf(fnf) * rgamma(1.0 + fnf);
     //
     // THE DIVISION EXP(PT)/(SUM+P2) IS ALTERED TO AVOID OVERFLOW
     // IN THE DENOMINATOR BY SQUARING LARGE QUANTITIES
@@ -4328,7 +4293,7 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     p2 += sum;
     ap = p2.norm();
     p1 = c64(1. / ap, 0.0);
-    ck = ez * pt.exp() * p1;
+    ck = numerator * p1;
     pt = p2.conj() * p1;
     let cnorm: C64 = ck * pt;
     for i in 0..n {

@@ -7,6 +7,9 @@ const ATOL: f64 = 1.5e-10;
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_jvp`
 #[test]
 fn test_bessel_j_prime() {
+    // Arb near a zero of the third derivative
+    let (v, x) = (7.104, 5.33);
+    xsref::assert_close(xsf::bessel_j_prime(v, x, 3), 3.578_825_596_158_479e-4, 1e-14, (v, x));
     let jv0 = (xsf::bessel_j(1.0, 2.0) - xsf::bessel_j(3.0, 2.0)) * 0.5;
     xsref::assert_close_atol(xsf::bessel_j_prime(2.0, 2.0, 1), jv0, 0.0, ATOL, (2.0, 2.0, 1));
     assert!(xsf::bessel_j_prime(1e-20, -2.0, 1).is_nan());

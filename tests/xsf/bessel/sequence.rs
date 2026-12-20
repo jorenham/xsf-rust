@@ -37,6 +37,11 @@ fn bessel_sequence_families() {
         }
         assert_close(values[1], arb, 2e-13, (v + 1.0, z));
     }
+    // Arb at the last order, after the orders cross zero. Nearby 4-digit inputs do not show the
+    // loss.
+    let (v, z) = (-6.175_246_956_355_029, c64(11.176_020_526_064_296, -0.142_612_470_407_654_23));
+    let expected = c64(-0.262_773_077_378_775_67, 0.082_466_916_628_596);
+    assert_close(hankel_1_seq::<8, _>(v, z)[7], expected, 3e-15, (v, z));
 
     let families: [(Seq<0>, Seq<1>, Seq<2>, Seq<3>, Scalar); 12] = [
         (bessel_j_seq, bessel_j_seq, bessel_j_seq, bessel_j_seq, bessel_j),
