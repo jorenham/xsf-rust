@@ -14,6 +14,7 @@
 //! - The complex `sin` and `cos` (for complex `theta`) follow glibc only for finite arguments.
 
 use core::cmp::Ordering;
+use core::f64::consts::{FRAC_PI_2, LN_2};
 use core::ops::{Index, IndexMut};
 
 use core::ffi::c_int;
@@ -1276,7 +1277,7 @@ fn lqn(x: f64, mut qn: Mdspan<'_, f64, 1>, mut qd: Mdspan<'_, f64, 1>) {
     // Unlike in xsf, use Miller ratios r_k = Q_k/Q_(k-1), normalized by Q_0.
     // Carry 1-r_k(|x|)/|x| to evaluate ratios and derivatives without cancellation at 1.
     // Each extra step damps the seed error by about exp(-2*acosh(|x|)).
-    let damping = f64::from(f64::MANTISSA_DIGITS) * core::f64::consts::LN_2 / 2.0;
+    let damping = f64::from(f64::MANTISSA_DIGITS) * LN_2 / 2.0;
     let extra = (damping / ax.acosh()).ceil() as i64;
     let t = 1.0 / ax;
     // Up to 2, δ is exact and avoids cancellation in 1 - t^2.
@@ -1945,7 +1946,7 @@ fn lqmn_interior(
     let extents = [qm.extent(0), first.len()];
     let size = extents[0] * extents[1];
     let mut work = Mdspan::new(&mut work.data[..size], extents);
-    let jump = core::f64::consts::FRAC_PI_2.copysign(z.im);
+    let jump = FRAC_PI_2.copysign(z.im);
     lqmn_large(z, exterior_root, cq0 - c64(0.0, jump), Mdspan::new(work.data, extents), km);
     assoc_legendre_p_for_each_m_abs_m::<false, _>(m, z, 2, false, |i, v, e| {
         if let Some(last) = first.iter().rposition(|&start| i >= start - 1) {

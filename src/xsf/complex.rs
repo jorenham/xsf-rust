@@ -640,7 +640,7 @@ impl Num for C64 {
 mod tests {
     use crate::utils::pow2;
     use crate::xsf::c64::{C64, c64};
-    use core::f64::consts::FRAC_1_SQRT_2;
+    use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
     use num_complex::Complex;
 
     #[test]
@@ -691,7 +691,7 @@ mod tests {
             c64(0.553_574_358_897_045_2, 0.402_359_478_108_525_07),
             c64(0.785_400_663_397_448_3, 6.103_036_322_771_337),
             c64(1.409_921_049_596_575_5, -0.229_072_682_968_538_78),
-            c64(core::f64::consts::FRAC_PI_2, 0.0),
+            c64(FRAC_PI_2, 0.0),
         ]
         .map(Complex::from);
         xsref::assert_close(zs.map(|z| Complex::from(super::catan(z))), expected, 4e-16, zs);

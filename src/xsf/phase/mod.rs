@@ -1,4 +1,6 @@
+use core::array;
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+use core::ops::Neg;
 
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, INV_FACT};
@@ -27,7 +29,7 @@ impl Quadrant {
     }
 
     /// Rotate a reduced sine and cosine, returning `(cos, sin)`.
-    pub(crate) fn rotate<T: core::ops::Neg<Output = T>>(self, sin: T, cos: T) -> (T, T) {
+    pub(crate) fn rotate<T: Neg<Output = T>>(self, sin: T, cos: T) -> (T, T) {
         match self {
             Self::Zero => (cos, sin),
             Self::QuarterTurn => (-sin, cos),
@@ -151,7 +153,7 @@ fn quadrant_window(mantissa: u128, exponent: i32) -> [u64; 4] {
     let offset = shift % 64;
     // Two extra reciprocal words absorb all but 2^-214 quadrants of the omitted product.
     let mut carry = 0_u128;
-    let [_, _, lo, mid, hi, top, next] = core::array::from_fn(|i| {
+    let [_, _, lo, mid, hi, top, next] = array::from_fn(|i| {
         let digit = u128::from(INV_PIO2[word - 5 + i]);
         let low = u128::from(mantissa as u64) * digit + u128::from(carry as u64);
         carry = (mantissa >> 64) * digit + (carry >> 64) + (low >> 64);

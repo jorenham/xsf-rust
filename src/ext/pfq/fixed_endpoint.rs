@@ -2,6 +2,7 @@
 use core::cell::OnceCell;
 use core::f64::consts::LOG2_E;
 use core::iter::{successors, zip};
+use core::{iter, mem};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
@@ -75,7 +76,7 @@ fn tail_model(
         for _ in 0..ones {
             mul_linear(&mut v, &one, &one);
         }
-        core::iter::repeat_n(BigInt::ZERO, zeros)
+        iter::repeat_n(BigInt::ZERO, zeros)
             .chain(v)
             .collect::<Vec<_>>()
     };
@@ -334,7 +335,7 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
                         &u * (&last - diagonal * scale) / (&d * scale)
                     };
                 }
-                core::mem::swap(&mut y, &mut prev);
+                mem::swap(&mut y, &mut prev);
             }
             break;
         }
@@ -451,7 +452,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             let width = [&term_lo, &term_hi, &sum_lo, &sum_hi, &u, &v].map(BigInt::bits);
             remaining = remaining.checked_sub(width.into_iter().fold(0, u64::max))?;
             if u.sign() != v.sign() {
-                core::mem::swap(&mut term_lo, &mut term_hi);
+                mem::swap(&mut term_lo, &mut term_hi);
             }
             // Integer division truncates toward zero. Widen by one grid unit on either side.
             term_lo = term_lo * &u / &v - 1;

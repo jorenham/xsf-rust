@@ -1,3 +1,6 @@
+use core::f64::consts::LN_2;
+use core::fmt::Debug;
+
 use xsf::{expit, exprel, log_expit, log1mexp, logaddexp, logaddexp2, logit, softplus};
 
 xsref::tests! {
@@ -68,7 +71,7 @@ fn test_log1mexp() {
 }
 
 #[track_caller]
-fn assert_f32_edge(actual: f32, expected: f32, input: impl core::fmt::Debug) {
+fn assert_f32_edge(actual: f32, expected: f32, input: impl Debug) {
     let matches = if expected.is_nan() {
         actual.is_nan()
     } else if expected == 0.0 || expected.is_infinite() {
@@ -108,7 +111,7 @@ const SPECIAL_PAIRS: [(f32, f32); 13] = [
 ];
 
 // ln of half the smallest subnormal (2^-150).
-const EXP_UNDERFLOW: f32 = (-150.0 * core::f64::consts::LN_2) as f32;
+const EXP_UNDERFLOW: f32 = (-150.0 * LN_2) as f32;
 
 #[track_caller]
 fn check_unary(f32_fn: fn(f32) -> f32, f64_fn: fn(f64) -> f64, xs: &[f32]) {

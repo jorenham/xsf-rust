@@ -1,4 +1,4 @@
-use core::f64::consts::{SQRT_2, TAU};
+use core::f64::consts::{LN_2, SQRT_2, TAU};
 
 use crate::consts::SQRT_TAU;
 use crate::utils::mul_exp;
@@ -27,8 +27,7 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
 /// neighboring sums agree.
 pub(crate) fn smirnov_lattice<const SLOPE: bool>(n: i32, x: f64, scale: f64) -> (f64, f64) {
     /// At this point the DKW bound is less than half the smallest subnormal.
-    const ZERO_S: f64 =
-        0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0 - f64::MIN_EXP as f64) * std::f64::consts::LN_2;
+    const ZERO_S: f64 = 0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0 - f64::MIN_EXP as f64) * LN_2;
     /// Narrower peaks in the deep tail need more initial nodes.
     const MIN_NODES: f64 = 64.0;
     const NODES_PER_SQRT_S: f64 = 16.0;

@@ -1,4 +1,7 @@
-use std::f64::consts::FRAC_PI_4;
+use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_PI_4};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use num_complex::{Complex64, c64};
 
@@ -4632,8 +4635,8 @@ fn test_hyp2f1_c64_transform1_maclaurin() {
 #[test]
 fn test_hyp2f1_c64_huge_num_terms() {
     // unlike in xsf: these summed up to 2^64 terms (mpmath references)
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
         xsref::assert_cases(
             hyp2f1_complex,
             9e-16,
@@ -4661,7 +4664,7 @@ fn test_hyp2f1_c64_huge_num_terms() {
         );
         tx.send(()).unwrap();
     });
-    rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
 }
 
 #[test]
@@ -5367,9 +5370,9 @@ fn test_hyp2f1_f64_huge_c() {
         (1.3, 6.5, 1e300, 0.999),
         (100_000_000.5, 1_000_000_000.5, 1e17, 0.95),
     ];
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || tx.send(inputs.map(hyp2f1)).unwrap());
-    let actual = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(inputs.map(hyp2f1)).unwrap());
+    let actual = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let expected = [1.0, 1.0, 1.0, 1.0, 1.0, 2.585_709_685_660_995_7];
     xsref::assert_close(actual, expected, 1e-15, inputs);
 
@@ -5396,7 +5399,7 @@ fn test_hyp2f1_f64_huge_c() {
         2e-15,
         &[
             ((1.5e16, 5e15, 2e16, -1e-16), 0.687_289_278_790_972_2),
-            ((1e17 - 16.0, -1e17, 1e17, -1e-17), core::f64::consts::E),
+            ((1e17 - 16.0, -1e17, 1e17, -1e-17), E),
             ((1.000_01e308, -2.0, 1e308, 0.9999), 8.100_180_001_006_076e-9),
             ((2.0 * DENORM_MIN, 10.0, DENORM_MIN, -0.1), -0.228_913_421_140_936_54),
         ],
@@ -5706,7 +5709,7 @@ fn test_hyp2f1_f64_nan_if_err_above_1() {
     // NaN if the error estimate with the recurrences in `a` is above 1 (no input is known to reach
     // this, as `hyp2f1_recur` bounds the errors of those below), but not for a polynomial, here
     // T_10 near a root, which is accurate in absolute terms (Arb)
-    let actual = xsf::eval_chebyshev_t(10.0, -core::f64::consts::FRAC_1_SQRT_2);
+    let actual = xsf::eval_chebyshev_t(10.0, -FRAC_1_SQRT_2);
     assert!((actual - 6.835_808_657_661_923e-16).abs() < 1e-15);
     // and `hyp2f1_recur` bounds its error for these (Arb)
     xsref::assert_cases(
@@ -6976,7 +6979,7 @@ fn test_hyp2f1_f64_c_eq_b_tiny() {
                 (-3.0, -1.243_449_787_580_175_3e-14, -0.499_999_999_999_944_43),
                 [3.374_999_999_999_624_7; 2],
             ),
-            ((0.5, -1e-310, -1.0), [core::f64::consts::FRAC_1_SQRT_2; 2]),
+            ((0.5, -1e-310, -1.0), [FRAC_1_SQRT_2; 2]),
             ((2.5, -5e-324, 0.5), [5.656_854_249_492_381; 2]),
         ],
     );
@@ -7092,7 +7095,7 @@ fn test_hyp2f1_c64_centered_underflow() {
 #[test]
 fn test_hyp2f1_c64_centered_population_polynomial() {
     // Pearson, Olver and Porter, Table A.2 case 16, with an off-axis ordinate.
-    let z = c64(core::f64::consts::FRAC_1_SQRT_2, 0.01);
+    let z = c64(FRAC_1_SQRT_2, 0.01);
     let cases = [(
         (-100.0, -200.0, -299.999_999_999, z),
         [-1.832_446_212_804_294_4e-32, -2.699_124_054_158_986e-31],
@@ -7123,7 +7126,7 @@ fn test_hyp2f1_c64_unresolved_population_polynomial() {
 #[test]
 fn test_hyp2f1_c64_nonnegative_population_polynomial() {
     // Pearson, Olver and Porter, Table A.2 case 16.
-    let x = core::f64::consts::FRAC_1_SQRT_2;
+    let x = FRAC_1_SQRT_2;
     let expected = [2.653_635_302_903_685_6e-31, 0.0];
     xsref::assert_cases(
         hyp2f1_parts,

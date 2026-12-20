@@ -1,3 +1,4 @@
+use core::mem;
 use std::f64::consts::LN_2;
 
 use crate::consts::SQRT_TAU;
@@ -206,7 +207,7 @@ fn durbin(n: i32, x: f64) -> f64 {
         if power % 2 != 0 {
             row_times_matrix(&mut next, &row, &matrix);
             exponent += matrix_exponent + rescale(&mut next);
-            std::mem::swap(&mut row, &mut next);
+            mem::swap(&mut row, &mut next);
         }
         power /= 2;
         if power == 0 {
@@ -216,7 +217,7 @@ fn durbin(n: i32, x: f64) -> f64 {
             row_times_matrix(out, input, &matrix);
         }
         matrix_exponent = 2 * matrix_exponent + rescale(&mut square);
-        std::mem::swap(&mut matrix, &mut square);
+        mem::swap(&mut matrix, &mut square);
     }
 
     // Split n!/n^n into a significand and a power of two, retaining the low bits of n.

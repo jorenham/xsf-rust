@@ -129,6 +129,7 @@
 //!   <https://dlmf.nist.gov/5.11.E1>, <https://dlmf.nist.gov/5.15.E9>,
 //!   <https://dlmf.nist.gov/15.5>, <https://dlmf.nist.gov/15.8>, <https://dlmf.nist.gov/15.10.E19>
 
+use core::array;
 use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
@@ -1493,7 +1494,7 @@ fn recip_of_x(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, connect: bool) -> Option<
 fn recip_interp(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, shift: f64) -> Option<Scaled> {
     const N: usize = HYP2F1_RECUR_NODES;
     // the nodes relative to `b` (Chebyshev points of the first kind)
-    let offsets: [f64; N] = core::array::from_fn(|j| {
+    let offsets: [f64; N] = array::from_fn(|j| {
         HYP2F1_RECUR_NODE_WIDTH * cospi((2 * j + 1) as f64 / (2 * N) as f64) - shift
     });
     let mut ys = [recip_of_x(a, b + offsets[0], c, x, ln_1mx, false)?; N];

@@ -7,7 +7,7 @@
 use core::cell::OnceCell;
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_2};
 use core::iter::zip;
-use core::ops::Add;
+use core::ops::{Add, RangeInclusive};
 
 use super::quadpack::quad;
 use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
@@ -182,7 +182,7 @@ impl OrBetter for Option<Estimate> {
 }
 
 /// The sizes of the parameters for which `pfq_products` is exact enough for all `n`
-const PFQ_MODERATE: core::ops::RangeInclusive<f64> = 1e-30..=1e30;
+const PFQ_MODERATE: RangeInclusive<f64> = 1e-30..=1e30;
 
 /// Most effective factors in `a` or in `b` (including the 1 of `n!`) for which `pfq_products` is
 /// exact

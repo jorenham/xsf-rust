@@ -1,5 +1,7 @@
 //! No panics, e.g. from the overflow checks of debug builds, over the full input range
 
+use core::hint;
+
 use num_complex::c64;
 use proptest::num::f32::ANY as ANY_F32;
 use proptest::prelude::*;
@@ -8,7 +10,7 @@ use super::strategies::{balanced, imag, near_threshold_z};
 
 #[allow(clippy::unnecessary_wraps)] // a `property!` check
 fn no_panic<T>(value: T) -> Result<(), TestCaseError> {
-    std::hint::black_box(value);
+    hint::black_box(value);
     Ok(())
 }
 

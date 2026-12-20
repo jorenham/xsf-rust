@@ -6,6 +6,8 @@
 
 #![allow(clippy::let_and_return)]
 
+use core::array;
+
 use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
 use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::utils::{neg_if_odd, neg_one_pow, pow2};
@@ -1043,7 +1045,7 @@ pub(crate) fn mtu12(
     // up to two Fourier indices plus their offset.
     let arrays = (km < 251).then(|| {
         let fg = try_zeroed(251);
-        let bessel: [_; 8] = core::array::from_fn(|_| try_zeroed(2 * km as usize + 2));
+        let bessel: [_; 8] = array::from_fn(|_| try_zeroed(2 * km as usize + 2));
         (fg, bessel)
     });
     let Some((
@@ -1392,7 +1394,7 @@ pub(crate) fn mtu12(
         return None;
     }
     // Unlike in xsf, estimate the omitted geometric tail |step| r / (1 - r), r = |step / prev|.
-    let tail = core::array::from_fn(|i| {
+    let tail = array::from_fn(|i| {
         if computed {
             step[i] * step[i] / (prev[i].abs() - step[i].abs()).max(0.0) / sums[i].abs()
         } else {
@@ -1401,7 +1403,7 @@ pub(crate) fn mtu12(
     });
     // First-order summation error plus one rounding for division by fg[0] (Higham 1993, (3.5)). Use
     // the tail's direction only for like signs with both J orders above their argument.
-    let roundoff = core::array::from_fn(|i| {
+    let roundoff = array::from_fn(|i| {
         if u1 + 1.0 < top as f64
             && step[i].signum() == sums[i].signum()
             && prev[i].signum() == step[i].signum()

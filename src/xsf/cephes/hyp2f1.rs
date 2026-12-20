@@ -13,6 +13,8 @@
 //! Our `psi` also reduces a fractional part in `[-0.99, -0.5)`, so the psi function expansion
 //! (for `x > 0.9` and integer `c - a - b`) can differ from xsf there.
 
+use core::convert::identity;
+use core::mem;
 use core::{f64::consts::LN_2, iter};
 
 use crate::consts::I32_MAX;
@@ -218,14 +220,14 @@ fn recurrence_eligible(a: f64, c: f64, prefer_recurrence: bool) -> bool {
 fn hys2f1_impl(mut a: f64, mut b: f64, c: f64, x: f64, prefer_series: bool) -> (f64, f64, f64) {
     // Put the larger magnitude first, except when b is near a non-positive integer.
     if b.abs() > a.abs() {
-        core::mem::swap(&mut a, &mut b);
+        mem::swap(&mut a, &mut b);
     }
     let ib = b.round() as i32;
     let near_nonpositive = (b - f64::from(ib)).abs() < HYP2F1_EPS
         && ib <= 0
         && (b.abs() < a.abs() || (b == -a && a <= HYP2F1_MAXITER as f64));
     if near_nonpositive {
-        core::mem::swap(&mut a, &mut b);
+        mem::swap(&mut a, &mut b);
     }
     let prefer_recurrence = near_nonpositive && a.abs() != b.abs();
 
@@ -892,7 +894,7 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
         // Unlike in xsf, use compensated parameter differences for Gauss summation.
         let divergent = || f64::INFINITY * gammasgn(a) * gammasgn(b) * gammasgn(c);
-        if let Some(y) = hyp2f1_at_1(a, b, c, divergent, core::convert::identity) {
+        if let Some(y) = hyp2f1_at_1(a, b, c, divergent, identity) {
             return y;
         }
     }

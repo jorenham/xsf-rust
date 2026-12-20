@@ -1,3 +1,5 @@
+use core::f64::consts::LN_2;
+
 use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
@@ -95,7 +97,7 @@ fn test_erfdiff_endpoints() {
     }
     assert_eq!(xsf::erfdiff(-inf, inf), 2.0);
     assert_eq!(xsf::erfdiff(inf, -inf), -2.0);
-    assert_eq!(xsf::erfdiff_ln(-inf, inf), core::f64::consts::LN_2);
+    assert_eq!(xsf::erfdiff_ln(-inf, inf), LN_2);
     assert_eq!(xsf::erfdiff_ln(1e155, 2e155), -inf);
 }
 

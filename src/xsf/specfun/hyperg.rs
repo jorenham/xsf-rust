@@ -3,7 +3,7 @@
 
 use core::cell::{LazyCell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
-use core::ops::{Add, ControlFlow, Div, Mul, Sub};
+use core::ops::{Add, ControlFlow, Div, Mul, RangeInclusive, Sub};
 
 use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
@@ -57,7 +57,7 @@ const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
 // Cap wider trials by the magnitude of the first series term after reflection.
-const CCHG_BAND: core::ops::RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATION..=100.0;
+const CCHG_BAND: RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATION..=100.0;
 
 /// Above this `|a|`, `hyp1f1_neg_b` is only tried if `chgm` gives NaN, as its initial values can
 /// be slow there (e.g. a polynomial of degree `-a`)

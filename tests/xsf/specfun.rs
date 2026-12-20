@@ -1,3 +1,5 @@
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
+use core::hint;
 use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
@@ -1353,8 +1355,8 @@ fn test_hypu_complex() {
         &[
             ((1.0, 2.0, c64(1.0, 1.0)), c64(0.5, -0.5)),
             ((1.0, 2.0, c64(2.0, 0.0)), c64(0.5, 0.0)),
-            ((0.5, 1.5, c64(-2.0, 0.0)), c64(0.0, -core::f64::consts::FRAC_1_SQRT_2)),
-            ((0.5, 1.5, c64(-2.0, -0.0)), c64(0.0, core::f64::consts::FRAC_1_SQRT_2)),
+            ((0.5, 1.5, c64(-2.0, 0.0)), c64(0.0, -FRAC_1_SQRT_2)),
+            ((0.5, 1.5, c64(-2.0, -0.0)), c64(0.0, FRAC_1_SQRT_2)),
             (
                 (0.5, 1.5, c64(-2.0, 0.001)),
                 c64(1.767_766_676_752_836_8e-4, -0.707_106_714_895_298_9),
@@ -1604,10 +1606,7 @@ fn test_hyp1f1_complex_exprel() {
             (c64(8.673_617_379_884_035e-19, 0.0), c64(1.0, 0.0)),
             (c64(0.5, 0.9), c64(1.108_273_351_336_513_3, 0.588_083_443_223_533_8)),
             (c64(0.5, -2.0), c64(0.507_129_634_688_439_5, -0.969_837_479_247_031_4)),
-            (
-                c64(710.0, core::f64::consts::FRAC_PI_4),
-                c64(2.227_349_772_856_809e305, 2.222_427_453_334_304e305),
-            ),
+            (c64(710.0, FRAC_PI_4), c64(2.227_349_772_856_809e305, 2.222_427_453_334_304e305)),
             (
                 c64(4.999_999_694_295_934_3e-17, 6.283_185_317_179_586),
                 c64(1.591_549_379_731_610_2e-9, 1.266_514_814_216_069e-26),
@@ -2374,9 +2373,9 @@ fn test_hyp1f1_complex_large_imaginary() {
 #[test]
 fn test_hyp1f1_complex_band_range() {
     // The Kummer factor exceeds the fixed-point scale for this terminating reflection.
-    core::hint::black_box(hyp1f1_complex((4.0, 2.0, c64(1e200, 1.0))));
+    hint::black_box(hyp1f1_complex((4.0, 2.0, c64(1e200, 1.0))));
     // The numerator of the first term ratio overflows before division by b.
-    core::hint::black_box(hyp1f1_complex((2.0, 1e308, c64(1.5e308, 1.0))));
+    hint::black_box(hyp1f1_complex((2.0, 1e308, c64(1.5e308, 1.0))));
 
     // Arb at the binary64 inputs, rounded componentwise.
     xsref::assert_cases(

@@ -1,4 +1,6 @@
+use core::array;
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+use core::iter;
 use core::ops::{AddAssign, Mul};
 use std::sync::LazyLock;
 
@@ -443,10 +445,7 @@ where
     let a = left.len().min(limit + 1);
     let b = right.len().min(limit + 1 - a);
     let mut sum: u128 = right[..b].iter().map(|&v| v.into()).sum();
-    let tail = right[b..]
-        .iter()
-        .copied()
-        .chain(core::iter::repeat(T::zero()));
+    let tail = right[b..].iter().copied().chain(iter::repeat(T::zero()));
     let mut count = U::zero();
     for (&v, w) in left[..a].iter().rev().zip(tail) {
         sum += w.into();
@@ -498,7 +497,7 @@ fn equal_count(n: usize, k: usize) -> BigUint {
 fn limiting_survival(x: f64) -> f64 {
     /// Exponent offsets and weights of the midpoint panels.
     static NODES: LazyLock<[(f64, f64); PANELS]> = LazyLock::new(|| {
-        core::array::from_fn(|i| {
+        array::from_fn(|i| {
             let theta = FRAC_PI_2 * (i as f64 + 0.5) / PANELS as f64;
             let (s, c) = theta.sin_cos();
             let y = PI * (1.0 + s * s);

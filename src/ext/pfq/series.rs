@@ -1,7 +1,10 @@
 //! Power series evaluation, ratio bounds, compensated summation, Weniger acceleration, and
 //! overflow detection for `pFq`.
 
+use core::array;
 use core::iter::{once, zip};
+use core::mem;
+use core::ops::RangeInclusive;
 
 use super::{
     Dd, Estimate, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE,
@@ -390,7 +393,7 @@ pub(super) fn pfq_terms<T: SeriesReal>(a: &[f64], b: &[f64], z: f64) -> impl Ite
     // summation of the term before it, which is faster
     let mut ahead = ratio_at(0.0);
     pfq_terms_of(first_zero(a), z, move |n, term| {
-        let ratio = core::mem::replace(&mut ahead, ratio_at(n + 1.0));
+        let ratio = mem::replace(&mut ahead, ratio_at(n + 1.0));
         pfq_step(a, b, n, z, term, ratio)
     })
 }
@@ -537,7 +540,7 @@ fn endpoint_tail(
 #[inline(never)]
 pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Option<Estimate> {
     // For positive z below this interval, z^n falls by a factor of e or more every 16 terms.
-    const NEAR_ONE: core::ops::RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
+    const NEAR_ONE: RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
 
     let balanced = a.len() >= 3 && a.len() == b.len() + 1;
     // Preserve the unit-upper 3F2 endpoint dispatch at the immediate neighbor below unity.
@@ -925,7 +928,7 @@ pub(super) fn pfq_weniger<T: SeriesReal>(a: &[f64], b: &[f64], z: f64) -> Option
                 let (s, t) = (m + i, m + 2.0 * i);
                 T::from_f64((s + 1.0) * s) / T::from_f64((t + 1.0) * t)
             };
-            rows[j] = core::array::from_fn(|l| rows[j + 1][l] - c * rows[j][l]);
+            rows[j] = array::from_fn(|l| rows[j + 1][l] - c * rows[j][l]);
         }
         let [num, den, abs] = rows[0];
         let next = num / den;
@@ -1040,6 +1043,8 @@ fn with_sorted_parameters<R>(a: &[f64], b: &[f64], f: impl FnOnce(&[f64], &[f64]
 
 #[cfg(test)]
 mod tests {
+    use core::iter;
+
     use super::super::recip_up;
     use super::*;
     use crate::consts::DENORM_MIN;
@@ -1102,8 +1107,7 @@ mod tests {
     #[test]
     fn test_pfq_sum_flat_compensated() {
         // 1000 terms of 1e-17 each: preserved by the compensation, with nonzero tail norm
-        let sum =
-            pfq_sum_terms::<f64>(&[-1000.0], &[], 1.0, 1001, core::iter::repeat(1e-17), 1e-13);
+        let sum = pfq_sum_terms::<f64>(&[-1000.0], &[], 1.0, 1001, iter::repeat(1e-17), 1e-13);
         assert!((sum.value - (1.0 + 1e-14)).abs() <= 2.0 * f64::EPSILON, "{}", sum.value);
         assert!(sum.tail_norm > 1e-13 && sum.error.is_finite(), "{}, {}", sum.tail_norm, sum.error);
         // cancelling partial sums leaving a tiny final offset: tail norm stays finite near 1

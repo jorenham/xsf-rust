@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, SQRT_2, TAU};
+use core::mem;
 
 use super::multivariate_normal_cdf::{
     BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
@@ -470,7 +471,7 @@ fn box_distance_bound(chol: &[f64], bounds: &[StandardizedBounds]) -> f64 {
         }
         bound = distance;
         step = distance / norm;
-        core::mem::swap(&mut z, &mut next);
+        mem::swap(&mut z, &mut next);
     }
     unit * bound.max(face_bound)
 }

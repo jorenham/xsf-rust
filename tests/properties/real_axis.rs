@@ -3,6 +3,7 @@
 // exact inputs, e.g. x = -1
 #![allow(clippy::float_cmp)]
 
+use core::ops::RangeInclusive;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use num_complex::{Complex64, c64};
@@ -14,7 +15,7 @@ use super::strategies::{moderate, nonnegative, unit};
 const TOL: f64 = 1e-12;
 
 /// The real values that are checked, away from the overflow and underflow thresholds
-const SIZES: std::ops::RangeInclusive<f64> = 1e-290..=1e300;
+const SIZES: RangeInclusive<f64> = 1e-290..=1e300;
 
 /// Relative step `sqrt(EPSILON)` of the central difference for `x f'(x)`
 const STEP: f64 = 1.0 / (1_u64 << (f64::MANTISSA_DIGITS / 2)) as f64;

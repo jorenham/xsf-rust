@@ -1,5 +1,6 @@
 //! Small components of Carlson integrals in the right half-plane.
 
+use core::array;
 use core::f64::consts::LN_2;
 use std::sync::OnceLock;
 
@@ -277,7 +278,7 @@ type Rule = [(i32, f64, f64); WB_X_LEGENDRE.len()];
 /// Legendre nodes split into integer offset and mantissa, with their mapped weights.
 fn rule(width: i32) -> Rule {
     let h = (0.5 * f64::from(width)).asinh() * 0.5;
-    core::array::from_fn(|i| {
+    array::from_fn(|i| {
         let u = (h * (1.0 + WB_X_LEGENDRE[i])).exp();
         let offset = u - 1.0 / u;
         let integer = offset.floor();

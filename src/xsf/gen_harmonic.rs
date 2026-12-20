@@ -5,6 +5,8 @@
 //! In xsf, the integer arguments are templated on `T`, which is either `long long` or `double`,
 //! where the *values* are expected to be positive integers less than 2**53. Here they are `u64`.
 
+use core::f64::consts::LN_2;
+
 use crate::consts::{EGAMMA, MIN_SUBNORMAL_EXP};
 use crate::xsf::cephes::{ZETA_A, zeta};
 use crate::xsf::digamma;
@@ -25,8 +27,7 @@ use crate::xsf::digamma;
 //
 const ZETA_RATIO_THRESHOLD: f64 = 0.9;
 // Near the pole even the largest finite range fails the zeta ratio test.
-const ZETA_MIN_EXPONENT: f64 =
-    1.0 + (1.0 - ZETA_RATIO_THRESHOLD) / (1.0 + u64::BITS as f64 * std::f64::consts::LN_2);
+const ZETA_MIN_EXPONENT: f64 = 1.0 + (1.0 - ZETA_RATIO_THRESHOLD) / (1.0 + u64::BITS as f64 * LN_2);
 
 const EM_TERMS: usize = 5;
 // Smallest power-of-two shift with |B10| / (10! * EM_STEP^10) < 2^-53 (DLMF 2.10.1).

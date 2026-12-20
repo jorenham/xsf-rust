@@ -1,3 +1,4 @@
+use core::mem;
 use num_bigint::BigInt;
 #[cfg(feature = "num-rational")]
 use num_rational::Ratio;
@@ -69,7 +70,7 @@ fn signed_zigzag(n: usize) -> BigInt {
         last = BigInt::ZERO;
         for cell in &mut row {
             *cell += &last;
-            core::mem::swap(cell, &mut last);
+            mem::swap(cell, &mut last);
         }
     }
     if (n / 2).is_multiple_of(2) {
@@ -115,7 +116,7 @@ pub fn bell<N: Unsigned + Clone + PartialOrd + NumAssignRef>(mut n: N) -> N {
         // Start each row with the previous row's last value, then take prefix sums.
         for cell in &mut row {
             *cell += &last;
-            core::mem::swap(cell, &mut last);
+            mem::swap(cell, &mut last);
         }
         row.push(last.clone());
         n -= N::one();

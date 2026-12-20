@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_PI_4, PI, TAU};
+use core::f64::consts::{FRAC_PI_4, LN_2, PI, TAU};
 
 use num_complex::c64;
 
@@ -193,7 +193,7 @@ fn mul_cosh_sinh_large(a: f64, t: f64, sgn: f64) -> f64 {
     if a == 0.0 {
         0.0_f64.copysign(a * sgn)
     } else {
-        a.signum() * sgn * (a.abs().ln() + t.abs() - core::f64::consts::LN_2).exp()
+        a.signum() * sgn * (a.abs().ln() + t.abs() - LN_2).exp()
     }
 }
 

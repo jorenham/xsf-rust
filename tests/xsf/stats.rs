@@ -1,3 +1,4 @@
+use core::f64::consts::{FRAC_1_PI, LN_2, PI};
 use num_complex::c64;
 
 use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
@@ -569,7 +570,7 @@ fn test_ndtr_adjacent_central_inputs() {
 #[test]
 fn test_ndtr_rounded_limits() {
     let tiny = 2.0_f64.powi(-54);
-    let log_half = -core::f64::consts::LN_2;
+    let log_half = -LN_2;
     for (x, log_p) in [
         (-tiny, -0.693_147_180_559_945_4),
         (-DENORM_MIN, log_half),
@@ -693,8 +694,6 @@ fn test_ndtr_c64_overflow_like_erfc() {
 
 #[test]
 fn test_log_ndtr_gaussian_branch_cut() {
-    use core::f64::consts::PI;
-
     // Arb at the exact binary64 inputs. Both CDFs lie just below the negative real axis.
     for (z, re) in [
         (c64(-10.2, 8.862_377_017_330_548), -16.272_510_341_068_76),
@@ -868,13 +867,13 @@ fn test_genhyperbolic() {
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
     for x in [-30.0, -1.0, 0.0, 0.5, 20.0] {
-        let expected = 1.0 / (core::f64::consts::PI * (1.0 + x * x));
+        let expected = 1.0 / (PI * (1.0 + x * x));
         xsref::assert_close(pdf((x, -0.5, f64::from(f32::EPSILON), 0.0)), expected, 1e-6, x);
     }
 
     // Subnormal a^2 - b^2, with references from Arb
     let input = (0.0, -0.5, 2.0_f64.powi(-512), 0.0);
-    xsref::assert_close(pdf(input), core::f64::consts::FRAC_1_PI, 1e-13, input);
+    xsref::assert_close(pdf(input), FRAC_1_PI, 1e-13, input);
     let input = (2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0);
     xsref::assert_close(logpdf(input), -376.614_353_784_893_6, 1e-13, input);
 }
@@ -1864,8 +1863,8 @@ fn test_log_ndtr_special_values() {
             // Preserve the upper-tail -0.0 convention used by SciPy 1.18.1.
             (f64::INFINITY, -0.0),
             // Log of the midpoint probability.
-            (-0.0, -core::f64::consts::LN_2),
-            (0.0, -core::f64::consts::LN_2),
+            (-0.0, -LN_2),
+            (0.0, -LN_2),
         ],
     );
 }

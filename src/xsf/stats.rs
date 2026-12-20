@@ -8,7 +8,9 @@
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
 
+use core::array;
 use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, LOG2_E, PI, SQRT_2, TAU};
+use core::ops::Add;
 
 use std::cell::LazyCell;
 use std::sync::LazyLock;
@@ -576,7 +578,7 @@ fn stdtri_log_beta_root(nu: f64, q: f64, norm: impl FnOnce() -> Dd) -> Dd {
         // lgam1p(2a)) / a. Cancel the linear terms in the Taylor series before dividing by a.
         // At ν ≤ 1/8 the first omitted term is below 1e-19.
         static COEFFS: LazyLock<[f64; 19]> = LazyLock::new(|| {
-            core::array::from_fn(|i| {
+            array::from_fn(|i| {
                 let k = i32::try_from(i).unwrap() + 2;
                 (1.0 - pow2(1 - k)) * ZETA[i] / f64::from(k)
             })
@@ -815,7 +817,7 @@ fn stdtri_tail_fraction(a: f64, w: Dd, x: Dd) -> Option<Dd> {
 /// Numerator and denominator coefficient of the Student t tail fraction, at index `k >= 1`.
 /// The caller controls the numerator's multiplication order.
 #[inline]
-fn stdtri_fraction_coeff<T: Copy + core::ops::Add<f64, Output = T>>(
+fn stdtri_fraction_coeff<T: Copy + Add<f64, Output = T>>(
     a: T,
     k: u32,
     num: impl FnOnce(f64, T) -> T,

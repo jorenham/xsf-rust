@@ -3,6 +3,7 @@
 use core::cell::OnceCell;
 use core::f64::consts::{PI, TAU};
 use core::iter::{from_fn, once, successors, zip};
+use core::mem;
 use core::ops::ControlFlow;
 
 use num_bigint::BigInt;
@@ -1053,7 +1054,7 @@ fn pfq_exp_cos(
         let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
         let mut active = false;
         for (cls, slot) in &mut classes {
-            let raw = core::mem::replace(slot, terms.next());
+            let raw = mem::replace(slot, terms.next());
             if !cls.done {
                 if let Some(term @ (v, v_err)) = raw {
                     let next = slot.map_or(0.0, Term::bound);
@@ -1273,6 +1274,8 @@ pub(super) fn pfq_asymptotic_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
 
 #[cfg(test)]
 mod tests {
+    use core::iter;
+
     use super::*;
     use crate::consts::DENORM_MIN;
     use crate::utils::pow2;
@@ -1657,7 +1660,7 @@ mod tests {
         // rho very close to 1
         let rho_near1 = 1.0 - 0.5 * f64::EPSILON;
         let (_, err_tail) =
-            convergent_sum(core::iter::repeat(1.0_f64), 0.0, f64::EPSILON, 1.0, 0.0, |_| rho_near1);
+            convergent_sum(iter::repeat(1.0_f64), 0.0, f64::EPSILON, 1.0, 0.0, |_| rho_near1);
         let n_last = f64::from(PFQ_MAXITER - 1);
         let uninflated = rho_near1 / (1.0 - rho_near1)
             + n_last * f64::EPSILON * f64::from(PFQ_MAXITER)
@@ -1669,7 +1672,7 @@ mod tests {
         // double-double tail rounds both the last term magnitude (1 + 2^-54) and tail upward
         let dd_term = dd(1.0, pow2(-54));
         let (_, err_tail_dd) =
-            convergent_sum(core::iter::repeat(dd_term), 0.0, Dd::EPSILON, 1.0, 0.0, |_| rho_near1);
+            convergent_sum(iter::repeat(dd_term), 0.0, Dd::EPSILON, 1.0, 0.0, |_| rho_near1);
         assert!(
             err_tail_dd >= 9_007_199_254_740_992.0,
             "err_tail_dd={err_tail_dd:.1} understated exact tail ~9007199254740991.5"

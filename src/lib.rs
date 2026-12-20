@@ -600,7 +600,7 @@
     rust_2018_idioms,
     unreachable_pub
 )]
-#![warn(clippy::pedantic)]
+#![warn(clippy::pedantic, clippy::absolute_paths)]
 // Allow the common porting idioms, to keep the Rust close to the C++
 #![allow(
     clippy::doc_markdown,

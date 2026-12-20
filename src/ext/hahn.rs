@@ -2,6 +2,8 @@
 //!
 //! With `a1 = alpha + 1` and `b1 = beta + 1`, which don't cancel for alpha and beta near -1.
 
+use core::array;
+use core::ops::RangeInclusive;
 use num_bigint::BigInt;
 
 use super::fixed;
@@ -15,7 +17,7 @@ const BIG: f64 = pow2(BIG_EXP);
 /// The magnitude below which [`recurrence`] scales both values up to avoid underflow
 const SMALL: f64 = pow2(-BIG_EXP);
 /// The range of seed magnitudes for the unscaled lattice recurrence
-const SEED_RANGE: core::ops::RangeInclusive<f64> = SMALL..=BIG;
+const SEED_RANGE: RangeInclusive<f64> = SMALL..=BIG;
 pub(super) const BIG_EXP: i32 = f64::MAX_EXP / 2;
 
 /// Scale for the shapes and lattice offsets in the coefficients.
@@ -647,16 +649,16 @@ fn hahn_degree_block(
     let (mut p, mut q, mut diff) = (q0, q0, q0);
     for k in 1..n {
         let (u, v, w) = hahn_centered_coef(f64::from(k), a1, b1, big_n, half_diff, shape_sum_n);
-        p = core::array::from_fn(|i| u(dx[i]) * q1[i]);
+        p = array::from_fn(|i| u(dx[i]) * q1[i]);
         q = q0.map(|q| v * q);
-        diff = core::array::from_fn(|i| p[i] - q[i]);
+        diff = array::from_fn(|i| p[i] - q[i]);
         (q0, q1) = (q1, diff.map(|diff| diff / w));
         // The scalar recurrence handles rescaling.
         if q1.iter().any(|q| q.abs() > BIG) {
             return None;
         }
     }
-    Some(core::array::from_fn(|i| {
+    Some(array::from_fn(|i| {
         if nearly_cancels(p[i], q[i], diff[i], DEGREE_RETRY_TOL) {
             hahn_q_n_retry(n, alpha, beta, big_n, x[i], q1[i])
         } else {

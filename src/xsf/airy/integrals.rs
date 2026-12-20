@@ -1,3 +1,5 @@
+use core::array;
+
 use crate::xsf::cephes::dd_real::{two_prod, two_sum};
 
 /// Degree 29 leaves a Taylor remainder below `2^-65 (|y| + |y'|/2)` for |h| <= 1/2.
@@ -201,9 +203,9 @@ pub(super) fn airy_integrals_taylor(x: f64) -> [f64; 4] {
     let c = &COEFFS[i];
     let mut acc = c[0];
     for coeff in &c[1..DEGREE] {
-        acc = core::array::from_fn(|j| acc[j] * steps[j] + coeff[j]);
+        acc = array::from_fn(|j| acc[j] * steps[j] + coeff[j]);
     }
-    core::array::from_fn(|j| {
+    array::from_fn(|j| {
         let (hi, lo) = two_prod(steps[j], acc[j]);
         let (sum, residual) = two_sum(c[DEGREE][j], hi);
         sum + (residual + (INTEGRAL_LO[i][j] + lo))

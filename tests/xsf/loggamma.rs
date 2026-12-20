@@ -1,3 +1,5 @@
+use core::f64::consts::PI;
+
 use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
@@ -111,7 +113,7 @@ fn test_loggamma_c64_negative_axis() {
     assert_eq!(xsf::loggamma(z.conj()), w.conj());
     // mpmath: loggamma(-2.5 + 1e-30j)
     xsref::assert_close(w.re, -0.056_243_716_497_674_05, 1e-13, z);
-    assert_eq!(w.im, -3.0 * core::f64::consts::PI);
+    assert_eq!(w.im, -3.0 * PI);
 
     // a pole of gamma
     xsref::assert_nan(xsf::loggamma, &[c64(-2.0, 0.0)]);

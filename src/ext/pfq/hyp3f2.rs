@@ -1,5 +1,7 @@
 //! Real generalized hypergeometric function ₃F₂ and its special cases.
 
+use core::f64::consts::FRAC_2_PI;
+
 use super::recurrence::recurrence_paired;
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, asymptotic,
@@ -139,8 +141,8 @@ fn clausen(mut a: [f64; 3], b: [f64; 2], z: f64) -> Option<Estimate> {
         // Lower two upper parameters of the Clausen square (2 K(m) / π)^2
         // by one. With D = K - E this gives a sum of three squares.
         let m = 0.5 * (1.0 - (1.0 - z).sqrt());
-        let k = core::f64::consts::FRAC_2_PI * crate::ellipk(m);
-        let e = core::f64::consts::FRAC_2_PI * crate::ellipe(m);
+        let k = FRAC_2_PI * crate::ellipk(m);
+        let e = FRAC_2_PI * crate::ellipe(m);
         let d = k - e;
         let y = (e - d).powi(2) + 2.0 * m * e * e + 2.0 * (1.0 - m) * d * d;
         return Some(Estimate::new(y, 32.0 * f64::EPSILON));
