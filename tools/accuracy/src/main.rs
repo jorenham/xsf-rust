@@ -1137,16 +1137,16 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
             xsf::weierstrass_invariants(c(a, b), c(d, e)).1
         },
         ("weierstrass_p", &[x, y, a, b, d, e]) => {
-            xsf::weierstrass_p(c(x, y), c(a, b), c(d, e))
+            xsf::weierstrass_p(c(x, y), c(a, b), c(d, e)).unwrap_or(UNSUPPORTED)
         },
         ("weierstrass_p_prime", &[x, y, a, b, d, e]) => {
-            xsf::weierstrass_p_prime(c(x, y), c(a, b), c(d, e))
+            xsf::weierstrass_p_prime(c(x, y), c(a, b), c(d, e)).unwrap_or(UNSUPPORTED)
         },
         ("weierstrass_sigma", &[x, y, a, b, d, e]) => {
-            xsf::weierstrass_sigma(c(x, y), c(a, b), c(d, e))
+            xsf::weierstrass_sigma(c(x, y), c(a, b), c(d, e)).unwrap_or(UNSUPPORTED)
         },
         ("weierstrass_zeta", &[x, y, a, b, d, e]) => {
-            xsf::weierstrass_zeta(c(x, y), c(a, b), c(d, e))
+            xsf::weierstrass_zeta(c(x, y), c(a, b), c(d, e)).unwrap_or(UNSUPPORTED)
         },
         ("jacobi_theta", &[j, x, y, qr, qi]) => theta!(jacobi_theta, j, c(x, y), c(qr, qi)),
         ("jacobi_theta_ln", &[j, x, y, qr, qi]) => {

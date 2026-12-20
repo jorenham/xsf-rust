@@ -341,9 +341,10 @@ pub(super) fn cispi(x: Dd) -> C64 {
     c64(re, im)
 }
 
-// Pair the positive and negative frequencies after scaling out the largest exponential.
-//
-// For j = 1, D = 1 and 3 give the first and third derivatives with the same scaling.
+/// Pair the positive and negative frequencies after scaling out the largest exponential.
+///
+/// `D` is the order of the derivative in x: 0 for any j, or 1 and 3 with j = 1 only, with the same
+/// scaling as the value.
 pub(super) fn fourier<const D: i32>(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
     let half = i32::from(j <= 2);
     let alternating = i32::from(j == 1 || j == 4);
