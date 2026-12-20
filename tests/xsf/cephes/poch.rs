@@ -50,7 +50,7 @@ fn test_pow_falling_ln_domain() {
 
 #[test]
 fn test_pow_rising_ln_reference() {
-    use core::f64::consts::{LN_2, PI};
+    use core::f64::consts::PI;
 
     xsref::assert_cases(
         pow_rising_ln,

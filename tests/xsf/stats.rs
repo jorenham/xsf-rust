@@ -694,8 +694,6 @@ fn test_ndtr_c64_overflow_like_erfc() {
 
 #[test]
 fn test_log_ndtr_gaussian_branch_cut() {
-    use core::f64::consts::PI;
-
     // Arb at the exact binary64 inputs. Both CDFs lie just below the negative real axis.
     for (z, re) in [
         (c64(-10.2, 8.862_377_017_330_548), -16.272_510_341_068_76),

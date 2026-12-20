@@ -750,7 +750,7 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
 // Unlike in xsf, check the rotated result by independent ray quadrature.
 fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
     use crate::xsf::complex::Num as _;
-    use core::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
+    use core::f64::consts::SQRT_2;
 
     const STEP: f64 = LN_2 / 4.0;
     const GUARD_BITS: i32 = 16;
