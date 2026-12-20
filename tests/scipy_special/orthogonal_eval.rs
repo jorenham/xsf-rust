@@ -459,6 +459,14 @@ fn test_eval_complex_large_shape_past_minus_one() {
 }
 
 #[test]
+fn test_eval_complex_negative_integer_degree_past_minus_one() {
+    // Arb: zero, as the normalization 1/Γ(n + 1) vanishes.
+    let z = c64(-1.2, -0.1);
+    assert_eq!(eval_jacobi(-40.0, 0.5, 3.3, z), c64(0.0, 0.0));
+    assert_eq!(eval_gegenbauer(-40.0, 0.3, z), c64(0.0, 0.0));
+}
+
+#[test]
 fn test_eval_chebyshev_u_complex_ulps_from_minus_one() {
     // Arb at the exact binary64 input, where (1 - z) / 2 is within 1e-15 of 1 (#3754).
     let expected = c64(0.883_883_476_483_184_4, 23_726_566.406_062_9);
