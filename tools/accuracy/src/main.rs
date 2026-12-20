@@ -1123,6 +1123,31 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("shichi.0", &[x, y]) => xsf::shichi(c(x, y)).0,
         ("shichi.1", &[x, y]) => xsf::shichi(c(x, y)).1,
         ("dedekind_eta", &[x, y]) => xsf::dedekind_eta(c(x, y)),
+        ("klein_invariant", &[x, y]) => xsf::klein_invariant(c(x, y)),
+        ("weierstrass_half_periods.0", &[a, b, d, e]) => {
+            xsf::weierstrass_half_periods(c(a, b), c(d, e)).0
+        },
+        ("weierstrass_half_periods.1", &[a, b, d, e]) => {
+            xsf::weierstrass_half_periods(c(a, b), c(d, e)).1
+        },
+        ("weierstrass_invariants.0", &[a, b, d, e]) => {
+            xsf::weierstrass_invariants(c(a, b), c(d, e)).0
+        },
+        ("weierstrass_invariants.1", &[a, b, d, e]) => {
+            xsf::weierstrass_invariants(c(a, b), c(d, e)).1
+        },
+        ("weierstrass_p", &[x, y, a, b, d, e]) => {
+            xsf::weierstrass_p(c(x, y), c(a, b), c(d, e))
+        },
+        ("weierstrass_p_prime", &[x, y, a, b, d, e]) => {
+            xsf::weierstrass_p_prime(c(x, y), c(a, b), c(d, e))
+        },
+        ("weierstrass_sigma", &[x, y, a, b, d, e]) => {
+            xsf::weierstrass_sigma(c(x, y), c(a, b), c(d, e))
+        },
+        ("weierstrass_zeta", &[x, y, a, b, d, e]) => {
+            xsf::weierstrass_zeta(c(x, y), c(a, b), c(d, e))
+        },
         ("jacobi_theta", &[j, x, y, qr, qi]) => theta!(jacobi_theta, j, c(x, y), c(qr, qi)),
         ("jacobi_theta_ln", &[j, x, y, qr, qi]) => {
             theta!(jacobi_theta_ln, j, c(x, y), c(qr, qi))

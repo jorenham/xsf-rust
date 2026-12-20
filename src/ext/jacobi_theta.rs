@@ -303,7 +303,7 @@ fn modular_theta(
         growth = growth + (y.abs() - t.mul_pwr2(0.25));
         phase = phase + a.mul_pwr2(0.25);
     }
-    let value = fourier(j, x.hi, y.hi, a.hi, t.hi) * cispi(phase) * (sign * factor);
+    let value = fourier::<0>(j, x.hi, y.hi, a.hi, t.hi) * cispi(phase) * (sign * factor);
     let correction = if growth.hi.abs() <= MAXLOG - MINLOG {
         growth.lo.exp()
     } else {
@@ -342,7 +342,9 @@ pub(super) fn cispi(x: Dd) -> C64 {
 }
 
 // Pair the positive and negative frequencies after scaling out the largest exponential.
-fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
+//
+// For j = 1, D = 1 and 3 give the first and third derivatives with the same scaling.
+pub(super) fn fourier<const D: i32>(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
     let half = i32::from(j <= 2);
     let alternating = i32::from(j == 1 || j == 4);
     let y_abs = y.abs();
@@ -350,7 +352,7 @@ fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
     for n in (1 - half).. {
         let k = f64::from(2 * n + half);
         let power = f64::from(n * (n + half));
-        let weight = (2.0 * f64::from(n) * y_abs - t * power).exp();
+        let weight = (2.0 * f64::from(n) * y_abs - t * power).exp() * k.powi(D);
         // The first harmonic may carry the entire imaginary component.
         if n > 1 && k * weight < MACHEP {
             break;
@@ -359,7 +361,7 @@ fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
         let log_ratio = -2.0 * k * y_abs;
         let even = 1.0 + log_ratio.exp();
         let odd = (-log_ratio.exp_m1()).copysign(y);
-        let pair = if j == 1 {
+        let pair = if j == 1 && D == 0 {
             c64(s * even, c * odd)
         } else {
             c64(c * even, -s * odd)
@@ -368,5 +370,5 @@ fn fourier(j: i32, x: f64, y: f64, a: f64, t: f64) -> C64 {
         let term = pair * c64(cospi(phase), sinpi(phase)) * weight;
         sum += neg_if_odd(n * alternating, term);
     }
-    sum
+    if D == 3 { -sum } else { sum }
 }

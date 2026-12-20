@@ -28,16 +28,23 @@
 //! | Incomplete        | [`ellipkinc`] | [`ellipeinc`] | [`ellippiinc`] |
 //! | Carlson symmetric | [`elliprf`]   | [`elliprg`]   | [`elliprj`]    |
 //!
-//! | Function            | Description                                             | Notation                    |
-//! | ------------------- | ------------------------------------------------------- | --------------------------- |
-//! | [`ellipkm1`]        | Complete elliptic integral of the 1st kind near $m = 1$ | $K(1 - p)$                  |
-//! | [`elliprc`]         | Carlson's degenerate integral                           | $R_C(x,y) = R_F(x,y,y)$     |
-//! | [`elliprd`]         | Carlson's symmetric integral                            | $R_D(x,y,z) = R_J(x,y,z,z)$ |
-//! | [`ellipj`]          | Jacobian elliptic functions                             |                             |
-//! | [`jacobi_theta`]    | Jacobi theta functions                                  | $\theta_j(z,q)$             |
-//! | [`jacobi_theta_ln`] | Logarithm of [`jacobi_theta`]                           | $\ln\theta_j(z,q)$          |
-//! | [`dedekind_eta`]    | Dedekind eta function                                   | $\eta(\tau)$                |
-//! | [`ellipcel`]        | Bulirsch's general complete elliptic integral           |                             |
+//! | Function                     | Description                                             | Notation                    |
+//! | ---------------------------- | ------------------------------------------------------- | --------------------------- |
+//! | [`ellipkm1`]                 | Complete elliptic integral of the 1st kind near $m = 1$ | $K(1 - p)$                  |
+//! | [`elliprc`]                  | Carlson's degenerate integral                           | $R_C(x,y) = R_F(x,y,y)$     |
+//! | [`elliprd`]                  | Carlson's symmetric integral                            | $R_D(x,y,z) = R_J(x,y,z,z)$ |
+//! | [`ellipj`]                   | Jacobian elliptic functions                             |                             |
+//! | [`jacobi_theta`]             | Jacobi theta functions                                  | $\theta_j(z,q)$             |
+//! | [`jacobi_theta_ln`]          | Logarithm of [`jacobi_theta`]                           | $\ln\theta_j(z,q)$          |
+//! | [`dedekind_eta`]             | Dedekind eta function                                   | $\eta(\tau)$                |
+//! | [`weierstrass_p`]            | Weierstrass elliptic function                           | $\wp(z;g_2,g_3)$            |
+//! | [`weierstrass_p_prime`]      | Derivative of [`weierstrass_p`]                         | $\wp'(z;g_2,g_3)$           |
+//! | [`weierstrass_zeta`]         | Weierstrass zeta function                               | $\zeta(z;g_2,g_3)$          |
+//! | [`weierstrass_sigma`]        | Weierstrass sigma function                              | $\sigma(z;g_2,g_3)$         |
+//! | [`weierstrass_half_periods`] | Weierstrass half-periods                                | $\omega_1,\omega_3$         |
+//! | [`weierstrass_invariants`]   | Weierstrass lattice invariants                          | $g_2,g_3$                   |
+//! | [`klein_invariant`]          | Klein's absolute invariant                              | $J(\tau)$                   |
+//! | [`ellipcel`]                 | Bulirsch's general complete elliptic integral           |                             |
 //!
 //! # Ellipsoidal harmonics
 //!

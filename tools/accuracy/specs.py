@@ -6772,6 +6772,104 @@ add(
     note="arb",
 )
 
+
+def _half_periods(g2: flint.acb, g3: flint.acb) -> tuple[flint.acb, flint.acb]:
+    """Isolate all three roots independently and match the basis by root magnitude."""
+    poly = flint.acb_poly([-g3, -g2, 0, 4])
+    roots = poly.roots(flint.arb(2) ** -flint.ctx.prec, maxprec=4000)
+    e2, e3, e1 = sorted(roots, key=abs)
+    d = e1 - e3
+    return (
+        ((e2 - e3) / d).elliptic_k() / d.sqrt(),
+        1j * ((e1 - e2) / d).elliptic_k() / d.sqrt(),
+    )
+
+
+def _weierstrass(name: str, z: flint.acb, g2: flint.acb, g3: flint.acb) -> flint.acb:
+    w1, w3 = _half_periods(g2, g3)
+    period = 2 * w1
+    u, tau = z / period, w3 / w1
+    if name == "p":
+        return u.elliptic_p(tau) / period**2
+    if name == "p_prime":
+        return flint.acb_series([u, 1], 2).elliptic_p(tau)[1] / period**3
+    if name == "zeta":
+        return u.elliptic_zeta(tau) / period
+    return u.elliptic_sigma(tau) * period
+
+
+for name in ("p", "p_prime", "zeta", "sigma"):
+    add(
+        f"weierstrass_{name}#c",
+        "re im a b c d",
+        lambda re, im, a, b, c, d, name=name: _acb(
+            lambda z, g2, g3: _weierstrass(name, z, g2, g3),
+            mp.mpc(re, im),
+            mp.mpc(a, b),
+            mp.mpc(c, d),
+        ),
+        D(
+            *[U(-1, 1)] * 6,
+            pretty=nobreak("Re and Im of z, g\u2082, g\u2083", IN, U(-1, 1).pretty()),
+            n=1000,
+        ),
+        cpp=False,
+        complex=True,
+        note="arb",
+    )
+
+for i in range(2):
+    add(
+        f"weierstrass_half_periods.{i}#c",
+        "a b c d",
+        lambda a, b, c, d, i=i: _acb(
+            lambda g2, g3: _half_periods(g2, g3)[i], mp.mpc(a, b), mp.mpc(c, d)
+        ),
+        D(
+            *[U(-1, 1)] * 4,
+            pretty=nobreak("Re and Im of g\u2082, g\u2083", IN, U(-1, 1).pretty()),
+            n=1000,
+        ),
+        cpp=False,
+        complex=True,
+        note="arb",
+    )
+    add(
+        f"weierstrass_invariants.{i}#c",
+        "a b re im",
+        lambda a, b, re, im, i=i: _acb(
+            lambda w1, w3: (w3 / w1).elliptic_invariants()[i] / (2 * w1) ** (4 + 2 * i),
+            mp.mpc(a, b),
+            mp.mpc(re, im),
+        ),
+        D(
+            U(0.5, 0.5),
+            U(0, 0),
+            U(-0.25, 0.25),
+            LU(0.005, 1),
+            pretty="2\u03c9\u2081 = 1, Re \u03c4 \u2208 [\u22120.5, 0.5], Im \u03c4 \u2208 [0.01, 2] (log)",
+            n=1000,
+        ),
+        cpp=False,
+        complex=True,
+        note="arb",
+    )
+
+add(
+    "klein_invariant#c",
+    "re im",
+    lambda re, im: _acb(flint.acb.modular_j, mp.mpc(re, im)) / 1728,
+    D(
+        U(-0.5, 0.5),
+        LU(0.01, 2),
+        pretty="Re \u03c4 \u2208 [\u22120.5, 0.5], Im \u03c4 \u2208 [0.01, 2] (log)",
+        n=1000,
+    ),
+    cpp=False,
+    complex=True,
+    note="arb",
+)
+
 section("Ellipsoidal harmonics")
 H2: Final = "h\u00b2"
 K2: Final = "k\u00b2"

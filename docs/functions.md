@@ -100,6 +100,13 @@ column shows what it uses instead.
 |                                                                                                                            | `dedekind_eta`                                      |                        |
 |                                                                                                                            | `jacobi_theta`                                      |                        |
 |                                                                                                                            | `jacobi_theta_ln`                                   |                        |
+|                                                                                                                            | `klein_invariant`                                   |                        |
+|                                                                                                                            | `weierstrass_half_periods`                          |                        |
+|                                                                                                                            | `weierstrass_invariants`                            |                        |
+|                                                                                                                            | `weierstrass_p`                                     |                        |
+|                                                                                                                            | `weierstrass_p_prime`                               |                        |
+|                                                                                                                            | `weierstrass_sigma`                                 |                        |
+|                                                                                                                            | `weierstrass_zeta`                                  |                        |
 |                                                                                                                            | `ln_sub_digamma`                                    |                        |
 | [`digammainv`](https://scipy.github.io/devdocs/reference/generated/scipy.special.digammainv.html)                          | `digammainv`                                        |                        |
 |                                                                                                                            | `dirichlet_beta`                                    |                        |
