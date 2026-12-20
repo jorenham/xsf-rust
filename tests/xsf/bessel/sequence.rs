@@ -127,6 +127,37 @@ fn bessel_sequence_real_arguments() {
 }
 
 #[test]
+fn hankel_sequence_real_large_order() {
+    // Arb at the binary64 inputs, on the upper lip of the cut and across the turning point.
+    let (v, x) = (63.45, -1493.0);
+    assert_close(
+        [
+            hankel_1_seq::<4, _>(93.0, 1140.0)[3],
+            hankel_1e_seq::<4, _>(93.0, 1140.0)[3],
+            hankel_2_seq::<4, _>(v, x)[1],
+            hankel_2e_seq::<4, _>(v, x)[1],
+            // subnormal J_(v - 1) at the seed
+            hankel_1e_seq::<2, _>(2380.0, 1428.0)[1],
+        ],
+        [
+            c64(0.022_746_608_332_916_588, -0.006_559_024_454_630_444),
+            c64(-0.023_510_435_191_587_287, -0.002_772_801_750_887_482_5),
+            c64(0.004_463_451_406_743_066, -0.014_400_230_352_596_112),
+            c64(0.006_461_354_120_176_812, 0.013_621_304_475_044_272),
+            c64(-2.434_914_046_758_712_6e307, 3.583_907_408_817_164_7e306),
+        ],
+        2e-15,
+        [(93.0, 1140.0), (v, x), (2380.0, 1428.0)],
+    );
+    // J recurs downward from order 102 across x = 80.
+    let h = hankel_1e_seq::<100, _>(3.0, 80.0)[99];
+    assert_close([h.re, h.im], [4_605.372_492_876_4, 511.500_332_980_215_2], 2e-15, (3, 80));
+    // The unscaled integer orders on the cut keep the scalar path.
+    let h = hankel_2_seq::<100, _>(3.0, -80.0)[99];
+    assert_close(h, hankel_2(102.0, -80.0), 0.0, (3, -80));
+}
+
+#[test]
 fn bessel_sequence_hankel_real_small_part() {
     // Arb at the binary64 inputs and orders.
     assert_cases(
@@ -361,6 +392,12 @@ fn bessel_sequence_real_scalar_paths() {
 
 #[test]
 fn bessel_sequence_range_errors() {
+    // The real sequence falls back for an underflowing J_199(3) and for Y_1099(400) overflowing.
+    let h = hankel_1e_seq::<8, _>(200.0, 3.0);
+    assert_close(h[0], hankel_1e(200.0, 3.0), 0.0, (200, 3));
+    let h = hankel_1e_seq::<100, _>(1000.0, 400.0);
+    assert_close(h[0], hankel_1e(1000.0, 400.0), 0.0, (1000, 400));
+
     let tiny = c64(1e-160, 1e-160);
     let values = bessel_k_seq::<4, _>(0.0, tiny);
     assert!(values[0].re.is_finite() && !values[3].is_finite());

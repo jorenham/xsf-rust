@@ -1,10 +1,12 @@
 use super::{
-    AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, amos, amos_hankel, bessel_i, bessel_ie,
-    bessel_j, bessel_je, bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_ye, c64,
-    cyl_bessel_j_f64, cyl_bessel_k_overflows, hankel_1, hankel_1e, hankel_2, hankel_2e,
-    hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy, hankel_from_jy,
-    hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel, jy_beyond_amos_range,
-    real_bessel_j_override, real_bessel_y_override, real_k_underflows, scaled_hankel_axis,
+    AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, Dd, FRAC_2_PI, amos, amos_hankel,
+    bessel_i, bessel_ie, bessel_j, bessel_j_ratio, bessel_je, bessel_jy_debye,
+    bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_y_may_overflow, bessel_ye, c64,
+    cyl_bessel_j_f64, cyl_bessel_k_overflows, debye_is_accurate, hankel_1, hankel_1e, hankel_2,
+    hankel_2e, hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy,
+    hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel,
+    jy_beyond_amos_range, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
+    scaled_hankel_axis,
 };
 use crate::utils::mul_exp;
 
@@ -150,6 +152,102 @@ fn scalar_override<T: BesselArg>(
     value.map(|value| T::from_amos(value.into()))
 }
 
+/// Unlike in xsf, seed real Hankel sequences with real J and Y when AMOS would use uniform
+/// expansions, including the raised-uniform I that AMOS uses to continue H2 to the cut.
+fn real_hankel_sequence<T: BesselArg>(
+    kind: Kind,
+    kode: i32,
+    v: f64,
+    z: C64,
+    out: &mut [T],
+) -> Option<()> {
+    let m = kind.hankel_kind()?;
+    let x = z.re.abs();
+    let last = order(v, out.len() - 1);
+    // A lone final order already goes through the scalar wrapper.
+    let method = kind.method(z, x, order(v, out.len() - 2));
+    if !matches!(
+        method,
+        Method::K(
+            amos::KMethod::Uniform | amos::KMethod::Screened(Some(amos::IMethod::RaisedUniform))
+        )
+    ) {
+        return None;
+    }
+    // The recurrence roots coalesce at the turning point. With r = min(v/x, x/v), bound the
+    // condition number sqrt((1 + r)/(1 - r)) of the normalized eigenvectors at the seeds by 2.
+    // Later orders may cross the turning point; J then runs downward from the last order.
+    if v < 2.0
+        || last.max(x) > AMOS_MAX_ORDER
+        || 5.0 * v.min(x) > 3.0 * v.max(x)
+        || hankel_corrects_real_part(last, z, kode)
+        || bessel_y_may_overflow(last, x)
+    {
+        return None;
+    }
+    // v - 1 is exact even when v + 1 rounds. Use Debye's expansion also below the scalar crossover
+    // where it is accurate, with both orders at least 1.
+    let seed = |n: f64| {
+        let (j, y) = if debye_is_accurate(n, x) {
+            bessel_jy_debye(n, x)
+        } else {
+            bessel_jy_large_order(n, x)?
+        };
+        Some((Dd::new(j), Dd::new(y)))
+    };
+    let (mut j0, mut y0) = seed(v - 1.0)?;
+    let (mut j, mut y) = seed(v)?;
+    // A subnormal J loses precision that the Wronskian normalization spreads to every order.
+    if !(j0.hi.is_normal() && j.hi.is_normal()) {
+        return None;
+    }
+    let scale = C64::cis(f64::from(2 * m - 3) * z.re);
+    let hankel = |i: usize, j, y| {
+        // The cut coefficients are periodic in the order with period 2.
+        let h = hankel_from_jy(v - (i % 2) as f64, m, z.re < 0.0, false, (j, y));
+        T::from_amos(if kode == 2 { h * scale } else { h }.into())
+    };
+    // Keep the unnormalized seed at v. Only the recurrence depends on both seeds.
+    let first = hankel(0, j.hi, y.hi);
+    let step = Dd::new(2.0) / x;
+    // Normalize by the Wronskian (DLMF 10.5.2) before recurring up (DLMF 10.6.1).
+    let wr = step / Dd::FRAC_PI_2.mul_pwr2(2.0);
+    let norm = (wr / (j * y0 - j0 * y)).sqrt();
+    (j, y) = (j * norm, y * norm);
+    (j0, y0) = (j0 * norm, y0 * norm);
+    for (i, pair) in out.iter_mut().enumerate() {
+        *pair = T::from_amos(Complex::new(j.hi, y.hi));
+        let t = step * (Dd::new(v) + i as f64);
+        (y0, y) = (y, t * y - y0);
+        if order(v, i) <= x {
+            (j0, j) = (j, t * j - j0);
+        }
+    }
+    // Beyond the turning point only Y is stable upward. Recur J_(n+1)/J_n down and recover J_n from
+    // the Wronskian. Leave overflow to the scalar retries.
+    if !y.hi.is_finite() {
+        return None;
+    }
+    let mut r = if last > x {
+        bessel_j_ratio(last, step.hi)
+    } else {
+        0.0
+    };
+    let mut above = y.hi;
+    out[0] = first;
+    for (i, value) in out.iter_mut().enumerate().skip(1).rev() {
+        let n = order(v, i);
+        let Complex { re: mut j, im: y } = (*value).into();
+        if n > x {
+            j = (FRAC_2_PI / x) / (r * y - above);
+            above = y;
+            r = 1.0 / (2.0 * n / x - r);
+        }
+        *value = hankel(i, j, y);
+    }
+    Some(())
+}
+
 /// Evaluates scalar overrides and groups the remaining orders by their AMOS dispatch.
 fn amos_sequence<const N: usize, T: BesselArg>(
     kind: Kind,
@@ -172,6 +270,9 @@ fn amos_sequence<const N: usize, T: BesselArg>(
     }
 
     let mut result = [T::from_amos(C64::NAN.into()); N];
+    if w.is_real() && real_hankel_sequence(kind, kode, v, w, &mut result).is_some() {
+        return result;
+    }
     let az = w.norm();
     let classify = |i, out: &mut T| {
         let v = order(v, i);

@@ -1784,6 +1784,11 @@ fn bessel_j_axis_wronskian(n: f64, x: f64, y_abs: f64) -> f64 {
         s = k * t - 1.0 / s;
         k += 1.0;
     }
+    FRAC_2_PI / (x * (s - bessel_j_ratio(n, t))) / y_abs
+}
+
+/// J_(n+1) / J_n for 0 < x <= n and t = 2/x.
+fn bessel_j_ratio(n: f64, t: f64) -> f64 {
     // J_n / J_(n+1) = b_1 - 1 / (b_2 - ...) with b_k = (n + k) t, by the modified Lentz method
     let mut f = (n + 1.0) * t;
     let (mut c, mut d) = (f, 0.0);
@@ -1799,7 +1804,7 @@ fn bessel_j_axis_wronskian(n: f64, x: f64, y_abs: f64) -> f64 {
         }
         k += 1.0;
     }
-    FRAC_2_PI / (x * (s - 1.0 / f)) / y_abs
+    1.0 / f
 }
 
 // If J rounds to zero and every nonzero multiple of Y overflows, only
