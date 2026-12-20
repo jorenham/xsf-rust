@@ -323,6 +323,15 @@ fn test_elliprd_small_components() {
     let y = c64(1.000_000_000_000_001, 0.0);
     let z = c64(1.0, -1e-7);
     xsref::assert_close(xsf::elliprd(x, y, z).im, 1.333_333_333_333_249_5e-21, 1e-15, (x, y, z));
+    // z dominates, so refinement keeps the duplication result.
+    let x = I * 1e-20;
+    let v = xsf::elliprd(x, ONE, ONE * 1e3);
+    xsref::assert_close(
+        [v.re, v.im],
+        [3.645_604_517_234_090_5e-4, -6.708_203_932_022_175e-15],
+        1e-14,
+        x,
+    );
 }
 
 #[test]
