@@ -1145,6 +1145,8 @@ fn test_nctdtridf() {
             ((1e-30, 7.5, -6.5), 30.295_461_303_955_605),
         ],
     );
+    // a tiny root, where the rounding of the central beta terms of the series shifted it (Arb)
+    xsref::assert_cases(nctdtridf, 4e-16, &[((0.05, 3.0, 4.0), 0.021_315_049_945_265_36)]);
     // the CDF is above p for all df, but within its rounding
     let (p, nc, t) = (0.158_655_253_931_457_02, 1.0, -1e-20);
     xsref::assert_close(xsf::nctdtridf(p, nc, t), f64::INFINITY, 0.0, (p, nc, t));
@@ -1190,6 +1192,18 @@ fn test_nctdtrinc() {
         &[
             ((100.0, 1e-6, 3.0), 7.853_773_961_857_769),
             ((928.0, 1e-4, 6.65), 10.411_437_056_455_14),
+        ],
+    );
+    // Arb roots where the rounding of the Poisson weights and the central beta terms of the series
+    // shifted the root: an integer `df / 2`, an integer `nc^2 / 2 + 1`, a tiny `df`, and `nc^2 < 2`
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        4e-16,
+        &[
+            ((10.0, 0.001, 2.0), 5.352_587_973_122_074),
+            ((3.5, 0.001, 0.5), 3.610_269_033_572_894_4),
+            ((0.15, 0.001, 0.5), 4.210_150_760_986_743_5),
+            ((10.0, 0.3, -1.5), -0.909_707_487_065_860_6),
         ],
     );
     // `test_nctdtrinc_zero_nc`

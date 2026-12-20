@@ -45,7 +45,7 @@ const INCBET_APSER_COMPL_MAX: f64 = 3e-6;
 
 /// `incbet_pseries_compl` is used for `a` up to this, where `1 - incbet_pseries` would cancel and
 /// its series in `a` converges fast
-const INCBET_PSERIES_COMPL_MAX: f64 = 0.1;
+pub(crate) const INCBET_PSERIES_COMPL_MAX: f64 = 0.1;
 
 /// Largest `a (1 - x)` for `incbet_pseries_compl` if `b <= INCBET_PSERIES_COMPL_MAX`, where the
 /// continued fractions converge slowly; above it, `incbet_pseries_compl` cancels (measured)
@@ -303,7 +303,7 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 ///
 /// from the Taylor series of `lgam1p(a)` and `ln(Gamma(1 + b + a) / Gamma(1 + b))` in `a`
 /// (DLMF 5.7.3 and 5.15.1), which avoids the cancellation of `1 - incbet_pseries`.
-fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
     // `s` is needed up to ~ε, not ~ε / a as in `incbet_pseries`
     let s = incbet_pseries_sum_to(a, b, x, MACHEP);
     let mut ln_i = a * (incbet_ln_x_psi(1.0 + b, x) + EGAMMA) + (a * s).ln_1p() - (a / b).ln_1p();

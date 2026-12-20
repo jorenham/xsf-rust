@@ -14,14 +14,16 @@ use crate::consts::{DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_P
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{exp_remainder_coeffs, pow2};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
+};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    INCBET_DEVIANCE_CUTOFF, INCBET_LN_POW_MIN_GAIN, IncbetNorm, LGAM_STIRLING_MIN, betainc_xy,
-    fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_bfrac, incbet_cf_factor,
-    incbet_deviance, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d, incbet_maxiter,
-    incbet_tail, lbeta, lgam_stirling_corr, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm,
-    ln_igam_fac_norm, mul_exp_sq,
+    INCBET_DEVIANCE_CUTOFF, INCBET_LN_POW_MIN_GAIN, INCBET_PSERIES_COMPL_MAX, LGAM_STIRLING_MIN,
+    betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_bfrac,
+    incbet_cf_factor, incbet_deviance, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
+    incbet_maxiter, incbet_pseries_compl, incbet_use_pseries, lbeta, lgam_stirling_corr,
+    lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -2190,6 +2192,17 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
     }
 }
 
+// 1 / sqrt(π) and 1 / sqrt(2 π)
+const FRAC_1_SQRT_PI: Dd = dd(0.564_189_583_547_756_3, 7.667_729_806_582_94e-18);
+const FRAC_1_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
+
+/// `sqrt(x)` to first order in the low part of `x`
+fn dd_sqrt(x: Dd) -> Dd {
+    let root = x.hi.sqrt();
+    let (square, error) = two_prod(root, root);
+    Dd::new(root) + ((x.hi - square - error) + x.lo) / (2.0 * root)
+}
+
 /// CDF of the noncentral t distribution, from cdflib's `cumtnc`.
 ///
 /// It sums the series for the upper tail on p. 532 of Johnson, Kotz and Balakrishnan, Continuous
@@ -2201,8 +2214,8 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
 /// - `t` and `nc` are treated as 0 below `eps` and `1e-102` instead of `1e-10`, and the shortcuts
 ///   for `B(2 cent)` and `B(2 cent + 1)` near 0 or 1 are dropped, since they cut off the sum at
 ///   `1e-10`, or lose the terms below `cent`,
-/// - the Poisson weights are computed with `igam_fac` (directly if `cent = 1`), and `ln(1 - x)`
-///   with `ln_1p`,
+/// - the Poisson weights are computed from `λ` with its low part, as products if `cent < 13`, and
+///   else by Stirling's formula, and `ln(1 - x)` with `ln_1p`,
 /// - `B(2 cent)`, `B(2 cent + 1)`, `s(cent)` and `ss(cent)` share one power `x^a y^b / B(a, b)`
 ///   from [`nct_beta_start`], since their rounding is amplified where the recurrences cancel,
 /// - the beta terms are rescaled by powers of 2 if the central ones underflow,
@@ -2230,24 +2243,51 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     }
 
     let lmbda = 0.5 * pnonc2;
-    let x = df / (df + t2);
-    // not t2 / (df + t2), which is NaN if t2 overflows
-    let omx = 1.0 / (1.0 + df / t2);
-    let (lnx, lnomx) = if x > 0.5 {
-        ((-omx).ln_1p(), omx.ln())
+    // Unlike in cdflib, λ, x and 1 - x are carried with their low parts, as their rounding is
+    // amplified in the tails: in the start values, and in the recurrences by the relative low parts
+    // of λ and 1 - x
+    let lmbda_dd = (Dd::new(dpnonc) * dpnonc).mul_pwr2(0.5);
+    let lmbda_lo = lmbda_dd.lo / lmbda;
+    let t2_dd = Dd::new(tt) * tt;
+    let den = t2_dd + df;
+    let (x_dd, omx_dd) = if den.hi.is_finite() {
+        (Dd::new(df).div_corrected(den), t2_dd.div_corrected(den))
     } else {
-        (x.ln(), (-x).ln_1p())
+        // not t2 / (df + t2), which is NaN if t2 overflows
+        (Dd::new(df / (df + t2)), Dd::new(1.0 / (1.0 + df / t2)))
     };
-    // Case : i = lambda
-    let cent = lmbda.floor().max(1.0);
-    // Compute d=T(2i) and e=t(2i+1), offset by exp(-lambda)
-    // λ^cent exp(-λ) / cent! and λ^(cent + 1/2) exp(-λ) / Γ(cent + 3/2),
-    // where `igam_fac` loses `~|ln(lambda)| eps` if λ < 1
-    let (dcent, mut ecent) = if cent == 1.0 {
-        let dcent = lmbda * (-lmbda).exp();
-        (dcent, dcent * lmbda.sqrt() / (0.75 * SQRT_PI))
+    let (x, omx) = (x_dd.hi, omx_dd.hi);
+    let omx_lo = omx_dd.lo / omx_dd.hi;
+    // Case : i = lambda. Unlike in cdflib, also `cent = 0` if λ < 1, where summing down from 1
+    // would cancel.
+    let cent = lmbda.floor();
+    // Compute d=T(2i) and e=t(2i+1), offset by exp(-lambda): λ^k exp(-λ) / Γ(k + 1) for k = cent
+    // and cent + 1/2. Unlike in cdflib, with the low part of λ and without the rounding of a large
+    // exponent, as all terms share their rounding.
+    let (dcent, mut ecent) = if cent < LGAM_STIRLING_MIN {
+        // exp(-λ) λ^cent divided by cent!, and times sqrt(λ / π) by Γ(cent + 3/2) / sqrt(π) = (1/2)
+        // (3/2) ... (cent + 1/2)
+        let exp = (-lmbda).exp();
+        let mut power = Dd::new(exp) - exp * lmbda_dd.lo;
+        let (mut factorial, mut half) = (1.0, 0.5);
+        for j in 1..=cent as u32 {
+            power = power * lmbda_dd;
+            factorial *= f64::from(j);
+            half *= f64::from(j) + 0.5;
+        }
+        let e = (power * FRAC_1_SQRT_PI * dd_sqrt(lmbda_dd)).div_corrected(Dd::new(half));
+        (power.div_corrected(Dd::new(factorial)).hi, e.hi)
     } else {
-        (igam_fac(cent + 1.0, lmbda) / lmbda, igam_fac(cent + 1.5, lmbda) / lmbda)
+        // exp(k log1pmx(δ / k) - corr(k)) / sqrt(2 π k) with δ = λ - k, by Stirling's formula (DLMF
+        // 5.11.1), where the exponent is small, so that `1 + expm1` keeps its digits
+        let weight = |k: f64| {
+            let delta = (lmbda - k) + lmbda_dd.lo;
+            let e = k * crate::log1pmx(delta / k) - lgam_stirling_corr(k);
+            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU)
+                .div_corrected(dd_sqrt(Dd::new(k)))
+                .hi
+        };
+        (weight(cent), weight(cent + 0.5))
     };
     if dpnonc < 0.0 {
         ecent = -ecent;
@@ -2256,7 +2296,12 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     // B(2*(cent+1)) - B(2*cent) and ss(cent) = B(2*cent+3) - B(2*cent+1). Unlike in cdflib, from
     // one shared power, with `betainc` and `lbeta` only if that fails.
     let a = 0.5 * df;
-    let starts = nct_beta_start(a, cent + 0.5, x, omx).zip(nct_beta_start(a, cent + 1.0, x, omx));
+    let starts = nct_beta_start(a, cent + 0.5, x_dd, omx_dd).zip(nct_beta_start(
+        a,
+        cent + 1.0,
+        x_dd,
+        omx_dd,
+    ));
     let ((bcent, ccent, scent), (bbcent, cccent, sscent), scale_cent) = if let Some((s, ss)) =
         starts
     {
@@ -2264,6 +2309,11 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     } else {
         // If they underflow, the terms are carried as multiples of `2^scale`, since the later ones
         // can still be significant. The complements are left out (NaN).
+        let (lnx, lnomx) = if x > 0.5 {
+            ((-omx).ln_1p(), omx.ln())
+        } else {
+            (x.ln(), (-x).ln_1p())
+        };
         let (bcent, scale_b) = betainc_scaled(a, cent + 0.5, x, omx, lnx, lnomx);
         let (bbcent, scale_bb) = betainc_scaled(a, cent + 1.0, x, omx, lnx, lnomx);
         let scale = scale_b.max(scale_bb);
@@ -2282,6 +2332,15 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         dcent * ccent + ecent * cccent
     } else {
         f64::NAN
+    };
+    // Unlike in cdflib, both sums are compensated, with their rounding errors in `ccum_lo` and
+    // `lcum_lo`
+    let mut ccum_lo = 0.0;
+    let mut lcum_lo = 0.0;
+    let add = |sum: &mut f64, lo: &mut f64, term: f64| {
+        let (s, e) = two_sum(*sum, term);
+        *sum = s;
+        *lo += e;
     };
     // Sum forward. If nc < 0, the sum can cancel to 0 or below, and terms that are NaN end it too.
     let mut xi = cent + 1.0;
@@ -2304,7 +2363,7 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
             1.0,
             1.0,
             &mut scale,
-            &mut [&mut b, &mut bb, &mut s, &mut ss, &mut ccum],
+            &mut [&mut b, &mut bb, &mut s, &mut ss, &mut ccum, &mut ccum_lo],
         );
         b += s;
         bb += ss;
@@ -2312,12 +2371,16 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         cc -= ss;
         d *= lmbda / xi;
         e *= lmbda / (xi + 0.5);
+        d += d * lmbda_lo;
+        e += e * lmbda_lo;
         let term = d * b + e * bb;
-        ccum += term;
+        add(&mut ccum, &mut ccum_lo, term);
         let lterm = d * c + e * cc;
-        lcum += lterm;
+        add(&mut lcum, &mut lcum_lo, lterm);
         s *= omx * (df + twoi - 1.0) / (twoi + 1.0);
         ss *= omx * (df + twoi) / (twoi + 2.0);
+        s += s * omx_lo;
+        ss += ss * omx_lo;
         xi += 1.0;
         twoi = 2.0 * xi;
         // if scaled, not past the underflow of the Poisson weights, which would get stuck at a
@@ -2340,17 +2403,21 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     cc = cccent;
     s = ldexp_f64(scent, shift) * (1.0 + twoi) / ((df + twoi - 1.0) * omx);
     ss = ldexp_f64(sscent, shift) * (2.0 + twoi) / ((df + twoi) * omx);
-    loop {
+    s -= s * omx_lo;
+    ss -= ss * omx_lo;
+    while xi >= 0.5 {
         b -= s;
         bb -= ss;
         c += s;
         cc += ss;
         d *= xi / lmbda;
         e *= (xi + 0.5) / lmbda;
+        d -= d * lmbda_lo;
+        e -= e * lmbda_lo;
         let term = d * b + e * bb;
-        ccum += term;
+        add(&mut ccum, &mut ccum_lo, term);
         let lterm = d * c + e * cc;
-        lcum += lterm;
+        add(&mut lcum, &mut lcum_lo, lterm);
         xi -= 1.0;
         if xi < 0.5 {
             break;
@@ -2358,20 +2425,22 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         twoi = 2.0 * xi;
         s *= (1.0 + twoi) / ((df + twoi - 1.0) * omx);
         ss *= (2.0 + twoi) / ((df + twoi) * omx);
+        s -= s * omx_lo;
+        ss -= ss * omx_lo;
         if !significant(term, ccum, lterm, lcum) {
             break;
         }
     }
     // Due to roundoff error the answer may not lie between zero and one
     // Force it to do so
-    let ccum = ldexp_f64(0.5 * ccum, scale).clamp(0.0, 1.0);
+    let ccum = ldexp_f64(0.5 * (ccum + ccum_lo), scale).clamp(0.0, 1.0);
     if qrevs {
         ccum
     } else {
         // Unlike in cdflib, the lower tail directly if it is the smaller one, as `1 - ccum` loses
         // its digits. With the Poisson weights summing to 1 and the odd ones to `1 - 2 ndtr(-nc)`,
         // it is `ndtr(-nc) + lcum / 2`.
-        let lower = crate::ndtr(-pnonc) + 0.5 * lcum;
+        let lower = crate::ndtr(-pnonc) + 0.5 * (lcum + lcum_lo);
         if lower < ccum { lower } else { 1.0 - ccum }
     }
 }
@@ -2380,8 +2449,9 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
 /// normal and the continued fraction converges
 ///
 /// All three share the power `x^a y^b / B(a, b)`, so that the beta terms of [`cumtnc`] keep their
-/// relative accuracy where its recurrences cancel. With the larger shape `p`, its variable `u`, and
-/// `(q, v)` the other shape and variable, it is computed in double-double by the Stirling formula
+/// relative accuracy where its recurrences cancel. `x` and `y` are given with their low parts. If
+/// neither shape is an integer up to 13, then with the larger shape `p`, its variable `u`, and the
+/// other shape `q` and variable `v`, the power is computed in double-double by the Stirling formula
 /// for `Γ(p)` and `Γ(p + q)`, where the large parts of `p ln(u)` and of their ratio cancel (as in
 /// `incbet_lnpow_d`). With `d = q u - p v`, `(p + q) u = p + d`, and `corr` the Stirling
 /// correction,
@@ -2390,28 +2460,58 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
 /// x^a y^b / B(a, b) = (q - d)^q e^(d - q) / Γ(q)
 ///                     * exp(p log1pmx(d / p) - ln(1 + q / p) / 2 + corr(p + q) - corr(p)).
 /// ```
-fn nct_beta_start(a: f64, b: f64, x: f64, y: f64) -> Option<(f64, f64, f64)> {
+fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd) -> Option<(f64, f64, f64)> {
     // `a y - b x`, which is nonnegative if `x` is at most the mean `a / (a + b)`
-    let lambda = incbet_lambda(a, b, x, y);
+    let lambda = y * a - x * b;
     let below_mean = lambda.hi >= 0.0;
     let (p, q, d) = if a >= b {
         (a, b, -lambda)
     } else {
         (b, a, lambda)
     };
-    // `p log1pmx(d / p)` in double-double, as it is large in the tails
-    let deviance = if d.hi.abs() <= INCBET_DEVIANCE_CUTOFF * p {
-        incbet_deviance(p, d)
+    // If a shape `n` is a small integer, with `m` the other one, `x^a y^b (m)_n / (n - 1)!` (DLMF
+    // 5.2.5), with the power of `m` corrected by the low part of its variable, unless it underflows
+    let integer = |n: f64| n.fract() == 0.0 && n <= LGAM_STIRLING_MIN;
+    let shapes = if integer(b) {
+        Some((b, y, a, x))
     } else {
-        ln_dd((d + p).div_corrected(Dd::new(p))) * p - d
+        integer(a).then_some((a, x, b, y))
     };
-    let l = deviance + (lgam_stirling_corr(p + q) - lgam_stirling_corr(p) - 0.5 * (q / p).ln_1p());
-    // `igam_fac` to first order in the low part of `q - d`
-    let v = Dd::new(q) - d;
-    let power = igam_fac(q, v.hi) * (1.0 + (q / v.hi - 1.0) * v.lo + l.lo) * l.hi.exp();
-    // I_x(a, b) = x^a y^b / (a B(a, b)) w (DLMF 8.17.8), or its complement as I_y(b, a), by the
-    // continued fraction of TOMS 708 for shapes above 1
-    let (ix, cx) = if a > 1.0 {
+    let product = shapes.map(|(n, u, m, v)| {
+        let (mut prod, mut factorial) = (Dd::ONE, 1.0);
+        for k in 0..n as u32 {
+            prod = prod * u * (Dd::new(m) + f64::from(k));
+            factorial *= f64::from(k.max(1));
+        }
+        v.hi.powf(m) * (m * (v.lo / v.hi)).exp() * prod.div_corrected(Dd::new(factorial)).hi
+    });
+    let power = product
+        .filter(|power| power.is_normal())
+        .unwrap_or_else(|| {
+            // `p log1pmx(d / p)` in double-double, as it is large in the tails, where the f64 tail
+            // of `ln_dd_series` from degree 5 errs by less than `eps / 100` until the power
+            // underflows
+            let deviance = if d.hi.abs() <= INCBET_DEVIANCE_CUTOFF * p {
+                incbet_deviance(p, d)
+            } else {
+                ln_dd_series::<2>((d + p).div_corrected(Dd::new(p))) * p - d
+            };
+            let l = deviance
+                + (lgam_stirling_corr(p + q) - lgam_stirling_corr(p) - 0.5 * (q / p).ln_1p());
+            // `igam_fac` to first order in the low part of `q - d`
+            let v = Dd::new(q) - d;
+            igam_fac(q, v.hi) * (1.0 + (q / v.hi - 1.0) * v.lo + l.lo) * l.hi.exp()
+        });
+    let (x, y) = (x.hi, y.hi);
+    // I_x(a, b) = x^a y^b / (a B(a, b)) w (DLMF 8.17.8), or its complement as I_y(b, a), whichever
+    // has its variable below the mean, by the continued fraction of TOMS 708. For a tiny `a`, where
+    // I_x(a, b) is close to 1 also near the mean, the complement by its power series if it applies.
+    let small_compl = (a <= INCBET_PSERIES_COMPL_MAX && incbet_use_pseries(b, x))
+        .then(|| incbet_pseries_compl(a, b, x))
+        .filter(|&c| c <= 0.5);
+    let (ix, cx) = if let Some(c) = small_compl {
+        (1.0 - c, c)
+    } else {
         let (a, b, x, y, lambda) = if below_mean {
             (a, b, x, y, lambda.hi)
         } else {
@@ -2428,9 +2528,6 @@ fn nct_beta_start(a: f64, b: f64, x: f64, y: f64) -> Option<(f64, f64, f64)> {
         } else {
             (1.0 - tail, tail)
         }
-    } else {
-        let (t, flag) = incbet_tail::<false>(a, b, x, y, None, &mut IncbetNorm::default(), false);
-        if flag { (1.0 - t, t) } else { (t, 1.0 - t) }
     };
     (power.is_normal() && ix >= f64::MIN_POSITIVE && cx >= f64::MIN_POSITIVE).then_some((
         ix,
