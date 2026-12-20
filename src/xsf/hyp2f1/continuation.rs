@@ -331,9 +331,8 @@ pub(super) fn along_level(params: [f64; 3], z: C64, old: Estimate) -> Option<Est
         if q.im * side > 0.0 { q } else { p }
     };
     let start = maclaurin_seed(params, end, a * b)?;
-    let reference = value.is_finite().then_some(value);
     let terms = INVERSE_TAYLOR_MAX_TERMS;
-    let (mut f, _) = taylor_path(params, w, Some(power), start, end, path, reference, terms)?;
+    let (mut f, _) = taylor_path(params, w, Some(power), start, end, path, Some(value), terms)?;
     f.accurate().then_some(())?;
     // `keep_if_close` checks twice this error. Keep any result within the target tolerance.
     f.error = f.error.max(0.5 * HYP2F1_ETHRESH * f.value.norm());
@@ -436,6 +435,9 @@ fn taylor_path(
     reference: Option<C64>,
     mut terms: u64,
 ) -> Option<(Estimate, bool)> {
+    // A nonfinite reference still lets us defer the complex transfer columns. Keep the real columns
+    // eager in that case to preserve the fallback to a complex radial step.
+    let nonfinite = reference.is_some_and(|v| !v.is_finite());
     let mut steps = Vec::new();
     let mut scale = 0;
     let radial_columns_pending = |step: &TaylorStep| step.center.re < end && step.columns.is_none();
@@ -456,7 +458,7 @@ fn taylor_path(
             // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
             && h.re >= 2.0 * DIV_SCALE_BELOW
             && x.iter().all(|v| v.is_real() && v.re.is_normal());
-        let deferred = if reference.is_none() {
+        let deferred = if reference.is_none() || (radial && nonfinite) {
             None
         } else if !radial {
             Some(taylor_step(params, p, h, [x], terms)?)
@@ -504,6 +506,10 @@ fn taylor_path(
         recovered |= scale > f64::MAX_EXP;
     }
     let value = power.map_or(x[0], |power| power * x[0]).ldexp(scale);
+    // A retry of a nonfinite sum can only replace it with a finite value.
+    if nonfinite && !value.is_finite() {
+        return None;
+    }
     let pfaff_error = power.map(|power| (power.norm(), x[1].norm() * z.norm() * f64::EPSILON));
     let absolute_error = |error| {
         let error = pfaff_error.map_or(error, |(norm, argument)| norm * (error + argument));
