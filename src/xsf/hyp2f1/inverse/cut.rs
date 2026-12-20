@@ -14,7 +14,8 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::loggamma::STIRLING_COEFFS;
 
 /// Log modulus and sign of Gamma by recurrence and Stirling (DLMF 5.5.1, 5.11.1). Skip per-factor
-/// rescaling and decline on overflow.
+/// rescaling and decline on overflow. Unlike `hyp2f1_recur::ln_gamma`, keep double-double accuracy
+/// below 13 by recurrence.
 fn log_gamma(x: Dd) -> Option<(Dd, f64)> {
     let n = (LGAM_STIRLING_MIN - x.hi).ceil().max(0.0);
     let g = x + n;
@@ -33,9 +34,11 @@ fn log_gamma(x: Dd) -> Option<(Dd, f64)> {
         .then(|| (log - ln_dd_series::<2>(product.abs()), product.hi.signum()))
 }
 
-/// Sum a Gauss series past its lower pole. Charge all rounding in the binary64 tail, even when it
-/// grows again, and retry in double-double if that costs a unit roundoff.
-fn series<const REAL: bool>(
+/// Sum a Gauss series past its lower pole. Unlike `scaled::inverse_series_theta`, switch to
+/// binary64 terms below `SQRT_EPSILON` of the sum, before the tail is bounded. Charge all rounding
+/// in the binary64 tail, even when it grows again, and retry in double-double if that costs a unit
+/// roundoff.
+fn pfaff_series<const REAL: bool>(
     params: [Dd; 3],
     w: ComplexDd,
     lean: bool,
@@ -69,12 +72,13 @@ fn series<const REAL: bool>(
         low |= lean && size < SQRT_EPSILON * norm;
         let tolerance = SQRT_EPSILON * f64::EPSILON * norm;
         if size < tolerance && c.hi > 0.0 {
+            // Decline once the terms underflow or vanish.
             size.is_normal().then_some(())?;
             let tail = scaled::inverse_tail_bound(params.map(f64::from), radius, k, term.into());
             if tail < tolerance {
                 let rounding = SERIES_ROUNDOFF * weighted;
                 if rounding > 0.5 * norm {
-                    return series::<REAL>(params, w, false);
+                    return pfaff_series::<REAL>(params, w, false);
                 }
                 let error =
                     SERIES_ROUNDOFF * n * EPSILON_SQ * mass + f64::EPSILON * rounding + tail;
@@ -109,9 +113,9 @@ pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
     };
     let part = |args, l, turns, sign: f64| {
         let sum = if real {
-            series::<true>(args, w, true)?
+            pfaff_series::<true>(args, w, true)?
         } else {
-            series::<false>(args, w, true)?
+            pfaff_series::<false>(args, w, true)?
         };
         let (r, e) = split_exp(l, 0);
         let scale = r.exp_reduced().ldexp(e) * sign;

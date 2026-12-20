@@ -441,8 +441,7 @@ pub(super) fn hyp2f1_inverse(
             .filter(|(mixed, ..)| mixed.cancellation < cancellation)
             .filter(|&(mixed, ..)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
     };
-    // The sum refined by `mixed_dd` where requested, as a resolved refinement is within one
-    // rounding
+    // The sum refined by `mixed_dd` where requested. A resolved refinement is within one rounding.
     let refined = |(mixed, ratios): (Cancelled, Option<_>)| {
         let value = ratios.and_then(|ratios| mixed_dd([small, large, c].map(Dd::new), z, ratios));
         value.map_or(mixed, |value| Cancelled {
@@ -462,7 +461,7 @@ pub(super) fn hyp2f1_inverse(
     };
     // Try a sum that would continue only as the fallback.
     let deferred = tried && mixed_continues([small, large, c], z, w, seeds());
-    // Unlike in xsf, use the shorter Pfaff series of the 1 - z connection near the cut.
+    // Unlike in xsf, use the shorter Pfaff series of the 1 - z connection where |1 - z| < 1 < Re z.
     if tried
         && !deferred
         && z.re > 1.0
@@ -888,4 +887,19 @@ fn times_euler_power([a, b, c]: [f64; 3], z: C64, series: Cancelled) -> Option<C
     let prefactor = (1.0 - z).powf(c - a - b);
     let normal = prefactor.norm().is_normal() && series.value.norm().is_normal();
     normal.then(|| series.times(prefactor))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_regrows_power_underflow() {
+        // The parameters are in range, but (z - 1)^(c - p - q) = 1e-4^101.4 underflows.
+        let args = [-100.3, -0.4, 0.7];
+        let (z, w) = (1.0001, 1.0 / 1.0001);
+        let bounds = growth_bounds((mixed_series(args), w));
+        let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
+        assert!(!mixed_regrows(args, z, w, bounds, last));
+    }
 }
