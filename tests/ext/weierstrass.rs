@@ -118,6 +118,7 @@ fn test_weierstrass_p_prime() {
     let inf = f64::INFINITY;
     for (z, g2, g3, y) in [
         (1e-160.into(), -ONE, ONE, c64(-inf, 0.0)),
+        (1e-200.into(), c64(1.7e308, 1.7e308), 1e308.into(), c64(-inf, 0.0)),
         (c64(0.0, 1e-155), -ONE, ONE, c64(0.0, -inf)),
         (c64(1e-160, 1e-160), c64(4.0, 3.0), c64(1.0, -2.0), c64(inf, inf)),
         ((-1e-257).into(), 1e-290.into(), 1e-300.into(), POLE),

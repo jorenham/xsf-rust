@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_PI_2, PI};
+use core::f64::consts::{FRAC_PI_2, PI, SQRT_2};
 
 use num_bigint::BigInt;
 use num_complex::{Complex, Complex64};
@@ -318,7 +318,8 @@ fn evaluate(f: Function, z: C64, g2: C64, g3: C64) -> Option<C64> {
     // Where the theta form overflows, use the leading terms c/r^k of p and p' if the corrections
     // (DLMF 23.9), at most (|g2| r^4 + |g3| r^6)/14 relative, are below half an ulp.
     let pole = |k, c: f64, value: C64| {
-        let term = |g: C64, n| (g.norm().powf(1.0 / f64::from(n)) * r.norm()).powi(n);
+        // |g| <= √2 ||g||∞ without overflow.
+        let term = |g: C64, n| SQRT_2 * (g.linf_norm().powf(1.0 / f64::from(n)) * r.norm()).powi(n);
         if value.is_finite() || term(g2, 4) + term(g3, 6) >= f64::EPSILON {
             value
         } else {
