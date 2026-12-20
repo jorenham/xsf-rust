@@ -392,7 +392,7 @@ fn bessel_sequence_real_scalar_paths() {
 
 #[test]
 fn bessel_sequence_range_errors() {
-    // The real sequence falls back for a subnormal J_199(3) and for Y_1099(400) overflowing.
+    // The real sequence falls back for an underflowing J_199(3) and for Y_1099(400) overflowing.
     let h = hankel_1e_seq::<8, _>(200.0, 3.0);
     assert_close(h[0], hankel_1e(200.0, 3.0), 0.0, (200, 3));
     let h = hankel_1e_seq::<100, _>(1000.0, 400.0);
