@@ -30,10 +30,12 @@
 //! > TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 //! > USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#![allow(clippy::inline_always)]
+
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI, TAU};
 
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod_split};
-use crate::xsf::cephes::{erfc, ndtr, scaled_sq};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_prod_split};
+use crate::xsf::cephes::{erf, ndtr, scaled_sq};
 use crate::xsf::erfdiff;
 use crate::xsf::faddeeva::{erfcx, erfcx_nonneg};
 use crate::xsf::stats::{INV_SQRT_TAU, scale_normal};
@@ -175,9 +177,8 @@ const LEGENDRE_24: [(f64, f64); 24] = [
     (0.9975936099985107, 0.0061706148999936),
 ];
 
-/// Integrate over `[0, 1]` with a Gauss-Legendre rule, retaining the summation correction for the
-/// final scaling.
-fn legendre(rule: &[(f64, f64)], f: impl Fn(f64) -> f64) -> Dd {
+/// Retain the summation correction for the final scaling.
+fn quadrature(rule: &[(f64, f64)], f: impl Fn(f64) -> f64) -> Dd {
     let (mut sum, mut comp) = (0.0, 0.0);
     for &(x, wt) in rule {
         kahan_step(&mut sum, &mut comp, wt * f(x));
@@ -185,14 +186,24 @@ fn legendre(rule: &[(f64, f64)], f: impl Fn(f64) -> f64) -> Dd {
     dd(sum, -comp)
 }
 
-/// [`legendre`] with 24 nodes
-pub(super) fn legendre_24(f: impl Fn(f64) -> f64) -> Dd {
-    legendre(&LEGENDRE_24, f)
+/// Integrate over `[0, 1]` with the symmetric 20-node Gauss-Legendre rule.
+pub(super) fn legendre_20(f: impl Fn(f64) -> f64) -> Dd {
+    let (mut sum, mut comp) = (0.0, 0.0);
+    for (&x, w) in BVN_X20.iter().zip(BVN_W20) {
+        kahan_step(&mut sum, &mut comp, w * f(0.5 * (1.0 - x)));
+        kahan_step(&mut sum, &mut comp, w * f(0.5 * (1.0 + x)));
+    }
+    dd(0.5 * sum, -0.5 * comp)
 }
 
-/// [`legendre`] with 32 nodes
-pub(super) fn legendre_32(f: impl Fn(f64) -> f64) -> Dd {
-    legendre(&LEGENDRE_32, f)
+/// Integrate over `[0, 1]` with 24 Gauss-Legendre nodes.
+pub(super) fn legendre_24(f: impl Fn(f64) -> f64) -> Dd {
+    quadrature(&LEGENDRE_24, f)
+}
+
+/// Integrate over `[0, 1]` with 32 Gauss-Legendre nodes.
+fn legendre_32(f: impl Fn(f64) -> f64) -> Dd {
+    quadrature(&LEGENDRE_32, f)
 }
 
 // Nodes and weights of the 20-point Gauss-Laguerre rule on [0, inf), with weight e^-t.
@@ -289,40 +300,251 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
         .filter(|&p| p > 0.0)
 }
 
+// Mills ratio at x = center + u, interpolated at 18 Chebyshev roots per interval (mpmath.chebyfit,
+// 65 decimal digits). Rows hold the center, the low part of the constant, then the coefficients in
+// descending order. Intervals have width 1/2 below 1 and double at x = 1, 3, 7, 15, 31.
+#[rustfmt::skip]
+const MILLS: [[f64; 20]; 14] = [
+    [
+        -0.75, -3.952151090739594e-17, -7.856674776167059e-07,
+        3.004931732941058e-06, -1.0909391512667125e-05, 3.8998422479137396e-05,
+        -0.00013441145597284772, 0.00044526143600772647, -0.0014134018298320528,
+        0.004283080870997169, -0.012335109504946231, 0.0335794767343492,
+        -0.08583137799326766, 0.2042622803771938, -0.44762293566998224,
+        0.8898564805107002, -1.570722317966886, 2.3813841835676364,
+        -2.926128816224931, 2.5681717549665746,
+    ],
+    [
+        -0.25, 9.071987304784085e-17, -8.522232870622364e-08,
+        3.462485317078089e-07, -1.3409249112238547e-06, 5.112866246822819e-06,
+        -1.8837838738096123e-05, 6.688008785746982e-05, -0.000228171763578426,
+        0.0007455176032086452, -0.0023235100021787767, 0.0068742985471979615,
+        -0.019193015382747, 0.05019613453162602, -0.12180207404632308,
+        0.2707262886781778, -0.541328798062071, 0.9475729551971934,
+        -1.3870931553869146, 1.548372621547658,
+    ],
+    [
+        0.25, 2.941898392793719e-17, -1.049768424926757e-08,
+        4.530844101610293e-08, -1.8712875865101065e-07, 7.610472257398912e-07,
+        -2.997470395755593e-06, 1.1405122738728442e-05, -4.181838048441733e-05,
+        0.00014731600873570978, -0.0004968311879976614, 0.0015973678861747654,
+        -0.004870822663513879, 0.013996648755245129, -0.03759492083340852,
+        0.0933786227398232, -0.2113192598519984, 0.4263443059222924,
+        -0.7405438560365682, 1.0378245758537268,
+    ],
+    [
+        0.75, -3.964785317695016e-17, -1.4575263647743498e-09,
+        6.681417661666368e-09, -2.9415373552885846e-08, 1.2756725971061737e-07,
+        -5.369455812267758e-07, 2.1887940507396354e-06, -8.621885864436801e-06,
+        3.273193524980119e-05, -0.00011938969601837601, 0.0004168616247498545,
+        -0.0013871534827264265, 0.004375258110039536, -0.012991517961614652,
+        0.03599518713144824, -0.09195398015665944, 0.21294623364328755,
+        -0.43557161570244396, 0.7525711790634081,
+    ],
+    [
+        1.5, -3.5283616252351544e-17, -9.583726365826592e-11,
+        4.811684301284766e-10, -2.2512224922508843e-09, 1.0738210218073024e-08,
+        -4.991864301543565e-08, 2.2535121708246674e-07, -9.869592714576686e-07,
+        4.184623555944959e-06, -1.713348863997343e-05, 6.75464721955387e-05,
+        -0.00025552110595098234, 0.0009236534362364057, -0.0031741278960158575,
+        0.01030311246145149, -0.03132530817225643, 0.08820041210419045,
+        -0.22627654267305497, 0.5158156382179634,
+    ],
+    [
+        2.5, 8.527095196100708e-18, -3.443928970424717e-12,
+        1.9425346519807796e-11, -1.034667629450384e-10, 5.586593506321736e-10,
+        -2.9502493949236377e-09, 1.520128833105114e-08, -7.635608598482126e-08,
+        3.7330471452754137e-07, -1.7731787836593262e-06, 8.165994222291377e-06,
+        -3.637359460455355e-05, 0.000156261940281558, -0.0006452700129359526,
+        0.0025507466740295266, -0.009603216749753576, 0.03421102857050204,
+        -0.11433722167551583, 0.35426511132979366,
+    ],
+    [
+        4.0, 4.655902244294456e-18, -4.824878654028898e-14,
+        3.223384922843012e-13, -1.9018982855224434e-12, 1.2247974687378504e-11,
+        -7.789210486411905e-11, 4.838876945221918e-10, -2.9477901384666756e-09,
+        1.759707889947754e-08, -1.0281420757343845e-07, 5.872279793763992e-07,
+        -3.274239719913877e-06, 1.779478261506398e-05, -9.409880851173271e-05,
+        0.0004831639297518205, -0.0024031497615648375, 0.01154525476526569,
+        -0.053390468345757315, 0.23665238291356067,
+    ],
+    [
+        6.0, 1.3401449864946419e-17, -3.7996983076666687e-16,
+        3.1113950670226166e-15, -2.3467796335331012e-14, 1.8726426978009353e-13,
+        -1.4786218409460991e-12, 1.1498882879303084e-11, -8.82124227049065e-11,
+        6.672564083790974e-10, -4.973876787888323e-09, 3.651582712862083e-08,
+        -2.6385985329767086e-07, 1.8752857361737186e-06, -1.3098733390232147e-05,
+        8.984411475852862e-05, -0.0006045583555023225, 0.003986726592048044,
+        -0.02573403461879523, 0.16237766089686745,
+    ],
+    [
+        9.0, 1.4129769632997114e-18, -1.3642089436869107e-18,
+        1.4595494002162917e-17, -1.3042567965513067e-16, 1.370316884701642e-15,
+        -1.4466952357462913e-14, 1.4962980183266467e-13, -1.5340328621512756e-12,
+        1.5601012861111757e-11, -1.5728511010336176e-10, 1.5715777679235765e-09,
+        -1.5559763683693306e-08, 1.5261049347413334e-07, -1.4824127887457424e-06,
+        1.425737806061726e-05, -0.00013572846648863732, 0.0012785857106399302,
+        -0.011914456795225379, 0.10978728257830829,
+    ],
+    [
+        13.0, -2.758518508533401e-18, -3.89474434002743e-21,
+        5.557090025858024e-20, -7.1921643017982085e-19, 1.0159968324210565e-17,
+        -1.4338328640047487e-16, 2.0067402277483933e-15, -2.7949541852328054e-14,
+        3.8742313266994304e-13, -5.3439505006506676e-12, 7.334559135617569e-11,
+        -1.0015882355364477e-09, 1.3607411788927142e-08, -1.8390747090988826e-07,
+        2.47244159256438e-06, -3.3061278057884424e-05, 0.0004396863811227544,
+        -0.005815106788769461, 0.0764757610162485,
+    ],
+    [
+        19.0, 1.4722562929011671e-18, -7.352147811754747e-24,
+        1.4645454095137402e-22, -2.380998668325776e-21, 4.714991827659994e-20,
+        -9.472803457967586e-19, 1.8669757729708263e-17, -3.66787097805357e-16,
+        7.1928350682406e-15, -1.4070089683626482e-13, 2.7452466208832238e-12,
+        -5.342598079719203e-11, 1.0370556026745512e-09, -2.007803835684951e-08,
+        3.877050624088462e-07, -7.466786377489612e-06, 0.0001434197614219249,
+        -0.0027473758261490795, 0.05248698021967636,
+    ],
+    [
+        27.0, -2.8942276170931838e-18, -1.5039835542482313e-26,
+        4.159547343306726e-25, -1.0406452114507985e-23, 2.8699763062684663e-22,
+        -7.937346998890497e-21, 2.18342909582885e-19, -5.9979226863833796e-18,
+        1.6456379781955351e-16, -4.509204593500788e-15, 1.2339416380516585e-13,
+        -3.372225236999225e-12, 9.20372347014433e-11, -2.5086109136819933e-09,
+        6.828471807764107e-08, -1.8562304426645882e-06, 5.0391360824254426e-05,
+        -0.0013661354335828633, 0.03698643942838582,
+    ],
+    [
+        39.0, 1.5162137017344111e-18, -2.4777337193930323e-29,
+        9.778484619310721e-28, -3.143086787951859e-26, 1.238501009018624e-24,
+        -4.9627044021173493e-23, 1.953102855925027e-21, -7.676097001913304e-20,
+        3.0170979479006523e-18, -1.1851326945112212e-16, 4.652189024989075e-15,
+        -1.82501945406685e-13, 7.154793373566486e-12, -2.8031445575854295e-10,
+        1.0975192534912947e-08, -4.294340811368391e-07, 1.679182993447601e-05,
+        -0.0006561696696879835, 0.025624200777700307,
+    ],
+    [
+        55.0, 3.8744591735373333e-19, -4.9002893042822815e-32,
+        2.71126495727086e-30, -1.3584914659263698e-28, 7.51096292461564e-27,
+        -4.168319929155629e-25, 2.3031345407736627e-23, -1.2720334403182949e-21,
+        7.023819140371721e-20, -3.8770970172396136e-18, 2.1394271861446145e-16,
+        -1.1801743305688614e-14, 6.508074235484727e-13, -3.5877020499440767e-11,
+        1.9771409720106573e-09, -1.0892213856307628e-07, 5.998626184857238e-06,
+        -0.0003302512065828373, 0.018175813614425766,
+    ],
+];
+
+/// Normal survival probability divided by the density, for 0 <= x <= 40.
+pub(super) fn mills(x: f64) -> Dd {
+    shifted_mills(dd(x, 0.0), 0.0)
+}
+
+/// Mills ratio at z + d in [-1, 63). Subtract the center before adding the displacement to preserve
+/// the low bits of z. Form four independent cubic polynomials to shorten the dependency chain in
+/// the quadrature loop.
+#[inline(always)] // Avoid an out-of-line polynomial evaluation at every quadrature node.
+fn shifted_mills(z: Dd, d: f64) -> Dd {
+    let x = z.hi + d;
+    // Index by the exponent and first fraction bit of 1+x, with two extra rows below zero.
+    let i = if x < 0.0 {
+        usize::from(x >= -0.5)
+    } else {
+        ((1.0 + x).to_bits() >> 51) as usize - 2 * 1023 + 2
+    };
+    let row = &MILLS[i];
+    let u = (z.hi - row[0]) + (d + z.lo);
+    let u2 = u * u;
+    let u4 = u2 * u2;
+    let block = |i: usize| (row[i] * u + row[i + 1]) * u2 + (row[i + 2] * u + row[i + 3]);
+    let p = (block(2) * u4 + block(6)) * (u4 * u4) + (block(10) * u4 + block(14));
+    let (a, b) = quick_two_sum(row[19], row[1] + u * (row[18] + u * p));
+    dd(a, b)
+}
+
+// Gaussian rules for exp(-c t - t^2/2) on [0, infinity), c = 9/4 and 5/2 respectively. Generated at
+// 100 decimal digits by diagonalizing the Jacobi matrix from the moments M_0 = mills(c), M_1 = 1 -
+// c M_0, M_(j+1) = j M_(j-1) - c M_j.
+const TILT_11: [(f64, f64); 11] = [
+    (0.029601634455407172, 0.0708953198116731),
+    (0.15463768656404386, 0.12107035802521895),
+    (0.37458094400415054, 0.10641975370286266),
+    (0.6824137555710983, 0.05958615065762302),
+    (1.0706327315258457, 0.02160211660759504),
+    (1.5331097157994402, 0.004885931675100942),
+    (2.066722360207443, 0.0006430638937214895),
+    (2.6731899629132805, 4.4243592877016886e-05),
+    (3.362368594966931, 1.3398035533100462e-06),
+    (4.161105347214733, 1.3009537604301394e-08),
+    (5.149639390775473, 1.8671480803700567e-11),
+];
+
+const TILT_18: [(f64, f64); 18] = [
+    (0.015299493064090727, 0.037751140148499535),
+    (0.08030185081202883, 0.07389613313307888),
+    (0.19602286319683768, 0.08443198831156125),
+    (0.3605544307502627, 0.07158117010347685),
+    (0.571429386217895, 0.04745671352285921),
+    (0.8259169560418229, 0.024835319125219676),
+    (1.1212976404320374, 0.010181692897154655),
+    (1.455108554353601, 0.0032158000320336565),
+    (1.8253539493665354, 0.0007645543581760135),
+    (2.230692574915007, 0.0001328934475954245),
+    (2.670629584626355, 1.6288370416181107e-05),
+    (3.145759727253372, 1.3451430690092323e-06),
+    (3.6581424573184065, 7.053651862860491e-08),
+    (4.211967756124227, 2.1653476207481575e-09),
+    (4.814880672733055, 3.4549945253272254e-11),
+    (5.48099123166349, 2.3663988020235356e-13),
+    (6.239250363085672, 4.870444193559422e-16),
+    (7.167624787443326, 1.2443089882702088e-19),
+];
+
 /// Cut off the integral where the exponent has fallen by 40, below rounding precision.
 fn normal_limit(v: f64) -> f64 {
     80.0 / ((v * v + 80.0).sqrt() + v)
 }
 
-/// Integrate exp(-w t - t^2 / 2) f(t) over t >= 0.
-fn normal_integral(w: Dd, f: impl Fn(f64) -> f64) -> Dd {
-    if w.hi >= 4.0 {
-        // With x = w t the residual Gaussian varies slowly enough for Gauss-Laguerre.
-        let inv = w.hi.recip();
-        let (mut sum, mut comp) = (0.0, 0.0);
-        for (&x, &wt) in LAGUERRE_X20.iter().zip(&LAGUERRE_W20) {
-            let t = x * inv;
-            kahan_step(&mut sum, &mut comp, wt * (-0.5 * t * t).exp() * f(t));
-        }
-        dd(sum, -comp).div_corrected(w)
-    } else {
-        let len = normal_limit(w.hi);
-        legendre_32(|x| {
-            let t = len * x;
-            (-t * (w.hi + 0.5 * t)).exp() * f(t)
-        }) * len
-    }
+// Gauss-Laguerre rule for the more slowly varying residual when w >= 5.
+const LAG_16: [(f64, f64); 16] = [
+    (0.08764941047892784, 0.206151714957801),
+    (0.46269632891508083, 0.3310578549508842),
+    (1.141057774831227, 0.26579577764421414),
+    (2.1292836450983805, 0.13629693429637754),
+    (3.4370866338932067, 0.04732892869412522),
+    (5.078018614549768, 0.011299900080339454),
+    (7.070338535048234, 0.0018490709435263109),
+    (9.438314336391938, 0.00020427191530827845),
+    (12.21422336886616, 1.4844586873981299e-05),
+    (15.441527368781617, 6.828319330871199e-07),
+    (19.180156856753136, 1.8810248410796733e-08),
+    (23.515905693991908, 2.8623502429738814e-10),
+    (28.57872974288214, 2.1270790332241028e-12),
+    (34.58339870228662, 6.297967002517868e-15),
+    (41.94045264768833, 5.050473700035513e-18),
+    (51.70116033954332, 4.161462370372855e-22),
+];
+
+/// Integrate exp(-w t - t^2 / 2) f(t) over t >= 0 for w >= 5.
+fn laguerre_tail(w: Dd, f: impl Fn(f64) -> f64) -> Dd {
+    // With x = w t the residual Gaussian varies slowly enough for Gauss-Laguerre.
+    let inv = w.hi.recip();
+    let g = |x: f64| {
+        let t = x * inv;
+        (-0.5 * t * t).exp() * f(t)
+    };
+    quadrature(&LAG_16, g).div_corrected(w)
 }
 
-/// `erfc(u)`, where only an absolute error below 2^-53 is needed for `u < -1`
+/// `erfc(u)` for the unscaled transition, where the tails only need absolute accuracy.
 fn erfc_lower(u: f64) -> f64 {
     if u < -6.0 {
         // erfc(6) < 2^-55, so erfc(u) rounds to 2.
         2.0
     } else if u < -1.0 {
         2.0 - erfcx_nonneg(-u) * (-u * u).exp()
+    } else if u > 1.0 {
+        erfcx_nonneg(u) * (-u * u).exp()
     } else {
-        erfc(u)
+        1.0 - erf(u)
     }
 }
 
@@ -338,7 +560,7 @@ fn conditional_threshold(x: f64, r: f64, y: f64, s: Dd) -> Dd {
 /// Condition on X = h + s t, with h >= k and s = sqrt(1 - r^2). The second threshold is z - r t
 /// where z = (k - r h) / s. Factoring out the corner density leaves the following integrand.
 ///
-/// `exp(-w t - t^2 / 2) erfcx((z - r t) / sqrt(2))`, with `w = (h - r k) / s`.
+/// `exp(-w t - t^2 / 2) mills(z - r t)`, with `w = (h - r k) / s`.
 fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
     let (h, k) = if h < k { (k, h) } else { (h, k) };
     // Keep the central rule for positive or weak correlations. For negative r it subtracts from the
@@ -356,6 +578,24 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
         return None;
     }
 
+    let eh = scaled_sq(-0.5, h);
+    if k <= 0.5 && r.abs() <= 0.125 && r.abs() * h <= 0.5 {
+        // Integrate the Plackett derivative from independence, factoring out the density at h. The
+        // numerator of the second threshold moves by at most 1/2 and 1-p^2 stays above 0.98.
+        let half = 0.5 * r;
+        let f = |p: f64| {
+            let v = 1.0 - p * p;
+            let y = k - p * h;
+            (-0.5 * y * y / v).exp() / v.sqrt()
+        };
+        let sum = BVN_X12
+            .iter()
+            .zip(BVN_W12)
+            .fold(0.0, |s, (&x, w)| s + w * (f(half * (1.0 + x)) + f(half * (1.0 - x))));
+        let mass = mills(h) * ndtr(-k) + INV_SQRT_TAU * (half * sum);
+        return Some(scale_normal(INV_SQRT_TAU * mass, eh));
+    }
+
     // Keep the low parts of the conditional thresholds for the exponential and the Jacobian.
     let (ss, ss_lo) = two_prod_split(s, s);
     let sd = dd(s, (s2 - dd(ss, ss_lo)).hi / (2.0 * s));
@@ -364,12 +604,31 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
         // The omitted fraction is at most Phi(-8.5), below half an ulp.
         return Some(ndtr(-h));
     }
-    let eh = scaled_sq(-0.5, h);
-    if z.hi <= 1.0 && (h * s >= 4.0 || (h < 4.0 && h * s >= 2.0)) {
+    let edge = z.hi < 0.0 || (r > 0.0 && z.hi <= 1.0);
+    // Reflect a steeply increasing conditional probability if its starting value exceeds 1/2.
+    let reflect = r > 0.5 * s && z.hi < 0.0;
+    if edge && (h * s >= 4.0 || (h < 4.0 && h * s >= 2.0 && !reflect)) {
         // Near an edge peak, condition on X = h + t without scaling the other tail if it varies
         // slowly on the scale 1/h. The finite interval rule resolves a narrower transition.
         let slope = r / s;
-        let mass = normal_integral(Dd::new(h), |t| erfc_lower((z.hi - slope * t) * FRAC_1_SQRT_2));
+        let f = |t: f64| erfc_lower((z.hi - slope * t) * FRAC_1_SQRT_2);
+        let mass = if h >= 4.0 {
+            let inv = h.recip();
+            let (mut sum, mut comp) = (0.0, 0.0);
+            for (&x, &wt) in LAGUERRE_X20.iter().zip(&LAGUERRE_W20) {
+                let t = x * inv;
+                kahan_step(&mut sum, &mut comp, wt * (-0.5 * t * t).exp() * f(t));
+            }
+            dd(sum, -comp).div_corrected(Dd::new(h))
+        } else if slope.abs() <= 0.5 {
+            quadrature(&TILT_18, |t| ((2.5 - h) * t).exp() * f(t))
+        } else {
+            let len = normal_limit(h);
+            legendre_32(|x| {
+                let t = len * x;
+                (-t * (h + 0.5 * t)).exp() * f(t)
+            }) * len
+        };
         return Some(scale_normal(INV_SQRT_TAU.mul_pwr2(0.5) * mass, eh));
     }
     if r < 0.0 && z.hi < 0.0 {
@@ -391,19 +650,40 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
     }
     // Reflect Y if the peak is on the edge or the Plackett substitution below has a < 1.
     let complement = r > 0.0 && (z.hi < 0.0 || (h + k) * (1.0 - r) < 2.0 * s);
-    let (z, k, r) = if complement {
-        (-z.hi, -k, -r)
-    } else {
-        (z.hi, k, r)
-    };
+    let (z, k, r) = if complement { (-z, -k, -r) } else { (z, k, r) };
     let w = conditional_threshold(h, r, k, sd);
-    let integral = if w.hi >= 4.0 || r < 0.0 {
-        let mass = normal_integral(w, |t| erfcx((z - r * t) * FRAC_1_SQRT_2));
-        INV_SQRT_TAU * sd.mul_pwr2(0.5) * mass
+    let integral = if w.hi >= 5.0 || r < 0.0 {
+        // With r < 0, the underflow bound gives z < 39 and t <= 52/5 on the Laguerre path. After
+        // reflection z >= -1 since w >= -z and w - z < 2 when the original z was positive.
+        let f = |t: f64| shifted_mills(z, -r * t).hi;
+        let mass = if w.hi < 5.0 {
+            // Absorb the linear decay into the weight. For z >= 0 the Mills factor adds between 0
+            // and |r| to the decay rate, so center the short rule on [1, 3 + 1/2].
+            let (rule, c) = if r >= -0.5 && (1.0..=3.0).contains(&w.hi) {
+                (&TILT_11[..], 2.25)
+            } else {
+                (&TILT_18[..], 2.5)
+            };
+            let delta = (c - w.hi) - w.lo;
+            quadrature(rule, |t| (delta * t).exp() * f(t))
+        } else if r > 0.0 {
+            laguerre_tail(w, |t| {
+                let x = z.hi - r * t;
+                if x < -1.0 {
+                    erfcx(x * FRAC_1_SQRT_2) * (0.5 / INV_SQRT_TAU.hi)
+                } else {
+                    f(t)
+                }
+            })
+        } else {
+            laguerre_tail(w, f)
+        };
+        Dd::FRAC_2_PI.mul_pwr2(0.25) * sd * mass
     } else {
         // For r > 0 the conditional erfcx grows. In Plackett's integral over correlations p from -1
         // to r, set u = c sqrt((1 - p) / (1 + p)) = a + t. Factor the exponent difference before
         // rounding. Its magnitude is at least z t + t^2 / 2.
+        let z = z.hi;
         let a = (w.hi + z) * 0.5;
         let c = (h + k) * 0.5;
         let len = normal_limit(z);
@@ -418,7 +698,7 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
             })
     };
     if complement {
-        let mass = normal_integral(Dd::new(h), |_| 1.0);
+        let mass = mills(h);
         Some(scale_normal(INV_SQRT_TAU * mass - integral * ez.hi.exp(), eh))
     } else {
         Some(scale_normal(integral, eh + ez))
@@ -673,7 +953,6 @@ fn plackett_term(ba: f64, bb: f64, bc: f64, ra: f64, rb: f64, r: f64, rr: f64) -
 }
 
 /// Combine the two Plackett integrand terms at integration point `x`.
-#[allow(clippy::inline_always)]
 #[inline(always)] // Unlike in xsf, force inlining to avoid a call per quadrature node.
 fn tvn_integrand(x: f64, h1: f64, h2: f64, h3: f64, r23: f64, a12: f64, a13: f64) -> f64 {
     let mut f = 0.0;

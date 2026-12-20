@@ -853,6 +853,7 @@ fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, gap: f64) -> Opt
     None
 }
 
+/// Standard normal density at zero.
 pub(super) const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
 
 /// Scale a normal integral by its leading exponential, retaining the low part of the exponent.

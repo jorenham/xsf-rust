@@ -20,8 +20,8 @@ use core::f64::consts::{SQRT_2, TAU};
 use crate::consts::SQRT_TAU_DOWN;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod_split, two_sum};
 use crate::xsf::cephes::{erf, ndtr, scaled_sq};
-use crate::xsf::multivariate_normal::{legendre_24, legendre_32};
-use crate::xsf::stats::scale_normal;
+use crate::xsf::multivariate_normal::{legendre_20, legendre_24, mills};
+use crate::xsf::stats::{INV_SQRT_TAU, scale_normal};
 use crate::xsf::tools::kahan_step;
 
 /// `ln(2 pi)`, folded into the exponent of the Gaussian factor
@@ -257,19 +257,48 @@ fn owens_t4(h: f64, a: f64, m: f64) -> f64 {
     scale_normal(dd(result, -comp), dd(e, e_lo))
 }
 
+// Positive half of the 16-point Gauss-Legendre rule on [-1, 1], nodes squared and weights divided
+// by 2 pi as in T5.
+const T5_8: [(f64, f64); 8] = [
+    (0.00902737702564715, 0.03015200112570126),
+    (0.07930055981148665, 0.029062236129860558),
+    (0.20977936861551008, 0.02692209621793472),
+    (0.38177105339711553, 0.02380894108687808),
+    (0.5706358201621722, 0.019835316827775954),
+    (0.7493173785474033, 0.015144947511536597),
+    (0.8922219742137979, 0.00990795605972545),
+    (0.9789142101623511, 0.004321448132482721),
+];
+
 fn owens_t5(h: f64, a: f64) -> f64 {
+    scale_normal(owens_t5_mass(h, a), scaled_sq(-0.5, h))
+}
+
+/// T5 without the leading Gaussian factor.
+fn owens_t5_mass(h: f64, a: f64) -> Dd {
     let mut result = 0.0;
     let mut comp = 0.0;
     let aa = a * a;
     let nhh = -0.5 * h * h;
 
-    for (pt, wt) in OWENS_T_PTS.iter().zip(&OWENS_T_WTS) {
+    let mut add = |pt: f64, wt: f64| {
         // Unlike in xsf, factor out the Gaussian and compensate the quadrature sum.
         let x = aa * pt;
         kahan_step(&mut result, &mut comp, wt * (nhh * x).exp() / (1.0 + x));
+    };
+    // Unlike in xsf, use the shorter rule when the poles at +/-i/a are at least 2 away and the
+    // Gaussian exponent varies by at most 1/2.
+    if a <= 0.5 && a * h <= 1.0 {
+        for (pt, wt) in T5_8 {
+            add(pt, wt);
+        }
+    } else {
+        for (&pt, &wt) in OWENS_T_PTS.iter().zip(&OWENS_T_WTS) {
+            add(pt, wt);
+        }
     }
 
-    scale_normal(mul_split(dd(result, -comp), a), scaled_sq(-0.5, h))
+    mul_split(dd(result, -comp), a)
 }
 
 fn owens_t6(h: f64, a: f64) -> f64 {
@@ -338,7 +367,7 @@ pub(crate) fn owens_t(mut h: f64, a: f64) -> f64 {
         0.0
     } else if fabs_a <= 1.0 {
         owens_t_dispatch(h, fabs_a, fabs_ah)
-    } else if fabs_a <= 4.0 && (1.0..=8.5).contains(&fabs_ah) {
+    } else if fabs_a <= 2.0 && (1.0..=8.5).contains(&fabs_ah) {
         // Unlike in xsf, integrate directly when the remapping subtracts comparable tails. Bound
         // both the proximity of the poles at +/-i/a and the width of the Gaussian peak.
         let f = |x: f64| {
@@ -346,13 +375,21 @@ pub(crate) fn owens_t(mut h: f64, a: f64) -> f64 {
             let u = h * t;
             (-0.5 * u * u).exp() / (1.0 + t * t)
         };
-        // 24 nodes suffice while the poles stay at least 1/2 away from the interval.
-        let sum = if fabs_a <= 2.0 {
-            legendre_24(f)
+        // Use the shorter rule when the poles are at least 1/sqrt(2) away and the exponent varies
+        // by at most 2.
+        let sum = if fabs_a <= SQRT_2 && fabs_ah <= 2.0 {
+            legendre_20(f)
         } else {
-            legendre_32(f)
+            legendre_24(f)
         };
         scale_normal(mul_split(sum, fabs_a), scaled_sq(-0.5, h) - LN_TAU)
+    } else if fabs_a <= 4.0 && (1.0..=8.5).contains(&fabs_ah) {
+        // Unlike in xsf, combine the two smaller terms of the remapping before scaling by
+        // exp(-(ah)^2/2). T5 on the reciprocal interval has its poles at least 2 away.
+        let normh = scale_normal(mills(h) * INV_SQRT_TAU, scaled_sq(-0.5, h));
+        let corr = mills(fabs_ah).hi * (INV_SQRT_TAU.hi * (0.5 - normh))
+            - owens_t5_mass(fabs_ah, 1.0 / fabs_a).hi;
+        0.5 * normh + (-0.5 * fabs_ah * fabs_ah).exp() * corr
     } else if fabs_ah <= 0.67 {
         let normh = owens_t_norm1(h);
         let normah = owens_t_norm1(fabs_ah);

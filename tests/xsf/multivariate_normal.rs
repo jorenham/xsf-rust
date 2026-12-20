@@ -17,6 +17,29 @@ fn test_bivariate_normal_cdf_tail() {
 }
 
 #[test]
+fn test_bivariate_normal_cdf_negative_correlation() {
+    // Arb quadrature of the conditional density at the exact f64 inputs.
+    xsref::assert_cases(
+        |(h, k, r)| xsf::bivariate_normal_cdf(h, k, r),
+        f64::EPSILON,
+        &[
+            (
+                (-1.098_049_887_578_525, -0.678_536_675_465_673_6, -0.338_176_575_799_706_3),
+                0.013_583_587_831_568_813,
+            ),
+            (
+                (-2.241_130_347_522_626_7, -2.512_454_007_227_889, -0.429_547_522_891_041_03),
+                4.335_833_462_437_418_4e-7,
+            ),
+            (
+                (-1.710_581_827_865_024, -2.899_333_144_938_855, -0.781_472_378_522_473_6),
+                4.898_168_758_776_912_4e-14,
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_bivariate_normal_cdf() {
     let bvn = |(h, k, r)| xsf::bivariate_normal_cdf(h, k, r);
     // mpmath: the integral of npdf(x) * ncdf((k - r*x) / sqrt(1 - r^2)) over x <= h

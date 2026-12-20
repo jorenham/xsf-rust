@@ -319,7 +319,7 @@ fn ndtr_central(a: f64) -> f64 {
     hi + ((lo + err) + correction)
 }
 
-/// `c x^2` as an unevaluated sum `u + v`, under the conditions of `mul_exp_sq`
+/// `c x^2` as an unevaluated sum for a signed power of two c and a finite, nonoverflowing square.
 pub(crate) fn scaled_sq(c: f64, x: f64) -> Dd {
     // Veltkamp's split x = h + (x - h), where h has at most 26 bits, so h^2 is exact
     const SPLITTER: f64 = pow2(27) + 1.0;
