@@ -212,7 +212,7 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
             // (the rounding of the term)
             lean = Some(0.0);
         }
-        if lean_steps && let Some(rel) = lean.as_mut() {
+        if let Some(rel) = lean.as_mut() {
             // (adding k in double-double, as near a lower pole)
             let [a, b, c] = params.map(|v| (v + k).hi);
             let ratio = (a * b) / (c * (k + 1.0));

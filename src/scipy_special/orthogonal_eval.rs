@@ -2100,8 +2100,8 @@ fn jacobi_left_coefficients(n: Dd, b: Dd, c: Dd, s: Dd) -> Option<[Scaled; 2]> {
     // vanishes and Pfaff's series terminates (DLMF 15.8.1).
     (!b.is_integer() && !(b + n).is_integer()).then_some(())?;
     // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) the gamma functions at -n and -n - β.
-    // They are sin π(n + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n /
-    // (c)_n, which makes the second B(β, c) for Gegenbauer.
+    // They are sin π(n + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each multiplied by
+    // (s)_n / (c)_n, which makes the second B(β, c) for Gegenbauer.
     let (n1, b1) = (Dd::ONE + n, Dd::ONE + b);
     let [g, h] = if s == c {
         [
