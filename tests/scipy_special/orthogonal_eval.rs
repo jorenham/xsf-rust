@@ -2607,6 +2607,82 @@ fn test_eval_laguerre_noninteger_degree() {
 }
 
 #[test]
+fn test_eval_genlaguerre_overflow() {
+    // Arb at the exact f64 inputs, near and past the overflow threshold.
+    let cases =
+        [((336, -0.125, 1443.0), 9.732_611_761_913_405e307), ((622, 0.5, 2615.0), f64::INFINITY)];
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-13, &cases);
+    let cases = cases.map(|((n, a, x), y)| ((f64::from(n), a, x), y));
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-13, &cases);
+    xsref::assert_cases(
+        |(n, a, z)| eval_genlaguerre(n, a, z),
+        1e-13,
+        &[
+            (
+                (336.0, -0.125, c64(1443.0, 1.0)),
+                c64(9.085_090_217_460_177e307, 3.498_797_172_556_984e307),
+            ),
+            (
+                (563.0, -0.9925, c64(1431.0, -0.1671)),
+                c64(f64::NEG_INFINITY, -8.089_965_667_014_965e307),
+            ),
+            (
+                (654.0, -0.5, c64(1002.7, 339.4)),
+                c64(1.447_184_699_360_709_8e307, 4.789_357_070_569_154e307),
+            ),
+        ],
+    );
+    assert_close(
+        eval_genlaguerre(336, -0.125, [1443.0, 1444.0, 1443.5, 10.0, 100.0]),
+        [
+            9.732_611_761_913_405e307,
+            1.405_238_909_047_88e308,
+            1.169_559_133_621_093_3e308,
+            -5.025_062_514_067_619,
+            -1.897_869_261_500_503e20,
+        ],
+        1e-13,
+        336,
+    );
+}
+
+#[test]
+fn test_eval_laguerre_overflow() {
+    // Arb at the exact f64 inputs, near and past the overflow threshold.
+    let cases = [((526, 1425.0), 4.139_205_582_658_940_3e307), ((804, 2666.0), f64::NEG_INFINITY)];
+    xsref::assert_cases(|(n, x)| eval_laguerre(n, x), 1e-13, &cases);
+    // Arb at the exact f64 inputs. The complex fallback retains more digits at degree 526.
+    xsref::assert_cases(
+        |(n, z)| eval_laguerre(n, z),
+        3e-15,
+        &[
+            ((526.0, c64(1425.0, 0.0)), c64(4.139_205_582_658_940_3e307, 0.0)),
+            (
+                (526.0, c64(1425.0, 1e-8)),
+                c64(4.139_205_582_658_941e307, 1.541_752_566_691_619_2e298),
+            ),
+        ],
+    );
+    // Downscaling the real part can underflow the imaginary part. Check it separately (Arb).
+    let z = c64(1e120, 1e-220);
+    let y = eval_laguerre(3.0, z);
+    assert_eq!(y.re, f64::NEG_INFINITY);
+    assert_close(y.im, -5e19, f64::EPSILON, z);
+    assert_close(
+        eval_laguerre(804, [2666.0, 1425.0, 2615.0, 0.5, 100.0]),
+        [
+            f64::NEG_INFINITY,
+            -5.360_001_222_397_883e307,
+            f64::NEG_INFINITY,
+            -0.008_550_453_870_679_153,
+            -6.480_022_288_589_034e19,
+        ],
+        1e-13,
+        804,
+    );
+}
+
+#[test]
 fn test_eval_genlaguerre_alpha_near_minus_one() {
     // `binom(n + alpha, n)` lost the digits of `alpha + 1` (mpmath)
     xsref::assert_cases(
