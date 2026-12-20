@@ -1079,11 +1079,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         },
         _ if a.len() == b.len() + 1 => pfq_real(&mut a, &mut b, z),
         _ if a.len() <= b.len() => {
-            // the terms of the series for z < 0 reach about e^x, and the result
-            // e^(x cos(π / κ)), or a power of z for p = q
-            let kappa = (b.len() + 1 - a.len()) as f64;
-            let x = kappa * z.abs().powf(1.0 / kappa);
-            let cancellation = x * (1.0 - cospi(1.0 / kappa).max(0.0));
+            let cancellation = entire_cancellation(a.len(), b.len(), z);
             pfq_entire(&a, &b, z, z > 0.0 || cancellation < PFQ_ASYMPTOTIC_FIRST).or_better(|| {
                 match (a.as_slice(), b.as_slice()) {
                     (&[], &[_, _]) | (&[_], &[_, _, _]) if z < 0.0 && degree.is_infinite() => {
@@ -1151,6 +1147,14 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         })
     }
+}
+
+/// The natural log of the largest term of the series of pFq for p <= q at z < 0 over its result:
+/// the terms reach about e^x, and the result e^(x cos(π / κ)), or a power of z for p = q
+fn entire_cancellation(p: usize, q: usize, z: f64) -> f64 {
+    let kappa = (q + 1 - p) as f64;
+    let x = kappa * z.abs().powf(1.0 / kappa);
+    x * (1.0 - cospi(1.0 / kappa).max(0.0))
 }
 
 #[cold]
