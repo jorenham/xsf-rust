@@ -8,7 +8,7 @@
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
 
-use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, LOG2_E, PI, SQRT_2, TAU};
 
 use std::cell::LazyCell;
 use std::sync::LazyLock;
@@ -853,8 +853,21 @@ fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, gap: f64) -> Opt
     None
 }
 
+pub(super) const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
+
+/// Scale a normal integral by its leading exponential, retaining the low part of the exponent.
+pub(super) fn scale_normal(m: Dd, exponent: Dd) -> f64 {
+    let k = (exponent.hi * LOG2_E).round();
+    if k < -1022.0 {
+        return m.hi * exponent.hi.exp();
+    }
+    // Unlike in xsf, reduce the exponent before rounding and add the small correction to m last.
+    let r = (-k).mul_add(LN_2, exponent.hi) + (exponent.lo - k * Dd::LN_2.lo);
+    let x = r.exp_m1();
+    (m.hi + m.hi.mul_add(x, m.lo * (1.0 + x))) * pow2(k as i32)
+}
+
 fn stdtri_density_at_zero(a: f64) -> Dd {
-    const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
     // Interpolate (Γ(x+1/2)/(√x Γ(x))-1)/u in 6u-1, with u = 1/(1+2x), x ≥ 1.
     // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
     #[rustfmt::skip]

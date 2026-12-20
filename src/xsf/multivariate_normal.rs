@@ -32,9 +32,12 @@
 
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
-use crate::xsf::cephes::ndtr;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
+use crate::xsf::cephes::{erfc, ndtr};
 use crate::xsf::erfdiff;
-use crate::xsf::faddeeva::erfcx_nonneg;
+use crate::xsf::faddeeva::{erfcx, erfcx_nonneg};
+use crate::xsf::stats::{INV_SQRT_TAU, scale_normal};
+use crate::xsf::tools::kahan_step;
 
 /// Handles degenerate cases for `bivariate_normal_sf` (infinite arguments or zero correlation).
 /// Returns `Some(p)` if a boundary case applies, `None` otherwise.
@@ -108,6 +111,51 @@ const BVN_X20: [f64; 10] = [
     0.227_785_851_141_645_1,
     0.076_526_521_133_497_32,
 ];
+
+// Gauss-Legendre on [0, 1], rounded after mapping the nodes to preserve precision near zero.
+const LEGENDRE_32: [(f64, f64); 32] = [
+    (0.0013680690752592183, 0.003509305004735048),
+    (0.007194244227365833, 0.008137197365452835),
+    (0.017618872206246784, 0.01269603265463103),
+    (0.03254696203113015, 0.017136931456510716),
+    (0.05183942211697394, 0.02141794901111334),
+    (0.07531619313371501, 0.025499029631188087),
+    (0.1027581020160288, 0.029342046739267772),
+    (0.13390894062985517, 0.032911111388180925),
+    (0.1684778665348924, 0.03617289705442425),
+    (0.20614212137961885, 0.039096947893535156),
+    (0.2465500455338853, 0.041655962113473374),
+    (0.2893243619346823, 0.043826046502201906),
+    (0.33406569885893617, 0.045586939347881945),
+    (0.38035631887393145, 0.04692219954040228),
+    (0.42776401920860174, 0.04781936003963743),
+    (0.4758461671561308, 0.0482700442573639),
+    (0.5241538328438692, 0.0482700442573639),
+    (0.5722359807913983, 0.04781936003963743),
+    (0.6196436811260685, 0.04692219954040228),
+    (0.6659343011410638, 0.045586939347881945),
+    (0.7106756380653176, 0.043826046502201906),
+    (0.7534499544661147, 0.041655962113473374),
+    (0.7938578786203812, 0.039096947893535156),
+    (0.8315221334651076, 0.03617289705442425),
+    (0.8660910593701449, 0.032911111388180925),
+    (0.8972418979839712, 0.029342046739267772),
+    (0.9246838068662849, 0.025499029631188087),
+    (0.9481605778830261, 0.02141794901111334),
+    (0.9674530379688698, 0.017136931456510716),
+    (0.9823811277937532, 0.01269603265463103),
+    (0.9928057557726342, 0.008137197365452835),
+    (0.9986319309247408, 0.003509305004735048),
+];
+
+/// Integrate over `[0, 1]`, retaining the summation correction for the final scaling.
+pub(super) fn legendre_32(f: impl Fn(f64) -> f64) -> Dd {
+    let (mut sum, mut comp) = (0.0, 0.0);
+    for (x, wt) in LEGENDRE_32 {
+        kahan_step(&mut sum, &mut comp, wt * f(x));
+    }
+    dd(sum, -comp)
+}
 
 // Nodes and weights of the 20-point Gauss-Laguerre rule on [0, inf), with weight e^-t.
 pub(crate) const LAGUERRE_X20: [f64; 20] = [
@@ -203,6 +251,113 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
         .filter(|&p| p > 0.0)
 }
 
+/// Cut off the integral where the exponent has fallen by 40, below rounding precision.
+fn normal_limit(v: f64) -> f64 {
+    80.0 / ((v * v + 80.0).sqrt() + v)
+}
+
+/// Integrate exp(-w t - t^2 / 2) f(t) over t >= 0.
+fn normal_integral(w: Dd, f: impl Fn(f64) -> f64) -> Dd {
+    if w.hi >= 4.0 {
+        // With x = w t the residual Gaussian varies slowly enough for Gauss-Laguerre.
+        let inv = w.hi.recip();
+        let (mut sum, mut comp) = (0.0, 0.0);
+        for (&x, &wt) in LAGUERRE_X20.iter().zip(&LAGUERRE_W20) {
+            let t = x * inv;
+            kahan_step(&mut sum, &mut comp, wt * (-0.5 * t * t).exp() * f(t));
+        }
+        dd(sum, -comp).div_corrected(w)
+    } else {
+        let len = normal_limit(w.hi);
+        legendre_32(|x| {
+            let t = len * x;
+            (-t * (w.hi + 0.5 * t)).exp() * f(t)
+        }) * len
+    }
+}
+
+/// Condition on X = h + s t, with h >= k and s = sqrt(1 - r^2). The second threshold is z - r t
+/// where z = (k - r h) / s. Factoring out the corner density leaves the following integrand.
+///
+/// `exp(-w t - t^2 / 2) erfcx((z - r t) / sqrt(2))`, with `w = (h - r k) / s`.
+fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
+    let (h, k) = if h < k { (k, h) } else { (h, k) };
+    // Keep the central rule for positive or weak correlations. For negative r it subtracts from the
+    // independent probability, with a first-order exponent change bounded by |r| (h^2 + k^2)/2.
+    let central = h <= 3.0 && (r > 0.0 || r.abs() * (1.0 + h * h + k * k) <= 0.5);
+    if h <= 0.0 || central {
+        return None;
+    }
+    let s2 = 1.0 - Dd::new(r) * r;
+    let s = s2.hi.sqrt();
+    // Keep the central rule inside the other margin unless it differences nearly equal tails.
+    // Beyond four conditional standard deviations the transition leaves the corner region.
+    if r < 0.0 && k < r * h && ((r > -0.925 && h < 2.0) || k - r * h < -4.0 * s) {
+        return None;
+    }
+
+    // Keep the low parts of the conditional thresholds for the exponential and the Jacobian.
+    let sd = dd(s, (s2 - Dd::new(s) * s).hi / (2.0 * s));
+    let z = (Dd::new(k) - Dd::new(r) * h).div_corrected(sd);
+    if r > 0.0 && z.hi < -8.5 {
+        // The omitted fraction is at most Phi(-8.5), below half an ulp.
+        return Some(ndtr(-h));
+    }
+    let eh = Dd::new(-0.5 * h) * h;
+    if z.hi <= 1.0 && (h * s >= 4.0 || (h < 4.0 && h * s >= 2.0)) {
+        // Near an edge peak, condition on X = h + t without scaling the other tail if it varies
+        // slowly on the scale 1/h. The finite interval rule resolves a narrower transition.
+        let mass = normal_integral(Dd::new(h), |t| erfc((z.hi - r * t / s) * FRAC_1_SQRT_2));
+        return Some(scale_normal(INV_SQRT_TAU.mul_pwr2(0.5) * mass, eh));
+    }
+    if r < 0.0 && z.hi < 0.0 {
+        // Resolve the transition on the scale s as r approaches -1. Keep erfc unscaled on the
+        // negative side to avoid cancelling the exponential growth of erfcx.
+        let len = normal_limit((h - r * k) / s);
+        let mass = legendre_32(|x| {
+            let t = len * x;
+            let u = s * t;
+            (-u * (h + 0.5 * u)).exp() * erfc((z.hi - r * t) * FRAC_1_SQRT_2)
+        });
+        return Some(scale_normal(INV_SQRT_TAU * sd * (0.5 * len) * mass, eh));
+    }
+    let ez = (z * z).mul_pwr2(-0.5);
+    // Reflect Y if the peak is on the edge or the Plackett substitution below has a < 1.
+    let complement = r > 0.0 && (z.hi < 0.0 || (h + k) * (1.0 - r) < 2.0 * s);
+    let (z, k, r) = if complement {
+        (-z.hi, -k, -r)
+    } else {
+        (z.hi, k, r)
+    };
+    let w = (Dd::new(h) - Dd::new(r) * k).div_corrected(sd);
+    let integral = if w.hi >= 4.0 || r < 0.0 {
+        let mass = normal_integral(w, |t| erfcx((z - r * t) * FRAC_1_SQRT_2));
+        INV_SQRT_TAU * sd.mul_pwr2(0.5) * mass
+    } else {
+        // For r > 0 the conditional erfcx grows. In Plackett's integral over correlations p from -1
+        // to r, set u = c sqrt((1 - p) / (1 + p)) = a + t. Factor the exponent difference before
+        // rounding. Its magnitude is at least z t + t^2 / 2.
+        let a = (w.hi + z) * 0.5;
+        let c = (h + k) * 0.5;
+        let len = normal_limit(z);
+        Dd::FRAC_2_PI
+            * c
+            * (0.5 * len)
+            * legendre_32(|x| {
+                let t = len * x;
+                let u = a + t;
+                let f = t * (a + 0.5 * t) * (z + t) * (w.hi + t) / (u * u);
+                (-f).exp() / (u * u + c * c)
+            })
+    };
+    if complement {
+        let mass = normal_integral(Dd::new(h), |_| 1.0);
+        Some(scale_normal(INV_SQRT_TAU * mass - integral * ez.hi.exp(), eh))
+    } else {
+        Some(scale_normal(integral, eh + ez))
+    }
+}
+
 /// Cumulative distribution function of the standard bivariate normal distribution
 ///
 /// Corresponds to `xsf::bivariate_normal_cdf`, which is used by
@@ -226,6 +381,15 @@ fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
 /// - [`ndtr`](crate::ndtr): CDF of the standard normal distribution
 #[must_use]
 pub fn bivariate_normal_cdf(dh: f64, dk: f64, r: f64) -> f64 {
+    // Unlike in xsf, integrate the scaled tail directly for finite, nondegenerate inputs.
+    if dh.abs() <= 40.0
+        && dk.abs() <= 40.0
+        && r != 0.0
+        && r.abs() < 1.0
+        && let Some(p) = conditional_tail(-dh, -dk, r)
+    {
+        return p;
+    }
     bivariate_normal_cdf_impl(dh, dk, r, None).0
 }
 
@@ -694,14 +858,18 @@ pub fn trivariate_normal_cdf(
         // For h2 <= -h3, this event has probability zero; avoid quadrature.
         0.0
     } else if r23 + 1.0 < epst && h2 > -h3 {
-        bivariate_normal_cdf(h1, h2, r12) - bivariate_normal_cdf(h1, -h3, r12)
+        // Unlike in xsf, keep the same Genz rule for both terms of the difference.
+        bivariate_normal_cdf_impl(h1, h2, r12, None).0
+            - bivariate_normal_cdf_impl(h1, -h3, r12, None).0
     } else {
         // Use numerical integration to compute probability and add
         // singular values from the Plackett formula.
         let a12 = r12.asin();
         let a13 = r13.asin();
         let tvn = tvn_adaptive_integral(h1, h2, h3, r23, a12, a13, epst) / TAU;
-        tvn + bivariate_normal_cdf(h2, h3, r23) * ndtr(h1)
+        // Unlike in xsf, keep the Genz base term paired with the trivariate correction. Their
+        // cancellation can amplify a one-ulp change in the base term.
+        tvn + bivariate_normal_cdf_impl(h2, h3, r23, None).0 * ndtr(h1)
     };
 
     tvn.clamp(0.0, 1.0)

@@ -1075,6 +1075,21 @@ xsref::tests! {
 }
 
 #[test]
+fn test_owens_t_tail() {
+    // Arb quadrature at the exact f64 inputs.
+    xsref::assert_cases(
+        owens_t,
+        1e-15,
+        &[
+            ((3.38, 0.88), 0.000_180_916_962_710_441_96),
+            ((3.39, 1.01), 0.000_174_678_133_709_357_85),
+            ((35.9, 0.45), 7.636_839_945_046_017e-283),
+            ((36.1, 0.01), 1.599_553_201_893_052_8e-286),
+        ],
+    );
+}
+
+#[test]
 fn test_owens_t_large_h_small_a() {
     // scipy/xsf#326, with the reference values from mpmath
     xsref::assert_cases(

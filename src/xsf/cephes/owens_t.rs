@@ -18,7 +18,11 @@
 use core::f64::consts::{SQRT_2, TAU};
 
 use crate::consts::SQRT_TAU_DOWN;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
 use crate::xsf::cephes::{erf, ndtr};
+use crate::xsf::multivariate_normal::legendre_32;
+use crate::xsf::stats::{INV_SQRT_TAU, scale_normal};
+use crate::xsf::tools::kahan_step;
 
 const OWENS_T_SELECT_METHOD: [usize; 120] = [
     0, 0, 1, 12, 12, 12, 12, 12, 12, 12, 12, 15, 15, 15, 8, 0, 1, 1, 2, 2, 4, 4, 13, 13, 14, 14,
@@ -171,11 +175,13 @@ fn owens_t2(h: f64, a: f64, ah: f64, m: f64) -> f64 {
     let as_ = -a * a;
     let y = 1.0 / hs;
     let mut val = 0.0;
+    let mut comp = 0.0;
     let mut vi = a * (-0.5 * ah * ah).exp() / SQRT_TAU_DOWN;
     let mut z = owens_t_norm1(ah) / h;
 
     loop {
-        val += z;
+        // Unlike in xsf, compensate the sum of the decreasing moments.
+        kahan_step(&mut val, &mut comp, z);
         if maxi <= i {
             break;
         }
@@ -183,9 +189,8 @@ fn owens_t2(h: f64, a: f64, ah: f64, m: f64) -> f64 {
         vi *= as_;
         i += 2;
     }
-    val *= (-0.5 * hs).exp() / SQRT_TAU_DOWN;
-
-    val
+    // Unlike in xsf, retain the low bits of h^2 in the Gaussian factor.
+    scale_normal(dd(val, -comp) * INV_SQRT_TAU, Dd::new(-0.5 * h) * h)
 }
 
 fn owens_t3(h: f64, a: f64, ah: f64) -> f64 {
@@ -196,16 +201,17 @@ fn owens_t3(h: f64, a: f64, ah: f64) -> f64 {
     let mut vi = a * (-ah * ah / 2.0).exp() / SQRT_TAU_DOWN;
     let mut zi = owens_t_norm1(ah) / h;
     let mut result = 0.0;
+    let mut comp = 0.0;
 
     for (i, &c) in (0..=30).zip(&OWENS_T_C) {
-        result += zi * c;
+        // Unlike in xsf, compensate the sum of the decreasing moments.
+        kahan_step(&mut result, &mut comp, zi * c);
         zi = y * (f64::from(2 * i + 1) * zi - vi);
         vi *= aa;
     }
 
-    result *= (-hh / 2.0).exp() / SQRT_TAU_DOWN;
-
-    result
+    // Unlike in xsf, retain the low bits of h^2 in the Gaussian factor.
+    scale_normal(dd(result, -comp) * INV_SQRT_TAU, Dd::new(-0.5 * h) * h)
 }
 
 fn owens_t4(h: f64, a: f64, m: f64) -> f64 {
@@ -214,12 +220,14 @@ fn owens_t4(h: f64, a: f64, m: f64) -> f64 {
     let naa = -a * a;
 
     let mut i = 1;
-    let mut ai = a * (-hh * (1.0 - naa) / 2.0).exp() / TAU;
+    // Unlike in xsf, compensate the sum and scale it once to avoid rounding h^2 (1 + a^2).
+    let mut ai = 1.0;
+    let mut comp = 0.0;
     let mut yi = 1.0;
     let mut result = 0.0;
 
     loop {
-        result += ai * yi;
+        kahan_step(&mut result, &mut comp, ai * yi);
 
         if maxi <= f64::from(i) {
             break;
@@ -230,22 +238,23 @@ fn owens_t4(h: f64, a: f64, m: f64) -> f64 {
         ai *= naa;
     }
 
-    result
+    let e = (Dd::new(-0.5 * h) * h) * (Dd::new(a) * a + 1.0);
+    scale_normal(dd(result, -comp) * Dd::FRAC_2_PI * (0.25 * a), e)
 }
 
 fn owens_t5(h: f64, a: f64) -> f64 {
     let mut result = 0.0;
+    let mut comp = 0.0;
     let aa = a * a;
     let nhh = -0.5 * h * h;
 
     for (pt, wt) in OWENS_T_PTS.iter().zip(&OWENS_T_WTS) {
-        let r = 1.0 + aa * pt;
-        result += wt * (nhh * r).exp() / r;
+        // Unlike in xsf, factor out the Gaussian and compensate the quadrature sum.
+        let x = aa * pt;
+        kahan_step(&mut result, &mut comp, wt * (nhh * x).exp() / (1.0 + x));
     }
 
-    result *= a;
-
-    result
+    scale_normal(dd(result, -comp) * a, Dd::new(-0.5 * h) * h)
 }
 
 fn owens_t6(h: f64, a: f64) -> f64 {
@@ -265,7 +274,8 @@ fn owens_t_dispatch(h: f64, a: f64, ah: f64) -> f64 {
     if h == 0.0 {
         return a.atan() / TAU;
     }
-    if a == 0.0 {
+    // Unlike in xsf, stop before h^2 can overflow once even T(h, infinity) underflows.
+    if a == 0.0 || h > 40.0 {
         return 0.0;
     }
     if a == 1.0 {
@@ -278,6 +288,9 @@ fn owens_t_dispatch(h: f64, a: f64, ah: f64) -> f64 {
 
     match meth_code {
         1 => owens_t1(h, a, m),
+        // Unlike in xsf, use T5 while the Gaussian varies by at most exp(8) across the interval.
+        // This avoids amplifying errors in the first moment in the T2 and T3 recurrences.
+        2 | 3 if ah <= 4.0 => owens_t5(h, a),
         2 => owens_t2(h, a, ah, m),
         3 => owens_t3(h, a, ah),
         4 => owens_t4(h, a, m),
@@ -310,6 +323,15 @@ pub(crate) fn owens_t(mut h: f64, a: f64) -> f64 {
         0.0
     } else if fabs_a <= 1.0 {
         owens_t_dispatch(h, fabs_a, fabs_ah)
+    } else if fabs_a <= 4.0 && (1.0..=8.5).contains(&fabs_ah) {
+        // Unlike in xsf, integrate directly when the remapping subtracts comparable tails. Bound
+        // both the proximity of the poles at +/-i/a and the width of the Gaussian peak.
+        let sum = legendre_32(|x| {
+            let t = fabs_a * x;
+            let u = h * t;
+            (-0.5 * u * u).exp() / (1.0 + t * t)
+        });
+        scale_normal(sum * Dd::FRAC_2_PI * (0.25 * fabs_a), Dd::new(-0.5 * h) * h)
     } else if fabs_ah <= 0.67 {
         let normh = owens_t_norm1(h);
         let normah = owens_t_norm1(fabs_ah);

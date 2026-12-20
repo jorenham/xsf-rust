@@ -1,6 +1,22 @@
 use core::f64::consts::PI;
 
 #[test]
+fn test_bivariate_normal_cdf_tail() {
+    // Arb quadrature of the conditional normal density at the exact f64 inputs.
+    xsref::assert_cases(
+        |(h, k, r)| xsf::bivariate_normal_cdf(h, k, r),
+        1e-15,
+        &[
+            ((-9.5, 9.0, -0.94), 4.953_548_914_486_861e-22),
+            ((-8.0, -7.6, 0.935), 3.047_235_981_623_419e-16),
+            ((-1.0, -1.0, -0.8), 5.624_443_371_187_701e-5),
+            ((-7.0, -4.0, -0.9), 1.553_284_359_534_251_4e-136),
+            ((-20.0, 20.03, -0.9999), 1.248_832_674_538_533_4e-89),
+        ],
+    );
+}
+
+#[test]
 fn test_bivariate_normal_cdf() {
     let bvn = |(h, k, r)| xsf::bivariate_normal_cdf(h, k, r);
     // mpmath: the integral of npdf(x) * ncdf((k - r*x) / sqrt(1 - r^2)) over x <= h
