@@ -91,7 +91,7 @@ pub(super) fn inverse_argument(re: Dd, im: f64) -> (ComplexDd, i32) {
 
 // Unlike in xsf, bound the tail of a double-double Gauss series. Past the lower pole, each ratio
 // (k + x) / (k + y) varies monotonically from its value to one.
-fn inverse_tail_bound([a, b, c]: [f64; 3], radius: f64, k: u64, term: C64) -> f64 {
+pub(super) fn inverse_tail_bound([a, b, c]: [f64; 3], radius: f64, k: u64, term: C64) -> f64 {
     let n = k as f64;
     if n + c <= 0.0 {
         term_tail_bound([a, b, c], radius, k, term)

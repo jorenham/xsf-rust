@@ -1,5 +1,6 @@
 //! The connection at 1/z (DLMF 15.8.2).
 
+mod cut;
 mod limit;
 mod scaled;
 
@@ -461,6 +462,15 @@ pub(super) fn hyp2f1_inverse(
     };
     // Try a sum that would continue only as the fallback.
     let deferred = tried && mixed_continues([small, large, c], z, w, seeds());
+    // Unlike in xsf, use the shorter Pfaff series of the 1 - z connection near the cut.
+    if tried
+        && !deferred
+        && z.re > 1.0
+        && (1.0 - z).norm() < 1.0
+        && let Some(value) = cut::evaluate([small, large, c], z)
+    {
+        return value;
+    }
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
     if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
         series = refined(mixed);

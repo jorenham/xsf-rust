@@ -8693,10 +8693,21 @@ fn test_hyp2f1_c64_inverse_regrowth_proof() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_late_first_small_term() {
-    // The first small term at k = 696 carries no regrowth charge, so the mixed sum is not deferred
-    // but refined in double-double.
+    // The first small term in 1/z at k = 696 carries no regrowth charge. The shorter Pfaff series
+    // at 1 - z also resolves the small imaginary part (Arb at the exact binary64 inputs).
     let value = xsf::hyp2f1(-0.1, -15.6, 0.1, c64(1.1, 0.0));
-    assert_eq!(value, c64(2.748_744_364_847_232_7, -7.551_712_799_023_251e-17));
+    assert_eq!(value, c64(2.748_744_364_847_232_7, -7.551_712_799_023_255e-17));
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_pfaff_regrowth() {
+    // Near balance 22, terms of the first Pfaff series shrink below 4e-14 then regrow past 0.02.
+    // Arb at the exact binary64 inputs.
+    let expected = c64(7.595_142_597_674_788, -9.157_901_515_800_796e-5);
+    for (a, b) in [(-0.28, -21.55), (-21.55, -0.28)] {
+        assert_eq!(xsf::hyp2f1(a, b, 0.17001, c64(1.7, 0.0)), expected);
+        assert_eq!(xsf::hyp2f1(a, b, 0.17001, c64(1.7, -0.0)), expected.conj());
+    }
 }
 
 #[test]
@@ -8741,18 +8752,21 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         (-4.7, -92.3, 9.69, c64(3.02, 0.0077)),
         c64(3_721_022.951_680_160_6, 45_034.686_589_121_55),
     )];
-    // The mixed sum is exhausted here.
-    let exhausted = [(
-        (-0.95, -210.2, 100.5, c64(0.5, 1.0)),
-        c64(2.016_354_198_871_735_3, 1.904_079_605_978_439),
-    )];
+    let exhausted = [
+        // The mixed sum is exhausted here.
+        (
+            (-0.95, -210.2, 100.5, c64(0.5, 1.0)),
+            c64(2.016_354_198_871_735_3, 1.904_079_605_978_439),
+        ),
+        // The Pfaff series at 1 - z exhausts its budget and falls back to the mixed sum.
+        ((-99.2, -4.3, 0.2, c64(1.01, 0.94)), c64(-612_275_064.974_230_9, -4_099_048.268_563_726)),
+    ];
     // The mixed sum would continue here, so it is deferred to the fallback.
     let deferred = [(
         (-0.22, -141.7, 0.64, c64(1.2, 0.0)),
         c64(3.941_738_645_655_330_5, -5.725_491_787_389_027e-103),
     )];
-    // On the cut, the double-double refinement of the mixed sum is more accurate than its 1 - z
-    // check.
+    // On the cut, the double-double Pfaff series improve on the plain 1 - z check.
     let lip = [(
         (-0.95, -21.2, 2.4, c64(1.57, 0.0)),
         c64(13.108_275_113_295_582, -2.291_624_052_400_010_4e-13),
@@ -8781,7 +8795,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
         ),
     ];
-    // Near z = 2 on the cut, the mixed sum is refined in double-double as well.
+    // Near z = 2 on the cut, the plain 1 - z check converges slowly.
     let unconverged = [(
         (-0.27, -20.7, 1.93, c64(1.99, 0.0)),
         c64(2.438_304_980_202_017_4, 3.406_278_826_345_399e-5),
