@@ -9,8 +9,10 @@
 //! overflows (UB) for `|x| > 2^31`.
 
 use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
+use crate::ext::ln_dd_series;
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
@@ -386,6 +388,42 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
     }
     let p = 1.0 / (x * x);
     s + polevl(p, &GAMMA_A) / x
+}
+
+/// Stirling correction without subtracting large logs or recurring up to 13. Below 1/2, shift by
+/// one via Γ(x + 1) = x Γ(x). Above 1/2, tools/stirling_tables.py interpolates x corr(x) at 28
+/// Chebyshev nodes in u = 3/(x + 1) - 1. Estimated absolute error below 2e-19 before rounding,
+/// relative error below 0.4 ε on [1/2, 13] with rounded coefficients (before evaluation).
+pub(crate) fn lgam_stirling_corr_fast(x: f64) -> f64 {
+    #[rustfmt::skip]
+    const ODD: [f64; 14] = [
+        -1.6444496868135806e-11, 4.0403914320209914e-11,
+        -1.7956104913668317e-10, -1.6357788472475186e-10,
+        -1.623978251622297e-9, -7.234840675896052e-9,
+        -3.6684109461368514e-8, -1.8908123910272693e-7,
+        -0.0000010072396530312733, -0.0000055965135029252825,
+        -0.00003323833086378632, -0.00021232647474679327,
+        -0.001212645637187424, -0.001845015097358862,
+    ];
+    #[rustfmt::skip]
+    const EVEN: [f64; 14] = [
+        -3.4987472717891876e-11, 8.49125547285368e-11,
+        -3.8331964001040797e-10, -3.666235462995495e-10,
+        -3.575603682568136e-9, -1.6194702805477995e-8,
+        -8.290932764596732e-8, -4.330449015483662e-7,
+        -0.000002364939713643206, -0.00001357389801364021,
+        -0.00008216439665108448, -0.0005454907333061683,
+        -0.002013992421906762, 0.0826813919108186,
+    ];
+    if x < 0.5 {
+        let l = ln_dd_series::<1>((Dd::ONE + x).div_corrected(Dd::new(x)));
+        (l * (Dd::new(x) + 0.5) - 1.0 + lgam_stirling_corr_fast(x + 1.0)).hi
+    } else if x < LGAM_STIRLING_MIN {
+        let u = 3.0 / (x + 1.0) - 1.0;
+        (polevl(u * u, &EVEN) + u * polevl(u * u, &ODD)) / x
+    } else {
+        lgam_stirling_corr(x)
+    }
 }
 
 // Log Gamma difference by four-point Gauss-Legendre on [x, x + d], for a short step.

@@ -1057,6 +1057,15 @@ fn test_nctdtr_edge_cases() {
 
 #[test]
 fn test_nctdtrit() {
+    // Arb roots where an ulp in asinh(t) spans several ulps of t.
+    xsref::assert_cases(
+        nctdtrit,
+        f64::EPSILON,
+        &[
+            ((0.8396, 5.529, 0.5742), 10.954_803_814_874_825),
+            ((0.01921, 7.956, 0.154), 6_208.023_500_253_647),
+        ],
+    );
     // `test_nctdtrit` in scipy/special/tests/test_cdflib.py
     xsref::assert_cases(
         nctdtrit,
@@ -1115,6 +1124,16 @@ fn test_nctdtrit_edge_cases() {
 
 #[test]
 fn test_nctdtridf() {
+    // Arb roots on rounded CDF plateaus, including both sides of the beta reflection.
+    xsref::assert_cases(
+        nctdtridf,
+        f64::EPSILON,
+        &[
+            ((0.9969, -2.711, 10.2), 0.012_522_975_806_404_173),
+            ((0.9005, -1.538, -0.2565), 14.715_186_204_237_16),
+            ((0.9936, 2.033, 4.7), 79.823_145_050_574_84),
+        ],
+    );
     // `test_nctdtridf_accuracy` in scipy/special/tests/test_cdflib.py
     // the CDF barely depends on df here, e.g. d ln(p) / d ln(df) ~ 2e-5 for df = 3000
     xsref::assert_cases(
@@ -1170,6 +1189,16 @@ fn test_nctdtridf_small_lower_tail() {
 
 #[test]
 fn test_nctdtrinc() {
+    // Arb roots with a long Poisson series and with a small noncentrality.
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        f64::EPSILON,
+        &[
+            ((0.1104, 0.9169, -17.65), -27.968_681_599_212_32),
+            ((0.1214, 0.312, -14.05), -0.066_227_295_780_614_98),
+            ((0.8862, 0.9641, -18.87), -40.628_545_443_572_77),
+        ],
+    );
     // `test_nctdtrinc_gh19896` in scipy/special/tests/test_cdflib.py
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),

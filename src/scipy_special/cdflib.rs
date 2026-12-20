@@ -10,7 +10,9 @@
 use core::cell::OnceCell;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
-use crate::consts::{DENORM_MIN, EPSILON_SQ, I32_MAX, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI};
+use crate::consts::{
+    DENORM_MIN, EPSILON_SQ, I32_MAX, LN_EPSILON, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI,
+};
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{exp_remainder_coeffs, pow2};
@@ -23,8 +25,8 @@ use crate::xsf::cephes::{
     betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_bfrac,
     incbet_cf_factor, incbet_deviance, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
     incbet_maxiter, incbet_pseries_compl_with_sum, incbet_pseries_sum, incbet_use_pseries, lbeta,
-    lgam_stirling_corr, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm,
-    mul_exp_sq,
+    lgam_stirling_corr, lgam_stirling_corr_fast, lgam1p_taylor_dd, ln_a_beta,
+    ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -1884,8 +1886,8 @@ pub fn nctdtr(df: f64, nc: f64, t: f64) -> f64 {
         // Unlike in SciPy, mixed signs use quadrature because Boost's series cancels
         // for `t < 0 < nc`, e.g. `nctdtr(10, 10, -1) = 2.6e-27`.
         if nc != 0.0 && t.is_sign_negative() == nc.is_sign_negative() {
-            if let Some(p) = nct_series(df, nc, t) {
-                return p;
+            if let Some(p) = nct_series::<false>(df, nc, t) {
+                return p.hi.min(1.0);
             }
         } else if let Some(p) = nct_mixed_quad(df, nc, t) {
             return p;
@@ -1915,25 +1917,44 @@ fn nct_beta_norm(a: Dd) -> Option<Dd> {
     ln_abs_gamma_ratio_dd([a + 0.5], [Dd::new(0.5), a + 1.0]).map(Dd::exp)
 }
 
-/// `I_x(a, 1/2)` and its increment to `I_x(a, 3/2)` for `x <= 1/4`.
-fn nct_heavy_beta(df: f64, x: Dd, xa_sqrt_y: Dd) -> Option<(Dd, Dd)> {
-    // DLMF 8.17.8 and 8.17.21. Each term ratio is below x, so 53 steps suffice for double-double.
+/// `I_x(a, 1/2)` and its increment to `I_x(a, 3/2)` (DLMF 8.17.8 and 8.17.21).
+fn nct_half_beta<const FAST: bool>(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     let a = Dd::new(df / 2.0);
-    let scale = xa_sqrt_y * nct_beta_norm(a)?;
-    let (mut term, mut sum) = (Dd::ONE, Dd::ONE);
-    for j in 1..=f64::MANTISSA_DIGITS {
-        let b = a + f64::from(j);
-        term = (term * x * (b - 0.5)).div_corrected(b);
-        sum = sum + term;
-        if term.hi <= EPSILON_SQ {
-            break;
+    let diff = scale * df;
+    // At x > 7/8 use I_y(1/2, a) with a y <= 1 and ratios <= max(y, (a + 1/2) y / (3/2)) <= 3/4.
+    // Otherwise the ratios are below x and (7/8)^8 < 1/2. For the short signed series z <= 1/4 and
+    // only the leading term needs extra precision.
+    let reflect = x.hi > if FAST { 0.25 } else { 0.875 };
+    let (z, b) = if reflect { (y, Dd::new(0.5)) } else { (x, a) };
+    let mut term = Dd::ONE;
+    let mut sum = if FAST { Dd::ZERO } else { Dd::ONE };
+    for j in 1..=16 * f64::MANTISSA_DIGITS {
+        let j = f64::from(j);
+        if FAST {
+            term.hi *= z.hi * (a.hi + j - 0.5) / (b.hi + j);
+            sum.hi += term.hi;
+            if term.hi <= f64::EPSILON * sum.hi {
+                break;
+            }
+        } else {
+            term = (term * z * (a + j - 0.5)).div_corrected(b + j);
+            sum = sum + term;
+            if term.hi <= EPSILON_SQ {
+                break;
+            }
         }
     }
-    Some((scale * sum, scale * df))
+    let sum = if FAST { Dd::ONE + sum.hi } else { sum };
+    let ix = if reflect {
+        1.0 - diff * sum
+    } else {
+        scale * sum
+    };
+    (ix, diff)
 }
 
 /// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
-fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
+fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
     // 2/i for the half-integer steps.
@@ -1955,17 +1976,26 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     // Unlike in SciPy, use forward recurrences and double-double accumulation for Boost's mixtures.
     // For small df the lower series converges slowly. Keep x and y complementary even if the
     // division residuals underflow, since subtracting the upper tail can lose digits.
-    let heavy = t > 0.0 && a <= 1.0 && x.hi <= 0.25;
+    let heavy = POLISH || t > 0.0 && a <= 1.0 && x.hi <= 0.25;
     let y = if heavy {
         1.0 - x
     } else {
         t2.div_corrected(den)
     };
     let lower = !heavy && t > 0.0 && t <= nc;
-    let final_weight_ratio = lambda.hi / MAX_TERMS as f64;
-    // Require normal beta arguments and a final Poisson ratio of at most 1/4.
-    // The lower series cannot pass the ratio bound if even its bound at the cap is too large.
-    if !(final_weight_ratio <= 0.25 && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
+    // Unlike in SciPy/cdflib, use the upper series in double-double for the final residual even
+    // with mixed signs. Allow enough steps to pass the Poisson peak up to exp(-λ) underflow.
+    let max_terms = if POLISH {
+        f64::MAX_EXP as usize
+    } else {
+        MAX_TERMS
+    };
+    let final_weight_ratio = lambda.hi / max_terms as f64;
+    // Require normal beta arguments and a final Poisson ratio <= 1/4 for the CDF. Reject the lower
+    // series if even its bound at the cap is too large.
+    let max_ratio = if POLISH { MAX_RATIO } else { 0.25 };
+    if !(final_weight_ratio <= max_ratio && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
+        || POLISH && x.hi > 0.875 && a * y.hi > 1.0
         || (lower && y.hi * (1.0 + final_weight_ratio) > MAX_RATIO)
     {
         return None;
@@ -1984,11 +2014,13 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     }
 
     let even_weight = exp(-lambda);
-    let mut weights = (even_weight, even_weight * Dd::FRAC_2_PI.sqrt() * nc.abs());
+    let signed_nc = if t < 0.0 { -nc } else { nc };
+    let mut weights = (even_weight, even_weight * Dd::FRAC_2_PI.sqrt() * signed_nc);
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let ay = half_t2 * x;
     let (even_diff, seed) = if heavy {
-        let (seed, diff) = nct_heavy_beta(df, x, xa * y.sqrt())?;
+        let scale = xa * y.sqrt() * nct_beta_norm(Dd::new(a))?;
+        let (seed, diff) = nct_half_beta::<false>(df, x, y, scale);
         (diff, Some(seed))
     } else {
         let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
@@ -2020,16 +2052,28 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
     let delta = ay - y;
     // Allow the heavy-tail subtraction to lose at most half the bits.
     let tol = (f64::EPSILON / 16.0) * if heavy { SQRT_EPSILON } else { 1.0 };
-    for i in 1..=MAX_TERMS {
+    let inv = |k: usize| {
+        if POLISH && k >= INV.len() {
+            Dd::new(2.0).div_corrected(Dd::new(k as f64))
+        } else {
+            INV[k]
+        }
+    };
+    for i in 1..=max_terms {
         let j = i as f64;
-        let inv_j_half = INV[2 * i + 1];
+        let inv_j_half = inv(2 * i + 1);
         let term = Dd::dot([(sums.0, factors.0), (sums.1, factors.1)]);
         sum = sum + term;
         let even_diff_ratio = y + delta * inv_j_half;
-        let odd_diff_ratio = y + delta * INV[2 * i + 2];
+        let odd_diff_ratio = y + delta * inv(2 * i + 2);
         // At ratio 3/4, the remainder is at most 3 times this term.
         // A term budget of ε/16 keeps the remainder below ε/4 of the sum.
-        if term.hi <= tol * sum.hi && sum.hi.is_normal() {
+        let size = if POLISH && signed_nc < 0.0 {
+            sums.0.hi * factors.0.hi - sums.1.hi * factors.1.hi
+        } else {
+            term.hi
+        };
+        if size <= tol * sum.hi && sum.hi.is_normal() {
             // Beta differences have ratios monotone toward y. The upper beta CDF
             // can grow by at most max(1 + difference / CDF, beta_growth).
             let beta_growth = even_diff_ratio.hi.max(odd_diff_ratio.hi).max(y.hi);
@@ -2043,14 +2087,14 @@ fn nct_series(df: f64, nc: f64, t: f64) -> Option<f64> {
             if growth <= MAX_RATIO {
                 let p = sum.mul_pwr2(0.5);
                 return if t < 0.0 || lower {
-                    Some(p.hi.min(1.0))
+                    Some(p)
                 } else {
                     let limit = if heavy { 1.0 - SQRT_EPSILON } else { 0.5 };
-                    (p.hi <= limit).then(|| (1.0 - p).hi)
+                    (p.hi <= limit).then(|| 1.0 - p)
                 };
             }
         }
-        weights = (weights.0 * lambda * INV[2 * i], weights.1 * lambda * inv_j_half);
+        weights = (weights.0 * lambda * inv(2 * i), weights.1 * lambda * inv_j_half);
         let next_diffs = (diffs.0 * even_diff_ratio, diffs.1 * odd_diff_ratio);
         let (increment, next_factors) = if lower {
             (weights, next_diffs)
@@ -2183,7 +2227,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
         let tol = f64::EPSILON;
         match bracket_status {
             0 => match find_root_chandrupatla(func, xl, xr, f_xl, f_xr, tol, tol, 100) {
-                (x, 0) => x.sinh(),
+                (x, 0) => nct_polish(x.sinh(), p, |t| (df, nc, t)),
                 _ => f64::NAN,
             },
             1 => f64::NEG_INFINITY,
@@ -2194,7 +2238,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
 }
 
 // 1 / sqrt(π) and 1 / sqrt(2 π)
-const FRAC_1_SQRT_PI: Dd = dd(0.564_189_583_547_756_3, 7.667_729_806_582_94e-18);
+const FRAC_1_SQRT_PI_DD: Dd = dd(0.564_189_583_547_756_3, 7.667_729_806_582_94e-18);
 const FRAC_1_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
 
 /// `sqrt(x)` to first order in the low part of `x`
@@ -2225,8 +2269,36 @@ fn dd_sqrt(x: Dd) -> Dd {
 ///
 /// Unlike in SciPy, the lower tail for `t > 0` and `nc > 0` is summed from the complements of
 /// `B(j)` if it is the smaller tail, instead of as 1 minus the upper tail. As in SciPy, the series
-/// cancels if `nc` and `t` have opposite signs.
+/// can cancel if `nc` and `t` have opposite signs. Use quadrature for a small difference.
 fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
+    // Unlike in SciPy/cdflib, limit the signed lower tail to modes 0 or 1 and nc sqrt(df y) <= 1.
+    // This bounds the cross term nc |t| W at W = sqrt(x), the scale of the chi density after
+    // absorbing exp(-t^2 W^2 / 2).
+    let lambda = 0.5 * pnonc * pnonc;
+    if t < -f64::EPSILON && pnonc > 0.0 {
+        let ay = 0.5 * df / (1.0 + df / (t * t));
+        // For mode one, require the small-shape expansion that removes x^a from both sums.
+        if (lambda < 1.0 || lambda < 2.0 && df <= 0.5 && t * t >= 3.0 * df)
+            && 4.0 * lambda * ay <= 1.0
+        {
+            cumtnc_sum::<false>(t, df, pnonc)
+        } else {
+            nctdtr(df, pnonc, t)
+        }
+    } else if nct_long_tail(t, pnonc) {
+        cumtnc_sum::<true>(t, df, pnonc)
+    } else {
+        cumtnc_sum::<false>(t, df, pnonc)
+    }
+}
+
+/// At λ > -2 ln ε the Gaussian envelope at index zero is below ε of its peak.
+fn nct_long_tail(t: f64, nc: f64) -> bool {
+    t < 0.0 && nc < 0.0 && 0.5 * nc * nc > -2.0 * LN_EPSILON
+}
+
+/// Sum both sides of the Poisson mode, retaining the low parts throughout for long upper tails.
+fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let tiny = f64::EPSILON;
 
     // the weights below, `~lambda^1.5` if `lambda = nc^2 / 2 < 1`, are subnormal if `|nc| < 1e-102`
@@ -2258,7 +2330,8 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
 
     // Case : i = lambda. Unlike in SciPy/cdflib, also `cent = 0` if λ < 1, where summing down from
     // 1 would cancel.
-    let cent = lmbda.floor();
+    let mixed = qrevs && dpnonc < 0.0;
+    let cent = if mixed { 0.0 } else { lmbda.floor() };
     // Compute d=T(2i) and e=t(2i+1), offset by exp(-lambda): λ^k exp(-λ) / Γ(k + 1) for k = cent
     // and cent + 1/2. Unlike in SciPy/cdflib, with the low part of λ and without rounding a large
     // exponent, as all terms share their rounding.
@@ -2273,19 +2346,17 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
             factorial *= f64::from(j);
             half *= f64::from(j) + 0.5;
         }
-        let e = (power * FRAC_1_SQRT_PI * dd_sqrt(lmbda_dd)).div_corrected(Dd::new(half));
-        (power.div_corrected(Dd::new(factorial)).hi, e.hi)
+        let e = (power * FRAC_1_SQRT_PI_DD * dd_sqrt(lmbda_dd)).div_corrected(Dd::new(half));
+        (power.div_corrected(Dd::new(factorial)), e)
     } else {
         // exp(k log1pmx(δ / k) - corr(k)) / sqrt(2 π k) with δ = λ - k, by Stirling's formula (DLMF
         // 5.11.1), where the exponent is small, so that `1 + expm1` keeps its digits
-        let weight = |k: f64| {
+        let poisson_weight = |k: f64| {
             let delta = (lmbda - k) + lmbda_dd.lo;
             let e = k * crate::log1pmx(delta / k) - lgam_stirling_corr(k);
-            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU)
-                .div_corrected(dd_sqrt(Dd::new(k)))
-                .hi
+            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(dd_sqrt(Dd::new(k)))
         };
-        (weight(cent), weight(cent + 0.5))
+        (poisson_weight(cent), poisson_weight(cent + 0.5))
     };
     if dpnonc < 0.0 {
         ecent = -ecent;
@@ -2294,15 +2365,57 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     // B(2*(cent+1)) - B(2*cent) and ss(cent) = B(2*cent+3) - B(2*cent+1). Unlike in SciPy/cdflib,
     // each pair shares one power, with `betainc` and `lbeta` only if that fails.
     let a = 0.5 * df;
-    let lower = !qrevs && dpnonc > 0.0;
+    // Skip the lower sum if the chi-square Chernoff bound puts the upper tail below 1/2:
+    //   P(W < 1/2) + P(Z > 2) <= (exp(3/4) / 4)^(df/2) + Φ(-2) < 1/2 for df >= 3.
+    let lower = !qrevs && dpnonc > 0.0 && !(df >= 3.0 && tt >= 2.0 * (dpnonc + 2.0));
     let corr_a = OnceCell::new();
     let beta = |b| nct_beta_start(a, b, x_dd, omx_dd, &corr_a);
-    let starts = beta(cent + 0.5).and_then(|s| Some((s, beta(cent + 1.0)?)));
+    let mut extra = Dd::ZERO;
+    let starts = if mixed
+        && x.is_normal()
+        && a * f64::EPSILON <= SQRT_EPSILON
+        && (x <= 0.25 || omx <= 0.25 && a * omx <= 1.0)
+    {
+        // Unlike in SciPy/cdflib, keep the low parts of both central beta terms until their
+        // subtraction. Use duplication for 1 / (a B(a, 1/2)) up to 2a = 1/2, then Stirling.
+        let xa = if x <= 0.25 {
+            Dd::new(x.powf(a)) * (Dd::ONE + a * (x_dd.lo / x))
+        } else {
+            Dd::ONE + (a * (-omx).ln_1p()).exp_m1()
+        };
+        let norm = if a <= 0.25 {
+            let l = lgam1p_taylor_dd(df) - lgam1p_taylor_dd(a).mul_pwr2(2.0) - Dd::LN_2 * df;
+            Dd::ONE + l.hi.exp_m1()
+        } else {
+            let l = a * crate::log1pmx(0.5 / a) + lgam_stirling_corr_fast(a + 0.5)
+                - lgam_stirling_corr_fast(a);
+            (Dd::ONE + l.exp_m1()) * FRAC_1_SQRT_PI_DD / dd_sqrt(Dd::new(a))
+        };
+        let scale = xa * norm * dd_sqrt(omx_dd);
+        let (ix, diff) = nct_half_beta::<true>(df, x_dd, omx_dd, scale);
+        // The odd and even weights together sum to 2 Φ(-nc). Remove their common beta value x^a
+        // before subtraction when both starts are close to it.
+        let (ix, odd) = if a <= 0.25 || omx <= 0.25 {
+            extra = xa * (2.0 * crate::ndtr(-pnonc));
+            (ix - xa, Dd::ZERO)
+        } else {
+            (ix, xa)
+        };
+        extra = extra + (ix.lo * dcent.hi + odd.lo * ecent.hi);
+        Some(((ix.hi, 0.0, diff.hi), (odd.hi, 0.0, xa.hi * (a * omx))))
+    } else {
+        beta(cent + 0.5).and_then(|s| Some((s, beta(cent + 1.0)?)))
+    };
     let ((bcent, ccent, scent), (bbcent, cccent, sscent), scale_cent) = if let Some((s, ss)) =
         starts
     {
         (s, ss, 0)
     } else {
+        // Unlike in SciPy/cdflib, avoid subtracting the upper tail from one if the central
+        // complements underflow on the lower side of the mean.
+        if lower && t2 < 2.0 * cent {
+            return nctdtr(df, pnonc, t);
+        }
         // If they underflow, the terms are carried as multiples of `2^scale`, since the later ones
         // can still be significant. The complements are left out (NaN).
         let (lnx, lnomx) = if x > 0.5 {
@@ -2323,9 +2436,13 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
 
     // First term in ccum is D*B + E*BB, and in lcum D*(1-B) + E*(1-BB), which is only summed (not
     // NaN) if its terms are positive
-    let mut ccum = dcent * bcent + ecent * bbcent;
+    let mut ccum = if mixed {
+        (dcent * bcent + ecent * bbcent + extra).hi
+    } else {
+        dcent.hi * bcent + ecent.hi * bbcent
+    };
     let mut lcum = if lower {
-        dcent * ccent + ecent * cccent
+        dcent.hi * ccent + ecent.hi * cccent
     } else {
         f64::NAN
     };
@@ -2349,53 +2466,88 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     let mut m = start + omx_dd;
     let mut mm = start + step;
     // The common correction to both Poisson weights after j steps is (1 + λ_lo / λ)^j.
-    let weight = |term: f64, j: f64| term + term * (j * lmbda_lo);
+    let weight = |term: f64, j: f64| {
+        if WIDE {
+            term
+        } else {
+            term + term * (j * lmbda_lo)
+        }
+    };
     // Sum forward. If nc < 0, the sum can cancel to 0 or below, and terms that are NaN end it too.
     let mut xi = cent + 1.0;
     let mut d = dcent;
     let mut e = ecent;
-    let mut b = bcent;
+    let mut b = Dd::new(bcent);
     let mut c = ccent;
-    let mut s = scent;
-    let mut bb = bbcent;
+    let mut s = Dd::new(scent);
+    let mut bb = Dd::new(bbcent);
     let mut cc = cccent;
-    let mut ss = sscent;
-    // whether the term of either tail changes its sum
-    let significant = |term: f64, sum: f64, lterm: f64, lsum: f64| {
-        term.abs() > f64::EPSILON * sum.abs() || lterm.abs() > f64::EPSILON * lsum.abs()
+    let mut ss = Dd::new(sscent);
+    // Unlike in SciPy/cdflib, budget for sqrt(λ) terms per standard deviation in long tails.
+    let tol = if WIDE {
+        f64::EPSILON / cent.sqrt()
+    } else {
+        f64::EPSILON
+    };
+    let significant = |term: f64, sum: f64| term.abs() > tol * sum.abs();
+    let mut add_lower = |d: f64, e: f64, c: f64, cc: f64, xi: f64| {
+        if lower {
+            let term = weight(d * c + e * cc, xi - cent);
+            add(&mut lcum, &mut lcum_lo, term);
+            significant(term, lcum)
+        } else {
+            false
+        }
     };
     loop {
         rescale(
-            (b + s).max(bb + ss),
+            (b.hi + s.hi).max(bb.hi + ss.hi),
             1.0,
             1.0,
             &mut scale,
-            &mut [&mut b, &mut bb, &mut s, &mut ss, &mut ccum, &mut ccum_lo],
+            &mut [
+                &mut b.hi,
+                &mut bb.hi,
+                &mut s.hi,
+                &mut ss.hi,
+                &mut b.lo,
+                &mut bb.lo,
+                &mut s.lo,
+                &mut ss.lo,
+                &mut ccum,
+                &mut ccum_lo,
+            ],
         );
-        b += s;
-        bb += ss;
-        c -= s;
-        cc -= ss;
-        d *= lmbda / xi;
-        e *= lmbda / (xi + 0.5);
-        let term = weight(d * b + e * bb, xi - cent);
-        add(&mut ccum, &mut ccum_lo, term);
-        let lterm = if lower {
-            let lterm = weight(d * c + e * cc, xi - cent);
-            add(&mut lcum, &mut lcum_lo, lterm);
-            lterm
+        c -= s.hi;
+        cc -= ss.hi;
+        if WIDE {
+            b = b + s;
+            bb = bb + ss;
+            d = (d * lmbda_dd).div_corrected(Dd::new(xi));
+            e = (e * lmbda_dd).div_corrected(Dd::new(xi + 0.5));
         } else {
-            0.0
-        };
-        s *= (m.hi + m.lo) / (2.0 * xi + 1.0);
-        ss *= (mm.hi + mm.lo) / (2.0 * xi + 2.0);
+            b.hi += s.hi;
+            bb.hi += ss.hi;
+            d.hi *= lmbda / xi;
+            e.hi *= lmbda / (xi + 0.5);
+        }
+        let term = weight(d.hi * b.hi + e.hi * bb.hi, xi - cent);
+        add(&mut ccum, &mut ccum_lo, term);
+        let lower_changed = add_lower(d.hi, e.hi, c, cc, xi);
+        if WIDE {
+            s = (m * s).div_corrected(Dd::new(2.0 * xi + 1.0));
+            ss = (mm * ss).div_corrected(Dd::new(2.0 * xi + 2.0));
+        } else {
+            s.hi *= (m.hi + m.lo) / (2.0 * xi + 1.0);
+            ss.hi *= (mm.hi + mm.lo) / (2.0 * xi + 2.0);
+        }
         advance(&mut m, step);
         advance(&mut mm, step);
         xi += 1.0;
         // if scaled, not past the underflow of the Poisson weights, which would get stuck at a
         // subnormal, while `b` and `bb` grow
-        if !significant(term, ccum, lterm, lcum)
-            || scale < 0 && d < f64::MIN_POSITIVE && e.abs() < f64::MIN_POSITIVE
+        if !significant(term, ccum) && !lower_changed
+            || scale < 0 && d.hi < f64::MIN_POSITIVE && e.hi.abs() < f64::MIN_POSITIVE
         {
             break;
         }
@@ -2407,46 +2559,50 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     d = dcent;
     e = ecent;
     let shift = scale_cent - scale;
-    b = ldexp_f64(bcent, shift);
-    bb = ldexp_f64(bbcent, shift);
+    b = Dd::new(ldexp_f64(bcent, shift));
+    bb = Dd::new(ldexp_f64(bbcent, shift));
     c = ccent;
     cc = cccent;
-    s = ldexp_f64(scent, shift);
-    ss = ldexp_f64(sscent, shift);
-    // Unlike in SciPy/cdflib, correct the backward steps when the lower tail is dominated by
-    // indices below the Poisson peak. At t^2 / 2 = cent, Poisson variance cent and relative
-    // variance 1/a of the independent chi-square factor give variance cent + cent^2 / a for their
-    // difference. Use one standard deviation as the scale of the central region.
+    s = Dd::new(ldexp_f64(scent, shift));
+    ss = Dd::new(ldexp_f64(sscent, shift));
+    // Unlike in SciPy/cdflib, use corrected division for s and ss and multiply before dividing d
+    // and e when the lower tail is dominated by indices below the Poisson peak. At t^2 / 2 = cent,
+    // Poisson variance cent and relative variance 1/a of the independent chi-square factor give
+    // variance cent + cent^2 / a for their difference. Use one standard deviation as the scale of
+    // the central region.
     let lower_tail = lower && cent - 0.5 * t2 > (cent * (1.0 + cent / a)).sqrt();
     while xi >= 0.5 {
-        if !lower_tail {
-            s *= (2.0 * xi + 1.0) / (m.hi + m.lo);
-            ss *= (2.0 * xi + 2.0) / (mm.hi + mm.lo);
-            d *= xi / lmbda;
-            e *= (xi + 0.5) / lmbda;
+        if WIDE {
+            s = (s * (2.0 * xi + 1.0)).div_corrected(m);
+            ss = (ss * (2.0 * xi + 2.0)).div_corrected(mm);
+            d = (d * xi).div_corrected(lmbda_dd);
+            e = (e * (xi + 0.5)).div_corrected(lmbda_dd);
+            b = b - s;
+            bb = bb - ss;
         } else {
-            s = (Dd::new(s) * Dd::new(2.0 * xi + 1.0)).div_corrected(m).hi;
-            ss = (Dd::new(ss) * Dd::new(2.0 * xi + 2.0)).div_corrected(mm).hi;
-            d = d * xi / lmbda;
-            e = e * (xi + 0.5) / lmbda;
+            if !lower_tail {
+                s.hi *= (2.0 * xi + 1.0) / (m.hi + m.lo);
+                ss.hi *= (2.0 * xi + 2.0) / (mm.hi + mm.lo);
+                d.hi *= xi / lmbda;
+                e.hi *= (xi + 0.5) / lmbda;
+            } else {
+                s.hi = (s * (2.0 * xi + 1.0)).div_corrected(m).hi;
+                ss.hi = (ss * (2.0 * xi + 2.0)).div_corrected(mm).hi;
+                d.hi = d.hi * xi / lmbda;
+                e.hi = e.hi * (xi + 0.5) / lmbda;
+            }
+            b.hi -= s.hi;
+            bb.hi -= ss.hi;
         }
         advance(&mut m, -step);
         advance(&mut mm, -step);
-        b -= s;
-        bb -= ss;
-        c += s;
-        cc += ss;
+        c += s.hi;
+        cc += ss.hi;
         xi -= 1.0;
-        let term = weight(d * b + e * bb, xi - cent);
+        let term = weight(d.hi * b.hi + e.hi * bb.hi, xi - cent);
         add(&mut ccum, &mut ccum_lo, term);
-        let lterm = if lower {
-            let lterm = weight(d * c + e * cc, xi - cent);
-            add(&mut lcum, &mut lcum_lo, lterm);
-            lterm
-        } else {
-            0.0
-        };
-        if !significant(term, ccum, lterm, lcum) {
+        let lower_changed = add_lower(d.hi, e.hi, c, cc, xi);
+        if !significant(term, ccum) && !lower_changed {
             break;
         }
     }
@@ -2462,41 +2618,6 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         // digits. Since the odd weights sum to `1 - 2 ndtr(-nc)`, add `ndtr(-nc)` to `lcum / 2`.
         let lower = crate::ndtr(-pnonc) + 0.5 * (lcum + lcum_lo);
         if lower < ccum { lower } else { 1.0 - ccum }
-    }
-}
-
-/// Stirling correction for the beta power. On x >= 1/2, interpolate x corr(x) at the 28 Chebyshev
-/// nodes in u = 3/(x + 1) - 1 on [-1, 1] (estimated error before rounding < 2e-19). This avoids
-/// subtracting large logs and recurring up to 13. Below 1/2, shift by one via Γ(x + 1) = x Γ(x).
-fn nct_corr(x: f64) -> f64 {
-    #[rustfmt::skip]
-    const ODD: [f64; 14] = [
-        -1.6444496868135806e-11, 4.0403914320209914e-11,
-        -1.7956104913668317e-10, -1.6357788472475186e-10,
-        -1.623978251622297e-9, -7.234840675896052e-9,
-        -3.6684109461368514e-8, -1.8908123910272693e-7,
-        -0.0000010072396530312733, -0.0000055965135029252825,
-        -0.00003323833086378632, -0.00021232647474679327,
-        -0.001212645637187424, -0.001845015097358862,
-    ];
-    #[rustfmt::skip]
-    const EVEN: [f64; 14] = [
-        -3.4987472717891876e-11, 8.49125547285368e-11,
-        -3.8331964001040797e-10, -3.666235462995495e-10,
-        -3.575603682568136e-9, -1.6194702805477995e-8,
-        -8.290932764596732e-8, -4.330449015483662e-7,
-        -0.000002364939713643206, -0.00001357389801364021,
-        -0.00008216439665108448, -0.0005454907333061683,
-        -0.002013992421906762, 0.0826813919108186,
-    ];
-    if x < 0.5 {
-        let l = ln_dd_series::<1>((Dd::ONE + x).div_corrected(Dd::new(x)));
-        (l * (Dd::new(x) + 0.5) - 1.0 + nct_corr(x + 1.0)).hi
-    } else if x < LGAM_STIRLING_MIN {
-        let u = 3.0 / (x + 1.0) - 1.0;
-        (polevl(u * u, &EVEN) + u * polevl(u * u, &ODD)) / x
-    } else {
-        lgam_stirling_corr(x)
     }
 }
 
@@ -2556,7 +2677,9 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
             ln_dd_series::<2>((u * sum).div_corrected(Dd::new(p))) * p - d
         }
     };
-    let corr = nct_corr(sum.hi) - corr_a.get_or_init(|| nct_corr(a)) - nct_corr(b);
+    let corr = lgam_stirling_corr_fast(sum.hi)
+        - corr_a.get_or_init(|| lgam_stirling_corr_fast(a))
+        - lgam_stirling_corr_fast(b);
     let norm = dd_sqrt(Dd::new(a).div_corrected(sum) * Dd::new(b)) * FRAC_1_SQRT_TAU;
     // Use the two powers directly when the low parts enter only to first order. Either power can
     // underflow even if their product is normal. In that case combine the logs first.
@@ -2593,7 +2716,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
         } else {
             (b, a, y, x, -lambda.hi)
         };
-        // `None` if the continued fraction is cut off
+        // Fall back to `betainc_scaled` if the continued fraction is cut off.
         let Some((w, false)) = incbet_bfrac::<false>(a, b, x, y, lambda, incbet_maxiter(a, b, x))
         else {
             return None;
@@ -2936,17 +3059,40 @@ fn nct_head<const SCALED: bool>(a: f64, nc: f64, d: f64, w0: f64, above: f64) ->
 /// terms.
 const NCT_MAX: f64 = 1e6;
 
+/// One secant step in the original variable after the bracketed search.
+fn nct_polish(x: f64, p: f64, args: impl Fn(f64) -> (f64, f64, f64)) -> f64 {
+    let (df, nc, t) = args(x);
+    // Unlike in SciPy/cdflib, subtract p before rounding the series. Allow cancellation of at most
+    // half the bits, and stay within the noncentrality bound of the recurrence.
+    if !x.is_normal() || p.min(1.0 - p) < SQRT_EPSILON || nc.abs() > NCT_MAX {
+        return x;
+    }
+    let cdf = match nct_series::<true>(df, nc, t) {
+        Some(cdf) => cdf,
+        None if nct_long_tail(t, nc) => Dd::new(cumtnc(t, df, nc)),
+        None => return x,
+    };
+    let f = (cdf - p).hi;
+    // Balance rounding and truncation in the first difference. Reject steps beyond the sampled
+    // distance, including a nonfinite step on a flat CDF.
+    let h = x * SQRT_EPSILON;
+    let (df, nc, t) = args(x + h);
+    let step = f * h / (nct_residual(t, df, nc, p) - f);
+    if step.abs() <= h.abs() { x - step } else { x }
+}
+
 fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     // Unlike in xsf, reflect the upper tail near p = 1.
     if 1.0 - p < SF_SWITCH {
         (1.0 - p) - nctdtr(df, -nc, -t)
-    } else if nc > 0.0 && (t < -f64::EPSILON || (t > f64::EPSILON && p < SQRT_EPSILON)) {
-        // Unlike in cdflib, use `nctdtr` where the series of `cumtnc` cancels, but not for
-        // `|t| <= EPSILON`, which `cumtnc` treats as 0. For t > 0 that is below p = sqrt(eps),
-        // where the lower tail of `cumtnc` is less accurate than `nctdtr`.
+    } else if nc > 0.0 && t.abs() > f64::EPSILON && p < SQRT_EPSILON {
+        // Unlike in SciPy/cdflib, use `nctdtr` in the small lower tail.
         nctdtr(df, nc, t) - p
-    } else {
+    } else if t < 0.0 && nc > 0.0 {
         cumtnc(t, df, nc) - p
+    } else {
+        // Unlike in SciPy/cdflib, defer the extended-precision recurrence to the final step.
+        cumtnc_sum::<false>(t, df, nc) - p
     }
 }
 
@@ -3007,7 +3153,7 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
             return find_extremum_root(func, &points, increasing).unwrap_or(closest);
         }
     }
-    find_df_root(func, increasing)
+    nct_polish(find_df_root(func, increasing), p, |df| (df, nc, t))
 }
 
 /// Inverse of [`nctdtr`] with respect to `nc`
@@ -3040,14 +3186,22 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
         };
     }
     let func = |nc| nct_residual(t, df, nc, p);
-    // The bracket is expanded in steps of 1, 2, 4, ... from 0, and 64 steps are more than enough
-    // to reach NCT_MAX.
+    // Unlike in SciPy/cdflib, start with a normal approximation to t W - Z when df >= 1.
+    // Linearizing W = sqrt(V / df) at V = df gives variance 1/(2 df). Below one degree of freedom
+    // the chi density peaks at zero.
+    let start = if df >= 1.0 && t.abs() < NCT_MAX {
+        t - crate::ndtri(p) * (1.0 + 0.5 * t * t / df).sqrt()
+    } else {
+        0.0
+    };
+    let start = if start.abs() < NCT_MAX { start } else { 0.0 };
+    // The bracket is expanded in steps of 1, 2, 4, ... and 64 steps suffice to reach either bound.
     let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
-        func, 0.0, -NCT_MAX, NCT_MAX, -1.0, 1.0, 2.0, 2.0, false, 64,
+        func, start, -NCT_MAX, NCT_MAX, -1.0, 1.0, 2.0, 2.0, false, 64,
     );
     match bracket_status {
         0 => match find_root_chandrupatla(func, xl, xr, f_xl, f_xr, f64::EPSILON, 1e-100, 100) {
-            (nc, 0) => nc,
+            (nc, 0) => nct_polish(nc, p, |nc| (df, nc, t)),
             _ => f64::NAN,
         },
         1 => f64::NEG_INFINITY,
@@ -3066,30 +3220,29 @@ mod tests {
             |(df, nc, t)| super::cumtnc(t, df, nc),
             2.0 * f64::EPSILON,
             &[
-                ((8.330918875545024, 1.5583825648277472, 9.445023217520028), 0.9997673603953671),
-                ((0.2627323080576436, -8.938186687930568, -8.585782606504232), 0.8096437340359157),
-                (
-                    (1.9949382875024373, -0.8431471285078107, -4.448998193082128),
-                    0.07273339337601375,
-                ),
-                (
-                    (22.79589073052856, -8.75427642922385, -15.169784459176284),
-                    0.0036538517519329363,
-                ),
-                (
-                    (48.8001205780078, -3.385733501096741, -18.921934291389093),
-                    5.131927437383366e-16,
-                ),
-                ((9724.025651016742, 8.361943193635174, 4.044478953864207), 7.952982886441625e-6),
+                ((10.0, 1.99, 2.3), 0.5879874750915901),
+                ((0.2627, -8.938, -8.483), 0.8119032388441687),
+                ((1.995, -0.8431, -4.271), 0.07819630803939098),
+                ((22.8, -8.754, -14.62), 0.006012473977602679),
+                ((48.8, -3.386, -18.92), 5.159860731005744e-16),
+                ((9724.0, 8.362, 4.02), 7.114417258382395e-6),
+                ((1.0, 2.0, 1e200), 1.0),
+                ((0.04764, 1.738, -12.28), 0.03166032208750286),
+                ((10.0, 1.292, -0.4399), 0.043349457431289935),
+                ((1.166, 0.2803, -14.98), 0.009530678401331118),
+                ((1.0, -38.0, -39.0), 0.6699627403827705),
             ],
         );
-        // A subnormal factor in a normal product, then a shape too large for a linear correction.
+        // A subnormal factor in a normal product, a shape too large for a linear correction,
+        // cancellation between the two series and underflow of the central complements.
         xsref::assert_cases(
             |(df, nc, t)| super::cumtnc(t, df, nc),
-            2e-15,
+            3e-15,
             &[
                 ((1000.0, -32.0, -89.2), 1.1215836724392991e-172),
                 ((1e9, -5.0, -8.0), 0.0013498982532225257),
+                ((5.431, 8.169, -1.006), 4.723853863765419e-19),
+                ((2.0, 36.6, 0.1656), 1.3132845383673161e-288),
             ],
         );
     }
