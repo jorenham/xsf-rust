@@ -30,10 +30,10 @@
 //! > TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 //! > USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI, TAU};
 
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
-use crate::xsf::cephes::{erfc, ndtr};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod_split};
+use crate::xsf::cephes::{erfc, ndtr, scaled_sq};
 use crate::xsf::erfdiff;
 use crate::xsf::faddeeva::{erfcx, erfcx_nonneg};
 use crate::xsf::stats::{INV_SQRT_TAU, scale_normal};
@@ -112,7 +112,7 @@ const BVN_X20: [f64; 10] = [
     0.076_526_521_133_497_32,
 ];
 
-// Gauss-Legendre on [0, 1], rounded after mapping the nodes to preserve precision near zero.
+// Gauss-Legendre rules on [0, 1], rounded after mapping the nodes to preserve precision near zero.
 const LEGENDRE_32: [(f64, f64); 32] = [
     (0.0013680690752592183, 0.003509305004735048),
     (0.007194244227365833, 0.008137197365452835),
@@ -148,13 +148,51 @@ const LEGENDRE_32: [(f64, f64); 32] = [
     (0.9986319309247408, 0.003509305004735048),
 ];
 
-/// Integrate over `[0, 1]`, retaining the summation correction for the final scaling.
-pub(super) fn legendre_32(f: impl Fn(f64) -> f64) -> Dd {
+const LEGENDRE_24: [(f64, f64); 24] = [
+    (0.00240639000148932, 0.0061706148999936),
+    (0.012635722014345251, 0.014265694314466832),
+    (0.030862723998633622, 0.022138719408709904),
+    (0.056792236497799485, 0.02964929245771839),
+    (0.08999900701304854, 0.03667324070554015),
+    (0.12993790421072282, 0.04309508076597664),
+    (0.17595317403151223, 0.04880932605205694),
+    (0.22728926430558022, 0.05372213505798282),
+    (0.2831032461869774, 0.0577528340268628),
+    (0.3424786601519183, 0.060835236463901696),
+    (0.40444056626319186, 0.06291872817341415),
+    (0.4679715535686972, 0.06396909767337608),
+    (0.5320284464313028, 0.06396909767337608),
+    (0.5955594337368082, 0.06291872817341415),
+    (0.6575213398480817, 0.060835236463901696),
+    (0.7168967538130225, 0.0577528340268628),
+    (0.7727107356944197, 0.05372213505798282),
+    (0.8240468259684878, 0.04880932605205694),
+    (0.8700620957892772, 0.04309508076597664),
+    (0.9100009929869515, 0.03667324070554015),
+    (0.9432077635022005, 0.02964929245771839),
+    (0.9691372760013663, 0.022138719408709904),
+    (0.9873642779856547, 0.014265694314466832),
+    (0.9975936099985107, 0.0061706148999936),
+];
+
+/// Integrate over `[0, 1]` with a Gauss-Legendre rule, retaining the summation correction for the
+/// final scaling.
+fn legendre(rule: &[(f64, f64)], f: impl Fn(f64) -> f64) -> Dd {
     let (mut sum, mut comp) = (0.0, 0.0);
-    for (x, wt) in LEGENDRE_32 {
+    for &(x, wt) in rule {
         kahan_step(&mut sum, &mut comp, wt * f(x));
     }
     dd(sum, -comp)
+}
+
+/// [`legendre`] with 24 nodes
+pub(super) fn legendre_24(f: impl Fn(f64) -> f64) -> Dd {
+    legendre(&LEGENDRE_24, f)
+}
+
+/// [`legendre`] with 32 nodes
+pub(super) fn legendre_32(f: impl Fn(f64) -> f64) -> Dd {
+    legendre(&LEGENDRE_32, f)
 }
 
 // Nodes and weights of the 20-point Gauss-Laguerre rule on [0, inf), with weight e^-t.
@@ -276,6 +314,27 @@ fn normal_integral(w: Dd, f: impl Fn(f64) -> f64) -> Dd {
     }
 }
 
+/// `erfc(u)`, where only an absolute error below 2^-53 is needed for `u < -1`
+fn erfc_lower(u: f64) -> f64 {
+    if u < -6.0 {
+        // erfc(6) < 2^-55, so erfc(u) rounds to 2.
+        2.0
+    } else if u < -1.0 {
+        2.0 - erfcx_nonneg(-u) * (-u * u).exp()
+    } else {
+        erfc(u)
+    }
+}
+
+/// `(x - r y) / s` with one residual correction, splitting the products without FMA
+fn conditional_threshold(x: f64, r: f64, y: f64, s: Dd) -> Dd {
+    let (p, p_lo) = two_prod_split(r, y);
+    let n = Dd::new(x) - dd(p, p_lo);
+    let q = n.hi / s.hi;
+    let (qs, qs_lo) = two_prod_split(q, s.hi);
+    Dd::new(q) + ((n.hi - qs) + (n.lo - qs_lo - q * s.lo)) / s.hi
+}
+
 /// Condition on X = h + s t, with h >= k and s = sqrt(1 - r^2). The second threshold is z - r t
 /// where z = (k - r h) / s. Factoring out the corner density leaves the following integrand.
 ///
@@ -288,7 +347,8 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
     if h <= 0.0 || central {
         return None;
     }
-    let s2 = 1.0 - Dd::new(r) * r;
+    let (rr, rr_lo) = two_prod_split(r, r);
+    let s2 = 1.0 - dd(rr, rr_lo);
     let s = s2.hi.sqrt();
     // Keep the central rule inside the other margin unless it differences nearly equal tails.
     // Beyond four conditional standard deviations the transition leaves the corner region.
@@ -297,17 +357,19 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
     }
 
     // Keep the low parts of the conditional thresholds for the exponential and the Jacobian.
-    let sd = dd(s, (s2 - Dd::new(s) * s).hi / (2.0 * s));
-    let z = (Dd::new(k) - Dd::new(r) * h).div_corrected(sd);
+    let (ss, ss_lo) = two_prod_split(s, s);
+    let sd = dd(s, (s2 - dd(ss, ss_lo)).hi / (2.0 * s));
+    let z = conditional_threshold(k, r, h, sd);
     if r > 0.0 && z.hi < -8.5 {
         // The omitted fraction is at most Phi(-8.5), below half an ulp.
         return Some(ndtr(-h));
     }
-    let eh = Dd::new(-0.5 * h) * h;
+    let eh = scaled_sq(-0.5, h);
     if z.hi <= 1.0 && (h * s >= 4.0 || (h < 4.0 && h * s >= 2.0)) {
         // Near an edge peak, condition on X = h + t without scaling the other tail if it varies
         // slowly on the scale 1/h. The finite interval rule resolves a narrower transition.
-        let mass = normal_integral(Dd::new(h), |t| erfc((z.hi - r * t / s) * FRAC_1_SQRT_2));
+        let slope = r / s;
+        let mass = normal_integral(Dd::new(h), |t| erfc_lower((z.hi - slope * t) * FRAC_1_SQRT_2));
         return Some(scale_normal(INV_SQRT_TAU.mul_pwr2(0.5) * mass, eh));
     }
     if r < 0.0 && z.hi < 0.0 {
@@ -317,11 +379,16 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
         let mass = legendre_32(|x| {
             let t = len * x;
             let u = s * t;
-            (-u * (h + 0.5 * u)).exp() * erfc((z.hi - r * t) * FRAC_1_SQRT_2)
+            (-u * (h + 0.5 * u)).exp() * erfc_lower((z.hi - r * t) * FRAC_1_SQRT_2)
         });
         return Some(scale_normal(INV_SQRT_TAU * sd * (0.5 * len) * mass, eh));
     }
-    let ez = (z * z).mul_pwr2(-0.5);
+    let ez = scaled_sq(-0.5, z.hi) - z.hi * z.lo;
+    if r < 0.0 && (eh + ez).hi < -1073.0 * LN_2 {
+        // Here z >= 0, so erfcx is at most 1 below and the integral at most s / 4. The result is
+        // then below 2^-1075 and rounds to zero.
+        return Some(0.0);
+    }
     // Reflect Y if the peak is on the edge or the Plackett substitution below has a < 1.
     let complement = r > 0.0 && (z.hi < 0.0 || (h + k) * (1.0 - r) < 2.0 * s);
     let (z, k, r) = if complement {
@@ -329,7 +396,7 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
     } else {
         (z.hi, k, r)
     };
-    let w = (Dd::new(h) - Dd::new(r) * k).div_corrected(sd);
+    let w = conditional_threshold(h, r, k, sd);
     let integral = if w.hi >= 4.0 || r < 0.0 {
         let mass = normal_integral(w, |t| erfcx((z - r * t) * FRAC_1_SQRT_2));
         INV_SQRT_TAU * sd.mul_pwr2(0.5) * mass

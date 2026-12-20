@@ -319,20 +319,26 @@ fn ndtr_central(a: f64) -> f64 {
     hi + ((lo + err) + correction)
 }
 
-/// `m exp(c x^2)`, without amplifying the rounding error of `x^2`
-///
-/// Like `expx2` of Cephes 2.9 (not in xsf), but with one `exp`. Only for a power of two `c < 0`
-/// (so that `c h^2` is exact) and `x^2` that doesn't overflow, as in `erfc`, `ndtr` and `stdtr`.
-pub(crate) fn mul_exp_sq(m: f64, c: f64, x: f64) -> f64 {
+/// `c x^2` as an unevaluated sum `u + v`, under the conditions of `mul_exp_sq`
+pub(crate) fn scaled_sq(c: f64, x: f64) -> Dd {
     // Veltkamp's split x = h + (x - h), where h has at most 26 bits, so h^2 is exact
     const SPLITTER: f64 = pow2(27) + 1.0;
     let t = SPLITTER * x;
     let h = t - (t - x);
     let u = c * (h * h);
     let v = c * ((x - h) * (x + h));
-    // exp(u + v) = exp(s) exp(e) ~ exp(s) (1 + e), with s + e = u + v exactly (Fast2Sum)
+    // s + e = u + v exactly (Fast2Sum)
     let s = u + v;
-    let e = (u - s) + v;
+    dd(s, (u - s) + v)
+}
+
+/// `m exp(c x^2)`, without amplifying the rounding error of `x^2`
+///
+/// Like `expx2` of Cephes 2.9 (not in xsf), but with one `exp`. Only for a power of two `c < 0` (so
+/// that `c h^2` is exact) and `x^2` that doesn't overflow, as in `erfc`, `ndtr` and `stdtr`.
+pub(crate) fn mul_exp_sq(m: f64, c: f64, x: f64) -> f64 {
+    // exp(u + v) = exp(s) exp(e) ~ exp(s) (1 + e)
+    let Dd { hi: s, lo: e } = scaled_sq(c, x);
     // ln(MIN_POSITIVE) ~= -708.4, so exp(s) is subnormal below -709. Skip it before rescaling.
     let g = if s < -709.0 { 0.0 } else { s.exp() };
     if g < f64::MIN_POSITIVE {
