@@ -14,8 +14,9 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::loggamma::STIRLING_COEFFS;
 
 /// Log modulus and sign of Gamma by recurrence and Stirling (DLMF 5.5.1, 5.11.1). Skip per-factor
-/// rescaling and decline on overflow. Unlike `hyp2f1_recur::ln_gamma`, keep double-double accuracy
-/// below 13 by recurrence.
+/// rescaling and decline on overflow.
+//
+// Unlike `hyp2f1_recur::ln_gamma`, keep double-double accuracy below 13 by recurrence.
 fn log_gamma(x: Dd) -> Option<(Dd, f64)> {
     let n = (LGAM_STIRLING_MIN - x.hi).ceil().max(0.0);
     let g = x + n;
@@ -34,10 +35,11 @@ fn log_gamma(x: Dd) -> Option<(Dd, f64)> {
         .then(|| (log - ln_dd_series::<2>(product.abs()), product.hi.signum()))
 }
 
-/// Sum a Gauss series past its lower pole. Unlike `scaled::inverse_series_theta`, switch to
-/// binary64 terms below `SQRT_EPSILON` of the sum, before the tail is bounded. Charge all rounding
-/// in the binary64 tail, even when it grows again, and retry in double-double if that costs a unit
-/// roundoff.
+/// Sum a Gauss series past its lower pole.
+//
+// Unlike `scaled::inverse_series_theta`, switch to binary64 terms below `SQRT_EPSILON` of the sum,
+// before the tail is bounded. Charge all rounding in the binary64 tail, even when it grows again,
+// and retry in double-double if that costs a unit roundoff.
 fn pfaff_series<const REAL: bool>(
     params: [Dd; 3],
     w: ComplexDd,
