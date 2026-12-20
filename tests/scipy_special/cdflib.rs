@@ -1183,6 +1183,15 @@ fn test_nctdtrinc() {
             ((0.001, 0.998_999_999_551_634_8, 300.0), -3.086_951_096_691_082),
         ],
     );
+    // small lower tails for t > 0, where `1 - F` loses its digits; the roots are from Arb
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        1e-14,
+        &[
+            ((100.0, 1e-6, 3.0), 7.853_773_961_857_769),
+            ((928.0, 1e-4, 6.65), 10.411_437_056_455_14),
+        ],
+    );
     // `test_nctdtrinc_zero_nc`
     for (df, t) in [(10.0, 2.0), (100.0, -3.0)] {
         let p = xsf::stdtr(df, t);

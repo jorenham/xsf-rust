@@ -405,7 +405,7 @@ pub(crate) const INCBET_MAXITER: f64 = 1e6;
 ///
 /// Unlike in xsf (scipy/xsf#358), where it is always 300. The continued fractions also stop at
 /// NaN, which would otherwise persist until this limit.
-fn incbet_maxiter(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn incbet_maxiter(a: f64, b: f64, x: f64) -> f64 {
     (8.0 * ((a + b).sqrt() + 1.0 / (1.0 - x).sqrt())).clamp(300.0, INCBET_MAXITER)
 }
 
@@ -697,7 +697,7 @@ fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
 /// `incbcf`, its recurrences do not cancel.
 ///
 /// \[1\] See `incbet_lnpow`.
-fn incbet_bfrac<const SCALED: bool>(
+pub(crate) fn incbet_bfrac<const SCALED: bool>(
     a: f64,
     b: f64,
     x: f64,
@@ -768,12 +768,12 @@ pub(crate) fn incbet_bfrac_converged<const SCALED: bool>(
     (!cut_off).then_some(w)
 }
 
-const INCBET_DEVIANCE_CUTOFF: f64 = 1.0 / 8.0;
+pub(crate) const INCBET_DEVIANCE_CUTOFF: f64 = 1.0 / 8.0;
 const INCBET_DEVIANCE_LAST_TERM: i32 = 8;
 
 /// `a log1pmx(d / a)` for `|d| <= a / 8`, from the series of `atanh`.
 /// The omitted terms change the exponent of a representable tail by less than `1e-18`.
-fn incbet_deviance(a: f64, d: Dd) -> Dd {
+pub(crate) fn incbet_deviance(a: f64, d: Dd) -> Dd {
     let r = d / (d + 2.0 * a);
     let r2 = r.hi * r.hi;
     let tail = (2..=INCBET_DEVIANCE_LAST_TERM)

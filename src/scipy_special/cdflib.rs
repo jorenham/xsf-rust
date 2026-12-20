@@ -17,9 +17,11 @@ use crate::utils::{exp_remainder_coeffs, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
-    INCBET_LN_POW_MIN_GAIN, LGAM_STIRLING_MIN, betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled,
-    igam_fac, igamc, incbd, incbet_cf_factor, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
-    lbeta, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
+    INCBET_DEVIANCE_CUTOFF, INCBET_LN_POW_MIN_GAIN, IncbetNorm, LGAM_STIRLING_MIN, betainc_xy,
+    fdtr, fdtr_w, igam, igam_exp_scaled, igam_fac, igamc, incbd, incbet_bfrac, incbet_cf_factor,
+    incbet_deviance, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d, incbet_maxiter,
+    incbet_tail, lbeta, lgam_stirling_corr, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm,
+    ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -2152,11 +2154,10 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
         const EXPANSIONS: u64 = (2 * (f64::MAX_EXP + 1)).ilog2() as u64 + 1;
         let x_max = f64::MAX.asinh();
         let x0 = (nc + crate::ndtri(p)).asinh();
-        // Unlike in SciPy, use cumtnc away from the root if the first unit step stays on nc's
-        // side of zero.
-        // Check the sign again as the bracket expands. Require a nonzero Poisson mode and
-        // λ/256 <= 1/4 as in nct_series. Limit cancellation in 1 - ccum to a quarter of
-        // the bits at the root and amplification by df or 1/df to half the bits.
+        // Unlike in SciPy, use cumtnc away from the root if the first unit step stays on nc's side
+        // of zero. Check the sign again as the bracket expands. Require a nonzero Poisson mode and
+        // λ/256 <= 1/4 as in nct_series. Require p >= SF_SWITCH, and limit amplification by df or
+        // 1/df to half the bits.
         let coarse = p >= SF_SWITCH
             && (1.0..=64.0).contains(&(0.5 * nc * nc))
             && (SQRT_EPSILON..=SQRT_EPSILON.recip()).contains(&df)
@@ -2202,13 +2203,15 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
 ///   `1e-10`, or lose the terms below `cent`,
 /// - the Poisson weights are computed with `igam_fac` (directly if `cent = 1`), and `ln(1 - x)`
 ///   with `ln_1p`,
-/// - `s(cent)` is computed with `lbeta`, since `lgam` loses `~df ln(df) eps`,
+/// - `B(2 cent)`, `B(2 cent + 1)`, `s(cent)` and `ss(cent)` share one power `x^a y^b / B(a, b)`
+///   from [`nct_beta_start`], since their rounding is amplified where the recurrences cancel,
 /// - the beta terms are rescaled by powers of 2 if the central ones underflow,
 /// - `cumt`, `cumnor` and `bratio` are replaced by [`stdtr`](crate::stdtr),
 ///   [`ndtr`](crate::ndtr) and `betainc_xy`.
 ///
-/// As in SciPy, the lower tail for `t > 0` is computed as 1 minus the upper tail, so that it is
-/// lost below `~eps`, and the series cancels if `nc` and `t` have opposite signs.
+/// Unlike in SciPy, the lower tail for `t > 0` and `nc > 0` is summed from the complements of
+/// `B(j)` if it is the smaller tail, instead of as 1 minus the upper tail. As in SciPy, the series
+/// cancels if `nc` and `t` have opposite signs.
 fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     let tiny = f64::EPSILON;
 
@@ -2249,36 +2252,52 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     if dpnonc < 0.0 {
         ecent = -ecent;
     }
-    // Compute bcent=B(2*cent) and bbcent=B(2*cent+1). If they underflow, the terms are carried as
-    // multiples of `2^scale`, since the later ones can still be significant.
-    let (bcent, scale_b) = betainc_scaled(0.5 * df, cent + 0.5, x, omx, lnx, lnomx);
-    let (bbcent, scale_bb) = betainc_scaled(0.5 * df, cent + 1.0, x, omx, lnx, lnomx);
-    let scale_cent = scale_b.max(scale_bb);
-    let bcent = ldexp_f64(bcent, scale_b - scale_cent);
-    let bbcent = ldexp_f64(bbcent, scale_bb - scale_cent);
+    // Compute bcent=B(2*cent) and bbcent=B(2*cent+1), with their complements, and s(cent) =
+    // B(2*(cent+1)) - B(2*cent) and ss(cent) = B(2*cent+3) - B(2*cent+1). Unlike in cdflib, from
+    // one shared power, with `betainc` and `lbeta` only if that fails.
+    let a = 0.5 * df;
+    let starts = nct_beta_start(a, cent + 0.5, x, omx).zip(nct_beta_start(a, cent + 1.0, x, omx));
+    let ((bcent, ccent, scent), (bbcent, cccent, sscent), scale_cent) = if let Some((s, ss)) =
+        starts
+    {
+        (s, ss, 0)
+    } else {
+        // If they underflow, the terms are carried as multiples of `2^scale`, since the later ones
+        // can still be significant. The complements are left out (NaN).
+        let (bcent, scale_b) = betainc_scaled(a, cent + 0.5, x, omx, lnx, lnomx);
+        let (bbcent, scale_bb) = betainc_scaled(a, cent + 1.0, x, omx, lnx, lnomx);
+        let scale = scale_b.max(scale_bb);
+        let s =
+            |b: f64| (-lbeta(a, b) - b.ln() + a * lnx + b * lnomx - f64::from(scale) * LN_2).exp();
+        let bcent = ldexp_f64(bcent, scale_b - scale);
+        let bbcent = ldexp_f64(bbcent, scale_bb - scale);
+        ((bcent, f64::NAN, s(cent + 0.5)), (bbcent, f64::NAN, s(cent + 1.0)), scale)
+    };
     let mut scale = scale_cent;
 
-    // First term in ccum is D*B + E*BB
+    // First term in ccum is D*B + E*BB, and in lcum D*(1-B) + E*(1-BB), which is only summed (not
+    // NaN) if its terms are positive
     let mut ccum = dcent * bcent + ecent * bbcent;
-    // Compute s(cent) = B(2*(cent+1)) - B(2*cent))
-    let scent =
-        (-lbeta(0.5 * df, cent + 0.5) - (cent + 0.5).ln() + 0.5 * df * lnx + (cent + 0.5) * lnomx
-            - f64::from(scale) * LN_2)
-            .exp();
-    // Compute ss(cent) = B(2*cent+3) - B(2*cent+1)
-    let sscent =
-        (-lbeta(0.5 * df, cent + 1.0) - (cent + 1.0).ln() + 0.5 * df * lnx + (cent + 1.0) * lnomx
-            - f64::from(scale) * LN_2)
-            .exp();
+    let mut lcum = if dpnonc > 0.0 && !qrevs {
+        dcent * ccent + ecent * cccent
+    } else {
+        f64::NAN
+    };
     // Sum forward. If nc < 0, the sum can cancel to 0 or below, and terms that are NaN end it too.
     let mut xi = cent + 1.0;
     let mut twoi = 2.0 * xi;
     let mut d = dcent;
     let mut e = ecent;
     let mut b = bcent;
+    let mut c = ccent;
     let mut s = scent;
     let mut bb = bbcent;
+    let mut cc = cccent;
     let mut ss = sscent;
+    // whether the term of either tail changes its sum
+    let significant = |term: f64, sum: f64, lterm: f64, lsum: f64| {
+        term.abs() > f64::EPSILON * sum.abs() || lterm.abs() > f64::EPSILON * lsum.abs()
+    };
     loop {
         rescale(
             (b + s).max(bb + ss),
@@ -2289,17 +2308,21 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         );
         b += s;
         bb += ss;
+        c -= s;
+        cc -= ss;
         d *= lmbda / xi;
         e *= lmbda / (xi + 0.5);
         let term = d * b + e * bb;
         ccum += term;
+        let lterm = d * c + e * cc;
+        lcum += lterm;
         s *= omx * (df + twoi - 1.0) / (twoi + 1.0);
         ss *= omx * (df + twoi) / (twoi + 2.0);
         xi += 1.0;
         twoi = 2.0 * xi;
         // if scaled, not past the underflow of the Poisson weights, which would get stuck at a
         // subnormal, while `b` and `bb` grow
-        if !(term.abs() > f64::EPSILON * ccum.abs())
+        if !significant(term, ccum, lterm, lcum)
             || scale < 0 && d < f64::MIN_POSITIVE && e.abs() < f64::MIN_POSITIVE
         {
             break;
@@ -2313,15 +2336,21 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     let shift = scale_cent - scale;
     b = ldexp_f64(bcent, shift);
     bb = ldexp_f64(bbcent, shift);
+    c = ccent;
+    cc = cccent;
     s = ldexp_f64(scent, shift) * (1.0 + twoi) / ((df + twoi - 1.0) * omx);
     ss = ldexp_f64(sscent, shift) * (2.0 + twoi) / ((df + twoi) * omx);
     loop {
         b -= s;
         bb -= ss;
+        c += s;
+        cc += ss;
         d *= xi / lmbda;
         e *= (xi + 0.5) / lmbda;
         let term = d * b + e * bb;
         ccum += term;
+        let lterm = d * c + e * cc;
+        lcum += lterm;
         xi -= 1.0;
         if xi < 0.5 {
             break;
@@ -2329,14 +2358,85 @@ fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
         twoi = 2.0 * xi;
         s *= (1.0 + twoi) / ((df + twoi - 1.0) * omx);
         ss *= (2.0 + twoi) / ((df + twoi) * omx);
-        if !(term.abs() > f64::EPSILON * ccum.abs()) {
+        if !significant(term, ccum, lterm, lcum) {
             break;
         }
     }
     // Due to roundoff error the answer may not lie between zero and one
     // Force it to do so
     let ccum = ldexp_f64(0.5 * ccum, scale).clamp(0.0, 1.0);
-    if qrevs { ccum } else { 1.0 - ccum }
+    if qrevs {
+        ccum
+    } else {
+        // Unlike in cdflib, the lower tail directly if it is the smaller one, as `1 - ccum` loses
+        // its digits. With the Poisson weights summing to 1 and the odd ones to `1 - 2 ndtr(-nc)`,
+        // it is `ndtr(-nc) + lcum / 2`.
+        let lower = crate::ndtr(-pnonc) + 0.5 * lcum;
+        if lower < ccum { lower } else { 1.0 - ccum }
+    }
+}
+
+/// `(I_x(a, b), 1 - I_x(a, b), s)` with `s = x^a y^b / (b B(a, b))` and `y = 1 - x`, if both are
+/// normal and the continued fraction converges
+///
+/// All three share the power `x^a y^b / B(a, b)`, so that the beta terms of [`cumtnc`] keep their
+/// relative accuracy where its recurrences cancel. With the larger shape `p`, its variable `u`, and
+/// `(q, v)` the other shape and variable, it is computed in double-double by the Stirling formula
+/// for `Γ(p)` and `Γ(p + q)`, where the large parts of `p ln(u)` and of their ratio cancel (as in
+/// `incbet_lnpow_d`). With `d = q u - p v`, `(p + q) u = p + d`, and `corr` the Stirling
+/// correction,
+///
+/// ```text
+/// x^a y^b / B(a, b) = (q - d)^q e^(d - q) / Γ(q)
+///                     * exp(p log1pmx(d / p) - ln(1 + q / p) / 2 + corr(p + q) - corr(p)).
+/// ```
+fn nct_beta_start(a: f64, b: f64, x: f64, y: f64) -> Option<(f64, f64, f64)> {
+    // `a y - b x`, which is nonnegative if `x` is at most the mean `a / (a + b)`
+    let lambda = incbet_lambda(a, b, x, y);
+    let below_mean = lambda.hi >= 0.0;
+    let (p, q, d) = if a >= b {
+        (a, b, -lambda)
+    } else {
+        (b, a, lambda)
+    };
+    // `p log1pmx(d / p)` in double-double, as it is large in the tails
+    let deviance = if d.hi.abs() <= INCBET_DEVIANCE_CUTOFF * p {
+        incbet_deviance(p, d)
+    } else {
+        ln_dd((d + p).div_corrected(Dd::new(p))) * p - d
+    };
+    let l = deviance + (lgam_stirling_corr(p + q) - lgam_stirling_corr(p) - 0.5 * (q / p).ln_1p());
+    // `igam_fac` to first order in the low part of `q - d`
+    let v = Dd::new(q) - d;
+    let power = igam_fac(q, v.hi) * (1.0 + (q / v.hi - 1.0) * v.lo + l.lo) * l.hi.exp();
+    // I_x(a, b) = x^a y^b / (a B(a, b)) w (DLMF 8.17.8), or its complement as I_y(b, a), by the
+    // continued fraction of TOMS 708 for shapes above 1
+    let (ix, cx) = if a > 1.0 {
+        let (a, b, x, y, lambda) = if below_mean {
+            (a, b, x, y, lambda.hi)
+        } else {
+            (b, a, y, x, -lambda.hi)
+        };
+        // `None` if the continued fraction is cut off
+        let Some((w, false)) = incbet_bfrac::<false>(a, b, x, y, lambda, incbet_maxiter(a, b, x))
+        else {
+            return None;
+        };
+        let tail = power * w / a;
+        if below_mean {
+            (tail, 1.0 - tail)
+        } else {
+            (1.0 - tail, tail)
+        }
+    } else {
+        let (t, flag) = incbet_tail::<false>(a, b, x, y, None, &mut IncbetNorm::default(), false);
+        if flag { (1.0 - t, t) } else { (t, 1.0 - t) }
+    };
+    (power.is_normal() && ix >= f64::MIN_POSITIVE && cx >= f64::MIN_POSITIVE).then_some((
+        ix,
+        cx,
+        power / b,
+    ))
 }
 
 // Gil, Segura and Temme (arXiv:2306.06681), Eq. 3.11, with u = √(y * τ). The lower tail is
@@ -2670,7 +2770,7 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     } else if nc > 0.0 && (t < -f64::EPSILON || (t > f64::EPSILON && p < SQRT_EPSILON)) {
         // Unlike in cdflib, use `nctdtr` where the series of `cumtnc` cancels, but not for
         // `|t| <= EPSILON`, which `cumtnc` treats as 0. For t > 0 that is below p = sqrt(eps),
-        // where `1 - ccum` can lose more than half the bits at the root.
+        // where the lower tail of `cumtnc` is less accurate than `nctdtr`.
         nctdtr(df, nc, t) - p
     } else {
         cumtnc(t, df, nc) - p
