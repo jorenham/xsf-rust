@@ -5125,12 +5125,13 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         // polynomial defined only for alpha > -1
         return Z::ZERO + f64::NAN;
     }
-    // Unlike in xsf, complex z with an integer degree uses the recurrence of the `i32` degrees,
-    // since the complex series cancels catastrophically for large degrees.
-    let l = int_degree(n, alpha, 0.0)
+    // Unlike in xsf, complex z with an integer degree uses the recurrence of the `i32` degrees
+    // unless that is NaN, since the complex series cancels catastrophically for large degrees.
+    let int_n = int_degree(n, alpha, 0.0);
+    let l = int_n
         .filter(|_| z.as_f64().is_none())
         .map(|n| eval_genlaguerre_l(n, alpha, z));
-    if let Some(l) = l.filter(sealed::OrthoPolyArg::is_finite) {
+    if let Some(l) = l.filter(|l| !l.is_nan()) {
         return l;
     }
 
@@ -5168,7 +5169,12 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     } else {
         binom_alpha(n, alpha)
     };
-    z.hyp1f1(-n, b) * d
+    let y = z.hyp1f1(-n, b) * d;
+    // Unlike in xsf, a nonfinite real value for an integer degree is redone by the recurrence.
+    match int_n {
+        Some(n) if !y.is_finite() && z.as_f64().is_some() => eval_genlaguerre_l(n, alpha, z),
+        _ => y,
+    }
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
@@ -5248,6 +5254,7 @@ fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
 // p_k = L_k^(alpha)(x) / binom(k + alpha, k) and their differences d_k = p_k - p_{k-1}:
 //   d_{k+1} = (k d_k - x p_k) / (k + alpha + 1),  p_{k+1} = p_k + d_{k+1},
 // starting from p_0 = 1, d_0 = 0.
+#[inline]
 fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
     if n < 0 {
         return Z::ZERO;
@@ -5258,14 +5265,67 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Z {
         return -x + (alpha + 1.0);
     }
 
+    let (p, e) = laguerre_normalized(n, alpha, x);
+    (p * binom_alpha(f64::from(n), alpha)).ldexp(e)
+}
+
+/// Steps of the integer-degree recurrence between overflow checks, and so at most the steps that
+/// are redone for an overflow
+const LAGUERRE_CHUNK: i32 = 16;
+
+/// `(p_n, e)` with `p_n 2^e = L_n^(alpha)(x) / binom(n + alpha, n)`, for `n >= 1`
+fn laguerre_normalized<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, i32) {
+    let step = laguerre_step(alpha, x);
     let mut d = -x / (alpha + 1.0);
     let mut p = d + 1.0;
-    for k in 1..n {
-        let (denom, ratio) = laguerre_coefficients(k, alpha);
-        d = -x / denom * p + d * ratio;
-        p = p + d;
+    let (mut e, mut k) = (0, 1);
+    while k < n {
+        let (start, end) = (k, n.min(k.saturating_add(LAGUERRE_CHUNK)));
+        let (p0, d0) = (p, d);
+        while k < end {
+            (p, d) = step((p, d), k);
+            k += 1;
+        }
+        // Unlike in xsf, a chunk that overflows is redone with rescaling.
+        if !p.is_finite() && p0.is_finite() {
+            (p, d) = laguerre_steps_rescaled(start..end, (p0, d0), &mut e, alpha, x);
+        }
     }
-    p * binom_alpha(f64::from(n), alpha)
+    (p, e)
+}
+
+/// The step from `(p_{k-1}, d_{k-1})` to `(p_k, d_k)` (see [`eval_genlaguerre_l`])
+#[inline]
+fn laguerre_step<Z: sealed::OrthoPolyArg>(alpha: f64, x: Z) -> impl Fn((Z, Z), i32) -> (Z, Z) {
+    move |(p, d), k| {
+        let (denom, ratio) = laguerre_coefficients(k, alpha);
+        let d = -x / denom * p + d * ratio;
+        (p + d, d)
+    }
+}
+
+/// The steps `ks` from `(p, d)`, where a step that overflows is redone with `p` and `d` scaled down
+/// by a power of two, whose exponent is added to `e`
+#[cold]
+fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
+    ks: Range<i32>,
+    pd: (Z, Z),
+    e: &mut i32,
+    alpha: f64,
+    x: Z,
+) -> (Z, Z) {
+    let step = laguerre_step(alpha, x);
+    ks.fold(pd, |(p, d), k| {
+        let next = step((p, d), k);
+        if next.0.is_finite() || !p.is_finite() {
+            next
+        } else {
+            // (a complex norm can overflow with finite parts)
+            let s = frexp_f64(p.norm().max(d.norm()).min(f64::MAX)).1;
+            *e = s.saturating_add(*e);
+            step((p.ldexp(-s), d.ldexp(-s)), k)
+        }
+    })
 }
 
 #[inline]
@@ -5289,12 +5349,25 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
             let neg_x = x.map(|x| -x);
             let mut d = neg_x.map(|x| x / (alpha + 1.0));
             let mut p = d.map(|d| d + 1.0);
-            for k in 1..n {
-                let (denom, ratio) = laguerre_coefficients(k, alpha);
-                d = core::array::from_fn(|i| neg_x[i] / denom * p[i] + d[i] * ratio);
-                p = core::array::from_fn(|i| p[i] + d[i]);
+            let (mut e, mut k) = ([0; POINT_BLOCK_LEN], 1);
+            while k < n {
+                let (start, end) = (k, n.min(k.saturating_add(LAGUERRE_CHUNK)));
+                let (p0, d0) = (p, d);
+                while k < end {
+                    let (denom, ratio) = laguerre_coefficients(k, alpha);
+                    d = core::array::from_fn(|i| neg_x[i] / denom * p[i] + d[i] * ratio);
+                    p = core::array::from_fn(|i| p[i] + d[i]);
+                    k += 1;
+                }
+                for i in 0..POINT_BLOCK_LEN {
+                    if !p[i].is_finite() && p0[i].is_finite() {
+                        let pd = (p0[i], d0[i]);
+                        (p[i], d[i]) =
+                            laguerre_steps_rescaled(start..end, pd, &mut e[i], alpha, x[i]);
+                    }
+                }
             }
-            p.map(|p| p * scale)
+            core::array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
         })
     };
     eval_point_blocks(points.as_mut(), block, scalar);
