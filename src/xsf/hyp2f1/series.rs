@@ -84,8 +84,8 @@ pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Optio
 
 // Weight the two Gauss series separately. The inverse connection also inspects the
 // unweighted terms for underflow.
-pub(super) fn connection_terms<T: Copy + Add<f64, Output: Into<f64>>>(
-    params: [[T; 3]; 2],
+pub(super) fn connection_terms(
+    params: [[f64; 3]; 2],
     w: C64,
     [f, g]: [C64; 2],
     mut observe: impl FnMut(C64, C64),

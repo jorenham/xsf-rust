@@ -174,12 +174,22 @@ fn mixed_connection(
     // The term count, and k max(|Re|, |Im|) of term k summed over both series
     let (k, weighted) = (Cell::new(0), Cell::new(0.0));
     // Keep the parameters in double-double, as rounding one near a pole offsets all later terms.
-    let exact_params = mixed_series([p_dd, q_dd, c_dd]);
-    let mut g = connection_terms(exact_params, w, factors, |x, y| {
+    let [mut left, mut right] =
+        mixed_series([p_dd, q_dd, c_dd]).map(|series| hypergeometric_series_generator(series, w));
+    // Past its growth, a subnormal term of the series of q has lost its precision and can stay at
+    // the smallest subnormal for ratios above one half, so drop the later ones.
+    let [zero, root] = growth_bounds(([params[0]], w.norm()));
+    let dropped = Cell::new(false);
+    let mut g = || {
+        let (x, y) = (if dropped.get() { C64::ZERO } else { left() }, right());
+        let j = k.get() as f64;
+        let past_growth = j > zero && (root.is_nan() || j - 1.0 >= root);
+        dropped.set(past_growth && x.linf_norm() < f64::MIN_POSITIVE);
         let norms = x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1];
-        weighted.set(weighted.get() + k.get() as f64 * norms);
+        weighted.set(weighted.get() + j * norms);
         k.set(k.get() + 1);
-    });
+        (factors[0] * x, factors[1] * y)
+    };
     // Also sum the terms in double-double, as most are small against the sum. Start from the low
     // parts of the factors, the first terms.
     let low = exact.map(|ComplexDd(re, im)| ComplexDd(Dd::new(re.lo), Dd::new(im.lo)));
