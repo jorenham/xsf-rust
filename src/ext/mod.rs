@@ -40,6 +40,7 @@ mod sequences;
 mod spin_sph_harm_y;
 mod stirling;
 pub(crate) mod tridiag;
+mod weierstrass;
 mod whittaker;
 
 pub use anger_weber::{anger_j, weber_e};
@@ -85,6 +86,10 @@ pub use sequences::bernoulli_exact;
 pub use sequences::{bell, busy_beaver, euler_exact, fibonacci, lucas, partition};
 pub use spin_sph_harm_y::spin_sph_harm_y;
 pub use stirling::stirling1;
+pub use weierstrass::{
+    klein_invariant, weierstrass_half_periods, weierstrass_invariants, weierstrass_p,
+    weierstrass_p_prime, weierstrass_sigma, weierstrass_zeta,
+};
 pub use whittaker::{whittaker_m, whittaker_w};
 
 pub(crate) use hyp2f1_recur::*;

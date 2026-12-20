@@ -26,7 +26,6 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/27.14.E12>.
 #[must_use]
-#[expect(clippy::missing_panics_doc, reason = "bounded shifts and remainders")]
 pub fn dedekind_eta(tau: Complex64) -> Complex64 {
     if !tau.is_finite() || tau.im <= 0.0 {
         return C64::NAN.into();
@@ -36,8 +35,35 @@ pub fn dedekind_eta(tau: Complex64) -> Complex64 {
     // Im(a conj(b)) is invariant. Track η(original) = exp(iπk/12) η(a/b) / √b.
     let (x, y, shift) = fixed::pair(tau.re, tau.im);
     let area = &y << shift;
-    let mut a = Complex::new(x, y);
-    let mut b = Complex::new(BigInt::from(1) << shift, BigInt::ZERO);
+    let a = Complex::new(x, y);
+    let b = Complex::new(BigInt::from(1) << shift, BigInt::ZERO);
+    let (tau, mut root, mut k) = reduce(a, b, area, shift);
+    let (x, y) = (tau.re, tau.im);
+    if root.im > 0.0 {
+        // Remove the quarter turn exactly at a rational cusp.
+        root = c64(root.im, -root.re);
+        k -= 3;
+    }
+    // DLMF 27.14.2-4. |q| <= exp(-π√3), so the omitted tail starts below 5e-29.
+    let q = cispi(Dd::new(2.0 * x)) * (-2.0 * PI * y).exp();
+    let q2 = q * q;
+    let series = C64::ONE - q - q2 + q2 * q2 * q * (C64::ONE + q2);
+    let phase = cispi((Dd::new(f64::from(k % 24)) + x) / 12.0);
+    // Split the exponential so the reciprocal root can rescue an underflowing leading term.
+    //
+    // The leading -y/8 is exact, leaving only (π - 3)y/24 subject to rounding.
+    let residual = ((Dd::FRAC_PI_2 - 1.5) / 12.0).hi;
+    let h = (-0.125 * y).exp() * (-residual * y).exp();
+    (phase * series / root.sqrt() * h * h).into()
+}
+
+/// Reduce a/b to the fundamental domain, returning the ratio, denominator and eta phase.
+pub(super) fn reduce(
+    mut a: Complex<BigInt>,
+    mut b: Complex<BigInt>,
+    area: BigInt,
+    shift: i32,
+) -> (C64, C64, i32) {
     let mut k = 0;
     let (x, y) = loop {
         let norm = b.norm_sqr();
@@ -64,20 +90,5 @@ pub fn dedekind_eta(tau: Complex64) -> Complex64 {
     };
 
     let value = |v| fixed::to_f64(v, shift).unwrap();
-    let mut root = c64(value(&b.re), value(&b.im));
-    if root.im > 0.0 {
-        // Remove the quarter turn exactly at a rational cusp.
-        root = c64(root.im, -root.re);
-        k -= 3;
-    }
-    // DLMF 27.14.2-4. |q| <= exp(-π√3), so the omitted tail starts below 5e-29.
-    let q = cispi(Dd::new(2.0 * x)) * (-2.0 * PI * y).exp();
-    let q2 = q * q;
-    let series = C64::ONE - q - q2 + q2 * q2 * q * (C64::ONE + q2);
-    let phase = cispi((Dd::new(f64::from(k % 24)) + x) / 12.0);
-    // Split the exponential so the reciprocal root can rescue an underflowing leading term.
-    // The leading -y/8 is exact, leaving only (π - 3)y/24 subject to rounding.
-    let residual = ((Dd::FRAC_PI_2 - 1.5) / 12.0).hi;
-    let h = (-0.125 * y).exp() * (-residual * y).exp();
-    (phase * series / root.sqrt() * h * h).into()
+    (c64(x, y), c64(value(&b.re), value(&b.im)), k)
 }
