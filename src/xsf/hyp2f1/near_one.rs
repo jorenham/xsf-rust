@@ -1172,7 +1172,7 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
     // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error
-    // estimate often overstates the error, retry only if a continuation with half the steps
+    // estimate often overstates the error, retry only if a continuation with half the step size
     // disagrees. Above it, retry them directly.
     let estimate = selected.relative_error;
     let inaccurate = selected.check_offset || estimate > HYP2F1_ETHRESH;

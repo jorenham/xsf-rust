@@ -588,7 +588,7 @@ pub(crate) fn hyp2f1_continued_c64(
         .map(|(f, _)| (f.value.into(), f.error))
 }
 
-/// Whether `hyp2f1_continued` with half the steps agrees with `value` to `CONFIRM_SHARE` of
+/// Whether `hyp2f1_continued` with half the step size agrees with `value` to `CONFIRM_SHARE` of
 /// `HYP2F1_ETHRESH`
 //
 // The half steps round at other points but share the Maclaurin seed, so they cannot detect a seed
