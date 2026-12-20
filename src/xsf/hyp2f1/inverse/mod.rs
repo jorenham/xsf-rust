@@ -11,9 +11,7 @@ use num_bigint::BigInt;
 
 use super::estimate::{CONTINUED_ROUNDOFF, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
-use super::near_one::{
-    self, SeriesForm, offset_connection, offset_connection_summed, offset_series, on_cut_lip,
-};
+use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
@@ -51,7 +49,6 @@ fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<Esti
         (1.0, power::error(z, a) + SERIES_ROUNDOFF * f64::EPSILON),
         power.mantissa,
         SeriesForm::Direct,
-        false,
     )?;
     let (re, im) = (sum.value.re.abs(), sum.value.im.abs());
     let component = if z.is_real() { re } else { re.min(im) };
@@ -149,14 +146,13 @@ fn euler_connection(
 /// Unlike in xsf, the 1/z connection with only the series of the smaller upper parameter p replaced
 /// by its Euler transform (DLMF 15.8.1), as its terms cancel when p is large and negative. The
 /// gamma ratios and powers are formed in double-double from the exact parameters and z. Also return
-/// those gamma ratios where `mixed_dd` should refine the sum, and the rounding error of the term
-/// recurrences.
+/// those gamma ratios where `mixed_dd` should refine the sum.
 fn mixed_connection(
     [p, q, c]: [f64; 3],
     z: C64,
     w: C64,
     near: bool,
-) -> Option<(Cancelled, Option<[Scaled; 2]>, f64)> {
+) -> Option<(Cancelled, Option<[Scaled; 2]>)> {
     let [c_dd, p_dd, q_dd] = [c, p, q].map(Dd::new);
     // Γ(c) Γ(y - x) / (Γ(y) Γ(c - x)), the coefficient of the solution with power (-z)^(-x)
     let ratio = |x: Dd, y: Dd| scaled_gamma_ratio_dd([c_dd, y - x], [y, c_dd - x]);
@@ -188,15 +184,16 @@ fn mixed_connection(
         sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
     }
     (!matches!(end, SumEnd::Exhausted)).then_some(())?;
-    // Unlike in xsf, refine a sum with `mixed_dd` if the term recurrences, at `SERIES_ROUNDOFF` per
-    // step, can make it lossy, or if it skips continuation and a seed is within
-    // `CONTINUED_ROUNDOFF` of the sum: its series can still grow past the pole, or the other power
-    // can decide the result.
+    // Unlike in xsf, refine a sum with `mixed_dd` if it is lossy, if the term recurrences, at
+    // `SERIES_ROUNDOFF` per step, can make it lossy, or if it skips continuation and a seed is
+    // within `CONTINUED_ROUNDOFF` of the sum: its series can still grow past the pole, or the other
+    // power can decide the result.
     let close = seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm();
     let recurrence = SERIES_ROUNDOFF * weighted;
-    let refine =
-        Cancelled::from_sum(sum.value, recurrence).is_lossy() || (!sum.is_continued() && close);
-    Some((sum, refine.then_some([gq, gp]), f64::EPSILON * recurrence))
+    let refine = sum.is_lossy()
+        || Cancelled::from_sum(sum.value, recurrence).is_lossy()
+        || (!sum.is_continued() && close);
+    Some((sum, refine.then_some([gq, gp])))
 }
 
 /// The parameters of the two Gauss series in 1/z of `mixed_connection`
@@ -439,17 +436,18 @@ pub(super) fn hyp2f1_inverse(
     let cancellation = series.cancellation;
     let mixed_sum = || {
         mixed_connection([small, large, c], z, w, near)
-            .map(|(mixed, ratios, recurrence)| (with_rounding(mixed), ratios, recurrence))
+            .map(|(mixed, ratios)| (with_rounding(mixed), ratios))
             .filter(|(mixed, ..)| mixed.cancellation < cancellation)
             .filter(|&(mixed, ..)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
     };
-    // The sum with its value refined by `mixed_dd`, keeping the unrefined estimate for selection
-    let refined = |(mixed, ratios, _): (Cancelled, Option<_>, f64)| {
+    // The sum refined by `mixed_dd` where requested, as a resolved refinement is within one
+    // rounding
+    let refined = |(mixed, ratios): (Cancelled, Option<_>)| {
         let value = ratios.and_then(|ratios| mixed_dd([small, large, c].map(Dd::new), z, ratios));
-        Cancelled {
-            value: value.unwrap_or(mixed.value),
-            ..mixed
-        }
+        value.map_or(mixed, |value| Cancelled {
+            value,
+            cancellation: 1.0,
+        })
     };
     // The seed norms of `mixed_connection` from the unpaired coefficients and powers
     let seeds = || {
@@ -464,20 +462,8 @@ pub(super) fn hyp2f1_inverse(
     // Try a sum that would continue only as the fallback.
     let deferred = tried && mixed_continues([small, large, c], z, w, seeds());
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
-    // The selected sum while its value stays unrefined, and its 1 - z check if computed here
-    let (mut unrefined, mut mixed_check) = (None, None);
-    if let Some((sum, ratios, recurrence)) = mixed.filter(|(mixed, ..)| !mixed.is_continued()) {
-        // Refine it unless a compensated 1 - z check replaces it, with the recurrence rounding
-        // added to its error.
-        mixed_check =
-            ratios.map(|_| inverse_offset_check(params, z, sum.value, sum, unpaired, &end, true));
-        let lip = on_cut_lip(1.0 - z);
-        let error = Estimate::from(sum).error + recurrence;
-        let replaced = mixed_check
-            .flatten()
-            .is_some_and(|check| replaces(check, lip, error));
-        series = refined((sum, ratios.filter(|_| !replaced), recurrence));
-        unrefined = (series.value == sum.value).then_some((sum, recurrence));
+    if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
+        series = refined(mixed);
         kept_unpaired = false;
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
@@ -539,20 +525,7 @@ pub(super) fn hyp2f1_inverse(
     let value = retried.value;
     let lip = on_cut_lip(w);
     // Unlike in xsf, let the sum before that retry gate the 1 - z check.
-    let unchanged = |mixed: Cancelled| {
-        sum.value == mixed.value
-            && kept.value == mixed.value
-            && kept.cancellation == mixed.cancellation
-    };
-    // Unlike in xsf, check a kept unrefined sum with compensated 1 - z series, and add its
-    // recurrence rounding to its error.
-    let unrefined = unrefined.filter(|&(mixed, _)| unchanged(mixed));
-    let compensated = unrefined.is_some();
-    let check = match mixed_check {
-        Some(check) if compensated => check,
-        _ => inverse_offset_check(params, z, sum.value, kept, unpaired, &end, compensated),
-    };
-    if let Some(check) = check {
+    if let Some(check) = inverse_offset_check(params, z, sum.value, kept, unpaired, &end) {
         let (retained, later) = if kept_unpaired {
             let error = Estimate::from(unpaired).error;
             match end {
@@ -561,7 +534,7 @@ pub(super) fn hyp2f1_inverse(
                 _ => (error + regrowth_error, 0.0),
             }
         } else {
-            (sum.error + unrefined.map_or(0.0, |(_, recurrence)| recurrence), 0.0)
+            (sum.error, 0.0)
         };
         let retained = (value == sum.value).then_some(retained);
         let (chosen, errors) = select_connection(check, value, lip, retained);
@@ -837,7 +810,6 @@ fn inverse_offset_check(
     kept: Cancelled,
     unpaired: Cancelled,
     end: &SumEnd,
-    compensated: bool,
 ) -> Option<(Estimate, [f64; 2])> {
     let w = 1.0 - z;
     let lip = on_cut_lip(w);
@@ -848,7 +820,7 @@ fn inverse_offset_check(
     }
     let pfaff = exhausted || lip || unpaired.is_continued();
     let inaccurate = kept_value && !kept.is_accurate();
-    offset_connection_summed::<false>(params, w, pfaff, compensated)
+    offset_connection::<false>(params, w, pfaff)
         .or_else(|| {
             // Unlike in xsf, retry a failed 1 - z check in double-double for a lossy 1/z sum.
             (a.max(b) < 0.0 && c < a.min(b) && inaccurate).then_some(())?;
@@ -899,15 +871,6 @@ fn select_connection(
     let distance = chosen - check.value;
     let errors = c64(re + distance.re.abs(), im + distance.im.abs());
     (chosen, errors)
-}
-
-/// Whether `select_connection` chooses all of the 1 - z check over a sum with the error `retained`
-fn replaces((check, errors): (Estimate, [f64; 2]), lip: bool, retained: f64) -> bool {
-    if lip {
-        errors.iter().all(|&error| error < retained)
-    } else {
-        check.error < retained
-    }
 }
 
 /// `series` times the power (1 - z)^(c - a - b) of the Euler transform, if both are normal

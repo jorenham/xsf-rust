@@ -61,7 +61,6 @@ pub(super) fn scaled_inverse(
             (gamma.m, rounding),
             power.mantissa,
             SeriesForm::Direct,
-            false,
         )?;
         let mut s = s.ldexp(power.exponent + f64::from(gamma.e));
         s.error = SERIES_ROUNDOFF * s.error + f64::MIN_POSITIVE;
@@ -387,7 +386,6 @@ fn scaled_inverse_sum<const PFAFF_ONLY: bool>(
             (1.0, error),
             seed.mantissa,
             true,
-            false,
         )
         .map(|s| (s.value, s.error, seed.exponent));
         let pfaff = u.map(|u| {

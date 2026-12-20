@@ -8661,10 +8661,42 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_regrowth_proof() {
+    // On the cut, the mixed sum is deferred to the fallback where its regrowth is proven.
+    let proven = [(
+        (-45.2, -0.9, 1.9, c64(1.2, 0.0)),
+        c64(21.514_631_722_741_68, -1.903_500_488_976_603e-40),
+    )];
+    // The proof gives up outside its parameter range, where it cannot bound the term ratios by one,
+    // or where an unweighted term leaves the binary64 range.
+    let unproven = [
+        (
+            (-169.2, -20.48, 3.7, c64(1.754, 0.0)),
+            c64(6.137_806_297_828_795e28, -1.554_175_511_473_012_8e-65),
+        ),
+        (
+            (-100.7, -0.1, 0.1, c64(1.287, 0.0)),
+            c64(3.370_042_233_689_985, 5.431_584_519_734_658e-56),
+        ),
+        (
+            (-148.2, -1.714, 14.77, c64(1.8, 0.0)),
+            c64(150.272_502_004_776_6, -5.346_933_059_323_064e-47),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &proven);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &proven);
+        xsref::assert_cases(f, f64::EPSILON, &unproven);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &unproven);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_late_first_small_term() {
-    // The first small term at k = 696 carries no regrowth charge. Keep the compensated 1 - z check.
+    // The first small term at k = 696 carries no regrowth charge, so the mixed sum is not deferred
+    // but refined in double-double.
     let value = xsf::hyp2f1(-0.1, -15.6, 0.1, c64(1.1, 0.0));
-    assert_eq!(value, c64(2.748_744_364_847_233, -7.551_712_799_023_25e-17));
+    assert_eq!(value, c64(2.748_744_364_847_232_7, -7.551_712_799_023_251e-17));
 }
 
 #[test]
@@ -8719,7 +8751,8 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
         (-0.22, -141.7, 0.64, c64(1.2, 0.0)),
         c64(3.941_738_645_655_330_5, -5.725_491_787_389_027e-103),
     )];
-    // On the cut, the compensated 1 - z check is more accurate than the mixed sum.
+    // On the cut, the double-double refinement of the mixed sum is more accurate than its 1 - z
+    // check.
     let lip = [(
         (-0.95, -21.2, 2.4, c64(1.57, 0.0)),
         c64(13.108_275_113_295_582, -2.291_624_052_400_010_4e-13),
@@ -8748,7 +8781,7 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
             c64(494.255_936_472_645_2, 4.276_982_722_680_665e-6),
         ),
     ];
-    // Covers an exhausted compensated 1 - z check, which does not converge here.
+    // Near z = 2 on the cut, the mixed sum is refined in double-double as well.
     let unconverged = [(
         (-0.27, -20.7, 1.93, c64(1.99, 0.0)),
         c64(2.438_304_980_202_017_4, 3.406_278_826_345_399e-5),
