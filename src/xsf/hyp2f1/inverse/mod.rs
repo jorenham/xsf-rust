@@ -469,18 +469,19 @@ pub(super) fn hyp2f1_inverse(
     // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
     let tried = large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2];
     let cancellation = series.cancellation;
-    // The sum refined by `mixed_dd` where requested, as a resolved refinement is within one
-    // rounding, else if it cancels less
     let mixed_sum = || {
-        let (mixed, ratios) = mixed_connection([small, large, c], z, w, near)?;
-        let refined = ratios.and_then(|ratios| mixed_dd([small, large, c].map(Dd::new), z, ratios));
-        refined
-            .map(|value| Cancelled {
-                value,
-                cancellation: 1.0,
-            })
-            .or_else(|| Some(with_rounding(mixed)).filter(|m| m.cancellation < cancellation))
-            .filter(|&mixed| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
+        mixed_connection([small, large, c], z, w, near)
+            .map(|(mixed, ratios)| (with_rounding(mixed), ratios))
+            .filter(|(mixed, ..)| mixed.cancellation < cancellation)
+            .filter(|&(mixed, ..)| endpoint.is_none_or(|e| Estimate::from(mixed).error < e.error))
+    };
+    // The sum refined by `mixed_dd` where requested. A resolved refinement is within one rounding.
+    let refined = |(mixed, ratios): (Cancelled, Option<_>)| {
+        let value = ratios.and_then(|ratios| mixed_dd([small, large, c].map(Dd::new), z, ratios));
+        value.map_or(mixed, |value| Cancelled {
+            value,
+            cancellation: 1.0,
+        })
     };
     // The seed norms of `mixed_connection` from the unpaired coefficients and powers
     let seeds = || {
@@ -504,8 +505,8 @@ pub(super) fn hyp2f1_inverse(
         return value;
     }
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
-    if let Some(mixed) = mixed.filter(|mixed| !mixed.is_continued()) {
-        series = mixed;
+    if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
+        series = refined(mixed);
         kept_unpaired = false;
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
@@ -632,7 +633,7 @@ pub(super) fn hyp2f1_inverse(
     if unresolved(value)
         && let Some(mixed) = mixed.or_else(|| deferred.then(mixed_sum).flatten())
     {
-        return mixed.value;
+        return refined(mixed).value;
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
