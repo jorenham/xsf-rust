@@ -357,7 +357,7 @@ pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64
 /// A bound on the sum of the norms of the terms after the terms k of both series
 //
 // 1 + |x - y| / |k + y| bounds each factor |k + x| / |k + y| of the later term ratios.
-fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
+pub(super) fn tail_bound((params, w_abs): Regrowth, k: u64, terms: [C64; 2]) -> f64 {
     term_tail_bound(params[0], w_abs, k, terms[0]) + term_tail_bound(params[1], w_abs, k, terms[1])
 }
 

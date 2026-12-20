@@ -8711,6 +8711,26 @@ fn test_hyp2f1_c64_inverse_pfaff_regrowth() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_mixed_compensated() {
+    // Arb at the exact binary64 inputs. Near an integer balance on the cut, most terms of the mixed
+    // 1/z sum are small against it.
+    let cases = [
+        (
+            (-13.83, -0.0028, 0.1671, c64(1.99, 0.0)),
+            c64(1.020_605_889_643_734_7, -0.003_902_543_041_452_981_7),
+        ),
+        (
+            (-0.003, -9.85, 0.1468, c64(1.99, -0.0)),
+            c64(1.020_896_056_057_451_2, 0.005_002_994_850_399_001),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, f64::EPSILON, &cases);
+        xsref::assert_cases(swapped(f), f64::EPSILON, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_negative_uppers() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#4466).
     let cases = [

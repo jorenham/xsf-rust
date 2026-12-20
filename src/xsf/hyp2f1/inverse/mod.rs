@@ -4,6 +4,7 @@ mod cut;
 mod limit;
 mod scaled;
 
+use core::cell::Cell;
 use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 use core::ops::{Add, Sub};
@@ -16,7 +17,7 @@ use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
-    scaled_series_generator, series_eval_pairs,
+    scaled_series_generator, series_eval_pairs, tail_bound,
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
@@ -30,6 +31,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
 use crate::xsf::cephes::lgam;
 use crate::xsf::complex::prepare_cpow;
+use crate::xsf::tools::kahan_step;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
 pub(super) use limit::TRANSFORM2_POLE_OFFSET;
 use limit::{hyp2f1_transform2_near_integer, inverse_limit, prefer_paired};
@@ -173,26 +175,50 @@ fn mixed_connection(
     let seeds = factors.map(C64::norm);
     seeds.iter().all(|s| s.is_normal()).then_some(())?;
     let params = mixed_series([p, q, c]);
-    // k max(|Re|, |Im|) of term k, summed over both series
-    let (mut k, mut weighted) = (0.0, 0.0);
-    let g = connection_terms(params, w, factors, |x, y| {
-        weighted += k * (x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1]);
-        k += 1.0;
+    // The term count, and k max(|Re|, |Im|) of term k summed over both series
+    let (k, weighted) = (Cell::new(0), Cell::new(0.0));
+    let mut g = connection_terms(params, w, factors, |x, y| {
+        let norms = x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1];
+        weighted.set(weighted.get() + k.get() as f64 * norms);
+        k.set(k.get() + 1);
     });
-    let (mut sum, end) = series_eval_pairs(g, near, Some((params, w.norm())), false);
-    // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
+    // Also sum the terms with compensation, as most are small against the sum.
+    let compensated = Cell::new([C64::ZERO; 2]);
+    let mut terms = || {
+        let (x, y) = g();
+        let [mut sum, mut comp] = compensated.get();
+        kahan_step(&mut sum, &mut comp, x);
+        kahan_step(&mut sum, &mut comp, y);
+        compensated.set([sum, comp]);
+        (x, y)
+    };
+    let regrowth = (params, w.norm());
+    let (mut sum, end) = series_eval_pairs(&mut terms, near, Some(regrowth), false);
     if let SumEnd::Converged { regrowth_error } = end {
+        // Add terms until their tail is below half a rounding, as those after `HYP2F1_EPS` can add
+        // several.
+        let value = || {
+            let [total, comp] = compensated.get();
+            total - comp
+        };
+        while k.get() < HYP2F1_MAXITER {
+            let (x, y) = terms();
+            if tail_bound(regrowth, k.get() - 1, [x, y]) < 0.5 * f64::EPSILON * value().norm() {
+                break;
+            }
+        }
+        sum.value = value();
+        // Past the pole of p - q + 1, regrowing terms carry the rounding of their many factors.
         sum.cancellation += regrowth_error / (f64::EPSILON * sum.value.norm());
     }
     (!matches!(end, SumEnd::Exhausted)).then_some(())?;
     // Unlike in xsf, refine a sum with `mixed_dd` if it is lossy, if the term recurrences, at
-    // `SERIES_ROUNDOFF` per step, can make it lossy, or if it skips continuation and a seed is
-    // within `CONTINUED_ROUNDOFF` of the sum: its series can still grow past the pole, or the other
-    // power can decide the result.
+    // `SERIES_ROUNDOFF` per step, can add more than one rounding, or if it skips continuation and a
+    // seed is within `CONTINUED_ROUNDOFF` of the sum: its series can still grow past the pole, or
+    // the other power can decide the result.
     let close = seeds[0].min(seeds[1]) <= CONTINUED_ROUNDOFF * sum.value.norm();
-    let recurrence = SERIES_ROUNDOFF * weighted;
     let refine = sum.is_lossy()
-        || Cancelled::from_sum(sum.value, recurrence).is_lossy()
+        || SERIES_ROUNDOFF * weighted.get() > sum.value.norm()
         || (!sum.is_continued() && close);
     Some((sum, refine.then_some([gq, gp])))
 }
