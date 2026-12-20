@@ -3330,5 +3330,5 @@ fn test_hyppfq_unity_fixed() {
     let e = 1.0_f64 / 512.0;
     let a = [0.25, -0.25, 0.25, -0.25, e, e];
     let b = [99.5, -99.5, 99.5, -99.5, (2.0 * e).next_up()];
-    assert_eq!(hyppfq(a, b, 1.0), Some(3_553_909_472.027_824_4));
+    assert_eq!(xsf::hyppfq(a, b, 1.0), Some(3_553_909_472.027_824_4));
 }

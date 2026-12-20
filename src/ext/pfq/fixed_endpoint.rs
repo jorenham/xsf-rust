@@ -389,7 +389,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             if n < settled || (n != settled && !n.is_power_of_two()) {
                 continue;
             }
-            // At unity all subsequent ratios are positive. Once the term interval contains zero,
+            // At unity all subsequent ratios are nonnegative. Once the term interval contains zero,
             // every later prefix encloses this one, even if the terms grow again. Refine now if the
             // prefix through t_n already spans two rounding bins.
             if z == 1.0
