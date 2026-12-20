@@ -2584,14 +2584,14 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
 ///
 /// Keep the low part through the final divisions so the two starts agree where they cancel.
 fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Option<(f64, f64, f64)> {
-    // Unlike in SciPy/cdflib, use I_x(a, 1) = x^a and one recurrence step for I_x(a, 2) (DLMF
-    // 8.17.1 and 8.17.21). Correct the power to first order when (a eps)^2 <= eps. For b = 2 keep
-    // the general case if the complement would cancel.
-    if (b == 1.0 || b == 2.0) && a * f64::EPSILON <= SQRT_EPSILON {
+    // Unlike in SciPy/cdflib, use I_x(a, 1) = x^a and up to two recurrence steps (DLMF 8.17.1 and
+    // 8.17.21). Correct the power to first order when (a eps)^2 <= eps.
+    if (b == 1.0 || b == 2.0 || b == 3.0) && a * f64::EPSILON <= SQRT_EPSILON {
         let p = x.hi.powf(a);
-        let ix = p + p * (a * (x.lo / x.hi));
-        let s = a * y.hi * ix;
+        let ix = Dd::new(p) + p * (a * (x.lo / x.hi));
         if b == 1.0 {
+            let ix = ix.hi;
+            let s = a * y.hi * ix;
             let cx = if ix > 0.5 {
                 let ln_x = if x.hi <= 0.5 {
                     x.hi.ln()
@@ -2604,8 +2604,21 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
             };
             return (s.is_normal() && ix.is_normal() && cx.is_normal()).then_some((ix, cx, s));
         }
-        if ix + s <= 0.5 && p.is_normal() {
-            return Some((ix + s, 1.0 - (ix + s), s * (0.5 * (a + 1.0) * y.hi)));
+        if p.is_normal() {
+            let s = ix * y * a;
+            let s2 = (s * y * (Dd::new(a) + 1.0)).mul_pwr2(0.5);
+            let (ix, step) = if b == 2.0 {
+                (ix + s, s2.hi)
+            } else {
+                (ix + s + s2, s2.hi * y.hi * (a + 2.0) / 3.0)
+            };
+            // Keep the low parts through the subtraction. For p = m 2^e, half an ulp of p gives a
+            // relative error eps / (4 m). Fall back if that would cost more than 2 eps in cx.
+            let cx = (Dd::ONE - ix).hi;
+            let (m, _) = frexp_f64(p);
+            if ix.hi <= 8.0 * m * cx {
+                return Some((ix.hi, cx, step));
+            }
         }
     }
     // Recover the power from the same series when the complement is small (DLMF 8.17.7).
@@ -2655,9 +2668,8 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     let (x, y) = (x.hi, y.hi);
     // I_x(a, b) = x^a y^b / (a B(a, b)) w (DLMF 8.17.8), or its complement as I_y(b, a), whichever
     // has its variable below the mean, by the continued fraction of TOMS 708. For a < 1 near the
-    // mean this can converge slowly, so use the power series where it applies. Above the mean,
-    // prefer the continued fraction for a complement below 1/2, where forming `1 - I_x` would
-    // amplify the relative error of I_x by I_x / (1 - I_x) > 1.
+    // mean this can converge slowly, so use the power series where it applies below the mean. Above
+    // the mean compute the complement directly to avoid cancellation in `1 - I_x`.
     let pseries = a < 1.0 && incbet_use_pseries(b, x);
     let series = || {
         let series = incbet_pseries_sum(a, b, x);
@@ -2683,9 +2695,10 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
         })
     };
     // Fall back to the series, then to `betainc_scaled`, if the continued fraction is cut off.
-    let (ix, cx) = match pseries.then(series) {
-        Some(pair) if below_mean || pair.1 >= 0.5 => pair,
-        pair => fraction().or(pair)?,
+    let (ix, cx) = if pseries && below_mean {
+        series()
+    } else {
+        fraction().or_else(|| pseries.then(series))?
     };
     (power.hi.is_normal() && ix >= f64::MIN_POSITIVE && cx >= f64::MIN_POSITIVE).then_some((
         ix,
