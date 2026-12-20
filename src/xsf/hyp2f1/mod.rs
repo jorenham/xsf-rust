@@ -194,19 +194,19 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         return value;
     }
     let params = [a, b, c];
-    let mut endpoint = None;
+    let mut final_check = None;
     // Unlike in xsf, resolve the tail for a small upper parameter p except for recurrence seeds.
     // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
     let split = !seed && !z.is_real() && p.abs() < 1.0;
-    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut endpoint);
+    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut final_check);
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, check the result against a bounded beta contour.
-    endpoint.map_or(result, |estimate| estimate.keep_if_close(result))
+    // Unlike in xsf, check the result against a bounded beta contour or a level continuation.
+    final_check.map_or(result, |estimate| estimate.keep_if_close(result))
 }
 
 fn hyp2f1_nonterminating(
@@ -214,7 +214,7 @@ fn hyp2f1_nonterminating(
     z: C64,
     z_abs: f64,
     split: bool,
-    endpoint: &mut Option<Estimate>,
+    final_check: &mut Option<Estimate>,
 ) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
@@ -231,7 +231,7 @@ fn hyp2f1_nonterminating(
     let mut lopez_sum = None;
     // Unlike in xsf, try a beta contour for a large negative nonintegral upper parameter.
     // Reuse the strict pass only when Lopez-Temme loses precision and Euler cannot return.
-    *endpoint = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
+    *final_check = match beta_endpoints::evaluate(a, b, c, z, z_abs, || {
         a.max(b) > 0.0
             && lopez_temme()
             && !euler()
@@ -302,7 +302,7 @@ fn hyp2f1_nonterminating(
     if in_annulus {
         return near_one::hyp2f1_near_one_checked(params, z, z_abs, split);
     }
-    let value = inverse::hyp2f1_inverse(params, z, z_abs, *endpoint);
+    let value = inverse::hyp2f1_inverse(params, z, z_abs, final_check);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
     // A second term ratio below one allows initial growth but only one later turning point.
     if a < c

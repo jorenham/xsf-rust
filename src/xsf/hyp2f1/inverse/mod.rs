@@ -441,7 +441,7 @@ pub(super) fn hyp2f1_inverse(
     params @ [a, b, c]: [f64; 3],
     z: C64,
     z_abs: f64,
-    endpoint: Option<Estimate>,
+    final_check: &mut Option<Estimate>,
 ) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -534,6 +534,7 @@ pub(super) fn hyp2f1_inverse(
     // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
     let tried = large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2];
     let cancellation = series.cancellation;
+    let endpoint = *final_check;
     let mixed_sum = || {
         mixed_connection([small, large, c], z, w, near)
             .map(|(mixed, ratios)| (with_rounding(mixed), ratios))
@@ -697,11 +698,20 @@ pub(super) fn hyp2f1_inverse(
     {
         return f;
     }
+    // Unlike in xsf, check an inaccurate sum by continuation along a level curve unless a bounded
+    // beta endpoint already checks it. Compare only after the upper recurrence can correct the sum.
+    let mut check_level = |old| {
+        if endpoint.is_none() && c > 0.0 && !z.is_real() {
+            *final_check = continuation::along_level([large, small, c], z, old);
+        }
+    };
     // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
     if unresolved(value)
         && let Some(mixed) = mixed.or_else(|| deferred.then(mixed_sum).flatten())
     {
-        return refined(mixed).value;
+        let mixed = refined(mixed);
+        check_level(mixed.into());
+        return mixed.value;
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
@@ -731,7 +741,9 @@ pub(super) fn hyp2f1_inverse(
     }
     // Unlike in xsf, replace an unresolved or inaccurate sum by fixed-point continuation.
     let error = if unresolved { f64::INFINITY } else { error };
-    fixed_ode::replace_inaccurate(params, z, Estimate { value, error })
+    let estimate = Estimate { value, error };
+    check_level(estimate);
+    fixed_ode::replace_inaccurate(params, z, estimate)
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
