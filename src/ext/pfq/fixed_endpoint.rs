@@ -271,6 +271,8 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
         }
         'chain: for i in 0..=end {
             // DLMF 16.8.3 with companion matrices A, B of num(θ), den(θ-1) and x = u/v gives
+            //   (c+x)(c+d+x) Y' = ((c+x)A+dB) Y for z = -(c+x)/d,
+            //   (d-x)(c+d-x) Y' = (cA+(d-x)B) Y for z = -c/(d-x).
             let (c, d, r) = params(i);
             let (matrix, sign) = if inverse { (&den, -1_i32) } else { (&num, 1) };
             let (u, v) = if !inverse {
