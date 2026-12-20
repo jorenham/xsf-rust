@@ -374,6 +374,10 @@ fn test_elliprg_small_components() {
                 (c64(1.0, 1e-10), c64(1.0, -9.999_999_999_999_999e-11), ZERO),
                 2.537_758_335_535_641_4e-27,
             ),
+            // two zero arguments, so no small-argument expansion applies
+            ((ZERO, ZERO, c64(4.0, 1e-20)), 1.25e-21),
+            // x negligible next to y, but y is not small next to z
+            ((I * 1e-40, ONE, ONE * 4.0), 2.695_644_559_374_554e-41),
         ],
     );
 }
