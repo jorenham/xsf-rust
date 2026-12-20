@@ -1,4 +1,5 @@
-use core::f64::consts::FRAC_2_PI;
+use core::array;
+use core::f64::consts::{FRAC_2_PI, PI};
 
 use xsf::{multivariate_normal_cdf, multivariate_t_cdf, stdtr};
 
@@ -6,7 +7,7 @@ use xsf::{multivariate_normal_cdf, multivariate_t_cdf, stdtr};
 fn test_multivariate_t_cdf_ar1() {
     let inf = f64::INFINITY;
     let lag = [1.0, -0.5, 0.25, -0.125];
-    let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
+    let cov: [f64; 16] = array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
     let (lower, upper) = ([-inf, -1.25, -1.25, 0.25], [-0.25, 0.75, 0.75, inf]);
     let p = multivariate_t_cdf(&lower, &upper, &cov, 3.5);
     xsref::assert_close(p, 0.061_866_513_408_973_48, 2e-12, (lower, upper));
@@ -54,7 +55,7 @@ fn test_multivariate_t_cdf_reductions() {
         &[
             // A one-ulp interval at 1 has mass equal to its width times the local density.
             ((1.0, 1.0 + f64::EPSILON, 30.0), 5.284_513_767e-17),
-            ((0.0, h, 1.0), h.atan() / core::f64::consts::PI),
+            ((0.0, h, 1.0), h.atan() / PI),
         ],
     );
     for (df, lo, hi) in

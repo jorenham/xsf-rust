@@ -1,4 +1,5 @@
 use core::array;
+use core::f64::consts::PI;
 use xsf::multivariate_normal_cdf;
 
 #[test]
@@ -264,7 +265,7 @@ fn test_multivariate_normal_cdf_definiteness() {
         + ((7.0 / 50.0_f64.sqrt()).asin()
             + (11.0 / 130.0_f64.sqrt()).asin()
             + (16.0 / 260.0_f64.sqrt()).asin())
-            / (4.0 * core::f64::consts::PI);
+            / (4.0 * PI);
     assert!((p - expected).abs() < 1e-14);
 
     let lo = [0.0, -inf, -inf, -inf];

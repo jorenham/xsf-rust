@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
+use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_PI_4};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -5399,7 +5399,7 @@ fn test_hyp2f1_f64_huge_c() {
         2e-15,
         &[
             ((1.5e16, 5e15, 2e16, -1e-16), 0.687_289_278_790_972_2),
-            ((1e17 - 16.0, -1e17, 1e17, -1e-17), core::f64::consts::E),
+            ((1e17 - 16.0, -1e17, 1e17, -1e-17), E),
             ((1.000_01e308, -2.0, 1e308, 0.9999), 8.100_180_001_006_076e-9),
             ((2.0 * DENORM_MIN, 10.0, DENORM_MIN, -0.1), -0.228_913_421_140_936_54),
         ],

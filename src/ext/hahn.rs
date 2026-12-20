@@ -3,6 +3,7 @@
 //! With `a1 = alpha + 1` and `b1 = beta + 1`, which don't cancel for alpha and beta near -1.
 
 use core::array;
+use core::ops::RangeInclusive;
 use num_bigint::BigInt;
 
 use super::fixed;
@@ -16,7 +17,7 @@ const BIG: f64 = pow2(BIG_EXP);
 /// The magnitude below which [`recurrence`] scales both values up to avoid underflow
 const SMALL: f64 = pow2(-BIG_EXP);
 /// The range of seed magnitudes for the unscaled lattice recurrence
-const SEED_RANGE: core::ops::RangeInclusive<f64> = SMALL..=BIG;
+const SEED_RANGE: RangeInclusive<f64> = SMALL..=BIG;
 pub(super) const BIG_EXP: i32 = f64::MAX_EXP / 2;
 
 /// Scale for the shapes and lattice offsets in the coefficients.

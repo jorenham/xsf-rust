@@ -3,6 +3,7 @@
 use core::cell::OnceCell;
 use core::f64::consts::{PI, TAU};
 use core::iter::{from_fn, once, successors, zip};
+use core::mem;
 use core::ops::ControlFlow;
 
 use num_bigint::BigInt;
@@ -1053,7 +1054,7 @@ fn pfq_exp_cos(
         let (nf, sign) = (f64::from(j), if j % 2 == 0 { 1.0 } else { -1.0 });
         let mut active = false;
         for (cls, slot) in &mut classes {
-            let raw = core::mem::replace(slot, terms.next());
+            let raw = mem::replace(slot, terms.next());
             if !cls.done {
                 if let Some(term @ (v, v_err)) = raw {
                     let next = slot.map_or(0.0, Term::bound);

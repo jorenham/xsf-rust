@@ -1,4 +1,5 @@
 use core::f64::consts::PI;
+use core::mem;
 use std::collections::BTreeMap;
 
 use num_bigint::{BigInt, BigUint};
@@ -62,7 +63,7 @@ fn tail(m: i32, n: i32, w: f64, mut upper: bool) -> f64 {
 
     // The two sample scores sum to total.
     if m > n {
-        core::mem::swap(&mut m, &mut n);
+        mem::swap(&mut m, &mut n);
         w = total - w - 1;
         (lo, hi) = (total - hi, total - lo);
         upper = !upper;
@@ -438,7 +439,7 @@ fn partition_count(h: u64, m: u64, without: u64, with: u64) -> BigUint {
         let (a, c, d) = (j / 2, j / 2 + h + 1 - j, 2 + 2 * h - j);
         let row = add_product(Poly::new(), &prev, [(a, 2), (c, -2)]);
         let older = add_product(Poly::new(), &prev2, [(0, 1), (d, -1)]);
-        prev2 = core::mem::replace(&mut prev, add_product(row, &older, [(0, 1), (j - 1, -1)]));
+        prev2 = mem::replace(&mut prev, add_product(row, &older, [(0, 1), (j - 1, -1)]));
     }
     let singleton = add_product(Poly::new(), &prev2, [(0, 1), (m, -1)]);
 

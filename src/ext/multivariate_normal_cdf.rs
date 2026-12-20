@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_1_SQRT_2, TAU};
+use core::mem;
 use core::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -381,7 +382,7 @@ impl MarkovChain {
             }
             error += CHAIN_PANEL_ERROR * panels.count as f64 + CHAIN_TAIL;
             panels.propagate(first, mid, right, &previous, &mut current);
-            core::mem::swap(&mut previous, &mut current);
+            mem::swap(&mut previous, &mut current);
         }
         let last = &self.steps[self.steps.len() - 1];
         let b = last.bounds.scaled(radius);

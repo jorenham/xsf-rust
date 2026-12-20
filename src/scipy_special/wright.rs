@@ -1,6 +1,8 @@
 //! Translated into pure Rust from `xsf/wright.h` (scipy/xsf@90cc595). Original author: Piers
 //! Lawrence (ACM TOMS 917).
 
+use core::f64::consts::PI;
+
 use crate::xsf::c64::{C64, ViaC64, c64};
 use num_complex::Complex64;
 
@@ -10,7 +12,7 @@ const PI_LO: f64 = 1.224_646_799_147_353_2e-16;
 const I: C64 = C64::I;
 
 fn wrightomega_ext(z: C64) -> C64 {
-    let pi = core::f64::consts::PI;
+    let pi = PI;
 
     // extract real and imaginary parts of z
     let (x, y) = (z.re, z.im);

@@ -11,6 +11,7 @@
 //! The other functions in `unity.h` are translated in `xsf/log.rs` (`log1pmx`) and `xsf/trig.rs`
 //! (`cosm1`), or replaced by `f64::ln_1p` and `f64::exp_m1` from the Rust standard library.
 
+use core::array;
 use std::sync::LazyLock;
 
 use crate::consts::{EGAMMA, LN_EPSILON};
@@ -24,7 +25,7 @@ const MAXITER: u32 = 500;
 /// Integer Hurwitz zeta values `zeta(k, 1)` starting at `k = 2`.
 // Unlike in xsf, reuse the integer Hurwitz zeta evaluations across calls.
 pub(crate) static ZETA: LazyLock<[f64; 56]> =
-    LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), 1.0)));
+    LazyLock::new(|| array::from_fn(|i| zeta(f64::from(i as u32 + 2), 1.0)));
 
 /// Compute lgam(x + 1) around x = 0 using its Taylor series.
 fn lgam1p_taylor(x: f64) -> f64 {

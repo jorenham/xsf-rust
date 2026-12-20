@@ -1,4 +1,4 @@
-use core::f64::consts::FRAC_1_SQRT_2;
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 fn mathieu_a((m, q): (u32, f64)) -> f64 {
     xsf::mathieu_a(m, q)
@@ -334,7 +334,7 @@ fn test_mathieu_modcem1_large_x() {
     let u = f64::exp(x);
     let (f, d) = xsf::mathieu_modcem1(0, 1.0, x);
     let env = (f * f + (d / u) * (d / u)) * u;
-    assert!((env * core::f64::consts::FRAC_PI_2 - 1.0).abs() < 1e-6, "{env}");
+    assert!((env * FRAC_PI_2 - 1.0).abs() < 1e-6, "{env}");
     // terms with a zero or subnormal coefficient and an overflowing cosh; 50 digits from
     // `_mathieu_radial` in tools/accuracy/specs.py
     xsref::assert_cases(

@@ -1,6 +1,7 @@
 #![allow(clippy::cast_possible_wrap)]
 
 use core::array;
+use core::ffi::c_int;
 use core::ops::{Add, Mul};
 use core::slice;
 use std::sync::LazyLock;
@@ -4840,7 +4841,7 @@ pub fn jahnke_emden_lambda<V: Into<f64>>(v: V, x: f64) -> (Vec<f64>, Vec<f64>) {
 
     let n = v.to_usize().unwrap();
     // checked before allocating, since `lamv` casts `v` to `int` as well
-    assert!(core::ffi::c_int::try_from(n).is_ok(), "v is too large");
+    assert!(c_int::try_from(n).is_ok(), "v is too large");
     if x.is_nan() || x.abs() > 1e9 {
         // Unlike in SciPy, this avoids out-of-bounds indexing in `lamn` and `lamv`, where `int`
         // casts of `|x|` (e.g. in `msta1` and `msta2`) are undefined for NaN and

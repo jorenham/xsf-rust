@@ -1,6 +1,6 @@
 //! Double-double continuation and parameter shifts, with fixed-point Pfaff summation.
 
-use core::f64::consts::SQRT_2;
+use core::f64::consts::{LN_2, SQRT_2};
 
 use num_bigint::BigInt;
 
@@ -23,7 +23,7 @@ const ONE: Z = Z(Dd::ONE, Dd::ZERO);
 const TOL: f64 = 16.0 * EPSILON_SQ;
 // Split the extra significand bits equally between truncation and cancellation. An exponential
 // series of phase length L cancels by at most exp(2L), so allow 2L = -log(sqrt(epsilon)).
-const PHASE: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * core::f64::consts::LN_2 / 4.0;
+const PHASE: f64 = (f64::MANTISSA_DIGITS - 1) as f64 * LN_2 / 4.0;
 // Leave a quarter of the binary exponent range for D and the Taylor coefficients near overflow.
 const HALF: i32 = f64::MAX_EXP / 2;
 const SCALE_EXP: i32 = HALF / 2;

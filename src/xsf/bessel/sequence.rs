@@ -1,3 +1,6 @@
+use core::array;
+use core::mem;
+
 use super::{
     AMOS_MAX_ORDER, AmosBessel, BesselArg, C64, Complex, Dd, FRAC_2_PI, amos, amos_hankel,
     bessel_i, bessel_ie, bessel_j, bessel_j_ratio, bessel_je, bessel_jy_debye,
@@ -266,7 +269,7 @@ fn amos_sequence<const N: usize, T: BesselArg>(
         || T::REAL
             && (kind == Kind::I && kode == 1 || w.re < 0.0 && matches!(kind, Kind::Y | Kind::K))
     {
-        return core::array::from_fn(evaluate);
+        return array::from_fn(evaluate);
     }
 
     let mut result = [T::from_amos(C64::NAN.into()); N];
@@ -359,7 +362,7 @@ fn fill_batch<T: BesselArg>(
     // J at the next two higher orders, where computed
     let mut j_above = [f64::NAN; 2];
     for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate().rev() {
-        let [j1, j2] = core::mem::replace(&mut j_above, [f64::NAN; 2]);
+        let [j1, j2] = mem::replace(&mut j_above, [f64::NAN; 2]);
         let value = if from_hankel {
             c64(value.re, 0.0)
         } else {

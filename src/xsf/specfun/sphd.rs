@@ -1,7 +1,7 @@
 //! Spheroidal wave functions, translated into pure Rust from `xsf/specfun/specfun.h`
 //! (scipy/xsf@370171f).
 
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{E, FRAC_PI_2};
 
 use num_complex::Complex64;
 
@@ -730,7 +730,7 @@ fn rmn_equator(
         // |j_l(z)| <= (e*z/(2l))^l. When decreasing, this bounds both
         // j_l and j_(l+1) beyond the first omitted order.
         let first = last + i32::from((last - m - p) % 2 != 0);
-        let ratio = core::f64::consts::E * z / (2.0 * f64::from(first));
+        let ratio = E * z / (2.0 * f64::from(first));
         let scale = ((slope_scale * (f64::from(order) / z + 1.0) + 1.0 / x) / c).max(1.0);
         let tail = omitted * ratio.powi(first).max(f64::MIN_POSITIVE);
         if !(ratio < 1.0 && tail * scale <= f64::EPSILON * amplitude) {

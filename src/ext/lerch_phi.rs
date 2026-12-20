@@ -1,3 +1,4 @@
+use core::iter;
 use std::f64::consts::LN_2;
 use std::ops::{Mul, Sub};
 
@@ -109,7 +110,7 @@ pub fn lerch_phi(z: f64, s: f64, a: f64) -> f64 {
                 let scale = abs_sum.min(f64::MAX);
                 let log_scale = ln_dd(scale);
                 let precise = weighted_sum(
-                    std::iter::repeat_n(0.0, index as usize + 1),
+                    iter::repeat_n(0.0, index as usize + 1),
                     -ln_dd(-z),
                     f64::EPSILON.powi(2),
                     |n| ln_dd(Dd::new(a) + n) * p,

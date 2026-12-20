@@ -1,5 +1,7 @@
 #![allow(clippy::needless_range_loop)]
 
+use core::f64::consts::PI;
+
 use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
@@ -1313,7 +1315,7 @@ fn test_scaled_hankel_large_order_overflow() {
     xsref::assert_cases(
         |(v, z)| parts(xsf::hankel_1e(v, z)),
         1e-12,
-        &[((189.0, c64(core::f64::consts::PI, 1.2e-14)), [5.381_793_731_516_882e297, inf])],
+        &[((189.0, c64(PI, 1.2e-14)), [5.381_793_731_516_882e297, inf])],
     );
     // Arb: 0 - 1.03e309i and inf + 1.27e154i, with a finite part below the cutoff
     xsref::assert_nan(|(v, z)| xsf::hankel_1e(v, z), &[(244.0, c64(0.0, 10.0))]);

@@ -1,4 +1,4 @@
-use core::f64::consts::LN_2;
+use core::f64::consts::{FRAC_1_PI, LN_2, PI};
 use num_complex::c64;
 
 use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
@@ -869,13 +869,13 @@ fn test_genhyperbolic() {
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
     for x in [-30.0, -1.0, 0.0, 0.5, 20.0] {
-        let expected = 1.0 / (core::f64::consts::PI * (1.0 + x * x));
+        let expected = 1.0 / (PI * (1.0 + x * x));
         xsref::assert_close(pdf((x, -0.5, f64::from(f32::EPSILON), 0.0)), expected, 1e-6, x);
     }
 
     // Subnormal a^2 - b^2, with references from Arb
     let input = (0.0, -0.5, 2.0_f64.powi(-512), 0.0);
-    xsref::assert_close(pdf(input), core::f64::consts::FRAC_1_PI, 1e-13, input);
+    xsref::assert_close(pdf(input), FRAC_1_PI, 1e-13, input);
     let input = (2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0);
     xsref::assert_close(logpdf(input), -376.614_353_784_893_6, 1e-13, input);
 }

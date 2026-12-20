@@ -1,3 +1,4 @@
+use core::array;
 use core::cmp::Ordering;
 use core::f64::consts::LN_2;
 use std::sync::LazyLock;
@@ -121,7 +122,7 @@ struct Series {
 // coefficients use -eta, DLMF 25.2.3.
 static SERIES: LazyLock<[Series; FOURIER as usize - 2]> = LazyLock::new(|| {
     let bern = bernoulli::<{ 2 * TERMS }>();
-    core::array::from_fn(|i| {
+    array::from_fn(|i| {
         let n = i + 2;
         let mut series = Series {
             zero: [0.0; TERMS],

@@ -33,8 +33,10 @@
 //! The complex `std::atan` is `catan` from `xsf/complex.rs`, which is a translation of FreeBSD's
 //! `catan`, so it isn't bit-identical to the glibc one that is used by g++.
 
+use core::array;
 use core::cell::{Cell, LazyCell};
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2};
+use core::mem;
 
 use super::arithmetic::{comp_horner, dot2, ndot2, nsum2, ocrt, sum2_acc};
 use super::common::{ExitStatus, config, constants, is_horrible, is_troublesome, sort_by};
@@ -50,7 +52,7 @@ use crate::xsf::cephes::dd_real::DoubleDouble;
 use crate::xsf::complex::atanh;
 
 mod rjimpl {
-    use super::{Cell, pow2, rc, rf, rj_nested};
+    use super::{Cell, LN_2, pow2, rc, rf, rj_nested};
     use super::{ExitStatus, Num, argcheck, config, is_horrible, is_troublesome, ndot2, nsum2};
 
     // Unlike in xsf, also if `r` underflows to 0 (it is a ratio of positive numbers)
@@ -251,7 +253,7 @@ mod rjimpl {
             let asinh = if t.is_finite() {
                 t.asinh()
             } else {
-                core::f64::consts::LN_2 + (sx / sp).ln() + (sy.ln() - sq.ln())
+                LN_2 + (sx / sp).ln() + (sy.ln() - sq.ln())
             };
             div(z.sqrt() * (asinh / t.recip().hypot(1.0)), sx, sy)
         }
@@ -507,7 +509,7 @@ fn rj_duplicated<T: Num>(
     // product or quotient under- or overflows (near the branch cut, a factor of `d` and `p + lam`
     // can be tiny next to a huge `sqrt(p)`)
     let factor = |i: usize| common::sqrt_sum_frexp(p4, xyz4[i], sp, sq[i]);
-    let [(d1, e1), (d2, e2), (d3, e3)] = core::array::from_fn(factor);
+    let [(d1, e1), (d2, e2), (d3, e3)] = array::from_fn(factor);
     let (d23, de) = (d2 * d3, e1 + e2 + e3);
     let [(spm, spe), (pdm, pde)] = [sp, pd].map(common::frexp);
     let u = (spm / d1 * (pdm / d23)).ldexp(spe + pde - de + 1);
@@ -693,7 +695,7 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
             .into_iter()
             .fold(x.im, |a, b| if a.abs() > b.abs() { a } else { b });
         if same_sign(x.im, side) {
-            core::mem::swap(&mut x, &mut y);
+            mem::swap(&mut x, &mut y);
         }
     }
 
@@ -723,8 +725,8 @@ fn rj_cut_rotated([mut x, mut y, z]: [C64; 3], p: C64) -> Option<C64> {
     }
     let mut value = rotated;
     let (integral, mut radius) = rj_ray_integral(args);
-    let mut check = c64(-integral.re - u.im * integral.im, u.im * integral.re - integral.im)
-        * core::f64::consts::FRAC_1_SQRT_2;
+    let mut check =
+        c64(-integral.re - u.im * integral.im, u.im * integral.re - integral.im) * FRAC_1_SQRT_2;
     if crosses_cut {
         // Crossing -x reverses one root and adds twice the integral from -x.
         let jump_args = [C64::ZERO, y - x, z - x, p - x];

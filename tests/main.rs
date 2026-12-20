@@ -1,6 +1,6 @@
 //! Tests that only use the public API, mirroring the layout of `src/`.
 
-#![warn(clippy::pedantic)]
+#![warn(clippy::pedantic, clippy::absolute_paths)]
 #![allow(
     clippy::doc_markdown,
     clippy::many_single_char_names,

@@ -1,6 +1,8 @@
 //! Translated into pure Rust from `xsf/cosine.h` (scipy/xsf@09c93c7). Original author: Warren
 //! Weckesser, 2021.
 
+use core::f64::consts::PI;
+
 use crate::xsf::cephes::polevl::polevl;
 
 // M_PI64 is the 64 bit floating point representation of π, e.g., in Python:
@@ -11,7 +13,7 @@ use crate::xsf::cephes::polevl::polevl;
 // which depends on this value being the 64 bit representation.
 // Do not replace this with M_PI from math.h or NPY_PI from the
 // numpy header files.
-const M_PI64: f64 = core::f64::consts::PI; // 0x1.921fb54442d18p+1
+const M_PI64: f64 = PI; // 0x1.921fb54442d18p+1
 
 // p and q (below) are the coefficients in the numerator and denominator
 // polynomials (resp.) of the Pade approximation of

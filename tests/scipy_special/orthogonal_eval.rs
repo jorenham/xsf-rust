@@ -1,3 +1,7 @@
+use core::array;
+use core::f64::consts::FRAC_1_SQRT_2;
+use core::fmt::Debug;
+
 use num_complex::c64;
 use num_traits::ToPrimitive;
 use xsf::{
@@ -3380,14 +3384,14 @@ fn test_eval_chebyshev_u() {
 type BatchCase<N, const L: usize> =
     (&'static str, fn(N, [f64; L]) -> [f64; L], fn(N, &[f64]) -> Vec<f64>, fn(N, f64) -> f64);
 
-fn check_batch_bits<N: Copy + core::fmt::Debug, const L: usize>(
+fn check_batch_bits<N: Copy + Debug, const L: usize>(
     params: N,
     points: &[f64],
     cases: &[BatchCase<N, L>],
 ) {
     let starts = if L == 0 { 1 } else { points.len() };
     for start in 0..starts {
-        let x = core::array::from_fn(|i| points[(start + i) % points.len()]);
+        let x = array::from_fn(|i| points[(start + i) % points.len()]);
         for &(name, batch, slice, scalar) in cases {
             let from_slice = slice(params, &x);
             assert_eq!(from_slice.len(), L, "{name}, {params:?}");
@@ -3451,7 +3455,7 @@ fn test_eval_jacobi_batch_matches_scalar_bits() {
             }
         }
 
-        let root = core::f64::consts::FRAC_1_SQRT_2;
+        let root = FRAC_1_SQRT_2;
         let below_root = root.next_down();
         let above_root = root.next_up();
         let points = [below_root, -root, root, -0.5, above_root, -0.25, 0.0, -0.125, -0.0];

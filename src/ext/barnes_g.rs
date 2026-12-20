@@ -1,3 +1,4 @@
+use core::array;
 use core::f64::consts::{PI, TAU};
 use std::sync::LazyLock;
 
@@ -123,7 +124,7 @@ fn log_g_series(h: f64) -> f64 {
     // Expand DLMF 5.17.3 at 1. Each extra power halves the tail for |h| <= 1/2.
     const N: usize = f64::MANTISSA_DIGITS as usize;
     static SERIES: LazyLock<[f64; N]> =
-        LazyLock::new(|| core::array::from_fn(|i| ZETA[N - 1 - i] / (N + 2 - i) as f64));
+        LazyLock::new(|| array::from_fn(|i| ZETA[N - 1 - i] / (N + 2 - i) as f64));
     let p = h * polevl(-h, &*SERIES) - 0.5 * (1.0 + EGAMMA);
     h * (LN_SQRT_TAU - 0.5 + h * p)
 }

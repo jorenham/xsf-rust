@@ -1,3 +1,5 @@
+use core::f64::consts::LN_2;
+
 xsref::tests! {
     test_pow_rising: "poch", "d_d-d", |x| xsf::pow_rising(x[0], x[1]);
 }
@@ -115,9 +117,7 @@ fn test_pow_rising_ln_domain() {
     // The exact endpoint is off the pole, but rounds to -1.
     assert!((xsf::pow_rising_ln(0.1, -1.1) - 34.77).abs() <= 0.005);
     let e = 2.0_f64.powi(-46);
-    assert!(
-        (xsf::pow_rising_ln(-128.0 + 2.0 * e, -3.0 * e) - core::f64::consts::LN_2).abs() <= 3e-13
-    );
+    assert!((xsf::pow_rising_ln(-128.0 + 2.0 * e, -3.0 * e) - LN_2).abs() <= 3e-13);
     xsref::assert_nan(
         pow_rising_ln,
         &[(f64::NAN, 0.0), (0.0, f64::NAN), (-inf, 0.5), (1.0, -inf), (inf, inf)],

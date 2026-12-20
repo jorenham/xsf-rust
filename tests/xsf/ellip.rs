@@ -1,4 +1,4 @@
-use core::f64::consts::{FRAC_PI_2, PI};
+use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use num_complex::{Complex64, c64};
 
@@ -638,7 +638,7 @@ fn test_ellipj_complex_underflow() {
 fn test_ellipj_complex_branch_and_dn_sign() {
     // Arb references at the exact binary64 inputs.
     let (_, _, _, am) = xsf::ellipj(Complex64::new(3.157_479_824_015_545, 4.0), 0.02);
-    assert_eq!(am.re, core::f64::consts::TAU);
+    assert_eq!(am.re, TAU);
 
     let input = (c64(0.0, 18.791_015_625), -7.628_711_515_097_353e-16);
     xsref::assert_close(ellipj_complex(input)[2].re, 7.568_990_311_862_427e-20, 1e-9, input);

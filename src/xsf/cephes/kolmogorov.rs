@@ -65,6 +65,7 @@
 #![allow(non_snake_case)]
 
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
+use core::ops::RangeInclusive;
 
 use crate::consts::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU_DOWN};
 use crate::ext::smirnov_lattice;
@@ -715,7 +716,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     // Preserve results through n = 1000 and ensure 2*nx + 1 >= 16 at the lower cutoff.
     const RECURRENCE_MIN_N: i32 = 1_001;
     // Measured accuracy window 1/4 ≤ x*√n ≤ 3.
-    const RECURRENCE_N_X_SQUARED: core::ops::RangeInclusive<f64> = 1.0 / 16.0..=9.0;
+    const RECURRENCE_N_X_SQUARED: RangeInclusive<f64> = 1.0 / 16.0..=9.0;
     const REANCHOR_INTERVAL: i32 = 16; // Limit rounding drift at the recurrence cutoffs.
 
     let mut aj_sum = Dd::ZERO;

@@ -18,6 +18,8 @@
 //! Boost Software License, Version 1.0. (See accompanying file
 //! LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
 
+use core::ops::RangeInclusive;
+
 use crate::consts::SQRT_EPSILON;
 
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
@@ -95,7 +97,7 @@ fn apply_recurrence_relation_backward(
     /// The rescaling margin for the two terms in a backward step.
     const MARGIN: f64 = 2048.0;
     /// A factor of two inside the rescaling limits, to allow for rounding in the tests.
-    const SAFE_TERM: core::ops::RangeInclusive<f64> =
+    const SAFE_TERM: RangeInclusive<f64> =
         f64::MIN_POSITIVE * (2.0 * MARGIN)..=f64::MAX / (2.0 * MARGIN);
     for k in 0..number_of_steps {
         let (a, b, c) = get_coefs(-k);

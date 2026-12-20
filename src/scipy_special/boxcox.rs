@@ -1,5 +1,7 @@
 // ported from `scipy/special/_boxcox.pxd`
 
+use core::f64::consts::LN_2;
+
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
@@ -87,7 +89,7 @@ fn boxcox_from_log(log_x: f64, lambda: f64) -> f64 {
 // Unlike in xsf, keep the product residual and use extra precision near λ*y = -1.
 fn inv_boxcox_boundary(y: f64, lambda: f64, product: f64, offset: f64) -> f64 {
     // Allow one bit of headroom past the half-subnormal rounding threshold.
-    const SATURATION: f64 = 1076.0 * core::f64::consts::LN_2;
+    const SATURATION: f64 = 1076.0 * LN_2;
     if product < -1.0 {
         return f64::NAN;
     }

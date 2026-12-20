@@ -13,6 +13,7 @@
 //! Our `psi` also reduces a fractional part in `[-0.99, -0.5)`, so the psi function expansion
 //! (for `x > 0.9` and integer `c - a - b`) can differ from xsf there.
 
+use core::convert::identity;
 use core::mem;
 use core::{f64::consts::LN_2, iter};
 
@@ -893,7 +894,7 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         }
         // Unlike in xsf, use compensated parameter differences for Gauss summation.
         let divergent = || f64::INFINITY * gammasgn(a) * gammasgn(b) * gammasgn(c);
-        if let Some(y) = hyp2f1_at_1(a, b, c, divergent, core::convert::identity) {
+        if let Some(y) = hyp2f1_at_1(a, b, c, divergent, identity) {
             return y;
         }
     }

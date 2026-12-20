@@ -1,6 +1,7 @@
 //! Continuation of the hypergeometric equation in binary fixed point (DLMF 15.10.1).
 
 use core::f64::consts::LN_2;
+use core::iter;
 
 use num_bigint::BigInt;
 
@@ -194,7 +195,7 @@ fn path(z: C64) -> impl Iterator<Item = [C64; 2]> {
     // Take the argument of 1 - z on the lip of a real target.
     let delta = (1.0 - z).ln() + LN_2;
     let (mut s, mut p) = (0.0, c64(0.5, 0.0));
-    core::iter::from_fn(move || {
+    iter::from_fn(move || {
         (s < 1.0).then(|| {
             // Bound |h| by TAYLOR_STEP_RATIO times the distance to 0 and 1, to first order.
             let distance = p.norm().min((1.0 - p).norm());

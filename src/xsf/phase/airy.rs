@@ -1,3 +1,6 @@
+use core::array;
+use core::f64::consts::FRAC_PI_2;
+
 use super::{
     INV_PIO2, RECIPROCAL_BITS, ReducedPhase, center, center_pi_4, decompose, read_quadrant_window,
 };
@@ -94,7 +97,7 @@ fn scaled_quadrants(digits: &[u64], exponent: i32) -> [u64; 4] {
 
     let shift = (RECIPROCAL_BITS - exponent) as usize;
     let (word, bit) = (shift / 64, shift % 64);
-    let words = core::array::from_fn(|i| product[word - 3 + i]);
+    let words = array::from_fn(|i| product[word - 3 + i]);
     read_quadrant_window(&words, bit)
 }
 
@@ -112,6 +115,6 @@ pub(crate) fn hyp0f1_phase(b: f64, x: f64) -> (f64, f64) {
     let shift = b64 as i128;
     let top = ((u128::from(q) << 64) | u128::from(hi)).wrapping_sub(shift as u128);
     let mut phase = center_pi_4([(top >> 64) as u64 & 3, lo, mid, top as u64]);
-    phase.angle -= (b64 - shift as f64) * (core::f64::consts::FRAC_PI_2 * pow2(-64));
+    phase.angle -= (b64 - shift as f64) * (FRAC_PI_2 * pow2(-64));
     phase.cos_sin()
 }

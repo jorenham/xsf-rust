@@ -2,7 +2,7 @@
 use core::cell::OnceCell;
 use core::f64::consts::LOG2_E;
 use core::iter::{successors, zip};
-use core::mem;
+use core::{iter, mem};
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
@@ -76,7 +76,7 @@ fn tail_model(
         for _ in 0..ones {
             mul_linear(&mut v, &one, &one);
         }
-        core::iter::repeat_n(BigInt::ZERO, zeros)
+        iter::repeat_n(BigInt::ZERO, zeros)
             .chain(v)
             .collect::<Vec<_>>()
     };

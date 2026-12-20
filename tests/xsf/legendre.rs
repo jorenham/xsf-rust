@@ -3,6 +3,7 @@
 use core::f64::consts;
 use core::hint;
 use num_complex::{Complex64, c64};
+use std::panic;
 
 use crate::DENORM_MIN;
 const I: num_complex::Complex<f64> = num_complex::Complex::new(0.0, 1.0);
@@ -2224,7 +2225,7 @@ fn test_assoc_legendre_p_all_size_overflow() {
 }
 
 fn assert_size_overflow<R>(n: usize, m: usize, f: fn(usize, usize, f64) -> R) {
-    let panic = std::panic::catch_unwind(|| f(n, m, 0.4))
+    let panic = panic::catch_unwind(|| f(n, m, 0.4))
         .map(|_| ())
         .unwrap_err();
     let message = panic.downcast_ref::<&str>().copied();

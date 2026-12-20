@@ -1,3 +1,4 @@
+use core::f64::consts::{FRAC_2_PI, PI};
 use core::fmt::Debug;
 
 use num_complex::{Complex64, c64};
@@ -478,7 +479,7 @@ fn test_pbvv_large_v_small_x() {
 #[test]
 fn test_pbdv_pbvv_wronskian() {
     // D_v V_v' - D_v' V_v = sqrt(2 / pi) (DLMF 12.2.10), where neither under- nor overflows
-    let r = core::f64::consts::FRAC_2_PI.sqrt();
+    let r = FRAC_2_PI.sqrt();
     xsref::assert_cases(
         wronskian,
         4.5e-13,
@@ -514,7 +515,7 @@ fn test_pbdv_pbvv_huge_v() {
 
     // Where D_v(x) and V_v(x) are both finite, beyond the reach of Arb and mpmath, so by the
     // Wronskian D_v V_v' - D_v' V_v = sqrt(2 / pi) (DLMF 12.2.20)
-    let r = (2.0 / core::f64::consts::PI).sqrt();
+    let r = (2.0 / PI).sqrt();
     xsref::assert_cases(
         wronskian,
         1e-13,

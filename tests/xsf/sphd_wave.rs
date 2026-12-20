@@ -1,3 +1,5 @@
+use core::f64::consts::FRAC_1_SQRT_2;
+
 xsref::tests! {
     test_prolate_segv: "prolate_segv", "d_d_d-d", |x| {
         xsref::with_int(x[0], |m| xsref::with_int(x[1], |n| xsf::prolate_segv(m, n, x[2])))
@@ -169,7 +171,7 @@ fn test_oblate_aswfa_endpoint_slope() {
 #[test]
 fn test_oblate_aswfa_adjacent_inputs() {
     // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    let x = core::f64::consts::FRAC_1_SQRT_2;
+    let x = FRAC_1_SQRT_2;
     for (x, expected) in [(x.next_down(), 23_950.510_509_767_366), (x, 23_950.510_509_768_55)] {
         xsref::assert_close(xsf::oblate_aswfa_nocv(0, 20, 50.0, x).1, expected, 2e-11, x);
     }

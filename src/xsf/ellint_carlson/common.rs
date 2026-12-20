@@ -1,5 +1,7 @@
 //! Translated into pure Rust from `xsf/ellint_carlson/ellint_common.hh` (scipy/xsf@d5182c3).
 
+use core::array;
+
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::frexp_f64;
 
@@ -328,7 +330,7 @@ pub(super) fn sqrt_sum_frexp<T: super::typing::Num>(a: T, b: T, sa: T, sb: T) ->
 ///
 /// If `x + lam` cancels, use `(sqrt(x) + sqrt(y)) (sqrt(x) + sqrt(z))` (DLMF 19.26.18).
 pub(super) fn add_lambda<T: super::typing::Num>(xyz: [T; 3], sq: [T; 3], lam: T) -> [T; 3] {
-    core::array::from_fn(|i| {
+    array::from_fn(|i| {
         let a = xyz[i] + lam;
         // Unlike in xsf, skip both hypots when the max norms rule out cancellation. The Euclidean
         // norm is at most sqrt(2) times the max norm.

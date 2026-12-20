@@ -35,7 +35,7 @@ use crate::xsf::specfun::gamma2_poly;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 use crate::xsf::zeta::reflection_cos_sin;
 
-use core::f64::consts::{FRAC_PI_2, PI, TAU};
+use core::f64::consts::{FRAC_PI_2, LN_2, PI, TAU};
 use num_complex::Complex;
 
 const LOGGAMMA_SMALLX: f64 = 7.0;
@@ -251,7 +251,7 @@ fn rgamma_magnitude_overflows(z: C64, log_magnitude: f64) -> bool {
 
 const MIN_HEIGHT: f64 = 32.0;
 const MIN_REAL: f64 = 20.0;
-const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * core::f64::consts::LN_2;
+const LN_MIN_NORMAL: f64 = (f64::MIN_EXP - 1) as f64 * LN_2;
 const ROTATION_ERROR: f64 = 8.0 * f64::EPSILON;
 // At |Im z| >= 10 the reflection correction exp(-2π |Im z|) is below 6e-28.
 const REFLECTION_FREE_HEIGHT: f64 = 10.0;

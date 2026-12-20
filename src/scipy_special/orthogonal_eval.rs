@@ -6,7 +6,7 @@
 
 use core::array;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
-use core::ops::{Add, Div, Mul, Range};
+use core::ops::{Add, Div, Mul, Range, RangeInclusive};
 use num_bigint::BigInt;
 use num_complex::Complex;
 use num_traits::Zero;
@@ -39,7 +39,7 @@ use crate::xsf::{
 };
 
 /// The degrees `n` with an exact `n - 1`
-const EXACT_N_MINUS_1: core::ops::RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
+const EXACT_N_MINUS_1: RangeInclusive<f64> = 1.0..=2.0 / f64::EPSILON;
 
 /// The `|x|` below which `hyp2f1_sh` uses `gegenbauer_hyp2f1_origin` for odd integer degrees
 /// with real `x` and all integer degrees with complex `x`, and the shared cutoff of the other
@@ -63,6 +63,8 @@ const JACOBI_QUADRATIC_MIN_PARAM: f64 = pow2(342);
 // Rust 1.88 and older miss that associated type bounds reach `PointValues` and `PointBuffer`.
 #[allow(unreachable_pub)]
 mod sealed {
+    use core::ops::{MulAssign, Neg};
+
     use super::{chebyshev_abscissa, map_points};
 
     pub trait PointInput: Sized {}
@@ -127,8 +129,8 @@ mod sealed {
         + crate::xsf::Hyp1F1Arg
         + num_traits::NumOps<f64>
         + num_traits::NumOps
-        + core::ops::MulAssign
-        + core::ops::Neg<Output = Self>
+        + MulAssign
+        + Neg<Output = Self>
         + num_traits::One
         + Into<num_complex::Complex64>
         + From<f64>
