@@ -17,7 +17,7 @@ use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
-    scaled_series_generator, series_eval_pairs, tail_bound, term_tail_bound,
+    past_growth, scaled_series_generator, series_eval_pairs, tail_bound, term_tail_bound,
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
@@ -162,12 +162,12 @@ fn mixed_connection(
     // The factors in double-double, rounded once for the binary64 terms
     let polar = inverse_polar(z);
     let (euler, phase) = euler_ratio(gp, c_dd - p_dd - q_dd, z);
-    let factor = |g, p| {
-        let (factor, _, exponent) = power_factor(g, p, polar);
+    let factor = |g, power| {
+        let (factor, _, exponent) = power_factor(g, power, polar);
         factor.ldexp(exponent)
     };
-    let exact = [factor(gq, q_dd), factor(euler, c_dd - q_dd) * phase];
-    let factors = exact.map(C64::from);
+    let factors_dd = [factor(gq, q_dd), factor(euler, c_dd - q_dd) * phase];
+    let factors = factors_dd.map(C64::from);
     let seeds = factors.map(C64::norm);
     seeds.iter().all(|s| s.is_normal()).then_some(())?;
     let params = mixed_series([p, q, c]);
@@ -179,12 +179,12 @@ fn mixed_connection(
     // Past its growth, a subnormal term of the series of q has lost its precision and can stay at
     // the smallest subnormal for ratios above one half, so drop the later ones.
     let [zero, root] = growth_bounds(([params[0]], w.norm()));
-    let dropped = Cell::new(false);
+    let mut dropped = false;
     let mut g = || {
-        let (x, y) = (if dropped.get() { C64::ZERO } else { left() }, right());
+        let (x, y) = (if dropped { C64::ZERO } else { left() }, right());
         let j = k.get() as f64;
-        let past_growth = j > zero && (root.is_nan() || j - 1.0 >= root);
-        dropped.set(past_growth && x.linf_norm() < f64::MIN_POSITIVE);
+        let past = past_growth(j, [zero, root]);
+        dropped = past && x.linf_norm() < f64::MIN_POSITIVE;
         let norms = x.linf_norm() * seeds[0] + y.linf_norm() * seeds[1];
         weighted.set(weighted.get() + j * norms);
         k.set(k.get() + 1);
@@ -192,7 +192,7 @@ fn mixed_connection(
     };
     // Also sum the terms in double-double, as most are small against the sum. Start from the low
     // parts of the factors, the first terms.
-    let low = exact.map(|ComplexDd(re, im)| ComplexDd(Dd::new(re.lo), Dd::new(im.lo)));
+    let low = factors_dd.map(|ComplexDd(re, im)| ComplexDd(Dd::new(re.lo), Dd::new(im.lo)));
     let accurate = Cell::new(low[0] + low[1]);
     let mut terms = || {
         let (x, y) = g();
@@ -293,15 +293,16 @@ fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2], turning
     }
 }
 
-/// The norm of the sum of the terms of F(α, β; γ; w) past its pole up to the term limit and the sum
-/// of their norms, relative to the norm of the largest one k, and a bound on the norms omitted
+/// Past the pole of F(α, β; γ; w) and up to the term limit: the norm of the sum of the terms and
+/// the sum of their norms, both relative to term k, and a bound on the norms omitted
 fn regrowth_sum([alpha, beta, gamma]: [f64; 3], z: C64, w: C64, k: f64) -> (f64, f64, f64) {
     let n = HYP2F1_MAXITER as f64;
     let w_abs = w.norm();
     // the ratio of the terms j + 1 and j, positive past the pole
     let ratio = |j: f64| (j + alpha) * (j + beta) / ((j + 1.0) * (j + gamma));
     let (mut sum, mut mass) = (C64::ONE, 1.0);
-    // Before term k, the terms decrease towards the pole, so bound those left by the last.
+    // With all term ratios positive, as at the caller (large < 0 < c), the terms decrease from term
+    // k back to the pole, so bound those left by the last.
     let first = (-gamma).floor().max(-1.0) + 1.0;
     let (mut term, mut norm, mut j) = (C64::ONE, 1.0, k);
     while j > first && (j - first) * norm >= f64::EPSILON * mass {

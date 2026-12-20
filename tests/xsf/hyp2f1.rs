@@ -8668,7 +8668,8 @@ fn test_hyp2f1_c64_inverse_regrowth_proof() {
         c64(21.514_631_722_741_68, -1.903_500_488_976_603e-40),
     )];
     // Off the cut, a sum whose late peak turns off the real axis is deferred where those terms
-    // regrow past the roundoff of the whole sum.
+    // regrow past the roundoff of the whole sum. This covers a speed-only deferral, so it also
+    // passes before it; expected value from Arb.
     let turning = [(
         (-3.29, -172.6, 7.54, c64(1.223, -0.00339)),
         c64(41_952.555_133_751_535, -365.531_798_849_458_94),
