@@ -55,7 +55,8 @@ fn check(
     // Rounding in the periods hides the residual.
     assert_eq!(f(1e30.into(), ONE, ONE), None);
     assert_eq!(f(5e15.into(), 64.0.into(), ZERO), None);
-    // The Laurent series' leading terms, as the scaled argument underflows.
+    // The Laurent series' leading terms, as the scaled argument underflows. These overflow for p
+    // and p'.
     let y = f(1e-260.into(), 1e-300.into(), ZERO).unwrap();
     xsref::assert_close(y, laurent(1e-260).into(), 1e-15, y);
 }
@@ -84,6 +85,15 @@ fn test_weierstrass_p() {
     // the value by 5e-12 relative.
     let y = weierstrass_p(c64(1.311, 1.311), 4.0.into(), ZERO).unwrap();
     xsref::assert_close(y, c64(0.0, -1.656_248_270_712_781_7e-9), 1e-10, y);
+    // Overflow of 1/z² keeps its direction.
+    for (z, g2, g3, y) in [
+        (1e-200.into(), -ONE, ONE, POLE),
+        (c64(0.0, 1e-155), -ONE, ONE, c64(f64::NEG_INFINITY, 0.0)),
+        (c64(1e-160, 1e-160), c64(4.0, 3.0), c64(1.0, -2.0), c64(0.0, f64::NEG_INFINITY)),
+        (1e-257.into(), 1e-290.into(), 1e-300.into(), POLE),
+    ] {
+        assert_eq!(weierstrass_p(z, g2, g3), Some(y));
+    }
 }
 
 #[test]
@@ -103,6 +113,16 @@ fn test_weierstrass_p_prime() {
         let p = weierstrass_p(z, a, b).unwrap();
         let d = weierstrass_p_prime(z, a, b).unwrap();
         xsref::assert_close(d * d, 4.0 * p * p * p - a * p - b, 2e-14, z);
+    }
+    // Overflow of -2/z³ keeps its direction.
+    let inf = f64::INFINITY;
+    for (z, g2, g3, y) in [
+        (1e-160.into(), -ONE, ONE, c64(-inf, 0.0)),
+        (c64(0.0, 1e-155), -ONE, ONE, c64(0.0, -inf)),
+        (c64(1e-160, 1e-160), c64(4.0, 3.0), c64(1.0, -2.0), c64(inf, inf)),
+        ((-1e-257).into(), 1e-290.into(), 1e-300.into(), POLE),
+    ] {
+        assert_eq!(weierstrass_p_prime(z, g2, g3), Some(y));
     }
 }
 
@@ -172,6 +192,11 @@ fn test_weierstrass_half_periods() {
         assert!(x.re > 0.0 && y.im > 0.0, "{x} {y}");
         assert_eq!((x.im, y.re), (0.0, x.re / 2.0));
     }
+    // Near a double root, Δ = 9t²α²/4 + α³ needs more than double-double precision. Arb.
+    let (t, alpha) = (c64(2.75, 0.5), c64(1.0, -3.0) * 2.0_f64.powi(-44));
+    let (x, y) = weierstrass_half_periods(3.0 * t * t + alpha, t * t * t + t * alpha / 2.0);
+    xsref::assert_close(x, c64(0.764_043_943_188_815_3, -0.068_893_799_379_460_48), 1e-15, 1);
+    xsref::assert_close(y, c64(1.170_429_277_577_831_3, 8.812_331_072_592_269), 1e-15, 3);
     // Δ underflows, but its square root does not.
     let tiny = c64(0.0, 1e-180);
     let (x, y) = weierstrass_half_periods(12.0 + tiny, 8.0 + tiny);

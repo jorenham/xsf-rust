@@ -26,7 +26,7 @@ use crate::xsf::complex::Num as _;
 /// The invariants $g_2,g_3$ determine the period lattice [^DLMF].
 ///
 /// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some` NaN in both components for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// # See also
@@ -46,7 +46,7 @@ pub fn weierstrass_p(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Compl
 /// The odd elliptic function $d\wp(z;g_2,g_3)/dz$ has triple poles at lattice points [^DLMF].
 ///
 /// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some` NaN in both components for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.3>.
@@ -63,7 +63,7 @@ pub fn weierstrass_p_prime(z: Complex64, g2: Complex64, g3: Complex64) -> Option
 /// [Weierstrass elliptic function](weierstrass_p) [^DLMF].
 ///
 /// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some` NaN in both components for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// # See also
@@ -83,7 +83,7 @@ pub fn weierstrass_zeta(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Co
 /// [Weierstrass zeta function](weierstrass_zeta) with the same invariants [^DLMF].
 ///
 /// - Returns zero at lattice points.
-/// - Returns `Some` NaN in both components for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.2>.
@@ -121,8 +121,10 @@ pub fn weierstrass_half_periods(g2: Complex64, g3: Complex64) -> (Complex64, Com
     (w1.into(), w3.into())
 }
 
-/// Relative error bound of the double-double discriminant, with a wide margin.
-const DD_ERROR: f64 = pow2(-96);
+/// Error bound of the double-double discriminant relative to |a|³ + 27|b|² (∞-norms). Each
+/// operation errs by at most 3u² (u = 2^-53) of terms that sum to at most 4|a|³ + 54|b|², in total
+/// < 2^6 u².
+const DD_ERROR: f64 = pow2(-100);
 
 /// Roots of 4t³ - a t - b for a = g2 2^-4k and b = g3 2^-6k, i.e. the roots of the invariants
 /// scaled by 2^-2k.
@@ -225,6 +227,12 @@ impl Cubic {
     }
 }
 
+/// r^-k, scaling r by a power of two so that an overflow keeps the phase.
+fn inverse_power(r: C64, k: i32) -> C64 {
+    let e = frexp_f64(r.linf_norm()).1;
+    r.ldexp(-e).powi(-k).ldexp(-k * e)
+}
+
 /// Carlson's K(m) = R_F(0, x, 1) for x = 1 - m
 fn rf(x: C64) -> C64 {
     elliprf(Complex64::ZERO, x.into(), Complex64::ONE).into()
@@ -235,10 +243,11 @@ fn sqrt_discriminant(g2: C64, g3: C64, a: C64, b: C64, k: i32) -> Option<C64> {
     let dd = |z: C64| ComplexDd(z.re.into(), z.im.into());
     let delta = C64::from(dd(a) * dd(a) * dd(a) + (dd(b) * dd(b)).scale(-27.0));
     let size = a.linf_norm().powi(3) + 27.0 * b.linf_norm().powi(2);
-    if delta.linf_norm() > DD_ERROR * size {
+    // Keep Δ where its error is at most u|Δ|.
+    if 0.5 * f64::EPSILON * delta.linf_norm() > DD_ERROR * size {
         return Some(delta.sqrt());
     }
-    // Decide Δ = 0 exactly, from Δ 2^12k = g2^3 - 27 g3^2 on a common fixed-point grid.
+    // Otherwise find Δ 2^12k = g2^3 - 27 g3^2 exactly on a common fixed-point grid.
     let (x, y, p) = fixed::pair(g2.re, g2.im);
     let (u, v, q) = fixed::pair(g3.re, g3.im);
     let shift = (3 * p).max(2 * q);
@@ -306,25 +315,32 @@ fn evaluate(f: Function, z: C64, g2: C64, g3: C64) -> Option<C64> {
     // 23.2.14-16), η1 ω3 - η3 ω1 = iπ/2.
     let eta = |d: C64| -s * (PI / 6.0) * fourier::<3>(1, 0.0, 0.0, tau.re, PI * tau.im) / d;
     let quasi = |eta: C64| (eta * shift - C64::I * (FRAC_PI_2 * n)) / w1;
+    // Use the leading terms c/r^k of p and p' also where they overflow, as the corrections of
+    // relative order g2 r^4 and g3 r^6 are then below MAX^(-1/3).
+    let pole = |k, c: f64, value: C64| {
+        let lead = (local || !value.is_finite()).then(|| inverse_power(r, k) * c);
+        lead.filter(|lead| local || !lead.is_finite())
+            .unwrap_or(value)
+    };
     let value = match f {
-        Function::P if local => (C64::ONE / r).powi(2),
         // DLMF 23.6.6. The root of least magnitude avoids cancellation near zeros of p. For j = 1,
         // 2 the sums omit q^(1/4) exp(|Im v|).
         Function::P => {
             let c = theta(2, C64::ZERO) * theta(4, C64::ZERO);
-            cubic.e2() + (s * c * theta(3, v) * (-y).exp() / theta(1, v)).powi(2)
+            pole(2, 1.0, cubic.e2() + (s * c * theta(3, v) * (-y).exp() / theta(1, v)).powi(2))
         },
-        Function::Prime if local => -2.0 * (C64::ONE / r).powi(3),
         // Multiply the differences in DLMF 23.6.5-7, taking the sign from -2/z^3.
         Function::Prime => {
             let d = d();
-            -2.0 * (s / theta(1, v)).powi(3)
+            let value = -2.0
+                * (s / theta(1, v)).powi(3)
                 * d
                 * d
                 * theta(2, v)
                 * theta(3, v)
                 * theta(4, v)
-                * (-2.0 * y).exp()
+                * (-2.0 * y).exp();
+            pole(3, -2.0, value)
         },
         Function::Zeta => {
             let eta = eta(d());
