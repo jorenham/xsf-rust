@@ -211,7 +211,8 @@ where
 /// before a term k with the roundoff (k + 1) eps sum(|term|), at least (k + 1) eps |sum|, above
 /// `CONTINUED_ROUNDOFF` |sum|, and the series of p regrows past the pole of p - q + 1 by more than
 /// twice the roundoff of the seeds, with its terms there within a quarter turn, so that they cannot
-/// cancel.
+/// cancel. Before that term k, it stops neither while its terms grow nor at a term whose norm, at
+/// least s_p |term of p| - s_q |term of q|, is at least `HYP2F1_EPS` sum(|term|) >= |sum| so far.
 fn mixed_continues(params: [[f64; 3]; 2], w: C64, [s_q, s_p]: [f64; 2]) -> bool {
     let w_abs = w.norm();
     let [zero, root] = growth_bounds((params, w_abs));
@@ -221,9 +222,22 @@ fn mixed_continues(params: [[f64; 3]; 2], w: C64, [s_q, s_p]: [f64; 2]) -> bool 
     let ln_pochhammer = |x: f64| lgam(x + k) - lgam(x);
     let ln_peak = ln_pochhammer(alpha) + ln_pochhammer(beta) - ln_pochhammer(gamma) - lgam(k + 1.0)
         + k * w_abs.ln();
+    // the norms of the terms k of both series, and the sum of those before
+    let (mut terms, mut norms) = ([s_q, s_p], 0.0);
+    let stops = |k: f64| {
+        let [term_q, term_p] = terms;
+        norms += term_q + term_p;
+        terms = [0, 1].map(|i| {
+            let [a, b, c] = params[i];
+            terms[i] * ((a + k) * (b + k) / ((c + k) * (k + 1.0))).abs() * w_abs
+        });
+        // (also with a NaN root or norm)
+        k > zero && !(k - 1.0 < root) && !(term_p - term_q >= HYP2F1_EPS * norms)
+    };
+    let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
     w.im.atan2(w.re).abs() * HYP2F1_MAXITER as f64 <= FRAC_PI_2
-        && (zero + 1.0).max(root + 2.0) * f64::EPSILON > CONTINUED_ROUNDOFF
         && s_p.ln() + ln_peak > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
+        && !(0..last).map(f64::from).any(stops)
 }
 
 /// Sum both series separately with bounded tails, keeping the low parts of 1/z and the parameters.
