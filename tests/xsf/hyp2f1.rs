@@ -8667,6 +8667,12 @@ fn test_hyp2f1_c64_inverse_regrowth_proof() {
         (-45.2, -0.9, 1.9, c64(1.2, 0.0)),
         c64(21.514_631_722_741_68, -1.903_500_488_976_603e-40),
     )];
+    // Off the cut, a sum whose late peak turns off the real axis is deferred where those terms
+    // regrow past the roundoff of the whole sum.
+    let turning = [(
+        (-3.29, -172.6, 7.54, c64(1.223, -0.00339)),
+        c64(41_952.555_133_751_535, -365.531_798_849_458_94),
+    )];
     // The proof gives up outside its parameter range, where it cannot bound the term ratios by one,
     // or where an unweighted term leaves the binary64 range.
     let unproven = [
@@ -8686,6 +8692,8 @@ fn test_hyp2f1_c64_inverse_regrowth_proof() {
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2.0 * f64::EPSILON, &proven);
         xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &proven);
+        xsref::assert_cases(f, 2.0 * f64::EPSILON, &turning);
+        xsref::assert_cases(swapped(f), 2.0 * f64::EPSILON, &turning);
         xsref::assert_cases(f, f64::EPSILON, &unproven);
         xsref::assert_cases(swapped(f), f64::EPSILON, &unproven);
     }

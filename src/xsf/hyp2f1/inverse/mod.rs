@@ -17,7 +17,7 @@ use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, connection_terms, growth_bounds, hypergeometric_series_generator,
-    scaled_series_generator, series_eval_pairs, tail_bound,
+    scaled_series_generator, series_eval_pairs, tail_bound, term_tail_bound,
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
@@ -244,8 +244,9 @@ where
 const MIXED_BOUND: f64 = 8.0;
 
 /// Defer a `mixed_connection` sum with estimated seed norms `[s_q, s_p]` for a late peak past the
-/// pole of p - q + 1, or for proven regrowth on the cut.
-fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2]) -> bool {
+/// pole of p - q + 1, or for proven regrowth on the cut. If `turning`, also for a late peak whose
+/// terms turn by more than a quarter turn.
+fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2], turning: bool) -> bool {
     let params = mixed_series(args);
     let w_abs = w.norm();
     let [zero, root] = growth_bounds((params, w_abs));
@@ -258,8 +259,19 @@ fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2]) -> bool
     if (zero + 1.0).max(root + 2.0) * f64::EPSILON > CONTINUED_ROUNDOFF {
         // the largest term past the pole
         let k = max_term_index(alpha, beta, gamma, w_abs).max((-gamma).floor() + 1.0);
-        w.im.atan2(w.re).abs() * HYP2F1_MAXITER as f64 <= FRAC_PI_2
-            && ln_term(k) > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
+        let n = HYP2F1_MAXITER as f64;
+        if w.im.atan2(w.re).abs() * n <= FRAC_PI_2 {
+            ln_term(k) > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
+        } else if turning && k < n {
+            // The terms past the pole can cancel, so sum them, less their rounding, and require
+            // more than the roundoff of the whole sum, also over their norms.
+            let (sum, mass, omitted) = regrowth_sum(params[1], z, w, k);
+            let roundoff = MIXED_BOUND * n * f64::EPSILON;
+            let lower = sum - omitted - (SERIES_ROUNDOFF * n * f64::EPSILON + roundoff) * mass;
+            lower > 0.0 && ln_term(k) + lower.ln() > (roundoff * (s_q + s_p)).ln()
+        } else {
+            false
+        }
     } else {
         // Avoid the proof if even its last term looks small against the seed of q.
         let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
@@ -269,6 +281,43 @@ fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2]) -> bool
             && ln_term(f64::from(last) - 1.0) > (MIXED_BOUND * HYP2F1_EPS * s_q).ln()
             && mixed_regrows(args, z.re, w.re, [zero, root], last)
     }
+}
+
+/// The norm of the sum of the terms of F(α, β; γ; w) past its pole up to the term limit and the sum
+/// of their norms, relative to the norm of the largest one k, and a bound on the norms omitted
+fn regrowth_sum([alpha, beta, gamma]: [f64; 3], z: C64, w: C64, k: f64) -> (f64, f64, f64) {
+    let n = HYP2F1_MAXITER as f64;
+    let w_abs = w.norm();
+    // the ratio of the terms j + 1 and j, positive past the pole
+    let ratio = |j: f64| (j + alpha) * (j + beta) / ((j + 1.0) * (j + gamma));
+    let (mut sum, mut mass) = (C64::ONE, 1.0);
+    // Before term k, the terms decrease towards the pole, so bound those left by the last.
+    let first = (-gamma).floor().max(-1.0) + 1.0;
+    let (mut term, mut norm, mut j) = (C64::ONE, 1.0, k);
+    while j > first && (j - first) * norm >= f64::EPSILON * mass {
+        j -= 1.0;
+        let r = ratio(j);
+        term *= z / r;
+        norm /= w_abs * r;
+        sum += term;
+        mass += norm;
+    }
+    let head = (j - first) * norm;
+    (term, norm, j) = (C64::ONE, 1.0, k);
+    // The terms after k below the term limit, until a negligible tail bound
+    let tail = (1..HYP2F1_MAXITER - k as u64).find_map(|_| {
+        let r = ratio(j);
+        term *= w * r;
+        norm *= w_abs * r;
+        j += 1.0;
+        sum += term;
+        mass += norm;
+        // (a cheap check before the tail bound)
+        let bound = (norm * n < f64::EPSILON * mass)
+            .then(|| term_tail_bound([alpha, beta, gamma], w_abs, j as u64, c64(norm, 0.0)));
+        bound.filter(|&tail| tail < f64::EPSILON * mass)
+    });
+    (sum.norm(), mass, head + tail.unwrap_or(0.0))
 }
 
 /// On the cut, also defer a sum that saves a small term before the pole, grows past it and cannot
@@ -499,7 +548,7 @@ pub(super) fn hyp2f1_inverse(
         [g_large.abs() * p_large.norm(), g_small.abs() * p_small.norm() * euler]
     };
     // Try a sum that would continue only as the fallback.
-    let deferred = tried && mixed_continues([small, large, c], z, w, seeds());
+    let deferred = tried && mixed_continues([small, large, c], z, w, seeds(), false);
     // Unlike in xsf, use the shorter Pfaff series of the 1 - z connection where |1 - z| < 1 < Re z.
     if tried
         && !deferred
@@ -509,6 +558,9 @@ pub(super) fn hyp2f1_inverse(
     {
         return value;
     }
+    // Only then also defer a sum whose late peak turns off the real axis.
+    let deferred = deferred
+        || (tried && !z.is_real() && mixed_continues([small, large, c], z, w, seeds(), true));
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
     if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
         series = refined(mixed);
