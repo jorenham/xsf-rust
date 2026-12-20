@@ -41,8 +41,8 @@ pub(crate) trait Num: complex::Num + PartialEq + Add<f64, Output = Self> {
     /// `rjimpl::safe_atan_sqrt_div(x)`
     fn safe_atan_sqrt_div(self) -> Self;
 
-    /// Recover a tiny component of R_J (including R_D).
-    fn refine(self, _xyz: [Self; 3], _p: Self) -> Self {
+    /// Recover a tiny component of R_J (including R_D) or, for `None`, R_G.
+    fn refine(self, _xyz: [Self; 3], _p: Option<Self>) -> Self {
         self
     }
 
@@ -101,7 +101,7 @@ impl Num for C64 {
     const HUGE: Self = C64::INFINITY;
 
     #[inline]
-    fn refine(self, xyz: [Self; 3], p: Self) -> Self {
+    fn refine(self, xyz: [Self; 3], p: Option<Self>) -> Self {
         // A normwise rounding error can cost at least half the bits of the smaller part.
         if self.min_component_abs() <= SQRT_EPSILON * self.linf_norm().max(f64::MIN_POSITIVE) {
             super::component::refine(self, xyz, p)
