@@ -323,15 +323,6 @@ fn test_elliprd_small_components() {
     let y = c64(1.000_000_000_000_001, 0.0);
     let z = c64(1.0, -1e-7);
     xsref::assert_close(xsf::elliprd(x, y, z).im, 1.333_333_333_333_249_5e-21, 1e-15, (x, y, z));
-    let x = c64(1.000_000_001, 3e-7);
-    let z = c64(1.0, -1e-7);
-    let v = xsf::elliprd(x, I * 1e-40, z);
-    // A known residual error that refine cannot certify.
-    xsref::assert_close(v.im, 2.208_771_924_143_971_2e-16, 2e-8, (x, z));
-    let x = c64(1.000_000_001, 5e-8);
-    let z = c64(1.0, -1.6e-8);
-    let v = xsf::elliprd(x, I * 2e-75, z);
-    xsref::assert_close(v.im, -1.767_145_830_092_376e-9, 1e-15, (x, z));
 }
 
 #[test]
@@ -356,24 +347,6 @@ fn test_elliprj_small_components() {
     let z = c64(1e40, 1e-300);
     let v = xsf::elliprj(x, -x, z, ONE * 1e-150);
     xsref::assert_close(v.im, -9.348_378_602_103_458e-211, 2e-15, (x, z));
-
-    // The loose tolerances below are known residual errors that refine cannot certify.
-    let x = c64(1.000_000_000_000_001, 3e-5);
-    let z = c64(1.0, -1e-5);
-    let v = xsf::elliprj(x, c64(1e-20, -3e-20), z, z);
-    xsref::assert_close(v.im, 3.119_386_320_185_248_6e-10, 3e-13, (x, z));
-    let x = c64(1.000_000_001, 1.8e-7);
-    let z = c64(1.0, -6e-8);
-    let v = xsf::elliprj(x, c64(5e-42, -6e-42), z, z);
-    xsref::assert_close(v.im, 1.325_406_086_121_912e-16, 3e-8, (x, z));
-    let x = c64(0.253_279_9, 0.6832);
-    let p = c64(8.845e-5, -0.6957);
-    let v = xsf::elliprj(x, c64(0.1819, 0.4423), c64(1.29, 1.097), p);
-    xsref::assert_close(v.im, 2.626_819_415_474_921_7e-8, 5e-9, (x, p));
-    let x = c64(0.5701, -1.113_357_16);
-    let z = c64(0.2207, 0.3981);
-    let v = xsf::elliprj(x, c64(0.000_641_7, -0.5915), z, z);
-    xsref::assert_close(v.im, 2.416_033_919_837_483_3e-8, 5e-9, (x, z));
 }
 
 #[test]

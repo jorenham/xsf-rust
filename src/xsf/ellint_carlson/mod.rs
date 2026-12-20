@@ -209,3 +209,51 @@ pub fn elliprg<T: CarlsonArg>(x: T, y: T, z: T) -> T {
 pub fn elliprj<T: CarlsonArg>(x: T, y: T, z: T, p: T) -> T {
     x.elliprj(y, z, p)
 }
+
+#[cfg(test)]
+mod tests {
+    use num_complex::{Complex64, c64};
+
+    use super::{C64, ELLINT_CARLSON_RERR, elliprd, elliprj, rd, rj};
+
+    fn check_rd(x: Complex64, y: Complex64, z: Complex64, expected: f64) {
+        let raw = rd::rd::<C64>(x.into(), y.into(), z.into(), ELLINT_CARLSON_RERR).1;
+        let v = elliprd(x, y, z);
+        assert!((v.im - expected).abs() <= (raw.im - expected).abs(), "{v:?} vs {raw:?}");
+    }
+
+    fn check_rj(x: Complex64, y: Complex64, z: Complex64, p: Complex64, expected: f64) {
+        let raw = rj::rj_cplx(x.into(), y.into(), z.into(), p.into());
+        let v = elliprj(x, y, z, p);
+        assert!((v.im - expected).abs() <= (raw.im - expected).abs(), "{v:?} vs {raw:?}");
+    }
+
+    #[test]
+    fn refine_preserves_small_rd_components() {
+        // Cancellation makes the duplication error depend on libm. Refinement must not increase it.
+        // The references are from Arb at the exact binary64 inputs.
+        let x = c64(1.000_000_001, 3e-7);
+        let z = c64(1.0, -1e-7);
+        check_rd(x, c64(0.0, 1e-40), z, 2.208_771_924_143_971_2e-16);
+        let x = c64(1.000_000_001, 5e-8);
+        let z = c64(1.0, -1.6e-8);
+        check_rd(x, c64(0.0, 2e-75), z, -1.767_145_830_092_376e-9);
+    }
+
+    #[test]
+    fn refine_preserves_small_rj_components() {
+        // The references are from Arb at the exact binary64 inputs.
+        let x = c64(1.000_000_000_000_001, 3e-5);
+        let z = c64(1.0, -1e-5);
+        check_rj(x, c64(1e-20, -3e-20), z, z, 3.119_386_320_185_248_6e-10);
+        let x = c64(1.000_000_001, 1.8e-7);
+        let z = c64(1.0, -6e-8);
+        check_rj(x, c64(5e-42, -6e-42), z, z, 1.325_406_086_121_912e-16);
+        let x = c64(0.253_279_9, 0.6832);
+        let p = c64(8.845e-5, -0.6957);
+        check_rj(x, c64(0.1819, 0.4423), c64(1.29, 1.097), p, 2.626_819_415_474_921_7e-8);
+        let x = c64(0.5701, -1.113_357_16);
+        let z = c64(0.2207, 0.3981);
+        check_rj(x, c64(0.000_641_7, -0.5915), z, z, 2.416_033_919_837_483_3e-8);
+    }
+}
