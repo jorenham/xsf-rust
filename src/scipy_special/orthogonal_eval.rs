@@ -507,7 +507,9 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     // Unlike in xsf, try the shared seeds alone off the real axis.
     let mut recur = |shared_only| {
         let shapes = shapes.map(|(hi, lo)| dd(hi, lo));
-        jacobi_hyp2f1_recurrence(x, nu, [lam, c], shapes, &mut series, continued, shared_only)
+        // the normalization (s)_n / Γ(n + 1) isn't symmetric in n and -n - lam
+        let degrees = [nu, n];
+        jacobi_hyp2f1_recurrence(x, degrees, [lam, c], shapes, &mut series, continued, shared_only)
     };
     if w.into().im != 0.0
         && let Some(value) = recur(true)
@@ -653,9 +655,12 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   which can exceed those in the starting values). Within `HYP2F1_EPS` of an integer degree, it
 ///   adds `HYP2F1_ETHRESH |G_n|`, as the starting values, with `a` near a nonpositive integer, can
 ///   share a relative error of up to about `HYP2F1_ETHRESH` that the residual doesn't show.
+/// - The flag says if the value is normalized, by `jacobi_offset_recurrence`: `G_n` times
+///   (s)_k / Γ(k + 1) for the unrounded `shapes = [alpha, beta, s]` and the degrees `[n, k]`, where
+///   `k` is `n` or `-n - lam` (`G_n` is symmetric in them). Otherwise it is `G_n`.
 fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
-    n: f64,
+    [n, norm_degree]: [f64; 2],
     [lam, c]: [f64; 2],
     shapes: [Dd; 3],
     mut series: impl FnMut() -> Option<Z>,
@@ -716,7 +721,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return Some((Z::from_parts(y.re, y.im), false));
     }
     // Unlike in xsf, first recur in double-double from seeds in the unrounded shapes.
-    if !shared_only && let Some(y) = jacobi_offset_recurrence(z, n, m, shapes) {
+    if !shared_only && let Some(y) = jacobi_offset_recurrence(z, [n, norm_degree], m, shapes) {
         return Some((Z::from_parts(y.re, y.im), true));
     }
     let pqr = |v: f64| {
@@ -1114,10 +1119,16 @@ fn jacobi_complex_seeds<Z: sealed::OrthoPolyArg>(
 }
 
 /// `G_n` of `jacobi_hyp2f1_recurrence` in the unrounded shapes `[alpha, beta]`, times the
-/// normalization (s)_n / Γ(n + 1), for complex x near -1 with `Re x < -1`, by the recurrence in
+/// normalization (s)_k / Γ(k + 1), for complex x near -1 with `Re x < -1`, by the recurrence in
 /// double-double from `n - m`, if the estimated error of its seeds, amplified by the recurrence,
-/// stays below one rounding
-fn jacobi_offset_recurrence(x: C64, n: f64, m: f64, [alpha, beta, s]: [Dd; 3]) -> Option<C64> {
+/// stays below one rounding. Unless `k` is `n`, `n` rounds the reflected `-k - alpha - beta - 1`,
+/// and the recurrence uses the unrounded degree.
+fn jacobi_offset_recurrence(
+    x: C64,
+    [n, k]: [f64; 2],
+    m: f64,
+    [alpha, beta, s]: [Dd; 3],
+) -> Option<C64> {
     // `1 + Re x` is exact by Sterbenz's lemma for `|t| < 1/4`, as in `hyp2f1_left_pfaff`
     let t = (x + 1.0) * 0.5;
     let r = t.norm();
@@ -1125,14 +1136,20 @@ fn jacobi_offset_recurrence(x: C64, n: f64, m: f64, [alpha, beta, s]: [Dd; 3]) -
     if !(t.re < 0.0 && t.im != 0.0 && r < 0.25 && alpha > -1.0 && -beta.hi * r.ln() <= MAXLOG) {
         return None;
     }
-    let (v, c, v1) = (n - m, alpha + 1.0, Dd::ONE + n - m);
-    // G_v by the connection at `1 - t` (DLMF 15.8.4) in the exact t, with its θ = t d/dt, both
-    // times (s)_n / Γ(n + 1) = (c)_v / Γ(v + 1) Γ(s + n) Γ(c) Γ(v + 1) / (Γ(s) Γ(n + 1) Γ(c + v))
-    let n1 = Dd::ONE + n;
-    let scale = if s == c {
-        scaled_gamma_ratio_dd([c + n, v1], [n1, c + v])
+    let n = if n == k {
+        Dd::new(n)
     } else {
-        scaled_gamma_ratio_dd([s + n, c, v1], [s, n1, c + v])
+        -(alpha + beta + 1.0 + k)
+    };
+    let (v, c) = (n - m, alpha + 1.0);
+    let v1 = Dd::ONE + v;
+    // G_v by the connection at `1 - t` (DLMF 15.8.4) in the exact t, with its θ = t d/dt, both
+    // times (s)_k / Γ(k + 1) = (c)_v / Γ(v + 1) Γ(s + k) Γ(c) Γ(v + 1) / (Γ(s) Γ(k + 1) Γ(c + v))
+    let k1 = Dd::ONE + k;
+    let scale = if s == c {
+        scaled_gamma_ratio_dd([c + k, v1], [k1, c + v])
+    } else {
+        scaled_gamma_ratio_dd([s + k, c, v1], [s, k1, c + v])
     }?;
     let [g, h] = jacobi_left_coefficients(v, beta, c, c)?.map(|y| {
         let (e, err) = (y.e + scale.e, y.err + scale.err);
@@ -1145,8 +1162,7 @@ fn jacobi_offset_recurrence(x: C64, n: f64, m: f64, [alpha, beta, s]: [Dd; 3]) -
             Dd::new(scale.m),
         )
     });
-    let [(g0, e0), (theta, theta_error)] =
-        offset_terms::<true>([Dd::new(-v), Dd::new(-v) - beta, c], t, [g?, h?])?;
+    let [(g0, e0), (theta, theta_error)] = offset_terms::<true>([-v, -v - beta, c], t, [g?, h?])?;
     // G_{v + 1} by the derivative of the Jacobi function, with `λ = α + β + 1`,
     //     2 (v + λ) (v + c) G_{v + 1}
     //         = (v + λ) (α - β + (2 v + λ + 1) x) G_v - 2 (2 v + λ + 1) (1 - t) θ G_v
@@ -1156,10 +1172,10 @@ fn jacobi_offset_recurrence(x: C64, n: f64, m: f64, [alpha, beta, s]: [Dd; 3]) -
     let q = ComplexDd((Dd::ONE - t.re) * u * 2.0, u * -t.im * 2.0);
     let g1 = (p * g0 + (q * theta).scale(-1.0)).scale(d);
     let (p, q, d) = (C64::from(p).norm(), C64::from(q).norm(), d.hi.abs());
+    let [r0, r1, r_theta] = [g0, g1, theta].map(|y| C64::from(y).norm());
     // (a few double-double roundings)
-    let e1 = d * (p * e0 * C64::from(g0).norm() + q * theta_error) / C64::from(g1).norm()
-        + 4.0 * EPSILON_SQ * d * (p * C64::from(g0).norm() + q * C64::from(theta).norm())
-            / C64::from(g1).norm();
+    let e1 = d * (p * e0 * r0 + q * theta_error) / r1
+        + 4.0 * EPSILON_SQ * d * (p * r0 + q * r_theta) / r1;
     // `growth >= |y|` below, so each seed needs an error below one rounding
     (e0.max(e1) <= f64::EPSILON).then_some(())?;
     // the solution from (g0, g1), and those with starting values (1, 0) and (0, 1) for its growth
@@ -1195,14 +1211,14 @@ where
 
 /// `jacobi_pqr` in double-double from the unrounded shapes `[alpha, beta]` as a function of the
 /// degree, without the bound
-fn jacobi_pqr_dd(x: C64, [alpha, beta]: [Dd; 2]) -> impl Fn(f64) -> (ComplexDd, Dd, Dd) {
+fn jacobi_pqr_dd(x: C64, [alpha, beta]: [Dd; 2]) -> impl Fn(Dd) -> (ComplexDd, Dd, Dd) {
     let ab = alpha + beta;
     let ab_term = (alpha - beta) * ab;
     move |v| {
-        let t = ab + 2.0 * v;
+        let t = ab + v * 2.0;
         let tt = t * (t - 2.0);
         let p = ComplexDd((tt * x.re + ab_term) * (t - 1.0), tt * x.im * (t - 1.0));
-        let q = (Dd::new(v) - 1.0) * (beta + v - 1.0) * t * 2.0;
+        let q = (v - 1.0) * (beta + v - 1.0) * t * 2.0;
         let r = (ab + v) * (t - 2.0) * (alpha + v) * 2.0;
         (p, q, r)
     }
@@ -2070,7 +2086,7 @@ fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: 
     let r = t.norm();
     (r < 0.25 && b * r > (1.0 - t).norm()).then_some(())?;
     // Unlike in xsf, form both terms of DLMF 15.8.4 before rounding n + β or the recurrence seeds.
-    let coefficients = jacobi_left_coefficients(n, Dd::new(b), c, s)?;
+    let coefficients = jacobi_left_coefficients(Dd::new(n), Dd::new(b), c, s)?;
     let [(y, e), _] = offset_terms::<false>([Dd::new(-n), Dd::new(-n) - b, c], t, coefficients)?;
     // Allow one epsilon for cancellation in addition to the final rounding.
     let y = C64::from(y);
@@ -2079,13 +2095,13 @@ fn jacobi_complex_left<Z: sealed::OrthoPolyArg>(n: f64, b: f64, t: Z, c: Dd, s: 
 
 /// The coefficients of both terms of DLMF 15.8.4 for `jacobi_complex_left` at degree n, each times
 /// (s)_n / Γ(n + 1), unless β or n + β is an integer
-fn jacobi_left_coefficients(n: f64, b: Dd, c: Dd, s: Dd) -> Option<[Scaled; 2]> {
+fn jacobi_left_coefficients(n: Dd, b: Dd, c: Dd, s: Dd) -> Option<[Scaled; 2]> {
     // Integer β is a limit of DLMF 15.8.4 (DLMF 15.8.10). At an integer n + β its first term
     // vanishes and Pfaff's series terminates (DLMF 15.8.1).
     (!b.is_integer() && !(b + n).is_integer()).then_some(())?;
-    // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) to positive gamma arguments. They are
-    // sin π(n + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n / (c)_n,
-    // which makes the second B(β, c) for Gegenbauer.
+    // Times (s)_n / n!, the coefficients reflect (DLMF 5.5.3) the gamma functions at -n and -n - β.
+    // They are sin π(n + β) / sin πβ (β + 1)_n / n! and -sin πn / π B(β, c + n), each times (s)_n /
+    // (c)_n, which makes the second B(β, c) for Gegenbauer.
     let (n1, b1) = (Dd::ONE + n, Dd::ONE + b);
     let [g, h] = if s == c {
         [
@@ -2100,7 +2116,7 @@ fn jacobi_left_coefficients(n: f64, b: Dd, c: Dd, s: Dd) -> Option<[Scaled; 2]> 
     };
     let sin_pi = |x: Dd| reflection_cos_sin(x * 2.0).1;
     let g = scaled_times(g?, sin_pi(b + n) / sin_pi(b))?;
-    let h = scaled_times(h?, sin_pi(Dd::new(n)) * Dd::FRAC_2_PI * -0.5)?;
+    let h = scaled_times(h?, sin_pi(n) * Dd::FRAC_2_PI * -0.5)?;
     Some([g, h])
 }
 

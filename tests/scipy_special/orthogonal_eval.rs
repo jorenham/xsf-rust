@@ -420,6 +420,17 @@ fn test_eval_complex_large_shape_past_minus_one() {
     let expected = c64(1.202_353_047_780_567_9e32, 5.041_141_228_700_687e31);
     assert_close(eval_sh_jacobi(62.53, 64.4, 4.031, z), expected, 5e-16, z);
 
+    // Negative degrees recur from the reflected degree -n - α - β - 1, but keep the binomial of n.
+    let z = c64(-1.2, 0.125);
+    let expected = c64(1_631_906.200_533_855, -662_359.170_567_619);
+    assert_close(eval_jacobi(-26.5, 1.0, 0.25, z), expected, 5e-16, z);
+    let z = c64(-1.205, -0.2503);
+    let expected = c64(-4_690_091_479_103.72, -2_393_550_366_924.097_7);
+    assert_close(eval_jacobi(-41.25, 1.0, 6.5, z), expected, 5e-16, z);
+    let z = c64(-1.01, 0.126);
+    let expected = c64(1.259_302_571_102_931_1e19, 3.675_934_736_370_184e18);
+    assert_close(eval_gegenbauer(-70.71, 7.82, z), expected, 1e-15, z);
+
     // Pfaff terminates at t^q (1 + q - q/t), where rounding w costs 9.3e-10 (Arb).
     let q = 2f64.powi(-20);
     let z = c64(-1.0 + 2.0 * q - 2.0 * q * q + f64::EPSILON / 2.0, q / 8.0);
