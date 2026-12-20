@@ -4,6 +4,7 @@
 //! - <https://github.com/scipy/xsf/blob/21e4d6e/include/xsf/orthogonal_eval.h>
 //! - <https://github.com/scipy/xsf/blob/e1800e8/include/xsf/cpu/orthogonal_eval.h>
 
+use core::array;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::ops::{Add, Div, Mul, Range};
 use num_bigint::BigInt;
@@ -3152,14 +3153,14 @@ fn shifted_residual(t: f64) -> Option<f64> {
 /// `P_n(x + lo)` for `n >= 1`, where `lo` is the rounding error of `x`
 #[inline]
 fn legendre_recurrence<const L: usize>(n: i32, x: [f64; L], lo: [f64; L]) -> [f64; L] {
-    let delta: [f64; L] = core::array::from_fn(|i| x[i] - 1.0 + lo[i]);
+    let delta: [f64; L] = array::from_fn(|i| x[i] - 1.0 + lo[i]);
     let (mut p, mut d) = (x, delta);
     for kk in 0..n - 1 {
         let k = f64::from(kk) + 1.0;
         let a = (2.0 * k + 1.0) / (k + 1.0);
         let b = k / (k + 1.0);
-        d = core::array::from_fn(|i| a * delta[i] * p[i] + b * d[i]);
-        p = core::array::from_fn(|i| p[i] + d[i]);
+        d = array::from_fn(|i| a * delta[i] * p[i] + b * d[i]);
+        p = array::from_fn(|i| p[i] + d[i]);
     }
     p
 }
@@ -3211,7 +3212,7 @@ fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
         eligible.then(|| {
             let p = legendre_recurrence(n, abs, lo);
             let sign = neg_one_pow(n);
-            core::array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
+            array::from_fn(|i| if x[i] < 0.0 { sign * p[i] } else { p[i] })
         })
     };
     eval_point_blocks(points, block, scalar);
@@ -3228,30 +3229,30 @@ fn jacobi_point_block<const EQUAL: bool>(
     let beta = if EQUAL { alpha } else { beta };
     let reflected = x.map(|x| x < 0.0);
     let select = |i: usize, a, b| if reflected[i] { b } else { a };
-    let folded: [f64; POINT_BLOCK_LEN] = core::array::from_fn(|i| select(i, x[i], -x[i]));
+    let folded: [f64; POINT_BLOCK_LEN] = array::from_fn(|i| select(i, x[i], -x[i]));
     let a1 = alpha + 1.0;
     let b1 = beta + 1.0;
     let ab2 = a1 + b1;
     // Away from x = 1, adding a zero residual leaves x - 1 unchanged.
     let xm1 = folded.map(|x| x - 1.0);
     let mut d: [f64; POINT_BLOCK_LEN] =
-        core::array::from_fn(|i| xm1[i] * ab2 / (2.0 * select(i, a1, b1)));
+        array::from_fn(|i| xm1[i] * ab2 / (2.0 * select(i, a1, b1)));
     let mut p = d.map(|d| d + 1.0);
     let (mut binom, mut swapped_binom) = (a1, b1);
     for kk in 0..n - 1 {
         let k = f64::from(kk) + 1.0;
         let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
         let (_, swapped_b, swapped_denom) = jacobi_coefficients(k, beta, alpha, ab2);
-        d = core::array::from_fn(|i| {
+        d = array::from_fn(|i| {
             (xm1[i] * a * p[i] + d[i] * select(i, b, swapped_b)) / select(i, denom, swapped_denom)
         });
-        p = core::array::from_fn(|i| p[i] + d[i]);
+        p = array::from_fn(|i| p[i] + d[i]);
         binom *= (k + 1.0 + alpha) / (k + 1.0);
         swapped_binom *= (k + 1.0 + beta) / (k + 1.0);
     }
 
     let sign = neg_one_pow(n);
-    core::array::from_fn(|i| {
+    array::from_fn(|i| {
         let p_abs = p[i].abs();
         let replay = if jacobi_needs_replay(p_abs, d[i].abs()) {
             let lo = if reflected[i] { -0.0 } else { 0.0 };
@@ -4268,10 +4269,10 @@ fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
             let (mut d, mut p) = (xm1, abs);
             for k in 1..n {
                 let (a, b) = gegenbauer_coefficients(f64::from(k), alpha);
-                d = core::array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
-                p = core::array::from_fn(|i| p[i] + d[i]);
+                d = array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
+                p = array::from_fn(|i| p[i] + d[i]);
             }
-            core::array::from_fn(|i| {
+            array::from_fn(|i| {
                 let scale = if x[i] < 0.0 { reflected_scale } else { scale };
                 scale * p[i]
             })
@@ -4879,10 +4880,10 @@ fn chebyshev_batch<const SECOND: bool, const SHIFTED: bool, B: PointBuffer>(
                 (one, [0.0; POINT_BLOCK_LEN])
             };
             for _ in 0..(n - 1) / 2 {
-                prev = core::array::from_fn(|i| x2[i] * p[i] - prev[i]);
-                p = core::array::from_fn(|i| x2[i] * prev[i] - p[i]);
+                prev = array::from_fn(|i| x2[i] * p[i] - prev[i]);
+                p = array::from_fn(|i| x2[i] * prev[i] - p[i]);
             }
-            core::array::from_fn(|i| {
+            array::from_fn(|i| {
                 let next = x2[i] * p[i] - prev[i];
                 if SECOND { next } else { (next - prev[i]) / 2.0 }
             })
@@ -5301,8 +5302,8 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
         let (p0, d0) = (p, d);
         while k < end {
             let (denom, ratio) = laguerre_coefficients(k, alpha);
-            d = core::array::from_fn(|i| -x[i] / denom * p[i] + d[i] * ratio);
-            p = core::array::from_fn(|i| p[i] + d[i]);
+            d = array::from_fn(|i| -x[i] / denom * p[i] + d[i] * ratio);
+            p = array::from_fn(|i| p[i] + d[i]);
             k += 1;
         }
         // Unlike in xsf, a chunk that overflows is redone with rescaling.
@@ -5363,7 +5364,7 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
         let eligible = x.iter().all(|x| x.is_finite());
         eligible.then(|| {
             let (p, e) = laguerre_normalized(n, alpha, x);
-            core::array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
+            array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
         })
     };
     eval_point_blocks(points.as_mut(), block, scalar);
@@ -5760,7 +5761,7 @@ fn hermite_he_batch<B: PointBuffer>(n: u32, points: &mut B) {
                 .rev()
                 .fold(seed, |(y1, y2), k| {
                     let k = f64::from(k);
-                    (core::array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
+                    (array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
                 })
                 .0
         })

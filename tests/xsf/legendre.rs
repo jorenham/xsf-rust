@@ -1,6 +1,7 @@
 // there are no xsref tables, so we use smoke tests instead
 
 use core::f64::consts;
+use core::hint;
 use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
@@ -1459,7 +1460,7 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
     for (x, y) in [(0.6, 0.8), (0.28, 0.96)] {
         for re in [-x, x] {
             for im in [-y, y] {
-                let z = core::hint::black_box(c64(re, im));
+                let z = hint::black_box(c64(re, im));
                 let (_, dq) = xsf::assoc_legendre_q_all(0, 0, z);
                 let expected = 1.0 / (1.0 - z * z);
                 assert!(expected.is_finite());
@@ -1470,7 +1471,7 @@ fn test_assoc_legendre_q_all_unit_circle_derivative() {
 
     // mpmath legenq with type=2 on and inside the unit circle, and type=3 just outside it.
     let q31_and_d00 = |z| {
-        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, core::hint::black_box(z));
+        let (q, dq) = xsf::assoc_legendre_q_all(3, 1, hint::black_box(z));
         [q[(3, 1)], dq[(0, 0)]]
     };
     xsref::assert_cases(

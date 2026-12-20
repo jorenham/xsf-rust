@@ -9,6 +9,7 @@
 //!
 //! It also has `int_x86`, which some ports use for undefined `double` -> `int` conversions.
 
+use core::mem;
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::xsf::c64::C64;
@@ -366,8 +367,8 @@ pub(crate) fn bracket_root_for_cdf_inversion(
              * zero.) */
             if search_left {
                 /* Ensure we return an interval (a, b) with a < b. */
-                core::mem::swap(&mut interior, &mut frontier);
-                core::mem::swap(&mut y_interior, &mut y_frontier);
+                mem::swap(&mut interior, &mut frontier);
+                mem::swap(&mut y_interior, &mut y_frontier);
             }
             return (interior, frontier, y_interior, y_frontier, 0);
         }

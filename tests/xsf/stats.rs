@@ -1,3 +1,4 @@
+use core::f64::consts::LN_2;
 use num_complex::c64;
 
 use crate::{DENORM_MIN, ONE_BELOW, assert_inverse_probability};
@@ -569,7 +570,7 @@ fn test_ndtr_adjacent_central_inputs() {
 #[test]
 fn test_ndtr_rounded_limits() {
     let tiny = 2.0_f64.powi(-54);
-    let log_half = -core::f64::consts::LN_2;
+    let log_half = -LN_2;
     for (x, log_p) in [
         (-tiny, -0.693_147_180_559_945_4),
         (-DENORM_MIN, log_half),
@@ -1864,8 +1865,8 @@ fn test_log_ndtr_special_values() {
             // Preserve the upper-tail -0.0 convention used by SciPy 1.18.1.
             (f64::INFINITY, -0.0),
             // Log of the midpoint probability.
-            (-0.0, -core::f64::consts::LN_2),
-            (0.0, -core::f64::consts::LN_2),
+            (-0.0, -LN_2),
+            (0.0, -LN_2),
         ],
     );
 }

@@ -1,5 +1,6 @@
 //! Translated into pure Rust from `xsf/digamma.h` (scipy/xsf@9ee9933).
 
+use core::array;
 use core::f64::consts::PI;
 use std::sync::LazyLock;
 
@@ -19,9 +20,9 @@ const DIGAMMA_NEGROOTVAL: f64 = 7.289_763_902_976_895e-17;
 
 // Unlike in xsf, cache the zeta coefficients.
 static POSROOT_ZETA: LazyLock<[f64; 99]> =
-    LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_POSROOT)));
+    LazyLock::new(|| array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_POSROOT)));
 static NEGROOT_ZETA: LazyLock<[f64; 99]> =
-    LazyLock::new(|| core::array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_NEGROOT)));
+    LazyLock::new(|| array::from_fn(|i| zeta(f64::from(i as u32 + 2), DIGAMMA_NEGROOT)));
 
 /// `xsf::detail::digamma_zeta_series`
 fn digamma_zeta_series<T: Num>(z: T, root: f64, rootval: f64, zetas: &[f64; 99]) -> T {

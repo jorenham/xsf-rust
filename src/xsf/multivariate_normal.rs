@@ -33,6 +33,7 @@
 #![allow(clippy::inline_always)]
 
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI, TAU};
+use core::mem;
 
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_prod_split};
 use crate::xsf::cephes::{erf, ndtr, scaled_sq};
@@ -1185,12 +1186,12 @@ pub fn trivariate_normal_cdf(
 
     // Sort correlations and check special cases.
     if r12.abs() > r13.abs() {
-        core::mem::swap(&mut h2, &mut h3);
-        core::mem::swap(&mut r12, &mut r13);
+        mem::swap(&mut h2, &mut h3);
+        mem::swap(&mut r12, &mut r13);
     }
     if r13.abs() > r23.abs() {
-        core::mem::swap(&mut h1, &mut h2);
-        core::mem::swap(&mut r23, &mut r13);
+        mem::swap(&mut h1, &mut h2);
+        mem::swap(&mut r23, &mut r13);
     }
 
     let tvn = if h1.abs() + h2.abs() + h3.abs() < epst {

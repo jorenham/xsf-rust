@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI};
+use core::mem;
 
 use crate::consts::{LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_PI, SQRT_TAU};
 use crate::utils::{gcd, mul_exp, pow2};
@@ -449,7 +450,7 @@ fn rank_count_tail(m: i64, n: i64, a: i64, b: i64, k: i64, upper: bool, sf: bool
         if !upper && next.iter().all(|p| p.hi <= SCALED_ZERO_CDF) {
             return f64::from(sf);
         }
-        core::mem::swap(&mut row, &mut next);
+        mem::swap(&mut row, &mut next);
         prev = r;
         base = lo;
     }
@@ -669,7 +670,7 @@ fn diagonal_path_tail(m: i64, n: i64, a: i64, b: i64, k: i64, sf: bool) -> f64 {
             // Later CDF rows average the previous row and the zero boundary.
             return 0.0;
         }
-        core::mem::swap(&mut row, &mut next);
+        mem::swap(&mut row, &mut next);
     }
     row[n as usize + 1] / PATH_PROBABILITY_SCALE
 }

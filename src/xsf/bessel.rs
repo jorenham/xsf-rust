@@ -1,6 +1,8 @@
 #![allow(clippy::cast_possible_wrap)]
 
+use core::array;
 use core::ops::{Add, Mul};
+use core::slice;
 use std::sync::LazyLock;
 
 use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, PI, TAU};
@@ -339,7 +341,7 @@ fn amos1(bes: AmosBessel, z: C64, v: f64, kode: i32) -> (C64, i32) {
     let n = 1;
     let mut ierr = 0;
     let mut cy = C64::NAN;
-    let nz = bes(z, v, kode, n, core::slice::from_mut(&mut cy), &mut ierr);
+    let nz = bes(z, v, kode, n, slice::from_mut(&mut cy), &mut ierr);
     set_error_and_nan(ierr_to_sferr(nz, ierr), &mut cy);
     (cy, ierr)
 }
@@ -1657,13 +1659,13 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
             value
         };
     }
-    let nz = amos::besh(z, v, kode, m, n, core::slice::from_mut(&mut cy), &mut ierr);
+    let nz = amos::besh(z, v, kode, m, n, slice::from_mut(&mut cy), &mut ierr);
     // Unlike in xsf, recover a damped H that AMOS flushes to zero for |Im z| > ~665 although it can
     // be normal, by unscaling the exponentially scaled H in two steps, as xsf does for K.
     if kode == 1 && cy == C64::ZERO {
         let mm = f64::from(3 - 2 * m);
         let (mut scaled, mut ierr_e) = (C64::NAN, 0);
-        amos::besh(z, v, 2, m, n, core::slice::from_mut(&mut scaled), &mut ierr_e);
+        amos::besh(z, v, 2, m, n, slice::from_mut(&mut scaled), &mut ierr_e);
         let w = scaled * C64::cis(mm * z.re);
         if w.is_finite() {
             cy = c64(mul_exp(w.re, -mm * z.im), mul_exp(w.im, -mm * z.im));
@@ -3557,10 +3559,10 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
         (vec![0.0; len], vec![0; len], vec![0; len], vec![false; len]);
     specfun::jdzo(N as i32, &mut zo, &mut n, &mut m, &mut p);
     (
-        core::array::from_fn(|l| zo[l + 1]),
-        core::array::from_fn(|l| n[l]),
-        core::array::from_fn(|l| m[l]),
-        core::array::from_fn(|l| p[l]),
+        array::from_fn(|l| zo[l + 1]),
+        array::from_fn(|l| n[l]),
+        array::from_fn(|l| m[l]),
+        array::from_fn(|l| p[l]),
     )
 }
 
@@ -4225,7 +4227,7 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
         // satisfying h <= pi^2 / (40 + 45) and cosh(41 h) - 1 > 40, so j h is exact.
         const H: f64 = 7.0 / 64.0;
         static NODES: LazyLock<[(f64, f64); 40]> = LazyLock::new(|| {
-            core::array::from_fn(|i| {
+            array::from_fn(|i| {
                 let u = (i + 1) as f64 * H;
                 let v = (0.5 * u).sinh();
                 (2.0 * v * v, u * u.tanh())

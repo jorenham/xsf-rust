@@ -1,3 +1,4 @@
+use core::array;
 use xsf::multivariate_normal_cdf;
 
 #[test]
@@ -52,7 +53,7 @@ fn test_multivariate_normal_cdf_near_unit_tail() {
 fn test_multivariate_normal_cdf_ar1() {
     let inf = f64::INFINITY;
     let lag = [1.0, 0.5, 0.25, 0.125];
-    let cov: [f64; 16] = std::array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
+    let cov: [f64; 16] = array::from_fn(|i| lag[(i / 4).abs_diff(i % 4)]);
     let (lower, upper) = ([-inf, -0.75, -0.75, -0.25], [0.25, 1.25, 1.25, inf]);
     let p = multivariate_normal_cdf(&lower, &upper, &cov);
     xsref::assert_close(p, 0.176_311_722_045_205_62, 2e-12, (lower, upper));
@@ -127,7 +128,7 @@ fn test_multivariate_normal_cdf_qmc() {
 #[test]
 fn test_multivariate_normal_cdf_one_factor() {
     let loadings = [0.2, -0.3, 0.5, -0.7, 0.1];
-    let cov: [f64; 25] = core::array::from_fn(|k| {
+    let cov: [f64; 25] = array::from_fn(|k| {
         let (i, j) = (k / 5, k % 5);
         if i == j {
             1.0
@@ -163,7 +164,7 @@ fn test_multivariate_normal_cdf_equicorrelated() {
 #[test]
 fn test_multivariate_normal_cdf_rare_box() {
     let lag = [1.0, 0.25, 0.0, 0.0, 0.0];
-    let cov: [f64; 25] = core::array::from_fn(|k| lag[(k / 5).abs_diff(k % 5)]);
+    let cov: [f64; 25] = array::from_fn(|k| lag[(k / 5).abs_diff(k % 5)]);
     let p = multivariate_normal_cdf(&[0.1; 5], &[0.2; 5], &cov);
     // Tensor Gauss-Legendre quadrature of the first four marginals and the final conditional mass.
     xsref::assert_close(p, 1.109_143_139_340_455e-7, 1e-10, ([0.1; 5], [0.2; 5]));

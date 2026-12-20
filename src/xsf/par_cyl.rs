@@ -9,6 +9,7 @@
 //! `pbvv(2.7e8, 0.0)`), and the `double` -> `int` conversions saturate. Like in xsf, they also
 //! return NaN if the allocation of their work buffer fails.
 
+use core::array;
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
 use core::ops::{Add, Mul, Sub};
 
@@ -1218,8 +1219,8 @@ fn airy_coefs(t: f64, eps: f64) -> (f64, f64, [[f64; 5]; 4]) {
 
     // Fewer terms near the turning point, where 12.10.42 and 12.10.46 lose precision
     let n = if eps.abs() < 0.3 { 3 } else { 4 };
-    let u: [f64; 10] = core::array::from_fn(|k| uv_poly(U_POLY[k], k, t, false));
-    let v: [f64; 10] = core::array::from_fn(|k| uv_poly(V_POLY[k], k, t, false));
+    let u: [f64; 10] = array::from_fn(|k| uv_poly(U_POLY[k], k, t, false));
+    let v: [f64; 10] = array::from_fn(|k| uv_poly(V_POLY[k], k, t, false));
     // alpha_m and beta_m of 12.10.43, and φ^6m
     let (mut alpha, mut beta, mut p6k) = ([1.0; 10], [1.0; 10], [1.0; 10]);
     let mut mf = 0.0;
