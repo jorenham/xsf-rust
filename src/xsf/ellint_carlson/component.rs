@@ -6,7 +6,8 @@ use std::sync::OnceLock;
 use super::ELLINT_CARLSON_RERR;
 use super::arithmetic::sum2_acc;
 use super::common::{frexp, sort_by};
-use crate::consts::{DENORM_MIN, SQRT_EPSILON};
+use super::rf::rf;
+use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
@@ -81,6 +82,55 @@ fn projection<const N: usize>(weight: f64, terms: [f64; N]) -> (f64, f64) {
     )
 }
 
+/// Im R_G for one or two small arguments. Use the scaled integral for subnormal components.
+fn rg_im(mut xyz: [C64; 3], value: f64) -> Option<(f64, f64)> {
+    sort_by(&mut xyz, |a, b| a.linf_norm() < b.linf_norm());
+    let [a, b, c] = xyz;
+    if b.linf_norm() < f64::MIN_POSITIVE
+        || c.im.abs() > 2.0 * SQRT_EPSILON * c.re
+        || xyz.iter().any(|z| z.im.is_subnormal())
+    {
+        return None;
+    }
+    if b.linf_norm() <= SQRT_EPSILON * c.re {
+        // Expand DLMF 19.21.10 in a/c and b/c to obtain R_G = √c/2 + H/(4√c) + O((b/c)² √c L).
+        // Expand Im H for H = (a + b)(L - 1/2) + √a√b to avoid cancellation for tiny a.
+        let x = a.sqrt();
+        let y = b.sqrt();
+        let s = x + y;
+        let root = c.re.sqrt();
+        let l = (root / s.norm()).ln() + 2.0 * LN_2;
+        let v = s.im / s.re;
+        let log = c64(l, -v.atan());
+        let t = a + b;
+        let im = a.im * (l - x.re / s.re)
+            + b.im * (l - y.re / s.re)
+            + v * (x.im * x.im + y.im * y.im)
+            + (v + log.im) * t.re;
+        let h = c64((t * (log - 0.5) + x * y).re, im);
+        // Keep the quadratic term and the first variation in Im c. Higher relative powers of b/c
+        // are at most ε. Divide the real factors by Re c since Im b / Re c can underflow.
+        let im_prod = |u: C64, v: C64| u.im * (v.re / c.re) + (u.re / c.re) * v.im;
+        let ab = c64(((b / c.re) * a).re, im_prod(a, b));
+        let second = im_prod(t, h * 1.5 - t * 0.875) + (ab * (1.5 - 2.0 * log)).im;
+        let correction = second * 0.25 + c.im * (0.5 * ((t.re - h.re) / c.re));
+        let mass = c.im.abs() + (a.im.abs() + b.im.abs()) * l + correction.abs();
+        Some(((c.im + im + correction) / (4.0 * root), mass / (4.0 * root)))
+    } else if a.linf_norm() <= EPSILON_SQ * b.re
+        && b.im.abs() <= SQRT_EPSILON * b.re
+        && b.re <= 0.5 * c.re
+    {
+        // At a = 0 differentiation under the integral gives G_a = F/4. DLMF 19.18.2 then gives G_b
+        // + G_c = F/4. Solve with b G_b + c G_c = G/2 by homogeneity, taking c - b >= c/2.
+        let f = rf(0.0, b.re, c.re, ELLINT_CARLSON_RERR).1;
+        let g = (2.0 * value - b.re * f) / (c.re - b.re);
+        let terms = [a.im * f, b.im * (f - g), c.im * g];
+        Some(projection(0.25, terms))
+    } else {
+        None
+    }
+}
+
 /// Put a nearly conjugate pair first. Opposite imaginary parts within a factor of two sum exactly
 /// by Sterbenz's lemma. Require comparable real offsets to keep the pair well scaled.
 fn pair_first([x, y, z]: [C64; 3]) -> Option<[C64; 3]> {
@@ -93,14 +143,15 @@ fn pair_first([x, y, z]: [C64; 3]) -> Option<[C64; 3]> {
         })
 }
 
-/// Recover a projection lost to cancellation in duplication.
+/// Recover a projection lost to cancellation in duplication or to dropping small arguments.
 #[cold]
-pub(super) fn refine(mut value: C64, xyz: [C64; 3], p: C64) -> C64 {
+pub(super) fn refine(mut value: C64, xyz: [C64; 3], pole: Option<C64>) -> C64 {
     let [x, y, z] = xyz;
+    let p = pole.unwrap_or(C64::ZERO);
     let mut args = [x, y, z, p];
     if !value.is_finite()
         || value == C64::ZERO
-        || p == C64::ZERO
+        || pole == Some(C64::ZERO)
         || args.into_iter().any(|v| v.re < 0.0 || !v.is_finite())
         || args.into_iter().all(C64::is_real)
     {
@@ -114,18 +165,19 @@ pub(super) fn refine(mut value: C64, xyz: [C64; 3], p: C64) -> C64 {
     } else {
         None
     };
-    let estimate = match pair {
-        Some([a, b, c]) => {
+    let estimate = match (pair, pole) {
+        (Some([a, b, c]), _) => {
             if *part == 0.0 && a == b.conj() && c.is_real() && p.is_real() {
                 return value;
             }
             args = [a, b, c, p];
             None
         },
+        (_, None) => rg_im(xyz, scale),
         // In the sector |arg| <= π/4, opposing phases can cancel inside the projected division
         // before its absolute value enters the error estimate. Keep the duplication result.
-        None if args.into_iter().all(|v| v.im.abs() <= v.re) => return value,
-        None if p == z => {
+        (_, Some(_)) if args.into_iter().all(|v| v.im.abs() <= v.re) => return value,
+        (_, Some(p)) if p == z => {
             let mut xy = [x, y];
             sort_by(&mut xy, |a, b| a.linf_norm() > b.linf_norm());
             let [x, y] = xy;
@@ -185,13 +237,17 @@ fn paired_projection(
     [a, b, c, q]: [C64; 4],
     [i, j, l, m]: [i32; 4],
     node: f64,
+    k: i32,
     power: i32,
 ) -> (f64, f64) {
     let ab = (a * b).sqrt();
     let rc = c.sqrt();
     let d = ab * rc;
-    let factor = -1.5 * node;
-    let exp = power - m;
+    let (q, factor, exp) = if p == C64::ZERO {
+        (C64::ONE, 0.25 * node * node, power + k)
+    } else {
+        (q, -1.5 * node, power - m)
+    };
     let (im, ei) = frexp_f64(x.im);
     let (diff, ed) = frexp_f64(y.re - x.re);
     let u = ldexp_f64(x.im + y.im, exp - j) * a.re;
@@ -230,7 +286,7 @@ fn rule(width: i32) -> Rule {
     })
 }
 
-/// Integrate the small part of R_J (DLMF 19.16.2).
+/// Integrate the small part of R_J (DLMF 19.16.2) or, for p = 0, R_G (DLMF 19.16.2_5).
 #[inline(never)]
 fn integrate(
     args: [C64; 4],
@@ -283,9 +339,10 @@ fn integrate(
                             [a, b, c, q],
                             scaled.map(|v| v.2),
                             node,
+                            k,
                             power + TAIL,
                         )
-                    } else {
+                    } else if p != C64::ZERO {
                         let d = root_product(a, b, c);
                         let f = dt / (d * q);
                         let part = if real { f.re } else { f.im };
@@ -310,6 +367,17 @@ fn integrate(
                             let size = (q.re * im_d + (d.re * q.im).abs()) / (d * q).norm_sqr();
                             (term, scale(size))
                         }
+                    } else {
+                        // By parts, Im R_G = -Im ∫ t/(4D) dt for D = √a √b √c. Expand Im D using Im
+                        // √a = Im x / (2 Re √a) before scaling, since Im x / t may underflow.
+                        let roots = [a, b, c].map(C64::sqrt);
+                        let [rx, ry, rz] = roots;
+                        let factors = [ry.re * rz.re, rx.re * rz.re, (rx * ry).re];
+                        let terms = [0, 1, 2].map(|i| {
+                            let coeff = factors[i] / (2.0 * roots[i].re);
+                            ldexp_f64(args[i].im, power + k - scaled[i].2 + TAIL) * coeff
+                        });
+                        projection(0.25 * node * node / (rx * ry * rz).norm_sqr(), terms)
                     };
                     mass += size * weight;
                     if mass > limit {

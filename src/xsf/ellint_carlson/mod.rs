@@ -45,7 +45,7 @@ macro_rules! impl_carlson_arg {
                 let [x, y, z] = [self, y, z].map(Into::into);
                 let value = rd::rd::<$U>(x, y, z, ELLINT_CARLSON_RERR).1;
                 // Unlike in xsf, check the small component as R_J with p = z (DLMF 19.16.5).
-                value.refine([x, y, z], z).into()
+                value.refine([x, y, z], Some(z)).into()
             }
             #[inline]
             fn elliprf(self, y: Self, z: Self) -> Self {
@@ -55,13 +55,15 @@ macro_rules! impl_carlson_arg {
             #[inline]
             fn elliprg(self, y: Self, z: Self) -> Self {
                 let [x, y, z] = [self, y, z].map(Into::into);
-                rg::rg::<$U>(x, y, z, ELLINT_CARLSON_RERR).1.into()
+                let value = rg::rg::<$U>(x, y, z, ELLINT_CARLSON_RERR).1;
+                // Unlike in xsf, refine a small component lost to cancellation or small arguments.
+                value.refine([x, y, z], None).into()
             }
             #[inline]
             fn elliprj(self, y: Self, z: Self, p: Self) -> Self {
                 let [x, y, z, p] = [self, y, z, p].map(Into::into);
                 // Unlike in xsf, check the small component after rescaling.
-                $rj(x, y, z, p).refine([x, y, z], p).into()
+                $rj(x, y, z, p).refine([x, y, z], Some(p)).into()
             }
         }
     };

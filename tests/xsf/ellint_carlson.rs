@@ -359,6 +359,30 @@ fn test_elliprj_small_components() {
 }
 
 #[test]
+fn test_elliprg_small_components() {
+    // Arb at the exact binary64 inputs.
+    assert_eq!(xsf::elliprg(I * 1e-250, I * 1e-185, ONE * 1e268).im, 1.306_054_6e-317);
+    xsref::assert_cases(
+        |(x, y, z)| xsf::elliprg(x, y, z).im,
+        2e-15,
+        &[
+            ((I * 1e-80, I * 1e-10, ONE), 3.099_804_956_529_893e-10),
+            ((ONE, c64(1e290, 1e-110), ONE * 1e300), 2.974_804_956_739_390_2e-260),
+            ((c64(1.0, 9.0), c64(1.0, -9.0), c64(1e9, 1e-200)), 7.905_694_045_472_925e-206),
+            ((c64(2e100, -1.5e-230), c64(1e100, 1e-230), ZERO), -4.666_162_906_835_758e-282),
+            (
+                (c64(1.0, 1e-10), c64(1.0, -9.999_999_999_999_999e-11), ZERO),
+                2.537_758_335_535_641_4e-27,
+            ),
+            // two zero arguments, so no small-argument expansion applies
+            ((ZERO, ZERO, c64(4.0, 1e-20)), 1.25e-21),
+            // x negligible next to y, but y is not small next to z
+            ((I * 1e-40, ONE, ONE * 4.0), 2.695_644_559_374_554e-41),
+        ],
+    );
+}
+
+#[test]
 fn test_carlson_huge_near_cut() {
     // tiny imaginary parts next to a negative real part are not negligible
     let p = |k| 2.0_f64.powi(k);
