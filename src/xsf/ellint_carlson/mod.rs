@@ -8,6 +8,7 @@ mod argcheck;
 mod arith_aux;
 mod arithmetic;
 mod common;
+mod component;
 mod rc;
 mod rd;
 mod rf;
@@ -17,6 +18,7 @@ mod typing;
 
 use num_complex::Complex64;
 
+use self::typing::Num as _;
 use crate::xsf::c64::C64;
 
 const ELLINT_CARLSON_RERR: f64 = 5e-16;
@@ -41,7 +43,9 @@ macro_rules! impl_carlson_arg {
             #[inline]
             fn elliprd(self, y: Self, z: Self) -> Self {
                 let [x, y, z] = [self, y, z].map(Into::into);
-                rd::rd::<$U>(x, y, z, ELLINT_CARLSON_RERR).1.into()
+                let value = rd::rd::<$U>(x, y, z, ELLINT_CARLSON_RERR).1;
+                // Unlike in xsf, check the small component as R_J with p = z (DLMF 19.16.5).
+                value.refine([x, y, z], z).into()
             }
             #[inline]
             fn elliprf(self, y: Self, z: Self) -> Self {
@@ -56,7 +60,8 @@ macro_rules! impl_carlson_arg {
             #[inline]
             fn elliprj(self, y: Self, z: Self, p: Self) -> Self {
                 let [x, y, z, p] = [self, y, z, p].map(Into::into);
-                $rj(x, y, z, p).into()
+                // Unlike in xsf, check the small component after rescaling.
+                $rj(x, y, z, p).refine([x, y, z], p).into()
             }
         }
     };

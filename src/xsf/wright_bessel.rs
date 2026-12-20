@@ -863,7 +863,7 @@ const WB_W_LAGUERRE: [f64; 50] = [
 
 /* roots of legendre polynomial of order 50
  * sympy.integrals.quadrature.import gauss_legendre(50, 16)[0] */
-const WB_X_LEGENDRE: [f64; 50] = [
+pub(super) const WB_X_LEGENDRE: [f64; 50] = [
     -9.988_664_044_200_71e-1,
     -9.940_319_694_320_907e-1,
     -9.853_540_840_480_06e-1,
@@ -918,7 +918,7 @@ const WB_X_LEGENDRE: [f64; 50] = [
 
 /* weights for legendre polynomial of order 50
  * sympy.integrals.quadrature.import gauss_legendre(50, 16)[1] */
-const WB_W_LEGENDRE: [f64; 50] = [
+pub(super) const WB_W_LEGENDRE: [f64; 50] = [
     2.908_622_553_155_141e-3,
     6.759_799_195_745_401e-3,
     1.059_054_838_365_097e-2,

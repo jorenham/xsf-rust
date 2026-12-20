@@ -330,7 +330,10 @@ pub(super) fn sqrt_sum_frexp<T: super::typing::Num>(a: T, b: T, sa: T, sb: T) ->
 pub(super) fn add_lambda<T: super::typing::Num>(xyz: [T; 3], sq: [T; 3], lam: T) -> [T; 3] {
     core::array::from_fn(|i| {
         let a = xyz[i] + lam;
-        if a.abs() < xyz[i].abs() {
+        // Unlike in xsf, skip both hypots when the max norms rule out cancellation. The Euclidean
+        // norm is at most sqrt(2) times the max norm.
+        let grows = T::COMPLEX && a.max_norm() >= 2.0 * xyz[i].max_norm();
+        if !grows && a.abs() < xyz[i].abs() {
             let jk = [(i + 1) % 3, (i + 2) % 3];
             let sums = jk.map(|j| sqrt_sum(xyz[i], xyz[j], sq[i], sq[j]));
             product(sums, |n| sqrt_sum_frexp(xyz[i], xyz[jk[n]], sq[i], sq[jk[n]]))

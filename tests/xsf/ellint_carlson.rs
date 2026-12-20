@@ -303,6 +303,80 @@ fn test_elliprg_negligible_imag_huge() {
 }
 
 #[test]
+fn test_elliprd_small_components() {
+    // Arb at the exact binary64 inputs. Compare each part separately.
+    let x = c64(2.299_654_707_176_848e211, -5.131_930_319_232_191e293);
+    let y = c64(1.093_915_080_765_599_4e187, 5.036_884_558_958_882e-193);
+    let z = c64(3.480_622_428_536_729_5e-36, -8.321_402_039_495_805e126);
+    assert_eq!(xsf::elliprd(x, y, z).re, 0.0); // -2.707e-334
+    assert_eq!(xsf::elliprd(I * 1e260, ONE * 1e180, -I * 1e90).im, 2.121_320_343_559_64e-310);
+    xsref::assert_close(
+        xsf::elliprd(ONE * 1e20, ONE * 1e-100, I).re,
+        -3.436_821_793_659_052e-29,
+        2e-15,
+        (),
+    );
+    let x = c64(1.0, 1e-5);
+    let y = c64(1.000_000_000_000_000_9, -1e-5);
+    xsref::assert_close(xsf::elliprd(x, y, ONE).im, -1.903_239_470_604_308e-21, 1e-15, (x, y));
+    let x = c64(1.0, 3e-7);
+    let y = c64(1.000_000_000_000_001, 0.0);
+    let z = c64(1.0, -1e-7);
+    xsref::assert_close(xsf::elliprd(x, y, z).im, 1.333_333_333_333_249_5e-21, 1e-15, (x, y, z));
+    let x = c64(1.000_000_001, 3e-7);
+    let z = c64(1.0, -1e-7);
+    let v = xsf::elliprd(x, I * 1e-40, z);
+    // A known residual error that refine cannot certify.
+    xsref::assert_close(v.im, 2.208_771_924_143_971_2e-16, 2e-8, (x, z));
+    let x = c64(1.000_000_001, 5e-8);
+    let z = c64(1.0, -1.6e-8);
+    let v = xsf::elliprd(x, I * 2e-75, z);
+    xsref::assert_close(v.im, -1.767_145_830_092_376e-9, 1e-15, (x, z));
+}
+
+#[test]
+fn test_elliprj_small_components() {
+    // Arb at the exact binary64 inputs.
+    let p = c64(4.769_267_929_211_485e-153, 5.480_606_282_044_195e285);
+    let x = c64(2.525_600_766_974_294_5e76, 1.315_824_470_209_323e-105);
+    let y = c64(7.679_365_491_429_555e-137, -2.596_908_377_296_747e-272);
+    let z = c64(1.246_407_975_842_892_8e-46, 2.735_753_600_981_348e-14);
+    assert_eq!(xsf::elliprj(x, y, z, p).re, -DENORM_MIN);
+
+    let x = c64(1e9, 1e-200);
+    let y = c64(1.0, 9.0);
+    let v = xsf::elliprj(x, y, y.conj(), ONE);
+    xsref::assert_close(
+        [v.re, v.im],
+        [1.524_978_834_112_895_1e-5, -7.624_893_739_551_437e-215],
+        1e-15,
+        (x, y),
+    );
+    let x = I * 1e-150;
+    let z = c64(1e40, 1e-300);
+    let v = xsf::elliprj(x, -x, z, ONE * 1e-150);
+    xsref::assert_close(v.im, -9.348_378_602_103_458e-211, 2e-15, (x, z));
+
+    // The loose tolerances below are known residual errors that refine cannot certify.
+    let x = c64(1.000_000_000_000_001, 3e-5);
+    let z = c64(1.0, -1e-5);
+    let v = xsf::elliprj(x, c64(1e-20, -3e-20), z, z);
+    xsref::assert_close(v.im, 3.119_386_320_185_248_6e-10, 3e-13, (x, z));
+    let x = c64(1.000_000_001, 1.8e-7);
+    let z = c64(1.0, -6e-8);
+    let v = xsf::elliprj(x, c64(5e-42, -6e-42), z, z);
+    xsref::assert_close(v.im, 1.325_406_086_121_912e-16, 3e-8, (x, z));
+    let x = c64(0.253_279_9, 0.6832);
+    let p = c64(8.845e-5, -0.6957);
+    let v = xsf::elliprj(x, c64(0.1819, 0.4423), c64(1.29, 1.097), p);
+    xsref::assert_close(v.im, 2.626_819_415_474_921_7e-8, 5e-9, (x, p));
+    let x = c64(0.5701, -1.113_357_16);
+    let z = c64(0.2207, 0.3981);
+    let v = xsf::elliprj(x, c64(0.000_641_7, -0.5915), z, z);
+    xsref::assert_close(v.im, 2.416_033_919_837_483_3e-8, 5e-9, (x, z));
+}
+
+#[test]
 fn test_carlson_huge_near_cut() {
     // tiny imaginary parts next to a negative real part are not negligible
     let p = |k| 2.0_f64.powi(k);

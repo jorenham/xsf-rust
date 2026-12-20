@@ -9,6 +9,7 @@
 use core::ops::Add;
 
 use super::{argcheck, arithmetic, rg, rj};
+use crate::consts::SQRT_EPSILON;
 use crate::xsf::c64::C64;
 use crate::xsf::complex;
 
@@ -39,6 +40,11 @@ pub(crate) trait Num: complex::Num + PartialEq + Add<f64, Output = Self> {
     fn rg_dot2_acc(fac: f64, term: Self, acc: &mut Self, cor: &mut Self);
     /// `rjimpl::safe_atan_sqrt_div(x)`
     fn safe_atan_sqrt_div(self) -> Self;
+
+    /// Recover a tiny component of R_J (including R_D).
+    fn refine(self, _xyz: [Self; 3], _p: Self) -> Self {
+        self
+    }
 
     /// The max norm `max(|Re x|, |Im x|)`
     #[inline]
@@ -93,6 +99,16 @@ impl Num for C64 {
      * return values. */
     const NAN: Self = C64::NAN;
     const HUGE: Self = C64::INFINITY;
+
+    #[inline]
+    fn refine(self, xyz: [Self; 3], p: Self) -> Self {
+        // A normwise rounding error can cost at least half the bits of the smaller part.
+        if self.min_component_abs() <= SQRT_EPSILON * self.linf_norm().max(f64::MIN_POSITIVE) {
+            super::component::refine(self, xyz, p)
+        } else {
+            self
+        }
+    }
 
     #[inline]
     fn too_small(self) -> bool {
