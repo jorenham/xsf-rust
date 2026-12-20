@@ -1075,31 +1075,6 @@ xsref::tests! {
 }
 
 #[test]
-fn test_owens_t_tail() {
-    // Arb quadrature at the exact f64 inputs.
-    xsref::assert_cases(
-        owens_t,
-        1e-15,
-        &[
-            ((3.38, 0.88), 0.000_180_916_962_710_441_96),
-            ((3.39, 1.01), 0.000_174_678_133_709_357_85),
-            ((35.9, 0.45), 7.636_839_945_046_017e-283),
-            ((36.1, 0.01), 1.599_553_201_893_052_8e-286),
-        ],
-    );
-}
-
-#[test]
-fn test_owens_t_remap() {
-    // Arb quadrature at the exact f64 inputs.
-    xsref::assert_cases(
-        owens_t,
-        f64::EPSILON,
-        &[((1.969_827_902_064_047, -3.539_718_319_326_879), -0.012_214_524_407_949_956)],
-    );
-}
-
-#[test]
 fn test_owens_t_large_h_small_a() {
     // scipy/xsf#326, with the reference values from mpmath
     xsref::assert_cases(
@@ -1114,14 +1089,27 @@ fn test_owens_t_large_h_small_a() {
 }
 
 #[test]
-fn test_owens_t_a_near_one() {
+fn test_owens_t_arb() {
     // Arb quadrature
     xsref::assert_cases(
         owens_t,
         2e-15,
         &[
+            // a near one
             ((0.5, 0.999_995), 0.106_670_753_085_494_38),
             ((2.0, 0.999_995), 0.011_116_274_434_607_564),
+        ],
+    );
+    xsref::assert_cases(
+        owens_t,
+        f64::EPSILON,
+        &[
+            ((3.38, 0.88), 0.000_180_916_962_710_441_95),
+            ((3.39, 1.01), 0.000_174_678_133_709_357_85),
+            ((35.9, 0.45), 7.636_839_945_046_017e-283),
+            ((36.1, 0.01), 1.599_553_201_893_052_8e-286),
+            ((2.0, 2.5), 0.011_375_064_969_885_216),
+            ((1.35, 1.14), 0.041_816_763_788_471_08),
         ],
     );
 }
