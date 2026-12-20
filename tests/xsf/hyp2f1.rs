@@ -8885,6 +8885,8 @@ fn test_hyp2f1_c64_inverse_level_continuation() {
         xsref::assert_cases(swapped(f), 1e-13, &cases);
         xsref::assert_cases(f, 1e-14, &recurrence);
     }
+    // The level continuation also overflows. Arb gives about 2.03e361 + 1.10e362i.
+    assert_eq!(hyp2f1_parts((-2.25, -250.5, 1.0, c64(0.0, 30.0))), [f64::INFINITY; 2]);
     // No hang where 2ab overflows in the Pfaff transform, but NaN instead of F = 1 + 3.8e-307i (a
     // known limitation).
     let value = xsf::hyp2f1(-2.25, -8.5, 1e308, c64(0.0, 2.0));
