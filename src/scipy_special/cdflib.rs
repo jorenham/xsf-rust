@@ -2240,7 +2240,7 @@ fn dd_sqrt(x: Dd) -> Dd {
 
 /// CDF of the noncentral t distribution, from cdflib's `cumtnc`.
 ///
-/// It sums the series of [`cumtnc_sum`], or uses quadrature by [`nctdtr`] if `t < 0 < nc`.
+/// It uses [`nctdtr`] for `t < -ε < 0 < nc` and [`cumtnc_sum`] otherwise.
 fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     // Unlike in SciPy/cdflib, use quadrature where the series cancels.
     if t < -f64::EPSILON && pnonc > 0.0 {
@@ -2382,11 +2382,12 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     // First term in ccum is D*B + E*BB, and in lcum D*(1-B) + E*(1-BB), which is only summed (not
     // NaN) if its terms are positive
     let mut ccum = dcent.hi * bcent + ecent.hi * bbcent;
-    let mut lcum = if lower {
+    let lcent = if lower {
         dcent.hi * ccent + ecent.hi * cccent
     } else {
         f64::NAN
     };
+    let mut lcum = lcent;
     // Unlike in SciPy/cdflib, keep the rounding errors of both sums in `ccum_lo` and `lcum_lo`.
     let mut ccum_lo = 0.0;
     let mut lcum_lo = 0.0;
@@ -2432,13 +2433,20 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         f64::EPSILON
     };
     let significant = |term: f64, sum: f64| term.abs() > tol * sum.abs();
-    let mut add_lower = |d: f64, e: f64, c: f64, cc: f64, xi: f64| {
+    let mut prev = lcent;
+    let mut add_lower_and_continue = |upper: bool, term: f64, xi: f64, prev: &mut f64| {
         if lower {
-            let term = weight(d * c + e * cc, xi - cent);
+            let term = weight(term, xi - cent);
             add(&mut lcum, &mut lcum_lo, term);
-            significant(term, lcum)
+            // Unlike in SciPy/cdflib, estimate the omitted lower tail from the last term ratio r.
+            // For decreasing ratios below 1 the remaining sum is at most term * r / (1 - r).
+            let last = core::mem::replace(prev, term);
+            upper || significant(term, lcum) || {
+                let r = term / last;
+                term * r > tol * lcum * (1.0 - r)
+            }
         } else {
-            false
+            upper
         }
     };
     loop {
@@ -2475,7 +2483,14 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         }
         let term = weight(d.hi * b.hi + e.hi * bb.hi, xi - cent);
         add(&mut ccum, &mut ccum_lo, term);
-        let lower_changed = add_lower(d.hi, e.hi, c, cc, xi);
+        let upper = significant(term, ccum);
+        // if scaled, not past the underflow of the Poisson weights, which would get stuck at a
+        // subnormal, while `b` and `bb` grow
+        if !add_lower_and_continue(upper, d.hi * c + e.hi * cc, xi, &mut prev)
+            || scale < 0 && d.hi < f64::MIN_POSITIVE && e.hi.abs() < f64::MIN_POSITIVE
+        {
+            break;
+        }
         if WIDE {
             s = (m * s).div_corrected(Dd::new(2.0 * xi + 1.0));
             ss = (mm * ss).div_corrected(Dd::new(2.0 * xi + 2.0));
@@ -2486,15 +2501,9 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         advance(&mut m, step);
         advance(&mut mm, step);
         xi += 1.0;
-        // if scaled, not past the underflow of the Poisson weights, which would get stuck at a
-        // subnormal, while `b` and `bb` grow
-        if !significant(term, ccum) && !lower_changed
-            || scale < 0 && d.hi < f64::MIN_POSITIVE && e.hi.abs() < f64::MIN_POSITIVE
-        {
-            break;
-        }
     }
     // Sum Backward
+    prev = lcent;
     xi = cent;
     m = start - omx_dd;
     mm = start;
@@ -2543,8 +2552,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         xi -= 1.0;
         let term = weight(d.hi * b.hi + e.hi * bb.hi, xi - cent);
         add(&mut ccum, &mut ccum_lo, term);
-        let lower_changed = add_lower(d.hi, e.hi, c, cc, xi);
-        if !significant(term, ccum) && !lower_changed {
+        let upper = significant(term, ccum);
+        if !add_lower_and_continue(upper, d.hi * c + e.hi * cc, xi, &mut prev) {
             break;
         }
     }
@@ -2647,8 +2656,8 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     // I_x(a, b) = x^a y^b / (a B(a, b)) w (DLMF 8.17.8), or its complement as I_y(b, a), whichever
     // has its variable below the mean, by the continued fraction of TOMS 708. For a < 1 near the
     // mean this can converge slowly, so use the power series where it applies. Above the mean,
-    // where `1 - I_x` amplifies the error of I_x by I_x / (1 - I_x), prefer the continued fraction
-    // for a complement below 1/4.
+    // prefer the continued fraction for a complement below 1/2, where forming `1 - I_x` would
+    // amplify the relative error of I_x by I_x / (1 - I_x) > 1.
     let pseries = a < 1.0 && incbet_use_pseries(b, x);
     let series = || {
         let series = incbet_pseries_sum(a, b, x);
@@ -2673,9 +2682,9 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
             (1.0 - tail, tail)
         })
     };
-    // Fall back to `betainc_scaled` if the continued fraction is cut off.
+    // Fall back to the series, then to `betainc_scaled`, if the continued fraction is cut off.
     let (ix, cx) = match pseries.then(series) {
-        Some(pair) if below_mean || pair.1 >= 0.25 => pair,
+        Some(pair) if below_mean || pair.1 >= 0.5 => pair,
         pair => fraction().or(pair)?,
     };
     (power.hi.is_normal() && ix >= f64::MIN_POSITIVE && cx >= f64::MIN_POSITIVE).then_some((
@@ -3036,9 +3045,9 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
     if 1.0 - p < SF_SWITCH {
         (1.0 - p) - nctdtr(df, -nc, -t)
     } else if nc > 0.0 && (t < -f64::EPSILON || (t > f64::EPSILON && p < SQRT_EPSILON)) {
-        // Unlike in cdflib, use `nctdtr` where the series of `cumtnc` cancels, but not for `|t| <=
-        // EPSILON`, which `cumtnc` treats as 0. For t > 0 that is below p = sqrt(eps), where `1 -
-        // ccum` can lose more than half the bits at the root.
+        // Unlike in SciPy/cdflib, use `nctdtr` where the series of `cumtnc` cancels, except for
+        // `|t| <= EPSILON`, which `cumtnc` treats as 0. For t > 0, use it only below p = √ε, where
+        // `1 - ccum` can lose more than half the bits at the root.
         nctdtr(df, nc, t) - p
     } else {
         // Unlike in SciPy/cdflib, defer the extended-precision recurrence to the final step.
@@ -3179,6 +3188,8 @@ mod tests {
                 ((1.0, 2.0, 1e200), 1.0),
                 ((0.04764, 1.738, -12.28), 0.03166032208750286),
                 ((0.2337, 18.24, 7.119), 0.04243419038548364),
+                ((1.9, 1.0, 0.3693), 0.2530520024942706),
+                ((2.0, 36.75, 34.63), 0.3246060334783888),
                 ((1.166, 0.2803, -14.98), 0.009530678401331118),
                 ((1.0, -38.0, -39.0), 0.6699627403827705),
             ],
@@ -3194,7 +3205,7 @@ mod tests {
                 ((5.431, 8.169, -1.006), 4.723853863765419e-19),
             ],
         );
-        // Central complements that underflow on the upper side of the mean, at 12 eps
+        // The central complements underflow above the mean, leaving an error of 12 ε.
         xsref::assert_cases(
             |(df, nc, t)| super::cumtnc(t, df, nc),
             3e-15,
