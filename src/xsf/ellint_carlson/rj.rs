@@ -789,16 +789,10 @@ fn rj_ray_integral(args: [C64; 4]) -> (C64, f64) {
             } else {
                 1.0
             };
-        // Factor an even power of two from each radicand before adding t.
-        let mut exponent = k;
-        let scaled = core::array::from_fn::<_, 4, _>(|i| {
-            let (v, e) = args[i];
-            let h = if v == C64::ZERO { k } else { k.max(e) } & !1;
-            exponent -= if i == 3 { h } else { h / 2 };
-            (v.ldexp(e - h), 1.0_f64.ldexp(k - h))
-        });
+        let (scaled, power) = super::component::scaled_args(args, k);
+        let exponent = power - scaled[3].2;
         for node in nodes {
-            let [a, b, c, p] = scaled.map(|(v, t)| v + t * node);
+            let [a, b, c, p] = scaled.map(|(v, t, _)| v + t * node);
             let den = a.sqrt() * b.sqrt() * c.sqrt() * p;
             let inv = C64::ONE / den;
             // One Newton correction using inv^2 * a*b*c*p^2 = 1.
