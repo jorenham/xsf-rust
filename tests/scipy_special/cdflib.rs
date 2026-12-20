@@ -346,6 +346,8 @@ fn test_chndtr() {
             ((9e4, 1e5, 1e3), 1.689_553_370_421_756_6e-141),
         ],
     );
+    // Arb at tiny x, where the leading term dominates.
+    xsref::assert_cases(chndtr, 1e-15, &[((1e-200, 0.01, 0.1), 0.095_065_869_705_146_91)]);
     // The central term of the series underflows, where SciPy returns 0; from Arb
     xsref::assert_cases(
         chndtr,
@@ -490,7 +492,6 @@ fn test_chndtri_chndtridf_chndtrinc() {
 #[test]
 fn test_chndtri_ill_conditioned() {
     // Arb at the exact f64 inputs, inverting the Poisson mixture by Newton iteration.
-    xsref::assert_cases(chndtr, 1e-15, &[((1e-200, 0.01, 0.1), 0.095_065_869_705_146_91)]);
     xsref::assert_cases(
         chndtri,
         1e-15,
@@ -503,6 +504,20 @@ fn test_chndtri_ill_conditioned() {
             ((0.2909, 1e-4, 2.47), 9.375_974_332_148_137e-4),
         ],
     );
+    // Near x = 2, rounding ln Γ(1 + df/2) before the Newton step costs several ulps.
+    xsref::assert_cases(
+        chndtri,
+        f64::EPSILON,
+        &[
+            ((0.938_834_010_740_913_1, 0.44, 0.002), 1.949_999_999_999_999),
+            ((0.929_226_363_062_092_4, 0.51, 0.001), 1.979_999_999_999_999_8),
+        ],
+    );
+}
+
+#[test]
+fn test_chndtrinc_ill_conditioned() {
+    // Arb at the exact f64 inputs, inverting the Poisson mixture by Newton iteration.
     xsref::assert_cases(
         chndtrinc,
         1e-15,

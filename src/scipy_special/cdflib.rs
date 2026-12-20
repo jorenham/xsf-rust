@@ -19,7 +19,7 @@ use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     INCBET_LN_POW_MIN_GAIN, LGAM_STIRLING_MIN, betainc_xy, fdtr, fdtr_w, igam, igam_exp_scaled,
     igam_fac, igamc, incbd, incbet_cf_factor, incbet_lambda, incbet_ln_pow_asymp, incbet_lnpow_d,
-    lbeta, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
+    lbeta, lgam1p_taylor_dd, ln_a_beta, ln_gamma_term_with_norm, ln_igam_fac_norm, mul_exp_sq,
 };
 use crate::xsf::{
     bracket_root_for_cdf_inversion, erfcx, find_positive_root, find_positive_root_from,
@@ -1176,8 +1176,8 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
         let cache = [const { OnceCell::new() }; 80];
         let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None, &cache);
         let nc = find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false);
-        // Unlike in cdflib, refine when the leading exponential exp(-nc/2) amplifies O(max(1, |ln
-        // p|) eps) CDF roundoff by at least two bits, or in the upper tail.
+        // Unlike in cdflib, refine in the upper tail or when exp(-nc/2) amplifies CDF roundoff of
+        // O(max(1, |ln p|) eps) by at least two bits.
         if 2.0 * nc < (-p.ln()).max(1.0) || nc <= 2.0 && 1.0 - p <= CHN_UPPER {
             chn_refine::<false>(x, df, nc, p).unwrap_or(nc)
         } else {
@@ -1188,6 +1188,10 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
 
 /// One Newton correction in x or nc, retaining the residual beyond the rounding of the CDF.
 fn chn_refine<const X: bool>(x: f64, df: f64, nc: f64, p: f64) -> Option<f64> {
+    // For m significand bits, allow 2m terms for growth (-2 ln(eps) < 2m), 3m to lose 1.5m bits at
+    // half a bit per term and m for the Poisson tail.
+    const MAX_TERMS: u32 = 6 * f64::MANTISSA_DIGITS;
+
     // Keep roots found from the survival probability, which can resolve much flatter tails.
     if 1.0 - p < SF_SWITCH {
         return None;
@@ -1203,8 +1207,7 @@ fn chn_refine<const X: bool>(x: f64, df: f64, nc: f64, p: f64) -> Option<f64> {
     // out exp(-b-t) t^a / Gamma(a+1), the kth term is t^k / (a+1)_k times sum_{j=0}^k b^j/j!. Only
     // j=k enters the derivatives.
     let lg = if X && a <= 0.5 && t <= 1.0 {
-        // The Taylor series error is O(a eps), like the rounding of ln(x) times a.
-        Dd::new(crate::xsf::lgam1p(a))
+        lgam1p_taylor_dd(a)
     } else {
         ln_abs_gamma_ratio_dd([Dd::ONE + a], [])?
     };
@@ -1212,7 +1215,7 @@ fn chn_refine<const X: bool>(x: f64, df: f64, nc: f64, p: f64) -> Option<f64> {
     let target = r.exp_reduced().ldexp(e);
     let (mut term, mut diag, mut sum) = (Dd::ONE, Dd::ONE, Dd::ONE);
     let mut slope = if X { a } else { 1.0 };
-    for k in 1..=6 * f64::MANTISSA_DIGITS {
+    for k in 1..=MAX_TERMS {
         let k = f64::from(k);
         // Once the remaining terms are small their own roundoff is negligible.
         if term.hi <= SQRT_EPSILON * sum.hi {
