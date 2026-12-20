@@ -16,7 +16,8 @@ use crate::utils::pow2;
 
 const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
 const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
-// A tail of pairs whose norms sum below 15/16, over its first pair: 2 (15/16)/(1-15/16)
+// Bound on a tail summed in pairs with norm ratio below 15/16, in units of its first pair: 2
+// (15/16)/(1-15/16)
 const PAIRED_TAIL: u32 = 30;
 // Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
 // and the degree and check count bound the coefficient shifts.
@@ -300,7 +301,7 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
                 err_sum += &err;
                 // For x <= d/3 and d/(c+d) <= 2/3 the norms sum to at most (11L+17k)/(27(k+1)),
                 // below 15/16 for k >= 2L. At -3/4 use (1.5(7L+10k)+2.25(L+k))/(21(k+1)) for k >=
-                // 6L. Summing the tail in pairs costs 2 (15/16)/(1-15/16) = 30.
+                // 6L.
                 if k >= start {
                     let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
                     let bound = &err_sum + (&mag + (&err).max(&prev_err)) * PAIRED_TAIL;
