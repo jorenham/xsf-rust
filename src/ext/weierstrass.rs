@@ -121,9 +121,9 @@ pub fn weierstrass_half_periods(g2: Complex64, g3: Complex64) -> (Complex64, Com
     (w1.into(), w3.into())
 }
 
-/// Error bound of the double-double discriminant relative to |a|³ + 27|b|² (∞-norms). Each
-/// operation errs by at most 3u² (u = 2^-53) of terms that sum to at most 4|a|³ + 54|b|², in total
-/// < 2^6 u².
+/// Error bound of the double-double discriminant relative to |a|³ + 27|b|² (∞-norms). Each of the
+/// five operations (a², a³, b², 27b², the sum) errs by at most 3u² (u = 2^-53) of terms that sum to
+/// at most 4|a|³ + 54|b|² < 4(|a|³ + 27|b|²), in total 60u² < 2^6 u².
 const DD_ERROR: f64 = pow2(-100);
 
 /// Roots of 4t³ - a t - b for a = g2 2^-4k and b = g3 2^-6k, i.e. the roots of the invariants
@@ -243,7 +243,7 @@ fn sqrt_discriminant(g2: C64, g3: C64, a: C64, b: C64, k: i32) -> Option<C64> {
     let dd = |z: C64| ComplexDd(z.re.into(), z.im.into());
     let delta = C64::from(dd(a) * dd(a) * dd(a) + (dd(b) * dd(b)).scale(-27.0));
     let size = a.linf_norm().powi(3) + 27.0 * b.linf_norm().powi(2);
-    // Keep Δ where its error is at most u|Δ|.
+    // Keep Δ where its error is at most about u|Δ|.
     if 0.5 * f64::EPSILON * delta.linf_norm() > DD_ERROR * size {
         return Some(delta.sqrt());
     }
@@ -315,12 +315,15 @@ fn evaluate(f: Function, z: C64, g2: C64, g3: C64) -> Option<C64> {
     // 23.2.14-16), η1 ω3 - η3 ω1 = iπ/2.
     let eta = |d: C64| -s * (PI / 6.0) * fourier::<3>(1, 0.0, 0.0, tau.re, PI * tau.im) / d;
     let quasi = |eta: C64| (eta * shift - C64::I * (FRAC_PI_2 * n)) / w1;
-    // Use the leading terms c/r^k of p and p' also where they overflow, as the corrections of
-    // relative order g2 r^4 and g3 r^6 are then below MAX^(-1/3).
+    // Where the theta form overflows, use the leading terms c/r^k of p and p' if the corrections
+    // (DLMF 23.9), at most (|g2| r^4 + |g3| r^6)/14 relative, are below half an ulp.
     let pole = |k, c: f64, value: C64| {
-        let lead = (local || !value.is_finite()).then(|| inverse_power(r, k) * c);
-        lead.filter(|lead| local || !lead.is_finite())
-            .unwrap_or(value)
+        let term = |g: C64, n| (g.norm().powf(1.0 / f64::from(n)) * r.norm()).powi(n);
+        if value.is_finite() || term(g2, 4) + term(g3, 6) >= f64::EPSILON {
+            value
+        } else {
+            inverse_power(r, k) * c
+        }
     };
     let value = match f {
         // DLMF 23.6.6. The root of least magnitude avoids cancellation near zeros of p. For j = 1,

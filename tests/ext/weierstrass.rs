@@ -124,6 +124,11 @@ fn test_weierstrass_p_prime() {
     ] {
         assert_eq!(weierstrass_p_prime(z, g2, g3), Some(y));
     }
+    // Just below overflow, the theta form overflows but -2/z³ does not.
+    for z in [c64(2.25e-103, 0.0), c64(0.0, 2.25e-103)] {
+        let y = -2.0 * z.powi(-3);
+        xsref::assert_close(weierstrass_p_prime(z, c64(4.0, 0.0), ONE).unwrap(), y, 1e-15, z);
+    }
 }
 
 #[test]
@@ -169,8 +174,8 @@ fn test_weierstrass_sigma() {
 fn test_weierstrass_half_periods() {
     // Arb elliptic_k on the roots of the cubic.
     let (w1, w3) = weierstrass_half_periods(12.0.into(), 7.99.into());
-    xsref::assert_close(w1, c64(0.906_978_432_368_716_7, 0.0), 1e-15, 1);
-    xsref::assert_close(w3, c64(0.0, 1.940_892_911_451_963_5), 1e-15, 3);
+    xsref::assert_close(w1, c64(0.906_978_432_368_716_7, 0.0), 1e-15, "ω₁");
+    xsref::assert_close(w3, c64(0.0, 1.940_892_911_451_963_5), 1e-15, "ω₃");
     for (a, b) in [
         (ONE, ONE),
         (c64(1.0, 2.0), c64(0.25, -1.0)),
@@ -185,8 +190,8 @@ fn test_weierstrass_half_periods() {
     }
     // DLMF 23.5 bases for real invariants: rectangular, then rhombic.
     let (w1, w3) = weierstrass_half_periods(12.0.into(), (-7.99).into());
-    xsref::assert_close(w1, c64(1.940_892_911_451_963_5, 0.0), 1e-15, 1);
-    xsref::assert_close(w3, c64(0.0, 0.906_978_432_368_716_7), 1e-15, 3);
+    xsref::assert_close(w1, c64(1.940_892_911_451_963_5, 0.0), 1e-15, "ω₁");
+    xsref::assert_close(w3, c64(0.0, 0.906_978_432_368_716_7), 1e-15, "ω₃");
     for (a, b) in [(ONE, ONE), (c64(-1.0, 0.0), ZERO), (12.0.into(), 8.001.into())] {
         let (x, y) = weierstrass_half_periods(a, b);
         assert!(x.re > 0.0 && y.im > 0.0, "{x} {y}");
@@ -195,8 +200,8 @@ fn test_weierstrass_half_periods() {
     // Near a double root, Δ = 9t²α²/4 + α³ needs more than double-double precision. Arb.
     let (t, alpha) = (c64(2.75, 0.5), c64(1.0, -3.0) * 2.0_f64.powi(-44));
     let (x, y) = weierstrass_half_periods(3.0 * t * t + alpha, t * t * t + t * alpha / 2.0);
-    xsref::assert_close(x, c64(0.764_043_943_188_815_3, -0.068_893_799_379_460_48), 1e-15, 1);
-    xsref::assert_close(y, c64(1.170_429_277_577_831_3, 8.812_331_072_592_269), 1e-15, 3);
+    xsref::assert_close(x, c64(0.764_043_943_188_815_3, -0.068_893_799_379_460_48), 1e-15, "ω₁");
+    xsref::assert_close(y, c64(1.170_429_277_577_831_3, 8.812_331_072_592_269), 1e-15, "ω₃");
     // Δ underflows, but its square root does not.
     let tiny = c64(0.0, 1e-180);
     let (x, y) = weierstrass_half_periods(12.0 + tiny, 8.0 + tiny);
