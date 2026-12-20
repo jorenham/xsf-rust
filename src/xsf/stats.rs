@@ -8,7 +8,7 @@
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
 
-use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_1_PI, FRAC_1_SQRT_2, FRAC_PI_4, LN_2, LOG2_E, PI, SQRT_2, TAU};
 
 use std::cell::LazyCell;
 use std::sync::LazyLock;
@@ -21,7 +21,7 @@ use crate::utils::pow2;
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_prod_split, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
@@ -853,8 +853,30 @@ fn stdtri_fraction_rest(a: f64, z: f64, first: u32, mut r: f64, gap: f64) -> Opt
     None
 }
 
+/// Standard normal density at zero.
+pub(super) const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
+
+/// Scale a normal integral by its leading exponential, retaining the low part of the exponent.
+pub(super) fn scale_normal(m: Dd, exponent: Dd) -> f64 {
+    // Adding 1.5 * 2^52 rounds to an integer. Split ln 2 so that k times its high part (21 bits) or
+    // its middle part (32 bits) is exact.
+    const ROUND: f64 = 1.5 * pow2(52);
+    const LN_2_HI: f64 = f64::from_bits(LN_2.to_bits() & !((1 << 32) - 1));
+    const LN_2_MID: f64 = LN_2 - LN_2_HI;
+    let y = exponent.hi * LOG2_E;
+    if y < -1022.0 {
+        return m.hi * exponent.hi.exp();
+    }
+    let k = (y + ROUND) - ROUND;
+    // Reduce the exponent before rounding. Add the small correction to m last, splitting m.hi x
+    // without FMA.
+    let r = (exponent.hi - k * LN_2_HI - k * LN_2_MID) + (exponent.lo - k * Dd::LN_2.lo);
+    let x = r.exp_m1();
+    let (p, p_lo) = two_prod_split(m.hi, x);
+    (m.hi + (p + (p_lo + m.lo * (1.0 + x)))) * pow2(k as i32)
+}
+
 fn stdtri_density_at_zero(a: f64) -> Dd {
-    const INV_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
     // Interpolate (Γ(x+1/2)/(√x Γ(x))-1)/u in 6u-1, with u = 1/(1+2x), x ≥ 1.
     // mpmath.chebyfit at 75 digits, 24 Chebyshev roots on [-1, 1], constant split into two words.
     #[rustfmt::skip]
