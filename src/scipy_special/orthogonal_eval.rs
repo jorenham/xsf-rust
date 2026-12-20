@@ -547,10 +547,11 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
     // for non-integer `a`.
     let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
-        // Unlike in xsf, check nonterminating Pfaff past -1 when -(c - b) > |1 - 1/t|.
+        // Unlike in xsf, past -1 when -(c - b) > |1 - 1/t|, prefer the connection at 1 - t (DLMF
+        // 15.8.4) to nonterminating Pfaff, which rounds 1 - 1/t, if its relative error estimate e,
+        // which includes cancellation in both series, accepts it.
         //
-        // Use the same rounded upper parameter and the exact t in both evaluations. The relative
-        // error estimate e includes cancellation in both series (DLMF 15.8.4).
+        // Use the same rounded upper parameter and the exact t in both evaluations.
         let t = C64::from(((x + 1.0) * 0.5).into());
         let (cb, r) = (c - b, t.norm());
         let large = a < 0.0 && c > 0.0 && -cb * r > (1.0 - t).norm();
@@ -562,7 +563,6 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
             && (cb - a) * r.ln() <= MAXLOG
             && let Some((f, e)) = hyp2f1_at_offset([a, cb, c].map(Dd::new), t)
             && e < HYP2F1_ETHRESH
-            && (C64::from(y.into()) - f).norm() > 2.0 * e * f.norm()
         {
             return Some(Z::from_parts(f.re, f.im));
         }
