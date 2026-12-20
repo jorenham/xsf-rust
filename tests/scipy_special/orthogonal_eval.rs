@@ -2651,6 +2651,23 @@ fn test_eval_laguerre_overflow() {
     // Arb at the exact f64 inputs, near and past the overflow threshold.
     let cases = [((526, 1425.0), 4.139_205_582_658_940_3e307), ((804, 2666.0), f64::NEG_INFINITY)];
     xsref::assert_cases(|(n, x)| eval_laguerre(n, x), 1e-13, &cases);
+    // Arb at the exact f64 inputs. The complex fallback retains more digits at degree 526.
+    xsref::assert_cases(
+        |(n, z)| eval_laguerre(n, z),
+        3e-15,
+        &[
+            ((526.0, c64(1425.0, 0.0)), c64(4.139_205_582_658_940_3e307, 0.0)),
+            (
+                (526.0, c64(1425.0, 1e-8)),
+                c64(4.139_205_582_658_941e307, 1.541_752_566_691_619_2e298),
+            ),
+        ],
+    );
+    // Downscaling the real part can underflow the imaginary part. Check it separately (Arb).
+    let z = c64(1e120, 1e-220);
+    let y = eval_laguerre(3.0, z);
+    assert_eq!(y.re, f64::NEG_INFINITY);
+    assert_close(y.im, -5e19, f64::EPSILON, z);
     assert_close(
         eval_laguerre(804, [2666.0, 1425.0, 2615.0, 0.5, 100.0]),
         [
