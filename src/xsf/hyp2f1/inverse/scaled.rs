@@ -134,8 +134,9 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
     // the relative error of the binary64 terms, and the absolute errors they add to both sums
     let (mut lean, mut lean_errors) = (None::<f64>, [0.0; 2]);
     let (mut exponent, mut term_e) = (seed.exponent, seed.exponent);
-    // If `LEAN`, rescale only the terms and step factors out of a range where their products stay
-    // normal down to the low words.
+    // If `LEAN`, rescale only the terms and step factors out of 2^±300: their products then lie
+    // within 2^±600, so that their double-double low words, 2^-106 below, stay normal, and the sums
+    // and masses, weighted by k < HYP2F1_MAXITER, stay finite.
     let range = pow2(-300)..=pow2(300);
     let (lean_steps, w_lean) = (LEAN && range.contains(&radius), w.ldexp(we));
     for k in 0..HYP2F1_MAXITER {
@@ -203,7 +204,7 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
             return Some(([value, theta], errors, exponent));
         }
         let k = k as f64;
-        if LEAN
+        if lean_steps
             && lean.is_none()
             && tail <= f64::EPSILON * v.linf_norm()
             && v.norm() >= f64::MIN_POSITIVE / EPSILON_SQ
