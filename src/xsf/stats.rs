@@ -21,7 +21,7 @@ use crate::utils::pow2;
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_prod_split, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
@@ -868,10 +868,12 @@ pub(super) fn scale_normal(m: Dd, exponent: Dd) -> f64 {
         return m.hi * exponent.hi.exp();
     }
     let k = (y + ROUND) - ROUND;
-    // Unlike in xsf, reduce the exponent before rounding and add the small correction to m last.
+    // Reduce the exponent before rounding. Add the small correction to m last, splitting m.hi x
+    // without FMA.
     let r = (exponent.hi - k * LN_2_HI - k * LN_2_MID) + (exponent.lo - k * Dd::LN_2.lo);
     let x = r.exp_m1();
-    (m.hi + m.hi.mul_add(x, m.lo * (1.0 + x))) * pow2(k as i32)
+    let (p, p_lo) = two_prod_split(m.hi, x);
+    (m.hi + (p + (p_lo + m.lo * (1.0 + x)))) * pow2(k as i32)
 }
 
 fn stdtri_density_at_zero(a: f64) -> Dd {
