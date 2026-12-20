@@ -14,19 +14,19 @@ use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num as _;
 
-/// Weierstrass elliptic function $\wp(z;g_2,g_3)$
+/// Weierstrass elliptic function $\wp(z; g_2, g_3)$
 ///
 /// # Definition
 ///
-/// The even elliptic function with $\wp(z)=z^{-2}+O(z^2)$ at the origin and
+/// The even elliptic function with $\wp(z) = z^{-2} + O(z^2)$ at the origin and
 /// $$
-/// \wp\'(z)^2=4\wp(z)^3-g_2\wp(z)-g_3.
+/// \wp\'(z)^2 = 4\wp(z)^3 - g_2\wp(z) - g_3.
 /// $$
 ///
-/// The invariants $g_2,g_3$ determine the period lattice [^DLMF].
+/// The invariants $g_2, g_3$ determine the period lattice [^DLMF].
 ///
-/// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns $+\infty + 0i$ at lattice points.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3 = 27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// # See also
@@ -39,14 +39,14 @@ pub fn weierstrass_p(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Compl
     evaluate(Function::P, z.into(), g2.into(), g3.into()).map(Into::into)
 }
 
-/// Derivative $\wp\'(z;g_2,g_3)$ of the [Weierstrass elliptic function](weierstrass_p)
+/// Derivative $\wp\'(z; g_2, g_3)$ of the [Weierstrass elliptic function](weierstrass_p)
 ///
 /// # Definition
 ///
-/// The odd elliptic function $d\wp(z;g_2,g_3)/dz$ has triple poles at lattice points [^DLMF].
+/// The odd elliptic function $d\wp(z; g_2, g_3)/dz$ has triple poles at lattice points [^DLMF].
 ///
-/// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns $+\infty + 0i$ at lattice points.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3 = 27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.3>.
@@ -55,15 +55,15 @@ pub fn weierstrass_p_prime(z: Complex64, g2: Complex64, g3: Complex64) -> Option
     evaluate(Function::Prime, z.into(), g2.into(), g3.into()).map(Into::into)
 }
 
-/// Weierstrass zeta function $\zeta(z;g_2,g_3)$
+/// Weierstrass zeta function $\zeta(z; g_2, g_3)$
 ///
 /// # Definition
 ///
-/// The odd meromorphic function with $\zeta\'(z)=-\wp(z)$ for the same invariants as the
+/// The odd meromorphic function with $\zeta\'(z) = -\wp(z)$ for the same invariants as the
 /// [Weierstrass elliptic function](weierstrass_p) [^DLMF].
 ///
-/// - Returns $+\infty+0i$ at lattice points.
-/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns $+\infty + 0i$ at lattice points.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3 = 27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// # See also
@@ -75,15 +75,15 @@ pub fn weierstrass_zeta(z: Complex64, g2: Complex64, g3: Complex64) -> Option<Co
     evaluate(Function::Zeta, z.into(), g2.into(), g3.into()).map(Into::into)
 }
 
-/// Weierstrass sigma function $\sigma(z;g_2,g_3)$
+/// Weierstrass sigma function $\sigma(z; g_2, g_3)$
 ///
 /// # Definition
 ///
-/// The entire function with $\sigma\'(0)=1$ and logarithmic derivative $\sigma\'/\sigma$ equal to
+/// The entire function with $\sigma\'(0) = 1$ and logarithmic derivative $\sigma\'/\sigma$ equal to
 /// the [Weierstrass zeta function](weierstrass_zeta) with the same invariants [^DLMF].
 ///
 /// - Returns zero at lattice points.
-/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns `Some(NaN)` for nonfinite inputs or $g_2^3 = 27g_3^2$.
 /// - Returns `None` if the period count is too large to resolve a fractional part.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.2>.
@@ -92,24 +92,23 @@ pub fn weierstrass_sigma(z: Complex64, g2: Complex64, g3: Complex64) -> Option<C
     evaluate(Function::Sigma, z.into(), g2.into(), g3.into()).map(Into::into)
 }
 
-/// Half-periods $(\omega_1,\omega_3)$ of the [Weierstrass elliptic function](weierstrass_p)
+/// Half-periods $(\omega_1, \omega_3)$ of the [Weierstrass elliptic function](weierstrass_p)
 ///
 /// # Definition
 ///
-/// Returns a pair with $\Im(\omega_3/\omega_1)>0$ such that $2\omega_1,2\omega_3$ generate the
-/// period lattice with invariants $g_2,g_3$. The basis is not unique [^DLMF].
+/// Returns a pair with $\Im(\omega_3/\omega_1) > 0$ such that $2\omega_1, 2\omega_3$ generate the
+/// period lattice with invariants $g_2, g_3$. The basis is not unique [^DLMF].
 ///
-/// For real $g_2,g_3$, the basis follows DLMF 23.5 [^DLMF2]: $\omega_1>0$, and $\omega_3$ is purely
-/// imaginary if $g_2^3>27g_3^2$ (rectangular lattice), otherwise $\Re\omega_3=\omega_1/2$ (rhombic
-/// lattice).
+/// For real $g_2, g_3$, the basis follows DLMF 23.5 [^DLMF2]: $\omega_1 > 0$, and $\omega_3$ is
+/// purely imaginary if $g_2^3 > 27g_3^2$ (rectangular lattice), otherwise its real part is
+/// $\omega_1/2$ (rhombic lattice).
 ///
-/// - Returns NaN in all components for nonfinite inputs or $g_2^3=27g_3^2$.
+/// - Returns NaN in all components for nonfinite inputs or $g_2^3 = 27g_3^2$.
 ///
 /// # See also
 /// - [`weierstrass_invariants`]: inverse conversion
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.22>.
-///
 /// [^DLMF2]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.5>.
 #[must_use]
 pub fn weierstrass_half_periods(g2: Complex64, g3: Complex64) -> (Complex64, Complex64) {
@@ -372,18 +371,18 @@ fn evaluate(f: Function, z: C64, g2: C64, g3: C64) -> Option<C64> {
     Some(project(value))
 }
 
-/// Weierstrass invariants $(g_2,g_3)$ of a lattice
+/// Weierstrass invariants $(g_2, g_3)$ of a lattice
 ///
 /// # Definition
 ///
-/// For the lattice $L$ generated by $2\omega_1,2\omega_3$, returns [^DLMF]
+/// For the lattice $L$ generated by $2\omega_1, 2\omega_3$, returns [^DLMF]
 /// $$
-/// g_2=60\sum_{0\ne w\in L}w^{-4},\qquad
-/// g_3=140\sum_{0\ne w\in L}w^{-6}.
+/// g_2 = 60 \sum_{0 \ne w \in L} w^{-4}, \qquad
+/// g_3 = 140 \sum_{0 \ne w \in L} w^{-6}.
 /// $$
 ///
-/// - Returns NaN in all components for nonfinite inputs, $\omega_1=0$ or
-///   $\Im(\omega_3/\omega_1)\le 0$.
+/// - Returns NaN in all components for nonfinite inputs, $\omega_1 = 0$ or
+///   $\Im(\omega_3/\omega_1) \le 0$.
 ///
 /// # See also
 /// - [`weierstrass_half_periods`]: inverse conversion
@@ -406,12 +405,12 @@ pub fn weierstrass_invariants(w1: Complex64, w3: Complex64) -> (Complex64, Compl
 ///
 /// # Definition
 ///
-/// For a lattice with period ratio $\tau$ and invariants $g_2,g_3$, returns [^DLMF]
+/// For a lattice with period ratio $\tau$ and invariants $g_2, g_3$, returns [^DLMF]
 /// $$
-/// J(\tau)=\frac{g_2^3}{g_2^3-27g_3^2}=\frac{j(\tau)}{1728}.
+/// J(\tau) = \frac{g_2^3}{g_2^3 - 27g_3^2} = \frac{j(\tau)}{1728}.
 /// $$
 ///
-/// - Returns NaN in both components for nonfinite inputs or $\Im\tau\le 0$.
+/// - Returns NaN in both components for nonfinite inputs or $\Im\tau \le 0$.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/23.15.E7>.
 #[must_use]
