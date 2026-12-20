@@ -393,8 +393,9 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
 /// Stirling correction without subtracting large logs or recurring up to 13. Below 1/2, shift by
 /// one via Γ(x + 1) = x Γ(x). Above 1/2, tools/stirling_tables.py interpolates x corr(x) at 28
 /// Chebyshev nodes in u = 3/(x + 1) - 1. Estimated absolute error below 2e-19 before rounding,
-/// relative error below 0.4 ε on [1/2, 13] with rounded coefficients (before evaluation).
-pub(crate) fn lgam_stirling_corr_fast(x: f64) -> f64 {
+/// relative error below 0.4 ε on [1/2, 13] for the coefficients as rounded, excluding evaluation
+/// error.
+pub(crate) fn lgam_stirling_corr_fit(x: f64) -> f64 {
     #[rustfmt::skip]
     const ODD: [f64; 14] = [
         -1.6444496868135806e-11, 4.0403914320209914e-11,
@@ -417,7 +418,7 @@ pub(crate) fn lgam_stirling_corr_fast(x: f64) -> f64 {
     ];
     if x < 0.5 {
         let l = ln_dd_series::<1>((Dd::ONE + x).div_corrected(Dd::new(x)));
-        (l * (Dd::new(x) + 0.5) - 1.0 + lgam_stirling_corr_fast(x + 1.0)).hi
+        (l * (Dd::new(x) + 0.5) - 1.0 + lgam_stirling_corr_fit(x + 1.0)).hi
     } else if x < LGAM_STIRLING_MIN {
         let u = 3.0 / (x + 1.0) - 1.0;
         (polevl(u * u, &EVEN) + u * polevl(u * u, &ODD)) / x
