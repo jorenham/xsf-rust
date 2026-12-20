@@ -8661,6 +8661,13 @@ fn test_hyp2f1_c64_maclaurin_arc_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_late_first_small_term() {
+    // The first small term at k = 696 carries no regrowth charge. Keep the compensated 1 - z check.
+    let value = xsf::hyp2f1(-0.1, -15.6, 0.1, c64(1.1, 0.0));
+    assert_eq!(value, c64(2.748_744_364_847_233, -7.551_712_799_023_25e-17));
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_negative_uppers() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#4466).
     let cases = [

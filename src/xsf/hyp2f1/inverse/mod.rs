@@ -26,6 +26,7 @@ use super::{
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fixed, fold_exp, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::utils::pow2;
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
 use crate::xsf::cephes::lgam;
@@ -207,37 +208,117 @@ where
     [[q, q - c + 1.0, q - p + 1.0], [c - q, 1.0 - q, p - q + 1.0]]
 }
 
-/// Whether a `mixed_connection` sum with the seed norms `[s_q, s_p]` continues: it cannot stop
-/// before a term k with the roundoff (k + 1) eps sum(|term|), at least (k + 1) eps |sum|, above
-/// `CONTINUED_ROUNDOFF` |sum|, and the series of p regrows past the pole of p - q + 1 by more than
-/// twice the roundoff of the seeds, with its terms there within a quarter turn, so that they cannot
-/// cancel. Before that term k, it stops neither while its terms grow nor at a term whose norm, at
-/// least s_p |term of p| - s_q |term of q|, is at least `HYP2F1_EPS` sum(|term|) >= |sum| so far.
-fn mixed_continues(params: [[f64; 3]; 2], w: C64, [s_q, s_p]: [f64; 2]) -> bool {
+// Allow a factor two each way on the seed norms and another two for the sums.
+const MIXED_BOUND: f64 = 8.0;
+
+/// Defer a `mixed_connection` sum with estimated seed norms `[s_q, s_p]` for a late peak past the
+/// pole of p - q + 1, or for proven regrowth on the cut.
+fn mixed_continues(args: [f64; 3], z: C64, w: C64, [s_q, s_p]: [f64; 2]) -> bool {
+    let params = mixed_series(args);
     let w_abs = w.norm();
     let [zero, root] = growth_bounds((params, w_abs));
     let [alpha, beta, gamma] = params[1];
-    // the largest term past the pole
-    let k = max_term_index(alpha, beta, gamma, w_abs).max((-gamma).floor() + 1.0);
-    let ln_pochhammer = |x: f64| lgam(x + k) - lgam(x);
-    let ln_peak = ln_pochhammer(alpha) + ln_pochhammer(beta) - ln_pochhammer(gamma) - lgam(k + 1.0)
-        + k * w_abs.ln();
-    // the norms of the terms k of both series, and the sum of those before
-    let (mut terms, mut norms) = ([s_q, s_p], 0.0);
-    let stops = |k: f64| {
-        let [term_q, term_p] = terms;
-        norms += term_q + term_p;
-        terms = [0, 1].map(|i| {
-            let [a, b, c] = params[i];
-            terms[i] * ((a + k) * (b + k) / ((c + k) * (k + 1.0))).abs() * w_abs
-        });
-        // (also with a NaN root or norm)
-        k > zero && !(k - 1.0 < root) && !(term_p - term_q >= HYP2F1_EPS * norms)
+    let ln_term = |k: f64| {
+        let poch = |x: f64| lgam(x + k) - lgam(x);
+        let term = poch(alpha) + poch(beta) - poch(gamma) - lgam(k + 1.0) + k * w_abs.ln();
+        s_p.ln() + term
     };
-    let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
-    w.im.atan2(w.re).abs() * HYP2F1_MAXITER as f64 <= FRAC_PI_2
-        && s_p.ln() + ln_peak > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
-        && !(0..last).map(f64::from).any(stops)
+    if (zero + 1.0).max(root + 2.0) * f64::EPSILON > CONTINUED_ROUNDOFF {
+        // the largest term past the pole
+        let k = max_term_index(alpha, beta, gamma, w_abs).max((-gamma).floor() + 1.0);
+        w.im.atan2(w.re).abs() * HYP2F1_MAXITER as f64 <= FRAC_PI_2
+            && ln_term(k) > (2.0 * f64::EPSILON * (s_q + s_p)).ln()
+    } else {
+        // Avoid the proof if even its last term looks small against the seed of q.
+        let last = (CONTINUED_ROUNDOFF / f64::EPSILON).floor() as u32;
+        z.is_real()
+            && w.re > 0.5
+            && w.re < 1.0
+            && ln_term(f64::from(last) - 1.0) > (MIXED_BOUND * HYP2F1_EPS * s_q).ln()
+            && mixed_regrows(args, z.re, w.re, [zero, root], last)
+    }
+}
+
+/// On the cut, also defer a sum that saves a small term before the pole, grows past it and cannot
+/// converge until the regrowth roundoff alone forces continuation.
+fn mixed_regrows([p, q, c]: [f64; 3], z: f64, w: f64, [zero, root]: [f64; 2], last: u32) -> bool {
+    let d = q - p;
+    // Keep the shifts within the factorial range and away from Gamma poles.
+    let near_pole = |x| super::integer_distance(x) < SQRT_EPSILON;
+    if !(d > 2.0 && c - p < MAXGAM - 1.0)
+        || c < SQRT_EPSILON
+        || [p, q, d].into_iter().any(near_pole)
+    {
+        return false;
+    }
+    // Shift each Gamma argument to [1, 2]. Log convexity gives 3/4 < (1 + t)^(t - 1) <= Gamma(1 +
+    // t) <= 1 there. Omitting two such factors above and two below costs at most (4/3)^2 per seed,
+    // below 2 including rounding.
+    let scale = |x: f64| {
+        let n = 1 - x.floor() as i32;
+        if n > 0 {
+            1.0 / (0..n).map(|k| (x + f64::from(k)).abs()).product::<f64>()
+        } else {
+            (n..0).map(|k| x + f64::from(k)).product()
+        }
+    };
+    let g = scale(c);
+    let sq = g * (scale(-d) / scale(p)) / scale(c - q) * z.powf(-q);
+    let power = (z - 1.0).powf(c - p - q);
+    let sp = g * (scale(d) / scale(c - p)) / scale(q) * power / z.powf(c - q);
+    if !power.is_normal()
+        || !HALF_EXPONENT_RANGE.contains(&sq)
+        || !HALF_EXPONENT_RANGE.contains(&sp)
+    {
+        return false;
+    }
+    let params = mixed_series([p, q, c]);
+    let [a, b, gamma] = params[1];
+    // Bound both subsequent ratios by one before rounding. Both factors in the upper bound for p
+    // decrease, and those for q are already below one.
+    let k = f64::from(last);
+    if !(w * (k + a.max(1.0)) * (k + b) < (k + 1.0) * (k + gamma)) {
+        return false;
+    }
+    let (mut terms, mut saved) = ([1.0; 2], false);
+    let (mut rest, mut tail) = (0.0, 0.0);
+    for k in (0..last).map(f64::from) {
+        let [x, y] = terms;
+        // Keep the unweighted recurrence in range when forming the ratios first.
+        let range = f64::MIN_POSITIVE / f64::EPSILON..HALF_EXPONENT_RANGE.end;
+        if !range.contains(&x) || !range.contains(&y) {
+            return false;
+        }
+        let (u, v) = (sq * x, sp * y);
+        if k > 0.0 {
+            rest += u;
+        }
+        if k <= -gamma {
+            // Before the pole the tail bound has ratio > 1, so a small term is saved.
+            rest += v;
+            saved |= MIXED_BOUND * (u + v) < HYP2F1_EPS * (sq - MIXED_BOUND * rest);
+        } else {
+            // The terms of p now point the same way. Past growth require the lower bound on |term|
+            // to exceed HYP2F1_EPS * |sum| even for aligned summands.
+            tail += v;
+            let past_growth = k > zero && !(k - 1.0 < root);
+            let large = v > MIXED_BOUND * (u + HYP2F1_EPS * (sq + rest + tail));
+            if !saved || (past_growth && !large) {
+                return false;
+            }
+        }
+        let next = |term: f64, [a, b, c]: [f64; 3]| {
+            term * (w * (a + k) * (b + k) / ((k + 1.0) * (c + k))).abs()
+        };
+        terms = [next(x, params[0]), next(y, params[1])];
+    }
+    // Even subtracting everything except the first q term (already saved), the change exceeds twice
+    // the roundoff. Bound all later terms by their first.
+    let n = HYP2F1_MAXITER as f64;
+    let [x, y] = terms;
+    let rest = rest + n * sq * x;
+    let mass = sq + rest + tail + n * sp * y;
+    mass < f64::MAX / MIXED_BOUND && tail > MIXED_BOUND * (rest + n * f64::EPSILON * mass)
 }
 
 /// Sum both series separately with bounded tails, keeping the low parts of 1/z and the parameters.
@@ -381,7 +462,7 @@ pub(super) fn hyp2f1_inverse(
         [g_large.abs() * p_large.norm(), g_small.abs() * p_small.norm() * euler]
     };
     // Try a sum that would continue only as the fallback.
-    let deferred = tried && mixed_continues(mixed_series([small, large, c]), w, seeds());
+    let deferred = tried && mixed_continues([small, large, c], z, w, seeds());
     let mixed = (tried && !deferred).then(mixed_sum).flatten();
     // The selected sum while its value stays unrefined, and its 1 - z check if computed here
     let (mut unrefined, mut mixed_check) = (None, None);
