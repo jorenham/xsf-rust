@@ -5130,9 +5130,10 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     let int_n = int_degree(n, alpha, 0.0);
     if let Some(degree) = int_n.filter(|_| z.as_f64().is_none()) {
         let (l, e) = eval_genlaguerre_l(degree, alpha, z);
-        // After overflow, keep hyp1f1 unless the recurrence recovers more finite components of L.
-        // Its recurrence divides after the subtraction and can accumulate less roundoff. Scaling
-        // down here can also underflow a small imaginary part.
+        // Unlike in xsf, after the recurrence overflows, keep hyp1f1 unless it is NaN or the
+        // recurrence recovers more finite components of L. Its recurrence divides after the
+        // subtraction and can accumulate less roundoff. Scaling down here can also underflow a
+        // small imaginary part.
         if e != 0 || !l.is_finite() {
             let y = z.hyp1f1(-n, alpha + 1.0) * binom_alpha(n, alpha);
             let finite_parts = |v: Z| {
