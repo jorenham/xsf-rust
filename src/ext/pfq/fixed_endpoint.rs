@@ -6,7 +6,7 @@ use core::iter::{successors, zip};
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed};
 
-use super::series::{UNITY_LAST_PREFIX, pfq_ratio_bound, pfq_ratio_bound_log};
+use super::series::{UNITY_LAST_PREFIX, pfq_ratio, pfq_ratio_bound, pfq_ratio_bound_log};
 use super::{
     Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, entire_cancellation, hyp3f2_endpoint::N, pfq_settled,
 };
@@ -16,6 +16,8 @@ use crate::utils::pow2;
 
 const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
 const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
+// A tail of pairs whose norms sum below 15/16, over its first pair: 2 (15/16)/(1-15/16)
+const PAIRED_TAIL: u32 = 30;
 // Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
 // and the degree and check count bound the coefficient shifts.
 const MAX_BIT_STEPS: u64 = 1 << 26;
@@ -177,18 +179,13 @@ fn taylor_seed(
 /// log2 of the error of `taylor_seed` in grid units, by its radius recurrence in f64, which does
 /// not depend on the grid except through the number of terms
 fn seed_error_bits(a: &[f64], b: &[f64], s: i32, bits: i32) -> f64 {
-    let ratio = |n: f64| {
-        let up: f64 = a.iter().map(|&x| (x + n).abs()).product();
-        let low: f64 = b.iter().map(|&x| (x + n).abs()).product();
-        f64::from(s) / 4.0 * up / (low * (n + 1.0))
-    };
     // The term is 2^(log_t + bits) grid units. Scale the radius and its sum by 2^-shift, beyond
     // which the two grid units per term are negligible.
     let (mut log_t, mut radius, mut sum, mut shift) = (0.0, 0.0_f64, 0.0, 0);
     let (mut n, scale) = (0, pow2(f64::MAX_EXP / 2));
     while n < PFQ_MAXITER && log_t + f64::from(bits - shift) > radius.log2() {
         sum += radius;
-        let rho = ratio(f64::from(n));
+        let rho = f64::from(s) / 4.0 * pfq_ratio::<f64>(a, b, f64::from(n), false).abs();
         log_t += rho.log2();
         radius = radius * rho + if shift == 0 { 2.0 } else { 0.0 };
         if radius > scale {
@@ -248,17 +245,31 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
         l
     };
     let dot = |c: &[BigInt], v: &[BigInt]| zip(c, v).map(|(a, b)| a * b).sum::<BigInt>();
-    let start = if inverse { 2 * l } else { 6 * l };
-    // Step i continues from -(c+x)/d to -c/(d-x) in z (or from -3/4 to z), with radius ratio r.
-    let params = |i: u32| {
-        let (c, d) = if inverse {
-            (3_u32.pow(i), 2_u32 << i)
-        } else {
-            (3, 4)
-        };
-        (c, d, if inverse { d } else { 3 })
+    let (start, matrix, sign) = if inverse {
+        (2 * l, &den, -1_i32)
+    } else {
+        (6 * l, &num, 1)
     };
-    let chain = |bits: i32, finest: bool| {
+    // Step i continues from -(c+x)/d to -c/(d-x) in z (or from -3/4 to z), with radius ratio r and
+    // x = u/v, also in f64.
+    let params = |i: u32| {
+        if inverse {
+            let (c, d) = (3_u32.pow(i), 2_u32 << i);
+            let (u, v, x) = if i == end {
+                let (n, t, _) = pair(-z, 1.0);
+                (&n * d - t * c, n, f64::from(d) + f64::from(c) / z)
+            } else {
+                (BigInt::from(d), BigInt::from(3), f64::from(d) / 3.0)
+            };
+            (c, d, d, u, v, x)
+        } else {
+            // The subtraction in x = u/v is exact by Sterbenz.
+            let x = -4.0 * z - 3.0;
+            let (u, v, _) = pair(x, 1.0);
+            (3, 4, 3, u, v, x)
+        }
+    };
+    let chain = |bits: i32| {
         let (mut y, mut err) = taylor_seed(a, b, &num, &seed_den, s, bits)?;
         if inverse {
             // Every step but the last sums the terms k <= 2L, with radius ratios at least
@@ -273,18 +284,7 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
             // DLMF 16.8.3 with companion matrices A, B of num(θ), den(θ-1) and x = u/v gives
             //   (c+x)(c+d+x) Y' = ((c+x)A+dB) Y for z = -(c+x)/d,
             //   (d-x)(c+d-x) Y' = (cA+(d-x)B) Y for z = -c/(d-x).
-            let (c, d, r) = params(i);
-            let (matrix, sign) = if inverse { (&den, -1_i32) } else { (&num, 1) };
-            let (u, v) = if !inverse {
-                // The subtraction in x = u/v is exact by Sterbenz.
-                let (u, v, _) = pair(-4.0 * z - 3.0, 1.0);
-                (u, v)
-            } else if i == end {
-                let (n, t, _) = pair(-z, 1.0);
-                (&n * d - t * c, n)
-            } else {
-                (BigInt::from(d), BigInt::from(3))
-            };
+            let (c, d, r, u, v, _) = params(i);
             let m: Vec<_> = zip(&num, &den).map(|(a, b)| a * c + b * d).collect();
             let w = &v * (c + d);
             let h = &v * (c + d + r);
@@ -303,14 +303,14 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
                 // 6L. Summing the tail in pairs costs 2 (15/16)/(1-15/16) = 30.
                 if k >= start {
                     let mag = y.iter().chain(&prev).map(Signed::abs).max()?;
-                    let bound = &err_sum + (&mag + (&err).max(&prev_err)) * 30;
+                    let bound = &err_sum + (&mag + (&err).max(&prev_err)) * PAIRED_TAIL;
                     if i == end {
                         let lo = to_f64(&(&sum[0] - &bound), bits)?;
                         if lo.is_normal() && lo == to_f64(&(&sum[0] + &bound), bits)? {
                             return Some(Estimate::new(lo, f64::EPSILON));
                         }
                         // Leave a coarser grid once its accumulated error dominates.
-                        (finest || mag > err_sum).then_some(())?;
+                        (bits == max_bits || mag > err_sum).then_some(())?;
                     } else if mag <= err_sum {
                         // Carry the enclosure once the accumulated error dominates.
                         (y, err) = (sum, bound);
@@ -344,14 +344,8 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
     // normalized to its incoming radius, and first try a grid with 2 * MANTISSA_DIGITS more bits.
     let carried: f64 = (0..=end)
         .map(|i| {
-            let (c, d, r) = params(i);
+            let (c, d, r, _, _, x) = params(i);
             let (c, d, r) = (f64::from(c), f64::from(d), f64::from(r));
-            // The x = u/v of the step in `chain`
-            let x = match (inverse, i == end) {
-                (false, _) => -4.0 * z - 3.0,
-                (true, true) => d + c / z,
-                (true, false) => d / 3.0,
-            };
             let (l, (mut e, mut prev, mut sum)) = (f64::from(l), (1.0, 0.0, 0.0_f64));
             for k in 0..PFQ_MAXITER {
                 sum += e;
@@ -362,19 +356,16 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
                 let next = x * (((c + d) * l + (c + d + r) * k) * e + x * (l + k) * prev);
                 (prev, e) = (e, next / ((c + d) * r * (k + 1.0)));
             }
-            // A carried bound is at most 31 times the accumulated radius.
-            if i == end {
-                sum.log2()
-            } else {
-                (31.0 * sum).log2()
-            }
+            // A carried bound is at most PAIRED_TAIL + 1 times the accumulated radius.
+            let carry = if i == end { 1 } else { PAIRED_TAIL + 1 };
+            (f64::from(carry) * sum).log2()
         })
         .sum();
     let first = seed_error_bits(a, b, s, max_bits) + carried + f64::from(FIT_BITS);
     (first < f64::from(max_bits))
-        .then(|| chain(first.ceil() as i32, false))
+        .then(|| chain(first.ceil() as i32))
         .flatten()
-        .or_else(|| chain(max_bits, true))
+        .or_else(|| chain(max_bits))
 }
 
 /// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
@@ -397,18 +388,14 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     };
     // For an alternating tail (DLMF 16.2.1), require decay by halfway through the full dyadic
     // prefix and budget one bit of cancellation per remaining term.
-    let (decay_at, last, max_bits) = if entire && z < 0.0 {
+    let (decay_at, last, max_bits, lost) = if entire && z < 0.0 {
         let last = 1_u32 << PFQ_MAXITER.ilog2();
-        (last / 2, last, last.cast_signed() / 2)
+        // Start on a grid that resolves the expected cancellation of an alternating series.
+        let lost = entire_cancellation(a.len(), b.len(), z) * LOG2_E;
+        (last / 2, last, last.cast_signed() / 2, lost)
     } else {
         let last = 1 << PFQ_DD_MAXITER.ilog2();
-        (last, last, MAX_BITS)
-    };
-    // Start on a grid that resolves the expected cancellation of an alternating series.
-    let lost = if entire && z < 0.0 {
-        entire_cancellation(a.len(), b.len(), z) * LOG2_E
-    } else {
-        0.0
+        (last, last, MAX_BITS, 0.0)
     };
     let first = (f64::from(FIT_BITS) + lost).min(f64::from(max_bits)).ceil() as i32;
     let (model, last) = if entire {
