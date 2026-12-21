@@ -13,9 +13,9 @@ use crate::ext::split_exp;
 use crate::utils::{mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
-    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, bessel_from_lower_orders, bessel_i_ln_debye_dd,
-    cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64,
-    cyl_bessel_k_f64, cyl_bessel_y_c64, real_k_exceeds,
+    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64,
+    cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow,
+    cyl_bessel_y_c64,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -70,7 +70,7 @@ impl SphBesselArg for f64 {
     }
     #[inline]
     fn sph_bessel_k(self, n: i64) -> f64 {
-        sph_bessel_k_f64(n, self)
+        sph_bessel_k_f64::<true>(n, self)
     }
     #[inline]
     fn sph_bessel_j_prime(self, n: i64) -> f64 {
@@ -93,7 +93,7 @@ impl SphBesselArg for f64 {
 impl SphBesselArg for Complex64 {
     #[inline]
     fn sph_bessel_j(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_j_c64(n, z))
+        self.via(|z| sph_bessel_j_c64::<true>(n, z))
     }
     #[inline]
     fn sph_bessel_y(self, n: i64) -> Self {
@@ -257,7 +257,7 @@ fn sph_bessel_ji_c64<const J: bool>(n: i64, z: C64, cyl: impl FnOnce() -> C64) -
 /// otherwise or if `f_n(z)` is 0 or not finite there
 fn sph_bessel_ji_jac_underflow<const J: bool>(n: i64, z: C64, f_m: C64, f_n: C64) -> Option<C64> {
     let (f, c) = if J {
-        (sph_bessel_j_c64 as fn(i64, C64) -> C64, -1.0)
+        (sph_bessel_j_c64::<false> as fn(i64, C64) -> C64, -1.0)
     } else {
         (sph_bessel_i_c64 as fn(i64, C64) -> C64, 1.0)
     };
@@ -592,6 +592,13 @@ fn sph_bessel_overflow(
     Some((scale(g_0, a_0, e), scale(dg, da, e - i64::from(m))))
 }
 
+/// `a b / x`, or unlike in xsf, `(a / x) b` where the product alone may have overflowed
+#[inline]
+fn mul_div(a: f64, b: f64, x: f64) -> f64 {
+    let res = a * b / x;
+    if res.is_infinite() { a / x * b } else { res }
+}
+
 /// `f_n(x)` for `n >= 0` and `x > 0`, from `f_0 = s0` and `f_1 = s1` by the upward recurrence
 /// `f_(k+1) = (2k + 1) f_k / x - f_(k-1)` of `j_n` and `y_n` (DLMF 10.51.1), which stops at the
 /// first infinite `f_k`.
@@ -613,12 +620,7 @@ fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
 
     let mut i: i64 = 0;
     while i < n - 1 {
-        let c = (2 * i + 3) as f64;
-        let mut sn = c * s1 / x - s0;
-        if sn.is_infinite() {
-            // Unlike in xsf, divide first, as the product alone can overflow.
-            sn = c / x * s1 - s0;
-        }
+        let sn = mul_div((2 * i + 3) as f64, s1, x) - s0;
         s0 = s1;
         s1 = sn;
         if sn.is_infinite() {
@@ -774,7 +776,7 @@ fn sph_bessel_j_f64(n: i64, x: f64) -> f64 {
     }
 }
 
-fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
+fn sph_bessel_j_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     if z.is_nan() {
         z
     } else if n < 0 {
@@ -791,7 +793,7 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
     } else if z.is_real() && z.re < 0.0 {
         // For real negative z, the principal-branch product introduces a spurious sign.
         // Use j_n(-z) = (-1)^n * j_n(z) (DLMF 10.47.14).
-        neg_if_odd(n, sph_bessel_j_c64(n, c64(-z.re, 0.0)))
+        neg_if_odd(n, sph_bessel_j_c64::<RECOVER>(n, c64(-z.re, 0.0)))
     } else if z.is_real() && n <= N_MAX {
         // Unlike in xsf, use real j on the real axis.
         c64(sph_bessel_j_f64(n, z.re), 0.0)
@@ -805,9 +807,15 @@ fn sph_bessel_j_c64(n: i64, z: C64) -> C64 {
         let out = sph_bessel_ji_c64::<true>(n, z, || cyl_bessel_j_c64(half(n), z));
         if z.is_real() {
             c64(out.re, 0.0) // Small imaginary part is spurious
+        } else if RECOVER {
+            // Unlike in xsf, recur upward where the cylindrical J overflows but j_n(z) does not.
+            finite_or(out, || {
+                sph_bessel_jy_overflow::<true>(n, z)
+                    .map(|f| f.0)
+                    .filter(|f| f.is_finite())
+            })
         } else {
-            // Unlike in xsf, recur upward where the cylindrical J overflows.
-            finite_or(out, || sph_bessel_jy_overflow::<true>(n, z).map(|f| f.0))
+            out
         }
     }
 }
@@ -822,7 +830,7 @@ fn sph_bessel_j_jac_f64(n: i64, z: f64) -> f64 {
 
 fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     if n == 0 {
-        -sph_bessel_j_c64(1, z)
+        -sph_bessel_j_c64::<true>(1, z)
     } else if (1..=N_MAX).contains(&n) && z.is_real() && z.re.is_finite() {
         // Unlike in xsf, use real j' on the real axis.
         c64(sph_bessel_j_jac_f64(n, z.re), 0.0)
@@ -835,12 +843,15 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         // Unlike in xsf, recur upward where AMOS loses accuracy.
         res
     } else {
-        let (f_m, f_n) = (sph_bessel_j_c64(n.wrapping_sub(1), z), sph_bessel_j_c64(n, z));
+        let (f_m, f_n) =
+            (sph_bessel_j_c64::<false>(n.wrapping_sub(1), z), sph_bessel_j_c64::<false>(n, z));
         // DLMF 10.51.2
         sph_bessel_ji_jac_underflow::<true>(n, z, f_m, f_n).unwrap_or_else(|| {
-            // Unlike in xsf, recur upward where this overflows.
+            // Unlike in xsf, recur upward where this overflows but j_n'(z) does not.
             finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
-                sph_bessel_jy_overflow::<true>(n, z).map(|f| f.1)
+                sph_bessel_jy_overflow::<true>(n, z)
+                    .map(|f| f.1)
+                    .filter(|f| f.is_finite())
             })
         })
     }
@@ -908,12 +919,7 @@ fn sph_bessel_y_jac_f64(n: i64, x: f64) -> f64 {
     }
 
     // DLMF 10.51.2; y_{n-1}(x) is negligible if the second term overflows, so avoid inf - inf.
-    let y = sph_bessel_y_f64(n, x);
-    let mut res = -np1(n) * y / x;
-    if res.is_infinite() {
-        // Unlike in xsf, divide first, as the product alone can overflow.
-        res = -(np1(n) / x) * y;
-    }
+    let res = -mul_div(np1(n), sph_bessel_y_f64(n, x), x);
     if res.is_infinite() {
         return res;
     }
@@ -1019,7 +1025,7 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
     } else if n <= N_MAX && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
-        mul_i_pow(-(n % 4), sph_bessel_j_c64(n, mul_i_pow(1, z)))
+        mul_i_pow(-(n % 4), sph_bessel_j_c64::<false>(n, mul_i_pow(1, z)))
     } else if let Some((_, f)) = sph_bessel_j_recur_c64(n, mul_i_pow(1, z)) {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) where the recurrence of j_n beats AMOS.
         mul_i_pow(-(n % 4), f)
@@ -1191,7 +1197,18 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     }
 }
 
-fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
+/// A lower bound of `ln(k_n(x))` for `n > 0` and `x > 0`, from two terms of DLMF 10.41.4 for `K_v`
+/// and the bound `2 exp(2 V(U_1) / v) V(U_2) / v^2 < 0.21 / v^2` of the others (Olver 1997, pp.
+/// 377-378), with the total variations `V(U_1) < 0.16` and `V(U_2) < 0.076` on `[0, 1]`
+fn sph_bessel_k_ln_lower(n: i64, x: f64) -> f64 {
+    let v = half(n);
+    let a = v.hypot(x);
+    let p = v / a;
+    let tail = -(p * (3.0 - 5.0 * p * p) / 24.0 + 0.21 / v) / v;
+    v * (v / x).asinh() - a + (FRAC_PI_2 / a.sqrt() / x.sqrt()).ln() + tail.ln_1p()
+}
+
+fn sph_bessel_k_f64<const RECOVER: bool>(n: i64, z: f64) -> f64 {
     if z.is_nan() {
         z
     } else if n < 0 {
@@ -1203,7 +1220,7 @@ fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
         // and
         // https://dlmf.nist.gov/10.47.E11
         let sign = neg_one_pow(n);
-        -(PI * sph_bessel_i_f64(n, -z) + sign * sph_bessel_k_f64(n, -z))
+        -(PI * sph_bessel_i_f64(n, -z) + sign * sph_bessel_k_f64::<RECOVER>(n, -z))
     } else if z.is_infinite() {
         // https://dlmf.nist.gov/10.52.E6
         if z == f64::INFINITY {
@@ -1212,19 +1229,13 @@ fn sph_bessel_k_f64(n: i64, z: f64) -> f64 {
             f64::NEG_INFINITY
         }
     } else {
-        let k = |v, x: f64| (FRAC_PI_2 / x).sqrt() * cyl_bessel_k_f64(v, x);
-        let out = k(half(n), z);
-        // sqrt(pi / (2 x)) < 1 only for x > pi / 2, and only up to sqrt(2 x / pi) of it can make up
-        // for an overflow of K.
-        if out.is_finite()
-            || z <= FRAC_PI_2
-            || real_k_exceeds(half(n), z, MAXLOG + 0.5 * (z / FRAC_PI_2).ln())
-        {
+        let k = |v, z: C64| c64((FRAC_PI_2 / z.re).sqrt() * cyl_bessel_k_f64(v, z.re), 0.0);
+        let out = k(half(n), c64(z, 0.0)).re;
+        // Unlike in xsf, recur from lower orders where only K_(n+1/2) overflows (for z > pi / 2).
+        if !RECOVER || out.is_finite() || z <= FRAC_PI_2 || sph_bessel_k_ln_lower(n, z) > MAXLOG {
             return out;
         }
-        // Unlike in xsf, recur from the two lower orders where K_(n+1/2) overflows but k_n may not.
-        let k = |v, z: C64| c64(k(v, z.re), 0.0);
-        bessel_from_lower_orders(k, 1.0, half(n), z, [1]).unwrap_or(out)
+        cyl_bessel_overflow(k, 1.0, half(n), z, out)
     }
 }
 
@@ -1243,7 +1254,7 @@ fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
             C64::NEG_INFINITY
         }
     } else if z.is_real() {
-        c64(sph_bessel_k_f64(n, z.re), 0.0)
+        c64(sph_bessel_k_f64::<true>(n, z.re), 0.0)
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
         if RECOVER {
@@ -1323,15 +1334,19 @@ fn sph_bessel_k_regular(n: i64, z: C64) -> (C64, C64) {
 
 fn sph_bessel_k_jac_f64(n: i64, x: f64) -> f64 {
     if n == 0 {
-        -sph_bessel_k_f64(1, x)
+        -sph_bessel_k_f64::<true>(1, x)
     } else {
-        let (k_m, k) = (sph_bessel_k_f64(n.wrapping_sub(1), x), sph_bessel_k_f64(n, x));
-        let mut t = np1(n) * k / x;
-        if t.is_infinite() {
-            // Unlike in xsf, divide first, as the product alone can overflow.
-            t = np1(n) / x * k;
+        let prime = |k: fn(i64, f64) -> f64| -k(n.wrapping_sub(1), x) - mul_div(np1(n), k(n, x), x);
+        let out = prime(sph_bessel_k_f64::<false>);
+        let y = x.abs();
+        // Unlike in xsf, retry with recovered terms unless a lower bound of |k_n'(x)| overflows.
+        if out.is_infinite() && y > FRAC_PI_2 {
+            let [a, b] = [n - 1, n].map(|n| sph_bessel_k_ln_lower(n, y));
+            if b + ((a - b).exp() + np1(n) / y).ln() <= MAXLOG {
+                return prime(sph_bessel_k_f64::<true>);
+            }
         }
-        -k_m - t
+        out
     }
 }
 

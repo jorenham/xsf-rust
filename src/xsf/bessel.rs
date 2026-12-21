@@ -783,7 +783,7 @@ const OVERFLOW_SEEDS: [u8; 5] = [1, 2, 4, 8, MAX_OVERFLOW_RETRY];
 // AMOS overflows above about 1e304; recur from lower orders (DLMF 10.29.1).
 // Unlike in xsf, retry on an infinite wrapper result, try starting more than one order lower,
 // and share the recurrence with I, J, and Y (DLMF 10.6.1, 10.29.1).
-fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64) -> f64 {
+pub(crate) fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64) -> f64 {
     if !res.is_infinite() {
         return res;
     }
@@ -791,7 +791,7 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
 }
 
 /// The finite result of the `cyl_bessel_overflow` recurrence from the first finite seed.
-pub(crate) fn bessel_from_lower_orders(
+fn bessel_from_lower_orders(
     f: impl Fn(f64, C64) -> C64,
     c: f64,
     v: f64,
@@ -1160,12 +1160,6 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     } else {
         real_k_positive::<false>(v, z)
     }
-}
-
-/// Whether a lower bound on `K_v(x)`, for `x > 0`, exceeds `e^log_min`; false for `v <= 1`. The
-/// bound `Γ(v) (2/x)^v / 2 * e^(-x^2 / (4 (v - 1)))` is Jensen's inequality in DLMF 10.32.10.
-pub(crate) fn real_k_exceeds(v: f64, x: f64, log_min: f64) -> bool {
-    v > 1.0 && crate::gammaln(v) + v * (LN_2 - x.ln()) - LN_2 - x * x / (4.0 * (v - 1.0)) > log_min
 }
 
 /// Unlike in xsf, use a strict underflow bound for `K_v(x)` from `cosh(t) >= 1 + t^2 / 2`
