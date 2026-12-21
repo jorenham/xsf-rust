@@ -160,6 +160,19 @@ fn test_roots_jacobi() {
     assert_eq!(xsf::roots_jacobi(6, 4.0, 4.0), xsf::roots_gegenbauer(6, 4.5));
 }
 
+#[test]
+fn test_roots_jacobi_near_symmetry() {
+    // Arb at 1024 bits with the exact binary64 parameters.
+    let (x, w) = xsf::roots_jacobi(7, 0.0, 1e-60);
+    assert_eq!(x[3], 1.044_897_959_183_673_5e-61);
+    assert_eq!(w[3], 0.417_959_183_673_469_4);
+
+    // Arb at 2048 bits. The squared exponents underflow.
+    let (x, w) = xsf::roots_jacobi(7, 1e-300, 0.0);
+    assert_eq!(x[3], -1.044_897_959_183_673_6e-301);
+    assert_eq!(w[3], 0.417_959_183_673_469_4);
+}
+
 /// Weights on both sides of 0 (mpmath)
 #[test]
 fn test_roots_jacobi_weights() {

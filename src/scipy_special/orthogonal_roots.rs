@@ -216,6 +216,11 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     }
     let k = f64::from(i32::try_from(n).ok()?);
     let (p, q) = (a + 1.0, b + 1.0);
+    // Unlike in xsf, go straight to iterated refinement near the exponent limit. For endpoint gaps
+    // below sqrt(epsilon), eigenvalue roundoff can exceed the step bound below.
+    if p.hi.min(q.hi) < f64::EPSILON.sqrt() {
+        return None;
+    }
     // Unlike in xsf, keep the beta integral and normalization in double-double.
     let mut log_mass = ln_abs_gamma_ratio_dd([p, q], [p + q])?;
     if !matches!(nodes, Shifted) {
@@ -240,7 +245,9 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     let mut weights = vec![Dd::ZERO; n];
     let symmetric = matches!(nodes, Symmetric);
     for i in 0..if symmetric { n.div_ceil(2) } else { n } {
-        let z = if symmetric && i == n - 1 - i {
+        // Unlike in xsf, start at zero for a middle root on the scale of eigenvalue roundoff. The
+        // root is odd in b - a, so this avoids cancellation in z + dx for tiny differences.
+        let z = if i == n - 1 - i && (b - a).hi.abs() <= f64::EPSILON {
             0.0
         } else {
             x[i]
@@ -315,8 +322,15 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
 #[must_use]
 pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     check_jacobi(n, alpha, beta);
-    if alpha == 0.0 && beta == 0.0 {
-        return roots_legendre(n);
+    // Unlike in xsf, use the Legendre rule when the squares of both exponents underflow. Only the
+    // middle node needs a correction. The first diagonal entry shifts by (beta - alpha) / 2 to
+    // first order and the squared first component of the normalized eigenvector is w / 2.
+    if alpha.abs().max(beta.abs()) < f64::MIN_POSITIVE.sqrt() {
+        let (mut x, w) = roots_legendre(n);
+        if !n.is_multiple_of(2) {
+            x[n / 2] = (beta - alpha) * (w[n / 2] * 0.25);
+        }
+        return (x, w);
     }
     // Unlike in SciPy, the rule for α == β < -1/2 isn't the Gauss-Gegenbauer one, which is
     // less accurate near -1 (see `roots_gegenbauer`).
