@@ -1069,6 +1069,28 @@ def r_expi(x: mp.mpf) -> mp.mpf:
         return mp.ei(x)
 
 
+@cache
+def _gram_denominator(k: int, bits: int) -> flint.arb:
+    with flint.ctx.workprec(bits):
+        return k * flint.arb(k + 1).zeta()
+
+
+def _arb_riemann_r(x: flint.arb) -> flint.arb:
+    # Gram's series loses up to about 1100 bits for binary64 x < 1.
+    bits = flint.ctx.prec
+    with flint.ctx.workprec(bits + (1152 if x < 1 else 32)):
+        t = x.log()
+        tol = flint.arb(2) ** -bits
+        term = total = flint.arb(1)
+        for k in range(1, 4096):
+            term *= t / k
+            total += term / _gram_denominator(k, flint.ctx.prec)
+            # Bound the remaining exponential tail by a geometric series.
+            if k > 2 * abs(t) and abs(term) < tol:
+                return total + flint.arb(0, abs(term).upper())
+    raise NoConvergence
+
+
 def r_expn(n: mp.mpf, x: mp.mpf) -> mp.mpf:
     # quadrature: mpmath's expint(n, x) is badly wrong for n ~ x >~ 100
     with wdps(10):
@@ -11535,6 +11557,24 @@ add(
 )
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
+add(
+    "li",
+    "x",
+    lambda x: _arb("li", x),
+    D(U(0, 3), n=2000),
+    D(LU(1e-300, 1e300), n=2000),
+    cpp=False,
+    note="arb",
+)
+add(
+    "offset_li",
+    "x",
+    lambda x: _arb("offset_li", x),
+    D(U(2, 4), n=2000),
+    D(LU(2, 1e300), n=2000),
+    cpp=False,
+    note="arb",
+)
 
 section("Fermi-Dirac and Bose-Einstein integrals")
 
@@ -11660,6 +11700,16 @@ add(
     complex=True,
 )
 add("zetac", "x", r_zetac, D(U(-20, 20)), D(LU(1e-300, 1e3, 0)), note="zeros")
+add(
+    "riemann_r",
+    "x",
+    lambda x: _arb("riemann_r", x),
+    D(LU(1e-300, 1), n=500),
+    D(U(1, 1000), n=2000),
+    D(LU(1, 1e300), n=500),
+    cpp=False,
+    note="arb",
+)
 for name, ref in [
     ("dirichlet_eta", r_dirichlet_eta),
     ("dirichlet_beta", r_dirichlet_beta),
@@ -12566,6 +12616,9 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
+    "li": lambda x: x.li(),
+    "offset_li": lambda x: x.li(offset=True),
+    "riemann_r": _arb_riemann_r,
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
     "bose_einstein_integral": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,

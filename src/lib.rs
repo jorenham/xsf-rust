@@ -496,6 +496,8 @@
 //! | [`exp1`]        | Exponential integral                    | $E_1(x)$         |
 //! | [`scaled_exp1`] | Scaled exponential integral             | $x e^x E_1(x)$   |
 //! | [`scaled_expn`] | Scaled generalized exponential integral | $x e^x E_\nu(x)$ |
+//! | [`li`]          | Logarithmic integral                    | $\mathrm{li}(x)$ |
+//! | [`offset_li`]   | Offset logarithmic integral             | $\mathrm{Li}(x)$ |
 //!
 //! # Fermi-Dirac and Bose-Einstein integrals
 //!
@@ -525,6 +527,7 @@
 //! | [`zeta`]           | Hurwitz zeta function                         | $\zeta(z,q)$   |
 //! | [`riemann_zeta`]   | Riemann zeta function                         | $\zeta(z)$     |
 //! | [`zetac`]          | Riemann zeta function minus one, for real $x$ | $\zeta(x) - 1$ |
+//! | [`riemann_r`]      | Riemann prime-counting function               | $R(x)$         |
 //! | [`dirichlet_eta`]  | Dirichlet eta function, for real $s$          | $\eta(s)$      |
 //! | [`dirichlet_beta`] | Dirichlet beta function, for real $s$         | $\beta(s)$     |
 //! | [`dirichlet_l`]    | Dirichlet $L$-function                        | $L(s,\chi)$    |

@@ -271,12 +271,15 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("zeta", &[x, q]) => xsf::zeta(x, q),
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),
         ("zetac", &[x]) => xsf::zetac(x),
+        ("riemann_r", &[x]) => xsf::riemann_r(x),
         ("dirichlet_eta", &[s]) => xsf::dirichlet_eta(s),
         ("dirichlet_beta", &[s]) => xsf::dirichlet_beta(s),
         ("dirichlet_l", &[s, 3.0]) => xsf::dirichlet_l(s, &[0.0, 1.0, -1.0]),
         ("lerch_phi", &[z, s, a]) => xsf::lerch_phi(z, s, a),
         // exponential integrals
         ("expi", &[x]) => xsf::expi(x),
+        ("li", &[x]) => xsf::li(x),
+        ("offset_li", &[x]) => xsf::offset_li(x),
         // NaN for n < 0, like in xsf
         ("expn", &[n, _]) if n < 0.0 => f64::NAN,
         ("expn", &[n, x]) => xsf::expn(n as u32, x),
