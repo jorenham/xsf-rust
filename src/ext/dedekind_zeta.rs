@@ -1,4 +1,5 @@
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
+use core::iter::once;
 
 use num_complex::Complex;
 
@@ -6,7 +7,7 @@ use super::dirichlet_l::{complex_series, hurwitz_terms};
 use crate::consts::{EGAMMA, LN_EPSILON};
 use crate::ext::{ln_dd, split_exp};
 use crate::utils::is_neg_int;
-use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::{
     cloggamma, hurwitz_power, kahan_step, lift_height, reflection_scale_phase,
@@ -15,19 +16,19 @@ use crate::xsf::{
 use crate::{cospi, polylog, riemann_zeta, sinpi};
 
 /// Argument type for [`dedekind_zeta`].
-pub trait DedekindZetaArg: crate::sealed::Sealed {
-    fn dedekind_zeta(self, d: i32) -> Self;
+pub trait DedekindZetaArg: crate::sealed::Sealed + Sized {
+    fn dedekind_zeta(self, d: i64) -> Option<Self>;
 }
 
 impl DedekindZetaArg for f64 {
-    fn dedekind_zeta(self, d: i32) -> Self {
-        evaluate(self.into(), d).re
+    fn dedekind_zeta(self, d: i64) -> Option<Self> {
+        evaluate(self.into(), d).map(|z| z.re)
     }
 }
 
 impl DedekindZetaArg for Complex<f64> {
-    fn dedekind_zeta(self, d: i32) -> Self {
-        self.via(|s| evaluate(s, d))
+    fn dedekind_zeta(self, d: i64) -> Option<Self> {
+        evaluate(self.into(), d).map(Into::into)
     }
 }
 
@@ -35,16 +36,16 @@ impl DedekindZetaArg for Complex<f64> {
 ///
 /// # Definition
 ///
-/// $$ \zeta_K(s) = \zeta(s) L(s, \chi_D), \qquad K = \mathbb{Q}(\sqrt{D}), $$
+/// $$ \zeta_K(s) = \zeta(s) L(s, \chi_D), \qquad K = \mathbb{Q}(\sqrt{d}), $$
 ///
-/// where `d` is the fundamental discriminant $D$ of $K$ and $\chi_D(n)$ is the Kronecker symbol
-/// $(D/n)$, a primitive Dirichlet character modulo $\abs{D}$ [^DLMF].
+/// where `d` is any non-square integer and $D$ is the discriminant of $K$. The Kronecker symbol
+/// $\chi_D(n) = (D/n)$ is a primitive Dirichlet character modulo $\abs{D}$ [^DLMF].
 ///
 /// - At the simple pole $s = 1$ the result is $+\infty$. At $+\infty$ the result is $1$.
-/// - NaN and other nonfinite arguments give NaN.
-/// - The work limit gives NaN for $\abs{D}(1 + \abs{\Im s}/6)^3 > 10^{12}$.
 /// - For $D > 0$ there is a simple zero at zero and a double zero at each negative even integer.
 /// - For $D < 0$ each negative integer is a simple zero and $\zeta_K(0) = -L(0,\chi_D)/2$.
+/// - Returns `Some(NaN)` for nonfinite $s$ other than $+\infty$.
+/// - Returns `None` if `d` is a perfect square or if the evaluation fails numerically.
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.15>
 /// and <https://dlmf.nist.gov/25.10.i>.
@@ -52,44 +53,46 @@ impl DedekindZetaArg for Complex<f64> {
 /// # Types
 /// - `T`: [`f64`] or [`Complex<f64>`].
 ///
-/// # Panics
-///
-/// Panics unless $D$ is a quadratic field discriminant, meaning one of the following holds.
-///
-/// - $D \ne 1$ is squarefree and $D \equiv 1 \pmod 4$.
-/// - $D = 4m$ with $m$ squarefree and $m \equiv 2, 3 \pmod 4$.
-///
 /// # See also
 /// - [`riemann_zeta`]: Riemann zeta function $\zeta(s)$
 /// - [`dirichlet_l`](crate::dirichlet_l): Dirichlet $L$-function $L(s, \chi)$
 #[must_use]
-pub fn dedekind_zeta<T: DedekindZetaArg>(s: T, d: i32) -> T {
-    assert!(is_fundamental(d), "d must be the discriminant of a quadratic field");
-    s.dedekind_zeta(d)
+pub fn dedekind_zeta<T: DedekindZetaArg>(s: T, d: i32) -> Option<T> {
+    s.dedekind_zeta(discriminant(d)?)
 }
 
-/// Discriminants of quadratic fields exclude the trivial character of conductor 1.
-fn is_fundamental(d: i32) -> bool {
-    let m = if d != 1 && d.rem_euclid(4) == 1 {
-        d
-    } else if matches!(d.rem_euclid(16), 8 | 12) {
-        d / 4
+/// Fundamental discriminant of Q(√d), or `None` if d is a square.
+fn discriminant(d: i32) -> Option<i64> {
+    // Both |d| and four times its squarefree part can exceed i32::MAX.
+    let mut m = i64::from(d);
+    for p in once(2).chain((3..).step_by(2)) {
+        let square = p * p;
+        if square > m.abs() {
+            break;
+        }
+        while m % square == 0 {
+            m /= square;
+        }
+    }
+    if m == 0 || m == 1 {
+        None
+    } else if m.rem_euclid(4) == 1 {
+        Some(m)
     } else {
-        return false;
-    };
-    let n = m.unsigned_abs();
-    (3..=n.isqrt()).step_by(2).all(|p| !n.is_multiple_of(p * p))
+        Some(4 * m)
+    }
 }
 
 /// Kronecker symbol (D/n) for a quadratic discriminant and nonnegative n.
-fn kronecker(d: i32, n: i32) -> f64 {
+fn kronecker(d: i64, n: i32) -> f64 {
     // For odd D, reciprocity gives (n/|D|). Otherwise only odd n contribute.
     let (mut a, mut b) = if d % 2 != 0 {
-        (n, d.abs())
+        // Odd discriminants are squarefree parts of the input, so |D| fits in i32.
+        (n, d.abs() as i32)
     } else if n % 2 == 0 {
         return 0.0;
     } else {
-        (d.rem_euclid(n), n)
+        (d.rem_euclid(i64::from(n)) as i32, n)
     };
     // Jacobi symbol by quadratic reciprocity (DLMF 27.9.2, 27.9.3).
     let mut sign = 1.0;
@@ -108,18 +111,18 @@ fn kronecker(d: i32, n: i32) -> f64 {
 }
 
 // At zero height the theta sum visits about 64 sqrt(q) character values.
-const PERIOD_LIMIT: i32 = 64 * 64;
+const PERIOD_LIMIT: i64 = 64 * 64;
 
 // With tan(phi) = Im(s)/6 the rotation leaves at most a factor exp(3) from Gamma decay.
 const HEIGHT_SCALE: f64 = 6.0;
 
 /// Quadratic L-function with the Kronecker symbol evaluated as needed.
-fn quadratic_l(s: C64, d: i32) -> C64 {
+fn quadratic_l(s: C64, d: i64) -> C64 {
     // DLMF 25.15.1. For sigma = Re(s) >= 3 the integral bound on the tail after n terms gives
     // n^(1-sigma) / (sigma-1) <= epsilon * 2^-sigma, as in zeta_reflection_scaled.
     if s.re >= 3.0 {
         let n = (2.0 * f64::EPSILON.powf(-1.0 / (s.re - 1.0))).ceil() as i32;
-        if n <= d.abs().min(PERIOD_LIMIT) {
+        if i64::from(n) <= d.abs().min(PERIOD_LIMIT) {
             return (2..=n).rev().fold(C64::ZERO, |sum, j| {
                 sum + kronecker(d, j) * hurwitz_power(Dd::new(f64::from(j)), -s)
             }) + 1.0;
@@ -129,7 +132,7 @@ fn quadratic_l(s: C64, d: i32) -> C64 {
         return theta_l(s, d);
     }
     let k = d.unsigned_abs() as usize;
-    let q = f64::from(d.abs());
+    let q = k as f64;
     #[allow(clippy::cast_possible_wrap)] // a < k <= PERIOD_LIMIT
     let chi = |a: usize| kronecker(d, a as i32);
     if !s.is_real() {
@@ -137,9 +140,7 @@ fn quadratic_l(s: C64, d: i32) -> C64 {
     }
     if s.re == 0.0 {
         // DLMF 25.11.13. The character has zero mean, so only the first moment remains.
-        let moment = (1..d.abs())
-            .map(|a| f64::from(a) * kronecker(d, a))
-            .sum::<f64>();
+        let moment = (1..k).map(|a| a as f64 * chi(a)).sum::<f64>();
         return (-moment / q).into();
     }
     if s.re >= 2.0 {
@@ -153,10 +154,10 @@ fn quadratic_l(s: C64, d: i32) -> C64 {
     // DLMF 27.10.12. The Gauss sum is sqrt(q) for positive D and i sqrt(q) for negative D. Pair
     // conjugate frequencies as in dirichlet_l.
     let (mut sum, mut err) = (0.0, 0.0);
-    for j in 1..=d.abs() / 2 {
-        let c = kronecker(d, j);
+    for j in 1..=k / 2 {
+        let c = chi(j);
         if c != 0.0 {
-            let x = 2.0 * f64::from(j) / q;
+            let x = 2.0 * j as f64 / q;
             let li = polylog(s.re, Complex::new(cospi(x), sinpi(x)));
             kahan_step(&mut sum, &mut err, c * if d > 0 { li.re } else { li.im });
         }
@@ -165,7 +166,7 @@ fn quadratic_l(s: C64, d: i32) -> C64 {
 }
 
 /// Mellin integral of the quadratic theta series for large conductors.
-fn theta_l(s: C64, d: i32) -> C64 {
+fn theta_l(s: C64, d: i64) -> C64 {
     const DECAY: f64 = 64.0;
 
     // For theta(x) = sum chi(n) n^p exp(-π n² x/q), Poisson summation with the quadratic Gauss sum
@@ -173,7 +174,7 @@ fn theta_l(s: C64, d: i32) -> C64 {
     let p = f64::from(d < 0);
     let a = (s + p) * 0.5;
     let b = (1.0 - s + p) * 0.5;
-    let rate = PI / f64::from(d.abs());
+    let rate = PI / d.abs() as f64;
     let log_norm = a * rate.ln() - cloggamma(a);
     // Integrate on x = exp(u + i phi). Trapezoidal aliases are 2π/h apart. The distance to the
     // nearer boundary |phi| = π/2 gives decay exp(-64) for the first alias. Use the same cutoff for
@@ -205,22 +206,24 @@ fn theta_l(s: C64, d: i32) -> C64 {
     sum * h
 }
 
-/// Product of the Riemann zeta and the quadratic L-function.
-fn evaluate(s: C64, d: i32) -> C64 {
+/// Handle special values and distinguish undefined arguments from numerical failures.
+fn evaluate(s: C64, d: i64) -> Option<C64> {
     if s == C64::ONE {
-        return C64::INFINITY;
+        Some(C64::INFINITY)
+    } else if s == C64::INFINITY {
+        Some(C64::ONE)
+    } else if !s.is_finite() {
+        Some(C64::NAN)
+    } else if d.abs() as f64 * (1.0 + s.im.abs() / HEIGHT_SCALE).powi(3) > 1e12 {
+        // Bound the O(sqrt(q / cos(phi)) / h) theta sum to about 10^8 character evaluations.
+        None
+    } else {
+        Some(product(s, d)).filter(|z| !z.is_nan())
     }
-    if !s.is_finite() {
-        return if s == C64::INFINITY {
-            C64::ONE
-        } else {
-            C64::NAN
-        };
-    }
-    // The theta sum costs O(sqrt(q / cos(phi)) / h). Bound it to about 10^8 character evaluations.
-    if f64::from(d.abs()) * (1.0 + s.im.abs() / HEIGHT_SCALE).powi(3) > 1e12 {
-        return C64::NAN;
-    }
+}
+
+/// Product of the Riemann zeta and the quadratic L-function.
+fn product(s: C64, d: i64) -> C64 {
     // Order of the zero on the real axis (DLMF 25.10(i), 25.15(ii)).
     let order = if d > 0 && s.re <= 0.0 && s.re % 2.0 == 0.0 {
         1 + i32::from(s.re < 0.0)
@@ -285,7 +288,7 @@ fn evaluate(s: C64, d: i32) -> C64 {
         let (sin, cos) = phase.sin_cos();
         c64(cos, sin) * trig(true) * C64::from(riemann_zeta(Complex::from(1.0 - s)))
     };
-    let log_q = ln_dd(f64::from(d.abs()));
+    let log_q = ln_dd(d.abs() as f64);
     let (sin, cos) = (phase - log_q * s.im).sin_cos();
     // At Re(s) <= -1024 each reflection scale exceeds 2^6000 even at zero height. Every nonzero
     // component overflows after undoing the lift, even if the logarithm itself overflowed.
