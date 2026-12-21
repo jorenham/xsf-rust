@@ -9,6 +9,7 @@
 
 use core::cell::OnceCell;
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
+use core::mem;
 
 use crate::consts::{
     DENORM_MIN, EPSILON_SQ, I32_MAX, LN_EPSILON, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI,
@@ -2440,7 +2441,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
             add(&mut lcum, &mut lcum_lo, term);
             // Unlike in SciPy/cdflib, estimate the omitted lower tail from the last term ratio r.
             // For decreasing ratios below 1 the remaining sum is at most term * r / (1 - r).
-            let last = core::mem::replace(prev, term);
+            let last = mem::replace(prev, term);
             upper || significant(term, lcum) || {
                 let r = term / last;
                 term * r > tol * lcum * (1.0 - r)
