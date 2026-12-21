@@ -1919,22 +1919,32 @@ fn nct_beta_norm(a: Dd) -> Option<Dd> {
 }
 
 /// `I_x(a, 1/2)` and its increment to `I_x(a, 3/2)` (DLMF 8.17.8 and 8.17.21).
-fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
+fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> Option<(Dd, Dd)> {
+    const MAX_TERMS: u32 = 16 * f64::MANTISSA_DIGITS;
+    const TOL: f64 = f64::EPSILON * SQRT_EPSILON / 16.0;
     let a = Dd::new(df / 2.0);
     let diff = scale * df;
-    // Unlike in xsf, reflect above 7/8 and also above 1/2 if I_x >= scale >= ε. In the latter case
-    // a y <= -a ln(x) <= -ln(ε), so ratios are <= y + a y / j <= 3/4 once j >= -4 ln(ε).
-    let reflect = x.hi > 0.875 || x.hi > 0.5 && scale.hi >= f64::EPSILON;
-    let (z, b) = if reflect { (y, Dd::new(0.5)) } else { (x, a) };
+    // Unlike in xsf, reflect if x > 7/8 and a y <= 1 or if x > 1/2 and I_x >= scale >= ε. In both
+    // cases a y <= -ln(ε), so ratios are <= y + a y / j <= 3/4 once j >= -4 ln(ε).
+    let reflect = x.hi > 0.875 && a.hi * y.hi <= 1.0 || x.hi > 0.5 && scale.hi >= f64::EPSILON;
+    let (z, b, tol) = if reflect {
+        // Once the reflected ratio is below 7/8 it stays there.
+        (y, Dd::new(0.5), TOL / 8.0)
+    } else {
+        // When reflection would cancel, direct ratios stay below x. After n terms the relative tail
+        // is at most x^n <= exp(-n y), and the absolute tail is at most the next term over y.
+        if y.hi * f64::from(MAX_TERMS) < -TOL.ln() {
+            return None;
+        }
+        (x, a, TOL * y.hi.min(0.125))
+    };
     let mut term = Dd::ONE;
     let mut sum = Dd::ONE;
-    for j in 1..=16 * f64::MANTISSA_DIGITS {
+    for j in 1..=MAX_TERMS {
         let j = f64::from(j);
         term = (term * z * (a + j - 0.5)).div_corrected(b + j);
         sum = sum + term;
-        // As in nct_series, allow half the bits for cancellation and ε/16 for the tail. Once the
-        // ratio is below 7/8 it stays there, so at most seven more such terms remain.
-        if term.hi <= f64::EPSILON * SQRT_EPSILON / 128.0 {
+        if term.hi <= tol {
             break;
         }
     }
@@ -1943,7 +1953,7 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     } else {
         scale * sum
     };
-    (ix, diff)
+    Some((ix, diff))
 }
 
 /// 2/i for the half-integer recurrence steps in the search and final residual.
@@ -1963,6 +1973,8 @@ static NCT_INV: [Dd; Dd::RECIP_SMALL_MAX as usize + 1] = {
 fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
+    // The duplication remainder below is less than ε² from here on.
+    const DUPLICATION_MIN: f64 = pow2(19);
 
     let a = df / 2.0;
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
@@ -1973,7 +1985,8 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     // For small df the lower series converges slowly. Keep x and y complementary even if the
     // division residuals underflow, since subtracting the upper tail can lose digits.
     let heavy = POLISH || t > 0.0 && a <= 1.0 && x.hi <= 0.25;
-    let y = if heavy {
+    // At large a, subtracting x near one loses low bits in the reflected normalization sqrt(y).
+    let y = if heavy && a < DUPLICATION_MIN {
         1.0 - x
     } else {
         t2.div_corrected(den)
@@ -2014,19 +2027,25 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let ay = half_t2 * x;
     let (even_diff, seed) = if heavy {
-        // Unlike in xsf, use the fixed 1 / sqrt(π) in the final residual.
+        // Unlike in xsf, use a fixed 1 / sqrt(π) and duplication at large a for the final residual.
         let norm = if POLISH {
-            ln_abs_gamma_ratio_dd([Dd::new(a) + 0.5], [Dd::new(a) + 1.0])?.exp() * FRAC_1_SQRT_PI_DD
+            let a = Dd::new(a);
+            let log_ratio = ln_abs_gamma_ratio_dd([a + 0.5], [a + 1.0])?;
+            // Keep the range check above. Reflection amplifies cancellation in the log ratio.
+            // Duplication (DLMF 5.5.5) gives the Stirling correction at 2a minus twice that at a,
+            // with remainder <= (2 + 1/32)/(1260 a^5) < ε² for a >= 2^19 (DLMF 5.11.1, 5.11(ii)).
+            if a.hi >= DUPLICATION_MIN {
+                let u = Dd::ONE / a;
+                let corr = u * (u * u / 192.0 - 0.125);
+                FRAC_1_SQRT_PI_DD * corr.exp() / a.sqrt()
+            } else {
+                log_ratio.exp() * FRAC_1_SQRT_PI_DD
+            }
         } else {
             nct_beta_norm(Dd::new(a))?
         };
         let scale = xa * y.sqrt() * norm;
-        // Unlike in xsf, allow reflection beyond a y = 1 when the same lower bound on I_x limits
-        // cancellation to half the double-double bits.
-        if x.hi > 0.875 && a * y.hi > 1.0 && scale.hi < f64::EPSILON {
-            return None;
-        }
-        let (seed, diff) = nct_half_beta(df, x, y, scale);
+        let (seed, diff) = nct_half_beta(df, x, y, scale)?;
         (diff, Some(seed))
     } else {
         let norm = (2.0 / SQRT_PI) * (a / (a + 0.5)) * crate::pow_rising(a + 1.0, 0.5);
@@ -3098,7 +3117,8 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
         // `1 - ccum` can lose more than half the bits at the root.
         nctdtr(df, nc, t) - p
     } else if p < SQRT_EPSILON {
-        // Below the polishing range, retain the low parts throughout the long tail search.
+        // Unlike in SciPy/cdflib, retain the low parts throughout the long tail search below the
+        // polishing range.
         cumtnc(t, df, nc) - p
     } else {
         // Unlike in SciPy/cdflib, defer the extended-precision recurrence to the final step.
