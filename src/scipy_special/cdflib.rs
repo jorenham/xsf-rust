@@ -2584,6 +2584,11 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
 ///
 /// Keep the low part through the final divisions so the two starts agree where they cancel.
 fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Option<(f64, f64, f64)> {
+    let pseries = a < 1.0 && incbet_use_pseries(b, x.hi);
+    let bfrac = |a, b, x, y, lambda| {
+        let (w, cutoff) = incbet_bfrac::<false>(a, b, x, y, lambda, incbet_maxiter(a, b, x))?;
+        (!cutoff).then_some(w)
+    };
     // Unlike in SciPy/cdflib, use I_x(a, 1) = x^a and up to two recurrence steps (DLMF 8.17.1 and
     // 8.17.21). Correct the power to first order when (a eps)^2 <= eps.
     if (b == 1.0 || b == 2.0 || b == 3.0) && a * f64::EPSILON <= SQRT_EPSILON {
@@ -2619,10 +2624,18 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
             if ix.hi <= 8.0 * m * cx {
                 return Some((ix.hi, cx, step));
             }
+            // Above the mean, reuse the increment as the prefactor of the fraction for I_y(b, a)
+            // when no series fallback applies on cutoff.
+            let lambda = (x * b - y * a).hi;
+            if lambda > 0.0 && !pseries && step.is_normal() {
+                let w = bfrac(b, a, y.hi, x.hi, lambda)?;
+                let cx = step * w;
+                return Some((1.0 - cx, cx, step));
+            }
         }
     }
     // Recover the power from the same series when the complement is small (DLMF 8.17.7).
-    if a <= INCBET_PSERIES_COMPL_MAX && incbet_use_pseries(b, x.hi) {
+    if a <= INCBET_PSERIES_COMPL_MAX && pseries {
         let (c, series) = incbet_pseries_compl_with_sum(a, b, x.hi);
         if c <= 0.5 {
             let power = (1.0 - c) * a * (b * (-x.hi).ln_1p()).exp() / (1.0 + a * series);
@@ -2670,7 +2683,6 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     // has its variable below the mean, by the continued fraction of TOMS 708. For a < 1 near the
     // mean this can converge slowly, so use the power series where it applies below the mean. Above
     // the mean compute the complement directly to avoid cancellation in `1 - I_x`.
-    let pseries = a < 1.0 && incbet_use_pseries(b, x);
     let series = || {
         let series = incbet_pseries_sum(a, b, x);
         let ix = (power.div_corrected(Dd::new(a)) * (Dd::ONE + a * series)).hi
@@ -2683,10 +2695,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
         } else {
             (b, a, y, x, -lambda.hi)
         };
-        let Some((w, false)) = incbet_bfrac::<false>(a, b, x, y, lambda, incbet_maxiter(a, b, x))
-        else {
-            return None;
-        };
+        let w = bfrac(a, b, x, y, lambda)?;
         let tail = (power * w).div_corrected(Dd::new(a)).hi;
         Some(if below_mean {
             (tail, 1.0 - tail)
@@ -3193,6 +3202,8 @@ mod tests {
             2.0 * f64::EPSILON,
             &[
                 ((10.0, 1.99, 2.3), 0.5879874750915901),
+                ((5.0, 1.6, 1.23), 0.34309180672737416),
+                ((5.0, 2.1, 1.45), 0.2545890311883229),
                 ((0.2627, -8.938, -8.483), 0.8119032388441687),
                 ((1.995, -0.8431, -4.271), 0.07819630803939098),
                 ((22.8, -8.754, -14.62), 0.006012473977602679),
