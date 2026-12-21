@@ -115,6 +115,16 @@ const HEIGHT_SCALE: f64 = 6.0;
 
 /// Quadratic L-function with the Kronecker symbol evaluated as needed.
 fn quadratic_l(s: C64, d: i32) -> C64 {
+    // DLMF 25.15.1. For sigma = Re(s) >= 3 the integral bound on the tail after n terms gives
+    // n^(1-sigma) / (sigma-1) <= epsilon * 2^-sigma, as in zeta_reflection_scaled.
+    if s.re >= 3.0 {
+        let n = (2.0 * f64::EPSILON.powf(-1.0 / (s.re - 1.0))).ceil() as i32;
+        if n <= d.abs().min(PERIOD_LIMIT) {
+            return (2..=n).rev().fold(C64::ZERO, |sum, j| {
+                sum + kronecker(d, j) * hurwitz_power(Dd::new(f64::from(j)), -s)
+            }) + 1.0;
+        }
+    }
     if d.abs() > PERIOD_LIMIT {
         return theta_l(s, d);
     }
@@ -158,14 +168,6 @@ fn quadratic_l(s: C64, d: i32) -> C64 {
 fn theta_l(s: C64, d: i32) -> C64 {
     const DECAY: f64 = 64.0;
 
-    if s.re >= 6.0 {
-        // DLMF 25.15.1. The integral of x^-s beyond n bounds the tail by epsilon.
-        let p = s.re - 1.0;
-        let n = (p * f64::EPSILON).powf(-1.0 / p).ceil() as i32;
-        return (2..=n).rev().fold(C64::ZERO, |sum, j| {
-            sum + kronecker(d, j) * hurwitz_power(Dd::new(f64::from(j)), -s)
-        }) + 1.0;
-    }
     // For theta(x) = sum chi(n) n^p exp(-π n² x/q), Poisson summation with the quadratic Gauss sum
     // gives theta(1/x) = x^(1/2+p) theta(x) (DLMF 1.8(iv), 27.10.12). Fold at |x| = 1.
     let p = f64::from(d < 0);
@@ -243,7 +245,7 @@ fn evaluate(s: C64, d: i32) -> C64 {
     if s.re >= 0.5 || s == C64::ZERO {
         return zeta * quadratic_l(s, d);
     }
-    if d.abs() <= PERIOD_LIMIT && s.im.abs() >= 0.5 {
+    if zeta.is_finite() && d.abs() <= PERIOD_LIMIT && s.im.abs() >= 0.5 {
         // On overflow use the scaled reflection below so inf - inf cannot erase a sign.
         let product = zeta * quadratic_l(s, d);
         if product.is_finite() {
@@ -255,25 +257,44 @@ fn evaluate(s: C64, d: i32) -> C64 {
     // The factor shared with zeta is 2 Gamma(1-s) / (2 pi)^(1-s).
     let (mut scale, phase) = reflection_scale_phase(s);
     let half = s * 0.5;
-    let trig = if PI * s.im.abs() > -LN_EPSILON {
+    let large = PI * s.im.abs() > -LN_EPSILON;
+    if large {
         // The smaller exponential in sin or cos is negligible.
         scale = scale + (Dd::FRAC_PI_2 * s.im.abs() - Dd::LN_2);
-        let x = sinpi(half.re);
-        let y = cospi(half.re);
-        if d > 0 {
-            c64(x, y * s.im.signum())
+    }
+    let trig = |even: bool| {
+        if large {
+            let x = sinpi(half.re);
+            let y = cospi(half.re);
+            if even {
+                c64(x, y * s.im.signum())
+            } else {
+                c64(y, -x * s.im.signum())
+            }
+        } else if even {
+            half.sinpi()
         } else {
-            c64(y, -x * s.im.signum())
+            half.cospi()
         }
-    } else if d > 0 {
-        half.sinpi()
+    };
+    // If zeta itself overflowed, reflect both factors with a shared exponent before multiplying.
+    let zeta = if zeta.is_finite() {
+        zeta
     } else {
-        half.cospi()
+        scale = scale + scale;
+        let (sin, cos) = phase.sin_cos();
+        c64(cos, sin) * trig(true) * C64::from(riemann_zeta(Complex::from(1.0 - s)))
     };
     let log_q = ln_dd(f64::from(d.abs()));
     let (sin, cos) = (phase - log_q * s.im).sin_cos();
-    let (r, e) = split_exp(scale + log_q * (Dd::new(0.5) - s.re), -order * lift);
-    let factor = trig * (c64(cos, sin) * quadratic_l(1.0 - s, d) * r.hi.exp());
+    // At Re(s) <= -1024 each reflection scale exceeds 2^6000 even at zero height. Every nonzero
+    // component overflows after undoing the lift, even if the logarithm itself overflowed.
+    let (r, e) = if s.re <= -f64::from(f64::MAX_EXP) {
+        (Dd::ZERO, i32::MAX)
+    } else {
+        split_exp(scale + log_q * (Dd::new(0.5) - s.re), -order * lift)
+    };
+    let factor = trig(d > 0) * (c64(cos, sin) * quadratic_l(1.0 - s, d) * r.hi.exp());
     if s.is_real() {
         // Keep the imaginary part zero even when zeta overflows.
         ldexp_f64(zeta.re * factor.re, e).into()

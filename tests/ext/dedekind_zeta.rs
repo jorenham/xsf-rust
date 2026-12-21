@@ -22,6 +22,7 @@ fn test_dedekind_zeta() {
         1e-14,
         &[
             ((c64(0.5, 10.0), 5), c64(0.137_697_098_106_038_06, 0.386_502_787_864_861_03)),
+            ((c64(-7.0, 0.25), 4093), c64(-1.374_935_432_562_102e22, -2.021_216_699_423_309_5e22)),
             ((c64(-2.0, 1e-10), 5), c64(-3.685_595_429_301_813_6e-22, -9.731_480_396_980_692e-33)),
             ((c64(-29.0, DENORM_MIN), -4), c64(0.0, -1.798_952_965_886_443e-291)),
             ((c64(1.0, 1e-12), -3), c64(0.571_647_455_643_412, -604_599_788_078.072_6)),
@@ -51,6 +52,17 @@ fn large_discriminants() {
         ],
     );
     xsref::assert_nan(|s| dedekind_zeta(s, -i32::MAX), &[c64(0.5, 50.0)]);
+}
+
+#[test]
+fn large_real_parts() {
+    let one = c64(1.0, 0.0);
+    assert_eq!(dedekind_zeta(c64(1_000_000_001.0, 1.0), 4093), one);
+    assert_eq!(dedekind_zeta(c64(1e8, 1.0), 4093), one);
+    // Arb gives positive components beyond the binary64 range.
+    for x in [-1e9, -2e10] {
+        assert_eq!(dedekind_zeta(c64(x, 1.0), 4093), c64(f64::INFINITY, f64::INFINITY));
+    }
 }
 
 #[test]
