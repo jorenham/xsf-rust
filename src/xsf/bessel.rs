@@ -1162,10 +1162,10 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     }
 }
 
-/// Whether `K_v(x) > e^log_min` by the bound `K_v(x) >= Γ(v) (2/x)^v / 4` for `x > 0`, `v >= 2` and
-/// `x^2 < v` (DLMF 10.32.10 with `e^-s >= 1 - s`); false where the bound does not apply
+/// Whether `K_v(x) > e^log_min` by `K_v(x) >= Γ(v) (2/x)^v / 2 * e^(-x^2 / (4 (v - 1)))` for `x >
+/// 0` and `v > 1` (Jensen's inequality in DLMF 10.32.10); false for smaller `v`
 pub(crate) fn real_k_exceeds(v: f64, x: f64, log_min: f64) -> bool {
-    v >= 2.0 && x * x < v && crate::gammaln(v) + v * (LN_2 - x.ln()) - 2.0 * LN_2 > log_min
+    v > 1.0 && crate::gammaln(v) + v * (LN_2 - x.ln()) - LN_2 - x * x / (4.0 * (v - 1.0)) > log_min
 }
 
 /// Unlike in xsf, use a strict underflow bound for `K_v(x)` from `cosh(t) >= 1 + t^2 / 2`
