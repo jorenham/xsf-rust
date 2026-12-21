@@ -3,15 +3,17 @@
 use core::ffi::c_int;
 use num_complex::Complex64;
 
-use crate::xsf::c64::C64;
-use crate::xsf::cephes::dd_real::ldexp_f64;
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::dd_real::{ldexp_f64, two_prod};
 use crate::xsf::complex::Num;
 use crate::xsf::legendre::{
     LegendreTable, Mdspan, int, sph_legendre_p_for_each_n_m, sph_legendre_p_scaled,
 };
 
 fn sph_harm_y_phase(m: i32, phi: f64) -> C64 {
-    (C64::I * f64::from(m) * phi).exp()
+    // Unlike in xsf, correct the phase for the rounding error of m φ.
+    let (angle, err) = two_prod(f64::from(m), phi);
+    (C64::I * angle).exp() * c64(1.0, err)
 }
 
 #[allow(clippy::inline_always)]

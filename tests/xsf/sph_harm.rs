@@ -63,6 +63,16 @@ fn test_sph_harm_y_basic() {
 }
 
 #[test]
+fn test_sph_harm_y_phase() {
+    // Arb evaluated at the exact binary64 angles.
+    let expected = c64(-0.136_584_685_692_695_8, -0.511_259_417_163_415_4);
+    let all = xsf::sph_harm_y_all(10, 10, 1.5, 6.1)[(10, 10)];
+    for actual in [xsf::sph_harm_y(10, 10, 1.5, 6.1), all] {
+        xsref::assert_close(actual, expected, 3.0 * f64::EPSILON, (10, 10, 1.5, 6.1));
+    }
+}
+
+#[test]
 fn test_sph_harm_y_scaled_diagonal() {
     // Arb evaluated at the exact binary64 angles.
     let actual = xsf::sph_harm_y(2400, 850, 0.4, 1.2);
