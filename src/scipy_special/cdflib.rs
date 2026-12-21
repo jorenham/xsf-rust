@@ -1972,6 +1972,9 @@ static NCT_INV: [Dd; Dd::RECIP_SMALL_MAX as usize + 1] = {
     table
 };
 
+// The first |t| for which t^2 overflows.
+const NCT_LARGE_T: f64 = pow2(f64::MAX_EXP / 2);
+
 /// Boost's even and odd beta mixtures for same-sign inputs and, when polishing, mixed signs.
 /// Returns the CDF in double-double precision. [`nctdtr`] rounds and caps it at 1, while
 /// [`nct_polish`] subtracts the target probability before rounding.
@@ -1992,13 +1995,19 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
 
     let a = df / 2.0;
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
-    let t2 = Dd::new(t) * t;
-    let den = Dd::new(df) + t2;
-    let x = Dd::new(df).div_corrected(den);
+    // Unlike in SciPy/cdflib, scale both beta arguments by 1/t^2 before t^2 can overflow.
+    let large = t.abs() >= NCT_LARGE_T;
+    let (nu, t2) = if large {
+        (Dd::new(df / t / t), Dd::ONE)
+    } else {
+        (Dd::new(df), Dd::new(t) * t)
+    };
+    let den = nu + t2;
+    let x = nu.div_corrected(den);
     // Unlike in SciPy, use forward recurrences and double-double accumulation for Boost's mixtures.
     // For small df the lower series converges slowly. Keep x and y complementary even if the
     // division residuals underflow, since subtracting the upper tail can lose digits.
-    let heavy = POLISH || t > 0.0 && a <= 1.0 && x.hi <= 0.25;
+    let heavy = POLISH || large || t > 0.0 && a <= 1.0 && x.hi <= 0.25;
     // At large a, subtracting x near one loses low bits in the reflected normalization sqrt(y).
     let y = if heavy && a < DUPLICATION_MIN {
         1.0 - x
@@ -2014,17 +2023,21 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
         MAX_TERMS
     };
     let final_weight_ratio = lambda.hi / max_terms as f64;
-    // Require normal beta arguments and a final Poisson ratio <= 1/4 for the CDF. Reject the lower
-    // series if even its bound at the cap is too large.
+    // Require a final Poisson ratio <= 1/4 for the CDF. Reject the lower series if even its bound
+    // at the cap is too large.
     let max_ratio = if POLISH { MAX_RATIO } else { 0.25 };
-    if !(final_weight_ratio <= max_ratio && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
+    if !(final_weight_ratio <= max_ratio && a.is_normal() && y.hi.is_normal())
+        || !large && !x.hi.is_normal()
         || (lower && y.hi * (1.0 + final_weight_ratio) > MAX_RATIO)
     {
         return None;
     }
     let half_t2 = t2.mul_pwr2(0.5);
     // Near x = 1, use a ln(x) = -(t^2/2)(1 - y/2 - y^2/6 + O(y^3)).
-    let ln_xa = if y.hi <= f64::EPSILON.sqrt() {
+    let ln_xa = if large {
+        // Unlike in SciPy/cdflib, keep x^a even when x itself underflows.
+        (ln_dd(df) - ln_dd(t.abs()).mul_pwr2(2.0) - ln_dd(den)) * a
+    } else if y.hi <= f64::EPSILON.sqrt() {
         -half_t2 + (half_t2 * y) * (0.5 + y.hi / 6.0)
     } else {
         ln_dd(x) * a
@@ -2039,7 +2052,7 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
     let signed_nc = if t < 0.0 { -nc } else { nc };
     let mut weights = (even_weight, even_weight * Dd::FRAC_2_PI.sqrt() * signed_nc);
     // Beta differences at j = 0, with b = 1/2 and b = 1.
-    let ay = half_t2 * x;
+    let ay = if large { y * a } else { half_t2 * x };
     let (even_diff, seed) = if heavy {
         // Unlike in xsf, use a fixed 1 / sqrt(π) and duplication at large a for the final residual.
         let norm = if POLISH {
@@ -2339,6 +2352,12 @@ fn nct_long_tail(t: f64, nc: f64) -> bool {
 fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let tiny = f64::EPSILON;
 
+    // Unlike in SciPy/cdflib, delegate to nctdtr when t^2 overflows. Its series scales the beta
+    // arguments and evaluates the power from logarithms.
+    if t.abs() >= NCT_LARGE_T {
+        return nctdtr(df, pnonc, t);
+    }
+
     // the weights below, `~lambda^1.5` if `lambda = nc^2 / 2 < 1`, are subnormal if `|nc| < 1e-102`
     if pnonc.abs() < 1e-102 {
         return crate::stdtr(df, t);
@@ -2361,8 +2380,9 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let (x_dd, omx_dd) = if den.hi.is_finite() {
         (Dd::new(df).div_corrected(den), t2_dd.div_corrected(den))
     } else {
-        // not t2 / (df + t2), which is NaN if t2 overflows
-        (Dd::new(df / (df + t2)), Dd::new(1.0 / (1.0 + df / t2)))
+        // Unlike in SciPy/cdflib, scale by df if only the sum overflows.
+        let r = t2 / df;
+        (Dd::new(1.0 / (1.0 + r)), Dd::new(r / (1.0 + r)))
     };
     let (x, omx) = (x_dd.hi, omx_dd.hi);
 
@@ -3233,6 +3253,10 @@ fn nct_root(func: impl Fn(f64) -> f64, start: f64, bound: f64, increasing: bool,
 
 /// Invert the upper series in nc, keeping the beta starts fixed across trial points.
 fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
+    // Unlike in SciPy/cdflib, skip the unscaled beta starts for large |t|.
+    if t.abs() >= NCT_LARGE_T {
+        return None;
+    }
     let a = 0.5 * df;
     let x = df / (df + t * t);
     let y = t * t / (df + t * t);
@@ -3356,14 +3380,26 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
     // Unlike in SciPy/cdflib, start with a normal approximation to t W - Z when df >= 1.
     // Linearizing W = sqrt(V / df) at V = df gives variance 1/(2 df). Below one degree of freedom
     // the chi density peaks at zero.
-    let start = if df >= 1.0 {
+    let start = if df >= 1.0 && t.abs() < NCT_LARGE_T {
         t - crate::ndtri(p) * (1.0 + 0.5 * t * t / df).sqrt()
     } else {
         0.0
     };
     let start = if start.abs() < NCT_MAX { start } else { 0.0 };
     nct_nc_series(df, p, t, start).unwrap_or_else(|| {
-        let nc = nct_root(|nc| nct_residual(t, df, nc, p), start, NCT_MAX, false, 1e-100);
+        // Unlike in SciPy/cdflib, subtract p before rounding within the first unit step from zero
+        // when t^2 overflows. Rounding the CDF can shift the root beyond the reach of nct_polish.
+        let residual = |nc: f64| {
+            if t.abs() >= NCT_LARGE_T
+                && nc.abs() <= 1.0
+                && let Some(cdf) = nct_series::<true>(df, nc, t)
+            {
+                (cdf - p).hi
+            } else {
+                nct_residual(t, df, nc, p)
+            }
+        };
+        let nc = nct_root(residual, start, NCT_MAX, false, 1e-100);
         nct_polish(nc, p, |nc| (df, nc, t))
     })
 }
@@ -3378,6 +3414,14 @@ mod tests {
         let root = super::nct_t_newton(12.0, -3.0, -11.503_154_662_5, 1.0 / 8192.0).unwrap();
         assert_eq!(root, -11.503_154_662_530_32);
         assert!(super::nct_t_newton(1.0, 4.0, 3.33, 0.25).is_none());
+    }
+
+    #[test]
+    fn test_cumtnc_overflowing_sum() {
+        let (df, nc) = (1e308, 4.0);
+        // Only df + t^2 overflows. The smaller tail is below half a subnormal (Arb).
+        assert_eq!(super::cumtnc(1e154, df, nc), 1.0);
+        assert_eq!(super::cumtnc(-1e154, df, -nc), 0.0);
     }
 
     #[test]
