@@ -883,13 +883,14 @@ fn test_sph_bessel_near_overflow() {
             ),
             ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 241, 9.273), 1.548_141_865_619_793e308),
             ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 997, 347.8), 8.861_608_978_777_132e307),
+            ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 997, -347.8), 8.861_608_978_777_132e307),
             (
                 (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 174, 2.226),
                 -1.229_204_243_430_657_6e308,
             ),
             (
-                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 997, 349.0),
-                -7.039_972_711_755_71e306,
+                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 997, 348.0),
+                -1.465_958_903_592_759e308,
             ),
         ],
     );
@@ -908,6 +909,7 @@ fn test_sph_bessel_near_overflow() {
                 (xsf::sph_bessel_j_prime as F, 13, c64(20.4, 716.0)),
                 [2.499_448_422_349_612e306, -5.528_002_394_619_951e307],
             ),
+            ((xsf::sph_bessel_k as F, 997, c64(347.8, 0.0)), [8.861_608_978_777_132e307, 0.0]),
         ],
     );
 }
