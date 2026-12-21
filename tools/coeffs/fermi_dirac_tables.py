@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    uv run --project tools tools/fermi_dirac_tables.py
+    uv run --project tools tools/coeffs/fermi_dirac_tables.py
 
 Interpolate F_{-1/2} at first-kind Chebyshev nodes with 420-bit Arb. Integrate twice
 in powers of x - anchor, fixing both integration constants by the polylogarithm at the anchor.

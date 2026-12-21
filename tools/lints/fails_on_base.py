@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    python3 tools/fails_on_base.py [BASE [HEAD]]
+    python3 tools/lints/fails_on_base.py [BASE [HEAD]]
 
 A regression test of a fix fails on the base. If `HEAD` (default: `HEAD`) changes both `tests/` and
 code in `src/`, this runs the tests of `HEAD` with `src/` of its merge base with `BASE` (default:

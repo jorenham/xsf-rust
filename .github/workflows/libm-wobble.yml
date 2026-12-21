@@ -26,4 +26,4 @@ jobs:
           persist-credentials: false
 
       # warns about tests that fail when libm results are an ulp off, but passed at the base tip
-      - run: python3 tools/libm_wobble.py HEAD^1
+      - run: python3 tools/lints/libm_wobble.py HEAD^1

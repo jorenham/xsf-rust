@@ -2,7 +2,7 @@
 
 Usage (from the repository root; lefthook runs it before each commit):
 
-    python3 tools/check_style.py [BASE | --all]
+    python3 tools/lints/check_style.py [BASE | --all]
 
 Checks the staged diff (skipped during a merge), with `BASE` the diff of `HEAD` against its merge
 base with `BASE`, or with `--all` every line. Of comments, it checks only full-line `//` comments.

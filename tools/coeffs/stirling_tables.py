@@ -1,6 +1,6 @@
 """Print the Stirling correction tables in src/xsf/cephes/gamma.rs.
 
-uv run --project tools tools/stirling_tables.py
+uv run --project tools tools/coeffs/stirling_tables.py
 """
 
 from decimal import Decimal

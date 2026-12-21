@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    python3 tools/check_loosened_tests.py [BASE [HEAD]]
+    python3 tools/lints/check_loosened_tests.py [BASE [HEAD]]
 
 Diffs `HEAD` (default: `HEAD`) against its merge base with `BASE` (default: `origin/master`), and
 reports with file and line:
@@ -40,6 +40,9 @@ from pathlib import Path
 from typing import Final, NamedTuple
 
 from git_helpers import DIFF, RAW, Line, git, hunks, raw_changes, run_git
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from tables.xsft import (
     COMPUTED,
     CONVENTION,

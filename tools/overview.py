@@ -16,6 +16,8 @@ from typing import Final, NamedTuple, Never
 from jinja2 import StrictUndefined, Template
 from markupsafe import Markup, escape
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lints"))
+
 from check_functions import INDEX, TABLE
 
 ACCURACY = Path("docs/accuracy.md")

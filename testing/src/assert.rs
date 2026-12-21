@@ -7,8 +7,8 @@ use crate::{TestOutput, TestOutputValue, extended_absolute_error, extended_relat
 
 /// `rtol`, but at least `sqrt(EPSILON)` if it is positive and `LIBM_WOBBLE` is set
 ///
-/// There, `tools/libm_wobble.py` moves the results of libm by up to an ulp, and a check fails only
-/// if it loses half of the digits.
+/// There, `tools/lints/libm_wobble.py` moves the results of libm by up to an ulp, and a check fails
+/// only if it loses half of the digits.
 pub fn wobble_rtol(rtol: f64) -> f64 {
     static WOBBLE: LazyLock<bool> = LazyLock::new(|| env::var_os("LIBM_WOBBLE").is_some());
     if *WOBBLE && rtol > 0.0 {

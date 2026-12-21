@@ -461,8 +461,8 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
 }
 
 /// Stirling correction without subtracting large logs or recurring up to 13. Below 1/2, shift by
-/// one via Γ(x + 1) = x Γ(x). Above 1/2, tools/stirling_tables.py interpolates x corr(x) at 28
-/// Chebyshev nodes in u = 3/(x + 1) - 1. Estimated absolute error below 2e-19 before rounding,
+/// one via Γ(x + 1) = x Γ(x). Above 1/2, tools/coeffs/stirling_tables.py interpolates x corr(x) at
+/// 28 Chebyshev nodes in u = 3/(x + 1) - 1. Estimated absolute error below 2e-19 before rounding,
 /// relative error below 0.4 ε on [1/2, 13] for the coefficients as rounded, excluding evaluation
 /// error.
 pub(crate) fn lgam_stirling_corr_fit(x: f64) -> f64 {

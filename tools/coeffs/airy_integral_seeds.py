@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    uv run --project tools tools/airy_integral_seeds.py | rustfmt --emit stdout
+    uv run --project tools tools/coeffs/airy_integral_seeds.py | rustfmt --emit stdout
 """
 
 from flint import arb, ctx
@@ -62,16 +62,16 @@ def main() -> None:
     print("/// Width of a Taylor cell.")
     print(f"const CELL_WIDTH: f64 = {CELL_WIDTH};\n")
     print(
-        "/// Taylor seeds [integral, slope, curvature] at the left endpoints of the cells,"
-    )
-    print("/// with the oscillating Bi integral expanded at `BI_NEG_ANCHORS`.")
-    print(
-        "/// Integrate Ai(t), Bi(t), Ai(-t), Bi(-t) from 0 to the anchor, in that order."
+        "/// Taylor seeds [integral, slope, curvature] at the left endpoints of the cells, with the"
     )
     print(
-        "/// The integrals use 1F2 in 320-bit Arb, and the slopes and curvatures use Arb's Airy"
+        "/// oscillating Bi integral expanded at `BI_NEG_ANCHORS`. Integrate Ai(t), Bi(t), Ai(-t), Bi(-t)"
     )
-    print("/// functions and their derivatives. See `tools/airy_integral_seeds.py`.")
+    print(
+        "/// from 0 to the anchor, in that order. The integrals use 1F2 in 320-bit Arb, and the slopes and"
+    )
+    print("/// curvatures use Arb's Airy functions and their derivatives. See")
+    print("/// `tools/coeffs/airy_integral_seeds.py`.")
     print("#[rustfmt::skip]")
     print(f"const SEEDS: [[[f64; 3]; 4]; {rows}] = [")
     low = []
