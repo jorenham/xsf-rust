@@ -14,7 +14,7 @@
 //! - The complex `sin` and `cos` (for complex `theta`) follow glibc only for finite arguments.
 
 use core::cmp::Ordering;
-use core::f64::consts::{FRAC_PI_2, LN_2};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2};
 use core::ops::{Index, IndexMut};
 
 use core::ffi::c_int;
@@ -1103,21 +1103,24 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
 
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
     // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
-    // recurrence. Budget four degree steps per order (up to six double-double products and two
-    // sums) and 64 for setup (two series of up to 13 Horner steps with a product and sum per term,
-    // plus reduction and normalization). Keep a_k exact in f64.
+    // recurrence. Costs in double-double products: two per degree step, five per order step plus
+    // one per weight factor (k <= |m|), and 64 degree steps for setup. Keep a_k exact in f64.
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
-    let budget = (degree - order - 64.0) / 4.0;
+    let budget = (2.0 * (degree - order - 64.0) - order) / 5.0;
     if !T::COMPLEX && budget >= order + 8.0 && degree * (degree + 1.0) <= 2.0 / f64::EPSILON {
-        let (s, x) = theta.real().sin_cos();
-        // For 2k >= (r + 1/r)(n+1/2)|tan θ| the normalized order ratio is at most r, so the error
-        // contracts by r² per step. Allow 64 bits for truncation with r = 1/2 or 1/16.
-        let t = (degree + 0.5) * (s / x).abs();
+        let s = theta.real().sin().abs();
+        // For k >= t, a_k <= (n+1)² cos² θ, so once 2k >= (r + 1/r)t the normalized order ratio is
+        // at most r and the error contracts by r² per step. Each start allows 64 bits of
+        // truncation: r^(2 extra) = 2^-64.
+        let t = (degree + 1.0) * s;
         let start = |r: f64, extra| (0.5 * (r + r.recip()) * t).ceil().max(order) + extra;
-        let start = start(0.5, 32.0).min(start(1.0 / 16.0, 8.0));
+        let start = start(FRAC_1_SQRT_2, 64.0)
+            .min(start(0.5, 32.0))
+            .min(start(0.25, 16.0))
+            .min(start(0.0625, 8.0));
         // Reserve half the rescaling interval for the cotangent.
-        if s.abs() >= utils::pow2(-SPECFUN_BIG_LOG2 / 4) && start <= budget {
+        if s >= utils::pow2(-SPECFUN_BIG_LOG2 / 4) && start <= budget {
             let (y, scale) = sph_legendre_p_miller(n, m, theta.real(), start as i32);
             return (T::from(y), scale);
         }
