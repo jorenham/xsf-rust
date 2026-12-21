@@ -92,7 +92,20 @@ fn qk21(f: &impl Fn(f64) -> f64, a: f64, b: f64) -> (f64, f64) {
 /// The error estimate is at least `50 * f64::EPSILON * integral(|f|)`, so a smaller `epsrel` only
 /// uses up all subintervals.
 pub(crate) fn quad(f: impl Fn(f64) -> f64, a: f64, b: f64, epsabs: f64, epsrel: f64) -> (f64, f64) {
-    let (result, error, _) = quad_with_limit(f, a, b, epsabs, epsrel, LIMIT);
+    let (result, error, _) = quad_with_limit(f, a, b, epsabs, epsrel, f64::INFINITY, LIMIT);
+    (result, error)
+}
+
+/// [`quad`] with `epsabs = 0`, for a caller that rejects a relative error above `maxrel`: it also
+/// stops once roundoff alone must exceed that
+pub(super) fn quad_within(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    epsrel: f64,
+    maxrel: f64,
+) -> (f64, f64) {
+    let (result, error, _) = quad_with_limit(f, a, b, 0.0, epsrel, maxrel, LIMIT);
     (result, error)
 }
 
@@ -103,6 +116,7 @@ pub(super) fn quad_with_limit(
     b: f64,
     epsabs: f64,
     epsrel: f64,
+    maxrel: f64,
     limit: usize,
 ) -> (f64, f64, usize) {
     // `(a, b, result, abserr)` of each subinterval
@@ -110,7 +124,11 @@ pub(super) fn quad_with_limit(
     loop {
         let result: f64 = intervals.iter().map(|&(_, _, (r, _))| r).sum();
         let abserr: f64 = intervals.iter().map(|&(_, _, (_, e))| e).sum();
-        if !(abserr > epsabs.max(epsrel * result.abs())) || intervals.len() == limit {
+        // The |result| - abserr of the subintervals add up to a lower bound on integral(|f|), which
+        // sets the roundoff floor of abserr, and |result| + abserr bounds |integral| from above.
+        let l1 = intervals.iter().map(|&(_, _, (r, _))| r.abs()).sum::<f64>() - abserr;
+        let hopeless = REL_ROUNDOFF_FLOOR * l1 > maxrel * (result.abs() + abserr);
+        if !(abserr > epsabs.max(epsrel * result.abs())) || hopeless || intervals.len() == limit {
             return (result, abserr, 2 * intervals.len() - 1);
         }
 
@@ -185,6 +203,19 @@ mod tests {
         // the endpoint singularity converges too slowly for 50 subintervals
         let (result, abserr) = quad(|x| 1.0 / x.sqrt(), 0.0, 1.0, 0.0, 1e-14);
         assert!((result - 2.0).abs() <= abserr && abserr > 1e-14 * 2.0, "{result} {abserr}");
+    }
+
+    #[test]
+    fn test_quad_within() {
+        // the integral is 0.02 PI, and that of |f| about 4, so roundoff alone exceeds 1e-13
+        let calls = core::cell::Cell::new(0);
+        let f = |x: f64| {
+            calls.set(calls.get() + 1);
+            x.sin() + 0.01
+        };
+        let (result, abserr) = quad_within(f, 0.0, 2.0 * PI, 1e-14, 1e-13);
+        assert!((result - 0.02 * PI).abs() <= abserr && abserr > 1e-13 * result);
+        assert!(calls.get() <= 7 * KRONROD_POINTS, "{}", calls.get());
     }
 
     #[test]
