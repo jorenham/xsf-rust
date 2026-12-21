@@ -620,13 +620,17 @@ fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
 
     let mut i: i64 = 0;
     while i < n - 1 {
-        let sn = mul_div((2 * i + 3) as f64, s1, x) - s0;
-        s0 = s1;
-        s1 = sn;
+        let c = (2 * i + 3) as f64;
+        let mut sn = c * s1 / x - s0;
         if sn.is_infinite() {
-            // Overflow occurred already: terminate recurrence.
-            return (s0, s1);
+            // Unlike in xsf, divide first, as the product alone can overflow.
+            sn = c / x * s1 - s0;
+            if sn.is_infinite() {
+                // Overflow occurred already: terminate recurrence.
+                return (s1, sn);
+            }
         }
+        (s0, s1) = (s1, sn);
         i += 1;
     }
 
@@ -810,9 +814,8 @@ fn sph_bessel_j_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
         } else if RECOVER {
             // Unlike in xsf, recur upward where the cylindrical J overflows but j_n(z) does not.
             finite_or(out, || {
-                sph_bessel_jy_overflow::<true>(n, z)
-                    .map(|f| f.0)
-                    .filter(|f| f.is_finite())
+                let (f, _) = sph_bessel_jy_overflow::<true>(n, z)?;
+                f.is_finite().then_some(f)
             })
         } else {
             out
@@ -849,9 +852,8 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         sph_bessel_ji_jac_underflow::<true>(n, z, f_m, f_n).unwrap_or_else(|| {
             // Unlike in xsf, recur upward where this overflows but j_n'(z) does not.
             finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
-                sph_bessel_jy_overflow::<true>(n, z)
-                    .map(|f| f.1)
-                    .filter(|f| f.is_finite())
+                let (_, df) = sph_bessel_jy_overflow::<true>(n, z)?;
+                df.is_finite().then_some(df)
             })
         })
     }
@@ -1197,9 +1199,8 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     }
 }
 
-/// A lower bound of `ln(k_n(x))` for `n > 0` and `x > 0`, from two terms of DLMF 10.41.4 for `K_v`
-/// and the bound `2 exp(2 V(U_1) / v) V(U_2) / v^2 < 0.21 / v^2` of the others (Olver 1997, pp.
-/// 377-378), with the total variations `V(U_1) < 0.16` and `V(U_2) < 0.076` on `[0, 1]`
+/// A lower bound of `ln(k_n(x))` for `n, x > 0`, from two terms of DLMF 10.41.4 and the bound `2
+/// exp(2 V(U_1) / v) V(U_2) / v^2 < 0.21 / v^2` of the others (Olver 1997, pp. 377-378)
 fn sph_bessel_k_ln_lower(n: i64, x: f64) -> f64 {
     let v = half(n);
     let a = v.hypot(x);
