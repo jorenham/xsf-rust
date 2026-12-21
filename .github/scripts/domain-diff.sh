@@ -37,6 +37,11 @@ awk -F ' [|] ' -v phase="$PHASE" '{ line = $0; sub(/ [|]$/, "") }
       '`c` = net loss, `d` = new panic, `e` = large regression, `f` = new NaN for `None`.'
   fi
 } >> "$GITHUB_STEP_SUMMARY"
+# The final step gets its own, empty GITHUB_STEP_SUMMARY.
+if [[ -s $table ]]; then
+  cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/domain-diff.md" ||
+    echo "::warning::Could not save the PR report"
+fi
 case "$code:$(tail -n 1 "$table")" in
   0:*) ;;
   1:*FAIL)

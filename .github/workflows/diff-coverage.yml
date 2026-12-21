@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: read
-      pull-requests: read # the labels of the PR
+      pull-requests: write # read labels and publish coverage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,10 +40,14 @@ jobs:
         if: steps.inputs.outputs.changed
         timeout-minutes: 8
         continue-on-error: true
-        run: python3 tools/diff_coverage.py HEAD^1
+        run: |
+          python3 tools/diff_coverage.py HEAD^1
+          cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/coverage.md" || echo "::warning::Could not save coverage"
 
       - if: steps.coverage.outcome == 'failure'
-        run: echo "## Coverage unavailable" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "## Coverage unavailable" >> "$GITHUB_STEP_SUMMARY"
+          cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/coverage.md" || echo "::warning::Could not save coverage"
 
       - name: allow:uncovered
         if: steps.coverage.outcome == 'success' && steps.coverage.outputs.found == 'true'
@@ -58,3 +62,9 @@ jobs:
             echo "::error::Added lines in src/ have zero hits (see the warnings). Add tests or apply the allow:uncovered label if intentional, for example if only property tests or doctests cover these lines."
             exit 1
           fi
+
+      - name: Publish PR artifact
+        if: always() && steps.inputs.outputs.changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/pr-artifact.sh "$GITHUB_JOB" "$RUNNER_TEMP/coverage.md"

@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: write # publish the function overview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,12 @@ jobs:
 
       - name: rustfmt Check
         uses: actions-rust-lang/rustfmt@4066006ec54a31931b9b1fddfd38f2fdf2d27143 # v1.1.2
+
+      - name: Publish PR artifact
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/pr-artifact.sh "$GITHUB_JOB" "$RUNNER_TEMP/overview.html"
 
   lint-python:
     runs-on: ubuntu-latest
