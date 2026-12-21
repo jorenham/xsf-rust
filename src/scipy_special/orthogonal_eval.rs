@@ -2751,9 +2751,6 @@ fn jacobi_pair_replay<Z: sealed::OrthoPolyArg>(
 fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, p_abs: f64) -> Option<f64> {
     if p_abs == 0.0 || x.abs() >= 1.0 || !is_classical(alpha, beta) {
         None
-    } else if x == 0.0 && alpha == beta && n % 2 == 1 {
-        // Unlike in xsf, return the exact central root of odd symmetric polynomials.
-        Some(0.0)
     } else {
         let value = eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo);
         value.is_finite().then_some(value)
