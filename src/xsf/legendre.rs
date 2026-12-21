@@ -1103,18 +1103,16 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
 
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
     // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
-    // recurrence. Budget two double-double products per degree of the ordinary degree recurrence
-    // (two square roots), charging five per order plus one for the weight only for k <= |m|.
-    // Reserve 64 degrees for setup (two series of up to 13 Horner steps, reduction and
-    // normalization). Keep a_k exact in f64.
+    // recurrence. Costs in double-double products: two per degree step, five per order step plus
+    // one per weight factor (k <= |m|), and 64 degree steps for setup. Keep a_k exact in f64.
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
     let budget = (2.0 * (degree - order - 64.0) - order) / 5.0;
     if !T::COMPLEX && budget >= order + 8.0 && degree * (degree + 1.0) <= 2.0 / f64::EPSILON {
         let s = theta.real().sin().abs();
-        // For k >= t, a_k <= (n+1)² - k² <= (n+1)² cos² θ. Thus for 2k >= (r + 1/r)t the normalized
-        // order ratio is at most r and the error contracts by r² per step. Allow 64 bits for
-        // truncation with r = 2^(-32/extra).
+        // For k >= t, a_k <= (n+1)² cos² θ, so once 2k >= (r + 1/r)t the normalized order ratio is
+        // at most r and the error contracts by r² per step. Each start allows 64 bits of
+        // truncation: r^(2 extra) = 2^-64.
         let t = (degree + 1.0) * s;
         let start = |r: f64, extra| (0.5 * (r + r.recip()) * t).ceil().max(order) + extra;
         let start = start(FRAC_1_SQRT_2, 64.0)
