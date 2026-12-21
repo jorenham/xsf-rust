@@ -281,7 +281,7 @@ fn test_bessel_prime_c64_near_overflow() {
             ),
             (
                 (xsf::bessel_y_prime as F, 26.0, c64(9.32, 712.0), 4),
-                [-1.610_794_885_810_237_8e306, 1.526_426_887_302_460_7e307],
+                [-1.610_794_885_810_238e306, 1.526_426_887_302_460_7e307],
             ),
             // The terms cancel, which leaves Bessel's equation.
             (

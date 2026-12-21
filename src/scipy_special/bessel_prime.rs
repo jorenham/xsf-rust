@@ -3,8 +3,8 @@ use core::f64::consts::LN_2;
 
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
-    BesselArg, bessel_j, bessel_j_cut, bessel_y, bessel_y_cut, cyl_hankel_c64,
-    cyl_hankel_recovered, hankel_from_jy, hankel_with_j, oscillatory_cutoff,
+    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, cyl_hankel_recovered, hankel_from_jy,
+    hankel_with_j, oscillatory_cutoff,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::lgam1p;
@@ -204,7 +204,7 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
     let res = recover_prime(z, n, |s| match s {
         None => bessel_ji_prime(v, z, n, -1.0, j),
-        Some(s) => bessel_ji_prime(v, z, n, -1.0, |u| bessel_j(u, z) * s.into()),
+        Some(s) => bessel_ji_prime(v, z, n, -1.0, |u| crate::bessel_j(u, z) * s.into()),
     });
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
@@ -285,7 +285,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let w = C64::from(z.into());
     let res = recover_prime(z, n, |s| match s {
         None => bessel_diff_formula(v, w, n, -1.0, y),
-        Some(s) => bessel_diff_formula(v, w, n, -1.0, |u| bessel_y(u, z) * s.into()),
+        Some(s) => bessel_diff_formula(v, w, n, -1.0, |u| crate::bessel_y(u, z) * s.into()),
     });
     if T::REAL && res.into().re.is_nan() {
         // Unlike in scipy, alternate the sign of an overflowing Y_v for x <= |v|/2 (DLMF 10.9.7).
