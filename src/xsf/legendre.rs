@@ -1118,7 +1118,7 @@ pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32
         let start = start(FRAC_1_SQRT_2, 64.0)
             .min(start(0.5, 32.0))
             .min(start(0.25, 16.0))
-            .min(start(1.0 / 16.0, 8.0));
+            .min(start(0.0625, 8.0));
         // Reserve half the rescaling interval for the cotangent.
         if s >= utils::pow2(-SPECFUN_BIG_LOG2 / 4) && start <= budget {
             let (y, scale) = sph_legendre_p_miller(n, m, theta.real(), start as i32);
