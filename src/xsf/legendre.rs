@@ -24,7 +24,7 @@ use num_complex::Complex64;
 use crate::xsf::c64::{C64, c64, real_divisor};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, split, two_prod_split, two_sum,
+    DoubleDouble as Dd, INV_FACT, dd, frexp_f64, ldexp_f64, split, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, cos_dd, reduce_radians_dd};
@@ -1050,7 +1050,7 @@ const PAIR_ONE: Divisor = ([1.0, 0.0], 1.0);
 
 /// The product as an unevaluated sum
 fn pair_mul(x: Pair, y: Pair) -> (f64, f64) {
-    (x[0] * y[0], x[0] * y[1] + x[1] * (y[0] + y[1]))
+    (x[0] * y[0], (x[0] + x[1]) * y[1] + x[1] * y[0])
 }
 
 /// The quotient of an unevaluated sum
@@ -1059,7 +1059,7 @@ fn pair_div((sum, tail): (f64, f64), (y, inv): Divisor) -> Pair {
     [head, ((sum - head * y[0]) + (tail - head * y[1])) * inv]
 }
 
-/// The square root of an exact square
+/// The square root of an exactly representable value
 fn pair_sqrt(square: f64) -> Divisor {
     let root = square.sqrt();
     let (head, tail) = split(root);
@@ -1073,7 +1073,7 @@ fn pair_sqrt(square: f64) -> Divisor {
 ///
 /// sqrt(n² - m²) y_n = (2n - 1) cos(θ) y_{n-1} - sqrt((n - 1)² - m²) y_{n-2}
 //
-// Separate slices let the compiler vectorize the loop without overlap checks.
+// Without inlining, the slices are known not to overlap, so that the loop vectorizes.
 #[inline(never)]
 fn sph_legendre_degree_step(
     degree: f64,
@@ -1116,11 +1116,25 @@ fn sph_legendre_p_for_each_n_m_real<U: Copy>(
 ) {
     let pair = |x: Dd| pair_div((x.hi, x.lo), PAIR_ONE);
     let (angle, q) = reduce_radians_dd(theta);
-    let (cos, sin) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
+    // sinc(θ) = Σ (-θ²)^k / (2k + 1)! for |θ| ≤ π/4: the terms from k = 5 are below 2^-28, so that
+    // f64 suffices for them, and those from k = 11 are below 2^-81.
+    let square = -(angle * angle);
+    let coeff = |k: usize| INV_FACT[2 * k + 1];
+    let tail = (5..11)
+        .rev()
+        .fold(0.0, |sum, k| coeff(k).hi + sum * square.hi);
+    let sinc = (0..5)
+        .rev()
+        .fold(Dd::new(tail), |sum, k| coeff(k) + sum * square);
+    let sin = angle * sinc;
+    let (cos, sin) = Quadrant::from_index(q as u64).rotate(sin, (Dd::ONE - sin * sin).sqrt());
     let (cos, neg_sin) = (pair(cos), pair(-sin.abs()));
 
     let orders: Vec<_> = (0..=m)
-        .map(|m| (m, prepare_order(m), prepare_order(-m)))
+        .map(|m| {
+            let positive = prepare_order(m);
+            (m, positive, if m > 0 { prepare_order(-m) } else { positive })
+        })
         .collect();
     let columns = m.min(n) as usize + 1;
     // The pairs for y_{n-1}, y_{n-2} and the root in the last term.
@@ -1168,7 +1182,8 @@ fn sph_legendre_p_for_each_n_m_real<U: Copy>(
             }
             f(n, positive, p, scale);
             if m > 0 {
-                f(n, negative, utils::neg_if_odd(m, p), scale);
+                // Adding 0.0 turns -0.0 into 0.0.
+                f(n, negative, utils::neg_if_odd(m, p) + 0.0, scale);
             }
         }
     }
@@ -1185,9 +1200,12 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     // degree steps per unit of angle cost.
     let columns = f64::from(m.min(n)) + 1.0;
     let steps = columns * (f64::from(n) - 0.5 * (columns - 1.0));
-    if !T::COMPLEX && theta.real().is_finite() && steps >= 2.0 * ANGLE_COST {
+    let angle = theta.real();
+    // For |θ| ≥ 1 / SPECFUN_BIG, one rescaling per order keeps a nonzero diagonal and tail normal.
+    let in_range = angle == 0.0 || (1.0 / SPECFUN_BIG..f64::INFINITY).contains(&angle.abs());
+    if !T::COMPLEX && in_range && steps >= 2.0 * ANGLE_COST {
         let emit = |n, order_data, p, scale| f(n, order_data, T::from(p), scale);
-        return sph_legendre_p_for_each_n_m_real(n, m, theta.real(), prepare_order, emit);
+        return sph_legendre_p_for_each_n_m_real(n, m, angle, prepare_order, emit);
     }
     // Unlike in xsf, reuse the cosine for every order.
     let theta_cos = theta.cos();

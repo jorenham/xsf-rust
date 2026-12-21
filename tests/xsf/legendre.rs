@@ -232,6 +232,7 @@ fn test_sph_legendre_p_all_high_degree() {
         xsf::sph_legendre_p_all(300, 4, 0.1)[(300, 4)],
         xsf::sph_legendre_p_all(400, 1, 3.0)[(400, -1)],
         xsf::sph_legendre_p_all(300, 100, 0.1)[(300, 100)],
+        xsf::sph_legendre_p_all(2000, 600, 0.2)[(2000, 600)],
         xsf::sph_harm_y_all(200, 2, 0.1, 0.0)[(200, -2)].re,
     ];
     let expected = [
@@ -239,9 +240,26 @@ fn test_sph_legendre_p_all_high_degree() {
         -0.317_433_702_000_502_86,
         0.492_113_105_952_036_9,
         5.983_508_119_350_521e-42,
+        9.810_964_227_428_321e-61,
         -0.882_167_263_910_922_2,
     ];
     xsref::assert_close(actual, expected, f64::EPSILON, ());
+}
+
+#[test]
+fn test_sph_legendre_p_all_subnormal_angle() {
+    // Arb: 17847.7 times the least subnormal
+    let theta = f64::from_bits(1);
+    assert_eq!(xsf::sph_legendre_p_all(2000, 1, theta)[(2000, -1)], 17_848.0 * theta);
+}
+
+#[test]
+fn test_sph_legendre_p_all_positive_zeros() {
+    // The degree is below |m| at 0.3, and P is 0 at the pole.
+    for (theta, n) in [(0.3, 0), (0.0, 200)] {
+        let p = xsf::sph_legendre_p_all(200, 1, theta)[(n, -1)];
+        assert_eq!(p.to_bits(), 0.0_f64.to_bits(), "{theta}");
+    }
 }
 
 #[test]
