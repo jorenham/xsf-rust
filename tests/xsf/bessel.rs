@@ -2992,6 +2992,13 @@ xsref::tests! {
 }
 
 #[test]
+fn test_it2j0y0_zero() {
+    for x in [0.0, -0.0] {
+        assert_eq!(xsf::it2j0y0(x), (0.0, f64::NEG_INFINITY));
+    }
+}
+
+#[test]
 fn test_it2j0y0() {
     // This xsref table contains incorrect values for the 4th integral,
     // see https://github.com/scipy/xsref/issues/10.
@@ -3037,6 +3044,13 @@ fn test_itj0y0_large_x() {
 xsref::tests! {
     test_it1i0k0: "it1i0k0", "d-d_d", |x| xsf::it1i0k0(x[0]);
     test_it2i0k0: "it2i0k0", "d-d_d", |x| xsf::it2i0k0(x[0]);
+}
+
+#[test]
+fn test_it2i0k0_zero() {
+    for x in [0.0, -0.0] {
+        assert_eq!(xsf::it2i0k0(x), (0.0, f64::INFINITY));
+    }
 }
 
 #[test]

@@ -29,7 +29,7 @@ use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::specfun;
-use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_INF};
+use crate::xsf::specfun::SPECFUN_BIG;
 use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
@@ -4163,7 +4163,8 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
     let mut r;
 
     if x == 0.0 {
-        return (0.0, SPECFUN_INF);
+        // Unlike in xsf, return infinity for the divergent K0 integral.
+        return (0.0, f64::INFINITY);
     }
     if x < f64::EPSILON.sqrt() {
         // Unlike in xsf, keep only the first term. The next is x^2 / 32 as large (DLMF 10.25.2).
@@ -4274,7 +4275,8 @@ fn ittjya(x: f64) -> (f64, f64) {
 
     if x == 0.0 {
         ttj = 0.0;
-        tty = -SPECFUN_INF;
+        // Unlike in xsf, return negative infinity for the divergent Y0 integral.
+        tty = f64::NEG_INFINITY;
     } else if x <= 20.0 {
         ttj = 1.0;
         r = 1.0;
