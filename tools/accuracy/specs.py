@@ -11710,6 +11710,23 @@ add(
     note="arb",
 )
 add(
+    "dedekind_zeta",
+    "s D",
+    lambda s, d: _arb("dedekind_zeta", s, d),
+    *(D(U(-30, 30), U(d, d), n=2000) for d in (-4, 5)),
+    cpp=False,
+    note="arb",
+)
+add(
+    "dedekind_zeta#c",
+    "re im D",
+    lambda re, im, d: _acb(_arb_dedekind_zeta, mp.mpc(re, im), d),
+    *(D(U(0, 1), LU(1, 1e3), U(d, d), n=2000) for d in (-4, 5)),
+    complex=True,
+    cpp=False,
+    note="arb",
+)
+add(
     "lerch_phi",
     "z s a",
     lambda z, s, a: _arb("lerch_phi", z, s, a),
@@ -12520,6 +12537,12 @@ def _arb_dirichlet_l5(s: flint.arb | flint.acb, k: flint.arb | flint.acb) -> fli
     return flint.dirichlet_char(5, 2).l(flint.acb(s))
 
 
+def _arb_dedekind_zeta(s: flint.acb, d: flint.acb) -> flint.acb:
+    # For D = -4 and 5 the quadratic character has Conrey number -1 mod |D|.
+    q = abs(_arb_int(d.real))
+    return s.zeta() * flint.dirichlet_char(q, q - 1).l(s)
+
+
 def _arb_polylog_complex(s: flint.acb, re: flint.acb, im: flint.acb) -> flint.acb:
     z = flint.acb(re.real, im.real)
     y = z.polylog(s)
@@ -12613,6 +12636,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "mittag_leffler": _mittag_leffler,
     "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(flint.acb(s)).real,
     "dirichlet_l#c": _arb_dirichlet_l5,
+    "dedekind_zeta": lambda s, d: _arb_dedekind_zeta(flint.acb(s), flint.acb(d)).real,
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,

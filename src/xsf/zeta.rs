@@ -630,7 +630,7 @@ pub(crate) fn reflection_cos_sin(turns: Dd) -> (Dd, Dd) {
 }
 
 /// Real and imaginary parts of `log(2 Gamma(w) / (2 pi)^w)` for `w = 1 - z`.
-fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
+pub(crate) fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     let w = 1.0 - z;
     if w.norm() < LGAM_STIRLING_MIN {
         let g = cloggamma(w);
@@ -651,10 +651,15 @@ fn reflection_scale_phase(z: C64) -> (Dd, Dd) {
     (scale, phase)
 }
 
-/// Lift tiny heights before rotating, then restore each component's exponent.
-fn zeta_reflection_scaled(z: C64) -> C64 {
+/// Lift tiny heights before rotating so the quadratic term at a zero stays normal.
+pub(crate) fn lift_height(z: C64) -> (C64, i32) {
     let lift = ((f64::MIN_EXP - 1) / 4 - frexp_f64(z.im).1).max(0);
-    let z = c64(z.re, ldexp_f64(z.im, lift));
+    (c64(z.re, ldexp_f64(z.im, lift)), lift)
+}
+
+/// Lift tiny heights before rotating, then restore each component's exponent.
+pub(crate) fn zeta_reflection_scaled(z: C64) -> C64 {
+    let (z, lift) = lift_height(z);
     let (scale, phase) = reflection_scale_phase(z);
     let (cos, sin) = reflection_cos_sin(Dd::new(z.re));
     let b = Dd::FRAC_PI_2 * z.im;
