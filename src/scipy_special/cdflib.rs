@@ -3070,7 +3070,11 @@ fn nct_polish(x: f64, p: f64, args: impl Fn(f64) -> (f64, f64, f64)) -> f64 {
     // Otherwise the step is -h regardless of the slope.
     let mut shifted = nct_residual(t, df, nc, p);
     if shifted == 0.0 {
-        shifted = nct_series::<true>(df, nc, t).map_or(f64::NAN, |cdf| (cdf - p).hi);
+        let Some(cdf) = nct_series::<true>(df, nc, t) else {
+            // On the long tail, keep the rounded zero unless both endpoints tie.
+            return if f == 0.0 { x } else { x + h };
+        };
+        shifted = (cdf - p).hi;
         // If the secant would extrapolate past the better endpoint, keep that endpoint.
         if shifted.signum() == f.signum() && shifted.abs() < f.abs() {
             return x + h;

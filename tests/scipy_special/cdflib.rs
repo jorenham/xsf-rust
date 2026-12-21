@@ -1138,6 +1138,12 @@ fn test_nctdtrit_edge_cases() {
 
 #[test]
 fn test_nctdtridf() {
+    // Arb root on a long tail where only the shifted CDF rounds to p.
+    xsref::assert_cases(
+        nctdtridf,
+        f64::EPSILON.sqrt(),
+        &[((0.500_000_01, -15.0, -15.0), 149_603_335.523_803_65)],
+    );
     // Arb roots on rounded CDF plateaus, including both sides of the beta reflection.
     xsref::assert_cases(
         nctdtridf,
@@ -1212,8 +1218,8 @@ fn test_nctdtrinc() {
     // Both residuals have the same sign, but the shifted point is closer to the Arb root.
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),
-        3e-8,
-        &[((1.0, 0.750_000_001_1, 1.0), -3.899_398_405_355_335e-9)],
+        f64::EPSILON.sqrt(),
+        &[((1.0, 0.750_000_002_52, 1.0), -8.933_167_383_081_338e-9)],
     );
     // Arb roots with a reflected beta start and with opposite signs of t and nc.
     xsref::assert_cases(
