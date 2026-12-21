@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 from fails_on_base import FAILED, summarize, target_dir
 from git_helpers import git, worktree
@@ -44,6 +45,16 @@ RUNNING = re.compile(r"^ +Running ", re.MULTILINE)
 RESULT = re.compile(r"^test result: ", re.MULTILINE)
 
 type Panic = tuple[str, str, str]
+
+
+def build_shim(shim: str) -> None:
+    source = Path(__file__).with_suffix(".c")
+    cc = ["cc", "-O2", "-shared", "-fPIC", "-o", shim, source, "-lm"]
+    subprocess.run(cc, check=True)
+
+
+def runner(shim: str, mode: str) -> list[str]:
+    return ["env", f"LD_PRELOAD={shim}", f"LIBM_WOBBLE={mode}"]
 
 
 @functools.cache
@@ -68,8 +79,7 @@ def run_tests(
     env = {**os.environ, "CARGO_TARGET_DIR": target, "CARGO_TERM_COLOR": "never"}
     # (only in the test executables, as rustc folds calls of libm with the host's libm, and for
     # the host, as `--config` then beats any other runner, and the tests are built for it)
-    runner = json.dumps(["env", f"LD_PRELOAD={shim}", f"LIBM_WOBBLE={mode}"])
-    config = f"target.{host()}.runner = {runner}"
+    config = f"target.{host()}.runner = {json.dumps(runner(shim, mode))}"
     filters = ["--exact", *names] if names else ["--skip", "properties::"]
     cmd = [*TEST, host(), "--no-fail-fast", "--config", config, "--", *filters]
     proc = subprocess.run(
@@ -125,8 +135,7 @@ def main(argv: list[str]) -> int:
     target = target_dir()
     shim = f"{target}/libm_wobble.so"
     os.makedirs(target, exist_ok=True)
-    cc = ["cc", "-O2", "-shared", "-fPIC", "-o", shim, "tools/libm_wobble.c", "-lm"]
-    subprocess.run(cc, check=True)
+    build_shim(shim)
 
     head = {mode: run_tests(".", target, shim, mode, []) for mode in MODES}
     failing = {mode: failed for mode, (failed, _) in head.items() if failed}
