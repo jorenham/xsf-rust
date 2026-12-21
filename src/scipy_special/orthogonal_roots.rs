@@ -5,13 +5,14 @@
 //! The nodes are in ascending order, and the weights sum to the integral of the weight function.
 //! Most weight functions are in [DLMF Table 18.3.1](https://dlmf.nist.gov/18.3.T1).
 
+use core::cell::LazyCell;
 use core::f64::consts::{LN_2, PI, SQRT_2};
 
 use super::orthogonal_eval::{
     eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
     gegenbauer_hyp2f1_l,
 };
-use crate::consts::{SQRT_PI, SQRT_TAU_DOWN};
+use crate::consts::{EPSILON_SQ, SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::tridiag::eigvals;
 use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -211,10 +212,16 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     // Keep the general rule if n² is less than the number of Stirling terms in the three log-Gamma
     // evaluations of ln_abs_gamma_ratio_dd.
     const MASS_TERMS: usize = 3 * 16;
+    // Unlike in xsf, discard negligible exponents before products in the recurrence can become
+    // subnormal. For unshifted nodes outside the Legendre limit at least one exponent has magnitude
+    // >= ε², so one below ε⁴ is negligible even relative to their difference.
+    const TOL: f64 = EPSILON_SQ * EPSILON_SQ;
     if n.saturating_mul(n) < MASS_TERMS {
         return None;
     }
     let k = f64::from(i32::try_from(n).ok()?);
+    let a = if a.hi.abs() < TOL { Dd::ZERO } else { a };
+    let b = if b.hi.abs() < TOL { Dd::ZERO } else { b };
     let (p, q) = (a + 1.0, b + 1.0);
     // Unlike in xsf, go straight to iterated refinement near the exponent limit. For endpoint gaps
     // below sqrt(epsilon), eigenvalue roundoff can exceed the step bound below.
@@ -222,13 +229,25 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         return None;
     }
     // Unlike in xsf, keep the beta integral and normalization in double-double.
-    let mut log_mass = ln_abs_gamma_ratio_dd([p, q], [p + q])?;
-    if !matches!(nodes, Shifted) {
-        log_mass = log_mass + (p + q - 1.0) * Dd::LN_2;
-    }
-    let mass = log_mass.exp();
-    if !mass.hi.is_normal() {
-        return None;
+    let log_scale = if matches!(nodes, Shifted) {
+        Dd::ZERO
+    } else {
+        (p + q - 1.0) * Dd::LN_2
+    };
+    let mass = LazyCell::new(|| {
+        let log_beta = ln_abs_gamma_ratio_dd([p, q], [p + q])?;
+        let m = (log_beta + log_scale).exp();
+        m.hi.is_normal().then_some(m)
+    });
+    // Defer the gamma evaluations until refinement succeeds unless the mass risks overflow or
+    // underflow. Integrating over [1/4, 3/4] gives B(p, q) >= 4^(-p-q)/2, and splitting at 1/2
+    // gives B(p, q) <= 2(1/p + 1/q). For large shapes the estimate only decides when to check.
+    if 2.0 * (p.hi + q.hi) >= -f64::from(f64::MIN_EXP) {
+        // Dd::exp returns infinity from 709 onwards.
+        let estimate = crate::betaln(p.hi, q.hi) + log_scale.hi;
+        if !(f64::MIN_POSITIVE.ln()..709.0).contains(&estimate) {
+            (*mass)?;
+        }
     }
 
     // Unlike in xsf, reuse the Jacobi matrix coefficients for the final polynomial pair. Scale the
@@ -244,7 +263,10 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     let c = (t + 1.0) * matrix[n].1.mul_pwr2(2.0);
     let mut weights = vec![Dd::ZERO; n];
     let symmetric = matches!(nodes, Symmetric);
-    for i in 0..if symmetric { n.div_ceil(2) } else { n } {
+    // Unlike in xsf, check the outer roots before the interior. Their gaps shrink with degree, so
+    // the step test can still require iterated refinement at either end.
+    let last = if symmetric { (n - 1) / 2 } else { n - 1 };
+    for i in [0, last].into_iter().chain(1..last) {
         // Unlike in xsf, start at zero for a middle root on the scale of eigenvalue roundoff. The
         // root is odd in b - a, so this avoids cancellation in z + dx for tiny differences.
         let z = if i == n - 1 - i && (b - a).hi.abs() <= f64::EPSILON {
@@ -283,7 +305,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
             Plain | Symmetric => {},
         }
     }
-    let scale = mass / weights.iter().copied().fold(Dd::ZERO, |s, w| s + w);
+    let scale = (*mass)? / weights.iter().copied().fold(Dd::ZERO, |s, w| s + w);
     scale
         .hi
         .is_normal()
@@ -322,10 +344,10 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
 #[must_use]
 pub fn roots_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) {
     check_jacobi(n, alpha, beta);
-    // Unlike in xsf, use the Legendre rule when the squares of both exponents underflow. Only the
+    // Unlike in xsf, use the Legendre rule below double-double precision at unit scale. Only the
     // middle node needs a correction. The first diagonal entry shifts by (beta - alpha) / 2 to
     // first order and the squared first component of the normalized eigenvector is w / 2.
-    if alpha.abs().max(beta.abs()) < f64::MIN_POSITIVE.sqrt() {
+    if alpha.abs().max(beta.abs()) < EPSILON_SQ {
         let (mut x, w) = roots_legendre(n);
         if !n.is_multiple_of(2) {
             x[n / 2] = (beta - alpha) * (w[n / 2] * 0.25);

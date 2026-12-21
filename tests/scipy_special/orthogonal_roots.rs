@@ -167,10 +167,19 @@ fn test_roots_jacobi_near_symmetry() {
     assert_eq!(x[3], 1.044_897_959_183_673_5e-61);
     assert_eq!(w[3], 0.417_959_183_673_469_4);
 
+    // Adjacent exponents outside the Legendre limit (Arb).
+    let a = 1e-30_f64;
+    let (x, _) = xsf::roots_jacobi(7, a, a.next_up());
+    assert_eq!(x[3], 1.830_267_381_975_271_3e-47);
+
     // Arb at 2048 bits. The squared exponents underflow.
     let (x, w) = xsf::roots_jacobi(7, 1e-300, 0.0);
     assert_eq!(x[3], -1.044_897_959_183_673_6e-301);
     assert_eq!(w[3], 0.417_959_183_673_469_4);
+
+    // Arb at 1280 bits. The square is normal but the middle node still needs the linear term.
+    let (x, _) = xsf::roots_jacobi(5, 0.0, f64::MIN_POSITIVE.sqrt());
+    assert_eq!(x[2], 2.121_483_585_763_614_4e-155);
 }
 
 /// Weights on both sides of 0 (mpmath)
@@ -260,6 +269,23 @@ fn test_roots_gengegenbauer_unrounded() {
 /// Parameters near the ends of their domains (Arb)
 #[test]
 fn test_roots_jacobi_extreme() {
+    // Only one exponent is subnormal.
+    let (x, w) = xsf::roots_jacobi(7, f64::from_bits(1), 0.5);
+    assert_eq!(x[3], 0.049_562_099_018_031);
+    assert_eq!(w[3], 0.414_330_897_632_554);
+
+    // The last root is close enough to 1 to need iterated refinement.
+    let a = -1.0 + f64::EPSILON.sqrt();
+    let (x, w) = xsf::roots_jacobi(7, a, 0.5);
+    assert_eq!(x[6], 0.999_999_999_432_336_8);
+    xsref::assert_close(w[6], 94_906_261.469_336_32, 2.0 * f64::EPSILON, (7, a, 0.5));
+
+    // The last root rounds to 1 but its weight is finite.
+    let a = -1.0 + f64::EPSILON;
+    let (x, w) = xsf::roots_jacobi(7, a, 0.5);
+    assert_eq!(x[6], 1.0);
+    xsref::assert_close(w[6], 6_369_051_672_525_768.0, f64::EPSILON, (7, a, 0.5));
+
     // The total mass underflows.
     let (_, w) = xsf::roots_sh_jacobi(7, 1500.0, 1500.0);
     assert_eq!(w, [0.0; 7]);
