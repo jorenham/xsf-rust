@@ -1202,6 +1202,8 @@ fn test_nctdtridf() {
     );
     // Tiny Arb root sensitive to rounding of the central beta terms.
     xsref::assert_cases(nctdtridf, 4e-16, &[((0.05, 3.0, 4.0), 0.021_315_049_945_265_36)]);
+    // t^2 overflows and df / t^2 underflows, but its power is near 0.6 (Arb).
+    xsref::assert_cases(nctdtridf, 4e-16, &[((0.5, 1.0, 1e200), 0.001_121_521_856_200_077_5)]);
     // the CDF is above p for all df, but within its rounding
     let (p, nc, t) = (0.158_655_253_931_457_02, 1.0, -1e-20);
     xsref::assert_close(xsf::nctdtridf(p, nc, t), f64::INFINITY, 0.0, (p, nc, t));
