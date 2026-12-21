@@ -365,9 +365,10 @@ fn test_roots_gegenbauer() {
         (100, 0.501),
     );
 
-    // The Gegenbauer nodes remain finite even when the weights are NaN.
+    // The Gegenbauer nodes remain finite even when the weights are NaN. Arb; the node is off by
+    // about 6 ulp with the glibc and macOS libm on CI.
     let (x, _) = xsf::roots_gegenbauer(200, 1e4);
-    xsref::assert_close(x[0], -0.190_670_104_038_691_97, 1e-15, (200, 1e4));
+    xsref::assert_close(x[0], -0.190_670_104_038_691_97, 1e-14, (200, 1e4));
 
     // the limit alpha -> 0
     assert_eq!(xsf::roots_gegenbauer(5, 0.0), xsf::roots_chebyshev_t(5));
