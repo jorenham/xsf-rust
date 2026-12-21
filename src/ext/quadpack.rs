@@ -97,7 +97,7 @@ pub(crate) fn quad(f: impl Fn(f64) -> f64, a: f64, b: f64, epsabs: f64, epsrel: 
 }
 
 /// [`quad`] with `epsabs = 0`, for a caller that rejects a relative error above `maxrel`: it also
-/// stops once roundoff alone must exceed that
+/// stops once roundoff alone exceeds that, going by the error estimates
 pub(super) fn quad_within(
     f: impl Fn(f64) -> f64,
     a: f64,
@@ -124,9 +124,10 @@ pub(super) fn quad_with_limit(
     loop {
         let result: f64 = intervals.iter().map(|&(_, _, (r, _))| r).sum();
         let abserr: f64 = intervals.iter().map(|&(_, _, (_, e))| e).sum();
-        // The |result| - abserr of the subintervals add up to a lower bound on integral(|f|), which
-        // sets the roundoff floor of abserr (less at most MIN_POSITIVE per subinterval too small
-        // for a floor), and |result| + abserr bounds |integral| from above.
+        // If the error estimates hold, the |result| - abserr of the subintervals add up to a lower
+        // bound on integral(|f|), which sets the roundoff floor of abserr (less at most
+        // MIN_POSITIVE per subinterval too small for a floor), and |result| + abserr bounds
+        // |integral| from above.
         let l1 = intervals.iter().map(|&(_, _, (r, _))| r.abs()).sum::<f64>() - abserr;
         let floor = REL_ROUNDOFF_FLOOR * l1 - limit as f64 * f64::MIN_POSITIVE;
         let hopeless = floor > maxrel * (result.abs() + abserr);
