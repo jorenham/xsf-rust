@@ -185,6 +185,7 @@ pub(crate) fn quad_unimodal(
 mod tests {
     use super::*;
     use crate::consts::SQRT_TAU;
+    use core::cell::Cell;
     use core::f64::consts::PI;
 
     #[test]
@@ -208,7 +209,7 @@ mod tests {
     #[test]
     fn test_quad_within() {
         // the integral is 0.02 PI, and that of |f| about 4, so roundoff alone exceeds 1e-13
-        let calls = core::cell::Cell::new(0);
+        let calls = Cell::new(0);
         let f = |x: f64| {
             calls.set(calls.get() + 1);
             x.sin() + 0.01
