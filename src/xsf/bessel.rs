@@ -791,7 +791,7 @@ fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64)
 }
 
 /// The finite result of the `cyl_bessel_overflow` recurrence from the first finite seed.
-fn bessel_from_lower_orders(
+pub(crate) fn bessel_from_lower_orders(
     f: impl Fn(f64, C64) -> C64,
     c: f64,
     v: f64,
@@ -1160,6 +1160,12 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     } else {
         real_k_positive::<false>(v, z)
     }
+}
+
+/// Whether `K_v(x) > e^log_min` by the bound `K_v(x) >= Γ(v) (2/x)^v / 4` for `x > 0`, `v >= 2` and
+/// `x^2 < v` (DLMF 10.32.10 with `e^-s >= 1 - s`); false where the bound does not apply
+pub(crate) fn real_k_exceeds(v: f64, x: f64, log_min: f64) -> bool {
+    v >= 2.0 && x * x < v && crate::gammaln(v) + v * (LN_2 - x.ln()) - 2.0 * LN_2 > log_min
 }
 
 /// Unlike in xsf, use a strict underflow bound for `K_v(x)` from `cosh(t) >= 1 + t^2 / 2`
