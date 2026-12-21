@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write # publish the function overview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,19 +54,6 @@ jobs:
 
       - name: rustfmt Check
         uses: actions-rust-lang/rustfmt@4066006ec54a31931b9b1fddfd38f2fdf2d27143 # v1.1.2
-
-      - name: Publish PR artifact
-        if: always() && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          report=$RUNNER_TEMP/overview.html
-          [[ -s $report ]] || exit 0
-          timeout 5s gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts/$GITHUB_JOB" \
-            -F "body=@$report" -f type=embedded_html -f "commit_oid=$HEAD_SHA" ||
-            echo "::warning::Could not publish PR artifact $GITHUB_JOB"
 
   lint-python:
     runs-on: ubuntu-latest
