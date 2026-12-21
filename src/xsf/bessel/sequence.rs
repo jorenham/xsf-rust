@@ -327,9 +327,8 @@ fn fill_batch<T: BesselArg>(
     let n = out.len();
     let x = z.re.abs();
     let real_hankel = z.is_real() && kind.hankel_kind().is_some();
-    // Unlike in xsf, use scalar Hankel values for real pairs above the AMOS exponent limit. Our
-    // unk2 allows larger seed exponents than its recurrence does, losing bits near overflow. Keep
-    // integer H2 on the cut, where the scalar path also uses AMOS for subnormal J.
+    // Unlike in xsf, use scalar Hankel pairs above the AMOS recurrence limit, except for integer H2
+    // on the cut. Our unk2 accepts larger seed exponents, losing precision near overflow.
     let second = first + 1.0;
     if n == 2
         && real_hankel
