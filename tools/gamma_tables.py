@@ -12,8 +12,6 @@ from pathlib import Path
 
 from flint import arb, arb_poly, ctx
 
-from fermi_dirac_tables import format_values
-
 # Mirror Rust's GAMMA_STIRLING_CUTOFF.
 STIRLING_CUTOFF = 33
 # polevl_pairs evaluates the 14 coefficients above the quadratic term.
@@ -40,23 +38,19 @@ def rounded(x: arb, bits: int) -> arb:
     return arb(ldexp(round(ldexp(mantissa, bits)), exponent - bits))
 
 
+def literal(x: arb) -> str:
+    """The shortest f64 literal"""
+    assert float(x.lower()) == float(x.upper()), x
+    return repr(float(x)).replace("e+", "e")
+
+
 def rows(name: str, length: int, values: list[list[arb]]) -> list[str]:
     lines = [
         "#[rustfmt::skip]",
         f"pub(super) static {name}: [[f64; {length}]; {len(values)}] = [",
     ]
     for m, row in enumerate(values, -2 * STIRLING_CUTOFF):
-        lines.append(f"    [ // c = {m / 2}")
-        line = "       "
-        for value in format_values(row):
-            whole, _, digits = value.partition(".")
-            if len(whole.lstrip("-")) > 3:
-                value = f"{int(whole):_}.{digits}"
-            if len(line) + len(value) + 2 > 100:
-                lines.append(line)
-                line = "       "
-            line += f" {value},"
-        lines.extend([line, "    ],"])
+        lines.append(f"    [{', '.join(map(literal, row))}], // c = {m / 2}")
     lines.append("];")
     return lines
 
