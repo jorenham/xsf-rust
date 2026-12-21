@@ -871,6 +871,7 @@ fn test_sph_bessel_prime_n_min() {
 #[test]
 fn test_sph_bessel_near_overflow() {
     // Arb
+    type F = fn(i64, Complex64) -> Complex64;
     xsref::assert_cases(
         |(f, n, x): (fn(i64, f64) -> f64, i64, f64)| f(n, x),
         1e-12,
@@ -887,7 +888,6 @@ fn test_sph_bessel_near_overflow() {
             ),
         ],
     );
-    type F = fn(i64, Complex64) -> Complex64;
     xsref::assert_cases(
         |(f, n, z): (F, i64, Complex64)| {
             let w = f(n, z);
