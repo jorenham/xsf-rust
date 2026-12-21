@@ -26,11 +26,16 @@ def scaled_correction(u: mp.mpf) -> mp.mpf:
     )
 
 
-with mp.workdps(70):
-    coeffs = mp.chebyfit(scaled_correction, [-1, 1], 28)  # pyrefly: ignore[missing-attribute]
-    for name, terms in (("ODD", coeffs[::2]), ("EVEN", coeffs[1::2])):
-        print("    #[rustfmt::skip]")
-        print(f"    const {name}: [f64; {len(terms)}] = [")
-        for a, b in zip(terms[::2], terms[1::2], strict=True):
-            print(f"        {rust_literal(float(a))}, {rust_literal(float(b))},")
-        print("    ];")
+def main() -> None:
+    with mp.workdps(70):
+        coeffs: list[mp.mpf] = mp.chebyfit(scaled_correction, [-1, 1], 28)  # pyrefly: ignore[missing-attribute]
+        for name, terms in (("ODD", coeffs[::2]), ("EVEN", coeffs[1::2])):
+            print("    #[rustfmt::skip]")
+            print(f"    const {name}: [f64; {len(terms)}] = [")
+            for a, b in zip(terms[::2], terms[1::2], strict=True):
+                print(f"        {rust_literal(float(a))}, {rust_literal(float(b))},")
+            print("    ];")
+
+
+if __name__ == "__main__":
+    main()
