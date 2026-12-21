@@ -232,6 +232,9 @@ fn recip(hi: f64, lo: f64) -> (f64, f64) {
 
 /// Real Gamma for the public entry point.
 pub(crate) fn gamma_interpolated(x: f64) -> f64 {
+    // The spacing about 1.5 * 2^52 is one throughout the table range.
+    const SHIFT: f64 = 1.5 * pow2(52);
+
     // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
     let q = x.abs();
     if !(q <= GAMMA_STIRLING_CUTOFF) {
@@ -248,8 +251,6 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
         return y + (y_err + (C1 * x - EGAMMA));
     }
 
-    // The spacing about 1.5 * 2^52 is one throughout the table range.
-    const SHIFT: f64 = 1.5 * pow2(52);
     let m = ((2.0 * x + SHIFT) - SHIFT) as i32;
     let u = x - 0.5 * f64::from(m);
     let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
