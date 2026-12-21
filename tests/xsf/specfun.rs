@@ -1491,6 +1491,20 @@ fn test_pmv_integer_degree_near_parity_zero() {
 }
 
 #[test]
+fn test_pmv_integer_degree_near_endpoints() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        |(m, v, x)| [xsf::assoc_legendre_p(v, m, x)],
+        1e-15,
+        &[
+            ((0, 473.0, -0.9999), [-0.284_720_288_230_081_4]),
+            ((1, 433.0, 0.9999), [107.962_029_620_179_93]),
+            ((10, 500.0, 0.99), [6.557_288_459_507_772e24]),
+        ],
+    );
+}
+
+#[test]
 fn test_pmv_integer_degree_near_roots() {
     // Arb at the exact binary64 inputs.
     let cases = [

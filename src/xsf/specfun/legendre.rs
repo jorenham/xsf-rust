@@ -1,16 +1,17 @@
 //! Associated Legendre functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
 //! (scipy/xsf@ad9b289).
 
-use core::f64::consts::PI;
+use core::f64::consts::{E, PI};
 
 use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, gamma2, psi_spec, specfun_convinf};
-use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP};
+use crate::consts::{EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP};
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd,
     legendre_seeds_dd, ln_dd, ln_gamma,
 };
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
+use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::int_x86;
 
 /// The relative tolerance of the series in `lpmv0`
@@ -254,6 +255,16 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         // Reserve half the term budget to lose two significands, plus two small terms.
         const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);
         const RATIO: f64 = 1.0 / (1_u32 << BITS) as f64;
+        // Unlike in xsf, expand at the nearer endpoint when the polynomial's log derivative there,
+        // (n-m)(n+m+1)/(2m+2), amplifies ε beyond the tolerance (DLMF 14.3.4, 14.7.17).
+        if v0 == 0.0
+            && (0..=SHORT_ORDER).contains(&m)
+            && (-LPMV0_NEAR_X..1.0).contains(&x.abs())
+            && excess * (sum + 1.0) * f64::EPSILON > (2.0 * order + 2.0) * LPMV0_EPS
+            && let Some(y) = lpmv_endpoint(x.abs(), m, vx)
+        {
+            return if x < 0.0 { neg_one_pow(nv - m) * y } else { y };
+        }
         // Unlike in xsf, use the integer recurrence where the separate seed normalization
         // (√(1-x²)/2)^m / m! underflows before multiplication by (2m)! (DLMF 14.7.10).
         if v0 == 0.0
@@ -311,6 +322,76 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
     }
     lpmv_finish(pmv, neg_m, mx, vx)
+}
+
+/// Integer degrees near x = 1. Keep short recurrences when expanding would cost more.
+fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
+    let order = f64::from(m);
+    let t = (2.0 * (1.0 - x) * n * (n + 1.0)).sqrt();
+    let z = Dd::new(x);
+    // The absolute Taylor terms sum to at most exp(t). Balance ε² exp(t) against the least term of
+    // the factorial expansion, of order exp(-2t).
+    if t < -2.0 * LN_EPSILON / 3.0 {
+        // Each term takes four error-free products. Budget two products per degree step, including
+        // the prefactor. Bound term k by (et/(2k))^(2k) using k! >= (k/e)^k.
+        let k = (n - order) / 2.0 - order;
+        if k <= 0.0 || 2.0 * k * (2.0 * k / (E * t)).ln() < -LN_EPSILON {
+            return None;
+        }
+        // Integer shifts are exact. After the peak the alternating terms decrease to zero.
+        let factor = |a: f64, d| (Dd::new(a - 1.0 - n) * Dd::new(n + a)).div_corrected(Dd::new(d));
+        let w = Dd::new(0.5 * (1.0 - x));
+        let (mut sum, mut term, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
+        for j in (1..=n as i32 - m).map(f64::from) {
+            let a = order + j;
+            term = term * (w * factor(a, j * a));
+            mass += term.hi.abs();
+            sum = sum + term;
+            if term.hi.abs() <= f64::EPSILON * sum.hi.abs() / 4.0 {
+                break;
+            }
+        }
+        if sum.hi.abs() <= f64::EPSILON * t * mass {
+            return None;
+        }
+        if m == 0 {
+            return Some(sum.hi);
+        }
+        let s = (1.0 - z * z).sqrt().mul_pwr2(0.5);
+        return Some(
+            (1..=m)
+                .map(f64::from)
+                .fold(sum, |p, j| p * (s * factor(j, j)))
+                .hi,
+        );
+    }
+
+    // Unlike in xsf, use the factorial expansion for order -m, reflected by DLMF 14.9.3. Nemes and
+    // Olde Daalhuis, Theorem 4.2 (arXiv:1905.07204), Eqs. (4.6), (4.8).
+    let s = (1.0 - z * z).sqrt();
+    let phase = s.atan2(z) * (n + 0.5) + Dd::FRAC_PI_2 * (order - 0.5);
+    let (angle, quadrant) = reduce_radians_dd(phase.hi);
+    let (cos, sin) = Quadrant::from_index(quadrant as u64).cos_sin_dd(angle + phase.lo);
+    // Generate cos(phase + k(θ - π/2)) by the cosine addition formula.
+    let (mut prev, mut cur) = (cos, s * cos + z * sin);
+    let mut sum = cos;
+    let mut term = Dd::ONE;
+    for k in (1..=f64::MANTISSA_DIGITS).map(f64::from) {
+        let factor = (k - 0.5).powi(2) - order * order;
+        term = term * Dd::new(factor).div_corrected(s * (2.0 * k * (n + 0.5 + k)));
+        if k >= order && term.hi.abs() < f64::EPSILON * x * sum.hi.abs() / 4.0 {
+            // Γ(n+1)/Γ(n+3/2) about r = n+3/4 (DLMF 5.11.8). Here r > 110 and the next relative
+            // term 180323/(2^27 r^8) is below 7e-20.
+            let r = n + 0.75;
+            let u = 1.0 / (r * r);
+            let corr = u * (-1.0 / 64.0 + u * (21.0 / 8192.0 - u * (671.0 / 524288.0)));
+            let scaled = (1..=m).fold(sum * (Dd::ONE + corr), |p, j| p * Dd::new(n + f64::from(j)));
+            return Some(scaled.div_corrected((Dd::FRAC_PI_2 * s * r).sqrt()).hi);
+        }
+        sum = sum + term * cur;
+        (prev, cur) = (cur, (s * cur).mul_pwr2(2.0) - prev);
+    }
+    None
 }
 
 /// Ratio of the degree factors in DLMF 14.3.4 and 15.2.1.
