@@ -6,12 +6,10 @@ use super::quadpack::quad;
 use crate::consts::{EGAMMA, LN_EPSILON};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::{lgam_sgn, lgam1p, rgamma};
+use crate::xsf::cephes::{gamma, lgam_sgn, lgam1p, rgamma};
 use crate::xsf::kahan_step;
 use crate::xsf::log::clog1p;
-use crate::{
-    cospi, expit, gamma, gammaln, gen_harmonic, log1mexp, riemann_zeta, sinpi, softplus, zetac,
-};
+use crate::{cospi, expit, gammaln, gen_harmonic, log1mexp, riemann_zeta, sinpi, softplus, zetac};
 
 // Measured: use faster direct powers at moderate orders and scale before range loss.
 const MIN_DIRECT_ORDER: f64 = -32.0;

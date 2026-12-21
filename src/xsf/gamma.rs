@@ -13,7 +13,7 @@ pub trait GammaArg: crate::sealed::Sealed {
 impl GammaArg for f64 {
     #[inline]
     fn xsf_gamma(self) -> Self {
-        crate::xsf::cephes::gamma(self)
+        crate::xsf::cephes::gamma_interpolated(self)
     }
 }
 

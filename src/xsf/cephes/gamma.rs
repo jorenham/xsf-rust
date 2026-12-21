@@ -10,15 +10,17 @@
 
 use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
-use crate::utils::neg_one_pow;
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod_split};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
 use crate::xsf::trig::cephes_sinpi;
 
 use core::f64::consts::PI;
+
+mod table;
 
 // cephes/gamma.h
 
@@ -219,6 +221,73 @@ fn gamma_small(x: f64, z: f64) -> f64 {
     } else {
         z / ((1.0 + EGAMMA * x) * x)
     }
+}
+
+/// Real Gamma for the public entry point.
+pub(crate) fn gamma_interpolated(x: f64) -> f64 {
+    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
+    // offset in those bits and the rounded center without an integer conversion.
+    const SHIFT: f64 = 1.5 * pow2(52);
+    // The spacing about GRID is 2^-10.
+    const GRID: f64 = 1.5 * pow2(42);
+    const SMALL: f64 = 1.0e-9;
+
+    // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
+    let q = x.abs();
+    if !(q <= GAMMA_STIRLING_CUTOFF) {
+        return gamma(x);
+    }
+    // Unlike in xsf, expand Gamma itself near zero, starting with 1/x (DLMF 5.7.1).
+    if q < 0.25 * f64::EPSILON {
+        // The constant term is less than a quarter ulp of 1/x. Avoid subnormal split products.
+        return 1.0 / x;
+    }
+    if q < SMALL {
+        const C1: f64 = EGAMMA * EGAMMA / 2.0 + PI * PI / 12.0;
+        let y = 1.0 / x;
+        let (p, p_err) = two_prod_split(y, x);
+        let y_err = y * ((1.0 - p) - p_err);
+        return y + (y_err + (C1 * x - EGAMMA));
+    }
+
+    let shifted = 2.0 * x + SHIFT;
+    let m = shifted.to_bits() as i32;
+    let u = x - 0.5 * (shifted - SHIFT);
+    let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
+    let [high @ .., c2, c1, c0] = &table::COEFF[i];
+    let [e2, e1, e0] = table::COEFF_LO[i];
+    let v = if u == 0.0 {
+        *c0
+    } else {
+        // Split u = a + b with a on the grid. The table rounds c1 and c2 so that c1 a and c2 a^2
+        // are exact. As |c1 / c0| < 4 and |a| <= 1/4, the constant dominates the first sum.
+        let a = (u + GRID) - GRID;
+        let b = u - a;
+        let (s, s_err) = quick_two_sum(*c0, c1 * a);
+        let low = s_err + e0 + (e2 * u + e1) * u + b * (c1 + c2 * (u + a));
+        let u2 = u * u;
+        s + (c2 * (a * a) + (low + polevl_pairs(u, u2, high) * (u2 * u)))
+    };
+    if m > 2 {
+        v
+    } else if m <= 0 && m % 2 == 0 {
+        // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero before inverting.
+        if u == 0.0 {
+            return f64::NAN;
+        }
+        1.0 / (u * v)
+    } else {
+        1.0 / v
+    }
+}
+
+/// `polevl(x, c)` by Horner's scheme in `x2 = x^2` on the odd and even powers at once
+fn polevl_pairs(x: f64, x2: f64, c: &[f64; 14]) -> f64 {
+    let (pairs, _) = c.as_chunks::<2>();
+    let [odd, even] = pairs[1..]
+        .iter()
+        .fold(pairs[0], |[odd, even], [c1, c0]| [odd * x2 + c1, even * x2 + c0]);
+    odd * x + even
 }
 
 /* A[]: Stirling's formula expansion of log Gamma

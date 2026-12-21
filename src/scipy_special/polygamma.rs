@@ -2,7 +2,7 @@
 
 use crate::ext::{exp_rounded_times, ln_dd, ln_gamma};
 use crate::utils::neg_one_pow;
-use crate::xsf::cephes::zeta_normalized;
+use crate::xsf::cephes::{gamma, zeta_normalized};
 
 /// Polygamma function $\psi^{(n)}(x)$
 ///
@@ -31,7 +31,7 @@ pub fn polygamma(n: u32, x: f64) -> f64 {
     } else {
         let n1p = f64::from(n) + 1.0;
         let sign = -neg_one_pow(n);
-        let g = sign * crate::gamma(n1p);
+        let g = sign * gamma(n1p);
         let z = crate::zeta(n1p, x);
         let value = g * z;
         let lost_range = z.abs() < f64::MIN_POSITIVE || !value.is_finite();

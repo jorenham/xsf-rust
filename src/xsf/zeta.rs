@@ -12,11 +12,11 @@ use crate::consts::{DENORM_MIN, EGAMMA, I32_MAX, LN_EPSILON, LN_PI, LN_TAU, MIN_
 use crate::ext::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::LGAM_STIRLING_MIN;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::polevl::polevl;
+use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma};
 use crate::xsf::cexpm1;
-use crate::xsf::gamma::{cgamma, gamma};
+use crate::xsf::gamma::cgamma;
 use crate::xsf::log::clog1p;
 use crate::xsf::loggamma::{STIRLING_COEFFS, cloggamma};
 use crate::xsf::phase::{Quadrant, trig_series};

@@ -17,7 +17,7 @@ use crate::ext::tridiag::eigvals;
 use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64, two_sum};
-use crate::xsf::cephes::{incbet_lnpow, lgam_ratio, lgam1p};
+use crate::xsf::cephes::{gamma, incbet_lnpow, lgam_ratio, lgam1p};
 use Nodes::{Plain, Shifted, Symmetric};
 
 /// Compute the Golub-Welsch nodes and refine them by Newton iteration.
@@ -1163,7 +1163,7 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
     assert!(alpha > -1.0, "alpha must be greater than -1");
 
-    let mu0 = crate::gamma(alpha + 1.0);
+    let mu0 = gamma(alpha + 1.0);
     if n == 1 {
         return (vec![alpha + 1.0], vec![mu0]);
     }

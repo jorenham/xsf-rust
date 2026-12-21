@@ -24,14 +24,14 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
-use crate::xsf::cephes::{LGAM_STIRLING_MIN, rgamma};
+use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, rgamma};
 use crate::xsf::cexpm1;
 use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd, sinpi_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
 use crate::xsf::{cospi, sinpi};
-use crate::{digamma, exprel, gamma, gammaln, gammasgn, hyp0f1, hyp1f1};
+use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1, hyp1f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
 /// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`

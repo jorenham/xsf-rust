@@ -3,10 +3,10 @@ use core::f64::consts::{PI, TAU};
 use std::sync::LazyLock;
 
 use crate::consts::{EGAMMA, LN_SQRT_TAU};
-use crate::xsf::cephes::ZETA;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::polevl::polevl;
-use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
+use crate::xsf::cephes::{ZETA, gamma};
+use crate::{bernoulli, clausen, lgam1p, rgamma, sinpi};
 
 /// Barnes G-function $G(x)$ for real $x$
 ///
@@ -29,7 +29,7 @@ use crate::{bernoulli, clausen, gamma, lgam1p, rgamma, sinpi};
 ///
 /// # See also
 /// - [`log_barnes_g`]: Natural logarithm of $\abs{G(x)}$
-/// - [`gamma`]: Gamma function $\Gamma(x)$
+/// - [`gamma`](crate::gamma): Gamma function $\Gamma(x)$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.17.E1>.
 #[must_use]

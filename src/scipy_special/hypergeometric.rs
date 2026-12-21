@@ -9,7 +9,9 @@ use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod, two_sum};
-use crate::xsf::cephes::{ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr};
+use crate::xsf::cephes::{
+    gamma, ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr,
+};
 use crate::xsf::complex::Num;
 use crate::xsf::log::clog1p;
 
@@ -137,7 +139,7 @@ fn use_hankel(v: f64, z: f64, x: f64) -> bool {
 fn hyp0f1_hankel(v: f64, z: f64, x: f64) -> f64 {
     let (cos, sin) = crate::xsf::hyp0f1_phase(v, -z);
     let (p, q) = jv_hankel_sums(v - 1.0, x);
-    let g = crate::gamma(v);
+    let g = gamma(v);
     let wave = g.signum() * p.mul_add(cos, -q * sin);
     if wave == 0.0 {
         return wave;
@@ -200,7 +202,7 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         // |v - 1| <= 50, and the turning point bounds arg <= (1 - v) / 2 below it, so with normal
         // I both factors are normal. Keep -v exact in powf.
         if bess_val.is_normal() && (v >= 2.0 || v <= -1.0) {
-            return (arg.powf(-v) * arg) * crate::gamma(v) * bess_val;
+            return (arg.powf(-v) * arg) * gamma(v) * bess_val;
         }
 
         let arg_exp = crate::xlogy(1.0 - v, arg) + crate::gammaln(v);
@@ -238,7 +240,7 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         let (out, prefactor_ok) = if (v - 1.0).abs() > DEBYE_MIN_V1 {
             (gamma_pow(v, arg, bess_val), true)
         } else {
-            let (arg_pow, gamma_v) = (arg.powf(1.0 - v), crate::gamma(v));
+            let (arg_pow, gamma_v) = (arg.powf(1.0 - v), gamma(v));
             let prefactor = arg_pow * gamma_v;
             let normal = arg_pow.is_normal() && gamma_v.is_normal() && prefactor.is_normal();
             (prefactor * bess_val, normal)
@@ -512,7 +514,7 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
             }
         }
 
-        let (gamma_v, arg_pow) = (crate::gamma(v), arg.powf(1.0 - v));
+        let (gamma_v, arg_pow) = (gamma(v), arg.powf(1.0 - v));
         let out = r * gamma_v * arg_pow;
         let normal = gamma_v.is_normal() && arg_pow.norm().is_normal() && out.norm().is_normal();
         if !r.is_finite() || r == C64::ZERO {

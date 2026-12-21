@@ -6,6 +6,37 @@ xsref::tests! {
     test_gamma_f64: "gamma", "d-d", |x| xsf::gamma(x[0]);
 }
 
+#[test]
+fn test_gamma_long_recurrence() {
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        xsf::gamma,
+        5e-16,
+        &[
+            (-31.92, 6.342_043_937_509_075e-35),
+            (-20.07, -4.790_776_122_641_902e-18),
+            (-23.7, 1.630_964_758_569_596_6e-23),
+            (30.94, 2.160_859_663_534_480_7e32),
+        ],
+    );
+}
+
+#[test]
+fn test_gamma_between_centers() {
+    // Arb. Far from the interpolation centers, the terms of the polynomial partly cancel.
+    xsref::assert_cases(
+        xsf::gamma,
+        2.5e-16,
+        &[
+            (-31.751, 4.026_333_376_939_4e-35),
+            (-27.2531, 1.744_568_587_162_671_5e-28),
+            (-20.7532, -1.870_549_394_821_417_4e-19),
+            (21.258, 5.312_148_689_824_305e18),
+            (31.252, 6.282_888_857_171_272e32),
+        ],
+    );
+}
+
 /// `gamma(z)` as `[re, im]`, to check each part on its own
 fn gamma_parts(z: Complex64) -> [f64; 2] {
     let w = xsf::gamma(z);

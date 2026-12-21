@@ -17,10 +17,10 @@ use crate::utils::{integer_distance, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_RECUR_MIN;
-use crate::xsf::cephes::igam_fac;
+use crate::xsf::cephes::{gamma, igam_fac};
 use crate::xsf::cloggamma;
 use crate::xsf::xsf_hypu_digits;
-use crate::{bessel_k, gamma, gammaln, gammasgn};
+use crate::{bessel_k, gammaln, gammasgn};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
