@@ -525,10 +525,10 @@
 //! | [`zeta`]           | Hurwitz zeta function                         | $\zeta(z,q)$   |
 //! | [`riemann_zeta`]   | Riemann zeta function                         | $\zeta(z)$     |
 //! | [`zetac`]          | Riemann zeta function minus one, for real $x$ | $\zeta(x) - 1$ |
+//! | [`dedekind_zeta`]  | Dedekind zeta function of a quadratic field   | $\zeta_K(s)$   |
 //! | [`dirichlet_eta`]  | Dirichlet eta function, for real $s$          | $\eta(s)$      |
 //! | [`dirichlet_beta`] | Dirichlet beta function, for real $s$         | $\beta(s)$     |
 //! | [`dirichlet_l`]    | Dirichlet $L$-function                        | $L(s,\chi)$    |
-//! | [`dedekind_zeta`]  | Dedekind zeta function of a quadratic field   | $\zeta_K(s)$   |
 //! | [`lerch_phi`]      | Lerch transcendent, for real arguments        | $\Phi(z,s,a)$  |
 //!
 //! ## Harmonic numbers
