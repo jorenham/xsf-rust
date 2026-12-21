@@ -8,7 +8,7 @@
 //! Unlike in xsf (scipy/xsf#338), the negative integer helpers take any non-positive integer `a`
 //! and integer `b`, not only those that fit in an `int`.
 
-use crate::consts::LN_SQRT_TAU;
+use crate::consts::{LN_SQRT_TAU, MIN_SUBNORMAL_EXP};
 use crate::utils::{is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, two_sum};
@@ -347,6 +347,10 @@ fn beta_general(mut a: f64, mut b: f64) -> f64 {
         // Unlike in xsf, not as `exp(ln(B))`, which amplifies the rounding error of `ln(B)`. A
         // positive `b < 1` is subnormal here, as `small_b` takes the others.
         if a > 0.0 && b >= 1.0 {
+            // Unlike in xsf, return zero directly if B(a, b) <= B(b, b) <= 4^(1-b) <= 2^-1075.
+            if b >= 1.0 + f64::from(1 - MIN_SUBNORMAL_EXP) / 2.0 && b.is_finite() {
+                return 0.0;
+            }
             return beta_stirling(a, b);
         }
         if let Some((y, sign)) = lbeta_ratio(a, b) {

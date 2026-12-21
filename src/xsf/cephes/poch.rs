@@ -23,12 +23,17 @@ fn is_small_nonpos_int(x: f64) -> bool {
     x <= 0.0 && x == x.ceil() && x.abs() < 1e13
 }
 
+// Unlike in xsf, test for a finite nonzero product, including subnormals, with one range check.
+fn finite_nonzero(r: f64) -> bool {
+    (1..f64::INFINITY.to_bits()).contains(&r.abs().to_bits())
+}
+
 pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
     let mut r = 1.0;
 
     let finite = a.is_finite() && m.is_finite();
     // Unlike in xsf (scipy/xsf#357), the poles are those of the exact a + m, of any size
-    if finite {
+    if finite && (a <= 0.0 || a + m <= 0.0) {
         let (s, e) = two_sum(a, m);
         let sum_pole = is_nonpos_int(s) && e.fract() == 0.0;
         if is_nonpos_int(a) != sum_pole {
@@ -64,7 +69,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
         }
         m -= 1.0;
         r *= a + m;
-        if !r.is_finite() || r == 0.0 {
+        if !finite_nonzero(r) {
             break;
         }
     }
@@ -76,7 +81,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
         }
         r /= a + m;
         m += 1.0;
-        if !r.is_finite() || r == 0.0 {
+        if !finite_nonzero(r) {
             break;
         }
     }
@@ -110,15 +115,15 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
         // lgam(a + m) - lgam(a). Use the log ratio if the product is non-normal or near overflow.
         if a + m >= 1.0 {
             let res = r * gamma_ratio_small_step(a, m);
-            if res.is_normal() && res.abs() < f64::MAX / 2.0 {
+            if (f64::MIN_POSITIVE..f64::MAX / 2.0).contains(&res.abs()) {
                 return res;
             }
         }
         return r * lgam_ratio(a, m).exp();
     }
 
-    /* Check for zero */
-    if !is_small_nonpos_int(a + m) && is_small_nonpos_int(a) {
+    // Unlike in xsf, finite inputs with a pole at a have already returned.
+    if !finite && is_small_nonpos_int(a) {
         return 0.0;
     }
 

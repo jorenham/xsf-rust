@@ -213,6 +213,9 @@ fn test_beta_both_large() {
     xsref::assert_cases(beta, 0.0, &[((1e308, 1e308), 0.0)]);
     // not -0 and -inf, where the powers underflow
     xsref::assert_cases(beta, 0.0, &[((1e20, 2.5e19), 0.0)]);
+    // Arb at and around the last nonzero B(n, n) for integer n.
+    xsref::assert_cases(beta, 0.0, &[((536.0, 536.0), f64::from_bits(1)), ((538.5, 538.5), 0.0)]);
+    xsref::assert_nan(beta, &[(f64::INFINITY, f64::INFINITY)]);
     xsref::assert_cases(binom, 0.0, &[((1.25e20, 2.5e19), f64::INFINITY)]);
 }
 
