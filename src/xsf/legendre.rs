@@ -26,7 +26,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
-use crate::xsf::phase::cos_dd;
+use crate::xsf::phase::{Quadrant, cos_dd, reduce_radians_dd};
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
 use crate::{consts, utils};
 
@@ -916,6 +916,12 @@ fn test_wrapped_order_imaginary_coefficient() {
     }
 }
 
+/// One bit beyond the exponent range shifts even MAX below half the least subnormal.
+fn sph_exponent(scale: i64) -> i32 {
+    const LIMIT: i64 = (f64::MAX_EXP - consts::MIN_SUBNORMAL_EXP + 1) as i64;
+    scale.clamp(-LIMIT, LIMIT) as i32
+}
+
 // Send each mantissa and its scale to the consumer so the harmonic phase can be
 // applied before rounding.
 fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
@@ -926,9 +932,6 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     diagonal: (T, i64),
     mut f: impl FnMut(i32, T, i32),
 ) {
-    // One bit beyond the exponent range shifts even MAX below half the least subnormal.
-    const LIMIT: i64 = (f64::MAX_EXP - consts::MIN_SUBNORMAL_EXP + 1) as i64;
-
     let m_abs = m.wrapping_abs();
     for j in 0..m_abs.min(n.saturating_add(1)) {
         f(j, T::from(0.0), 0);
@@ -937,10 +940,9 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
         return;
     }
 
-    let exponent = |scale: i64| scale.clamp(-LIMIT, LIMIT) as i32;
     let (mut diagonal, mut scale) = diagonal;
     if scale != 0 {
-        let unscaled = diagonal.ldexp(exponent(scale));
+        let unscaled = diagonal.ldexp(sph_exponent(scale));
         if unscaled.abs() >= 1.0 / SPECFUN_BIG {
             (diagonal, scale) = (unscaled, 0);
         }
@@ -977,7 +979,7 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
         let gap = theta.real().sin().powi(2) / (1.0 + theta_cos.abs());
         let compare = (gap - (1.0 - theta_cos.abs())).abs() * per_step <= STEP_ROUNDOFF;
         let (mut value, mut diff) = (diagonal.real(), 0.0);
-        f(m_abs, diagonal, exponent(scale));
+        f(m_abs, diagonal, sph_exponent(scale));
         for j in m_abs + 1..=n {
             let k = f64::from(j);
             let odd = 2.0 * k - 1.0;
@@ -1008,7 +1010,7 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
                 } else {
                     y
                 };
-                f(j, T::from(y), exponent(scale));
+                f(j, T::from(y), sph_exponent(scale));
             }
         }
     } else if scale == 0 {
@@ -1025,13 +1027,13 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
                 rescale(p, &mut scale);
             }
             if !replay_last {
-                f(j, p[1], exponent(scale));
+                f(j, p[1], sph_exponent(scale));
             }
         });
         if replay_last {
             // Check and replay in the common scale before rounding the final value.
             let value = replay_cancelled_degree_step(n, m, p[1], coefficient * p[0], cosine);
-            f(n, value, exponent(scale));
+            f(n, value, sph_exponent(scale));
         }
     }
 }
@@ -1054,7 +1056,72 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     }
 }
 
+/// Miller recurrence for P_n^(-k)(|cos θ|) (DLMF 14.10.1) with addition theorem normalization (DLMF
+/// 14.30.9). The squared spherical weights have ratio a_k = (n+k)(n-k+1) from order k-1 to k.
+fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
+    const SHIFT: i32 = SPECFUN_BIG_LOG2 / 2;
+    let order = m.abs();
+    let degree = f64::from(n);
+    let (angle, q) = reduce_radians_dd(theta);
+    let (x, s) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
+    let cot = x.abs().div_corrected(s.abs()).mul_pwr2(2.0);
+    let (mut value, mut weight) = (Dd::ZERO, Dd::ONE);
+    let mut scale = 0_i64;
+    let (mut p, mut next, mut sum) = (Dd::ONE, Dd::ZERO, Dd::ZERO);
+    for k in (1..=start).rev() {
+        if k == order {
+            value = p;
+        }
+        let j = f64::from(k);
+        let a = Dd::new((degree + j) * (degree - j + 1.0));
+        if k <= order {
+            weight = weight * a;
+            if weight.hi > SPECFUN_BIG {
+                weight = weight.mul_pwr2(1.0 / SPECFUN_BIG);
+                scale += i64::from(SHIFT);
+            }
+        }
+        // Carry the sum of squares in units of the current squared weight and fold a_k into next.
+        sum = (sum + p * p) * a;
+        (p, next) = (cot * Dd::new(j) * p - next, a * p);
+        if p.hi.abs() > utils::pow2(SHIFT) || sum.hi > SPECFUN_BIG {
+            p = p.mul_pwr2(utils::pow2(-SHIFT));
+            next = next.mul_pwr2(utils::pow2(-SHIFT));
+            sum = sum.mul_pwr2(1.0 / SPECFUN_BIG);
+            if k <= order {
+                scale -= i64::from(SHIFT);
+            }
+        }
+    }
+    let value = if m == 0 { p } else { value };
+    let norm = (p * p + sum.mul_pwr2(2.0)) * Dd::FRAC_PI_2.mul_pwr2(8.0);
+    let y = value * (weight * (2.0 * degree + 1.0)).div_corrected(norm).sqrt();
+    // Reflect the angle and restore the order sign (DLMF 14.7.17, 14.9.3).
+    let parity = if x.hi < 0.0 { n - order } else { 0 };
+    (utils::neg_if_odd(parity + m.max(0), y.hi), sph_exponent(scale))
+}
+
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
+    // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
+    // recurrence. Budget four degree steps per order (up to six double-double products and two
+    // sums) and 64 for setup (two series of up to 13 Horner steps with a product and sum per term,
+    // plus reduction and normalization). Keep a_k exact in f64.
+    let degree = f64::from(n);
+    let order = f64::from(m.unsigned_abs());
+    let budget = (degree - order - 64.0) / 4.0;
+    if !T::COMPLEX && budget >= order + 8.0 && degree * (degree + 1.0) <= 2.0 / f64::EPSILON {
+        let (s, x) = theta.real().sin_cos();
+        // For 2k >= (r + 1/r)(n+1/2)|tan θ| the normalized order ratio is at most r, so the error
+        // contracts by r² per step. Allow 64 bits for truncation with r = 1/2 or 1/16.
+        let t = (degree + 0.5) * (s / x).abs();
+        let start = |r: f64, extra| (0.5 * (r + r.recip()) * t).ceil().max(order) + extra;
+        let start = start(0.5, 32.0).min(start(1.0 / 16.0, 8.0));
+        // Reserve half the rescaling interval for the cotangent.
+        if s.abs() >= utils::pow2(-SPECFUN_BIG_LOG2 / 4) && start <= budget {
+            let (y, scale) = sph_legendre_p_miller(n, m, theta.real(), start as i32);
+            return (T::from(y), scale);
+        }
+    }
     let mut diagonal = (T::from(0.0), 0);
     sph_legendre_p_for_each_m_abs_m(m, theta, |_, p, scale| diagonal = (p, scale));
     let mut result = (T::from(0.0), 0);
