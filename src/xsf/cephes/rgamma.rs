@@ -83,14 +83,16 @@ fn rgamma_impl<const COMPENSATE: bool>(x: f64) -> f64 {
         return rgamma_compensated(x);
     }
 
-    if is_neg_int(x) {
-        // Gamma poles.
-        return 0.0;
-    }
-
-    if -178.0 < x && x < -170.0 {
-        // Gamma(x) underflows here, so use 1/Gamma(x) = x/Gamma(x + 1).
-        return x * rgamma_impl::<COMPENSATE>(x + 1.0);
+    // Unlike in xsf, skip the pole and underflow checks together for positive arguments.
+    if x < 0.0 {
+        if is_neg_int(x) {
+            // Gamma poles.
+            return 0.0;
+        }
+        if -178.0 < x && x < -170.0 {
+            // Gamma(x) underflows here, so use 1/Gamma(x) = x/Gamma(x + 1).
+            return x * rgamma_impl::<COMPENSATE>(x + 1.0);
+        }
     }
 
     if COMPENSATE && (-170.0..=MAXGAM - 1.0).contains(&x) {

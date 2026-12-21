@@ -80,7 +80,12 @@ pub(crate) fn cephes_sinpi(mut x: f64) -> f64 {
         s = -1.0;
     }
 
-    let r = x % 2.0; // std::fmod(x, 2.0)
+    // Unlike in xsf, reduce modulo 2 by subtracting the preceding even integer (Sterbenz).
+    let r = if x < 2.0 {
+        x
+    } else {
+        x - 2.0 * (0.5 * x).trunc()
+    };
     if r < 0.5 {
         s * (PI * r).sin()
     } else if r > 1.5 {

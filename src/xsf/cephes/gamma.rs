@@ -177,7 +177,8 @@ pub(crate) fn gamma(mut x: f64) -> f64 {
     }
 
     let mut z = 1.0;
-    while x >= 3.0 {
+    // Unlike in xsf, count the steps to [2, 3) once. Each subtraction is exact for 3 <= x <= 33.
+    for _ in 2..x as i32 {
         x -= 1.0;
         z *= x;
     }
