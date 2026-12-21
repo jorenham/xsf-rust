@@ -1162,8 +1162,8 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     }
 }
 
-/// Whether `K_v(x) > e^log_min` by `K_v(x) >= Γ(v) (2/x)^v / 2 * e^(-x^2 / (4 (v - 1)))` for `x >
-/// 0` and `v > 1` (Jensen's inequality in DLMF 10.32.10); false for smaller `v`
+/// Whether a lower bound on `K_v(x)`, for `x > 0`, exceeds `e^log_min`; false for `v <= 1`. The
+/// bound `Γ(v) (2/x)^v / 2 * e^(-x^2 / (4 (v - 1)))` is Jensen's inequality in DLMF 10.32.10.
 pub(crate) fn real_k_exceeds(v: f64, x: f64, log_min: f64) -> bool {
     v > 1.0 && crate::gammaln(v) + v * (LN_2 - x.ln()) - LN_2 - x * x / (4.0 * (v - 1.0)) > log_min
 }
