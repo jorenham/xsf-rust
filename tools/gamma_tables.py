@@ -3,8 +3,8 @@
 Interpolate at first-kind Chebyshev nodes on [-1/4, 1/4] around each multiple c of 1/2. For c <= 1
 use the reciprocal to avoid the pole at zero or the nearby poles on either side. At nonpositive
 integers divide out its simple zero before interpolation. The constant coefficient is the exact
-limit at the center. The lowest HEAD coefficients also get their rounding error, for a
-double-double evaluation of the terms that dominate the rounding error of the polynomial.
+limit at the center. Store the rounding errors of the constant and linear coefficients
+for the compensated sum in gamma_interpolated.
 """
 
 from pathlib import Path
@@ -15,9 +15,9 @@ from fermi_dirac_tables import format_values
 
 # Mirror Rust's GAMMA_STIRLING_CUTOFF.
 STIRLING_CUTOFF = 33
-# Enough nodes for a relative error near 2^-60, and double-double terms for at most 0.67 ulp.
-COUNT = 18
-HEAD = 4
+# Estrin's scheme evaluates the 16 coefficients above the linear term.
+HEAD = 2
+COUNT = 16 + HEAD
 
 
 def interpolated(m: int, u: arb) -> arb:
@@ -64,6 +64,8 @@ if __name__ == "__main__":
         coeffs[0] = interpolated(m, arb(0))
         coeffs.reverse()
         high.append([arb(float(x.mid())) for x in coeffs])
+        # quick_two_sum requires the constant to dominate for |u| <= 1/4.
+        assert abs(high[-1][-2]) < 4 * abs(high[-1][-1])
         low.append(
             [x - h for x, h in zip(coeffs[-HEAD:], high[-1][-HEAD:], strict=True)]
         )

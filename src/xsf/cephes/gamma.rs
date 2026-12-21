@@ -12,7 +12,7 @@ use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod_split, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod, two_prod_split};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
@@ -223,17 +223,12 @@ fn gamma_small(x: f64, z: f64) -> f64 {
     }
 }
 
-/// `1 / (hi + lo)` as the rounded quotient `1 / hi` and its correction.
-fn recip(hi: f64, lo: f64) -> (f64, f64) {
-    let y = 1.0 / hi;
-    let (p, p_err) = two_prod_split(y, hi);
-    (y, y * ((1.0 - p) - p_err - y * lo))
-}
-
 /// Real Gamma for the public entry point.
 pub(crate) fn gamma_interpolated(x: f64) -> f64 {
-    // The spacing about 1.5 * 2^52 is one throughout the table range.
+    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the
+    // signed row offset in those bits and the rounded center without an integer conversion.
     const SHIFT: f64 = 1.5 * pow2(52);
+    const SMALL: f64 = 1.0e-9;
 
     // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
     let q = x.abs();
@@ -241,54 +236,54 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
         return gamma(x);
     }
     // Unlike in xsf, expand Gamma itself near zero, starting with 1/x (DLMF 5.7.1).
-    if q < f64::MIN_POSITIVE {
-        // The spacing of 1/x dwarfs the rest of the expansion below.
+    if q < 0.25 * f64::EPSILON {
+        // The constant term is less than a quarter ulp of 1/x. Avoid subnormal split products.
         return 1.0 / x;
     }
-    if q < 1.0e-9 {
+    if q < SMALL {
         const C1: f64 = EGAMMA * EGAMMA / 2.0 + PI * PI / 12.0;
-        let (y, y_err) = recip(x, 0.0);
+        let y = 1.0 / x;
+        let (p, p_err) = two_prod_split(y, x);
+        let y_err = y * ((1.0 - p) - p_err);
         return y + (y_err + (C1 * x - EGAMMA));
     }
 
-    let m = ((2.0 * x + SHIFT) - SHIFT) as i32;
-    let u = x - 0.5 * f64::from(m);
+    let shifted = 2.0 * x + SHIFT;
+    let m = shifted.to_bits() as i32;
+    let u = x - 0.5 * (shifted - SHIFT);
     let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
-    let (high, low) = table::COEFF[i].split_at(13);
-    let errors = &table::COEFF_LO[i];
-    // The four lowest powers dominate the rounding error. Sum them in double-double.
-    let t = estrin(u, high) * u + low[0];
-    let (mut hi, mut lo) = two_sum(low[1], t * u);
-    lo += errors[0];
-    for (&c, &err) in low[2..].iter().zip(&errors[1..]) {
-        let (p, p_err) = two_prod_split(hi, u);
-        let (s, s_err) = two_sum(c, p);
-        lo = lo * u + (p_err + s_err + err);
-        hi = s;
-    }
+    let [high @ .., c1, c0] = &table::COEFF[i];
+    let [e1, e0] = table::COEFF_LO[i];
+    let v = if u.abs() < SMALL {
+        // The quadratic term is negligible this close to a center.
+        c0 + (e0 + u * c1)
+    } else {
+        // Compensate the linear term in parallel with the higher powers. On this grid
+        // |c1 / c0| < 4 and |u| <= 1/4, so the constant dominates the sum.
+        let (p, p_err) = two_prod(*c1, u);
+        let (s, s_err) = quick_two_sum(*c0, p);
+        s + (s_err + p_err + e0 + (estrin(u, high) * u + e1) * u)
+    };
     if m > 2 {
-        return hi + lo;
-    }
-    // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero before inverting.
-    if m <= 0 && m % 2 == 0 {
+        v
+    } else if m <= 0 && m % 2 == 0 {
+        // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero before inverting.
         if u == 0.0 {
             return f64::NAN;
         }
-        let (p, p_err) = two_prod_split(u, hi);
-        hi = p;
-        lo = p_err + u * lo;
+        1.0 / (u * v)
+    } else {
+        1.0 / v
     }
-    let (y, y_err) = recip(hi, lo);
-    y + y_err
 }
 
 /// Evaluate the high powers in pairs with Estrin's scheme to shorten the dependency chain.
-fn estrin(x: f64, c: &[f64]) -> f64 {
+fn estrin(x: f64, c: &[f64; 16]) -> f64 {
     let x2 = x * x;
     let x4 = x2 * x2;
-    let pair = |k: usize| c[12 - k] + c[11 - k] * x;
+    let pair = |k: usize| c[15 - k] + c[14 - k] * x;
     let low = (pair(0) + pair(2) * x2) + (pair(4) + pair(6) * x2) * x4;
-    let high = (pair(8) + pair(10) * x2) + c[0] * x4;
+    let high = (pair(8) + pair(10) * x2) + (pair(12) + pair(14) * x2) * x4;
     low + high * (x4 * x4)
 }
 
