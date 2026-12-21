@@ -31,7 +31,7 @@ use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
     near_poly,
 };
-use crate::xsf::cephes::poch;
+use crate::xsf::cephes::{gamma, poch};
 use crate::xsf::{
     ComplexDd, Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_near_divergence,
     hyp2f1_taylor_c64, kahan_step, laguerre_large_x, nonnegative_degree, offset_terms,
@@ -4656,8 +4656,8 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     {
         gegenbauer_binom(n, alpha2)
     } else {
-        let gamma_alpha2 = crate::gamma(alpha2);
-        let d = crate::gamma(b) / crate::gamma(1.0 + n) / gamma_alpha2;
+        let gamma_alpha2 = gamma(alpha2);
+        let d = gamma(b) / gamma(1.0 + n) / gamma_alpha2;
         // Unlike in xsf, fall back to the equivalent binomial if a Gamma function overflows,
         // or if Gamma(2 α), the least of them for integer n >= 0, underflows.
         if !d.is_finite()
