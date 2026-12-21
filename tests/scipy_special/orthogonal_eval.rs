@@ -1215,6 +1215,16 @@ fn test_gengegenbauer_negative_integer_alpha() {
 
 #[test]
 fn test_gengegenbauer() {
+    // Arb at the exact binary64 inputs, including the monic normalization.
+    let (p, q, x) = (5.850_376_523_254_343, 0.721_109_647_377_170_5, 0.633_205_138_776_585_8);
+    let expected = 3.022_849_925_184_875e-23;
+    assert_close(eval_gengegenbauer(37, p, q, x), expected, 1e-15, x);
+    assert_close(eval_gengegenbauer(37.0, p, q, x), expected, 1e-15, x);
+    let z = c64(0.185_485_388_172_111_02, -0.164_125_627_738_026_75);
+    let expected = c64(1.817_744_236_997_572_7e-18, 2.077_636_712_359_047e-18);
+    let actual = eval_gengegenbauer(38.0, 7.419_059_646_845_238_6, 0.608_269_807_946_235_2, z);
+    assert_close(actual, expected, 1e-15, z);
+
     // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1, and where a factor overflows or
     // underflows.
     xsref::assert_cases(
@@ -1323,8 +1333,8 @@ fn test_jacobi_left_endpoint_zero() {
 
 #[test]
 fn test_jacobi_degree_one() {
-    // The denominator of the normalized first difference would overflow.
-    assert_eq!(eval_jacobi(1, 1e308, 0.0, 0.0), 5e307);
+    // The term 2(α + 1) overflows before the final halving.
+    assert_eq!(eval_jacobi(1, 1e308, 0.0, 0.25), 6.25e307);
 
     let a = f64::MAX;
     let x = 2f64.powi(-20);
@@ -1900,13 +1910,24 @@ fn test_eval_jacobi_near_roots() {
     }
 
     // Arb at the exact binary64 inputs.
+    let t = 0.336_889_853_392_220_05;
+    let x = 1.0_f64.next_down();
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-15,
+        &[
+            ((4, -1.0 + 4.0 * f64::EPSILON, 0.0, x), 4.314_083_075_427_41e-32),
+            ((32, -0.5, -0.5, t), 1.418_149_510_273_698_1e-18),
+            ((63, 0.5, 0.5, t), 4.268_492_607_525_370_5e-18),
+        ],
+    );
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),
         1e-14,
         &[
             ((37, -0.3, 6.1, -0.115), -1.025_892_776_798_645_4e-8),
-            ((3, -0.5, -0.5, 0.866_025_403_784_438_7), 1.140_879_025_377_771_5e-16),
-            ((20, -0.5, -0.5, 0.996_917_333_733_128), -3.947_330_268_484_338e-16),
+            ((2, 9.0, 20.0, 0.5), 0.0),
+            ((5, 3.5, 22.5, 0.75), 0.0),
             ((10_000, 0.5, 0.5, 0.999_999_950_661_846_5), 2.736_528_650_064_378_6e-8),
             ((20, 0.5, 0.5, 0.5), 0.0),
             (
@@ -1925,6 +1946,8 @@ fn test_eval_jacobi_near_roots() {
 #[test]
 fn test_eval_jacobi_high_integer_degree() {
     // Arb at the exact binary64 inputs
+    let x = 1.0_f64.next_down();
+    assert_close(eval_jacobi(20, 0.0, 1e24, x), 3.173_050_153_133_582_3e136, 1e-15, x);
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),
         1e-14,
@@ -4093,7 +4116,12 @@ fn test_eval_real_degree_edge_cases() {
 #[test]
 fn test_eval_gegenbauer_near_minus_half() {
     // Arb at the exact binary64 inputs.
+    let a = -0.5_f64.next_down();
+    let z = c64(1.0, 1e-30);
+    let expected = c64(-1.111_334_358_984_141_5e-22, -1.000_000_000_000_000_8e-30);
+    assert_close(eval_gegenbauer(1000.0, a, z), expected, 2e-14, z);
     let cases = [
+        (a, 1.0, expected.re),
         (-0.499_999_999_999_999_9, 0.75, -1.703_659_157_684_927_5e-5),
         (-0.5, 0.75, -1.703_659_157_684_926_2e-5),
         (-0.500_000_000_000_000_1, 0.75, -1.703_659_157_684_925e-5),
@@ -4105,12 +4133,10 @@ fn test_eval_gegenbauer_near_minus_half() {
         xsref::assert_close(real, expected, 2e-13, (alpha, x));
     }
 
-    let alpha = -0.500_000_000_000_000_1;
-    xsref::assert_close(
-        eval_gegenbauer(100_000, alpha, 1.0),
-        2.220_468_253_932_847e-26,
+    xsref::assert_cases(
+        |alpha| eval_gegenbauer(100_000, alpha, 1.0),
         2e-14,
-        (100_000, alpha, 1.0),
+        &[(a, -1.110_234_126_966_427_6e-26), (-0.500_000_000_000_000_1, 2.220_468_253_932_847e-26)],
     );
     assert_eq!(eval_gegenbauer(1000, -0.5, 1.0), 0.0);
 
@@ -4141,7 +4167,9 @@ fn test_eval_gegenbauer_small_alpha() {
 
 #[test]
 fn test_eval_gegenbauer_near_minus_one() {
-    // Arb at the exact binary64 inputs; the last two guard near and at x = 1
+    // Arb at the exact binary64 inputs, including the endpoint.
+    let a = -1.0_f64.next_down();
+    assert_close(eval_gegenbauer(100, a, 0.7), -6.890_946_615_388_73e-21, 2e-15, a);
     xsref::assert_cases(
         |(n, a, x)| eval_gegenbauer(n, a, x),
         1e-14,

@@ -9,8 +9,8 @@ use core::cell::LazyCell;
 use core::f64::consts::{LN_2, PI, SQRT_2};
 
 use super::orthogonal_eval::{
-    eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
-    gegenbauer_hyp2f1_l,
+    eval_gegenbauer_l, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
+    gegenbauer_normalized,
 };
 use crate::consts::{EPSILON_SQ, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::tridiag::eigvals;
@@ -416,10 +416,10 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
         2.0 / (2.0 * k - 2.0 + ab2) * s * r
     };
     // Newton refinement uses absolute residuals near the roots, so disable relative-error replay.
-    let f = |n, x| eval_jacobi_l_real::<false>(n, a, b, x, 0.0);
+    let f = |n, x| eval_jacobi_l_real::<false>(n, a, b, x, 0.0, false);
     let df = |n, x| {
         0.5 * (f64::from(n) - 1.0 + ab2)
-            * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x, 0.0)
+            * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x, 0.0, false)
     };
     gen_roots_and_weights(n, mu0, an, bn, f, df, one_minus_x2, |x| b - a - ab2 * x, nodes)
 }
@@ -536,7 +536,8 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 /// - if $\alpha \le -1/2$
 ///
 /// # See also
-/// - [`eval_gegenbauer`]: Gegenbauer (ultraspherical) polynomial $C_n^{(\alpha)}$
+/// - [`eval_gegenbauer`](crate::eval_gegenbauer): Gegenbauer (ultraspherical) polynomial
+///   $C_n^{(\alpha)}$
 ///
 /// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
 ///
@@ -569,7 +570,8 @@ fn gegenbauer(n: usize, alpha: f64, a: Dd) -> (Vec<f64>, Vec<f64>) {
             (k * (k + 2.0 * alpha - 1.0) / (4.0 * (k + alpha) * (k + alpha - 1.0))).sqrt()
         }
     };
-    let f = |n, x| eval_gegenbauer(n, alpha, x);
+    // Unlike in SciPy, bypass the public evaluator to retain first differences for quadrature.
+    let f = |n: i32, x| eval_gegenbauer_l::<false>(i64::from(n), alpha, x);
     let delta = 2.0 * alpha + 1.0;
     // Unlike in SciPy, normalize the near-endpoint weights by total mass minus
     // the interior weights. Up to δ = 1/8 the two endpoints carry at least 1/34
@@ -581,7 +583,7 @@ fn gegenbauer(n: usize, alpha: f64, a: Dd) -> (Vec<f64>, Vec<f64>) {
         let gap = delta / (degree * (degree - 1.0 + delta));
         let at_one = (lgam_ratio(degree, delta) - lgam1p(delta)).exp();
         let slope = |x: f64| {
-            let value = gegenbauer_hyp2f1_l(i64::from(ni - 1), alpha + 1.0, x.abs());
+            let value = gegenbauer_normalized(i64::from(ni - 1), alpha + 1.0, x.abs());
             if x < 0.0 && n.is_multiple_of(2) {
                 -value
             } else {
