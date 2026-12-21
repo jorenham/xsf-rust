@@ -1103,9 +1103,10 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
 
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
     // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
-    // recurrence. Budget two double-double products per degree (two square roots), charging five
-    // per order plus one for the weight only for k <= |m|. Reserve 64 degrees for setup (two series
-    // of up to 13 Horner steps, reduction and normalization). Keep a_k exact in f64.
+    // recurrence. Budget two double-double products per degree of the ordinary degree recurrence
+    // (two square roots), charging five per order plus one for the weight only for k <= |m|.
+    // Reserve 64 degrees for setup (two series of up to 13 Horner steps, reduction and
+    // normalization). Keep a_k exact in f64.
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
     let budget = (2.0 * (degree - order - 64.0) - order) / 5.0;
