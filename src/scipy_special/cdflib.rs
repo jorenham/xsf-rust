@@ -3066,7 +3066,17 @@ fn nct_polish(x: f64, p: f64, args: impl Fn(f64) -> (f64, f64, f64)) -> f64 {
     // distance, including a nonfinite step on a flat CDF.
     let h = x * SQRT_EPSILON;
     let (df, nc, t) = args(x + h);
-    let step = f * h / (nct_residual(t, df, nc, p) - f);
+    // Unlike in xsf, resolve a shifted CDF that rounds to p before taking the secant step.
+    // Otherwise the step is -h regardless of the slope.
+    let mut shifted = nct_residual(t, df, nc, p);
+    if shifted == 0.0 {
+        shifted = nct_series::<true>(df, nc, t).map_or(f64::NAN, |cdf| (cdf - p).hi);
+        // If the secant would extrapolate past the better endpoint, keep that endpoint.
+        if shifted.signum() == f.signum() && shifted.abs() < f.abs() {
+            return x + h;
+        }
+    }
+    let step = f * h / (shifted - f);
     if step.abs() <= h.abs() { x - step } else { x }
 }
 

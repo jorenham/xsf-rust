@@ -1203,6 +1203,18 @@ fn test_nctdtridf_small_lower_tail() {
 
 #[test]
 fn test_nctdtrinc() {
+    // Arb root when the shifted CDF rounds to p.
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        1e-14,
+        &[((1.0, 0.749_999_997_2, 1.0), 9.925_741_571_410_723e-9)],
+    );
+    // Both residuals have the same sign, but the shifted point is closer to the Arb root.
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        3e-8,
+        &[((1.0, 0.750_000_001_1, 1.0), -3.899_398_405_355_335e-9)],
+    );
     // Arb roots with a reflected beta start and with opposite signs of t and nc.
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),
