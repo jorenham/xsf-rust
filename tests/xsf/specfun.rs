@@ -2821,6 +2821,25 @@ fn test_hyp1f1_neg_int_a() {
 }
 
 #[test]
+fn test_hyp1f1_neg_int_a_overflow() {
+    // the signs are those of Arb
+    xsref::assert_cases(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        0.0,
+        &[
+            ((-622.0, 1.443, 2615.0), f64::INFINITY),
+            ((-401.0, 2.5, 1800.0), f64::NEG_INFINITY),
+            ((-1000.0, -200.5, 1500.0), f64::INFINITY),
+            ((-1400.0, -200.5, 3000.0), f64::NEG_INFINITY),
+            ((-400.0, -500.0, 2000.0), f64::INFINITY),
+        ],
+    );
+    // Arb; just below `f64::MAX`
+    let finite = [((-362.0, -536.0, 2219.6), 1.686_835_248_771_972_3e308)];
+    xsref::assert_cases(|(a, b, x)| xsf::hyp1f1(a, b, x), 1e-13, &finite);
+}
+
+#[test]
 fn test_hyp1f1_neg_int_a_large_neg_x() {
     // Arb; in xsf these are 0, 0, NaN, NaN, NaN, and 0
     xsref::assert_cases(
