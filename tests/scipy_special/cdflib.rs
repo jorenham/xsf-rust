@@ -52,6 +52,10 @@ fn nctdtridf((p, nc, t): (f64, f64, f64)) -> f64 {
     xsf::nctdtridf(p, nc, t)
 }
 
+fn nctdtrinc((df, p, t): (f64, f64, f64)) -> f64 {
+    xsf::nctdtrinc(df, p, t)
+}
+
 #[test]
 fn test_pdtrik() {
     // `TestPdtrik` in scipy/special/tests/test_cdflib.py
@@ -906,6 +910,20 @@ fn test_nctdtr() {
 }
 
 #[test]
+fn test_nctdtr_mixed_signs() {
+    // Arb at the exact f64 inputs where the beta mixtures cancel.
+    xsref::assert_cases(
+        nctdtr,
+        2.0 * f64::EPSILON,
+        &[
+            ((0.04764, 1.738, -12.28), 0.031_660_322_087_502_86),
+            ((1.166, 0.2803, -14.98), 0.009_530_678_401_331_118),
+        ],
+    );
+    xsref::assert_cases(nctdtr, 2e-15, &[((5.431, 8.169, -1.006), 4.723_853_863_765_419e-19)]);
+}
+
+#[test]
 fn test_nctdtr_accuracy() {
     // `test_gh19896_loose_tolerance`, `test_nctdtr_gh8344` and `test_nctdtr_accuracy`, with one
     // tolerance for the quadrature
@@ -1057,6 +1075,19 @@ fn test_nctdtr_edge_cases() {
 
 #[test]
 fn test_nctdtrit() {
+    // Arb roots where an ulp in asinh(t) spans several ulps of t.
+    xsref::assert_cases(
+        nctdtrit,
+        f64::EPSILON,
+        &[
+            ((0.8396, 5.529, 0.5742), 10.954_803_814_874_825),
+            ((0.01921, 7.956, 0.154), 6_208.023_500_253_647),
+            (
+                (581.058_436_516_352_9, 7.636_950_965_970_755, 0.760_447_927_750_647_1),
+                8.369_337_756_279_467,
+            ),
+        ],
+    );
     // `test_nctdtrit` in scipy/special/tests/test_cdflib.py
     xsref::assert_cases(
         nctdtrit,
@@ -1115,6 +1146,28 @@ fn test_nctdtrit_edge_cases() {
 
 #[test]
 fn test_nctdtridf() {
+    // Arb root in the reflected tail, with a large negative noncentrality.
+    xsref::assert_cases(
+        nctdtridf,
+        1e-15,
+        &[((0.999_999_9, -342.496_172_654_468, -3.0), 0.000_999_999_999_827_508_2)],
+    );
+    // Arb root on a long tail where only the shifted CDF rounds to p.
+    xsref::assert_cases(
+        nctdtridf,
+        f64::EPSILON.sqrt(),
+        &[((0.500_000_01, -15.0, -15.0), 149_603_335.523_803_65)],
+    );
+    // Arb roots on rounded CDF plateaus, including both sides of the beta reflection.
+    xsref::assert_cases(
+        nctdtridf,
+        f64::EPSILON,
+        &[
+            ((0.9969, -2.711, 10.2), 0.012_522_975_806_404_173),
+            ((0.9005, -1.538, -0.2565), 14.715_186_204_237_16),
+            ((0.9936, 2.033, 4.7), 79.823_145_050_574_84),
+        ],
+    );
     // `test_nctdtridf_accuracy` in scipy/special/tests/test_cdflib.py
     // the CDF barely depends on df here, e.g. d ln(p) / d ln(df) ~ 2e-5 for df = 3000
     xsref::assert_cases(
@@ -1141,10 +1194,14 @@ fn test_nctdtridf() {
         nctdtridf,
         1e-12,
         &[
+            // Choose p at df = 1 to select this root of the nonmonotone CDF.
+            ((xsf::nctdtr(1.0, 10.0, 1.0), 10.0, 1.0), 1.0),
             ((1e-10, 6.0, -5.0), 0.557_081_392_262_103_4),
             ((1e-30, 7.5, -6.5), 30.295_461_303_955_605),
         ],
     );
+    // Tiny Arb root sensitive to rounding of the central beta terms.
+    xsref::assert_cases(nctdtridf, 4e-16, &[((0.05, 3.0, 4.0), 0.021_315_049_945_265_36)]);
     // the CDF is above p for all df, but within its rounding
     let (p, nc, t) = (0.158_655_253_931_457_02, 1.0, -1e-20);
     xsref::assert_close(xsf::nctdtridf(p, nc, t), f64::INFINITY, 0.0, (p, nc, t));
@@ -1168,9 +1225,48 @@ fn test_nctdtridf_small_lower_tail() {
 
 #[test]
 fn test_nctdtrinc() {
+    // Arb roots near zero, including a normal approximation outside the series range.
+    xsref::assert_cases(
+        nctdtrinc,
+        1e-10,
+        &[
+            ((3.0, 0.674_276_017_575_953_7, 0.5), -8.246_335_867_567_755e-14),
+            ((1.0, 0.996_817_009_169_139_8, 100.0), -4.848_182_980_646_967e-7),
+        ],
+    );
+    // Both residuals have the same sign, but the shifted point is closer to the Arb root.
+    xsref::assert_cases(
+        nctdtrinc,
+        f64::EPSILON.sqrt(),
+        &[((1.0, 0.750_000_002_52, 1.0), -8.933_167_383_081_338e-9)],
+    );
+    xsref::assert_cases(
+        nctdtrinc,
+        f64::EPSILON,
+        &[
+            // Reflected beta starts and opposite signs of t and nc (Arb).
+            ((1e10, 0.999_999_9, 5.0), -0.199_337_585_665_247_1),
+            ((1e12, 0.999_999_98, 4.0), -1.490_851_752_220_267_3),
+            (
+                (23.528_205_576_011_782, 0.287_467_225_912_322_1, -2.119_632_377_121_931),
+                -1.510_098_714_976_654_3,
+            ),
+            (
+                (0.178_976_202_704_883_26, 0.857_128_770_684_848_3, 12.906_496_332_515_417),
+                -0.500_564_063_185_106_6,
+            ),
+            // Long Poisson series and small noncentralities (Arb).
+            ((2.0, 0.5, -50.0), -41.632_365_364_792_896),
+            ((0.1104, 0.9169, -17.65), -27.968_681_599_212_32),
+            ((0.1214, 0.312, -14.05), -0.066_227_295_780_614_98),
+            ((0.8862, 0.9641, -18.87), -40.628_545_443_572_77),
+            ((0.8862, 1.0 - 0.9641, 18.87), 40.628_545_443_572_77),
+            ((1.0, 1e-10, 0.0), 6.361_340_902_404_056),
+        ],
+    );
     // `test_nctdtrinc_gh19896` in scipy/special/tests/test_cdflib.py
     xsref::assert_cases(
-        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        nctdtrinc,
         5e-12,
         &[
             ((0.001, 0.001_000_212_411_985_872_6, 0.0015), 3.090_232_306_168_629),
@@ -1181,6 +1277,28 @@ fn test_nctdtrinc() {
             ((98.0, 0.099_999_999_324_025_53, 0.15), 1.431_242_787_793_622_2),
             ((0.98, 0.799_999_998_436_441_5, 15.0), 3.712_743_137_978_295),
             ((0.001, 0.998_999_999_551_634_8, 300.0), -3.086_951_096_691_082),
+        ],
+    );
+    xsref::assert_cases(
+        nctdtrinc,
+        1e-14,
+        &[
+            // The shifted CDF rounds to p (Arb).
+            ((1.0, 0.749_999_997_2, 1.0), 9.925_741_571_410_723e-9),
+            // Small lower tails for t > 0, where `1 - F` loses its digits (Arb).
+            ((100.0, 1e-6, 3.0), 7.853_773_961_857_769),
+            ((928.0, 1e-4, 6.65), 10.411_437_056_455_14),
+        ],
+    );
+    // Arb roots sensitive to rounding of the Poisson weights and central beta terms.
+    xsref::assert_cases(
+        nctdtrinc,
+        4e-16,
+        &[
+            ((10.0, 0.001, 2.0), 5.352_587_973_122_074),
+            ((3.5, 0.001, 0.5), 3.610_269_033_572_894_4),
+            ((0.15, 0.001, 0.5), 4.210_150_760_986_743_5),
+            ((10.0, 0.3, -1.5), -0.909_707_487_065_860_6),
         ],
     );
     // `test_nctdtrinc_zero_nc`
@@ -1198,5 +1316,5 @@ fn test_nctdtrinc() {
     );
     xsref::assert_close(xsf::nctdtrinc(1.0, 0.0, 1.0), f64::INFINITY, 0.0, (1.0, 0.0, 1.0));
     xsref::assert_close(xsf::nctdtrinc(1.0, 1.0, 1.0), f64::NEG_INFINITY, 0.0, (1.0, 1.0, 1.0));
-    xsref::assert_nan(|(df, p, t)| xsf::nctdtrinc(df, p, t), &[(0.0, 0.5, 1.0)]);
+    xsref::assert_nan(nctdtrinc, &[(0.0, 0.5, 1.0)]);
 }

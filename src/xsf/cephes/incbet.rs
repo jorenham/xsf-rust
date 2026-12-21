@@ -45,7 +45,7 @@ const INCBET_APSER_COMPL_MAX: f64 = 3e-6;
 
 /// `incbet_pseries_compl` is used for `a` up to this, where `1 - incbet_pseries` would cancel and
 /// its series in `a` converges fast
-const INCBET_PSERIES_COMPL_MAX: f64 = 0.1;
+pub(crate) const INCBET_PSERIES_COMPL_MAX: f64 = 0.1;
 
 /// Largest `a (1 - x)` for `incbet_pseries_compl` if `b <= INCBET_PSERIES_COMPL_MAX`, where the
 /// continued fractions converge slowly; above it, `incbet_pseries_compl` cancels (measured)
@@ -293,6 +293,11 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 };
 
 /// `1 - I_x(a, b)` for small `a`, `b x <= 1` and `x <= 0.95`, as `-expm1(ln(I_x(a, b)))`
+fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
+    incbet_pseries_compl_with_sum(a, b, x).0
+}
+
+/// The complement and the series `s` used to compute it.
 ///
 /// Here `I_x(a, b) = x^a (1 + a s) / (a B(a, b))`, with `s` from `incbet_pseries_sum`, and
 ///
@@ -303,7 +308,7 @@ const INCBET_ZETA_COEFFS: [[f64; INCBET_ZETA_CORRECTIONS]; INCBET_ZETA_MAX_K - 1
 ///
 /// from the Taylor series of `lgam1p(a)` and `ln(Gamma(1 + b + a) / Gamma(1 + b))` in `a`
 /// (DLMF 5.7.3 and 5.15.1), which avoids the cancellation of `1 - incbet_pseries`.
-fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn incbet_pseries_compl_with_sum(a: f64, b: f64, x: f64) -> (f64, f64) {
     // `s` is needed up to ~ε, not ~ε / a as in `incbet_pseries`
     let s = incbet_pseries_sum_to(a, b, x, MACHEP);
     let mut ln_i = a * (incbet_ln_x_psi(1.0 + b, x) + EGAMMA) + (a * s).ln_1p() - (a / b).ln_1p();
@@ -356,7 +361,8 @@ fn incbet_pseries_compl(a: f64, b: f64, x: f64) -> f64 {
             break;
         }
     }
-    -ln_i.exp_m1()
+    // Unlike in xsf, also return the series for the beta recurrence in cumtnc.
+    (-ln_i.exp_m1(), s)
 }
 
 /// `1 - I_x(a, b)` for tiny `a`, `b x <= 1` and `x <= 0.95` (`apser` of TOMS 708 \[1\])
@@ -405,7 +411,7 @@ pub(crate) const INCBET_MAXITER: f64 = 1e6;
 ///
 /// Unlike in xsf (scipy/xsf#358), where it is always 300. The continued fractions also stop at
 /// NaN, which would otherwise persist until this limit.
-fn incbet_maxiter(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn incbet_maxiter(a: f64, b: f64, x: f64) -> f64 {
     (8.0 * ((a + b).sqrt() + 1.0 / (1.0 - x).sqrt())).clamp(300.0, INCBET_MAXITER)
 }
 
@@ -697,7 +703,7 @@ fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
 /// `incbcf`, its recurrences do not cancel.
 ///
 /// \[1\] See `incbet_lnpow`.
-fn incbet_bfrac<const SCALED: bool>(
+pub(crate) fn incbet_bfrac<const SCALED: bool>(
     a: f64,
     b: f64,
     x: f64,
@@ -768,12 +774,12 @@ pub(crate) fn incbet_bfrac_converged<const SCALED: bool>(
     (!cut_off).then_some(w)
 }
 
-const INCBET_DEVIANCE_CUTOFF: f64 = 1.0 / 8.0;
+pub(crate) const INCBET_DEVIANCE_CUTOFF: f64 = 1.0 / 8.0;
 const INCBET_DEVIANCE_LAST_TERM: i32 = 8;
 
 /// `a log1pmx(d / a)` for `|d| <= a / 8`, from the series of `atanh`.
 /// The omitted terms change the exponent of a representable tail by less than `1e-18`.
-fn incbet_deviance(a: f64, d: Dd) -> Dd {
+pub(crate) fn incbet_deviance(a: f64, d: Dd) -> Dd {
     let r = d / (d + 2.0 * a);
     let r2 = r.hi * r.hi;
     let tail = (2..=INCBET_DEVIANCE_LAST_TERM)
