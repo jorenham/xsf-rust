@@ -2547,29 +2547,26 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     {
         return Some(Z::ZERO + v);
     }
-    if compensate && n > 0 && is_classical(alpha, beta) {
-        // Unlike in xsf, divide the coefficients early if their cubic products can overflow. Near
-        // zero, avoid subnormal products of low parts for symmetric and complex inputs.
-        let z = x.into();
-        let tiny = |v: f64| v != 0.0 && v.abs() < f64::MIN_POSITIVE.sqrt() / f64::EPSILON;
-        let direct = n > 2 && (alpha == beta && tiny(z.re) || tiny(z.im));
-        if (n > 2 && alpha + beta >= RECURRENCE_LIMIT)
-            || direct && x.re().abs() < ORIGIN_RADIUS && x.norm() < ORIGIN_RADIUS
-        {
+    // Unlike in xsf, compensate the real recurrence away from the origin. Near roots it needs a
+    // real double-double replay, which can lose x in x - 1 near the origin.
+    if compensate
+        && n > 0
+        && is_classical(alpha, beta)
+        && let Some(t) = x.as_f64()
+        && t.abs() >= ORIGIN_RADIUS
+    {
+        // Unlike in xsf, divide the coefficients early if their cubic products can overflow.
+        if n > 2 && alpha + beta >= RECURRENCE_LIMIT {
             return Some(jacobi_three_term(n, alpha, beta, &(x + lo)).0);
         }
-        // Unlike in xsf, compensate the three-term recurrence directly in x.
-        let arg = Compensated {
-            hi: x,
-            lo: Z::from(lo),
-        };
+        let arg = Compensated { hi: t, lo };
         let [y] = jacobi_compensated(n, alpha, beta, [arg]);
         // Unlike in xsf, retry overflowing coefficients on the positive exterior, where the terms
         // of the difference recurrence have the same sign.
-        if !y.is_nan() || z.im != 0.0 || z.re.abs() <= 1.0 {
-            return Some(y);
+        if !y.is_nan() || t.abs() <= 1.0 {
+            return Some(Z::from(y));
         }
-        if z.re < 0.0 {
+        if t < 0.0 {
             return Some(eval_jacobi_l::<_, false>(n, beta, alpha, -x, -lo) * neg_one_pow(n));
         }
     }
@@ -2578,6 +2575,18 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         && x.re().abs() < ORIGIN_RADIUS
         && x.norm() < ORIGIN_RADIUS
     {
+        // Unlike in xsf, factor out x when the constant term of 8 P_2 vanishes exactly (DLMF
+        // 18.5.7). The replay in x - 1 can lose the entire linear term.
+        if compensate
+            && n == 2
+            && let Some(t) = x.as_f64()
+            && let (d, 0.0) = two_sum(alpha, -beta)
+            && let (c, 0.0) = two_sum(alpha, beta)
+            && two_prod(d, d) == two_sum(c, 4.0)
+        {
+            let p = (Dd::new(c) + 3.0) * ((Dd::new(c) + 4.0) * t + 2.0 * d) * 0.125;
+            return Some(Z::from((p * t).hi));
+        }
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
         let (y, prev) = jacobi_three_term(n, alpha, beta, &(x + lo));
         // For odd symmetric polynomials below EPSILON the replay loses more of x.
@@ -2809,15 +2818,6 @@ impl<Z: sealed::OrthoPolyArg> Compensated<Z> {
         }
     }
 
-    #[inline]
-    fn mul(self, other: Self) -> Self {
-        let (hi, err) = self.hi.mul_rounding(other.hi);
-        Self {
-            hi,
-            lo: err + (self.hi * other.lo + self.lo * other.hi),
-        }
-    }
-
     /// The same value with `|lo| <= ulp(hi) / 2`, so that the products, which drop `lo lo`, stay
     /// accurate after a sum cancels
     #[inline]
@@ -2847,14 +2847,6 @@ impl Compensated<f64> {
     #[inline]
     fn shift(self, k: f64) -> Self {
         Self::exact(k).add(self).normalized()
-    }
-
-    #[inline]
-    fn lift<Z: sealed::OrthoPolyArg>(self) -> Compensated<Z> {
-        Compensated {
-            hi: Z::from(self.hi),
-            lo: Z::from(self.lo),
-        }
     }
 }
 
@@ -3033,28 +3025,28 @@ fn three_term_step<Z: sealed::OrthoPolyArg, const NORMALIZED: bool>(
 /// ```
 ///
 /// with the rounding errors of its steps and coefficients carried to first order
-fn jacobi_compensated<Z: sealed::OrthoPolyArg, const L: usize>(
+fn jacobi_compensated<const L: usize>(
     n: i32,
     alpha: f64,
     beta: f64,
-    x: [Compensated<Z>; L],
-) -> [Z; L] {
+    x: [Compensated<f64>; L],
+) -> [f64; L] {
     let c = Compensated::sum(alpha, beta);
     let t = c.shift(2.0);
     let delta = Compensated::sum(alpha, -beta);
     // Unlike in xsf, center P_1 at the nearer endpoint within a factor of two (Sterbenz).
     let p1 = x.map(|x| {
-        let re = x.hi.re();
+        let re = x.hi;
         if (0.5..=2.0).contains(&re.abs()) {
             let end = if re < 0.0 {
                 Compensated::sum(-1.0, -beta)
             } else {
                 Compensated::sum(1.0, alpha)
             };
-            let dx = x.add(Compensated::exact(Z::from(-re.signum())));
-            dx.scale(t.times(0.5)).add(end.lift())
+            let dx = x.add(Compensated::exact(-re.signum()));
+            dx.scale(t.times(0.5)).add(end)
         } else {
-            x.scale(t).add(delta.lift()).times(0.5)
+            x.scale(t).add(delta).times(0.5)
         }
         .normalized()
     });
@@ -3068,13 +3060,10 @@ fn jacobi_compensated<Z: sealed::OrthoPolyArg, const L: usize>(
     let y = array::from_fn(|i| {
         let p = p1[i];
         let h = x[i].times(0.5);
-        let r = h
-            .mul(h)
-            .add(Compensated::exact(Z::from(-0.25)))
-            .normalized();
+        let r = h.scale(h).shift(-0.25);
         let p2 = p
             .times(0.5)
-            .mul(p.add(x[i]).normalized())
+            .scale(p.add(x[i]).normalized())
             .add(r.scale(v.times(0.5)))
             .normalized();
         [p, p2]
@@ -3090,7 +3079,7 @@ fn jacobi_compensated<Z: sealed::OrthoPolyArg, const L: usize>(
         let r = c.scale(delta);
         let dq = w.scale(w).scale(scalar(6.0));
         let ddq = c.shift(7.0).scale(scalar(24.0));
-        let increment = r.times(2.0).lift();
+        let increment = r.times(2.0);
         let a = array::from_fn(|i| {
             let x = x[i];
             // t(t + 2)x + cδ = 2c P_1 + 8(c + 3)x, avoiding cancellation of the cubic terms.
@@ -3121,10 +3110,9 @@ fn jacobi_compensated<Z: sealed::OrthoPolyArg, const L: usize>(
     };
     array::from_fn(|i| {
         let [prev, cur] = pairs[i];
-        // Unlike in xsf, replay near roots in double-double. Keep exact zeros and avoid the shift
-        // by one near the origin, where it can lose x.
-        if cur.norm() != 0.0 && (ORIGIN_RADIUS..1.0).contains(&x[i].hi.re().abs()) {
-            jacobi_pair_replay(n, alpha, beta, x[i].hi, x[i].lo.re(), prev, cur)
+        // Unlike in xsf, replay near roots in double-double, preserving exact zeros.
+        if cur != 0.0 && x[i].hi.abs() < 1.0 {
+            jacobi_pair_replay(n, alpha, beta, x[i].hi, x[i].lo, prev, cur)
         } else {
             cur
         }
