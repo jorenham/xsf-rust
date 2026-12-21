@@ -64,14 +64,7 @@ jobs:
           fi
 
       - name: Publish PR artifact
-        if: always() && steps.inputs.outputs.changed && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && steps.inputs.outputs.changed
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          report=$RUNNER_TEMP/coverage.md
-          [[ -s $report ]] || exit 0
-          timeout 5s gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts/$GITHUB_JOB" \
-            -F "body=@$report" -f "commit_oid=$HEAD_SHA" ||
-            echo "::warning::Could not publish PR artifact $GITHUB_JOB"
+        run: .github/scripts/pr-artifact.sh "$GITHUB_JOB" "$RUNNER_TEMP/coverage.md"

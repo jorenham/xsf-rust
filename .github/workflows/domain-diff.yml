@@ -107,19 +107,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Publish PR artifact
-        if: always() && steps.inputs.outputs.changed && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && steps.inputs.outputs.changed
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          report=$RUNNER_TEMP/domain-diff.md
-          [[ -s $report ]] || exit 0
-          name=$GITHUB_JOB
-          if [[ -n $SHARD ]]; then name+="-${SHARD%/*}"; fi
-          timeout 5s gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts/$name" \
-            -F "body=@$report" -f "commit_oid=$HEAD_SHA" ||
-            echo "::warning::Could not publish PR artifact $name"
+        run: .github/scripts/pr-artifact.sh "$GITHUB_JOB${SHARD:+-${SHARD%/*}}" "$RUNNER_TEMP/domain-diff.md"
 
   stale-rows:
     name: Stale rows of docs/accuracy.md
