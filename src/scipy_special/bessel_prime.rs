@@ -3,8 +3,8 @@ use core::f64::consts::LN_2;
 
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
-    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, cyl_hankel_unscaled_c64, hankel_from_jy,
-    hankel_with_j, oscillatory_cutoff,
+    BesselArg, bessel_j, bessel_j_cut, bessel_y, bessel_y_cut, cyl_hankel_c64,
+    cyl_hankel_recovered, hankel_from_jy, hankel_with_j, oscillatory_cutoff,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::lgam1p;
@@ -21,6 +21,18 @@ fn shifted_cut<T: BesselArg>(
         .then(|| cut(u, C64::from(z.into())))
         .flatten()
         .map(|value| T::from_amos(value.into()))
+}
+
+/// `prime(None)`, or unlike in scipy, if that is NaN off the real axis, `prime(Some(s)) / s` where
+/// finite: from terms recovered from lower orders, times `s` so that their sums do not overflow
+fn recover_prime<T: BesselArg>(z: T, n: u32, prime: impl Fn(Option<f64>) -> T) -> T {
+    let out = prime(None);
+    let s = 0.5 / f64::from(n).exp2();
+    if !out.into().is_nan() || z.into().im == 0.0 || !s.is_normal() {
+        return out;
+    }
+    let res = prime(Some(s)) * (1.0 / s).into();
+    if res.into().is_finite() { res } else { out }
 }
 
 /// Derivatives of J and I at small noninteger orders
@@ -190,7 +202,10 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
-    let res = bessel_ji_prime(v, z, n, -1.0, j);
+    let res = recover_prime(z, n, |s| match s {
+        None => bessel_ji_prime(v, z, n, -1.0, j),
+        Some(s) => bessel_ji_prime(v, z, n, -1.0, |u| bessel_j(u, z) * s.into()),
+    });
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -267,7 +282,11 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
-    let res = bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y);
+    let w = C64::from(z.into());
+    let res = recover_prime(z, n, |s| match s {
+        None => bessel_diff_formula(v, w, n, -1.0, y),
+        Some(s) => bessel_diff_formula(v, w, n, -1.0, |u| bessel_y(u, z) * s.into()),
+    });
     if T::REAL && res.into().re.is_nan() {
         // Unlike in scipy, alternate the sign of an overflowing Y_v for x <= |v|/2 (DLMF 10.9.7).
         let y = z.bessel_y(v).into().re;
@@ -363,7 +382,8 @@ pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[doc(alias = "h1vp")]
 #[inline]
 pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    hankel_prime(v, z.into(), n, 1)
+    let z = z.into();
+    recover_prime(z, n, |s| hankel_prime(v, z, n, 1, s))
 }
 
 /// $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
@@ -388,20 +408,22 @@ pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 #[doc(alias = "h2vp")]
 #[inline]
 pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
-    hankel_prime(v, z.into(), n, 2)
+    let z = z.into();
+    recover_prime(z, n, |s| hankel_prime(v, z, n, 2, s))
 }
 
-fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
+fn hankel_prime(
+    v: f64,
+    z: num_complex::Complex<f64>,
+    n: u32,
+    m: i32,
+    s: Option<f64>,
+) -> num_complex::Complex<f64> {
     let max_order = v.abs() + f64::from(n);
-    // The farther neighbour of H2' stays unrecovered, as the fallback below does without it.
-    let far = ((m, n) == (2, 1)).then(|| v + v.signum());
     let h = |u| {
-        z.via(|z| {
-            if far == Some(u) {
-                cyl_hankel_c64(u, z, 1, m, max_order)
-            } else {
-                cyl_hankel_unscaled_c64(u, z, m, max_order)
-            }
+        z.via(|z| match s {
+            None => cyl_hankel_c64(u, z, 1, m, max_order),
+            Some(s) => cyl_hankel_recovered(u, z, m, max_order) * s,
         })
     };
     let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);

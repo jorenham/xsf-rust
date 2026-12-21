@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
 
@@ -262,4 +262,40 @@ fn test_bessel_jy_prime_c64_cut() {
             &cases,
         );
     }
+}
+
+#[test]
+fn test_bessel_prime_c64_near_overflow() {
+    // Arb. AMOS rejects a term, or only the sum of the terms overflows.
+    type F = fn(f64, Complex64, u32) -> Complex64;
+    xsref::assert_cases(
+        |(f, v, z, n): (F, f64, Complex64, u32)| {
+            let w = f(v, z, n);
+            [w.re, w.im]
+        },
+        1e-12,
+        &[
+            (
+                (xsf::bessel_j_prime as F, 44.0, c64(41.8, 715.0), 1),
+                [1.085_958_851_932_744_6e308, 6.838_303_851_012_59e307],
+            ),
+            (
+                (xsf::bessel_y_prime as F, 26.0, c64(9.32, 712.0), 4),
+                [-1.610_794_885_810_237_8e306, 1.526_426_887_302_460_7e307],
+            ),
+            // The terms cancel, which leaves Bessel's equation.
+            (
+                (xsf::bessel_y_prime as F, 563.1, c64(538.2, -822.0), 40),
+                [1.386_856_616_155_826_7e297, 4.086_864_182_304_945e297],
+            ),
+            (
+                (xsf::hankel_1_prime as F, 216.0, c64(3.51, -4.94), 1),
+                [2.878_176_446_970_61e306, 4.438_858_019_508_106e306],
+            ),
+            (
+                (xsf::hankel_2_prime as F, 36.4, c64(20.4, 713.0), 3),
+                [4.266_522_778_767_444e307, 3.153_843_224_419_277e307],
+            ),
+        ],
+    );
 }
