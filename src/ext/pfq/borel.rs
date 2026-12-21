@@ -10,7 +10,7 @@ use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_MAXITER, PFQ_TOL, SeriesReal,
     add_exp, descending, ldexp_i64, pfq_settled, quad,
 };
-use crate::consts::{LN_EPSILON, SQRT_EPSILON};
+use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::HYP2F1_RECUR_NEAR_INT;
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
 use crate::utils::{integer_distance, is_nonpos_int, pow2};
@@ -155,6 +155,68 @@ pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Esti
         .then(|| Estimate::new(y, error / sum + rounding))
 }
 
+/// Integrate the Pfaff series of 2F1(a, u; b; zt) termwise (DLMF 15.8.1 and 16.5.3). For T ~
+/// Gamma(c, 1) and w = -zT/(1-zT), let M_k = E[(1-w)^a w^k]. Averaging the negative binomial
+/// probabilities gives p_k = (a)_k M_k / k! and 3F1 averages (b-u)_k / (b)_k under p.
+fn hyp3f1_miller(a: f64, u: f64, c: f64, b: f64, z: f64) -> Option<Estimate> {
+    // The r-th falling factorial moment of p is (a)_r (c)_r |z|^r. By AM-GM on each rising
+    // factorial, this n gives P(k > n) <= 4^-r = epsilon^2.
+    let r = f64::from(f64::MANTISSA_DIGITS - 1);
+    let h = (r - 1.0) / 2.0;
+    let n = r + (4.0 * (a + h) * (c + h) * -z).ceil();
+    if !(a > 0.0 && n <= f64::from(PFQ_MAXITER) && b + n >= u) {
+        return None;
+    }
+    // Match M_0 before normalizing. The missing moments then increase from zero to M_(n+1) by the
+    // same recurrence forwards. Their weighted sum through n is at most (n+1) p_(n+1) / a. Allow
+    // for both sums and the double-double operations per step.
+    let tail = (1.0 + (n + 1.0) / a) * EPSILON_SQ;
+    let error = 2.0 * (tail + 16.0 * n * Dd::EPSILON);
+    // Predict rejection in f64 if the error radius alone exceeds a full ulp. This saves a long
+    // double-double pass when quadrature only needs a short Pfaff polynomial.
+    let n = n as u32;
+    let (approx, bound) = hyp3f1_moments::<f64>(a, u, c, b, z, n)?;
+    if !(error * bound <= f64::EPSILON * approx.abs()) {
+        return None;
+    }
+    let (y, bound) = hyp3f1_moments::<Dd>(a, u, c, b, z, n)?;
+    let err = error * bound;
+    (y.hi.is_normal() && (y - err).hi == (y + err).hi).then(|| Estimate::new(y.hi, f64::EPSILON))
+}
+
+/// Integration by parts gives (c+k) D_k = M_(k+1)/|z| + (a+k+1) D_(k+1) for D_k = M_k - M_(k+1).
+/// Recur backwards from M_n = 1, M_(n+1) = 0, accumulating both sums by Horner's rule.
+fn hyp3f1_moments<T: SeriesReal>(
+    a: f64,
+    u: f64,
+    c: f64,
+    b: f64,
+    z: f64,
+    n: u32,
+) -> Option<(T, f64)> {
+    let [a, u, c, b, z, one] = [a, u, c, b, z, 1.0].map(T::from_f64);
+    let x = one / -z;
+    let [mut m, mut d, mut sum, mut norm] = [one; 4];
+    let mut bound = 1.0;
+    for k in (0..n).rev().map(f64::from) {
+        let ak = a + k;
+        d = (x * m + (ak + 1.0) * d) / (c + k);
+        m = m + d;
+        let p = ak / T::from_f64(k + 1.0);
+        let bk = b + k;
+        let q = (bk - u) / bk;
+        norm = m + p * norm;
+        sum = m + p * q * sum;
+        // Bound every coefficient by the product of its growing factors (none past n).
+        bound *= q.to_f64().abs().max(1.0);
+        // Overflow of d or m also propagates to norm in this step.
+        if !norm.to_f64().is_finite() || !sum.to_f64().is_finite() || !bound.is_finite() {
+            return None;
+        }
+    }
+    Some((sum / norm, bound))
+}
+
 /// 3F1 for `z < 0` as the Laplace transform of 2F1 in its largest upper parameter `c > 0`, the
 /// Borel sum of its series (DLMF 16.5.3)
 #[cold]
@@ -162,6 +224,9 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let [c, a1, a2] = descending(<[f64; 3]>::try_from(a).ok()?);
     let &[b1] = b else { return None };
     (c > 0.0 && z < 0.0).then_some(())?;
+    if let Some(y) = hyp3f1_miller(a2, a1, c, b1, z) {
+        return Some(y);
+    }
     let f = |t: f64| crate::hyp2f1(a1, a2, b1, z * t);
     // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), up to a log factor if a1 = a2 < 0, the integrand
     // is O(t^k e^(-t)) for t >= 1, and t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi`
@@ -617,6 +682,14 @@ mod tests {
         // the estimate has the spacing of a subnormal result, ~6.8e-324 (Arb)
         let y = hyp2f0_miller(600.0, 4600.0, -0.000_56).unwrap();
         assert!(!y.is_accurate(), "{y:?}");
+    }
+
+    #[test]
+    fn test_hyp3f1_moments_overflow() {
+        let a = 1e13;
+        let (u, c, b, z) = (a + 1.25, a + 3.5, a + 0.25, -2.48697e-23);
+        assert!(hyp3f1_moments::<f64>(a, u, c, b, z, PFQ_MAXITER).is_none());
+        assert!(hyp3f1_moments::<Dd>(a, u, c, b, z, PFQ_MAXITER).is_none());
     }
 
     #[test]
