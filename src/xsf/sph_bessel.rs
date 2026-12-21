@@ -836,8 +836,9 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         res
     } else {
         let (f_m, f_n) = (sph_bessel_j_c64(n.wrapping_sub(1), z), sph_bessel_j_c64(n, z));
-        // DLMF 10.51.2 Unlike in xsf, recur upward where this overflows.
+        // DLMF 10.51.2
         sph_bessel_ji_jac_underflow::<true>(n, z, f_m, f_n).unwrap_or_else(|| {
+            // Unlike in xsf, recur upward where this overflows.
             finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
                 sph_bessel_jy_overflow::<true>(n, z).map(|f| f.1)
             })
