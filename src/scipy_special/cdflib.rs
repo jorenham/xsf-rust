@@ -7,7 +7,7 @@
 //! where the CDF is smallest or largest is returned, instead of a root where the CDF underflows
 //! or rounds to it.
 
-use core::cell::OnceCell;
+use core::cell::{Cell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::mem;
 
@@ -606,13 +606,21 @@ const PLATEAU_K: i32 = 14;
 /// `(k, func(8^k))` at the search points `8^k` of [`find_df_root`] from 1 outwards, until `func`
 /// reaches its limits, i.e. stops changing, if `func` has the same sign at all of them.
 fn scan_same_sign(func: impl Fn(f64) -> f64) -> Option<Vec<(i32, f64)>> {
-    let mut points = vec![(0, func(1.0))];
+    let y0 = func(1.0);
+    if y0 == 0.0 {
+        return None;
+    }
+    let mut points = vec![(0, y0)];
     for step in [-1, 1] {
-        let mut y_prev = points[0].1;
+        let mut y_prev = y0;
         let mut plateau = 0;
         let mut k = step;
         while (-DF_K..=DF_K).contains(&k) {
             let yk = func(8f64.powi(k));
+            // A zero or sign change anywhere rules out the same-sign search.
+            if yk == 0.0 || yk.signum() != y0.signum() {
+                return None;
+            }
             points.push((k, yk));
             plateau = if yk == y_prev { plateau + 1 } else { 0 };
             if plateau == if step < 0 { PLATEAU_K } else { 1 } {
@@ -623,11 +631,7 @@ fn scan_same_sign(func: impl Fn(f64) -> f64) -> Option<Vec<(i32, f64)>> {
         }
     }
     points.sort_by_key(|&(k, _)| k);
-    let sign = points[0].1.signum();
-    points
-        .iter()
-        .all(|&(_, y)| y != 0.0 && y.signum() == sign)
-        .then_some(points)
+    Some(points)
 }
 
 /// Root of `func` next to its extremum, if it has the same sign at all `points` of
@@ -1943,7 +1947,7 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> Option<(Dd, Dd)> {
     let mut sum = Dd::ONE;
     for j in 1..=MAX_TERMS {
         let j = f64::from(j);
-        term = (term * z * (a + j - 0.5)).div_corrected(b + j);
+        term = (term * z * (a + (j - 0.5))).div_corrected(b + j);
         sum = sum + term;
         if term.hi <= tol {
             break;
@@ -1972,6 +1976,15 @@ static NCT_INV: [Dd; Dd::RECIP_SMALL_MAX as usize + 1] = {
 /// Returns the CDF in double-double precision. [`nctdtr`] rounds and caps it at 1, while
 /// [`nct_polish`] subtracts the target probability before rounding.
 fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
+    nct_series_with_slope::<POLISH, false>(df, nc, t).map(|v| v.0)
+}
+
+/// Optionally accumulate `|t| F'(t)` for the same-sign upper series.
+fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
+    df: f64,
+    nc: f64,
+    t: f64,
+) -> Option<(Dd, f64)> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
     // The duplication remainder below is less than ε² from here on.
@@ -2085,8 +2098,15 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
             NCT_INV[k]
         }
     };
+    let mut slope = 0.0;
     for i in 1..=max_terms {
         let j = i as f64;
+        if SLOPE {
+            // Since t dx/dt = -2xy, -t dI_x(a, b)/dt is 2b times the beta increment. Integrating
+            // the beta density gives b times the increment <= a I_x, so the omitted slope is at
+            // most df times the omitted probability.
+            slope += (j - 0.5) * weights.0.hi * diffs.0.hi + j * weights.1.hi * diffs.1.hi;
+        }
         let inv_j_half = inv(2 * i + 1);
         let term = Dd::dot([(sums.0, factors.0), (sums.1, factors.1)]);
         sum = sum + term;
@@ -2113,10 +2133,10 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
             if growth <= MAX_RATIO {
                 let p = sum.mul_pwr2(0.5);
                 return if t < 0.0 || lower {
-                    Some(p)
+                    Some((p, slope))
                 } else {
                     let limit = if heavy { 1.0 - SQRT_EPSILON } else { 0.5 };
-                    (p.hi <= limit).then(|| 1.0 - p)
+                    (p.hi <= limit).then(|| (1.0 - p, slope))
                 };
             }
         }
@@ -2183,6 +2203,17 @@ fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
     None
 }
 
+/// One Newton step in t from a same-sign trial point.
+fn nct_t_newton(df: f64, nc: f64, t: f64, p: f64) -> Option<f64> {
+    let (cdf, slope) = nct_series_with_slope::<true, true>(df, nc, t)?;
+    let step = (cdf - p).hi / slope;
+    // For z = t W - nc, |t² F''(t)| <= E[(z + nc)² |z| φ(z)] <= (1 + |nc|)² since |z|^k φ(z) is
+    // below 1/2 for k = 1, 2, 3. Limit amplification to half the bits and bound the quadratic
+    // remainder by ε times the slope, even if |t| halves along the step.
+    let limit = 0.5 * SQRT_EPSILON * slope.sqrt() / (1.0 + nc.abs());
+    (slope >= SQRT_EPSILON && step.abs() <= limit).then(|| t - t.abs() * step)
+}
+
 /// Inverse of [`nctdtr`] with respect to `t`
 ///
 /// Corresponds to [`scipy.special.nctdtrit`][nctdtrit]. It is slower, but also accurate where
@@ -2231,6 +2262,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
             && (1.0..=64.0).contains(&(0.5 * nc * nc))
             && (SQRT_EPSILON..=SQRT_EPSILON.recip()).contains(&df)
             && x0 * nc.signum() > 1.0;
+        let root = Cell::new(None);
         let func = |x: f64| {
             let t = x.sinh();
             if coarse && t * nc > 0.0 {
@@ -2239,12 +2271,21 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
                 if residual.abs() > SQRT_EPSILON {
                     return residual;
                 }
+                // Unlike in xsf, try Newton halfway in bits from √ε to ε. Only the double-double
+                // residual and the local slope decide whether to stop.
+                if residual.abs() <= SQRT_EPSILON * SQRT_EPSILON.sqrt()
+                    && let Some(t) = nct_t_newton(df, nc, t, p)
+                {
+                    root.set(Some(t));
+                    return 0.0;
+                }
             }
             nctdtr(df, nc, t) - p
         };
         // Allow an absolute error of ε, as the rounding of `nctdtr` can jump at `t = 0`.
         let x = nct_root(func, x0, f64::MAX.asinh(), true, f64::EPSILON);
-        nct_polish(x.sinh(), p, |t| (df, nc, t))
+        root.get()
+            .unwrap_or_else(|| nct_polish(x.sinh(), p, |t| (df, nc, t)))
     }
 }
 
@@ -3326,6 +3367,16 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_nct_t_newton() {
+        // Arb roots approached from either side. A larger step needs further bracketing.
+        let root = super::nct_t_newton(1.0, 4.0, 3.330_320_996, 0.25).unwrap();
+        assert_eq!(root, 3.330_320_996_040_128);
+        let root = super::nct_t_newton(12.0, -3.0, -11.503_154_662_5, 1.0 / 8192.0).unwrap();
+        assert_eq!(root, -11.503_154_662_530_32);
+        assert!(super::nct_t_newton(1.0, 4.0, 3.33, 0.25).is_none());
+    }
+
     #[test]
     fn test_nct_nc_series_reflection() {
         // Both starts require reflection. Only the first retains enough bits for polishing.
