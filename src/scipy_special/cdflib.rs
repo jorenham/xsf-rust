@@ -3223,8 +3223,11 @@ fn nct_root(func: impl Fn(f64) -> f64, start: f64, bound: f64, increasing: bool,
     match status {
         0 => find_root_chandrupatla(func, xl, xr, fl, fr, f64::EPSILON, atol, 100).0,
         1 => f64::NEG_INFINITY,
-        2 => f64::INFINITY,
-        _ => f64::NAN,
+        _ => {
+            // EXPANSIONS reaches either boundary before the iteration limit.
+            debug_assert_eq!(status, 2);
+            f64::INFINITY
+        },
     }
 }
 
