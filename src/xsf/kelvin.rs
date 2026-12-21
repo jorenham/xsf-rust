@@ -170,6 +170,11 @@ fn klvna(x: f64) -> Klvna {
         let xe2 = (-xd).exp();
         let xc1 = 1.0 / (TAU * x).sqrt();
         let xc2 = (FRAC_PI_2 / x).sqrt();
+        let cp0 = (xd + 0.125 * PI).cos();
+        let cn0 = (xd - 0.125 * PI).cos();
+        let sp0 = (xd + 0.125 * PI).sin();
+        let sn0 = (xd - 0.125 * PI).sin();
+
         // Unlike in xsf, apply e^(x / sqrt(2)) in halves where it overflows.
         let grow = |s: f64| {
             if xe1.is_finite() {
@@ -179,10 +184,6 @@ fn klvna(x: f64) -> Klvna {
                 xc1 * half * s * half
             }
         };
-        let cp0 = (xd + 0.125 * PI).cos();
-        let cn0 = (xd - 0.125 * PI).cos();
-        let sp0 = (xd + 0.125 * PI).sin();
-        let sn0 = (xd - 0.125 * PI).sin();
 
         ger = xc2 * xe2 * (pn0 * cp0 - qn0 * sp0);
         gei = xc2 * xe2 * (-pn0 * sp0 - qn0 * cp0);
