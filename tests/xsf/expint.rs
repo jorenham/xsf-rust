@@ -14,6 +14,27 @@ xsref::tests! {
 }
 
 #[test]
+fn test_expi_near_zero() {
+    // Arb Ei at the exact binary64 inputs, including the float nearest the zero.
+    xsref::assert_cases(
+        xsf::expi,
+        5e-16,
+        &[
+            (0.37, -0.009_790_148_500_068_083),
+            (0.372_507_410_781_366_6, -5.119_698_936_555_685e-17),
+            (0.38, 0.029_011_221_419_283_04),
+        ],
+    );
+    let z = c64(0.37, 0.001);
+    xsref::assert_close(
+        xsf::expi(z),
+        c64(-0.009_786_817_349_013_313, 0.003_912_789_601_644_976),
+        5e-16,
+        z,
+    );
+}
+
+#[test]
 fn test_expn_real_order() {
     let expn = |(nu, x): (f64, f64)| expn(nu, x);
     // Arb expint at the exact binary64 inputs.
