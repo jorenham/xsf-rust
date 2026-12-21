@@ -42,41 +42,43 @@ impl<T: DirichletLArg<Output = T>> DirichletLArg<Complex64> for T {
 
     fn dirichlet_l(s: Complex64, chi: &[Self]) -> Complex64 {
         if s.im == 0.0 {
-            return T::dirichlet_l(s.re, chi).into();
+            T::dirichlet_l(s.re, chi).into()
+        } else {
+            let k = period(chi);
+            complex_series(s.into(), k, |a| C64::from(chi[a].into())).into()
         }
-        let k = period(chi);
-        let n = k as f64;
-        let c = |a: usize| C64::from(chi[a % k].into());
-        let z = C64::from(s);
-        if z.is_nan() {
-            return C64::NAN.into();
-        }
-        let d = z - 1.0;
-        // Keep the phase of k^-s accurate for large imaginary orders.
-        let scale = hurwitz_power(Dd::new(n), -z);
-        let terms = (1..=k)
-            .map(|a| (a as f64, c(a)))
-            .filter(|&(_, c)| c != C64::ZERO);
-        if d.norm() <= 0.5 {
-            // Sum the common pole exactly before adding the regular parts.
-            let re = expansion_sum((0..k).map(|a| c(a).re));
-            let im = expansion_sum((0..k).map(|a| c(a).im));
-            let sum =
-                terms.fold(C64::ZERO, |v, (x, c)| v + c * (scale * hurwitz_regular(z, x / n)));
-            return (scale * c64(re, im) / d + sum).into();
-        }
-        let hurwitz = |q| scale * C64::from(zeta(s, q));
-        let sum = terms.fold(C64::ZERO, |sum, (x, c)| {
-            // Split off a^-s as in `series`.
-            let term = if s.re >= 2.0 {
-                hurwitz_power(Dd::new(x), -z) + hurwitz(1.0 + x / n)
-            } else {
-                hurwitz(x / n)
-            };
-            sum + c * term
-        });
-        sum.into()
     }
+}
+
+/// Hurwitz sum for a nonreal argument and a character of period `k`.
+pub(super) fn complex_series(z: C64, k: usize, c: impl Fn(usize) -> C64) -> C64 {
+    let n = k as f64;
+    if z.is_nan() {
+        return C64::NAN;
+    }
+    let d = z - 1.0;
+    // Keep the phase of k^-s accurate for large imaginary orders.
+    let scale = hurwitz_power(Dd::new(n), -z);
+    let terms = (1..=k)
+        .map(|a| (a as f64, c(a % k)))
+        .filter(|&(_, c)| c != C64::ZERO);
+    if d.norm() <= 0.5 {
+        // Sum the common pole exactly before adding the regular parts.
+        let re = expansion_sum((0..k).map(|a| c(a).re));
+        let im = expansion_sum((0..k).map(|a| c(a).im));
+        let sum = terms.fold(C64::ZERO, |v, (x, c)| v + c * (scale * hurwitz_regular(z, x / n)));
+        return scale * c64(re, im) / d + sum;
+    }
+    let hurwitz = |q| scale * C64::from(zeta(Complex64::from(z), q));
+    terms.fold(C64::ZERO, |sum, (x, c)| {
+        // Split off a^-s as in `series`.
+        let term = if z.re >= 2.0 {
+            hurwitz_power(Dd::new(x), -z) + hurwitz(1.0 + x / n)
+        } else {
+            hurwitz(x / n)
+        };
+        sum + c * term
+    })
 }
 
 /// Dirichlet $L$-function $L(s, \chi)$ for real or complex $s$ and coefficients
@@ -135,6 +137,18 @@ fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
     partials.into_iter().sum()
 }
 
+/// Terms of the Hurwitz sum for real s >= 2.
+pub(super) fn hurwitz_terms(s: f64, k: usize) -> impl DoubleEndedIterator<Item = (usize, f64)> {
+    // DLMF 25.15.3 and 25.11.3. Split off a^-s to avoid overflow in (a/k)^-s. At s >= 2 the tail is
+    // smaller than the first term in each residue class.
+    let n = k as f64;
+    let scale = n.powf(-s);
+    (1..=k).map(move |a| {
+        let x = a as f64;
+        (a % k, x.powf(-s) + scale * zeta(s, 1.0 + x / n))
+    })
+}
+
 /// One real component of the periodic series.
 fn series(s: f64, chi: &[f64]) -> f64 {
     let k = chi.len();
@@ -145,13 +159,7 @@ fn series(s: f64, chi: &[f64]) -> f64 {
             .fold(-0.5 * chi[0], |sum, a| sum + (chi[a] - chi[k - a]) * (0.5 - a as f64 / n));
     }
     if s >= 2.0 {
-        // DLMF 25.15.3 and 25.11.3. Split off a^-s to avoid overflow in (a/k)^-s.
-        // At s >= 2 the tail is smaller than the first term in each residue class.
-        let scale = n.powf(-s);
-        return (1..=k).fold(0.0, |sum, a| {
-            let x = a as f64;
-            sum + chi[a % k] * (x.powf(-s) + scale * zeta(s, 1.0 + x / n))
-        });
+        return hurwitz_terms(s, k).fold(0.0, |sum, (a, term)| sum + chi[a] * term);
     }
 
     // Fourier inversion (DLMF 25.12.10). Pair frequencies j and k-j and residues a and k-a.

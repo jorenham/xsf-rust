@@ -10,6 +10,7 @@ mod clausen;
 mod coulomb;
 mod cvm_2samp;
 mod dedekind_eta;
+mod dedekind_zeta;
 mod dirichlet_l;
 mod gammainc_da;
 mod hahn;
