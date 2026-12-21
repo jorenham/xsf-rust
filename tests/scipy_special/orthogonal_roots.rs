@@ -357,7 +357,9 @@ fn test_roots_gegenbauer() {
         assert_gauss(xsf::roots_gegenbauer(25, alpha), p, mu0, 1e-12);
     }
 
-    // Arb at the exact binary64 parameter.
+    // Arb at the exact binary64 parameter. Rounding in `hypot` can shift w[0] by several ulp.
+    let (_, w) = xsf::roots_gegenbauer(4, 3.551_408_077_227_513_6);
+    xsref::assert_close(w[0], 0.075_398_172_252_082_97, 6.0 * f64::EPSILON, 4);
     let (_, w) = xsf::roots_gegenbauer(100, 0.501);
     xsref::assert_close(
         [w[1], w[25]],

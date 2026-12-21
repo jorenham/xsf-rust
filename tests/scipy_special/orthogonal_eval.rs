@@ -1215,6 +1215,16 @@ fn test_gengegenbauer_negative_integer_alpha() {
 
 #[test]
 fn test_gengegenbauer() {
+    // Arb at the exact binary64 inputs, including the monic normalization.
+    let (p, q, x) = (5.850_376_523_254_343, 0.721_109_647_377_170_5, 0.633_205_138_776_585_8);
+    let expected = 3.022_849_925_184_875e-23;
+    assert_close(eval_gengegenbauer(37, p, q, x), expected, 1e-15, x);
+    assert_close(eval_gengegenbauer(37.0, p, q, x), expected, 1e-15, x);
+    let z = c64(0.185_485_388_172_111_02, -0.164_125_627_738_026_75);
+    let expected = c64(1.817_744_236_997_572_7e-18, 2.077_636_712_359_047e-18);
+    let actual = eval_gengegenbauer(38.0, 7.419_059_646_845_238_6, 0.608_269_807_946_235_2, z);
+    assert_close(actual, expected, 1e-15, z);
+
     // Arb, through DLMF 18.5.8, at a negative integer 2n + p - 1, and where a factor overflows or
     // underflows.
     xsref::assert_cases(
@@ -1322,7 +1332,10 @@ fn test_jacobi_left_endpoint_zero() {
 }
 
 #[test]
-fn test_jacobi_symmetric_degree_one() {
+fn test_jacobi_degree_one() {
+    // The term 2(α + 1) overflows before the final halving.
+    assert_eq!(eval_jacobi(1, 1e308, 0.0, 0.25), 6.25e307);
+
     let a = f64::MAX;
     let x = 2f64.powi(-20);
     let actual = [eval_jacobi(1, a, a, x), eval_jacobi(1.0, a, a, x)];
@@ -1363,6 +1376,9 @@ fn test_eval_jacobi_tiny_x() {
         ((3, 0.5, 0.5, 1e-30), -2.187_500_000_000_000_2e-30),
         ((135, 189.0, 189.0, 1e-280), -3.359_555_796_132_309_4e-248),
         ((2, 4.0, 1.0, 1e-14), 6.000_000_000_000_09e-14),
+        ((2, 4.0, 1.0, 1e-150), 6e-150),
+        ((3, 9.0, 2.000_000_000_000_000_4, 1e-296), -1.100_971_166_086_613_5e-15),
+        ((4, 1e105, 1e105, 0.0), 3.125e208),
         ((2, 4.0, 1.0, 2f64.powi(-50)), 5.329_070_518_200_758_5e-15),
         ((100_000, -0.5, 0.5, -7.854e-6), -1.454_239_234_557_132e-8),
     ];
@@ -1886,17 +1902,112 @@ fn test_eval_integer_degree_reflection() {
 
 #[test]
 fn test_eval_jacobi_near_roots() {
+    // At the rounded nodes, including a root that rounds to the endpoint.
+    let a = -1.0 + f64::EPSILON;
+    let (nodes, _) = xsf::roots_jacobi(7, a, 0.0);
+    for x in nodes {
+        assert_close_atol(eval_jacobi(7, a, 0.0, x), 0.0, 0.0, f64::EPSILON, x);
+    }
+
     // Arb at the exact binary64 inputs.
+    let t = 0.336_889_853_392_220_05;
+    let x = 1.0_f64.next_down();
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-15,
+        &[
+            ((4, -1.0 + 4.0 * f64::EPSILON, 0.0, x), 4.314_083_075_427_41e-32),
+            ((32, -0.5, -0.5, t), 1.418_149_510_273_698_1e-18),
+            ((63, 0.5, 0.5, t), 4.268_492_607_525_370_5e-18),
+            ((170_000, -0.5, -0.5, 9.239_978_392_779_675e-6), 1.845_770_082_932_375_4e-19),
+        ],
+    );
+    let x = -4.457_713_659_479_794e-16;
+    let actual = eval_jacobi(3, 19.000_000_000_000_014, 8.999_999_999_999_998, x);
+    assert_close(actual, 1.346_890_352_380_199_7e-30, 1e-2, x);
+
+    let z = c64(0.5, 1e-20);
+    let expected = c64(-6.853_597_589_870_332e-40, 6.853_597_589_870_333e-20);
+    assert_close(eval_jacobi(20.0, 0.5, 0.5, z), expected, 1e-15, z);
+    assert_eq!(eval_jacobi(20.0, 0.5, 0.5, c64(0.5, 0.0)), c64(0.0, 0.0));
+
     xsref::assert_cases(
         |(n, a, b, x)| eval_jacobi(n, a, b, x),
         1e-14,
-        &[((37, -0.3, 6.1, -0.115), -1.025_892_776_798_645_4e-8)],
+        &[
+            ((37, -0.3, 6.1, -0.115), -1.025_892_776_798_645_4e-8),
+            ((2, 9.0, 20.0, 0.5), 0.0),
+            ((5, 3.5, 22.5, 0.75), 0.0),
+            ((10_000, 0.5, 0.5, 0.999_999_950_661_846_5), 2.736_528_650_064_378_6e-8),
+            ((20, 0.5, 0.5, 0.5), 0.0),
+            (
+                (2, -1.0_f64.next_down(), -1.0_f64.next_down(), 1.0_f64.next_down()),
+                -9.244_463_733_058_732e-33,
+            ),
+        ],
     );
     xsref::assert_cases(
         |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
         1e-14,
         &[((29, 0.0, 6.5, 0.4286), 2.077_363_800_083_366e-8)],
     );
+}
+
+#[test]
+fn test_eval_jacobi_high_integer_degree() {
+    // Arb at the exact binary64 inputs
+    let x = 1.0_f64.next_down();
+    assert_close(eval_jacobi(20, 0.0, 1e24, x), 3.173_050_153_133_582_3e136, 1e-15, x);
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-14,
+        &[
+            ((960, 0.287, 4.919, -0.7758), -2.701_056_527_242_802_7),
+            ((991, 4.222, 4.449, -0.49), 0.969_607_775_419_973),
+            ((3, 1e60, 1e60, 0.25), 2.604_166_666_666_666_4e177),
+        ],
+    );
+    // overflow
+    assert_eq!(eval_jacobi(995, 2.5, 4.3, 1.32), f64::INFINITY);
+    assert_eq!(eval_jacobi(999, 2.0, 2.0, -1.5), f64::NEG_INFINITY);
+    assert_eq!(eval_jacobi(4, 0.0, 0.0, 1e307), f64::INFINITY);
+}
+
+#[test]
+fn test_eval_gegenbauer_high_integer_degree() {
+    // Arb at the exact binary64 inputs
+    let z = c64(-0.359_785_733_744_502_07, 0.618_916_088_715_195_7);
+    let expected = c64(-103_511_737_477.904_39, -595_708_512_666.235);
+    assert_close(eval_gegenbauer(22.0, 8.690_827_403_217_554, z), expected, f64::EPSILON, z);
+    xsref::assert_close(
+        eval_gegenbauer(100_000, 1.2, 1.0),
+        8_050_567.376_010_887,
+        f64::EPSILON,
+        (),
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-14,
+        &[
+            ((514, 2.369, -0.3832), 832.438_891_451_253_9),
+            ((949, 0.6171, 0.5224), 0.032_209_517_046_412_936),
+            ((10_000, 0.5, 0.999_999_987_662_994_5), 0.471_956_695_878_456_23),
+            ((3, 1e-200, 0.25), -4.583_333_333_333_333_5e-201),
+            ((4, 1e-200, 0.25), 2.656_25e-201),
+        ],
+    );
+    // overflow
+    assert_eq!(eval_gegenbauer(1000, 2.0, 1.5), f64::INFINITY);
+    assert_eq!(eval_gegenbauer(999, 2.0, -1.5), f64::NEG_INFINITY);
+    assert_eq!(eval_gegenbauer(5, -0.3, f64::NEG_INFINITY), f64::INFINITY);
+}
+
+#[test]
+fn test_eval_legendre_complex_integer_degree() {
+    // Arb at the exact binary64 input.
+    let z = c64(0.125, 0.375);
+    let expected = c64(163_128_090_889.418_5, 40_691_879_163.900_69);
+    assert_close(eval_legendre(78.0, z), expected, f64::EPSILON, z);
 }
 
 #[test]
@@ -3464,6 +3575,7 @@ fn test_eval_jacobi_batch_matches_scalar_bits() {
         let points = [-0.75, -0.5, -0.25, -DENORM_MIN, 0.25, 0.5, 0.75, f64::MAX, f64::NAN];
         check_batch_bits((300, 2.5, -0.5), &points, &cases);
         check_batch_bits((37, -0.3, 6.1), &[-0.115, 0.25, -0.5, 0.75], &cases);
+        check_batch_bits((37, -0.3, 6.1), &[-0.115, 1e305, -0.5, 0.75], &cases);
         check_batch_bits((37, 6.1, -0.3), &[0.115, -0.25, 0.5, -0.75], &cases);
         check_batch_bits((3, 1e90, 0.5), &[near_minus_one, 0.25, -0.5, 0.75], &cases);
     }
@@ -3600,6 +3712,11 @@ fn test_eval_gegenbauer_batch_matches_scalar_bits() {
         // The NaN and zero-alpha exits avoid billions of recurrence steps.
         check_batch_bits((i32::MAX, 100.0), &BATCH_NANS, &cases);
         check_batch_bits((i32::MAX, 0.0), points, &cases);
+        check_batch_bits((37, 0.75), &[-0.75, -0.25, 0.25, 0.75], &cases);
+        let alpha = f64::MIN_POSITIVE.next_up();
+        check_batch_bits((2, alpha), &[0.25, 2.0_f64.powi(341), 0.5, 0.75], &cases);
+        check_batch_bits((4, 0.1), &[0.25, 1e307, -0.5, 0.75], &cases);
+        check_batch_bits((2, 1e308), &[2.0, 3.0, 4.0, 5.0], &cases);
     }
 
     let cutoff = 1e-5_f64;
@@ -4009,7 +4126,12 @@ fn test_eval_real_degree_edge_cases() {
 #[test]
 fn test_eval_gegenbauer_near_minus_half() {
     // Arb at the exact binary64 inputs.
+    let a = -0.5_f64.next_down();
+    let z = c64(1.0, 1e-30);
+    let expected = c64(-1.111_334_358_984_141_5e-22, -1.000_000_000_000_000_8e-30);
+    assert_close(eval_gegenbauer(1000.0, a, z), expected, 2e-14, z);
     let cases = [
+        (a, 1.0, expected.re),
         (-0.499_999_999_999_999_9, 0.75, -1.703_659_157_684_927_5e-5),
         (-0.5, 0.75, -1.703_659_157_684_926_2e-5),
         (-0.500_000_000_000_000_1, 0.75, -1.703_659_157_684_925e-5),
@@ -4021,12 +4143,10 @@ fn test_eval_gegenbauer_near_minus_half() {
         xsref::assert_close(real, expected, 2e-13, (alpha, x));
     }
 
-    let alpha = -0.500_000_000_000_000_1;
-    xsref::assert_close(
-        eval_gegenbauer(100_000, alpha, 1.0),
-        2.220_468_253_932_847e-26,
+    xsref::assert_cases(
+        |alpha| eval_gegenbauer(100_000, alpha, 1.0),
         2e-14,
-        (100_000, alpha, 1.0),
+        &[(a, -1.110_234_126_966_427_6e-26), (-0.500_000_000_000_000_1, 2.220_468_253_932_847e-26)],
     );
     assert_eq!(eval_gegenbauer(1000, -0.5, 1.0), 0.0);
 
@@ -4057,7 +4177,9 @@ fn test_eval_gegenbauer_small_alpha() {
 
 #[test]
 fn test_eval_gegenbauer_near_minus_one() {
-    // Arb at the exact binary64 inputs; the last two guard near and at x = 1
+    // Arb at the exact binary64 inputs, including the endpoint.
+    let a = -1.0_f64.next_down();
+    assert_close(eval_gegenbauer(100, a, 0.7), -6.890_946_615_388_73e-21, 2e-15, a);
     xsref::assert_cases(
         |(n, a, x)| eval_gegenbauer(n, a, x),
         1e-14,

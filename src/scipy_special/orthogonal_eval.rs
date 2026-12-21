@@ -25,7 +25,7 @@ use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
@@ -169,6 +169,12 @@ mod sealed {
         /// Multiply by the positive coefficient `1 + a` without rounding the coefficient.
         fn scale_by_one_plus(self, a: f64) -> Self;
 
+        /// `self c` and its rounding error (each part, if complex)
+        fn scale_rounding(self, c: f64) -> (Self, Self);
+
+        /// `self z` and its rounding error, to first order if complex
+        fn mul_rounding(self, z: Self) -> (Self, Self);
+
         /// `self` times `2^e` (each part, if complex)
         fn ldexp(self, e: i32) -> Self;
 
@@ -263,6 +269,16 @@ mod sealed {
         }
 
         #[inline]
+        fn scale_rounding(self, c: f64) -> (Self, Self) {
+            super::two_prod_split(self, c)
+        }
+
+        #[inline]
+        fn mul_rounding(self, z: Self) -> (Self, Self) {
+            self.scale_rounding(z)
+        }
+
+        #[inline]
         fn ldexp(self, e: i32) -> Self {
             super::ldexp_f64(self, e)
         }
@@ -354,6 +370,26 @@ mod sealed {
         }
 
         #[inline]
+        fn scale_rounding(self, c: f64) -> (Self, Self) {
+            let (re, re_err) = self.re.scale_rounding(c);
+            let (im, im_err) = self.im.scale_rounding(c);
+            (Self::new(re, im), Self::new(re_err, im_err))
+        }
+
+        #[inline]
+        fn mul_rounding(self, z: Self) -> (Self, Self) {
+            // the rounding errors of the four real products and the two sums
+            let (rr, rr_err) = self.re.scale_rounding(z.re);
+            let (ii, ii_err) = self.im.scale_rounding(z.im);
+            let (ri, ri_err) = self.re.scale_rounding(z.im);
+            let (ir, ir_err) = self.im.scale_rounding(z.re);
+            let (re, re_err) = super::two_sum(rr, -ii);
+            let (im, im_err) = super::two_sum(ri, ir);
+            let err = Self::new(re_err + (rr_err - ii_err), im_err + (ri_err + ir_err));
+            (Self::new(re, im), err)
+        }
+
+        #[inline]
         fn ldexp(self, e: i32) -> Self {
             Self::new(self.re.ldexp(e), self.im.ldexp(e))
         }
@@ -415,11 +451,9 @@ mod sealed {
         fn hyp2f1_sh_recurrence(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Option<Self> {
             // Unlike in xsf, integer degrees of the Gegenbauer case `lam + 1 = 2c` use the
             // recurrence of `eval_gegenbauer`, since the complex series cancels catastrophically
-            // for large degrees. Its `alpha = lam / 2` keeps the digits of a small `c`, which
-            // `c - 1` in the Jacobi recurrence rounds away (so `c > 0` is checked directly). For
-            // c = 1 (Legendre), the Jacobi recurrence is exact and more accurate. Both start at
-            // z = 1, and lose the small values near the origin (as the power series in
-            // `eval_gegenbauer_l`), where the three-term recurrence keeps them.
+            // for large degrees. Its `alpha = lam / 2` keeps the digits of a small `c`, which are
+            // lost in `c - 1` in the Jacobi recurrence (so `c > 0` is checked directly).
+            //
             // The candidate degree `-b` is used if `n + lam` is within `2 EPSILON |n|` of `b`
             // (the roundings of the sum that gives `b`, relative to `n`), not only if it is exact
             // as for real x, since the series cancels for large degrees.
@@ -430,8 +464,6 @@ mod sealed {
                     let z = if self.re < 0.0 { -self } else { self };
                     let mut p = if super::near_origin(n.into(), z.norm()) {
                         super::gegenbauer_hyp2f1_origin(n, 0.5 * lam, z)
-                    } else if c == 1.0 {
-                        super::eval_jacobi_l::<_, false>(n, 0.0, 0.0, z, 0.0)
                     } else {
                         super::gegenbauer_hyp2f1_l(i64::from(n), 0.5 * lam, z)
                     };
@@ -1366,8 +1398,9 @@ trait Jacobi: sealed::OrthoPolyArg {
         // recurrence is nonfinite. At the endpoints the product below avoids recurrence drift.
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
-        if let Some(n) = degree
-            && let Some(p) = eval_jacobi_l_reflected::<_, true>(n, a, b, self, 0.0)
+        if let Some(p) = degree
+            .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self, 0.0, !monic))
+            .filter(sealed::OrthoPolyArg::is_finite)
         {
             return p;
         }
@@ -1837,8 +1870,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         let z = self * 2.0 - 1.0;
         if lo != 0.0
             && lo.is_finite()
-            && let Some(p) =
-                int_degree(n, a, b).and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z, lo))
+            && let Some(p) = int_degree(n, a, b)
+                .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z, lo, CHECKED))
+                .filter(sealed::OrthoPolyArg::is_finite)
         {
             return p;
         }
@@ -2486,19 +2520,18 @@ fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
     (int && is_classical(alpha, beta)).then_some(n as i32)
 }
 
-/// `eval_jacobi_l`, where `Re x < 0` is reflected (DLMF Table 18.6.1) if `alpha, beta > -1`,
-/// or `jacobi_three_term` near the origin
+/// Evaluate at `x + lo` (see `eval_jacobi_l`). For `α, β > -1`, recur directly in x near the origin
+/// and optionally compensate the real recurrence elsewhere.
 ///
-/// The argument is `x + lo` (see `eval_jacobi_l`).
-///
-/// The recurrence starts at x = 1, and loses the small values near x = -1 (e.g. for beta near
-/// -1, or alpha far above beta). The reflected one can be nonfinite where the other one isn't.
+/// The difference recurrence starts at 1 and loses small values near -1. For `α, β > -1`, reflect
+/// negative real parts (DLMF Table 18.6.1). Only one orientation may give a finite result.
 fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     n: i32,
     alpha: f64,
     beta: f64,
     x: Z,
     lo: f64,
+    compensate: bool,
 ) -> Option<Z> {
     // Unlike in xsf, evaluate the symmetric degree-one polynomial as (1 + α) * x
     // without forming 2 * (1 + α) or subtracting a constant term.
@@ -2512,31 +2545,52 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     {
         return Some(Z::ZERO + v);
     }
-    let y = if n > 0
-        && is_classical(alpha, beta)
-        && x.re().abs() < ORIGIN_RADIUS
-        && x.norm() < ORIGIN_RADIUS
+    let classical = is_classical(alpha, beta);
+    // Unlike in xsf, compensate the real recurrence away from the origin. The double-double replay
+    // near roots can lose x in x - 1 near the origin.
+    if compensate
+        && n > 0
+        && classical
+        && let Some(t) = x.as_f64()
+        && t.abs() >= ORIGIN_RADIUS
     {
+        // Unlike in xsf, divide the coefficients early if their cubic products can overflow.
+        if n > 2 && alpha + beta >= RECURRENCE_LIMIT {
+            return Some(jacobi_three_term(n, alpha, beta, &(x + lo)).0);
+        }
+        let arg = RecurrenceDd { hi: t, lo };
+        let [y] = jacobi_compensated(n, alpha, beta, [arg]);
+        // Unlike in xsf, retry overflowing coefficients on the positive exterior, where the terms
+        // of the difference recurrence have the same sign.
+        if !y.is_nan() || t.abs() <= 1.0 {
+            return Some(Z::from(y));
+        }
+        if t < 0.0 {
+            return Some(eval_jacobi_l::<_, false>(n, beta, alpha, -x, -lo) * neg_one_pow(n));
+        }
+    }
+    let y = if n > 0 && classical && x.re().abs() < ORIGIN_RADIUS && x.norm() < ORIGIN_RADIUS {
+        // Unlike in xsf, factor out x when the constant term of 8 P_2 vanishes exactly (DLMF
+        // 18.5.7). The replay in x - 1 can lose the entire linear term.
+        if compensate
+            && n == 2
+            && let Some(t) = x.as_f64()
+            && let (d, 0.0) = two_sum(alpha, -beta)
+            && let (c, 0.0) = two_sum(alpha, beta)
+            && two_prod(d, d) == two_sum(c, 4.0)
+        {
+            let p = (Dd::new(c) + 3.0) * ((Dd::new(c) + 4.0) * t + 2.0 * d) * 0.125;
+            return Some(Z::from((p * t).hi));
+        }
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
         let (y, prev) = jacobi_three_term(n, alpha, beta, &(x + lo));
-        // Replay, reflected as below, by a bound on the last increment of `eval_jacobi_l` (up to
-        // its binomial factor), but not for odd symmetric polynomials below EPSILON, where the
-        // replay loses more of x than this recurrence.
-        let n_f = f64::from(n);
-        let increment = y.norm() + prev.norm() * ((n_f + alpha.max(beta)) / n_f);
-        let replay = x
-            .as_f64()
-            .filter(|_| REPLAY && jacobi_needs_replay(y.norm(), increment))
-            .filter(|x| alpha != beta || n % 2 == 0 || x.abs() >= f64::EPSILON)
-            .and_then(|x| {
-                if x < 0.0 {
-                    Some(replay_jacobi_l(n, beta, alpha, -x, -lo, increment)? * neg_one_pow(n))
-                } else {
-                    replay_jacobi_l(n, alpha, beta, x, lo, increment)
-                }
-            });
-        replay.map_or(y, Z::from)
-    } else if is_classical(alpha, beta) && x.re() < 0.0 {
+        // For odd symmetric polynomials below EPSILON the replay loses more of x.
+        if REPLAY && (alpha != beta || n % 2 == 0 || x.re().abs() >= f64::EPSILON) {
+            jacobi_pair_replay(n, alpha, beta, x, lo, prev, y)
+        } else {
+            y
+        }
+    } else if classical && x.re() < 0.0 {
         let sign = neg_one_pow(n);
         eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0, -lo) * sign
     } else {
@@ -2545,8 +2599,8 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
     y.is_finite().then_some(y)
 }
 
-/// `P_n^(alpha, beta)(z)` by the three-term recurrence (DLMF 18.9.2), for `n >= 1` and
-/// `alpha, beta > -1`, and `P_{n-1}^(alpha, beta)(z)`
+/// `P_n^(α, β)(z)` and `P_{n-1}^(α, β)(z)` by the recurrence in DLMF 18.9.2 for `n >= 1` and both
+/// parameters above -1.
 fn jacobi_three_term<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, beta: f64, z: &Z) -> (Z, Z) {
     let ab2 = (alpha + 1.0) + (beta + 1.0);
     let (mut p0, mut p1) = (Z::one(), (*z * ab2 + (alpha - beta)) * 0.5);
@@ -2646,29 +2700,465 @@ fn jacobi_coefficients(k: f64, alpha: f64, beta: f64, ab2: f64) -> (f64, f64, f6
 
 #[inline]
 fn jacobi_needs_replay(p_abs: f64, d_abs: f64) -> bool {
-    // Unlike in xsf, replay where the last denominator and division alone can exceed the
-    // relative error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates,
-    // the positive denominator accumulates at most 10 roundings: 2 in k + α + 1, 3 in each
-    // of k - 1 + ab2 and t, and 2 products (doubling is exact). The division adds one.
-    // Holding the numerator fixed, the resulting error in p = p_prev + d is bounded by
-    // gamma_11 * |d|, where gamma_m = m*u/(1-m*u) and u is the unit roundoff.
+    // Unlike in xsf, replay where the last denominator and division alone can exceed the relative
+    // error tolerance of the Jacobi 2F1 fallback (1e-12). With normal intermediates, the positive
+    // denominator accumulates at most 10 roundings: 2 in k + α + 1, 3 in each of k - 1 + ab2 and t,
+    // and 2 products (doubling is exact). The division adds one. Holding the numerator fixed, the
+    // resulting error in p = p_prev + d is bounded by gamma_11 * |d|, where gamma_m = m*u/(1-m*u)
+    // and u is the unit roundoff.
     const ROUNDOFF: f64 = 11.0 * (f64::EPSILON / 2.0);
     const REPLAY_RATIO: f64 = (ROUNDOFF / (1.0 - ROUNDOFF)) / HYP2F1_ETHRESH;
     p_abs < REPLAY_RATIO * d_abs
+}
+
+/// Retry in double-double if the last increment can swamp the result. Bound the increment using the
+/// last two values after restoring the binomial.
+fn jacobi_pair_replay<Z: sealed::OrthoPolyArg>(
+    n: i32,
+    alpha: f64,
+    beta: f64,
+    x: Z,
+    lo: f64,
+    prev: Z,
+    cur: Z,
+) -> Z {
+    let nf = f64::from(n);
+    if let Some(t) = x.as_f64()
+        && let p_abs = cur.norm()
+        && let increment = p_abs + prev.norm() * ((nf + alpha.max(beta)) / nf)
+        && jacobi_needs_replay(p_abs, increment)
+    {
+        // Unlike in xsf, keep the exact zeros shared with U_n at ±1/2 (DLMF 18.7.4).
+        let value = if alpha == 0.5 && beta == 0.5 && chebyshev_u_zero(nf, dd(t, lo)) {
+            Some(0.0)
+        } else if t < 0.0 {
+            replay_jacobi_l(n, beta, alpha, -t, -lo, increment).map(|p| neg_if_odd(n, p))
+        } else {
+            replay_jacobi_l(n, alpha, beta, t, lo, increment)
+        };
+        value.map_or(cur, Z::from)
+    } else {
+        cur
+    }
 }
 
 /// Retry an interior classical evaluation without replacing a zero by a rounding residual.
 #[cold]
 fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, p_abs: f64) -> Option<f64> {
     if p_abs == 0.0 || x.abs() >= 1.0 || !is_classical(alpha, beta) {
-        return None;
+        None
+    } else {
+        let value = eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo);
+        value.is_finite().then_some(value)
     }
-    // Unlike in xsf, return the exact central root of odd symmetric polynomials.
-    if x == 0.0 && alpha == beta && n % 2 == 1 {
-        return Some(0.0);
+}
+
+/// A real or complex recurrence value `hi + lo`. Unlike `Dd`, addition and multiplication carry
+/// only first-order errors in `lo` and leave normalization to the caller.
+#[derive(Clone, Copy)]
+struct RecurrenceDd<Z> {
+    hi: Z,
+    lo: Z,
+}
+
+impl<Z: sealed::OrthoPolyArg> From<Z> for RecurrenceDd<Z> {
+    #[inline]
+    fn from(hi: Z) -> Self {
+        Self { hi, lo: Z::ZERO }
     }
-    let value = eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo);
-    value.is_finite().then_some(value)
+}
+
+impl<Z: sealed::OrthoPolyArg> Add for RecurrenceDd<Z> {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        let s = Self::sum(self.hi, rhs.hi);
+        Self {
+            hi: s.hi,
+            lo: s.lo + (self.lo + rhs.lo),
+        }
+    }
+}
+
+impl<Z: sealed::OrthoPolyArg> Mul<RecurrenceDd<f64>> for RecurrenceDd<Z> {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, rhs: RecurrenceDd<f64>) -> Self {
+        let (hi, err) = self.hi.scale_rounding(rhs.hi);
+        Self {
+            hi,
+            lo: err + (self.lo * rhs.hi + self.hi * rhs.lo),
+        }
+    }
+}
+
+impl<Z: sealed::OrthoPolyArg> Mul<f64> for RecurrenceDd<Z> {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, rhs: f64) -> Self {
+        self * RecurrenceDd::from(rhs)
+    }
+}
+
+impl<Z: sealed::OrthoPolyArg> RecurrenceDd<Z> {
+    /// Apply a real error-free transformation to each component.
+    #[inline]
+    fn components(a: Z, b: Z, op: impl Fn(f64, f64) -> (f64, f64)) -> Self {
+        let a = a.into();
+        let b = b.into();
+        let (re, re_err) = op(a.re, b.re);
+        let (im, im_err) = op(a.im, b.im);
+        Self {
+            hi: Z::from_parts(re, im),
+            lo: Z::from_parts(re_err, im_err),
+        }
+    }
+
+    #[inline]
+    fn sum(a: Z, b: Z) -> Self {
+        Self::components(a, b, two_sum)
+    }
+
+    /// `self c` for a power of two `c`
+    #[inline]
+    fn mul_pwr2(self, c: f64) -> Self {
+        Self {
+            hi: self.hi * c,
+            lo: self.lo * c,
+        }
+    }
+
+    /// The same value with `|lo| <= ulp(hi) / 2`, so that the products, which drop `lo lo`, stay
+    /// accurate after a sum cancels
+    #[inline]
+    fn normalized(self) -> Self {
+        Self::sum(self.hi, self.lo)
+    }
+
+    /// `normalized` by Fast2Sum, for `|lo| <= |hi|`
+    #[inline]
+    fn quick_normalized(self) -> Self {
+        Self::components(self.hi, self.lo, quick_two_sum)
+    }
+
+    /// The rounded value, or `hi` if the error is not finite, e.g. past an overflow
+    #[inline]
+    fn value(self) -> Z {
+        if self.lo.is_finite() {
+            self.hi + self.lo
+        } else {
+            self.hi
+        }
+    }
+}
+
+impl RecurrenceDd<f64> {
+    /// `k + self` for an exactly representable `k`
+    #[inline]
+    fn shift(self, k: f64) -> Self {
+        (Self::from(k) + self).normalized()
+    }
+}
+
+/// Forward differences `[f(k), Δf(k), ..., Δ^(N-1) f(k)]` for a polynomial of degree below `N`
+#[derive(Clone, Copy)]
+struct ForwardDifferences<Z, const N: usize>([RecurrenceDd<Z>; N]);
+
+impl<Z: sealed::OrthoPolyArg, const N: usize> ForwardDifferences<Z, N> {
+    #[inline]
+    fn value(&self) -> RecurrenceDd<Z> {
+        self.0[0]
+    }
+
+    #[inline]
+    fn mul_pwr2(self, factor: f64) -> Self {
+        Self(self.0.map(|c| c.mul_pwr2(factor)))
+    }
+
+    /// From `k` to `k + 1`. Renormalize to keep rounding errors in the low parts from accumulating,
+    /// e.g. to 1e-6 for P_n(1 + 1e-12) at n = 1e5.
+    #[inline]
+    fn advance(&mut self, ordered: bool) {
+        for i in 1..N {
+            let (u, v) = (self.0[i - 1], self.0[i]);
+            let sum = if ordered && i == N - 1 {
+                // Fast2Sum when the last difference is exact and no larger than its predecessor.
+                let s = RecurrenceDd::components(u.hi, v.hi, quick_two_sum);
+                RecurrenceDd {
+                    hi: s.hi,
+                    lo: s.lo + u.lo,
+                }
+            } else {
+                u + v
+            };
+            self.0[i - 1] = sum.quick_normalized();
+        }
+    }
+}
+
+/// Leave one third of the exponent range each for the coefficient, the polynomial and growth.
+const RECURRENCE_EXPONENT: i32 = f64::MAX_EXP / 3;
+const RECURRENCE_LIMIT: f64 = pow2(RECURRENCE_EXPONENT);
+
+/// Splitting a significand in two leaves this many bits for an exact integer multiplier.
+const SHORT_BITS: u32 = f64::MANTISSA_DIGITS / 2;
+
+/// The last pair after `steps` updates of `d_k y_{k+1} = a_k y_k - b_k y_{k-1}` from the two seeds
+/// in each lane, with the rounding errors of the steps carried to first order
+#[inline(never)]
+fn compensated_recurrence<
+    Z: sealed::OrthoPolyArg,
+    const N: usize,
+    const L: usize,
+    const NORMALIZED: bool,
+>(
+    steps: i64,
+    mut y: [[RecurrenceDd<Z>; 2]; L],
+    mut a: [ForwardDifferences<Z, N>; L],
+    mut b: ForwardDifferences<f64, N>,
+    mut d: ForwardDifferences<f64, N>,
+) -> [[Z; 2]; L] {
+    // The lanes are rescaled by powers of two, so that the products neither overflow nor lose their
+    // rounding errors to underflow.
+    const LIMIT: f64 = RECURRENCE_LIMIT;
+    // A common power of two cancels, leaving room for coefficient growth and the next product.
+    let peak = a
+        .iter()
+        .map(|a| a.value().hi.into().l1_norm())
+        .fold(b.value().hi.abs().max(d.value().hi.abs()), f64::max);
+    // A tiny x can leave the highest difference with a subnormal low part.
+    let tiny = a.iter().any(|a| {
+        let last = a.0[N - 1].hi.into().l1_norm();
+        last != 0.0 && last < f64::MIN_POSITIVE / EPSILON_SQ
+    });
+    let rescale = LIMIT < peak || tiny;
+    // Retry each point separately. A scale chosen by another lane can round a tiny coefficient into
+    // the subnormal range.
+    if L > 1 && rescale {
+        return [[Z::from(f64::NAN); 2]; L];
+    }
+    if rescale && peak > 0.0 && peak < f64::INFINITY {
+        let factor = ldexp_f64(LIMIT, -frexp_f64(peak).1);
+        a = a.map(|a| a.mul_pwr2(factor));
+        b = b.mul_pwr2(factor);
+        d = d.mul_pwr2(factor);
+    }
+    let mut exponents = [0_i64; L];
+    let mut offset = 0.0;
+    let unit = b.0[1].hi;
+    let linear = N == 2;
+    // For k >= 2 and alpha >= -1, |2 (k + alpha) x| >= |2 x| in each component.
+    let increasing = linear && !NORMALIZED && b.value().hi >= -2.0 * unit;
+    // At most 26 significant bits in k and k + 1. Legendre has both integer coefficients.
+    let short = linear && steps < 1 << SHORT_BITS;
+    let short_d = short && (!NORMALIZED || d.value().hi == 2.0 * unit && d.value().lo == 0.0);
+    for k in 1..=steps {
+        // Unlike in xsf, form the two linear Gegenbauer coefficients directly in the common
+        // power-of-two scale. The integer coefficient needs no rounding correction.
+        let (b_k, d_k) = if !linear {
+            (b.value(), d.value())
+        } else if NORMALIZED {
+            ((offset + unit).into(), d.value() + offset.into())
+        } else {
+            (RecurrenceDd::sum(offset, b.value().hi), (offset + d.value().hi).into())
+        };
+        for ((y, a), exponent) in y.iter_mut().zip(&mut a).zip(&mut exponents) {
+            let size = y.iter().map(|y| y.hi.into().l1_norm()).fold(0.0, f64::max);
+            if size > LIMIT {
+                *y = y.map(|y| y.mul_pwr2(1.0 / LIMIT));
+                *exponent += i64::from(RECURRENCE_EXPONENT);
+            } else if 0.0 < size && size < 1.0 / LIMIT {
+                *y = y.map(|y| y.mul_pwr2(LIMIT));
+                *exponent -= i64::from(RECURRENCE_EXPONENT);
+            }
+            let [prev, cur] = *y;
+            let next =
+                three_term_step::<_, NORMALIZED>(a.value(), b_k, d_k, prev, cur, short, short_d);
+            *y = [cur, next];
+            a.advance(increasing && k >= 2);
+        }
+        if linear {
+            offset += unit;
+        } else {
+            // The second differences start at 12t + 32 and 12t + 40 and increase by 24.
+            b.advance(true);
+            d.advance(true);
+        }
+    }
+    array::from_fn(|i| {
+        let exponent = exponents[i].clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        y[i].map(|v| v.value().ldexp(exponent as i32))
+    })
+}
+
+/// `y_{k+1} = (a y_k - b y_{k-1}) / d` with the rounding errors carried to first order
+// Specialize on NORMALIZED so the complex step inlines into the recurrence loop.
+#[inline]
+fn three_term_step<Z: sealed::OrthoPolyArg, const NORMALIZED: bool>(
+    a: RecurrenceDd<Z>,
+    b: RecurrenceDd<f64>,
+    d: RecurrenceDd<f64>,
+    prev: RecurrenceDd<Z>,
+    cur: RecurrenceDd<Z>,
+    short: bool,
+    short_d: bool,
+) -> RecurrenceDd<Z> {
+    // With at most 26 significant bits in c, both halves of y multiply exactly.
+    let scale = |y: Z, c: f64, short: bool| {
+        if short {
+            let head = |x: f64| f64::from_bits(x.to_bits() & !((1 << SHORT_BITS) - 1));
+            let z = y.into();
+            let h = Z::from_parts(head(z.re), head(z.im));
+            let p = y * c;
+            (p, (h * c - p) + (y - h) * c)
+        } else {
+            y.scale_rounding(c)
+        }
+    };
+    let (ay, ay_err) = cur.hi.mul_rounding(a.hi);
+    let (by, by_err) = scale(prev.hi, b.hi, NORMALIZED && short);
+    let s = RecurrenceDd::sum(ay, -by);
+    let inv = 1.0 / d.hi;
+    let hi = s.hi * inv;
+    let (dy, dy_err) = scale(hi, d.hi, short_d);
+    // the rounding errors of this step, and its first-order terms in the errors of a, b and d
+    let product_err = (ay_err + a.lo * cur.hi) - (by_err + prev.hi * b.lo);
+    let division_err = (s.hi - dy) - (dy_err + hi * d.lo);
+    let local = product_err + (s.lo + division_err);
+    // the errors of the previous values propagate by the same recurrence
+    let lo = ((a.hi * cur.lo - prev.lo * b.hi) + local) * inv;
+    RecurrenceDd { hi, lo }
+}
+
+/// `P_n^(α, β)(x)` in each lane, for `n >= 1` and `α, β > -1`, by the three-term recurrence (DLMF
+/// 18.9.2) in `t = 2k + c` with `c = α + β` and `δ = α - β`,
+///
+/// ```text
+/// 2(k + 1)(k + c + 1) t P_{k+1} = (t + 1)(t (t + 2) x + c δ) P_k - 2(k + α)(k + β)(t + 2) P_{k-1}
+/// ```
+///
+/// with the rounding errors of its steps and coefficients carried to first order
+fn jacobi_compensated<const L: usize>(
+    n: i32,
+    alpha: f64,
+    beta: f64,
+    x: [RecurrenceDd<f64>; L],
+) -> [f64; L] {
+    let c = RecurrenceDd::sum(alpha, beta);
+    let delta = RecurrenceDd::sum(alpha, -beta);
+    let c2 = c.shift(2.0);
+    // Unlike in xsf, center P_1 at the nearer endpoint within a factor of two (Sterbenz).
+    let p1 = x.map(|x| {
+        let re = x.hi;
+        if (0.5..=2.0).contains(&re.abs()) {
+            let end = if re < 0.0 {
+                RecurrenceDd::sum(-1.0, -beta)
+            } else {
+                RecurrenceDd::sum(1.0, alpha)
+            };
+            let dx = x + (-re.signum()).into();
+            dx * c2.mul_pwr2(0.5) + end
+        } else {
+            (x * c2 + delta).mul_pwr2(0.5)
+        }
+        .normalized()
+    });
+    if n == 1 {
+        return p1.map(RecurrenceDd::value);
+    }
+    let c4 = c.shift(4.0);
+    // Unlike in xsf, start with P_2 to avoid dividing by (c + 2)² when both parameters approach -1.
+    // Keep the small factor x² - 1 separate near an endpoint (DLMF 18.5.7):
+    //   2 P_2 = P_1 (P_1 + x) + (c + 4) (x² - 1) / 4.
+    let y = array::from_fn(|i| {
+        let p = p1[i];
+        let h = x[i].mul_pwr2(0.5);
+        let r = (h * h).shift(-0.25);
+        let p2 = p.mul_pwr2(0.5) * (p + x[i]).normalized() + r * c4.mul_pwr2(0.5);
+        [p, p2.normalized()]
+    });
+    let pairs = if n == 2 {
+        y.map(|pair| pair.map(RecurrenceDd::value))
+    } else {
+        // At k = 2, t = c + 4. Form the differences analytically to avoid cancellation.
+        let c3 = c.shift(3.0);
+        let c5 = c.shift(5.0);
+        let c6 = c.shift(6.0);
+        let increment = (c * delta).mul_pwr2(2.0);
+        let dq = c6 * c6 * 6.0;
+        let ddq = c.shift(7.0) * 24.0;
+        let a = array::from_fn(|i| {
+            let x = x[i];
+            // t(t + 2)x + cδ = 2c P_1 + 8(c + 3)x, avoiding cancellation of the cubic terms.
+            let first = (p1[i] * c + x * c3.mul_pwr2(4.0)).normalized();
+            ForwardDifferences([
+                first * c5.mul_pwr2(2.0),
+                (x * dq + increment).normalized(),
+                x * ddq,
+                x * 48.0,
+            ])
+        });
+        let p = RecurrenceDd::sum(2.0, alpha) * RecurrenceDd::sum(2.0, beta);
+        let second = c4 * 12.0;
+        let b = ForwardDifferences([
+            (p * c6).mul_pwr2(2.0),
+            (p.mul_pwr2(4.0) + (c5 * c.shift(8.0)).mul_pwr2(2.0)).quick_normalized(),
+            (second + 32.0.into()).quick_normalized(),
+            24.0.into(),
+        ]);
+        let d = ForwardDifferences([
+            c3 * c4 * 6.0,
+            (c4 * c.shift(15.0)).mul_pwr2(2.0),
+            (second + 40.0.into()).quick_normalized(),
+            24.0.into(),
+        ]);
+        compensated_recurrence::<_, 4, L, false>(i64::from(n) - 2, y, a, b, d)
+    };
+    array::from_fn(|i| {
+        let [prev, cur] = pairs[i];
+        // Unlike in xsf, replay near roots in double-double, preserving exact zeros.
+        if cur != 0.0 && x[i].hi.abs() < 1.0 {
+            jacobi_pair_replay(n, alpha, beta, x[i].hi, x[i].lo, prev, cur)
+        } else {
+            cur
+        }
+    })
+}
+
+/// `C_n^(alpha)(x)` in each lane, for `n >= 1`, by the three-term recurrence (DLMF 18.9.1)
+///
+/// ```text
+/// (k + 1) C_{k+1} = 2 (k + alpha) x C_k - (k + 2 alpha - 1) C_{k-1}
+/// ```
+///
+/// with the rounding errors of its steps and coefficients carried to first order
+fn gegenbauer_compensated<Z: sealed::OrthoPolyArg, const L: usize>(
+    n: i64,
+    alpha: f64,
+    x: [Z; L],
+) -> [Z; L] {
+    let alpha2 = 2.0 * alpha;
+    let y = x.map(|x| [RecurrenceDd::from(Z::one()), RecurrenceDd::from(x) * alpha2]);
+    let b = ForwardDifferences([alpha2.into(), 1.0.into()]);
+    let d = ForwardDifferences([2.0.into(), 1.0.into()]);
+    compensated_recurrence::<_, 2, L, false>(n - 1, y, gegenbauer_x_coefficients(alpha, x), b, d)
+        .map(|pair| pair[1])
+}
+
+/// Initial value and first difference of `2 (k + α) x` at `k = 1` for both Gegenbauer recurrences.
+#[inline]
+fn gegenbauer_x_coefficients<Z: sealed::OrthoPolyArg, const L: usize>(
+    alpha: f64,
+    x: [Z; L],
+) -> [ForwardDifferences<Z, 2>; L] {
+    let a = RecurrenceDd::sum(1.0, alpha);
+    x.map(|x| {
+        let x2 = RecurrenceDd::from(x * 2.0);
+        ForwardDifferences([x2 * a, x2])
+    })
 }
 
 // Unlike in xsf, use the quadratic only for comparable finite parameters, so the difference is exact.
@@ -2892,14 +3382,14 @@ fn agrees_with_dd(u: f64, v: f64) -> bool {
     dd_error_below(u, v, HYP2F1_ETHRESH)
 }
 
-/// Evaluate the real Jacobi function at integer degree, with optional near-root replay, at
-/// `x + lo` for a small `lo` (see `eval_jacobi_l`).
+/// Real Jacobi function of integer degree at `x + lo` for a small `lo` (see `eval_jacobi_l`).
 pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     n: i32,
     alpha: f64,
     beta: f64,
     x: f64,
     lo: f64,
+    compensate: bool,
 ) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
     // At a rounded classical endpoint, try the recurrence with the residual.
@@ -2907,8 +3397,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.eval_jacobi(f64::from(n), alpha, beta);
     }
-    // Unlike in xsf, x < 0 is reflected if α, β > -1, unless that is nonfinite
-    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo)
+    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo, compensate)
         .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo));
     if is_classical(alpha, beta) {
         return if endpoint && !p.is_finite() {
@@ -3042,15 +3531,22 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0)
+        eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0, true)
     }
 
     #[inline]
     fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
+        self.shifted_jacobi::<true>(n, [(alpha, 0.0), (beta, 0.0)])
+    }
+
+    fn shifted_jacobi<const CHECKED: bool>(self, n: i32, shapes: [(f64, f64); 2]) -> Self {
+        let [(alpha, _), (beta, _)] = shapes;
         // Unlike in xsf, keep the rounding error of a finite 2x - 1.
         let (y, lo) = two_sum(2.0 * self, -1.0);
         let lo = if y.is_finite() { lo } else { 0.0 };
-        eval_jacobi_l_real::<true>(n, alpha, beta, y, lo)
+        // Unlike in xsf, keep the difference recurrence for the monic polynomial. Improving only
+        // its numerator can expose the independent rounding of the shapes and normalization.
+        eval_jacobi_l_real::<true>(n, alpha, beta, y, lo, CHECKED)
     }
 
     #[inline]
@@ -3125,7 +3621,7 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self {
-        eval_gegenbauer_l(i64::from(n), alpha, self)
+        eval_gegenbauer_l::<true>(i64::from(n), alpha, self)
     }
 
     #[inline]
@@ -3221,83 +3717,23 @@ fn legendre_batch<const SHIFTED: bool>(n: i32, points: &mut [f64]) {
 }
 
 #[inline]
-fn jacobi_point_block<const EQUAL: bool>(
-    n: i32,
-    alpha: f64,
-    beta: f64,
-    x: [f64; POINT_BLOCK_LEN],
-    scalar: &impl Fn(f64) -> f64,
-) -> [f64; POINT_BLOCK_LEN] {
-    let beta = if EQUAL { alpha } else { beta };
-    let reflected = x.map(|x| x < 0.0);
-    let select = |i: usize, a, b| if reflected[i] { b } else { a };
-    let folded: [f64; POINT_BLOCK_LEN] = array::from_fn(|i| select(i, x[i], -x[i]));
-    let a1 = alpha + 1.0;
-    let b1 = beta + 1.0;
-    let ab2 = a1 + b1;
-    // Away from x = 1, adding a zero residual leaves x - 1 unchanged.
-    let xm1 = folded.map(|x| x - 1.0);
-    let mut d: [f64; POINT_BLOCK_LEN] =
-        array::from_fn(|i| xm1[i] * ab2 / (2.0 * select(i, a1, b1)));
-    let mut p = d.map(|d| d + 1.0);
-    let (mut binom, mut swapped_binom) = (a1, b1);
-    for kk in 0..n - 1 {
-        let k = f64::from(kk) + 1.0;
-        let (a, b, denom) = jacobi_coefficients(k, alpha, beta, ab2);
-        let (_, swapped_b, swapped_denom) = jacobi_coefficients(k, beta, alpha, ab2);
-        d = array::from_fn(|i| {
-            (xm1[i] * a * p[i] + d[i] * select(i, b, swapped_b)) / select(i, denom, swapped_denom)
-        });
-        p = array::from_fn(|i| p[i] + d[i]);
-        binom *= (k + 1.0 + alpha) / (k + 1.0);
-        swapped_binom *= (k + 1.0 + beta) / (k + 1.0);
-    }
-
-    let sign = neg_one_pow(n);
-    array::from_fn(|i| {
-        let p_abs = p[i].abs();
-        let replay = if jacobi_needs_replay(p_abs, d[i].abs()) {
-            let lo = if reflected[i] { -0.0 } else { 0.0 };
-            replay_jacobi_l(n, select(i, alpha, beta), select(i, beta, alpha), folded[i], lo, p_abs)
-        } else {
-            None
-        };
-        let value = replay.unwrap_or_else(|| p[i] * select(i, binom, swapped_binom));
-        let value = if reflected[i] { value * sign } else { value };
-        if value.is_finite() {
-            value
-        } else {
-            scalar(x[i])
-        }
-    })
-}
-
-#[inline]
-fn jacobi_blocks<const EQUAL: bool>(n: i32, alpha: f64, beta: f64, points: &mut [f64]) {
+fn jacobi_batch<B: PointBuffer>(n: i32, alpha: f64, beta: f64, points: &mut B) {
+    let points = points.as_mut();
     let scalar = |x: f64| x.eval_jacobi(n, alpha, beta);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         // Unlike in xsf, evaluate blocks with points near the origin pointwise.
-        let eligible = x
-            .iter()
-            .all(|&x| (ORIGIN_RADIUS..=f64::MAX).contains(&x.abs()) && !is_jacobi_endpoint(x));
-        eligible.then(|| jacobi_point_block::<EQUAL>(n, alpha, beta, x, &scalar))
+        let eligible = x.iter().all(|&x| {
+            (ORIGIN_RADIUS..=RECURRENCE_LIMIT).contains(&x.abs()) && !is_jacobi_endpoint(x)
+        });
+        eligible.then(|| {
+            let p = jacobi_compensated(n, alpha, beta, x.map(RecurrenceDd::from));
+            array::from_fn(|i| if p[i].is_finite() { p[i] } else { scalar(x[i]) })
+        })
     };
-    eval_point_blocks(points, block, scalar);
-}
-
-#[inline]
-fn jacobi_batch<B: PointBuffer>(n: i32, alpha: f64, beta: f64, points: &mut B) {
-    let points = points.as_mut();
-    if points.len() < POINT_BLOCK_LEN
-        || n <= 2
-        || !is_classical(alpha, beta)
-        || has_large_jacobi_parameter(alpha, beta)
-    {
-        map_points(points, |x| x.eval_jacobi(n, alpha, beta));
-    } else if alpha.to_bits() == beta.to_bits() {
-        jacobi_blocks::<true>(n, alpha, beta, points);
+    if n <= 2 || !is_classical(alpha, beta) || alpha + beta >= RECURRENCE_LIMIT {
+        map_points(points, scalar);
     } else {
-        jacobi_blocks::<false>(n, alpha, beta, points);
+        eval_point_blocks(points, block, scalar);
     }
 }
 
@@ -3875,18 +4311,29 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         && (0.0..1e10).contains(&n)
         && n.fract() == 0.0
     {
-        return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
+        return Z::from(eval_gegenbauer_l::<true>(n as i64, alpha, x));
     }
-    // Unlike in xsf, recur directly on C_n near the complex origin, where the normalized 2F1 can
-    // underflow for odd n. Below α = -1/2, the recurrence cancels near integer α.
-    if z.re().abs() < ORIGIN_RADIUS
-        && z.norm() < ORIGIN_RADIUS
-        && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
+    // Unlike in xsf, recur directly on C_n for complex arguments to avoid rounding the binomial.
+    // Below α = -1/2, the recurrence cancels near integer α.
+    if (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
         && n.fract() == 0.0
         && alpha >= -0.5
         && alpha.is_finite()
     {
-        return gegenbauer_three_term(n as i64, alpha, z);
+        // Near the origin the normalized 2F1 can underflow for odd n.
+        if z.re().abs() < ORIGIN_RADIUS && z.norm() < ORIGIN_RADIUS {
+            return gegenbauer_three_term(n as i64, alpha, z);
+        }
+        if alpha > -0.5
+            && alpha.is_normal()
+            && z.as_real().is_none()
+            && !gegenbauer_near_endpoint(n, alpha, z)
+        {
+            let [y] = gegenbauer_compensated(n as i64, alpha, [z]);
+            if y.is_finite() {
+                return y;
+            }
+        }
     }
     // Unlike in xsf, near the origin for alpha < -1/2, where the 2F1 below can cancel to the small
     // values near the zero of odd degrees, sum the even and odd solutions in x^2 of the Gegenbauer
@@ -4250,45 +4697,38 @@ fn gegenbauer_binom(n: f64, alpha2: f64) -> f64 {
 fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     let scalar = |x: f64| x.eval_gegenbauer(n, alpha);
     let degree = f64::from(n);
-    if points.as_mut().len() < POINT_BLOCK_LEN
-        || n < 2
-        || !alpha.is_normal()
-        || gegenbauer_rounds_to_pole(degree, alpha)
-        || alpha < -0.5
-    {
-        map_points(points.as_mut(), scalar);
-        return;
-    }
-    let scale = gegenbauer_binom(degree, 2.0 * alpha);
-    let reflected_scale = neg_one_pow(n) * scale;
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let abs = x.map(f64::abs);
-        let eligible = abs
-            .iter()
-            .all(|&x| x <= f64::MAX && !near_origin(n.into(), x));
+        // Unlike in xsf, keep the scalar endpoint binomial for both signs.
+        let eligible = x.iter().all(|&x| {
+            x.abs() <= RECURRENCE_LIMIT
+                && !is_jacobi_endpoint(x)
+                && !near_origin(n.into(), x.abs())
+                && !gegenbauer_near_endpoint(degree, alpha, x)
+        });
         eligible.then(|| {
-            let xm1 = abs.map(|x| x - 1.0);
-            let (mut d, mut p) = (xm1, abs);
-            for k in 1..n {
-                let (a, b) = gegenbauer_coefficients(f64::from(k), alpha);
-                d = array::from_fn(|i| xm1[i] * a * p[i] + d[i] * b);
-                p = array::from_fn(|i| p[i] + d[i]);
-            }
+            let p = gegenbauer_compensated(n.into(), alpha, x.map(f64::abs));
             array::from_fn(|i| {
-                let scale = if x[i] < 0.0 { reflected_scale } else { scale };
-                scale * p[i]
+                if p[i].is_nan() {
+                    scalar(x[i])
+                } else if x[i] < 0.0 {
+                    neg_if_odd(n, p[i])
+                } else {
+                    p[i]
+                }
             })
         })
     };
-    eval_point_blocks(points.as_mut(), block, scalar);
+    if n < 2 || !alpha.is_normal() || gegenbauer_rounds_to_pole(degree, alpha) || alpha < -0.5 {
+        map_points(points.as_mut(), scalar);
+    } else {
+        eval_point_blocks(points.as_mut(), block, scalar);
+    }
 }
 
 /// Corresponds to `xsf::detail::eval_gegenbauer_l`
-// Integer-degree C_n^(alpha)(x). For |x| >= 1e-5, forward recurrence on the normalized values
-// p_k = C_k^(alpha)(x) / binom(k + 2 alpha - 1, k) and their differences d_k = p_k - p_{k-1}:
-//   d_{k+1} = 2 (k + alpha) / (k + 2 alpha) (x - 1) p_k + k / (k + 2 alpha) d_k,  p_{k+1} = p_k + d_{k+1},
-// starting from p_1 = x, d_1 = x - 1. For |x| < 1e-5, the explicit power series in x is used instead.
-fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
+///
+/// Integer-degree `C_n^(α)(x)` by a power series near the origin and forward recurrence elsewhere.
+pub(super) fn eval_gegenbauer_l<const COMPENSATE: bool>(n: i64, alpha: f64, x: f64) -> f64 {
     if alpha.is_nan() || x.is_nan() {
         return f64::NAN;
     }
@@ -4355,9 +4795,8 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
         return sign * p;
     }
 
-    // Unlike in xsf, cancel the common zero in the recurrence and normalization on |x| <= 1.
-    // Also for -3/4 < α < -1/2, where the next denominator 2 + 2α exceeds |1 + 2α|, twice the
-    // c = α + 1/2 that the 2F1 below divides by.
+    // Unlike in xsf, cancel the common zero in the recurrence and normalization on |x| <= 1. This
+    // also helps for -3/4 < α < -1/2, where the next denominator 2 + 2α exceeds |1 + 2α|.
     if x <= 1.0 && (gegenbauer_rounds_to_pole(n as f64, alpha) || (-0.75 < alpha && alpha < -0.5)) {
         return sign * gegenbauer_near_minus_half(n, alpha, x);
     }
@@ -4391,16 +4830,27 @@ fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
             return sign * y;
         }
     }
-    let p = gegenbauer_hyp2f1_l(n, alpha, x);
-    let n = n as f64;
-    // Unlike in xsf, the binomial is 1 / (n B(2α, n)), since rounding n + 2α - 1 loses the digits
-    // of a small 2α or 2α + 1. The shortcut 2α / n lacks a factor 1 + 2α H_{n-1} to first order, so
-    // it is only used for a subnormal α, where B(2α, n) can overflow.
+    // Unlike in xsf, approximate the binomial by 2α/n only when α is subnormal.
     if alpha.is_subnormal() {
         // avoid loss of precision
-        return sign * 2.0 * alpha / n * p;
+        return sign * 2.0 * alpha / n as f64 * gegenbauer_hyp2f1_l(n, alpha, x);
     }
-    sign * gegenbauer_binom(n, 2.0 * alpha) * p
+    // Unlike in xsf, use the endpoint binomial directly at x = 1 (DLMF 18.5.9).
+    if x == 1.0 && alpha > -0.5 {
+        return sign * gegenbauer_binom(n as f64, 2.0 * alpha);
+    }
+    // Unlike in xsf, disable compensation during Newton refinement and weight evaluation.
+    if !COMPENSATE || gegenbauer_near_endpoint(n as f64, alpha, x) {
+        return sign * gegenbauer_binom(n as f64, 2.0 * alpha) * gegenbauer_normalized(n, alpha, x);
+    }
+    // Unlike in xsf, compensate the recurrence on C_n itself.
+    let value = gegenbauer_compensated(n, alpha, [x])[0];
+    // Unlike in xsf, recover the sign beyond the last zero if consecutive terms overflow.
+    if value.is_nan() && x > 1.0 && alpha > -0.5 && alpha.is_finite() {
+        sign * f64::INFINITY.copysign(alpha)
+    } else {
+        sign * value
+    }
 }
 
 /// Three-term recurrence (DLMF 18.9.1) with a cancellation check for negative α.
@@ -4424,6 +4874,13 @@ fn gegenbauer_short(n: i64, alpha: f64, x: f64) -> Option<f64> {
 #[inline]
 pub(super) fn gegenbauer_rounds_to_pole(n: f64, alpha: f64) -> bool {
     n + 2.0 * alpha - 1.0 == n - 2.0
+}
+
+/// For negative α the endpoint binomial decays faster than 1/n. Keep the factor `1 + 2α` separate
+/// until the first correction in DLMF 18.5.9 exceeds 1 / |1 + 2α|.
+fn gegenbauer_near_endpoint<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, x: Z) -> bool {
+    let z = x.into();
+    alpha < 0.0 && n * (n + 2.0 * alpha) * (z.re.abs() - 1.0).hypot(z.im) <= 1.0
 }
 
 // Cancel the factor δ=2α+1 in the prefactor and the first recurrence division.
@@ -4475,9 +4932,36 @@ fn gegenbauer_near_minus_one(n: i64, alpha: f64, x: f64) -> f64 {
     gegenbauer_binom(nf, 2.0 * alpha) * p
 }
 
-/// `C_n^(alpha)(x) / binom(n + 2 alpha - 1, n)` by the recurrence of `eval_gegenbauer_l`, for
-/// `n >= 1`, i.e. `2F1(-n, n + 2 alpha; alpha + 1/2; (1 - x) / 2)`
-pub(super) fn gegenbauer_hyp2f1_l<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
+/// For integer `n >= 1`, compute `C_n^(α)(x) / binom(n + 2α - 1, n) = 2F1(-n, n + 2α; α + 1/2; z)`
+/// with `z = (1 - x) / 2` by the three-term recurrence (DLMF 18.9.1)
+///
+/// ```text
+/// (k + 2 alpha) g_{k+1} = 2 (k + alpha) x g_k - k g_{k-1}
+/// ```
+///
+/// with the rounding errors of its steps and coefficients carried to first order
+fn gegenbauer_hyp2f1_l<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
+    if gegenbauer_near_endpoint(n as f64, alpha, x) {
+        gegenbauer_normalized(n, alpha, x)
+    } else {
+        // Unlike in xsf, compensate the recurrence in x to retain the digits lost in x - 1.
+        let one = RecurrenceDd::from(1.0);
+        let b = ForwardDifferences([one, one]);
+        let d = ForwardDifferences([RecurrenceDd::sum(1.0, 2.0 * alpha), one]);
+        let y = [[RecurrenceDd::from(Z::one()), RecurrenceDd::from(x)]];
+        let [[_, value]] = compensated_recurrence::<_, 2, 1, true>(
+            n - 1,
+            y,
+            gegenbauer_x_coefficients(alpha, [x]),
+            b,
+            d,
+        );
+        value
+    }
+}
+
+/// Normalized Gegenbauer polynomial by first differences.
+pub(super) fn gegenbauer_normalized<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
     let xm1 = x - 1.0;
     gegenbauer_difference(1..n, alpha, &xm1, xm1, x)
 }
@@ -4695,6 +5179,11 @@ fn divide_by_sin(numerator: f64, sin_theta: Dd) -> f64 {
     quotient + residual / sin_theta.hi
 }
 
+/// U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
+fn chebyshev_u_zero(n: f64, t: Dd) -> bool {
+    t.abs() == Dd::new(0.5) && (n + 1.0) % 3.0 == 0.0
+}
+
 /// Real Chebyshev T or U of integer degree on [-1, 1].
 fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
     // the degree of U_n is -n - 2 for n < -1
@@ -4703,8 +5192,7 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
     } else {
         n.abs()
     };
-    if SECOND && t.abs() == Dd::new(0.5) && (n + 1.0) % 3.0 == 0.0 {
-        // U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
+    if SECOND && chebyshev_u_zero(n, t) {
         0.0
     } else if degree <= 1.0 {
         // (1, t or 2t up to sign, exact for an exact t)
