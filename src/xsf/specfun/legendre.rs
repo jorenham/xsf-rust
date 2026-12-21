@@ -90,6 +90,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Significand bits budgeted per step in order.
     const ORDER_BITS: i32 = 4;
     const SHORT_ORDER: i32 = f64::MANTISSA_DIGITS.cast_signed() / ORDER_BITS;
+    // In the factorial branch (n+3/2) sin θ > 23, so coefficient ratios up to k = m are at most
+    // m²/(46k). The absolute sum is bounded by exp(m²/46), below LPMV0_EPS / ε through m = 13.
+    const ENDPOINT_MAX_ORDER: i32 = 13;
     const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
 
     let mut pmv;
@@ -258,7 +261,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         // Unlike in xsf, expand at the nearer endpoint when the polynomial's log derivative there,
         // (n-m)(n+m+1)/(2m+2), amplifies ε beyond the tolerance (DLMF 14.3.4, 14.7.17).
         if v0 == 0.0
-            && (0..=SHORT_ORDER).contains(&m)
+            && (0..=ENDPOINT_MAX_ORDER).contains(&m)
             && (-LPMV0_NEAR_X..1.0).contains(&x.abs())
             && excess * (sum + 1.0) * f64::EPSILON > (2.0 * order + 2.0) * LPMV0_EPS
             && let Some(y) = lpmv_endpoint(x.abs(), m, vx)
@@ -329,17 +332,28 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
     let order = f64::from(m);
     let t = (2.0 * (1.0 - x) * n * (n + 1.0)).sqrt();
     let z = Dd::new(x);
+    // Budget two operations per degree step after the seeds in either expansion.
+    let budget = 2.0 * (n - order - 1.0);
     // The absolute Taylor terms sum to at most exp(t). Balance ε² exp(t) against the least term of
     // the factorial expansion, of order exp(-2t).
     if t < -2.0 * LN_EPSILON / 3.0 {
-        // Each term takes four error-free products. Budget two products per degree step, including
-        // the prefactor. Bound term k by (et/(2k))^(2k) using k! >= (k/e)^k.
-        let k = (n - order) / 2.0 - order;
+        // Allow up to four error-free products and one corrected division per term and per order.
+        // Computing √(1-x²) takes seven products, three scalar divisions and a square root.
+        let setup = if m == 0 { 0.0 } else { 7.0 + 3.0 + 1.0 };
+        // Bound term k by (et/(2k))^(2k) using k! >= (k/e)^k.
+        let k = ((budget - setup) / 5.0).floor() - order;
         if k <= 0.0 || 2.0 * k * (2.0 * k / (E * t)).ln() < -LN_EPSILON {
             return None;
         }
-        // Integer shifts are exact. After the peak the alternating terms decrease to zero.
-        let factor = |a: f64, d| (Dd::new(a - 1.0 - n) * Dd::new(n + a)).div_corrected(Dd::new(d));
+        // Integer shifts and their product are exact in binary64 for n(n+1) <= 2^53.
+        let factor = |a: f64, d| {
+            if n * (n + 1.0) <= 2.0 / f64::EPSILON {
+                Dd::new((a - 1.0 - n) * (n + a)).div_corrected(Dd::new(d))
+            } else {
+                lpmv_factor(Dd::new(n), a, d)
+            }
+        };
+        // After the peak the alternating terms decrease to zero.
         let w = Dd::new(0.5 * (1.0 - x));
         let (mut sum, mut term, mut mass) = (Dd::ONE, Dd::ONE, 1.0);
         for j in (1..=n as i32 - m).map(f64::from) {
@@ -366,6 +380,11 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
         );
     }
 
+    // Allow six error-free products and one corrected division per factorial term up to the cap,
+    // plus one product per order in the prefactor.
+    if 7.0 * f64::from(f64::MANTISSA_DIGITS) + order > budget {
+        return None;
+    }
     // Unlike in xsf, use the factorial expansion for order -m, reflected by DLMF 14.9.3. Nemes and
     // Olde Daalhuis, Theorem 4.2 (arXiv:1905.07204), Eqs. (4.6), (4.8).
     let s = (1.0 - z * z).sqrt();
