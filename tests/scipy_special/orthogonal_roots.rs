@@ -285,9 +285,10 @@ fn test_roots_jacobi_extreme() {
     assert_eq!(x[6], 1.0);
     xsref::assert_close(w[6], 6_369_051_672_525_768.0, f64::EPSILON, (7, a, 0.5));
 
-    // The reciprocal of the squared slope overflows before normalization.
+    // The reciprocal of the squared slope overflows before normalization. The weight is about
+    // e^592, so libm rounding in its logarithm is amplified 592 times (1.2e-14 on macOS).
     let (_, w) = xsf::roots_jacobi(600, 1000.0, 10.0);
-    xsref::assert_close(w[0], 1.374_776_024_881_721e257, 1e-14, (600, 1000.0, 10.0));
+    xsref::assert_close(w[0], 1.374_776_024_881_721e257, 1e-13, (600, 1000.0, 10.0));
 
     // the recurrence coefficients would cancel
     let (n, a, b) = (3, -0.999_999_999_999, -0.999_999_999_9);
