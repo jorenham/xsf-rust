@@ -3,7 +3,7 @@ use core::f64::consts::LN_2;
 
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
-    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, hankel_from_jy, hankel_with_j,
+    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_unscaled_c64, hankel_from_jy, hankel_with_j,
     oscillatory_cutoff,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -393,7 +393,7 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 
 fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
     let max_order = v.abs() + f64::from(n);
-    let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order));
+    let h = |u| z.via(|z| cyl_hankel_unscaled_c64(u, z, m, max_order));
     let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);
     // Off the real axis, use this fallback only for the first derivative of H2.
     if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {

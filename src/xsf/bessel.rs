@@ -116,7 +116,10 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_j(v), self.im)
         } else {
-            self.via(|z| recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1))
+            self.via(|z| {
+                let j = recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1);
+                recover_overflow(v, z, j, |u| amos_jy::<false>(u, z))
+            })
         }
     }
     #[inline]
@@ -135,11 +138,12 @@ impl BesselArg for Complex<f64> {
             self.via(|z| {
                 let y = cyl_bessel_y_c64(v, z);
                 // Unlike in xsf, recover signed overflow at small complex arguments.
-                if y.re.is_nan() && y.im.is_nan() {
+                let y = if y.re.is_nan() && y.im.is_nan() {
                     bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k)
                 } else {
                     y
-                }
+                };
+                recover_overflow(v, z, y, |u| amos_jy::<true>(u, z))
             })
         }
     }
@@ -296,6 +300,44 @@ fn rotate_jy(j: C64, y: C64, v: f64) -> C64 {
         return -s * y;
     }
     c * j - s * y
+}
+
+/// `J_u(z)`, or `Y_u(z)` if `Y`, from AMOS alone, reflected to a negative order (DLMF 10.2.3)
+fn amos_jy<const Y: bool>(u: f64, z: C64) -> C64 {
+    let f = |y: bool| amos1(if y { amos::besy } else { amos::besj }, z, u.abs(), 1).0;
+    if u < 0.0 {
+        rotate_jy(f(Y), f(!Y), if Y { u } else { -u })
+    } else {
+        f(Y)
+    }
+}
+
+/// Unlike in xsf, where `J_v`, `Y_v`, or `H_v` is NaN off the real axis (`out`), recur it from
+/// lower orders (`seed`), as AMOS's overflow screen for large orders rejects some finite values
+fn recover_overflow(v: f64, z: C64, out: C64, seed: impl Fn(f64) -> C64) -> C64 {
+    let retry = out.is_nan() && z.is_finite() && !z.is_real();
+    let recovered = retry.then(|| scaled_bessel_from_lower_orders(v, z, -1.0, seed));
+    recovered.flatten().unwrap_or(out)
+}
+
+/// `H_v^(m)(z)` with [`recover_overflow`]
+pub(crate) fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32, max_order: f64) -> C64 {
+    let out = cyl_hankel_c64(v, z, 1, m, max_order);
+    let bes: AmosBessel = if m == 1 {
+        amos_hankel::<1>
+    } else {
+        amos_hankel::<2>
+    };
+    // AMOS alone, reflected to a negative order (DLMF 10.4.6)
+    let seed = |u: f64| {
+        let h = amos1(bes, z, u.abs(), 1).0;
+        if u < 0.0 {
+            rotate(h, if m == 1 { -u } else { u })
+        } else {
+            h
+        }
+    };
+    recover_overflow(v, z, out, seed)
 }
 
 fn reflect_jy(jy: &mut C64, v: f64) -> bool {
@@ -3595,7 +3637,7 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 1, v.abs()))
+    z.via(|z| cyl_hankel_unscaled_c64(v, z, 1, v.abs()))
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3654,7 +3696,7 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 2, v.abs()))
+    z.via(|z| cyl_hankel_unscaled_c64(v, z, 2, v.abs()))
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
