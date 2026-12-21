@@ -2,8 +2,9 @@ use super::pfq::{is_pole, scaled_gamma_ratio_dd};
 use crate::consts::{I32_MAX, LN_EPSILON};
 use crate::utils::neg_if_odd;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::gamma;
 use crate::xsf::sinpi_sub;
-use crate::{gamma, hyp1f2, hyppfq};
+use crate::{hyp1f2, hyppfq};
 
 /// Lommel function $s_{\mu,\nu}(x)$ for real orders and nonnegative argument
 ///

@@ -10,15 +10,17 @@
 
 use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
-use crate::utils::neg_one_pow;
+use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod_split, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
 use crate::xsf::trig::cephes_sinpi;
 
 use core::f64::consts::PI;
+
+mod table;
 
 // cephes/gamma.h
 
@@ -219,6 +221,74 @@ fn gamma_small(x: f64, z: f64) -> f64 {
     } else {
         z / ((1.0 + EGAMMA * x) * x)
     }
+}
+
+/// `1 / (hi + lo)` as the rounded quotient `1 / hi` and its correction.
+fn recip(hi: f64, lo: f64) -> (f64, f64) {
+    let y = 1.0 / hi;
+    let (p, p_err) = two_prod_split(y, hi);
+    (y, y * ((1.0 - p) - p_err - y * lo))
+}
+
+/// Real Gamma for the public entry point.
+pub(crate) fn gamma_interpolated(x: f64) -> f64 {
+    // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
+    let q = x.abs();
+    if !(q <= GAMMA_STIRLING_CUTOFF) {
+        return gamma(x);
+    }
+    if q < f64::MIN_POSITIVE {
+        // The spacing of 1/x dwarfs the rest of the expansion below.
+        return 1.0 / x;
+    }
+    if q < 1.0e-9 {
+        // Cephes' small-x expansion with one more term (DLMF 5.7.1).
+        const C1: f64 = EGAMMA * EGAMMA / 2.0 + PI * PI / 12.0;
+        let (y, y_err) = recip(x, 0.0);
+        return y + (y_err + (C1 * x - EGAMMA));
+    }
+
+    // The spacing about 1.5 * 2^52 is one throughout the table range.
+    const SHIFT: f64 = 1.5 * pow2(52);
+    let m = ((2.0 * x + SHIFT) - SHIFT) as i32;
+    let u = x - 0.5 * f64::from(m);
+    let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
+    let (high, low) = table::COEFF[i].split_at(13);
+    let errors = &table::COEFF_LO[i];
+    // The four lowest powers dominate the rounding error. Sum them in double-double.
+    let t = estrin(u, high) * u + low[0];
+    let (mut hi, mut lo) = two_sum(low[1], t * u);
+    lo += errors[0];
+    for (&c, &err) in low[2..].iter().zip(&errors[1..]) {
+        let (p, p_err) = two_prod_split(hi, u);
+        let (s, s_err) = two_sum(c, p);
+        lo = lo * u + (p_err + s_err + err);
+        hi = s;
+    }
+    if m > 2 {
+        return hi + lo;
+    }
+    // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero before inverting.
+    if m <= 0 && m % 2 == 0 {
+        if u == 0.0 {
+            return f64::NAN;
+        }
+        let (p, p_err) = two_prod_split(u, hi);
+        hi = p;
+        lo = p_err + u * lo;
+    }
+    let (y, y_err) = recip(hi, lo);
+    y + y_err
+}
+
+/// Evaluate the high powers in pairs with Estrin's scheme to shorten the dependency chain.
+fn estrin(x: f64, c: &[f64]) -> f64 {
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let pair = |k: usize| c[12 - k] + c[11 - k] * x;
+    let low = (pair(0) + pair(2) * x2) + (pair(4) + pair(6) * x2) * x4;
+    let high = (pair(8) + pair(10) * x2) + c[0] * x4;
+    low + high * (x4 * x4)
 }
 
 /* A[]: Stirling's formula expansion of log Gamma

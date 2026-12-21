@@ -2586,7 +2586,7 @@ fn real_bessel_y_override(v: f64, x: f64) -> Option<f64> {
         let t = h.powf(-0.5 * a);
         let c = if v < 0.0 { cephes_cospi(v) } else { 1.0 };
         if t >= (2.0 / f64::EPSILON).sqrt() && c != 0.0 {
-            return Some((-c * crate::gamma(a) / PI * t) * t);
+            return Some((-c * crate::xsf::cephes::gamma(a) / PI * t) * t);
         }
     }
     // Unlike in xsf, avoid cancellation in Cephes's reflection near integer orders.
