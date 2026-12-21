@@ -1,6 +1,7 @@
 use num_complex::Complex;
 
 use crate::utils::{is_neg_int, is_nonpos_int};
+use crate::xsf::Hyp1F1Arg;
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
@@ -211,7 +212,9 @@ impl Scalar for f64 {
     }
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        hyp1f1(a, b, self)
+        // NaN instead of an overflowing polynomial, as the DLMF 13.2.39 branch of
+        // `whittaker_m_impl` would then return 0 where M(b - a, b, -x) underflows
+        Hyp1F1Arg::hyp1f1(self, a, b)
     }
 }
 

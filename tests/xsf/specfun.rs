@@ -2821,6 +2821,51 @@ fn test_hyp1f1_neg_int_a() {
 }
 
 #[test]
+fn test_hyp1f1_neg_int_a_overflow() {
+    // the signs are those of Arb
+    xsref::assert_cases(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        0.0,
+        &[
+            ((-622.0, 1.443, 2615.0), f64::INFINITY),
+            ((-401.0, 2.5, 1800.0), f64::NEG_INFINITY),
+            ((-1000.0, -200.5, 1500.0), f64::INFINITY),
+            ((-1400.0, -200.5, 3000.0), f64::NEG_INFINITY),
+            ((-400.0, -500.0, 2000.0), f64::INFINITY),
+        ],
+    );
+    // Arb; near `f64::MAX`
+    xsref::assert_cases(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        1e-13,
+        &[
+            ((-362.0, -536.0, 2219.6), 1.686_835_248_771_972_3e308),
+            // next to a zero, where the rounding of b + k matters
+            ((-462.0, -0.131_953_651_735_925, 1_429.502_557_620_596_2), 7.452_863_387_526_064e307),
+            // the last step of the recurrence overflows
+            ((-2.0, 1000.0, 1e156), 9.990_009_990_009_99e305),
+            ((-2.0, 50.0, 1e155), 3.921_568_627_450_980_4e306),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp1f1_neg_int_a_overflow_unsure() {
+    // NaN where the recurrence loses the sign or the magnitude (Arb gives -8.4e50, -1.1e743, and
+    // -1.7e308), at a pole above a, and at infinite x
+    xsref::assert_nan(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        &[
+            (-1188.0, -387.999_999, 33.8),
+            (-1920.0, -1799.9, 1500.0),
+            (-1467.0, 3.009_886_244_115_873, 1_517.797_930_414_699_7),
+            (-10.0, -3.0, 5.0),
+            (-400.0, 2.5, f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_neg_int_a_large_neg_x() {
     // Arb; in xsf these are 0, 0, NaN, NaN, NaN, and 0
     xsref::assert_cases(

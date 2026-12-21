@@ -30,8 +30,8 @@ use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd, sinpi_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
-use crate::xsf::{cospi, sinpi};
-use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1, hyp1f1};
+use crate::xsf::{Hyp1F1Arg, cospi, sinpi};
+use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
 /// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
@@ -598,7 +598,7 @@ fn cchg_asymptotic_repair_im(a: Dd, b: Dd, z: C64, abs_w: f64, y: C64, err_y: f6
     let (a1, b1) = (a + 1.0, b + 1.0);
     let m1 = cchg_asymptotic(a1, b1, c64(z.re, 0.0), abs_w)
         .map(|m| m.re)
-        .or_else(|| (a1.lo == 0.0 && b1.lo == 0.0).then(|| hyp1f1(a1.hi, b1.hi, z.re)))?;
+        .or_else(|| (a1.lo == 0.0 && b1.lo == 0.0).then(|| z.re.hyp1f1(a1.hi, b1.hi)))?;
     let repaired = c64(y.re, z.im * (a.hi / b.hi * m1));
     // (as `|repaired - M| <= |repaired - y| + err_y`)
     let err_repaired = (repaired.im - y.im).abs() + err_y;
@@ -1323,7 +1323,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             let s = (!cancels)
                 .then(|| hyp1f1_small_b(original_a, b, original_z, chg))
                 .filter(|m| m.is_finite())
-                .unwrap_or_else(|| c64(hyp1f1(original_a, b, original_z.re), 0.0));
+                .unwrap_or_else(|| c64(original_z.re.hyp1f1(original_a, b), 0.0));
             return rounded(s);
         }
         let tight = if retry_series {
@@ -1564,7 +1564,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         },
         // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
         // accurate.
-        _ if z.is_real() && !accurate => c64(hyp1f1(a, b, z.re), 0.0),
+        _ if z.is_real() && !accurate => c64(z.re.hyp1f1(a, b), 0.0),
         // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
         // |z| < -b.
         _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
@@ -2551,29 +2551,26 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
 /// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `(p, d, e)`, where
 /// `M = p 2^-e` and `n d 2^-e = x M'(x)`.
-fn laguerre_poly<T>(n: i32, b: f64, x: T) -> (T, T, i32)
+fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
 where
-    T: Term
-        + From<f64>
-        + Add<Output = T>
-        + Sub<Output = T>
-        + Mul<Output = T>
-        + Div<f64, Output = T>,
+    B: Copy + Add<f64, Output = B>,
+    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
 {
     laguerre_poly_from(0, n, b, x, T::default(), T::from(1.0))
 }
 
 /// `laguerre_poly` continued from degree `k0`, `p = M(-k0, b, x)` and
 /// `d = M(-k0, b, x) - M(1 - k0, b, x)`
-fn laguerre_poly_from<T>(k0: i32, n: i32, b: f64, x: T, mut d: T, mut p: T) -> (T, T, i32)
+fn laguerre_poly_from<T, B>(k0: i32, n: i32, b: B, x: T, mut d: T, mut p: T) -> (T, T, i32)
 where
-    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<f64, Output = T>,
+    B: Copy + Add<f64, Output = B>,
+    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
 {
     // `M = p 2^-e`
     let mut e = 0_i32;
     for k in k0..n {
         let k = f64::from(k);
-        d = (d * k - p * x) / (k + b);
+        d = (d * k - p * x) / (b + k);
         p = p + d;
         chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
@@ -2589,6 +2586,25 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
         Scaled::new(p, -e, 0.0).map_or(p, |y| y.with_l(log_scale.into()).to_f64().0)
     };
     (value, f64::from(n) * d / p)
+}
+
+/// `M(-n, b, x)`, which can overflow to an infinity, for `x > 0` and `n <= 10^6`, if its recurrence
+/// gives the same scaled value in double and in double-double, with an exact `b + k`, to half the
+/// digits.
+///
+/// Where its terms cancel, e.g. near the zeros in `x`, the double recurrence can lose all digits,
+/// and with them the sign and the overflow.
+pub(crate) fn chgm_poly_checked(a: f64, b: f64, x: f64) -> Option<f64> {
+    // NaN is all that the other inputs, the poles above `a`, and a `q` that isn't finite can give
+    let pole = is_nonpos_int(b) && b > a;
+    (x > 0.0 && x.is_finite() && !b.is_nan() && !pole).then_some(())?;
+    (is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS).then_some(())?;
+    let n = -a as i32;
+    let (q, _, f) = laguerre_poly(n, b, x);
+    q.is_finite().then_some(())?;
+    let (p, _, e) = laguerre_poly(n, Dd::new(b), Dd::new(x));
+    // M = p 2^-e = q 2^-f; false if p isn't finite
+    ((ldexp_f64(q, e - f) / p.hi - 1.0).abs() <= SQRT_EPSILON).then(|| ldexp_f64(p.hi, -e))
 }
 
 fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
