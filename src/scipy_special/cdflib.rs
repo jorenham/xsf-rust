@@ -12,7 +12,8 @@ use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use core::mem;
 
 use crate::consts::{
-    DENORM_MIN, EPSILON_SQ, I32_MAX, LN_EPSILON, SQRT_EPSILON, SQRT_FRAC_2_PI, SQRT_PI,
+    DENORM_MIN, EPSILON_SQ, FRAC_1_SQRT_PI, I32_MAX, LN_EPSILON, SQRT_EPSILON, SQRT_FRAC_2_PI,
+    SQRT_PI,
 };
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
@@ -2220,11 +2221,7 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
         // Unlike in SciPy, invert the heavy tail directly.
         quantile
     } else {
-        // Unlike in SciPy, bracketed, with Chandrupatla in `asinh(t)`, as the tails can be as heavy
-        // as `|t|^-df`. k bracket doublings of the unit step reach 2^k - 1, and 2 x_max < 2
-        // (MAX_EXP + 1) as asinh(MAX) < (MAX_EXP + 1) ln 2.
-        const EXPANSIONS: u64 = (2 * (f64::MAX_EXP + 1)).ilog2() as u64 + 1;
-        let x_max = f64::MAX.asinh();
+        // Unlike in SciPy, search in `asinh(t)`, as the tails can be as heavy as `|t|^-df`.
         let x0 = (nc + crate::ndtri(p)).asinh();
         // Unlike in SciPy, use cumtnc away from the root if the first unit step stays on nc's side
         // of zero. Check the sign again as the bracket expands. Require a nonzero Poisson mode and
@@ -2245,26 +2242,15 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
             }
             nctdtr(df, nc, t) - p
         };
-        let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
-            func, x0, -x_max, x_max, -1.0, 1.0, 2.0, 2.0, true, EXPANSIONS,
-        );
-        // relative and absolute, as the rounding of `nctdtr` can jump at `t = 0`
-        let tol = f64::EPSILON;
-        match bracket_status {
-            0 => match find_root_chandrupatla(func, xl, xr, f_xl, f_xr, tol, tol, 100) {
-                (x, 0) => nct_polish(x.sinh(), p, |t| (df, nc, t)),
-                _ => f64::NAN,
-            },
-            1 => f64::NEG_INFINITY,
-            2 => f64::INFINITY,
-            _ => f64::NAN,
-        }
+        // Allow an absolute error of ε, as the rounding of `nctdtr` can jump at `t = 0`.
+        let x = nct_root(func, x0, f64::MAX.asinh(), true, f64::EPSILON);
+        nct_polish(x.sinh(), p, |t| (df, nc, t))
     }
 }
 
 // 1 / sqrt(π) and 1 / sqrt(2 π)
-const FRAC_1_SQRT_PI_DD: Dd = dd(0.564_189_583_547_756_3, 7.667_729_806_582_94e-18);
-const FRAC_1_SQRT_TAU: Dd = dd(0.398_942_280_401_432_7, -2.492_327_202_277_73e-17);
+const FRAC_1_SQRT_PI_DD: Dd = dd(FRAC_1_SQRT_PI, 7.667_729_806_582_94e-18);
+const FRAC_1_SQRT_TAU: Dd = dd(0.5 * SQRT_FRAC_2_PI, -2.492_327_202_277_73e-17);
 
 /// `sqrt(x)` to first order in the low part of `x`
 fn dd_sqrt(x: Dd) -> Dd {
@@ -3186,14 +3172,18 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     nct_polish(find_df_root(func, increasing), p, |df| (df, nc, t))
 }
 
-/// Search in nc. With steps of 1, 2, 4, ... the bracket must reach either bound within 64 steps.
-fn nct_nc_root(func: impl Fn(f64) -> f64, start: f64, bound: f64) -> f64 {
-    let (xl, xr, fl, fr, status) =
-        bracket_root_for_cdf_inversion(&func, start, -bound, bound, -1.0, 1.0, 2.0, 2.0, false, 64);
+/// Bracket and solve in `asinh(t)` or `nc`. Both intervals lie within [-NCT_MAX, NCT_MAX], and k
+/// steps of 1, 2, 4, ... cover a distance of 2^k - 1.
+fn nct_root(func: impl Fn(f64) -> f64, start: f64, bound: f64, increasing: bool, atol: f64) -> f64 {
+    const EXPANSIONS: u64 = (2 * NCT_MAX as u64).ilog2() as u64 + 1;
+    let (xl, xr, fl, fr, status) = bracket_root_for_cdf_inversion(
+        &func, start, -bound, bound, -1.0, 1.0, 2.0, 2.0, increasing, EXPANSIONS,
+    );
     match status {
-        0 => find_root_chandrupatla(func, xl, xr, fl, fr, f64::EPSILON, 1e-100, 100).0,
+        0 => find_root_chandrupatla(func, xl, xr, fl, fr, f64::EPSILON, atol, 100).0,
         1 => f64::NEG_INFINITY,
-        _ => f64::INFINITY,
+        2 => f64::INFINITY,
+        _ => f64::NAN,
     }
 }
 
@@ -3270,7 +3260,7 @@ fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
             f
         }
     };
-    let mut nc = nct_nc_root(trial, start, bound);
+    let mut nc = nct_root(trial, start, bound, false, 1e-100);
     if !nc.is_normal() || tiny_upper && nc < 0.0 {
         return None;
     }
@@ -3329,7 +3319,7 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
     };
     let start = if start.abs() < NCT_MAX { start } else { 0.0 };
     nct_nc_series(df, p, t, start).unwrap_or_else(|| {
-        let nc = nct_nc_root(|nc| nct_residual(t, df, nc, p), start, NCT_MAX);
+        let nc = nct_root(|nc| nct_residual(t, df, nc, p), start, NCT_MAX, false, 1e-100);
         nct_polish(nc, p, |nc| (df, nc, t))
     })
 }
