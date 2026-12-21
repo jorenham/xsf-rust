@@ -1056,15 +1056,44 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     }
 }
 
-/// Miller recurrence for P_n^(-k)(|cos θ|) (DLMF 14.10.1) with addition theorem normalization (DLMF
-/// 14.30.9). The squared spherical weights have ratio a_k = (n+k)(n-k+1) from order k-1 to k.
-fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
+/// Seeds proportional to P_n and its angle derivative P_n^1, and their normalization.
+fn sph_legendre_seeds(nu: f64, angle: Dd, cot: Dd) -> (Dd, Dd, Dd) {
+    let phase = angle * nu - Dd::FRAC_PI_2.mul_pwr2(0.5);
+    let (r, q) = reduce_radians_dd(phase.hi);
+    let (c, s) = Quadrant::from_index(q as u64).cos_sin_dd(r + phase.lo);
+
+    // P_n - 2i Q_n/π is proportional to exp(i phase) F(1/2, 1/2; ν+1; z) / √sin θ (DLMF 14.13.1-2,
+    // 15.8.1). Expand the integrand in 15.6.1 through degree 23. For ν sin θ >= 32 the first
+    // omitted term is bounded by 24!/64^24 < 2^-64.
+    let z = c64(0.5, -0.5 * cot.hi);
+    let (mut term, mut sum, mut deriv) = (C64::ONE, C64::ZERO, C64::ZERO);
+    for k in 1..24 {
+        let j = f64::from(k);
+        term *= z * ((j - 0.5).powi(2) / (j * (nu + j)));
+        sum += term;
+        deriv += term * j;
+    }
+    let a = Dd::ONE + sum.re;
+    let b = sum.im;
+    let d = deriv * c64(-cot.hi, 1.0);
+    let p = c * a - s * b;
+    let dp = -(s * a + c * b) * nu - cot * p * 0.5 + (c * d.re - s * d.im);
+    // The Wronskian fixes the common scale without a gamma ratio (DLMF 14.2.4).
+    let w = (a * a + b * b) * nu + (a * d.im - b * d.re);
+    (p, dp, w)
+}
+
+/// Recur in order (DLMF 14.10.1). The squared spherical weights have ratio a_k = (n+k)(n-k+1) from
+/// order k-1 to k.
+fn sph_legendre_order(n: i32, m: i32, theta: f64, start: Option<i32>) -> (f64, i32) {
     const SHIFT: i32 = SPECFUN_BIG_LOG2 / 2;
     let order = m.abs();
     let degree = f64::from(n);
     let (angle, q) = reduce_radians_dd(theta);
     let (x, s) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
-    let cot = x.abs().div_corrected(s.abs()).mul_pwr2(2.0);
+    let cot = x.abs().div_corrected(s.abs());
+    // Reflect the angle and restore the order sign (DLMF 14.7.17, 14.9.3).
+    let parity = m.max(0) + if x.hi < 0.0 { n - order } else { 0 };
     // Unlike in xsf, carry the rounding errors separately until rescaling or normalization. Split
     // products avoid libm calls without native FMA. Only the leading words need exact residuals.
     // Rescaling regularly folds the accumulated corrections back into those words.
@@ -1080,7 +1109,41 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
         let (hi, lo) = two_sum(x.hi, x.lo);
         dd(hi, lo)
     };
-    let (mut value, mut weight) = (Dd::ZERO, Dd::ONE);
+    let ratio = |j| Dd::new((degree + j) * (degree - j + 1.0));
+    let step = |j, a, p, prev: Dd| {
+        let lead = mul(cot.mul_pwr2(2.0), Dd::new(j));
+        (add(mul(lead, p), -prev), mul(a, p))
+    };
+    let mut weight = Dd::ONE;
+    let Some(start) = start else {
+        let angle = if q % 2 == 0 {
+            angle.abs()
+        } else {
+            Dd::FRAC_PI_2 - angle.abs()
+        };
+        let nu = degree + 0.5;
+        let (mut p, mut prev, w) = sph_legendre_seeds(nu, angle, cot);
+        // Advance (-1)^k P_n^k, folding the coefficient of the previous order into prev.
+        for k in 1..=order {
+            let j = f64::from(k);
+            let a = ratio(j);
+            (p, prev) = step(j - 1.0, a, p, prev);
+            weight = mul(weight, a);
+            if weight.hi > SPECFUN_BIG {
+                p = normalize(p).mul_pwr2(utils::pow2(-SHIFT));
+                prev = normalize(prev).mul_pwr2(utils::pow2(-SHIFT));
+                weight = normalize(weight).mul_pwr2(1.0 / SPECFUN_BIG);
+            }
+        }
+        let norm = Dd::new(nu)
+            .div_corrected(normalize(weight) * s.abs() * w)
+            .sqrt();
+        let y = (normalize(p) * norm).div_corrected(Dd::FRAC_PI_2.mul_pwr2(2.0));
+        return (utils::neg_if_odd(parity, y.hi), 0);
+    };
+
+    // Miller recurrence with addition theorem normalization (DLMF 14.30.9).
+    let mut value = Dd::ZERO;
     let mut scale = 0_i64;
     let (mut p, mut next, mut sum) = (Dd::ONE, Dd::ZERO, Dd::ZERO);
     for k in (1..=start).rev() {
@@ -1088,7 +1151,7 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
             value = p;
         }
         let j = f64::from(k);
-        let a = Dd::new((degree + j) * (degree - j + 1.0));
+        let a = ratio(j);
         if k <= order {
             weight = weight * a;
             if weight.hi > SPECFUN_BIG {
@@ -1097,9 +1160,8 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
             }
         }
         // Carry the sum of squares in units of the current squared weight and fold a_k into next.
-        let lead = mul(cot, Dd::new(j));
         sum = mul(add(sum, mul(p, p)), a);
-        (p, next) = (add(mul(lead, p), -next), mul(a, p));
+        (p, next) = step(j, a, p, next);
         if p.hi.abs() > utils::pow2(SHIFT) || sum.hi > SPECFUN_BIG {
             p = normalize(p).mul_pwr2(utils::pow2(-SHIFT));
             next = normalize(next).mul_pwr2(utils::pow2(-SHIFT));
@@ -1113,18 +1175,17 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
     let value = if m == 0 { p } else { normalize(value) };
     let norm = (p * p + sum.mul_pwr2(2.0)) * Dd::FRAC_PI_2.mul_pwr2(8.0);
     let y = value * (weight * (2.0 * degree + 1.0)).div_corrected(norm).sqrt();
-    // Reflect the angle and restore the order sign (DLMF 14.7.17, 14.9.3).
-    let parity = if x.hi < 0.0 { n - order } else { 0 };
-    (utils::neg_if_odd(parity + m.max(0), y.hi), sph_exponent(scale))
+    (utils::neg_if_odd(parity, y.hi), sph_exponent(scale))
 }
 
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
-    // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
-    // recurrence. Budget two degree steps per compensated order step and 64 for setup. The weight
-    // factors replace the diagonal recurrence. Keep a_k exact in f64.
+    // Unlike in xsf, recur in order to avoid amplifying the rounding of cos θ with degree. Budget
+    // two degree steps per compensated order step and ANGLE_COST per angle reduction. Keep a_k
+    // exact in f64.
+    const ANGLE_COST: f64 = 64.0;
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
-    let budget = (degree - order - 64.0) / 2.0;
+    let budget = (degree - ANGLE_COST) / 2.0;
     if !T::COMPLEX && budget >= order + 8.0 && degree * (degree + 1.0) <= 2.0 / f64::EPSILON {
         let s = theta.real().sin().abs();
         // For k >= t, a_k <= (n+1)² cos² θ, so once 2k >= (r + 1/r)t the normalized order ratio is
@@ -1138,7 +1199,14 @@ pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32
             .min(start(0.0625, 8.0));
         // Reserve half the rescaling interval for the cotangent.
         if s >= utils::pow2(-SPECFUN_BIG_LOG2 / 4) && start <= budget {
-            let (y, scale) = sph_legendre_p_miller(n, m, theta.real(), start as i32);
+            let (y, scale) = sph_legendre_order(n, m, theta.real(), Some(start as i32));
+            return (T::from(y), scale);
+        }
+        // Unlike in xsf, ascend from asymptotic seeds only on the oscillatory side of the turning
+        // point, where the desired solution is not recessive. The seeds reduce the angle a second
+        // time.
+        if degree >= 2.0 * ANGLE_COST + 2.0 * order && degree * s >= order.max(32.0) {
+            let (y, scale) = sph_legendre_order(n, m, theta.real(), None);
             return (T::from(y), scale);
         }
     }
