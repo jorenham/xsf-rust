@@ -2595,11 +2595,15 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
 /// Where its terms cancel, e.g. near the zeros in `x`, the double recurrence can lose all digits,
 /// and with them the sign and the overflow.
 pub(crate) fn chgm_poly_checked(a: f64, b: f64, x: f64) -> Option<f64> {
-    (x > 0.0 && is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS).then_some(())?;
+    // NaN is all that the other inputs, the poles above `a`, and a `q` that isn't finite can give
+    let pole = is_nonpos_int(b) && b > a;
+    (x > 0.0 && x.is_finite() && !b.is_nan() && !pole).then_some(())?;
+    (is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS).then_some(())?;
     let n = -a as i32;
     let (q, _, f) = laguerre_poly(n, b, x);
+    q.is_finite().then_some(())?;
     let (p, _, e) = laguerre_poly(n, Dd::new(b), Dd::new(x));
-    // M = p 2^-e = q 2^-f; false if p or q isn't finite
+    // M = p 2^-e = q 2^-f; false if p isn't finite
     ((ldexp_f64(q, e - f) / p.hi - 1.0).abs() <= SQRT_EPSILON).then(|| ldexp_f64(p.hi, -e))
 }
 

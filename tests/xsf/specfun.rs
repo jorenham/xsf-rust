@@ -2851,14 +2851,16 @@ fn test_hyp1f1_neg_int_a_overflow() {
 
 #[test]
 fn test_hyp1f1_neg_int_a_overflow_unsure() {
-    // NaN where the recurrence loses the sign or the magnitude; Arb gives -8.4e50, -1.1e743, and
-    // -1.7e308
+    // NaN where the recurrence loses the sign or the magnitude (Arb gives -8.4e50, -1.1e743, and
+    // -1.7e308), at a pole above a, and at infinite x
     xsref::assert_nan(
         |(a, b, x)| xsf::hyp1f1(a, b, x),
         &[
             (-1188.0, -387.999_999, 33.8),
             (-1920.0, -1799.9, 1500.0),
             (-1467.0, 3.009_886_244_115_873, 1_517.797_930_414_699_7),
+            (-10.0, -3.0, 5.0),
+            (-400.0, 2.5, f64::INFINITY),
         ],
     );
 }

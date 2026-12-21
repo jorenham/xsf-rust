@@ -109,8 +109,8 @@ impl Hyp1F1Arg for f64 {
     #[inline]
     fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
         let y = self.hyp1f1(a, b);
-        // Unlike in xsf, where all else is NaN, as for many an overflowing polynomial M(-n, b, x),
-        // try its recurrence.
+        // Unlike in xsf, which gives NaN for many overflowing polynomials M(-n, b, x), retry the
+        // recurrence.
         if y.is_nan() {
             chgm_poly_checked(a, b, self).unwrap_or(y)
         } else {
