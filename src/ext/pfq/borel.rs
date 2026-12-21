@@ -12,7 +12,7 @@ use super::{
 };
 use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::HYP2F1_RECUR_NEAR_INT;
-use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
+use crate::ext::quadpack::{REL_ROUNDOFF_FLOOR, quad_within};
 use crate::utils::{integer_distance, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
@@ -254,7 +254,7 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 .flatten();
             weight * y.unwrap_or_else(|| f(t))
         };
-        quad(g, 0.0, hi, 0.0, PFQ_TOL / 4.0)
+        quad_within(g, 0.0, hi, PFQ_TOL / 4.0, PFQ_TOL)
     } else {
         // t = u^(1/c) removes the singularity of t^(c - 1)
         let norm = gamma(c + 1.0).recip();
@@ -262,7 +262,7 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             let t = u.powf(c.recip());
             norm * (-t).exp() * f(t)
         };
-        quad(g, 0.0, hi.powf(c), 0.0, PFQ_TOL / 4.0)
+        quad_within(g, 0.0, hi.powf(c), PFQ_TOL / 4.0, PFQ_TOL)
     };
     Some(Estimate::absolute((sum, err)))
 }

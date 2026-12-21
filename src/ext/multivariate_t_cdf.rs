@@ -509,8 +509,15 @@ fn student_factor_box_probability(
         let s = chi.sample(u, None, &mut w);
         w * coarse.box_mass(bounds, s)
     };
-    let (p, error, used) =
-        quad_with_limit(radial_integrand, 0.0, 1.0, 0.0, BOX_RELATIVE_TOLERANCE, panels);
+    let (p, error, used) = quad_with_limit(
+        radial_integrand,
+        0.0,
+        1.0,
+        0.0,
+        BOX_RELATIVE_TOLERANCE,
+        f64::INFINITY,
+        panels,
+    );
     // Retry if the angular bound obscures the result or the radial rule loses half the
     // target digits.
     let angular_error = coarse.integration_error();
