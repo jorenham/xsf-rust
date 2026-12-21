@@ -127,3 +127,21 @@ fn test_kelvin_zeros() {
     }
     xsref::assert_close_atol(xsf::beip_zeros(5).try_into().unwrap(), zeros[5], 0.0, 1.5e-8, 5);
 }
+
+#[test]
+fn test_kelvin_near_overflow() {
+    // Arb. e^(x / sqrt(2)) overflows, but not the functions.
+    xsref::assert_cases(
+        |x| [xsf::ber(x), xsf::bei(x), xsf::berp(x), xsf::beip(x)],
+        1e-12,
+        &[(
+            1004.0,
+            [
+                2.365_324_014_076_487e306,
+                -1.164_595_720_717_266_2e306,
+                2.494_852_126_168_577e306,
+                8.496_234_063_603_67e305,
+            ],
+        )],
+    );
+}

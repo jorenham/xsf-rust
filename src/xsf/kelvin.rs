@@ -170,6 +170,15 @@ fn klvna(x: f64) -> Klvna {
         let xe2 = (-xd).exp();
         let xc1 = 1.0 / (TAU * x).sqrt();
         let xc2 = (FRAC_PI_2 / x).sqrt();
+        // Unlike in xsf, apply e^(x / sqrt(2)) in halves where it overflows.
+        let grow = |s: f64| {
+            if xe1.is_finite() {
+                xc1 * xe1 * s
+            } else {
+                let half = (0.5 * xd).exp();
+                xc1 * half * s * half
+            }
+        };
         let cp0 = (xd + 0.125 * PI).cos();
         let cn0 = (xd - 0.125 * PI).cos();
         let sp0 = (xd + 0.125 * PI).sin();
@@ -177,15 +186,15 @@ fn klvna(x: f64) -> Klvna {
 
         ger = xc2 * xe2 * (pn0 * cp0 - qn0 * sp0);
         gei = xc2 * xe2 * (-pn0 * sp0 - qn0 * cp0);
-        ber = xc1 * xe1 * (pp0 * cn0 + qp0 * sn0) - gei / PI;
-        bei = xc1 * xe1 * (pp0 * sn0 - qp0 * cn0) + ger / PI;
+        ber = grow(pp0 * cn0 + qp0 * sn0) - gei / PI;
+        bei = grow(pp0 * sn0 - qp0 * cn0) + ger / PI;
 
         let (pn1, pp1, qn1, qp1) =
             sums(|r1, k, x| 0.125 * r1 * (4.0 - (2.0 * k - 1.0).powi(2)) / (k * x));
         her = xc2 * xe2 * (-pn1 * cn0 + qn1 * sn0);
         hei = xc2 * xe2 * (pn1 * sn0 + qn1 * cn0);
-        der = xc1 * xe1 * (pp1 * cp0 + qp1 * sp0) - hei / PI;
-        dei = xc1 * xe1 * (pp1 * sp0 - qp1 * cp0) + her / PI;
+        der = grow(pp1 * cp0 + qp1 * sp0) - hei / PI;
+        dei = grow(pp1 * sp0 - qp1 * cp0) + her / PI;
     }
     Klvna {
         ber,
