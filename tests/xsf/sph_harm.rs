@@ -64,6 +64,10 @@ fn test_sph_harm_y_basic() {
 
 #[test]
 fn test_sph_harm_y_phase() {
+    // The sign of an exactly zero phase is kept.
+    let zero = xsf::sph_harm_y(1, -1, 1.0, 0.0).im;
+    assert_eq!(zero.to_bits(), (-0.0_f64).to_bits());
+
     // Arb evaluated at the exact binary64 angles.
     let cases = [
         (10, 1.5, 6.1, c64(-0.136_584_685_692_695_8, -0.511_259_417_163_415_4)),

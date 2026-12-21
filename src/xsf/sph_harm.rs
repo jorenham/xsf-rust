@@ -13,7 +13,13 @@ use crate::xsf::legendre::{
 fn sph_harm_y_phase(m: i32, phi: f64) -> C64 {
     // Unlike in xsf, also rotate by the rounding error of m φ, which grows with the product.
     let (angle, err) = two_prod(f64::from(m), phi);
-    (C64::I * angle).exp() * c64(err.cos(), err.sin())
+    let phase = (C64::I * angle).exp();
+    // Skipping an exact product also keeps the signs of zero.
+    if err == 0.0 {
+        phase
+    } else {
+        phase * c64(err.cos(), err.sin())
+    }
 }
 
 #[allow(clippy::inline_always)]

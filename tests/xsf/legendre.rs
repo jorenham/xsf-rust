@@ -248,7 +248,7 @@ fn test_sph_legendre_p_all_high_degree() {
 
 #[test]
 fn test_sph_legendre_p_all_subnormal_angle() {
-    // Arb: 17847.7 times the least subnormal
+    // Arb: 17847.9 times the least subnormal
     let theta = f64::from_bits(1);
     assert_eq!(xsf::sph_legendre_p_all(2000, 1, theta)[(2000, -1)], 17_848.0 * theta);
 }

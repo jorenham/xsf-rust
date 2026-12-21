@@ -1148,8 +1148,18 @@ fn sph_legendre_p_for_each_n_m_real<U: Copy>(
         let odd = 2.0 * degree - 1.0;
         let slope = pair_div(pair_mul(cos, [odd, 0.0]), PAIR_ONE);
         let len = columns.min(n as usize);
-        let [y, dy, prev, dprev, root, droot] = state.each_mut().map(|x| &mut x[..len]);
-        sph_legendre_degree_step(degree, slope, y, dy, prev, dprev, root, droot);
+        // Slice each field by itself, because `[_; 6]::map` is not always inlined.
+        let [y, dy, prev, dprev, root, droot] = &mut state;
+        sph_legendre_degree_step(
+            degree,
+            slope,
+            &mut y[..len],
+            &mut dy[..len],
+            &mut prev[..len],
+            &mut dprev[..len],
+            &mut root[..len],
+            &mut droot[..len],
+        );
 
         // Append y_n for m = n and advance to m = n + 1 (DLMF 14.7.10), scaled to avoid underflow.
         if len < columns {
