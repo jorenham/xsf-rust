@@ -2388,7 +2388,7 @@ fn bessel_series_underflow<const J: bool>(v: f64, z: C64, az: f64, kode: i32) ->
     let half_z = 0.5 * z;
     let t = half_z * half_z;
     let sum: C64 = crate::hyp0f1(order + 1.0, Complex::from(if J { -t } else { t })).into();
-    let gamma = crate::gamma(order + 1.0);
+    let gamma = crate::xsf::cephes::gamma(order + 1.0);
     let mut y = if order >= 1.0 && order == order.trunc() && gamma.is_finite() {
         let n = order as i32;
         let k = (gamma.log2() / order - az.log2() + 1.0).floor() as i32;

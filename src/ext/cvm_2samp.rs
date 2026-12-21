@@ -11,6 +11,7 @@ use super::rank_distribution::{exact_ratio, rounded_div};
 use crate::consts::SQRT_PI;
 use crate::utils::{gcd, mul_exp};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::gamma;
 use crate::{binomln, cdf_cvm_inf, comb};
 
 /// One narrow-band coefficient budget for the truncated lower histogram.
@@ -213,7 +214,7 @@ fn small_sample_tail(m: u128, n: u128, level: u128, lo: u128, stride: u128, sf: 
     let join = n * n;
     // Erode the inscribed ball by half a cell diagonal.
     let inner = n as f64 - m as f64 * (m as f64).sqrt();
-    let norm = crate::gamma(1.0 + m as f64 / 2.0) * total_f;
+    let norm = gamma(1.0 + m as f64 / 2.0) * total_f;
     let ball_cdf = |r2: u128| {
         let r = ((r2 + unit / 2) as f64).sqrt();
         let cdf = (SQRT_PI * r / step as f64).powi(m as i32) / norm;

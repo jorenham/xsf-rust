@@ -237,12 +237,12 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
     if !(q <= GAMMA_STIRLING_CUTOFF) {
         return gamma(x);
     }
+    // Unlike in xsf, expand Gamma itself near zero, starting with 1/x (DLMF 5.7.1).
     if q < f64::MIN_POSITIVE {
         // The spacing of 1/x dwarfs the rest of the expansion below.
         return 1.0 / x;
     }
     if q < 1.0e-9 {
-        // Cephes' small-x expansion with one more term (DLMF 5.7.1).
         const C1: f64 = EGAMMA * EGAMMA / 2.0 + PI * PI / 12.0;
         let (y, y_err) = recip(x, 0.0);
         return y + (y_err + (C1 * x - EGAMMA));

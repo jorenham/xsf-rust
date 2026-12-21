@@ -5960,7 +5960,7 @@ fn hermite_rec(x: f64, n: f64, scale: f64) -> f64 {
     }
 
     // y_v and y_{v+1} for v = -k, and then the recurrence up to v = n
-    let c = H * t0.powf(k) * (-a - b).exp() / crate::gamma(k);
+    let c = H * t0.powf(k) * (-a - b).exp() / gamma(k);
     let y = (c * s.0, c * s.1 * (k - 1.0) / t0);
     let (_, yn) = (1..m as u32).rev().fold(y, |(y0, y1), j| {
         let v = n - f64::from(j);
@@ -6090,7 +6090,7 @@ fn eval_hermite_impl(x: f64, n: f64, scale: f64) -> f64 {
         1.0
     } else if x.is_zero() {
         if n < 0.0 || (n.is_finite() && n % 2.0 != 1.0) {
-            SQRT_PI * (scale * n).exp2() / crate::gamma(0.5 - 0.5 * n)
+            SQRT_PI * (scale * n).exp2() / gamma(0.5 - 0.5 * n)
         } else {
             0.0
         }
