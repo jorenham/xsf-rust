@@ -12,7 +12,7 @@ use super::orthogonal_eval::{
     eval_gegenbauer, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
     gegenbauer_hyp2f1_l,
 };
-use crate::consts::{EPSILON_SQ, SQRT_PI, SQRT_TAU_DOWN};
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::tridiag::eigvals;
 use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -188,9 +188,10 @@ fn check_n(n: usize) {
 /// Diagonal and squared off-diagonal entries of the Jacobi matrix (DLMF 18.9.2).
 fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
     let ab = a + b;
-    let diagonal_numerator = (b - a) * ab;
+    let diff = b - a;
+    let diagonal_numerator = diff * ab;
     let mut coeff = Vec::with_capacity(n + 1);
-    coeff.push(((b - a).div_corrected(ab + 2.0), Dd::ZERO));
+    coeff.push((diff.div_corrected(ab + 2.0), Dd::ZERO));
     for j in 1..=n {
         let k = j as f64;
         let t = ab + 2.0 * k;
@@ -221,22 +222,23 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         return None;
     }
     let k = f64::from(i32::try_from(n).ok()?);
-    let a = if a.hi.abs() < TOL { Dd::ZERO } else { a };
-    let b = if b.hi.abs() < TOL { Dd::ZERO } else { b };
+    let [a, b] = [a, b].map(|v| if v.hi.abs() < TOL { Dd::ZERO } else { v });
     let (p, q) = (a + 1.0, b + 1.0);
     // Unlike in xsf, go straight to iterated refinement near the exponent limit. For endpoint gaps
     // below sqrt(epsilon), eigenvalue roundoff can exceed the step bound below.
-    if p.hi.min(q.hi) < f64::EPSILON.sqrt() {
+    if p.hi.min(q.hi) < SQRT_EPSILON {
         return None;
     }
     // Unlike in xsf, keep the beta integral and normalization in double-double.
-    let log_scale = if matches!(nodes, Shifted) {
+    let shifted = matches!(nodes, Shifted);
+    let sum = p + q;
+    let log_scale = if shifted {
         Dd::ZERO
     } else {
-        (p + q - 1.0) * Dd::LN_2
+        (sum - 1.0) * Dd::LN_2
     };
     let mass = LazyCell::new(|| {
-        let log_beta = ln_abs_gamma_ratio_dd([p, q], [p + q])?;
+        let log_beta = ln_abs_gamma_ratio_dd([p, q], [sum])?;
         let m = (log_beta + log_scale).exp();
         m.hi.is_normal().then_some(m)
     });
@@ -268,9 +270,10 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     // the step test can still require iterated refinement at either end.
     let last = if symmetric { (n - 1) / 2 } else { n - 1 };
     for i in [0, last].into_iter().chain(1..last) {
+        let j = n - 1 - i;
         // Unlike in xsf, start at zero for a middle root on the scale of eigenvalue roundoff. The
         // root is odd in b - a, so this avoids cancellation in z + dx for tiny differences.
-        let z = if i == n - 1 - i && (b - a).hi.abs() <= f64::EPSILON {
+        let z = if i == j && (b - a).hi.abs() <= f64::EPSILON {
             0.0
         } else {
             x[i]
@@ -284,7 +287,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         let slope = (h - Dd::new(k) * z) * f + c * prev;
         let dx = (-sigma * f).div_corrected(slope);
         // Fall back to iterated refinement if the second-order terms can matter.
-        if !(dx.hi.abs() * (k + p.hi + q.hi) < f64::EPSILON.sqrt() * sigma.hi) {
+        if !(dx.hi.abs() * (k + p.hi + q.hi) < SQRT_EPSILON * sigma.hi) {
             return None;
         }
         // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
@@ -296,14 +299,14 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         }
         weights[i] = w;
         let root = dx + z;
-        x[i] = root.hi;
-        match nodes {
-            Symmetric if i < n / 2 => {
-                x[n - 1 - i] = -x[i];
-                weights[n - 1 - i] = w;
-            },
-            Shifted => x[i] = (root + 1.0).hi * 0.5,
-            Plain | Symmetric => {},
+        x[i] = if shifted {
+            (root + 1.0).hi * 0.5
+        } else {
+            root.hi
+        };
+        if symmetric && i < j {
+            x[j] = -x[i];
+            weights[j] = w;
         }
     }
     let scale = (*mass)? / weights.iter().copied().fold(Dd::ZERO, |s, w| s + w);
