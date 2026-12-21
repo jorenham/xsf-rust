@@ -1944,7 +1944,9 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     (ix, diff)
 }
 
-/// Boost's even and odd beta mixtures after reflecting the same-sign inputs.
+/// Boost's even and odd beta mixtures for same-sign inputs and, when polishing, mixed signs.
+/// Returns the CDF in double-double precision. [`nctdtr`] rounds and caps it at 1, while
+/// [`nct_polish`] subtracts the target probability before rounding.
 fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
@@ -2239,14 +2241,9 @@ fn dd_sqrt(x: Dd) -> Dd {
     Dd::new(root) + ((x.hi - square - error) + x.lo) / (2.0 * root)
 }
 
-/// CDF of the noncentral t distribution, from cdflib's `cumtnc`.
-///
-/// It uses [`nctdtr`] for `t < -ε < 0 < nc` and [`cumtnc_sum`] otherwise.
+/// CDF of the noncentral t distribution for same-sign inputs.
 fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
-    // Unlike in SciPy/cdflib, use quadrature where the series cancels.
-    if t < -f64::EPSILON && pnonc > 0.0 {
-        nctdtr(df, pnonc, t)
-    } else if nct_long_tail(t, pnonc) {
+    if nct_long_tail(t, pnonc) {
         cumtnc_sum::<true>(t, df, pnonc)
     } else {
         cumtnc_sum::<false>(t, df, pnonc)
@@ -3211,23 +3208,19 @@ mod tests {
                 ((48.8, -3.386, -18.92), 5.159860731005744e-16),
                 ((9724.0, 8.362, 4.02), 7.114417258382395e-6),
                 ((1.0, 2.0, 1e200), 1.0),
-                ((0.04764, 1.738, -12.28), 0.03166032208750286),
                 ((0.2337, 18.24, 7.119), 0.04243419038548364),
                 ((1.9, 1.0, 0.3693), 0.2530520024942706),
                 ((2.0, 36.75, 34.63), 0.3246060334783888),
-                ((1.166, 0.2803, -14.98), 0.009530678401331118),
                 ((1.0, -38.0, -39.0), 0.6699627403827705),
             ],
         );
-        // A subnormal factor in a normal product, a shape too large for a linear correction, and
-        // cancellation between the two series.
+        // A subnormal factor in a normal product and a shape too large for a linear correction.
         xsref::assert_cases(
             |(df, nc, t)| super::cumtnc(t, df, nc),
             2e-15,
             &[
                 ((1000.0, -32.0, -89.2), 1.1215836724392991e-172),
                 ((1e9, -5.0, -8.0), 0.0013498982532225257),
-                ((5.431, 8.169, -1.006), 4.723853863765419e-19),
             ],
         );
         // The central complements underflow above the mean, leaving an error of 12 ε.

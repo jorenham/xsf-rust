@@ -906,6 +906,20 @@ fn test_nctdtr() {
 }
 
 #[test]
+fn test_nctdtr_mixed_signs() {
+    // Arb at the exact f64 inputs where the beta mixtures cancel.
+    xsref::assert_cases(
+        nctdtr,
+        2.0 * f64::EPSILON,
+        &[
+            ((0.04764, 1.738, -12.28), 0.031_660_322_087_502_86),
+            ((1.166, 0.2803, -14.98), 0.009_530_678_401_331_118),
+        ],
+    );
+    xsref::assert_cases(nctdtr, 2e-15, &[((5.431, 8.169, -1.006), 4.723_853_863_765_419e-19)]);
+}
+
+#[test]
 fn test_nctdtr_accuracy() {
     // `test_gh19896_loose_tolerance`, `test_nctdtr_gh8344` and `test_nctdtr_accuracy`, with one
     // tolerance for the quadrature

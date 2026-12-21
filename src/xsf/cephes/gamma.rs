@@ -396,6 +396,7 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
 /// relative error below 0.4 ε on [1/2, 13] for the coefficients as rounded, excluding evaluation
 /// error.
 pub(crate) fn lgam_stirling_corr_fit(x: f64) -> f64 {
+    // Unlike in xsf, use a Chebyshev fit for the Stirling correction below 13.
     #[rustfmt::skip]
     const ODD: [f64; 14] = [
         -1.6444496868135806e-11, 4.0403914320209914e-11,
