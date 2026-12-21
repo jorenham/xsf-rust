@@ -2843,7 +2843,7 @@ impl<Z: sealed::OrthoPolyArg> Compensated<Z> {
 }
 
 impl Compensated<f64> {
-    /// `k + self` for an integer `k`
+    /// `k + self` for an exactly representable `k`
     #[inline]
     fn shift(self, k: f64) -> Self {
         Self::exact(k).add(self).normalized()
