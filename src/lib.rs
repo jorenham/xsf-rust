@@ -497,6 +497,14 @@
 //! | [`scaled_exp1`] | Scaled exponential integral             | $x e^x E_1(x)$   |
 //! | [`scaled_expn`] | Scaled generalized exponential integral | $x e^x E_\nu(x)$ |
 //!
+//! # Logarithmic integral and Riemann R function
+//!
+//! | Function          | Description                     | Notation         |
+//! | ----------------- | ------------------------------- | ---------------- |
+//! | [`logint`]        | Logarithmic integral            | $\mathrm{li}(x)$ |
+//! | [`offset_logint`] | Offset logarithmic integral     | $\mathrm{Li}(x)$ |
+//! | [`riemann_r`]     | Riemann prime-counting function | $R(x)$           |
+//!
 //! # Fermi-Dirac and Bose-Einstein integrals
 //!
 //! | Function                   | Description                     | Notation |

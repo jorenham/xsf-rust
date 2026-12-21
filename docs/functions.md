@@ -312,6 +312,7 @@ column shows what it uses instead.
 | [`log_wright_bessel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_wright_bessel.html)           | `log_wright_bessel`                                 |                        |
 |                                                                                                                            | `logaddexp2`                                        |                        |
 | [`loggamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.loggamma.html)                             | `loggamma`                                          |                        |
+|                                                                                                                            | `logint`                                            |                        |
 | [`logit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logit.html)                                   | `logit`                                             |                        |
 | [`logsumexp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logsumexp.html)                           | `log1mexp`, `logaddexp`, `logsumexp`                | Python                 |
 |                                                                                                                            | `lommel_s1`                                         |                        |
@@ -378,6 +379,7 @@ column shows what it uses instead.
 | [`obl_rad1_cv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad1_cv.html)                       | `oblate_radial1`                                    |                        |
 | [`obl_rad2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2.html)                             | `oblate_radial2_nocv`                               |                        |
 | [`obl_rad2_cv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2_cv.html)                       | `oblate_radial2`                                    |                        |
+|                                                                                                                            | `offset_logint`                                     |                        |
 | [`owens_t`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.owens_t.html)                               | `owens_t`                                           |                        |
 |                                                                                                                            | `partition`                                         |                        |
 | [`pbdn_seq`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdn_seq.html)                             | `pbdn_seq`                                          |                        |
@@ -415,6 +417,7 @@ column shows what it uses instead.
 | [`rgamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.rgamma.html)                                 | `rgamma`                                            |                        |
 | [`riccati_jn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_jn.html)                         | `riccati_j`                                         |                        |
 | [`riccati_yn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_yn.html)                         | `riccati_y`                                         |                        |
+|                                                                                                                            | `riemann_r`                                         |                        |
 | [`roots_chebyc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyc.html)                     | `roots_chebyshev_c`                                 | Python                 |
 | [`roots_chebys`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebys.html)                     | `roots_chebyshev_s`                                 | Python                 |
 | [`roots_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyt.html)                     | `roots_chebyshev_t`                                 | Python                 |

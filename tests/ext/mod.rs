@@ -19,6 +19,7 @@ mod kolmogn1;
 mod kolmogn2;
 mod lerch_phi;
 mod log_betainc;
+mod logint;
 mod lommel;
 mod mannwhitneyu;
 mod mittag_leffler;
