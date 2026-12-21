@@ -1922,9 +1922,10 @@ fn nct_beta_norm(a: Dd) -> Option<Dd> {
 fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     let a = Dd::new(df / 2.0);
     let diff = scale * df;
-    // At x > 7/8 use I_y(1/2, a) with a y <= 1 and ratios <= max(y, (a + 1/2) y / (3/2)) <= 3/4.
-    // Otherwise the ratios are below x and (7/8)^8 < 1/2.
-    let reflect = x.hi > 0.875;
+    // At x > 7/8 we have a y <= 1. Unlike in xsf, also reflect for x > 1/2 if I_x >= scale >= ε, so
+    // subtraction loses at most half the double-double bits. Then a y <= -a ln(x) <= -ln(ε) and the
+    // ratios are at most y + a y / j <= 3/4 once j >= -4 ln(ε).
+    let reflect = x.hi > 0.875 || x.hi > 0.5 && scale.hi >= f64::EPSILON;
     let (z, b) = if reflect { (y, Dd::new(0.5)) } else { (x, a) };
     let mut term = Dd::ONE;
     let mut sum = Dd::ONE;
@@ -1932,7 +1933,9 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
         let j = f64::from(j);
         term = (term * z * (a + j - 0.5)).div_corrected(b + j);
         sum = sum + term;
-        if term.hi <= EPSILON_SQ {
+        // As in nct_series, allow half the bits for cancellation and ε/16 for the tail. Once the
+        // ratio is below 7/8 it stays there, so at most seven more such terms remain.
+        if term.hi <= f64::EPSILON * SQRT_EPSILON / 128.0 {
             break;
         }
     }
@@ -1944,22 +1947,23 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     (ix, diff)
 }
 
+/// 2/i for the half-integer recurrence steps in the search and final residual.
+static NCT_INV: [Dd; Dd::RECIP_SMALL_MAX as usize + 1] = {
+    let mut table = [Dd::ZERO; Dd::RECIP_SMALL_MAX as usize + 1];
+    let mut i = 2;
+    while i < table.len() {
+        table[i] = Dd::recip_small(i as u32).mul_pwr2(2.0);
+        i += 1;
+    }
+    table
+};
+
 /// Boost's even and odd beta mixtures for same-sign inputs and, when polishing, mixed signs.
 /// Returns the CDF in double-double precision. [`nctdtr`] rounds and caps it at 1, while
 /// [`nct_polish`] subtracts the target probability before rounding.
 fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     const MAX_TERMS: usize = 256;
     const MAX_RATIO: f64 = 3.0 / 4.0;
-    // 2/i for the half-integer steps.
-    const INV: [Dd; 2 * MAX_TERMS + 3] = {
-        let mut table = [Dd::ZERO; 2 * MAX_TERMS + 3];
-        let mut i = 2;
-        while i < table.len() {
-            table[i] = Dd::recip_small(i as u32).mul_pwr2(2.0);
-            i += 1;
-        }
-        table
-    };
 
     let a = df / 2.0;
     let lambda = (Dd::new(nc) * nc).mul_pwr2(0.5);
@@ -2012,7 +2016,13 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     // Beta differences at j = 0, with b = 1/2 and b = 1.
     let ay = half_t2 * x;
     let (even_diff, seed) = if heavy {
-        let scale = xa * y.sqrt() * nct_beta_norm(Dd::new(a))?;
+        // Unlike in xsf, use the fixed 1 / sqrt(π) in the final residual.
+        let norm = if POLISH {
+            ln_abs_gamma_ratio_dd([Dd::new(a) + 0.5], [Dd::new(a) + 1.0])?.exp() * FRAC_1_SQRT_PI_DD
+        } else {
+            nct_beta_norm(Dd::new(a))?
+        };
+        let scale = xa * y.sqrt() * norm;
         let (seed, diff) = nct_half_beta(df, x, y, scale);
         (diff, Some(seed))
     } else {
@@ -2046,10 +2056,10 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     // Allow the heavy-tail subtraction to lose at most half the bits.
     let tol = (f64::EPSILON / 16.0) * if heavy { SQRT_EPSILON } else { 1.0 };
     let inv = |k: usize| {
-        if POLISH && k >= INV.len() {
+        if POLISH && k >= NCT_INV.len() {
             Dd::new(2.0).div_corrected(Dd::new(k as f64))
         } else {
-            INV[k]
+            NCT_INV[k]
         }
     };
     for i in 1..=max_terms {
@@ -3135,6 +3145,90 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     nct_polish(find_df_root(func, increasing), p, |df| (df, nc, t))
 }
 
+/// Search in nc. With steps of 1, 2, 4, ... the bracket must reach either bound within 64 steps.
+fn nct_nc_root(func: impl Fn(f64) -> f64, start: f64, bound: f64) -> f64 {
+    let (xl, xr, fl, fr, status) =
+        bracket_root_for_cdf_inversion(&func, start, -bound, bound, -1.0, 1.0, 2.0, 2.0, false, 64);
+    match status {
+        0 => find_root_chandrupatla(func, xl, xr, fl, fr, f64::EPSILON, 1e-100, 100).0,
+        1 => f64::NEG_INFINITY,
+        _ => f64::INFINITY,
+    }
+}
+
+/// Invert the upper series in nc, keeping the beta starts fixed across trial points.
+fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
+    let a = 0.5 * df;
+    let x = df / (df + t * t);
+    let y = t * t / (df + t * t);
+    // Require normal initial weights throughout the bracket and a target in range for polishing.
+    let bound = (-2.0 * f64::MIN_POSITIVE.ln()).sqrt();
+    if start.abs() + 1.0 > bound || p.min(1.0 - p) < SQRT_EPSILON {
+        return None;
+    }
+    let xa = x.powf(a);
+    if !xa.is_normal() || x > 0.875 && a * y > 1.0 {
+        return None;
+    }
+    let (b0, _, s0) = nct_beta_start(a, 0.5, Dd::new(x), Dd::new(y), &OnceCell::new())?;
+    // Unlike in xsf, sum forward from zero in f64 for the search. Differentiating the Poisson
+    // weights and shifting indices replaces the betas by their increments in the derivative, with
+    // an extra boundary term from the first odd weight.
+    let eval = |nc: f64| {
+        let u = t.signum() * nc;
+        let lambda = 0.5 * u * u;
+        let mut d = (-lambda).exp();
+        let mut e = SQRT_FRAC_2_PI * d * u;
+        let (mut b, mut bb) = (b0, xa);
+        let (mut s, mut ss) = (s0, xa * (a * y));
+        let mut sum = 0.0;
+        let mut slope = SQRT_FRAC_2_PI * d * xa;
+        let inv = |k: usize| NCT_INV.get(k).map_or_else(|| 2.0 / k as f64, |v| v.hi);
+        for i in 1..=f64::MAX_EXP as usize {
+            sum += d * b + e * bb;
+            slope += u * (d * s + e * ss);
+            let j = i as f64;
+            // Both weight ratios are at most r from here on.
+            let r = lambda * inv(2 * i);
+            if d + e.abs() <= f64::EPSILON * (1.0 - r) {
+                break;
+            }
+            b += s;
+            bb += ss;
+            d *= r;
+            let inv_half = inv(2 * i + 1);
+            e *= lambda * inv_half;
+            s *= y * (a + j - 0.5) * inv_half;
+            ss *= y * (a + j) * inv(2 * i + 2);
+        }
+        let f = if t < 0.0 {
+            0.5 * sum - p
+        } else {
+            (1.0 - p) - 0.5 * sum
+        };
+        (f, 0.5 * slope)
+    };
+    // F is an average of shifted normal CDFs, so |F''| <= max |z φ(z)| < 1/4. Stop when one Newton
+    // step should leave a quadratic remainder below ε |nc F'|. Check the step again with the
+    // double-double residual before accepting the root.
+    let limit = |nc: f64, slope: f64| SQRT_EPSILON * nc.abs().min(slope);
+    let trial = |nc| {
+        let (f, slope) = eval(nc);
+        if f.abs() <= slope * limit(nc, slope) {
+            0.0
+        } else {
+            f
+        }
+    };
+    let nc = nct_nc_root(trial, start, bound);
+    if !nc.is_normal() {
+        return None;
+    }
+    let slope = eval(nc).1;
+    let step = (nct_series::<true>(df, nc, t)? - p).hi / slope;
+    (step.abs() <= limit(nc, slope)).then_some(nc + step)
+}
+
 /// Inverse of [`nctdtr`] with respect to `nc`
 ///
 /// Corresponds to [`scipy.special.nctdtrinc`][nctdtrinc].
@@ -3164,7 +3258,6 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
             f64::NEG_INFINITY
         };
     }
-    let func = |nc| nct_residual(t, df, nc, p);
     // Unlike in SciPy/cdflib, start with a normal approximation to t W - Z when df >= 1.
     // Linearizing W = sqrt(V / df) at V = df gives variance 1/(2 df). Below one degree of freedom
     // the chi density peaks at zero.
@@ -3174,19 +3267,10 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
         0.0
     };
     let start = if start.abs() < NCT_MAX { start } else { 0.0 };
-    // The bracket is expanded in steps of 1, 2, 4, ... and 64 steps suffice to reach either bound.
-    let (xl, xr, f_xl, f_xr, bracket_status) = bracket_root_for_cdf_inversion(
-        func, start, -NCT_MAX, NCT_MAX, -1.0, 1.0, 2.0, 2.0, false, 64,
-    );
-    match bracket_status {
-        0 => match find_root_chandrupatla(func, xl, xr, f_xl, f_xr, f64::EPSILON, 1e-100, 100) {
-            (nc, 0) => nct_polish(nc, p, |nc| (df, nc, t)),
-            _ => f64::NAN,
-        },
-        1 => f64::NEG_INFINITY,
-        2 => f64::INFINITY,
-        _ => f64::NAN,
-    }
+    nct_nc_series(df, p, t, start).unwrap_or_else(|| {
+        let nc = nct_nc_root(|nc| nct_residual(t, df, nc, p), start, NCT_MAX);
+        nct_polish(nc, p, |nc| (df, nc, t))
+    })
 }
 
 #[cfg(test)]

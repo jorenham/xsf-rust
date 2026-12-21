@@ -1203,6 +1203,21 @@ fn test_nctdtridf_small_lower_tail() {
 
 #[test]
 fn test_nctdtrinc() {
+    // Arb roots with a reflected beta start and with opposite signs of t and nc.
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        f64::EPSILON,
+        &[
+            (
+                (23.528_205_576_011_782, 0.287_467_225_912_322_1, -2.119_632_377_121_931),
+                -1.510_098_714_976_654_3,
+            ),
+            (
+                (0.178_976_202_704_883_26, 0.857_128_770_684_848_3, 12.906_496_332_515_417),
+                -0.500_564_063_185_106_6,
+            ),
+        ],
+    );
     // Arb roots with a long Poisson series and with a small noncentrality.
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),
@@ -1211,6 +1226,8 @@ fn test_nctdtrinc() {
             ((0.1104, 0.9169, -17.65), -27.968_681_599_212_32),
             ((0.1214, 0.312, -14.05), -0.066_227_295_780_614_98),
             ((0.8862, 0.9641, -18.87), -40.628_545_443_572_77),
+            ((0.8862, 1.0 - 0.9641, 18.87), 40.628_545_443_572_77),
+            ((1.0, 1e-10, 0.0), 6.361_340_902_404_056),
         ],
     );
     // `test_nctdtrinc_gh19896` in scipy/special/tests/test_cdflib.py
