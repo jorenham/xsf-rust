@@ -50,9 +50,9 @@ that the changes since `--base` leave unchanged; see
 [`stale_rows.py`](../tools/accuracy/stale_rows.py). CI fails on a stale row, and warns about a row
 whose references are not computed within the budget.
 
-CI runs [`check_loosened_tests.py`](../tools/check_loosened_tests.py), which warns about loosened
-tolerances, new property-test exclusions, and removed or ignored tests. It fails the PR unless it has
-the label `allow:loosened-tests`, which re-runs the check when added or removed.
+CI runs [`check_loosened_tests.py`](../tools/lints/check_loosened_tests.py), which warns about
+loosened tolerances, new property-test exclusions, and removed or ignored tests. It fails the PR
+unless it has the label `allow:loosened-tests`, which re-runs the check when added or removed.
 
 CI also checks added lines in `src/` for zero hits. Add tests or use `allow:uncovered` if the gap is
 intentional, for example when only property tests or doctests cover those lines. Adding or removing

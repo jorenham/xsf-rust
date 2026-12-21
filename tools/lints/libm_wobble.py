@@ -2,11 +2,11 @@
 
 Usage (from the repository root, on Linux with glibc):
 
-    python3 tools/libm_wobble.py [BASE]
+    python3 tools/lints/libm_wobble.py [BASE]
 
 Runs the tests (`cargo test --release --all-features --tests`, but not the property tests) of the
-working tree, with `tools/libm_wobble.c` preloaded into the test executables, once with each of
-`MODES` as `LIBM_WOBBLE`: every inexact result of libm an ulp up, every one an ulp down, or each
+working tree, with `tools/lints/libm_wobble.c` preloaded into the test executables, once with each
+of `MODES` as `LIBM_WOBBLE`: every inexact result of libm an ulp up, every one an ulp down, or each
 one down, up or unchanged by a seeded hash of the call. Another libm (macOS, Windows, musl) may
 round so, and a result that this changes by much depends on the platform. The tolerance helpers of
 `xsref` then accept relative errors up to `sqrt(EPSILON)` (`xsref::wobble_rtol`), so that a check

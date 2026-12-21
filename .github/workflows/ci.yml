@@ -47,7 +47,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: |
           cargo doc --no-deps --all-features
-          python3 tools/check_functions.py
+          python3 tools/lints/check_functions.py
           npm ci --prefix tools/katex --ignore-scripts --no-audit --no-fund
           node tools/katex/check.js katex.html target/doc/xsf
           uv run --project tools --only-group overview tools/overview.py "$RUNNER_TEMP/overview.html"

@@ -53,4 +53,4 @@ jobs:
 
       # runs the tests with src/ of the base, and warns if src/ changes but none of them fails there
       - if: steps.scope.outputs.fix == 'true'
-        run: python3 tools/fails_on_base.py HEAD^1 HEAD
+        run: python3 tools/lints/fails_on_base.py HEAD^1 HEAD

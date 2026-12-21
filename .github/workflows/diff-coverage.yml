@@ -41,7 +41,7 @@ jobs:
         timeout-minutes: 8
         continue-on-error: true
         run: |
-          python3 tools/diff_coverage.py HEAD^1
+          python3 tools/lints/diff_coverage.py HEAD^1
           cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/coverage.md" || echo "::warning::Could not save coverage"
 
       - if: steps.coverage.outcome == 'failure'

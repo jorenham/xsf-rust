@@ -1,8 +1,13 @@
 """Print the coefficients for src/ext/logint.rs using Arb."""
 
+import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from flint import arb, ctx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "accuracy"))
+
 from specs import _arb_riemann_r
 
 

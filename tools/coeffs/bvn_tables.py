@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    uv run --project tools tools/bvn_tables.py
+    uv run --project tools tools/coeffs/bvn_tables.py
 
 - `T5_8` (src/xsf/cephes/owens_t.rs): the positive half of the 16-point Gauss-Legendre rule on
   [-1, 1], with the nodes squared and the weights divided by 2 pi.

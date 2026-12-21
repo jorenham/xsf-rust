@@ -32,11 +32,11 @@ pub(super) const FIRST_ANCHOR: f64 = 2.0;
 /// Width of a Taylor cell.
 const CELL_WIDTH: f64 = 0.5;
 
-/// Taylor seeds [integral, slope, curvature] at the left endpoints of the cells,
-/// with the oscillating Bi integral expanded at `BI_NEG_ANCHORS`.
-/// Integrate Ai(t), Bi(t), Ai(-t), Bi(-t) from 0 to the anchor, in that order.
-/// The integrals use 1F2 in 320-bit Arb, and the slopes and curvatures use Arb's Airy
-/// functions and their derivatives. See `tools/airy_integral_seeds.py`.
+/// Taylor seeds [integral, slope, curvature] at the left endpoints of the cells, with the
+/// oscillating Bi integral expanded at `BI_NEG_ANCHORS`. Integrate Ai(t), Bi(t), Ai(-t), Bi(-t)
+/// from 0 to the anchor, in that order. The integrals use 1F2 in 320-bit Arb, and the slopes and
+/// curvatures use Arb's Airy functions and their derivatives. See
+/// `tools/coeffs/airy_integral_seeds.py`.
 #[rustfmt::skip]
 const SEEDS: [[[f64; 3]; 4]; 36] = [
     [[0.3125327557806797, 0.03492413042327438, -0.05309038443365363], [2.8734082599825452, 3.2980949999782148, 4.10068204993289], [0.9017728260386064, 0.22740742820168558, -0.618259020741691], [-6.839657364328477e-17, -0.4443294208636908, 0.15100248058700658]],

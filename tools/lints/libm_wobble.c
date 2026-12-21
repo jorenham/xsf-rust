@@ -1,7 +1,7 @@
 // An LD_PRELOAD shim that moves inexact results of glibc's libm by an ulp, as another libm (macOS,
-// Windows, musl) may round them (see tools/libm_wobble.py).
+// Windows, musl) may round them (see tools/lints/libm_wobble.py).
 //
-//     cc -O2 -shared -fPIC -o libm_wobble.so tools/libm_wobble.c -lm
+//     cc -O2 -shared -fPIC -o libm_wobble.so tools/lints/libm_wobble.c -lm
 //     runner="['env', 'LD_PRELOAD=$PWD/libm_wobble.so', 'LIBM_WOBBLE=up']"
 //     cargo test --release --config "target.$(rustc -vV | sed -n 's/^host: //p').runner = $runner"
 //

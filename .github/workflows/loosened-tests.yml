@@ -29,7 +29,7 @@ jobs:
       # tests, and removed rows of test tables
       - name: check
         id: check
-        run: python3 tools/check_loosened_tests.py HEAD^1 HEAD
+        run: python3 tools/lints/check_loosened_tests.py HEAD^1 HEAD
 
       - name: allow:loosened-tests
         if: steps.check.outputs.found == 'true'
