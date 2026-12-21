@@ -11558,18 +11558,18 @@ add(
 for f, r in [("exp1", mp.e1), ("expi", mp.ei)]:
     add(f"{f}#c", "re im", _c(r), CZ, complex=True)
 add(
-    "li",
+    "logint",
     "x",
-    lambda x: _arb("li", x),
+    lambda x: _arb("logint", x),
     D(U(0, 3), n=2000),
     D(LU(1e-300, 1e300), n=2000),
     cpp=False,
     note="arb",
 )
 add(
-    "offset_li",
+    "offset_logint",
     "x",
-    lambda x: _arb("offset_li", x),
+    lambda x: _arb("offset_logint", x),
     D(U(2, 4), n=2000),
     D(LU(2, 1e300), n=2000),
     cpp=False,
@@ -12616,8 +12616,8 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
     "scaled_expn": lambda nu, x: x * x.exp() * x.expint(nu),
-    "li": lambda x: x.li(),
-    "offset_li": lambda x: x.li(offset=True),
+    "logint": lambda x: x.li(),
+    "offset_logint": lambda x: x.li(offset=True),
     "riemann_r": _arb_riemann_r,
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,

@@ -278,8 +278,8 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("lerch_phi", &[z, s, a]) => xsf::lerch_phi(z, s, a),
         // exponential integrals
         ("expi", &[x]) => xsf::expi(x),
-        ("li", &[x]) => xsf::li(x),
-        ("offset_li", &[x]) => xsf::offset_li(x),
+        ("logint", &[x]) => xsf::logint(x),
+        ("offset_logint", &[x]) => xsf::offset_logint(x),
         // NaN for n < 0, like in xsf
         ("expn", &[n, _]) if n < 0.0 => f64::NAN,
         ("expn", &[n, x]) => xsf::expn(n as u32, x),

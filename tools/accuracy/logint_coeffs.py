@@ -1,4 +1,4 @@
-"""Print the coefficients for src/ext/li.rs using Arb."""
+"""Print the coefficients for src/ext/logint.rs using Arb."""
 
 from collections.abc import Callable
 
@@ -45,20 +45,22 @@ def chebyshev(f: Callable[[arb], arb], n: int) -> list[arb]:
 
 
 def small_r(u: arb) -> arb:
-    t = 3 * (2 ** (8 * u) - 1)
+    t = 12 * (2 ** (6 * u) - 1)
     x = (-t).exp()
     with ctx.workprec(192):
-        return (24 + t * (12 + t * (3 + t))) * _arb_riemann_r(x)
+        scale = 24 + t * (12 + t * (3 + t))
+        return (scale * _arb_riemann_r(x) - 24) * (1 + t) / t
 
 
 def large_r(u: arb) -> arb:
-    v = 2 ** (7 * u)
-    x = (v - 1).exp()
-    return v * _arb_riemann_r(x) / x
+    t = 16 * (2 ** (3 * u) - 1)
+    x = t.exp()
+    return ((1 + t) * _arb_riemann_r(x) / x - 1) * (1 + t) / t
 
 
-def scaled_li(t: arb) -> arb:
-    return t * t.ei() / t.exp()
+def small_li(u: arb) -> arb:
+    t = -(2 ** (7 * u - 1))
+    return (t - 0.5) * t.ei() / t.exp()
 
 
 if __name__ == "__main__":
@@ -72,8 +74,7 @@ if __name__ == "__main__":
     print(rounded(mu), rounded(mu - rounded(mu)), rounded(root), rounded(arb(2).li()))
     emit("AT_MU", taylor(root))
     emit("AT_TWO", taylor(arb(2).log()))
-    emit("SMALL_LI", chebyshev(lambda u: scaled_li(-(2 ** (11 * u - 1))), 48))
-    emit("LARGE_LI", chebyshev(lambda u: scaled_li(2 ** (7 * u)), 72))
-    emit("LARGE_R", chebyshev(large_r, 64))
+    emit("SMALL_LI", chebyshev(small_li, 30))
+    emit("LARGE_R", chebyshev(large_r, 44))
     ctx.prec = 1408
-    emit("SMALL_R", chebyshev(small_r, 96))
+    emit("SMALL_R", chebyshev(small_r, 72))

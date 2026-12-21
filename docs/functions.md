@@ -298,7 +298,6 @@ column shows what it uses instead.
 | [`legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p.html)                         | `legendre_p`                                        |                        |
 | [`legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p_all.html)                 | `legendre_p_all`                                    |                        |
 |                                                                                                                            | `lerch_phi`                                         |                        |
-|                                                                                                                            | `li`                                                |                        |
 | [`lmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lmbda.html)                                   | `jahnke_emden_lambda`                               |                        |
 | [`log1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log1p.html)                                   | `log1p`                                             |                        |
 |                                                                                                                            | `log1pmx`                                           |                        |
@@ -313,6 +312,7 @@ column shows what it uses instead.
 | [`log_wright_bessel`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_wright_bessel.html)           | `log_wright_bessel`                                 |                        |
 |                                                                                                                            | `logaddexp2`                                        |                        |
 | [`loggamma`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.loggamma.html)                             | `loggamma`                                          |                        |
+|                                                                                                                            | `logint`                                            |                        |
 | [`logit`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logit.html)                                   | `logit`                                             |                        |
 | [`logsumexp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.logsumexp.html)                           | `log1mexp`, `logaddexp`, `logsumexp`                | Python                 |
 |                                                                                                                            | `lommel_s1`                                         |                        |
@@ -379,7 +379,7 @@ column shows what it uses instead.
 | [`obl_rad1_cv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad1_cv.html)                       | `oblate_radial1`                                    |                        |
 | [`obl_rad2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2.html)                             | `oblate_radial2_nocv`                               |                        |
 | [`obl_rad2_cv`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.obl_rad2_cv.html)                       | `oblate_radial2`                                    |                        |
-|                                                                                                                            | `offset_li`                                         |                        |
+|                                                                                                                            | `offset_logint`                                     |                        |
 | [`owens_t`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.owens_t.html)                               | `owens_t`                                           |                        |
 |                                                                                                                            | `partition`                                         |                        |
 | [`pbdn_seq`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pbdn_seq.html)                             | `pbdn_seq`                                          |                        |

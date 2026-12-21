@@ -489,15 +489,15 @@
 //!
 //! # Exponential integrals
 //!
-//! | Function        | Description                             | Notation         |
-//! | --------------- | --------------------------------------- | ---------------- |
-//! | [`expn`]        | Generalized exponential integral        | $E_\nu(x)$       |
-//! | [`expi`]        | Exponential integral                    | $Ei(x)$          |
-//! | [`exp1`]        | Exponential integral                    | $E_1(x)$         |
-//! | [`scaled_exp1`] | Scaled exponential integral             | $x e^x E_1(x)$   |
-//! | [`scaled_expn`] | Scaled generalized exponential integral | $x e^x E_\nu(x)$ |
-//! | [`li`]          | Logarithmic integral                    | $\mathrm{li}(x)$ |
-//! | [`offset_li`]   | Offset logarithmic integral             | $\mathrm{Li}(x)$ |
+//! | Function          | Description                             | Notation         |
+//! | ----------------- | --------------------------------------- | ---------------- |
+//! | [`expn`]          | Generalized exponential integral        | $E_\nu(x)$       |
+//! | [`expi`]          | Exponential integral                    | $Ei(x)$          |
+//! | [`exp1`]          | Exponential integral                    | $E_1(x)$         |
+//! | [`scaled_exp1`]   | Scaled exponential integral             | $x e^x E_1(x)$   |
+//! | [`scaled_expn`]   | Scaled generalized exponential integral | $x e^x E_\nu(x)$ |
+//! | [`logint`]        | Logarithmic integral                    | $\mathrm{li}(x)$ |
+//! | [`offset_logint`] | Offset logarithmic integral             | $\mathrm{Li}(x)$ |
 //!
 //! # Fermi-Dirac and Bose-Einstein integrals
 //!

@@ -1,15 +1,16 @@
-use xsf::{li, offset_li, riemann_r};
+use xsf::{logint, offset_logint, riemann_r};
 
 // Arb at the exact binary64 inputs, using Gram's series for R.
 #[test]
-fn test_li() {
+fn test_logint() {
     let mu = 1.451_369_234_883_381_f64;
-    xsref::assert_nan(li, &[f64::NAN, -1.0, 0.0]);
+    xsref::assert_nan(logint, &[f64::NAN, -1.0, 0.0]);
     xsref::assert_cases(
-        li,
+        logint,
         8e-16,
         &[
             (1e-300, -1.445_558_628_919_650_9e-303),
+            (0.393_180_731_051_171_13, -0.245_575_937_514_823_43),
             (1.0_f64.next_down(), -36.159_584_904_775_57),
             (1.0, f64::NEG_INFINITY),
             (1.0_f64.next_up(), -35.466_437_724_215_62),
@@ -17,6 +18,8 @@ fn test_li() {
             (mu, 1.295_849_770_299_869_3e-16),
             (2.0, 1.045_163_780_117_493),
             (10.0, 6.165_599_504_787_298),
+            (1e18, 2.473_995_430_969_041_6e16),
+            (1e24, 1.843_559_976_736_634_6e22),
             (f64::MAX, 2.536_315_701_167_842e305),
             (f64::INFINITY, f64::INFINITY),
         ],
@@ -24,10 +27,10 @@ fn test_li() {
 }
 
 #[test]
-fn test_offset_li() {
-    xsref::assert_nan(offset_li, &[f64::NAN, 2.0_f64.next_down()]);
+fn test_offset_logint() {
+    xsref::assert_nan(offset_logint, &[f64::NAN, 2.0_f64.next_down()]);
     xsref::assert_cases(
-        offset_li,
+        offset_logint,
         8e-16,
         &[
             (2.0, 0.0),
