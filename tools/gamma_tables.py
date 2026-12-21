@@ -3,10 +3,11 @@
 Interpolate at first-kind Chebyshev nodes on [-1/4, 1/4] around each multiple c of 1/2. For c <= 1
 use the reciprocal to avoid the pole at zero or the nearby poles on either side. At nonpositive
 integers divide out its simple zero before interpolation. The constant coefficient is the exact
-limit at the center. Store the rounding errors of the constant and linear coefficients
-for the compensated sum in gamma_interpolated.
+limit at the center. Round the linear and quadratic coefficients so that their products in
+gamma_interpolated are exact, and store the rounding errors of the last three coefficients.
 """
 
+from math import frexp, ldexp
 from pathlib import Path
 
 from flint import arb, arb_poly, ctx
@@ -15,9 +16,11 @@ from fermi_dirac_tables import format_values
 
 # Mirror Rust's GAMMA_STIRLING_CUTOFF.
 STIRLING_CUTOFF = 33
-# Estrin's scheme evaluates the 16 coefficients above the linear term.
-HEAD = 2
-COUNT = 16 + HEAD
+# polevl_pairs evaluates the 14 coefficients above the quadratic term.
+HEAD = 3
+COUNT = 14 + HEAD
+# A multiple of 2^-10 of magnitude at most 1/4 has at most 8 significant bits.
+GRID_BITS = 8
 
 
 def interpolated(m: int, u: arb) -> arb:
@@ -29,6 +32,12 @@ def interpolated(m: int, u: arb) -> arb:
     if pole:
         g *= u
     return 1 / g if m <= 2 else g
+
+
+def rounded(x: arb, bits: int) -> arb:
+    """x rounded to the given number of significant bits"""
+    mantissa, exponent = frexp(float(x.mid()))
+    return arb(ldexp(round(ldexp(mantissa, bits)), exponent - bits))
 
 
 def rows(name: str, length: int, values: list[list[arb]]) -> list[str]:
@@ -64,7 +73,9 @@ if __name__ == "__main__":
         coeffs[0] = interpolated(m, arb(0))
         coeffs.reverse()
         high.append([arb(float(x.mid())) for x in coeffs])
-        # quick_two_sum requires the constant to dominate for |u| <= 1/4.
+        for k in (1, 2):
+            high[-1][-1 - k] = rounded(coeffs[-1 - k], 53 - k * GRID_BITS)
+        # quick_two_sum requires the constant to dominate for |a| <= 1/4.
         assert abs(high[-1][-2]) < 4 * abs(high[-1][-1])
         low.append(
             [x - h for x, h in zip(coeffs[-HEAD:], high[-1][-HEAD:], strict=True)]
@@ -76,7 +87,7 @@ if __name__ == "__main__":
         "// 1/Gamma(c + u) for c <= 1, and in 1/(u Gamma(c + u)) at the poles c = 0, -1, ...",
         *rows("COEFF", COUNT, high),
         "",
-        "// The rounding errors of the last HEAD entries of each row of COEFF",
+        f"// The rounding errors of the last {HEAD} entries of each row of COEFF",
         *rows("COEFF_LO", HEAD, low),
     ]
     target = Path(__file__).resolve().parents[1] / "src/xsf/cephes/gamma/table.rs"

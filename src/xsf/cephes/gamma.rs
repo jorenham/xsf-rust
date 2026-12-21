@@ -12,7 +12,7 @@ use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod, two_prod_split};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod_split};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
@@ -228,6 +228,8 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
     // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the
     // signed row offset in those bits and the rounded center without an integer conversion.
     const SHIFT: f64 = 1.5 * pow2(52);
+    // The spacing about GRID is 2^-10.
+    const GRID: f64 = 1.5 * pow2(42);
     const SMALL: f64 = 1.0e-9;
 
     // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
@@ -252,17 +254,19 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
     let m = shifted.to_bits() as i32;
     let u = x - 0.5 * (shifted - SHIFT);
     let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
-    let [high @ .., c1, c0] = &table::COEFF[i];
-    let [e1, e0] = table::COEFF_LO[i];
-    let v = if u.abs() < SMALL {
-        // The quadratic term is negligible this close to a center.
-        c0 + (e0 + u * c1)
+    let [high @ .., c2, c1, c0] = &table::COEFF[i];
+    let [e2, e1, e0] = table::COEFF_LO[i];
+    let v = if u == 0.0 {
+        *c0
     } else {
-        // Compensate the linear term in parallel with the higher powers. On this grid
-        // |c1 / c0| < 4 and |u| <= 1/4, so the constant dominates the sum.
-        let (p, p_err) = two_prod(*c1, u);
-        let (s, s_err) = quick_two_sum(*c0, p);
-        s + (s_err + p_err + e0 + (estrin(u, high) * u + e1) * u)
+        // Split u = a + b with a on the grid. The table rounds c1 and c2 so that c1 a and c2 a^2
+        // are exact. As |c1 / c0| < 4 and |a| <= 1/4, the constant dominates the first sum.
+        let a = (u + GRID) - GRID;
+        let b = u - a;
+        let (s, s_err) = quick_two_sum(*c0, c1 * a);
+        let low = s_err + e0 + (e2 * u + e1) * u + b * (c1 + c2 * (u + a));
+        let u2 = u * u;
+        s + (c2 * (a * a) + (low + polevl_pairs(u, u2, high) * (u2 * u)))
     };
     if m > 2 {
         v
@@ -277,14 +281,13 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
     }
 }
 
-/// Evaluate the high powers in pairs with Estrin's scheme to shorten the dependency chain.
-fn estrin(x: f64, c: &[f64; 16]) -> f64 {
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    let pair = |k: usize| c[15 - k] + c[14 - k] * x;
-    let low = (pair(0) + pair(2) * x2) + (pair(4) + pair(6) * x2) * x4;
-    let high = (pair(8) + pair(10) * x2) + (pair(12) + pair(14) * x2) * x4;
-    low + high * (x4 * x4)
+/// `polevl(x, c)` by Horner's scheme in `x2 = x^2` on the odd and even powers at once
+fn polevl_pairs(x: f64, x2: f64, c: &[f64; 14]) -> f64 {
+    let (pairs, _) = c.as_chunks::<2>();
+    let [odd, even] = pairs[1..]
+        .iter()
+        .fold(pairs[0], |[odd, even], [c1, c0]| [odd * x2 + c1, even * x2 + c0]);
+    odd * x + even
 }
 
 /* A[]: Stirling's formula expansion of log Gamma
