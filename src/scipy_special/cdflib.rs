@@ -3417,6 +3417,17 @@ mod tests {
     }
 
     #[test]
+    fn test_cumtnc_overflowing_sum() {
+        let (df, nc) = (1e308, 4.0);
+        // At t = nc the CDF rounds to 1/2 (Arb). Both partial derivatives are below 1/2 in
+        // magnitude, so allow one ulp in each argument.
+        assert!((super::cumtnc(nc, df, nc) - 0.5).abs() <= nc * f64::EPSILON);
+        // Only df + t^2 overflows. The smaller tail is below half a subnormal (Arb).
+        assert_eq!(super::cumtnc(1e154, df, nc), 1.0);
+        assert_eq!(super::cumtnc(-1e154, df, -nc), 0.0);
+    }
+
+    #[test]
     fn test_nct_nc_series_reflection() {
         // Both starts require reflection. Only the first retains enough bits for polishing.
         let root = super::nct_nc_series(100.0, 0.99, 3.0, 0.0).unwrap();
