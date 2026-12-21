@@ -2352,8 +2352,8 @@ fn nct_long_tail(t: f64, nc: f64) -> bool {
 fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let tiny = f64::EPSILON;
 
-    // Unlike in SciPy/cdflib, switch to nct_series or quadrature, which scale the beta arguments,
-    // when df / (df + t^2) can underflow.
+    // Unlike in SciPy/cdflib, delegate to nctdtr when t^2 overflows. Its series scales the beta
+    // arguments and evaluates the power from logarithms.
     if t.abs() >= NCT_LARGE_T {
         return nctdtr(df, pnonc, t);
     }
@@ -3387,7 +3387,19 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
     };
     let start = if start.abs() < NCT_MAX { start } else { 0.0 };
     nct_nc_series(df, p, t, start).unwrap_or_else(|| {
-        let nc = nct_root(|nc| nct_residual(t, df, nc, p), start, NCT_MAX, false, 1e-100);
+        // Unlike in SciPy/cdflib, subtract p before rounding within the first unit step from zero
+        // when t^2 overflows. Rounding the CDF can shift the root beyond the reach of nct_polish.
+        let residual = |nc: f64| {
+            if t.abs() >= NCT_LARGE_T
+                && nc.abs() <= 1.0
+                && let Some(cdf) = nct_series::<true>(df, nc, t)
+            {
+                (cdf - p).hi
+            } else {
+                nct_residual(t, df, nc, p)
+            }
+        };
+        let nc = nct_root(residual, start, NCT_MAX, false, 1e-100);
         nct_polish(nc, p, |nc| (df, nc, t))
     })
 }
