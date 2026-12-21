@@ -225,8 +225,8 @@ fn gamma_small(x: f64, z: f64) -> f64 {
 
 /// Real Gamma for the public entry point.
 pub(crate) fn gamma_interpolated(x: f64) -> f64 {
-    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the
-    // signed row offset in those bits and the rounded center without an integer conversion.
+    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
+    // offset in those bits and the rounded center without an integer conversion.
     const SHIFT: f64 = 1.5 * pow2(52);
     // The spacing about GRID is 2^-10.
     const GRID: f64 = 1.5 * pow2(42);
