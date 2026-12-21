@@ -13,6 +13,7 @@
 //!   since those of their seeds can be subnormal.
 //! - The complex `sin` and `cos` (for complex `theta`) follow glibc only for finite arguments.
 
+use core::array;
 use core::cmp::Ordering;
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2};
 use core::ops::{Index, IndexMut};
@@ -23,11 +24,12 @@ use num_complex::Complex64;
 use crate::xsf::c64::{C64, c64, real_divisor};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, split, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, cos_dd, reduce_radians_dd};
 use crate::xsf::specfun::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, lpmv_degree_step_ratio};
+use crate::xsf::stats::INV_SQRT_TAU;
 use crate::{consts, utils};
 
 /// A mutable view of a row-major array, like `std::mdspan` with `R` extents and `int` indices
@@ -1038,6 +1040,140 @@ fn sph_legendre_p_for_each_n_from<const SCALAR: bool, T: Num>(
     }
 }
 
+/// A 26-bit head and a tail, so that products of heads are exact.
+type Pair = [f64; 2];
+
+/// A pair and its rounded reciprocal
+type Divisor = (Pair, f64);
+
+const PAIR_ONE: Divisor = ([1.0, 0.0], 1.0);
+
+/// The product as an unevaluated sum
+fn pair_mul(x: Pair, y: Pair) -> (f64, f64) {
+    (x[0] * y[0], x[0] * y[1] + x[1] * (y[0] + y[1]))
+}
+
+/// The quotient of an unevaluated sum
+fn pair_div((sum, tail): (f64, f64), (y, inv): Divisor) -> Pair {
+    let head = split((sum + tail) * inv).0;
+    [head, ((sum - head * y[0]) + (tail - head * y[1])) * inv]
+}
+
+/// The square root of an exact square
+fn pair_sqrt(square: f64) -> Divisor {
+    let root = square.sqrt();
+    let (head, tail) = split(root);
+    let half_inv = 0.5 / root;
+    // Expand (square - head²) / (root + head).
+    let tail = (square - head * head) * half_inv * (1.0 + tail * half_inv);
+    ([head, tail], 2.0 * half_inv)
+}
+
+/// Advance y_n = P_n^(m) / sqrt(n + 1/2) by one degree for consecutive orders (DLMF 14.10.3):
+///
+/// sqrt(n² - m²) y_n = (2n - 1) cos(θ) y_{n-1} - sqrt((n - 1)² - m²) y_{n-2}
+//
+// Separate slices let the compiler vectorize the loop without overlap checks.
+#[inline(never)]
+fn sph_legendre_degree_step(
+    degree: f64,
+    slope: Pair,
+    y: &mut [f64],
+    dy: &mut [f64],
+    prev: &mut [f64],
+    dprev: &mut [f64],
+    root: &mut [f64],
+    droot: &mut [f64],
+) {
+    let state = y
+        .iter_mut()
+        .zip(dy)
+        .zip(prev)
+        .zip(dprev)
+        .zip(root)
+        .zip(droot);
+    for (m, (((((y, dy), prev), dprev), root), droot)) in state.enumerate() {
+        let order = m as f64;
+        let (lead, dlead) = pair_mul(slope, [*y, *dy]);
+        let (last, dlast) = pair_mul([*root, *droot], [*prev, *dprev]);
+        let (sum, err) = two_sum(lead, -last);
+        let divisor = pair_sqrt((degree - order) * (degree + order));
+        (*prev, *dprev) = (*y, *dy);
+        [*y, *dy] = pair_div((sum, err + (dlead - dlast)), divisor);
+        [*root, *droot] = divisor.0;
+    }
+}
+
+/// `sph_legendre_p_for_each_n_m` for a finite real angle
+//
+// Unlike in xsf, recur in degree for all orders at once, and carry the rounding errors.
+fn sph_legendre_p_for_each_n_m_real<U: Copy>(
+    n: i32,
+    m: i32,
+    theta: f64,
+    prepare_order: impl Fn(i32) -> U,
+    mut f: impl FnMut(i32, U, f64, i32),
+) {
+    let pair = |x: Dd| pair_div((x.hi, x.lo), PAIR_ONE);
+    let (angle, q) = reduce_radians_dd(theta);
+    let (cos, sin) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
+    let (cos, neg_sin) = (pair(cos), pair(-sin.abs()));
+
+    let orders: Vec<_> = (0..=m)
+        .map(|m| (m, prepare_order(m), prepare_order(-m)))
+        .collect();
+    let columns = m.min(n) as usize + 1;
+    // The pairs for y_{n-1}, y_{n-2} and the root in the last term.
+    let mut state = vec![0.0; 6 * columns];
+    let mut fields = state.chunks_exact_mut(columns);
+    let mut state: [_; 6] = array::from_fn(|_| fields.next().unwrap());
+    let mut scales = vec![0_i64; columns];
+    let (mut diagonal, mut scale) = (pair(INV_SQRT_TAU), 0);
+    for n in 0..=n {
+        let degree = f64::from(n);
+        let odd = 2.0 * degree - 1.0;
+        let slope = pair_div(pair_mul(cos, [odd, 0.0]), PAIR_ONE);
+        let len = columns.min(n as usize);
+        let [y, dy, prev, dprev, root, droot] = state.each_mut().map(|x| &mut x[..len]);
+        sph_legendre_degree_step(degree, slope, y, dy, prev, dprev, root, droot);
+
+        // Append y_n for m = n and advance to m = n + 1 (DLMF 14.7.10), scaled to avoid underflow.
+        if len < columns {
+            [state[0][len], state[1][len]] = diagonal;
+            scales[len] = scale;
+            let product = pair_div(pair_mul(diagonal, neg_sin), PAIR_ONE);
+            diagonal = pair_div(pair_mul(product, pair_sqrt(odd + 2.0).0), pair_sqrt(odd + 3.0));
+            if diagonal[0].abs() < utils::pow2(-SPECFUN_BIG_LOG2 / 2) {
+                diagonal = diagonal.map(|x| x * SPECFUN_BIG);
+                scale -= i64::from(SPECFUN_BIG_LOG2);
+            }
+        }
+
+        let (norm, _) = pair_sqrt(degree + 0.5);
+        for (i, &(m, positive, negative)) in orders.iter().enumerate() {
+            let (mut p, mut scale) = (0.0, 0);
+            if m <= n {
+                // Without a scale |y_n| < 1.
+                if scales[i] != 0 {
+                    if state[0][i].abs() > SPECFUN_BIG {
+                        for x in &mut state[..4] {
+                            x[i] /= SPECFUN_BIG;
+                        }
+                        scales[i] += i64::from(SPECFUN_BIG_LOG2);
+                    }
+                    scale = sph_exponent(scales[i]);
+                }
+                let (head, tail) = pair_mul([state[0][i], state[1][i]], norm);
+                p = head + tail;
+            }
+            f(n, positive, p, scale);
+            if m > 0 {
+                f(n, negative, utils::neg_if_odd(m, p), scale);
+            }
+        }
+    }
+}
+
 pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     n: i32,
     m: i32,
@@ -1045,6 +1181,14 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
     prepare_order: impl Fn(i32) -> U,
     mut f: impl FnMut(i32, U, T, i32),
 ) {
+    // Unlike in xsf, compensate the rounding errors for a real angle, if the table has at least two
+    // degree steps per unit of angle cost.
+    let columns = f64::from(m.min(n)) + 1.0;
+    let steps = columns * (f64::from(n) - 0.5 * (columns - 1.0));
+    if !T::COMPLEX && theta.real().is_finite() && steps >= 2.0 * ANGLE_COST {
+        let emit = |n, order_data, p, scale| f(n, order_data, T::from(p), scale);
+        return sph_legendre_p_for_each_n_m_real(n, m, theta.real(), prepare_order, emit);
+    }
     // Unlike in xsf, reuse the cosine for every order.
     let theta_cos = theta.cos();
     for order in [m, m.wrapping_neg()] {
@@ -1055,6 +1199,9 @@ pub(crate) fn sph_legendre_p_for_each_n_m<T: Num, U: Copy>(
         });
     }
 }
+
+/// Budget for a double-double angle reduction, in degree steps.
+const ANGLE_COST: f64 = 64.0;
 
 /// Seeds proportional to P_n and its angle derivative P_n^1, and their normalization.
 fn sph_legendre_seeds(nu: f64, angle: Dd, cot: Dd) -> (Dd, Dd, Dd) {
@@ -1182,7 +1329,6 @@ pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32
     // Unlike in xsf, recur in order to avoid amplifying the rounding of cos θ with degree. Budget
     // two degree steps per compensated order step and ANGLE_COST per angle reduction. Keep a_k
     // exact in f64.
-    const ANGLE_COST: f64 = 64.0;
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
     let budget = (degree - ANGLE_COST) / 2.0;

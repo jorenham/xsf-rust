@@ -225,6 +225,26 @@ fn test_sph_legendre_p_all_f64() {
 }
 
 #[test]
+fn test_sph_legendre_p_all_high_degree() {
+    // Arb at the exact binary64 angles.
+    let actual = [
+        xsf::sph_legendre_p_all(200, 2, 0.1)[(200, 2)],
+        xsf::sph_legendre_p_all(300, 4, 0.1)[(300, 4)],
+        xsf::sph_legendre_p_all(400, 1, 3.0)[(400, -1)],
+        xsf::sph_legendre_p_all(300, 100, 0.1)[(300, 100)],
+        xsf::sph_harm_y_all(200, 2, 0.1, 0.0)[(200, -2)].re,
+    ];
+    let expected = [
+        -0.882_167_263_910_922_2,
+        -0.317_433_702_000_502_86,
+        0.492_113_105_952_036_9,
+        5.983_508_119_350_521e-42,
+        -0.882_167_263_910_922_2,
+    ];
+    xsref::assert_close(actual, expected, f64::EPSILON, ());
+}
+
+#[test]
 fn test_sph_legendre_p_all_complex_diagonal_underflow() {
     // Arb with one |sin(theta)| factor.
     let z = c64(1e-4, 1e-5);
