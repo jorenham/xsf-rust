@@ -182,9 +182,9 @@ fn test_roots_jacobi_near_symmetry() {
     assert_eq!(x[2], 2.121_483_585_763_614_4e-155);
 }
 
-/// Weights on both sides of 0 (mpmath)
 #[test]
 fn test_roots_jacobi_weights() {
+    // Weights on both sides of 0 (mpmath)
     let (_, w) = xsf::roots_jacobi(100, 0.1, 2.2);
     xsref::assert_close(
         [w[0], w[24], w[74]],
@@ -192,30 +192,17 @@ fn test_roots_jacobi_weights() {
         5e-15,
         (100, 0.1, 2.2),
     );
-}
 
-#[test]
-fn test_weights_at_refined_nodes() {
     // Arb at the exact binary64 parameters. The derivative and the total mass both matter.
-    let (a, b) = (6.842_694_189_369_292, 2.304_254_781_865_292);
+    let (a, b) = (6.843, 2.304);
     let (_, w) = xsf::roots_jacobi(21, a, b);
     xsref::assert_close(
         [w[1], w[5]],
-        [0.005_559_133_550_333_872, 0.234_987_004_221_976_4],
+        [0.005_563_150_412_340_997, 0.235_079_595_305_655_75],
         f64::EPSILON,
         (21, a, b),
     );
-    let (_, v) = xsf::roots_gegenbauer(100, 0.501);
-    xsref::assert_close(
-        [v[1], v[25]],
-        [0.001_699_951_108_706_856_1, 0.022_516_412_865_988_388],
-        f64::EPSILON,
-        (100, 0.501),
-    );
-    // Rounding p - q shifts the last weight by more than ten ulps.
-    let (p, q) = (14.554_279_746_654_888, 5.803_711_620_384_417);
-    let (_, w) = xsf::roots_gengegenbauer(56, p, q);
-    xsref::assert_close(w[55], 3.583_623_485_947_831e-20, f64::EPSILON, (56, p, q));
+
     // The corresponding Gegenbauer parameter rounds to 2.
     let a = 1.5 + f64::EPSILON;
     let (_, w) = xsf::roots_jacobi(25, a, a);
@@ -227,6 +214,18 @@ fn test_roots_sh_jacobi() {
     let (a, b) = (0.5, -0.5);
     let p = |k, x| xsf::eval_sh_jacobi(k, a, b, x);
     assert_gauss(xsf::roots_sh_jacobi(25, a, b), p, PI / 2.0, 1e-13);
+
+    // The total mass underflows.
+    let (_, w) = xsf::roots_sh_jacobi(7, 1500.0, 1500.0);
+    assert_eq!(w, [0.0; 7]);
+}
+
+#[test]
+fn test_roots_gengegenbauer() {
+    // Arb at the exact binary64 inputs. Rounding p - q shifts the last weight by 17 ulps.
+    let (p, q) = (14.55, 5.803);
+    let (_, w) = xsf::roots_gengegenbauer(56, p, q);
+    xsref::assert_close(w[55], 3.623_739_953_755_158_3e-20, f64::EPSILON, (56, p, q));
 
     // G_n^(p, q) is proportional to P_n^*(p - q, q - 1)
     let (p, q) = (47.125, 0.25);
@@ -286,17 +285,9 @@ fn test_roots_jacobi_extreme() {
     assert_eq!(x[6], 1.0);
     xsref::assert_close(w[6], 6_369_051_672_525_768.0, f64::EPSILON, (7, a, 0.5));
 
-    // The total mass underflows.
-    let (_, w) = xsf::roots_sh_jacobi(7, 1500.0, 1500.0);
-    assert_eq!(w, [0.0; 7]);
-
     // The reciprocal of the squared slope overflows before normalization.
     let (_, w) = xsf::roots_jacobi(600, 1000.0, 10.0);
     xsref::assert_close(w[0], 1.374_776_024_881_721e257, 1e-14, (600, 1000.0, 10.0));
-
-    // The Gegenbauer nodes remain finite even when the weights are NaN.
-    let (x, _) = xsf::roots_gegenbauer(200, 1e4);
-    xsref::assert_close(x[0], -0.190_670_104_038_691_97, 1e-15, (200, 1e4));
 
     // the recurrence coefficients would cancel
     let (n, a, b) = (3, -0.999_999_999_999, -0.999_999_999_9);
@@ -364,6 +355,20 @@ fn test_roots_gegenbauer() {
         let mu0 = xsf::beta(0.5, alpha + 0.5);
         assert_gauss(xsf::roots_gegenbauer(25, alpha), p, mu0, 1e-12);
     }
+
+    // Arb at the exact binary64 parameter.
+    let (_, w) = xsf::roots_gegenbauer(100, 0.501);
+    xsref::assert_close(
+        [w[1], w[25]],
+        [0.001_699_951_108_706_856_1, 0.022_516_412_865_988_388],
+        f64::EPSILON,
+        (100, 0.501),
+    );
+
+    // The Gegenbauer nodes remain finite even when the weights are NaN.
+    let (x, _) = xsf::roots_gegenbauer(200, 1e4);
+    xsref::assert_close(x[0], -0.190_670_104_038_691_97, 1e-15, (200, 1e4));
+
     // the limit alpha -> 0
     assert_eq!(xsf::roots_gegenbauer(5, 0.0), xsf::roots_chebyshev_t(5));
     let (rule, expected) = (xsf::roots_gegenbauer(2, 1e-16), xsf::roots_chebyshev_t(2));

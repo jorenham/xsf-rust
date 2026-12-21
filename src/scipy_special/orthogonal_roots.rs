@@ -188,12 +188,13 @@ fn check_n(n: usize) {
 /// Diagonal and squared off-diagonal entries of the Jacobi matrix (DLMF 18.9.2).
 fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
     let ab = a + b;
+    let diagonal_numerator = (b - a) * ab;
     let mut coeff = Vec::with_capacity(n + 1);
     coeff.push(((b - a).div_corrected(ab + 2.0), Dd::ZERO));
     for j in 1..=n {
         let k = j as f64;
         let t = ab + 2.0 * k;
-        let d = ((b - a) * ab).div_corrected(t * (t + 2.0));
+        let d = diagonal_numerator.div_corrected(t * (t + 2.0));
         let r = if j == 1 {
             Dd::ONE
         } else {
