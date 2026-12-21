@@ -70,8 +70,8 @@ fn test_sph_harm_y_phase() {
         (7, 1.0, 1e22, c64(-0.259_174_761_072_709_65, 0.299_865_277_232_319_9)),
     ];
     for (m, theta, phi, expected) in cases {
-        let all = xsf::sph_harm_y_all(10, m, theta, phi)[(10, m as isize)];
-        for actual in [xsf::sph_harm_y(10, m as isize, theta, phi), all] {
+        let all = xsf::sph_harm_y_all(10, 10, theta, phi)[(10, m)];
+        for actual in [xsf::sph_harm_y(10, m, theta, phi), all] {
             xsref::assert_close(actual, expected, 3.0 * f64::EPSILON, (m, theta, phi));
         }
     }
