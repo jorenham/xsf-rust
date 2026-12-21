@@ -1922,9 +1922,8 @@ fn nct_beta_norm(a: Dd) -> Option<Dd> {
 fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> (Dd, Dd) {
     let a = Dd::new(df / 2.0);
     let diff = scale * df;
-    // At x > 7/8 we have a y <= 1. Unlike in xsf, also reflect for x > 1/2 if I_x >= scale >= ε, so
-    // subtraction loses at most half the double-double bits. Then a y <= -a ln(x) <= -ln(ε) and the
-    // ratios are at most y + a y / j <= 3/4 once j >= -4 ln(ε).
+    // Unlike in xsf, reflect above 7/8 and also above 1/2 if I_x >= scale >= ε. In the latter case
+    // a y <= -a ln(x) <= -ln(ε), so ratios are <= y + a y / j <= 3/4 once j >= -4 ln(ε).
     let reflect = x.hi > 0.875 || x.hi > 0.5 && scale.hi >= f64::EPSILON;
     let (z, b) = if reflect { (y, Dd::new(0.5)) } else { (x, a) };
     let mut term = Dd::ONE;
@@ -1992,7 +1991,6 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
     // series if even its bound at the cap is too large.
     let max_ratio = if POLISH { MAX_RATIO } else { 0.25 };
     if !(final_weight_ratio <= max_ratio && [a, x.hi, y.hi].into_iter().all(f64::is_normal))
-        || POLISH && x.hi > 0.875 && a * y.hi > 1.0
         || (lower && y.hi * (1.0 + final_weight_ratio) > MAX_RATIO)
     {
         return None;
@@ -2023,6 +2021,11 @@ fn nct_series<const POLISH: bool>(df: f64, nc: f64, t: f64) -> Option<Dd> {
             nct_beta_norm(Dd::new(a))?
         };
         let scale = xa * y.sqrt() * norm;
+        // Unlike in xsf, allow reflection beyond a y = 1 when the same lower bound on I_x limits
+        // cancellation to half the double-double bits.
+        if x.hi > 0.875 && a * y.hi > 1.0 && scale.hi < f64::EPSILON {
+            return None;
+        }
         let (seed, diff) = nct_half_beta(df, x, y, scale);
         (diff, Some(seed))
     } else {
@@ -3058,7 +3061,8 @@ fn nct_polish(x: f64, p: f64, args: impl Fn(f64) -> (f64, f64, f64)) -> f64 {
     }
     let cdf = match nct_series::<true>(df, nc, t) {
         Some(cdf) => cdf,
-        None if nct_long_tail(t, nc) => Dd::new(cumtnc(t, df, nc)),
+        // Keep the search's reflected tail if the series cannot resolve it.
+        None if 1.0 - p >= SF_SWITCH && nct_long_tail(t, nc) => Dd::new(cumtnc(t, df, nc)),
         None => return x,
     };
     let f = (cdf - p).hi;
@@ -3093,6 +3097,9 @@ fn nct_residual(t: f64, df: f64, nc: f64, p: f64) -> f64 {
         // `|t| <= EPSILON`, which `cumtnc` treats as 0. For t > 0, use it only below p = √ε, where
         // `1 - ccum` can lose more than half the bits at the root.
         nctdtr(df, nc, t) - p
+    } else if p < SQRT_EPSILON {
+        // Below the polishing range, retain the low parts throughout the long tail search.
+        cumtnc(t, df, nc) - p
     } else {
         // Unlike in SciPy/cdflib, defer the extended-precision recurrence to the final step.
         cumtnc_sum::<false>(t, df, nc) - p
@@ -3175,13 +3182,22 @@ fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
     let a = 0.5 * df;
     let x = df / (df + t * t);
     let y = t * t / (df + t * t);
-    // Require normal initial weights throughout the bracket and a target in range for polishing.
-    let bound = (-2.0 * f64::MIN_POSITIVE.ln()).sqrt();
-    if start.abs() + 1.0 > bound || p.min(1.0 - p) < SQRT_EPSILON {
+    // A tiny upper tail is usable when summed directly, without beta reflection or cancellation
+    // between the even and odd series (check the sign of nc after the search).
+    let tiny_upper = 1.0 - p < SQRT_EPSILON;
+    if p < SQRT_EPSILON || tiny_upper && (t < 0.0 || x > 0.5) {
         return None;
     }
+    // Unlike in xsf, restart at zero if the normal approximation would take the first step beyond
+    // the range of normal initial weights.
+    let bound = (-2.0 * f64::MIN_POSITIVE.ln()).sqrt();
+    let start = if start.abs() + 1.0 > bound {
+        0.0
+    } else {
+        start
+    };
     let xa = x.powf(a);
-    if !xa.is_normal() || x > 0.875 && a * y > 1.0 {
+    if !xa.is_normal() || x > 0.875 && xa < f64::EPSILON {
         return None;
     }
     let (b0, _, s0) = nct_beta_start(a, 0.5, Dd::new(x), Dd::new(y), &OnceCell::new())?;
@@ -3234,13 +3250,24 @@ fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
             f
         }
     };
-    let nc = nct_nc_root(trial, start, bound);
-    if !nc.is_normal() {
+    let mut nc = nct_nc_root(trial, start, bound);
+    if !nc.is_normal() || tiny_upper && nc < 0.0 {
         return None;
     }
-    let slope = eval(nc).1;
-    let step = (nct_series::<true>(df, nc, t)? - p).hi / slope;
-    (step.abs() <= limit(nc, slope)).then_some(nc + step)
+    // Near zero a Newton correction larger than √ε |nc| can still leave a small absolute error.
+    // Recompute the slope and residual there and require the same final error bound.
+    for _ in 0..2 {
+        let slope = eval(nc).1;
+        let step = (nct_series::<true>(df, nc, t)? - p).hi / slope;
+        if step.abs() <= limit(nc, slope) {
+            return Some(nc + step);
+        }
+        if !(step.abs() <= SQRT_EPSILON * slope) {
+            break;
+        }
+        nc += step;
+    }
+    None
 }
 
 /// Inverse of [`nctdtr`] with respect to `nc`
@@ -3289,6 +3316,23 @@ pub fn nctdtrinc(df: f64, p: f64, t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_nct_nc_series_reflection() {
+        // Both starts require reflection. Only the first retains enough bits for polishing.
+        let root = super::nct_nc_series(100.0, 0.99, 3.0, 0.0).unwrap();
+        assert_eq!(root, 0.614_999_713_064_917); // Arb
+        assert!(super::nct_nc_series(1000.0, 0.5, 10.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn test_nct_polish_rounded_zero() {
+        // The shifted point rounds to p and is closer to the Arb root. The secant would extrapolate
+        // beyond it.
+        let nc = -8.933_167_199_603_881e-9;
+        let root = super::nct_polish(nc, 0.750_000_002_52, |x| (1.0, x, 1.0));
+        assert_eq!(root, nc + nc * f64::EPSILON.sqrt());
+    }
+
     #[test]
     fn test_cumtnc_beta_tails() {
         // Arb at the exact f64 inputs. Small shapes, then tails dominated by the forward and

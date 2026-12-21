@@ -1138,6 +1138,12 @@ fn test_nctdtrit_edge_cases() {
 
 #[test]
 fn test_nctdtridf() {
+    // Arb root in the reflected tail, with a large negative noncentrality.
+    xsref::assert_cases(
+        nctdtridf,
+        1e-15,
+        &[((0.999_999_9, -342.496_172_654_468, -3.0), 0.000_999_999_999_827_508_2)],
+    );
     // Arb root on a long tail where only the shifted CDF rounds to p.
     xsref::assert_cases(
         nctdtridf,
@@ -1209,6 +1215,15 @@ fn test_nctdtridf_small_lower_tail() {
 
 #[test]
 fn test_nctdtrinc() {
+    // Arb roots near zero, including a normal approximation outside the series range.
+    xsref::assert_cases(
+        |(df, p, t)| xsf::nctdtrinc(df, p, t),
+        1e-10,
+        &[
+            ((3.0, 0.674_276_017_575_953_7, 0.5), -8.246_335_867_567_755e-14),
+            ((1.0, 0.996_817_009_169_139_8, 100.0), -4.848_182_980_646_967e-7),
+        ],
+    );
     // Arb root when the shifted CDF rounds to p.
     xsref::assert_cases(
         |(df, p, t)| xsf::nctdtrinc(df, p, t),
