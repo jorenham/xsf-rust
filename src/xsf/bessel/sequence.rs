@@ -325,6 +325,25 @@ fn fill_batch<T: BesselArg>(
     let kernel = kind.kernel();
     let first = order(v, start);
     let n = out.len();
+    let x = z.re.abs();
+    let real_hankel = z.is_real() && kind.hankel_kind().is_some();
+    // Unlike in xsf, use scalar Hankel values for real pairs above the AMOS exponent limit. Our
+    // unk2 allows larger seed exponents than its recurrence does, losing bits near overflow. Keep
+    // integer H2 on the cut, where the scalar path also uses AMOS for subnormal J.
+    let second = first + 1.0;
+    if n == 2
+        && real_hankel
+        && method == Method::K(amos::KMethod::Uniform)
+        && x < second
+        && !(kind == Kind::H2 && z.re < 0.0 && first.fract() == 0.0)
+    {
+        let w = ((second - x) * (second + x)).sqrt();
+        if second * (second / x).acosh() - w > amos::MACH.1 {
+            out[0] = scalar(start);
+            out[1] = scalar(start + 1);
+            return;
+        }
+    }
     let mut scratch = [C64::NAN; MAX_BATCH_LEN];
     let values = &mut scratch[..n];
     let mut ierr = 0;
@@ -357,8 +376,6 @@ fn fill_batch<T: BesselArg>(
     }
 
     let nz = kernel(z, first, kode, n as i32, values, &mut ierr);
-    let real_hankel = kode == 1 && z.is_real() && kind.hankel_kind().is_some();
-    let x = z.re.abs();
     // J at the next two higher orders, where computed
     let mut j_above = [f64::NAN; 2];
     for (i, (out, &value)) in out.iter_mut().zip(values.iter()).enumerate().rev() {
@@ -372,7 +389,7 @@ fn fill_batch<T: BesselArg>(
             T::REAL && matches!(kind, Kind::J | Kind::JViaHankel | Kind::I) && value.re == 0.0;
         let v = order(v, start + i);
         let hankel_correction =
-            real_hankel && hankel_small_real_part(value) && hankel_corrects_real_part(v, z, kode);
+            real_hankel && hankel_corrects_real_part(v, z, kode) && hankel_small_real_part(value);
         *out = if !matches!(ierr, 0 | 3)
             || nz != 0
             || !value.is_finite()
