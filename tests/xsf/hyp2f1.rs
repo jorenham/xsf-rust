@@ -8770,6 +8770,11 @@ fn test_hyp2f1_c64_inverse_negative_uppers() {
     // The Euler series is suppressed before its lower pole. Check the regrowing tail and the power
     // of 1 - z even when the tail is negligible.
     let refined = [
+        // The mixed sum needs refinement before the decision to continue analytically.
+        (
+            (-4.523, -54.78, 19.85, c64(3.102, 1.506)),
+            c64(-6_359.889_929_096_854, 25_434.230_982_366_716),
+        ),
         (
             (-7.63, -74.8, 40.3, c64(-3.65, -4.83)),
             c64(-1.388_616_701_712_888_2e21, -1.915_687_108_406_174_4e20),

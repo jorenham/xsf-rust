@@ -573,10 +573,17 @@ pub(super) fn hyp2f1_inverse(
     // Only then also defer a sum whose late peak turns off the real axis.
     let deferred = deferred
         || (tried && !z.is_real() && mixed_continues([small, large, c], z, w, seeds(), true));
-    let mixed = (tried && !deferred).then(mixed_sum).flatten();
-    if let Some(mixed) = mixed.filter(|(mixed, _)| !mixed.is_continued()) {
-        series = refined(mixed);
-        kept_unpaired = false;
+    let mut mixed = (tried && !deferred).then(mixed_sum).flatten();
+    // Unlike in xsf, outside the convergence disk of the 1 - z series, also refine a candidate for
+    // continuation if it retains half the significand. Take the ratios only once, even on failure.
+    if let Some((sum, ratios)) = &mut mixed
+        && (!sum.is_continued() || (sum.is_accurate() && (1.0 - z).norm() >= 1.0))
+    {
+        let candidate = refined((*sum, ratios.take()));
+        if !candidate.is_continued() {
+            series = candidate;
+            kept_unpaired = false;
+        }
     }
     // Unlike in xsf, compare with a Pfaff transform in a negative upper parameter.
     let pfaff = pfaff::retry_negative_upper(params, z, series);
