@@ -11,8 +11,9 @@ use super::{
     add_exp, descending, ldexp_i64, pfq_settled, quad,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
+use crate::ext::HYP2F1_RECUR_NEAR_INT;
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
-use crate::utils::{is_nonpos_int, pow2};
+use crate::utils::{integer_distance, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_RECUR_MIN;
@@ -171,12 +172,14 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (sum, err) = if c >= 1.0 {
         // Unlike in xsf, try the inverse series in the tail for decaying 2F1 below the recurrence
         // threshold. The Pfaff series can take thousands of terms there as z*t tends to -infinity.
-        // Require decay from the start in the a1 series of DLMF 15.8.2 by bounding each ratio
-        // factor by its initial value or its limit.
+        // Near an integer gap, the two terms of DLMF 15.8.2 can grow like the reciprocal distance
+        // to that integer and cancel. Leave them to hyp2f1, which can combine them analytically.
         let inverse = a2 > 0.0
             && b1 < 0.0
             && a1.max(-b1) < HYP2F1_RECUR_MIN
-            && !(Dd::new(a1) - a2).is_integer();
+            && integer_distance(a1 - a2) > HYP2F1_RECUR_NEAR_INT;
+        // Require decay from the start in the a1 series by bounding each ratio factor by its
+        // initial value or its limit.
         let decay = a1.max(1.0) * (1.0 + a1 - b1) / (1.0 + a1 - a2);
         let g = |t: f64| {
             let weight = igam_fac(c, t) / t;

@@ -63,7 +63,8 @@ const SERIES_BITS: i32 = 6 * GRID;
 // At one bit of asymptotic decay per step, allow two more limbs for initial growth.
 const STEPS: i32 = SERIES_BITS + 2 * GRID;
 
-/// Leave the slower 3F2 inverse series at -3 < z <= -2 until after the Euler sums.
+/// Leave the 3F2 inverse series at -3 < z <= -2 until after the Euler sums. Trying it earlier
+/// rarely recovers more values and makes `hyp3f2` a quarter slower on log-uniform parameters.
 fn slow_inverse(a: &[f64], z: f64) -> bool {
     a.len() == 3 && z > -3.0
 }
@@ -77,8 +78,8 @@ pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimat
 
 fn fixed_terms(a: &[f64], b: &[f64], z: f64) -> Option<Vec<Scaled>> {
     // At least one grid unit in 1/z and one bit of asymptotic decay per step (|z| >= 2). Each
-    // nonzero shifted factor is in [2^-64, 2^11) in magnitude. With eight pairs even 2^-384 *
-    // (2^-75)^8 stays normal in the radius update.
+    // nonzero shifted factor is in [2^-64, 2^11) in magnitude. Even with eight pairs the product
+    // 2^-384 * (2^-75)^8 stays normal in the radius update.
     ((3..=8).contains(&a.len()) && a.len() == b.len() + 1).then_some(())?;
     (-pow2(SERIES_BITS)..=-2.0).contains(&z).then_some(())?;
     // With |x| <= STEPS/2 every 1 + x - y + STEPS is positive.
