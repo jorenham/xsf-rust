@@ -11,7 +11,11 @@ Ignore footnote marks and text. For affected functions (see `affected.py`), comp
 unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
 stale if the renderings differ on this machine with the same references and comparisons,
 except for a single rounding step in `same` or the xsf-rust gmean alone, which can depend on
-the C++ build or the platform libm.
+the C++ build or the platform libm. On Linux with glibc, if only the positive, finite xsf-rust
+peak or gmean changes, replay the row with libm an ulp off. At display precision, the head
+range (including the native run) must cover the checked-in value and fit inside the base
+range for each metric. Keep the row stale if either metric worsens in any mode without
+improving in another.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
@@ -19,37 +23,45 @@ spheroidal wave functions, take far longer than the default.) `--jobs` worker pr
 and evaluate the inputs, a domain at a time, and compute the references.
 
 Prints `docs/accuracy.md:<line>: ...` per stale row, `docs/accuracy.md:<line>: warning: ...`
-per single-step change and `unchecked: ...` per unchecked domain. Exits with 1 for stale rows,
+per rounding warning and `unchecked: ...` per unchecked domain. Exits with 1 for stale rows,
 else 3 for unchecked domains, else 0 (including warnings alone).
 """
 
 import argparse
 import functools
 import multiprocessing
+import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from typing import Final
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import domain_diff
 import fuzz_diff
 import specs
 
 import accuracy
+import libm_wobble
 
 PAGE: Final = "docs/accuracy.md"
 SPECS: Final = "tools/accuracy/specs.py"
 # seconds for the references, so that the CI job stays within 5 min
 BUDGET: Final = 45.0
+# Additional seconds for all libm replays together. On expiry the rows stay stale.
+REPLAY_BUDGET: Final = 15.0
 UNCHECKED: Final = 3
 ROW: Final = re.compile(r"<tr><td>(.*?)</td><td>(.*?)</td>")
 FOOTNOTE: Final = re.compile(r"<sup>.*?</sup>")
 
 type Key = tuple[str, str]  # the function and domain cells, without footnote marks
+type Errors = tuple[Decimal, Decimal]  # displayed peak and gmean
 
 
 def rows(page: str, unique: bool = True) -> dict[Key, tuple[int, str]]:
@@ -111,6 +123,85 @@ def step_warning(base: str, head: str) -> str | None:
     if i == len(old) - 2 and a.endswith("%") and b.endswith("%"):  # before "</tr>"
         return f"warning: same changed from {a} to {b}"
     return None
+
+
+def take_errors(cells: list[str], start: int = GMEAN_CELL - 1) -> Errors | None:
+    """Remove the positive, finite peak and gmean, leaving counts and markup."""
+    if len(cells) < start + 2:
+        return None
+    values: list[Decimal] = []
+    for i in (start, start + 1):
+        cells[i], number, samp = displayed(cells[i])
+        if not samp or not re.fullmatch(r"[1-9]\.\d+e[+-]\d+", number):
+            return None
+        values.append(Decimal(number))
+    return values[0], values[1]
+
+
+def wobble_warning(
+    base: str,
+    head: str,
+    page: str,
+    job: accuracy.Job,
+    refs: list[accuracy.Ref | str],
+    exes: list[Path],
+    shim: Path,
+    deadline: float,
+) -> str | None:
+    """Check only the Rust dumps, with the original inputs and references."""
+    old, new, saved = (line.split("</td>") for line in (base, head, page))
+    before, after, checked = take_errors(old), take_errors(new), take_errors(saved)
+    if not before or not after or not checked or old != new:
+        return None
+    # A partial report can omit the std columns of the full page.
+    if old[: GMEAN_CELL + 1] != saved[: GMEAN_CELL + 1]:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or platform.libc_ver()[0] != "glibc":
+        return None
+    count = old[GMEAN_CELL - 1].partition("↓")[2]
+    lines = accuracy.calls([job])
+
+    def replay(exe: Path, native: Errors) -> list[Errors] | None:
+        samples = [native]
+        for mode in libm_wobble.MODES:
+            cmd = [*libm_wobble.runner(str(shim), mode), str(exe), "xsf"]
+            ys = accuracy.run(cmd, lines)
+            [result] = accuracy.results([job], {"rust": ys}, [refs])
+            stats = result.stats["rust"]
+            if stats is None:
+                return None
+            peak, mean, _, misses = stats
+            sample = take_errors([accuracy.fmt(peak), accuracy.fmt(mean)], start=0)
+            if not sample or count != (str(misses) if misses else ""):
+                return None
+            samples.append(sample)
+        return samples
+
+    base_exe, head_exe = exes
+    try:
+        with accuracy.time_limit(remaining):
+            if not shim.exists():
+                libm_wobble.build_shim(str(shim))
+            if not (base_runs := replay(base_exe, before)):
+                return None
+            if not (head_runs := replay(head_exe, after)):
+                return None
+    except accuracy.Timeout:
+        return None
+
+    for i, value in enumerate(checked):
+        a = [run[i] for run in base_runs]
+        b = [run[i] for run in head_runs]
+        if not min(a) <= min(b) <= value <= max(b) <= max(a):
+            return None
+        # Compare like modes, including native. Ties can hide a consistent loss.
+        if a != b and all(y >= x for x, y in zip(a, b, strict=True)):
+            return None
+    return (
+        f"warning: peak/gmean changed from {before[0]:e}/{before[1]:e} "
+        f"to {after[0]:e}/{after[1]:e} within libm rounding ranges"
+    )
 
 
 def read_file(rev: str | None, path: str) -> str:
@@ -237,16 +328,25 @@ def main() -> None:
         outs = shared | accuracy.outputs(checked, {"rust": [str(exe), "xsf"]})
         pair.append(rows(accuracy.render(accuracy.results(checked, outs, refs), ver)))
     stale = []
-    for job in checked:
-        k = key(job.spec, job.di)
-        base, head = pair[0][k][1], pair[1][k][1]
-        no, name = new[k][0], job.spec.name
-        if warning := step_warning(base, head):
-            print(
-                f"{PAGE}:{no}: {warning}, check locally with `just accuracy --only {name}`"
+    with tempfile.TemporaryDirectory() as tmp:
+        shim = Path(tmp) / "libm_wobble.so"
+        deadline = time.monotonic() + REPLAY_BUDGET
+        for job, rr in zip(checked, refs, strict=True):
+            k = key(job.spec, job.di)
+            base, head = pair[0][k][1], pair[1][k][1]
+            if base == head:
+                continue
+            no, line = new[k]
+            name = job.spec.name
+            warning = step_warning(base, head) or wobble_warning(
+                base, head, line, job, rr, exes, shim, deadline
             )
-        elif base != head:
-            stale.append((no, name))
+            if warning:
+                print(
+                    f"{PAGE}:{no}: {warning}, check locally with `just accuracy --only {name}`"
+                )
+            else:
+                stale.append((no, name))
 
     for no, name in sorted(stale):
         print(

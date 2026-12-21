@@ -1,9 +1,11 @@
+import math
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 from unittest import mock
 
 import specs
@@ -19,6 +21,133 @@ PAGE = """\
 <tr><td><code>logit</code> (f32)<sup>*†</sup></td><td>p ∈ [0, 1]</td><td>2,000</td></tr>
 </table>
 """
+
+
+def dump(peak: float, mean: float) -> list[complex]:
+    """Outputs for cbrt(1), cbrt(8), cbrt(27) with the requested peak and geometric mean."""
+    return [1 + peak, 2 * (1 + mean), 3 * (1 + mean**2 / peak)]
+
+
+class TestWobble(unittest.TestCase):
+    job: accuracy.Job
+    refs: list[accuracy.Ref | str]
+    shim: Path
+    build: mock.Mock
+    run_dump: mock.Mock
+
+    @override
+    def setUp(self) -> None:
+        self.job = accuracy.Job(specs.BY_NAME["cbrt"], 0, [(1.0,), (8.0,), (27.0,)])
+        self.refs = [["1", None], ["2", None], ["3", None]]
+        self.shim = Path(self.enterContext(tempfile.TemporaryDirectory())) / "shim.so"
+        self.enterContext(
+            mock.patch.object(
+                stale_rows.platform, "libc_ver", return_value=("glibc", "")
+            )
+        )
+        self.build = self.enterContext(
+            mock.patch.object(stale_rows.libm_wobble, "build_shim")
+        )
+        self.run_dump = self.enterContext(mock.patch.object(accuracy, "run"))
+
+    def render(self, ys: list[complex]) -> str:
+        outputs = {"rust": ys, "cpp": dump(0.01, 0.01)}
+        results = accuracy.results([self.job], outputs, [self.refs])
+        versions = dict.fromkeys(
+            ["crate", "rustc", "gxx", "mpmath", "platform"], "test"
+        )
+        [(_, row)] = stale_rows.rows(accuracy.render(results, versions)).values()
+        return row
+
+    def check(
+        self, base: str, head: str, page: str, budget: float = stale_rows.REPLAY_BUDGET
+    ) -> str | None:
+        return stale_rows.wobble_warning(
+            base,
+            head,
+            page,
+            self.job,
+            self.refs,
+            [BASE, HEAD],
+            self.shim,
+            time.monotonic() + budget,
+        )
+
+    def test_skip_replay(self) -> None:
+        base = self.render(dump(0.10, 0.10))
+        head = self.render(dump(0.19, 0.11))
+        for other in (
+            self.render([math.inf, 2.0, 3.0]),
+            self.render([1.0, 2.0, 3.0]),
+            head.replace("0.0%", "0.1%"),
+            head.replace(">3</td>", ">2</td>"),
+            head.replace("</samp>", "</samp><br>↓1", 1),
+            head.replace("1.0e-02", "1.1e-02"),
+        ):
+            self.assertNotEqual(other, head)
+            self.assertIsNone(self.check(base, other, head))
+        self.assertIsNone(self.check(base, head, self.render([math.nan, 2.0, 3.0])))
+        self.assertIsNone(self.check(base, head, head, budget=0))
+        self.build.assert_not_called()
+        self.run_dump.assert_not_called()
+
+    def test_wobble_warning(self) -> None:
+        base = self.render(dump(0.10, 0.10))
+        head = self.render(dump(0.19, 0.11))
+        page = self.render(dump(0.15, 0.12))
+        # Only the last base replay rounds to 0.19. The saved peak of 0.15
+        # needs the native head, and the new mean of 0.11 needs the native base.
+        runs = [dump(x, x) for x in (0.13, 0.14, 0.186, 0.14, 0.13, 0.12)]
+        self.run_dump.side_effect = runs
+        self.assertEqual(
+            self.check(base, head, page),
+            "warning: peak/gmean changed from 1.0e-1/1.0e-1 to 1.9e-1/1.1e-1 "
+            "within libm rounding ranges",
+        )
+        self.build.assert_called_once_with(str(self.shim))
+        env = ["env", f"LD_PRELOAD={self.shim}"]
+        lines = accuracy.calls([self.job])
+        self.assertEqual(
+            self.run_dump.call_args_list,
+            [
+                mock.call([*env, f"LIBM_WOBBLE={mode}", exe, "xsf"], lines)
+                for exe in ("base", "head")
+                for mode in ("up", "down", "1")
+            ],
+        )
+        for new, saved in (
+            (self.render(dump(0.20, 0.11)), page),  # new peak outside base
+            (self.render(dump(0.19, 0.09)), page),  # new mean outside base
+            (head, self.render(dump(0.15, 0.10))),  # saved mean outside head
+        ):
+            self.run_dump.side_effect = runs
+            self.assertIsNone(self.check(base, new, saved))
+        for bad in ([math.nan, 2.0, 3.0], [1.0, 2.0, 3.0], accuracy.Timeout()):
+            self.run_dump.side_effect = [*runs[:-1], bad]
+            self.assertIsNone(self.check(base, head, page))
+
+    def test_regressions(self) -> None:
+        base = self.render(dump(0.10, 0.10))
+        page = self.render(dump(0.12, 0.12))
+        base_runs = [dump(x, x) for x in (0.12, 0.14, 0.16)]
+        for reason, heads in (
+            ("worse in every mode", [dump(x, x) for x in (0.12, 0.14, 0.16, 0.18)]),
+            ("catastrophic peak", [dump(x, 0.12) for x in (0.12, 0.13, 0.12, 1e10)]),
+        ):
+            with self.subTest(reason):
+                self.run_dump.side_effect = [*base_runs, *heads[1:]]
+                self.assertIsNone(self.check(base, self.render(heads[0]), page))
+
+    def test_paired_losses_within_range(self) -> None:
+        # The replays tie. Only the native peak or mean worsens, within both ranges.
+        runs = [dump(x, x) for x in (0.12, 0.14, 0.16)]
+        head = self.render(dump(0.14, 0.12))
+        for native in (dump(0.12, 0.12), dump(0.14, 0.10)):
+            self.run_dump.side_effect = runs * 2
+            self.assertIsNone(self.check(self.render(native), head, head))
+            # Swapping two modes gives a paired improvement with the same ranges.
+            self.run_dump.side_effect = [*runs, runs[1], runs[0], runs[2]]
+            self.assertIsNotNone(self.check(self.render(native), head, head))
 
 
 class TestStaleRows(unittest.TestCase):
