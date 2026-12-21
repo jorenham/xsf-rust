@@ -16,6 +16,7 @@
 use core::array;
 use core::cmp::Ordering;
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2};
+use core::iter::zip;
 use core::ops::{Index, IndexMut};
 
 use core::ffi::c_int;
@@ -1085,22 +1086,18 @@ fn sph_legendre_degree_step(
     root: &mut [f64],
     droot: &mut [f64],
 ) {
-    let state = y
-        .iter_mut()
-        .zip(dy)
-        .zip(prev)
-        .zip(dprev)
-        .zip(root)
-        .zip(droot);
-    for (m, (((((y, dy), prev), dprev), root), droot)) in state.enumerate() {
+    let y = zip(y, dy);
+    let prev = zip(prev, dprev);
+    let root = zip(root, droot);
+    for (m, ((y, prev), root)) in y.zip(prev).zip(root).enumerate() {
         let order = m as f64;
-        let (lead, dlead) = pair_mul(slope, [*y, *dy]);
-        let (last, dlast) = pair_mul([*root, *droot], [*prev, *dprev]);
+        let (lead, dlead) = pair_mul(slope, [*y.0, *y.1]);
+        let (last, dlast) = pair_mul([*root.0, *root.1], [*prev.0, *prev.1]);
         let (sum, err) = two_sum(lead, -last);
         let divisor = pair_sqrt((degree - order) * (degree + order));
-        (*prev, *dprev) = (*y, *dy);
-        [*y, *dy] = pair_div((sum, err + (dlead - dlast)), divisor);
-        [*root, *droot] = divisor.0;
+        (*prev.0, *prev.1) = (*y.0, *y.1);
+        [*y.0, *y.1] = pair_div((sum, err + (dlead - dlast)), divisor);
+        [*root.0, *root.1] = divisor.0;
     }
 }
 
