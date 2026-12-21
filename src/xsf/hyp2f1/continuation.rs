@@ -13,7 +13,7 @@ use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{hyp2f1_recur, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::DIV_SCALE_BELOW;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
-use crate::xsf::cephes::hyp2f1::max_term_index;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
 use crate::xsf::complex::Num;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
@@ -246,16 +246,8 @@ fn hyp2f1_continued(
             // Re(g h) along the arc can be zero or negative, so also limit the estimated
             // cancellation |g h| - Re(g h) for g = F'/F.
             if cancel_limit {
-                // At most 2 |κ| in the local exponential model g = κ
-                let limit = 2.0 * local_exponent(params, p);
                 let dir = c64(0.0, -angle.signum()) * ((1.0 - p) / r);
-                let rate = if x[0].norm() * limit > x[1].norm() {
-                    let g = x[1] / x[0];
-                    (g.norm() - (g * dir).re).min(limit)
-                } else {
-                    limit
-                };
-                let limited = TAYLOR_STEP_CANCEL / rate;
+                let limited = cancel_step(params, p, x, dir);
                 if limited < h {
                     h = limited;
                     shortened.set(true);
@@ -279,6 +271,72 @@ fn hyp2f1_continued(
     } else {
         path(false)
     }
+}
+
+/// Retry an inaccurate sum for a >= b and c > 0 by Taylor steps from a Maclaurin seed in the Pfaff
+/// plane along a level curve that limits the relative growth of the two solutions.
+pub(super) fn along_level(params: [f64; 3], z: C64, old: Estimate) -> Option<Estimate> {
+    let Estimate { value, error } = old;
+    if error <= HYP2F1_ETHRESH * value.norm() {
+        return None;
+    }
+    // (the smaller upper parameter b becomes c - b)
+    let (Some(power), params @ [a, b, c], w) = pfaff_transform(params, z)? else {
+        return None;
+    };
+    // For large b, model the slow solution u of DLMF 15.10.1 by t^(-k) with t = (a + b + 1) w - c
+    // and k = a b / (a + b + 1). For a second solution v, (v/u)' is the Wronskian divided by u^2.
+    // The Wronskian is proportional to w^(-c) (1 - w)^(c-a-b-1), so where |t| is large compared
+    // with c, level(w) approximates log |(v/u)'| up to a constant.
+    let (e0, e1) = (2.0 * a * b / (a + b + 1.0) - c, c - a - b - 1.0);
+    let saddle = e0 / (e0 + e1);
+    (e0.max(e1) < 0.0 && 0.0 < saddle && saddle < 1.0 && !w.is_real()).then_some(())?;
+    let level = |p: C64| e0 * p.norm().ln() + e1 * (1.0 - p).norm().ln();
+    let slope = |p: C64| e0 / p - e1 / (1.0 - p);
+    let target = level(w);
+    // On (0, 1), the level falls to a saddle and rises again. Seed where it reaches the target on
+    // the right, or at the saddle if the target lies lower.
+    let (mut end, mut above) = (saddle, 1.0);
+    loop {
+        let mid = 0.5 * (end + above);
+        if mid == end || mid == above {
+            break;
+        }
+        if level(mid.into()) < target {
+            end = mid;
+        } else {
+            above = mid;
+        }
+    }
+    let side = w.im.signum();
+    let path = |p: C64, x| {
+        // (the level curves cross the axis vertically)
+        let tangent = if p.is_real() {
+            c64(0.0, side)
+        } else {
+            let g = slope(p);
+            c64(0.0, side) * g.conj() / g.norm()
+        };
+        let distance = p.norm().min((1.0 - p).norm());
+        let h = step_length(params, p, distance).min(cancel_step(params, p, x, tangent));
+        if (w - p).norm() <= h {
+            return w;
+        }
+        // Approach the target level by a Newton step of at most h. Stay right of the seed, where
+        // `taylor_path` would step along the axis, and fail the path rather than cross the axis.
+        let q = p + h * tangent;
+        let newton = (level(q) - target) / slope(q);
+        let q = q - newton * (h / newton.norm()).min(1.0);
+        let q = c64(q.re.max(end), q.im);
+        if q.im * side > 0.0 { q } else { p }
+    };
+    let start = maclaurin_seed(params, end, a * b)?;
+    let terms = INVERSE_TAYLOR_MAX_TERMS;
+    let (mut f, _) = taylor_path(params, w, Some(power), start, end, path, Some(value), terms)?;
+    f.accurate().then_some(())?;
+    // `keep_if_close` checks twice this error. Keep any result within the target tolerance.
+    f.error = f.error.max(0.5 * HYP2F1_ETHRESH * f.value.norm());
+    Some(f)
 }
 
 /// Retry a cancelled sum within one Taylor step of the real axis, keeping `old` if close. Seed F
@@ -339,6 +397,19 @@ fn continue_large_uppers(params @ [a, b, c]: [f64; 3], z: C64, old: C64) -> Opti
     (accurate && (!old.is_finite() || (f.value - old).norm() > 2.0 * f.error)).then_some(f)
 }
 
+/// The step along the unit direction `dir` with estimated cancellation |g h| - Re(g h) of
+/// `TAYLOR_STEP_CANCEL` for g = F'/F, at most 2 |κ| in the local exponential model g = κ
+fn cancel_step(params: [f64; 3], p: C64, x: [C64; 2], dir: C64) -> f64 {
+    let limit = 2.0 * local_exponent(params, p);
+    let rate = if x[0].norm() * limit > x[1].norm() {
+        let g = x[1] / x[0];
+        (g.norm() - (g * dir).re).min(limit)
+    } else {
+        limit
+    };
+    TAYLOR_STEP_CANCEL / rate
+}
+
 /// An upper bound on the local exponents |κ| at p (DLMF 15.10.1)
 fn local_exponent([a, b, c]: [f64; 3], p: C64) -> f64 {
     // The local exponents are the roots of p (1 - p) κ^2 + (c - (a + b + 1) p) κ = a b.
@@ -364,6 +435,9 @@ fn taylor_path(
     reference: Option<C64>,
     mut terms: u64,
 ) -> Option<(Estimate, bool)> {
+    // A nonfinite reference still lets us defer the complex transfer columns. Keep the real columns
+    // eager in that case to preserve the fallback to a complex radial step.
+    let nonfinite = reference.is_some_and(|v| !v.is_finite());
     let mut steps = Vec::new();
     let mut scale = 0;
     let radial_columns_pending = |step: &TaylorStep| step.center.re < end && step.columns.is_none();
@@ -384,7 +458,7 @@ fn taylor_path(
             // Avoid scaled division since p * (1 - p) >= h / 2 on radial steps.
             && h.re >= 2.0 * DIV_SCALE_BELOW
             && x.iter().all(|v| v.is_real() && v.re.is_normal());
-        let deferred = if reference.is_none() {
+        let deferred = if reference.is_none() || (radial && nonfinite) {
             None
         } else if !radial {
             Some(taylor_step(params, p, h, [x], terms)?)
@@ -432,6 +506,10 @@ fn taylor_path(
         recovered |= scale > f64::MAX_EXP;
     }
     let value = power.map_or(x[0], |power| power * x[0]).ldexp(scale);
+    // A retry of a nonfinite sum can only replace it with a finite value.
+    if nonfinite && !value.is_finite() {
+        return None;
+    }
     let pfaff_error = power.map(|power| (power.norm(), x[1].norm() * z.norm() * f64::EPSILON));
     let absolute_error = |error| {
         let error = pfaff_error.map_or(error, |(norm, argument)| norm * (error + argument));
