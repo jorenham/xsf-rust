@@ -145,6 +145,7 @@ fn test_sph_legendre_p_high_degree_near_poles() {
         xsf::sph_legendre_p(1000, 100, 0.001),
         xsf::sph_legendre_p(1000, 80, 0.145),
         xsf::sph_legendre_p(985, -24, 2.863),
+        xsf::sph_legendre_p(955, -88, 2.81),
         xsf::sph_harm_y(140, 4, 0.03, 0.0).re,
     ];
     let expected = [
@@ -153,6 +154,7 @@ fn test_sph_legendre_p_high_degree_near_poles() {
         9.465_122_155_077_891e-188,
         -0.868_647_443_494_274_5,
         0.060_522_510_891_658_87,
+        -0.210_498_150_316_137_94,
         1.475_633_480_203_702_6,
     ];
     xsref::assert_close(actual, expected, f64::EPSILON, ());

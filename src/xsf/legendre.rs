@@ -23,7 +23,7 @@ use num_complex::Complex64;
 use crate::xsf::c64::{C64, c64, real_divisor};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
+    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod_split, two_sum,
 };
 use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, cos_dd, reduce_radians_dd};
@@ -1065,6 +1065,21 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
     let (angle, q) = reduce_radians_dd(theta);
     let (x, s) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
     let cot = x.abs().div_corrected(s.abs()).mul_pwr2(2.0);
+    // Unlike in xsf, carry the rounding errors separately until rescaling or normalization. Split
+    // products avoid libm calls without native FMA. Only the leading words need exact residuals.
+    // Rescaling regularly folds the accumulated corrections back into those words.
+    let mul = |x: Dd, y: Dd| {
+        let (p, e) = two_prod_split(x.hi, y.hi);
+        dd(p, e + (x.hi * y.lo + x.lo * y.hi))
+    };
+    let add = |x: Dd, y: Dd| {
+        let (s, e) = two_sum(x.hi, y.hi);
+        dd(s, e + (x.lo + y.lo))
+    };
+    let normalize = |x: Dd| {
+        let (hi, lo) = two_sum(x.hi, x.lo);
+        dd(hi, lo)
+    };
     let (mut value, mut weight) = (Dd::ZERO, Dd::ONE);
     let mut scale = 0_i64;
     let (mut p, mut next, mut sum) = (Dd::ONE, Dd::ZERO, Dd::ZERO);
@@ -1082,18 +1097,20 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
             }
         }
         // Carry the sum of squares in units of the current squared weight and fold a_k into next.
-        sum = (sum + p * p) * a;
-        (p, next) = (cot * Dd::new(j) * p - next, a * p);
+        let lead = mul(cot, Dd::new(j));
+        sum = mul(add(sum, mul(p, p)), a);
+        (p, next) = (add(mul(lead, p), -next), mul(a, p));
         if p.hi.abs() > utils::pow2(SHIFT) || sum.hi > SPECFUN_BIG {
-            p = p.mul_pwr2(utils::pow2(-SHIFT));
-            next = next.mul_pwr2(utils::pow2(-SHIFT));
-            sum = sum.mul_pwr2(1.0 / SPECFUN_BIG);
+            p = normalize(p).mul_pwr2(utils::pow2(-SHIFT));
+            next = normalize(next).mul_pwr2(utils::pow2(-SHIFT));
+            sum = normalize(sum).mul_pwr2(1.0 / SPECFUN_BIG);
             if k <= order {
                 scale -= i64::from(SHIFT);
             }
         }
     }
-    let value = if m == 0 { p } else { value };
+    let (p, sum) = (normalize(p), normalize(sum));
+    let value = if m == 0 { p } else { normalize(value) };
     let norm = (p * p + sum.mul_pwr2(2.0)) * Dd::FRAC_PI_2.mul_pwr2(8.0);
     let y = value * (weight * (2.0 * degree + 1.0)).div_corrected(norm).sqrt();
     // Reflect the angle and restore the order sign (DLMF 14.7.17, 14.9.3).
@@ -1103,11 +1120,11 @@ fn sph_legendre_p_miller(n: i32, m: i32, theta: f64, start: i32) -> (f64, i32) {
 
 pub(crate) fn sph_legendre_p_scaled<T: Num>(n: i32, m: i32, theta: T) -> (T, i32) {
     // Unlike in xsf, descend in order near a pole when shorter than the ill-conditioned degree
-    // recurrence. Costs in double-double products: two per degree step, five per order step plus
-    // one per weight factor (k <= |m|), and 64 degree steps for setup. Keep a_k exact in f64.
+    // recurrence. Budget two degree steps per compensated order step and 64 for setup. The weight
+    // factors replace the diagonal recurrence. Keep a_k exact in f64.
     let degree = f64::from(n);
     let order = f64::from(m.unsigned_abs());
-    let budget = (2.0 * (degree - order - 64.0) - order) / 5.0;
+    let budget = (degree - order - 64.0) / 2.0;
     if !T::COMPLEX && budget >= order + 8.0 && degree * (degree + 1.0) <= 2.0 / f64::EPSILON {
         let s = theta.real().sin().abs();
         // For k >= t, a_k <= (n+1)² cos² θ, so once 2k >= (r + 1/r)t the normalized order ratio is
