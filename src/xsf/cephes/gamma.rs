@@ -12,9 +12,10 @@ use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MAXGAM;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod_split};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, quick_two_sum, two_prod_split, two_sum};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use crate::xsf::cephes::psi;
+use crate::xsf::cephes::rgamma::rgamma_stirling;
 use crate::xsf::loggamma::{LOGGAMMA_TAYLOR_RADIUS, loggamma_taylor};
 use crate::xsf::trig::cephes_sinpi;
 
@@ -225,11 +226,6 @@ fn gamma_small(x: f64, z: f64) -> f64 {
 
 /// Real Gamma for the public entry point.
 pub(crate) fn gamma_interpolated(x: f64) -> f64 {
-    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
-    // offset in those bits and the rounded center without an integer conversion.
-    const SHIFT: f64 = 1.5 * pow2(52);
-    // The spacing about GRID is 2^-10.
-    const GRID: f64 = 1.5 * pow2(42);
     const SMALL: f64 = 1.0e-9;
 
     // Unlike in xsf, interpolate about the nearest multiple of 1/2 to avoid rounding at each shift.
@@ -250,9 +246,33 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
         return y + (y_err + (C1 * x - EGAMMA));
     }
 
+    // Adding -0.0 compiles to nothing, unlike 0.0.
+    let (p, q) = gamma_quotient(x, -0.0);
+    if q == 1.0 {
+        p
+    } else if q == 0.0 {
+        f64::NAN
+    } else {
+        1.0 / q
+    }
+}
+
+/// `(p, q)` with `Γ(x + e) = p / q` for `|x| <= GAMMA_STIRLING_CUTOFF` and a rounding error `e` of
+/// `x`, where one of `p` and `q` is 1, and `q` is 0 at a pole
+// Outlining it slows `gamma` by ~10%.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
+    // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
+    // offset in those bits and the rounded center without an integer conversion.
+    const SHIFT: f64 = 1.5 * pow2(52);
+    // The spacing about GRID is 2^-10.
+    const GRID: f64 = 1.5 * pow2(42);
+
     let shifted = 2.0 * x + SHIFT;
     let m = shifted.to_bits() as i32;
-    let u = x - 0.5 * (shifted - SHIFT);
+    let r = x - 0.5 * (shifted - SHIFT);
+    let u = r + e;
     let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
     let [high @ .., c2, c1, c0] = &table::COEFF[i];
     let [e2, e1, e0] = table::COEFF_LO[i];
@@ -262,22 +282,72 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
         // Split u = a + b with a on the grid. The table rounds c1 and c2 so that c1 a and c2 a^2
         // are exact. As |c1 / c0| < 4 and |a| <= 1/4, the constant dominates the first sum.
         let a = (u + GRID) - GRID;
-        let b = u - a;
+        let b = (r - a) + e;
         let (s, s_err) = quick_two_sum(*c0, c1 * a);
         let low = s_err + e0 + (e2 * u + e1) * u + b * (c1 + c2 * (u + a));
         let u2 = u * u;
         s + (c2 * (a * a) + (low + polevl_pairs(u, u2, high) * (u2 * u)))
     };
     if m > 2 {
-        v
+        (v, 1.0)
     } else if m <= 0 && m % 2 == 0 {
-        // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero before inverting.
-        if u == 0.0 {
-            return f64::NAN;
-        }
-        1.0 / (u * v)
+        // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero.
+        (1.0, u * v)
     } else {
-        1.0 / v
+        (1.0, v)
+    }
+}
+
+/// The bound of [`gamma_quotient_wide`], where `ε / Γ(x)` is still normal: subnormals are slow
+pub(super) const GAMMA_QUOTIENT_MAX: f64 = 163.0;
+
+/// [`gamma_quotient`] for `|x| <= GAMMA_QUOTIENT_MAX`
+pub(super) fn gamma_quotient_wide(x: f64, e: f64) -> (f64, f64) {
+    let q = x.abs();
+    if q <= GAMMA_STIRLING_CUTOFF {
+        return gamma_quotient(x, e);
+    }
+    // 1 / Γ(|x + e|) to first order in e, with ψ(q) ~ ln(q - 1/2)
+    let r = rgamma_stirling(q);
+    let r = r - r * (x.signum() * e * (q - 0.5).ln());
+    if x > 0.0 {
+        (1.0, r)
+    } else {
+        // Reflect about zero (DLMF 5.5.1, 5.5.3).
+        let n = x.round();
+        (-PI * r, neg_one_pow(n) * x * cephes_sinpi((x - n) + e))
+    }
+}
+
+/// Whether the first omitted term of [`gamma_ratio_series`] is below 2^-54, where it is about
+/// `(|m|^3 / (24 w^2))^5 / 5!`
+pub(super) fn is_small_gamma_step(x: f64, m: f64) -> bool {
+    x >= GAMMA_STIRLING_CUTOFF - 1.0 && 32.0 * m.abs() * m * m < x.min(x + m).powi(2)
+}
+
+/// `Γ(x + m) / Γ(x)` by the expansion in even powers of `1 / w` (DLMF 5.11.14), for steps with
+/// [`is_small_gamma_step`]
+pub(super) fn gamma_ratio_series(x: f64, m: f64) -> f64 {
+    let (w, e) = two_sum(x, 0.5 * (m - 1.0));
+    let r = 1.0 / w;
+    let v = r * r;
+    // The series of the reciprocal ratio for a negative m, with the same w
+    let k = m.abs();
+    let n = k + 1.0;
+    // With C(k, 2j) as a running product and B_2j^(n)(n / 2) / n, for j = 4, ..., 1
+    let s = (((175.0 * n + 420.0) * n + 404.0) * n + 144.0) * (1.0 / 34560.0);
+    let s = v * (k - 6.0) * (k - 7.0) * (1.0 / 56.0) * s;
+    let s = s - ((35.0 * n + 42.0) * n + 16.0) * (1.0 / 4032.0);
+    let s = v * (k - 4.0) * (k - 5.0) * (1.0 / 30.0) * s + (5.0 * n + 2.0) * (1.0 / 240.0);
+    let s = v * (k - 2.0) * (k - 3.0) * (1.0 / 12.0) * s - 1.0 / 12.0;
+    let s = v * k * (k - 1.0) * 0.5 * n * s;
+    let s = if m < 0.0 { -s / (1.0 + s) } else { s } + m * e * r;
+    let p = w.powf(m);
+    if p.is_infinite() {
+        let p = w.powf(0.5 * m);
+        p * (1.0 + s) * p
+    } else {
+        p + p * s
     }
 }
 

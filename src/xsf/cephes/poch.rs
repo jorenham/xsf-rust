@@ -9,7 +9,10 @@ use crate::ext::ln_dd;
 use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::cephes::beta::lgam_stirling_ratio;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
-use crate::xsf::cephes::lanczos::gamma_ratio_small_step;
+use crate::xsf::cephes::gamma::{
+    GAMMA_QUOTIENT_MAX, GAMMA_STIRLING_CUTOFF, gamma_quotient_wide, gamma_ratio_series,
+    is_small_gamma_step,
+};
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
 };
@@ -62,8 +65,14 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
      * direction, we end up returning 0*INF = NAN, which is OK.
      */
 
+    // Unlike in xsf, only shift a fractional m until the ratio below takes it.
+    let within = |m: f64, bound: f64| a.abs() <= bound && (a + m).abs() <= bound;
+    let fractional = finite && m.fract() != 0.0;
+    let shift =
+        |m: f64| !(fractional && (within(m, GAMMA_QUOTIENT_MAX) || is_small_gamma_step(a, m)));
+
     /* Recurse down */
-    while m >= 1.0 {
+    while m >= 1.0 && shift(m) {
         if a + m == 1.0 {
             break;
         }
@@ -75,7 +84,7 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
     }
 
     /* Recurse up */
-    while m <= -1.0 {
+    while m <= -1.0 && shift(m) {
         if a + m == 0.0 {
             break;
         }
@@ -102,24 +111,25 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
     if m == 0.0 {
         /* Easy case */
         return r;
-    } else if a > 1e4 && m.abs() <= 1.0 {
+    } else if a == f64::INFINITY && m.abs() <= 1.0 {
+        return r * a.powf(m);
+    } else if is_small_gamma_step(a, m) {
         /* Avoid loss of precision */
-        return r
-            * a.powf(m)
-            * (1.0
-                + m * (m - 1.0) / (2.0 * a)
-                + m * (m - 1.0) * (m - 2.0) * (3.0 * m - 1.0) / (24.0 * a * a)
-                + m * m * (m - 1.0) * (m - 1.0) * (m - 2.0) * (m - 3.0) / (48.0 * a * a * a));
-    } else if a >= 1.0 && m.abs() <= 1.0 {
-        // Unlike in xsf (scipy/xsf#357), the Lanczos ratio avoids the cancellation in
-        // lgam(a + m) - lgam(a). Use the log ratio if the product is non-normal or near overflow.
-        if a + m >= 1.0 {
-            let res = r * gamma_ratio_small_step(a, m);
-            if (f64::MIN_POSITIVE..f64::MAX / 2.0).contains(&res.abs()) {
-                return res;
-            }
-        }
-        return r * lgam_ratio(a, m).exp();
+        // Unlike in xsf (scipy/xsf#357), also avoid the cancellation in lgam(a + m) - lgam(a).
+        return r * gamma_ratio_series(a, m);
+    }
+    // Unlike in xsf, divide the two Gamma functions without the rounding error of a + m. For a
+    // small step past the table, the reflection below is faster.
+    let bound = if m.abs() <= 1.0 {
+        GAMMA_STIRLING_CUTOFF
+    } else {
+        GAMMA_QUOTIENT_MAX
+    };
+    if within(m, bound) {
+        // Paired so that neither quotient overflows for a tiny a and m.
+        let (y, e) = two_sum(a, m);
+        let ((p, q), (s, t)) = (gamma_quotient_wide(y, e), gamma_quotient_wide(a, 0.0));
+        return r * ((t / q) * (p / s));
     }
 
     // Unlike in xsf, finite inputs with a pole at a have already returned.

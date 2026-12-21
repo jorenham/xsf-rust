@@ -138,6 +138,22 @@ fn test_beta_small_b() {
 }
 
 #[test]
+fn test_beta_interpolated() {
+    // unlike in xsf, by Gamma interpolation without the rounding error of a + b (Arb)
+    xsref::assert_cases(
+        beta,
+        8e-16,
+        &[
+            ((5.3, 0.4), 1.164_563_375_438_522_5),
+            ((-12.6, 20.3), -160_288.082_109_406_1),
+            ((30.2, 2.7), 1.447_413_830_693_964e-4),
+            ((7.7, -0.3), -7.775_489_628_752_846),
+        ],
+    );
+    assert_eq!([beta((1.0, 1.5)), beta((0.3, 1.0))], [1.0 / 1.5, 1.0 / 0.3]);
+}
+
+#[test]
 fn test_beta_negint_int_overflow() {
     // unlike in xsf, 1 - a doesn't overflow the C++ `int` for a = -2^31 and -2^31 + 1
     // (-1)^1 B(1 - a - 1, 1)

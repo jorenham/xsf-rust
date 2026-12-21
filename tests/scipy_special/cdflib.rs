@@ -781,7 +781,8 @@ fn test_ncfdtrinc() {
     // `test_ncfdtrinc_zero_nc`
     for (dfn, dfd, f) in [(1.0, 10.0, 2.0), (3.0, 5.0, 1.0), (10.0, 10.0, 4.0)] {
         let p = xsf::fdtr(dfn, dfd, f);
-        xsref::assert_close_atol(xsf::ncfdtrinc(dfn, dfd, p, f), 0.0, 0.0, 1e-15, (dfn, dfd, p, f));
+        // An ulp of p moves nc by up to 1.7e-14.
+        xsref::assert_close_atol(xsf::ncfdtrinc(dfn, dfd, p, f), 0.0, 0.0, 5e-14, (dfn, dfd, p, f));
     }
     // ncfdtr(2, 2, nc, 1) = exp(-nc / 4) / 2, so that d ln(p) / d ln(nc) ~ 1e-11 here
     xsref::assert_cases(

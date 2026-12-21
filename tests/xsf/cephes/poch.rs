@@ -148,7 +148,7 @@ fn test_pow_rising_ln_overflow() {
 fn test_pow_rising_small_step() {
     use core::f64::consts::FRAC_2_SQRT_PI;
 
-    // unlike in xsf (scipy/xsf#357): the Lanczos ratio for 1 <= a <= 1e4
+    // unlike in xsf (scipy/xsf#357): no lgam(a + m) - lgam(a) for a small step
     xsref::assert_cases(
         pow_rising,
         5e-15,
@@ -187,6 +187,25 @@ fn test_pow_rising_reflection() {
             ((-96_483_701_341.528_73, -0.001_068_826_099_618_102_1), 0.973_630_092_687_070_2),
             ((-10_000.25, 0.5), -100.002_499_984_374_61),
             ((-50.75, 2.5), 17_673.802_508_037_614),
+        ],
+    );
+}
+
+#[test]
+fn test_pow_rising_fractional_step() {
+    // unlike in xsf, without the rounding errors of the shifts by a fractional m (Arb)
+    xsref::assert_cases(
+        pow_rising,
+        8e-16,
+        &[
+            ((0.3, -80.4), -3.061_497_668_999_036e-119),
+            ((-40.7, 90.1), -1.656_586_392_559_351_6e110),
+            ((45.2, -61.5), -1.404_955_239_339_654e-68),
+            ((1_500.5, 20.3), 3.420_121_608_873_592e64),
+            ((1_500.5, -20.3), 3.848_348_239_687_922e-65),
+            ((5_044.3, 83.17), 1.797_012_410_425_915_6e308),
+            ((1e-310, 0.5), 1.772_453_850_905_53e-310),
+            ((-1e-323, -1e-323), 0.5),
         ],
     );
 }
