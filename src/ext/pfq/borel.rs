@@ -4,17 +4,19 @@ use core::cell::OnceCell;
 use core::f64::consts::{LN_2, PI};
 use core::iter::{once, successors};
 
-use super::asymptotic::{Alg, asymptotic_sum, pfq_alg, pfq_alg_dd};
+use super::asymptotic::{Alg, asymptotic_sum, pfq_alg, pfq_alg_dd, pfq_continuation};
 use super::series::{pfq_terms, pfq_weniger_dd};
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_MAXITER, PFQ_TOL, SeriesReal,
     add_exp, descending, ldexp_i64, pfq_settled, quad,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
+use crate::ext::HYP2F1_RECUR_NEAR_INT;
 use crate::ext::quadpack::REL_ROUNDOFF_FLOOR;
-use crate::utils::{is_nonpos_int, pow2};
+use crate::utils::{integer_distance, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
+use crate::xsf::cephes::hyp2f1::HYP2F1_RECUR_MIN;
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::cloggamma;
 use crate::xsf::xsf_hypu_digits;
@@ -164,11 +166,30 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), up to a log factor if a1 = a2 < 0, the integrand
     // is O(t^k e^(-t)) for t >= 1, and t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi`
     // is at most C epsilon^2 in absolute terms, with an input-dependent C. The error estimate is
-    // the quadrature error alone, trusting `hyp2f1`.
+    // the quadrature error alone, trusting the selected 2F1 estimate.
     let k = (c - 1.0 - a2.min(0.0)).max(1.0);
     let hi = 2.0 * (k * ((2.0 * k).ln() - 1.0) + LN_2 - gammaln(c) - 2.0 * LN_EPSILON);
     let (sum, err) = if c >= 1.0 {
-        quad(|t| igam_fac(c, t) / t * f(t), 0.0, hi, 0.0, PFQ_TOL / 4.0)
+        // Unlike in xsf, try the inverse series in the tail for decaying 2F1 below the recurrence
+        // threshold. The Pfaff series can take thousands of terms there as z*t tends to -infinity.
+        // Near an integer gap, the two terms of DLMF 15.8.2 can grow like the reciprocal distance
+        // to that integer and cancel. Leave them to hyp2f1, which can combine them analytically.
+        let inverse = a2 > 0.0
+            && b1 < 0.0
+            && a1.max(-b1) < HYP2F1_RECUR_MIN
+            && integer_distance(a1 - a2) > HYP2F1_RECUR_NEAR_INT;
+        // Require decay from the start in the a1 series by bounding each ratio factor by its
+        // initial value or its limit.
+        let decay = a1.max(1.0) * (1.0 + a1 - b1) / (1.0 + a1 - a2);
+        let g = |t: f64| {
+            let weight = igam_fac(c, t) / t;
+            let x = z * t;
+            let y = (inverse && t > c && weight < SQRT_EPSILON && -x > decay.max(2.0))
+                .then(|| pfq_continuation(&[a1, a2], b, x)?.accurate())
+                .flatten();
+            weight * y.unwrap_or_else(|| f(t))
+        };
+        quad(g, 0.0, hi, 0.0, PFQ_TOL / 4.0)
     } else {
         // t = u^(1/c) removes the singularity of t^(c - 1)
         let norm = gamma(c + 1.0).recip();

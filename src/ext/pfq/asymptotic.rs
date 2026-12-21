@@ -63,20 +63,25 @@ const SERIES_BITS: i32 = 6 * GRID;
 // At one bit of asymptotic decay per step, allow two more limbs for initial growth.
 const STEPS: i32 = SERIES_BITS + 2 * GRID;
 
+/// Leave the 3F2 inverse series at -3 < z <= -2 until after the Euler sums. Trying it earlier
+/// rarely recovers more values and makes `hyp3f2` a quarter slower on log-uniform parameters.
+fn slow_inverse(a: &[f64], z: f64) -> bool {
+    a.len() == 3 && z > -3.0
+}
+
 /// Retry DLMF 16.8.8 when cancellation exhausts double-double precision within a singleton.
 #[cold]
 pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    // At least one grid unit in 1/z and one bit of asymptotic decay per step (|z| >= 2).
-    // The stricter 3F2 limit is for speed: at z <= -2 it rarely recovers more but makes
-    // `hyp3f2` a quarter slower on log-uniform parameters.
-    let limit = match (a.len(), b.len()) {
-        (3, 2) => -3.0,
-        // Each nonzero shifted factor is in [2^-64, 2^11) in magnitude. With eight pairs even
-        // 2^-384 * (2^-75)^8 stays normal in the radius update.
-        (p @ 4..=8, q) if p == q + 1 => -2.0,
-        _ => return None,
-    };
-    (-pow2(SERIES_BITS)..=limit).contains(&z).then_some(())?;
+    (!slow_inverse(a, z)).then_some(())?;
+    normal_estimate(add_exp_dd(fixed_terms(a, b, z)?)?)
+}
+
+fn fixed_terms(a: &[f64], b: &[f64], z: f64) -> Option<Vec<Scaled>> {
+    // At least one grid unit in 1/z and one bit of asymptotic decay per step (|z| >= 2). Each
+    // nonzero shifted factor is in [2^-64, 2^11) in magnitude. Even with eight pairs the product
+    // 2^-384 * (2^-75)^8 stays normal in the radius update.
+    ((3..=8).contains(&a.len()) && a.len() == b.len() + 1).then_some(())?;
+    (-pow2(SERIES_BITS)..=-2.0).contains(&z).then_some(())?;
     // With |x| <= STEPS/2 every 1 + x - y + STEPS is positive.
     let fits = |&x: &f64| {
         x.abs() <= f64::from(STEPS / 2) && (x * pow2(GRID)).fract() == 0.0 && !is_nonpos_int(x)
@@ -85,14 +90,24 @@ pub(super) fn continuation_fixed(a: &[f64], b: &[f64], z: f64) -> Option<Estimat
     (0..a.len())
         .all(|j| singleton(a, j) && !b.contains(&a[j]))
         .then_some(())?;
-    normal_estimate(add_exp_dd(pfq_alg(a, b, z, Alg::Fixed)?)?)
+    pfq_alg(a, b, z, Alg::Fixed)
+}
+
+/// Unlike in xsf, try the inverse series before Taylor continuation if both ends of the error
+/// interval round to the same normal value.
+pub(super) fn inverse_3f2(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    slow_inverse(a, z).then_some(())?;
+    let (m, l, err) = sum_exp_in(fixed_terms(a, b, z)?, Dd::exp, Dd::EPSILON)?;
+    (err < f64::EPSILON * m.hi.abs()).then_some(())?;
+    let y = exp_rounded_times(l, m - err);
+    (y.is_normal() && y == exp_rounded_times(l, m + err)).then(|| Estimate::new(y, f64::EPSILON))
 }
 
 /// Sum the inverse series in units of 2^-SERIES_BITS, with one truncation per term.
 fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f64)> {
     // Four roundings per pair, plus 1/z and the radius updates, at half an eps each.
     const PAD: f64 = 1.0 + 32.0 * f64::EPSILON;
-    // The shifted factors are at most 2 * STEPS + 1 on the 2^-64 grid, hence exact in Dd.
+    // The shifted factors are at most 3 * STEPS on the 2^-64 grid, hence exact in Dd.
     let [up, low] = residue::series_params(a, b, m);
     let mut bound = BoundScratch::new(up.len(), low.len());
     let (den, num, _) = fixed::pair(z, 1.0);
@@ -104,14 +119,16 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
             (u >> shift, v >> shift, GRID.cast_unsigned() - shift)
         })
         .collect();
-    // Keep a second word for cancellation between the terms of DLMF 16.8.8 from 5F4 on. 3F2 and 4F3
-    // keep the cheaper single word and their previous results.
-    let wide = a.len() > 4;
+    // Nearer the unit circle, allow a second block of terms for the slower decay. Keep a second
+    // word for cancellation between the terms of DLMF 16.8.8 here and from 5F4 on.
+    let slow = slow_inverse(a, z);
+    let steps = if slow { 2 * STEPS } else { STEPS };
+    let wide = slow || a.len() > 4;
     let digits = u64::from(f64::MANTISSA_DIGITS) * if wide { 2 } else { 1 };
     let (mut term, mut sum) = (BigInt::ONE << SERIES_BITS, BigInt::ZERO);
     let (mut p, mut q) = (BigInt::ZERO, BigInt::ZERO);
     let (mut radius, mut error) = (0.0, 0.0);
-    for n in 1..=STEPS {
+    for n in 1..=steps {
         sum += &term;
         error = (error + radius) * PAD;
         p.clone_from(&num);
@@ -128,7 +145,7 @@ fn fixed_inverse_series(a: &[f64], b: &[f64], m: usize, z: f64) -> Option<(Dd, f
         radius = (1.0 + radius * ratio) * PAD;
         // Once the factors are positive and every later ratio is below one, the alternating tail is
         // bounded by this term.
-        if (term.bits() + digits <= sum.bits() || n == STEPS)
+        if (term.bits() + digits <= sum.bits() || n == steps)
             && bound.ratio_bound(&up, &low, recip_up(z), f64::from(n)) < 1.0
         {
             let hi = fixed::to_f64(&sum, SERIES_BITS)?;

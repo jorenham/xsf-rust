@@ -52,6 +52,28 @@ fn eval_at(c: &[BigInt], n: u32) -> BigInt {
     c.iter().rev().fold(BigInt::ZERO, |v, x| v * n + x)
 }
 
+/// Unlike in xsf, tabulate the term ratio polynomials at successive integers. After degree + 1
+/// values the highest backward difference is constant, so each step needs only additions.
+fn polynomial_values(c: &[BigInt]) -> impl FnMut() -> BigInt {
+    let mut diffs = Vec::with_capacity(c.len());
+    move || {
+        if diffs.len() < c.len() {
+            let mut v = eval_at(c, diffs.len() as u32);
+            for d in &mut diffs {
+                mem::swap(d, &mut v);
+                v = &*d - v;
+            }
+            diffs.push(v);
+        } else {
+            for i in (1..diffs.len()).rev() {
+                let (lo, hi) = diffs.split_at_mut(i);
+                lo[i - 1] += &hi[0];
+            }
+        }
+        diffs[0].clone()
+    }
+}
+
 // Coefficients in x = k-n, by synthetic division at n.
 fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     let mut c = c.to_vec();
@@ -155,17 +177,19 @@ fn taylor_seed(
 ) -> Option<(Vec<BigInt>, BigInt)> {
     let (p, q) = (a.len(), b.len());
     let mut y = vec![BigInt::ZERO; p];
+    let (mut num, mut den) = (polynomial_values(num), polynomial_values(den));
     let (mut t, mut radius, mut err) = (BigInt::ONE << bits, BigInt::ZERO, BigInt::ZERO);
     let mut n = 0;
     while n < PFQ_MAXITER && t.magnitude() > radius.magnitude() {
+        y[0] += &t;
         let mut v = t.clone();
-        for s in &mut y {
-            *s += &v;
+        for s in &mut y[1..] {
             v *= n;
+            *s += &v;
         }
         err += &radius;
-        let u = eval_at(num, n) * -s;
-        let d = eval_at(den, n) * 4_u32;
+        let u = num() * -s;
+        let d = den() * 4_u32;
         t = t * &u / &d;
         // One grid unit each for truncating the term and its propagated radius.
         radius = radius * u.abs() / d.abs() + 2;
@@ -204,6 +228,9 @@ fn seed_error_bits(a: &[f64], b: &[f64], s: i32, bits: i32) -> f64 {
 pub(super) fn taylor(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let (p, q) = (a.len(), b.len());
     (p == q + 1 && (3..=8).contains(&p) && z <= -0.75).then_some(())?;
+    if let Some(y) = super::asymptotic::inverse_3f2(a, b, z) {
+        return Some(y);
+    }
     taylor_from(a, b, z, z < -1.125).or_else(|| {
         // At -1 the last seed term at -3/4 can still dwarf the result. Retry from -1/2, where each
         // term gains log2(3/2) more bits of decay, and continue in two steps in 1/z.
@@ -440,6 +467,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let grids =
         successors(Some(first), |&bits| (bits < max_bits).then_some((2 * bits).min(max_bits)));
     'precision: for bits in grids {
+        let (mut num, mut den) = (polynomial_values(&num), polynomial_values(&den));
         let one = BigInt::one() << bits;
         let (mut term_lo, mut term_hi) = (one.clone(), one);
         let (mut sum_lo, mut sum_hi) = (BigInt::ZERO, BigInt::ZERO);
@@ -448,7 +476,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         for n in 1..=last {
             sum_lo += &term_lo;
             sum_hi += &term_hi;
-            let (u, v) = (eval_at(&num, n - 1), eval_at(&den, n - 1));
+            let (u, v) = (num(), den());
             let width = [&term_lo, &term_hi, &sum_lo, &sum_hi, &u, &v].map(BigInt::bits);
             remaining = remaining.checked_sub(width.into_iter().fold(0, u64::max))?;
             if u.sign() != v.sign() {
