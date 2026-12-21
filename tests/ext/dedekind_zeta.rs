@@ -32,6 +32,28 @@ fn test_dedekind_zeta() {
 }
 
 #[test]
+fn large_discriminants() {
+    // Arb upper incomplete gamma sums for the large conductors and dirichlet_char for 4129.
+    xsref::assert_cases(
+        |(s, d)| dedekind_zeta(s, d),
+        1e-14,
+        &[
+            ((0.5, -1_000_003), -0.148_661_961_880_491_58),
+            ((2.0, -i32::MAX), 1.873_907_370_879_769),
+        ],
+    );
+    xsref::assert_cases(
+        |(s, d)| dedekind_zeta(s, d),
+        2e-14,
+        &[
+            ((c64(0.5, 10.0), 1_000_033), c64(5.898_376_387_652_552, -0.661_697_614_576_196_8)),
+            ((c64(6.0, 2.0), 4129), c64(1.003_227_739_053_086_4, -0.033_133_807_884_062_37)),
+        ],
+    );
+    xsref::assert_nan(|s| dedekind_zeta(s, -i32::MAX), &[c64(0.5, 50.0)]);
+}
+
+#[test]
 fn special_values() {
     for (s, d) in [(0.0, 5), (-2.0, 8), (-1.0, -4), (-200.0, -20)] {
         assert_eq!(dedekind_zeta(s, d), 0.0);
@@ -39,6 +61,7 @@ fn special_values() {
     assert_eq!(dedekind_zeta(1.0, -4), f64::INFINITY);
     assert_eq!(dedekind_zeta(c64(1.0, 0.0), 5), c64(f64::INFINITY, 0.0));
     assert_eq!(dedekind_zeta(c64(-261.0, 0.0), 5), c64(f64::INFINITY, 0.0));
+    assert_eq!(dedekind_zeta(c64(-130.0, 1.0), 5), c64(f64::NEG_INFINITY, f64::INFINITY));
     assert_eq!(dedekind_zeta(f64::INFINITY, 5), 1.0);
     xsref::assert_nan(|s| dedekind_zeta(s, 5), &[f64::NAN, f64::NEG_INFINITY]);
 }
