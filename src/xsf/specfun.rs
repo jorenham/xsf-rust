@@ -23,8 +23,8 @@ pub(crate) use bessel::{
 pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyperg::{
-    ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
-    hyp1f1_small_b, laguerre_large_x,
+    ComplexDd, cchg, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgu, hyp1f1_near_axis_im,
+    hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};
@@ -86,8 +86,15 @@ use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 
-pub trait Hyp1F1Arg: crate::sealed::Sealed {
+pub trait Hyp1F1Arg: crate::sealed::Sealed + Sized {
+    /// `xsf::hyp1f1`, also for the functions built on it, which take NaN as a failed evaluation
     fn hyp1f1(self, a: f64, b: f64) -> Self;
+
+    /// The public `hyp1f1`, which for real `x` also recovers overflowing polynomials
+    #[inline]
+    fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
+        self.hyp1f1(a, b)
+    }
 }
 
 impl Hyp1F1Arg for f64 {
@@ -97,6 +104,18 @@ impl Hyp1F1Arg for f64 {
         let hg = hyperg::chgm_terminating(a, b, self).unwrap_or_else(|| chgm(self, a, b));
         let hg = hyp1f1_neg_b_fallback(a, b, self, hg);
         hyp1f1_small_b(a, b, c64(self, 0.0), c64(hg, 0.0)).re
+    }
+
+    #[inline]
+    fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
+        let y = self.hyp1f1(a, b);
+        // Unlike in xsf, where all else is NaN, as for many an overflowing polynomial M(-n, b, x),
+        // try its recurrence.
+        if y.is_nan() {
+            chgm_poly_checked(a, b, self).unwrap_or(y)
+        } else {
+            y
+        }
     }
 }
 
@@ -258,7 +277,7 @@ pub fn euler<const N: usize>() -> [f64; N] {
 /// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, $\hyp 2 1 {a_1\enspace a_2} b z$
 #[inline]
 pub fn hyp1f1<T: Hyp1F1Arg>(a: f64, b: f64, z: T) -> T {
-    z.hyp1f1(a, b)
+    z.hyp1f1_or_overflow(a, b)
 }
 
 /// `xsf::hypu`
@@ -433,7 +452,7 @@ fn hypu_f64(a: f64, b: f64, x: f64) -> f64 {
 fn hypu_poly(a: f64, b: f64, x: f64) -> Option<f64> {
     let (n, c, reflected) = hypu_poly_params(a, b)?;
     let s = if reflected { x.powf(1.0 - b) } else { 1.0 };
-    let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * hyp1f1(n, c, x);
+    let u = s * crate::cospi(n) * crate::pow_rising(c, -n) * x.hyp1f1(n, c);
     (s.is_normal() && u.is_normal()).then_some(u)
 }
 

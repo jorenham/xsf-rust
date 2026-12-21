@@ -56,6 +56,9 @@ fn test_whittaker_m() {
     assert_eq!(whittaker_m(1e20, 1.25, f64::INFINITY), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_m(1e20, 2.5, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_m(318.0, -11.8, 1410.0), None);
+    // M(a, b, z) overflows and e^-z M underflows, but Arb gives 4.3e-6 and -6.8e-3
+    assert_eq!(whittaker_m(623.0, 0.5, 2615.0), None);
+    assert_eq!(whittaker_m(500.5, 1.0, 2000.0), None);
 }
 
 #[test]

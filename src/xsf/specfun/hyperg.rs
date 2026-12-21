@@ -30,8 +30,8 @@ use crate::xsf::complex::Num;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd, sinpi_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
-use crate::xsf::{cospi, sinpi};
-use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1, hyp1f1};
+use crate::xsf::{Hyp1F1Arg, cospi, sinpi};
+use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
 /// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
@@ -598,7 +598,7 @@ fn cchg_asymptotic_repair_im(a: Dd, b: Dd, z: C64, abs_w: f64, y: C64, err_y: f6
     let (a1, b1) = (a + 1.0, b + 1.0);
     let m1 = cchg_asymptotic(a1, b1, c64(z.re, 0.0), abs_w)
         .map(|m| m.re)
-        .or_else(|| (a1.lo == 0.0 && b1.lo == 0.0).then(|| hyp1f1(a1.hi, b1.hi, z.re)))?;
+        .or_else(|| (a1.lo == 0.0 && b1.lo == 0.0).then(|| z.re.hyp1f1(a1.hi, b1.hi)))?;
     let repaired = c64(y.re, z.im * (a.hi / b.hi * m1));
     // (as `|repaired - M| <= |repaired - y| + err_y`)
     let err_repaired = (repaired.im - y.im).abs() + err_y;
@@ -1323,7 +1323,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             let s = (!cancels)
                 .then(|| hyp1f1_small_b(original_a, b, original_z, chg))
                 .filter(|m| m.is_finite())
-                .unwrap_or_else(|| c64(hyp1f1(original_a, b, original_z.re), 0.0));
+                .unwrap_or_else(|| c64(original_z.re.hyp1f1(original_a, b), 0.0));
             return rounded(s);
         }
         let tight = if retry_series {
@@ -1564,7 +1564,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         },
         // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
         // accurate.
-        _ if z.is_real() && !accurate => c64(hyp1f1(a, b, z.re), 0.0),
+        _ if z.is_real() && !accurate => c64(z.re.hyp1f1(a, b), 0.0),
         // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
         // |z| < -b.
         _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
@@ -2551,29 +2551,26 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
 /// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `(p, d, e)`, where
 /// `M = p 2^-e` and `n d 2^-e = x M'(x)`.
-fn laguerre_poly<T>(n: i32, b: f64, x: T) -> (T, T, i32)
+fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
 where
-    T: Term
-        + From<f64>
-        + Add<Output = T>
-        + Sub<Output = T>
-        + Mul<Output = T>
-        + Div<f64, Output = T>,
+    B: Copy + Add<f64, Output = B>,
+    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
 {
     laguerre_poly_from(0, n, b, x, T::default(), T::from(1.0))
 }
 
 /// `laguerre_poly` continued from degree `k0`, `p = M(-k0, b, x)` and
 /// `d = M(-k0, b, x) - M(1 - k0, b, x)`
-fn laguerre_poly_from<T>(k0: i32, n: i32, b: f64, x: T, mut d: T, mut p: T) -> (T, T, i32)
+fn laguerre_poly_from<T, B>(k0: i32, n: i32, b: B, x: T, mut d: T, mut p: T) -> (T, T, i32)
 where
-    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<f64, Output = T>,
+    B: Copy + Add<f64, Output = B>,
+    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
 {
     // `M = p 2^-e`
     let mut e = 0_i32;
     for k in k0..n {
         let k = f64::from(k);
-        d = (d * k - p * x) / (k + b);
+        d = (d * k - p * x) / (b + k);
         p = p + d;
         chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
@@ -2591,15 +2588,19 @@ fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
     (value, f64::from(n) * d / p)
 }
 
-/// `M(-n, b, x)`, also as an overflow to an infinity, for `x > 0` if its recurrence gives the same
-/// in double and in double-double to half the digits, as its sign can oscillate with `n`.
-fn chgm_poly_checked(a: f64, b: f64, x: f64) -> Option<f64> {
+/// `M(-n, b, x)`, which can overflow to an infinity, for `x > 0` and `n <= 10^6`, if its recurrence
+/// gives the same scaled value in double and in double-double, with an exact `b + k`, to half the
+/// digits.
+///
+/// Where its terms cancel, e.g. near the zeros in `x`, the double recurrence can lose all digits,
+/// and with them the sign and the overflow.
+pub(crate) fn chgm_poly_checked(a: f64, b: f64, x: f64) -> Option<f64> {
     (x > 0.0 && is_neg_int(a) && a >= -MAX_SERIES_ITERATIONS).then_some(())?;
     let n = -a as i32;
-    let value = chgm_poly(n, b, x, 0.0).0;
-    let (p, _, e) = laguerre_poly(n, b, Dd::new(x));
-    let dd = ldexp_f64(p.hi, -e);
-    (value == dd || (value / dd - 1.0).abs() <= SQRT_EPSILON).then_some(dd)
+    let (q, _, f) = laguerre_poly(n, b, x);
+    let (p, _, e) = laguerre_poly(n, Dd::new(b), Dd::new(x));
+    // M = p 2^-e = q 2^-f; false if p or q isn't finite
+    ((ldexp_f64(q, e - f) / p.hi - 1.0).abs() <= SQRT_EPSILON).then(|| ldexp_f64(p.hi, -e))
 }
 
 fn chgm_neg_b_poly(a: f64, b: f64, x: f64) -> Option<f64> {
@@ -2942,21 +2943,18 @@ fn chgm_minimal(a: Dd, b: f64, x: f64, x0: f64) -> Option<f64> {
 /// - from `chgm_minimal`, with `a` and `x` as in `kummer_args` if both are positive, where the
 ///   series of `M` cancels and DLMF 13.3.2 is unstable in both directions, e.g. for
 ///   `hyp1f1(316.3, -1000.3, 100)`;
-/// - or else for finite `|a| > NEG_B_MAX_A` and `x` from `hyp1f1_neg_b`;
-/// - or else for `x > 0` and `a = -n` from `chgm_poly_checked`, also for integer `b <= a`.
+/// - or else for finite `|a| > NEG_B_MAX_A` and `x` from `hyp1f1_neg_b`.
 pub(crate) fn hyp1f1_neg_b_fallback(a: f64, b: f64, x: f64, hg: f64) -> f64 {
-    let nonint = b != b.trunc();
-    if !(hg.is_nan() && b < 0.0 && (nonint || b <= a)) {
+    if !(hg.is_nan() && b < 0.0 && b != b.trunc()) {
         return hg;
     }
     let (ak, xk) = kummer_args(x, a, b);
     // the sums of M2 and M3 need over x terms
-    let minimal = nonint && ak > 0.0 && 0.0 < xk && xk < f64::from(MAX_TERMS);
-    let huge_a = nonint && a.abs() > NEG_B_MAX_A && a.is_finite() && x.is_finite();
+    let minimal = ak > 0.0 && 0.0 < xk && xk < f64::from(MAX_TERMS);
+    let huge_a = a.abs() > NEG_B_MAX_A && a.is_finite() && x.is_finite();
     let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
     (minimal.then(|| chgm_minimal(ak, b, xk, x)).flatten())
         .or_else(|| huge_a.then(neg_b).flatten())
-        .or_else(|| chgm_poly_checked(a, b, x))
         .unwrap_or(hg)
 }
 
@@ -3797,7 +3795,7 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 3. For `128 <= x0 <= MAXLOG` try the bounded endpoint expansion. Non-integer `b < 0`:
 ///    `chgm_neg_b`, if that is accurate (scipy/xsf#365).
 /// 4. `a = -n >= -10^6`, `b > 0`, `x0 < -n`: `chgm_poly` (#2251).
-/// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, unless NaN (scipy/xsf#365). For
+/// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
 ///    `x0 <= -700` and rounded `b - a`, require an estimated relative error of at most `sqrt(eps)`
 ///    within the Laguerre root bound and try `cchg_fixed` beyond it (`4n + 2b < -x0 < inf`). For
 ///    exact `b - a` beyond the bound, return a signed zero if a bound on `|e^x0 M|` underflows.
@@ -3935,8 +3933,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
                 || (rounding * log_derivative).abs() * 4.0 * (x / kappa).sqrt().asin()
                     / (x * (kappa - x)).sqrt()
                     <= SQRT_EPSILON;
-            // Unlike in xsf, also an overflow to an infinity, whose sign the recurrence gives.
-            if !value.is_nan() && accurate {
+            if value.is_finite() && accurate {
                 return value;
             }
         } else if rounding == 0.0 && x.is_finite() {
