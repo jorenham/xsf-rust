@@ -261,10 +261,13 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
 /// which are slow.
 const NEGLIGIBLE: f64 = f64::EPSILON * f64::EPSILON;
 
-/// `x + m` and its rounding error, without a [`NEGLIGIBLE`] error
+/// `x + m` and its rounding error, or 0 instead if `x` or `m` is [`NEGLIGIBLE`]
 pub(super) fn gamma_two_sum(x: f64, m: f64) -> (f64, f64) {
-    let (y, e) = two_sum(x, m);
-    (y, if e.abs() < NEGLIGIBLE { 0.0 } else { e })
+    if x.abs().min(m.abs()) < NEGLIGIBLE {
+        (x + m, 0.0)
+    } else {
+        two_sum(x, m)
+    }
 }
 
 /// `(p, q)` with `Γ(x + e) = p / q` for `|x| <= GAMMA_STIRLING_CUTOFF` and a rounding error `e` of
