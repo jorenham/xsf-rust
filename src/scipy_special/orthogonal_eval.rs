@@ -576,6 +576,24 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     (y, normalized)
 }
 
+/// `g`, or the signed infinity of `2F1(-n, b; c; (1 - x) / 2)` where `g` is the NaN of an
+/// overflowed recurrence in the degree
+#[inline]
+fn overflowed_hyp2f1<Z: sealed::OrthoPolyArg>(g: Z, [n, b, c]: [f64; 3], x: Z) -> Z {
+    // Unlike in xsf. The Jacobi and Gegenbauer binomials are at least 1 for c >= 1, so there the
+    // product overflows too.
+    if g.is_nan()
+        && c >= 1.0
+        && let Some(x) = x.as_f64()
+        && let y = crate::hyp2f1(-n, b, c, 0.5 - 0.5 * x)
+        && y.is_infinite()
+    {
+        Z::from(y)
+    } else {
+        g
+    }
+}
+
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
 fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: bool) -> Option<Z> {
     let [a, b, c] = params;
@@ -1636,6 +1654,12 @@ trait Jacobi: sealed::OrthoPolyArg {
         let shapes = [alpha, beta, alpha + 1.0].map(|s| (s.hi, s.lo));
         let (g, normalized) =
             self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes);
+        // (monic callers divide an infinity by their normalization, which can also be infinite)
+        let g = if monic {
+            g
+        } else {
+            overflowed_hyp2f1(g, [n, n + a + b + 1.0, a + 1.0], self)
+        };
         // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
         if normalized {
             return g;
@@ -4706,6 +4730,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     let shape = two_sum(alpha, -0.5);
     let shapes = [shape, shape, (alpha2, 0.0)];
     let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes);
+    let g = overflowed_hyp2f1(g, [n, b, c], z);
     // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
     if normalized {
         return g;

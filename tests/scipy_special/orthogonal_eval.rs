@@ -4606,3 +4606,10 @@ fn test_nan_and_domain() {
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2_i32, -1.5, 0.3)]);
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2.0, -1.5, 0.3)]);
 }
+
+#[test]
+fn test_eval_fractional_degree_overflow_near_minus_one() {
+    // Arb: 6.8e866 and -1.5e814
+    assert_eq!(eval_gegenbauer(3.5, 90.0, -0.999_999_999_9), f64::INFINITY);
+    assert_eq!(eval_jacobi(4.5, 0.5, 80.0, -0.999_999_999_9), f64::NEG_INFINITY);
+}
