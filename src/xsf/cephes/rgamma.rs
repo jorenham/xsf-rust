@@ -156,7 +156,7 @@ fn rgamma_compensated(x: f64) -> f64 {
 }
 
 /// Stirling for q = |x| > 13, where the first omitted log term is below 1e-19 (DLMF 5.11.1).
-fn rgamma_stirling(x: f64) -> f64 {
+pub(super) fn rgamma_stirling(x: f64) -> f64 {
     // Unlike in xsf, evaluate the reflection sine with reduced sinc and cosine series. Only sinc
     // keeps `r.lo`, through its final multiplication. On |r| <= π/4 the omitted cosine term
     // r^20/20! is below 4e-21.

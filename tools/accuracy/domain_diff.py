@@ -118,8 +118,9 @@ SIGMAS: Final = 3
 ACCURATE: Final = 1e-13
 LARGE_ERROR: Final = 4e-13
 LARGE_FACTOR: Final = 10
-# (e) for the backward error: a correctly rounded root may shift p by an ulp or so, no further
-BACKWARD_ULPS: Final = 2
+# (e) for the backward error: a correctly rounded root may shift p by an ulp or so, and the CDFs
+# that the roots invert are only accurate to a few ulps themselves
+BACKWARD_ULPS: Final = 8
 # (e) waives no larger head error: however ill-conditioned, a root keeps half its digits
 CONDITIONED_ERROR: Final = math.sqrt(sys.float_info.epsilon)
 # (e) a backward error takes milliseconds; this bounds those that hang

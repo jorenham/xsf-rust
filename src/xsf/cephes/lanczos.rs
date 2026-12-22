@@ -81,36 +81,3 @@ pub(crate) fn lgam_ratio(x: f64, m: f64) -> f64 {
         + m * ((xgh + m).ln() - 1.0)
         + (lanczos_sum_expg_scaled(x + m) / lanczos_sum_expg_scaled(x)).ln()
 }
-
-// Γ(x + m) / Γ(x) for 1 ≤ x ≤ 1e4, x + m ≥ 1, and |m| ≤ 1.
-pub(super) fn gamma_ratio_small_step(x: f64, m: f64) -> f64 {
-    fn divided_difference(x: f64, y: f64, coeffs: &[f64]) -> (f64, f64) {
-        let mut value = coeffs[0];
-        let mut diff = 0.0;
-        for &c in &coeffs[1..] {
-            diff = diff * x + value;
-            value = value * y + c;
-        }
-        (value, diff)
-    }
-
-    // ~ L(b) / L(a) - 1 for a >= b, where L = P / Q is the Lanczos rational function, from
-    // P(b), Q(b) and their divided differences. -|m| keeps the step if x + m rounds to x.
-    let y = x + m;
-    let (a, b) = if m < 0.0 { (x, y) } else { (y, x) };
-    let (p, dp) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_NUM);
-    let (q, dq) = divided_difference(a, b, &LANCZOS_SUM_EXPG_SCALED_DENOM);
-    // P(a) = P(b) + (a - b) P[a, b], with nonnegative terms.
-    let pa = dp.mul_add(a - b, p);
-    let correction = -m.abs() * (-p / q).mul_add(dq, dp) / pa;
-    let xgh = x + LANCZOS_G - 0.5;
-    let exponent = (x - 0.5).mul_add((m / xgh).ln_1p(), -m);
-    let power = (xgh + m).powf(m);
-    let scale = exponent.exp();
-    if m < 0.0 {
-        let leading = power * scale;
-        leading.mul_add(correction, leading)
-    } else {
-        power * (scale / (1.0 + correction))
-    }
-}
