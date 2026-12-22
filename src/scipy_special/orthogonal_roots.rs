@@ -303,8 +303,8 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         if !w.hi.is_normal() {
             return None;
         }
-        let (w, k) = w.frexp();
-        weights[i] = (w, k - 2 * e);
+        let (w, exponent) = w.frexp();
+        weights[i] = (w, exponent - 2 * e);
         x[i] = if shifted {
             (root + 1.0).hi * 0.5
         } else {
