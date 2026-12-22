@@ -31,7 +31,7 @@ use crate::xsf::cephes::hyp2f1::{
     HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
     near_poly,
 };
-use crate::xsf::cephes::{gamma, poch};
+use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
     ComplexDd, Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_fixed_c64,
     hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x, nonnegative_degree,
@@ -4793,9 +4793,16 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
         if !d.is_finite() {
             return gegenbauer_fixed(n, alpha, z).unwrap_or(g * d);
         }
-        // Unlike in xsf, also scale them if Gamma(2 α) is subnormal.
-        if n.fract() == 0.0 || !gamma_alpha2.is_subnormal() {
+        // Unlike in xsf, also scale them if d is from a subnormal Gamma(2 α). Shift 2 α and b by
+        // the least m with |Γ(2 α + m)| >= π / Γ(1 - 2 α - m) >= π / Γ(MAXGAM - 1) (DLMF 5.5.1,
+        // 5.5.3), and correct the rounding of b to first order where the second order rounds away.
+        let rounding = two_sum(n, alpha2).1;
+        if n.fract() == 0.0 || 1.0 + n >= MAXGAM || !gamma_alpha2.is_subnormal() {
             d
+        } else if n >= f64::MIN_POSITIVE && rounding.abs() <= SQRT_EPSILON * integer_distance(b) {
+            let m = (2.0 - MAXGAM - alpha2).ceil();
+            let shifted = poch(alpha2, m) * gamma(b + m) / (n * gamma(n)) / gamma(alpha2 + m);
+            shifted / poch(b, m) * (1.0 + rounding * psi(b))
         } else {
             let n = Dd::new(n);
             scaled_gamma_ratio_dd([n + alpha2], [n + 1.0, alpha2.into()])
