@@ -552,6 +552,37 @@ fn test_assoc_legendre_p_near_one() {
 }
 
 #[test]
+fn test_assoc_legendre_p_large_order() {
+    // Regression test: (2m)! overflowed and 1/m! underflowed for large m, e.g. lpmv(0.1, 86,
+    // 86) was inf.
+    xsref::assert_cases(
+        |(x, m, v): (f64, i32, f64)| xsf::assoc_legendre_p(v, m, x),
+        5e-14,
+        &[
+            ((0.1, 86, 86.0), 7.391_608_284_726_503e154),
+            ((0.1, 150, 150.0), 1.766_240_659_114_997_6e306),
+            ((0.999_999_880_790_710_4, 150, 150.0), 7.497_483_112_769_64e-191),
+            ((-0.011_235_955_056_179_775, 85, 88.0), -1.092_725_758_066_391_4e155),
+        ],
+    );
+}
+
+#[test]
+fn test_assoc_legendre_p_large_negative_order() {
+    // Regression test: Gamma(v + |m| + 1) overflowed, giving 0, and |P_v^|m|| >= 1e300 skipped DLMF
+    // 14.9.3.
+    xsref::assert_cases(
+        |(x, m, v): (f64, i32, f64)| xsf::assoc_legendre_p(v, m, x),
+        1e-13,
+        &[
+            ((0.1, -100, 100.0), 5.113_950_367_707_648e-189),
+            ((0.1, -101, 101.0), 2.518_968_499_928_658e-191),
+            ((-0.3, -160, 20.5), 1.137_045_835_246_654e-264),
+        ],
+    );
+}
+
+#[test]
 fn test_assoc_legendre_p_diagonal_underflow() {
     // Arb at the exact binary64 inputs.
     let x = 1.0 - 1e-15;

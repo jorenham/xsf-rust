@@ -3203,6 +3203,20 @@ fn test_besselpoly_large_a() {
 }
 
 #[test]
+fn test_besselpoly_a_from_500() {
+    // Regression test: the Neumann series was limited to a < 500 (its recurrence overflowed from
+    // about a = 800), so the cancelling power series returned about -1e307 from a = 500 on.
+    xsref::assert_cases(
+        besselpoly,
+        5e-14,
+        &[
+            ((500.0, 0.0, 0.0), 0.001_004_703_520_567_026_8),
+            ((1000.0, 1.5, 200.5), 8.256_808_475_841_833e-6),
+        ],
+    );
+}
+
+#[test]
 fn test_besselpoly_large_order() {
     // mpmath: `a**v / gamma(v + 1) / (l + v + 1) * hyp1f2((l + v + 1) / 2, (l + v + 3) / 2, v + 1,
     // -a**2)`

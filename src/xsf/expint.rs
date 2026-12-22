@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/expint.h` (scipy/xsf@08e785e).
+//! Translated into pure Rust from `xsf/expint.h` (scipy/xsf@69fdcb3).
 //!
 //! The functions exp1, expi below are based on translations of the Fortran code
 //! by Shanjie Zhang and Jianming Jin from the book
@@ -84,8 +84,10 @@ fn exp1_c64_scaled<const HALF: bool>(z: C64) -> C64 {
         return C64::INFINITY;
     }
     let mut ce1;
-    // Unlike in xsf, for |z| < 5 the series cancels by about exp(|z| + Re z), so use the
-    // fraction above the measured error crossover at |z| + Re z = 2 (x = 1 in `exp1_f64`)
+    // The power series terms cancel by roughly exp(abs(z) + Re z)
+    //
+    // Unlike in xsf, for |z| < 5 use the fraction above the measured error crossover at
+    // |z| + Re z = 2 (x = 1 in `exp1_f64`), not from e^4
     if (a0 < 5.0 && a0 + x <= 2.0) || ((x < xt) && (a0 < 40.0)) {
         // Power series
         ce1 = C64::ONE;

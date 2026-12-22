@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/zetac.h` (scipy/xsf@9f51764).
+//! Translated into pure Rust from `xsf/cephes/zetac.h` (scipy/xsf@f51366a).
 //!
 //! Cephes Math Library Release 2.1:  January, 1989
 //! Copyright 1984, 1987, 1989 by Stephen L. Moshier
@@ -215,7 +215,8 @@ fn zeta_reflection(x: f64) -> f64 {
 
     // Unlike in xsf, sinpi keeps the phase exact near the zeros.
     let mut small_term = -SQRT_FRAC_2_PI * cephes_sinpi(hx);
-    // Unlike in xsf, correct zeta(x + 1) for the rounding of x + 1 by its pole term 1/(t - 1).
+    // Correct zeta(x1) for the rounding of x1 = x + 1 near its pole (x < 1): 1/x - 1/(x1 - 1)
+    // Unlike in xsf, also correct for x >= 1.
     let x1 = x + 1.0;
     let pole_correction = ((x1 - 1.0) - x) / (x * (x1 - 1.0));
     small_term *= lanczos_sum_expg_scaled(x1) * (zeta(x1, 1.0) + pole_correction);

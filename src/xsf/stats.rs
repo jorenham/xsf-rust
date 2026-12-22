@@ -3,7 +3,7 @@
 //! SciPy's `_poisson_binom_cdf_kernel` in `scipy/special/_gufuncs.cpp`.
 //!
 //! The `wilcoxon_{pmf,cdf}_all` and `wilcoxon_{pmf,cdf,sf}` functions are translated from
-//! `xsf/stats.h` (scipy/xsf@7dc5c4f). Unlike in xsf, a `k` that is out of range for `i64` (e.g.
+//! `xsf/stats.h` (scipy/xsf@49c6398). Unlike in xsf, a `k` that is out of range for `i64` (e.g.
 //! `inf`) saturates, instead of being undefined behavior in the cast to `long long`.
 
 #![allow(clippy::needless_range_loop, non_snake_case)]
@@ -2435,7 +2435,9 @@ pub fn wilcoxon_sf(k: f64, cdf: impl AsRef<[f64]>) -> f64 {
         return f64::NAN;
     }
     let cdf = cdf.as_ref();
-    // Unlike in xsf, read the SF from the lower tail by the symmetry T -> n(n + 1)/2 - T.
+    // Use P(T >= k) = P(T <= N - k), by the symmetry T -> N - T, with N = n(n + 1)/2.
+    //
+    // Unlike in xsf, at every k, not only where P(T <= k - 1) > 1/2.
     let max_k = cdf.len().saturating_sub(1).cast_signed() as i64;
     take_from_discrete_cdf(cdf, max_k.saturating_sub(k as i64))
 }

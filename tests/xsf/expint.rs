@@ -120,6 +120,21 @@ fn test_scaled_expn_special_values() {
 }
 
 #[test]
+fn test_exp1_c64_series_cancellation() {
+    // Regression test: the power series was used for all abs(z) < 5, where it cancels by about
+    // exp(abs(z) + Re z)
+    xsref::assert_cases(
+        xsf::exp1,
+        1e-14,
+        &[
+            (c64(4.99, 0.0), c64(0.001_161_852_674_105_800_2, 0.0)),
+            (c64(4.9, 0.01), c64(0.001_291_391_871_122_486_2, -1.519_673_054_612_154_9e-5)),
+            (c64(3.5, 2.5), c64(-0.005_933_861_444_517_505, -0.000_658_946_009_220_895)),
+        ],
+    );
+}
+
+#[test]
 fn test_exp1_c64_right_half_disk() {
     // Arb expint(1, z)
     xsref::assert_cases(
