@@ -138,6 +138,9 @@ fn test_whittaker_m_complex() {
     assert_eq!(whittaker_m(318.0, -11.8, c64(1410.0, 0.0)), None);
     // Arb gives -295.6
     assert_eq!(whittaker_m(623.2, 0.5, c64(2615.0, 0.0)), None);
+    // Arb gives 1.2e2760 + 1.6e2760i and 1.9e-982 + 1.3e-982i
+    assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)).unwrap().im, f64::INFINITY);
+    assert_eq!(whittaker_m(-99.0, -499.75, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
 }
 
 #[test]

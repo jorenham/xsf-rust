@@ -1,12 +1,10 @@
-use core::f64::consts::LN_2;
-
 use num_complex::Complex;
 
 use crate::utils::{is_neg_int, is_nonpos_int};
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
-use crate::xsf::{MAX_SERIES_ITERATIONS, Term, laguerre_poly};
+use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
 use crate::{gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
@@ -101,11 +99,14 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
         let y = scale(m, t, p, z);
-        if is_normal(m) || !is_nan(m) && f.is_finite() == m.is_finite() {
+        if is_normal(m) && is_normal(y) {
             y
         } else {
-            // M is unknown if one function overflows and the other one underflows.
-            let unknown = f.is_finite() || m == T::from(0.0);
+            // If one function overflows and the other underflows, only the size of e^t z^p tells
+            // whether the infinity or 0 is right.
+            let l = t.real() + p * z.abs().ln();
+            let unknown = f.is_finite() && !m.is_finite() && l < 0.0
+                || !f.is_finite() && m == T::from(0.0) && l > 0.0;
             laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
         }
     };
@@ -113,19 +114,13 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
     Some(y).filter(|&y| !is_nan(y))
 }
 
-/// $M_{\kappa,\mu}(z)$ for b > 0 from the polynomial M(q, b, z) or M(b - q, b, -z) (DLMF 13.2.39),
-/// scaled by a power of 2
+/// $M_{\kappa,\mu}(z)$ for b > 0 from the polynomial M(q, b, z) or M(b - q, b, -z) (DLMF 13.2.39)
 fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
     let (q, x) = if z.real() < 0.0 { (b - q, -z) } else { (q, z) };
-    if !(b > 0.0 && q.lo == 0.0 && is_neg_int(q.hi) && q.hi >= -MAX_SERIES_ITERATIONS) {
-        return None;
-    }
+    let poly = q.lo == 0.0 && is_nonpos_int(q.hi) && q.hi >= -MAX_SERIES_ITERATIONS;
+    (b > 0.0 && poly).then_some(())?;
     let (m, _, e) = laguerre_poly(-q.hi as i32, b, x);
-    // e^(-x/2) = 2^-k e^t, with |e^t z^p| ~ 1
-    let k = ((0.5 * x.real() - p * x.abs().ln()) / LN_2).round();
-    let l = Dd::LN_2 * k;
-    let y = scale(m, x * -0.5 + l.hi + l.lo, p, z);
-    is_normal(y).then(|| y.ldexp((-e).saturating_sub(k as i32)))
+    scale_parts(m, e, x * -0.5, p, z)
 }
 
 /// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
@@ -169,7 +164,13 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // DLMF 13.14.21
         0.0
     } else {
-        scale(hypu(a.hi, b, z), -0.5 * z, p, z)
+        let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
+        let y = scale(f, t, p, z);
+        if is_normal(y) {
+            y
+        } else {
+            scale_parts(f, 0, t, p, z).unwrap_or(y)
+        }
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
@@ -237,7 +238,9 @@ impl Scalar for f64 {
     }
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        hyp1f1(a, b, self)
+        // NaN instead of an overflowing polynomial, as the DLMF 13.2.39 branch of
+        // `whittaker_m_impl` would then return 0 where M(b - a, b, -x) underflows
+        Hyp1F1Arg::hyp1f1(self, a, b)
     }
 }
 
@@ -270,24 +273,27 @@ fn is_normal<T: Num>(z: T) -> bool {
     z.is_finite() && z.real().abs().max(z.imag().abs()).is_normal()
 }
 
-/// $e^t z^p f$, in 2 or 16 equal parts if $e^t$, $z^p$ or their product overflows or underflows
+/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
 fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
-    let part = |n: f64| {
-        let (e, w) = ((t / n).exp(), z.powf(p / n));
-        let h = e * w;
-        (h, is_normal(e) && is_normal(w) && is_normal(h))
-    };
-    let (h, normal) = part(1.0);
-    if normal {
-        return h * f;
+    let (e, w) = (t.exp(), z.powf(p));
+    let ew = e * w;
+    if is_normal(e) && is_normal(w) && is_normal(ew) {
+        ew * f
+    } else {
+        let h = (t * 0.5).exp() * z.powf(0.5 * p);
+        h * f * h
     }
-    let (h, _) = part(2.0);
-    let y = h * f * h;
-    if is_normal(h) || !is_normal(f) {
-        return y;
-    }
-    // e^(t/16) is normal for |z| <= 2^14.
-    let (h, normal) = part(16.0);
-    let y16 = (0..16).fold(f, |y, _| y * h);
-    if normal && is_normal(y16) { y16 } else { y }
+}
+
+/// $2^{-e} e^t z^p f$ from n equal parts $e^{t/n} z^{p/n} 2^{-k} \approx 1$, or `None` if n > 512
+fn scale_parts<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> Option<T> {
+    let (u, v) = (t.real(), p * z.abs().ln());
+    // |u| / n and |v| / n are below 512, so that e^(t/n) and z^(p/n) are normal.
+    let n = u.abs().max(v.abs()) / 256.0;
+    let n = (n < 512.0).then(|| (n as u32).next_power_of_two())?;
+    let m = f64::from(n);
+    let k = ((u + v) / (m * Dd::LN_2.hi)).round() as i32;
+    let h = ((t / m).exp() * z.powf(p / m)).ldexp(-k);
+    let y = (0..n).fold(f, |y, _| y * h);
+    is_normal(y).then(|| y.ldexp(n as i32 * k - e))
 }
