@@ -204,8 +204,8 @@ fn recover_overflow(v: f64, z: C64, out: C64, f: impl Fn(f64) -> C64) -> C64 {
 }
 
 /// `H_v^(m)(z)` with [`recover_overflow`]
-pub(crate) fn cyl_hankel_recovered(v: f64, z: C64, m: i32, max_order: f64) -> C64 {
-    let h = |u| cyl_hankel_c64(u, z, 1, m, max_order);
+fn cyl_hankel_recovered(v: f64, z: C64, m: i32) -> C64 {
+    let h = |u| cyl_hankel_c64(u, z, 1, m, v.abs());
     recover_overflow(v, z, h(v), h)
 }
 
@@ -3618,7 +3618,7 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_recovered(v, z, 1, v.abs()))
+    z.via(|z| cyl_hankel_recovered(v, z, 1))
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3677,7 +3677,7 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
     let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_recovered(v, z, 2, v.abs()))
+    z.via(|z| cyl_hankel_recovered(v, z, 2))
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
