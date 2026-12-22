@@ -1,21 +1,46 @@
 //! A series in the disk obtained by opening the cut at one.
 
+use core::mem;
+
+use num_bigint::BigInt;
+
+use super::fixed_ode::{DIGITS, Fix, MAX_PREC};
 use super::inverse::{polar_dd, power_factor};
 use super::{C64, SERIES_RETRY_MAXITER, SERIES_ROUNDOFF};
-use crate::consts::EPSILON_SQ;
-use crate::ext::Scaled;
+use crate::ext::{Scaled, fixed};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::specfun::ComplexDd;
 
-/// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) within an epsilon at z = 4t/(1 + t)^2, |t| <= 1/2,
-/// with p the first parameter of G
+/// F(a, b; c; z) within an epsilon by a double-double series, if that is precise enough
 pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
+    transformed(params, z, |params, t| {
+        let (sum, bits) = series(params, t)?;
+        (bits <= 2 * DIGITS).then_some(sum)
+    })
+}
+
+/// F(a, b; c; z) within an epsilon by the same series in fixed point
+#[cold]
+pub(super) fn evaluate_fixed(params: [f64; 3], z: C64) -> Option<C64> {
+    transformed(params, z, |params, t| {
+        let (_, bits) = series(params, t)?;
+        fixed_series(params, z, bits + DIGITS)
+    })
+}
+
+/// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) at z = 4t/(1 + t)^2, |t| <= 1/2, where `sum` gives G
+/// from its parameters, of which p is the first, and t
+fn transformed(
+    params: [f64; 3],
+    z: C64,
+    sum: impl FnOnce([Dd; 3], ComplexDd) -> Option<ComplexDd>,
+) -> Option<C64> {
     let [one_minus_z, one_plus_t] = open_cut(z);
     let t = ComplexDd(one_plus_t.0 - 1.0, one_plus_t.1);
     // At least one bit per term asymptotically, or NaN on the cut
     (C64::from(t).norm() <= 0.5).then_some(())?;
     let (params @ [p, ..], d) = select_params(params);
-    let sum = series(params, t)?;
+    let sum = sum(params, t)?;
     let (factor, exponent) = power_product([(one_plus_t, p + p), (one_minus_z, d)])?;
     let f = C64::from((sum * factor).ldexp(exponent));
     f.norm().is_normal().then_some(f)
@@ -43,51 +68,99 @@ fn select_params([a, b, c]: [f64; 3]) -> ([Dd; 3], Dd) {
     }
 }
 
-/// A term g_n t^n of G, with its size and a bound without cancellation in the recurrence
-#[derive(Default)]
-struct Term {
-    g: Dd,
-    size: f64,
-    bound: f64,
+/// G(t) = sum of g_n t^n in double-double, and the bits that resolve it
+fn series(params: [Dd; 3], t: ComplexDd) -> Option<(ComplexDd, i32)> {
+    let mut power = ComplexDd(Dd::ONE, Dd::ZERO);
+    let (mut sum, mut last, mut g) = (power, Dd::ZERO, Dd::ONE);
+    let r = C64::from(t).norm();
+    let bits = recurrence_bits(params, r, 0.0, |_, [p, q, den]| {
+        (last, g) = (g, (p * g + q * last).div_corrected(den));
+        power = power * t;
+        let term = power.scale(g);
+        sum = sum + term;
+        Some([term, sum].map(C64::from))
+    })?;
+    Some((sum, bits))
 }
 
-/// G(t) = sum of g_n t^n, unless it does not converge or its rounding error may exceed an epsilon
+/// The sum of `series` in fixed point, with at least `prec` bits and as many as resolve it
+fn fixed_series(params @ [a, b, c]: [Dd; 3], z: C64, prec: i32) -> Option<ComplexDd> {
+    (prec <= MAX_PREC).then_some(())?;
+    let t = fixed_argument(z, prec);
+    let t2 = t.mul(&t, prec);
+    let factors = [(b + b - c).mul_pwr2(2.0), a, a + a, a + a - c, c];
+    let parts = factors.map(|x| fixed::pair(x.hi, x.lo));
+    let shift = parts.iter().map(|part| part.2).max()?;
+    let [slope, a, two_a, two_a_minus_c, c] = parts.map(|(hi, lo, s)| (hi + lo) << (shift - s));
+    let mut last = Fix(BigInt::ZERO, BigInt::ZERO);
+    let mut term = Fix(BigInt::ONE << prec, BigInt::ZERO);
+    let mut sum = term.clone();
+    let bits = recurrence_bits(params, t.to_c64(prec)?.norm(), 1.0, |k, _| {
+        let n = BigInt::from(k) << shift;
+        let p = (&a + &n) * &slope;
+        let q = (&two_a + &n - (BigInt::ONE << shift)) * (&two_a_minus_c + &n);
+        let den = ((&c + n) * (k + 1)) << shift;
+        let (u, v) = (term.mul(&t, prec), last.mul(&t2, prec));
+        let next = Fix((u.0 * &p + v.0 * &q) / &den, (u.1 * p + v.1 * q) / den);
+        sum.add(&next);
+        last = mem::replace(&mut term, next);
+        Some([term.to_c64(prec)?, sum.to_c64(prec)?])
+    })?;
+    if bits <= prec {
+        sum.to_dd(prec)
+    } else {
+        fixed_series(params, z, bits + DIGITS)
+    }
+}
+
+/// t = (1 - s) / (1 + s) for s = sqrt(1 - z)
+fn fixed_argument(z: C64, prec: i32) -> Fix {
+    let one = BigInt::ONE << prec;
+    let Fix(x, y) = Fix::point(z, prec);
+    let (x, y) = (&one - x, -y);
+    let re = (((&x * &x + &y * &y).sqrt() + x) << (prec - 1)).sqrt();
+    let im = (y << (prec - 1)) / &re;
+    Fix(&one - &re, -&im).div(&Fix(one + re, im), prec)
+}
+
+/// The bits that resolve G(t) to an epsilon for |t| = r, if it converges. For n = k, `step` returns
+/// term n + 1 and the sum so far, with `grid` 1 in fixed point and 0 in floating point.
 //
 // Write F = (1 + t)^(2a) G in the hypergeometric equation (DLMF 15.10.1). Equating powers of t
 // gives a three-term recurrence for the real coefficients of G:
 //
 // (c + n) (n + 1) g_(n+1) = 2(2b - c) (a + n) g_n + (2a + n - 1) (2a - c + n) g_(n-1)
-fn series([a, b, c]: [Dd; 3], t: ComplexDd) -> Option<ComplexDd> {
-    let r = C64::from(t).norm();
+fn recurrence_bits(
+    [a, b, c]: [Dd; 3],
+    r: f64,
+    grid: f64,
+    mut step: impl FnMut(u64, [Dd; 3]) -> Option<[C64; 2]>,
+) -> Option<i32> {
     let slope = (b + b - c).mul_pwr2(2.0);
     let two_a = a + a;
     let two_a_minus_c = two_a - c;
-    let mut power = ComplexDd(Dd::ONE, Dd::ZERO);
-    let (mut sum, mut mass) = (power, 1.0);
-    let (g, size, bound) = (Dd::ONE, 1.0, 1.0);
-    let (mut prev, mut term) = (Term::default(), Term { g, size, bound });
+    // The norms of the last two terms, and bounds of their errors in units of roundoff
+    let ([mut prev, mut size], [mut prev_error, mut error]) = ([0.0, 1.0], [0.0; 2]);
+    let mut mass = 1.0;
     for k in 0..SERIES_RETRY_MAXITER {
         let n = k as f64;
         let p = (a + n) * slope;
         let q = (two_a + (n - 1.0)) * (two_a_minus_c + n);
         let den = (c + n) * Dd::new(n + 1.0);
-        let g = (p * term.g + q * prev.g).div_corrected(den);
-        power = power * t;
-        let value = power.scale(g);
-        sum = sum + value;
-        let size = C64::from(value).linf_norm();
-        let bound = r * (p.hi.abs() * term.bound + r * q.hi.abs() * prev.bound) / den.hi.abs();
-        (prev, term) = (term, Term { g, size, bound });
+        let [term, sum] = step(k, [p, q, den])?.map(C64::linf_norm);
+        let [u, v] = [size + error + grid, prev + prev_error + grid];
+        let bound = grid + r * (p.hi.abs() * u + r * q.hi.abs() * v) / den.hi.abs();
+        (prev, size, prev_error, error) = (size, term, error, bound);
         // Account for cancellation in the recurrence as well as in the final sum.
-        mass += (n + 1.0) * bound;
-        let (last, norm) = (size.max(prev.size), C64::from(sum).linf_norm());
-        if last < f64::EPSILON * norm
+        mass += bound;
+        let last = size.max(prev);
+        if last < f64::EPSILON * sum
             && n + c.hi > 0.0
             && let rho = pair_contraction([slope, a, two_a, two_a_minus_c, c].map(f64::from), n, r)
-            && 4.0 * last * rho < f64::EPSILON * (1.0 - rho) * norm
+            && 4.0 * last * rho < f64::EPSILON * (1.0 - rho) * sum
         {
-            let accurate = SERIES_ROUNDOFF * EPSILON_SQ * mass < f64::EPSILON * norm;
-            return accurate.then_some(sum);
+            let lost = (SERIES_ROUNDOFF * mass / sum).log2().ceil();
+            return lost.is_finite().then_some(lost as i32 + DIGITS);
         }
     }
     None

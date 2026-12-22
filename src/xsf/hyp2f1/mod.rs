@@ -217,13 +217,15 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         && checks.iter().flatten().all(|f| f.exceeds(CONFIRM_BAND))
         && let Some(value) = retry_cancelled(params, z, z_abs, recheck.inverse_mass / result.norm())
     {
-        let error = f64::EPSILON * value.norm();
-        return Estimate { value, error }.keep_close_components(result);
+        return Estimate::within_epsilon(value).keep_close_components(result);
     }
     // Unlike in xsf, sum in fixed point if every other estimate has lost half the significand. For
     // recurrence seeds, leave that to the fixed-point replay of the recurrence.
     if recheck.lost && !seed && !checks.iter().flatten().any(Estimate::accurate) {
-        recheck.estimate = fixed_series::evaluate(params.map(Dd::new), z).or(recheck.estimate);
+        recheck.estimate = quadratic::evaluate_fixed(params, z)
+            .map(Estimate::within_epsilon)
+            .or_else(|| fixed_series::evaluate(params.map(Dd::new), z))
+            .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     recheck.estimate.map_or(result, |f| f.keep_if_close(result))

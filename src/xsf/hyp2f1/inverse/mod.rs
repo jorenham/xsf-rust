@@ -10,7 +10,7 @@ use core::iter;
 use core::ops::{Add, Sub};
 
 use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, keep_close_component};
-use super::gamma_ratio::{four_gammas, pole_rounding};
+use super::gamma_ratio::{four_gammas, four_gammas_estimate, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
@@ -63,6 +63,20 @@ fn hyp2f1_inverse_pfaff(a: f64, b: f64, c: f64, z: C64, old: C64) -> Option<Esti
         .value
         .is_finite()
         .then(|| check.with_close_components(old))
+}
+
+/// A bound of the solution at 1/z whose series does not pass a pole, by the norms of the terms of
+/// its Euler transform (DLMF 15.8.1), as the terms of the series itself can cancel to nothing
+#[cold]
+fn regular_solution(params: [[f64; 3]; 2], w: C64, gammas: [f64; 2], powers: [C64; 2]) -> f64 {
+    let regular = usize::from(params[0][2] < params[1][2]);
+    let [p, q, r] = params[regular];
+    let euler = [r - p, r - q, r];
+    let mut term = hypergeometric_series_generator(euler, w);
+    let norms = || (term().norm().into(), C64::ZERO);
+    let (norm_sum, _) = series_eval_pairs(norms, false, Some(([euler; 2], w.norm())), false);
+    let factor = powers[regular].norm() * gammas[regular].abs();
+    factor * (1.0 - w).norm().powf(r - p - q) * norm_sum.value.re
 }
 
 // Sum the two solutions at 1/z and estimate the rounding loss in each.
@@ -501,6 +515,29 @@ pub(super) fn hyp2f1_inverse(
     };
     let mass = unpaired.cancellation * unpaired.value.norm();
     let unpaired = with_rounding(unpaired);
+    let end = match end {
+        SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
+        other => other,
+    };
+    // A closer estimate of the error of the unpaired sum. The solution whose terms grow again after
+    // an early sum counts by its size, not by its terms, so that the sum lost only its own roundoff
+    // if that is negligible. The roundings of a later term add up as a random walk.
+    let unpaired_error = || {
+        let norm = unpaired.value.norm();
+        match end {
+            SumEnd::Early(early)
+                if !Estimate::from(early).exceeds(CONFIRM_BAND)
+                    && regular_solution(inner, w, [ga, gb], powers) <= HYP2F1_EPS * norm =>
+            {
+                let (_, coefficient) = four_gammas_estimate(c, large - small, large, c - small);
+                Estimate::from(early).error + coefficient * norm
+            },
+            SumEnd::Converged { terms, .. } => {
+                Estimate::from(unpaired).error * (terms as f64).sqrt()
+            },
+            SumEnd::Early(_) | SumEnd::Exhausted => f64::INFINITY,
+        }
+    };
     // Unlike in xsf, replace an inaccurate result by fixed-point continuation where |1 - z| < 1, or
     // else flag it.
     let mut replace_or_flag = |estimate: Estimate| {
@@ -514,10 +551,6 @@ pub(super) fn hyp2f1_inverse(
             }
             estimate.value
         }
-    };
-    let end = match end {
-        SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
-        other => other,
     };
     // Unlike in xsf, try pole pairing when an unpaired sum is lossy.
     let pair = |x, y, a_minus_b| hyp2f1_transform2_near_integer(x, y, a_minus_b, c, z, complements);
@@ -673,7 +706,7 @@ pub(super) fn hyp2f1_inverse(
         // its own estimate.
         let own = (chosen == value).then(|| retained.map_or(retried.error, |bound| bound + later));
         let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
-        let value = checks.select_parts(chosen, errors, false);
+        let value = checks.select_parts(chosen, errors, false).value;
         return replace_or_flag(Estimate { value, error });
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
@@ -685,7 +718,7 @@ pub(super) fn hyp2f1_inverse(
         && !kept.is_accurate()
         && let Some(retry) = continuation::retry_inverse(params, z, value)
     {
-        return checks.select(retry);
+        return checks.select(retry).value;
     }
     // Unlike in xsf, compare the checked sum componentwise after the preceding retries.
     let smaller_power = if b > a { powers[1] } else { powers[0] };
@@ -700,7 +733,7 @@ pub(super) fn hyp2f1_inverse(
         && (value == unpaired.value || (lost && value.is_nan() && unpaired.value.is_nan()))
         && let Some(check) = scaled_inverse([small, large, c], z, loss, value)
     {
-        return checks.select(check.with_close_components(value));
+        return checks.select(check.with_close_components(value)).value;
     }
     let unresolved = |v: C64| !kept.is_accurate() && (v == kept.value || v.is_nan());
     if unresolved(value)
@@ -753,10 +786,18 @@ pub(super) fn hyp2f1_inverse(
         && let Some(f) = continuation::from_one(params, z).filter(|f| f.error < error)
     {
         // Unlike in xsf, also check an inaccurate continuation.
-        let value = checks.select(f);
-        return replace_or_flag(Estimate { value, ..f });
+        return replace_or_flag(checks.select(f));
     }
-    let value = checks.select_parts(value, c64(error, error), unscaled);
+    let scaled = checks.select_parts(value, c64(error, error), unscaled);
+    let value = scaled.value;
+    // Unlike in xsf, flag the sum by a closer estimate of its error.
+    let error = if w.norm() < 1.0 {
+        error
+    } else if value == unpaired.value && scaled.exceeds(CONFIRM_BAND) {
+        scaled.error.min(unpaired_error())
+    } else {
+        scaled.error
+    };
     // Unlike in xsf, check a lossy mixed-sign sum on the cut with the double-double Pfaff forms.
     let mixed = lip && small < 0.0 && 0.0 < c && c < large;
     if mixed && value == unpaired.value && kept.exceeds_endpoint_tolerance() {
@@ -765,7 +806,8 @@ pub(super) fn hyp2f1_inverse(
             .map_or(value, |s| s.keep_if_close(value));
     }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
-    let unresolved = c < 0.0 && unresolved(value);
+    let inaccurate = Estimate { value, error }.exceeds(CONFIRM_BAND);
+    let unresolved = c < 0.0 && unresolved(value) && inaccurate;
     if unresolved && let Some(f) = continuation::from_real(params, z, value) {
         return f;
     }

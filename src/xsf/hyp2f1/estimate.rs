@@ -84,6 +84,11 @@ impl Estimate<C64> {
         }
     }
 
+    pub(super) fn within_epsilon(value: C64) -> Self {
+        let error = f64::EPSILON * value.norm();
+        Self { value, error }
+    }
+
     pub(super) fn relative_error(self) -> f64 {
         self.error / self.value.norm()
     }
