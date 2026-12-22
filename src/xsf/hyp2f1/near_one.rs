@@ -1174,12 +1174,10 @@ pub(super) fn hyp2f1_near_one_checked(
     let error = selected.relative_error * value.norm();
     let mut estimate = Estimate { value, error };
     // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
-    let mut paired = None;
-    if selected.pair {
-        paired = near_integer_connection(a, b, c, w);
-        if let Some(s) = paired {
-            estimate = s.with_close_components(estimate.value);
-        }
+    if selected.pair
+        && let Some(s) = near_integer_connection(a, b, c, w)
+    {
+        estimate = s.with_close_components(estimate.value);
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
     // the double-double zero-balance limit (DLMF 15.8.10).
@@ -1209,9 +1207,6 @@ pub(super) fn hyp2f1_near_one_checked(
             // Unlike in xsf, check the unresolved connection in fixed point.
             return fixed_ode::replace_inaccurate(params, z, estimate);
         }
-        recheck.lost = c < 0.0
-            && ![paired, check].into_iter().flatten().any(|s| s.accurate())
-            && !(selected.relative_error <= SQRT_EPSILON);
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
     // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error
@@ -1229,7 +1224,7 @@ pub(super) fn hyp2f1_near_one_checked(
         return fixed_ode::replace_inaccurate(params, z, estimate);
     }
     // Unlike in xsf, flag an inaccurate result.
-    recheck.lost |= estimate.exceeds(CONFIRM_BAND);
+    recheck.lost = estimate.exceeds(CONFIRM_BAND);
     estimate.value
 }
 

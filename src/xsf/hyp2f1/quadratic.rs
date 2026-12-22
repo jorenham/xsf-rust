@@ -15,7 +15,7 @@ use crate::xsf::specfun::ComplexDd;
 pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
     transformed(params, z, |params, t| {
         let (sum, bits) = series(params, t)?;
-        (bits <= 2 * DIGITS).then_some(sum)
+        (bits < 2 * DIGITS).then_some(sum)
     })
 }
 

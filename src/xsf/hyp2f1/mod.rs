@@ -225,7 +225,8 @@ fn retry_lost(params: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
     let w = 1.0 - z;
     let [a, b, c] = params.map(Dd::new);
     let connection = || {
-        if w.norm() < z_abs.recip().min(1.0) {
+        // (1 - z is exact for 1/2 <= Re z <= 2)
+        if z.re >= 0.5 && w.norm() < z_abs.recip().min(1.0) {
             hyp2f1_at_offset([a, c - b, c], w)
                 .filter(|&(_, error)| error < 2.0 * f64::EPSILON)
                 .map(|(value, _)| value)
