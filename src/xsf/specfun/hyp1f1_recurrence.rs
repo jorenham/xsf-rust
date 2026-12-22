@@ -23,7 +23,7 @@ use core::ops::RangeInclusive;
 use crate::consts::SQRT_EPSILON;
 
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
-pub(super) const MAX_SERIES_ITERATIONS: f64 = 1e6;
+pub(crate) const MAX_SERIES_ITERATIONS: f64 = 1e6;
 
 /// `max_scaling` in `hypergeometric_1F1_imp`, i.e. `lltrunc(log_max_value<T>()) - 2`
 const MAX_SCALING: i64 = 707;
