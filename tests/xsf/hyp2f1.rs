@@ -9036,6 +9036,11 @@ fn test_hyp2f1_c64_cancelling_connections() {
             (-43.4, -14.7, -29.6, c64(2.08, 0.493)),
             c64(81_840_852.095_862_78, 101_208_369.647_453_07),
         ),
+        // 1 / z connection with c near a pole of its gamma ratios
+        (
+            (-42.1, -130.8, -7.000_000_01, c64(-0.4487, -1.285)),
+            c64(1.671_750_807_250_298_6e57, 3.761_551_503_790_503_4e56),
+        ),
         // 1 / z connection that cancels beyond double-double
         (
             (97.0, -17.7, -55.6, c64(1.48, 1.25)),

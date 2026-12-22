@@ -399,7 +399,7 @@ pub(super) fn term_tail_bound(
 /// cancellation), or at the term limit
 pub(super) enum SumEnd {
     Converged { terms: u64, regrowth_error: f64 },
-    Early(Cancelled),
+    Early(Cancelled, u64),
     Exhausted,
 }
 
@@ -417,7 +417,7 @@ pub(super) fn series_eval_pairs(
     minus_first: bool,
 ) -> (Cancelled, SumEnd) {
     let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
-    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<Cancelled>);
+    let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<(Cancelled, u64)>);
     let (mut rest, mut rest_abs) = (C64::ZERO, 0.0);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
@@ -450,13 +450,13 @@ pub(super) fn series_eval_pairs(
             let past = past_growth(k as f64, [zero, root]);
             if past || (early.is_none() && regrowth.is_some_and(bounded)) {
                 let mut regrowth_error = 0.0;
-                if let Some(early) = early {
+                if let Some((early, terms)) = early {
                     let roundoff = f64::EPSILON * abs_sum;
                     if (sum - early.value).norm() > 2.0 * roundoff {
                         regrowth_error = (k + 1) as f64 * roundoff;
                     } else {
                         result.value = early.value;
-                        return (result, SumEnd::Early(early));
+                        return (result, SumEnd::Early(early, terms));
                     }
                 }
                 let end = SumEnd::Converged {
@@ -465,10 +465,10 @@ pub(super) fn series_eval_pairs(
                 };
                 return (result, end);
             }
-            early.get_or_insert(result);
+            early.get_or_insert((result, k + 1));
         }
     }
-    (early.unwrap_or(Cancelled::FAILED), SumEnd::Exhausted)
+    (early.map_or(Cancelled::FAILED, |(early, _)| early), SumEnd::Exhausted)
 }
 
 /// The sum of the terms after `last` of a geometric series in `ratio`, or infinity unless that is

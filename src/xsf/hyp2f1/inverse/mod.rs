@@ -10,7 +10,7 @@ use core::iter;
 use core::ops::{Add, Sub};
 
 use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, keep_close_component};
-use super::gamma_ratio::{four_gammas, four_gammas_estimate, pole_rounding};
+use super::gamma_ratio::{difference_rounding, four_gammas, four_gammas_estimate, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
 use super::series::{
@@ -25,7 +25,7 @@ use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::max_term_index;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
 use crate::xsf::cephes::lgam;
 use crate::xsf::complex::prepare_cpow;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
@@ -74,7 +74,10 @@ fn regular_solution(params: [[f64; 3]; 2], w: C64, gammas: [f64; 2], powers: [C6
     let euler = [r - p, r - q, r];
     let mut term = hypergeometric_series_generator(euler, w);
     let norms = || (term().norm().into(), C64::ZERO);
-    let (norm_sum, _) = series_eval_pairs(norms, false, Some(([euler; 2], w.norm())), false);
+    let (norm_sum, end) = series_eval_pairs(norms, false, Some(([euler; 2], w.norm())), false);
+    if matches!(end, SumEnd::Exhausted) {
+        return f64::INFINITY;
+    }
     let factor = powers[regular].norm() * gammas[regular].abs();
     factor * (1.0 - w).norm().powf(r - p - q) * norm_sum.value.re
 }
@@ -467,8 +470,8 @@ pub(super) fn hyp2f1_inverse(
     let w = 1.0 / z;
     let inner = [[a, a - c + 1.0, a - b + 1.0], [b, b - c + 1.0, b - a + 1.0]];
     let (ca, cb) = (c - a, c - b);
-    let ga = four_gammas(c, b - a, b, ca);
-    let gb = four_gammas(c, a - b, a, cb);
+    let (ga, ga_error) = four_gammas_estimate(c, b - a, b, ca);
+    let (gb, gb_error) = four_gammas_estimate(c, a - b, a, cb);
     let powers = [pow(-a), pow(-b)];
     let (unpaired, end, loss) = inverse_pair(inner, w, near, [ga, gb], powers);
     let checks = ScaledInverseSums::new(params, z, loss, unpaired.value);
@@ -515,35 +518,55 @@ pub(super) fn hyp2f1_inverse(
     };
     let unpaired = with_rounding(unpaired);
     let end = match end {
-        SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
+        SumEnd::Early(early, terms) => SumEnd::Early(with_rounding(early), terms),
         other => other,
     };
-    // A closer estimate of the error of the unpaired sum. The solution whose terms grow again after
-    // an early sum counts by its size, not by its terms, so that the sum lost only its own roundoff
-    // if that is negligible. The roundings of a later term add up as a random walk.
-    let unpaired_error = || {
-        let norm = unpaired.value.norm();
-        match end {
-            SumEnd::Early(early)
-                if !Estimate::from(early).exceeds(CONFIRM_BAND)
-                    && regular_solution(inner, w, [ga, gb], powers) <= HYP2F1_EPS * norm =>
-            {
-                let (_, coefficient) = four_gammas_estimate(c, large - small, large, c - small);
-                Estimate::from(early).error + coefficient * norm
-            },
-            SumEnd::Converged { terms, .. } => {
-                Estimate::from(unpaired).error * (terms as f64).sqrt()
-            },
-            SumEnd::Early(_) | SumEnd::Exhausted => f64::INFINITY,
-        }
+    // The error of the unpaired sum from the gamma ratios, which scale each solution as a whole. A
+    // small one is often overstated, so ignore it.
+    let coefficient_error = || {
+        let (sum, terms) = match end {
+            SumEnd::Early(early, terms) => (early, terms),
+            SumEnd::Converged { terms, .. } => (unpaired, terms),
+            SumEnd::Exhausted => return 0.0,
+        };
+        let norm = sum.value.norm();
+        let large = |error: &f64| *error > CONFIRM_BAND * HYP2F1_ETHRESH * norm;
+        let [x, y] = [ga_error + difference_rounding(c, a), gb_error + difference_rounding(c, b)];
+        Some(x.max(y) * sum.cancellation * norm)
+            .filter(large)
+            // Each solution can be much smaller than its terms.
+            .map(|_| {
+                let series = iter::repeat_with(hypergeometric_series_generator(inner[0], w));
+                let first = powers[0] * ga * series.take(terms as usize).fold(C64::ZERO, C64::add);
+                x * first.norm() + y * (sum.value - first).norm()
+            })
+            .filter(large)
+            .unwrap_or(0.0)
+    };
+    // A closer estimate of the roundoff of the unpaired sum. An early sum has only its own if the
+    // solution without a pole is negligible, as the later terms of the other one then cancelled in
+    // all measured sums. The roundings of a later term add up as a random walk.
+    let unpaired_error = || match end {
+        SumEnd::Early(early, _)
+            if !Estimate::from(early).exceeds(CONFIRM_BAND)
+                && regular_solution(inner, w, [ga, gb], powers)
+                    <= HYP2F1_EPS * unpaired.value.norm() =>
+        {
+            Estimate::from(early).error
+        },
+        SumEnd::Converged { terms, .. } => Estimate::from(unpaired).error * (terms as f64).sqrt(),
+        SumEnd::Early(..) | SumEnd::Exhausted => f64::INFINITY,
     };
     // Unlike in xsf, replace an inaccurate result by fixed-point continuation where |1 - z| < 1, or
     // else flag it.
-    let mut replace_or_flag = |estimate: Estimate| {
+    let mut replace_or_flag = |mut estimate: Estimate| {
+        if estimate.value == unpaired.value {
+            estimate.error += coefficient_error();
+        }
         if (1.0 - z).norm() < 1.0 {
             fixed_ode::replace_inaccurate(params, z, estimate)
         } else {
-            recheck.lost |= estimate.exceeds(CONFIRM_BAND);
+            recheck.lost = estimate.exceeds(CONFIRM_BAND);
             estimate.value
         }
     };
@@ -559,7 +582,7 @@ pub(super) fn hyp2f1_inverse(
             .unwrap_or(euler_series);
         // A kept early 1/z sum has its own cancellation, not that of the terms past it.
         let cancellation = match end {
-            SumEnd::Early(early) if kept_unpaired => early.cancellation,
+            SumEnd::Early(early, _) if kept_unpaired => early.cancellation,
             _ => series.cancellation,
         };
         if euler_series.cancellation < cancellation
@@ -655,7 +678,7 @@ pub(super) fn hyp2f1_inverse(
         .flatten()
         .map(|f| match end {
             // Keep a well-conditioned earlier sum unless the continuation resolves the change.
-            SumEnd::Early(early) if !early.is_lossy() => f.with_close_value(early.value),
+            SumEnd::Early(early, _) if !early.is_lossy() => f.with_close_value(early.value),
             _ => f,
         });
     let (sum, kept) = if let Some(sum) = continued {
@@ -689,7 +712,7 @@ pub(super) fn hyp2f1_inverse(
             let error = Estimate::from(unpaired).error;
             match end {
                 // Unlike in xsf, the later terms can change it by up to twice their roundoff.
-                SumEnd::Early(early) => (Estimate::from(early).error, 2.0 * error),
+                SumEnd::Early(early, _) => (Estimate::from(early).error, 2.0 * error),
                 _ => (error + regrowth_error, 0.0),
             }
         } else {
