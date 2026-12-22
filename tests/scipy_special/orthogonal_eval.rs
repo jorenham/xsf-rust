@@ -4606,3 +4606,35 @@ fn test_nan_and_domain() {
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2_i32, -1.5, 0.3)]);
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2.0, -1.5, 0.3)]);
 }
+
+#[test]
+fn test_eval_chebyshev_integer_degree_overflow() {
+    assert_eq!(eval_chebyshev_t(500, 3.0), f64::INFINITY);
+    assert_eq!(eval_chebyshev_t(501, -3.0), f64::NEG_INFINITY);
+    assert_eq!(eval_chebyshev_u(500, -3.0), f64::INFINITY);
+    assert_eq!(eval_chebyshev_u(-50_000, 1.0001), f64::NEG_INFINITY);
+    assert_eq!(eval_chebyshev_t(3, -1e200), f64::NEG_INFINITY);
+    // the recurrence overflows before the value does (Arb)
+    let y = eval_chebyshev_t(50_000, -1.0001);
+    assert_close(y, 6.151_544_114_540_933e306, 1e-14, -1.0001);
+    assert_eq!(eval_chebyshev_t(1, 1e308), 1e308);
+    assert_eq!(eval_chebyshev_t(0, 1e308), 1.0);
+}
+
+#[test]
+fn test_eval_hermite_integer_degree_overflow() {
+    assert_eq!(eval_hermite_h(300u32, 20.0), f64::INFINITY);
+    assert_eq!(eval_hermite_he(320u32, 5.0), f64::INFINITY);
+    assert_eq!(eval_hermite_h(3001u32, 0.0), 0.0);
+    // blocks and tail of the batch evaluation
+    let x = [-20.0; 9];
+    assert_eq!(eval_hermite_h(301u32, x), [f64::NEG_INFINITY; 9]);
+    assert_eq!(eval_hermite_he(320u32, x), [f64::INFINITY; 9]);
+}
+
+#[test]
+fn test_eval_fractional_degree_overflow_near_minus_one() {
+    // Arb: 6.8e866 and -1.5e814
+    assert_eq!(eval_gegenbauer(3.5, 90.0, -0.999_999_999_9), f64::INFINITY);
+    assert_eq!(eval_jacobi(4.5, 0.5, 80.0, -0.999_999_999_9), f64::NEG_INFINITY);
+}
