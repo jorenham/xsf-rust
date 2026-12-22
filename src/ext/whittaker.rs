@@ -295,5 +295,5 @@ fn scale_parts<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> Option<T> {
     let k = ((u + v) / (m * Dd::LN_2.hi)).round() as i32;
     let h = ((t / m).exp() * z.powf(p / m)).ldexp(-k);
     let y = (0..n).fold(f, |y, _| y * h);
-    is_normal(y).then(|| y.ldexp(n as i32 * k - e))
+    is_normal(y).then(|| y.ldexp(n.cast_signed() * k - e))
 }
