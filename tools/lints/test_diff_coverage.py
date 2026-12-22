@@ -1,6 +1,6 @@
 """Tests of `diff_coverage.py`, from the repository root:
 
-uv run --project tools python -m unittest discover -s tools/lints -p 'test_diff*.py'
+uv run --project tools -m unittest discover -s tools/lints -p 'test_diff*.py'
 """
 
 import contextlib
