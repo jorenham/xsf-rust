@@ -13,9 +13,9 @@ use crate::xsf::cephes::dd_real::frexp_f64;
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 
-const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
+pub(super) const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
 // Resolve two significands of a result anywhere in the binary64 range below a term near overflow.
-const MAX_PREC: i32 = f64::MAX_EXP - MIN_SUBNORMAL_EXP + 2 * DIGITS;
+pub(super) const MAX_PREC: i32 = f64::MAX_EXP - MIN_SUBNORMAL_EXP + 2 * DIGITS;
 
 /// x 2^by, truncated toward zero so that the terms of a convergent sum reach zero
 fn shift(x: BigInt, by: i32) -> BigInt {

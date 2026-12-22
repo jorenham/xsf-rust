@@ -1801,6 +1801,19 @@ fn test_eval_complex_high_degree_negative_alpha() {
 }
 
 #[test]
+fn test_eval_gegenbauer_large_negative_order_past_minus_one() {
+    // Arb at the exact binary64 inputs (#4462)
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-14,
+        &[
+            ((398.6, -197.4, c64(-1.1, -0.5)), c64(-11_486_791.102_224_953, -756_785.067_695_108)),
+            ((198.6, -97.4, c64(-1.1, -0.5)), c64(1_016.170_355_379_994_4, -458.814_303_000_740_9)),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_integer_degree_off_axis() {
     // Arb; large integer degrees off the real axis (#3773)
     xsref::assert_cases(

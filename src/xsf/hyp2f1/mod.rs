@@ -51,6 +51,7 @@ mod centered;
 mod continuation;
 mod estimate;
 mod fixed_ode;
+mod fixed_series;
 mod gamma_ratio;
 mod inverse;
 mod lopez_temme;
@@ -67,7 +68,7 @@ mod series;
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
-use crate::xsf::cephes::hyp2f1::hyp2f1_at_1;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
 use estimate::{Cancelled, Estimate};
 use gamma_ratio::four_gammas;
@@ -194,18 +195,29 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         return value;
     }
     let params = [a, b, c];
-    let mut final_check = None;
+    let (mut final_check, mut lost) = (None, false);
     // Unlike in xsf, resolve the tail for a small upper parameter p except for recurrence seeds.
     // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
     let split = !seed && !z.is_real() && p.abs() < 1.0;
-    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut final_check);
+    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut final_check, &mut lost);
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, check the result against a bounded beta contour or a level continuation.
+    // Unlike in xsf, sum in fixed point if every other estimate has lost half the significand. For
+    // seeds with |z| < 1, leave that to the fixed-point replay of their recurrence.
+    let accurate = || {
+        [check, final_check]
+            .into_iter()
+            .flatten()
+            .any(|f| f.accurate())
+    };
+    if lost && !(seed && z_abs < 1.0) && !accurate() {
+        final_check = fixed_series::evaluate(params, z).or(final_check);
+    }
+    // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     final_check.map_or(result, |estimate| estimate.keep_if_close(result))
 }
 
@@ -215,6 +227,7 @@ fn hyp2f1_nonterminating(
     z_abs: f64,
     split: bool,
     final_check: &mut Option<Estimate>,
+    lost: &mut bool,
 ) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
@@ -223,7 +236,7 @@ fn hyp2f1_nonterminating(
     // Euler product and stopping relative to the full sum can lose Im F.
     let evaluate_lopez = || {
         if split && let Some(value) = lopez_temme::lopez_temme_minus_one(params, z) {
-            (value, false)
+            (value, 0.0)
         } else {
             lopez_temme::hyp2f1_lopez_temme(params, z, z_abs)
         }
@@ -235,7 +248,7 @@ fn hyp2f1_nonterminating(
         a.max(b) > 0.0
             && lopez_temme()
             && !euler()
-            && lopez_sum.get_or_insert_with(evaluate_lopez).1
+            && lopez_sum.get_or_insert_with(evaluate_lopez).1 > HYP2F1_ETHRESH
     }) {
         Some(beta_endpoints::Endpoint::Accepted(value)) => return value,
         Some(beta_endpoints::Endpoint::Bounded(estimate)) => Some(estimate),
@@ -270,7 +283,7 @@ fn hyp2f1_nonterminating(
     // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it overflows.
     if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
         if z.re != 1.0 {
-            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false);
+            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false, lost);
             if value.is_finite() {
                 return value;
             }
@@ -282,25 +295,27 @@ fn hyp2f1_nonterminating(
         return c64(four_gammas(c, c - a - b, c - a, c - b), 0.0);
     }
     // Unlike in xsf, check a lossy result against other series forms for c < 0.
-    let check_forms = |series| negative_c::check_forms(params, z, series, false);
+    let check_forms = |series, lost| negative_c::check_forms(params, z, series, false, lost);
     if z_abs < 0.9 && z.re >= 0.0 {
         // Unlike in xsf, sum F - 1 directly, as both the Euler product and a sum stopped relative
         // to F can lose Im F.
         if split && let Some(value) = maclaurin::maclaurin_minus_one(params, z, z_abs) {
             return value;
         }
-        return maclaurin::hyp2f1_maclaurin(params, z, z_abs);
+        return maclaurin::hyp2f1_maclaurin(params, z, z_abs, lost);
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
-        return check_forms(lopez_sum.unwrap_or_else(evaluate_lopez));
+        let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
+        *lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
+        return check_forms((value, error > HYP2F1_ETHRESH), lost);
     }
     if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
-        return check_forms(pfaff::hyp2f1_pfaff(params, z));
+        return check_forms(pfaff::hyp2f1_pfaff(params, z, lost), lost);
     }
     if in_annulus {
-        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split);
+        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, lost);
     }
     let value = inverse::hyp2f1_inverse(params, z, z_abs, final_check);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).

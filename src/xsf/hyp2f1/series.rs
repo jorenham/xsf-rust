@@ -6,7 +6,7 @@ use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::consts::DENORM_MIN;
 use crate::utils::pow2;
-use crate::xsf::cephes::hyp2f1::max_term_root;
+use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
 /// `tools::series_eval` with the tolerance and term limit of hyp2f1
@@ -357,6 +357,22 @@ pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64
             let zero = zero.max(-alpha).max(-beta).max(-gamma);
             [zero, root.max(max_term_root(alpha, beta, gamma, w_abs))]
         })
+}
+
+/// ln |t| of the largest term t of F(p, q; r; w) (DLMF 15.2.1) for |w| = x past the first n and the
+/// lower pole, or -inf
+pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
+    let ln_term = |k: f64| {
+        let ln_rising = |u: f64| lgam(u + k) - lgam(u);
+        ln_rising(p) + ln_rising(q) - ln_rising(r) - lgam(1.0 + k) + k * x.ln()
+    };
+    // The norm of the term ratio falls below one at the pole or where the ratio is 1 or -1.
+    [x, -x]
+        .map(|x| (1.0 - r).max(max_term_root(p, q, r, x)).ceil())
+        .into_iter()
+        .filter(|&k| r < 0.0 && k > n)
+        .map(ln_term)
+        .fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// A bound on the sum of the norms of the terms after the terms k of both series

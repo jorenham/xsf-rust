@@ -99,7 +99,7 @@ pub(super) fn centered_series(
 }
 
 #[cold]
-pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
+pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64, lost: &mut bool) -> C64 {
     let (lo, hi) = (a.min(b), a.max(b));
     // Unlike in xsf, retry for negative upper parameters whose means a/c, b/c lie in (0, 1).
     // Then k > -c puts both upper parameters past their zeros for the tail bound.
@@ -119,7 +119,10 @@ pub(super) fn retry_centered([a, b, c]: [f64; 3], z: C64, value: C64) -> C64 {
                 .filter(Estimate::accurate)
                 .min_by(|x, y| x.error.total_cmp(&y.error))
         })
-        .map_or(value, |check| check.keep_if_close(value))
+        .map_or(value, |check| {
+            *lost = false;
+            check.keep_if_close(value)
+        })
 }
 
 // The pole step divides the subtraction residual by |c + m|, and later terms can amplify it.
