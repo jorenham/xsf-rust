@@ -3,9 +3,12 @@
 python3 -m unittest discover -s tools/lints -p 'test_diff*.py'
 """
 
+import asyncio
 import contextlib
 import io
 import os
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -51,6 +54,22 @@ end_of_record
 """
 
 
+# a test executable with the tests `a`, `b` and `c`, where `b` fails or `c` does not run
+EXECUTABLE = """
+import os, sys
+if "--list" in sys.argv:
+    print("a: test\\nb: test\\nc: test")
+    sys.exit()
+names = sys.argv[sys.argv.index("--exact") + 1 :]
+failed = "b" in names and os.environ.get("MODE") == "fail"
+passed = len(names) - failed - ("c" in names and os.environ.get("MODE") == "skip")
+for name in names:
+    print("ran", name)
+print(f"test result: {'FAILED' if failed else 'ok'}. {passed} passed; {failed:d} failed; 0 ignored")
+sys.exit(101 * failed)
+"""
+
+
 class TestDiffCoverage(unittest.TestCase):
     def test_exit_status(self) -> None:
         repo = make_repo(self, {"src/a.rs": "// comment\n"})
@@ -79,6 +98,27 @@ class TestDiffCoverage(unittest.TestCase):
                 )
                 self.assertEqual(output.read_text(), expected + "\n")
                 self.assertEqual("fn f()" in summary.read_text(), not hits)
+
+    @mock.patch.object(d, "BATCHES", 2)
+    def test_run_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp, "tests")
+            exe.write_text(f"#!{sys.executable}{EXECUTABLE}")
+            exe.chmod(0o755)
+            for mode in ["", "fail", "skip"]:
+                env = dict(os.environ, MODE=mode)
+                stderr = io.StringIO()
+                with self.subTest(mode), contextlib.redirect_stderr(stderr):
+                    if mode:
+                        with self.assertRaises(SystemExit):
+                            asyncio.run(d.run_tests([str(exe)], env))
+                    else:
+                        asyncio.run(d.run_tests([str(exe)], env))
+                    ran = sorted(stderr.getvalue().split("\n"))
+                    self.assertEqual(
+                        [line for line in ran if line.startswith("ran")],
+                        ["ran a", "ran b", "ran c"],
+                    )
 
     def test_added_lines(self) -> None:
         added = d.added_lines(DIFF)

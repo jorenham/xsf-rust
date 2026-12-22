@@ -17,8 +17,10 @@ in the job summary and sets the `found` output instead of failing. The workflow 
 unless the PR has the `allow:uncovered` label.
 """
 
+import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,8 @@ from git_helpers import DIFF, git_text, hunks
 TEST = ["cargo", "test", "--all-features", "--tests"]
 # the property tests have their own job
 TEST_ARGS = ["--", "--skip", "properties"]
+# per test executable; more of them balance better, but each one writes a few MB of profile
+BATCHES = 128
 # the sources of the dependencies and of the standard library
 IGNORE = r"/\.cargo/(registry|git)/|^/rustc/"
 ZERO_HITS = "zero hits in this run of the tests (without property tests and doctests)"
@@ -143,6 +147,48 @@ def llvm_tools() -> Path:
     return tools
 
 
+async def run_batch(
+    exe: str, names: list[str], env: dict[str, str], cpus: asyncio.Semaphore
+) -> bool:
+    """Run the named tests of the executable in one process, and return whether all of them passed"""
+    async with cpus:
+        process = await asyncio.create_subprocess_exec(
+            exe,
+            "--test-threads=1",
+            "--exact",
+            *names,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        output, _ = await process.communicate()
+    log = output.decode()
+    # Keep test logs separate from the annotations on stdout.
+    sys.stderr.write(log)
+    ran = re.search(r"result: ok\. (\d+) passed; 0 failed; (\d+) ignored", log)
+    ok = process.returncode == 0 and ran is not None
+    return ok and sum(map(int, ran.groups())) == len(names)
+
+
+async def run_tests(executables: list[str], env: dict[str, str]) -> None:
+    """Run the tests of the executables in one process per CPU, because threads that share the
+    coverage counters slow each other down"""
+    env = env | {"CARGO_MANIFEST_DIR": os.getcwd()}
+    batches: list[tuple[str, list[str]]] = []
+    for exe in executables:
+        listed = stdout(exe, "--list", "--format=terse", *TEST_ARGS[1:], env=env)
+        names = [line.removesuffix(": test") for line in listed.splitlines()]
+        # Small batches of names from all over, as slow tests tend to be neighbors.
+        count = min(len(names), BATCHES)
+        batches += [(exe, names[i::count]) for i in range(count)]
+
+    cpus = asyncio.Semaphore(len(os.sched_getaffinity(0)))
+    async with asyncio.TaskGroup() as group:
+        runs = [group.create_task(run_batch(*batch, env, cpus)) for batch in batches]
+    if not all(run.result() for run in runs):
+        sys.exit("tests failed, or not every listed test ran")
+
+
 def coverage_lcov(tmp: Path) -> str:
     """The lcov report of the tests, built and run with coverage in `tmp`"""
     tools = llvm_tools()
@@ -160,8 +206,7 @@ def coverage_lcov(tmp: Path) -> str:
         and msg["profile"]["test"]
         and msg["executable"]
     ]
-    # Keep test logs separate from the annotations on stdout.
-    subprocess.run([*TEST, *TEST_ARGS], env=env, check=True, stdout=sys.stderr)
+    asyncio.run(run_tests(objects, env))
 
     profdata = str(tmp / "tests.profdata")
     profraws = map(str, tmp.glob("*.profraw"))
