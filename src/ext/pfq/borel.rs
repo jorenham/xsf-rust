@@ -361,9 +361,9 @@ pub(super) fn pfq_mellin_barnes_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estim
         Some(abs)
     };
     // Left of all k, take the line near the saddle point, where |f| is smallest on the real axis,
-    // as f oscillates least there: bisect for the zero of d/ds ln|f|, at least 1 from the poles, as
-    // the steps are proportional to that distance. For b + s < 1/2, leave out the sine of the
-    // reflection formula (DLMF 5.5.3), as its zeros are not saddle points.
+    // as f oscillates least there: bisect for the zero of d/ds ln|f|, at least 1 from the poles (or
+    // midway between them), as the steps are proportional to that distance. For b + s < 1/2, leave
+    // out the sine of the reflection formula (DLMF 5.5.3), as its zeros are not saddle points.
     let slope = |s: f64| {
         let upper = a.iter().map(|&v| digamma(v + s)).sum::<f64>();
         let lower = b.iter().map(|&v| digamma((v + s).max(1.0 - v - s)));
