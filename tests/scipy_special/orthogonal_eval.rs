@@ -629,6 +629,28 @@ fn test_eval_jacobi_large_fractional_degree() {
 }
 
 #[test]
+fn test_fractional_degree_large_parameters() {
+    // Arb at the exact binary64 inputs (#4628).
+    let actual = [
+        eval_jacobi(30.5, 300.0, 250.0, -0.49),
+        eval_jacobi(50.5, 700.0, 700.0, -0.4),
+        eval_jacobi(83.9, 592.6, 988.8, -0.03),
+        eval_jacobi(199.7, 1757.0, 851.5, -0.7),
+        eval_gegenbauer(50.5, 700.5, -0.4),
+        eval_gegenbauer(128.2, 836.1, -0.49),
+    ];
+    let expected = [
+        -2.874_216_025_980_188_5e26,
+        -9.449_249_612_951_4e59,
+        7.218_500_826_166_705e58,
+        9.599_900_501_370_833e147,
+        -6.139_324_884_562_521e74,
+        1.232_803_522_178_896_8e149,
+    ];
+    assert_close(actual, expected, 1e-12, "fractional degree with large parameters");
+}
+
+#[test]
 fn test_large_fractional_degree_near_minus_one() {
     // Arb at the exact binary64 inputs, including the logarithmic limits at integer beta.
     let actual = [
