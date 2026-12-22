@@ -92,6 +92,11 @@ impl Estimate<C64> {
         self.error > HYP2F1_ETHRESH * self.value.linf_norm()
     }
 
+    /// Whether the relative error may exceed `factor` times HYP2F1_ETHRESH, or is NaN
+    pub(super) fn exceeds(self, factor: f64) -> bool {
+        !(self.error <= factor * HYP2F1_ETHRESH * self.value.norm())
+    }
+
     // By the triangle inequality, the estimate is closer beyond twice its error.
     pub(super) fn keep_if_close(self, other: C64) -> C64 {
         if (self.value - other).norm() <= 2.0 * self.error {
@@ -114,6 +119,16 @@ impl Estimate<C64> {
 
     pub(super) fn with_close_value(self, old: C64) -> Self {
         self.with_value(self.keep_if_close(old))
+    }
+
+    /// `check.with_close_components`, with the smaller error if that keeps this value
+    pub(super) fn checked_by(self, check: Self) -> Self {
+        let checked = check.with_close_components(self.value);
+        if checked.value == self.value {
+            let error = checked.error.min(self.error);
+            return Self { error, ..checked };
+        }
+        checked
     }
 
     // Transfer the bound to the returned value when a comparison keeps an earlier sum.
@@ -208,6 +223,10 @@ impl Cancelled {
         self.relative_roundoff() <= USABLE_ERROR
     }
 }
+
+/// Largest relative error estimate, in units of `HYP2F1_ETHRESH`, that often overstates the error.
+/// Above it, most measured sums were inaccurate.
+pub(super) const CONFIRM_BAND: f64 = 32.0;
 
 /// Relative roundoff above which continuation can justify its cost.
 pub(super) const CONTINUED_ROUNDOFF: f64 = 100.0 * HYP2F1_EPS;

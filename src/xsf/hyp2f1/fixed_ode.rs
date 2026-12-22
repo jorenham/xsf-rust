@@ -10,7 +10,6 @@ use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
 use crate::xsf::cephes::dd_real::frexp_f64;
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 
 pub(super) const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
@@ -293,14 +292,10 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 /// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
 /// the continuation's estimated error
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
-    let Estimate { value, error } = estimate;
+    let value = estimate.value;
     let r = (1.0 - z).norm();
     // Unlike in xsf, continue an inaccurate estimate in fixed point.
-    if r > 0.0
-        && r < 1.0
-        && params.iter().all(|x| x.is_finite())
-        && !(error <= HYP2F1_ETHRESH * value.norm())
-    {
+    if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
         evaluate(params, z, estimate).map_or(value, |f| {
             let error = f64::EPSILON * f.norm();
             Estimate { value: f, error }.keep_close_components(value)

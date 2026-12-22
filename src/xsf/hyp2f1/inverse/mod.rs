@@ -9,7 +9,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 use core::ops::{Add, Sub};
 
-use super::estimate::{CONTINUED_ROUNDOFF, keep_close_component};
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
@@ -439,6 +439,8 @@ pub(super) fn hyp2f1_inverse(
     z: C64,
     z_abs: f64,
     final_check: &mut Option<Estimate>,
+    lost: &mut bool,
+    cancelled: &mut Option<f64>,
 ) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -499,7 +501,18 @@ pub(super) fn hyp2f1_inverse(
         cancellation: x.cancellation * rounding,
         ..x
     };
+    let mass = unpaired.cancellation * unpaired.value.norm();
     let unpaired = with_rounding(unpaired);
+    // Unlike in xsf, replace an inaccurate result by fixed-point continuation where |1 - z| < 1, or
+    // else flag it.
+    let mut replace_inaccurate = |estimate: Estimate| {
+        let continued = (1.0 - z).norm() < 1.0 && estimate.exceeds(1.0);
+        if !continued && estimate.exceeds(CONFIRM_BAND) {
+            *cancelled = Some(mass);
+            *lost = !estimate.accurate();
+        }
+        fixed_ode::replace_inaccurate(params, z, estimate)
+    };
     let end = match end {
         SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
         other => other,
@@ -659,7 +672,7 @@ pub(super) fn hyp2f1_inverse(
         let own = (chosen == value).then(|| retained.map_or(retried.error, |bound| bound + later));
         let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
         let value = checks.select_parts(chosen, errors, false);
-        return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
+        return replace_inaccurate(Estimate { value, error });
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
@@ -737,7 +750,9 @@ pub(super) fn hyp2f1_inverse(
         && w.norm() >= 1.0
         && let Some(f) = continuation::from_one(params, z).filter(|f| f.error < error)
     {
-        return checks.select(f);
+        // Unlike in xsf, also check an inaccurate continuation.
+        let value = checks.select(f);
+        return replace_inaccurate(Estimate { value, ..f });
     }
     let value = checks.select_parts(value, c64(error, error), unscaled);
     // Unlike in xsf, check a lossy mixed-sign sum on the cut with the double-double Pfaff forms.
@@ -756,7 +771,7 @@ pub(super) fn hyp2f1_inverse(
     let error = if unresolved { f64::INFINITY } else { error };
     let estimate = Estimate { value, error };
     check_level(estimate);
-    fixed_ode::replace_inaccurate(params, z, estimate)
+    replace_inaccurate(estimate)
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.
@@ -765,8 +780,8 @@ fn inverse_polar(z: C64) -> (Dd, Dd) {
 }
 
 /// Log modulus and argument in quarter turns of x + i y, retaining the low part of x.
-pub(super) fn polar_dd(x: Dd, y: f64) -> (Dd, Dd) {
-    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, Dd::new(y)));
+pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
+    let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, y.into()));
     let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
 }
@@ -802,7 +817,7 @@ fn connection_part(
     p: Dd,
     polar: (Dd, Dd),
 ) -> Option<Estimate<ComplexDd>> {
-    let [part, _] = connection_part_theta::<false, false>(args, w, g, p, polar)?;
+    let [part, _] = connection_part_theta::<false, true>(args, w, g, p, polar)?;
     Some(part)
 }
 

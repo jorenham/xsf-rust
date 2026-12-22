@@ -5,7 +5,9 @@ use core::iter;
 use core::ops::{Add, Mul};
 
 use super::centered::{centered_series, gauss_pole_retry};
-use super::estimate::{Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated};
+use super::estimate::{
+    Bounded, CONFIRM_BAND, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated,
+};
 use super::gamma_ratio::{
     difference_rounding, four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding,
     scaled_gamma_ratio,
@@ -505,10 +507,6 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
 
 // Twice the centered budget for slow tails near |z| = 1.
 const GAUSS_MAXITER: u64 = 4 * HYP2F1_MAXITER;
-
-/// Largest relative error estimate, in units of `HYP2F1_ETHRESH`, that a half-step continuation may
-/// confirm instead of a fixed-point retry. Above it, most measured sums were inaccurate.
-const CONFIRM_BAND: f64 = 32.0;
 
 /// Gauss series past the lower pole (DLMF 15.2.1) for a <= 1 and b <= c.
 pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estimate> {
@@ -1139,6 +1137,7 @@ pub(super) fn hyp2f1_near_one_checked(
     z_abs: f64,
     split: bool,
     lost: &mut bool,
+    cancelled: &mut Option<f64>,
 ) -> C64 {
     // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
     // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
@@ -1172,11 +1171,14 @@ pub(super) fn hyp2f1_near_one_checked(
     if selected.try_gauss {
         value = gauss_pole_retry(a.max(b), a.min(b), c, z, value);
     }
+    let mut error = selected.relative_error * value.norm();
     // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
     let mut paired = None;
     if selected.pair {
         paired = near_integer_connection(a, b, c, w);
-        value = paired.map_or(value, |s| s.keep_close_components(value));
+        if let Some(s) = paired {
+            Estimate { value, error } = Estimate { value, error }.checked_by(s);
+        }
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
     // the double-double zero-balance limit (DLMF 15.8.10).
@@ -1194,7 +1196,7 @@ pub(super) fn hyp2f1_near_one_checked(
         };
         if let Some(s) = check {
             let checked = s.with_close_components(value);
-            value = checked.value;
+            Estimate { value, error } = Estimate { value, error }.checked_by(s);
             // Unlike in xsf, retry an inaccurate check in fixed point.
             if c > 0.0 && value.is_finite() && value != selected.value {
                 return fixed_ode::replace_inaccurate(params, z, checked);
@@ -1225,6 +1227,10 @@ pub(super) fn hyp2f1_near_one_checked(
     {
         let error = selected.relative_error * value.norm();
         return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
+    }
+    // Unlike in xsf, flag an inaccurate result.
+    if (Estimate { value, error }).exceeds(CONFIRM_BAND) {
+        *cancelled = Some(0.0);
     }
     value
 }

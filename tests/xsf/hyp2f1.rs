@@ -8994,3 +8994,50 @@ fn test_hyp2f1_c64_fixed_point_series() {
         xsref::assert_cases(swapped(f), 2e-14, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_f64_close_negative_uppers() {
+    // Arb at the binary64 inputs, where the 1/x connection coefficients have opposite poles.
+    let input = (-4.181, -4.179, 4.693, -3.667);
+    xsref::assert_close(hyp2f1(input), -0.393_422_668_017_331_6, 1e-15, input);
+}
+
+#[test]
+fn test_hyp2f1_c64_cancelling_connections() {
+    // Arb at the exact binary64 inputs, where the solutions of the connection cancel
+    let cases = [
+        // the quadratic argument, where the powers of 1/z decay slowly
+        (
+            (3.472, -17.01, -26.39, c64(-0.3058, 1.073)),
+            c64(-0.093_211_520_714_079_51, 0.309_810_751_897_512_84),
+        ),
+        (
+            (-2.494, 9.178, -21.31, c64(0.5596, -0.7375)),
+            c64(7_832.549_944_196_287_5, -105_631.836_239_326_27),
+        ),
+        // 1 - z connection
+        (
+            (16.4, -53.8, -31.8, c64(0.931, 0.0113)),
+            c64(259_712_047_460.024_63, 186_229_022_902.161_77),
+        ),
+        // 1 / z connection
+        (
+            (26.2, -68.1, -44.9, c64(2.35, 0.821)),
+            c64(-6.184_191_373_882_269e66, -3.476_816_887_078_965e66),
+        ),
+        // 1 / z connection after an inaccurate continuation from one
+        (
+            (-43.4, -14.7, -29.6, c64(2.08, 0.493)),
+            c64(81_840_852.095_862_78, 101_208_369.647_453_07),
+        ),
+        // 1 / z connection that cancels beyond double-double
+        (
+            (97.0, -17.7, -55.6, c64(1.48, 1.25)),
+            c64(217_549_619_026_331.75, 251_909_297_373_986.28),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}

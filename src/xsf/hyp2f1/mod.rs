@@ -63,6 +63,7 @@ mod paired;
 mod pfaff;
 mod polynomial;
 mod power;
+mod quadratic;
 mod series;
 
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
@@ -71,7 +72,7 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
-use estimate::{Cancelled, Estimate};
+use estimate::{CONFIRM_BAND, Cancelled, Estimate};
 pub(crate) use fixed_series::hyp2f1_fixed_c64;
 use gamma_ratio::four_gammas;
 pub(crate) use inverse::{hyp2f1_at_offset, offset_terms};
@@ -197,30 +198,54 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         return value;
     }
     let params = [a, b, c];
-    let (mut final_check, mut lost) = (None, false);
+    let (mut final_check, mut lost, mut cancelled) = (None, false, None);
     // Unlike in xsf, resolve the tail for a small upper parameter p except for recurrence seeds.
     // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
     let split = !seed && !z.is_real() && p.abs() < 1.0;
-    let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut final_check, &mut lost);
+    let value =
+        hyp2f1_nonterminating(params, z, z_abs, split, &mut final_check, &mut lost, &mut cancelled);
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
+    // Unlike in xsf, retry a flagged connection in double-double, unless another estimate is more
+    // accurate. For recurrence seeds, leave that to the caller.
+    let mut checks = [check, final_check].into_iter().flatten();
+    if !seed
+        && let Some(mass) = cancelled
+        && checks.clone().all(|f| f.exceeds(CONFIRM_BAND))
+        && let Some(value) = retry_cancelled(params, z, z_abs, mass / result.norm())
+    {
+        let error = f64::EPSILON * value.norm();
+        return Estimate { value, error }.keep_close_components(result);
+    }
     // Unlike in xsf, sum in fixed point if every other estimate has lost half the significand. For
     // recurrence seeds, leave that to the fixed-point replay of the recurrence.
-    let accurate = || {
-        [check, final_check]
-            .into_iter()
-            .flatten()
-            .any(|f| f.accurate())
-    };
-    if lost && !seed && !accurate() {
+    if lost && !seed && !checks.any(|f| f.accurate()) {
         final_check = fixed_series::evaluate(params.map(Dd::new), z).or(final_check);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     final_check.map_or(result, |estimate| estimate.keep_if_close(result))
+}
+
+/// F(a, b; c; z) within an epsilon by a double-double series, given the sum of the norms of the
+/// terms of the 1/z connection relative to |F|
+#[cold]
+fn retry_cancelled(params: [f64; 3], z: C64, z_abs: f64, mass: f64) -> Option<C64> {
+    let connection = || {
+        let w = 1.0 - z;
+        if w.norm() < z_abs.recip().min(1.0) {
+            let [a, b, c] = params.map(Dd::new);
+            let (value, error) = hyp2f1_at_offset([a, c - b, c], w)?;
+            return (error < 2.0 * f64::EPSILON).then_some(value);
+        }
+        // Skip a sum whose rounding error in double-double is known to exceed an epsilon.
+        let resolved = !(SERIES_ROUNDOFF * f64::EPSILON * mass >= 1.0);
+        (z_abs > 1.0 && resolved).then(|| inverse::direct_dd(params, z))?
+    };
+    quadratic::evaluate(params, z).or_else(connection)
 }
 
 fn hyp2f1_nonterminating(
@@ -230,6 +255,7 @@ fn hyp2f1_nonterminating(
     split: bool,
     final_check: &mut Option<Estimate>,
     lost: &mut bool,
+    cancelled: &mut Option<f64>,
 ) -> C64 {
     let in_annulus = (0.9..1.1).contains(&z_abs);
     let lopez_temme = || in_annulus && z.re >= 0.0 && (1.0 - z).norm() >= 0.9;
@@ -285,7 +311,7 @@ fn hyp2f1_nonterminating(
     // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it overflows.
     if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
         if z.re != 1.0 {
-            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false, lost);
+            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false, lost, cancelled);
             if value.is_finite() {
                 return value;
             }
@@ -317,9 +343,9 @@ fn hyp2f1_nonterminating(
         return check_forms(pfaff::hyp2f1_pfaff(params, z, lost), lost);
     }
     if in_annulus {
-        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, lost);
+        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, lost, cancelled);
     }
-    let value = inverse::hyp2f1_inverse(params, z, z_abs, final_check);
+    let value = inverse::hyp2f1_inverse(params, z, z_abs, final_check, lost, cancelled);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
     // A second term ratio below one allows initial growth but only one later turning point.
     if a < c
