@@ -257,6 +257,16 @@ pub(crate) fn gamma_interpolated(x: f64) -> f64 {
     }
 }
 
+/// Relative to 1, a term below this is lost even in a double-double. Its products may be subnormal,
+/// which are slow.
+const NEGLIGIBLE: f64 = f64::EPSILON * f64::EPSILON;
+
+/// `x + m` and its rounding error, without a [`NEGLIGIBLE`] error
+pub(super) fn gamma_two_sum(x: f64, m: f64) -> (f64, f64) {
+    let (y, e) = two_sum(x, m);
+    (y, if e.abs() < NEGLIGIBLE { 0.0 } else { e })
+}
+
 /// `(p, q)` with `Γ(x + e) = p / q` for `|x| <= GAMMA_STIRLING_CUTOFF` and a rounding error `e` of
 /// `x`, where one of `p` and `q` is 1, and `q` is 0 at a pole
 // Outlining it slows `gamma` by ~10%.
@@ -276,7 +286,8 @@ pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
     let i = (m + 2 * GAMMA_STIRLING_CUTOFF as i32) as usize;
     let [high @ .., c2, c1, c0] = &table::COEFF[i];
     let [e2, e1, e0] = table::COEFF_LO[i];
-    let v = if u == 0.0 {
+    let v = if u.abs() < NEGLIGIBLE {
+        // As |c1 / c0| < 4
         *c0
     } else {
         // Split u = a + b with a on the grid. The table rounds c1 and c2 so that c1 a and c2 a^2
@@ -298,10 +309,10 @@ pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
     }
 }
 
-/// The bound of [`gamma_quotient_wide`], where `ε / Γ(x)` is still normal: subnormals are slow
-pub(super) const GAMMA_QUOTIENT_MAX: f64 = 163.0;
+/// The bound of [`gamma_quotient_wide`], where `NEGLIGIBLE / Γ(x)` is still normal
+pub(super) const GAMMA_QUOTIENT_MAX: f64 = 157.0;
 
-/// [`gamma_quotient`] for `|x| <= GAMMA_QUOTIENT_MAX`
+/// `(p, q)` with `Γ(x + e) = p / q` for `|x| <= GAMMA_QUOTIENT_MAX` and `e` from [`gamma_two_sum`]
 pub(super) fn gamma_quotient_wide(x: f64, e: f64) -> (f64, f64) {
     let q = x.abs();
     if q <= GAMMA_STIRLING_CUTOFF {
@@ -322,13 +333,19 @@ pub(super) fn gamma_quotient_wide(x: f64, e: f64) -> (f64, f64) {
 /// Whether the first omitted term of [`gamma_ratio_series`] is below 2^-54, where it is about
 /// `(|m|^3 / (24 w^2))^5 / 5!`
 pub(super) fn is_small_gamma_step(x: f64, m: f64) -> bool {
-    x >= GAMMA_STIRLING_CUTOFF - 1.0 && 32.0 * m.abs() * m * m < x.min(x + m).powi(2)
+    // Any |m| < 1 passes. Its cube may be subnormal.
+    let k = m.abs().max(1.0);
+    x >= GAMMA_STIRLING_CUTOFF - 1.0 && 32.0 * k * k * k < x.min(x + m).powi(2)
 }
 
 /// `Γ(x + m) / Γ(x)` by the expansion in even powers of `1 / w` (DLMF 5.11.14), for steps with
 /// [`is_small_gamma_step`]
 pub(super) fn gamma_ratio_series(x: f64, m: f64) -> f64 {
     let (w, e) = two_sum(x, 0.5 * (m - 1.0));
+    if m.abs() < NEGLIGIBLE * w {
+        // The corrections are O(m / w).
+        return w.powf(m);
+    }
     let r = 1.0 / w;
     let v = r * r;
     // The series of the reciprocal ratio for a negative m, with the same w
@@ -343,7 +360,10 @@ pub(super) fn gamma_ratio_series(x: f64, m: f64) -> f64 {
     let s = v * k * (k - 1.0) * 0.5 * n * s;
     let s = if m < 0.0 { -s / (1.0 + s) } else { s } + m * e * r;
     let p = w.powf(m);
-    if p.is_infinite() {
+    if s.abs() < f64::EPSILON / 16.0 {
+        // Also where p * s would be infinite or subnormal
+        p
+    } else if p.is_infinite() {
         let p = w.powf(0.5 * m);
         p * (1.0 + s) * p
     } else {

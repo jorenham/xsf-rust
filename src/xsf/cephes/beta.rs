@@ -12,7 +12,9 @@ use crate::consts::{LN_SQRT_TAU, MIN_SUBNORMAL_EXP};
 use crate::utils::{is_nonpos_int, neg_one_pow};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble, frexp_f64, two_sum};
-use crate::xsf::cephes::gamma::{GAMMA_STIRLING_CUTOFF, gamma_quotient, gamma_ratio_series};
+use crate::xsf::cephes::gamma::{
+    GAMMA_STIRLING_CUTOFF, gamma_quotient, gamma_ratio_series, gamma_two_sum, is_small_gamma_step,
+};
 use crate::xsf::cephes::incbet::incbet_corr;
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gamma, gamma_interpolated, gammasgn, lgam, lgam_ratio, lgam_sgn,
@@ -196,10 +198,10 @@ fn gamma_out_of_range(a: f64, b: f64, y: f64) -> bool {
 
 /// Whether `Gamma(a) / Gamma(a + b)` is computed as a ratio
 ///
-/// Unlike in xsf, the rounding error of `a + b` is then not amplified ~`a ln(a)` times by `Gamma(a
-/// + b)`, e.g. in `beta(1e-10, 171)`.
+/// Unlike in xsf, `Gamma(a + b)` then doesn't amplify the rounding error of `a + b` ~`a ln(a)`
+/// times, e.g. in `beta(1e-10, 171)`.
 fn small_b(a: f64, b: f64) -> bool {
-    b.abs() < 1.0 && a >= GAMMA_STIRLING_CUTOFF - 1.0 && a.is_finite()
+    b.abs() < 1.0 && a.is_finite() && is_small_gamma_step(a, b)
 }
 
 /// `1 / Gamma(a + b)` for `|a + b| <= MAXGAM`
@@ -384,15 +386,12 @@ fn beta_gamma(a: f64, b: f64) -> f64 {
         return 1.0 / (a * b);
     }
     // Unlike in xsf, beta and lbeta share the Gamma product, by interpolation if a + b is in range.
-    let (y, e) = two_sum(a, b);
-    // The product of the denominators does not underflow, as |a| >= BETA_TINY.
-    if a.abs() <= GAMMA_STIRLING_CUTOFF
-        && y.abs() <= GAMMA_STIRLING_CUTOFF
-        && b.abs() >= f64::MIN_POSITIVE / BETA_TINY
-    {
+    let (y, e) = gamma_two_sum(a, b);
+    if a.abs() <= GAMMA_STIRLING_CUTOFF && y.abs() <= GAMMA_STIRLING_CUTOFF {
         let [(a, p), (b, q), (y, r)] =
             [(a, 0.0), (b, 0.0), (y, e)].map(|(x, e)| gamma_quotient(x, e));
-        return a * b * r / (p * q * y);
+        // Only q can be tiny, as |a| >= BETA_TINY.
+        return a * b * r / (p * y) / q;
     }
     let mut y = rgamma_sum(a, b);
     let a = gamma(a);

@@ -206,7 +206,15 @@ fn test_pow_rising_fractional_step() {
             ((5_044.3, 83.17), 1.797_012_410_425_915_6e308),
             ((1e-310, 0.5), 1.772_453_850_905_53e-310),
             ((-1e-323, -1e-323), 0.5),
+            // Gamma(33) / Gamma(-156) overflows without the sines of the reflection
+            ((-156.000_001, 189.000_001), -1.965_876_969_275_199e305),
         ],
+    );
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        pow_rising,
+        0.0,
+        &[((inf, 0.5), inf), ((inf, -0.5), 0.0), ((inf, 2.5), inf), ((inf, -2.5), 0.0)],
     );
 }
 

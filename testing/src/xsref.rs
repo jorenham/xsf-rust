@@ -503,7 +503,7 @@ fn rtol_ill_conditioned(name: &str, x: &[f64]) -> f64 {
     match name {
         // sin(pi v) of the reflection for large |v|
         "cyl_bessel_i" if x[0] < -100.0 && x[0].fract() != 0.0 => 5e-15 * x[0].abs(),
-        // an ulp of p moves f by 2.5e-15
+        // an ulp of p moves f by 2.9e-15
         "fdtri" if x == [0.1, 1.0, 0.875_675_166_963_210_6] => 5e-15,
         _ => 0.0,
     }

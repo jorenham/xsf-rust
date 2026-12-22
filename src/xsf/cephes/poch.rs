@@ -11,7 +11,7 @@ use crate::xsf::cephes::beta::lgam_stirling_ratio;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, quick_two_sum, two_sum};
 use crate::xsf::cephes::gamma::{
     GAMMA_QUOTIENT_MAX, GAMMA_STIRLING_CUTOFF, gamma_quotient_wide, gamma_ratio_series,
-    is_small_gamma_step,
+    gamma_two_sum, is_small_gamma_step,
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, gammasgn, lgam, lgam_ratio, lgam_ratio_integrate, psi,
@@ -65,9 +65,10 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
      * direction, we end up returning 0*INF = NAN, which is OK.
      */
 
-    // Unlike in xsf, only shift a fractional m until the ratio below takes it.
+    // Unlike in xsf, only shift a fractional m until the ratio below takes it. For a huge a, a few
+    // shifts are faster.
     let within = |m: f64, bound: f64| a.abs() <= bound && (a + m).abs() <= bound;
-    let fractional = finite && m.fract() != 0.0;
+    let fractional = finite && m.fract() != 0.0 && a < BIG;
     let shift =
         |m: f64| !(fractional && (within(m, GAMMA_QUOTIENT_MAX) || is_small_gamma_step(a, m)));
 
@@ -111,8 +112,6 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
     if m == 0.0 {
         /* Easy case */
         return r;
-    } else if a == f64::INFINITY && m.abs() <= 1.0 {
-        return r * a.powf(m);
     } else if is_small_gamma_step(a, m) {
         /* Avoid loss of precision */
         // Unlike in xsf (scipy/xsf#357), also avoid the cancellation in lgam(a + m) - lgam(a).
@@ -126,10 +125,10 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
         GAMMA_QUOTIENT_MAX
     };
     if within(m, bound) {
-        // Paired so that neither quotient overflows for a tiny a and m.
-        let (y, e) = two_sum(a, m);
+        let (y, e) = gamma_two_sum(a, m);
         let ((p, q), (s, t)) = (gamma_quotient_wide(y, e), gamma_quotient_wide(a, 0.0));
-        return r * ((t / q) * (p / s));
+        // In this order, no step over- or underflows unless the ratio does.
+        return r * (t / q * p / s);
     }
 
     // Unlike in xsf, finite inputs with a pole at a have already returned.
