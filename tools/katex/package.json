@@ -2,7 +2,7 @@
   "private": true,
   "description": "Checks the rustdoc math with the KaTeX version of katex.html",
   "dependencies": {
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "katex": "0.19.1"
   }
 }
