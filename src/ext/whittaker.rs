@@ -191,8 +191,10 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             let (f, e) = frexp_f64(f);
             scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
-            whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z)
-                .or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
+            // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
+            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
+            let y = (f != 0.0).then(series).flatten();
+            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
