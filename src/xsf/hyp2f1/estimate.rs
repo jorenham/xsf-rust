@@ -156,7 +156,7 @@ impl Estimate<C64> {
 pub(super) struct Recheck {
     /// An independent estimate to compare the result with
     pub(super) estimate: Option<Estimate>,
-    /// Whether the result has lost more than half the significand
+    /// Whether to fall back to the fixed-point sum
     pub(super) lost: bool,
     /// Whether the result of a connection is inaccurate
     pub(super) cancelled: bool,

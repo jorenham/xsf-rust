@@ -7,15 +7,16 @@ use crate::ext::Scaled;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::specfun::ComplexDd;
 
-/// F(a, b; c; z) = (1 + t)^(2a) (1 - z)^d G(t) within an epsilon at z = 4t/(1 + t)^2, |t| <= 1/2
+/// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) within an epsilon at z = 4t/(1 + t)^2, |t| <= 1/2,
+/// with p the first parameter of G
 pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
     let [one_minus_z, one_plus_t] = open_cut(z);
     let t = ComplexDd(one_plus_t.0 - 1.0, one_plus_t.1);
     // At least one bit per term asymptotically, or NaN on the cut
     (C64::from(t).norm() <= 0.5).then_some(())?;
-    let (params @ [a, ..], d) = select_params(params);
+    let (params @ [p, ..], d) = select_params(params);
     let sum = series(params, t)?;
-    let (factor, exponent) = power_product([(one_plus_t, a + a), (one_minus_z, d)])?;
+    let (factor, exponent) = power_product([(one_plus_t, p + p), (one_minus_z, d)])?;
     let f = C64::from((sum * factor).ldexp(exponent));
     f.norm().is_normal().then_some(f)
 }
@@ -50,7 +51,7 @@ struct Term {
     bound: f64,
 }
 
-/// G(t) = sum of g_n t^n, unless its rounding error may exceed an epsilon
+/// G(t) = sum of g_n t^n, unless it does not converge or its rounding error may exceed an epsilon
 //
 // Write F = (1 + t)^(2a) G in the hypergeometric equation (DLMF 15.10.1). Equating powers of t
 // gives a three-term recurrence for the real coefficients of G:

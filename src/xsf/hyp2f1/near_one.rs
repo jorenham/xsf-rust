@@ -1218,15 +1218,15 @@ pub(super) fn hyp2f1_near_one_checked(
     // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error
     // estimate often overstates the error, retry only if a continuation with half the step size
     // disagrees. Above it, retry them directly.
-    let error = selected.relative_error;
-    let inaccurate = selected.check_offset || error > HYP2F1_ETHRESH;
-    let confirmable = !selected.check_offset && error <= CONFIRM_BAND * HYP2F1_ETHRESH;
+    let relative_error = selected.relative_error;
+    let inaccurate = selected.check_offset || relative_error > HYP2F1_ETHRESH;
+    let confirmable = !selected.check_offset && relative_error <= CONFIRM_BAND * HYP2F1_ETHRESH;
     if c > 0.0
         && inaccurate
         && estimate.value == selected.value
         && !(confirmable && continuation::confirms(params, z, estimate.value))
     {
-        estimate.error = error * estimate.value.norm();
+        estimate.error = relative_error * estimate.value.norm();
         return fixed_ode::replace_inaccurate(params, z, estimate);
     }
     // Unlike in xsf, flag an inaccurate result.
