@@ -10,8 +10,14 @@
 - crate: [crates.io/crates/xsf](https://crates.io/crates/xsf)
 - xsf (C++): [scipy/xsf](https://github.com/scipy/xsf/)
 
-This crate provides pure Rust implementations of `scipy.special` functions, translated from the
-[xsf](https://github.com/scipy/xsf/) C++ library that powers `scipy.special`.
+A more accurate superset of `scipy.special` in pure Rust.
+
+It started as a port of [xsf](https://github.com/scipy/xsf/), the C++ library that powers
+`scipy.special`, and has since gained many other special functions and statistical distributions.
+Compared with xsf, it is [more accurate] in most of the tested domains, and [faster] on average.
+
+[more accurate]: https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md
+[faster]: https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md
 
 All `scipy.special` functions are available, except for the orthogonal polynomial objects
 (e.g. `legendre`) and the error handling (`errstate`, `geterr`, `seterr`). See
@@ -19,11 +25,18 @@ All `scipy.special` functions are available, except for the orthogonal polynomia
 [`scipy.special` docs](https://docs.scipy.org/doc/scipy/reference/special.html) for additional
 information.
 
+## Optional features
+
+| Feature        | Adds                                                                 |
+| -------------- | -------------------------------------------------------------------- |
+| `ndarray`      | Conversion from `LegendreTable` to `ndarray::Array2`                 |
+| `num-rational` | `bernoulli_exact`: exact Bernoulli numbers as `num_rational::Ratio`s |
+
 ## Docs
 
 | Page                                                                                | Contents                                |
 | ----------------------------------------------------------------------------------- | --------------------------------------- |
 | [functions](https://github.com/jorenham/xsf-rust/blob/master/docs/functions.md)     | Functions and their SciPy counterparts  |
-| [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath           |
+| [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath and Arb   |
 | [performance](https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md) | Time per call versus xsf                |
 | [hyppfq](https://github.com/jorenham/xsf-rust/blob/master/docs/hyppfq.md)           | Where `hyppfq` works and how accurately |

@@ -1,14 +1,24 @@
-//! This crate provides pure Rust implementations of `scipy.special` functions, translated from the
-//! [xsf](https://github.com/scipy/xsf/) C++ library that powers `scipy.special`.
+//! A more accurate superset of `scipy.special` in pure Rust.
+//!
+//! It started as a port of [xsf](https://github.com/scipy/xsf/), the C++ library that powers
+//! `scipy.special`, and has since gained many other special functions and statistical
+//! distributions. Compared with xsf, it is [more accurate] in most of the tested domains, and
+//! [faster] on average.
+//!
+//! [more accurate]: https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md
+//! [faster]: https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md
 //!
 //! All `scipy.special` functions are available, except for the orthogonal polynomial objects
 //! (e.g. `legendre`) and the error handling (`errstate`, `geterr`, `seterr`). See the
 //! [`scipy.special` documentation](https://docs.scipy.org/doc/scipy/reference/special.html)
 //! for additional information.
 //!
-//! [`docs/accuracy.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)
-//! compares the accuracy of many of these functions with that of xsf and, where available, the Rust
-//! standard library.
+//! # Optional features
+//!
+//! | Feature        | Adds                                                                 |
+//! | -------------- | -------------------------------------------------------------------- |
+//! | `ndarray`      | Conversion from [`LegendreTable`] to `ndarray::Array2`               |
+//! | `num-rational` | `bernoulli_exact`: exact Bernoulli numbers as `num_rational::Ratio`s |
 //!
 //! # Airy functions
 //!
@@ -71,14 +81,14 @@
 //! logarithms and the functions of order 0 and 1 take a real $x$, and an `e` suffix marks
 //! exponential scaling.
 //!
-//! |             | Function     | Scaled        | Logarithm       | Derivative         | Order 0                         | Order 1                         |
-//! | ----------- | ------------ | ------------- | --------------- | ------------------ | ------------------------------- | ------------------------------- |
-//! | $J_v$       | [`bessel_j`] | [`bessel_je`] |                 | [`bessel_j_prime`] | [`bessel_j0`]                   | [`bessel_j1`]                   |
-//! | $Y_v$       | [`bessel_y`] | [`bessel_ye`] |                 | [`bessel_y_prime`] | [`bessel_y0`]                   | [`bessel_y1`]                   |
-//! | $I_v$       | [`bessel_i`] | [`bessel_ie`] | [`bessel_i_ln`] | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`] | [`bessel_i1`]<br>[`bessel_i1e`] |
-//! | $K_v$       | [`bessel_k`] | [`bessel_ke`] | [`bessel_k_ln`] | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`] | [`bessel_k1`]<br>[`bessel_k1e`] |
-//! | $H_v^{(1)}$ | [`hankel_1`] | [`hankel_1e`] |                 | [`hankel_1_prime`] |                                 |                                 |
-//! | $H_v^{(2)}$ | [`hankel_2`] | [`hankel_2e`] |                 | [`hankel_2_prime`] |                                 |                                 |
+//! |             | Function     | Scaled        | Logarithm       | Derivative         | Order 0                         | Order 1                         | Consecutive orders                    |
+//! | ----------- | ------------ | ------------- | --------------- | ------------------ | ------------------------------- | ------------------------------- | ------------------------------------- |
+//! | $J_v$       | [`bessel_j`] | [`bessel_je`] |                 | [`bessel_j_prime`] | [`bessel_j0`]                   | [`bessel_j1`]                   | [`bessel_j_seq`]<br>[`bessel_je_seq`] |
+//! | $Y_v$       | [`bessel_y`] | [`bessel_ye`] |                 | [`bessel_y_prime`] | [`bessel_y0`]                   | [`bessel_y1`]                   | [`bessel_y_seq`]<br>[`bessel_ye_seq`] |
+//! | $I_v$       | [`bessel_i`] | [`bessel_ie`] | [`bessel_i_ln`] | [`bessel_i_prime`] | [`bessel_i0`]<br>[`bessel_i0e`] | [`bessel_i1`]<br>[`bessel_i1e`] | [`bessel_i_seq`]<br>[`bessel_ie_seq`] |
+//! | $K_v$       | [`bessel_k`] | [`bessel_ke`] | [`bessel_k_ln`] | [`bessel_k_prime`] | [`bessel_k0`]<br>[`bessel_k0e`] | [`bessel_k1`]<br>[`bessel_k1e`] | [`bessel_k_seq`]<br>[`bessel_ke_seq`] |
+//! | $H_v^{(1)}$ | [`hankel_1`] | [`hankel_1e`] |                 | [`hankel_1_prime`] |                                 |                                 | [`hankel_1_seq`]<br>[`hankel_1e_seq`] |
+//! | $H_v^{(2)}$ | [`hankel_2`] | [`hankel_2e`] |                 | [`hankel_2_prime`] |                                 |                                 | [`hankel_2_seq`]<br>[`hankel_2e_seq`] |
 //!
 //! | Function                | Description                                               | Notation                       |
 //! | ----------------------- | --------------------------------------------------------- | ------------------------------ |
@@ -358,6 +368,9 @@
 //! | --------------------------------------- | ------------------------ |
 //! | Legendre function $Q_n(z)$              | [`legendre_q_all`]       |
 //! | Associated Legendre function $Q_n^m(z)$ | [`assoc_legendre_q_all`] |
+//!
+//! The `_all` functions with an order $m$ return a [`LegendreTable`], or two for
+//! [`assoc_legendre_q_all`] (values and derivatives).
 //!
 //! # Orthogonal polynomials
 //!
