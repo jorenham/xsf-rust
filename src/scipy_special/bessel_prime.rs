@@ -26,14 +26,15 @@ fn shifted_cut<T: BesselArg>(
 /// `prime(None)`, or unlike in scipy, if that is NaN off the real axis, `prime(Some(s)) / s` where
 /// finite: from terms recovered from lower orders, times `s` so that their sums do not overflow. J
 /// of negative order depends on the distance of `v` to an integer, so rounding the orders `v ± n`
-/// may change that by at most 2^-40, relatively.
+/// may change that by at most 2^-40, relatively. Sums of higher order than 60 can cancel to wrong
+/// values.
 fn recover_prime<T: BesselArg>(v: f64, z: T, n: u32, prime: impl Fn(Option<f64>) -> T) -> T {
     let out = prime(None);
     let s = 0.5 / f64::from(n).exp2();
     let shift = f64::from(n).copysign(v);
     let rounding = ((v + shift - shift) - v).abs();
     let exact = rounding <= (v - v.round()).abs() * 4096.0 * f64::EPSILON;
-    if !out.into().is_nan() || z.into().im == 0.0 || !s.is_normal() || !exact {
+    if n > 60 || !out.into().is_nan() || z.into().im == 0.0 || !exact {
         return out;
     }
     let res = prime(Some(s)) * (1.0 / s).into();
