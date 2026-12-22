@@ -9006,11 +9006,17 @@ fn test_hyp2f1_f64_close_negative_uppers() {
 fn test_hyp2f1_c64_cancelling_connections() {
     // Arb at the exact binary64 inputs, where the solutions of the connection cancel
     let cases = [
-        // the quadratic argument, where the powers of 1/z decay slowly
+        // the quadratic argument, where the 1 / z connection does not resolve F to an epsilon
+        (
+            (-4.43, 26.72, -13.42, c64(0.4275, -1.327)),
+            c64(16.664_668_798_017_694, -4.538_224_150_394_924_5),
+        ),
+        // the quadratic argument or, without it, the 1 / z connection
         (
             (3.472, -17.01, -26.39, c64(-0.3058, 1.073)),
             c64(-0.093_211_520_714_079_51, 0.309_810_751_897_512_84),
         ),
+        // the quadratic argument or, without it, the 1 - z connection
         (
             (-2.494, 9.178, -21.31, c64(0.5596, -0.7375)),
             c64(7_832.549_944_196_287_5, -105_631.836_239_326_27),
