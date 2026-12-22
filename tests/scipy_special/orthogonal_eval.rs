@@ -4594,6 +4594,15 @@ fn test_eval_sh_jacobi_near_root_small_x() {
 }
 
 #[test]
+fn test_eval_fractional_degree_overflow_near_minus_one() {
+    // Arb: 6.8e866 and -1.5e814
+    assert_eq!(eval_gegenbauer(3.5, 90.0, -0.999_999_999_9), f64::INFINITY);
+    assert_eq!(eval_jacobi(4.5, 0.5, 80.0, -0.999_999_999_9), f64::NEG_INFINITY);
+    // not infinite, as the binomial is tiny (Arb: 2.6e303)
+    assert_nan(|x| eval_jacobi(-188.000_000_001, 1.5, 80.0, x), &[-0.99995]);
+}
+
+#[test]
 fn test_nan_and_domain() {
     let nan = f64::NAN;
     assert_nan(|(n, x)| eval_legendre(n, x), &[(0_i32, nan)]);
@@ -4605,11 +4614,4 @@ fn test_nan_and_domain() {
     // alpha <= -1
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2_i32, -1.5, 0.3)]);
     assert_nan(|(n, a, x)| eval_genlaguerre(n, a, x), &[(2.0, -1.5, 0.3)]);
-}
-
-#[test]
-fn test_eval_fractional_degree_overflow_near_minus_one() {
-    // Arb: 6.8e866 and -1.5e814
-    assert_eq!(eval_gegenbauer(3.5, 90.0, -0.999_999_999_9), f64::INFINITY);
-    assert_eq!(eval_jacobi(4.5, 0.5, 80.0, -0.999_999_999_9), f64::NEG_INFINITY);
 }

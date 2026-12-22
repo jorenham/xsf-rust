@@ -580,9 +580,10 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
 /// overflowed recurrence in the degree
 #[inline]
 fn overflowed_hyp2f1<Z: sealed::OrthoPolyArg>(g: Z, [n, b, c]: [f64; 3], x: Z) -> Z {
-    // Unlike in xsf. The Jacobi and Gegenbauer binomials are at least 1 for c >= 1, so there the
-    // product overflows too.
+    // Unlike in xsf. The Jacobi and Gegenbauer binomials are at least 1 for n >= 0 and c >= 1, so
+    // there the product overflows too.
     if g.is_nan()
+        && n >= 0.0
         && c >= 1.0
         && let Some(x) = x.as_f64()
         && let y = crate::hyp2f1(-n, b, c, 0.5 - 0.5 * x)
