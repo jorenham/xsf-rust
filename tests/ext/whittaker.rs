@@ -164,6 +164,16 @@ fn test_whittaker_w() {
             ((10.0, -9.5, 1488.0), 4.082_580_680_506_289e-292),
             // z^((μ + 1/2)/2) overflows
             ((200.0, 200.0, 2600.0), 2.805_793_360_803_738_4e118),
+            // U overflows or underflows
+            ((105.0, 0.0, 2500.0), 8.583_223_179_730_556e-189),
+            ((100.5, 1.0, 2600.0), 7.646_350_158_860_18e-224),
+            ((-130.0, 150.0, 30.0), 2.990_543_192_319_892_4e-179),
+            ((0.0, 1.0, 1e-200), 1.128_379_167_095_512_7e100),
+            ((-82.2, 88.9, 2.88), 5.037_310_590_836_462e-28),
+            // and z is small, also with an integer 2μ or 1/2 + μ - κ
+            ((110.9, 33.9, 0.025), -2.778_856_313_228_832_4e259),
+            ((172.0, 1.5, 0.0025), 3.450_488_566_376_247e307),
+            ((266.0, 0.5, 1.3e-225), -1.666_453_959_326_396e306),
         ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).
@@ -179,5 +189,14 @@ fn test_whittaker_w() {
     // 1/2 + μ - κ = -2 - 2^-52 and -2 + 2^-53, on either side of a pole of Γ
     assert_eq!(whittaker_w(3.25, 0.75 - f64::EPSILON, 0.0), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_w(3.25, 0.75 + 0.5 * f64::EPSILON, 0.0), Some(f64::INFINITY));
-    assert_eq!(whittaker_w(-82.2, 88.9, 2.88), None);
+    // U(-1, 3, 3) = 0, and U(-2, 26, z) at the float next to its root 27 - 27^(1/2)
+    assert_eq!(whittaker_w(2.5, 1.0, 3.0), Some(0.0));
+    assert_eq!(whittaker_w(15.0, 12.5, 21.803_847_577_293_368), None);
+    // Arb gives 2.2e-629 and 8.7e-885
+    assert_eq!(whittaker_w(-300.0, 0.0, 1.0), Some(0.0));
+    assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));
+    // Arb gives 2.2e308
+    assert_eq!(whittaker_w(171.97, 1.5, 0.0025), Some(f64::INFINITY));
+    // U(-n, 2, z) has the sign (-1)^n for z <= 2 / n, here for n = 3e9 - 1 > 2^31
+    assert_eq!(whittaker_w(3e9, 0.5, 1e-10), Some(f64::NEG_INFINITY));
 }

@@ -1,12 +1,16 @@
 use num_complex::Complex;
 
-use crate::utils::{is_neg_int, is_nonpos_int};
+use crate::ext::pfq::gamma_series;
+use crate::ext::{Scaled, add_exp_in, ln_dd, ln_gamma};
+use crate::utils::{is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::C64;
-use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
-use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
-use crate::{gammasgn, hyp1f1, hypu, rgamma};
+use crate::xsf::{
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_sum_dd, laguerre_poly, reflection_cos_sin,
+};
+use crate::{gammaln, gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
 pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
@@ -169,14 +173,118 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     } else {
         let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
         let y = scale(f, t, p, z);
-        if is_normal(y) {
+        // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
+        // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
+        let l = t + p * z.ln();
+        let first = || {
+            let g = gammaln(b.max(2.0) - 1.0);
+            let valid = a.lo == 0.0 && (y < 0.0) == (a.hi % 2.0 != 0.0);
+            let n = if valid { -a.hi } else { f64::NAN };
+            let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
+            ln_gamma(a).map_or_else(poly, |v| g - v.0.hi - 2.0 * mu * z.ln()) + l
+        };
+        if is_normal(f) && is_normal(y) || y.is_infinite() && first() > MAXLOG {
             y
+        } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
+            0.0
+        } else if is_normal(f) {
+            let (f, e) = frexp_f64(f);
+            scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
-            scale_parts(f, 0, t, p, z).unwrap_or(y)
+            // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
+            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
+            let y = (f != 0.0).then(series).flatten();
+            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
+}
+
+/// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
+/// terms cancel
+fn whittaker_w_series(a: Dd, b: Dd, z: f64) -> Option<f64> {
+    // The terms of M(a, b, z) are at most about e^(-a z / b) and e^(2 (-a z)^(1/2)). Try this only
+    // if they cancel at most half of the digits.
+    let (eps, x) = (pow2(-100), -a.hi * z);
+    (a < 1.0 && (x / b.hi).min(2.0 * x.sqrt()).exp() < pow2(50)).then_some(())?;
+    // The terms have poles at an integer b. Near it, take the mean at b +- δ, where the error δ^2
+    // of the mean balances the cancellation 1/δ of the terms.
+    let near = (b - b.hi.round()).abs() < pow2(-36);
+    let (delta, n) = if near { (pow2(-35), 2) } else { (0.0, 1) };
+    let (l, sin) = (ln_dd(z), |x: Dd| reflection_cos_sin(2.0 * x).1);
+    let mut terms = Vec::with_capacity(4);
+    for b in [b + delta, b - delta].into_iter().take(n) {
+        // f Γ(u) Γ(v) / Γ(w) z^(b/2) M(a, b, z), with DLMF 5.5.3 for the Γ of negative arguments
+        for (a, b, f, uv, w) in [
+            (a, b, sin(b - a) / sin(b), [b - a, Dd::ONE], b),
+            (a - b + 1.0, -b + 2.0, sin(a) * Dd::FRAC_2_PI * 0.5, [b - 1.0, -a + 1.0], Dd::ONE),
+        ] {
+            // (sin(π a) is 0 for an integer a, and only subnormal for a subnormal μ)
+            if f.hi.abs() >= f64::MIN_POSITIVE {
+                let (m, err) = chgm_sum_dd(a, b, z, 0.0)?;
+                let m = (m * f / n as f64, err / m.hi.abs() + eps * l.hi * l.hi);
+                terms.push(gamma_series(uv, [w], m, (l * b - z) * 0.5, &mut [], true)?);
+            }
+        }
+    }
+    let (y, err) = add_exp_in(terms, Dd::exp, eps)?.to_f64();
+    (err <= pow2(if y.is_normal() { -48 } else { -26 })).then_some(y)
+}
+
+/// $W_{\kappa,\mu}(z)$ for z > 0 and μ >= 0, also where U overflows or underflows, or `None` if its
+/// estimated error is too large
+fn whittaker_w_scaled(a: Dd, kappa: f64, mu: f64, z: f64) -> Option<f64> {
+    // (w, err, l) with W = w e^l and the rounding error err of w, for a = 0 or a >= 1
+    let start = |a: Dd| {
+        if a == 0.0 {
+            return Some((1.0, 0.0, ln_dd(z) * (mu + 0.5) - 0.5 * z));
+        }
+        // DLMF 13.4.4 with z t = x e^y, where e^(a y - x e^y) (x e^y + z)^c is largest at y = 0
+        let (c, s, d) = (-a + 2.0 * mu, 2.0 * mu - z, 4.0 * a.hi * z);
+        let g = s.abs() + s.hypot(d.sqrt());
+        let x = 0.5 * if s > 0.0 { g } else { d / g };
+        let (q, r) = (x / (x + z), z / (x + z));
+        let f = |y: f64| {
+            // ln((x e^y + z) / (x + z)) without cancellation
+            let v = if y > 0.0 { q } else { r };
+            let ln = (v * y.abs().exp_m1()).ln_1p() + y.min(0.0);
+            (a.hi * y + c.hi * ln - x * y.exp_m1()).exp()
+        };
+        // The trapezoidal rule with step h errs by about e^(-pi^2 / h), as f is analytic for
+        // |Im y| < pi / 2, and by e^(-2 (pi σ / h)^2) for a peak of width σ >= 2 h.
+        let h = 0.5 / (x - c.hi * q * r + 4.0).sqrt();
+        let side = |h: f64| {
+            let terms = (1..4096).map(|k| f(h * f64::from(k)));
+            terms.take_while(|&t| t > MACHEP).sum::<f64>()
+        };
+        let sum = 1.0 + side(h) + side(-h);
+        let l = ln_dd(x) * a + ln_dd(Dd::from(x) + z) * c - x + ln_dd(z) * (0.5 - mu) - 0.5 * z;
+        Some((h * sum, f64::EPSILON * sum, l - ln_gamma(a)?.0))
+    };
+    // a + m = 0 for an integer a <= 0, and else a + m >= 1
+    let i = if a.is_integer() { 0.0 } else { 1.0 };
+    let m = (i - a.floor().hi).max(0.0);
+    let (w, err, l) = (m <= MAX_SERIES_ITERATIONS).then(|| start(a + m))??;
+    let next = (i * m > 0.0).then(|| start(a + m + 1.0));
+    let (w1, _, l1) = next.unwrap_or(Some((0.0, 0.0, l)))?;
+    // W_κ, W_{κ-1}, and estimates of their rounding errors, all over 2^e e^l (DLMF 13.15.11)
+    let (mut v, mut e, mut root) = ([w, w1 * (l1 - l).hi.exp(), err, 0.0], 0, false);
+    for k in (1..=m as i32).rev().map(f64::from) {
+        let (s, a_k) = (z - 2.0 * (kappa - k), a.hi + k);
+        let t = (a_k + a.lo) * (a_k - 2.0 * mu + a.lo);
+        let (f, g, err) = (s * v[0], t * v[1], s * v[2] - t * v[3]);
+        // f - g = 0 also without the rounding of f and g
+        root = f == g && s.mul_add(v[0], -f) == t.mul_add(v[1], -g);
+        v = [f - g, v[0], err + (f64::EPSILON * f.abs().max(g.abs())).copysign(err), v[2]];
+        if v[0].abs() > pow2(512) {
+            (v, e) = (v.map(|w| w * pow2(-512)), e + 512);
+        }
+    }
+    let y = Scaled::new(v[0], e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0);
+    // The sign, and whether W overflows or underflows, need fewer digits.
+    let tol = pow2(if y.is_normal() { -40 } else { -26 });
+    (v[2].abs() <= tol * v[0].abs() || i == 0.0 && root).then_some(y)
 }
 
 /// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first in double-double, as M and U can depend

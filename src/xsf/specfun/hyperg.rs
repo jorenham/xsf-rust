@@ -2770,9 +2770,13 @@ fn dd_quotient_product(a: Dd, b: f64) -> Dd {
 
 /// `chgm_series` in double-double, with `log_scale = min(x0, 0)`.
 fn chgm_series_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(f64, f64)> {
+    chgm_sum_dd(a, b, x, x0).map(|(hg, err)| (hg.hi, err))
+}
+
+/// `chgm_series_dd` before rounding
+pub(crate) fn chgm_sum_dd(a: Dd, b: Dd, x: f64, x0: f64) -> Option<(Dd, f64)> {
     let next_term = |t, n| series_term_dd(t, a, b, x, n);
     hyp1f1_sum::<_, false>(a.hi, b.hi, x, next_term, Dd::ONE, x0.min(0.0), None)
-        .map(|(hg, err)| (hg.hi, err))
 }
 
 /// The term after `t` of DLMF 13.2.2, `t (a + n) x / ((b + n) (n + 1))`, in double-double
