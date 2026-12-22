@@ -322,6 +322,8 @@ pub(super) fn gamma_alg_term(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::pow2;
+    use crate::xsf::c64::c64;
 
     #[test]
     fn test_gamma_complex_dd() {
@@ -340,8 +342,6 @@ mod tests {
             assert!(size < 1e3, "{size}");
         }
     }
-    use crate::utils::pow2;
-    use crate::xsf::c64::c64;
 
     #[test]
     fn test_mul_gammas() {

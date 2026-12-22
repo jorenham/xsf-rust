@@ -1132,13 +1132,14 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // The slow Laplace transform last, to preserve accepted results.
         .or_better(|| borel::hyp3f1_laplace(&a, &b, z))
         .or_better(|| {
-            let line = || borel::pfq_mellin_barnes(&a, &b, z);
-            let line_dd = || borel::pfq_mellin_barnes_dd(&a, &b, z);
-            // For the few factors of 3F0, double-double is about as fast, unless the a_i are small.
+            (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
+            // For 3F0 with a_i >= 1, double-double is more accurate, and about as fast.
             if a.len() == 3 && b.is_empty() && a.iter().all(|&v| v >= 1.0) {
-                line_dd().or_better(line)
+                borel::pfq_mellin_barnes_dd(&a, &b, z)
+                    .or_better(|| borel::pfq_mellin_barnes(&a, &b, z))
             } else {
-                line().or_better(line_dd)
+                borel::pfq_mellin_barnes(&a, &b, z)
+                    .or_better(|| borel::pfq_mellin_barnes_dd(&a, &b, z))
             }
         })
         .or_better(|| {
