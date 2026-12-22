@@ -1,6 +1,6 @@
 //! Gauss series in binary fixed point, for sums that cancel beyond double-double.
 
-use core::f64::consts::PI;
+use core::f64::consts::{LOG2_E, PI};
 
 use num_bigint::BigInt;
 use num_complex::Complex64;
@@ -32,22 +32,25 @@ impl Argument {
         let last_zero = (-p.hi).max(-q.hi).max(-r.hi);
         // Within a budget, start one word higher only when (r)_k exceeds k! and suppresses the sum.
         let mut goal = (2 + i32::from(r > 1.0 || self.budget.is_none())) * DIGITS;
-        // The binary logarithms of bounds of the last and the largest term
-        let (mut term, mut peak) = (0.0_f64, 0.0_f64);
+        let excess = (p + q - r - 1.0).hi;
+        let product = ((p - 1.0).hi * (q - 1.0).hi).max(0.0);
+        // The binary logarithms of bounds of the last term and of the sum of the moduli
+        let (mut term, mut mass) = (0.0_f64, 0.0_f64);
         for n in 1..=HYP2F1_MAXITER as i32 {
             let k = f64::from(n);
             let [u, v, w] = params.map(|x| (x + (k - 1.0)).hi);
             term += (self.radius * (u / k) * (v / w)).abs().log2();
             term.is_finite().then_some(())?;
-            peak = peak.max(term);
-            // Past the zeros, both factors tend monotonically to one and bound the later ratios.
-            let factors = ((p.hi + k) / (k + 1.0)).max(1.0) * ((q.hi + k) / (r.hi + k)).max(1.0);
-            let gap = 1.0 - self.radius * factors;
+            mass += (term - mass).exp2().ln_1p() * LOG2_E;
+            // (p + k)(q + k) / ((k + 1)(r + k)) = 1 + (excess + (p - 1)(q - 1) / (k + 1)) / (r + k)
+            // without its negative parts falls past the zeros, and so bounds the later ratios.
+            let ratio = 1.0 + (excess + product / (k + 1.0)).max(0.0) / (r.hi + k);
+            let gap = 1.0 - self.radius * ratio;
             if k <= last_zero || gap <= 0.0 || term >= gap.log2() - f64::from(goal) {
                 continue;
             }
             // Each Horner step rounds by at most sqrt(2) grid units times its prefix.
-            let prec = goal + (peak + k.log2()).ceil() as i32 + 2;
+            let prec = goal + mass.ceil() as i32 + 2;
             let affordable = self.budget.is_none_or(|bits| n * prec <= bits);
             (prec <= MAX_PREC && affordable).then_some(())?;
             let (x, y, shift) = self.w.clone();

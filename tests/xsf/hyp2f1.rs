@@ -8983,6 +8983,11 @@ fn test_hyp2f1_c64_fixed_point_series() {
             (-35.3, 914.4, 2.2, c64(0.25, 0.18)),
             c64(-1.734_750_603_447_317_6e48, -1.399_725_478_878_460_9e48),
         ),
+        // 1 / z connection, which has a limited number of grid bits
+        (
+            (-10.1, -390.6, -465.4, c64(1.4, -1.1)),
+            c64(5.532_121_036_469_473, -3.975_853_137_055_375_4),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2e-14, &cases);
