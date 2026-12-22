@@ -4789,8 +4789,12 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
             d
         };
         // Unlike in xsf, scale the Gamma functions if that fails, as it can near the poles of
-        // Gamma(n + 2 α), or if Gamma(2 α) is subnormal.
-        if d.is_finite() && (n.fract() == 0.0 || !gamma_alpha2.is_subnormal()) {
+        // Gamma(n + 2 α). Rounding n + 2 α can spoil the 2F1 there, so sum that in fixed point.
+        if !d.is_finite() {
+            return gegenbauer_fixed(n, alpha, z).unwrap_or(g * d);
+        }
+        // Unlike in xsf, also scale them if Gamma(2 α) is subnormal.
+        if n.fract() == 0.0 || !gamma_alpha2.is_subnormal() {
             d
         } else {
             let n = Dd::new(n);
