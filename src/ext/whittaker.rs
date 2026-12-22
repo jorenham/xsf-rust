@@ -7,7 +7,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
-use crate::{gammaln, gammasgn, hyp1f1, hypu, rgamma};
+use crate::{consts::EGAMMA, digamma, gammaln, gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
 pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
@@ -170,10 +170,17 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     } else {
         let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
         let y = scale(f, t, p, z);
-        // ln(e^t z^p), and at most that of the first term of W for z -> 0 (DLMF 13.14.18)
+        // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18, 13.14.19), or of a
+        // polynomial U by M(a, b, z) >= 1 + a z / b
         let l = t + p * z.ln();
-        let first = || Some(gammaln(b.max(2.0) - 1.0) - ln_gamma(a)?.0.hi - 2.0 * mu * z.ln() + l);
-        if is_normal(f) && is_normal(y) || y.is_infinite() && first() > Some(MAXLOG) {
+        let first = || {
+            let d = (-z.ln() - digamma(a.hi).abs() - 2.0 * EGAMMA).max(0.0);
+            let g = gammaln(b.max(2.0) - 1.0).max(gammaln(b) + (d / (1.0 + 2.0 * mu * d)).ln());
+            let n = if a.lo == 0.0 { -a.hi } else { f64::NAN };
+            let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
+            ln_gamma(a).map_or_else(poly, |v| g - v.0.hi - 2.0 * mu * z.ln()) + l
+        };
+        if is_normal(f) && is_normal(y) || y.is_infinite() && first() > MAXLOG {
             y
         } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
             0.0
