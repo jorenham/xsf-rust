@@ -1339,18 +1339,13 @@ fn sph_bessel_k_jac_f64(n: i64, x: f64) -> f64 {
     } else {
         let prime = |k: fn(i64, f64) -> f64| {
             let (lower, k_n) = (k(n.wrapping_sub(1), x), k(n, x));
-            if x < 0.0 && lower.is_infinite() {
-                // Unlike in xsf, use DLMF 10.51.5 where only k_(n-1)(x) may have overflowed. It
-                // adds the dominant i_n parts.
-                let res = n as f64 / x * k_n - k(n.wrapping_add(1), x);
-                if res.is_finite() {
-                    res
-                } else {
-                    -lower - np1(n) * k_n / x
-                }
+            // (where k_(n-1)(x) is infinite, a finite term would give a false infinity for x < 0)
+            let term = if lower.is_finite() {
+                mul_div(np1(n), k_n, x)
             } else {
-                -lower - mul_div(np1(n), k_n, x)
-            }
+                np1(n) * k_n / x
+            };
+            -lower - term
         };
         let out = prime(sph_bessel_k_f64::<false>);
         let y = x.abs();

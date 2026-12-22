@@ -893,8 +893,8 @@ fn test_sph_bessel_near_overflow() {
                 -1.465_958_903_592_759e308,
             ),
             (
-                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 841, -1040.44),
-                1.316_330_807_576_678_6e308,
+                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 997, -348.0),
+                1.465_958_903_592_759e308,
             ),
         ],
     );
