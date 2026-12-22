@@ -98,6 +98,7 @@ class TestDiffCoverage(unittest.TestCase):
                 self.assertEqual(output.read_text(), expected + "\n")
                 self.assertEqual("fn f()" in summary.read_text(), not hits)
 
+    @mock.patch.object(d, "BATCHES", 2)
     def test_run_tests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp, "tests")
