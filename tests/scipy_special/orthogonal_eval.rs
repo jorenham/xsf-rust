@@ -1801,6 +1801,22 @@ fn test_eval_complex_high_degree_negative_alpha() {
 }
 
 #[test]
+fn test_eval_gegenbauer_large_negative_order_past_minus_one() {
+    // Arb at the exact binary64 inputs (#4462)
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        1e-14,
+        &[((398.6, -197.4, c64(-1.1, -0.5)), c64(-11_486_791.102_224_953, -756_785.067_695_108))],
+    );
+    // the seeds of the degree recurrence share an error
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        3e-13,
+        &[((233.8, -78.1, c64(-1.067, -0.4057)), c64(9.582_741_425_511_62, 2.487_968_797_256_77))],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_integer_degree_off_axis() {
     // Arb; large integer degrees off the real axis (#3773)
     xsref::assert_cases(

@@ -300,6 +300,7 @@ pub(super) fn check_forms(
     z: C64,
     (value, lossy): (C64, bool),
     unusable_direct: bool,
+    lost: &mut bool,
 ) -> C64 {
     if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
         return value;
@@ -324,11 +325,11 @@ pub(super) fn check_forms(
             continue;
         };
         let relative = form.relative_error();
-        if relative <= CONTINUED_ROUNDOFF {
-            return form.keep_if_close(value);
-        }
         if best.is_none_or(|least| relative < least.relative_error()) {
             best = Some(form);
+        }
+        if relative <= CONTINUED_ROUNDOFF {
+            break;
         }
     }
     // Unlike in xsf, retry in DD if even the best form misses the recurrence tolerance.
@@ -340,13 +341,18 @@ pub(super) fn check_forms(
         return f;
     }
     // Unlike in xsf, try centered beta moments if no form resolves the direct sum.
-    match best {
-        Some(form) => form.keep_if_close(value),
-        None if unusable_direct => centered::retry_centered(params, z, value),
+    let result = match best {
+        Some(form) => {
+            *lost &= !form.accurate();
+            return form.keep_if_close(value);
+        },
+        None if unusable_direct => centered::retry_centered(params, z, value, lost),
         // Unlike in xsf, check unresolved Maclaurin sums from the positive real axis.
         None if z.re > 0.0 => continuation::from_real(params, z, value).unwrap_or(value),
         None => value,
-    }
+    };
+    *lost &= result == value || !result.is_finite();
+    result
 }
 
 /// Retry only if the dispatcher has not already tried lowering.

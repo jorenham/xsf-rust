@@ -24,7 +24,7 @@ use crate::xsf::tools::series_eval_fixed_length;
 // of the earlier terms, so that the result is closer than without them.
 //
 // Unlike in xsf, also return the estimated cancellation.
-fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cancelled {
+fn hypergeometric_series([a, b, c]: [f64; 3], z: C64, rounding: f64, lost: &mut bool) -> Cancelled {
     let mut terms = hypergeometric_series_generator([a, b, c], z);
     let stop = series_eval_cancellation(&mut terms, HYP2F1_EPS);
     let head = stop.sum;
@@ -44,6 +44,7 @@ fn hypergeometric_series(a: f64, b: f64, c: f64, z: C64, rounding: f64) -> Cance
             ..head
         };
     }
+    *lost = !head.is_accurate();
     let n = stop.terms as f64;
     let growth = ln_max_growth(a, b, c, x, n - 1.0);
     // A subnormal term would pass its rounding on to the larger later ones.
@@ -129,22 +130,28 @@ pub(super) fn maclaurin_minus_one(params: [f64; 3], z: C64, z_abs: f64) -> Optio
 
 /// F(a, b; c; z) in the Maclaurin region: the Gauss series (DLMF 15.2.1), after the Euler
 /// transformation (DLMF 15.8.1) where it applies.
-pub(super) fn hyp2f1_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> C64 {
+pub(super) fn hyp2f1_maclaurin(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    lost: &mut bool,
+) -> C64 {
     // Zhang and Jin's Euler heuristic [1] compares signed values, so both magnitudes can grow and
     // cost precision (for example a = 0.375, b = 0.25, c = -0.6875).
     if c - a < a && c - b < b {
-        negative_c::check_forms(params, z, euler_maclaurin(params, z, z_abs), false)
+        negative_c::check_forms(params, z, euler_maclaurin(params, z, z_abs, lost), false, lost)
     } else {
-        direct_maclaurin(params, z)
+        direct_maclaurin(params, z, lost)
     }
 }
 
 /// Direct Gauss series with cancellation checks.
-fn direct_maclaurin(params @ [a, b, c]: [f64; 3], z: C64) -> C64 {
-    let mut series = hypergeometric_series(a, b, c, z, 0.0);
+fn direct_maclaurin(params @ [.., c]: [f64; 3], z: C64, lost: &mut bool) -> C64 {
+    let mut series = hypergeometric_series(params, z, 0.0, lost);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
     if c < 0.0 {
         series = pfaff::retry_negative_upper(params, z, series).unwrap_or(series);
+        *lost &= !series.is_accurate();
     }
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
     let value = near_one::retry_near_balance(
@@ -157,10 +164,15 @@ fn direct_maclaurin(params @ [a, b, c]: [f64; 3], z: C64) -> C64 {
     .value;
     // Unlike in xsf, retry only if the unusable direct sum survives the 1 - z check.
     let unusable_direct = !series.is_usable() && value == series.value;
-    negative_c::check_forms(params, z, (value, series.is_continued()), unusable_direct)
+    negative_c::check_forms(params, z, (value, series.is_continued()), unusable_direct, lost)
 }
 
-fn euler_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
+fn euler_maclaurin(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    lost: &mut bool,
+) -> (C64, bool) {
     // Unlike in xsf, for a, b < 0 and c < -2, first try a tail-bounded Pfaff series.
     if c < -2.0
         && a < 0.0
@@ -179,19 +191,20 @@ fn euler_maclaurin(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bo
     // Unlike in xsf, account for the rounding of `c - a` or `c - b` near a nonpositive
     // integer, as the later terms are proportional to their distance to it.
     let rounding = pole_rounding(c - a).max(pole_rounding(c - b));
-    let series = hypergeometric_series(c - a, c - b, c, z, rounding);
+    let series = hypergeometric_series([c - a, c - b, c], z, rounding, lost);
     let mut value = prefactor * series.value;
     // Unlike in xsf, retry a nonfinite Euler result, or one past the continuation threshold.
     let lossy = series.is_continued();
     if lossy || !value.is_finite() {
         if let Some(check) = negative_c::connection_estimate(params, z, z_abs) {
             value = check.keep_if_close(value);
+            *lost &= !check.accurate();
             if value == check.value && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm() {
                 return (value, false);
             }
         }
         // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
-        value = centered::retry_centered(params, z, value);
+        value = centered::retry_centered(params, z, value, lost);
     }
     // Unlike in xsf, check the result with the centered Pfaff series.
     (centered::retry_rounded_pole(params, z, value), lossy)

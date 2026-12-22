@@ -7,14 +7,15 @@ use core::ops::{Add, Mul};
 use super::centered::{centered_series, gauss_pole_retry};
 use super::estimate::{Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated};
 use super::gamma_ratio::{
-    four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding, scaled_gamma_ratio,
+    difference_rounding, four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding,
+    scaled_gamma_ratio,
 };
 use super::paired::{TailBound, digamma_integral, hyp2f1_paired, paired_log_ratio};
 use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
-    HALF_EXPONENT_RANGE, TermMass, connection_terms, gauss_form, geometric_tail, growth_bounds,
-    hypergeometric_series_generator, scaled_series_generator, series_eval,
-    series_eval_cancellation, series_eval_conditioned, series_eval_finite,
+    HALF_EXPONENT_RANGE, SumEnd, TermMass, connection_terms, gauss_form, geometric_tail,
+    growth_bounds, hypergeometric_series_generator, ln_regrown_term, scaled_series_generator,
+    series_eval, series_eval_cancellation, series_eval_conditioned, series_eval_finite,
     series_eval_maclaurin_retry, series_eval_pairs, series_eval_settled, weighted,
 };
 use super::{
@@ -996,31 +997,43 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     let offset = super::integer_distance(balance);
     let near_integer = offset.powi(3) < f64::EPSILON;
     let w = 1.0 - z;
-    let (mut estimate, poles) = if offset < HYP2F1_EPS {
+    // The series, its pole loss, and the number of terms summed and first pair of terms if direct
+    let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));
+    let (mut estimate, poles, (terms, first)) = if offset < HYP2F1_EPS {
         // Unlike in xsf (scipy/xsf#388), use Maclaurin when large c makes its terms decay fast.
         if c > HYP2F1_MAXITER as f64 * (1.0 + a.abs()) * (1.0 + b.abs()) {
             return retry(series_eval(hypergeometric_series_generator(params, z)), 0.0, 1.0);
         }
-        (hyp2f1_transform1_limiting_case(params, z, false, None, c64).series, 0.0)
+        let limit = hyp2f1_transform1_limiting_case(params, z, false, None, c64);
+        (limit.series, 0.0, unvisited)
     } else if let Some(paired) = near_balance_series(a, b, c, w) {
         // Unlike in xsf, pair near zero balance.
-        (paired, 0.0)
+        (paired, 0.0, unvisited)
     } else {
         // Unlike in xsf, count both norms near an integer balance; for a small upper parameter,
         // converge relative to the sum after the first pair unless lossy, and then continue from
         // the real axis instead.
         let sum = |minus_first| {
-            let terms = hyp2f1_transform1_generator(a, b, c, z);
-            series_eval_pairs(terms, near_integer, None, minus_first).0
+            let mut terms = hyp2f1_transform1_generator(a, b, c, z);
+            let first = terms();
+            let mut head = Some(first);
+            let terms = || head.take().unwrap_or_else(&mut terms);
+            let (sum, end) = series_eval_pairs(terms, near_integer, None, minus_first);
+            let terms = match end {
+                SumEnd::Converged { terms, .. } => terms,
+                _ => HYP2F1_MAXITER,
+            };
+            (sum, (terms as f64, first))
         };
-        let split_sum = split.then(|| sum(true)).filter(|s| !s.is_lossy());
+        let split_sum = split.then(|| sum(true)).filter(|(s, _)| !s.is_lossy());
         if split
             && split_sum.is_none()
             && let Some(value) = continuation::small_upper(params, z)
         {
             return retry(value, 0.0, 1.0);
         }
-        (split_sum.unwrap_or_else(|| sum(false)), 1.0 / balance.abs())
+        let (sum, visited) = split_sum.unwrap_or_else(|| sum(false));
+        (sum, 1.0 / balance.abs(), visited)
     };
     let initial = estimate.value;
     // Unlike in xsf, retry a lossy sum with Maclaurin, stopping when it cannot win.
@@ -1087,7 +1100,25 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && result.value == initial {
         result.value = retry_rounded_limit(params, z, balance.round(), result.value);
     }
-    result.check_offset = estimate.is_lossy() && continued.is_none();
+    // Unlike in xsf, unless continued, also check a sum that stops before terms that grow again
+    // past a lower pole, or where c - a or c - b loses half the digits of its distance to a pole.
+    let regrown = || {
+        let (first, p, q) = if balance > 0.0 {
+            (first.0, a, b)
+        } else {
+            (first.1, c - a, c - b)
+        };
+        let growth = ln_regrown_term([p, q, 1.0 - balance.abs()], w.norm(), terms);
+        first.norm().ln() + growth > (HYP2F1_ETHRESH * estimate.value.norm()).ln()
+    };
+    let incomplete = c < 0.0
+        && continued.is_none()
+        && (difference_rounding(c, a).max(difference_rounding(c, b)) > SQRT_EPSILON
+            || a.max(b) > 0.0 && regrown());
+    if incomplete {
+        result.relative_error = f64::INFINITY;
+    }
+    result.check_offset = incomplete || estimate.is_lossy() && continued.is_none();
     result
 }
 
@@ -1102,7 +1133,13 @@ pub(super) fn zero_balance_check(params: [f64; 3], z: C64, value: C64) -> Option
     hyp2f1_transform1_limit_dd(params, 0.0, z).map(|s| s.keep_close_components(value))
 }
 
-pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, split: bool) -> C64 {
+pub(super) fn hyp2f1_near_one_checked(
+    params: [f64; 3],
+    z: C64,
+    z_abs: f64,
+    split: bool,
+    lost: &mut bool,
+) -> C64 {
     // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
     // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
     // 2^7 * 4^n here and the rest are positive (DLMF 15.8.10).
@@ -1136,9 +1173,10 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
         value = gauss_pole_retry(a.max(b), a.min(b), c, z, value);
     }
     // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
+    let mut paired = None;
     if selected.pair {
-        value =
-            near_integer_connection(a, b, c, w).map_or(value, |s| s.keep_close_components(value));
+        paired = near_integer_connection(a, b, c, w);
+        value = paired.map_or(value, |s| s.keep_close_components(value));
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
     // the double-double zero-balance limit (DLMF 15.8.10).
@@ -1169,6 +1207,9 @@ pub(super) fn hyp2f1_near_one_checked(params: [f64; 3], z: C64, z_abs: f64, spli
             // Unlike in xsf, check the unresolved connection in fixed point.
             return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
         }
+        *lost = c < 0.0
+            && ![paired, check].into_iter().flatten().any(|s| s.accurate())
+            && !(selected.relative_error <= SQRT_EPSILON);
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
     // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error

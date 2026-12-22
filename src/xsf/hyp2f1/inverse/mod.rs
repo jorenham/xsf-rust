@@ -9,8 +9,6 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 use core::ops::{Add, Sub};
 
-use num_bigint::BigInt;
-
 use super::estimate::{CONTINUED_ROUNDOFF, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
@@ -21,14 +19,13 @@ use super::series::{
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
-    fixed_ode, lopez_temme, pfaff,
+    fixed_ode, fixed_series, lopez_temme, pfaff,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
-use crate::ext::{Scaled, fixed, ln_dd, scaled_gamma_ratio_dd, split_exp};
-use crate::utils::pow2;
+use crate::ext::{Scaled, ln_dd, scaled_gamma_ratio_dd, split_exp};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
-use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index};
+use crate::xsf::cephes::hyp2f1::max_term_index;
 use crate::xsf::cephes::lgam;
 use crate::xsf::complex::prepare_cpow;
 use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
@@ -203,7 +200,7 @@ fn mixed_connection(
     let regrowth = (params, w.norm());
     let (mut sum, end) = series_eval_pairs(&mut terms, near, Some(regrowth), false);
     // An early stop keeps the binary64 sum of `series_eval_pairs`.
-    if let SumEnd::Converged { regrowth_error } = end {
+    if let SumEnd::Converged { regrowth_error, .. } = end {
         // Add terms until their tail cannot change the rounding of the larger part of the sum, as
         // those after `HYP2F1_EPS` can add several roundings. The smaller part then changes by less
         // than half a rounding unit of the larger. Also stop once the tail is unbounded or below
@@ -462,7 +459,7 @@ pub(super) fn hyp2f1_inverse(
     let (unpaired, end, loss) = inverse_pair(inner, w, near, [ga, gb], powers);
     let checks = ScaledInverseSums::new(params, z, loss, unpaired.value);
     let regrowth_error = match end {
-        SumEnd::Converged { regrowth_error } => regrowth_error,
+        SumEnd::Converged { regrowth_error, .. } => regrowth_error,
         // Unlike in xsf, an exhausted sum has no error bound where fixed point can replace it.
         SumEnd::Exhausted if (1.0 - z).norm() < 1.0 => f64::INFINITY,
         _ => 0.0,
@@ -696,14 +693,23 @@ pub(super) fn hyp2f1_inverse(
     {
         return retry.value;
     }
-    // Unlike in xsf, retry a cancelled 1/z sum in fixed point to the right of one.
+    // Unlike in xsf, retry a cancelled 1/z sum in fixed point to the right of one. Limit its cost
+    // to parameters on a common grid and, off the cut, to the grid bits of one binary64 series.
+    let on_grid = |x: f64| x > -f64::from(f64::MAX_EXP) && (x / f64::EPSILON).fract() == 0.0;
+    let bits = if z.is_real() {
+        f64::MAX_EXP
+    } else {
+        fixed_ode::DIGITS
+    };
     if c < small
         && large < 0.0
         && z.re > 1.0
         && unresolved(value)
-        && let Some(f) = fixed_inverse(params, z, z_abs)
+        && params.into_iter().all(on_grid)
+        && let budget = HYP2F1_MAXITER as i32 * bits
+        && let Some(f) = fixed_series::inverse(params.map(Dd::new), z, Some(budget))
     {
-        return f;
+        return f.value;
     }
     // Unlike in xsf, check an inaccurate sum by continuation along a level curve unless a bounded
     // beta endpoint already checks it. Compare only after the upper recurrence can correct the sum.
@@ -759,7 +765,7 @@ fn inverse_polar(z: C64) -> (Dd, Dd) {
 }
 
 /// Log modulus and argument in quarter turns of x + i y, retaining the low part of x.
-fn polar_dd(x: Dd, y: f64) -> (Dd, Dd) {
+pub(super) fn polar_dd(x: Dd, y: f64) -> (Dd, Dd) {
     let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, Dd::new(y)));
     let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
@@ -830,7 +836,7 @@ fn connection_part_theta<const THETA: bool, const LEAN: bool>(
 
 /// `g (-z)^(-p)` as `m 2^e`, with `m` in double-double, from the log modulus and quarter turns of
 /// -z, and also the real scale `g |z|^(-p) 2^(-e)` of `m`
-fn power_factor(g: Scaled, p: Dd, (log_r, turns): (Dd, Dd)) -> (ComplexDd, Dd, i32) {
+pub(super) fn power_factor(g: Scaled, p: Dd, (log_r, turns): (Dd, Dd)) -> (ComplexDd, Dd, i32) {
     // Combine the scales before rounding even when the power alone underflows.
     let (r, e) = split_exp(g.l - p * log_r, g.e);
     let scale = r.exp() * g.m;
@@ -865,73 +871,6 @@ pub(crate) fn offset_terms<const THETA: bool>(
     let norm = C64::from(sum.value).norm();
     norm.is_normal()
         .then_some([(sum.value, sum.error / norm), (theta.value, theta.error)])
-}
-
-// A common binary64 grid keeps all shifted factors exact in i128 and double-double.
-const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
-const GRID: i32 = DIGITS - 1;
-
-/// DLMF 15.8.2 with double-double coefficients and addition for cancellation near integral a - b.
-#[cold]
-fn fixed_inverse(params: [f64; 3], z: C64, r: f64) -> Option<C64> {
-    let fits = |x: f64| x > -f64::from(f64::MAX_EXP) && (x * pow2(GRID)).fract() == 0.0;
-    (params.into_iter().all(fits) && z.norm_sqr().is_normal()).then_some(())?;
-    let [a, b, c] = params.map(Dd::new);
-    let (log_r, turns) = inverse_polar(z);
-    let part = |p: Dd, q: Dd| {
-        let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
-        let scale = (g.l + Dd::LN_2 * f64::from(g.e) - p * log_r).exp() * g.m;
-        scale.hi.is_normal().then_some(())?;
-        let (cos, sin) = reflection_cos_sin(-p * turns);
-        let sum = fixed_series([p, p - c + 1.0, p - q + 1.0], z, super::OUTWARD / r)?;
-        let value = sum * ComplexDd(scale * cos, scale * sin);
-        let norm = C64::from(value).norm();
-        let loss = 1.0 + g.l.hi.abs() - p.hi * (log_r.hi + PI);
-        let error = norm * (g.err + EPSILON_SQ * loss);
-        norm.is_normal().then_some(Estimate { value, error })
-    };
-    let sum = part(a, b)? + part(b, a)?;
-    let value = C64::from(sum.value);
-    (value.is_finite() && sum.error < HYP2F1_ETHRESH * value.norm()).then_some(value)
-}
-
-/// Gauss series at exactly 1/z (DLMF 15.2.1), doubling precision until resolved to two words.
-fn fixed_series(params @ [p, q, d]: [Dd; 3], z: C64, radius: f64) -> Option<ComplexDd> {
-    let (x, y, shift) = fixed::pair(z.re, -z.im);
-    let norm = &x * &x + &y * &y;
-    let [a, b, c] = params.map(|v| fixed::grid(v, GRID));
-    let mut terms = hypergeometric_series_generator(params, radius.into());
-    let excess = (p + q - d - 1.0).hi.max(0.0);
-    let mut mass = terms().re;
-    // Start one word higher when (d)_k exceeds k! and suppresses the sum.
-    let mut goal = (2 + i32::from(d > 1.0)) * DIGITS;
-    let limit = super::HYP2F1_MAXITER as i32;
-    for n in 1..=limit {
-        let term = terms().re.abs();
-        mass += term;
-        // Once n+p > 0, later ratios are at most r since p*q < d.
-        let k = f64::from(n);
-        let r = radius * (1.0 + excess / (d + k).hi);
-        if p + k <= 0.0 || term >= (1.0 - r) * pow2(-goal) {
-            continue;
-        }
-        // Two guard bits cover sqrt(2) per Horner step weighted by its prefix, and mass rounding.
-        mass.is_finite().then_some(())?;
-        let growth = mass.log2().ceil() as i32 + 2;
-        let prec = goal + growth;
-        // Limit a complex pass to one full binary64 series worth of grid bits.
-        (prec <= f64::MAX_EXP && (z.is_real() || n * prec <= limit * DIGITS)).then_some(())?;
-        let (re, im) = fixed::horner(n, prec, (x.clone(), y.clone(), GRID), |j| {
-            let k = i128::from(j - 1) << GRID;
-            ((BigInt::from(a + k) * (b + k)) << shift, &norm * (c + k) * j)
-        });
-        if re.bits().max(im.bits()) >= (growth + 2 * DIGITS + 2) as u64 {
-            return Some(ComplexDd(fixed::to_dd(&re, prec)?, fixed::to_dd(&im, prec)?));
-        }
-        goal *= 2;
-        (goal < -f64::MIN_EXP).then_some(())?;
-    }
-    None
 }
 
 // Unlike in xsf, check an exhausted unpaired sum (even if retried) or a lossy kept sum with the

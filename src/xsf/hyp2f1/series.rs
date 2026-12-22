@@ -6,7 +6,7 @@ use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
 use crate::consts::DENORM_MIN;
 use crate::utils::pow2;
-use crate::xsf::cephes::hyp2f1::max_term_root;
+use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
 /// `tools::series_eval` with the tolerance and term limit of hyp2f1
@@ -359,6 +359,21 @@ pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64
         })
 }
 
+/// ln |t| of the largest term t of F(p, q; r; w) (DLMF 15.2.1) for |w| = x past the first n and the
+/// lower pole, or -inf
+pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
+    // The norm of the term ratio falls below one at the pole or where the ratio is 1 or -1.
+    let [j, k] = [x, -x].map(|x| (1.0 - r).max(max_term_root(p, q, r, x)).ceil());
+    let ln_ratio = |k: f64| lgam(p + k) + lgam(q + k) - lgam(r + k) - lgam(1.0 + k) + k * x.ln();
+    // Evaluate a shared index once.
+    [j, if k == j { f64::NAN } else { k }]
+        .into_iter()
+        .filter(|&k| r < 0.0 && k > n)
+        .map(ln_ratio)
+        .reduce(f64::max)
+        .map_or(f64::NEG_INFINITY, |y| y + lgam(r) - lgam(p) - lgam(q))
+}
+
 /// A bound on the sum of the norms of the terms after the terms k of both series
 //
 // 1 + |x - y| / |k + y| bounds each factor |k + x| / |k + y| of the later term ratios.
@@ -383,7 +398,7 @@ pub(super) fn term_tail_bound(
 /// How `series_eval_pairs` ended: at its last small term, at an earlier one (with its own sum and
 /// cancellation), or at the term limit
 pub(super) enum SumEnd {
-    Converged { regrowth_error: f64 },
+    Converged { terms: u64, regrowth_error: f64 },
     Early(Cancelled),
     Exhausted,
 }
@@ -444,7 +459,11 @@ pub(super) fn series_eval_pairs(
                         return (result, SumEnd::Early(early));
                     }
                 }
-                return (result, SumEnd::Converged { regrowth_error });
+                let end = SumEnd::Converged {
+                    terms: k + 1,
+                    regrowth_error,
+                };
+                return (result, end);
             }
             early.get_or_insert(result);
         }

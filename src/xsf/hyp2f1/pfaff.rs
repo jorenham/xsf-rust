@@ -102,7 +102,7 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
 }
 
 /// F(a, b; c; z) by the Pfaff transform (DLMF 15.8.1), and whether it is lossy
-pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
+pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, lost: &mut bool) -> (C64, bool) {
     let z_pfaff = z / (z - 1.0);
     // Unlike in xsf, sum F - 1 for nonreal z when |p| = min(|a|, |b|) < 1, so the Pfaff weights
     // satisfy |(p)_k / k!| <= |p| for k >= 1 (DLMF 15.8.1).
@@ -204,6 +204,7 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64) -> (C64, bool) {
     } else {
         retried
     };
+    *lost = unresolved && (value == pfaff.value || !value.is_finite());
     (value, needs_continuation)
 }
 

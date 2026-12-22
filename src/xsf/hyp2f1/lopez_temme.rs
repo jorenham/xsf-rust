@@ -8,6 +8,7 @@ use super::{
     negative_c, pfaff,
 };
 use crate::xsf::cephes::dd_real::frexp_f64;
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 
 pub(super) fn lopez_temme_series_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> C64 {
@@ -234,7 +235,8 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let (old, lossy) = if usable {
         (value, Cancelled::from_sum(value.re.into(), roundoff).is_continued())
     } else {
-        hyp2f1_lopez_temme(params, z, z.norm())
+        let (value, error) = hyp2f1_lopez_temme(params, z, z.norm());
+        (value, error > HYP2F1_ETHRESH)
     };
     let keep = !lossy && old.re.is_finite();
     Some(if keep { c64(old.re, f.im) } else { f })
@@ -259,8 +261,9 @@ fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C6
     (a, b, (1.0 - z * 0.5).powf(-a), None)
 }
 
-/// López-Temme's series in z / (z - 2) \[5\], and whether it warrants a bounded endpoint check.
-pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, bool) {
+/// López-Temme's series in z / (z - 2) \[5\] and its estimated relative error.
+pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, f64) {
+    let loss = |f: C64, error| if f.is_finite() { error } else { f64::INFINITY };
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let series = lopez_temme_series(p, q, c, z, None);
     // Unlike in xsf, for c < 0, where this series is not continued analytically, use the
@@ -269,15 +272,14 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
     if c < 0.0
         && let Some(pfaff) = pfaff::retry_negative_upper(params, z, series)
     {
-        return (pfaff.value, !pfaff.value.is_finite() || pfaff.exceeds_endpoint_tolerance());
+        return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()));
     }
     // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
-    let pfaff_applies = can_try_pfaff(params, z_abs);
-    if pfaff_applies
+    if can_try_pfaff(params, z_abs)
         && !series.is_accurate()
         && let Some(pfaff) = negative_c::bounded_pfaff(params, z)
     {
-        return (pfaff, false);
+        return (pfaff, 0.0);
     }
     let selected = if series.is_lossy() {
         lopez_temme_reordered([p, q, c], z, prefactor, series)
@@ -287,12 +289,12 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
     let value = euler.map_or(selected.value, |euler| euler * selected.value);
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
     // The original sum still decides whether to continue after reordering.
-    let (value, lossy) = if series.is_continued()
+    let (value, error) = if series.is_continued()
         && let Some(check) = continuation::check(params, z, value.into())
     {
-        (check.value, check.exceeds_endpoint_tolerance())
+        (check.value, check.error / check.value.linf_norm())
     } else {
-        (value, selected.exceeds_endpoint_tolerance())
+        (value, selected.relative_roundoff())
     };
     // Unlike in xsf, retry a nonfinite Lopez-Temme result, or one past the continuation threshold.
     if selected.is_continued() || !value.is_finite() {
@@ -300,16 +302,12 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         if z_abs >= 1.0
             && let Some(check) = near_one::zero_balance_check(params, z, value)
         {
-            return (check, false);
+            return (check, 0.0);
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
-        // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
-        if !value.is_finite() && pfaff_applies && series.is_accurate() {
-            return (negative_c::bounded_pfaff(params, z).unwrap_or(value), false);
-        }
-        return (value, lossy || !value.is_finite());
+        return (value, loss(value, error));
     }
-    (value, lossy)
+    (value, error)
 }
 
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z
