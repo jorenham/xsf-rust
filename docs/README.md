@@ -3,7 +3,7 @@
 | Page                               | Contents                                |
 | ---------------------------------- | --------------------------------------- |
 | [`functions.md`](functions.md)     | Functions and their SciPy counterparts  |
-| [`accuracy.md`](accuracy.md)       | Relative errors versus mpmath           |
+| [`accuracy.md`](accuracy.md)       | Relative errors versus mpmath and Arb   |
 | [`performance.md`](performance.md) | Time per call versus xsf                |
 | [`hyppfq.md`](hyppfq.md)           | Where `hyppfq` works and how accurately |
 

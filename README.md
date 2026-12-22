@@ -10,8 +10,9 @@
 - crate: [crates.io/crates/xsf](https://crates.io/crates/xsf)
 - xsf (C++): [scipy/xsf](https://github.com/scipy/xsf/)
 
-This crate provides pure Rust implementations of `scipy.special` functions, translated from the
-[xsf](https://github.com/scipy/xsf/) C++ library that powers `scipy.special`.
+This crate implements the `scipy.special` functions and many other special functions in pure Rust.
+Many are translated from the [xsf](https://github.com/scipy/xsf/) C++ library that powers
+`scipy.special`.
 
 All `scipy.special` functions are available, except for the orthogonal polynomial objects
 (e.g. `legendre`) and the error handling (`errstate`, `geterr`, `seterr`). See
@@ -19,11 +20,14 @@ All `scipy.special` functions are available, except for the orthogonal polynomia
 [`scipy.special` docs](https://docs.scipy.org/doc/scipy/reference/special.html) for additional
 information.
 
+The `ndarray` feature converts a `LegendreTable` into an `ndarray::Array2`. The `num-rational`
+feature adds `bernoulli_exact`.
+
 ## Docs
 
 | Page                                                                                | Contents                                |
 | ----------------------------------------------------------------------------------- | --------------------------------------- |
 | [functions](https://github.com/jorenham/xsf-rust/blob/master/docs/functions.md)     | Functions and their SciPy counterparts  |
-| [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath           |
+| [accuracy](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)       | Relative errors versus mpmath and Arb   |
 | [performance](https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md) | Time per call versus xsf                |
 | [hyppfq](https://github.com/jorenham/xsf-rust/blob/master/docs/hyppfq.md)           | Where `hyppfq` works and how accurately |
