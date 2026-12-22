@@ -5,7 +5,6 @@
 //! The nodes are in ascending order, and the weights sum to the integral of the weight function.
 //! Most weight functions are in [DLMF Table 18.3.1](https://dlmf.nist.gov/18.3.T1).
 
-use core::cell::LazyCell;
 use core::f64::consts::{LN_2, PI, SQRT_2};
 
 use super::orthogonal_eval::{
@@ -15,6 +14,7 @@ use super::orthogonal_eval::{
 use crate::consts::{EPSILON_SQ, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::tridiag::eigvals;
 use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
+use crate::utils::pow2;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64, two_sum};
 use crate::xsf::cephes::{gamma, incbet_lnpow, lgam_ratio, lgam1p};
@@ -214,6 +214,8 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     // Keep the general rule if n² is less than the number of Stirling terms in the three log-Gamma
     // evaluations of ln_abs_gamma_ratio_dd.
     const MASS_TERMS: usize = 3 * 16;
+    // The binary exponent step of the recurrence, so that the squared slope stays normal.
+    const RESCALE: i32 = 256;
     // Unlike in xsf, discard negligible exponents before products in the recurrence can become
     // subnormal. For unshifted nodes outside the Legendre limit at least one exponent has magnitude
     // >= ε², so one below ε⁴ is negligible even relative to their difference.
@@ -231,28 +233,12 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     }
     // Unlike in xsf, keep the beta integral and normalization in double-double.
     let shifted = matches!(nodes, Shifted);
-    let sum = p + q;
+    let sum_pq = p + q;
     let log_scale = if shifted {
         Dd::ZERO
     } else {
-        (sum - 1.0) * Dd::LN_2
+        (sum_pq - 1.0) * Dd::LN_2
     };
-    let mass = LazyCell::new(|| {
-        let log_beta = ln_abs_gamma_ratio_dd([p, q], [sum])?;
-        let m = (log_beta + log_scale).exp();
-        m.hi.is_normal().then_some(m)
-    });
-    // Defer the gamma evaluations until refinement succeeds unless the mass risks overflow or
-    // underflow. Integrating over [1/4, 3/4] gives B(p, q) >= 4^(-p-q)/2, and splitting at 1/2
-    // gives B(p, q) <= 2(1/p + 1/q). For large shapes the estimate only decides when to check.
-    if 2.0 * (p.hi + q.hi) >= -f64::from(f64::MIN_EXP) {
-        // Dd::exp returns infinity from 709 onwards.
-        let estimate = crate::betaln(p.hi, q.hi) + log_scale.hi;
-        if !(f64::MIN_POSITIVE.ln()..709.0).contains(&estimate) {
-            (*mass)?;
-        }
-    }
-
     // Unlike in xsf, reuse the Jacobi matrix coefficients for the final polynomial pair. Scale the
     // monic polynomials by 2^k to avoid exponential decay (DLMF 18.9.2).
     let matrix = jacobi_matrix(n, a, b);
@@ -264,7 +250,40 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     let t = a + b + 2.0 * k;
     let h = (a - b) * k / t;
     let c = (t + 1.0) * matrix[n].1.mul_pwr2(2.0);
-    let mut weights = vec![Dd::ZERO; n];
+    // The refined root next to `z` and its weight as `w 2^(-2e)`, or only the refined root if the
+    // second-order terms of the step can matter
+    let newton = |z: Dd| {
+        // Unlike in xsf, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
+        // underflow at the middle roots and overflow at the outer ones.
+        let (prev, f, e) = coeff
+            .iter()
+            .fold((Dd::ZERO, Dd::ONE, 0), |(prev, f, e), &(d, s)| {
+                let next = Dd::dot([((z - d).mul_pwr2(2.0), f), (s.mul_pwr2(-4.0), prev)]);
+                let shift = if next.hi.abs() > pow2(RESCALE) {
+                    RESCALE
+                } else if next.hi.abs() < pow2(-RESCALE) && f.hi.abs() < 1.0 {
+                    -RESCALE
+                } else {
+                    return (f, next, e);
+                };
+                let unit = pow2(-shift);
+                (f.mul_pwr2(unit), next.mul_pwr2(unit), e + shift)
+            });
+        let sigma = Dd::ONE - z * z;
+        let slope = (h - z * k) * f + c * prev;
+        let dx = (-sigma * f).div_corrected(slope);
+        let root = z + dx;
+        if !(dx.hi.abs() * (k + p.hi + q.hi) < SQRT_EPSILON * sigma.hi) {
+            return Err(root);
+        }
+        // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
+        // (sigma f'^2)' = (sigma' - 2 tau) f'^2 (DLMF Table 18.8.1).
+        let tau = q.hi - p.hi - (p.hi + q.hi) * z.hi;
+        let w = (sigma + dx * (2.0 * (z.hi + tau))).div_corrected(slope * slope);
+        Ok((root, w, e))
+    };
+    // weights as `w 2^e`
+    let mut weights = vec![(Dd::ZERO, 0); n];
     let symmetric = matches!(nodes, Symmetric);
     // Unlike in xsf, check the outer roots before the interior. Their gaps shrink with degree, so
     // the step test can still require iterated refinement at either end.
@@ -278,27 +297,14 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         } else {
             x[i]
         };
-        let (prev, f) = coeff
-            .iter()
-            .fold((Dd::ZERO, Dd::ONE), |(prev, f), &(d, s)| {
-                (f, Dd::dot([((z - d).mul_pwr2(2.0), f), (s.mul_pwr2(-4.0), prev)]))
-            });
-        let sigma = Dd::ONE - Dd::new(z) * z;
-        let slope = (h - Dd::new(k) * z) * f + c * prev;
-        let dx = (-sigma * f).div_corrected(slope);
-        // Fall back to iterated refinement if the second-order terms can matter.
-        if !(dx.hi.abs() * (k + p.hi + q.hi) < SQRT_EPSILON * sigma.hi) {
-            return None;
-        }
-        // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
-        // (sigma f'^2)' = (sigma' - 2 tau) f'^2 (DLMF Table 18.8.1).
-        let tau = q.hi - p.hi - (p.hi + q.hi) * z;
-        let w = (sigma + dx * (2.0 * (z + tau))).div_corrected(slope * slope);
+        // Unlike in xsf, repeat the Newton step once where its second-order terms can matter, and
+        // else fall back to iterated refinement.
+        let (root, w, e) = newton(Dd::new(z)).or_else(&newton).ok()?;
         if !w.hi.is_normal() {
             return None;
         }
-        weights[i] = w;
-        let root = dx + z;
+        let (w, exponent) = w.frexp();
+        weights[i] = (w, exponent - 2 * e);
         x[i] = if shifted {
             (root + 1.0).hi * 0.5
         } else {
@@ -306,14 +312,29 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         };
         if symmetric && i < j {
             x[j] = -x[i];
-            weights[j] = w;
+            weights[j] = weights[i];
         }
     }
-    let scale = (*mass)? / weights.iter().copied().fold(Dd::ZERO, |s, w| s + w);
-    scale
-        .hi
-        .is_normal()
-        .then(|| (x, weights.into_iter().map(|w| (w * scale).hi).collect()))
+    let top = weights.iter().map(|&(_, e)| e).max()?;
+    let sum = weights
+        .iter()
+        .fold(Dd::ZERO, |s, &(w, e)| s + w.ldexp(e - top));
+    // Unlike in xsf, keep the mass as `m 2^j`, as it can over- or underflow where weights don't.
+    let l = ln_abs_gamma_ratio_dd([p, q], [sum_pq])? + log_scale;
+    let j = if (f64::MIN_POSITIVE.ln()..709.0).contains(&l.hi) {
+        0.0
+    } else {
+        (l.hi / LN_2).round().clamp(-1e9, 1e9)
+    };
+    let (mass, k) = (l - Dd::LN_2 * j).exp().frexp();
+    let scale = mass / sum;
+    scale.hi.is_normal().then(|| {
+        let w = weights
+            .into_iter()
+            .map(|(w, e)| (w * scale).ldexp_rounded(j as i32 + k + e - top))
+            .collect();
+        (x, w)
+    })
 }
 
 /// Gauss-Jacobi quadrature
@@ -528,8 +549,8 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 /// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1/2$ [^DLMF-op].
 ///
 /// - For $\alpha = 0$, the nodes and weights are those of $T_n$, see [`roots_chebyshev_t`].
-/// - The weights can be `NaN` if $C_n^{(\alpha)}$ overflows at all nodes, e.g. for $n = 200$ and
-///   $\alpha = 10^4$ (also in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
+/// - The weights can be `NaN` for huge $\alpha$, e.g. for $n = 200$ and $\alpha = 10^{14}$ (also
+///   in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
 ///
 /// # Panics
 /// - if `n` is zero

@@ -573,3 +573,19 @@ fn test_roots_genlaguerre_alpha_infinite() {
     let (x, w) = xsf::roots_genlaguerre(3, f64::INFINITY);
     assert!(x.iter().chain(&w).all(|v| v.is_nan()));
 }
+
+#[test]
+fn test_roots_overflowing_polynomials() {
+    // Arb (Christoffel function). The monic polynomials under- or overflow at the roots.
+    let (_, w) = xsf::roots_gegenbauer(500, 1500.0);
+    xsref::assert_close(w[250], 0.002_368_794_604_411_319, 1e-15, 500);
+    // the sum of the weights overflows
+    let (_, w) = xsf::roots_jacobi(500, 1500.0, 200.0);
+    xsref::assert_close(w[499], 4.975_502_126_603_465e-269, 1e-15, 500);
+    // the roots need a second Newton step
+    let (_, w) = xsf::roots_jacobi(500, 1300.0, 0.5);
+    xsref::assert_close(w[499], 1.027_259_152_824_580_5e-240, 1e-15, 500);
+    // all weights underflow
+    let (_, w) = xsf::roots_sh_jacobi(500, 1500.0, 1500.0);
+    assert!(w.iter().all(|&w| w == 0.0));
+}
