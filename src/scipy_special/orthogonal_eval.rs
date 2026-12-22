@@ -540,21 +540,40 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
         None => hyp2f1_continued_c64(-n, b, c, w.into()),
     };
     // Unlike in xsf, try the shared seeds alone off the real axis.
+    let mut lossy = false;
     let mut recur = |shared_only| {
         let shapes = shapes.map(|(hi, lo)| dd(hi, lo));
         // the normalization (s)_n / Γ(n + 1) isn't symmetric in n and -n - lam
         let degrees = [nu, n];
-        jacobi_hyp2f1_recurrence(x, degrees, [lam, c], shapes, &mut series, continued, shared_only)
+        jacobi_hyp2f1_recurrence(
+            x,
+            degrees,
+            [lam, c],
+            shapes,
+            &mut series,
+            continued,
+            shared_only,
+            &mut lossy,
+        )
     };
     if w.into().im != 0.0
         && let Some(value) = recur(true)
     {
         return value;
     }
-    recur(false).unwrap_or_else(|| {
+    let (y, normalized) = recur(false).unwrap_or_else(|| {
         let y = series().unwrap_or_else(|| crate::hyp2f1(-n, b, c, w));
         (y, false)
-    })
+    });
+    // Unlike in xsf, check a lossy recurrence and its alternatives against one at a reduced beta.
+    if lossy
+        && let Some(r) = x.as_f64()
+        && let Some((raised, error)) = jacobi_raised_recurrence(r, nu, lam, c)
+        && !((y - raised).norm() <= (2.0 * error).max(HYP2F1_ETHRESH * raised.abs()))
+    {
+        return (Z::from(raised), false);
+    }
+    (y, normalized)
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
@@ -637,7 +656,8 @@ fn series_loss<Z: sealed::OrthoPolyArg>(x: Z, n: f64) -> f64 {
 }
 
 /// The degree that bounds the cost of `jacobi_hyp2f1_recurrence`, `gengegenbauer_monic` and the
-/// product for the normalization in `eval_gengegenbauer`
+/// product for the normalization in `eval_gengegenbauer`, and the `beta` that bounds the cost of
+/// `jacobi_raised_recurrence`
 const MAX_RECURRENCE_DEGREE: f64 = 1e5;
 
 /// A relative error of the starting values of `jacobi_hyp2f1_recurrence` that nearly solves the
@@ -693,6 +713,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 /// - The flag says if the value is normalized, by `jacobi_offset_recurrence`: `G_n` times
 ///   (s)_k / Γ(k + 1) for the unrounded `shapes = [alpha, beta, s]` and the degrees `[n, k]`, where
 ///   `k` is `n` or `-n - lam` (`G_n` is symmetric in them). Otherwise it is `G_n`.
+/// - `lossy` is set for `-1 < x < 1` if `e > HYP2F1_ETHRESH |G_n|`, and `lam` and `beta` bound the
+///   cost of `jacobi_raised_recurrence`.
 fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
     [n, norm_degree]: [f64; 2],
@@ -701,6 +723,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     mut series: impl FnMut() -> Option<Z>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
     shared_only: bool,
+    lossy: &mut bool,
 ) -> Option<(Z, bool)> {
     if !(n > 2.0 && n < MAX_RECURRENCE_DEGREE && n.fract() != 0.0) {
         return None;
@@ -737,13 +760,17 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         .and_then(|x| jacobi_segment_recurrence(x, n, lam, c))
         // else, if a seed fails or the estimate can't resolve the sign, from `hyp2f1` values below
         .filter(|&(rec, error)| error < rec.abs());
+    let accurate = resolved.is_some_and(|(rec, error)| error <= HYP2F1_ETHRESH * rec.abs());
+    // The seeds at a reduced beta take about `-ln(EPSILON) / (1 - w)` terms. Allow up to `lam`.
+    let short_seeds = lam * (0.5 * (1.0 + x.re())) > -LN_EPSILON;
+    let raisable = (1.0..MAX_RECURRENCE_DEGREE).contains(&beta) && short_seeds;
+    *lossy = segment && raisable && !accurate;
     let w = x * -0.5 + 0.5;
     if let Some((rec, error)) = resolved {
         // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`, but
         // not where `hyp2f1` can use `1 - w`, as `series_loss` is that of the series in `w`
         let near_left_endpoint = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
-        if !near_left_endpoint && error <= HYP2F1_ETHRESH * rec.abs() && series_loss(x, n) > ln_tol
-        {
+        if !near_left_endpoint && accurate && series_loss(x, n) > ln_tol {
             return Some((Z::from(rec), false));
         }
         let series = series()?;
@@ -1286,6 +1313,43 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
         (g, u, s) = (step(g), step(u), step(s));
     }
     Some((g.1, u.1.abs() * u_error + s.1.abs() * s_error))
+}
+
+/// As `jacobi_segment_recurrence` for `beta >= 1`, but recur in the degree at `beta mod 1` and then
+/// raise `beta` at the degree `n`. For large `beta`, the singular solution at -1 dominates `G_k` at
+/// low degrees, so the rounded seeds there lose the solution that dominates at higher degrees.
+fn jacobi_raised_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f64)> {
+    let (m, w, raise) = (n.floor(), (Dd::ONE - x).mul_pwr2(0.5), (lam - c).floor());
+    let lam = lam - raise;
+    let (v, b) = (n - m, Dd::new(n - m) + lam);
+    let (mut g, e0) = jacobi_seed(v, b, c, w)?;
+    let (mut g1, e1) = jacobi_seed(v + 1.0, b + 1.0, c, w)?;
+    let degree_steps = (0..m as u32 - 1)
+        .rev()
+        .map(|j| jacobi_pqr(x, n - f64::from(j), lam, c));
+    // DLMF 15.5.11 in the second upper parameter `b`, first from `G_{n-1}` (DLMF 18.9.17)
+    let raising_steps = (0..raise as u32).map(|j| {
+        let b = n + lam + f64::from(j);
+        let q = (b - c) * if j == 0 { n / (n + b - 1.0) } else { 1.0 };
+        let (r, nw) = (b * x.midpoint(1.0), n * w.hi);
+        (r + (q - nw), q, r, r + q + nw)
+    });
+    let mut steps = Vec::with_capacity((m + raise) as usize);
+    for (p, q, r, p_abs) in degree_steps.chain(raising_steps) {
+        let terms = p_abs * g1.abs() + (q * g).abs();
+        steps.push((p / r, q / r, JACOBI_STEP_ROUNDINGS.sqrt() * MACHEP * terms / r.abs()));
+        (g, g1) = (g1, (p * g1 - q * g) / r);
+    }
+    // Sum the errors times the derivatives `(d0, d1)` of `G_n` in the two values before each step.
+    let (d0, d1, error) = steps
+        .iter()
+        .rev()
+        .fold((0.0, 1.0_f64, 0.0), |(d0, d1, error), &(p, q, e)| {
+            (-q * d1, d0 + p * d1, error + (d1 * e).abs())
+        });
+    let error = error + (d0 * e0).abs() + (d1 * e1).abs();
+    // (the estimate of a subnormal value can underflow to 0)
+    (g1.is_normal() && error < g1.abs()).then_some((g1, error))
 }
 
 /// Point input for the orthogonal polynomial evaluators.
