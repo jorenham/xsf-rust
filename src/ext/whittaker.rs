@@ -1,12 +1,13 @@
 use num_complex::Complex;
 
-use crate::utils::{is_neg_int, is_nonpos_int};
+use crate::ext::{Scaled, ln_dd, ln_gamma};
+use crate::utils::{is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::C64;
-use crate::xsf::cephes::consts::MINLOG;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
-use crate::{gammasgn, hyp1f1, hypu, rgamma};
+use crate::{gammaln, gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
 pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
@@ -169,14 +170,75 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     } else {
         let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
         let y = scale(f, t, p, z);
-        if is_normal(y) {
+        // ln(e^t z^p), and at most that of the first term of W for z -> 0 (DLMF 13.14.18)
+        let l = t + p * z.ln();
+        let first = || Some(gammaln(b.max(2.0) - 1.0) - ln_gamma(a)?.0.hi - 2.0 * mu * z.ln() + l);
+        if is_normal(f) && is_normal(y) || y.is_infinite() && first() > Some(MAXLOG) {
             y
+        } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
+            0.0
+        } else if is_normal(f) {
+            let (f, e) = frexp_f64(f);
+            scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
-            scale_parts(f, 0, t, p, z).unwrap_or(y)
+            whittaker_w_scaled(a, kappa, mu, z)?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
+}
+
+/// $W_{\kappa,\mu}(z)$ for z > 0 and μ >= 0, also where U overflows or underflows, or `None` if its
+/// estimated error is too large
+fn whittaker_w_scaled(a: Dd, kappa: f64, mu: f64, z: f64) -> Option<f64> {
+    // (w, err, l) with W = w e^l and the rounding error err of w, for a = 0 or a >= 1
+    let start = |a: Dd| {
+        if a == 0.0 {
+            return Some((1.0, 0.0, ln_dd(z) * (mu + 0.5) - 0.5 * z));
+        }
+        // DLMF 13.4.4 with z t = x e^y, where e^(a y - x e^y) (x e^y + z)^c is largest at y = 0
+        let (c, s, d) = (-a + 2.0 * mu, 2.0 * mu - z, 4.0 * a.hi * z);
+        let g = s.abs() + s.hypot(d.sqrt());
+        let x = 0.5 * if s > 0.0 { g } else { d / g };
+        let (q, r) = (x / (x + z), z / (x + z));
+        let f = |y: f64| {
+            // ln((x e^y + z) / (x + z)) without cancellation
+            let v = if y > 0.0 { q } else { r };
+            let ln = (v * y.abs().exp_m1()).ln_1p() + y.min(0.0);
+            (a.hi * y + c.hi * ln - x * y.exp_m1()).exp()
+        };
+        // The trapezoidal rule with step h errs by about e^(-pi^2 / h), as f is analytic for
+        // |Im y| < pi / 2, and by e^(-2 (pi σ / h)^2) for a peak of width σ >= 2 h.
+        let h = 0.5 / (x - c.hi * q * r + 4.0).sqrt();
+        let side = |h: f64| {
+            let terms = (1..4096).map(|k| f(h * f64::from(k)));
+            terms.take_while(|&t| t > MACHEP).sum::<f64>()
+        };
+        let sum = 1.0 + side(h) + side(-h);
+        let l = ln_dd(x) * a + ln_dd(Dd::from(x) + z) * c - x + ln_dd(z) * (0.5 - mu) - 0.5 * z;
+        Some((h * sum, f64::EPSILON * sum, l - ln_gamma(a)?.0))
+    };
+    // a + m = 0 for an integer a <= 0, and else a + m >= 1
+    let i = if a.is_integer() { 0.0 } else { 1.0 };
+    let m = (i - a.floor().hi).max(0.0);
+    let (w, err, l) = (m <= MAX_SERIES_ITERATIONS).then(|| start(a + m))??;
+    let next = (i * m > 0.0).then(|| start(a + m + 1.0));
+    let (w1, _, l1) = next.unwrap_or(Some((0.0, 0.0, l)))?;
+    // W_κ, W_{κ-1}, and estimates of their rounding errors, all over 2^e e^l (DLMF 13.15.11)
+    let (mut v, mut e) = ([w, w1 * (l1 - l).hi.exp(), err, 0.0], 0);
+    for k in (1..=m as i32).rev().map(f64::from) {
+        let (s, a_k) = (z - 2.0 * (kappa - k), a.hi + k);
+        let t = (a_k + a.lo) * (a_k - 2.0 * mu + a.lo);
+        let (f, g, err) = (s * v[0], t * v[1], s * v[2] - t * v[3]);
+        v = [f - g, v[0], err + (f64::EPSILON * f.abs().max(g.abs())).copysign(err), v[2]];
+        if v[0].abs() > pow2(512) {
+            (v, e) = (v.map(|w| w * pow2(-512)), e + 512);
+        }
+    }
+    let y = Scaled::new(v[0], e, 0.0)?.with_l(l).to_f64().0;
+    // The sign, and whether W overflows or underflows, need fewer digits.
+    let tol = pow2(if y.is_normal() { -40 } else { -26 });
+    (v[2].abs() <= tol * v[0].abs()).then_some(y)
 }
 
 /// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first in double-double, as M and U can depend

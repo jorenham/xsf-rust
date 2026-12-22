@@ -164,6 +164,12 @@ fn test_whittaker_w() {
             ((10.0, -9.5, 1488.0), 4.082_580_680_506_289e-292),
             // z^((μ + 1/2)/2) overflows
             ((200.0, 200.0, 2600.0), 2.805_793_360_803_738_4e118),
+            // U overflows or underflows
+            ((105.0, 0.0, 2500.0), 8.583_223_179_730_556e-189),
+            ((100.5, 1.0, 2600.0), 7.646_350_158_860_18e-224),
+            ((-130.0, 150.0, 30.0), 2.990_543_192_319_892_4e-179),
+            ((0.0, 1.0, 1e-200), 1.128_379_167_095_512_7e100),
+            ((-82.2, 88.9, 2.88), 5.037_310_590_836_462e-28),
         ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).
@@ -179,5 +185,9 @@ fn test_whittaker_w() {
     // 1/2 + μ - κ = -2 - 2^-52 and -2 + 2^-53, on either side of a pole of Γ
     assert_eq!(whittaker_w(3.25, 0.75 - f64::EPSILON, 0.0), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_w(3.25, 0.75 + 0.5 * f64::EPSILON, 0.0), Some(f64::INFINITY));
-    assert_eq!(whittaker_w(-82.2, 88.9, 2.88), None);
+    // Arb gives 2.2e-629 and 8.7e-885
+    assert_eq!(whittaker_w(-300.0, 0.0, 1.0), Some(0.0));
+    assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));
+    // U overflows, and Arb gives -2.8e259
+    assert_eq!(whittaker_w(110.9, 33.9, 0.025), None);
 }
