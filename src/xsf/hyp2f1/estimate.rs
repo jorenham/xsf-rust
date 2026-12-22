@@ -126,17 +126,6 @@ impl Estimate<C64> {
         self.with_value(self.keep_if_close(old))
     }
 
-    /// `check.with_close_components`, with the smaller error if that keeps this value
-    pub(super) fn checked_by(self, check: Self) -> Self {
-        let checked = check.with_close_components(self.value);
-        let error = if checked.value == self.value {
-            checked.error.min(self.error)
-        } else {
-            checked.error
-        };
-        Self { error, ..checked }
-    }
-
     // Transfer the bound to the returned value when a comparison keeps an earlier sum.
     fn with_value(self, value: C64) -> Self {
         Self {
@@ -161,12 +150,8 @@ impl Estimate<C64> {
 pub(super) struct Recheck {
     /// An independent estimate to compare the result with
     pub(super) estimate: Option<Estimate>,
-    /// Whether to fall back to the fixed-point sum
+    /// Whether the result is inaccurate
     pub(super) lost: bool,
-    /// Whether the result of a connection is inaccurate
-    pub(super) cancelled: bool,
-    /// A lower bound of the sum of the norms of the terms of the 1/z connection
-    pub(super) inverse_mass: f64,
 }
 
 /// A `Cancelled` sum with its estimated absolute error

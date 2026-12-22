@@ -1178,7 +1178,7 @@ pub(super) fn hyp2f1_near_one_checked(
     if selected.pair {
         paired = near_integer_connection(a, b, c, w);
         if let Some(s) = paired {
-            estimate = estimate.checked_by(s);
+            estimate = s.with_close_components(estimate.value);
         }
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
@@ -1196,11 +1196,10 @@ pub(super) fn hyp2f1_near_one_checked(
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };
         if let Some(s) = check {
-            let checked = s.with_close_components(estimate.value);
-            estimate = estimate.checked_by(s);
+            estimate = s.with_close_components(estimate.value);
             // Unlike in xsf, retry an inaccurate check in fixed point.
-            if c > 0.0 && checked.value.is_finite() && checked.value != selected.value {
-                return fixed_ode::replace_inaccurate(params, z, checked);
+            if c > 0.0 && estimate.value.is_finite() && estimate.value != selected.value {
+                return fixed_ode::replace_inaccurate(params, z, estimate);
             }
         } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
             // The series cancellation can underestimate the loss at or near an integer balance. For
@@ -1230,7 +1229,7 @@ pub(super) fn hyp2f1_near_one_checked(
         return fixed_ode::replace_inaccurate(params, z, estimate);
     }
     // Unlike in xsf, flag an inaccurate result.
-    recheck.cancelled = estimate.exceeds(CONFIRM_BAND);
+    recheck.lost |= estimate.exceeds(CONFIRM_BAND);
     estimate.value
 }
 

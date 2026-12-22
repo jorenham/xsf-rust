@@ -66,7 +66,7 @@ mod power;
 mod quadratic;
 mod series;
 
-use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
+use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -209,46 +209,37 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, retry a flagged connection in double-double, unless another estimate is more
-    // accurate. For recurrence seeds, leave that to the caller.
+    // Unlike in xsf, retry an inaccurate result, unless another estimate is more accurate. For
+    // recurrence seeds, leave that to the caller.
     let checks = [check, recheck.estimate];
-    if !seed
-        && recheck.cancelled
-        && checks.iter().flatten().all(|f| f.exceeds(CONFIRM_BAND))
-        && let Some(value) = retry_cancelled(params, z, z_abs, recheck.inverse_mass / result.norm())
-    {
-        return Estimate::within_epsilon(value).keep_close_components(result);
-    }
-    // Unlike in xsf, sum in fixed point if every other estimate has lost half the significand. For
-    // recurrence seeds, leave that to the fixed-point replay of the recurrence.
-    if recheck.lost && !seed && !checks.iter().flatten().any(Estimate::accurate) {
-        recheck.estimate = quadratic::evaluate_fixed(params, z)
-            .map(Estimate::within_epsilon)
-            .or_else(|| fixed_series::evaluate(params.map(Dd::new), z))
-            .or(recheck.estimate);
+    if recheck.lost && !seed && checks.iter().flatten().all(|f| f.exceeds(CONFIRM_BAND)) {
+        recheck.estimate = retry_lost(params, z, z_abs).or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     recheck.estimate.map_or(result, |f| f.keep_if_close(result))
 }
 
-/// F(a, b; c; z) within an epsilon by a double-double series, given a lower bound of the sum of the
-/// norms of the terms of the 1/z connection relative to |F|
+/// F(a, b; c; z) by the first series in double-double or fixed point that resolves it
 #[cold]
-fn retry_cancelled(params: [f64; 3], z: C64, z_abs: f64, inverse_mass: f64) -> Option<C64> {
-    quadratic::evaluate(params, z).or_else(|| {
-        let w = 1.0 - z;
-        let inverse_error = SERIES_ROUNDOFF * EPSILON_SQ * inverse_mass;
+fn retry_lost(params: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+    let w = 1.0 - z;
+    let [a, b, c] = params.map(Dd::new);
+    let connection = || {
         if w.norm() < z_abs.recip().min(1.0) {
-            let [a, b, c] = params.map(Dd::new);
             hyp2f1_at_offset([a, c - b, c], w)
                 .filter(|&(_, error)| error < 2.0 * f64::EPSILON)
                 .map(|(value, _)| value)
-        } else if z_abs > 1.0 && !(inverse_error >= f64::EPSILON) {
-            inverse::direct_dd(params, z)
         } else {
-            None
+            (z_abs > 1.0)
+                .then(|| inverse::direct_dd(params, z))
+                .flatten()
         }
-    })
+    };
+    quadratic::evaluate(params, z)
+        .or_else(connection)
+        .or_else(|| quadratic::evaluate_fixed(params, z))
+        .map(Estimate::within_epsilon)
+        .or_else(|| fixed_series::evaluate([a, b, c], z))
 }
 
 fn hyp2f1_nonterminating(

@@ -513,7 +513,6 @@ pub(super) fn hyp2f1_inverse(
         cancellation: x.cancellation * rounding,
         ..x
     };
-    let mass = unpaired.cancellation * unpaired.value.norm();
     let unpaired = with_rounding(unpaired);
     let end = match end {
         SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
@@ -544,11 +543,7 @@ pub(super) fn hyp2f1_inverse(
         if (1.0 - z).norm() < 1.0 {
             fixed_ode::replace_inaccurate(params, z, estimate)
         } else {
-            if estimate.exceeds(CONFIRM_BAND) {
-                recheck.cancelled = true;
-                recheck.inverse_mass = mass;
-                recheck.lost = !estimate.accurate();
-            }
+            recheck.lost |= estimate.exceeds(CONFIRM_BAND);
             estimate.value
         }
     };
