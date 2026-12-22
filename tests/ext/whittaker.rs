@@ -185,6 +185,9 @@ fn test_whittaker_w() {
     // 1/2 + μ - κ = -2 - 2^-52 and -2 + 2^-53, on either side of a pole of Γ
     assert_eq!(whittaker_w(3.25, 0.75 - f64::EPSILON, 0.0), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_w(3.25, 0.75 + 0.5 * f64::EPSILON, 0.0), Some(f64::INFINITY));
+    // U(-1, 3, 3) = 0, and U(-2, 26, z) at the float next to its root 27 - 27^(1/2)
+    assert_eq!(whittaker_w(2.5, 1.0, 3.0), Some(0.0));
+    assert_eq!(whittaker_w(15.0, 12.5, 21.803847577293368), None);
     // Arb gives 2.2e-629 and 8.7e-885
     assert_eq!(whittaker_w(-300.0, 0.0, 1.0), Some(0.0));
     assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));

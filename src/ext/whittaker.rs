@@ -225,20 +225,22 @@ fn whittaker_w_scaled(a: Dd, kappa: f64, mu: f64, z: f64) -> Option<f64> {
     let next = (i * m > 0.0).then(|| start(a + m + 1.0));
     let (w1, _, l1) = next.unwrap_or(Some((0.0, 0.0, l)))?;
     // W_κ, W_{κ-1}, and estimates of their rounding errors, all over 2^e e^l (DLMF 13.15.11)
-    let (mut v, mut e) = ([w, w1 * (l1 - l).hi.exp(), err, 0.0], 0);
+    let (mut v, mut e, mut root) = ([w, w1 * (l1 - l).hi.exp(), err, 0.0], 0, false);
     for k in (1..=m as i32).rev().map(f64::from) {
         let (s, a_k) = (z - 2.0 * (kappa - k), a.hi + k);
         let t = (a_k + a.lo) * (a_k - 2.0 * mu + a.lo);
         let (f, g, err) = (s * v[0], t * v[1], s * v[2] - t * v[3]);
+        // f - g = 0 also without the rounding of f and g
+        root = f == g && s.mul_add(v[0], -f) == t.mul_add(v[1], -g);
         v = [f - g, v[0], err + (f64::EPSILON * f.abs().max(g.abs())).copysign(err), v[2]];
         if v[0].abs() > pow2(512) {
             (v, e) = (v.map(|w| w * pow2(-512)), e + 512);
         }
     }
-    let y = Scaled::new(v[0], e, 0.0)?.with_l(l).to_f64().0;
+    let y = Scaled::new(v[0], e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0);
     // The sign, and whether W overflows or underflows, need fewer digits.
     let tol = pow2(if y.is_normal() { -40 } else { -26 });
-    (v[2].abs() <= tol * v[0].abs()).then_some(y)
+    (v[2].abs() <= tol * v[0].abs() || i == 0.0 && root).then_some(y)
 }
 
 /// `(1/2 + μ - κ, 1 + 2μ, μ + 1/2)`, with the first in double-double, as M and U can depend
