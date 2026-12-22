@@ -19,9 +19,11 @@ unless the PR has the `allow:uncovered` label.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from git_helpers import DIFF, git_text, hunks
@@ -29,6 +31,8 @@ from git_helpers import DIFF, git_text, hunks
 TEST = ["cargo", "test", "--all-features", "--tests"]
 # the property tests have their own job
 TEST_ARGS = ["--", "--skip", "properties"]
+# per test executable; more of them balance better, but each one writes a few MB of profile
+BATCHES = 128
 # the sources of the dependencies and of the standard library
 IGNORE = r"/\.cargo/(registry|git)/|^/rustc/"
 ZERO_HITS = "zero hits in this run of the tests (without property tests and doctests)"
@@ -143,6 +147,42 @@ def llvm_tools() -> Path:
     return tools
 
 
+def run_tests(executables: list[str], env: dict[str, str]) -> None:
+    """Run the tests of the executables in one process per CPU, because threads that share the
+    coverage counters slow each other down"""
+    cpus = len(os.sched_getaffinity(0))
+    env = env | {"CARGO_MANIFEST_DIR": os.getcwd()}
+    batches: list[tuple[str, list[str]]] = []
+    for exe in executables:
+        listed = stdout(exe, "--list", "--format=terse", *TEST_ARGS[1:], env=env)
+        names = [line.removesuffix(": test") for line in listed.splitlines()]
+        # Small batches of names from all over, as slow tests tend to be neighbors.
+        count = min(len(names), BATCHES)
+        batches += [(exe, names[i::count]) for i in range(count)]
+
+    def run(batch: tuple[str, list[str]]) -> bool:
+        exe, names = batch
+        cmd = [exe, "--test-threads=1", "--exact", *names]
+        out = subprocess.run(
+            cmd,
+            check=False,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        # Keep test logs separate from the annotations on stdout.
+        sys.stderr.write(out.stdout)
+        summary = r"result: ok\. (\d+) passed; 0 failed; (\d+) ignored"
+        ran = re.search(summary, out.stdout)
+        ok = out.returncode == 0 and ran is not None
+        return ok and sum(map(int, ran.groups())) == len(names)
+
+    with ThreadPoolExecutor(cpus) as pool:
+        if not all(list(pool.map(run, batches))):
+            sys.exit("tests failed, or not every listed test ran")
+
+
 def coverage_lcov(tmp: Path) -> str:
     """The lcov report of the tests, built and run with coverage in `tmp`"""
     tools = llvm_tools()
@@ -160,8 +200,7 @@ def coverage_lcov(tmp: Path) -> str:
         and msg["profile"]["test"]
         and msg["executable"]
     ]
-    # Keep test logs separate from the annotations on stdout.
-    subprocess.run([*TEST, *TEST_ARGS], env=env, check=True, stdout=sys.stderr)
+    run_tests(objects, env)
 
     profdata = str(tmp / "tests.profdata")
     profraws = map(str, tmp.glob("*.profraw"))
