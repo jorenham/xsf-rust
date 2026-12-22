@@ -26,6 +26,11 @@ fn test_whittaker_m() {
             ((2.1, 0.6, 100.0), 42.750_938_113_665_43),
             ((0.1, -1.4, 100.0), -854_474.621_822_601_9),
             ((0.1, -1.4, 800.0), -7.089_498_029_150_407e157),
+            // M(-n, b, z) overflows and e^-z M(-n, b, z) underflows
+            ((623.0, 0.5, 2615.0), 4.300_478_466_483_56e-6),
+            ((500.5, 1.0, 2000.0), -0.006_805_316_016_256_5),
+            // z^((μ + 1/2)/2) overflows
+            ((200.5, 200.0, 2600.0), 1.316_223_965_053_534e120),
         ],
     );
     // M_{κ,-κ-1/2}(z) = e^{z/2} z^{-κ} (DLMF 13.18.3).
@@ -56,9 +61,8 @@ fn test_whittaker_m() {
     assert_eq!(whittaker_m(1e20, 1.25, f64::INFINITY), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_m(1e20, 2.5, f64::INFINITY), Some(0.0));
     assert_eq!(whittaker_m(318.0, -11.8, 1410.0), None);
-    // M(a, b, z) overflows and e^-z M underflows, but Arb gives 4.3e-6 and -6.8e-3
-    assert_eq!(whittaker_m(623.0, 0.5, 2615.0), None);
-    assert_eq!(whittaker_m(500.5, 1.0, 2000.0), None);
+    // M(a, b, z) overflows and e^-z M(a, b, z) underflows, but Arb gives -295.6
+    assert_eq!(whittaker_m(623.2, 0.5, 2615.0), None);
 }
 
 #[test]
@@ -91,6 +95,12 @@ fn test_whittaker_m_complex() {
             (
                 (10.0, 9.5, c64(1490.0, 1.0)),
                 c64(1.340_732_950_725_125_8e-292, -7.208_045_675_643_093e-293),
+            ),
+            // One of M(a, b, z) and e^-z M(a, b, z) overflows and the other one underflows
+            ((623.0, 0.5, c64(2615.0, 0.0)), c64(4.300_478_466_483_56e-6, 0.0)),
+            (
+                (-500.5, 1.0, c64(-2000.0, 1.0)),
+                c64(-2.290_829_165_589_376e-4, 0.006_806_163_637_238_967),
             ),
             // 1/2 + μ + κ = -2^-53 and 1/2 + μ - κ = -1 - 2^-53 at these binary64 inputs
             (
@@ -126,6 +136,8 @@ fn test_whittaker_m_complex() {
         ],
     );
     assert_eq!(whittaker_m(318.0, -11.8, c64(1410.0, 0.0)), None);
+    // Arb gives -295.6
+    assert_eq!(whittaker_m(623.2, 0.5, c64(2615.0, 0.0)), None);
 }
 
 #[test]
@@ -147,6 +159,8 @@ fn test_whittaker_w() {
             ((7.5, -0.75, 300.0), 2.304_315_274_331_063e-47),
             ((10.0, 0.0, 1500.0), 1.032_197_442_646_035_6e-294),
             ((10.0, -9.5, 1488.0), 4.082_580_680_506_289e-292),
+            // z^((μ + 1/2)/2) overflows
+            ((200.0, 200.0, 2600.0), 2.805_793_360_803_738_4e118),
         ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).

@@ -2092,7 +2092,7 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
 }
 
 /// The terms of `hyp1f1_sum`: real, complex, or double-double for about twice the precision.
-trait Term: Copy + Default + Mul<f64, Output = Self> {
+pub(crate) trait Term: Copy + Default + Mul<f64, Output = Self> {
     /// the relative precision `2 u` of the error bound
     const EPS: f64;
     fn norm(self) -> f64;
@@ -2551,7 +2551,7 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
 /// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `(p, d, e)`, where
 /// `M = p 2^-e` and `n d 2^-e = x M'(x)`.
-fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
+pub(crate) fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
 where
     B: Copy + Add<f64, Output = B>,
     T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,

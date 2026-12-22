@@ -1,10 +1,12 @@
+use core::f64::consts::LN_2;
+
 use num_complex::Complex;
 
 use crate::utils::{is_neg_int, is_nonpos_int};
-use crate::xsf::Hyp1F1Arg;
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
+use crate::xsf::{MAX_SERIES_ITERATIONS, Term, laguerre_poly};
 use crate::{gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
@@ -91,16 +93,39 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             a
         };
         let f = hyp1f1_dd(q, b, z);
-        if is_normal(f) || is_nan(f) {
-            scale(f, z * -0.5, p, z)
+        // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
+        // function.
+        let (m, t) = if is_normal(f) || is_nan(f) {
+            (f, z * -0.5)
         } else {
-            // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
-            // function.
-            scale(hyp1f1_dd(b - q, b, -z), z * 0.5, p, z)
+            (hyp1f1_dd(b - q, b, -z), z * 0.5)
+        };
+        let y = scale(m, t, p, z);
+        if is_normal(m) || !is_nan(m) && f.is_finite() == m.is_finite() {
+            y
+        } else {
+            // M is unknown if one function overflows and the other one underflows.
+            let unknown = f.is_finite() || m == T::from(0.0);
+            laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|&y| !is_nan(y))
+}
+
+/// $M_{\kappa,\mu}(z)$ for b > 0 from the polynomial M(q, b, z) or M(b - q, b, -z) (DLMF 13.2.39),
+/// scaled by a power of 2
+fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
+    let (q, x) = if z.real() < 0.0 { (b - q, -z) } else { (q, z) };
+    if !(b > 0.0 && q.lo == 0.0 && is_neg_int(q.hi) && q.hi >= -MAX_SERIES_ITERATIONS) {
+        return None;
+    }
+    let (m, _, e) = laguerre_poly(-q.hi as i32, b, x);
+    // e^(-x/2) = 2^-k e^t, with |e^t z^p| ~ 1
+    let k = ((0.5 * x.real() - p * x.abs().ln()) / LN_2).round();
+    let l = Dd::LN_2 * k;
+    let y = scale(m, x * -0.5 + l.hi + l.lo, p, z);
+    is_normal(y).then(|| y.ldexp((-e).saturating_sub(k as i32)))
 }
 
 /// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
@@ -191,7 +216,7 @@ fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
 }
 
 /// Real or complex functions for `whittaker_m`
-trait Scalar: Num + PartialEq {
+trait Scalar: Num + PartialEq + Term {
     const NAN: Self;
 
     fn exp(self) -> Self;
@@ -212,9 +237,7 @@ impl Scalar for f64 {
     }
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        // NaN instead of an overflowing polynomial, as the DLMF 13.2.39 branch of
-        // `whittaker_m_impl` would then return 0 where M(b - a, b, -x) underflows
-        Hyp1F1Arg::hyp1f1(self, a, b)
+        hyp1f1(a, b, self)
     }
 }
 
@@ -247,14 +270,24 @@ fn is_normal<T: Num>(z: T) -> bool {
     z.is_finite() && z.real().abs().max(z.imag().abs()).is_normal()
 }
 
-/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
+/// $e^t z^p f$, in 2 or 16 equal parts if $e^t$, $z^p$ or their product overflows or underflows
 fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
-    let (e, w) = (t.exp(), z.powf(p));
-    let ew = e * w;
-    if is_normal(e) && is_normal(w) && is_normal(ew) {
-        ew * f
-    } else {
-        let h = (t * 0.5).exp() * z.powf(0.5 * p);
-        h * f * h
+    let part = |n: f64| {
+        let (e, w) = ((t / n).exp(), z.powf(p / n));
+        let h = e * w;
+        (h, is_normal(e) && is_normal(w) && is_normal(h))
+    };
+    let (h, normal) = part(1.0);
+    if normal {
+        return h * f;
     }
+    let (h, _) = part(2.0);
+    let y = h * f * h;
+    if is_normal(h) || !is_normal(f) {
+        return y;
+    }
+    // e^(t/16) is normal for |z| <= 2^14.
+    let (h, normal) = part(16.0);
+    let y16 = (0..16).fold(f, |y, _| y * h);
+    if normal && is_normal(y16) { y16 } else { y }
 }
