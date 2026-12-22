@@ -6381,7 +6381,12 @@ fn hermite_integer<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
 #[inline(never)]
 fn hermite_rescaled<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
     let scale = if PHYSICISTS { 1.0 } else { 0.5 };
-    rescaled_recurrence(Dd::new(scale * x), n, 0.0, |k| 2.0 * scale * k)
+    let t = scale * x;
+    // x / 2 underflows, while the values at large odd degrees don't
+    if t == 0.0 && x != 0.0 {
+        return f64::NAN;
+    }
+    rescaled_recurrence(Dd::new(t), n, 0.0, |k| 2.0 * scale * k)
 }
 
 #[inline]

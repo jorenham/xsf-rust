@@ -4630,6 +4630,8 @@ fn test_eval_hermite_integer_degree_overflow() {
     assert_eq!(eval_hermite_h(300u32, 20.0), f64::INFINITY);
     assert_eq!(eval_hermite_he(320u32, 5.0), f64::INFINITY);
     assert_eq!(eval_hermite_h(3001u32, 0.0), 0.0);
+    // not 0 (Arb: 1e113)
+    assert_nan(|x| eval_hermite_he(401u32, x), &[5e-324]);
     // next to a root (Arb: 3e341)
     assert_eq!(eval_hermite_he(308u32, 19.150_845_072_934_89), f64::INFINITY);
     // blocks and tail of the batch evaluation
