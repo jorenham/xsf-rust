@@ -580,8 +580,11 @@ fn test_roots_overflowing_polynomials() {
     let (_, w) = xsf::roots_gegenbauer(500, 1500.0);
     xsref::assert_close(w[250], 0.002_368_794_604_411_319, 1e-15, 500);
     // the sum of the weights overflows
-    let (_, w) = xsf::roots_jacobi(300, 1200.0, 3.0);
-    xsref::assert_close(w[299], 5.523_587_570_076_199e-52, 1e-15, 300);
+    let (_, w) = xsf::roots_jacobi(500, 1500.0, 200.0);
+    xsref::assert_close(w[499], 4.975_502_126_603_465e-269, 1e-15, 500);
+    // the roots need a second Newton step
+    let (_, w) = xsf::roots_jacobi(500, 1300.0, 0.5);
+    xsref::assert_close(w[499], 1.027_259_152_824_580_5e-240, 1e-15, 500);
     // all weights underflow
     let (_, w) = xsf::roots_sh_jacobi(500, 1500.0, 1500.0);
     assert!(w.iter().all(|&w| w == 0.0));

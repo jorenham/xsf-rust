@@ -250,21 +250,9 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     let t = a + b + 2.0 * k;
     let h = (a - b) * k / t;
     let c = (t + 1.0) * matrix[n].1.mul_pwr2(2.0);
-    // weights as `w 2^e`
-    let mut weights = vec![(Dd::ZERO, 0); n];
-    let symmetric = matches!(nodes, Symmetric);
-    // Unlike in xsf, check the outer roots before the interior. Their gaps shrink with degree, so
-    // the step test can still require iterated refinement at either end.
-    let last = if symmetric { (n - 1) / 2 } else { n - 1 };
-    for i in [0, last].into_iter().chain(1..last) {
-        let j = n - 1 - i;
-        // Unlike in xsf, start at zero for a middle root on the scale of eigenvalue roundoff. The
-        // root is odd in b - a, so this avoids cancellation in z + dx for tiny differences.
-        let z = if i == j && (b - a).hi.abs() <= f64::EPSILON {
-            0.0
-        } else {
-            x[i]
-        };
+    // The refined root next to `z` and its weight as `w 2^(-2e)`, or only the refined root if the
+    // second-order terms of the step can matter
+    let newton = |z: Dd| {
         // Unlike in xsf, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
         // underflow at the middle roots and overflow at the outer ones.
         let (prev, f, e) = coeff
@@ -281,23 +269,42 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
                 let unit = pow2(-shift);
                 (f.mul_pwr2(unit), next.mul_pwr2(unit), e + shift)
             });
-        let sigma = Dd::ONE - Dd::new(z) * z;
-        let slope = (h - Dd::new(k) * z) * f + c * prev;
+        let sigma = Dd::ONE - z * z;
+        let slope = (h - z * k) * f + c * prev;
         let dx = (-sigma * f).div_corrected(slope);
-        // Fall back to iterated refinement if the second-order terms can matter.
+        let root = z + dx;
         if !(dx.hi.abs() * (k + p.hi + q.hi) < SQRT_EPSILON * sigma.hi) {
-            return None;
+            return Err(root);
         }
         // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
         // (sigma f'^2)' = (sigma' - 2 tau) f'^2 (DLMF Table 18.8.1).
-        let tau = q.hi - p.hi - (p.hi + q.hi) * z;
-        let w = (sigma + dx * (2.0 * (z + tau))).div_corrected(slope * slope);
+        let tau = q.hi - p.hi - (p.hi + q.hi) * z.hi;
+        let w = (sigma + dx * (2.0 * (z.hi + tau))).div_corrected(slope * slope);
+        Ok((root, w, e))
+    };
+    // weights as `w 2^e`
+    let mut weights = vec![(Dd::ZERO, 0); n];
+    let symmetric = matches!(nodes, Symmetric);
+    // Unlike in xsf, check the outer roots before the interior. Their gaps shrink with degree, so
+    // the step test can still require iterated refinement at either end.
+    let last = if symmetric { (n - 1) / 2 } else { n - 1 };
+    for i in [0, last].into_iter().chain(1..last) {
+        let j = n - 1 - i;
+        // Unlike in xsf, start at zero for a middle root on the scale of eigenvalue roundoff. The
+        // root is odd in b - a, so this avoids cancellation in z + dx for tiny differences.
+        let z = if i == j && (b - a).hi.abs() <= f64::EPSILON {
+            0.0
+        } else {
+            x[i]
+        };
+        // Unlike in xsf, repeat the Newton step once where its second-order terms can matter, and
+        // else fall back to iterated refinement.
+        let (root, w, e) = newton(Dd::new(z)).or_else(&newton).ok()?;
         if !w.hi.is_normal() {
             return None;
         }
         let (w, k) = w.frexp();
         weights[i] = (w, k - 2 * e);
-        let root = dx + z;
         x[i] = if shifted {
             (root + 1.0).hi * 0.5
         } else {
@@ -317,14 +324,14 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     let j = if (f64::MIN_POSITIVE.ln()..709.0).contains(&l.hi) {
         0.0
     } else {
-        (l.hi / LN_2).round().clamp(-1e8, 1e8)
+        (l.hi / LN_2).round().clamp(-1e9, 1e9)
     };
     let (mass, k) = (l - Dd::LN_2 * j).exp().frexp();
     let scale = mass / sum;
     scale.hi.is_normal().then(|| {
         let w = weights
             .into_iter()
-            .map(|(w, e)| ldexp_f64((w * scale).hi, j as i32 + k + e - top))
+            .map(|(w, e)| (w * scale).ldexp_rounded(j as i32 + k + e - top))
             .collect();
         (x, w)
     })
@@ -542,7 +549,7 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 /// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1/2$ [^DLMF-op].
 ///
 /// - For $\alpha = 0$, the nodes and weights are those of $T_n$, see [`roots_chebyshev_t`].
-/// - The weights can be `NaN` for huge $\alpha$, e.g. for $n = 200$ and $\alpha = 10^{10}$ (also
+/// - The weights can be `NaN` for huge $\alpha$, e.g. for $n = 200$ and $\alpha = 10^{14}$ (also
 ///   in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
 ///
 /// # Panics
