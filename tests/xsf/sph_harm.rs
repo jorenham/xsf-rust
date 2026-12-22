@@ -63,6 +63,25 @@ fn test_sph_harm_y_basic() {
 }
 
 #[test]
+fn test_sph_harm_y_phase() {
+    // The sign of an exactly zero phase is kept.
+    let zero = xsf::sph_harm_y(1, -1, 1.0, 0.0).im;
+    assert_eq!(zero.to_bits(), (-0.0_f64).to_bits());
+
+    // Arb evaluated at the exact binary64 angles.
+    let cases = [
+        (10, 1.5, 6.1, c64(-0.136_584_685_692_695_8, -0.511_259_417_163_415_4)),
+        (7, 1.0, 1e22, c64(-0.259_174_761_072_709_65, 0.299_865_277_232_319_9)),
+    ];
+    for (m, theta, phi, expected) in cases {
+        let all = xsf::sph_harm_y_all(10, 10, theta, phi)[(10, m)];
+        for actual in [xsf::sph_harm_y(10, m, theta, phi), all] {
+            xsref::assert_close(actual, expected, 3.0 * f64::EPSILON, (m, theta, phi));
+        }
+    }
+}
+
+#[test]
 fn test_sph_harm_y_scaled_diagonal() {
     // Arb evaluated at the exact binary64 angles.
     let actual = xsf::sph_harm_y(2400, 850, 0.4, 1.2);
