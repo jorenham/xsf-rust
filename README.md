@@ -10,9 +10,14 @@
 - crate: [crates.io/crates/xsf](https://crates.io/crates/xsf)
 - xsf (C++): [scipy/xsf](https://github.com/scipy/xsf/)
 
-Accurate special functions in pure Rust: `scipy.special` and beyond, from Bessel, elliptic, and
-hypergeometric functions to zeta functions and statistical distributions. It started as a port of
-[xsf](https://github.com/scipy/xsf/), the C++ library that powers `scipy.special`.
+A more accurate superset of `scipy.special` in pure Rust.
+
+It started as a port of [xsf](https://github.com/scipy/xsf/), the C++ library that powers
+`scipy.special`, and has since gained many other special functions and statistical distributions.
+Compared with xsf, it is [more accurate] in most of the tested domains, and [faster] on average.
+
+[more accurate]: https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md
+[faster]: https://github.com/jorenham/xsf-rust/blob/master/docs/performance.md
 
 All `scipy.special` functions are available, except for the orthogonal polynomial objects
 (e.g. `legendre`) and the error handling (`errstate`, `geterr`, `seterr`). See
