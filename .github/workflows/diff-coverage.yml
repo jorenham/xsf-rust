@@ -35,13 +35,18 @@ jobs:
           matcher: false
           build-warnings: warn
 
+      - if: steps.inputs.outputs.changed
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
       - name: Measure coverage
         id: coverage
         if: steps.inputs.outputs.changed
         timeout-minutes: 8
         continue-on-error: true
         run: |
-          python3 tools/lints/diff_coverage.py HEAD^1
+          uv run --project tools --locked --no-dev tools/lints/diff_coverage.py HEAD^1
           cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/coverage.md" || echo "::warning::Could not save coverage"
 
       - if: steps.coverage.outcome == 'failure'

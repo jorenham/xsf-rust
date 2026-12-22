@@ -1,6 +1,6 @@
 """Tests of `check_loosened_tests.py`, from the repository root:
 
-python3 -m unittest discover -s tools/lints -p 'test_check*.py'
+uv run --project tools -m unittest discover -s tools/lints -p 'test_check*.py'
 """
 
 import contextlib

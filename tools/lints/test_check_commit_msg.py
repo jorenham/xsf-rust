@@ -1,6 +1,6 @@
 """Tests of `check_commit_msg.py`, from the repository root:
 
-python3 -m unittest discover -s tools/lints -p 'test_check*.py'
+uv run --project tools -m unittest discover -s tools/lints -p 'test_check*.py'
 """
 
 import unittest

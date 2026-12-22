@@ -51,6 +51,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - if: steps.scope.outputs.fix == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
       # runs the tests with src/ of the base, and warns if src/ changes but none of them fails there
       - if: steps.scope.outputs.fix == 'true'
-        run: python3 tools/lints/fails_on_base.py HEAD^1 HEAD
+        run: uv run --project tools --locked --no-dev tools/lints/fails_on_base.py HEAD^1 HEAD
