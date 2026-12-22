@@ -5388,12 +5388,56 @@ fn chebyshev_l<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
     let inside = !SHIFTED || (0.0..=1.0).contains(&x);
     // Unlike in xsf, use the trigonometric forms on [-1, 1] at high degrees and near ±1.
     if inside && chebyshev_needs_trig(n, y) {
-        chebyshev_integer::<SECOND>(f64::from(n), chebyshev_abscissa::<SHIFTED>(x))
-    } else if SECOND {
+        return chebyshev_integer::<SECOND>(f64::from(n), chebyshev_abscissa::<SHIFTED>(x));
+    }
+    let p = if SECOND {
         chebyshev_u(n, y)
     } else {
         chebyshev_t(n, y)
+    };
+    if p.is_nan() {
+        chebyshev_rescaled::<SECOND, SHIFTED>(n, x)
+    } else {
+        p
     }
+}
+
+/// `chebyshev_l` where the recurrence gives NaN
+#[cold]
+#[inline(never)]
+fn chebyshev_rescaled<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
+    // U_{-n} = -U_{n-2} and T_{-n} = T_n, with U_{-1} = 0 and T_{-1} = T_1 = t
+    let (sign, degree, s) = if SECOND {
+        let degree = n.wrapping_add(1).unsigned_abs().saturating_sub(1);
+        (n.saturating_add(1).signum(), degree, 0.0)
+    } else {
+        (1, n.unsigned_abs(), 1.0)
+    };
+    let y = if SHIFTED { 2.0 * x } else { x };
+    let t = if y.is_finite() {
+        chebyshev_abscissa::<SHIFTED>(x)
+    } else {
+        Dd::new(y)
+    };
+    f64::from(sign) * rescaled_recurrence(t, degree, s, |_| 1.0)
+}
+
+/// `y_n` of `y_(j+1) = 2t y_j - c(j) y_(j-1)` with `y_0 = 1` and `y_(-1) = s t`
+// Unlike in xsf, rescale each term to [1/2, 1), so that a recurrence that overflows doesn't end in
+// inf - inf, and use double-double for its sign near a root.
+fn rescaled_recurrence(t: Dd, n: u32, s: f64, c: impl Fn(f64) -> f64) -> f64 {
+    if t.hi.is_nan() {
+        return f64::NAN;
+    } else if t.hi.is_infinite() {
+        return t.hi.powf(f64::from(n));
+    }
+    let (mut y1, mut y2, mut e) = (Dd::ONE, t * s, 0_i32);
+    for j in 0..n {
+        let (y, k) = (t * y1 - y2 * (0.5 * c(f64::from(j)))).frexp();
+        (y1, y2) = (y, y1.ldexp(-k - 1));
+        e = e.saturating_add(k + 1);
+    }
+    ldexp_f64(y1.hi, e)
 }
 
 #[inline]
@@ -6286,41 +6330,70 @@ impl HermiteArg<u32> for f64 {
     /// Corresponds to `xsf::detail::eval_hermitenorm`
     #[inline]
     fn eval_hermite_he(self, n: u32) -> f64 {
-        if self.is_nan() {
-            f64::NAN
-        } else {
-            let (mut y1, mut y2) = (1.0, 0.0);
-            for k in (1..=n).rev() {
-                (y1, y2) = (self * y1 - f64::from(k) * y2, y1);
-            }
-            y1
-        }
+        hermite_integer::<false>(n, self)
     }
 
     /// Corresponds to `xsf::detail::eval_hermite`
     #[inline]
     fn eval_hermite_h(self, n: u32) -> f64 {
-        (f64::from(n) / 2.0).exp2() * (SQRT_2 * self).eval_hermite_he(n)
+        hermite_integer::<true>(n, self)
     }
 }
 
+/// `scale He_n(sqrt(2) x)` if `PHYSICISTS`, else `He_n(x)`, or `None` if one is NaN, e.g. by
+/// overflow
 #[inline]
-fn hermite_he_batch<B: PointBuffer>(n: u32, points: &mut B) {
-    let scalar = |x: f64| x.eval_hermite_he(n);
-    let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = x.iter().all(|x| x.is_finite());
-        eligible.then(|| {
-            let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
-            (1..=n)
-                .rev()
-                .fold(seed, |(y1, y2), k| {
-                    let k = f64::from(k);
-                    (array::from_fn(|i| x[i] * y1[i] - k * y2[i]), y1)
-                })
-                .0
-        })
+fn hermite_recurrence<const PHYSICISTS: bool, const L: usize>(
+    n: u32,
+    scale: f64,
+    x: [f64; L],
+) -> Option<[f64; L]> {
+    // A NaN bypasses the recurrence, except where a few steps pass it on.
+    let bypass = !(1..=32).contains(&n) && x.iter().any(|x| x.is_nan());
+    let steps = if bypass { 0 } else { n };
+    let y = if PHYSICISTS { x.map(|x| SQRT_2 * x) } else { x };
+    let (mut y1, mut y2) = ([1.0; L], [0.0; L]);
+    for k in (1..=steps).rev() {
+        let k = f64::from(k);
+        (y1, y2) = (array::from_fn(|i| y[i] * y1[i] - k * y2[i]), y1);
+    }
+    let p = if PHYSICISTS {
+        y1.map(|y| scale * y)
+    } else {
+        y1
     };
-    eval_point_blocks(points.as_mut(), block, scalar);
+    let nan = p.iter().fold(bypass, |nan, p| nan | p.is_nan());
+    (!nan).then_some(p)
+}
+
+#[inline]
+fn hermite_integer<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
+    let scale = (f64::from(n) / 2.0).exp2();
+    match hermite_recurrence::<PHYSICISTS, 1>(n, scale, [x]) {
+        Some([p]) => p,
+        None => hermite_rescaled::<PHYSICISTS>(n, x),
+    }
+}
+
+/// `hermite_integer` where the recurrence gives NaN, by `H_(k+1) = 2x H_k - 2k H_(k-1)` and
+/// `He_(k+1) = x He_k - k He_(k-1)` (DLMF 18.9.1-2)
+#[cold]
+#[inline(never)]
+fn hermite_rescaled<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
+    let scale = if PHYSICISTS { 1.0 } else { 0.5 };
+    let t = scale * x;
+    // x / 2 underflows, while the values at large odd degrees don't
+    if t == 0.0 && x != 0.0 {
+        return f64::NAN;
+    }
+    rescaled_recurrence(Dd::new(t), n, 0.0, |k| 2.0 * scale * k)
+}
+
+#[inline]
+fn hermite_batch<const PHYSICISTS: bool, B: PointBuffer>(n: u32, points: &mut B) {
+    let scale = (f64::from(n) / 2.0).exp2();
+    let block = |x| hermite_recurrence::<PHYSICISTS, POINT_BLOCK_LEN>(n, scale, x);
+    eval_point_blocks(points.as_mut(), block, |x| hermite_integer::<PHYSICISTS>(n, x));
 }
 
 impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
@@ -6328,15 +6401,12 @@ impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
 
     #[inline]
     fn eval_hermite_he(self, n: u32) -> Self::Output {
-        self.with_buffer(|points| hermite_he_batch(n, points))
+        self.with_buffer(|points| hermite_batch::<false, _>(n, points))
     }
 
     #[inline]
     fn eval_hermite_h(self, n: u32) -> Self::Output {
-        let scale = (f64::from(n) / 2.0).exp2();
-        let mut points = Self::Output::from(self).scale(SQRT_2);
-        hermite_he_batch(n, &mut points);
-        points.scale(scale)
+        self.with_buffer(|points| hermite_batch::<true, _>(n, points))
     }
 }
 
