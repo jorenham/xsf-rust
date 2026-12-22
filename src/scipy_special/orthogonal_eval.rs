@@ -188,12 +188,12 @@ mod sealed {
         #[inline]
         fn hyp2f1_sh(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Self {
             let shapes = [super::two_sum(c, -1.0), super::two_sum(lam, -c), (1.0, 0.0)];
-            self.hyp2f1_sh_shapes(n, b, c, lam, sym, shapes).0
+            self.hyp2f1_sh_shapes(n, b, c, lam, sym, shapes, false).0
         }
 
         /// `hyp2f1_sh`, with the unrounded Jacobi shapes `[c - 1, lam - c]` and a normalization `s`
         /// (as high and low words) for its degree recurrence, and whether that gave the value,
-        /// which it multiplies by (s)_n / Γ(n + 1)
+        /// which it multiplies by (s)_n / Γ(n + 1), for a recurrence `seed` or a result
         #[inline]
         fn hyp2f1_sh_shapes(
             self,
@@ -203,9 +203,10 @@ mod sealed {
             lam: f64,
             sym: bool,
             shapes: [(f64, f64); 3],
+            seed: bool,
         ) -> (Self, bool) {
             self.hyp2f1_sh_recurrence(n, b, c, lam, sym)
-                .map_or_else(|| self.hyp2f1_sh_series(n, b, c, lam, shapes), |y| (y, false))
+                .map_or_else(|| self.hyp2f1_sh_series(n, b, c, lam, shapes, seed), |y| (y, false))
         }
 
         /// `hyp2f1_sh` by the recurrence of the integer degrees of the Gegenbauer case, if it
@@ -220,6 +221,7 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            seed: bool,
         ) -> (Self, bool);
 
         /// `2F1(a, b; c; (1 - x) / 2)` by Pfaff's transformation (DLMF 15.8.1) in the exact
@@ -306,8 +308,9 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            seed: bool,
         ) -> (Self, bool) {
-            super::hyp2f1_sh_series(self, n, b, c, lam, shapes)
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, seed)
         }
 
         #[inline]
@@ -414,6 +417,7 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            seed: bool,
         ) -> (Self, bool) {
             // Unlike in xsf, use `2F1(-n, n; 1/2; (1 - x) / 2) = cos(n acos(x))` (DLMF 15.4.12)
             // beyond the degrees of the recurrence, where the series cancels by more than the
@@ -429,7 +433,7 @@ mod sealed {
                 let w = ((self + 1.0) * 0.5).sqrt() + i * ((1.0 - self) * 0.5).sqrt();
                 return ((w.ln() * (-2.0 * i) * n).cos(), false);
             }
-            super::hyp2f1_sh_series(self, n, b, c, lam, shapes)
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, seed)
         }
 
         #[inline]
@@ -518,6 +522,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     c: f64,
     lam: f64,
     shapes: [(f64, f64); 3],
+    seed: bool,
 ) -> (Z, bool) {
     // Unlike in xsf, sum Pfaff's series directly with compensation for real 1 < x <= 7.
     if let Some(r) = x.as_f64()
@@ -533,7 +538,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     let nu = n.max(-b); // the 2F1 is symmetric in n and -n - lam
     let w = x * -0.5 + 0.5;
     let mut y = None;
-    let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted([-n, b, c], x, w, false));
+    let mut series = || *y.get_or_insert_with(|| hyp2f1_shifted([-n, b, c], x, w, seed));
     // the analytic continuation of the complex `hyp2f1` and its estimated error
     let continued = || match x.as_f64() {
         Some(_) => None,
@@ -1654,7 +1659,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
         let shapes = [alpha, beta, alpha + 1.0].map(|s| (s.hi, s.lo));
         let (g, normalized) =
-            self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes);
+            self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes, false);
         // (monic callers divide an infinity by their normalization, which can also be infinite)
         let g = if monic {
             g
@@ -4461,7 +4466,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(y);
     }
-    let y = gegenbauer_from_hyp2f1(n, alpha, z);
+    let y = gegenbauer_from_hyp2f1(n, alpha, z, false);
     // Unlike in xsf, recur in the degree for complex z and alpha < -1/2, where c = alpha + 1/2 < 0
     // can make the 2F1 cancel even after trying the Jacobi recurrence of `hyp2f1_sh`.
     gegenbauer_degree_recurrence(n, alpha, z, &y).unwrap_or(y)
@@ -4503,7 +4508,7 @@ fn gegenbauer_degree_recurrence<Z: sealed::OrthoPolyArg>(
     }
     let k1 = n - (steps - 1.0);
     let [g0, g1, g2] =
-        [n - steps, k1, n - (steps - 2.0)].map(|k| gegenbauer_from_hyp2f1(k, alpha, z));
+        [n - steps, k1, n - (steps - 2.0)].map(|k| gegenbauer_from_hyp2f1(k, alpha, z, true));
     let z2 = z * 2.0;
     let pqr = |k: f64| (z2 * (k + alpha), k + alpha2 - 1.0, k + 1.0);
     let (p1, q1, r1) = pqr(k1);
@@ -4645,8 +4650,9 @@ fn jacobi_replay(n: f64, a: f64, c: f64, z: C64, steps: u32, d: Dd) -> Option<C6
     None
 }
 
-/// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x
-fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
+/// `gegenbauer` without the `eval_gegenbauer_l` dispatch for integer degrees and real x, for a
+/// recurrence `seed` or a result
+fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, seed: bool) -> Z {
     // Unlike in xsf, return NaN on the cut except for integral alpha <= 0 (DLMF 18.5.9).
     if z.on_cut(n, -1.0) {
         return if is_nonpos_int(alpha) && alpha.is_finite() && n.is_finite() && z.is_finite() {
@@ -4678,7 +4684,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
         // Unlike in xsf, use C_n(z) = (-1)^n C_n(-z) (DLMF Table 18.6.1) for Re z < 0, where the
         // 2F1 in w loses accuracy
         if int_n && n >= 0.0 && z.re() < 0.0 {
-            return crate::utils::neg_if_odd(n, gegenbauer_from_hyp2f1(n, alpha, -z));
+            return crate::utils::neg_if_odd(n, gegenbauer_from_hyp2f1(n, alpha, -z, seed));
         }
         let origin = z.norm() < ORIGIN_RADIUS;
         let low = |k: i64| match k {
@@ -4730,7 +4736,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     let c = alpha + 0.5;
     let shape = two_sum(alpha, -0.5);
     let shapes = [shape, shape, (alpha2, 0.0)];
-    let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes);
+    let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes, seed);
     let g = overflowed_hyp2f1(g, [n, b, c], z);
     // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
     if normalized {
@@ -4837,7 +4843,7 @@ pub(super) fn eval_gegenbauer_l<const COMPENSATE: bool>(n: i64, alpha: f64, x: f
     // except in the power series below at n < -2α, short of its pole.
     if alpha < 0.0 && alpha.fract() == 0.0 && (x.abs() >= ORIGIN_RADIUS || n as f64 >= -2.0 * alpha)
     {
-        return gegenbauer_from_hyp2f1(n as f64, alpha, x);
+        return gegenbauer_from_hyp2f1(n as f64, alpha, x, false);
     }
 
     // Symmetry property: C_n^alpha(-x) = (-1)^n C_n^alpha(x) for integer n
@@ -4908,7 +4914,7 @@ pub(super) fn eval_gegenbauer_l<const COMPENSATE: bool>(n: i64, alpha: f64, x: f
     // k + 2α start negative there and can amplify rounding errors, and for α = -1/2, where the
     // first is zero.
     if alpha <= -0.5 {
-        let y = gegenbauer_from_hyp2f1(n as f64, alpha, x);
+        let y = gegenbauer_from_hyp2f1(n as f64, alpha, x, false);
         if !y.is_nan() {
             return sign * y;
         }
