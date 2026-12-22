@@ -4620,6 +4620,9 @@ fn test_eval_chebyshev_integer_degree_overflow() {
     assert_eq!(eval_chebyshev_t(1, 1e308), 1e308);
     assert_eq!(eval_chebyshev_t(0, 1e308), 1.0);
     assert_eq!(eval_chebyshev_u(3, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    assert_eq!(eval_chebyshev_t(1, f64::INFINITY), f64::INFINITY);
+    assert_eq!(eval_chebyshev_u(-1, f64::INFINITY), 0.0);
+    assert_eq!(eval_sh_chebyshev_t(3, -1e308), f64::NEG_INFINITY);
 }
 
 #[test]

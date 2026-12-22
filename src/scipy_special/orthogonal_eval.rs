@@ -5409,26 +5409,31 @@ fn chebyshev_rescaled<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -
     // U_{-n} = -U_{n-2} and T_{-n} = T_n, with U_{-1} = 0 and T_{-1} = T_1 = t
     let (sign, degree, s) = if SECOND {
         let degree = n.wrapping_add(1).unsigned_abs().saturating_sub(1);
-        (if n < -1 { -1.0 } else { 1.0 }, degree, 0.0)
+        (n.saturating_add(1).signum(), degree, 0.0)
     } else {
-        (1.0, n.unsigned_abs(), 1.0)
+        (1, n.unsigned_abs(), 1.0)
     };
-    sign * rescaled_recurrence(chebyshev_abscissa::<SHIFTED>(x), s, (0..degree).map(|_| 1.0))
+    let y = if SHIFTED { 2.0 * x } else { x };
+    let t = if y.is_finite() {
+        chebyshev_abscissa::<SHIFTED>(x)
+    } else {
+        Dd::new(y)
+    };
+    f64::from(sign) * rescaled_recurrence(t, degree, s, |_| 1.0)
 }
 
-/// The last term of `y_k = 2t y_(k-1) - c_k y_(k-2)` with `y_0 = 1` and `y_(-1) = s t`
+/// `y_n` of `y_(j+1) = 2t y_j - c(j) y_(j-1)` with `y_0 = 1` and `y_(-1) = s t`
 // Unlike in xsf, rescale each term to [1/2, 1), so that a recurrence that overflows doesn't end in
 // inf - inf, and use double-double for its sign near a root.
-fn rescaled_recurrence(mut t: Dd, s: f64, c: impl Iterator<Item = f64>) -> f64 {
+fn rescaled_recurrence(t: Dd, n: u32, s: f64, c: impl Fn(f64) -> f64) -> f64 {
     if t.hi.is_nan() {
-        return t.hi;
+        return f64::NAN;
     } else if t.hi.is_infinite() {
-        // (gives the limit)
-        t = Dd::new(f64::MAX.copysign(t.hi));
+        return t.hi.powf(f64::from(n));
     }
     let (mut y1, mut y2, mut e) = (Dd::ONE, t * s, 0_i32);
-    for c in c {
-        let (y, k) = (t * y1 - y2 * (0.5 * c)).frexp();
+    for j in 0..n {
+        let (y, k) = (t * y1 - y2 * (0.5 * c(f64::from(j)))).frexp();
         (y1, y2) = (y, y1.ldexp(-k - 1));
         e = e.saturating_add(k + 1);
     }
@@ -6376,8 +6381,7 @@ fn hermite_integer<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
 #[inline(never)]
 fn hermite_rescaled<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
     let scale = if PHYSICISTS { 1.0 } else { 0.5 };
-    let c = (0..n).map(|k| 2.0 * scale * f64::from(k));
-    rescaled_recurrence(Dd::new(scale * x), 0.0, c)
+    rescaled_recurrence(Dd::new(scale * x), n, 0.0, |k| 2.0 * scale * k)
 }
 
 #[inline]
