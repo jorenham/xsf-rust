@@ -5404,6 +5404,7 @@ fn chebyshev_l<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
 
 /// `chebyshev_l` where the recurrence gives NaN
 #[cold]
+#[inline(never)]
 fn chebyshev_rescaled<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
     // U_{-n} = -U_{n-2} and T_{-n} = T_n, with U_{-1} = 0 and T_{-1} = T_1 = t
     let (sign, degree, s) = if SECOND {
@@ -6372,6 +6373,7 @@ fn hermite_integer<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
 /// `hermite_integer` where the recurrence gives NaN, by `H_(k+1) = 2x H_k - 2k H_(k-1)` and
 /// `He_(k+1) = x He_k - k He_(k-1)` (DLMF 18.9.1-2)
 #[cold]
+#[inline(never)]
 fn hermite_rescaled<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
     let scale = if PHYSICISTS { 1.0 } else { 0.5 };
     let c = (0..n).map(|k| 2.0 * scale * f64::from(k));
