@@ -1,6 +1,6 @@
 """Tests of `fails_on_base.py` that build nothing, from the repository root:
 
-python3 -m unittest discover -s tools/lints -p 'test_fails*.py'
+uv run --project tools python -m unittest discover -s tools/lints -p 'test_fails*.py'
 """
 
 import contextlib

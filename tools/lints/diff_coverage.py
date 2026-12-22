@@ -2,7 +2,7 @@
 
 Usage (from the repository root, with the `llvm-tools-preview` component):
 
-    python3 tools/lints/diff_coverage.py [BASE]
+    uv run --project tools tools/lints/diff_coverage.py [BASE]
 
 Runs the tests (without the property tests and doctests) with `-C instrument-coverage` in a
 temporary target directory, and reports the lines with zero hits in the diff of the working tree

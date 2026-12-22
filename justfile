@@ -49,15 +49,15 @@ bench *args:
 
 [positional-arguments]
 diff-coverage *args:
-    python3 tools/lints/diff_coverage.py "$@"
+    uv run --project tools tools/lints/diff_coverage.py "$@"
 
 [positional-arguments]
 fails-on-base *args:
-    python3 tools/lints/fails_on_base.py "$@"
+    uv run --project tools tools/lints/fails_on_base.py "$@"
 
 [positional-arguments]
 libm-wobble *args:
-    python3 tools/lints/libm_wobble.py "$@"
+    uv run --project tools tools/lints/libm_wobble.py "$@"
 
 [working-directory("tools")]
 lint-py:

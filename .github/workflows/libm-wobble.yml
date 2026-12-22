@@ -25,5 +25,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
       # warns about tests that fail when libm results are an ulp off, but passed at the base tip
-      - run: python3 tools/lints/libm_wobble.py HEAD^1
+      - run: uv run --project tools --locked --no-dev tools/lints/libm_wobble.py HEAD^1

@@ -2,7 +2,7 @@
 
 Usage (from the repository root, on Linux with glibc):
 
-    python3 tools/lints/libm_wobble.py [BASE]
+    uv run --project tools tools/lints/libm_wobble.py [BASE]
 
 Runs the tests (`cargo test --release --all-features --tests`, but not the property tests) of the
 working tree, with `tools/lints/libm_wobble.c` preloaded into the test executables, once with each

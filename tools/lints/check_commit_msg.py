@@ -2,7 +2,7 @@
 
 Usage:
 
-    python3 tools/lints/check_commit_msg.py PATH
+    uv run --project tools tools/lints/check_commit_msg.py PATH
 
 With `PATH` `-`, it reads the title and body of a PR from stdin instead (CI checks them, as squash
 merges turn them into commit messages) and keeps `#` lines, which are Markdown headings there.

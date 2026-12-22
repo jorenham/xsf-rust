@@ -2,7 +2,7 @@
 
 Usage (from the repository root):
 
-    python3 tools/lints/check_loosened_tests.py [BASE [HEAD]]
+    uv run --project tools tools/lints/check_loosened_tests.py [BASE [HEAD]]
 
 Diffs `HEAD` (default: `HEAD`) against its merge base with `BASE` (default: `origin/master`), and
 reports with file and line:

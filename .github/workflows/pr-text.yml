@@ -24,8 +24,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
       - name: check
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
-        run: printf '%s\n\n%s\n' "$TITLE" "$BODY" | python3 tools/lints/check_commit_msg.py -
+        run: printf '%s\n\n%s\n' "$TITLE" "$BODY" | uv run --project tools --locked --no-dev tools/lints/check_commit_msg.py -
