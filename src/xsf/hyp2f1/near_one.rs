@@ -1100,8 +1100,8 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     if offset < HYP2F1_EPS && balance < 0.0 && c > 0.0 && result.value == initial {
         result.value = retry_rounded_limit(params, z, balance.round(), result.value);
     }
-    // Unlike in xsf, also check a sum that stops before terms that grow again past a lower pole, or
-    // where c - a or c - b loses half the digits of its distance to a pole.
+    // Unlike in xsf, unless continued, also check a sum that stops before terms that grow again
+    // past a lower pole, or where c - a or c - b loses half the digits of its distance to a pole.
     let regrown = || {
         let (first, p, q) = if balance > 0.0 {
             (first.0, a, b)
@@ -1112,6 +1112,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         first.norm().ln() + growth > (HYP2F1_ETHRESH * estimate.value.norm()).ln()
     };
     let incomplete = c < 0.0
+        && continued.is_none()
         && (difference_rounding(c, a).max(difference_rounding(c, b)) > SQRT_EPSILON
             || a.max(b) > 0.0 && regrown());
     if incomplete {
