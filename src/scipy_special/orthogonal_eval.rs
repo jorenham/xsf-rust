@@ -576,24 +576,6 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     (y, normalized)
 }
 
-/// `g`, or the signed infinity of `2F1(-n, b; c; (1 - x) / 2)` where `g` is the NaN of an
-/// overflowed recurrence in the degree
-#[inline]
-fn overflowed_hyp2f1<Z: sealed::OrthoPolyArg>(g: Z, [n, b, c]: [f64; 3], x: Z) -> Z {
-    // Unlike in xsf. The Jacobi and Gegenbauer binomials are at least 1 for c >= 1, so there the
-    // product overflows too.
-    if g.is_nan()
-        && c >= 1.0
-        && let Some(x) = x.as_f64()
-        && let y = crate::hyp2f1(-n, b, c, 0.5 - 0.5 * x)
-        && y.is_infinite()
-    {
-        Z::from(y)
-    } else {
-        g
-    }
-}
-
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
 fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: bool) -> Option<Z> {
     let [a, b, c] = params;
@@ -1654,12 +1636,6 @@ trait Jacobi: sealed::OrthoPolyArg {
         let shapes = [alpha, beta, alpha + 1.0].map(|s| (s.hi, s.lo));
         let (g, normalized) =
             self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes);
-        // (monic callers divide an infinity by their normalization, which can also be infinite)
-        let g = if monic {
-            g
-        } else {
-            overflowed_hyp2f1(g, [n, n + a + b + 1.0, a + 1.0], self)
-        };
         // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
         if normalized {
             return g;
@@ -4730,7 +4706,6 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> 
     let shape = two_sum(alpha, -0.5);
     let shapes = [shape, shape, (alpha2, 0.0)];
     let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes);
-    let g = overflowed_hyp2f1(g, [n, b, c], z);
     // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
     if normalized {
         return g;
@@ -5420,38 +5395,43 @@ fn chebyshev_l<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
     } else {
         chebyshev_t(n, y)
     };
-    // Unlike in xsf, evaluate an overflowed recurrence (inf - inf) without it.
-    if p.is_finite() || x.is_nan() {
-        p
+    if p.is_nan() {
+        chebyshev_rescaled::<SECOND, SHIFTED>(n, x)
     } else {
-        chebyshev_exterior::<SECOND>(n, chebyshev_abscissa::<SHIFTED>(x), y)
+        p
     }
 }
 
-/// Real Chebyshev T or U of integer degree at `|t| > 1` near or past overflow, where `y` is the
-/// rounded `t`
+/// `chebyshev_l` where the recurrence gives NaN
 #[cold]
-fn chebyshev_exterior<const SECOND: bool>(n: i32, t: Dd, y: f64) -> f64 {
-    // T_{-n} = T_n and U_{-n} = -U_{n-2}
-    let (degree, sign) = if SECOND && n < -1 {
-        (-(f64::from(n) + 2.0), -1.0)
+fn chebyshev_rescaled<const SECOND: bool, const SHIFTED: bool>(n: i32, x: f64) -> f64 {
+    // U_{-n} = -U_{n-2} and T_{-n} = T_n, with U_{-1} = 0 and T_{-1} = T_1 = t
+    let (sign, degree, s) = if SECOND {
+        let degree = n.wrapping_add(1).unsigned_abs().saturating_sub(1);
+        (if n < -1 { -1.0 } else { 1.0 }, degree, 0.0)
     } else {
-        (f64::from(n).abs(), 1.0)
+        (1.0, n.unsigned_abs(), 1.0)
     };
-    // (the degree has the parity of n)
-    let sign = sign * y.signum().powi(n % 2);
-    if y.abs() < pow2(512) {
-        // With w = |t| + sqrt(t^2 - 1), T_n = w^n / 2 and U_n = w^(n+1) / (2 sqrt(t^2 - 1)) up to
-        // the negligible w^(-n) terms (DLMF 18.5.1-2 continued to |t| > 1).
-        let t = t.abs();
-        let s = (t * t - 1.0).sqrt();
-        let l = ln_dd(t + s) * chebyshev_frequency::<SECOND>(degree) - Dd::LN_2;
-        sign * exp_rounded(if SECOND { l - ln_dd(s) } else { l })
-    } else {
-        // (1, t or 2t, else an overflow)
-        let lead = if SECOND && degree > 0.0 { 2.0 } else { 1.0 };
-        sign * lead * y.abs().powi(degree as i32)
+    sign * rescaled_recurrence(chebyshev_abscissa::<SHIFTED>(x), s, (0..degree).map(|_| 1.0))
+}
+
+/// The last term of `y_k = 2t y_(k-1) - c_k y_(k-2)` with `y_0 = 1` and `y_(-1) = s t`
+// Unlike in xsf, rescale each term to [1/2, 1), so that a recurrence that overflows doesn't end in
+// inf - inf, and use double-double for its sign near a root.
+fn rescaled_recurrence(mut t: Dd, s: f64, c: impl Iterator<Item = f64>) -> f64 {
+    if t.hi.is_nan() {
+        return t.hi;
+    } else if t.hi.is_infinite() {
+        // (gives the limit)
+        t = Dd::new(f64::MAX.copysign(t.hi));
     }
+    let (mut y1, mut y2, mut e) = (Dd::ONE, t * s, 0_i32);
+    for c in c {
+        let (y, k) = (t * y1 - y2 * (0.5 * c)).frexp();
+        (y1, y2) = (y, y1.ldexp(-k - 1));
+        e = e.saturating_add(k + 1);
+    }
+    ldexp_f64(y1.hi, e)
 }
 
 #[inline]
@@ -6344,66 +6324,65 @@ impl HermiteArg<u32> for f64 {
     /// Corresponds to `xsf::detail::eval_hermitenorm`
     #[inline]
     fn eval_hermite_he(self, n: u32) -> f64 {
-        if self.is_nan() {
-            f64::NAN
-        } else {
-            let (mut y1, mut y2) = (1.0, 0.0);
-            for k in (1..=n).rev() {
-                (y1, y2) = (self * y1 - f64::from(k) * y2, y1);
-            }
-            // Unlike in xsf, use the real degree where the recurrence overflows.
-            if y1.is_finite() {
-                y1
-            } else {
-                eval_hermite_impl(self, n.into(), 0.5)
-            }
-        }
+        hermite_integer::<false>(n, self)
     }
 
     /// Corresponds to `xsf::detail::eval_hermite`
     #[inline]
     fn eval_hermite_h(self, n: u32) -> f64 {
-        let y = (f64::from(n) / 2.0).exp2() * (SQRT_2 * self).eval_hermite_he(n);
-        // Unlike in xsf, use the real degree where a factor overflows.
-        if y.is_finite() {
-            y
-        } else {
-            eval_hermite_impl(self, n.into(), 1.0)
-        }
+        hermite_integer::<true>(n, self)
     }
 }
 
-/// `eval_hermite_h` at `points` if `PHYSICISTS`, else `eval_hermite_he`
+/// `scale He_n(sqrt(2) x)` if `PHYSICISTS`, else `He_n(x)`, or `None` if one is NaN, e.g. by
+/// overflow
+#[inline]
+fn hermite_recurrence<const PHYSICISTS: bool, const L: usize>(
+    n: u32,
+    scale: f64,
+    x: [f64; L],
+) -> Option<[f64; L]> {
+    // A NaN bypasses the recurrence, except where a few steps pass it on.
+    let bypass = !(1..=32).contains(&n) && x.iter().any(|x| x.is_nan());
+    let steps = if bypass { 0 } else { n };
+    let y = if PHYSICISTS { x.map(|x| SQRT_2 * x) } else { x };
+    let (mut y1, mut y2) = ([1.0; L], [0.0; L]);
+    for k in (1..=steps).rev() {
+        let k = f64::from(k);
+        (y1, y2) = (array::from_fn(|i| y[i] * y1[i] - k * y2[i]), y1);
+    }
+    let p = if PHYSICISTS {
+        y1.map(|y| scale * y)
+    } else {
+        y1
+    };
+    let nan = p.iter().fold(bypass, |nan, p| nan | p.is_nan());
+    (!nan).then_some(p)
+}
+
+#[inline]
+fn hermite_integer<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
+    let scale = (f64::from(n) / 2.0).exp2();
+    match hermite_recurrence::<PHYSICISTS, 1>(n, scale, [x]) {
+        Some([p]) => p,
+        None => hermite_rescaled::<PHYSICISTS>(n, x),
+    }
+}
+
+/// `hermite_integer` where the recurrence gives NaN, by `H_(k+1) = 2x H_k - 2k H_(k-1)` and
+/// `He_(k+1) = x He_k - k He_(k-1)` (DLMF 18.9.1-2)
+#[cold]
+fn hermite_rescaled<const PHYSICISTS: bool>(n: u32, x: f64) -> f64 {
+    let scale = if PHYSICISTS { 1.0 } else { 0.5 };
+    let c = (0..n).map(|k| 2.0 * scale * f64::from(k));
+    rescaled_recurrence(Dd::new(scale * x), 0.0, c)
+}
+
 #[inline]
 fn hermite_batch<const PHYSICISTS: bool, B: PointBuffer>(n: u32, points: &mut B) {
-    let scalar = |x: f64| {
-        if PHYSICISTS {
-            x.eval_hermite_h(n)
-        } else {
-            x.eval_hermite_he(n)
-        }
-    };
-    let (inner, outer) = if PHYSICISTS {
-        (SQRT_2, (f64::from(n) / 2.0).exp2())
-    } else {
-        (1.0, 1.0)
-    };
-    let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let y = x.map(|x| inner * x);
-        let eligible = y.iter().all(|y| y.is_finite());
-        eligible.then(|| {
-            let seed = ([1.0; POINT_BLOCK_LEN], [0.0; POINT_BLOCK_LEN]);
-            let (p, _) = (1..=n).rev().fold(seed, |(y1, y2), k| {
-                let k = f64::from(k);
-                (array::from_fn(|i| y[i] * y1[i] - k * y2[i]), y1)
-            });
-            array::from_fn(|i| {
-                let p = outer * p[i];
-                if p.is_finite() { p } else { scalar(x[i]) }
-            })
-        })
-    };
-    eval_point_blocks(points.as_mut(), block, scalar);
+    let scale = (f64::from(n) / 2.0).exp2();
+    let block = |x| hermite_recurrence::<PHYSICISTS, POINT_BLOCK_LEN>(n, scale, x);
+    eval_point_blocks(points.as_mut(), block, |x| hermite_integer::<PHYSICISTS>(n, x));
 }
 
 impl<Z: sealed::RealPointInput> HermiteArg<u32> for Z {
