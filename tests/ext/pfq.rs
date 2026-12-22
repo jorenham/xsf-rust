@@ -2040,6 +2040,8 @@ fn test_hyppfq_mellin_barnes() {
     }
     // the integrand underflows (e^-1154) at τ = 0 but peaks at e^-187 near τ = 422
     assert!(hyppfq([1254.5, 372.5, 805.7, 366.1], [-497.4, 60.1], -0.0125).is_none());
+    // it cancels past double-double on every line
+    assert!(hyppfq([-287.9, -376.2, 332.4], [], -8.71e-7).is_none());
 }
 
 #[test]

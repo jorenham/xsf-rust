@@ -411,20 +411,18 @@ pub(super) fn pfq_mellin_barnes_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estim
         let h = f64::from(h_left.min(h_right).min(1.0) as f32);
         (h > 0.0 && ends(h, tol)).then_some(())?;
         let step_roundings = (a.len() + b.len() + 2) as f64;
-        let terms = terms.get(..(sigma + d_right).ceil() as usize)?;
-        let sum = terms
-            .iter()
-            .enumerate()
-            .fold((Dd::ZERO, 0.0), |(y, r), (k, &t)| {
-                let k = k as f64;
-                let (t, rounding) = if k > sigma - d_left {
-                    let x = Dd::FRAC_PI_2 * (sigma - k) * -4.0 / h;
-                    (t / (1.0 - x.exp()), x.hi.abs().min(1.0))
-                } else {
-                    (t, 0.0)
-                };
-                (y + t, r + (k * step_roundings + rounding) * t.abs_up())
-            });
+        let poles = (sigma + d_right).ceil() as usize;
+        let terms = terms.get(..poles)?.iter().enumerate();
+        let sum = terms.fold((Dd::ZERO, 0.0), |(y, r), (k, &t)| {
+            let k = k as f64;
+            let (t, rounding) = if k > sigma - d_left {
+                let x = Dd::FRAC_PI_2 * (sigma - k) * -4.0 / h;
+                (t / (1.0 - x.exp()), x.hi.abs().min(1.0))
+            } else {
+                (t, 0.0)
+            };
+            (y + t, r + (k * step_roundings + rounding) * t.abs_up())
+        });
         Some((h, sum))
     };
     // First in `f64`, for the size of y. Where that is lost to cancellation, double-double would
@@ -473,7 +471,6 @@ fn mellin_barnes_integral(
     h: f64,
     tol: f64,
 ) -> Option<(Dd, f64)> {
-    let pi = 2.0 * Dd::FRAC_PI_2;
     let norm =
         scaled_gamma_ratio_dd(b.iter().copied().map(Dd::new), a.iter().copied().map(Dd::new))?;
     let ln_z = ln_dd(-z);
@@ -501,21 +498,20 @@ fn mellin_barnes_integral(
         (f.0, C64::from(f).norm(), size)
     };
     let (mut integral, mut abs, mut rounding) = (Dd::ZERO, 0.0, 0.0);
-    (0..PFQ_DD_MAXITER)
-        .map(|k| f64::from(k) * h)
-        .find_map(|tau| {
-            let w = if tau == 0.0 { h / 2.0 } else { h };
-            let (re, m, size) = integrand(tau);
-            integral = integral + re * w;
-            abs += w * m;
-            rounding += w * m * size;
-            // (the integral of |f| over the rest is at most m / decay)
-            let tail = PI / 2.0 * tol * mellin_barnes_decay(a, b, c64(sigma, tau));
-            (tau >= 1.0 && m <= tail).then(|| {
-                let roundoff = (Dd::EPSILON * rounding + norm.err * abs) / PI;
-                (integral / pi * norm.m.signum(), roundoff)
-            })
+    let mut taus = (0..PFQ_DD_MAXITER).map(|k| f64::from(k) * h);
+    taus.find_map(|tau| {
+        let w = if tau == 0.0 { h / 2.0 } else { h };
+        let (re, m, size) = integrand(tau);
+        integral = integral + re * w;
+        abs += w * m;
+        rounding += w * m * size;
+        // (the integral of |f| over the rest is at most m / decay)
+        let tail = PI / 2.0 * tol * mellin_barnes_decay(a, b, c64(sigma, tau));
+        (tau >= 1.0 && m <= tail).then(|| {
+            let roundoff = (Dd::EPSILON * rounding + norm.err * abs) / PI;
+            (integral / (2.0 * Dd::FRAC_PI_2) * norm.m.signum(), roundoff)
         })
+    })
 }
 
 /// Cached evaluation of the Borel sum `x^a1 U(a1, a1 - a2 + 1, x)` for `2F0(a1, a2;; -1/x)`,

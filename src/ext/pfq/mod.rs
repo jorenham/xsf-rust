@@ -1133,8 +1133,10 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         .or_better(|| borel::hyp3f1_laplace(&a, &b, z))
         .or_better(|| {
             (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
-            // For 3F0 with a_i >= 1, double-double is more accurate, and about as fast.
-            if a.len() == 3 && b.is_empty() && a.iter().all(|&v| v >= 1.0) {
+            // First in double-double for 3F0 with a_i >= 1, where it is more accurate and about as
+            // fast, and where the terms left of the line round to more than `PFQ_TOL` in `f64`.
+            let rounds = |v: &f64| -v * (a.len() + b.len() + 2) as f64 * f64::EPSILON > PFQ_TOL;
+            if a.iter().any(rounds) || a.len() == 3 && b.is_empty() && a.iter().all(|&v| v >= 1.0) {
                 borel::pfq_mellin_barnes_dd(&a, &b, z)
                     .or_better(|| borel::pfq_mellin_barnes(&a, &b, z))
             } else {
