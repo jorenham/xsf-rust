@@ -275,8 +275,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
         return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()));
     }
     // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
-    let pfaff_applies = can_try_pfaff(params, z_abs);
-    if pfaff_applies
+    if can_try_pfaff(params, z_abs)
         && !series.is_accurate()
         && let Some(pfaff) = negative_c::bounded_pfaff(params, z)
     {
@@ -306,10 +305,6 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
             return (check, 0.0);
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
-        // Unlike in xsf, try bounded Pfaff once if the connection leaves a nonfinite result.
-        if !value.is_finite() && pfaff_applies && series.is_accurate() {
-            return (negative_c::bounded_pfaff(params, z).unwrap_or(value), 0.0);
-        }
         return (value, loss(value, error));
     }
     (value, error)
