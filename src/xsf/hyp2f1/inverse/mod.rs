@@ -200,7 +200,7 @@ fn mixed_connection(
     let regrowth = (params, w.norm());
     let (mut sum, end) = series_eval_pairs(&mut terms, near, Some(regrowth), false);
     // An early stop keeps the binary64 sum of `series_eval_pairs`.
-    if let SumEnd::Converged { regrowth_error } = end {
+    if let SumEnd::Converged { regrowth_error, .. } = end {
         // Add terms until their tail cannot change the rounding of the larger part of the sum, as
         // those after `HYP2F1_EPS` can add several roundings. The smaller part then changes by less
         // than half a rounding unit of the larger. Also stop once the tail is unbounded or below
@@ -459,7 +459,7 @@ pub(super) fn hyp2f1_inverse(
     let (unpaired, end, loss) = inverse_pair(inner, w, near, [ga, gb], powers);
     let checks = ScaledInverseSums::new(params, z, loss, unpaired.value);
     let regrowth_error = match end {
-        SumEnd::Converged { regrowth_error } => regrowth_error,
+        SumEnd::Converged { regrowth_error, .. } => regrowth_error,
         // Unlike in xsf, an exhausted sum has no error bound where fixed point can replace it.
         SumEnd::Exhausted if (1.0 - z).norm() < 1.0 => f64::INFINITY,
         _ => 0.0,
@@ -706,7 +706,8 @@ pub(super) fn hyp2f1_inverse(
         && z.re > 1.0
         && unresolved(value)
         && params.into_iter().all(on_grid)
-        && let Some(f) = fixed_series::inverse(params, z, Some(HYP2F1_MAXITER as i32 * bits))
+        && let budget = HYP2F1_MAXITER as i32 * bits
+        && let Some(f) = fixed_series::inverse(params.map(Dd::new), z, Some(budget))
     {
         return f.value;
     }

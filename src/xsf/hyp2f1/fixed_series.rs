@@ -3,6 +3,7 @@
 use core::f64::consts::PI;
 
 use num_bigint::BigInt;
+use num_complex::Complex64;
 
 use super::fixed_ode::{DIGITS, MAX_PREC};
 use super::inverse::{polar_dd, power_factor};
@@ -93,8 +94,7 @@ fn rounded(sum: Estimate<ComplexDd>) -> Option<Estimate> {
 /// F(a, b; c; z), if accurate, from the connection at 1 / z (DLMF 15.8.2) within any `budget` of
 /// grid bits per pass
 #[cold]
-pub(super) fn inverse(params: [f64; 3], z: C64, budget: Option<i32>) -> Option<Estimate> {
-    let [a, b, c] = params.map(Dd::new);
+pub(super) fn inverse([a, b, c]: [Dd; 3], z: C64, budget: Option<i32>) -> Option<Estimate> {
     let (x, y, shift) = fixed::pair(z.re, z.im);
     let w = Argument {
         den: &x * &x + &y * &y,
@@ -113,8 +113,8 @@ pub(super) fn inverse(params: [f64; 3], z: C64, budget: Option<i32>) -> Option<E
 /// F(a, b; c; z), if accurate, from the Gauss series at z or z / (z - 1) (DLMF 15.8.1), or from the
 /// connection at 1 - z (DLMF 15.8.4) or 1 / z, trying the smallest argument first
 #[cold]
-pub(super) fn evaluate(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
-    let [a, b, c] = [a.min(b), a.max(b), c].map(Dd::new);
+pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> {
+    let (a, b) = if a.hi <= b.hi { (a, b) } else { (b, a) };
     let (x, y, shift) = fixed::pair(z.re, z.im);
     let one = BigInt::ONE << shift;
     let u = &x - &one;
@@ -150,4 +150,9 @@ pub(super) fn evaluate(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate>
     forms.sort_by(|x, y| x.0.total_cmp(&y.0));
     let mut convergent = forms.into_iter().filter(|form| form.0 < 1.0);
     convergent.find_map(|(_, form)| form())
+}
+
+/// `evaluate` as a complex number
+pub(crate) fn hyp2f1_fixed_c64(params: [Dd; 3], z: Complex64) -> Option<Complex64> {
+    evaluate(params, z.into()).map(|f| f.value.into())
 }

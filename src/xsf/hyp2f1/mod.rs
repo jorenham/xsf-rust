@@ -68,9 +68,11 @@ mod series;
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
 use estimate::{Cancelled, Estimate};
+pub(crate) use fixed_series::hyp2f1_fixed_c64;
 use gamma_ratio::four_gammas;
 pub(crate) use inverse::{hyp2f1_at_offset, offset_terms};
 
@@ -207,15 +209,15 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
     // Unlike in xsf, sum in fixed point if every other estimate has lost half the significand. For
-    // seeds with |z| < 1, leave that to the fixed-point replay of their recurrence.
+    // recurrence seeds, leave that to the fixed-point replay of the recurrence.
     let accurate = || {
         [check, final_check]
             .into_iter()
             .flatten()
             .any(|f| f.accurate())
     };
-    if lost && !(seed && z_abs < 1.0) && !accurate() {
-        final_check = fixed_series::evaluate(params, z).or(final_check);
+    if lost && !seed && !accurate() {
+        final_check = fixed_series::evaluate(params.map(Dd::new), z).or(final_check);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     final_check.map_or(result, |estimate| estimate.keep_if_close(result))
