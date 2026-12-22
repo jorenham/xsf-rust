@@ -162,7 +162,7 @@ async def run_batch(
             stderr=asyncio.subprocess.STDOUT,
         )
         output, _ = await process.communicate()
-    log = output.decode(errors="replace")
+    log = output.decode()
     # Keep test logs separate from the annotations on stdout.
     sys.stderr.write(log)
     ran = re.search(r"result: ok\. (\d+) passed; 0 failed; (\d+) ignored", log)
@@ -183,8 +183,9 @@ async def run_tests(executables: list[str], env: dict[str, str]) -> None:
         batches += [(exe, names[i::count]) for i in range(count)]
 
     cpus = asyncio.Semaphore(len(os.sched_getaffinity(0)))
-    runs = (run_batch(*batch, env, cpus) for batch in batches)
-    if not all(await asyncio.gather(*runs)):
+    async with asyncio.TaskGroup() as group:
+        runs = [group.create_task(run_batch(*batch, env, cpus)) for batch in batches]
+    if not all(run.result() for run in runs):
         sys.exit("tests failed, or not every listed test ran")
 
 
