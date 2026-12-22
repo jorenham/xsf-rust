@@ -3,6 +3,7 @@
 python3 -m unittest discover -s tools/lints -p 'test_diff*.py'
 """
 
+import asyncio
 import contextlib
 import io
 import os
@@ -110,9 +111,9 @@ class TestDiffCoverage(unittest.TestCase):
                 with self.subTest(mode), contextlib.redirect_stderr(stderr):
                     if mode:
                         with self.assertRaises(SystemExit):
-                            d.run_tests([str(exe)], env)
+                            asyncio.run(d.run_tests([str(exe)], env))
                     else:
-                        d.run_tests([str(exe)], env)
+                        asyncio.run(d.run_tests([str(exe)], env))
                     ran = sorted(stderr.getvalue().split("\n"))
                     self.assertEqual(
                         [line for line in ran if line.startswith("ran")],

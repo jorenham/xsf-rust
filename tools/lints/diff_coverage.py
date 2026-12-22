@@ -17,13 +17,13 @@ in the job summary and sets the `found` output instead of failing. The workflow 
 unless the PR has the `allow:uncovered` label.
 """
 
+import asyncio
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from git_helpers import DIFF, git_text, hunks
@@ -147,10 +147,32 @@ def llvm_tools() -> Path:
     return tools
 
 
-def run_tests(executables: list[str], env: dict[str, str]) -> None:
+async def run_batch(
+    exe: str, names: list[str], env: dict[str, str], cpus: asyncio.Semaphore
+) -> bool:
+    """Run the named tests of the executable in one process, and return whether all of them passed"""
+    async with cpus:
+        process = await asyncio.create_subprocess_exec(
+            exe,
+            "--test-threads=1",
+            "--exact",
+            *names,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        output, _ = await process.communicate()
+    log = output.decode(errors="replace")
+    # Keep test logs separate from the annotations on stdout.
+    sys.stderr.write(log)
+    ran = re.search(r"result: ok\. (\d+) passed; 0 failed; (\d+) ignored", log)
+    ok = process.returncode == 0 and ran is not None
+    return ok and sum(map(int, ran.groups())) == len(names)
+
+
+async def run_tests(executables: list[str], env: dict[str, str]) -> None:
     """Run the tests of the executables in one process per CPU, because threads that share the
     coverage counters slow each other down"""
-    cpus = len(os.sched_getaffinity(0))
     env = env | {"CARGO_MANIFEST_DIR": os.getcwd()}
     batches: list[tuple[str, list[str]]] = []
     for exe in executables:
@@ -160,27 +182,10 @@ def run_tests(executables: list[str], env: dict[str, str]) -> None:
         count = min(len(names), BATCHES)
         batches += [(exe, names[i::count]) for i in range(count)]
 
-    def run(batch: tuple[str, list[str]]) -> bool:
-        exe, names = batch
-        cmd = [exe, "--test-threads=1", "--exact", *names]
-        out = subprocess.run(
-            cmd,
-            check=False,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        # Keep test logs separate from the annotations on stdout.
-        sys.stderr.write(out.stdout)
-        summary = r"result: ok\. (\d+) passed; 0 failed; (\d+) ignored"
-        ran = re.search(summary, out.stdout)
-        ok = out.returncode == 0 and ran is not None
-        return ok and sum(map(int, ran.groups())) == len(names)
-
-    with ThreadPoolExecutor(cpus) as pool:
-        if not all(list(pool.map(run, batches))):
-            sys.exit("tests failed, or not every listed test ran")
+    cpus = asyncio.Semaphore(len(os.sched_getaffinity(0)))
+    runs = (run_batch(*batch, env, cpus) for batch in batches)
+    if not all(await asyncio.gather(*runs)):
+        sys.exit("tests failed, or not every listed test ran")
 
 
 def coverage_lcov(tmp: Path) -> str:
@@ -200,7 +205,7 @@ def coverage_lcov(tmp: Path) -> str:
         and msg["profile"]["test"]
         and msg["executable"]
     ]
-    run_tests(objects, env)
+    asyncio.run(run_tests(objects, env))
 
     profdata = str(tmp / "tests.profdata")
     profraws = map(str, tmp.glob("*.profraw"))
