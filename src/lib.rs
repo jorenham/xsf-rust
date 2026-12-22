@@ -1,18 +1,22 @@
-//! This crate implements the `scipy.special` functions and many other special functions in pure
-//! Rust. Many are translated from the [xsf](https://github.com/scipy/xsf/) C++ library that powers
-//! `scipy.special`.
+//! Accurate special functions in pure Rust: `scipy.special` and beyond, from Bessel, elliptic, and
+//! hypergeometric functions to zeta functions and statistical distributions. It started as a port
+//! of [xsf](https://github.com/scipy/xsf/), the C++ library that powers `scipy.special`.
 //!
 //! All `scipy.special` functions are available, except for the orthogonal polynomial objects
 //! (e.g. `legendre`) and the error handling (`errstate`, `geterr`, `seterr`). See the
 //! [`scipy.special` documentation](https://docs.scipy.org/doc/scipy/reference/special.html)
 //! for additional information.
 //!
-//! The `ndarray` feature adds a conversion from [`LegendreTable`] to `ndarray::Array2`. The
-//! `num-rational` feature adds `bernoulli_exact`.
-//!
 //! [`docs/accuracy.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)
 //! compares the accuracy of many of these functions with that of xsf and, where available, the Rust
 //! standard library.
+//!
+//! # Optional features
+//!
+//! | Feature        | Adds                                                                 |
+//! | -------------- | -------------------------------------------------------------------- |
+//! | `ndarray`      | Conversion from [`LegendreTable`] to `ndarray::Array2`               |
+//! | `num-rational` | `bernoulli_exact`: exact Bernoulli numbers as `num_rational::Ratio`s |
 //!
 //! # Airy functions
 //!
