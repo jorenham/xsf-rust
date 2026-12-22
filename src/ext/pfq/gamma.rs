@@ -3,7 +3,10 @@
 use super::asymptotic::Alg;
 use super::{Dd, Scaled, SeriesReal, ln_dd, ln_gamma};
 use crate::ext::exp_rounded;
+use crate::xsf::ComplexDd;
+use crate::xsf::c64::C64;
 use crate::xsf::cephes::dd_real::{dd, frexp_f64};
+use crate::xsf::reflection_cos_sin;
 
 /// The `|x|` below which `ln_gamma` is by `lgam`, so that `mul_gammas` shifts `x` to Stirling's
 /// formula
@@ -46,6 +49,53 @@ fn ln_gamma_stirling(g: Dd) -> (Dd, f64, f64) {
     let corr = STIRLING_DD.iter().fold(Dd::ZERO, |s, &c| s * w + c) / g;
     let v = (g - 0.5) * ln_dd(g) - g + Dd::LN_SQRT_TAU + corr;
     (v, 1.0, STIRLING_DD_REST + Dd::EPSILON * v.hi.abs())
+}
+
+/// `(l, p, size)` with `Gamma(x + iy) = exp(l) / p`, where `size` times `Dd::EPSILON` bounds their
+/// rounding errors
+///
+/// `p` is the scaled rising factorial up to a real part of at least `PFQ_GAMMA_MAX` (DLMF 5.2.5),
+/// or `sin(pi (x + iy))` for `x <= -PFQ_GAMMA_MAX` (DLMF 5.5.3).
+pub(super) fn gamma_complex_dd(x: Dd, y: f64) -> (ComplexDd, ComplexDd, f64) {
+    if x.hi <= -PFQ_GAMMA_MAX {
+        let (l, _, size) = gamma_complex_dd(1.0 - x, -y);
+        let (cos, sin) = reflection_cos_sin(2.0 * x);
+        // sin(π (x + iy)) = e^t / 2 (sin(π x) (1 + e^-2t) ± i cos(π x) (1 - e^-2t)) for t = |π y|
+        let t = 2.0 * Dd::FRAC_PI_2 * y.abs();
+        let decay = (-2.0 * t).exp();
+        let p = ComplexDd(sin * (decay + 1.0), cos * (1.0 - decay) * y.signum());
+        return (ComplexDd(Dd::LN_PI + Dd::LN_2 - t - l.0, -l.1), p, size + t.hi);
+    }
+    let n = ((PFQ_GAMMA_MAX - x.hi).floor() + 1.0).max(0.0);
+    let one = ComplexDd(Dd::ONE, Dd::ZERO);
+    let (p, e) = (0..n as u32).fold((one, 0), |(p, e), k| {
+        let p = p * ComplexDd(x + f64::from(k), Dd::new(y));
+        let (_, j) = frexp_f64(p.0.hi.abs().max(p.1.hi.abs()));
+        (p.ldexp(-j), e + j)
+    });
+    let x = x + n;
+    let norm_sqr = x * x + Dd::new(y) * y;
+    let (log, arg) = (norm_sqr.log().mul_pwr2(0.5), Dd::new(y).atan2(x));
+    let r = ComplexDd(x / norm_sqr, Dd::new(-y) / norm_sqr);
+    let w = r * r;
+    // `STIRLING_DD_REST` holds at any angle θ = arg(s): the bound of DLMF 5.11(ii) on the remainder
+    // grows by sec(θ/2)^34, and x / |s| = cos(θ) <= cos(θ/2)^2 reduces it by cos(θ)^33. The terms
+    // from k = 6 on are below 2e-15, and so in `f64`.
+    let (tail, head) = STIRLING_DD.split_at(STIRLING_DD.len() - 5);
+    let w_f64 = C64::from(w);
+    let tail = tail.iter().fold(C64::ZERO, |s, c| s * w_f64 + c.hi);
+    let tail = ComplexDd(tail.re.into(), tail.im.into());
+    let corr = head
+        .iter()
+        .fold(tail, |s, &c| s * w + ComplexDd(c, Dd::ZERO))
+        * r;
+    let xm = x - 0.5;
+    let l = ComplexDd(
+        xm * log - arg * y - x + Dd::LN_SQRT_TAU + corr.0 - Dd::LN_2 * f64::from(e),
+        xm * arg + log * y - y + corr.1,
+    );
+    let size = (x.hi + y.abs()) * (1.0 + log.hi.abs() + arg.hi.abs()) + n + f64::from(e.abs());
+    (l, p, size)
 }
 
 /// Digamma with the singular term omitted at a pole, and its absolute error.
@@ -273,6 +323,25 @@ pub(super) fn gamma_alg_term(
 mod tests {
     use super::*;
     use crate::utils::pow2;
+    use crate::xsf::c64::c64;
+
+    #[test]
+    fn test_gamma_complex_dd() {
+        // by the rising factorial, the reflection, and directly (Arb)
+        for (x, y, re, im) in [
+            (0.3, 2.5, 0.035_831_884_984_150_13, -0.020_264_814_365_175_003),
+            (-7.6, 0.4, 8.257_001_199_234_721e-5, 5.265_209_989_638_769e-5),
+            (-40.3, 1.7, -1.001_317_519_908_126e-50, -7.618_461_303_588_423e-51),
+            (25.4, -30.6, -324_050_823_644_295_660.0, 96_610_490_983_045_490.0),
+        ] {
+            let (l, p, size) = gamma_complex_dd(Dd::new(x), y);
+            let phase = ComplexDd::cis(l.1.hi) * ComplexDd::cis(l.1.lo);
+            let g = C64::from(phase.scale(l.0.exp())) / C64::from(p);
+            let expected = c64(re, im);
+            assert!((g - expected).norm() <= 4.0 * f64::EPSILON * expected.norm(), "{x} {y}");
+            assert!(size < 1e3, "{size}");
+        }
+    }
 
     #[test]
     fn test_mul_gammas() {

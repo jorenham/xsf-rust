@@ -1,26 +1,28 @@
 //! Divergent `p > q + 1` Borel summation and `2F0` evaluation via `hypu`.
 
 use core::cell::OnceCell;
-use core::f64::consts::{LN_2, PI};
+use core::f64::consts::{FRAC_PI_2, LN_2, PI};
 use core::iter::{once, successors};
 
 use super::asymptotic::{Alg, asymptotic_sum, pfq_alg, pfq_alg_dd, pfq_continuation};
+use super::gamma::{gamma_complex_dd, scaled_gamma_ratio_dd};
 use super::series::{pfq_terms, pfq_weniger_dd};
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_INACCURATE, PFQ_MAXITER, PFQ_TOL, SeriesReal,
-    add_exp, descending, ldexp_i64, pfq_settled, quad,
+    add_exp, descending, ldexp_i64, ln_dd, pfq_settled, quad,
 };
 use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::HYP2F1_RECUR_NEAR_INT;
-use crate::ext::quadpack::{REL_ROUNDOFF_FLOOR, quad_within};
+use crate::ext::quadpack::quad_within;
 use crate::utils::{integer_distance, is_nonpos_int, pow2};
+use crate::xsf::ComplexDd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_RECUR_MIN;
 use crate::xsf::cephes::{gamma, igam_fac};
 use crate::xsf::cloggamma;
 use crate::xsf::xsf_hypu_digits;
-use crate::{bessel_k, gammaln, gammasgn};
+use crate::{bessel_k, digamma, gammaln, gammasgn};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
@@ -113,46 +115,6 @@ pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Opti
     let tail = f64::EPSILON.powi(2) * hi.cosh().powf(-2.0 * a);
     let result = Estimate::absolute((value, norm * error + tail + rounding * value));
     ((f64::MIN_POSITIVE..=1.0).contains(&value) && result.is_accurate()).then_some(result)
-}
-
-/// Gamma product in x = sqrt(XY) for comparable shapes (DLMF 16.5.1 and 10.43.19).
-#[cold]
-pub(super) fn hyp3f0_direct(upper: &[f64], lower: &[f64], z: f64) -> Option<Estimate> {
-    let [a, b, c] = descending(<[f64; 3]>::try_from(upper).ok()?);
-    // Put the largest shape in the kernel. Keep the density allowance of hyp3f0_gamma_product,
-    // with half an epsilon for rounding the kernel base.
-    let s = b + c;
-    let rounding = f64::EPSILON * (64.0 + 3.0 * s + 0.5 * a);
-    let tol = PFQ_TOL - rounding;
-    // Keep b - c exact and the kernel scale at least one. The quadrature floor and a >= s/2
-    // imply s < 104, so x^(s - 1) stays in range up to exp(5).
-    let comparable = c >= 1.0 && a <= 2.0 * c;
-    if !(lower.is_empty() && (-1.0..0.0).contains(&z) && comparable && tol >= REL_ROUNDOFF_FLOOR) {
-        return None;
-    }
-    // Split the power to avoid rounding b + c - 1.
-    let f = |x: f64| {
-        let kernel = (Dd::ONE - Dd::new(z) * x * x).hi.powf(-a);
-        x.powf(b) * x.powf(c - 1.0) * bessel_k(b - c, 2.0 * x) * kernel
-    };
-    // As above, the tail probability is below epsilon^2, so the decreasing kernel loses at
-    // most that fraction of the integral.
-    let end = LN_2 * (s + 106.0);
-    let (sum, error) = quad(f, 0.0, end, 0.0, tol.min(PFQ_TOL / 4.0));
-    // Both rules can miss the peak. Check on a uniform log(x) grid by the trapezoidal rule.
-    // Shifting by i*pi/6 costs at most sec(pi/6)^(s + a) in L1 (DLMF 10.32.9). With s + a < 193,
-    // 20 steps per unit give relative aliasing <= 2 sec(pi/6)^193 / (exp(20*pi^2/3) - 1) < eps.
-    // exp(5) exceeds end. Below one, x f(x) <= exp(2) 2^a x^(2c - 1) f(1) (DLMF 10.32.9),
-    // so another 40/c log units reduce the tail bound by a factor <= exp(-40).
-    let steps = 20.0;
-    let start = (-steps * (5.0 + 40.0 / c)).floor() as i32;
-    let check = (start..=(5.0 * steps) as i32).fold(Dd::ZERO, |acc, i| {
-        let x = (f64::from(i) / steps).exp();
-        acc + x * f(x)
-    });
-    let y = 4.0 * sum / (gamma(b) * gamma(c));
-    ((f64::MIN_POSITIVE..=1.0).contains(&y) && (check.hi / steps - sum).abs() <= error)
-        .then(|| Estimate::new(y, error / sum + rounding))
 }
 
 /// Integrate the Pfaff series of 2F1(a, u; b; zt) termwise (DLMF 15.8.1 and 16.5.3). For T ~
@@ -272,8 +234,73 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
 /// left of it
 #[cold]
 pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
     let lo = a.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(-v));
+    // (not where the integrand underflows at τ = 0, as it can still peak later)
+    let line = |sigma: f64, h: f64, tol: f64| {
+        mellin_barnes_line(a, b, z, sigma, h, tol, f64::MIN_POSITIVE, PFQ_MAXITER)
+    };
+    // The line midway between the pole n of Γ(-s) and the next pole left of it, and its distance δ
+    // to both (a gap of at least 1/2 for n >= n0)
+    let gap = |n: f64| {
+        let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
+        ((left + n) / 2.0, (n - left) / 2.0)
+    };
+    let size = |n: f64| Some(line(gap(n).0, 0.5, SQRT_EPSILON)?.2);
+    let terms = once(1.0).chain(pfq_terms(a, b, z));
+    let (_, n, series, series_abs) = best_line(terms, lo + 0.5, size)?;
+    // Steps 2h err by about e^(-2πδ/2h) = epsilon, steps h far less. δ is capped at 1/2, as the
+    // integrand can grow away from the line.
+    let (sigma, delta) = gap(n);
+    let (integral, coarse, _, rounding, _) =
+        line(sigma, PI * delta.min(0.5) / -LN_EPSILON, f64::EPSILON)?;
+    // (each step of the terms rounds about p + q + 2 times)
+    let steps = n * (a.len() + b.len() + 2) as f64;
+    let error = (integral - coarse).abs() + f64::EPSILON * (rounding + steps * series_abs);
+    Some(Estimate::absolute((series + integral, error)))
+}
+
+/// The least sum of `|t_k|` for `k < n` plus `size(n)`, the integral of the magnitude on the line
+/// left of the pole `n`, with its `n` and the sums of `t_k` and `|t_k|`, up to where it stops
+/// falling for `n >= n0`
+fn best_line(
+    terms: impl Iterator<Item = f64>,
+    n0: f64,
+    mut size: impl FnMut(f64) -> Option<f64>,
+) -> Option<(f64, f64, f64, f64)> {
+    let mut best: Option<(f64, f64, f64, f64)> = None;
+    let (mut series, mut series_abs) = (0.0, 0.0);
+    for (n, t) in (0..PFQ_MAXITER).map(f64::from).zip(terms) {
+        if n >= n0 {
+            let Some(abs) = size(n) else { break };
+            let cost = series_abs + abs;
+            if best.is_some_and(|(min, ..)| !(cost < min)) {
+                break;
+            }
+            best = Some((cost, n, series, series_abs));
+        }
+        series += t;
+        series_abs += t.abs();
+    }
+    best
+}
+
+/// The integral of `pfq_mellin_barnes` on the line `Re s = sigma` by the trapezoidal rule with
+/// steps `h` and `2h`, that of its magnitude, its rounding error in `ε`, and the `τ` where it stops
+/// as the integrand is at most `tol` times the integral of its magnitude
+///
+/// It is over `τ >= 0` by conjugate symmetry. As the integrand decays at least like `e^(-3πτ/2)`
+/// (DLMF 5.11.9), it stops past its peak. `None` after `nodes` steps, or if the integral of the
+/// magnitude is not finite, or below `min` already at `τ = 0`.
+fn mellin_barnes_line(
+    a: &[f64],
+    b: &[f64],
+    z: f64,
+    sigma: f64,
+    h: f64,
+    tol: f64,
+    min: f64,
+    nodes: u32,
+) -> Option<(f64, f64, f64, f64, f64)> {
     // ln|Π Γ(b_j) / Π Γ(a_i)|, the sum of the magnitudes of its terms, and its sign
     let (ln_norm, norm_rounding, sign) = (a.iter().map(|&v| (v, -1.0)))
         .chain(b.iter().map(|&v| (v, 1.0)))
@@ -290,70 +317,201 @@ pub(super) fn pfq_mellin_barnes(a: &[f64], b: &[f64], z: f64) -> Option<Estimate
         let (v, l1) = parts.fold((C64::from(ln_norm), 0.0), |(v, l1), u| (v + u, l1 + u.l1_norm()));
         (v.exp(), l1)
     };
-    // Trapezoidal sums on the line with steps h and 2h, and those of |f| and |f| l1, over τ >= 0 by
-    // conjugate symmetry. As f decays at least like e^(-3πτ/2) (DLMF 5.11.9), they stop past its
-    // peak, once |f| <= `tol` times the integral of |f|. None after `PFQ_MAXITER` steps, if that
-    // integral is not finite, or if it is not normal already at τ = 0, as f can still peak later.
-    let trapezoid = |sigma: f64, h: f64, tol: f64| {
-        let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
-        let (mut prev, mut sums) = (f64::INFINITY, None);
-        for k in 0..PFQ_MAXITER {
-            let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
-            let w = if k == 0 { 0.5 } else { 1.0 };
-            let (re, m) = (w * g.re, w * g.norm());
-            fine += re;
-            coarse += if k % 2 == 0 { 2.0 * re } else { 0.0 };
-            abs += m;
-            rounding += m * l1;
-            if !(f64::MIN_POSITIVE..=f64::MAX).contains(&abs) {
-                break;
-            }
-            if m < prev && m <= tol * h * abs {
-                let scale = sign * h / PI;
-                sums = Some((scale * fine, scale * coarse, h / PI * abs, h / PI * rounding));
-                break;
-            }
-            prev = m;
+    let (mut fine, mut coarse, mut abs, mut rounding) = (0.0, 0.0, 0.0, 0.0);
+    let mut prev = f64::INFINITY;
+    for k in 0..nodes {
+        let (g, l1) = integrand(c64(sigma, f64::from(k) * h));
+        let w = if k == 0 { 0.5 } else { 1.0 };
+        let (re, m) = (w * g.re, w * g.norm());
+        fine += re;
+        coarse += if k % 2 == 0 { 2.0 * re } else { 0.0 };
+        abs += m;
+        rounding += m * l1;
+        if !(min..=f64::MAX).contains(&abs) {
+            break;
         }
-        sums
-    };
-    // The line midway between the pole n of Γ(-s) and the next pole left of it, and its distance δ
-    // to both (a gap of at least 1/2 for n >= n0)
-    let gap = |n: f64| {
-        let left = if n == 0.0 { lo } else { lo.max(n - 1.0) };
-        ((left + n) / 2.0, (n - left) / 2.0)
-    };
-    // Take the first n at which the sum of |t_k| for k < n plus the integral of |f| (with steps
-    // 1/2) stops falling.
-    let n0 = (lo + 0.5).ceil().max(0.0);
-    let terms = once(1.0).chain(pfq_terms(a, b, z));
-    let mut best: Option<(f64, f64, f64, f64)> = None;
-    let (mut series, mut series_abs) = (0.0, 0.0);
-    for (n, t) in (0..PFQ_MAXITER).map(f64::from).zip(terms) {
-        if n >= n0 {
-            let Some((.., abs, _)) = trapezoid(gap(n).0, 0.5, SQRT_EPSILON) else {
-                break;
-            };
-            let cost = series_abs + abs;
-            if best.is_some_and(|(min, ..)| !(cost < min)) {
-                break;
-            }
-            best = Some((cost, n, series, series_abs));
+        if m < prev && m <= tol * h * abs {
+            let scale = sign * h / PI;
+            let rounding = h / PI * rounding + norm_rounding * (scale * fine).abs();
+            return Some((scale * fine, scale * coarse, h / PI * abs, rounding, f64::from(k) * h));
         }
-        series += t;
-        series_abs += t.abs();
+        prev = m;
     }
-    let (_, n, series, series_abs) = best?;
-    // Steps 2h err by about e^(-2πδ/2h) = epsilon, steps h far less. δ is capped at 1/2, as the
-    // integrand can grow away from the line.
-    let (sigma, delta) = gap(n);
-    let (integral, coarse, _, rounding) =
-        trapezoid(sigma, PI * delta.min(0.5) / -LN_EPSILON, f64::EPSILON)?;
-    // (each step of the terms rounds about p + q + 2 times)
-    let steps = n * (a.len() + b.len() + 2) as f64;
-    let error = (integral - coarse).abs()
-        + f64::EPSILON * (rounding + norm_rounding * integral.abs() + steps * series_abs);
-    Some(Estimate::absolute((series + integral, error)))
+    None
+}
+
+/// `pfq_mellin_barnes` in double-double, for where it cancels, on the line where it cancels least,
+/// and with steps that the poles `k` of `Γ(-s)` on both sides of the line don't limit
+#[cold]
+pub(super) fn pfq_mellin_barnes_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    const MIDDLE: f64 = 0.5 - pow2(-9);
+    let lo = a.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(-v));
+    // (also where f underflows, if it doesn't grow later)
+    let line = |sigma: f64, h: f64, tol: f64, nodes: u32| {
+        let decays = mellin_barnes_decay(a, b, c64(sigma, 1.0)) > 0.0;
+        let min = if decays { 0.0 } else { f64::MIN_POSITIVE };
+        mellin_barnes_line(a, b, z, sigma, h, tol, min, nodes)
+    };
+    // (accurate enough to compare lines, and for the logarithm of M below, with steps by the width
+    // of f on the last line)
+    let mut wide = 1.0;
+    let mut size = |sigma: f64| {
+        let (.., abs, _, end) = line(sigma, wide, 1e-3, PFQ_DD_MAXITER)?;
+        wide = f64::max(end / 32.0, 1.0);
+        Some(abs)
+    };
+    // Left of all k, take the line near the saddle point, where |f| is smallest on the real axis,
+    // as f oscillates least there: bisect for the zero of d/ds ln|f|, at least 1 from the poles (or
+    // midway between them), as the steps are proportional to that distance. For b + s < 1/2, leave
+    // out the sine of the reflection formula (DLMF 5.5.3), as its zeros are not saddle points.
+    let slope = |s: f64| {
+        let upper = a.iter().map(|&v| digamma(v + s)).sum::<f64>();
+        let lower = b.iter().map(|&v| digamma((v + s).max(1.0 - v - s)));
+        (-z).ln() - digamma(-s) + upper - lower.sum::<f64>()
+    };
+    let (saddle, _) = (0..8).fold((lo / 2.0, (-2.0 - lo).max(0.0) / 4.0), |(s, step), _| {
+        (if slope(s) < 0.0 { s + step } else { s - step }, step / 2.0)
+    });
+    // Else take it about midway between two k, but not where 1 / Γ(b_j + s) = 0 for a simple b_j,
+    // as `cloggamma` has no value there.
+    let sigma = |n: f64| if n == 0.0 { saddle } else { n - MIDDLE };
+    let mut iter = once(Dd::ONE).chain(pfq_terms(a, b, z));
+    let mut terms = Vec::new();
+    let sizes = iter.by_ref().inspect(|&t| terms.push(t)).map(|t| t.hi);
+    let (cost, n, ..) = best_line(sizes, lo + 1.0, |n| size(sigma(n)))?;
+    let sigma = sigma(n);
+    // The sum with steps h errs by at most M / (e^(2πδ/h) - 1) for each side of the line, where M
+    // is the integral of |f| on the line at a distance δ on that side, with no poles between them
+    // other than the k (Trefethen and Weideman, SIAM Rev. 56 (2014) 385, theorem 5.1).
+    let mut bounds =
+        |lines: [f64; 3]| lines.map(|s| ((s - sigma).abs(), size(s).unwrap_or(f64::INFINITY)));
+    // (nearer than 8 on the left, as those on the right don't allow larger steps)
+    let left = bounds([0.25, 0.5, 0.875].map(|r| sigma - r * (sigma - lo).min(8.0)));
+    let right = bounds([1.0, 2.0, 4.0].map(|r| sigma.ceil() + r - MIDDLE));
+    let step = |side: [(f64, f64); 3], tol: f64| {
+        let [u, v, w] = side.map(|(d, m)| (2.0 * PI * d / (4.0 * m / tol).ln_1p(), d));
+        let max = |u: (f64, f64), v: (f64, f64)| if v.0 > u.0 { v } else { u };
+        max(max(u, v), w)
+    };
+    // (up to the last of the lines on the right)
+    terms.extend(iter.take(4));
+    // Whether `mellin_barnes_integral` can end, by every 32nd of its steps
+    let ends = |h: f64, tol: f64| {
+        let end = h * f64::from(PFQ_DD_MAXITER);
+        let tol = tol / cost * mellin_barnes_decay(a, b, c64(sigma, end)) / 2.0;
+        line(sigma, 32.0 * h, tol, PFQ_DD_MAXITER / 32).is_some()
+    };
+    // The step, and the sum of the terms with its rounding error. By the residue theorem, each pole
+    // k between the lines changes the sum with steps h by t_k / (1 - e^(2π(σ - k)/h)), so that t_k
+    // / (1 - e^(-2π(σ - k)/h)) both adds the term and corrects this, on both sides. None if a term
+    // overflows or is unknown, or if f needs too many steps.
+    let rule = |tol: f64| {
+        let ((h_left, d_left), (h_right, d_right)) = (step(left, tol), step(right, tol));
+        // (rounded, so that its multiples are exact)
+        let h = f64::from(h_left.min(h_right).min(1.0) as f32);
+        (h > 0.0 && ends(h, tol)).then_some(())?;
+        let step_roundings = (a.len() + b.len() + 2) as f64;
+        let poles = (sigma + d_right).ceil() as usize;
+        let terms = terms.get(..poles)?.iter().enumerate();
+        let sum = terms.fold((Dd::ZERO, 0.0), |(y, r), (k, &t)| {
+            let k = k as f64;
+            let (t, rounding) = if k > sigma - d_left {
+                let x = Dd::FRAC_PI_2 * (sigma - k) * -4.0 / h;
+                (t / (1.0 - x.exp()), x.hi.abs().min(1.0))
+            } else {
+                (t, 0.0)
+            };
+            (y + t, r + (k * step_roundings + rounding) * t.abs_up())
+        });
+        Some((h, sum))
+    };
+    // First in `f64`, for the size of y. Where that is lost to cancellation, double-double would
+    // seldom leave enough digits either, and is slow.
+    let (h, (sum, _)) = rule(f64::EPSILON / 64.0 * cost)?;
+    let (integral, .., rounding, _) = line(sigma, h, PFQ_TOL, PFQ_DD_MAXITER)?;
+    let mut size = (integral + sum.hi).abs();
+    (size > (PFQ_TOL * cost).max(f64::EPSILON * rounding)).then_some(())?;
+    // Then to ε |y| / 64, again if |y| is less than half that size.
+    loop {
+        // (f may underflow, which must be negligible)
+        (f64::MIN_POSITIVE <= PFQ_TOL * size).then_some(())?;
+        let tol = f64::EPSILON / 64.0 * size;
+        let (h, (sum, rounding)) = rule(tol)?;
+        let (integral, roundoff) = mellin_barnes_integral(a, b, z, sigma, h, tol)?;
+        let y = integral + sum;
+        let roundoff = roundoff + Dd::EPSILON * rounding;
+        size = y.abs_up();
+        if tol <= f64::EPSILON / 32.0 * size || roundoff > PFQ_TOL * (size + tol) {
+            let error = tol + roundoff + f64::EPSILON * size + f64::MIN_POSITIVE;
+            return Some(Estimate::absolute((y.hi, error)));
+        }
+    }
+}
+
+/// A lower bound on `-d/dτ ln|f(s)|` from `s = σ + iτ` on, for the integrand `f` of
+/// `mellin_barnes_line` and `τ >= 1`
+///
+/// It is the sum of the `±Im ψ`, about the angles of `s - 1/2` (DLMF 5.11.2), which tend to `π/2`
+/// monotonically. Left of the origin, these miss up to `π (coth(πτ) - 1)` (DLMF 5.5.4), e.g. near a
+/// zero of `1 / Γ(b_j + s)`, but from `τ = 1` on that only changes `|f|` by 0.2% per Γ.
+fn mellin_barnes_decay(a: &[f64], b: &[f64], s: C64) -> f64 {
+    let angle = |x: f64| s.im.atan2(x - 0.5);
+    let upper = once(-s.re).chain(a.iter().map(|v| v + s.re));
+    let lower = b.iter().map(|v| angle(v + s.re).max(FRAC_PI_2));
+    upper.map(|x| angle(x).min(FRAC_PI_2)).sum::<f64>() - lower.sum::<f64>()
+}
+
+/// The integral of `pfq_mellin_barnes` on the line `Re s = sigma`, with its rounding error, by the
+/// trapezoidal rule with steps `h` in double-double, up to a tail below `tol / 2`
+fn mellin_barnes_integral(
+    a: &[f64],
+    b: &[f64],
+    z: f64,
+    sigma: f64,
+    h: f64,
+    tol: f64,
+) -> Option<(Dd, f64)> {
+    let norm =
+        scaled_gamma_ratio_dd(b.iter().copied().map(Dd::new), a.iter().copied().map(Dd::new))?;
+    let ln_z = ln_dd(-z);
+    let ln_norm = norm.l + ln_dd(norm.m.abs()) + Dd::LN_2 * f64::from(norm.e) + ln_z * sigma;
+    // the real part, the sign of the imaginary part, and the power of each Γ
+    let gammas: Vec<_> = once((Dd::new(-sigma), -1.0, 1.0))
+        .chain(a.iter().map(|&v| (Dd::new(v) + sigma, 1.0, 1.0)))
+        .chain(b.iter().map(|&v| (Dd::new(v) + sigma, 1.0, -1.0)))
+        .collect();
+    // Re f and |f| at s = sigma + iτ, and the size of the rounding error of f
+    let integrand = |tau: f64| {
+        let one = ComplexDd(Dd::ONE, Dd::ZERO);
+        let mut l = ComplexDd(ln_norm, ln_z * tau);
+        let (mut num, mut den, mut size) = (one, one, l.0.hi.abs() + l.1.hi.abs());
+        for &(x, sign, power) in &gammas {
+            let (g, p, rounding) = gamma_complex_dd(x, sign * tau);
+            l = l + g.scale(power);
+            let factor = if power > 0.0 { &mut den } else { &mut num };
+            *factor = *factor * p;
+            size += rounding;
+        }
+        let norm_sqr = den.0 * den.0 + den.1 * den.1;
+        let phase = ComplexDd::cis(l.1.hi) * ComplexDd::cis(l.1.lo);
+        let f = (num * ComplexDd(den.0, -den.1) * phase).scale(l.0.exp() / norm_sqr);
+        (f.0, C64::from(f).norm(), size)
+    };
+    let (mut integral, mut abs, mut rounding) = (Dd::ZERO, 0.0, 0.0);
+    let mut taus = (0..PFQ_DD_MAXITER).map(|k| f64::from(k) * h);
+    taus.find_map(|tau| {
+        let w = if tau == 0.0 { h / 2.0 } else { h };
+        let (re, m, size) = integrand(tau);
+        integral = integral + re * w;
+        abs += w * m;
+        rounding += w * m * size;
+        // (the integral of |f| over the rest is at most m / decay)
+        let tail = PI / 2.0 * tol * mellin_barnes_decay(a, b, c64(sigma, tau));
+        (tau >= 1.0 && m <= tail).then(|| {
+            let roundoff = (Dd::EPSILON * rounding + norm.err * abs) / PI;
+            (integral / (2.0 * Dd::FRAC_PI_2) * norm.m.signum(), roundoff)
+        })
+    })
 }
 
 /// Cached evaluation of the Borel sum `x^a1 U(a1, a1 - a2 + 1, x)` for `2F0(a1, a2;; -1/x)`,

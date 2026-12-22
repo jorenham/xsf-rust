@@ -964,8 +964,7 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 ///
 /// - for $p > q + 1$ and $z > 0$, unless it is a polynomial;
 /// - for $p > q + 1$ and $z < 0$ where its Borel sum can't be computed accurately, e.g. for some
-///   $\abs z \lesssim 1$ and $\abs{a_i} \gtrsim 10$, or $a_i$ that are nearly equal or differ
-///   by integers, and where it underflows;
+///   $\abs z \lesssim 1$ and $a_i \lesssim -10$, and where it underflows;
 /// - for the other $p \le q + 1$ where it can't be computed accurately, as for
 ///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can be finite on the negative
 ///   real axis and at or near $z = 1$ where `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and
@@ -1125,7 +1124,6 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 columns().or_better(fixed)
             }
         })
-        .or_better(|| borel::hyp3f0_direct(&a, &b, z))
         // The longer prefixes below unity are slow.
         .or_better(|| {
             (z < 1.0).then_some(())?;
@@ -1133,7 +1131,19 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         })
         // The slow Laplace transform last, to preserve accepted results.
         .or_better(|| borel::hyp3f1_laplace(&a, &b, z))
-        .or_better(|| borel::pfq_mellin_barnes(&a, &b, z))
+        .or_better(|| {
+            (z < 0.0 && a.len() > b.len() + 1).then_some(())?;
+            // First in double-double for 3F0 with a_i >= 1, where it is more accurate and about as
+            // fast, and where the terms left of the line round to more than `PFQ_TOL` in `f64`.
+            let rounds = |v: &f64| -v * (a.len() + b.len() + 2) as f64 * f64::EPSILON > PFQ_TOL;
+            if a.iter().any(rounds) || a.len() == 3 && b.is_empty() && a.iter().all(|&v| v >= 1.0) {
+                borel::pfq_mellin_barnes_dd(&a, &b, z)
+                    .or_better(|| borel::pfq_mellin_barnes(&a, &b, z))
+            } else {
+                borel::pfq_mellin_barnes(&a, &b, z)
+                    .or_better(|| borel::pfq_mellin_barnes_dd(&a, &b, z))
+            }
+        })
         .or_better(|| {
             // The series can cancel past double-double before the asymptotic expansion is accurate,
             // as can the Kummer series of 1F1. Positive 2F2 already retries in hyp2f2_estimate.

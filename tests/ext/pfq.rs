@@ -2012,8 +2012,10 @@ fn test_hyppfq_3f1_laplace() {
 #[test]
 fn test_hyppfq_mellin_barnes() {
     // 4F0, 4F1 and 4F2 for small |z| and large a_i or a large negative b_j, and where the line
-    // after the best one passes through a pole of Γ(b + s) (Arb Mellin-Barnes integrals)
-    let cases: [(&[f64], &[f64], f64, f64); 6] = [
+    // after the best one passes through a pole of Γ(b + s) (Arb Mellin-Barnes integrals), then for
+    // larger a_i, where these integrals cancel in binary64 (Arb residues), and with more poles left
+    // of the line than the steps that double-double can take on it (exact terms)
+    let cases: [(&[f64], &[f64], f64, f64); 12] = [
         (&[7.274, 6.577, 9.065, 5.796], &[], -0.01014, 0.002_556_619_615_753_691),
         (&[7.19, 9.361, 3.993, 3.656], &[0.8835], -0.04358, 0.003_001_526_959_448_633_4),
         (&[40.42, -0.006_018, 37.16, 17.37], &[0.2956], -0.007_499, 1.053_988_575_799_749_4),
@@ -2025,6 +2027,12 @@ fn test_hyppfq_mellin_barnes() {
             1.000_478_975_954_382_2,
         ),
         (&[-0.5, -1.5, -2.5, 3.2], &[-3.5], -0.3, 0.442_709_550_728_408_3),
+        (&[17.0, 27.2, 38.9], &[], -0.00991, 3.789_665_773_985_148e-15),
+        (&[34.2, 31.1, 39.4], &[4.31], -0.23, -6.435_399_635_373_196e-34),
+        (&[31.5, 30.9, 32.9, 30.3], &[], -0.015, 3.985_024_895_626_504e-54),
+        (&[35.8, 31.1, 12.3, 17.0], &[13.2], -0.00726, 7.329_297_668_765_804e-13),
+        (&[43.2, 36.6, 32.9, 37.2], &[18.7, 34.6], -0.00714, 5.031_732_203_690_039e-9),
+        (&[-37.9, -7292.5], &[], -0.000_218_8, 1.670_013_485_640_888_8e210),
     ];
     for (a, b, z, expected) in cases {
         let actual = hyppfq(a, b, z).unwrap_or(f64::NAN);
@@ -2032,6 +2040,8 @@ fn test_hyppfq_mellin_barnes() {
     }
     // the integrand underflows (e^-1154) at τ = 0 but peaks at e^-187 near τ = 422
     assert!(hyppfq([1254.5, 372.5, 805.7, 366.1], [-497.4, 60.1], -0.0125).is_none());
+    // it cancels past double-double on every line
+    assert!(hyppfq([-287.9, -376.2, 332.4], [], -8.71e-7).is_none());
 }
 
 #[test]
