@@ -1,5 +1,7 @@
 use std::f64::consts::FRAC_PI_2;
 
+use num_complex::{Complex64, c64};
+
 /// From `scipy.special.tests.test_spherical_bessel.TestSphericalJn.test_spherical_jn_exact`
 #[test]
 fn test_sph_bessel_j_exact() {
@@ -864,4 +866,56 @@ fn test_sph_bessel_prime_n_min() {
         xsf::sph_bessel_k_prime(n, 1.0),
     ];
     xsref::assert_close(derivatives, [nan; 4], 0.0, (n, 1.0));
+}
+
+#[test]
+fn test_sph_bessel_near_overflow() {
+    // Arb
+    type F = fn(i64, Complex64) -> Complex64;
+    xsref::assert_cases(
+        |(f, n, x): (fn(i64, f64) -> f64, i64, f64)| f(n, x),
+        1e-12,
+        &[
+            ((xsf::sph_bessel_y as fn(i64, f64) -> f64, 165, 1.644), -1.616_958_186_001_976e308),
+            (
+                (xsf::sph_bessel_y_prime as fn(i64, f64) -> f64, 281, 16.58),
+                1.596_354_732_289_646e308,
+            ),
+            ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 241, 9.273), 1.548_141_865_619_793e308),
+            ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 997, 347.8), 8.861_608_978_777_132e307),
+            ((xsf::sph_bessel_k as fn(i64, f64) -> f64, 997, -347.8), 8.861_608_978_777_132e307),
+            (
+                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 174, 2.226),
+                -1.229_204_243_430_657_6e308,
+            ),
+            (
+                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 997, 348.0),
+                -1.465_958_903_592_759e308,
+            ),
+            (
+                (xsf::sph_bessel_k_prime as fn(i64, f64) -> f64, 997, -348.0),
+                1.465_958_903_592_759e308,
+            ),
+        ],
+    );
+    // The true value overflows, as does k_(n-1).
+    assert!(!xsf::sph_bessel_k_prime(123, -726.39).is_finite());
+    xsref::assert_cases(
+        |(f, n, z): (F, i64, Complex64)| {
+            let w = f(n, z);
+            [w.re, w.im]
+        },
+        1e-12,
+        &[
+            (
+                (xsf::sph_bessel_j as F, 28, c64(-56.8, -717.55)),
+                [1.641_095_077_568_681_3e308, -3.616_306_842_100_856e307],
+            ),
+            (
+                (xsf::sph_bessel_j_prime as F, 13, c64(20.4, 716.0)),
+                [2.499_448_422_349_612e306, -5.528_002_394_619_951e307],
+            ),
+            ((xsf::sph_bessel_k as F, 997, c64(347.8, 0.0)), [8.861_608_978_777_132e307, 0.0]),
+        ],
+    );
 }

@@ -797,7 +797,7 @@ const OVERFLOW_SEEDS: [u8; 5] = [1, 2, 4, 8, MAX_OVERFLOW_RETRY];
 // AMOS overflows above about 1e304; recur from lower orders (DLMF 10.29.1).
 // Unlike in xsf, retry on an infinite wrapper result, try starting more than one order lower,
 // and share the recurrence with I, J, and Y (DLMF 10.6.1, 10.29.1).
-fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64) -> f64 {
+pub(crate) fn cyl_bessel_overflow(f: fn(f64, C64) -> C64, c: f64, v: f64, x: f64, res: f64) -> f64 {
     if !res.is_infinite() {
         return res;
     }
