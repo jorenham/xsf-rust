@@ -4060,3 +4060,35 @@ fn bessel_ke_tiny_normal() {
         ],
     );
 }
+
+#[test]
+fn test_bessel_c64_large_order_near_overflow() {
+    // Arb. The overflow screen of AMOS rejects these finite values.
+    type F = fn(f64, Complex64) -> Complex64;
+    xsref::assert_cases(
+        |(f, v, z): (F, f64, Complex64)| re_im(f(v, z)),
+        1e-12,
+        &[
+            (
+                (xsf::bessel_y as F, 135.0, c64(0.51, -0.0128)),
+                [7.725_129_411_294_717e307, 1.938_904_863_811_913e307],
+            ),
+            (
+                (xsf::bessel_y as F, -233.0, c64(8.142, 0.1485)),
+                [-5.345_353_822_239_823e306, 1.063_249_606_364_933e307],
+            ),
+            (
+                (xsf::bessel_j as F, -151.9, c64(1.03, 0.0617)),
+                [2.211_505_886_253_413e307, 7.738_327_206_971_2e306],
+            ),
+            (
+                (xsf::hankel_1 as F, 162.0, c64(1.482, 0.011)),
+                [-2.766_663_021_035_926e307, -1.068_124_019_849_334e307],
+            ),
+            (
+                (xsf::hankel_2 as F, 162.0, c64(1.482, -0.011)),
+                [-2.766_663_021_035_926e307, 1.068_124_019_849_334e307],
+            ),
+        ],
+    );
+}

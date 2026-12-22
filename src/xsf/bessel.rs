@@ -186,6 +186,20 @@ impl BesselArg for Complex<f64> {
     }
 }
 
+/// `f(z, v)` for J, Y, or H of order `v`. Unlike in xsf, where that is NaN off the real axis, recur
+/// it from lower orders, as AMOS's overflow screen for large orders rejects some finite values.
+/// Only a finite result replaces NaN.
+fn recover_overflow<T: BesselArg>(z: T, v: f64, f: impl Fn(T, f64) -> T) -> T {
+    let out = f(z, v);
+    let w = C64::from(z.into());
+    if !out.into().is_nan() || !w.is_finite() || w.is_real() {
+        return out;
+    }
+    scaled_bessel_from_lower_orders(v, w, -1.0, |u| f(z, u).into().into())
+        .filter(|f| f.is_finite())
+        .map_or(out, |f| T::from_amos(f.into()))
+}
+
 /// Recover complex I and J underflows using the right half-plane I (DLMF 10.27.6 and 10.34.1).
 ///
 /// Unlike in xsf, keep the result scaled through the phase rotation.
@@ -2637,7 +2651,7 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_j<T: BesselArg>(v: f64, z: T) -> T {
-    z.bessel_j(v)
+    recover_overflow(z, v, T::bessel_j)
 }
 
 /// Bessel function of the first kind of order 0, $J_0(x)$
@@ -2782,7 +2796,7 @@ pub fn bessel_y1(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_y<T: BesselArg>(v: f64, z: T) -> T {
-    z.bessel_y(v)
+    recover_overflow(z, v, T::bessel_y)
 }
 
 /// Exponentially scaled Bessel function of the second kind, $e^{-\abs{\mathrm{Im}(z)}} Y_v(z)$
@@ -3594,8 +3608,8 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[must_use]
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 1, v.abs()))
+    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 1, v.abs()));
+    recover_overflow(z.into(), v, h)
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3653,8 +3667,8 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_c64(v, z, 1, 2, v.abs()))
+    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 2, v.abs()));
+    recover_overflow(z.into(), v, h)
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
