@@ -9,7 +9,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 use core::ops::{Add, Sub};
 
-use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, keep_close_component};
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, keep_close_component};
 use super::gamma_ratio::{four_gammas, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
 use super::power::{self, ldexp_sat, rounding_loss};
@@ -438,9 +438,7 @@ pub(super) fn hyp2f1_inverse(
     params @ [a, b, c]: [f64; 3],
     z: C64,
     z_abs: f64,
-    final_check: &mut Option<Estimate>,
-    lost: &mut bool,
-    cancelled: &mut Option<f64>,
+    recheck: &mut Recheck,
 ) -> C64 {
     // Unlike in xsf (scipy/xsf#387), also try the 1/z series of Euler if it reduces both upper
     // parameters.
@@ -505,13 +503,17 @@ pub(super) fn hyp2f1_inverse(
     let unpaired = with_rounding(unpaired);
     // Unlike in xsf, replace an inaccurate result by fixed-point continuation where |1 - z| < 1, or
     // else flag it.
-    let mut replace_inaccurate = |estimate: Estimate| {
-        let continued = (1.0 - z).norm() < 1.0 && estimate.exceeds(1.0);
-        if !continued && estimate.exceeds(CONFIRM_BAND) {
-            *cancelled = Some(mass);
-            *lost = !estimate.accurate();
+    let mut replace_or_flag = |estimate: Estimate| {
+        if (1.0 - z).norm() < 1.0 {
+            fixed_ode::replace_inaccurate(params, z, estimate)
+        } else {
+            if estimate.exceeds(CONFIRM_BAND) {
+                recheck.cancelled = true;
+                recheck.inverse_mass = mass;
+                recheck.lost = !estimate.accurate();
+            }
+            estimate.value
         }
-        fixed_ode::replace_inaccurate(params, z, estimate)
     };
     let end = match end {
         SumEnd::Early(early) => SumEnd::Early(with_rounding(early)),
@@ -544,7 +546,7 @@ pub(super) fn hyp2f1_inverse(
     // twice its error, has a smaller error. Keep a lossy one for when the later retries fail.
     let tried = large < 0.0 && c > 0.0 && series.is_continued() && loss == [0.0; 2];
     let cancellation = series.cancellation;
-    let endpoint = *final_check;
+    let endpoint = recheck.estimate;
     let mixed_sum = || {
         mixed_connection([small, large, c], z, w, near)
             .map(|(mixed, ratios)| (with_rounding(mixed), ratios))
@@ -672,7 +674,7 @@ pub(super) fn hyp2f1_inverse(
         let own = (chosen == value).then(|| retained.map_or(retried.error, |bound| bound + later));
         let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
         let value = checks.select_parts(chosen, errors, false);
-        return replace_inaccurate(Estimate { value, error });
+        return replace_or_flag(Estimate { value, error });
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
@@ -728,7 +730,7 @@ pub(super) fn hyp2f1_inverse(
     // beta endpoint already checks it. Compare only after the upper recurrence can correct the sum.
     let mut check_level = |old| {
         if endpoint.is_none() && c > 0.0 && !z.is_real() {
-            *final_check = continuation::along_level([large, small, c], z, old);
+            recheck.estimate = continuation::along_level([large, small, c], z, old);
         }
     };
     // Unlike in xsf, fall back to a lossy `mixed_connection` sum, which cancels less.
@@ -752,7 +754,7 @@ pub(super) fn hyp2f1_inverse(
     {
         // Unlike in xsf, also check an inaccurate continuation.
         let value = checks.select(f);
-        return replace_inaccurate(Estimate { value, ..f });
+        return replace_or_flag(Estimate { value, ..f });
     }
     let value = checks.select_parts(value, c64(error, error), unscaled);
     // Unlike in xsf, check a lossy mixed-sign sum on the cut with the double-double Pfaff forms.
@@ -771,7 +773,7 @@ pub(super) fn hyp2f1_inverse(
     let error = if unresolved { f64::INFINITY } else { error };
     let estimate = Estimate { value, error };
     check_level(estimate);
-    replace_inaccurate(estimate)
+    replace_or_flag(estimate)
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.

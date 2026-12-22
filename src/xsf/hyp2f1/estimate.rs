@@ -124,11 +124,12 @@ impl Estimate<C64> {
     /// `check.with_close_components`, with the smaller error if that keeps this value
     pub(super) fn checked_by(self, check: Self) -> Self {
         let checked = check.with_close_components(self.value);
-        if checked.value == self.value {
-            let error = checked.error.min(self.error);
-            return Self { error, ..checked };
-        }
-        checked
+        let error = if checked.value == self.value {
+            checked.error.min(self.error)
+        } else {
+            checked.error
+        };
+        Self { error, ..checked }
     }
 
     // Transfer the bound to the returned value when a comparison keeps an earlier sum.
@@ -148,6 +149,19 @@ impl Estimate<C64> {
     pub(super) fn accurate(&self) -> bool {
         self.value.is_finite() && self.error <= SQRT_EPSILON * self.value.linf_norm()
     }
+}
+
+/// What an evaluation leaves for its caller to check or retry
+#[derive(Default)]
+pub(super) struct Recheck {
+    /// An independent estimate to compare the result with
+    pub(super) estimate: Option<Estimate>,
+    /// Whether the result has lost more than half the significand
+    pub(super) lost: bool,
+    /// Whether the result of a connection is inaccurate
+    pub(super) cancelled: bool,
+    /// A lower bound of the sum of the norms of the terms of the 1/z connection
+    pub(super) inverse_mass: f64,
 }
 
 /// A `Cancelled` sum with its estimated absolute error
