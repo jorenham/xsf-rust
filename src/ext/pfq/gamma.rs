@@ -265,7 +265,7 @@ pub(crate) fn ln_abs_gamma_ratio_dd(
 
 /// `exp(l) sum` times `Gamma(num_0) ... / (Gamma(den_0) ...)`, where `rel` is the relative
 /// error of `sum`
-pub(super) fn gamma_series(
+pub(crate) fn gamma_series(
     num: impl IntoIterator<Item = Dd>,
     den: impl IntoIterator<Item = Dd>,
     (sum, rel): (Dd, f64),

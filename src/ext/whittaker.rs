@@ -1,12 +1,15 @@
 use num_complex::Complex;
 
-use crate::ext::{Scaled, ln_dd, ln_gamma};
+use crate::ext::pfq::gamma_series;
+use crate::ext::{Scaled, add_exp_in, ln_dd, ln_gamma};
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
-use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
+use crate::xsf::{
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_sum_dd, laguerre_poly, reflection_cos_sin,
+};
 use crate::{consts::EGAMMA, digamma, gammaln, gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
@@ -188,11 +191,45 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             let (f, e) = frexp_f64(f);
             scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
-            whittaker_w_scaled(a, kappa, mu, z)?
+            // (U = 0 at a root of a polynomial, where the terms cancel)
+            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
+            let y = (f != 0.0).then(series).flatten();
+            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
+}
+
+/// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
+/// terms cancel
+fn whittaker_w_series(a: Dd, b: Dd, z: f64) -> Option<f64> {
+    // The terms of M(a, b, z) are at most about e^(-a z / b) and e^(2 (-a z)^(1/2)). Try this only
+    // if they cancel at most half of the digits.
+    let (eps, x) = (pow2(-100), -a.hi * z);
+    (a < 1.0 && (x / b.hi).min(2.0 * x.sqrt()).exp() < pow2(50)).then_some(())?;
+    // The terms have poles at an integer b. Near it, take the mean at b +- δ, where the error δ^2
+    // of the mean balances the cancellation 1/δ of the terms.
+    let near = (b - b.hi.round()).abs() < pow2(-36);
+    let (delta, n) = if near { (pow2(-35), 2) } else { (0.0, 1) };
+    let (l, sin) = (ln_dd(z), |x: Dd| reflection_cos_sin(2.0 * x).1);
+    let mut terms = Vec::with_capacity(4);
+    for b in [b + delta, b - delta].into_iter().take(n) {
+        // f Γ(u) Γ(v) / Γ(w) z^(b/2) M(a, b, z), with DLMF 5.5.3 for the Γ of negative arguments
+        for (a, b, f, uv, w) in [
+            (a, b, sin(b - a) / sin(b), [b - a, Dd::ONE], b),
+            (a - b + 1.0, -b + 2.0, sin(a) * Dd::FRAC_2_PI * 0.5, [b - 1.0, -a + 1.0], Dd::ONE),
+        ] {
+            // (sin(π a) is 0 for an integer a, and only subnormal for a subnormal μ)
+            if f.hi.abs() >= f64::MIN_POSITIVE {
+                let (m, err) = chgm_sum_dd(a, b, z, 0.0)?;
+                let m = (m * f / n as f64, err / m.hi.abs() + eps * l.hi * l.hi);
+                terms.push(gamma_series(uv, [w], m, (l * b - z) * 0.5, &mut [], true)?);
+            }
+        }
+    }
+    let (y, err) = add_exp_in(terms, Dd::exp, eps)?.to_f64();
+    (err <= pow2(if y.is_normal() { -48 } else { -26 })).then_some(y)
 }
 
 /// $W_{\kappa,\mu}(z)$ for z > 0 and μ >= 0, also where U overflows or underflows, or `None` if its
