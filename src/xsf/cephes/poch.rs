@@ -114,7 +114,8 @@ pub(crate) fn poch(a: f64, mut m: f64) -> f64 {
         return r;
     } else if is_small_gamma_step(a, m) {
         /* Avoid loss of precision */
-        // Unlike in xsf (scipy/xsf#357), also avoid the cancellation in lgam(a + m) - lgam(a).
+        // Unlike in xsf (scipy/xsf#357), also avoid the cancellation in lgam(a + m) - lgam(a), and
+        // return the limit at a = inf for |m| > 1.
         return r * gamma_ratio_series(a, m);
     }
     // Unlike in xsf, divide the two Gamma functions without the rounding error of a + m. For a

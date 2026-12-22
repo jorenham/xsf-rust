@@ -210,6 +210,7 @@ fn test_pow_rising_fractional_step() {
             ((-156.000_001, 189.000_001), -1.965_876_969_275_199e305),
         ],
     );
+    // unlike in xsf, the limit at a = inf also for |m| > 1
     let inf = f64::INFINITY;
     xsref::assert_cases(
         pow_rising,
