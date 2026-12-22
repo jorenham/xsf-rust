@@ -2,6 +2,7 @@ use num_complex::Complex;
 
 use crate::utils::{is_neg_int, is_nonpos_int};
 use crate::xsf::c64::C64;
+use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, laguerre_poly};
@@ -99,14 +100,16 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
         let y = scale(m, t, p, z);
-        if is_normal(m) && is_normal(y) {
+        let l = || t.real() + p * z.abs().ln();
+        // An infinity or 0 is right if y is out of range by its logarithm too.
+        let out_of_range = || (l() + m.abs().ln()).abs() > -MINLOG;
+        if is_normal(m) && (is_normal(y) || !is_nan(y) && out_of_range()) {
             y
         } else {
             // If one function overflows and the other underflows, only the size of e^t z^p tells
             // whether the infinity or 0 is right.
-            let l = t.real() + p * z.abs().ln();
-            let unknown = f.is_finite() && !m.is_finite() && l < 0.0
-                || !f.is_finite() && m == T::from(0.0) && l > 0.0;
+            let unknown = f.is_finite() && !m.is_finite() && l() < 0.0
+                || !f.is_finite() && m == T::from(0.0) && l() > 0.0;
             laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
         }
     };
@@ -286,14 +289,15 @@ fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
 }
 
 /// $2^{-e} e^t z^p f$ from n equal parts $e^{t/n} z^{p/n} 2^{-k} \approx 1$, or `None` if n > 512
+/// or if f is not normal
 fn scale_parts<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> Option<T> {
     let (u, v) = (t.real(), p * z.abs().ln());
     // |u| / n and |v| / n are below 512, so that e^(t/n) and z^(p/n) are normal.
     let n = u.abs().max(v.abs()) / 256.0;
-    let n = (n < 512.0).then(|| (n as u32).next_power_of_two())?;
+    let n = (n < 512.0 && is_normal(f)).then(|| (n as u32).next_power_of_two())?;
     let m = f64::from(n);
     let k = ((u + v) / (m * Dd::LN_2.hi)).round() as i32;
     let h = ((t / m).exp() * z.powf(p / m)).ldexp(-k);
-    let y = (0..n).fold(f, |y, _| y * h);
+    let y = (0..n.trailing_zeros()).fold(h, |y, _| y * y) * f;
     is_normal(y).then(|| y.ldexp(n.cast_signed() * k - e))
 }
