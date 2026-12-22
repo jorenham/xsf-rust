@@ -24,11 +24,16 @@ fn shifted_cut<T: BesselArg>(
 }
 
 /// `prime(None)`, or unlike in scipy, if that is NaN off the real axis, `prime(Some(s)) / s` where
-/// finite: from terms recovered from lower orders, times `s` so that their sums do not overflow
-fn recover_prime<T: BesselArg>(z: T, n: u32, prime: impl Fn(Option<f64>) -> T) -> T {
+/// finite: from terms recovered from lower orders, times `s` so that their sums do not overflow. J
+/// of negative order depends on the distance of `v` to an integer, so rounding the orders `v ± n`
+/// may change that by at most 2^-40, relatively.
+fn recover_prime<T: BesselArg>(v: f64, z: T, n: u32, prime: impl Fn(Option<f64>) -> T) -> T {
     let out = prime(None);
     let s = 0.5 / f64::from(n).exp2();
-    if !out.into().is_nan() || z.into().im == 0.0 || !s.is_normal() {
+    let shift = f64::from(n).copysign(v);
+    let rounding = ((v + shift - shift) - v).abs();
+    let exact = rounding <= (v - v.round()).abs() * 4096.0 * f64::EPSILON;
+    if !out.into().is_nan() || z.into().im == 0.0 || !s.is_normal() || !exact {
         return out;
     }
     let res = prime(Some(s)) * (1.0 / s).into();
@@ -202,7 +207,7 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
-    let res = recover_prime(z, n, |s| match s {
+    let res = recover_prime(v, z, n, |s| match s {
         None => bessel_ji_prime(v, z, n, -1.0, j),
         Some(s) => bessel_ji_prime(v, z, n, -1.0, |u| crate::bessel_j(u, z) * s.into()),
     });
@@ -283,7 +288,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
     let w = C64::from(z.into());
-    let res = recover_prime(z, n, |s| match s {
+    let res = recover_prime(v, z, n, |s| match s {
         None => bessel_diff_formula(v, w, n, -1.0, y),
         Some(s) => bessel_diff_formula(v, w, n, -1.0, |u| crate::bessel_y(u, z) * s.into()),
     });
@@ -383,7 +388,7 @@ pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[inline]
 pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
     let z = z.into();
-    recover_prime(z, n, |s| hankel_prime(v, z, n, 1, s))
+    recover_prime(v, z, n, |s| hankel_prime(v, z, n, 1, s))
 }
 
 /// $n$th derivative of [`hankel_2(v, z)`](crate::hankel_2) w.r.t. `z`
@@ -409,7 +414,7 @@ pub fn hankel_1_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 #[inline]
 pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Complex<f64> {
     let z = z.into();
-    recover_prime(z, n, |s| hankel_prime(v, z, n, 2, s))
+    recover_prime(v, z, n, |s| hankel_prime(v, z, n, 2, s))
 }
 
 fn hankel_prime(

@@ -298,4 +298,8 @@ fn test_bessel_prime_c64_near_overflow() {
             ),
         ],
     );
+    // The true value overflows, while the shifted orders round to integers.
+    let v = -1.0 + f64::EPSILON;
+    let z = c64(1e-300, 1e-300);
+    xsref::assert_nan(|n| xsf::bessel_j_prime(v, z, n), &[1000]);
 }
