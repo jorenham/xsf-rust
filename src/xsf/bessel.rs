@@ -60,10 +60,6 @@ pub trait BesselArg:
     fn bessel_ie(self, v: f64) -> Self;
     fn bessel_k(self, v: f64) -> Self;
     fn bessel_ke(self, v: f64) -> Self;
-    /// `out = f(v)` for J or Y, or its recovery from lower orders (see [`recover_overflow`])
-    fn recover_overflow(self, _v: f64, out: Self, _f: impl Fn(Self, f64) -> Self) -> Self {
-        out
-    }
 }
 
 // Unlike in xsf, evaluate at +0 and apply the integer-order parity f(-0) = (-1)^v f(+0).
@@ -188,25 +184,20 @@ impl BesselArg for Complex<f64> {
     fn bessel_ke(self, v: f64) -> Self {
         self.via(|z| cyl_bessel_ke_c64(v, z))
     }
-    #[inline]
-    fn recover_overflow(self, v: f64, out: Self, f: impl Fn(Self, f64) -> Self) -> Self {
-        self.via(|z| recover_overflow(v, z, out.into(), |u| f(self, u).into()))
+}
+
+/// `f(z, v)` for J, Y, or H of order `v`. Unlike in xsf, where that is NaN off the real axis, recur
+/// it from lower orders, as AMOS's overflow screen for large orders rejects some finite values.
+/// Only a finite result replaces NaN.
+fn recover_overflow<T: BesselArg>(z: T, v: f64, f: impl Fn(T, f64) -> T) -> T {
+    let out = f(z, v);
+    let w = C64::from(z.into());
+    if !out.into().is_nan() || !w.is_finite() || w.is_real() {
+        return out;
     }
-}
-
-/// Unlike in xsf, where J, Y, or H (`f`) of order `v` is NaN off the real axis (`out`), recur it
-/// from lower orders, as AMOS's overflow screen for large orders rejects some finite values. Only a
-/// finite result replaces NaN.
-fn recover_overflow(v: f64, z: C64, out: C64, f: impl Fn(f64) -> C64) -> C64 {
-    let retry = out.is_nan() && z.is_finite() && !z.is_real();
-    let recovered = retry.then(|| scaled_bessel_from_lower_orders(v, z, -1.0, f));
-    recovered.flatten().filter(|f| f.is_finite()).unwrap_or(out)
-}
-
-/// `H_v^(m)(z)` with [`recover_overflow`]
-fn cyl_hankel_recovered(v: f64, z: C64, m: i32) -> C64 {
-    let h = |u| cyl_hankel_c64(u, z, 1, m, v.abs());
-    recover_overflow(v, z, h(v), h)
+    scaled_bessel_from_lower_orders(v, w, -1.0, |u| f(z, u).into().into())
+        .filter(|f| f.is_finite())
+        .map_or(out, |f| T::from_amos(f.into()))
 }
 
 /// Recover complex I and J underflows using the right half-plane I (DLMF 10.27.6 and 10.34.1).
@@ -2660,7 +2651,7 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_j<T: BesselArg>(v: f64, z: T) -> T {
-    z.recover_overflow(v, z.bessel_j(v), T::bessel_j)
+    recover_overflow(z, v, T::bessel_j)
 }
 
 /// Bessel function of the first kind of order 0, $J_0(x)$
@@ -2805,7 +2796,7 @@ pub fn bessel_y1(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_y<T: BesselArg>(v: f64, z: T) -> T {
-    z.recover_overflow(v, z.bessel_y(v), T::bessel_y)
+    recover_overflow(z, v, T::bessel_y)
 }
 
 /// Exponentially scaled Bessel function of the second kind, $e^{-\abs{\mathrm{Im}(z)}} Y_v(z)$
@@ -3617,8 +3608,8 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[must_use]
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_recovered(v, z, 1))
+    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 1, v.abs()));
+    recover_overflow(z.into(), v, h)
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3676,8 +3667,8 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let z: Complex<f64> = z.into();
-    z.via(|z| cyl_hankel_recovered(v, z, 2))
+    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 2, v.abs()));
+    recover_overflow(z.into(), v, h)
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$
