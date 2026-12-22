@@ -1348,7 +1348,8 @@ fn jacobi_raised_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f6
             (-q * d1, d0 + p * d1, error + (d1 * e).abs())
         });
     let error = error + (d0 * e0).abs() + (d1 * e1).abs();
-    (error < g1.abs()).then_some((g1, error))
+    // (the estimate of a subnormal value can underflow to 0)
+    (g1.is_normal() && error < g1.abs()).then_some((g1, error))
 }
 
 /// Point input for the orthogonal polynomial evaluators.
