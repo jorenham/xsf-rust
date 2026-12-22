@@ -1817,6 +1817,23 @@ fn test_eval_gegenbauer_large_negative_order_past_minus_one() {
 }
 
 #[test]
+fn test_eval_gegenbauer_underflowing_prefactor() {
+    // Arb at the exact binary64 inputs, with Gamma(2 alpha) subnormal or zero (#4462)
+    xsref::assert_cases(
+        |(n, a, z)| eval_gegenbauer(n, a, z),
+        5e-14,
+        &[
+            ((169.3, -88.7, c64(-1.5, -0.3)), c64(892_885_359_879.207_7, -1_279_390_730_178_510.4)),
+            (
+                (101.2, -174.6, c64(-1.1, 0.3)),
+                c64(1.313_400_761_434_415e106, -7.245_247_079_693_325e106),
+            ),
+            ((0.5, -95.3, c64(-0.4, 0.3)), c64(44.263_179_520_180_3, -14.870_084_745_310_166)),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_gegenbauer_integer_degree_off_axis() {
     // Arb; large integer degrees off the real axis (#3773)
     xsref::assert_cases(

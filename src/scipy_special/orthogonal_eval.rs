@@ -4778,15 +4778,24 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
     } else {
         let gamma_alpha2 = gamma(alpha2);
         let d = gamma(b) / gamma(1.0 + n) / gamma_alpha2;
-        // Unlike in xsf, fall back to the equivalent binomial if a Gamma function overflows,
-        // or if Gamma(2 α), the least of them for integer n >= 0, underflows.
-        if !d.is_finite()
+        // Unlike in xsf, fall back to the equivalent binomial if a Gamma function overflows, or if
+        // Gamma(2 α), the least of them for integer n >= 0, underflows.
+        let d = if !d.is_finite()
             || (1.0 + n).max(alpha2) >= MAXGAM
             || (n >= 0.0 && n.fract() == 0.0 && gamma_alpha2.abs() < f64::MIN_POSITIVE)
         {
             xsf_binom(b - 1.0, n)
         } else {
             d
+        };
+        // Unlike in xsf, scale the Gamma functions if that fails, as it can near the poles of
+        // Gamma(n + 2 α), or if Gamma(2 α) is subnormal.
+        if d.is_finite() && (n.fract() == 0.0 || !gamma_alpha2.is_subnormal()) {
+            d
+        } else {
+            let n = Dd::new(n);
+            scaled_gamma_ratio_dd([n + alpha2], [n + 1.0, alpha2.into()])
+                .map_or(d, |ratio| ratio.to_f64().0)
         }
     };
 
