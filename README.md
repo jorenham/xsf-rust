@@ -20,8 +20,8 @@ All `scipy.special` functions are available, except for the orthogonal polynomia
 [`scipy.special` docs](https://docs.scipy.org/doc/scipy/reference/special.html) for additional
 information.
 
-The `ndarray` feature converts a `LegendreTable` into an `ndarray::Array2`. The `num-rational`
-feature adds `bernoulli_exact`.
+The `ndarray` feature adds a conversion from `LegendreTable` to `ndarray::Array2`. The
+`num-rational` feature adds `bernoulli_exact`.
 
 ## Docs
 

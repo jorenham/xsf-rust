@@ -7,8 +7,8 @@
 //! [`scipy.special` documentation](https://docs.scipy.org/doc/scipy/reference/special.html)
 //! for additional information.
 //!
-//! The `ndarray` feature converts a [`LegendreTable`] into an `ndarray::Array2`. The `num-rational`
-//! feature adds `bernoulli_exact`.
+//! The `ndarray` feature adds a conversion from [`LegendreTable`] to `ndarray::Array2`. The
+//! `num-rational` feature adds `bernoulli_exact`.
 //!
 //! [`docs/accuracy.md`](https://github.com/jorenham/xsf-rust/blob/master/docs/accuracy.md)
 //! compares the accuracy of many of these functions with that of xsf and, where available, the Rust
@@ -363,7 +363,8 @@
 //! | Legendre function $Q_n(z)$              | [`legendre_q_all`]       |
 //! | Associated Legendre function $Q_n^m(z)$ | [`assoc_legendre_q_all`] |
 //!
-//! The `_all` functions with an order $m$ return a [`LegendreTable`].
+//! The `_all` functions with an order $m$ return a [`LegendreTable`], or two for
+//! [`assoc_legendre_q_all`] (values and derivatives).
 //!
 //! # Orthogonal polynomials
 //!
