@@ -10,7 +10,7 @@ use crate::xsf::complex::Num;
 use crate::xsf::{
     Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_sum_dd, laguerre_poly, reflection_cos_sin,
 };
-use crate::{consts::EGAMMA, digamma, gammaln, gammasgn, hyp1f1, hypu, rgamma};
+use crate::{gammaln, gammasgn, hyp1f1, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
 pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
@@ -173,13 +173,13 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     } else {
         let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
         let y = scale(f, t, p, z);
-        // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18, 13.14.19), or of a
-        // polynomial U by M(a, b, z) >= 1 + a z / b
+        // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
+        // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
         let l = t + p * z.ln();
         let first = || {
-            let d = (-z.ln() - digamma(a.hi).abs() - 2.0 * EGAMMA).max(0.0);
-            let g = gammaln(b.max(2.0) - 1.0).max(gammaln(b) + (d / (1.0 + 2.0 * mu * d)).ln());
-            let n = if a.lo == 0.0 { -a.hi } else { f64::NAN };
+            let g = gammaln(b.max(2.0) - 1.0);
+            let valid = a.lo == 0.0 && (y < 0.0) == (a.hi % 2.0 != 0.0);
+            let n = if valid { -a.hi } else { f64::NAN };
             let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
             ln_gamma(a).map_or_else(poly, |v| g - v.0.hi - 2.0 * mu * z.ln()) + l
         };
@@ -191,10 +191,8 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             let (f, e) = frexp_f64(f);
             scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
-            // (U = 0 at a root of a polynomial, where the terms cancel)
-            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
-            let y = (f != 0.0).then(series).flatten();
-            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
+            whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z)
+                .or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.

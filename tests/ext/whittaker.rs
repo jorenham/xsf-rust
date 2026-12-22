@@ -197,4 +197,6 @@ fn test_whittaker_w() {
     assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));
     // Arb gives 2.2e308
     assert_eq!(whittaker_w(171.97, 1.5, 0.0025), Some(f64::INFINITY));
+    // U(-n, 2, z) has the sign (-1)^n for z <= 2 / n, here for n = 3e9 - 1 > 2^31
+    assert_eq!(whittaker_w(3e9, 0.5, 1e-10), Some(f64::NEG_INFINITY));
 }
