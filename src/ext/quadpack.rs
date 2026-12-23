@@ -162,6 +162,20 @@ pub(crate) fn quad_unimodal(
     width: f64,
     epsrel: f64,
 ) -> f64 {
+    quad_unimodal_capped(f, a, b, mode, width, f64::INFINITY, epsrel)
+}
+
+/// [`quad_unimodal`] with pieces no wider than `max_width`, for an `f` with a long plateau, whose
+/// edges are too narrow for the nodes of a wider piece
+pub(super) fn quad_unimodal_capped(
+    f: impl Fn(f64) -> f64,
+    a: f64,
+    b: f64,
+    mode: f64,
+    width: f64,
+    max_width: f64,
+    epsrel: f64,
+) -> f64 {
     // at least 8 ulps of `mode`, so that the rounding of `x +- w` can't undo its doubling
     let width = width.max(8.0 * f64::EPSILON * mode.abs());
     let mut sum = 0.0;
@@ -178,7 +192,7 @@ pub(crate) fn quad_unimodal(
             if !(piece > prev || piece > f64::EPSILON * sum) {
                 break;
             }
-            (x, w, prev) = (y, 2.0 * w, piece);
+            (x, w, prev) = (y, (2.0 * w).min(max_width), piece);
         }
     }
     sum

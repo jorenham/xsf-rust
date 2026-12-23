@@ -7705,7 +7705,7 @@ def gh_sampler(r: Random) -> tuple[float, float, float, float]:
     return r.uniform(-10, 10), r.uniform(-5, 5), a, a * r.uniform(-0.99, 0.99)
 
 
-def gh_near_boundary(x_max: float) -> Domain:
+def gh_near_boundary(x_max: float, n: int = 2000) -> Domain:
     x_dist, p_dist, a_dist = U(-x_max, x_max), U(-5, 5), LU(1e-2, 100)
 
     def sample(r: Random) -> tuple[float, float, float, float]:
@@ -7721,7 +7721,18 @@ def gh_near_boundary(x_max: float) -> Domain:
         + f"{nobreak('a', IN, a_dist.pretty())} (log), "
         + f"{nobreak('|b/a|', '=', '1', MINUS, '2\u207b\u1d4f')}, "
         + nobreak("k", IN, Int(1, 40).pretty()),
-        n=2000,
+        n=n,
+    )
+
+
+def gh_inner(n: int = 10000) -> Domain:
+    x_dist, p_dist, a_dist = U(-10, 10), U(-5, 5), LU(1e-2, 100)
+    return D(
+        sampler=gh_sampler,
+        label="x in [-10, 10], p in [-5, 5], a in [1e-2, 100] (log), b in a [-0.99, 0.99]",
+        pretty=f"{nobreak('x', IN, x_dist.pretty())}, {nobreak('p', IN, p_dist.pretty())}, "
+        + f"{nobreak('a', IN, a_dist.pretty())} (log), {nobreak('b', IN, 'a [' + MINUS + '0.99, 0.99]')}",
+        n=n,
     )
 
 
@@ -7733,14 +7744,19 @@ for f, r in [
         f,
         "x p a b",
         r,
-        D(
-            sampler=gh_sampler,
-            label="x in [-10, 10], p in [-5, 5], a in [1e-2, 100] (log), b in a [-0.99, 0.99]",
-            pretty=f"{nobreak('x', IN, U(-10, 10).pretty())}, {nobreak('p', IN, U(-5, 5).pretty())}, "
-            + f"{nobreak('a', IN, LU(1e-2, 100).pretty())} (log), {nobreak('b', IN, 'a [' + MINUS + '0.99, 0.99]')}",
-        ),
+        gh_inner(),
         gh_near_boundary(1000 if "log" in f else 10),
         note="zeros_c" if "log" in f else "",
+    )
+
+for f in ("genhyperbolic_cdf", "genhyperbolic_sf"):
+    add(
+        f,
+        "x p a b",
+        lambda x, p, a, b, f=f: _arb(f, x, p, a, b),
+        gh_inner(1000),
+        gh_near_boundary(10, 500),
+        cpp=False,
     )
 
 section("Generalized inverse Gaussian", 3)
@@ -7752,6 +7768,14 @@ for f, r in [
     if "log" in f:
         domains.append(D(LU(1e-300, 1e300), U(-10, 10), LU(1e-3, 1e3), n=2000))
     add(f, "x p b", r, *domains, note="zeros_c" if "log" in f else "")
+for f in ("geninvgauss_cdf", "geninvgauss_sf"):
+    add(
+        f,
+        "x p b",
+        lambda x, p, b, f=f: _arb(f, x, p, b),
+        D(LU(1e-3, 1e3), U(-10, 10), LU(1e-3, 1e3), n=1000),
+        cpp=False,
+    )
 
 section("Noncentral t", 3)
 add(
@@ -8564,6 +8588,57 @@ def _arb_pearson4_cdf(x: flint.arb, m: flint.arb, nu: flint.arb) -> flint.arb:
     z = 2 / flint.acb(1, -x)
     f = (flint.acb(-x, 1) * z.hypgeom_2f1(1, flint.acb(m, nu / 2), 2 * m)).real
     return f * _arb_pearson4_logpdf(x, m, nu).exp() / (2 * m - 1)
+
+
+def _arb_gig_tail(
+    start: flint.arb,
+    p: flint.arb,
+    psi: flint.arb,
+    chi: flint.arb,
+    factor: Callable[[flint.acb], flint.acb] = lambda _: flint.acb(1),
+) -> flint.arb:
+    """The integral of exp(-h(u)) factor(u) for u > start, with h(u) = (psi e^u + chi e^-u) / 2 - p u
+    and |factor| <= 1. h is convex, so that the rest of the integral is below exp(-h) / h'."""
+    total, lo = flint.arb(0), start
+    width = 1 / (1 + psi * start.exp() + chi * (-start).exp())
+    eps = flint.arb(2) ** -flint.ctx.prec
+    while True:
+        hi = lo + width
+        total += flint.acb.integral(
+            lambda u, _: (
+                ((-psi * u.exp() - chi * (-u).exp()) / 2 + p * u).exp() * factor(u)
+            ),
+            lo,
+            hi,
+            abs_tol=eps * total.abs_upper(),
+        ).real
+        left, right = psi * hi.exp() / 2, chi * (-hi).exp() / 2
+        slope = left - right - p
+        if slope > 0 and (rest := (p * hi - left - right).exp() / slope) < eps * total:
+            return total + flint.arb(0, rest.abs_upper())
+        lo, width = hi, 2 * width
+
+
+def _arb_geninvgauss_sf(x: flint.arb, p: flint.arb, b: flint.arb) -> flint.arb:
+    if b * (x - 1 / x) / 2 < p:
+        return 1 - _arb_gig_tail(-x.log(), -p, b, b) / (2 * b.bessel_k(p))
+    return _arb_gig_tail(x.log(), p, b, b) / (2 * b.bessel_k(p))
+
+
+def _arb_genhyperbolic_sf(
+    x: flint.arb, p: flint.arb, a: flint.arb, b: flint.arb
+) -> flint.arb:
+    """The mean of P(b v + sqrt(v) Z > x) for a generalized inverse Gaussian v"""
+
+    def normal_sf(u: flint.acb) -> flint.acb:
+        root = (u / 2).exp()
+        return ((x / root - b * root) / flint.arb(2).sqrt()).erfc() / 2
+
+    zero, one = flint.arb(0), flint.arb(1)
+    psi = (a - b) * (a + b)
+    total = _arb_gig_tail(zero, p, psi, one, normal_sf)
+    total += _arb_gig_tail(zero, -p, one, psi, lambda u: normal_sf(-u))
+    return total * psi.sqrt() ** p / (2 * psi.sqrt().bessel_k(p))
 
 
 section("Pearson type IV", 3)
@@ -12876,6 +12951,10 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "tracy_widom_cdf": lambda beta, x: _arb_tracy_widom(0, beta, x),
     "tracy_widom_sf": lambda beta, x: _arb_tracy_widom(1, beta, x),
     "tracy_widom_pdf": lambda beta, x: _arb_tracy_widom(2, beta, x),
+    "geninvgauss_cdf": lambda x, p, b: _arb_geninvgauss_sf(1 / x, -p, b),
+    "geninvgauss_sf": _arb_geninvgauss_sf,
+    "genhyperbolic_cdf": lambda x, p, a, b: _arb_genhyperbolic_sf(-x, p, a, -b),
+    "genhyperbolic_sf": _arb_genhyperbolic_sf,
     "pearson4_cdf": _arb_pearson4_cdf,
     "pearson4_sf": lambda x, m, nu: _arb_pearson4_cdf(-x, m, -nu),
     "pearson4_pdf": lambda x, m, nu: _arb_pearson4_logpdf(x, m, nu).exp(),

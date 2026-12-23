@@ -201,10 +201,14 @@ column shows what it uses instead.
 | [`gdtrix`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gdtrix.html)                                 | `gdtrix`                                            |                        |
 | [`gegenbauer`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.gegenbauer.html)                         |                                                     | Python                 |
 |                                                                                                                            | `gen_harmonic`                                      |                        |
+| [`genhyperbolic.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.genhyperbolic.html)                 | `genhyperbolic_cdf`                                 |                        |
 | [`genhyperbolic.logpdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.genhyperbolic.html)              | `genhyperbolic_logpdf`                              |                        |
 | [`genhyperbolic.pdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.genhyperbolic.html)                 | `genhyperbolic_pdf`                                 |                        |
+| [`genhyperbolic.sf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.genhyperbolic.html)                  | `genhyperbolic_sf`                                  |                        |
+| [`geninvgauss.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.geninvgauss.html)                     | `geninvgauss_cdf`                                   |                        |
 | [`geninvgauss.logpdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.geninvgauss.html)                  | `geninvgauss_logpdf`                                |                        |
 | [`geninvgauss.pdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.geninvgauss.html)                     | `geninvgauss_pdf`                                   |                        |
+| [`geninvgauss.sf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.geninvgauss.html)                      | `geninvgauss_sf`                                    |                        |
 | [`genlaguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.genlaguerre.html)                       |                                                     | Python                 |
 | [`geterr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.geterr.html)                                 |                                                     |                        |
 | [`h1vp`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.h1vp.html)                                     | `hankel_1_prime`                                    | Python                 |
