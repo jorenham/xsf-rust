@@ -141,6 +141,11 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     {
         return value;
     }
+    // Unlike in xsf, return the exact zero for an integer degree below a positive order (DLMF
+    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1).
+    if v0 == 0.0 && nv < m && x.abs() <= 1.0 {
+        return neg_one_pow(m) * -0.0;
+    }
     let order = f64::from(mx);
     let excess = vx - order;
     let k = f64::from(TAIL_TERMS);
@@ -315,24 +320,14 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         }
     } else {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
-        // Unlike in xsf, the separate normalization in lpmv0 can overflow below order although the
-        // value is zero or finite (DLMF 14.3.1).
-        if !pmv.is_finite() && excess < 0.0 && x.abs() <= 1.0 {
-            if m < 0 {
-                if x >= 0.0 {
-                    return lpmv_sum_negative_order(x, mx, v);
-                }
-            } else if v0 == 0.0 {
-                // The sign of the finite normalization, (-1)^(m-1).
-                return neg_one_pow(m) * -0.0;
-            } else if x < 0.0 {
-                if vx <= HYP2F1_RECUR_MAXITER {
-                    return lpmv_by_order(x, m, vx);
-                }
-            } else if (order + 1.0) * (2.0 / (1.0 + x)).log2() < f64::from(f64::MAX_EXP - 1) {
-                // The bound (2/(1+x))^(m+1) on the sums in lpmv_series is finite.
-                return lpmv_series(x, m, v);
-            }
+        // Unlike in xsf, retry below order where the separate normalization in lpmv0 overflows
+        // although the value can be finite (DLMF 14.3.1).
+        if !pmv.is_finite()
+            && excess < 0.0
+            && x.abs() <= 1.0
+            && let Some(p) = lpmv_below_order(x, m, v, vx)
+        {
+            return p;
         }
     }
     lpmv_finish(pmv, neg_m, mx, vx)
@@ -444,6 +439,22 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
         if term.hi.abs() * rho <= EPSILON_SQ * sum.hi.abs() * (1.0 - rho) {
             return sum;
         }
+    }
+}
+
+/// `P_v^m(x)` for a degree `v` with `vx = max(v, -v-1) < |m|` and `|x| <= 1`, by a scaled method
+/// where one applies.
+fn lpmv_below_order(x: f64, m: i32, v: f64, vx: f64) -> Option<f64> {
+    match (m < 0, x < 0.0) {
+        (true, false) => Some(lpmv_sum_negative_order(x, -m, v)),
+        (true, true) => None,
+        (false, true) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, vx)),
+        (false, false) => {
+            // Here lpmv_series only calls lpmv_sum, whose terms are positive and add up to at most
+            // (2/(1+x))^(m+1), as (m-v+j)(m+v+1+j) <= (m+1+j)^2. It needs a finite sum to stop.
+            let log2_bound = (f64::from(m) + 1.0) * (2.0 / (1.0 + x)).log2();
+            (log2_bound < f64::from(f64::MAX_EXP - 1)).then(|| lpmv_series(x, m, v))
+        },
     }
 }
 
