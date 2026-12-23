@@ -1,15 +1,13 @@
 //! Tracy-Widom distributions, by the Hastings-McLeod solution of Painlevé II
 
-use core::f64::consts::{LN_2, SQRT_2};
+use core::f64::consts::LN_2;
 
 use crate::utils::mul_exp;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod};
-use crate::xsf::cephes::zeta_dd;
+use crate::xsf::cephes::{TWO_THIRDS, zeta_dd};
 
 /// The `|s|` beyond which the tail expansions are used
 const EDGE: f64 = 6.0;
-
-const SQRT_2_DD: Dd = dd(SQRT_2, -9.667_293_313_452_913e-17);
 
 // The tables are from tools/coeffs/tracy_widom_tables.py.
 
@@ -85,11 +83,6 @@ impl HastingsMcLeod {
     fn left(s: Dd) -> Self {
         let t = -s.hi;
         let root = t.sqrt();
-        // `short` has at most 17 bits and `cube` 24, so short^3 - 12 cube is exact.
-        let short = (t * 4096.0).trunc() / 4096.0;
-        let cube = f64::from((t.powi(3) / 12.0) as f32);
-        let rest =
-            short.powi(3) - 12.0 * cube + (t - short - s.lo) * (t * t + t * short + short * short);
         let w = (EDGE / t).powi(3);
         let (a, da) = polevl_diff(w - 0.5, &LEFT[0]);
         let (b, db) = polevl_diff(w - 0.5, &LEFT[1]);
@@ -97,7 +90,7 @@ impl HastingsMcLeod {
             q: root * (1.5 * a - 3.0 * w * da),
             v: 0.25 * t * t + (0.125 - 3.0 * w * db) / t,
             int_q: t * root * a + 0.5 * LN_2,
-            int_v: Dd::new(cube) + (rest / 12.0 + 0.125 * t.ln() + b),
+            int_v: (s * s * s * TWO_THIRDS).mul_pwr2(-0.125) + (0.125 * t.ln() + b),
         }
     }
 
@@ -152,7 +145,7 @@ fn right(Dd { hi: s, lo }: Dd, beta: u8) -> [f64; 3] {
 /// The CDF, SF and PDF
 fn tracy_widom<const BETA: u8>(x: f64) -> [f64; 3] {
     const { assert!(matches!(BETA, 1 | 2 | 4), "beta must be 1, 2, or 4") };
-    let scale = if BETA == 4 { SQRT_2_DD } else { Dd::ONE };
+    let scale = if BETA == 4 { Dd::SQRT_2 } else { Dd::ONE };
     // The CDF underflows below this range, and the SF above it.
     let x = x.clamp(-32.0, 128.0);
     let (s, residual) = two_prod(scale.hi, x);
@@ -180,10 +173,11 @@ fn tracy_widom<const BETA: u8>(x: f64) -> [f64; 3] {
 /// \end{aligned}
 /// $$
 ///
-/// where $q\'\'(t) = t q(t) + 2 q(t)^3$ and $q(t) \sim \Ai(t)$ for $t \to \infty$ [^DLMF].
+/// where $q\'\'(t) = t q(t) + 2 q(t)^3$ and $q(t) \sim \Ai(t)$ for $t \to \infty$ [^DLMF]. See eqs.
+/// (2.10) and (2.32) of Bornemann for $F_1$ and $F_4$ [^Bornemann].
 ///
-/// - Limit law of the largest eigenvalue of the Gaussian orthogonal ($\beta = 1$), unitary
-///   ($\beta = 2$), and symplectic ($\beta = 4$) ensembles
+/// - Limit law of the centered and scaled largest eigenvalue of the Gaussian orthogonal
+///   ($\beta = 1$), unitary ($\beta = 2$), and symplectic ($\beta = 4$) ensembles
 /// - `ptw(x, beta = 4)` of the R package RMTstat is $F_4(x / \sqrt{2})$
 /// - Values of $\beta$ = `BETA` other than 1, 2, and 4 fail to compile
 ///
@@ -193,6 +187,9 @@ fn tracy_widom<const BETA: u8>(x: f64) -> [f64; 3] {
 /// - [`tracy_widom_pdf`]: Probability density function
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/32.14>
+///
+/// [^Bornemann]: Bornemann, [On the numerical evaluation of distributions in random matrix theory:
+///     a review](https://arxiv.org/abs/0904.1581)
 #[must_use]
 pub fn tracy_widom_cdf<const BETA: u8>(x: f64) -> f64 {
     tracy_widom::<BETA>(x)[0]
@@ -205,6 +202,9 @@ pub fn tracy_widom_cdf<const BETA: u8>(x: f64) -> f64 {
 /// $$ 1 - F_\beta(x) $$
 ///
 /// where $F_\beta$ is [`tracy_widom_cdf`].
+///
+/// - Limit law of the centered and scaled largest eigenvalue of the Gaussian orthogonal
+///   ($\beta = 1$), unitary ($\beta = 2$), and symplectic ($\beta = 4$) ensembles
 ///
 /// # See also
 ///
@@ -222,6 +222,9 @@ pub fn tracy_widom_sf<const BETA: u8>(x: f64) -> f64 {
 /// $$ F_\beta\'(x) $$
 ///
 /// where $F_\beta$ is [`tracy_widom_cdf`].
+///
+/// - Limit law of the centered and scaled largest eigenvalue of the Gaussian orthogonal
+///   ($\beta = 1$), unitary ($\beta = 2$), and symplectic ($\beta = 4$) ensembles
 ///
 /// # See also
 ///
