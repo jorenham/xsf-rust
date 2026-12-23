@@ -676,12 +676,8 @@ fn jacobi_scaled_recurrence<Z: sealed::OrthoPolyArg>(
     // (about 8 roundings per step, amplified as the seeds)
     let error = (seed_error + 8.0 * steps * f64::EPSILON) * growth;
     // (a part below the error could have the wrong sign)
-    let parts = y.into();
-    let limit = parts
-        .re
-        .abs()
-        .min(parts.im.abs())
-        .min(HYP2F1_RECUR_TOL * y.norm());
+    let Complex { re, im } = y.into();
+    let limit = re.abs().min(im.abs()).min(HYP2F1_RECUR_TOL * y.norm());
     (error <= limit).then_some((y, e))
 }
 
