@@ -191,6 +191,14 @@
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!
+//! ## Tracy-Widom
+//!
+//! | Function            | Description                      |
+//! | ------------------- | -------------------------------- |
+//! | [`tracy_widom_cdf`] | Cumulative distribution function |
+//! | [`tracy_widom_sf`]  | Survival function                |
+//! | [`tracy_widom_pdf`] | Probability density function     |
+//!
 //! ## Multivariate normal
 //!
 //! | Function                    | Description                                         |

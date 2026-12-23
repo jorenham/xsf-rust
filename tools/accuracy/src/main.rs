@@ -132,6 +132,17 @@ macro_rules! theta {
     };
 }
 
+macro_rules! tracy_widom {
+    ($f:ident, $beta:expr, $x:expr) => {
+        match $beta as i32 {
+            1 => xsf::$f::<1>($x),
+            2 => xsf::$f::<2>($x),
+            4 => xsf::$f::<4>($x),
+            _ => unreachable!("beta must be 1, 2, or 4"),
+        }
+    };
+}
+
 // Match the name and argument shape now, then unpack the same arguments at the call site.
 // The fallback handles additional resolution, such as parsing a suffix.
 macro_rules! resolve {
@@ -772,6 +783,9 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("nctdtrit", &[v, nc, p]) => xsf::nctdtrit(v, nc, p),
         ("nctdtridf", &[p, nc, t]) => xsf::nctdtridf(p, nc, t),
         ("nctdtrinc", &[v, p, t]) => xsf::nctdtrinc(v, p, t),
+        ("tracy_widom_cdf", &[beta, x]) => tracy_widom!(tracy_widom_cdf, beta, x),
+        ("tracy_widom_sf", &[beta, x]) => tracy_widom!(tracy_widom_sf, beta, x),
+        ("tracy_widom_pdf", &[beta, x]) => tracy_widom!(tracy_widom_pdf, beta, x),
         ("tukeylambdacdf", &[x, l]) => xsf::tukeylambdacdf(x, l),
         ("von_mises_cdf", &[k, x]) => xsf::von_mises_cdf(k, x),
         ("geninvgauss_pdf", &[x, p, b]) => xsf::geninvgauss_pdf(x, p, b),

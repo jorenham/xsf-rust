@@ -477,6 +477,9 @@ column shows what it uses instead.
 |                                                                                                                            | `superfactorial`                                    |                        |
 | [`tandg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tandg.html)                                   | `tandg`                                             |                        |
 | [`tklmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tklmbda.html)                               | `tukeylambdacdf`                                    |                        |
+|                                                                                                                            | `tracy_widom_cdf`                                   |                        |
+|                                                                                                                            | `tracy_widom_pdf`                                   |                        |
+|                                                                                                                            | `tracy_widom_sf`                                    |                        |
 |                                                                                                                            | `trivariate_normal_cdf`                             |                        |
 | [`multivariate_t.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.multivariate_t.html)               | `trivariate_t_cdf`                                  |                        |
 | [`voigt_profile`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.voigt_profile.html)                   | `voigt_profile`                                     |                        |

@@ -8404,6 +8404,81 @@ add(
     note="mvt_ar1",
 )
 
+
+@cache
+def _gauss_legendre(n: int, prec: int) -> list[tuple[flint.arb, flint.arb]]:
+    """The nodes and weights on [0, 1]."""
+    with flint.ctx.workprec(prec):
+        rule = [flint.arb.legendre_p_root(n, k, weight=True) for k in range(n)]
+        return [((1 + x) / 2, w / 2) for x, w in rule]
+
+
+def arb_airy_fredholm(s: flint.arb) -> list[flint.arb]:
+    """det(I - A), det(I + A), and the resolvents A (I - A)^-1 and A (I + A)^-1 at (0, 0), where A
+    has the kernel Ai(x + y + s) on (0, inf).
+
+    By Gauss-Legendre quadrature (Bornemann, Math. Comp. 79, 2010), with enough nodes for 29
+    digits, checked by adding more."""
+    t = float(s)
+    ai_exponent = 2 / 3 * max(t, 0) ** 1.5
+    det_exponent = max(-t, 0) ** 3 / 24 + max(-t, 0) ** 1.5 / 4
+    end = (1.5 * (100 * math.log(2) + det_exponent + ai_exponent)) ** (2 / 3) - t
+    n = int(60 + 4 * max(-t, 0) + det_exponent / 5)
+    with flint.ctx.workprec(int(200 + 3 * det_exponent + 4 * ai_exponent)):
+        rule = [
+            (end * x, (end * w).sqrt()) for x, w in _gauss_legendre(n, flint.ctx.prec)
+        ]
+        half = [
+            [u * v * (x + y + s).airy_ai() for y, v in rule[: i + 1]]
+            for i, (x, u) in enumerate(rule)
+        ]
+        a = flint.arb_mat(
+            n, n, [half[max(i, j)][min(i, j)] for i in range(n) for j in range(n)]
+        )
+        edge = flint.arb_mat([[u * (x + s).airy_ai()] for x, u in rule])
+        eye = flint.arb_mat(n, n, 1)
+        resolvents = [
+            s.airy_ai() + sign * (edge.transpose() * (eye - sign * a).solve(edge))[0, 0]
+            for sign in (1, -1)
+        ]
+        return [(eye - a).det(), (eye + a).det(), *resolvents]
+
+
+def _arb_tracy_widom(i: int, beta: flint.arb, x: flint.arb) -> flint.arb:
+    """The CDF, SF or PDF for i = 0, 1, 2 (Ferrari and Spohn, J. Phys. A 38, 2005)."""
+    scale = flint.arb(2).sqrt() if beta == 4 else flint.arb(1)
+    # The logarithmic derivatives of the determinants f and g are p / 2 and -q / 2.
+    f, g, p, q = arb_airy_fredholm(scale * x)
+    if beta == 1:
+        cdf, pdf = f, f * p / 2
+    elif beta == 2:
+        cdf, pdf = f * g, f * g * (p - q) / 2
+    else:
+        cdf, pdf = (f + g) / 2, (f * p - g * q) / 4
+    return (cdf, 1 - cdf, scale * pdf)[i]
+
+
+section("Tracy-Widom", 3)
+for f in ("tracy_widom_cdf", "tracy_widom_sf", "tracy_widom_pdf"):
+    add(
+        f,
+        "beta x",
+        lambda beta, x, f=f: _arb(f, beta, x),
+        *(
+            D(
+                sampler=lambda r, x=x: (r.choice((1, 2, 4)), x.sample(r)),
+                label=f"beta in {{1, 2, 4}}, x in {x.desc()}",
+                pretty=f"{nobreak(GREEK['beta'], IN, '{1, 2, 4}')}, "
+                + nobreak("x", IN, x.pretty()),
+                n=n,
+            )
+            for x, n in ((U(-6, 6), 256), (U(-12, 40), 128))
+        ),
+        cpp=False,
+        note="tw",
+        timeout=120,
+    )
+
 section("Tukey-Lambda", 3)
 add(
     "tukeylambdacdf",
@@ -12459,6 +12534,10 @@ NOTES |= {
         "Conditional Gaussian density propagation and chi quadrature give an estimated "
         "relative reference error below 3e-11."
     ),
+    "tw": (
+        "The reference is a Gauss-Legendre discretization in Arb of the Fredholm determinants of "
+        "the Airy kernel."
+    ),
     "mvt": (
         r"Unit diagonal, common correlation $`\rho`$, and equal upper limits $`h`$. "
         "The reference integrates over the common normal factor shifted by a chi variate."
@@ -12635,6 +12714,9 @@ def _arb_coulomb(l: flint.arb, eta: flint.arb, rho: flint.arb, i: int) -> flint.
 ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "kolmogn1": _arb_kolmogn,
     "kolmogn1c": lambda n, x: _arb_kolmogn(n, x, sf=True),
+    "tracy_widom_cdf": lambda beta, x: _arb_tracy_widom(0, beta, x),
+    "tracy_widom_sf": lambda beta, x: _arb_tracy_widom(1, beta, x),
+    "tracy_widom_pdf": lambda beta, x: _arb_tracy_widom(2, beta, x),
     "log_betainc": _arb_log_betainc,
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
