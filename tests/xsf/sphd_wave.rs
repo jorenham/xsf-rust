@@ -282,6 +282,29 @@ fn test_prolate_radial1_large_argument() {
     );
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4452
+#[test]
+fn test_radial_large_phase() {
+    // Arb spherical Bessel series at the binary64 inputs.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        1e-12,
+        &[
+            ((0, 0, 9.5, 383.1), (0.000_273_494_523_374_698_4, 0.000_250_241_121_529_876_95)),
+            ((1, 3, 24.18, 79.0), (0.000_523_501_258_472_933_8, -0.000_127_497_987_039_921_86)),
+        ],
+    );
+    let expected = (0.000_119_669_682_405_314_1, -4.077_056_756_009_355e-5);
+    xsref::assert_cases(oblate_radial1_nocv, 1e-12, &[((4, 8, 2.01, 4099.0), expected)]);
+    let expected = (-0.000_136_799_562_372_033_45, -2.188_917_669_961_911_6e-5);
+    xsref::assert_cases(prolate_radial2_nocv, 1e-12, &[((3, 4, 2.083, 3499.0), expected)]);
+
+    // Rounding c * x to binary64 moves it across a zero of the derivative (#1951).
+    let input = (16, 21, 1e-90, 3.848_390_715_546_261e93);
+    let derivative = prolate_radial1_nocv(input).1;
+    xsref::assert_close(derivative, -1.727_131_421_602_919e-107, 1e-3, input);
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4418
 #[test]
 fn test_radial1_bessel_overflow() {
