@@ -9,7 +9,7 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd,
     legendre_seeds_dd, ln_dd, ln_gamma,
 };
-use crate::utils::{neg_one_pow, pow2};
+use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::int_x86;
@@ -142,9 +142,10 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return value;
     }
     // Unlike in xsf, return the exact zero for an integer degree below a positive order (DLMF
-    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1).
-    if v0 == 0.0 && nv < m && x.abs() <= 1.0 {
-        return neg_one_pow(m) * -0.0;
+    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1). Test v
+    // itself, as vx = -v-1 rounds to -1 for tiny v < 0.
+    if v.fract() == 0.0 && vx < f64::from(m) && x.abs() <= 1.0 {
+        return neg_if_odd(m, -0.0);
     }
     let order = f64::from(mx);
     let excess = vx - order;
@@ -446,8 +447,10 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
 /// where one applies.
 fn lpmv_below_order(x: f64, m: i32, v: f64, vx: f64) -> Option<f64> {
     match (m < 0, x >= 0.0) {
+        // Its sum is at most 2^(|m|+1), and `lpmv` returned earlier if v + |m| is far above 170.
         (true, right) => right.then(|| lpmv_sum_negative_order(x, -m, v)),
-        (false, false) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, vx)),
+        // Of the equal degrees v and -v-1, the larger one keeps the digits of a tiny v.
+        (false, false) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, v.max(vx))),
         (false, true) => {
             // Here lpmv_series only calls lpmv_sum, whose terms are positive and add up to at most
             // (2/(1+x))^(m+1), as (m-v+j)(m+v+1+j) <= (m+1+j)^2. It needs a finite sum to stop.
