@@ -514,6 +514,8 @@ fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
     if (neg_m != 0) && pmv.is_finite() {
         // DLMF 14.9.3
         let g1 = gamma2(vx - f64::from(mx) + 1.0);
+        // Unlike in xsf (scipy/xsf#662), an infinite g2 is not divided out factor by factor, as the
+        // scaled paths of lpmv cover it.
         let g2 = gamma2(vx + f64::from(mx) + 1.0);
         pmv = pmv * g1 / g2 * neg_one_pow(mx);
     }

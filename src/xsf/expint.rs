@@ -87,7 +87,7 @@ fn exp1_c64_scaled<const HALF: bool>(z: C64) -> C64 {
     // The power series terms cancel by roughly exp(abs(z) + Re z)
     //
     // Unlike in xsf, for |z| < 5 use the fraction above the measured error crossover at
-    // |z| + Re z = 2 (x = 1 in `exp1_f64`), not from e^4
+    // |z| + Re z = 2 (x = 1 in `exp1_f64`), instead of at 4
     if (a0 < 5.0 && a0 + x <= 2.0) || ((x < xt) && (a0 < 40.0)) {
         // Power series
         ce1 = C64::ONE;
