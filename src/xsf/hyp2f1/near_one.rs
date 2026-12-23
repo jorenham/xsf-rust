@@ -1121,7 +1121,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     let incomplete = unchecked
         && (difference_rounding(c, a).max(difference_rounding(c, b)) > SQRT_EPSILON
             || a.max(b) > 0.0 && regrown);
-    // For a, b < 0, leave a sum before such terms to the caller, as the check can be less accurate.
+    // For a, b < 0, only report such a sum, as the offset check can be less accurate.
     if incomplete || regrown {
         result.relative_error = f64::INFINITY;
     }

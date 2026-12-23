@@ -226,7 +226,7 @@ fn path(z: C64) -> impl Iterator<Item = [C64; 2]> {
 }
 
 /// F at z by binary64 Taylor steps along `path`, from Maclaurin sums of F and F' (DLMF 15.5.1)
-fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<ScaledC64> {
+fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let half = c64(0.5, 0.0);
     let (f, _) = continuation::maclaurin(params, half)?;
     let (g, _) = continuation::maclaurin([a + 1.0, b + 1.0, c + 1.0], half)?;
@@ -237,8 +237,7 @@ fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<ScaledC64> {
         let (next, shift) = continuation::normalized(next);
         (x, scale, terms) = (next, scale + shift, left);
     }
-    let (mantissa, exponent) = (x[0], scale.into());
-    Some(ScaledC64 { mantissa, exponent })
+    Some(x[0].ldexp(scale))
 }
 
 /// F at z, continued from 1/2 along `path`, with the bits of F on the grid
@@ -275,7 +274,7 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
     // A run lost about its precision plus log2 of its relative error. Start with two significands
     // beyond the loss of the binary64 run.
     if estimate.resolved()
-        && let Some(f) = probe(params, z).map(ScaledC64::to_c64)
+        && let Some(f) = probe(params, z)
     {
         let lost = f64::from(DIGITS) + ((f - estimate.value) / estimate.value).norm().log2();
         if lost.is_finite() {
@@ -310,7 +309,8 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 /// Whether the leading term of F for large z overflows (DLMF 15.8.2)
 fn leading_overflows([a, b, c]: [f64; 3], z: C64) -> bool {
     let (lo, hi) = (a.min(b), a.max(b));
-    // (for hi = lo, a logarithm replaces the gamma function of hi - lo, DLMF 15.8.8)
+    // (Γ(hi - lo) is at least about 1 for hi - lo < 1, where the two terms can cancel. At hi = lo a
+    // logarithm replaces it, DLMF 15.8.8.)
     let gammas = gamma_ratio([c, (hi - lo).max(1.0)].map(Dd::new), [hi, c - lo].map(Dd::new));
     let term = gammas * neg_z_pow(z, -lo);
     term.to_c64().norm().is_infinite()
@@ -325,10 +325,7 @@ pub(super) fn continued(params: [f64; 3], z: C64, estimate: Estimate) -> Option<
     let in_range = (1.0 - z).norm() >= 1.0 && z.re > 0.5;
     // Larger parameters need too long a grid.
     let bounded = params.iter().all(|x| x.abs() < HYP2F1_MAXITER as f64);
-    (lost && in_range && bounded && !leading_overflows(params, z)).then_some(())?;
-    // A binary64 run loses at least these bits of a finite F, and `evaluate` adds two significands.
-    let loss = DIGITS + probe(params, z)?.normalized().exponent as i32 - f64::MAX_EXP;
-    let value = (loss + 2 * DIGITS <= MAX_PREC)
+    let value = (lost && in_range && bounded && !leading_overflows(params, z))
         .then(|| evaluate(params, z, estimate))??
         .to_c64();
     value.is_finite().then(|| Estimate::within_epsilon(value))
