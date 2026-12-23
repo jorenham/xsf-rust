@@ -8,6 +8,7 @@ use num_complex::Complex64;
 use super::{SPECFUN_INF, SPHJ_TINY, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::neg_one_pow;
 use crate::xsf::c64::C64;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::tools::int_x86;
 
 pub(crate) fn aswfa(
@@ -678,8 +679,10 @@ fn rmn_equator(
     let order = 2 * nm + m;
     let sj = sj.get_mut(..=order as usize)?;
     let dj = dj.get_mut(..=order as usize)?;
-    let rho = ((x - 1.0) * (x + 1.0)).sqrt();
-    let z = c * rho;
+    // The Bessel functions oscillate in z, so keep its rounding error.
+    let rho = (Dd::from(x) * x - 1.0).sqrt();
+    let phase = rho * c;
+    let (rho, z) = (rho.hi, phase.hi);
     let half_precision = f64::EPSILON.sqrt();
     if !(z >= SPHJ_TINY && z * half_precision < 1.0) {
         return None;
@@ -687,12 +690,12 @@ fn rmn_equator(
     let mut last = order;
     if second {
         // Unlike in xsf, seed R2 at the equator. The omitted-order bound below only holds for J.
-        sphy(z, order, &mut last, sj, dj);
+        sphy(phase, order, &mut last, sj, dj);
         if last < order {
             return None;
         }
     } else {
-        sphj(z, order, &mut last, sj, dj);
+        sphj(phase, order, &mut last, sj, dj);
     }
 
     let (mut w, mut norm, mut sum, mut deriv) = (1.0, 0.0, 0.0, 0.0);
@@ -923,7 +926,7 @@ fn rmn1(
     if cx > 0.0 && cx < SPHJ_TINY {
         last = -1;
     } else {
-        sphj(cx, nm2, &mut last, &mut sj, &mut dj);
+        sphj(Dd::from(c) * x, nm2, &mut last, &mut sj, &mut dj);
     }
     let even_oblate = kd == -1 && ip == 0 && m > 0 && cx > 0.0;
     let tiny = even_oblate && 1.0 + x * x == 1.0;
@@ -1088,11 +1091,10 @@ fn rmn2l(
         reg = 1.0e-200;
     }
     let mut nm2 = 2 * nm + m;
-    let cx = c * x;
     // NOTE: sphy writes sy and dy up to index nm2 (unless |sy[k]| >= 1e300 for some smaller k),
     // which is out of bounds of the 252-element buffers if
     // nm2 = 2 * (25 + (n - m) / 2 + (int)c) + m >= 252.
-    sphy(cx, nm2, &mut nm2, &mut sy, &mut dy);
+    sphy(Dd::from(c) * x, nm2, &mut nm2, &mut sy, &mut dy);
     let mut r0 = reg;
 
     for j in 1..=2 * m + ip {

@@ -9,7 +9,7 @@ use super::{SPECFUN_BIG, SPECFUN_BIG_LOG2, SPECFUN_INF, deflated_newton_step};
 use crate::utils::neg_one_pow;
 use crate::xsf::bessel::{cyl_bessel_j_c64, cyl_bessel_j_pair_f64, cyl_bessel_y_c64};
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 
 fn gam0(x: f64) -> f64 {
     // ================================================
@@ -1205,7 +1205,7 @@ fn msta_secant(a0: f64, mut n0: i32, obj: f64) -> i32 {
 /// Below this `|x|`, `sphj` returns the values and derivatives at x = 0
 pub(crate) const SPHJ_TINY: f64 = 1e-100;
 
-pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) {
+pub(crate) fn sphj(x: Dd, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) {
     //  MODIFIED to ALLOW N=0 CASE (ALSO IN SPHY)
     //
     //  =======================================================
@@ -1221,13 +1221,18 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
     //           point for backward recurrence
     //  =======================================================
 
-    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written, with *nm = min(n, msta1(x, 200)) for
-    // |x| >= 1e-100. The only caller, rmn1, uses 252-element buffers, so this overflows if both n
-    // and msta1(x, 200) exceed 251 (c * x >~ 30), e.g. prolate_radial1_nocv(2, 200, 1, 300)
+    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written, with *nm = min(n, msta1(x, 200)) for 1e-100
+    // <= |x| < n, else n. In xsf the caller, rmn1, uses 252-element buffers, so this overflows if
+    // both n and msta1(x, 200) exceed 251 (c * x >~ 30), e.g. prolate_radial1_nocv(2, 200, 1, 300)
     // (confirmed with ASan).
     // NOTE: for x NaN, msta1/msta2 hit their `(int)NaN` UB (see there), so `*nm` (and therefore
     // which elements of `sj` / `dj` are written) may differ from C++; the values are all NaN.
     *nm = n;
+    // Unlike in xsf, if all orders oscillate, recur upward and include the rounding error of the
+    // argument. The backward recurrence starts far above x, so it takes more steps.
+    let upward = f64::from(n) <= x.hi.abs();
+    let (sin, cos) = if upward { x.sin_cos() } else { x.hi.sin_cos() };
+    let x = x.hi;
     if x.abs() < SPHJ_TINY {
         for k in 0..=n {
             sj[k as usize] = 0.0;
@@ -1239,13 +1244,17 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
         }
         return;
     }
-    sj[0] = x.sin() / x;
-    dj[0] = (x.cos() - x.sin() / x) / x;
+    sj[0] = sin / x;
+    dj[0] = (cos - sin / x) / x;
     if n < 1 {
         return;
     }
-    sj[1] = (sj[0] - x.cos()) / x;
-    if n >= 2 {
+    sj[1] = (sj[0] - cos) / x;
+    if upward {
+        for k in 2..=n as usize {
+            sj[k] = (2 * k - 1) as f64 * sj[k - 1] / x - sj[k - 2];
+        }
+    } else if n >= 2 {
         let sa = sj[0];
         let sb = sj[1];
         let mut m = msta1(x, 200);
@@ -1267,13 +1276,7 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
         }
         let cs = if sa.abs() > sb.abs() { sa / f } else { sb / f0 };
         for k in 0..=*nm {
-            // Unlike in xsf, evaluate each order directly if the recurrence overflows, which it
-            // does for large x since msta2 then starts far above x.
-            sj[k as usize] = if f.is_finite() {
-                sj[k as usize] * cs
-            } else {
-                crate::sph_bessel_j(i64::from(k), x)
-            };
+            sj[k as usize] *= cs;
         }
     }
     for k in 1..=*nm {
@@ -1281,7 +1284,7 @@ pub(crate) fn sphj(x: f64, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64])
     }
 }
 
-pub(crate) fn sphy(x: f64, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64]) {
+pub(crate) fn sphy(x: Dd, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64]) {
     // ======================================================
     // Purpose: Compute spherical Bessel functions yn(x) and
     //          their derivatives
@@ -1299,6 +1302,10 @@ pub(crate) fn sphy(x: f64, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64])
     //
     // Unlike in xsf (scipy/xsf#331), `nm = n` after the full loop and `dy` is also computed after
     // an overflow, as in the Fortran SPHY. Otherwise rmn2l discards converged results.
+    //
+    // Unlike in xsf, the phase includes the rounding error of the argument.
+    let (sin, cos) = x.sin_cos();
+    let x = x.hi;
     if x < 1.0e-60 {
         for k in 0..=n {
             sy[k as usize] = -SPECFUN_INF;
@@ -1307,16 +1314,16 @@ pub(crate) fn sphy(x: f64, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64])
         *nm = n;
         return;
     }
-    sy[0] = -x.cos() / x;
+    sy[0] = -cos / x;
     let mut f0 = sy[0];
-    dy[0] = (x.sin() + x.cos() / x) / x;
+    dy[0] = (sin + cos / x) / x;
 
     if n < 1 {
         *nm = n;
         return;
     }
 
-    sy[1] = (sy[0] - x.sin()) / x;
+    sy[1] = (sy[0] - sin) / x;
     let mut f1 = sy[1];
 
     *nm = n;
