@@ -2599,28 +2599,32 @@ fn is_near_int_alpha(n: f64, a: f64) -> bool {
         || n >= 1.0 && n.fract() == 0.0 && a < -1.0 && a.fract() != 0.0 && near
 }
 
-/// `P_n^(alpha, beta)(x)` and its error bound for integer `n`, as `binom(n + alpha, n)` times the
-/// terminating 2F1 (DLMF 15.2.4, or 15.2.5 for an integer `α < -n`) at the double-double
-/// `w = (1 - x)/2` in scaled double-double, if that bound is at most `HYP2F1_RECUR_TOL`
+/// `P_n^(alpha, beta)(x)` and its error bound by `jacobi_poly_scaled`, if that bound is at most
+/// `HYP2F1_RECUR_TOL`
 fn jacobi_near_int_alpha(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
+    let y = jacobi_poly_scaled(n, a.into(), b.into(), w)?.to_f64();
+    (y.1 <= HYP2F1_RECUR_TOL).then_some(y)
+}
+
+/// `P_n^(a, b)(x)` for integer `n`, as `binom(n + a, n)` times the terminating 2F1 (DLMF 15.2.4, or
+/// 15.2.5 for an integer `a < -n`) at the double-double `w = (1 - x)/2` in scaled double-double
+fn jacobi_poly_scaled(n: f64, a: Dd, b: Dd, w: Dd) -> Option<Scaled> {
     // Unlike in xsf, keep even a subnormal binomial scaled until the multiplication. For a positive
     // integer α, the polynomial can terminate earlier at α.
     let binom = if a < 0.0 && n <= HYP2F1_RECUR_MAXITER {
-        chu_vandermonde(n, (-a).into(), Dd::ONE, false)
+        chu_vandermonde(n, -a, Dd::ONE, false)
     } else {
         hyp2f1_poly_dd(-n, -a, 1.0, 1.0)
     }?;
-    let c = Dd::new(a) + 1.0;
+    let c = a + 1.0;
     let q = c + n + b;
     let p = hyp2f1_poly_dd(-n, q, c, w)?;
-    let (y, err) = Scaled {
+    Some(Scaled {
         m: binom.m * p.m,
         e: binom.e + p.e,
         l: binom.l + p.l,
         err: binom.err + p.err + MACHEP,
-    }
-    .to_f64();
-    (err <= HYP2F1_RECUR_TOL).then_some((y, err))
+    })
 }
 
 /// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.
@@ -4298,9 +4302,24 @@ where
     let u = ldexp_f64(u, eu - ev);
     if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
         Z::from_parts(v.ldexp_rounded(ev), 0.0)
-    } else {
+    } else if settled || p.abs() >= 1.0 / f64::EPSILON {
         g
+    } else {
+        let shapes = shapes.map(|(hi, lo)| dd(hi, lo));
+        gengegenbauer_series(n, p, shapes, t).map_or(g, |y| Z::from_parts(y, 0.0))
     }
+}
+
+/// G_n^{(p,q)}(t) for an integer `n >= 1` and the shapes `[p - q, q - 1]` from the terminating 2F1
+/// at either endpoint (DLMF 18.5.7 and Table 18.6.1), which can cancel less than the recurrence
+fn gengegenbauer_series(n: f64, p: f64, [a, b]: [Dd; 2], t: f64) -> Option<f64> {
+    let series = |a, b, w| jacobi_poly_scaled(n, a, b, w).filter(|y| y.err <= HYP2F1_RECUR_TOL);
+    let (y, sign) = series(a, b, Dd::ONE - t)
+        .map(|y| (y, 1.0))
+        .or_else(|| Some((series(b, a, t.into())?, neg_one_pow(n))))?;
+    let s = Dd::new(n) + p;
+    let inv_norm = scaled_gamma_ratio_dd([Dd::ONE + n, s], [s + n])?;
+    mul_scaled(sign * y.m, y.e, inv_norm.mul_exp(y.l))
 }
 
 /// G_n^{(p,q)}(t + iy) for an integer `n >= 1` by the monic form of the Jacobi recurrence
@@ -4316,10 +4335,13 @@ fn gengegenbauer_monic<T: Real>(
 ) -> (T, T, i32) {
     let [one, two, p, q, t] = [1.0, 2.0, p, q, t].map(T::from_f64);
     let (a, b) = (p - q, q - one);
-    let (mut prev, mut next, mut exponent) = (one, t - q / (p + one), 0);
+    // (scaled, as the first product can overflow)
+    let mut exponent = frexp_f64(t.to_f64().abs().max(y.abs())).1;
+    let scale = T::from_f64(ldexp_f64(1.0, -exponent));
+    let (mut prev, mut next) = (scale, (t - q / (p + one)) * scale);
     // As in jacobi_coefficient, factor out y from the imaginary part, even for subnormal y.
     let (complex, y) = (y != 0.0, T::from_f64(y));
-    let (mut prev_im, mut im) = (T::from_f64(0.0), one);
+    let (mut prev_im, mut im) = (T::from_f64(0.0), scale);
     for i in 1..n as u32 {
         let k = T::from_f64(f64::from(i));
         let s = k + k + a + b;

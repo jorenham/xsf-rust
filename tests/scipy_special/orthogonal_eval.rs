@@ -1088,6 +1088,21 @@ fn test_eval_gegenbauer_binom_overflow() {
 }
 
 #[test]
+fn test_gengegenbauer_overflow() {
+    // Arb at the exact f64 inputs. The Jacobi polynomial and the binomial overflow.
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-14,
+        &[
+            ((1000, 5.0, 100.5, 1.5), 2.745_825_942_689_417_6e-54),
+            // The series cancels less from x = 0.
+            ((767, 10.1, 987.0, 0.65), -2.927_783_549_767_251_7e-142),
+            ((3, 1.0, 0.5, -1e200), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_gengegenbauer_complex_overflow() {
     let eps = f64::EPSILON;
     // Arb at the binary64 inputs. The Jacobi polynomial, the binomial, or both overflow.
