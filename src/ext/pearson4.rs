@@ -49,16 +49,23 @@ struct Pearson4 {
 }
 
 impl Pearson4 {
-    /// None outside the domain
-    fn new(m: f64, nu: f64) -> Option<Self> {
-        (m > 0.5 && m <= MAX_PARAMETER && nu.abs() <= MAX_PARAMETER).then(|| {
-            let correction = stirling_correction(c64(m, 0.5 * nu)) - stirling_correction(m.into());
-            Self {
-                w: c64(2.0 * m, -nu),
-                mode: Point::new(Dd::new(-nu) / (2.0 * m)),
-                peak: FRAC_1_SQRT_PI * poch(m - 0.5, 0.5) * (2.0 * correction).exp(),
-            }
-        })
+    /// `f` of the distribution, `Some(NaN)` where that is undefined, and `None` for parameters that
+    /// are too large to support
+    fn evaluate(x: f64, m: f64, nu: f64, f: impl FnOnce(Self) -> f64) -> Option<f64> {
+        if m <= 0.5 || [x, m, nu].into_iter().any(f64::is_nan) {
+            Some(f64::NAN)
+        } else {
+            (m <= MAX_PARAMETER && nu.abs() <= MAX_PARAMETER).then(|| f(Self::new(m, nu)))
+        }
+    }
+
+    fn new(m: f64, nu: f64) -> Self {
+        let correction = stirling_correction(c64(m, 0.5 * nu)) - stirling_correction(m.into());
+        Self {
+            w: c64(2.0 * m, -nu),
+            mode: Point::new(Dd::new(-nu) / (2.0 * m)),
+            peak: FRAC_1_SQRT_PI * poch(m - 0.5, 0.5) * (2.0 * correction).exp(),
+        }
     }
 
     /// sin(θ - θ0), and the logarithms of sqrt(1 + x^2) and the density, relative to those at the
@@ -117,15 +124,13 @@ impl Pearson4 {
 
 /// ln(1 + z) - z for |z| <= 1/4, from ln(1 + z) = 2 atanh(t) with t = z / (2 + z)
 fn clog1pmx(z: C64) -> C64 {
-    /// 1 / (2 k + 3) for the powers t^(2 k) above 2^-53, where |t| <= 1/7
-    #[rustfmt::skip]
-    const ATANH: [f64; 10] = [
-        1.0 / 21.0, 1.0 / 19.0, 1.0 / 17.0, 1.0 / 15.0, 1.0 / 13.0,
-        1.0 / 11.0, 1.0 / 9.0, 1.0 / 7.0, 1.0 / 5.0, 1.0 / 3.0,
-    ];
     let t = z / (2.0 + z);
     let t2 = t * t;
-    t * (2.0 * t2 * t2.evalpoly(&ATANH) - z)
+    // The powers of t^2 above 2^-53, where |t| <= 1/7
+    let tail = (1..=10)
+        .rev()
+        .fold(c64(0.0, 0.0), |p, i| p * t2 + 1.0 / f64::from(2 * i + 1));
+    t * (2.0 * t2 * tail - z)
 }
 
 /// Re(ln Γ(z)) minus its leading terms Re((z - 1/2) ln(z) - z) + ln(2 π) / 2 (DLMF 5.11.1)
@@ -133,6 +138,7 @@ fn stirling_correction(z: C64) -> f64 {
     if z.norm() < 10.0 {
         ((z + 0.5) * clog1p(1.0 / z)).re - 1.0 + stirling_correction(z + 1.0)
     } else {
+        // At |z| >= 10 the first omitted term is below 2e-18.
         let rz = 1.0 / z;
         (rz * (rz * rz).evalpoly(&STIRLING_COEFFS)).re
     }
@@ -155,7 +161,8 @@ fn stirling_correction(z: C64) -> f64 {
 /// - For $\nu = 0$, $\sqrt{2 m - 1} \\, x$ has Student's t distribution with $2 m - 1$ degrees of
 ///   freedom
 /// - With location $\lambda$ and scale $a > 0$, the density is $f((x - \lambda) / a) / a$
-/// - NaN if $m \le 1/2$, $m > 10^{20}$, or $|\nu| > 10^{20}$
+/// - Returns `Some(NaN)` if $m \le 1/2$ or any argument is NaN
+/// - Returns `None` if $m$ or $|\nu|$ is above $10^{20}$, including infinity
 /// - Less accurate if $m$ or $|\nu|$ is above about $10^{17}$
 ///
 /// # See also
@@ -165,10 +172,11 @@ fn stirling_correction(z: C64) -> f64 {
 /// - [`pearson4_sf`]: Survival function
 ///
 /// [^Heinrich]: Heinrich, [A Guide to the Pearson Type IV
-///     Distribution](https://inspirehep.net/files/883c282e98b197af379b605df06cf115), 2004.
+///     Distribution](https://inspirehep.net/files/883c282e98b197af379b605df06cf115),
+///     CDF/MEMO/STATISTICS/PUBLIC/6820, 2004.
 #[must_use]
-pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> f64 {
-    Pearson4::new(m, nu).map_or(f64::NAN, |p| {
+pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> Option<f64> {
+    Pearson4::evaluate(x, m, nu, |p| {
         let (c, log) = p.density(x);
         mul_exp_dd(c, log)
     })
@@ -182,6 +190,7 @@ pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> f64 {
 ///
 /// where $f$ is [`pearson4_pdf`].
 ///
+/// - Returns `Some(NaN)` and `None` as [`pearson4_pdf`] does
 /// - Finite where the density underflows
 /// - With location $\lambda$ and scale $a > 0$, it is $\ln f((x - \lambda) / a) - \ln a$
 ///
@@ -189,8 +198,8 @@ pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> f64 {
 ///
 /// - [`pearson4_pdf`]: Probability density function
 #[must_use]
-pub fn pearson4_logpdf(x: f64, m: f64, nu: f64) -> f64 {
-    Pearson4::new(m, nu).map_or(f64::NAN, |p| {
+pub fn pearson4_logpdf(x: f64, m: f64, nu: f64) -> Option<f64> {
+    Pearson4::evaluate(x, m, nu, |p| {
         let (c, log) = p.density(x);
         log.hi + (log.lo + c.ln())
     })
@@ -200,11 +209,12 @@ pub fn pearson4_logpdf(x: f64, m: f64, nu: f64) -> f64 {
 ///
 /// # Definition
 ///
-/// $$ F(x; m, \nu) = \int_{-\infty}^x f(t; m, \nu) \\, \dd t $$
+/// $$ F(x; m, \nu) = \int_{-\infty}^x f(t; m, \nu) \dd t $$
 ///
 /// where $f$ is [`pearson4_pdf`].
 ///
 /// - With location $\lambda$ and scale $a > 0$, it is $F((x - \lambda) / a)$
+/// - Returns `Some(NaN)` and `None` as [`pearson4_pdf`] does
 ///
 /// # See also
 ///
@@ -212,7 +222,7 @@ pub fn pearson4_logpdf(x: f64, m: f64, nu: f64) -> f64 {
 /// - [`pearson4_pdf`]: Probability density function
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution
 #[must_use]
-pub fn pearson4_cdf(x: f64, m: f64, nu: f64) -> f64 {
+pub fn pearson4_cdf(x: f64, m: f64, nu: f64) -> Option<f64> {
     pearson4_sf(-x, m, -nu)
 }
 
@@ -224,13 +234,15 @@ pub fn pearson4_cdf(x: f64, m: f64, nu: f64) -> f64 {
 ///
 /// where $F$ is [`pearson4_cdf`].
 ///
+/// - Returns `Some(NaN)` and `None` as [`pearson4_pdf`] does
+///
 /// # See also
 ///
 /// - [`pearson4_cdf`]: Cumulative distribution function
 /// - [`pearson4_pdf`]: Probability density function
 #[must_use]
-pub fn pearson4_sf(x: f64, m: f64, nu: f64) -> f64 {
-    Pearson4::new(m, nu).map_or(f64::NAN, |p| {
+pub fn pearson4_sf(x: f64, m: f64, nu: f64) -> Option<f64> {
+    Pearson4::evaluate(x, m, nu, |p| {
         if x.is_finite() {
             p.sf(x)
         } else {

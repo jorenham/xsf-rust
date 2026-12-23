@@ -5,11 +5,17 @@ const NAN: f64 = f64::NAN;
 
 /// The PDF, CDF and SF
 fn pearson4((x, m, nu): (f64, f64, f64)) -> [f64; 3] {
-    [pearson4_pdf(x, m, nu), pearson4_cdf(x, m, nu), pearson4_sf(x, m, nu)]
+    [pearson4_pdf(x, m, nu), pearson4_cdf(x, m, nu), pearson4_sf(x, m, nu)].map(Option::unwrap)
 }
 
 fn logpdf((x, m, nu): (f64, f64, f64)) -> f64 {
-    pearson4_logpdf(x, m, nu)
+    pearson4_logpdf(x, m, nu).unwrap()
+}
+
+/// All four functions
+fn all((x, m, nu): (f64, f64, f64)) -> [Option<f64>; 4] {
+    let logpdf = pearson4_logpdf(x, m, nu);
+    [pearson4_pdf(x, m, nu), logpdf, pearson4_cdf(x, m, nu), pearson4_sf(x, m, nu)]
 }
 
 // The expected values are from rigorous quadrature in Arb.
@@ -132,25 +138,29 @@ fn test_pearson4_limits() {
     }
     for m in [2.0, 5.0, 1e10, 1e20] {
         for x in [1e300, 1e307, f64::MAX] {
-            assert_eq!(pearson4_sf(x, m, 1.0), 0.0);
+            assert_eq!(pearson4_sf(x, m, 1.0), Some(0.0));
             assert!(logpdf((x, m, 1.0)).is_finite());
         }
     }
     // Only the density underflows.
-    assert_eq!(pearson4_pdf(1e300, 0.6, 1.0), 0.0);
-    assert!(pearson4_sf(1e300, 0.6, 1.0) > 0.0);
+    assert_eq!(pearson4_pdf(1e300, 0.6, 1.0), Some(0.0));
+    assert!(pearson4_sf(1e300, 0.6, 1.0).unwrap() > 0.0);
 
-    let invalid = [
+    let undefined = [
         (NAN, 1.0, 1.0),
         (0.0, NAN, 1.0),
         (0.0, 1.0, NAN),
+        (NAN, 1.0, 2e20),
         (0.0, 0.5, 1.0),
         (0.0, -1.0, 1.0),
-        (0.0, INF, 1.0),
-        (0.0, 2e20, 1.0),
-        (0.0, 1.0, -INF),
-        (INF, 1.0, 2e20),
+        (0.0, -INF, 1.0),
+        (0.0, 0.5, INF),
     ];
-    xsref::assert_nan(pearson4, &invalid);
-    xsref::assert_nan(logpdf, &invalid);
+    for args in undefined {
+        assert!(all(args).iter().all(|y| y.is_some_and(f64::is_nan)), "{args:?}");
+    }
+    let unsupported = [(0.0, INF, 1.0), (0.0, 2e20, 1.0), (0.0, 1.0, -INF), (INF, 1.0, 2e20)];
+    for args in unsupported {
+        assert_eq!(all(args), [None; 4], "{args:?}");
+    }
 }
