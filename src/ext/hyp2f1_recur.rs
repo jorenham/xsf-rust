@@ -1010,7 +1010,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     (Dd::LN_2 * f64::from(e) + log_anchor) + 2.0 * (r + r * r2 * s)
 }
 
-// DLMF 5.11.1 for g >= LGAM_STIRLING_MIN.
+// DLMF 5.11.1 for g > 0. Below LGAM_STIRLING_MIN, the correction has rounding errors of f64.
 pub(crate) fn ln_gamma_stirling(g: Dd) -> Dd {
     (g - 0.5) * ln_dd(g) - g + Dd::LN_SQRT_TAU + lgam_stirling_corr(g.hi)
 }

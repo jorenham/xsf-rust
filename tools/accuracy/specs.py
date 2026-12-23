@@ -11972,6 +11972,16 @@ add(
     note="arb",
 )
 add(
+    "epstein_zeta",
+    "s a b c",
+    lambda s, a, b, c: _arb("epstein_zeta", s, a, b, c),
+    D(U(-10, 20), U(1, 10), U(-1, 1), U(1, 10), n=1000),
+    D(U(0, 1), U(1, 1), U(-1, 1), LU(1, 1e6), n=1000),
+    D(Offset(0.5, LU(1e-15, 0.1, 0)), U(1, 1), U(-1, 1), LU(1, 1e300), n=1000),
+    cpp=False,
+    note="arb",
+)
+add(
     "lerch_phi",
     "z s a",
     lambda z, s, a: _arb("lerch_phi", z, s, a),
@@ -12793,6 +12803,34 @@ def _arb_dedekind_zeta(s: flint.acb, d: flint.acb) -> flint.acb:
     return s.zeta() * flint.dirichlet_char(q, q - 1).l(s)
 
 
+def _arb_epstein_zeta(
+    s: flint.arb, a: flint.arb, b: flint.arb, c: flint.arb
+) -> flint.arb:
+    """The Chowla-Selberg formula, for abs(b) <= min(a, c) and s not in {0, 1/2, 1}."""
+    if c < a:
+        a, c = c, a
+    v = s - 0.5
+    y = (4 * a * c - b * b).sqrt() / (2 * a)
+    x = 2 * flint.arb.pi() * y
+    # The terms are at most n^p K_v(n x), and K_v(t + x) <= exp(-x) K_v(t).
+    p = abs(v) + 1
+    count = 20 + flint.ctx.prec // 4
+    first = (count + 1) ** p * (x * (count + 1)).bessel_k(v)
+    tail = first / (1 - (p / (count + 1) - x).exp())
+    total = flint.arb(0, tail.upper())
+    for n in range(1, count + 1):
+        divisors = sum(flint.arb(d) ** (-2 * v) for d in range(1, n + 1) if n % d == 0)
+        angle = (n * b / a).cos_pi()
+        total += flint.arb(n) ** v * divisors * (x * n).bessel_k(v) * angle
+    pi_s = flint.arb.pi() ** s
+    # The functional equation of zeta removes the poles of gamma(s - 1/2) at s < 0.
+    mean = pi_s**2 / flint.arb.pi() * (1 - s).gamma() * (2 - 2 * s).zeta()
+    if s > 0.75:
+        mean = flint.arb.pi().sqrt() * v.gamma() * (2 * v).zeta()
+    fourier = 4 * pi_s * y**-v * total
+    return 2 * a**-s * ((2 * s).zeta() + (mean * y ** (-2 * v) + fourier) * s.rgamma())
+
+
 def _arb_polylog_complex(s: flint.acb, re: flint.acb, im: flint.acb) -> flint.acb:
     z = flint.acb(re.real, im.real)
     y = z.polylog(s)
@@ -12897,6 +12935,7 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "dirichlet_l": lambda s, k: flint.dirichlet_char(3, 2).l(flint.acb(s)).real,
     "dirichlet_l#c": _arb_dirichlet_l5,
     "dedekind_zeta": lambda s, d: _arb_dedekind_zeta(flint.acb(s), flint.acb(d)).real,
+    "epstein_zeta": _arb_epstein_zeta,
     "lerch_phi": lambda z, s, a: flint.acb(z).lerch_phi(s, a).real,
     "elliprc": flint.acb.elliptic_rc,
     "elliprd": flint.acb.elliptic_rd,

@@ -287,6 +287,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("dirichlet_beta", &[s]) => xsf::dirichlet_beta(s),
         ("dirichlet_l", &[s, 3.0]) => xsf::dirichlet_l(s, &[0.0, 1.0, -1.0]),
         ("dedekind_zeta", &[s, d]) => xsf::dedekind_zeta(s, d as i32).unwrap_or(f64::NAN),
+        ("epstein_zeta", &[s, a, b, c]) => xsf::epstein_zeta(s, a, b, c),
         ("lerch_phi", &[z, s, a]) => xsf::lerch_phi(z, s, a),
         // exponential integrals
         ("expi", &[x]) => xsf::expi(x),
