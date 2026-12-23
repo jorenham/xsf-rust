@@ -5,8 +5,7 @@ use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::gamma_quotient_dd;
-use crate::xsf::digamma::negative_real_psi_sign;
+use crate::xsf::digamma::{NEAR_ZERO, negative_real_psi_sign};
 use crate::xsf::loggamma::{cloggamma, exp_loggamma, gamma_complex, rgamma_large_negative};
 
 pub trait GammaArg: crate::sealed::Sealed {
@@ -237,28 +236,19 @@ pub fn gammaln(x: f64) -> f64 {
         f64::INFINITY
     } else {
         let y = crate::xsf::cephes::lgam(x);
-        if x < 0.0 && y.abs() < 0.125 {
-            // Unlike in xsf, recompute where the terms of `lgam` cancel by over three bits.
-            gammaln_near_zero(x).unwrap_or(y)
+        if x < 0.0 && y.abs() < NEAR_ZERO {
+            // Unlike in xsf, use double-double near the negative zeros, where `lgam` cancels.
+            gammaln_dd(x).unwrap_or(y)
         } else {
             y
         }
     }
 }
 
-/// `gammaln` near a zero `x < 0`, or `None` for `x < -33`, where it has none
+/// `gammaln` in double-double, or `None` if its absolute error can exceed `f64::EPSILON / 2`
 #[cold]
-fn gammaln_near_zero(x: f64) -> Option<f64> {
-    let x = Dd::new(x);
-    // Γ(x) = 1 / q
-    let (_, q) = gamma_quotient_dd(x)?;
-    let y = -(q.abs() - 1.0).hi.ln_1p();
-    // Closer to the zero, the error of q, up to about 2^-54, is too large.
-    if y.abs() < pow2(-12) {
-        ln_abs_gamma_ratio_dd([x], []).map(f64::from)
-    } else {
-        Some(y)
-    }
+fn gammaln_dd(x: f64) -> Option<f64> {
+    ln_abs_gamma_ratio_dd([Dd::new(x)], []).map(f64::from)
 }
 
 /// Sign of the gamma function, $\sgn \Gamma(x)$

@@ -125,13 +125,17 @@ fn digamma_f64(z: f64) -> f64 {
         return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
     let psi = crate::xsf::cephes::psi(z);
-    if z < 0.0 && psi.abs() < 0.125 {
-        // Unlike in xsf, use double-double where the terms of `psi` cancel by over three bits.
+    if z < 0.0 && psi.abs() < NEAR_ZERO {
+        // Unlike in xsf, use double-double near the other negative zeros, where `psi` cancels.
         digamma_reflected(z).unwrap_or(psi)
     } else {
         psi
     }
 }
+
+/// Below this, the real `digamma` and `gammaln` use double-double for `x < 0`. Just above it, their
+/// relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
+pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
 
 /// ψ(x) for `x < 0` by reflection in double-double (<https://dlmf.nist.gov/5.5.E4>)
 #[cold]
