@@ -6,6 +6,8 @@ use core::iter;
 use num_bigint::BigInt;
 
 use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
+use super::estimate::separated;
+use super::power::{ScaledC64, ldexp_sat};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
@@ -238,7 +240,7 @@ fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
 }
 
 /// F at z, continued from 1/2 along `path`, with the bits of F on the grid
-fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)> {
+fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(ScaledC64, u64)> {
     let mut terms = TAYLOR_MAX_TERMS;
     let grid = params.map(|x| Fix::point(c64(x, 0.0), prec).0);
     let mut pair = seed(params, &grid, prec, &mut terms)?;
@@ -251,13 +253,16 @@ fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)>
         pair = step(params, &grid, prec, [p, q], pair_scaled, &mut terms)?;
     }
     let f = pair.0;
-    Some((f.to_c64(prec - exponent)?, f.bits()))
+    let bits = f.bits();
+    let mantissa = f.to_c64(bits as i32)?;
+    let exponent = f64::from(exponent + bits as i32 - prec);
+    Some((ScaledC64 { mantissa, exponent }, bits))
 }
 
 /// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
 /// an approximation to estimate the loss of a binary64 run
 #[cold]
-fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<C64> {
+fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<ScaledC64> {
     // Both upper factors must be positive by the last Taylor iteration.
     (a.min(b) > 1.0 - HYP2F1_MAXITER as f64).then_some(())?;
     // Leave two significands on the grid for each parameter and for a*b, even if the product
@@ -282,7 +287,9 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
             prec += DIGITS;
             continue;
         };
-        let error = ((value - old) / value).norm();
+        // (at the scale of the value, as it can over- or underflow)
+        let old = old.mantissa.ldexp((old.exponent - value.exponent) as i32);
+        let error = ((value.mantissa - old) / value.mantissa).norm();
         if bits > u64::from(2 * f64::MANTISSA_DIGITS) && error <= f64::EPSILON {
             return Some(value);
         }
@@ -300,14 +307,27 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 
 /// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
 /// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
-/// the continuation's estimated error
+/// the continuation's estimated error. A part that overflows becomes infinite only if it exceeds
+/// that error.
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let value = estimate.value;
     let r = (1.0 - z).norm();
     // Unlike in xsf, continue an inaccurate estimate in fixed point.
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
-        evaluate(params, z, estimate)
-            .map_or(value, |f| Estimate::within_epsilon(f).keep_close_components(value))
+        evaluate(params, z, estimate).map_or(value, |f| {
+            let error = f64::EPSILON * f.mantissa.norm();
+            // Compare at the scale of f, as its parts and their error can overflow.
+            let part = |old: f64, m: f64| {
+                let new = ldexp_sat(m, f.exponent);
+                let resolved = new.is_finite() || m.abs() > error;
+                if resolved && separated(ldexp_sat(old, -f.exponent), m, error) {
+                    new
+                } else {
+                    old
+                }
+            };
+            c64(part(value.re, f.mantissa.re), part(value.im, f.mantissa.im))
+        })
     } else {
         value
     }

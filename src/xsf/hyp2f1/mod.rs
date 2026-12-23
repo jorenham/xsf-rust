@@ -308,11 +308,11 @@ fn hyp2f1_nonterminating(
     if euler() {
         return polynomial::euler(a, b, c, z, z_abs);
     }
-    // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it overflows.
+    // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it fails.
     if z.is_real() && hyp2f1_near_divergence(a, b, c, z.re) {
         if z.re != 1.0 {
             let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, false, recheck);
-            if value.is_finite() {
+            if !value.is_nan() {
                 return value;
             }
         }
