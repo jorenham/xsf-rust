@@ -4,11 +4,11 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
 use crate::consts::{EGAMMA, LN_EPSILON};
-use crate::digamma;
 use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::{gamma, rgamma, rgamma_sum};
+use crate::xsf::digamma_plain;
 use crate::xsf::kahan_step;
 
 /// The estimated relative error below which no further method is tried, as the final products and
@@ -202,7 +202,7 @@ fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
     }
     let ln_z = z.ln();
     let rz = z.norm();
-    let mut psi = digamma(a) + EGAMMA - digamma(b);
+    let mut psi = digamma_plain(a) + EGAMMA - digamma_plain(b);
     let mut t = C64::ONE;
     let mut sum = ln_z + psi;
     let mut mass = sum.norm();

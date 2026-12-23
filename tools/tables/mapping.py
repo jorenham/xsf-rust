@@ -576,10 +576,10 @@ def _lanczos[T: (mp.mpf, flint.arb)](x: T) -> T:
 
 
 def _digamma(x: mp.mpf) -> Value:
-    """`specs.r_digamma`, with an absolute error where |psi(x)| < 1 for x < -1 (the accuracy
-    that Cephes states), where the terms of the reflection cancel near a zero."""
+    """`specs.r_digamma`, with an absolute error where 1/64 <= |psi(x)| < 1 for x < -1, where the
+    terms of the reflection cancel. Closer to a zero, xsf-rust uses double-double."""
     psi = specs.r_digamma(x)
-    return (psi, mp.mpf(1)) if x < -1 else psi
+    return (psi, mp.mpf(1)) if x < -1 and abs(psi) >= 1 / 64 else psi
 
 
 def _limits(neg: float, pos: float) -> tuple[Rule, ...]:

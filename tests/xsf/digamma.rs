@@ -70,6 +70,23 @@ fn test_digamma_just_above_negative_integers() {
 }
 
 #[test]
+fn test_digamma_near_negative_zeros() {
+    // Arb
+    xsref::assert_cases(
+        xsf::digamma::<f64>,
+        f64::EPSILON,
+        &[
+            (-1.573, 0.004_953_643_917_733_909_5),
+            (-1.5735, -1.517_909_507_335_986_5e-5),
+            (-2.611, -0.003_029_107_034_414_292),
+            (-3.635, 0.003_416_538_381_326_136_7),
+            (-5.667, 0.002_114_584_319_314_453_4),
+            (-1_000.864, 0.009_140_779_905_091_6),
+        ],
+    );
+}
+
+#[test]
 fn test_digamma_c64_abs16() {
     // the forward recurrence boundary at |z| = 16 (reference values from mpmath)
     let z = c64(-1e-300, 16.0);

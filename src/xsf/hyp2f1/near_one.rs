@@ -32,9 +32,10 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_index, max_term_root};
 use crate::xsf::cephes::{gamma, poch, rgamma};
 use crate::xsf::complex::{Num, cpow_integral};
+use crate::xsf::digamma_plain;
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
-use crate::{cospi, digamma, sinpi};
+use crate::{cospi, sinpi};
 
 fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
@@ -56,7 +57,7 @@ fn hyp2f1_transform1_limit_series_generator<T: Real, Z: Copy + Mul<Output = Z>>(
     w: C64,
     complex: impl Fn(T, T) -> Z,
 ) -> (impl FnMut() -> (Z, Z, [f64; 4]), [f64; 2], C64) {
-    let psi = [a, b, 1.0 + m, 1.0].map(digamma);
+    let psi = [a, b, 1.0 + m, 1.0].map(digamma_plain);
     let [mut d1, mut d2, mut d3, mut d4] = psi.map(T::from_f64);
     let [a, b, one, re, im] = [a, b, 1.0, w.re, w.im].map(T::from_f64);
     let log = w.ln();
@@ -471,7 +472,8 @@ pub(super) fn near_integer_check(
 // A heuristic for the relative derivative of the terms of the limit in the balance, from their
 // logarithm and digammas (DLMF 15.8.10)
 fn limit_sensitivity([a, b, c]: [f64; 3], z: C64) -> f64 {
-    (1.0 - z).ln().norm() + [a, b, c].map(|x| digamma(x).abs()).iter().sum::<f64>()
+    let psi = [a, b, c].map(digamma_plain);
+    (1.0 - z).ln().norm() + psi.map(f64::abs).iter().sum::<f64>()
 }
 
 /// The gamma coefficients of the 1 - z connection (DLMF 15.8.4), retaining pole offsets.

@@ -87,7 +87,9 @@ pub use nchypergeom_wallenius::{
     nchypergeom_wallenius_cdf, nchypergeom_wallenius_pmf, nchypergeom_wallenius_sf,
 };
 pub use pearson4::{pearson4_cdf, pearson4_logpdf, pearson4_pdf, pearson4_sf};
-pub(crate) use pfq::{abs_gamma_ratio_dd, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd};
+pub(crate) use pfq::{
+    abs_gamma_ratio_dd, digamma_regular, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
+};
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
 pub(crate) use polylog::{polylog_exp, polylog_neg_exp};

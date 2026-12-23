@@ -5,7 +5,7 @@ use core::ops::Add;
 use super::estimate::Bounded;
 use super::series::{geometric_tail, series_eval_settled};
 use super::{C64, Cancelled, Estimate, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::digamma;
+use crate::xsf::digamma_plain;
 
 /// `ln |Gamma(x + h)| - ln |Gamma(x)|` and an estimated bound of its absolute error, or NaN if
 /// `x < -HYP2F1_MAXITER`, and the number of poles between x and x + h
@@ -37,8 +37,9 @@ pub(super) fn digamma_integral<T: Copy + Into<f64> + Add<f64, Output = T>>(
     }
     let mid = x.into() + 0.5 * h;
     let step = 0.5 * (3.0_f64 / 5.0).sqrt() * h;
-    let quadrature =
-        h / 18.0 * (5.0 * (digamma(mid - step) + digamma(mid + step)) + 8.0 * digamma(mid));
+    let quadrature = h / 18.0
+        * (5.0 * (digamma_plain(mid - step) + digamma_plain(mid + step))
+            + 8.0 * digamma_plain(mid));
     // Unlike in xsf, also return a bound of the absolute error.
     let error = f64::EPSILON * (error + quadrature.abs() + h.abs());
     let value = Estimate {

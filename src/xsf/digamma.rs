@@ -4,9 +4,12 @@ use core::array;
 use core::f64::consts::PI;
 use std::sync::LazyLock;
 
+use crate::ext::digamma_regular;
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::zeta;
 use crate::xsf::complex::Num;
+use crate::xsf::reflection_cos_sin;
 
 // All of the following were computed with mpmath
 /// Location of the positive root
@@ -113,8 +116,12 @@ pub(super) fn reflection_margin(log_terms: f64) -> f64 {
     32.0 * f64::EPSILON * (1.0 + log_terms)
 }
 
-/// `xsf::digamma` for real `z`
-fn digamma_f64(z: f64) -> f64 {
+/// Below this, the real `digamma` uses double-double for `x < -1`, and `gammaln` for `x < -2`. Just
+/// above it, their relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
+pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
+
+/// `xsf::digamma` for real `z`, accurate only absolutely near its zeros below -1
+pub(crate) fn digamma_plain(z: f64) -> f64 {
     /* Wrap Cephes' psi to take advantage of the series expansion around
      * the smallest negative zero.
      */
@@ -122,6 +129,30 @@ fn digamma_f64(z: f64) -> f64 {
         return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
     crate::xsf::cephes::psi(z)
+}
+
+/// `xsf::digamma` for real `z`
+fn digamma_f64(z: f64) -> f64 {
+    if z >= -1.0 {
+        digamma_plain(z)
+    } else {
+        let psi = digamma_plain(z);
+        if psi.abs() < NEAR_ZERO {
+            // Unlike in xsf, use double-double near the zeros below -1, where `psi` cancels.
+            digamma_reflected(z).unwrap_or(psi)
+        } else {
+            psi
+        }
+    }
+}
+
+/// ψ(x) for `x < 0` by reflection in double-double (<https://dlmf.nist.gov/5.5.E4>)
+#[cold]
+fn digamma_reflected(x: f64) -> Option<f64> {
+    let x = Dd::new(x);
+    let (cos, sin) = reflection_cos_sin(2.0 * x);
+    let (psi, _) = digamma_regular(1.0 - x)?;
+    Some((psi - 2.0 * Dd::FRAC_PI_2 * cos / sin).hi)
 }
 
 /// `xsf::digamma` for complex `z`

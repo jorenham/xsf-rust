@@ -11,10 +11,10 @@ use super::super::series::{
 use super::super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, c64, continuation};
 use super::hyp2f1_inverse_pfaff;
 use super::scaled::sum_scaled_parts;
-use crate::digamma;
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::poch;
+use crate::xsf::digamma_plain;
 
 fn hyp2f1_transform2_limit_series_generator(
     [a, b, c]: [f64; 3],
@@ -22,7 +22,7 @@ fn hyp2f1_transform2_limit_series_generator(
     factor: f64,
     z: C64,
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, c - a].map(digamma);
+    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, c - a].map(digamma_plain);
     let log_neg_z = (-z).ln();
     // Unlike in xsf, start from the caller's factor, which includes the gammas of the prefactor.
     let mut factor = c64(factor, 0.0);
@@ -35,7 +35,7 @@ fn hyp2f1_transform2_limit_series_generator(
         // Unlike in xsf, restart d3 = digamma(a + k) when a + k is within 1/2 of its pole at 0, as
         // the recurrence keeps the rounding error of 1/(a + k) in every later term.
         d3 = if (-0.5..0.5).contains(&ak) {
-            digamma(ak + 1.0)
+            digamma_plain(ak + 1.0)
         } else {
             d3 + 1.0 / ak
         };
@@ -57,7 +57,7 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     scaled_factor: Option<ScaledC64>,
     z: C64,
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, n].map(digamma);
+    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, n].map(digamma_plain);
     let log_neg_z = (-z).ln();
     // Unlike in xsf, if scaled, start with the gamma prefactor relative to its scale.
     let mut factor = scaled_factor.map_or(C64::ONE, |scale| scale.mantissa);

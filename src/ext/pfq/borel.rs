@@ -21,8 +21,9 @@ use crate::xsf::cephes::dd_real::{frexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_RECUR_MIN;
 use crate::xsf::cephes::{gamma, igam_fac};
 use crate::xsf::cloggamma;
+use crate::xsf::digamma_plain;
 use crate::xsf::xsf_hypu_digits;
-use crate::{bessel_k, digamma, gammaln, gammasgn};
+use crate::{bessel_k, gammaln, gammasgn};
 
 /// Digits of U beyond those of `PFQ_TOL` that `chgu` must estimate for the Borel sum of 2F0 to be
 /// taken before the other methods, as these are often more accurate (measured)
@@ -365,9 +366,9 @@ pub(super) fn pfq_mellin_barnes_dd(a: &[f64], b: &[f64], z: f64) -> Option<Estim
     // midway between them), as the steps are proportional to that distance. For b + s < 1/2, leave
     // out the sine of the reflection formula (DLMF 5.5.3), as its zeros are not saddle points.
     let slope = |s: f64| {
-        let upper = a.iter().map(|&v| digamma(v + s)).sum::<f64>();
-        let lower = b.iter().map(|&v| digamma((v + s).max(1.0 - v - s)));
-        (-z).ln() - digamma(-s) + upper - lower.sum::<f64>()
+        let upper = a.iter().map(|&v| digamma_plain(v + s)).sum::<f64>();
+        let lower = b.iter().map(|&v| digamma_plain((v + s).max(1.0 - v - s)));
+        (-z).ln() - digamma_plain(-s) + upper - lower.sum::<f64>()
     };
     let (saddle, _) = (0..8).fold((lo / 2.0, (-2.0 - lo).max(0.0) / 4.0), |(s, step), _| {
         (if slope(s) < 0.0 { s + step } else { s - step }, step / 2.0)
