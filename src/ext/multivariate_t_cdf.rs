@@ -3,12 +3,12 @@ use core::mem;
 
 use super::multivariate_normal_cdf::{
     BOX_RELATIVE_TOLERANCE, CHAIN_TOLERANCE, FACTOR_TAIL, FactorGrid, INITIAL_POINTS_PER_SHIFT,
-    MarkovChain, RadialLattice, SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds, U,
+    MarkovChain, RadialLattice, SUBTRACTION_CANCELLATION_THRESHOLD, StandardizedBounds,
     box_probability, chain_box_probability, cubic_coordinate, gaussian_cutoff, hypot_norm,
     integrate_box, multivariate_normal_cdf, one_factor_loadings,
 };
 use super::quadpack::{KRONROD_POINTS, quad_unimodal, quad_with_limit};
-use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
+use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON, UNIT_ROUNDOFF as U};
 use crate::utils::mul_exp;
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{erfcinv, erfinv, gammaincinv, log1pmx, ndtri, stdtr};

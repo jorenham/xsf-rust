@@ -1,15 +1,11 @@
 use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::multivariate_t_cdf::{chi_log_density, log_radius_step};
-use crate::consts::{DENORM_MIN, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU};
+use crate::consts::{DENORM_MIN, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU, UNIT_ROUNDOFF};
 use crate::utils::pow2;
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{erf, erfc, log_ndtr, ndtr, ndtri};
 
-/// Both trapezoidal rules aim for a relative error of exp(-DIGITS).
-const DIGITS: f64 = -LN_EPSILON;
-/// Terms below this fraction of the sum are negligible.
-const NEGLIGIBLE: f64 = 0.5 * f64::EPSILON;
 /// Bound on the terms on each side of the outer sum, for huge k, or for huge q with a small df
 const MAX_TERMS: i32 = 1 << 15;
 /// For a smaller df the density of ln(s) is so wide that the outer sum becomes slow.
@@ -45,7 +41,7 @@ struct Node {
 }
 
 impl NormalRange {
-    /// φ(z) / φ(0) is below `NEGLIGIBLE` to the left of this.
+    /// φ(z) / φ(0) is below `UNIT_ROUNDOFF` to the left of this.
     const START: f64 = -9.0;
 
     /// `slope` is that of ln P(W <= w) in ln(w), at the least w that matters.
@@ -53,15 +49,15 @@ impl NormalRange {
         // On Im z = y the integrand is at most exp(k y^2 / 2) times that on the real line. By
         // Poisson summation the error is then 2 exp(-2 π^2 / (k step^2)). For large k the largest
         // sample has a Gumbel density of scale b = 1 / √(2 ln k). Its error exp(-π^2 b / step) is
-        // as if k were 4 DIGITS ln(k) / π^2. A short interval also has a peak around its center, of
-        // variance 1 / (1 + slope). The zeros of Φ nearest to the real line, at 1.9 +- 2.8i, limit
-        // the step as k = 3 does.
-        let gumbel = 4.0 * DIGITS * k.ln() / (PI * PI);
+        // as if k were -4 ln(ε) ln(k) / π^2. Both rules aim for a relative error of ε. A short
+        // interval also has a peak around its center, of variance 1 / (1 + slope). The zeros of Φ
+        // nearest to the real line, at 1.9 +- 2.8i, limit the step as k = 3 does.
+        let gumbel = -4.0 * LN_EPSILON * k.ln() / (PI * PI);
         let k_step = k.min(gumbel.max(1.0 + slope)).max(3.0);
         Self {
             k,
             upper,
-            step: PI * (2.0 / (DIGITS * k_step)).sqrt(),
+            step: PI * (-2.0 / (LN_EPSILON * k_step)).sqrt(),
             median: -ndtri(1.0 / (k + 1.0)),
             nodes: Vec::new(),
         }
@@ -96,7 +92,7 @@ impl NormalRange {
         };
         if bound <= floor {
             0.0
-        } else if other < NEGLIGIBLE {
+        } else if other < UNIT_ROUNDOFF {
             1.0
         } else {
             self.integrate(w, ln_w, peak, floor)
@@ -113,7 +109,7 @@ impl NormalRange {
             let ln_p = others * node.ln_fraction(w, ln_w);
             let term = node.weight * if upper { -ln_p.exp_m1() } else { ln_p.exp() };
             sum += term;
-            term > floor.max(NEGLIGIBLE * sum)
+            term > floor.max(UNIT_ROUNDOFF * sum)
         };
         // The first range ends at least `-START` beyond the peak.
         let _ = (start..2 * start).all(&mut add);
@@ -205,8 +201,8 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
     let (k, upper) = (range.k, range.upper);
     // For large k, ln(W) has a Gumbel density of scale 1 / (4 ln k). As in `NormalRange::new`, that
     // is as if the power k - 1 of W were this.
-    let gumbel = 16.0 * DIGITS * (k.ln() / PI).powi(2);
-    let step = 0.5 * log_radius_step(df + (k - 1.0).min(gumbel.max(slope)), DIGITS);
+    let gumbel = -16.0 * LN_EPSILON * (k.ln() / PI).powi(2);
+    let step = 0.5 * log_radius_step(df + (k - 1.0).min(gumbel.max(slope)), -LN_EPSILON);
     // With ln(s) = center + u + 1 - exp(-u) the density s^ν decays double exponentially for u < 0.
     // The slope is 2 at the center, for which `step` is halved. This is near the peak for P(W > w),
     // and near s = 1 / q for P(W <= w), unless a smaller s is negligible.
@@ -224,7 +220,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
         let u = step * f64::from(i);
         let t = center - (-u).exp_m1() + u;
         let weight = norm * (1.0 + (-u).exp()) * chi_log_density(a, t).exp();
-        let floor = (NEGLIGIBLE * sum).max(DENORM_MIN) / weight;
+        let floor = (UNIT_ROUNDOFF * sum).max(DENORM_MIN) / weight;
         if !(floor < 1.0) {
             return false;
         }

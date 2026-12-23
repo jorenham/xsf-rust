@@ -67,7 +67,7 @@ mod power;
 mod quadratic;
 mod series;
 
-use crate::consts::{LN_EPSILON, SQRT_EPSILON};
+use crate::consts::{LN_EPSILON, SQRT_EPSILON, UNIT_ROUNDOFF};
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -94,7 +94,6 @@ fn positive_beta_parameters(a: f64, b: f64, c: f64) -> bool {
     a > 0.0 && a.is_finite() && b > 0.0 && b < c && c.is_finite()
 }
 
-const UNIT_ROUNDOFF: f64 = f64::EPSILON / 2.0;
 const OUTWARD: f64 = 1.0 + 32.0 * UNIT_ROUNDOFF;
 // Floors keep the products of nonnegative enclosure factors normal.
 const CERT_FLOOR: f64 = pow2(-400);

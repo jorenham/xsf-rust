@@ -6,12 +6,12 @@
 // implies t_n F(n) tends to zero. If the residual is uniformly bounded by eta,
 // the difference is at most eta times the tail.
 use super::{Estimate, PFQ_TOL};
+use crate::consts::UNIT_ROUNDOFF as U;
 use crate::utils::next_down_nonneg;
 
 const ORDER: usize = 6;
 pub(super) const N: u32 = 256;
 const X: f64 = 1.0 / N as f64;
-const U: f64 = f64::EPSILON / 2.0;
 
 #[derive(Clone, Copy)]
 struct Bounds {
