@@ -5,7 +5,10 @@ use core::iter;
 use core::ops::{Add, Mul};
 
 use super::centered::{centered_series, gauss_pole_retry};
-use super::estimate::{Bounded, CONTINUED_ROUNDOFF, USABLE_ERROR, keep_close_component, separated};
+use super::estimate::{
+    Bounded, CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, USABLE_ERROR, keep_close_component,
+    separated,
+};
 use super::gamma_ratio::{
     difference_rounding, four_gammas, four_gammas_estimate, in_direct_gamma_range, pole_rounding,
     scaled_gamma_ratio,
@@ -505,10 +508,6 @@ fn offset_sum_dd(p: Dd, q: Dd, c: Dd, w: C64, limit: u64) -> Option<(Cancelled, 
 
 // Twice the centered budget for slow tails near |z| = 1.
 const GAUSS_MAXITER: u64 = 4 * HYP2F1_MAXITER;
-
-/// Largest relative error estimate, in units of `HYP2F1_ETHRESH`, that a half-step continuation may
-/// confirm instead of a fixed-point retry. Above it, most measured sums were inaccurate.
-const CONFIRM_BAND: f64 = 32.0;
 
 /// Gauss series past the lower pole (DLMF 15.2.1) for a <= 1 and b <= c.
 pub(super) fn gauss_dd(a: f64, b: impl Into<Dd>, c: f64, z: C64) -> Option<Estimate> {
@@ -1138,7 +1137,7 @@ pub(super) fn hyp2f1_near_one_checked(
     z: C64,
     z_abs: f64,
     split: bool,
-    lost: &mut bool,
+    recheck: &mut Recheck,
 ) -> C64 {
     // Unlike in xsf, return infinity just below one when F(n, n, 2n, z) proves overflow.
     // Termwise monotonicity (DLMF 15.2.1) gives this lower bound. Its first log term exceeds
@@ -1172,11 +1171,13 @@ pub(super) fn hyp2f1_near_one_checked(
     if selected.try_gauss {
         value = gauss_pole_retry(a.max(b), a.min(b), c, z, value);
     }
+    let error = selected.relative_error * value.norm();
+    let mut estimate = Estimate { value, error };
     // Unlike in xsf, pair the cancelling connection tails near a nonzero integer balance.
-    let mut paired = None;
-    if selected.pair {
-        paired = near_integer_connection(a, b, c, w);
-        value = paired.map_or(value, |s| s.keep_close_components(value));
+    if selected.pair
+        && let Some(s) = near_integer_connection(a, b, c, w)
+    {
+        estimate = s.with_close_components(estimate.value);
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
     // the double-double zero-balance limit (DLMF 15.8.10).
@@ -1193,40 +1194,39 @@ pub(super) fn hyp2f1_near_one_checked(
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };
         if let Some(s) = check {
-            let checked = s.with_close_components(value);
-            value = checked.value;
+            estimate = s.with_close_components(estimate.value);
             // Unlike in xsf, retry an inaccurate check in fixed point.
-            if c > 0.0 && value.is_finite() && value != selected.value {
-                return fixed_ode::replace_inaccurate(params, z, checked);
+            if c > 0.0 && estimate.value.is_finite() && estimate.value != selected.value {
+                return fixed_ode::replace_inaccurate(params, z, estimate);
             }
         } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
             // The series cancellation can underestimate the loss at or near an integer balance. For
             // c > 0, skip a rounded zero balance, where the logarithmic limit has no finite sum
             // (DLMF 15.8.10).
-            let error = f64::INFINITY;
+            estimate.error = f64::INFINITY;
             // Unlike in xsf, check the unresolved connection in fixed point.
-            return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
+            return fixed_ode::replace_inaccurate(params, z, estimate);
         }
-        *lost = c < 0.0
-            && ![paired, check].into_iter().flatten().any(|s| s.accurate())
-            && !(selected.relative_error <= SQRT_EPSILON);
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
     // inaccurate, and no later check changed it. Up to CONFIRM_BAND HYP2F1_ETHRESH, where the error
     // estimate often overstates the error, retry only if a continuation with half the step size
     // disagrees. Above it, retry them directly.
-    let estimate = selected.relative_error;
-    let inaccurate = selected.check_offset || estimate > HYP2F1_ETHRESH;
-    let confirmable = !selected.check_offset && estimate <= CONFIRM_BAND * HYP2F1_ETHRESH;
+    let relative_error = selected.relative_error;
+    let inaccurate = selected.check_offset || relative_error > HYP2F1_ETHRESH;
+    let confirmable = !selected.check_offset && relative_error <= CONFIRM_BAND * HYP2F1_ETHRESH;
     if c > 0.0
         && inaccurate
-        && value == selected.value
-        && !(confirmable && continuation::confirms(params, z, value))
+        && estimate.value == selected.value
+        && !(confirmable && continuation::confirms(params, z, estimate.value))
     {
-        let error = selected.relative_error * value.norm();
-        return fixed_ode::replace_inaccurate(params, z, Estimate { value, error });
+        estimate.error = relative_error * estimate.value.norm();
+        return fixed_ode::replace_inaccurate(params, z, estimate);
     }
-    value
+    // A check that keeps the value does not raise its error.
+    let kept = (estimate.value == selected.value).then_some(relative_error);
+    recheck.error = estimate.relative_error().min(kept.unwrap_or(f64::INFINITY));
+    estimate.value
 }
 
 // Unlike in xsf, check a surviving integer limit if rounding x + m loses its pole distance.

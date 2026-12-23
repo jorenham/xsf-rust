@@ -10,8 +10,8 @@ use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
 use crate::xsf::cephes::dd_real::frexp_f64;
-use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
+use crate::xsf::specfun::ComplexDd;
 
 pub(super) const DIGITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
 // Resolve two significands of a result anywhere in the binary64 range below a term near overflow.
@@ -30,17 +30,17 @@ fn shift(x: BigInt, by: i32) -> BigInt {
 
 /// The complex number (re + i im) 2^-prec
 #[derive(Clone)]
-struct Fix(BigInt, BigInt);
+pub(super) struct Fix(pub(super) BigInt, pub(super) BigInt);
 
 impl Fix {
     /// Truncate z to the grid.
-    fn point(z: C64, prec: i32) -> Self {
+    pub(super) fn point(z: C64, prec: i32) -> Self {
         let (x, y, s) = fixed::pair(z.re, z.im);
         Self(shift(x, prec - s), shift(y, prec - s))
     }
 
     /// Complex product on the grid
-    fn mul(&self, o: &Self, prec: i32) -> Self {
+    pub(super) fn mul(&self, o: &Self, prec: i32) -> Self {
         let re = &self.0 * &o.0 - &self.1 * &o.1;
         let im = &self.0 * &o.1 + &self.1 * &o.0;
         Self(shift(re, -prec), shift(im, -prec))
@@ -52,7 +52,7 @@ impl Fix {
     }
 
     /// Complex quotient on the grid for nonzero o
-    fn div(&self, o: &Self, prec: i32) -> Self {
+    pub(super) fn div(&self, o: &Self, prec: i32) -> Self {
         let n = &o.0 * &o.0 + &o.1 * &o.1;
         let re = &self.0 * &o.0 + &self.1 * &o.1;
         let im = &self.1 * &o.0 - &self.0 * &o.1;
@@ -60,7 +60,7 @@ impl Fix {
     }
 
     /// Add o exactly.
-    fn add(&mut self, o: &Self) {
+    pub(super) fn add(&mut self, o: &Self) {
         self.0 += &o.0;
         self.1 += &o.1;
     }
@@ -81,6 +81,16 @@ impl Fix {
     /// Scale by 2^by, truncating toward zero.
     fn shift(self, by: i32) -> Self {
         Self(shift(self.0, by), shift(self.1, by))
+    }
+
+    /// The rounded number, unless it is out of range
+    pub(super) fn to_c64(&self, prec: i32) -> Option<C64> {
+        Some(c64(fixed::to_f64(&self.0, prec)?, fixed::to_f64(&self.1, prec)?))
+    }
+
+    /// The number in double-double, unless it is out of range
+    pub(super) fn to_dd(&self, prec: i32) -> Option<ComplexDd> {
+        Some(ComplexDd(fixed::to_dd(&self.0, prec)?, fixed::to_dd(&self.1, prec)?))
     }
 
     /// Bit length of the larger component magnitude
@@ -241,8 +251,7 @@ fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)>
         pair = step(params, &grid, prec, [p, q], pair_scaled, &mut terms)?;
     }
     let f = pair.0;
-    let value = c64(fixed::to_f64(&f.0, prec - exponent)?, fixed::to_f64(&f.1, prec - exponent)?);
-    Some((value, f.bits()))
+    Some((f.to_c64(prec - exponent)?, f.bits()))
 }
 
 /// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
@@ -293,18 +302,12 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 /// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
 /// the continuation's estimated error
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
-    let Estimate { value, error } = estimate;
+    let value = estimate.value;
     let r = (1.0 - z).norm();
     // Unlike in xsf, continue an inaccurate estimate in fixed point.
-    if r > 0.0
-        && r < 1.0
-        && params.iter().all(|x| x.is_finite())
-        && !(error <= HYP2F1_ETHRESH * value.norm())
-    {
-        evaluate(params, z, estimate).map_or(value, |f| {
-            let error = f64::EPSILON * f.norm();
-            Estimate { value: f, error }.keep_close_components(value)
-        })
+    if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
+        evaluate(params, z, estimate)
+            .map_or(value, |f| Estimate::within_epsilon(f).keep_close_components(value))
     } else {
         value
     }

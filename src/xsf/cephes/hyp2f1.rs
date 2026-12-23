@@ -2412,7 +2412,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // Unlike in xsf, sum Pfaff's series directly, with the more negative upper as the power
     // parameter, instead of seeding `hyp2f1ra`, whose recurrence amplifies the seed errors here.
     // The lower bound on c leaves room for the factor 1/c.
-    let pfaff = x < -0.5 && gap <= HYP2F1_EPS && a < -2.0 && b < -2.0;
+    //
+    // Unlike in xsf, also use this sum where the opposite poles of Gamma(±(b - a)) can amplify
+    // coefficient rounding beyond the 1/x budget and the Pfaff series converges quickly.
+    let close = x < -2.0
+        && x / (x - 1.0) < HYP2F1_RECUR_NEAR1
+        && abs_diff * HYP2F1_RECIP_MAX_ERR < GAMMA_PEAK_ERR;
+    let pfaff = x < -0.5 && (gap <= HYP2F1_EPS || close) && a < -2.0 && b < -2.0;
     if pfaff
         && outer
         && !call.regime_recur

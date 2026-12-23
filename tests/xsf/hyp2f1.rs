@@ -7723,12 +7723,12 @@ fn test_hyp2f1_c64_maclaurin_tiny_a_growth() {
         xsref::assert_close(actual[0], expected[0], rtol[0], input);
         xsref::assert_close(actual[1], expected[1], rtol[1], input);
     }
-    // Arb: 1.119560506102335e168 and 1.2112660936866382e213, but the later terms take too many
-    // steps to sum.
-    xsref::assert_nan(
-        hyp2f1_complex,
-        &[(1e-20, 700.0, 240.125, c64(0.84, 0.0)), (1e-20, 700.0, 240.125, c64(0.875, 0.0))],
-    );
+    // Here the later terms take too many steps to sum.
+    let cases = [
+        ((1e-20, 700.0, 240.125, c64(0.84, 0.0)), c64(1.119_560_506_102_335e168, 0.0)),
+        ((1e-20, 700.0, 240.125, c64(0.875, 0.0)), c64(1.211_266_093_686_638_2e213, 0.0)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
     // Here the later terms cancel to below their rounding errors.
     let (a, b, c) = (6.077_191_929_165_988e-17, 1_109.068_702_298_363_9, 50.284_871_626_278_594);
     let input = (a, b, c, c64(0.332_873_860_275_033_1, -0.666_992_080_834_871_5));
@@ -8992,5 +8992,91 @@ fn test_hyp2f1_c64_fixed_point_series() {
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2e-14, &cases);
         xsref::assert_cases(swapped(f), 2e-14, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_f64_close_negative_uppers() {
+    // Arb at the binary64 inputs, where the 1/x connection coefficients have opposite poles.
+    let input = (-4.181, -4.179, 4.693, -3.667);
+    xsref::assert_close(hyp2f1(input), -0.393_422_668_017_331_6, 1e-15, input);
+}
+
+#[test]
+fn test_hyp2f1_c64_cancelling_connections() {
+    // Arb at the exact binary64 inputs, where the solutions of the connection cancel
+    let cases = [
+        // the quadratic argument, where the 1 / z connection does not resolve F to an epsilon
+        (
+            (-4.43, 26.72, -13.42, c64(0.4275, -1.327)),
+            c64(16.664_668_798_017_694, -4.538_224_150_394_924_5),
+        ),
+        // the quadratic argument or, without it, the 1 / z connection
+        (
+            (3.472, -17.01, -26.39, c64(-0.3058, 1.073)),
+            c64(-0.093_211_520_714_079_51, 0.309_810_751_897_512_84),
+        ),
+        // the quadratic argument or, without it, the 1 - z connection
+        (
+            (-2.494, 9.178, -21.31, c64(0.5596, -0.7375)),
+            c64(7_832.549_944_196_287_5, -105_631.836_239_326_27),
+        ),
+        // 1 - z connection
+        (
+            (16.4, -53.8, -31.8, c64(0.931, 0.0113)),
+            c64(259_712_047_460.024_63, 186_229_022_902.161_77),
+        ),
+        // 1 / z connection
+        (
+            (26.2, -68.1, -44.9, c64(2.35, 0.821)),
+            c64(-6.184_191_373_882_269e66, -3.476_816_887_078_965e66),
+        ),
+        // 1 / z connection after an inaccurate continuation from one
+        (
+            (-43.4, -14.7, -29.6, c64(2.08, 0.493)),
+            c64(81_840_852.095_862_78, 101_208_369.647_453_07),
+        ),
+        // 1 / z connection with c near a pole of its gamma ratios
+        (
+            (-42.1, -130.8, -7.000_000_01, c64(-0.4487, -1.285)),
+            c64(1.671_750_807_250_298_6e57, 3.761_551_503_790_503_4e56),
+        ),
+        // 1 / z connection that cancels beyond double-double
+        (
+            (97.0, -17.7, -55.6, c64(1.48, 1.25)),
+            c64(217_549_619_026_331.75, 251_909_297_373_986.28),
+        ),
+        // the quadratic argument in fixed point, where the solutions cancel by up to 1e100
+        (
+            (-43.61, 109.7, -68.91, c64(0.595, 0.9643)),
+            c64(3.026_013_834_894_28e23, -1.124_563_687_775_150_3e24),
+        ),
+        (
+            (-24.63, 94.23, -52.9, c64(0.526, -1.078)),
+            c64(-19_745_631_197_334.758, -35_667_927_511_353.16),
+        ),
+        (
+            (66.1, -38.28, -69.66, c64(0.572, -1.024)),
+            c64(8_180_701_543_371.186, 28_947_903_988_906.934),
+        ),
+        // the quadratic argument, where the recurrence cancels beyond its first fixed precision
+        (
+            (-26.49, -10.37, -191.9, c64(-0.5013, -1.108)),
+            c64(0.296_781_748_413_873_3, 2.238_253_389_933_147_4),
+        ),
+        // 1 / z connection whose Euler-transformed solution does not converge
+        (
+            (-20.12, -276.4, -10.05, c64(-0.018_58, -1.123)),
+            c64(-2.275_520_134_995_96e39, 7.114_374_258_588_013e38),
+        ),
+        // 1 / z connection that is NaN
+        (
+            (-4.5, 85.5, -16.46, c64(0.2473, -1.553)),
+            c64(1_047.383_200_705_39, -3_033.690_317_717_904_2),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }

@@ -305,6 +305,15 @@ impl InverseEstimate {
         let (im, take_im) = select(m.im, old.im, errors.im, unscaled[1]);
         (c64(re, im), [take_re, take_im])
     }
+
+    /// `select`, with the errors of the selected components, and whether each is still `unscaled`
+    fn refine(self, old: C64, errors: C64, unscaled: [bool; 2]) -> (C64, C64, [bool; 2]) {
+        let (value, [re, im]) = self.select(old, errors, unscaled);
+        let own = ldexp_sat(self.error, self.value.exponent);
+        let error = |taken, old| if taken { own } else { old };
+        let unscaled = [unscaled[0] && !re, unscaled[1] && !im];
+        (value, c64(error(re, errors.re), error(im, errors.im)), unscaled)
+    }
 }
 
 impl From<Estimate> for InverseEstimate {
@@ -450,35 +459,37 @@ impl ScaledInverseSums {
         }
     }
 
-    pub(super) fn select(&self, old: Estimate) -> C64 {
+    pub(super) fn select(&self, old: Estimate) -> Estimate {
         self.select_parts(old.value, c64(old.error, old.error), false)
     }
 
-    pub(super) fn select_parts(&self, old: C64, errors: C64, unscaled: bool) -> C64 {
+    pub(super) fn select_parts(&self, old: C64, errors: C64, unscaled: bool) -> Estimate {
         // Unlike in xsf, check a lossy retained 1/z sum against the scaled sum at zero balance.
         let lossy = unscaled && errors.re > CONTINUED_ROUNDOFF * old.norm();
         let retry = lossy && self.loss == [0.0; 2] && self.z.re <= 1.0;
         let (old, errors, unscaled) = self.whole.map_or((old, errors, [unscaled; 2]), |s| {
-            let whole = InverseEstimate::from(s);
-            let (value, taken) = whole.select(old, errors, [unscaled; 2]);
-            let error = |taken, error| if taken { s.error } else { error };
-            let errors = c64(error(taken[0], errors.re), error(taken[1], errors.im));
-            (value, errors, taken.map(|taken| unscaled && !taken))
+            InverseEstimate::from(s).refine(old, errors, [unscaled; 2])
         });
-        let pick =
-            |s: Option<InverseEstimate>| s.map_or(old, |s| s.select(old, errors, unscaled).0);
+        let pick = |s: Option<InverseEstimate>| {
+            let (value, errors, _) =
+                s.map_or((old, errors, unscaled), |s| s.refine(old, errors, unscaled));
+            let error = errors.linf_norm();
+            Estimate { value, error }
+        };
         let (params, z) = (self.params, self.z);
         if retry && negative_zero_balance(params) && (1.0 - z).norm() < 1.0 {
             return pick(scaled_inverse_sum::<false>(params, z, self.loss, true));
         }
-        let value = pick(self.parts);
+        let scaled = pick(self.parts);
         // Unlike in xsf, keep a component that the binary64 Gamma ratio resolves.
-        if value.is_nan() && self.loss != [0.0; 2] {
+        if scaled.value.is_nan() && self.loss != [0.0; 2] {
             let other = pick(scaled_inverse_sum::<false>(self.params, self.z, self.loss, false));
             let fill = |v: f64, o: f64| if v.is_nan() { o } else { v };
-            c64(fill(value.re, other.re), fill(value.im, other.im))
+            let (v, o) = (scaled.value, other.value);
+            let value = c64(fill(v.re, o.re), fill(v.im, o.im));
+            Estimate { value, ..other }
         } else {
-            value
+            scaled
         }
     }
 }

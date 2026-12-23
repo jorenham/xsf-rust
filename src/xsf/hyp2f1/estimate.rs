@@ -84,12 +84,22 @@ impl Estimate<C64> {
         }
     }
 
+    pub(super) fn within_epsilon(value: C64) -> Self {
+        let error = f64::EPSILON * value.norm();
+        Self { value, error }
+    }
+
     pub(super) fn relative_error(self) -> f64 {
         self.error / self.value.norm()
     }
 
     pub(super) fn exceeds_endpoint_tolerance(self) -> bool {
         self.error > HYP2F1_ETHRESH * self.value.linf_norm()
+    }
+
+    /// Whether the relative error may exceed `factor` times HYP2F1_ETHRESH, or is NaN
+    pub(super) fn exceeds(self, factor: f64) -> bool {
+        !(self.error <= factor * HYP2F1_ETHRESH * self.value.norm())
     }
 
     // By the triangle inequality, the estimate is closer beyond twice its error.
@@ -133,6 +143,19 @@ impl Estimate<C64> {
     pub(super) fn accurate(&self) -> bool {
         self.value.is_finite() && self.error <= SQRT_EPSILON * self.value.linf_norm()
     }
+}
+
+/// What an evaluation leaves for its caller to check or retry
+#[derive(Default)]
+pub(super) struct Recheck {
+    /// An independent estimate to compare the result with
+    pub(super) estimate: Option<Estimate>,
+    /// Whether the result has lost half the significand
+    pub(super) lost: bool,
+    /// The relative error of the result of a connection
+    pub(super) error: f64,
+    /// Whether the 1/z connection resolves F in double-double
+    pub(super) inverse_dd: bool,
 }
 
 /// A `Cancelled` sum with its estimated absolute error
@@ -208,6 +231,10 @@ impl Cancelled {
         self.relative_roundoff() <= USABLE_ERROR
     }
 }
+
+/// Largest relative error estimate, in units of `HYP2F1_ETHRESH`, that often overstates the error.
+/// Above it, most measured sums were inaccurate.
+pub(super) const CONFIRM_BAND: f64 = 32.0;
 
 /// Relative roundoff above which continuation can justify its cost.
 pub(super) const CONTINUED_ROUNDOFF: f64 = 100.0 * HYP2F1_EPS;
