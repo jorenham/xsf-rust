@@ -2,7 +2,7 @@ use core::cell::Cell;
 use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::multivariate_t_cdf::{chi_log_density, log_radius_step};
-use crate::consts::{DENORM_MIN, LN_SQRT_TAU, SQRT_TAU, UNIT_ROUNDOFF};
+use crate::consts::{DENORM_MIN, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU, UNIT_ROUNDOFF};
 use crate::utils::pow2;
 use crate::xsf::cephes::igam_fac;
 use crate::xsf::{
@@ -23,8 +23,6 @@ const MAX_K: f64 = 1e100;
 /// P(W > w) = k ∫ φ(z) (Φ(z)^(k - 1) - (Φ(z) - Φ(z - w))^(k - 1)) dz
 struct NormalRange {
     k: f64,
-    /// Relative error of the probability
-    tol: f64,
     /// Whether to evaluate P(W > w)
     upper: bool,
     step: f64,
@@ -50,21 +48,19 @@ impl NormalRange {
     const START: f64 = -9.0;
 
     /// `slope` is that of ln P(W <= w) in ln(w), at the least w that matters.
-    fn new(k: f64, slope: f64, upper: bool, tol: f64) -> Self {
+    fn new(k: f64, slope: f64, upper: bool) -> Self {
         // On Im z = y the integrand is at most exp(k y^2 / 2) times that on the real line. By
         // Poisson summation the error is then 2 exp(-2 π^2 / (k step^2)). For large k the largest
         // sample has a Gumbel density of scale b = 1 / √(2 ln k). Its error exp(-π^2 b / step) is
-        // as if k were -4 ln(tol) ln(k) / π^2. Both rules aim for a relative error of `tol`. A
-        // short interval also has a peak around its center, of variance 1 / (1 + slope). The zeros
-        // of Φ nearest to the real line, at 1.9 +- 2.8i, limit the step as k = 3 does.
-        let ln_tol = tol.ln();
-        let gumbel = -4.0 * ln_tol * k.ln() / (PI * PI);
+        // as if k were -4 ln(ε) ln(k) / π^2. Both rules aim for a relative error of ε. A short
+        // interval also has a peak around its center, of variance 1 / (1 + slope). The zeros of Φ
+        // nearest to the real line, at 1.9 +- 2.8i, limit the step as k = 3 does.
+        let gumbel = -4.0 * LN_EPSILON * k.ln() / (PI * PI);
         let k_step = k.min(gumbel.max(1.0 + slope)).max(3.0);
         Self {
             k,
-            tol,
             upper,
-            step: PI * (-2.0 / (ln_tol * k_step)).sqrt(),
+            step: PI * (-2.0 / (LN_EPSILON * k_step)).sqrt(),
             median: -ndtri(1.0 / (k + 1.0)),
             nodes: Vec::new(),
         }
@@ -108,7 +104,7 @@ impl NormalRange {
 
     /// Add the terms on either side of `peak` until they are negligible.
     fn integrate(&mut self, w: f64, ln_w: f64, peak: f64, floor: f64) -> f64 {
-        let (upper, others, tol) = (self.upper, self.k - 1.0, self.tol);
+        let (upper, others) = (self.upper, self.k - 1.0);
         let start = ((peak - Self::START) / self.step) as usize;
         let mut sum = 0.0;
         let mut add = |i| {
@@ -116,7 +112,7 @@ impl NormalRange {
             let ln_p = others * node.ln_fraction(w, ln_w);
             let term = node.weight * if upper { -ln_p.exp_m1() } else { ln_p.exp() };
             sum += term;
-            term > floor.max(0.5 * tol * sum)
+            term > floor.max(UNIT_ROUNDOFF * sum)
         };
         // The first range ends at least `-START` beyond the peak.
         let _ = (start..2 * start).all(&mut add);
@@ -173,8 +169,8 @@ fn ln_range_at_peak(ln_q: f64, k: f64, df: f64) -> f64 {
     ln_q + lo
 }
 
-/// Either tail of the studentized range distribution, with a relative error of about `tol`
-fn studentized_range(q: f64, k: f64, df: f64, upper: bool, tol: f64) -> Option<f64> {
+/// Either tail of the studentized range distribution
+fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
     if !(k > 1.0 && df > 0.0) || q.is_nan() {
         return Some(f64::NAN);
     }
@@ -194,7 +190,7 @@ fn studentized_range(q: f64, k: f64, df: f64, upper: bool, tol: f64) -> Option<f
         return Some(0.0);
     }
     let slope = range_log_slope(k, ln_peak);
-    let mut range = NormalRange::new(k, slope, upper, tol);
+    let mut range = NormalRange::new(k, slope, upper);
     let p = if df == f64::INFINITY {
         Some(range.probability(q, q.ln(), 0.0))
     } else {
@@ -205,19 +201,18 @@ fn studentized_range(q: f64, k: f64, df: f64, upper: bool, tol: f64) -> Option<f
 
 /// Average the probability for the normal range q s over s = χ_ν / √ν, or None if that is too slow.
 fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Option<f64> {
-    let (k, upper, tol) = (range.k, range.upper, range.tol);
-    let ln_tol = tol.ln();
+    let (k, upper) = (range.k, range.upper);
     // For large k, ln(W) has a Gumbel density of scale 1 / (4 ln k). As in `NormalRange::new`, that
     // is as if the power k - 1 of W were this.
-    let gumbel = -16.0 * ln_tol * (k.ln() / PI).powi(2);
-    let step = 0.5 * log_radius_step(df + (k - 1.0).min(gumbel.max(slope)), -ln_tol);
+    let gumbel = -16.0 * LN_EPSILON * (k.ln() / PI).powi(2);
+    let step = 0.5 * log_radius_step(df + (k - 1.0).min(gumbel.max(slope)), -LN_EPSILON);
     // With ln(s) = center + u + 1 - exp(-u) the density s^ν decays double exponentially for u < 0.
     // The slope is 2 at the center, for which `step` is halved. This is near the peak for P(W > w),
     // and near s = 1 / q for P(W <= w), unless a smaller s is negligible.
     let least = if upper {
         f64::MIN_POSITIVE.ln()
     } else {
-        ln_tol
+        LN_EPSILON
     };
     let center = (-(q / (2.0 * df + 1.0).sqrt()).hypot(1.0).ln()).max(least / df);
     let a = 0.5 * df;
@@ -228,7 +223,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
         let u = step * f64::from(i);
         let t = center - (-u).exp_m1() + u;
         let weight = norm * (1.0 + (-u).exp()) * chi_log_density(a, t).exp();
-        let floor = (0.5 * tol * sum).max(DENORM_MIN) / weight;
+        let floor = (UNIT_ROUNDOFF * sum).max(DENORM_MIN) / weight;
         if !(floor < 1.0) {
             return false;
         }
@@ -241,40 +236,24 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
     (!too_slow).then_some(sum)
 }
 
-/// ln(q) for a probability p of either tail, evaluated with a relative error of about `tol`
-///
-/// The search begins at `start`, with steps from `step`.
-fn ln_quantile(
-    p: f64,
-    k: f64,
-    df: f64,
-    upper: bool,
-    tol: f64,
-    start: f64,
-    step: f64,
-) -> Option<f64> {
-    let too_slow = Cell::new(false);
-    // The logarithm of the tail relative to p, or 0 to end the search if it is close or too slow
+/// Root in ln(q) of the logarithm of either tail relative to p
+fn ln_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
+    let failed = Cell::new(false);
+    // 0 ends the search where the tail is `None`.
     let residual = |ln_q: f64| {
-        let tail = studentized_range(ln_q.exp().min(f64::MAX), k, df, upper, tol);
-        too_slow.set(tail.is_none());
-        let ratio = tail.map_or(1.0, |tail| tail / p);
-        if (ratio - 1.0).abs() <= 4.0 * tol {
-            0.0
-        } else {
-            ratio.ln()
-        }
+        let tail = studentized_range(ln_q.exp().min(f64::MAX), k, df, upper);
+        failed.set(tail.is_none());
+        tail.map_or(0.0, |tail| (tail / p).ln())
     };
     let (lo, hi) = (DENORM_MIN.ln(), f64::MAX.ln());
-    let start = start.clamp(lo, hi);
     let (a, b, fa, fb, status) =
-        bracket_root_for_cdf_inversion(residual, start, lo, hi, -step, step, 4.0, 4.0, !upper, 64);
+        bracket_root_for_cdf_inversion(residual, 0.0, lo, hi, -2.0, 2.0, 4.0, 4.0, !upper, 64);
     let ln_q = match status {
         0 => find_root_chandrupatla(residual, a, b, fa, fb, f64::EPSILON, f64::EPSILON, 100).0,
         1 => f64::NEG_INFINITY,
         _ => f64::INFINITY,
     };
-    (!too_slow.get() && !ln_q.is_nan()).then_some(ln_q)
+    (!failed.get() && !ln_q.is_nan()).then_some(ln_q)
 }
 
 /// Inverse of either tail of the studentized range distribution
@@ -287,11 +266,7 @@ fn studentized_range_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f6
     } else if p == 0.0 {
         Some(if upper { f64::INFINITY } else { 0.0 })
     } else {
-        // Three points within `step` of the root give errors of about step^3 and then step^5 = ε by
-        // inverse quadratic interpolation. The tails are much faster at the tolerance of the start.
-        let step = const { pow2(-10) };
-        let start = ln_quantile(p, k, df, upper, 0.25 * step, 0.0, 2.0)?;
-        ln_quantile(p, k, df, upper, f64::EPSILON, start, step).map(f64::exp)
+        ln_quantile(p, k, df, upper).map(f64::exp)
     }
 }
 
@@ -325,7 +300,7 @@ fn studentized_range_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f6
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
-    studentized_range(q, k, df, false, f64::EPSILON)
+    studentized_range(q, k, df, false)
 }
 
 /// Survival function of the studentized range distribution
@@ -358,39 +333,33 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
-    studentized_range(q, k, df, true, f64::EPSILON)
+    studentized_range(q, k, df, true)
 }
 
-/// Inverse of [`studentized_range_cdf`] with respect to `q`
+/// Inverse of [`studentized_range_cdf`] with respect to $q$
 ///
-/// The quantile $q$ with $P(Q \le q) = p$, for the range $Q$ of $k$ groups with $\nu$ = `df`
-/// degrees of freedom.
-///
-/// - 0 at $p = 0$ and $\infty$ at $p = 1$, or if $q$ is too small or large for `f64`
-/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, $\nu \le 0$, or an argument is NaN.
-/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_cdf`] returns `None` near $q$.
+/// - 0 at $p = 0$ and $\infty$ at $p = 1$, or if $q$ is out of range for `f64`
+/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, `df` $\le 0$, or an argument is NaN.
+/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_cdf`] fails in the search for $q$.
 ///
 /// # See also
 ///
-/// - [`studentized_range_cdf`]: Cumulative distribution function
 /// - [`studentized_range_invsf`]: Inverse of the survival function, for $p$ close to 1
 #[must_use]
 pub fn studentized_range_invcdf(p: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range_quantile(p, k, df, false)
 }
 
-/// Inverse of [`studentized_range_sf`] with respect to `q`
+/// Inverse of [`studentized_range_sf`] with respect to $q$
 ///
-/// The $q$ with $P(Q > q) = p$, for the range $Q$ of $k$ groups with $\nu$ = `df` degrees of
-/// freedom. This is the critical value of Tukey's range test at the significance level $p$.
+/// The critical value of Tukey's range test at the significance level $p$.
 ///
-/// - $\infty$ at $p = 0$ and 0 at $p = 1$, or if $q$ is too large or small for `f64`
-/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, $\nu \le 0$, or an argument is NaN.
-/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_sf`] returns `None` near $q$.
+/// - $\infty$ at $p = 0$ and 0 at $p = 1$, or if $q$ is out of range for `f64`
+/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, `df` $\le 0$, or an argument is NaN.
+/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_sf`] fails in the search for $q$.
 ///
 /// # See also
 ///
-/// - [`studentized_range_sf`]: Survival function
 /// - [`studentized_range_invcdf`]: Inverse of the cumulative distribution function
 #[must_use]
 pub fn studentized_range_invsf(p: f64, k: f64, df: f64) -> Option<f64> {
