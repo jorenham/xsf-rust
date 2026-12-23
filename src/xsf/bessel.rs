@@ -22,7 +22,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    LGAM_STIRLING_MIN, gamma, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
     ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
@@ -693,6 +693,42 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
         return bessel_debye_log_large(-terms.normalized_eta, scale, -k_pref);
     }
     (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
+}
+
+/// `(w, m, t)` with `K_v(z) = t m^v e^-w` for `z > 0`, where `t` is neither tiny nor huge if v or z
+/// is large
+pub(super) fn bessel_k_factors(v: f64, z: Dd) -> (Dd, Dd, f64) {
+    let (order, x) = (v.abs(), z.hi);
+    if x > 0.0 && x < 1e-200 && order > 0.5 {
+        // K_v(z) is proportional to z^-|v| (DLMF 10.30.2), also at the scaled z. The scaling keeps
+        // m and 1/m from overflowing.
+        let (w, m, t) = bessel_k_factors(v, z.mul_pwr2(pow2(600)));
+        return (w - Dd::LN_2 * 600.0 * order, m, t);
+    }
+    if order >= 32.0 || x >= 50.0 {
+        // DLMF 10.41.4, with w = v sqrt(1 + (z / v)^2). The first omitted term of the tail is below
+        // f64::EPSILON / 2. K_v is even in v, and v = 0 would divide by zero.
+        let scale = if order.max(x) > 1e150 {
+            pow2(-600)
+        } else {
+            1.0
+        };
+        let (a, b) = (Dd::new(v * scale), z.mul_pwr2(scale));
+        let w = (a * a + b * b).sqrt().mul_pwr2(1.0 / scale);
+        let m = if v < 0.0 { z / (w - v) } else { (w + v) / z };
+        let order = order.max(1e-10);
+        let (_, tail) = ikv_asymptotic_uniform_sums_from(order, order / w.hi, 0.0);
+        return (w, m, (FRAC_PI_2 / w.hi).sqrt() * (1.0 + tail));
+    }
+    let ke = cyl_bessel_ke_f64(v, x);
+    if ke.is_infinite() {
+        // DLMF 10.30.2
+        let half = z.mul_pwr2(0.5);
+        let m = if v < 0.0 { half } else { 1.0 / half };
+        (z, m, 0.5 * gamma(order))
+    } else {
+        (z, Dd::ONE, ke)
+    }
 }
 
 // 2*cosh(7/32) and 2*cosh(3/32).
