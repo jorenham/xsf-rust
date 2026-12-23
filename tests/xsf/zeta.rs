@@ -158,15 +158,20 @@ fn test_real_zeta_near_reflected_pole() {
     // Arb references at the exact binary64 inputs, with 300 bits of precision.
     xsref::assert_cases(
         xsf::riemann_zeta,
-        2e-15,
+        1e-15,
         &[
+            (-0.0105, -0.490_460_599_294_315_3),
             (-0.011, -0.490_011_743_135_171_04),
             (-0.0111, -0.489_922_030_178_253_6),
             (-0.013, -0.488_221_165_654_815_1),
         ],
     );
 
-    xsref::assert_cases(xsf::zetac, 1e-15, &[(-0.011, -1.490_011_743_135_171)]);
+    xsref::assert_cases(
+        xsf::zetac,
+        1e-15,
+        &[(-0.0105, -1.490_460_599_294_315_2), (-0.011, -1.490_011_743_135_171)],
+    );
 }
 
 #[test]

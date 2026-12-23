@@ -1,5 +1,5 @@
 //! Associated Legendre functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
-//! (scipy/xsf@ad9b289).
+//! (scipy/xsf@124864f).
 
 use core::f64::consts::{E, PI};
 
@@ -511,9 +511,11 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
 
 #[inline]
 fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
-    if (neg_m != 0) && (pmv.abs() < SPECFUN_INF) {
+    if (neg_m != 0) && pmv.is_finite() {
         // DLMF 14.9.3
         let g1 = gamma2(vx - f64::from(mx) + 1.0);
+        // Unlike in xsf (scipy/xsf#662), an infinite g2 is not divided out factor by factor, as the
+        // scaled paths of lpmv cover it.
         let g2 = gamma2(vx + f64::from(mx) + 1.0);
         pmv = pmv * g1 / g2 * neg_one_pow(mx);
     }
@@ -729,6 +731,8 @@ fn lpmv0<const ENDPOINT: bool>(
         if recover_diagonal && r0 < f64::MIN_POSITIVE && v == f64::from(m) && x.abs() < 1.0 {
             return lpmv_scaled_integer(x, m, 0);
         }
+        // Unlike in xsf (scipy/xsf#662), r0 and rg are not rescaled here, as lpmv has its own
+        // scaled paths for large orders.
         c0 = r0 * rg;
     }
 

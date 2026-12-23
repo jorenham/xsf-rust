@@ -13,7 +13,7 @@ use num_traits::ToPrimitive;
 
 use crate::consts::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI};
 use crate::ext::{ln_dd, ln_gamma_stirling};
-use crate::utils::{integer_distance, is_neg_int, mul_exp, neg_if_odd};
+use crate::utils::{integer_distance, is_neg_int, mul_exp, neg_if_odd, pow2};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -292,7 +292,7 @@ fn imaginary_axis_i(v: f64, z: C64) -> Option<C64> {
     }
 }
 
-// Translated from `xsf/cpu/bessel.h` (scipy/xsf@088d793)
+// Translated from `xsf/cpu/bessel.h` (scipy/xsf@117df23)
 
 fn rotate(z: C64, v: f64) -> C64 {
     let c = cephes_cospi(v);
@@ -929,7 +929,7 @@ fn i_reflection_from_lower_orders(i: C64, v: f64, z: C64, kode: i32) -> Option<C
 // Unlike in xsf, carry a binary exponent through the K recurrence before weighting and rotating.
 #[cold]
 fn i_reflection_scaled(i: C64, v: f64, z: C64, kode: i32) -> Option<C64> {
-    const COMPONENT_REL_TOL: f64 = crate::utils::pow2(-13);
+    const COMPONENT_REL_TOL: f64 = pow2(-13);
     i.is_finite().then_some(())?;
     let n = v.to_i32().filter(|n| *n <= i32::MAX / f64::MAX_EXP)?;
     let (w, phase) = if z.re < 0.0 {
@@ -3729,6 +3729,12 @@ fn besselpoly_neumann(a: f64, lambda: f64, nu: f64) -> f64 {
             (f, g) = (2.0 * (mu + j) / b * f - g, f);
         }
         sum = mu * f + (c1 + k) / (c0 + k + 1.0) * sum;
+        if f.abs() > 1e150 {
+            // rescale by a power of 2: f * f overflows for |f| > sqrt(DBL_MAX) = 1.3e154
+            f *= pow2(-500);
+            g *= pow2(-500);
+            sum *= pow2(-500);
+        }
     }
     sum * (jv(nu + 1.0, b) * f + jv(nu + 2.0, b) * g) / (f * f + g * g) / b / c0
 }
@@ -3787,13 +3793,11 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
     //   decrease from the start.
     // - n > -1: all orders n + 2k + 1 are positive, where Miller's backward recurrence gives J.
     // - lambda >= -1: then c0 > -1/2 and |c1 + k| <= c0 + k + 1, so the coefficients don't grow.
-    // - a <= 500: the recurrence isn't rescaled, and f * f overflows from about a = 800.
+    // - a < 1e4: the orders up to a^2 must fit in an int for msta2, and the cost grows like a.
     // For lambda + n + 1 <= 0 the integral diverges, but the Neumann series (like the power
     // series) still converges, since J_(n+2k+1)(2a) decays rapidly in k, to the same analytic
     // continuation in lambda.
-    //
-    // Unlike in xsf, include `a = 500`.
-    if (1.5..=500.0).contains(&a)
+    if (1.5..1e4).contains(&a)
         && n > -1.0
         && n < a * a - 1.0
         && lambda >= -1.0
