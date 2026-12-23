@@ -32,6 +32,26 @@ impl WhittakerMArg for Complex<f64> {
     }
 }
 
+/// Argument type for [`whittaker_w`].
+pub trait WhittakerWArg: crate::sealed::Sealed + Sized {
+    /// Evaluate $W_{\kappa,\mu}(z)$.
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self>;
+}
+
+impl WhittakerWArg for f64 {
+    #[inline]
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_w_real(kappa, mu, self)
+    }
+}
+
+impl WhittakerWArg for Complex<f64> {
+    #[inline]
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_w_complex(kappa, mu, C64::from(self)).map(Into::into)
+    }
+}
+
 /// Whittaker function $M_{\kappa,\mu}(z)$ for real parameters and real or complex argument
 ///
 /// # Definition
@@ -130,7 +150,7 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
     scale_parts(m, e, x * -0.5, p, z)
 }
 
-/// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
+/// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and real or complex argument
 ///
 /// # Definition
 ///
@@ -138,11 +158,20 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 /// W_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2} U\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right),
 /// $$
 ///
-/// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function [^DLMF].
+/// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function, with principal branches cut
+/// along the negative real axis [^DLMF].
 ///
-/// - At $z = 0$ and $z = \infty$ it is the limit, which can be $\pm\infty$ at $z = 0$.
-/// - Returns `Some(NaN)` if $z < 0$, $\kappa$ or $\mu$ is infinite, or any argument is NaN.
-/// - Returns `None` if the evaluation fails numerically.
+/// - At $z = 0$ and $z = +\infty$ it is the limit along the positive real axis, which can be
+///   $\pm\infty$.
+/// - For complex $z$ on the negative real axis, the sign of the zero imaginary part selects the
+///   side of the branch cut.
+/// - Returns `Some(NaN)` if real $z < 0$, $\kappa$ or $\mu$ is infinite, complex $z$ is nonfinite
+///   other than $+\infty$, or any argument is NaN. For complex $z$ both components are NaN.
+/// - Returns `None` if the evaluation fails numerically. For complex $z$ off the positive real
+///   axis this can happen where $W$ overflows, or $U$ is out of the range of [`f64`].
+///
+/// # Types
+/// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
 ///
 /// # See also
 /// - [`whittaker_m`]: Whittaker function $M_{\kappa,\mu}(z)$
@@ -150,7 +179,12 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E3>.
 #[must_use]
-pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
+pub fn whittaker_w<T: WhittakerWArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    z.whittaker_w(kappa, mu)
+}
+
+/// $W_{\kappa,\mu}(z)$ for real `z`
+fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) {
         return Some(f64::NAN);
     }
@@ -199,6 +233,26 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|y| !y.is_nan())
+}
+
+/// $W_{\kappa,\mu}(z)$ for complex `z`
+fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
+    let valid_z = z.is_finite() || z == C64::from(f64::INFINITY);
+    if !(valid_z && kappa.is_finite() && mu.is_finite()) {
+        return Some(C64::NAN);
+    }
+    if z.im == 0.0 && z.re >= 0.0 {
+        return whittaker_w_real(kappa, mu, z.re).map(C64::from);
+    }
+    // W is even in μ (DLMF 13.14.31).
+    let (a, b, p) = parameters(kappa, mu.abs());
+    let f = |a| C64::from(hypu(a, b, Complex::from(z)));
+    let u = interpolate_dd(a, pole_distance(a.hi), f);
+    let t = z * -0.5;
+    let y = scale(u, t, p, z);
+    // An infinity or 0 is right if y is out of range by its logarithm too.
+    let out_of_range = || (t.re + p * z.abs().ln() + u.abs().ln()).abs() > -MINLOG;
+    (is_normal(u) && (is_normal(y) || !is_nan(y) && out_of_range())).then_some(y)
 }
 
 /// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
@@ -309,25 +363,35 @@ fn rgamma_sign(a: Dd) -> f64 {
     }
 }
 
-/// M(a, b, z), interpolated between the floats around `a` where its rounding moves `a` or `b - a`
-/// by more than ε times its distance to a pole of Γ, near which M is linear in `a` (DLMF 13.7.2)
+/// M(a, b, z) for a double-double `a`, with the poles of Γ at `a` and `b - a` (DLMF 13.7.2)
 fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
+    let distance = pole_distance(a.hi).min(pole_distance(b - a.hi));
+    interpolate_dd(a, distance, |a| z.hyp1f1(a, b))
+}
+
+/// The distance of `x` to the nearest pole of Γ
+fn pole_distance(x: f64) -> f64 {
+    (x - x.round().min(0.0)).abs()
+}
+
+/// f(a), interpolated between the floats around `a` where its rounding exceeds ε times the distance
+/// to a pole of Γ, near which f is linear in `a`
+fn interpolate_dd<T: Num>(a: Dd, distance: f64, f: impl Fn(f64) -> T) -> T {
     let Dd { hi, lo } = a;
-    let m = z.hyp1f1(hi, b);
-    let pole_distance = |x: f64| (x - x.round().min(0.0)).abs();
-    if !m.is_finite() || lo.abs() <= f64::EPSILON * pole_distance(hi).min(pole_distance(b - hi)) {
-        m
+    let y = f(hi);
+    if !y.is_finite() || lo.abs() <= f64::EPSILON * distance {
+        y
     } else {
         let next = if lo > 0.0 {
             hi.next_up()
         } else {
             hi.next_down()
         };
-        m + (z.hyp1f1(next, b) - m) * (lo / (next - hi))
+        y + (f(next) - y) * (lo / (next - hi))
     }
 }
 
-/// Real or complex functions for `whittaker_m`
+/// Real or complex functions for `whittaker_m` and `whittaker_w`
 trait Scalar: Num + PartialEq + Term {
     const NAN: Self;
 

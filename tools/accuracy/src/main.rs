@@ -1066,6 +1066,9 @@ fn eval_xsf_complex(f: &str, a: &[f64]) -> Option<Call> {
         ("whittaker_m", &[k, m, x, y]) => {
             xsf::whittaker_m(k, m, c(x, y)).unwrap_or(c(f64::NAN, f64::NAN))
         },
+        ("whittaker_w", &[k, m, x, y]) => {
+            xsf::whittaker_w(k, m, c(x, y)).unwrap_or(c(f64::NAN, f64::NAN))
+        },
         ("hypu", &[a, b, x, y]) => xsf::hypu(a, b, c(x, y)),
         ("hyp2f1", &[a, b, cc, x, y]) => xsf::hyp2f1(a, b, cc, c(x, y)),
         ("bessel_j", &[v, x, y]) => xsf::bessel_j(v, c(x, y)),

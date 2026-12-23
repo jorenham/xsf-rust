@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex, c64};
 use xsf::{rgamma, whittaker_m, whittaker_w};
 
 #[test]
@@ -199,4 +199,62 @@ fn test_whittaker_w() {
     assert_eq!(whittaker_w(171.97, 1.5, 0.0025), Some(f64::INFINITY));
     // U(-n, 2, z) has the sign (-1)^n for z <= 2 / n, here for n = 3e9 - 1 > 2^31
     assert_eq!(whittaker_w(3e9, 0.5, 1e-10), Some(f64::NEG_INFINITY));
+}
+
+#[test]
+fn test_whittaker_w_complex() {
+    // Arb at 1000 bits, DLMF 13.14.3, and its conjugate below the negative real axis
+    let above_cut = c64(-0.009_901_142_459_908_424, -11.090_445_923_410_746);
+    xsref::assert_cases(
+        |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
+        2e-12,
+        &[
+            ((0.5, 0.25, c64(1.0, 2.0)), c64(0.821_336_643_858_475_9, -0.414_128_137_089_257_4)),
+            ((-2.5, 1.5, c64(-3.0, 0.5)), c64(0.233_100_970_114_642_8, 0.468_836_515_496_235_1)),
+            ((3.0, -0.75, c64(0.0, -10.0)), c64(1_074.385_581_499_271, -275.816_821_724_501_6)),
+            ((7.5, 4.0, c64(-20.0, -5.0)), c64(441_128_462_570_457.3, -314_741_637_346_324.06)),
+            ((1.5, 0.3, c64(-2.0, 0.0)), above_cut),
+            ((1.5, 0.3, c64(-2.0, -0.0)), above_cut.conj()),
+            (
+                (20.0, -25.0, c64(30.0, 40.0)),
+                c64(5.906_860_509_676_55e27, -9.033_806_609_823_925e27),
+            ),
+            // 1/2 + μ - κ = -1
+            ((2.5, 1.0, c64(1.0, 1.0)), c64(-2.228_673_532_627_119, -0.485_402_137_609_885_43)),
+            // W depends on the rounding of 1/2 + |μ| - κ, about -16
+            (
+                (30.62, -14.12, c64(0.01, 0.01)),
+                c64(4.284_203_927_958_377_7e51, -1.338_845_806_966_619_3e52),
+            ),
+            (
+                (0.3, -0.7, c64(1e-200, 1e-200)),
+                c64(7.651_434_489_995_011e39, -1.211_868_169_377_713_4e39),
+            ),
+            (
+                (2.5, 1.0, c64(1000.0, 1000.0)),
+                c64(-4.945_722_019_914_448e-211, -5.327_602_212_131_415e-210),
+            ),
+        ],
+    );
+    // On the positive real axis, also at 0 and +∞, it is the real function
+    for (kappa, mu, x) in
+        [(0.25, -0.5, 0.0), (0.3, 1.2, 0.0), (105.0, 0.0, 2500.0), (0.3, 1.2, f64::INFINITY)]
+    {
+        let real = whittaker_w(kappa, mu, x).map(Complex::from);
+        assert_eq!(whittaker_w(kappa, mu, c64(x, 0.0)), real);
+    }
+    xsref::assert_nan(
+        |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
+        &[
+            (0.3, 1.2, c64(f64::NAN, 1.0)),
+            (0.3, 1.2, c64(f64::NEG_INFINITY, 0.0)),
+            (0.3, 1.2, c64(0.0, f64::INFINITY)),
+            (0.3, f64::NAN, c64(1.0, 1.0)),
+            (f64::INFINITY, 1.2, c64(1.0, 1.0)),
+        ],
+    );
+    // Arb gives 8.9e-432 - 4.9e-432i
+    assert_eq!(whittaker_w(1.0, 0.5, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
+    // W is 7.7e-189 - 3.8e-189i, but U underflows
+    assert_eq!(whittaker_w(105.0, 0.0, c64(2500.0, 1.0)), None);
 }
