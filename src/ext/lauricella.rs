@@ -5,84 +5,51 @@ use core::f64::consts::{LN_2, PI};
 use core::iter::zip;
 
 use super::{DD_ROUNDING, Scaled, ln_dd, scaled_gamma_ratio_dd};
-use crate::consts::LN_EPSILON;
+use crate::consts::{LN_EPSILON, UNIT_ROUNDOFF};
 use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 /// Largest bound on the relative error of a result
 const TOLERANCE: f64 = 1e-11;
 /// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them
-const MAX_WORK: i32 = 1 << 18;
+const MAX_WORK: f64 = 262_144.0;
 
 /// `[b, z]` of a factor (q + z)^-b
 type Factor = [Dd; 2];
 
-/// q^d prod_i (q + z_i)^-b_i for sum b = a + d, relative to its value at q0
-struct Integrand {
-    /// d minus the sum of the b_i for which q0 > z_i
-    slope: f64,
-    /// Decay rates in |ln(q)| for q -> 0 and q -> infinity: d and a
-    rates: [f64; 2],
-    /// b_i and the shares of z_i and q0 in q0 + z_i
-    factors: Vec<(f64, [f64; 2])>,
-}
-
-impl Integrand {
-    fn new(a: Dd, d: Dd, factors: &[Factor], q0: f64) -> Self {
-        let below = factors.iter().filter(|[_, z]| *z < q0);
-        let shares = |z: Dd| [z, Dd::new(q0)].map(|v| (v / (z + q0)).hi);
-        Self {
-            slope: below.fold(d, |s, &[b, _]| s - b).hi,
-            rates: [d.hi, a.hi],
-            factors: factors.iter().map(|&[b, z]| (b.hi, shares(z))).collect(),
-        }
-    }
-
-    /// The logarithm at q = q0 e^t, and the size of its terms
-    fn ln(&self, t: f64) -> (f64, f64) {
+/// ln(q^d prod_i (q + z_i)^-b_i) at q = q0 e^t relative to its value at q0, for sum b = a + d, and
+/// the size of its terms
+fn ln_integrand([a, d]: [Dd; 2], factors: &[Factor], q0: f64, t: f64) -> (f64, f64) {
+    // Near q0 the terms are small if they follow the smaller of q0 and z_i. Far from it the rate
+    // must be exact.
+    let near = t.abs() < -LN_EPSILON;
+    let by_q = |z: Dd| if near { z < q0 } else { t > 0.0 };
+    let slope = if near || t < 0.0 {
+        let below = factors.iter().filter(|[_, z]| by_q(*z));
+        below.fold(d, |s, &[b, _]| s - b)
+    } else {
+        -a
+    };
+    let powers = [t, -t].map(|t| (t.exp_m1(), t.exp()));
+    let term = |&[b, z]: &Factor| {
         // ln((q + z) / (q0 + z)), minus t if `by_q`
-        let powers = [t, -t].map(|t| (t.exp_m1(), t.exp()));
-        let ln_ratio = |shares: [f64; 2], by_q: usize| {
-            let (change, power) = powers[by_q];
-            let x = shares[1 - by_q] * change;
-            if x > -0.5 {
-                x.ln_1p()
-            } else {
-                (shares[by_q] + shares[1 - by_q] * power).ln()
-            }
-        };
-        // Near q0 the terms are small if they follow the smaller of q0 and z_i. Far from it the
-        // rate must be exact.
-        let (near, right) = (t.abs() < -LN_EPSILON, usize::from(t > 0.0));
-        let linear = if near {
-            self.slope * t
+        let ([fixed, moved], (change, power)) = if by_q(z) {
+            ([q0, z.hi], powers[1])
         } else {
-            -self.rates[right] * t.abs()
+            ([z.hi, q0], powers[0])
         };
-        let term = |&(b, shares): &(f64, [f64; 2])| {
-            let by_q = if near {
-                usize::from(shares[1] > 0.5)
-            } else {
-                right
-            };
-            -b * ln_ratio(shares, by_q)
+        let [fixed, moved] = [fixed, moved].map(|v| v / (q0 + z.hi));
+        let x = moved * change;
+        let ln = if x > -0.5 {
+            x.ln_1p()
+        } else {
+            (fixed + moved * power).ln()
         };
-        let add = |(sum, size), v: f64| (sum + v, size + v.abs());
-        self.factors
-            .iter()
-            .map(term)
-            .fold((linear, linear.abs()), add)
-    }
-
-    /// Lower bound on the decay rate in |t| from q = q0 e^t on
-    fn decay(&self, t: f64) -> f64 {
-        let right = usize::from(t > 0.0);
-        let growth = |&(b, shares): &(f64, [f64; 2])| {
-            let moved = shares[1 - right] * (-t.abs()).exp();
-            b.max(0.0) * moved / (shares[right] + moved)
-        };
-        self.rates[right] - self.factors.iter().map(growth).sum::<f64>()
-    }
+        -b.hi * ln
+    };
+    let linear = slope.hi * t;
+    let add = |(sum, size), v: f64| (sum + v, size + v.abs());
+    factors.iter().map(term).fold((linear, linear.abs()), add)
 }
 
 /// ln(q) near the maximum of q^d prod_i (q + z_i)^-b_i, within [lo, hi]
@@ -104,7 +71,8 @@ fn ln_peak(d: f64, factors: &[Factor], lo: f64, hi: f64) -> f64 {
 ///
 /// 2 cos(y)^-(p + 1) exp(-2 π y / step),
 ///
-/// which is nearly minimal for this y.
+/// which is nearly minimal for this y. With T_m(b, w) in [`integral`] this holds for a + m instead
+/// of a, but if some b_i < 0 then it is relative to the integral with T_m(|b|, w).
 fn step(p: f64) -> f64 {
     const DIGITS: f64 = f64::MANTISSA_DIGITS as f64 * LN_2;
     let y = (4.0 / (PI * PI) + 0.5 * (p + 1.0) / DIGITS).sqrt().recip();
@@ -128,15 +96,6 @@ fn taylor_coefficient(m: u32, pairs: &[[Dd; 2]]) -> (Dd, f64) {
         })
 }
 
-/// `[b_i, w_i / max w]` for w_i = z_i / (q + z_i) at q = q0 e^t, where `z_max` is the largest z_i
-fn scaled_weights(factors: &[Factor], z_max: Dd, q0: f64, t: f64) -> Vec<[Dd; 2]> {
-    // Multiply q + z by e^-t for t > 0, to prevent overflow.
-    let (q, scale) = (q0 * t.min(0.0).exp(), (-t.max(0.0)).exp());
-    let ratio = (z_max * scale + q).div_corrected(z_max);
-    let weight = |z: Dd| (z * ratio).div_corrected(z * scale + q);
-    factors.iter().map(|&[b, z]| [b, weight(z)]).collect()
-}
-
 /// `y` times the exponential of the sum of `terms`
 fn mul_exp_sum(y: Scaled, terms: impl IntoIterator<Item = Dd>) -> Scaled {
     terms.into_iter().fold(y, |y, v| Scaled {
@@ -158,60 +117,59 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
         return Scaled::new(1.0, 0, 0.0);
     }
     let m = if a > 0.0 { 0.0 } else { 2.0 - a.hi.ceil() };
-    let by_z = |[_, x]: &&Factor, [_, y]: &&Factor| x.hi.total_cmp(&y.hi);
-    let [_, z_min] = *factors.iter().min_by(by_z)?;
-    let [_, z_max] = *factors.iter().max_by(by_z)?;
-    let all: Vec<_> = factors
-        .iter()
-        .copied()
-        .chain([[Dd::new(m), z_max]])
-        .collect();
+    let z = || factors.iter().map(|[_, z]| z.hi);
+    let (z_min, z_max) = (z().fold(f64::INFINITY, f64::min), z().fold(0.0, f64::max));
+    let mut all = factors.to_vec();
+    all.push([Dd::new(m), Dd::new(z_max)]);
+    // For q -> 0, T_m grows at most as (q + z_min)^-m.
+    let growing = [&all[..], &[[m, z_min].map(Dd::new)]].concat();
 
-    // ln(q) = u + e^(u - hi) - e^(lo - u) for real u, so that the tails decay double exponentially
+    // ln(q) = u + e^(u - hi) - e^(lo - u) for real u, so that the tails decay double exponentially.
+    // Outside of [lo, hi] the integrand is a power of q, up to a factor e^(1/e).
     let margin = 1.0 + all.iter().map(|[b, _]| b.hi.abs()).sum::<f64>().ln_1p();
-    let (lo, hi) = (z_min.hi.ln() - margin, z_max.hi.ln() + margin);
+    let (lo, hi) = (z_min.ln() - margin, z_max.ln() + margin);
+    // q0 and 1 / q0 must be finite.
     let center = ln_peak(d.hi, &all, lo.max(-700.0), hi.min(700.0));
     let q0 = center.exp();
-    let integrand = Integrand::new(a + m, d, &all, q0);
     let negative = all.iter().map(|[b, _]| (-b.hi).max(0.0)).sum::<f64>();
     let step = step(d.hi.min((a + m).hi) + negative);
 
-    let (mut nodes, mut top) = (Vec::<[f64; 3]>::new(), f64::NEG_INFINITY);
+    let (mut sum, mut error, mut top) = (0.0, 0.0, 0.0_f64);
     // Add the node at u = center + i step. Return whether to stop, as the rest is negligible.
-    let mut add = |i: i32| {
-        work.set(work.get() - (1.0 + m) * all.len() as f64);
-        if work.get() < 0.0 {
-            return true;
-        }
-        let v = step * f64::from(i);
+    let mut add = |i: f64| {
+        let v = step * i;
         let (right, left) = ((center - hi + v).exp(), (lo - center - v).exp());
         let (t, dt) = (v + right - left, 1.0 + right + left);
-        let (ln, size) = integrand.ln(t);
+        let (ln, size) = ln_integrand([a + m, d], &all, q0, t);
         let (coef, err) = if m > 0.0 {
-            taylor_coefficient(m as u32, &scaled_weights(factors, z_max, q0, t))
+            // w_i / max w, from the share of q in q + z_max. The scale prevents overflow.
+            let (q, scale) = (q0 * t.min(0.0).exp(), (-t.max(0.0)).exp());
+            let share = Dd::new(q / (q + z_max * scale));
+            let weight = |z: Dd| z.div_corrected((1.0 - share) * z + share * z_max);
+            let pairs: Vec<_> = factors.iter().map(|&[b, z]| [b, weight(z)]).collect();
+            taylor_coefficient(m as u32, &pairs)
         } else {
             (Dd::ONE, 0.0)
         };
-        let error = f64::EPSILON * (1.0 + size) * coef.hi.abs() + DD_ROUNDING * err;
-        nodes.push([ln, dt * coef.hi, dt * error]);
-        let ln_term = ln + (dt * coef.hi.abs()).ln();
-        top = ln_term.max(top);
-        // The coefficient grows at most by this rate for q -> 0.
-        let growth = if t < 0.0 {
-            m / (1.0 + z_min.hi / (q0 * t.exp()))
-        } else {
-            0.0
-        };
-        ln_term < top + LN_EPSILON - LN_2 && dt * (integrand.decay(t) - growth) > 1.0
+        let scale = dt * ln.exp();
+        let term = scale * coef.hi;
+        sum += term;
+        error += f64::EPSILON * (1.0 + size) * term.abs() + DD_ROUNDING * scale * err;
+        top = top.max(term.abs());
+        let q = q0 * t.exp();
+        let growth = |[b, z]: &Factor| b.hi.max(0.0) * if t > 0.0 { z.hi } else { q } / (q + z.hi);
+        let rate = if t > 0.0 { a + m } else { d }.hi - growing.iter().map(growth).sum::<f64>();
+        term.abs() < UNIT_ROUNDOFF * top && dt * rate > 1.0
     };
-    let _ = (0..MAX_WORK).any(&mut add) && (1..MAX_WORK).any(|i| add(-i));
-    (work.get() >= 0.0).then_some(())?;
+    let cost = (1.0 + m) * all.len() as f64;
+    let mut nodes = (0..(work.get() / cost) as u32).map(f64::from);
+    let right = nodes.position(&mut add)? as f64;
+    let left = nodes.position(|i| add(right - i))? as f64;
+    work.set(work.get() - (right + left) * cost);
 
-    let total = |k: usize| nodes.iter().map(|n| (n[0] - top).exp() * n[k]).sum::<f64>();
-    let (sum, error) = (total(1), total(2));
     let gammas = scaled_gamma_ratio_dd([a + d, Dd::new(m + 1.0)], [d, a + m])?;
     let powers = all.iter().map(|&[b, z]| -b * ln_dd(z + q0));
-    let y = mul_exp_sum(gammas, powers.chain([d * ln_dd(q0), m * ln_dd(z_max), Dd::new(top)]));
+    let y = mul_exp_sum(gammas, powers.chain([d * ln_dd(q0), m * ln_dd(z_max)]));
     Some(Scaled {
         m: y.m * step * sum,
         err: y.err + error / sum.abs(),
@@ -219,7 +177,7 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
     })
 }
 
-/// R_{-a}(b; z) for sum b = a + d, unless a <= 0 and d <= 0, and a bound on its relative error
+/// R_{-a}(b; z) for sum b = a + d, if a > 0 or d > 0, and a bound on its relative error
 fn carlson_r(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f64)> {
     let y = if d > 0.0 {
         integral(a, d, factors, work)?
@@ -282,7 +240,7 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
 ///   the principal value can be complex or undefined.
 /// - Returns `None` if the evaluation is not accurate or takes too long. This can happen
 ///   - for parameters above about $10^9$, or above $10^5$ if $\sum_i b_i \gg c$,
-///   - for $a$ or $c - a$ below about $-10$, and
+///   - for $a$ or $c - a$ below about $-10$, or both negative with a $b_i < 0$, and
 ///   - near a zero of the function.
 ///
 /// [^Carlson]: B. C. Carlson, [Lauricella's hypergeometric function
@@ -311,6 +269,9 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
     let mut factors: Vec<_> = used
         .map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)])
         .collect();
+    if factors.is_empty() {
+        return Some(1.0);
+    }
     factors.push([factors.iter().fold(Dd::new(c), |s, &[b, _]| s - b), Dd::ONE]);
 
     let (a, d) = (Dd::new(a), Dd::new(c) - a);
@@ -319,6 +280,6 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
     } else {
         raised
     };
-    let (y, err) = method(a, d, &factors, &Cell::new(MAX_WORK.into()))?;
+    let (y, err) = method(a, d, &factors, &Cell::new(MAX_WORK))?;
     (err <= TOLERANCE).then_some(y)
 }
