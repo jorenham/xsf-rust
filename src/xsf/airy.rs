@@ -50,7 +50,7 @@ impl AiryArg for Complex64 {
 
 /// Unlike in xsf, `airy` and `airye` share this implementation (xsf duplicates it), with `kode = 2`
 /// for exponential scaling. For speed, `only_bi` limits AMOS to Bi and Bi' (`true`) or Ai and Ai'
-/// (`false`), and leaves the other two NaN.
+/// (`false`), with NaN for the two it skips.
 fn airy_c64(z: C64, kode: i32, only_bi: Option<bool>) -> [C64; 4] {
     // as AMOS, with -0 as +0 for real `z`
     let z = c64(z.re, z.im + 0.0);
@@ -202,7 +202,7 @@ fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
         return out;
     };
     // For speed, evaluate only one pair. Where Ai decays only Bi can overflow. Elsewhere Bi = ±i Ai
-    // by the half-plane of z, up to e^(-2 |Re ζ|), which is negligible at overflow (DLMF 9.2.10).
+    // by the half-plane of z, up to e^(-2 |Re ζ|), which is negligible at overflow (DLMF 9.2.11).
     let decays = zta.re > 0.0;
     let [ai, aip, bi, bip] = airy_c64(z, 2, Some(decays));
     // e^-ζ for Ai and Ai', and e^|Re ζ| for Bi and Bi', with ζ = zta + d
