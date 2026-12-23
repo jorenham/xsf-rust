@@ -9208,3 +9208,33 @@ fn test_hyp2f1_c64_gauss_before_far_lower_pole() {
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_large_negative_lower() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        // the terms at 1 - z grow again past the pole
+        (
+            (-79.8, -14.9, -451.4, c64(0.76, 0.6)),
+            c64(-0.036_956_423_497_991_58, -0.124_975_390_342_745_46),
+        ),
+        // the Gauss series overflows
+        (
+            (-24.3, 1.4, -361.4, c64(0.84, -0.01)),
+            c64(-1.153_184_608_424_296_2e205, 3.691_572_933_025_879e204),
+        ),
+        // the solutions at 1/z cancel, also for an integer a - b
+        (
+            (-47.3, 13.7, -461.1, c64(0.85, 1.25)),
+            c64(-0.590_541_046_460_264_2, 3.174_419_489_330_146),
+        ),
+        (
+            (-43.5, 15.5, -375.7, c64(2.0, 2.0)),
+            c64(7_136_506_603_880_818.0, 1_180_576_530_108_476.8),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}

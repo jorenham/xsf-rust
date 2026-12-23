@@ -461,8 +461,13 @@ pub(super) fn hyp2f1_inverse(
     // parameters.
     let euler = c - a < a && c - b < b;
     if super::integer_distance(a - b) < HYP2F1_EPS {
-        // Unlike in xsf, replace an inaccurate limit by fixed-point continuation.
-        return fixed_ode::replace_inaccurate(params, z, inverse_limit(params, z, euler));
+        // Unlike in xsf, replace an inaccurate limit by fixed-point continuation where |1 - z| < 1,
+        // or else leave that to the caller.
+        let limit = inverse_limit(params, z, euler);
+        if (1.0 - z).norm() >= 1.0 {
+            recheck.error = limit.relative_error();
+        }
+        return fixed_ode::replace_inaccurate(params, z, limit);
     }
     // Unlike in xsf, keep the rounding errors that a cancellation of the two solutions magnifies.
     if let Some(value) = guarded::inverse(params, z) {

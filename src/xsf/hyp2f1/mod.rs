@@ -210,14 +210,21 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, retry an inaccurate finite or NaN result, unless another estimate is more
-    // accurate. For recurrence seeds, leave that to the caller.
+    // Unlike in xsf, retry an inaccurate or NaN result, or an infinity from a lossy sum, unless
+    // another estimate is more accurate. For recurrence seeds, leave that to the caller.
     let lost = recheck.lost || result.is_nan();
     let own = if lost { f64::INFINITY } else { recheck.error };
     let checks = [check, recheck.estimate].into_iter().flatten();
     let error = checks.map(Estimate::relative_error).fold(own, f64::min);
-    if !(seed || result.norm().is_infinite() || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
-        recheck.estimate = resolve(params, z, recheck.inverse_dd, error).or(recheck.estimate);
+    let overflow = result.norm().is_infinite() && !recheck.lost;
+    if !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
+        let estimate = Estimate {
+            value: result,
+            error: error * result.norm(),
+        };
+        recheck.estimate = resolve(params, z, recheck.inverse_dd, error)
+            .or_else(|| fixed_ode::continued(params, z, estimate))
+            .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     recheck.estimate.map_or(result, |f| f.keep_if_close(result))
