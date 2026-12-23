@@ -538,7 +538,8 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
-    let (mut prev, mut p) = legendre_seeds_dd(n.fract(), x, w, t);
+    let (mut prev, delta) = legendre_seeds_dd(n.fract(), x, w, t);
+    let mut p = x * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
     for j in (0..n as u32 - 1).rev() {
         let v = n - f64::from(j);
@@ -550,9 +551,18 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     (prev, p)
 }
 
-/// Double-double seeds for `0 < n < 1` from the series in w or its logarithmic continuation near
-/// the left endpoint, matched at `t = 1/2`.
+/// Double-double `P_n` and `P_(n+1) - x P_n` for `-1 < n < 1`, from the series in w or its
+/// logarithmic continuation near the left endpoint, matched at `t = 1/2`. The difference keeps the
+/// digits of a tiny `n`.
 pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+    // P_(n+1) - x P_n is linear in n to a relative O(n). Scale it from EPSILON_SQ for smaller n,
+    // whose series terms would underflow.
+    let (n, ratio) = if n.abs() < EPSILON_SQ {
+        let seed = EPSILON_SQ.copysign(n);
+        (seed, n / seed)
+    } else {
+        (n, 1.0)
+    };
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
     // The denominators are exact doubles, so one residual correction gives the low word.
     let div = |v: Dd, d: f64| {
@@ -575,8 +585,13 @@ pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
             term = term * ratio;
             f = f + term;
             df = df + term * Dd::new(k);
-            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z).
-            if k >= 3.0 && k * term.hi.abs().max(weight.hi.abs()) <= EPSILON_SQ {
+            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z). The
+            // terms of F are proportional to nn, and so is the slope of a tiny degree.
+            let scale = nn.hi.abs().min(1.0);
+            if k >= 3.0
+                && k * term.hi.abs() <= EPSILON_SQ * scale
+                && k * weight.hi.abs() <= EPSILON_SQ
+            {
                 return (f, df, s, ds);
             }
             k += 1.0;
@@ -596,7 +611,7 @@ pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
         (p, -w * derivative)
     };
     // DLMF 14.10.4 gives P_(n+1) = x P_n - (1 - x^2) P_n' / (n + 1).
-    (p, x * p + slope.mul_pwr2(2.0) / (Dd::new(n) + 1.0))
+    (p, slope.mul_pwr2(2.0) / (Dd::new(n) + 1.0) * ratio)
 }
 
 /// `y_0` from `y_n` and `y_(n+1)` by the recurrence `A_k y_(k-1) + B_k y_k + C_k y_(k+1) = 0`,

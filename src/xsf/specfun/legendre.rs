@@ -517,8 +517,7 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     let s = (1.0 - x * x).sqrt();
     // Unlike in xsf, start below degree one from the next degree.
     let (mut p, mut q) = if v < 1.0 {
-        let (p, next) = legendre_seeds_dd(v, x, w, t);
-        let delta = next - x * p;
+        let (p, delta) = legendre_seeds_dd(v, x, w, t);
         let q = if m > 0 {
             (Dd::ONE + v) * delta / s
         } else {

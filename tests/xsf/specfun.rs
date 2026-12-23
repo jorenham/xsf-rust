@@ -1606,6 +1606,8 @@ fn test_pmv_below_order_with_overflowing_normalization() {
         ((1100, 0.5, 1.0 - 2.0_f64.powi(-16)), -3.638_808_738_761_78e51),
         ((40, -1.084e-27, 0.4014), 9.038_707_780_309_357e11),
         ((120, -1e-15, -0.4), 6.680_665_371_007_4e203),
+        ((107, 3.426e-27, -0.3998), -1.861_114_895_235_394e163),
+        ((153, 1e-240, -0.999), -4.264_741_342_042_66e279),
     ];
     xsref::assert_cases(|(m, v, x)| xsf::assoc_legendre_p(v, m, x), 1e-13, &cases);
     // Exactly zero, with the sign (-1)^(m-1) of the orders that do not overflow.
