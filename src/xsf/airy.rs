@@ -1,5 +1,6 @@
 mod integrals;
 
+use core::array;
 use core::f64::consts::{PI, SQRT_2};
 
 use num_complex::Complex64;
@@ -35,7 +36,8 @@ impl AiryArg for f64 {
 impl AiryArg for Complex64 {
     #[inline]
     fn airy(self) -> [Self; 4] {
-        airy_c64(self.into(), 1).map(Into::into)
+        let z = self.into();
+        recover_overflow(z, airy_c64(z, 1)).map(Into::into)
     }
 
     #[inline]
@@ -181,9 +183,8 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
     if !decays || taylor.is_some() {
         return [ai, aip, bi, bip];
     }
-    // Ai is unscaled from its `airye` by e^-ζ = e^-zta e^-d (with 0 - d, as -d would flip the
-    // sign of Im Ai' = 0 for real z).
-    let (fa, ez) = ((C64::ZERO - d).exp() * C64::cis(-zta.im), (-zta.re).exp());
+    // Ai is unscaled from its `airye` by e^-ζ = e^-zta e^-d.
+    let (fa, ez) = (ai_unscaling_factor(zta, d), (-zta.re).exp());
     // by component if `e^-zta.re` underflows, as `w fa e^-zta.re` may not
     let unscale = |w: C64| {
         let w = w * fa;
@@ -194,6 +195,34 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         }
     };
     [unscale(ai), unscale(aip), bi, bip]
+}
+
+/// e^-ζ e^(Re zta) for ζ = zta + d (with 0 - d, as -d would flip the sign of Im Ai' = 0 for real z)
+fn ai_unscaling_factor(zta: C64, d: C64) -> C64 {
+    (C64::ZERO - d).exp() * C64::cis(-zta.im)
+}
+
+/// `out = airy_c64(z, 1)`. Unlike in xsf, where an unscaled AMOS kernel overflows and leaves NaN,
+/// unscale `airye` instead. Only a result with a finite part replaces NaN.
+fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
+    let overflowed = out.iter().any(|w| w.is_nan());
+    let Some((zta, d)) = overflowed.then(|| zeta_err(z)).flatten() else {
+        return out;
+    };
+    let [ai, aip, bi, bip] = airy_c64(z, 2);
+    // e^-ζ for Ai and Ai', and e^|Re ζ| for Bi and Bi', with ζ = zta + d
+    let fa = ai_unscaling_factor(zta, d);
+    let fb = (d.re * zta.re.signum()).exp();
+    let unscaled = [
+        (ai * fa).mul_exp(-zta.re),
+        (aip * fa).mul_exp(-zta.re),
+        (bi * fb).mul_exp(zta.re.abs()),
+        (bip * fb).mul_exp(zta.re.abs()),
+    ];
+    array::from_fn(|i| match unscaled[i] {
+        w if out[i].is_nan() && !w.is_nan() && (w.re.is_finite() || w.im.is_finite()) => w,
+        _ => out[i],
+    })
 }
 
 /// Ai and Ai' from the Taylor series at 2, where Ai''(z) = z Ai(z) (DLMF 9.2.1) gives
