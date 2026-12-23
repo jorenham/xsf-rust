@@ -955,16 +955,12 @@ fn first_kind_near_origin(
 /// real t >= 0, |J_k(t)| <= min(1, (t/2)^k/k!) (DLMF 10.14.1 and 10.14.4).
 fn radial_shift(fg: &[f64], t: f64, p: i32, relative: bool) -> i32 {
     let terms = if relative { fg.len() as f64 } else { 1.0 };
-    // A subnormal fg[0] has lost bits itself, so always shift.
-    let limit = if fg[0].is_normal() {
-        fg[0].abs() / (SQRT_EPSILON.sqrt() * terms)
-    } else {
-        0.0
-    };
+    let limit = fg[0].abs() / (SQRT_EPSILON.sqrt() * terms);
     if limit < 1.0 {
         let mut bound: f64 = 1.0;
         for (k, c) in fg.iter().enumerate() {
-            if c.abs() * bound.min(1.0) >= limit {
+            // A subnormal fg[0] has lost bits itself, so always shift.
+            if !fg[0].is_normal() || c.abs() * bound.min(1.0) >= limit {
                 // The squares sum to at most one (DLMF 28.4.9-12), so one above 1/2 is the largest.
                 if fg[p as usize].powi(2) > 0.5 {
                     return p;
@@ -1124,10 +1120,11 @@ pub(crate) fn mtu12(
     };
     let n = km + shift + 1;
     let (mut nm1, mut nm2) = (0, 0);
-    // Unlike in xsf, keep the rounding error of a Bessel argument above sqrt(q), as it shifts the
-    // phase. Square exp(x/2), since the double-double exp overflows before the f64 one.
+    // Unlike in xsf, keep the rounding error of a Bessel argument, as it shifts the phase of the
+    // Hankel expansion, which `jynb` only uses above 300. Square exp(x/2), since the double-double
+    // exp overflows before the f64 one.
     let with_error = |u: f64, x: f64| {
-        if x > 0.0 {
+        if u > 300.0 {
             let half = Dd::from(0.5 * x).exp();
             dd(u, (Dd::from(q).sqrt() * half * half - u).into())
         } else {

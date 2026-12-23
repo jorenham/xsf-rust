@@ -537,7 +537,8 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
     let b1: [f64; 4] =
         [-0.1025390625, 0.2775764465332031, -0.1993531733751297e+01, 0.2724882731126854e+02];
 
-    // Unlike in xsf, the phase includes the rounding error of the argument.
+    // Unlike in xsf, the phase includes the rounding error of the argument, and the orders 0 and 1
+    // share its sine and cosine.
     let phase = x - Dd::FRAC_PI_2.mul_pwr2(0.5);
     let x = x.hi;
     *nm = n;
