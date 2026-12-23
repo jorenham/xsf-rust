@@ -145,7 +145,7 @@ fn genhyperbolic(x: f64, p: f64, a: f64, b: f64) -> Option<(f64, f64)> {
     let x = x.clamp(-MAX_PRODUCT / a, MAX_PRODUCT / a);
     let sign = (mode.beta * x - mode.alpha * (b / gamma)).hi.signum();
     let tail = upper_tail(sign * x, p, a, sign * b, gamma, mode);
-    // The tail is not close to 1, as t >= 0 at the mode.
+    // The tail is not very close to 1, as t >= 0 at the mode.
     Some(if sign > 0.0 {
         (1.0 - tail, tail)
     } else {
