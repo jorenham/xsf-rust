@@ -478,6 +478,8 @@ column shows what it uses instead.
 |                                                                                                                            | `stirling1`                                         |                        |
 | [`stirling2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stirling2.html)                           | `stirling2`                                         | C++; Python if `exact` |
 | [`struve`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.struve.html)                                 | `struve_h`                                          |                        |
+| [`studentized_range.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.studentized_range.html)         | `studentized_range_cdf`                             |                        |
+| [`studentized_range.sf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.studentized_range.html)          | `studentized_range_sf`                              |                        |
 |                                                                                                                            | `superfactorial`                                    |                        |
 | [`tandg`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tandg.html)                                   | `tandg`                                             |                        |
 | [`tklmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.tklmbda.html)                               | `tukeylambdacdf`                                    |                        |

@@ -1,0 +1,91 @@
+use core::f64::consts::FRAC_1_SQRT_2;
+
+use xsf::{erf, erfc, stdtr, studentized_range_cdf, studentized_range_sf};
+
+const INF: f64 = f64::INFINITY;
+
+fn tails((q, k, df): (f64, f64, f64)) -> [f64; 2] {
+    [studentized_range_cdf(q, k, df), studentized_range_sf(q, k, df)]
+}
+
+#[test]
+fn test_studentized_range_two_samples() {
+    // The range of two samples is √2 times a Student t variable, or a normal one at df = ∞.
+    for q in [0.01, 0.5, 3.0, 20.0] {
+        for df in [0.1, 1.0, 4.5, 30.0, 1e10] {
+            let sf = 2.0 * stdtr(df, -q * FRAC_1_SQRT_2);
+            xsref::assert_close(studentized_range_sf(q, 2.0, df), sf, 2e-14, (q, df));
+            xsref::assert_close(studentized_range_cdf(q, 2.0, df), 1.0 - sf, 1e-13, (q, df));
+        }
+        xsref::assert_close(tails((q, 2.0, INF)), [erf(0.5 * q), erfc(0.5 * q)], 1e-14, q);
+    }
+}
+
+#[test]
+fn test_studentized_range_values() {
+    // Trapezoidal sums in Arb over the density of the range, or over s = χ_ν / √ν.
+    xsref::assert_cases(
+        tails,
+        3e-14,
+        &[
+            ((3.5, 3.0, 10.0), [0.922_896_689_161_588_2, 0.077_103_310_838_411_82]),
+            ((4.0, 10.0, 20.0), [0.807_969_151_794_907_6, 0.192_030_848_205_092_35]),
+            ((20.0, 3.0, 5.0), [0.999_924_629_753_705_8, 7.537_024_629_420_422e-5]),
+            ((1.0, 30.0, 10.0), [1.740_888_414_712_234_3e-8, 0.999_999_982_591_115_9]),
+            ((2.5, 2.5, 0.5), [0.452_933_642_748_779_46, 0.547_066_357_251_220_5]),
+            ((3.0, 1.5, 4.0), [0.951_160_287_842_741_4, 0.048_839_712_157_258_6]),
+            ((50.0, 3.0, 30.0), [1.0, 1.544_978_864_934_767_5e-25]),
+            ((5.0, 8.0, 1e5), [0.990_313_678_726_755_1, 0.009_686_321_273_244_887]),
+            ((6.0, 1000.0, 3.0), [0.324_477_138_907_054_7, 0.675_522_861_092_945_3]),
+            ((10.0, 1e5, 20.0), [0.748_658_750_425_669_2, 0.251_341_249_574_330_85]),
+            ((0.001, 4.0, 8.0), [1.384_763_508_173_681e-10, 0.999_999_999_861_523_6]),
+        ],
+    );
+}
+
+#[test]
+fn test_studentized_range_complement() {
+    for k in [1.01, 2.0, 7.5, 300.0] {
+        for df in [1e-10, 0.3, 12.0, 1e300, INF] {
+            for q in [1e-320, 0.02, 1.0, 5.0, 1e5] {
+                let [cdf, sf] = tails((q, k, df));
+                xsref::assert_close(cdf + sf, 1.0, 1e-13, (q, k, df));
+            }
+        }
+    }
+}
+
+#[test]
+fn test_studentized_range_limits() {
+    for df in [1.0, INF] {
+        for q in [-INF, -1.0, 0.0] {
+            assert_eq!(tails((q, 3.0, df)), [0.0, 1.0]);
+        }
+        assert_eq!(tails((INF, 3.0, df)), [1.0, 0.0]);
+    }
+    // The tail underflows at a large df, but not at df = 3.
+    assert_eq!(studentized_range_sf(1e100, 4.0, 1e5), 0.0);
+    assert!(studentized_range_sf(1e100, 4.0, 3.0) > 0.0);
+    assert_eq!(tails((1.0, 1e15, INF)), [0.0, 1.0]);
+}
+
+#[test]
+fn test_studentized_range_domain() {
+    let nan = f64::NAN;
+    for f in [studentized_range_cdf, studentized_range_sf] {
+        xsref::assert_nan(
+            |(q, k, df)| f(q, k, df),
+            &[
+                (nan, 3.0, 5.0),
+                (1.0, nan, 5.0),
+                (1.0, 3.0, nan),
+                (1.0, 1.0, 5.0),
+                (1.0, INF, 5.0),
+                (1.0, 3.0, 0.0),
+                (1.0, 3.0, -1.0),
+                // Too many terms
+                (1.0, 1e300, 5.0),
+            ],
+        );
+    }
+}

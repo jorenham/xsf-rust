@@ -424,6 +424,8 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
         cols(partial(multivariate_cdf, ar1=True), ints=(0,)),
         OWN,
     ),
+    "studentized_range_cdf": (cols(st.studentized_range.cdf), OWN),
+    "studentized_range_sf": (cols(st.studentized_range.sf), OWN),
     "betaincc": (cols(sp.betaincc), BOOST),
     "betainccinv": (cols(sp.betainccinv), BOOST),
     "diric": (cols(diric), OWN),

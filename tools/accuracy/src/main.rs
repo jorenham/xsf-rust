@@ -423,6 +423,8 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
             (lower[n - 1], upper[n - 1]) = (-h, f64::INFINITY);
             xsf::multivariate_t_cdf(&lower, &upper, &cov, df)
         },
+        ("studentized_range_cdf", &[q, k, df]) => xsf::studentized_range_cdf(q, k, df),
+        ("studentized_range_sf", &[q, k, df]) => xsf::studentized_range_sf(q, k, df),
         ("nrdtrimn", &[p, s, x]) => xsf::nrdtrimn(p, s, x),
         ("nrdtrisd", &[m, p, x]) => xsf::nrdtrisd(m, p, x),
         // elementary functions
