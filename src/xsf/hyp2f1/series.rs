@@ -376,6 +376,9 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
 
 /// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
 /// the sum, can grow until the sum has lost half the significand
+//
+// Multiply the ratios, as `ln_max_growth` needs positive ones, and the gamma functions of
+// `ln_regrown_term` can take longer than the sum. Each step is a small part of a term of the sum.
 pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
     let w_abs = w.norm();
     let bounds @ [zero, root] = growth_bounds(([params], w_abs));
