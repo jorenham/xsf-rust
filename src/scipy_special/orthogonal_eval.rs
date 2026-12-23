@@ -4224,7 +4224,7 @@ where
             g
         };
     }
-    // Unlike in xsf, also skip it far beyond the zeros if every such value overflows to `g`.
+    // Unlike in xsf, also skip it for such t if every such value overflows to `g`.
     if huge && g.re().is_infinite() && ldexp_f64(u / factor, eu) == g.re() {
         return g;
     }
