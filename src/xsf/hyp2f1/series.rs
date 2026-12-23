@@ -392,9 +392,10 @@ pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
     let grown = || {
         // Start where that growth overflows, which also leaves the most room for a decay before it.
         let term = grow(f64::MAX * (HYP2F1_EPS / SQRT_EPSILON), last, m);
-        // The later terms can cancel. Unless a factor of theirs still changes sign, their sum is
-        // about as large as term m / (r + m), which drives its equation (DLMF 15.10.1), or as that
-        // times the solution (1 - w)^(r - p - q) at w = 1. Try that before the slower ratios.
+        // The later terms can cancel. If the pole is still ahead and no factor changes sign after
+        // it, their sum is about as large as term m / (r + m), which drives its equation (DLMF
+        // 15.10.1), or as that times the solution (1 - w)^(r - p - q) at w = 1. Try that before the
+        // slower ratios.
         let past_signs = p + m > 0.0 && q + m > 0.0 && r + m > 0.0 && r + m <= 1.0;
         let negligible =
             past_signs && (term / (r + m) * (1.0 - w).norm().powf(r - p - q).max(1.0)).is_finite();
@@ -654,5 +655,13 @@ mod tests {
         let mut terms = scaled_series_generator::<false, _, _>(params, c64(0.5, DENORM_MIN), 1.0);
         let [_, term] = [(); 2].map(|()| terms());
         assert_eq!(term, c64(pow2(519), pow2(-554)));
+    }
+
+    #[test]
+    fn test_regrows_cancelling_terms() {
+        // The later terms reach 4e9 times the sum, but add up to 1e-16 times it (Arb).
+        assert!(!regrows([5.15, -122.8, -220.3], c64(0.8262, -0.2155), 54.0));
+        // They make up nearly all of the sum.
+        assert!(regrows([-33.35, 14.07, -57.42], c64(0.7832, -0.1827), 37.0));
     }
 }
