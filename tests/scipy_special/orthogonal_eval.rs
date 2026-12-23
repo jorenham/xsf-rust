@@ -1073,9 +1073,16 @@ fn test_eval_jacobi_binom_overflow() {
 
 #[test]
 fn test_eval_sh_jacobi_binom_overflow() {
-    // Arb at the exact f64 inputs, where the 2F1 also underflows.
-    let input @ (n, a, b, x) = (604.9, 813.7, 8.01, 0.1);
-    assert_close(eval_sh_jacobi(n, a, b, x), -4.708_559_322_819_547e19, 1e-12, input);
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            // The 2F1 underflows.
+            ((604.9, 813.7, 8.01, 0.1), -4.708_559_322_819_547e19),
+            ((500.5, 700.0, 8.0, 0.2), 2.853_271_599_191_506_3e33),
+        ],
+    );
 }
 
 #[test]
