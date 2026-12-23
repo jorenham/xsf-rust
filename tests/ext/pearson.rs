@@ -173,6 +173,19 @@ fn test_pearson_limits() {
         assert_eq!(logpdf((x, skew, kurt)), pdf.ln());
     }
 
+    // Inside the support, at relative distances of 1e-31 and 4e-36 from its end
+    let near_ends = [
+        (
+            (-1.0 - 2.0 * f64::EPSILON, 2.0, 6.0 + 12.0 * f64::EPSILON),
+            [0.999_999_999_999_906_7, 9.860_761_315_261_721e-32, 1.0],
+        ),
+        (
+            (-2_f64.powi(-60), 2_f64.powi(60), 2_f64.powi(120)),
+            [2.081_668_171_172_168_4e-18, 1.0, 7.523_163_845_262_64e-37],
+        ),
+    ];
+    xsref::assert_cases(pearson, 1e-13, &near_ends);
+
     let all = |x, skew, kurt| {
         [pearson_pdf, pearson_logpdf, pearson_cdf, pearson_sf].map(|f| f(x, skew, kurt))
     };

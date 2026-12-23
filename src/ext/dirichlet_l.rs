@@ -126,6 +126,11 @@ fn period<T: PartialEq>(chi: &[T]) -> usize {
 
 /// Accumulate an exact expansion so cancellation leaves zero exactly.
 fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
+    expansion(values).into_iter().sum()
+}
+
+/// Terms of increasing magnitude that don't overlap and add up to the exact sum of `values`
+pub(super) fn expansion(values: impl Iterator<Item = f64>) -> Vec<f64> {
     let mut partials = Vec::new();
     for mut x in values {
         partials.retain_mut(|y| {
@@ -134,7 +139,7 @@ fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
         });
         partials.push(x);
     }
-    partials.into_iter().sum()
+    partials
 }
 
 /// Terms of the Hurwitz sum for real s >= 2.
