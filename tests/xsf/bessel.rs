@@ -2921,6 +2921,20 @@ fn test_bessel_zeros() {
 }
 
 #[test]
+fn test_bessel_zeros_above_300() {
+    // The 100th zeros of J0, J0', Y0 and Y0', by Newton's method in Arb
+    let expected = [
+        313.374_266_077_527_84,
+        314.943_472_837_767_16,
+        311.803_471_760_187_15,
+        313.372_670_542_635_93,
+    ];
+    for (zeros, expected) in xsf::bessel_zeros::<100>(0).into_iter().zip(expected) {
+        xsref::assert_close(zeros[99], expected, f64::EPSILON, 100);
+    }
+}
+
+#[test]
 fn test_bessel_zeros_real_order() {
     // Arb Newton roots, indexed by sign changes and interlacing.
     for (v, expected) in [

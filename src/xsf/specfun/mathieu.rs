@@ -1122,9 +1122,9 @@ pub(crate) fn mtu12(
     let (mut nm1, mut nm2) = (0, 0);
     // Unlike in xsf, keep the rounding error of a Bessel argument, as it shifts the phase of the
     // Hankel expansion, which `jynb` only uses above 300. Square exp(x/2), since the double-double
-    // exp overflows before the f64 one.
+    // exp overflows before the f64 one. Keep the rounded phase of xsf where neither is accurate.
     let with_error = |u: f64, x: f64| {
-        if u > 300.0 {
+        if u > 300.0 && resolved {
             let half = Dd::from(0.5 * x).exp();
             dd(u, (Dd::from(q).sqrt() * half * half - u).into())
         } else {

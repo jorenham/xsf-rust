@@ -547,6 +547,8 @@ fn test_mathieu_mod2_overflow_sign() {
     // near a zero of the first kind or of its derivative
     assert_eq!(xsf::mathieu_modcem2(145, 65.64, -26.0), (-inf, -inf));
     assert_eq!(xsf::mathieu_modsem2(32, 3.693e-12, -41.0), (inf, inf));
+    // The function overflows at the origin too, with a normal first Fourier coefficient.
+    assert_eq!(xsf::mathieu_modsem2(46, 2e-11, -37.0), (inf, -inf));
     // The first Fourier coefficient is 0 or subnormal.
     assert_eq!(xsf::mathieu_modcem2(74, 8.7e-13, -22.6), (-inf, -inf));
     assert_eq!(xsf::mathieu_modsem2(270, 185.0, -35.4), (-inf, -inf));

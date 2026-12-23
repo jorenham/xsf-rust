@@ -537,9 +537,14 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
     let b1: [f64; 4] =
         [-0.1025390625, 0.2775764465332031, -0.1993531733751297e+01, 0.2724882731126854e+02];
 
-    // Unlike in xsf, the phase includes the rounding error of the argument, and the orders 0 and 1
-    // share its sine and cosine.
-    let phase = x - Dd::FRAC_PI_2.mul_pwr2(0.5);
+    // Unlike in xsf, the phases are not rounded if the rounding error of the argument is known.
+    let phase = |shift: Dd| {
+        if x.lo == 0.0 {
+            Dd::from(x.hi - shift.hi)
+        } else {
+            x - shift
+        }
+    };
     let x = x.hi;
     *nm = n;
     if x < JYNB_TINY {
@@ -608,7 +613,7 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
         2
     } else {
         // Hankel expansion
-        let (sin, cos) = phase.sin_cos();
+        let (sin, cos) = phase(Dd::FRAC_PI_2 * 0.5).sin_cos();
         let mut p0 = 1.0;
         let mut q0 = -0.125 / x;
 
@@ -627,6 +632,7 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
             by[(0 - nmin) as usize] = by0;
         }
 
+        let (sin, cos) = phase(Dd::FRAC_PI_2 * 1.5).sin_cos();
         let mut p1 = 1.0;
         let mut q1 = 0.375 / x;
 
@@ -635,8 +641,8 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
             q1 += b1[(k - 1) as usize] * x.powf(f64::from(-2 * k - 1));
         }
 
-        bj1 = cu * (p1 * sin + q1 * cos);
-        by1 = cu * (q1 * sin - p1 * cos);
+        bj1 = cu * (p1 * cos - q1 * sin);
+        by1 = cu * (p1 * sin + q1 * cos);
 
         if 1 >= nmin {
             bj[(1 - nmin) as usize] = bj1;
