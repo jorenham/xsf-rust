@@ -467,7 +467,7 @@ pub(crate) fn jynb_overflows(n: i32, x: f64) -> bool {
 
 pub(crate) fn jynb(
     n: i32,
-    x: f64,
+    x: Dd,
     nm: &mut i32,
     bj: &mut [f64],
     dj: &mut [f64],
@@ -489,6 +489,7 @@ pub(crate) fn jynb(
     // =====================================================
 
     jynbh(n, 0, x, nm, bj, by);
+    let x = x.hi;
     // Compute derivatives by differentiation formulas
     if x < JYNB_TINY {
         for k in 0..=n {
@@ -509,7 +510,7 @@ pub(crate) fn jynb(
     }
 }
 
-fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]) {
+fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64]) {
     // =====================================================
     // Purpose: Compute Bessel functions Jn(x), Yn(x)
     // Input :  x --- Argument of Jn(x) and Yn(x) ( x ≥ 0 )
@@ -536,6 +537,9 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
     let b1: [f64; 4] =
         [-0.1025390625, 0.2775764465332031, -0.1993531733751297e+01, 0.2724882731126854e+02];
 
+    // Unlike in xsf, the phase includes the rounding error of the argument.
+    let phase = x - Dd::FRAC_PI_2.mul_pwr2(0.5);
+    let x = x.hi;
     *nm = n;
     if x < JYNB_TINY {
         for k in nmin..=n {
@@ -603,7 +607,7 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
         2
     } else {
         // Hankel expansion
-        let t1 = x - FRAC_PI_4;
+        let (sin, cos) = phase.sin_cos();
         let mut p0 = 1.0;
         let mut q0 = -0.125 / x;
 
@@ -612,16 +616,16 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
             q0 += b[(k - 1) as usize] * x.powf(f64::from(-2 * k - 1));
         }
 
-        let cu = (r2p / x).sqrt();
-        bj0 = cu * (p0 * t1.cos() - q0 * t1.sin());
-        by0 = cu * (p0 * t1.sin() + q0 * t1.cos());
+        // Unlike in xsf, all digits of 2/π
+        let cu = (FRAC_2_PI / x).sqrt();
+        bj0 = cu * (p0 * cos - q0 * sin);
+        by0 = cu * (p0 * sin + q0 * cos);
 
         if 0 >= nmin {
             bj[(0 - nmin) as usize] = bj0;
             by[(0 - nmin) as usize] = by0;
         }
 
-        let t2 = x - 0.75 * PI;
         let mut p1 = 1.0;
         let mut q1 = 0.375 / x;
 
@@ -630,8 +634,8 @@ fn jynbh(n: i32, nmin: i32, x: f64, nm: &mut i32, bj: &mut [f64], by: &mut [f64]
             q1 += b1[(k - 1) as usize] * x.powf(f64::from(-2 * k - 1));
         }
 
-        bj1 = cu * (p1 * t2.cos() - q1 * t2.sin());
-        by1 = cu * (p1 * t2.sin() + q1 * t2.cos());
+        bj1 = cu * (p1 * sin + q1 * cos);
+        by1 = cu * (q1 * sin - p1 * cos);
 
         if 1 >= nmin {
             bj[(1 - nmin) as usize] = bj1;
@@ -692,7 +696,7 @@ fn jyndd(
     let mut bj = [0.0; 2];
     let mut by = [0.0; 2];
 
-    jynbh(n + 1, n, x, &mut nm, &mut bj, &mut by);
+    jynbh(n + 1, n, x.into(), &mut nm, &mut bj, &mut by);
     // compute derivatives by differentiation formulas
     *bjn = bj[0];
     *byn = by[0];

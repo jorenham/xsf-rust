@@ -541,6 +541,47 @@ fn test_mathieu_mod2_reflection() {
 }
 
 #[test]
+fn test_mathieu_mod2_overflow_sign() {
+    // jorenham/xsf-rust#4095. Signs from Arb.
+    let inf = f64::INFINITY;
+    // near a zero of the first kind or of its derivative
+    assert_eq!(xsf::mathieu_modcem2(145, 65.64, -26.0), (-inf, -inf));
+    assert_eq!(xsf::mathieu_modsem2(32, 3.693e-12, -41.0), (inf, inf));
+    // The first Fourier coefficient is 0 or subnormal.
+    assert_eq!(xsf::mathieu_modcem2(74, 8.7e-13, -22.6), (-inf, -inf));
+    assert_eq!(xsf::mathieu_modsem2(270, 185.0, -35.4), (-inf, -inf));
+}
+
+#[test]
+fn test_mathieu_mod_large_x_phase() {
+    // jorenham/xsf-rust#4095. The Bessel argument sqrt(q) exp(|x|) is above 2^26. References from
+    // Arb.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-14,
+        &[((1, 1.0, 30.0), (1.593_333_080_528_924_6e-7, -1_975_853.002_126_228_5))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-12,
+        &[((3, 3.6e-4, 44.6), (1.186_997_941_921_454_8e-9, 68_640_958.476_459_13))],
+    );
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-13,
+        &[((134, 237.8, -25.4), (-8.057_083_503_404_497e209, -1.190_465_739_907_611_7e222))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-14,
+        &[
+            ((31, 0.5, 25.0), (-3.437_356_811_495_215e-6, -42_235.664_612_672)),
+            ((2, 10.4, -31.4), (5.354_768_016_562_485e-9, -9_402_730.254_359_666)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_mod2_below_turning_point() {
     // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     xsref::assert_cases(
