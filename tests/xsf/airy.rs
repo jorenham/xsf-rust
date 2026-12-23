@@ -238,6 +238,10 @@ fn test_airy_c64_near_overflow() {
         c64(f64::NEG_INFINITY, 5.883_384_696_044_813e307),
     ];
     xsref::assert_close([aip, bip], expected, 2e-15, z);
+    // Arb: all four overflow in both parts at z = 132j
+    let inf = f64::INFINITY;
+    let expected = [c64(inf, inf), c64(inf, -inf), c64(-inf, inf), c64(inf, inf)];
+    assert_eq!(xsf::airy(c64(0.0, 132.0)), expected);
     // Arb: airyai(z) and airyai(z, 1) for z = 101.5 exp(2 pi i / 3)
     let z = Complex64::from_polar(101.5, 2.0 * PI / 3.0);
     let [ai, aip, _, _] = xsf::airy(z);

@@ -203,7 +203,8 @@ fn ai_unscaling_factor(zta: C64, d: C64) -> C64 {
 }
 
 /// `out = airy_c64(z, 1)`. Unlike in xsf, where an unscaled AMOS kernel overflows and leaves NaN,
-/// unscale `airye` instead. Only a result with a finite part replaces NaN.
+/// unscale `airye` instead. It stays NaN where `airye` is NaN, as AMOS has no significant digits of
+/// the phase left there.
 fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
     let overflowed = out.iter().any(|w| w.is_nan());
     let Some((zta, d)) = overflowed.then(|| zeta_err(z)).flatten() else {
@@ -211,18 +212,11 @@ fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
     };
     let [ai, aip, bi, bip] = airy_c64(z, 2);
     // e^-ζ for Ai and Ai', and e^|Re ζ| for Bi and Bi', with ζ = zta + d
-    let fa = ai_unscaling_factor(zta, d);
-    let fb = (d.re * zta.re.signum()).exp();
-    let unscaled = [
-        (ai * fa).mul_exp(-zta.re),
-        (aip * fa).mul_exp(-zta.re),
-        (bi * fb).mul_exp(zta.re.abs()),
-        (bip * fb).mul_exp(zta.re.abs()),
-    ];
-    array::from_fn(|i| match unscaled[i] {
-        w if out[i].is_nan() && !w.is_nan() && (w.re.is_finite() || w.im.is_finite()) => w,
-        _ => out[i],
-    })
+    let (fa, fb) = (ai_unscaling_factor(zta, d), (d.re * zta.re.signum()).exp());
+    let [ai, aip] = [ai, aip].map(|w| (w * fa).mul_exp(-zta.re));
+    let [bi, bip] = [bi, bip].map(|w| (w * fb).mul_exp(zta.re.abs()));
+    let unscaled = [ai, aip, bi, bip];
+    array::from_fn(|i| if out[i].is_nan() { unscaled[i] } else { out[i] })
 }
 
 /// Ai and Ai' from the Taylor series at 2, where Ai''(z) = z Ai(z) (DLMF 9.2.1) gives
