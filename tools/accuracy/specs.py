@@ -8540,6 +8540,7 @@ for f, r in [
         cpp=False,
         note="srange",
     )
+critical: Dist
 for f, r, critical in [
     ("studentized_range_invcdf", r_studentized_range_invcdf, U(0.9, 0.999)),
     ("studentized_range_invsf", r_studentized_range_invsf, LU(0.001, 0.1)),
