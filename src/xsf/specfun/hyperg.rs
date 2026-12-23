@@ -27,11 +27,12 @@ use crate::xsf::cephes::dd_real::{
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, rgamma};
 use crate::xsf::cexpm1;
 use crate::xsf::complex::Num;
+use crate::xsf::digamma_plain;
 use crate::xsf::phase::{Quadrant, reduce_radians_dd, sinpi_dd};
 use crate::xsf::tools::{int_x86, kahan_step};
 use crate::xsf::trig::cephes_sinpi;
 use crate::xsf::{Hyp1F1Arg, cospi, sinpi};
-use crate::{digamma, exprel, gammaln, gammasgn, hyp0f1};
+use crate::{exprel, gammaln, gammasgn, hyp0f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
 /// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
@@ -4493,7 +4494,7 @@ fn chgubi_with(x: f64, a: f64, b: f64, id: &mut i32, xsf: bool) -> f64 {
     }
     *id = -100;
     let n = (b - 1.0).abs() as i32;
-    let ps = if xsf { psi_spec(a) } else { digamma(a) };
+    let ps = if xsf { psi_spec(a) } else { digamma_plain(a) };
     // Unlike in xsf, the prefactors `ua` and `ub` are products of ratios with their exponents
     // apart (`p 2^e`), as n!, x^n and Γ(a) over- or underflow where U(a, b, x) doesn't (e.g.
     // for U(0.936, 172, 197)), and `a -+ n` rounds.
@@ -5363,7 +5364,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
         if d == 0.0 {
             0.0
         } else {
-            (digamma(z) * d).abs()
+            (digamma_plain(z) * d).abs()
         }
     };
     let (s, d_s) = two_sum(1.0, a);

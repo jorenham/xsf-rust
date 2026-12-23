@@ -120,20 +120,28 @@ pub(super) fn reflection_margin(log_terms: f64) -> f64 {
 /// relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
 pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
 
-/// `xsf::digamma` for real `z`
-fn digamma_f64(z: f64) -> f64 {
+/// `xsf::digamma` for real `z`, accurate only absolutely near its zeros below -1
+pub(crate) fn digamma_plain(z: f64) -> f64 {
     /* Wrap Cephes' psi to take advantage of the series expansion around
      * the smallest negative zero.
      */
     if (z - DIGAMMA_NEGROOT).abs() < 0.3 {
         return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
-    let psi = crate::xsf::cephes::psi(z);
-    if z < 0.0 && psi.abs() < NEAR_ZERO {
-        // Unlike in xsf, use double-double near the other negative zeros, where `psi` cancels.
-        digamma_reflected(z).unwrap_or(psi)
+    crate::xsf::cephes::psi(z)
+}
+
+fn digamma_f64(z: f64) -> f64 {
+    if z >= -1.0 {
+        digamma_plain(z)
     } else {
-        psi
+        let psi = digamma_plain(z);
+        if psi.abs() < NEAR_ZERO {
+            // Unlike in xsf, use double-double near the zeros below -1, where `psi` cancels.
+            digamma_reflected(z).unwrap_or(psi)
+        } else {
+            psi
+        }
     }
 }
 

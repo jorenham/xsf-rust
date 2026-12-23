@@ -231,12 +231,14 @@ pub fn gammainccinv(a: f64, p: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn gammaln(x: f64) -> f64 {
-    if x == f64::NEG_INFINITY {
+    if x >= -2.0 {
+        crate::xsf::cephes::lgam(x)
+    } else if x == f64::NEG_INFINITY {
         // Unlike in xsf, return +inf: all finite binary64 inputs <= -2^52 are poles.
         f64::INFINITY
     } else {
         let y = crate::xsf::cephes::lgam(x);
-        if x < 0.0 && y.abs() < NEAR_ZERO {
+        if y.abs() < NEAR_ZERO {
             // Unlike in xsf, use double-double near the negative zeros, where `lgam` cancels.
             gammaln_dd(x).unwrap_or(y)
         } else {
