@@ -33,9 +33,10 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    ComplexDd, Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_fixed_c64,
-    hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x, nonnegative_degree,
-    offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
+    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x,
+    laguerre_poly, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -2235,10 +2236,7 @@ fn jacobi_left_coefficients(n: Dd, b: Dd, c: Dd, s: Dd) -> Option<[Scaled; 2]> {
     // (s)_n / (c)_n, which makes the second B(β, c) for Gegenbauer.
     let (n1, b1) = (Dd::ONE + n, Dd::ONE + b);
     let [g, h] = if s == c {
-        [
-            scaled_gamma_ratio_dd([b1 + n], [n1, b1]),
-            scaled_gamma_ratio_dd([b, c + n], [c + n + b]),
-        ]
+        [scaled_binom(n, b), scaled_gamma_ratio_dd([b, c + n], [c + n + b])]
     } else {
         [
             scaled_gamma_ratio_dd([b1 + n, c, s + n], [n1, b1, s, c + n]),
@@ -5856,12 +5854,66 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     } else {
         binom_alpha(n, alpha)
     };
-    let y = z.hyp1f1(-n, b) * d;
-    // Unlike in xsf, retry a nonfinite real value by the recurrence if the prefactor is finite.
+    let m = z.hyp1f1(-n, b);
+    let y = m * d;
+    // Unlike in xsf, retry a nonfinite real value by the recurrence.
     match int_n {
-        Some(n) if !y.is_finite() && d.is_finite() => eval_genlaguerre_l(n, alpha, z).0,
+        Some(n) if !y.is_finite() => eval_genlaguerre_l(n, alpha, z).0,
+        // Unlike in xsf, scale an overflowing binomial separately. A subnormal or zero `m` has lost
+        // its digits.
+        None if d.is_infinite() && m.norm().is_normal() => {
+            let d = scaled_binom(n.into(), alpha.into());
+            d.and_then(|d| mul_scaled(m, 0, d)).unwrap_or(y)
+        },
         _ => y,
     }
+}
+
+/// `binom(n + alpha, n) = (alpha + 1)_n / n!` (DLMF 5.2.5) at a separate scale
+fn scaled_binom(n: Dd, alpha: Dd) -> Option<Scaled> {
+    let b = Dd::ONE + alpha;
+    scaled_gamma_ratio_dd([b + n], [Dd::ONE + n, b])
+}
+
+/// `m 2^e d`, by parts if complex, unless `d` is inaccurate (e.g. for a huge `alpha`)
+fn mul_scaled<Z: sealed::OrthoPolyArg>(m: Z, e: i32, d: Scaled) -> Option<Z> {
+    let e = e.saturating_add(d.e);
+    let mul = |m: f64| Scaled::new(d.m * m, e, d.err).map_or(m, |y| y.with_l(d.l).to_f64().0);
+    let m = m.into();
+    (d.err <= f64::EPSILON).then(|| Z::from_parts(mul(m.re), mul(m.im)))
+}
+
+/// `L_n^(alpha)(x)` where `binom(n + alpha, n)` overflows, for `(p, d, e)` of
+/// `laguerre_normalized`, or `None` if that certainly overflows, or on failure
+// Unlike in xsf, where this is infinite, also if the value is representable
+#[cold]
+fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(
+    n: i32,
+    alpha: f64,
+    x: Z,
+    (p, d, e): (Z, Z, i32),
+) -> Option<Z> {
+    let binom = scaled_binom(f64::from(n).into(), alpha.into())?;
+    // Next to a zero of L, `p` is all roundoff, of up to 1e-12 times its last step `d` (measured).
+    // Elsewhere half of `p` is a safe lower bound.
+    let sure = |half: f64, p: f64, d: f64| {
+        half.is_infinite() && p.is_normal() && p.abs() >= SQRT_EPSILON * d.abs()
+    };
+    let half = mul_scaled(p, e.saturating_sub(1), binom)?.into();
+    let (p, d) = (p.into(), d.into());
+    let overflows =
+        sure(half.re, p.re, d.re) && (x.as_f64().is_some() || sure(half.im, p.im, d.im));
+    // Keep the scale exponent of `laguerre_poly`, at most 512 n, in range.
+    (!overflows && f64::from(n) <= MAX_SERIES_ITERATIONS).then_some(())?;
+    // `p` can underflow; `laguerre_poly` rescales.
+    let (m, e) = if let Some(x) = x.as_f64() {
+        let (p, _, e) = laguerre_poly(n, Dd::new(alpha) + 1.0, Dd::new(x));
+        (Z::from(p.hi), e)
+    } else {
+        let (p, _, e) = laguerre_poly(n, alpha + 1.0, C64::from(x.into()));
+        (Z::from_parts(p.re, p.im), e)
+    };
+    mul_scaled(m, -e, binom).filter(|y| !y.is_nan())
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
@@ -5954,17 +6006,23 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, 
         return (-x + (alpha + 1.0), 0);
     }
 
-    let ([p], [e]) = laguerre_normalized(n, alpha, [x]);
-    ((p * binom_alpha(f64::from(n), alpha)).ldexp(e), e)
+    let ([p], [d], [e]) = laguerre_normalized(n, alpha, [x]);
+    let binom = binom_alpha(f64::from(n), alpha);
+    let l = (p * binom).ldexp(e);
+    if binom.is_infinite() {
+        (laguerre_large_binom(n, alpha, x, (p, d, e)).unwrap_or(l), e)
+    } else {
+        (l, e)
+    }
 }
 
-/// `(p_n, e)` with `p_n 2^e = L_n^(alpha)(x) / binom(n + alpha, n)` per point, for `n >= 1`
+/// `(p_n, d_n, e)` with `p_n 2^e = L_n^(alpha)(x) / binom(n + alpha, n)` per point, for `n >= 1`
 #[inline]
 fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
     n: i32,
     alpha: f64,
     x: [Z; N],
-) -> ([Z; N], [i32; N]) {
+) -> ([Z; N], [Z; N], [i32; N]) {
     // Amortize the overflow checks while bounding the number of steps to redo.
     const CHUNK: i32 = 16;
 
@@ -5988,7 +6046,7 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
             }
         }
     }
-    (p, e)
+    (p, d, e)
 }
 
 /// The steps `ks` from `(p, d)`, where a step that overflows is redone with `p` and `d` scaled down
@@ -6035,9 +6093,9 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     }
     let scale = binom_alpha(f64::from(n), alpha);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = x.iter().all(|x| x.is_finite());
+        let eligible = scale.is_finite() && x.iter().all(|x| x.is_finite());
         eligible.then(|| {
-            let (p, e) = laguerre_normalized(n, alpha, x);
+            let (p, _, e) = laguerre_normalized(n, alpha, x);
             array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
         })
     };

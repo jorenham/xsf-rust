@@ -2826,6 +2826,36 @@ fn test_eval_genlaguerre_overflow() {
 }
 
 #[test]
+fn test_eval_genlaguerre_binom_overflow() {
+    // binom(n + alpha, n) overflows (Arb).
+    let points = [100.0, 200.0, 300.0, 400.0, 600.0];
+    let values = [
+        5.454_526_890_486_421e303,
+        -2.583_805_561_475_634_3e235,
+        -1.989_308_336_145_551_1e204,
+        -2.565_419_564_434_08e188,
+        -1.029_513_589_887_295_2e179,
+    ];
+    assert_close(eval_genlaguerre(600, 600.0, points), values, 1e-15, 600);
+    let cases = [
+        ((600.0, 600.0, 600.0), -1.029_513_589_887_295_2e179),
+        ((600.5, 600.0, 600.0), -1.349_485_125_400_733e179),
+        // The ratio to the binomial underflows.
+        ((1115.0, 5.184e4, 7.469e4), f64::NEG_INFINITY),
+        // Next to a zero, the sign needs more digits.
+        ((1068.0, 307.557_820_942_649_3, 1_804.183_394_823_709_5), f64::INFINITY),
+        ((600.0, 1e40, 1.0), f64::INFINITY),
+    ];
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-13, &cases);
+    assert_close(
+        eval_genlaguerre(600.0, 600.0, c64(600.0, 1.0)),
+        c64(-1.589_007_959_935_861_6e179, -5.641_215_539_692_812e178),
+        1e-13,
+        (600, 600, "600 + i"),
+    );
+}
+
+#[test]
 fn test_eval_laguerre_overflow() {
     // Arb at the exact f64 inputs, near and past the overflow threshold.
     let cases = [((526, 1425.0), 4.139_205_582_658_940_3e307), ((804, 2666.0), f64::NEG_INFINITY)];

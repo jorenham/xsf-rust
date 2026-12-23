@@ -11,13 +11,15 @@ use super::orthogonal_eval::{
     eval_gegenbauer_l, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
     gegenbauer_normalized,
 };
-use crate::consts::{EPSILON_SQ, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
+use crate::binom;
+use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
 use crate::ext::tridiag::eigvals;
-use crate::ext::{ln_abs_gamma_ratio_dd, ln_gamma};
+use crate::ext::{Scaled, ln_abs_gamma_ratio_dd, ln_gamma, scaled_gamma_ratio_dd};
 use crate::utils::pow2;
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{gamma, incbet_lnpow, lgam_ratio, lgam1p};
+use crate::xsf::laguerre_poly;
 use Nodes::{Plain, Shifted, Symmetric};
 
 /// Compute the Golub-Welsch nodes and refine them by Newton iteration.
@@ -1181,6 +1183,9 @@ pub fn roots_sh_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
+    // The least `h = Γ(n + alpha + 1) / n!` with a nonzero `h / r^2` for an overflowing `r`
+    const MIN_H: f64 = pow2(2 * f64::MAX_EXP + MIN_SUBNORMAL_EXP);
+
     check_n(n);
     assert!(alpha > -1.0, "alpha must be greater than -1");
 
@@ -1203,9 +1208,38 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     } else {
         ln_gamma(Dd::new(alpha) + 1.0).map_or((f64::NAN, 0.0), |(l, _, _)| exp_scaled(l))
     };
-    let rule =
+    let (x, w) =
         gen_roots_and_weights(n, mu0, an, bn, f, df, |x, dx| x + dx, |x| alpha + 1.0 - x, Plain);
-    ldexp_weights(rule, e)
+    // Unlike in SciPy, recompute the weights `h / r^2` that are lost to an overflowing `r` or to
+    // the scale `2^e`. With `e > 0`, `mu0` is near the overflow threshold, so that both it and `h`
+    // exceed `MIN_H`.
+    let large_h = mu0 * binom(n as f64 + alpha, n as f64) >= MIN_H;
+    let weight = |(&x, w): (&f64, f64)| {
+        (large_h && !w.is_normal())
+            .then(|| laguerre_weight(n, alpha, x))
+            .flatten()
+            .unwrap_or_else(|| ldexp_f64(w, e as i32))
+    };
+    let w = x.iter().zip(w).map(weight).collect();
+    (x, w)
+}
+
+/// The weight `Γ(n + alpha + 1) / (n! x L'(x)^2)` (from DLMF 3.5.18) of the rounded root `x` of
+/// `L_n^(alpha)`, with the scaled `L = binom(n + alpha, n) M(-n, alpha + 1, x)`
+#[cold]
+fn laguerre_weight(n: usize, alpha: f64, x: f64) -> Option<f64> {
+    let b = Dd::new(alpha) + 1.0;
+    // M = p 2^-k and x M' = n d 2^-k
+    let (p, d, k) = laguerre_poly(i32::try_from(n).ok()?, b, Dd::new(x));
+    let n = n as f64;
+    // (inaccurate for a huge `alpha`)
+    let g = scaled_gamma_ratio_dd([b, b, Dd::new(n) + 1.0], [b + n])
+        .filter(|g| g.err <= f64::EPSILON)?;
+    let (m, j) = frexp_f64(d.hi);
+    // Correct x M' for the rounding error of x, as in `gen_roots_and_weights`.
+    let r = n * m * (1.0 + (alpha + 1.0 - x) * (p.hi / d.hi / n));
+    let w = Scaled::new(g.m * x / (r * r), g.e + 2 * (k - j), g.err)?;
+    Some(w.with_l(g.l).to_f64().0).filter(|w| !w.is_nan())
 }
 
 /// Gauss-Laguerre quadrature

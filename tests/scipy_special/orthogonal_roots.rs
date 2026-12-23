@@ -528,6 +528,14 @@ fn test_roots_laguerre() {
 }
 
 #[test]
+fn test_roots_genlaguerre_large_alpha() {
+    // The polynomials overflow at these nodes (Arb).
+    let (_, w) = xsf::roots_genlaguerre(500, 300.0);
+    let expected = [f64::INFINITY, 2.499_902_455_673_32e293, 1.376_816_517_618_23e-71];
+    xsref::assert_close([w[0], w[419], w[499]], expected, 1e-13, (500, 300.0));
+}
+
+#[test]
 fn test_roots_hermite() {
     let sqrt_pi = PI.sqrt();
     let p = |k, x| xsf::eval_hermite_h(k as u32, x);
