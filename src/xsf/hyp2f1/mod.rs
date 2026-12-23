@@ -224,7 +224,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
 }
 
 /// F(a, b; c; z) by the first series in double-double that resolves it or, if the relative `error`
-/// of the result exceeds half the significand, in fixed point, as smaller ones are often overstated
+/// of the result exceeds half the significand, in fixed point, as smaller ones are often
+/// overstated, or else by the Gauss sum, if accurate
 #[cold]
 fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Estimate> {
     let w = 1.0 - z;
@@ -248,6 +249,7 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
                 .then(|| fixed_series::evaluate([a, b, c], z))
                 .flatten()
         })
+        .or_else(|| series::gauss_before_pole(params, z))
 }
 
 fn hyp2f1_nonterminating(

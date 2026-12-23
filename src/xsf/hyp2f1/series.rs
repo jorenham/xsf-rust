@@ -4,7 +4,7 @@ use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::consts::{DENORM_MIN, SQRT_EPSILON};
+use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
 use crate::utils::pow2;
 use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
@@ -363,7 +363,7 @@ pub(super) fn growth_bounds<const N: usize>((params, w_abs): ([[f64; 3]; N], f64
 /// lower pole, or -inf
 pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
     // The norm of the term ratio falls below one at the pole or where the ratio is 1 or -1.
-    let [j, k] = [x, -x].map(|x| (1.0 - r).max(max_term_root(p, q, r, x)).ceil());
+    let [j, k] = [x, -x].map(|x| (-r).max(max_term_root(p, q, r, x)).ceil());
     let ln_ratio = |k: f64| lgam(p + k) + lgam(q + k) - lgam(r + k) - lgam(1.0 + k) + k * x.ln();
     // Evaluate a shared index once.
     [j, if k == j { f64::NAN } else { k }]
@@ -372,6 +372,29 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
         .map(ln_ratio)
         .reduce(f64::max)
         .map_or(f64::NEG_INFINITY, |y| y + lgam(r) - lgam(p) - lgam(q))
+}
+
+/// F(p, q; r; z) for |z| < 1 by the Gauss series (DLMF 15.2.1), ended at a small term before the
+/// lower pole, if accurate and the later terms are negligible
+//
+// Once small, the terms from max(0, -p, -q) on can only grow again up to the largest one past the
+// pole: the norm of their ratio increases up to the pole if p < 1 or q < 1, and is 1 at most twice
+// otherwise, where they start at 1. If that term is below EPSILON^2, even 1 / EPSILON such terms
+// are negligible.
+//
+// Its index k is at most about (|p| + |q| + |r|) / (1 - |z|). Keep that below 1 / SQRT_EPSILON, as
+// the logarithm of the term has a rounding error of about EPSILON k ln(k).
+#[cold]
+pub(super) fn gauss_before_pole(params @ [p, q, r]: [f64; 3], z: C64) -> Option<Estimate> {
+    let x = z.norm();
+    let first = (-p).max(-q).max(0.0).ceil();
+    let reliable = SQRT_EPSILON * (p.abs() + q.abs() + r.abs()) < 1.0 - x;
+    let negligible = ln_regrown_term(params, x, first) < 2.0 * LN_EPSILON;
+    (reliable && first < (-r).min(HYP2F1_MAXITER as f64) && negligible)
+        .then(|| gauss_series_conditioned(params, z, HYP2F1_EPS, first))
+        .flatten()
+        .map(Estimate::from)
+        .filter(Estimate::accurate)
 }
 
 /// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
@@ -658,6 +681,25 @@ mod tests {
         let mut terms = scaled_series_generator::<false, _, _>(params, c64(0.5, DENORM_MIN), 1.0);
         let [_, term] = [(); 2].map(|()| terms());
         assert_eq!(term, c64(pow2(519), pow2(-554)));
+    }
+
+    #[test]
+    fn test_ln_regrown_term_next_to_pole() {
+        // The first term past the pole is the largest one.
+        let (params, x) = ([-49.5, -49.999, -50.001], 0.014);
+        let mut terms = hypergeometric_series_generator(params, c64(x, 0.0));
+        let norms: Vec<f64> = (0..60).map(|_| terms().norm()).collect();
+        let largest = norms[51..].iter().copied().fold(0.0, f64::max);
+        assert_eq!(largest, norms[51]);
+        assert!((ln_regrown_term(params, x, 50.0) - largest.ln()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_gauss_before_pole_near_unit_circle() {
+        // The terms grow again up to an index above 1e19, so that the result is near -1e113 (Arb).
+        let params = [(-1.0_f64).next_up(), -2.8, -3000.5];
+        assert!(gauss_before_pole(params, c64(0.6, 0.8_f64.next_down())).is_none());
+        assert!(gauss_before_pole(params, c64(0.06, 0.08)).is_some());
     }
 
     #[test]

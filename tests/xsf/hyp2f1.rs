@@ -9179,3 +9179,32 @@ fn test_hyp2f1_c64_near_one_out_of_range() {
     )];
     xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
 }
+
+#[test]
+fn test_hyp2f1_c64_gauss_before_far_lower_pole() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        (
+            (2.528, -1.272, -4160.5, c64(0.0175, 0.0769)),
+            c64(1.000_013_525_105_179_4, 5.943_561_321_775_497e-5),
+        ),
+        // an upper parameter below one, so that F - 1 is summed
+        (
+            (0.3, -1.2, -4000.4, c64(0.1, 0.2)),
+            c64(1.000_008_999_012_340_6, 1.799_831_718_673_105_3e-5),
+        ),
+        // an Euler polynomial that overflows
+        (
+            (3.5, 4.2, -3000.5, c64(0.3, 0.2)),
+            c64(0.998_531_201_107_819_1, -9.775_468_227_558_874e-4),
+        ),
+        (
+            (3.5, 0.2, -3000.5, c64(-0.3, 0.2)),
+            c64(1.000_069_998_832_729_7, -4.668_410_318_538_141e-5),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}
