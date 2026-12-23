@@ -1,8 +1,10 @@
 use num_complex::Complex;
 
+use crate::ext::ln_abs_gamma_ratio_dd;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXGAM;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::digamma::negative_real_psi_sign;
 use crate::xsf::loggamma::{cloggamma, exp_loggamma, gamma_complex, rgamma_large_negative};
 
@@ -233,8 +235,20 @@ pub fn gammaln(x: f64) -> f64 {
         // Unlike in xsf, return +inf: all finite binary64 inputs <= -2^52 are poles.
         f64::INFINITY
     } else {
-        crate::xsf::cephes::lgam(x)
+        let y = crate::xsf::cephes::lgam(x);
+        if x < 0.0 && y.abs() < 0.125 {
+            // Unlike in xsf, use double-double where the terms of `lgam` cancel by over three bits.
+            gammaln_dd(x).unwrap_or(y)
+        } else {
+            y
+        }
     }
+}
+
+/// `gammaln` in double-double, or `None` if its absolute error can exceed `f64::EPSILON / 2`
+#[cold]
+fn gammaln_dd(x: f64) -> Option<f64> {
+    ln_abs_gamma_ratio_dd([Dd::new(x)], []).map(f64::from)
 }
 
 /// Sign of the gamma function, $\sgn \Gamma(x)$

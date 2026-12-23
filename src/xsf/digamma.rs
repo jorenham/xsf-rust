@@ -4,9 +4,12 @@ use core::array;
 use core::f64::consts::PI;
 use std::sync::LazyLock;
 
+use crate::ext::digamma_regular;
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::zeta;
 use crate::xsf::complex::Num;
+use crate::xsf::reflection_cos_sin;
 
 // All of the following were computed with mpmath
 /// Location of the positive root
@@ -121,7 +124,22 @@ fn digamma_f64(z: f64) -> f64 {
     if (z - DIGAMMA_NEGROOT).abs() < 0.3 {
         return digamma_zeta_series(z, DIGAMMA_NEGROOT, DIGAMMA_NEGROOTVAL, &NEGROOT_ZETA);
     }
-    crate::xsf::cephes::psi(z)
+    let psi = crate::xsf::cephes::psi(z);
+    if z < 0.0 && psi.abs() < 0.125 {
+        // Unlike in xsf, use double-double where the terms of `psi` cancel by over three bits.
+        digamma_reflected(z).unwrap_or(psi)
+    } else {
+        psi
+    }
+}
+
+/// ψ(x) for `x < 0` by reflection in double-double (<https://dlmf.nist.gov/5.5.E4>)
+#[cold]
+fn digamma_reflected(x: f64) -> Option<f64> {
+    let x = Dd::new(x);
+    let (cos, sin) = reflection_cos_sin(2.0 * x);
+    let (psi, _) = digamma_regular(1.0 - x)?;
+    Some((psi - 2.0 * Dd::FRAC_PI_2 * cos / sin).hi)
 }
 
 /// `xsf::digamma` for complex `z`

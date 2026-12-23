@@ -99,7 +99,7 @@ pub(super) fn gamma_complex_dd(x: Dd, y: f64) -> (ComplexDd, ComplexDd, f64) {
 }
 
 /// Digamma with the singular term omitted at a pole, and its absolute error.
-pub(super) fn digamma_regular(g: Dd) -> Option<(Dd, f64)> {
+pub(crate) fn digamma_regular(g: Dd) -> Option<(Dd, f64)> {
     (g.hi > PFQ_GAMMA_DD_MIN).then_some(())?;
     let n = ((PFQ_GAMMA_MAX - g.hi).floor() + 1.0).max(0.0);
     let x = g + n;

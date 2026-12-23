@@ -26,7 +26,7 @@ mod euler;
 mod fixed_endpoint;
 mod gamma;
 pub(crate) use gamma::{
-    abs_gamma_ratio_dd, gamma_series, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
+    abs_gamma_ratio_dd, digamma_regular, gamma_series, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
 };
 mod hyp3f2;
 mod hyp3f2_endpoint;
