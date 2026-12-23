@@ -2842,6 +2842,9 @@ fn test_eval_genlaguerre_binom_overflow() {
         ((600.5, 600.0, 600.0), -1.349_485_125_400_733e179),
         // The ratio to the binomial underflows.
         ((1115.0, 5.184e4, 7.469e4), f64::NEG_INFINITY),
+        // Next to a zero, the sign needs more digits.
+        ((1068.0, 307.557_820_942_649_3, 1_804.183_394_823_709_5), f64::INFINITY),
+        ((600.0, 1e40, 1.0), f64::INFINITY),
     ];
     xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-13, &cases);
     assert_close(

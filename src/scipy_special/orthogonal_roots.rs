@@ -1211,10 +1211,11 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     let (x, w) =
         gen_roots_and_weights(n, mu0, an, bn, f, df, |x, dx| x + dx, |x| alpha + 1.0 - x, Plain);
     // Unlike in SciPy, recompute the weights `h / r^2` that are lost to an overflowing `r` or to
-    // the scale `2^e`.
-    let hidden = mu0 * binom(n as f64 + alpha, n as f64) >= MIN_H;
+    // the scale `2^e`. With `e > 0`, `mu0` is near the overflow threshold, so that both it and `h`
+    // exceed `MIN_H`.
+    let large_h = mu0 * binom(n as f64 + alpha, n as f64) >= MIN_H;
     let weight = |(&x, w): (&f64, f64)| {
-        (hidden && !w.is_normal())
+        (large_h && !w.is_normal())
             .then(|| laguerre_weight(n, alpha, x))
             .flatten()
             .unwrap_or_else(|| ldexp_f64(w, e as i32))
@@ -1231,7 +1232,9 @@ fn laguerre_weight(n: usize, alpha: f64, x: f64) -> Option<f64> {
     // M = p 2^-k and x M' = n d 2^-k
     let (p, d, k) = laguerre_poly(i32::try_from(n).ok()?, b, Dd::new(x));
     let n = n as f64;
-    let g = scaled_gamma_ratio_dd([b, b, Dd::new(n) + 1.0], [b + n])?;
+    // (inaccurate for a huge `alpha`)
+    let g = scaled_gamma_ratio_dd([b, b, Dd::new(n) + 1.0], [b + n])
+        .filter(|g| g.err <= f64::EPSILON)?;
     let (m, j) = frexp_f64(d.hi);
     // Correct x M' for the rounding error of x, as in `gen_roots_and_weights`.
     let r = n * m * (1.0 + (alpha + 1.0 - x) * (p.hi / d.hi / n));
