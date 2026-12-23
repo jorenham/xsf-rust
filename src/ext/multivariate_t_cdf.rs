@@ -272,13 +272,10 @@ impl Chi {
         if self.df < 1.0 || self.tilt != 1.0 {
             return None;
         }
-        // On Im(log r) = v the joint integrand's L1 norm is p / cos(2v)^((df+n)/2).
-        // Poisson summation with 2v = atan(sqrt(q)) bounds aliasing relative to p.
         let tol = CHAIN_TOLERANCE / 8.0;
         let power = self.df + n as f64;
         let log_tol = -tol.ln();
-        let q = 4.0 * log_tol / power;
-        let step = PI * q.sqrt().atan() / (0.25 * power * q.ln_1p() + log_tol);
+        let step = log_radius_step(power, log_tol);
         let a = 0.5 * self.df;
         let norm = 2.0 * step * igam_fac(a, a);
         let mut p = 0.0;
@@ -286,18 +283,12 @@ impl Chi {
         for direction in [-1.0, 1.0] {
             let mut t = if direction < 0.0 { 0.0 } else { step };
             loop {
-                let delta = (2.0 * t).exp_m1();
-                let exponent = if delta.abs() < 0.5 {
-                    log1pmx(delta)
-                } else {
-                    2.0 * t - delta
-                };
-                let w = norm * (a * exponent).exp();
+                let w = norm * chi_log_density(a, t).exp();
                 let (angular, err) = chain.box_mass(t.exp())?;
                 p += w * angular;
                 error += w * err;
                 // Log concavity bounds the remaining chi weights by a geometric series.
-                if w == 0.0 || w <= tol * p * (step * self.df * delta.abs()).exp_m1() {
+                if w == 0.0 || w <= tol * p * (step * self.df * (2.0 * t).exp_m1().abs()).exp_m1() {
                     break;
                 }
                 t += direction * step;
@@ -379,6 +370,26 @@ impl Chi {
             }
         }
         narrow
+    }
+}
+
+/// Step of the trapezoidal rule in the log chi radius, for a relative error of exp(-log_tol).
+///
+/// `power` is the sum of df and the dimension of the scaled variables.
+pub(super) fn log_radius_step(power: f64, log_tol: f64) -> f64 {
+    // On Im(log r) = v the joint integrand's L1 norm is p / cos(2v)^(power/2). Poisson summation
+    // with 2v = atan(sqrt(q)) bounds aliasing relative to p.
+    let q = 4.0 * log_tol / power;
+    PI * q.sqrt().atan() / (0.25 * power * q.ln_1p() + log_tol)
+}
+
+/// Log density of ln(chi/sqrt(df)) at t, relative to that at 0, with df = 2a.
+pub(super) fn chi_log_density(a: f64, t: f64) -> f64 {
+    let delta = (2.0 * t).exp_m1();
+    a * if delta.abs() < 0.5 {
+        log1pmx(delta)
+    } else {
+        2.0 * t - delta
     }
 }
 
