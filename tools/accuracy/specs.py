@@ -127,8 +127,8 @@ GREEK = {
     "nu": "\u03bd",
     "alpha": "\u03b1",
     "beta": "\u03b2",
-    # (a_1, ..., a_9 and b_1, ..., b_9, with subscript digits)
-    **{f"{v}{k}": f"{v}{chr(0x2080 + k)}" for v in "ab" for k in range(1, 10)},
+    # (a_1, ..., a_9, b_1, ..., b_9 and x_1, ..., x_9, with subscript digits)
+    **{f"{v}{k}": f"{v}{chr(0x2080 + k)}" for v in "abx" for k in range(1, 10)},
     **{
         arg: f"{part}\u00a0{var}"
         for (real, imag), var in COMPLEX_ARG_PAIRS.items()
@@ -11170,6 +11170,42 @@ def hyp1f1_terminating(args: str, dist: U, n: int, *, adjacent: bool) -> Domain:
     )
 
 
+def _arb_lauricella_fd(*args: flint.arb) -> flint.arb:
+    """Carlson's R_{-a}(b; z) (DLMF 19.16.11, 19.19.2) about the midpoint m of the z_i."""
+    n = len(args) // 2 - 1
+    a, *b, c = args[: n + 2]
+    z = [flint.arb(1), *(1 - x for x in args[n + 2 :])]
+    b = [c - sum(b, flint.arb(0)), *b]
+    m = (min(z, key=float) + max(z, key=float)) / 2
+    w = [1 - v / m for v in z]
+    radius = flint.arb(max(float(abs(v).upper()) for v in w)) * (
+        1 + flint.arb(2) ** -50
+    )
+    growth = sum((abs(u * v) for u, v in zip(b, w)), flint.arb(0))
+    # term * k = sum(h), as in `appell_f1`; |a + j| <= ratio |c + j| for all j >= k > kmin
+    h, term, y, k = [flint.arb(0)] * (n + 1), flint.arb(1), flint.arb(1), 0
+    kmin = max(0, -float(a), -float(c)) + 1
+    while True:
+        ratio = (a + k) / (c + k)
+        q = abs(ratio).max(1) * (radius + growth / max(k, 1))
+        if k > kmin and q < 1:
+            rest = sum(map(abs, h), flint.arb(0)) * q / ((k + 1) * (1 - q))
+            if rest <= abs(y).upper() * flint.arb(2) ** -flint.ctx.prec:
+                return (y + flint.arb(0, rest.upper())) * m ** (-a)
+        h = [v * (s + u * term) * ratio for s, u, v in zip(h, b, w)]
+        k += 1
+        term = sum(h, flint.arb(0)) / k
+        y += term
+
+
+def r_lauricella_fd(*args: mp.mpf) -> mp.mpf:
+    a, b1, b2, b3, c, x1, x2, x3 = args
+    if (a, b1, b2, b3, c) == (1.5, 0.5, 0.5, 1, 2.5):
+        # https://dlmf.nist.gov/19.16.E16
+        return _arb("elliprj#fd", x1, x2, x3)
+    return _arb("lauricella_fd", *args)
+
+
 section("Hypergeometric functions")
 add(
     "appell_f1",
@@ -11189,6 +11225,25 @@ add(
         "a b1 b2 c x",
         lambda _r, a, b1, b2, c, x: (a, b1, b2, c, x, x),
         "y = x",
+    ),
+    cpp=False,
+)
+add(
+    "lauricella_fd",
+    "a b1 b2 b3 c x1 x2 x3",
+    r_lauricella_fd,
+    D(*[U(-5, 5)] * 5, *[U(-10, 0.9)] * 3, n=500),
+    correlated(
+        D(*[LU(1, 1000)] * 5, *[U(-0.5, 0.5)] * 3, n=500),
+        "a b1 b2 b3 d x1 x2 x3",
+        lambda _r, *v: (*v[:4], v[0] + v[4], *v[5:]),
+        "c = a + d",
+    ),
+    correlated(
+        D(*[LU(1e-3, 1e8, -1)] * 3, n=500),
+        "x1 x2 x3",
+        lambda _r, x1, x2, x3: (1.5, 0.5, 0.5, 1, 2.5, x1, x2, x3),
+        "a = 3/2, b\u2081 = b\u2082 = 1/2, b\u2083 = 1, c = 5/2",
     ),
     cpp=False,
 )
@@ -13211,6 +13266,8 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "elliprf": flint.acb.elliptic_rf,
     "elliprg": flint.acb.elliptic_rg,
     "elliprj": flint.acb.elliptic_rj,
+    "elliprj#fd": lambda *x: flint.acb.elliptic_rj(1, *(1 - v for v in x)).real,
+    "lauricella_fd": _arb_lauricella_fd,
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
     "hyp1f1": arb_hyp1f1,
     "hypu": lambda a, b, x: x.hypgeom_u(a, b),
