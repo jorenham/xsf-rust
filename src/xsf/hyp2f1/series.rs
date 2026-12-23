@@ -396,8 +396,9 @@ pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
         // about as large as term m / (r + m), which drives its equation (DLMF 15.10.1), or as that
         // times the solution (1 - w)^(r - p - q) at w = 1. Try that before the slower ratios.
         let past_signs = p + m > 0.0 && q + m > 0.0 && r + m > 0.0 && r + m <= 1.0;
-        let sum = || term / (r + m) * (1.0 - w).norm().powf(r - p - q).max(1.0);
-        !(past_signs && sum().is_finite()) && !grow(term, m, end).is_finite()
+        let negligible =
+            past_signs && (term / (r + m) * (1.0 - w).norm().powf(r - p - q).max(1.0)).is_finite();
+        !(negligible || grow(term, m, end).is_finite())
     };
     !past_growth(last, bounds) && grown()
 }
