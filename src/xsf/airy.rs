@@ -1,5 +1,6 @@
 mod integrals;
 
+use core::array;
 use core::f64::consts::{PI, SQRT_2};
 
 use num_complex::Complex64;
@@ -35,25 +36,27 @@ impl AiryArg for f64 {
 impl AiryArg for Complex64 {
     #[inline]
     fn airy(self) -> [Self; 4] {
-        airy_c64(self.into(), 1).map(Into::into)
+        let z = self.into();
+        recover_overflow(z, airy_c64(z, 1, None)).map(Into::into)
     }
 
     #[inline]
     fn airye(self) -> [Self; 4] {
-        airy_c64(self.into(), 2).map(Into::into)
+        airy_c64(self.into(), 2, None).map(Into::into)
     }
 }
 
 // Translated from `xsf/airy.h` (scipy/xsf@76d55c4); returns `[ai, aip, bi, bip]`
 
-/// Unlike in xsf, `airy` and `airye` share this implementation (xsf duplicates it), with
-/// `kode = 2` for exponential scaling.
-fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
+/// Unlike in xsf, `airy` and `airye` share this implementation (xsf duplicates it), with `kode = 2`
+/// for exponential scaling. For speed, `only_bi` limits AMOS to Bi and Bi' (`true`) or Ai and Ai'
+/// (`false`), with NaN for the two it skips.
+fn airy_c64(z: C64, kode: i32, only_bi: Option<bool>) -> [C64; 4] {
     // as AMOS, with -0 as +0 for real `z`
     let z = c64(z.re, z.im + 0.0);
-    // Unlike in xsf, use `airy_f64` and `airye_f64` on the positive real axis where Ai and Ai'
-    // underflow and Bi and Bi' overflow.
-    if z.is_real() && z.re >= AIRY_REAL_UNDERFLOW_BOUND && z.re.is_finite() {
+    // Unlike in xsf, use `airy_f64` and `airye_f64` on the positive real axis from where Bi' nears
+    // overflow.
+    if z.is_real() && z.re > AIRY_REAL_UNSCALING_START && z.re.is_finite() {
         let real = if kode == 1 { airy_f64 } else { airye_f64 };
         let [ai, aip, bi, bip] = real(z.re);
         return [c64(ai, 0.0), c64(-aip.abs(), -0.0), c64(bi, 0.0), c64(bip, 0.0)];
@@ -78,6 +81,10 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         };
         return [ai, aip, bi.into(), bip.into()];
     }
+    let amos = |bi, id, kode| match only_bi {
+        Some(wanted) if wanted != bi => C64::NAN,
+        _ => amos_airy_or_biry(bi, z, id, kode),
+    };
     let zeta = zeta_err(z);
     // whether Ai decays: AMOS evaluates it as √z K(zta) for |ph z| ≤ π/3, and continues K
     // from -zta beyond that
@@ -102,10 +109,10 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         // Unlike in xsf, unscale a decaying Ai from `airye` below. AMOS loses up to |ζ| ε
         // in e^-ζ and flushes Ai to 0 below ~1e-305.
         let ai_kode = if decays { 2 } else { kode };
-        (amos_airy_or_biry(false, z, 0, ai_kode), amos_airy_or_biry(false, z, 1, ai_kode))
+        (amos(false, 0, ai_kode), amos(false, 1, ai_kode))
     };
-    let bi = amos_airy_or_biry(true, z, 0, kode);
-    let bip = amos_airy_or_biry(true, z, 1, kode);
+    let bi = amos(true, 0, kode);
+    let bip = amos(true, 1, kode);
     let Some((zta, d)) = zeta else {
         // Unlike in xsf, retain the imaginary Taylor terms (DLMF 9.4.1–4) on the
         // imaginary axis when AMOS skips its series.
@@ -150,7 +157,7 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         (w * (a + b * (q - 0.5 / z + c) / s), wp * (a + b * (z / q - 1.0 / z + c) / s))
     };
     let transport = (ch, sh, C64::ZERO);
-    let (mut bi, mut bip) = undo(bi, bip, transport);
+    let (bi, bip) = undo(bi, bip, transport);
     // (a decaying Ai is its `airye` here, which varies slowly)
     let (ai, aip) = match (decays, kode) {
         (true, _) => (ai, aip),
@@ -164,26 +171,11 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         let fb = (-if e < -a { -2.0 * a - e } else { e }).exp();
         return [ai, aip, bi * fb, bip * fb];
     }
-    // Unlike in xsf, recover the positive real Bi components that AMOS loses to overflow.
-    if z.is_real()
-        && z.re > AIRY_REAL_UNSCALING_START
-        && z.re < AIRY_REAL_UNDERFLOW_BOUND
-        && (bi.is_nan() || bip.is_nan())
-    {
-        let [_, _, real_bi, real_bip] = airy_f64(z.re);
-        if bi.is_nan() {
-            bi = c64(real_bi, 0.0);
-        }
-        if bip.is_nan() {
-            bip = c64(real_bip, 0.0);
-        }
-    }
     if !decays || taylor.is_some() {
         return [ai, aip, bi, bip];
     }
-    // Ai is unscaled from its `airye` by e^-ζ = e^-zta e^-d (with 0 - d, as -d would flip the
-    // sign of Im Ai' = 0 for real z).
-    let (fa, ez) = ((C64::ZERO - d).exp() * C64::cis(-zta.im), (-zta.re).exp());
+    // Ai is unscaled from its `airye` by e^-ζ = e^-zta e^-d.
+    let (fa, ez) = (ai_unscaling_factor(zta, d), (-zta.re).exp());
     // by component if `e^-zta.re` underflows, as `w fa e^-zta.re` may not
     let unscale = |w: C64| {
         let w = w * fa;
@@ -194,6 +186,36 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         }
     };
     [unscale(ai), unscale(aip), bi, bip]
+}
+
+/// e^-ζ e^(Re zta) for ζ = zta + d (with 0 - d, as -d would flip the sign of Im Ai' = 0 for real z)
+fn ai_unscaling_factor(zta: C64, d: C64) -> C64 {
+    (C64::ZERO - d).exp() * C64::cis(-zta.im)
+}
+
+/// `out = airy_c64(z, 1)`, with its NaN outputs replaced by unscaled `airye`. Unlike in xsf, which
+/// leaves NaN where AMOS overflows. An output stays NaN if its `airye` is NaN, i.e. where |z| is so
+/// large that AMOS has no significant digits of the phase left.
+fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
+    let overflowed = out.iter().any(|w| w.is_nan());
+    let Some((zta, d)) = overflowed.then(|| zeta_err(z)).flatten() else {
+        return out;
+    };
+    // For speed, evaluate only one pair. Where Ai decays only Bi can overflow. Elsewhere Bi = ±i Ai
+    // by the half-plane of z, up to e^(-2 |Re ζ|), which is negligible at overflow (DLMF 9.2.11).
+    let decays = zta.re > 0.0;
+    let [ai, aip, bi, bip] = airy_c64(z, 2, Some(decays));
+    // e^-ζ for Ai and Ai', and e^|Re ζ| for Bi and Bi', with ζ = zta + d
+    let fa = ai_unscaling_factor(zta, d);
+    let [ai, aip] = [ai, aip].map(|w| w * fa);
+    let [bi, bip] = if decays {
+        [bi, bip].map(|w| w * d.re.exp())
+    } else {
+        [ai, aip].map(|w| w * c64(0.0, z.im.signum()))
+    };
+    // (where Ai decays, its two are NaN here, and elsewhere -Re zta = |Re zta|)
+    let unscaled = [ai, aip, bi, bip].map(|w| w.mul_exp(zta.re.abs()));
+    array::from_fn(|i| if out[i].is_nan() { unscaled[i] } else { out[i] })
 }
 
 /// Ai and Ai' from the Taylor series at 2, where Ai''(z) = z Ai(z) (DLMF 9.2.1) gives

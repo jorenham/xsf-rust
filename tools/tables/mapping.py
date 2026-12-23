@@ -939,7 +939,7 @@ AIRY_AMOS_NAN: Final = Rule(
 AIRY_REAL_AXIS_OVERRIDE: Final = Override(
     lambda a: a[1] == 0 and abs(a[0]) in {2.99807699606115e154, 8.98846567431105e307},
     "xsf returns NaN on the real axis where AMOS gives up (`ierr = 4`), which the real Airy"
-    " limits (x >= 108) and the wide phase reduction (x < -1e16) of xsf-rust avoid",
+    " limits (x > 103.892) and the wide phase reduction (x < -1e16) of xsf-rust avoid",
 )
 
 
