@@ -8,6 +8,8 @@
 //! Unlike in xsf, the parity of `floor(|x|)` is determined with an `i64` instead of an `int`, which
 //! overflows (UB) for `|x| > 2^31`.
 
+use core::ops::Mul;
+
 use crate::consts::{EGAMMA, LN_PI, LN_SQRT_TAU, SQRT_TAU};
 use crate::ext::ln_dd_series;
 use crate::utils::{neg_one_pow, pow2};
@@ -276,6 +278,22 @@ pub(super) fn gamma_two_sum(x: f64, m: f64) -> (f64, f64) {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
+    gamma_quotient_as(x, e, |hi, lo| hi + lo)
+}
+
+/// [`gamma_quotient`] with a relative error mostly below 2^-56 and at most 2^-52
+pub(crate) fn gamma_quotient_dd(x: Dd) -> Option<(Dd, Dd)> {
+    let in_table = x.hi.abs() <= GAMMA_STIRLING_CUTOFF;
+    in_table.then(|| gamma_quotient_as(x.hi, x.lo, |hi, lo| Dd::new(hi) + lo))
+}
+
+/// [`gamma_quotient`] with the last `sum` of two parts in the precision of `T`
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn gamma_quotient_as<T>(x: f64, e: f64, sum: impl Fn(f64, f64) -> T) -> (T, T)
+where
+    T: From<f64> + Mul<Output = T>,
+{
     // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
     // offset in those bits and the rounded center without an integer conversion.
     const SHIFT: f64 = 1.5 * pow2(52);
@@ -291,7 +309,7 @@ pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
     let [e2, e1, e0] = table::COEFF_LO[i];
     let v = if u.abs() < NEGLIGIBLE {
         // As |c1 / c0| < 4
-        *c0
+        T::from(*c0)
     } else {
         // Split u = a + b with a on the grid. The table rounds c1 and c2 so that c1 a and c2 a^2
         // are exact. As |c1 / c0| < 4 and |a| <= 1/4, the constant dominates the first sum.
@@ -300,15 +318,15 @@ pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
         let (s, s_err) = quick_two_sum(*c0, c1 * a);
         let low = s_err + e0 + (e2 * u + e1) * u + b * (c1 + c2 * (u + a));
         let u2 = u * u;
-        s + (c2 * (a * a) + (low + polevl_pairs(u, u2, high) * (u2 * u)))
+        sum(s, c2 * (a * a) + (low + polevl_pairs(u, u2, high) * (u2 * u)))
     };
     if m > 2 {
-        (v, 1.0)
+        (v, T::from(1.0))
     } else if m <= 0 && m % 2 == 0 {
         // At a pole the row interpolates 1 / (u Gamma(x)). Restore the zero.
-        (1.0, u * v)
+        (T::from(1.0), sum(r, e) * v)
     } else {
-        (1.0, v)
+        (T::from(1.0), v)
     }
 }
 

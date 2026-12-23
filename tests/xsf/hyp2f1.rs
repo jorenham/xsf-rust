@@ -9080,3 +9080,30 @@ fn test_hyp2f1_c64_cancelling_connections() {
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_keeps_rounding_errors() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        ((5.7, 2.74, -8.4, c64(-2.9, 1.6)), c64(3.156_128_607_628_676, -1.283_131_828_924_665_6)),
+        ((-4.3, -3.32, 4.1, c64(-2.6, 3.0)), c64(7.382_166_896_786_017, -15.182_028_181_530_189)),
+        (
+            (-2.8, 0.24, -11.9, c64(-1.5, 0.6)),
+            c64(0.925_593_657_415_585_4, 0.024_860_181_029_701_733),
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2e-15, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-15, &cases);
+}
+
+#[test]
+fn test_hyp2f1_c64_near_one_keeps_rounding_errors() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        ((3.5, 4.48, 4.7, c64(1.1, 0.7)), c64(2.737_278_223_477_865, -1.866_285_733_241_560_6)),
+        ((-2.9, -5.92, 3.4, c64(1.2, 0.3)), c64(15.923_906_811_997_933, 6.835_217_085_792_260_5)),
+        ((-2.9, 4.21, -3.7, c64(0.9, 0.7)), c64(-1.899_565_595_387_955_6, 9.907_674_962_605_4)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2e-15, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2e-15, &cases);
+}
