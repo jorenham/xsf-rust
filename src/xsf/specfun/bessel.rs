@@ -1221,9 +1221,9 @@ pub(crate) fn sphj(x: Dd, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) 
     //           point for backward recurrence
     //  =======================================================
 
-    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written, with *nm = min(n, msta1(x, 200)) for
-    // |x| >= 1e-100. The only caller, rmn1, uses 252-element buffers, so this overflows if both n
-    // and msta1(x, 200) exceed 251 (c * x >~ 30), e.g. prolate_radial1_nocv(2, 200, 1, 300)
+    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written, with *nm = min(n, msta1(x, 200)) for 1e-100
+    // <= |x| < n, else n. In xsf the caller, rmn1, uses 252-element buffers, so this overflows if
+    // both n and msta1(x, 200) exceed 251 (c * x >~ 30), e.g. prolate_radial1_nocv(2, 200, 1, 300)
     // (confirmed with ASan).
     // NOTE: for x NaN, msta1/msta2 hit their `(int)NaN` UB (see there), so `*nm` (and therefore
     // which elements of `sj` / `dj` are written) may differ from C++; the values are all NaN.
