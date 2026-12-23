@@ -222,7 +222,7 @@ fn test_airy_c64_near_overflow() {
         c64(8.892_381_505_257_792e304, -1.228_420_803_265_360_1e305),
     ];
     xsref::assert_cases(xsf::airy, 2e-15, &[(c64(-51.8, 89.7), expected)]);
-    // Arb, for z = -52.2 + 90.2j, where AMOS takes Ai' and Bi' to overflow
+    // Arb: the same for z = -52.2 + 90.2j, where AMOS takes Ai' and Bi' to overflow
     let expected = [
         c64(7.975_579_981_739_534e306, 5.040_682_424_706_254e306),
         c64(3.902_755_411_123_642_5e306, -9.621_591_853_813_287e307),

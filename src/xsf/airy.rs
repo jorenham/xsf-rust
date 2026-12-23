@@ -53,9 +53,9 @@ impl AiryArg for Complex64 {
 fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
     // as AMOS, with -0 as +0 for real `z`
     let z = c64(z.re, z.im + 0.0);
-    // Unlike in xsf, use `airy_f64` and `airye_f64` on the positive real axis where Ai and Ai'
-    // underflow and Bi and Bi' overflow.
-    if z.is_real() && z.re >= AIRY_REAL_UNDERFLOW_BOUND && z.re.is_finite() {
+    // Unlike in xsf, use `airy_f64` and `airye_f64` on the positive real axis from where Bi' nears
+    // overflow.
+    if z.is_real() && z.re > AIRY_REAL_UNSCALING_START && z.re.is_finite() {
         let real = if kode == 1 { airy_f64 } else { airye_f64 };
         let [ai, aip, bi, bip] = real(z.re);
         return [c64(ai, 0.0), c64(-aip.abs(), -0.0), c64(bi, 0.0), c64(bip, 0.0)];
@@ -152,7 +152,7 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         (w * (a + b * (q - 0.5 / z + c) / s), wp * (a + b * (z / q - 1.0 / z + c) / s))
     };
     let transport = (ch, sh, C64::ZERO);
-    let (mut bi, mut bip) = undo(bi, bip, transport);
+    let (bi, bip) = undo(bi, bip, transport);
     // (a decaying Ai is its `airye` here, which varies slowly)
     let (ai, aip) = match (decays, kode) {
         (true, _) => (ai, aip),
@@ -165,20 +165,6 @@ fn airy_c64(z: C64, kode: i32) -> [C64; 4] {
         let (a, e) = (zta.re.abs(), d.re * zta.re.signum());
         let fb = (-if e < -a { -2.0 * a - e } else { e }).exp();
         return [ai, aip, bi * fb, bip * fb];
-    }
-    // Unlike in xsf, recover the positive real Bi components that AMOS loses to overflow.
-    if z.is_real()
-        && z.re > AIRY_REAL_UNSCALING_START
-        && z.re < AIRY_REAL_UNDERFLOW_BOUND
-        && (bi.is_nan() || bip.is_nan())
-    {
-        let [_, _, real_bi, real_bip] = airy_f64(z.re);
-        if bi.is_nan() {
-            bi = c64(real_bi, 0.0);
-        }
-        if bip.is_nan() {
-            bip = c64(real_bip, 0.0);
-        }
     }
     if !decays || taylor.is_some() {
         return [ai, aip, bi, bip];
@@ -202,9 +188,9 @@ fn ai_unscaling_factor(zta: C64, d: C64) -> C64 {
     (C64::ZERO - d).exp() * C64::cis(-zta.im)
 }
 
-/// `out = airy_c64(z, 1)`. Unlike in xsf, where an unscaled AMOS kernel overflows and leaves NaN,
-/// unscale `airye` instead. It stays NaN where `airye` is NaN, as AMOS has no significant digits of
-/// the phase left there.
+/// `out = airy_c64(z, 1)`, with its NaN outputs replaced by unscaled `airye`. Unlike in xsf, which
+/// leaves NaN where AMOS overflows. An output stays NaN if its `airye` is NaN, i.e. where |z| is so
+/// large that AMOS has no significant digits of the phase left.
 fn recover_overflow(z: C64, out: [C64; 4]) -> [C64; 4] {
     let overflowed = out.iter().any(|w| w.is_nan());
     let Some((zta, d)) = overflowed.then(|| zeta_err(z)).flatten() else {
