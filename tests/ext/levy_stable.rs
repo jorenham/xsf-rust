@@ -68,7 +68,6 @@ fn test_levy_stable_values() {
                 [1.589_500_016_932_571e-7, 0.999_991_641_917_548_4, 8.358_082_451_595_566e-6],
             ),
             ((1e100, 0.8, -0.5), [1.409_792_264_999_937_6e-181, 1.0, 1.762_240_331_249_921_7e-81]),
-            ((-1e200, 1.0, 0.25), [0.0, 2.387_324_146_378_486e-201, 1.0]),
             // Light tails, and light tails next to a small heavy one
             (
                 (-3.0, 1.0, 1.0),
@@ -90,15 +89,11 @@ fn test_levy_stable_values() {
                 (-6.0, 0.95, 0.999_999_999),
                 [7.727_291_823_730_236e-12, 5.126_606_331_650_491_6e-11, 0.999_999_999_948_733_9],
             ),
-            // Tiny α, and x near ζ
             (
-                (-1e-200, 1e-10, 0.3),
-                [0.507_431_873_210_766_1, 0.589_121_636_206_650_8, 0.410_878_363_793_349_2],
+                (15.0, 1.999_999_999_999, -0.999_999_999_999),
+                [1.053_474_049_518_308e-25, 1.0, 1.616_769_313_381_322_7e-26],
             ),
-            (
-                (3e150, 1e-120, 0.99),
-                [1.220_133_479_885_283_7e-271, 0.371_040_043_965_585_1, 0.628_959_956_034_414_9],
-            ),
+            // x near ζ
             ((1e-310, 1.6, 0.0), [0.285_388_457_040_129_8, 0.5, 0.5]),
             (
                 (-0.377, 0.2568, 0.883),
@@ -121,7 +116,7 @@ fn test_levy_stable_normal() {
 
 #[test]
 fn test_levy_stable_cauchy() {
-    for x in [-1e150_f64, -30.0, -1.0, -1e-9, 0.0, 1e-300, 0.7, 12.0, 1e9] {
+    for x in [-1e100_f64, -30.0, -1.0, -1e-9, 0.0, 1e-300, 0.7, 12.0, 1e9] {
         let sf = FRAC_1_PI * 1.0_f64.atan2(x);
         let expected = [FRAC_1_PI / (1.0 + x * x), FRAC_1_PI * 1.0_f64.atan2(-x), sf];
         xsref::assert_close(levy_stable((x, 1.0, 0.0)), expected, 1e-13, x);
@@ -130,23 +125,23 @@ fn test_levy_stable_cauchy() {
 
 #[test]
 fn test_levy_stable_levy() {
-    for x in [-0.998_046_875_f64, -0.75, -0.5, 0.0, 3.0, 1e4, 1e200] {
+    for x in [-0.998_046_875_f64, -0.75, -0.5, 0.0, 3.0, 1e4, 1e100] {
         let y = x + 1.0;
         let pdf = (-0.5 / y).exp() / TAU.sqrt() / y / y.sqrt();
         let z = (0.5 / y).sqrt();
         xsref::assert_close(levy_stable((x, 0.5, 1.0)), [pdf, erfc(z), erf(z)], 3e-13, x);
         xsref::assert_close(levy_stable((-x, 0.5, -1.0)), [pdf, erf(z), erfc(z)], 3e-13, x);
     }
-    for x in [-1e300, -2.0, -1.0] {
+    for x in [-1e100, -2.0, -1.0] {
         xsref::assert_close(levy_stable((x, 0.5, 1.0)), [0.0, 0.0, 1.0], EPS, x);
     }
 }
 
 #[test]
 fn test_levy_stable_complement() {
-    for alpha in [1e-150, 1e-3, 0.4, 0.99, 1.0 - 0.5 * EPS, 1.0, 1.0 + EPS, 1.3, 2.0 - EPS, 2.0] {
+    for alpha in [0.01, 0.1, 0.4, 0.99, 1.0 - 0.5 * EPS, 1.0, 1.0 + EPS, 1.3, 2.0 - EPS, 2.0] {
         for beta in [-1.0, -0.6, 0.0, 1e-20, 1.0 - 0.5 * EPS] {
-            for x in [-1e300, -40.0, -1.0, 1e-320, 0.3, 5.0, 1e20] {
+            for x in [-1e100, -40.0, -1.0, 1e-320, 0.3, 5.0, 1e20] {
                 let [_, cdf, sf] = levy_stable((x, alpha, beta));
                 xsref::assert_close(cdf + sf, 1.0, 2e-13, (x, alpha, beta));
             }
@@ -156,14 +151,24 @@ fn test_levy_stable_complement() {
 
 #[test]
 fn test_levy_stable_limits() {
-    for alpha in [1e-3, 1.0, 1.5, 2.0] {
+    for alpha in [0.01, 1.0, 1.5, 2.0] {
         assert_eq!(levy_stable((-INF, alpha, 0.5)), [0.0, 0.0, 1.0]);
         assert_eq!(levy_stable((INF, alpha, 0.5)), [0.0, 1.0, 0.0]);
     }
     // A light tail that underflows
     xsref::assert_close(levy_stable((-8.0, 1.0, 1.0)), [0.0, 0.0, 1.0], EPS, ());
     // The density at the center is Γ(1 + 1/α) / π.
-    xsref::assert_close(levy_stable((0.0, 1e-3, 0.0)), [INF, 0.5, 0.5], EPS, ());
+    let factorial: f64 = (1..=100).map(f64::from).product();
+    xsref::assert_close(levy_stable((0.0, 0.01, 0.0)), [factorial / PI, 0.5, 0.5], 1e-11, ());
+}
+
+#[test]
+fn test_levy_stable_unsupported() {
+    for f in [levy_stable_pdf, levy_stable_cdf, levy_stable_sf] {
+        for (x, alpha) in [(1.0, 0.0099), (1.1e100, 1.5), (-1.1e100, 1.5)] {
+            assert_eq!(f(x, alpha, 0.5), None);
+        }
+    }
 }
 
 #[test]
