@@ -615,8 +615,8 @@ fn jacobi_hyp2f1_scaled(n: f64, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
 /// separate scale, or `None` if it fails, or if the approximate 2F1 `g` shows an overflow
 #[cold]
 fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Option<f64> {
-    // The margin of a factor e exceeds the error of `g`, except next to a zero, where `g` is
-    // roundoff, so that an infinity can have the wrong sign. (the scaled 2F1 fails at x = -1)
+    // Keep an overflow by more than a factor e, beyond the error of `g` except next to a zero,
+    // where the infinity can have the wrong sign. (The scaled 2F1 fails at x = -1.)
     let ln_product = || g.abs().ln() + crate::binomln((n + a).hi, n.hi);
     if x == -1.0 || !(g.is_nan() || ln_product() < MAXLOG + 1.0) {
         return None;
@@ -1716,8 +1716,8 @@ trait Jacobi: sealed::OrthoPolyArg {
                 .or_else(combined)
                 .map_or_else(|| g * jacobi_binom(n, a), Self::from);
         }
-        // Unlike in xsf, retry with combined scales if either factor is nonfinite or the 2F1
-        // loses precision to underflow.
+        // Unlike in xsf, retry with combined or separate scales if either factor is nonfinite or
+        // the 2F1 loses precision to underflow.
         if let Some(x) = self.as_f64()
             && (nonfinite || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
             && let Some(y) = if nonfinite && n.fract() != 0.0 {
@@ -2029,7 +2029,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
                 && a > -1.0
                 // (with the exact `c - b = -n - b`, which can vanish)
                 && let Some(y) = hyp2f1_left_pfaff_real(-n, Dd::new(-n) - b, Dd::ONE + a, t)
-                && let Some(p) = times_jacobi_binom(y, n, alpha)
+                && let p = times_jacobi_binom(y, n, alpha)
+                && !p.is_nan()
             {
                 return Self::from(p);
             }
@@ -5808,13 +5809,16 @@ fn jacobi_binom(n: f64, alpha: f64) -> f64 {
     }
 }
 
-/// `y binom(n + alpha, n)`, at separate scales if the binomial overflows and `y` is normal
-// Unlike in xsf, where this is infinite, also if the value is representable
-fn times_jacobi_binom(y: f64, n: f64, alpha: Dd) -> Option<f64> {
-    let scaled = || mul_scaled(y, 0, scaled_binom(n.into(), alpha).filter(|_| y.is_normal())?);
-    Some(y * jacobi_binom(n, alpha.hi))
-        .filter(|p| p.is_finite())
-        .or_else(scaled)
+/// `y binom(n + alpha, n)`
+fn times_jacobi_binom(y: f64, n: f64, alpha: Dd) -> f64 {
+    let p = y * jacobi_binom(n, alpha.hi);
+    // Unlike in xsf, multiply at separate scales if the binomial overflows.
+    let scaled = || mul_scaled(y, 0, scaled_binom(n.into(), alpha)?);
+    if p.is_infinite() && y.is_normal() {
+        scaled().unwrap_or(p)
+    } else {
+        p
+    }
 }
 
 // binom(n + alpha, n) = 1 / (n B(alpha + 1, n)) (DLMF 5.12.1) for finite alpha < -0.5 and n > -1,
