@@ -1055,20 +1055,6 @@ fn test_eval_jacobi_binom_overflow() {
             ((4.5, -0.5, 80.0, -0.9999), f64::NEG_INFINITY),
         ],
     );
-    xsref::assert_cases(
-        |(n, a, b, z)| eval_jacobi(n, a, b, z),
-        1e-12,
-        &[
-            (
-                (600.5, 700.0, 8.0, c64(0.3, 0.1)),
-                c64(-3.088_373_860_287_367e189, -4.956_121_060_139_59e189),
-            ),
-            (
-                (900.5, 700.0, 300.0, c64(0.3, 0.1)),
-                c64(3.917_441_110_612_614e207, 2.924_258_535_877_532_4e207),
-            ),
-        ],
-    );
 }
 
 #[test]
@@ -1091,8 +1077,6 @@ fn test_eval_gegenbauer_binom_overflow() {
     // Arb at the exact f64 inputs.
     let (n, a) = (700.5, 300.0);
     assert_close(eval_gegenbauer(n, a, 0.1), 4.370_579_535_445_892_6e193, 1e-12, (n, a));
-    let y = c64(-2.051_260_053_729_404_5e234, 5.925_600_692_964_849e233);
-    assert_close(eval_gegenbauer(n, a, c64(0.1, 0.1)), y, 1e-12, (n, a));
 }
 
 #[test]
@@ -1103,7 +1087,6 @@ fn test_gengegenbauer_overflow() {
         1e-14,
         &[
             ((1000, 5.0, 100.5, 1.5), 2.745_825_942_689_417_6e-54),
-            // The series cancels less from x = 0.
             ((767, 10.1, 987.0, 0.65), -2.927_783_549_767_251_7e-142),
             ((3, 1.0, 0.5, -1e200), f64::NEG_INFINITY),
         ],
