@@ -9133,6 +9133,11 @@ fn test_hyp2f1_c64_near_one_out_of_range() {
     xsref::assert_cases(hyp2f1_complex, 0.0, &cases);
     xsref::assert_cases(hyp2f1_conj, 0.0, &cases);
     xsref::assert_cases(swapped(hyp2f1_complex), 0.0, &cases);
+    // A few ulps from the divergence at 1, on the upper lip of the cut
+    let x = 1.0_f64.next_up().next_up();
+    let cases = [((-124.7, 370.4, 109.6, c64(x, 0.0)), c64(-inf, -inf))];
+    xsref::assert_cases(hyp2f1_complex, 0.0, &cases);
+    xsref::assert_cases(hyp2f1_conj, 0.0, &cases);
     // A result in range
     let cases = [(
         (470.3, -556.7, -36.38, c64(1.091, 0.2356)),

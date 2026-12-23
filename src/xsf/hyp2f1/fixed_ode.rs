@@ -307,7 +307,8 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
 
 /// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
 /// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
-/// the continuation's estimated error
+/// the continuation's estimated error. A part that overflows becomes infinite only if it exceeds
+/// that error.
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let value = estimate.value;
     let r = (1.0 - z).norm();
@@ -315,12 +316,11 @@ pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
         evaluate(params, z, estimate).map_or(value, |f| {
             let error = f64::EPSILON * f.mantissa.norm();
-            // Take an infinite part only if its entire interval overflows.
+            // Compare at the scale of f, as its parts and their error can overflow.
             let part = |old: f64, m: f64| {
-                let [new, error, lower] =
-                    [m, error, m.abs() - error].map(|x| ldexp_sat(x, f.exponent));
-                let replace = error.is_finite() && separated(old, new, error);
-                if lower == f64::INFINITY || replace {
+                let new = ldexp_sat(m, f.exponent);
+                let resolved = new.is_finite() || m.abs() > error;
+                if resolved && separated(ldexp_sat(old, -f.exponent), m, error) {
                     new
                 } else {
                     old
