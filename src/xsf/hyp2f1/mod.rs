@@ -209,13 +209,13 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // Unlike in xsf, retry past the lower pole near the unit circle.
     let result =
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, retry an inaccurate result, unless another estimate is more accurate. For
-    // recurrence seeds, leave that to the caller.
-    let lost = recheck.lost || !result.is_finite();
+    // Unlike in xsf, retry an inaccurate finite or NaN result, unless another estimate is more
+    // accurate. For recurrence seeds, leave that to the caller.
+    let lost = recheck.lost || result.is_nan();
     let own = if lost { f64::INFINITY } else { recheck.error };
     let checks = [check, recheck.estimate].into_iter().flatten();
     let error = checks.map(Estimate::relative_error).fold(own, f64::min);
-    if !(seed || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
+    if !(seed || result.norm().is_infinite() || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
         recheck.estimate = resolve(params, z, recheck.inverse_dd, error).or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
@@ -242,7 +242,11 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
     quadratic::evaluate(params, z, fixed)
         .or_else(connection)
         .map(Estimate::within_epsilon)
-        .or_else(|| fixed.then(|| fixed_series::evaluate([a, b, c], z))?)
+        .or_else(|| {
+            fixed
+                .then(|| fixed_series::evaluate([a, b, c], z))
+                .flatten()
+        })
 }
 
 fn hyp2f1_nonterminating(

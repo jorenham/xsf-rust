@@ -24,7 +24,9 @@ pub(super) fn evaluate(params: [f64; 3], z: C64, fixed: bool) -> Option<C64> {
     let sum = if bits < 2 * DIGITS {
         sum
     } else {
-        fixed.then(|| fixed_series(params, z, bits + DIGITS))??
+        fixed
+            .then(|| fixed_series(params, z, bits + DIGITS))
+            .flatten()?
     };
     let (factor, exponent) = power_product([(one_plus_t, p + p), (one_minus_z, d)])?;
     let f = C64::from((sum * factor).ldexp(exponent));
