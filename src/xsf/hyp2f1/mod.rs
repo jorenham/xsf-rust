@@ -247,7 +247,9 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
         }
     };
     let fixed = !(error <= SQRT_EPSILON);
-    quadratic::evaluate(params, z, fixed)
+    let opened = quadratic::evaluate(params, z, fixed);
+    opened
+        .filter(|y| !y.is_nan())
         .or_else(connection)
         .map(Estimate::within_epsilon)
         .or_else(|| {
@@ -256,6 +258,8 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
                 .flatten()
         })
         .or_else(|| series::gauss_before_pole(params, z))
+        // Do not keep an inaccurate result if t is lost.
+        .or(opened.map(Estimate::within_epsilon))
 }
 
 fn hyp2f1_nonterminating(
@@ -352,6 +356,9 @@ fn hyp2f1_nonterminating(
     }
     if in_annulus {
         return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
+    }
+    if let Some(value) = series::very_large_c(params, z, z_abs) {
+        return value;
     }
     let value = inverse::hyp2f1_inverse(params, z, z_abs, recheck);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
