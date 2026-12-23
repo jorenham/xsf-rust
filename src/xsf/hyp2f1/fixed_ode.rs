@@ -6,6 +6,7 @@ use core::iter;
 use num_bigint::BigInt;
 
 use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
+use super::power::ScaledC64;
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
@@ -238,7 +239,7 @@ fn probe(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
 }
 
 /// F at z, continued from 1/2 along `path`, with the bits of F on the grid
-fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)> {
+fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(ScaledC64, u64)> {
     let mut terms = TAYLOR_MAX_TERMS;
     let grid = params.map(|x| Fix::point(c64(x, 0.0), prec).0);
     let mut pair = seed(params, &grid, prec, &mut terms)?;
@@ -251,7 +252,10 @@ fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(C64, u64)>
         pair = step(params, &grid, prec, [p, q], pair_scaled, &mut terms)?;
     }
     let f = pair.0;
-    Some((f.to_c64(prec - exponent)?, f.bits()))
+    let bits = f.bits();
+    let mantissa = f.to_c64(bits as i32)?;
+    let exponent = f64::from(exponent + bits as i32 - prec);
+    Some((ScaledC64 { mantissa, exponent }, bits))
 }
 
 /// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
@@ -282,9 +286,11 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
             prec += DIGITS;
             continue;
         };
-        let error = ((value - old) / value).norm();
+        // (at the scale of the value, as it can over- or underflow)
+        let old = old.mantissa.ldexp((old.exponent - value.exponent) as i32);
+        let error = ((value.mantissa - old) / value.mantissa).norm();
         if bits > u64::from(2 * f64::MANTISSA_DIGITS) && error <= f64::EPSILON {
-            return Some(value);
+            return Some(value.to_c64());
         }
         // Rerun with one more significand, or with two beyond the loss of the last run, or at
         // double precision without a finite estimate.
@@ -306,8 +312,11 @@ pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -
     let r = (1.0 - z).norm();
     // Unlike in xsf, continue an inaccurate estimate in fixed point.
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
-        evaluate(params, z, estimate)
-            .map_or(value, |f| Estimate::within_epsilon(f).keep_close_components(value))
+        evaluate(params, z, estimate).map_or(value, |f| {
+            // (capped, so that an infinity replaces a finite value)
+            let error = f64::EPSILON * f.norm().min(f64::MAX);
+            Estimate { value: f, error }.keep_close_components(value)
+        })
     } else {
         value
     }
