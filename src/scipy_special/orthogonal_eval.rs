@@ -33,9 +33,10 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    ComplexDd, Real, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_fixed_c64,
-    hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x, nonnegative_degree,
-    offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
+    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x,
+    laguerre_poly, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -5856,12 +5857,46 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     } else {
         binom_alpha(n, alpha)
     };
-    let y = z.hyp1f1(-n, b) * d;
-    // Unlike in xsf, retry a nonfinite real value by the recurrence if the prefactor is finite.
+    let m = z.hyp1f1(-n, b);
+    let y = m * d;
+    // Unlike in xsf, retry a nonfinite real value by the recurrence.
     match int_n {
-        Some(n) if !y.is_finite() && d.is_finite() => eval_genlaguerre_l(n, alpha, z).0,
+        Some(n) if !y.is_finite() => eval_genlaguerre_l(n, alpha, z).0,
+        // (a subnormal or zero `m` has lost its digits)
+        None if d.is_infinite() && m.norm().is_normal() => {
+            mul_large_binom(m, 0, n, alpha).unwrap_or(y)
+        },
         _ => y,
     }
+}
+
+/// `m 2^e binom(n + alpha, n)` where the binomial overflows, unless that is NaN
+// Unlike in xsf, where this is infinite, also if the product is representable
+#[cold]
+fn mul_large_binom<Z: sealed::OrthoPolyArg>(m: Z, e: i32, n: f64, alpha: f64) -> Option<Z> {
+    let b = Dd::new(alpha) + 1.0;
+    // (alpha + 1)_n / n! (DLMF 5.2.5)
+    let d = scaled_gamma_ratio_dd([b + n], [b, Dd::new(n) + 1.0])?;
+    let mul = |m: f64| Scaled::new(d.m * m, d.e + e, d.err).map_or(m, |y| y.with_l(d.l).to_f64().0);
+    let m = m.into();
+    let y = Z::from_parts(mul(m.re), mul(m.im));
+    (!y.is_nan()).then_some(y)
+}
+
+/// `L_n^(alpha)(x)` for `n >= 1` where `binom(n + alpha, n)` overflows, unless that is NaN
+#[cold]
+fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Option<Z> {
+    // Keep the scale exponent of `laguerre_poly`, at most 512 n, in range.
+    (f64::from(n) <= MAX_SERIES_ITERATIONS).then_some(())?;
+    // The ratio to the binomial can underflow, unlike in `laguerre_poly`.
+    let (m, e) = if let Some(x) = x.as_f64() {
+        let (p, _, e) = laguerre_poly(n, Dd::new(alpha) + 1.0, Dd::new(x));
+        (Z::from(p.hi), e)
+    } else {
+        let (p, _, e) = laguerre_poly(n, alpha + 1.0, C64::from(x.into()));
+        (Z::from_parts(p.re, p.im), e)
+    };
+    mul_large_binom(m, -e, f64::from(n), alpha)
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
@@ -5955,7 +5990,13 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, 
     }
 
     let ([p], [e]) = laguerre_normalized(n, alpha, [x]);
-    ((p * binom_alpha(f64::from(n), alpha)).ldexp(e), e)
+    let d = binom_alpha(f64::from(n), alpha);
+    let l = (p * d).ldexp(e);
+    if d.is_infinite() {
+        (laguerre_large_binom(n, alpha, x).unwrap_or(l), e)
+    } else {
+        (l, e)
+    }
 }
 
 /// `(p_n, e)` with `p_n 2^e = L_n^(alpha)(x) / binom(n + alpha, n)` per point, for `n >= 1`
@@ -6035,7 +6076,7 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     }
     let scale = binom_alpha(f64::from(n), alpha);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = x.iter().all(|x| x.is_finite());
+        let eligible = scale.is_finite() && x.iter().all(|x| x.is_finite());
         eligible.then(|| {
             let (p, e) = laguerre_normalized(n, alpha, x);
             array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
