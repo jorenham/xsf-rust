@@ -191,6 +191,15 @@
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!
+//! ## Pearson type IV
+//!
+//! | Function            | Description                      |
+//! | ------------------- | -------------------------------- |
+//! | [`pearson4_cdf`]    | Cumulative distribution function |
+//! | [`pearson4_sf`]     | Survival function                |
+//! | [`pearson4_pdf`]    | Probability density function     |
+//! | [`pearson4_logpdf`] | Logarithm of [`pearson4_pdf`]    |
+//!
 //! ## Tracy-Widom
 //!
 //! | Function            | Description                      |

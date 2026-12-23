@@ -168,7 +168,7 @@ pub(crate) use hyp2f1::{
     Hyp2F1Arg, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_cut_limit, hyp2f1_fixed_c64,
     hyp2f1_near_divergence, hyp2f1_taylor_c64, offset_terms,
 };
-pub(crate) use loggamma::cloggamma;
+pub(crate) use loggamma::{STIRLING_COEFFS, cloggamma};
 pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{
     ComplexDd, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic, chgm_sum_dd,

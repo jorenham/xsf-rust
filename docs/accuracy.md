@@ -986,6 +986,27 @@ the details.
 
 <sup>§</sup> The second column is SciPy.
 
+### Pearson type IV
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>pearson4_cdf</code></td><td>x ∈ ±⁠[0.01, 100] (log)<br>m ∈ [0.6, 100] (log)<br>ν ∈ ±⁠[0.01, 100] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>3.2e-15</samp></td><td align="right" nowrap><samp>2.7e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_cdf</code></td><td>x ∈ ±⁠[10⁻³, 0.1] (log)<br>m ∈ [100, 1000] (log)<br>ν ∈ ±⁠[1, 100] (log)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>5.8e-16</samp></td><td align="right" nowrap><samp>1.5e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_sf</code></td><td>x ∈ ±⁠[0.01, 100] (log)<br>m ∈ [0.6, 100] (log)<br>ν ∈ ±⁠[0.01, 100] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>3.4e-15</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_sf</code></td><td>x ∈ ±⁠[10⁻³, 0.1] (log)<br>m ∈ [100, 1000] (log)<br>ν ∈ ±⁠[1, 100] (log)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>6.6e-16</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_pdf</code></td><td>x ∈ ±⁠[0.01, 100] (log)<br>m ∈ [0.6, 100] (log)<br>ν ∈ ±⁠[0.01, 100] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>3.2e-15</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_pdf</code></td><td>x ∈ ±⁠[10⁻³, 0.1] (log)<br>m ∈ [100, 1000] (log)<br>ν ∈ ±⁠[1, 100] (log)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>4.8e-16</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_logpdf</code><sup>*</sup></td><td>x ∈ ±⁠[0.01, 100] (log)<br>m ∈ [0.6, 100] (log)<br>ν ∈ ±⁠[0.01, 100] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><samp>6.7e-14</samp></td><td align="right" nowrap><samp>1.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>pearson4_logpdf</code><sup>*</sup></td><td>x ∈ ±⁠[10⁻³, 0.1] (log)<br>m ∈ [100, 1000] (log)<br>ν ∈ ±⁠[1, 100] (log)</td><td align="right" nowrap>500</td><td align="right" nowrap><samp>2.4e-14</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> Ill-conditioned near the zeros.
+
 ### Tracy-Widom
 
 <table>

@@ -2,7 +2,7 @@
 
 use core::f64::consts::LN_2;
 
-use crate::utils::mul_exp;
+use crate::utils::mul_exp_dd;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod};
 use crate::xsf::cephes::{TWO_THIRDS, zeta_dd};
 
@@ -113,11 +113,6 @@ impl HastingsMcLeod {
             },
         }
     }
-}
-
-/// `m * e^e`
-fn mul_exp_dd(m: f64, e: Dd) -> f64 {
-    mul_exp(m * (1.0 + e.lo), e.hi)
 }
 
 /// `(p(x), p'(x))` for the coefficients `coef` of p, from the highest degree down

@@ -44,7 +44,7 @@ pub(crate) const LOGGAMMA_TAYLOR_RADIUS: f64 = 0.2;
 const LOGGAMMA_TAYLOR_RADIUS_SQ: f64 = LOGGAMMA_TAYLOR_RADIUS * LOGGAMMA_TAYLOR_RADIUS;
 
 /// Stirling coefficients `B[2n] / (2n (2n - 1))`, highest degree first (DLMF 5.11.1).
-pub(super) const STIRLING_COEFFS: [f64; 8] = [
+pub(crate) const STIRLING_COEFFS: [f64; 8] = [
     -0.029_550_653_594_771_242,
     0.006_410_256_410_256_41,
     -0.001_917_526_917_526_917_6,
