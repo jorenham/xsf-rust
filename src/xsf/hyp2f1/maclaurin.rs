@@ -5,7 +5,7 @@ use core::f64::consts::TAU;
 use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::pole_rounding;
 use super::series::{
-    gauss_term_underflows, growth_bounds, hypergeometric_series_generator,
+    gauss_term_underflows, growth_bounds, hypergeometric_series_generator, regrows,
     series_eval_cancellation, series_eval_settled,
 };
 use super::{
@@ -44,8 +44,9 @@ fn hypergeometric_series([a, b, c]: [f64; 3], z: C64, rounding: f64, lost: &mut 
             ..head
         };
     }
-    *lost = !head.is_accurate();
     let n = stop.terms as f64;
+    // Unlike in xsf, also retry if the later terms can grow again.
+    *lost = !head.is_accurate() || regrows([a, b, c], z, n - 1.0);
     let growth = ln_max_growth(a, b, c, x, n - 1.0);
     // A subnormal term would pass its rounding on to the larger later ones.
     if !(growth > 0.0 && stop.last >= f64::MIN_POSITIVE) {
@@ -149,9 +150,11 @@ pub(super) fn hyp2f1_maclaurin(
 fn direct_maclaurin(params @ [.., c]: [f64; 3], z: C64, lost: &mut bool) -> C64 {
     let mut series = hypergeometric_series(params, z, 0.0, lost);
     // Unlike in xsf, retry a lossy negative-c result with Pfaff in a negative upper parameter.
-    if c < 0.0 {
-        series = pfaff::retry_negative_upper(params, z, series).unwrap_or(series);
-        *lost &= !series.is_accurate();
+    if c < 0.0
+        && let Some(retried) = pfaff::retry_negative_upper(params, z, series)
+    {
+        series = retried;
+        *lost = false;
     }
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
     let value = near_one::retry_near_balance(

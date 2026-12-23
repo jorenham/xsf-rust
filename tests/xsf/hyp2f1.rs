@@ -8723,6 +8723,40 @@ fn test_hyp2f1_c64_inverse_pfaff_regrowth() {
 }
 
 #[test]
+fn test_hyp2f1_c64_gauss_and_pfaff_regrowth() {
+    // Terms before the lower pole are negligible, but not those after it. Arb at the exact binary64
+    // inputs, two from the Gauss series and four from its Pfaff transform
+    let cases = [
+        (
+            (-33.35, 14.07, -57.42, c64(0.7832, -0.1827)),
+            c64(10_761_866_474.362_135, -3_925_569_186.734_644),
+        ),
+        (
+            (75.76, -65.37, -95.57, c64(0.6826, -0.0069)),
+            c64(-1.782_314_498_671_473_6e45, -4.359_289_959_503_847e44),
+        ),
+        (
+            (93.19, -98.73, -88.92, c64(-0.1538, 0.0764)),
+            c64(-0.580_564_444_991_636_7, -8.558_339_845_826_13),
+        ),
+        (
+            (-14.5, -144.2, -86.9, c64(-0.73, 0.3)),
+            c64(9.285_821_851_247_413e27, 1.070_720_798_121_514_6e28),
+        ),
+        (
+            (42.7, -38.9, -54.6, c64(-0.7, -0.7)),
+            c64(15_198_209.220_044_307, 6_327_110.811_773_073),
+        ),
+        (
+            (51.6, -156.5, -170.8, c64(-0.03, -1.03)),
+            c64(1.111_872_569_980_791e29, -5.596_622_013_510_302e28),
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 2.0 * f64::EPSILON, &cases);
+    xsref::assert_cases(hyp2f1_conj, 2.0 * f64::EPSILON, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_mixed_compensated() {
     // Arb at the exact binary64 inputs. Near an integer balance on the cut, most terms of the mixed
     // 1/z sum are small against it.

@@ -4,7 +4,7 @@ use super::centered::tiny_pole_rounding;
 use super::negative_c_dd::fixed_sum;
 use super::power::{self, pfaff_power};
 use super::series::{
-    gauss_series_conditioned, growth_bounds, hypergeometric_series_generator,
+    gauss_series_conditioned, growth_bounds, hypergeometric_series_generator, regrows,
     series_eval_cancellation, series_eval_conditioned, series_eval_settled,
 };
 use super::{C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, LOSS_MARGIN, centered, continuation};
@@ -138,6 +138,7 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, lost: &mut bool) -> (C64
     // negative upper parameter if it cancels less or this one is not finite, and try analytic
     // continuation if the selected series cancels.
     let (series, last) = series_eval_conditioned(series_generator, HYP2F1_EPS, 0.0);
+    let regrown = regrows([a, c - b, c], z_pfaff, last);
     let pfaff = series.times((1.0 - z).powf(-a));
     // (as the other sums at least max(-b, a - c) terms for c < 0, there only if this one would
     // be continued, is not finite, or c is near a pole)
@@ -204,7 +205,8 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, lost: &mut bool) -> (C64
     } else {
         retried
     };
-    *lost = unresolved && (value == pfaff.value || !value.is_finite());
+    // Unlike in xsf, also retry if the later terms can grow again.
+    *lost = (unresolved || regrown) && (value == pfaff.value || !value.is_finite());
     (value, needs_continuation)
 }
 

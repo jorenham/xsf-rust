@@ -4,7 +4,7 @@ use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::consts::DENORM_MIN;
+use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::utils::pow2;
 use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
@@ -372,6 +372,19 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
         .map(ln_ratio)
         .reduce(f64::max)
         .map_or(f64::NEG_INFINITY, |y| y + lgam(r) - lgam(p) - lgam(q))
+}
+
+/// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
+/// the sum, can grow until the sum has lost half the significand
+pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
+    let w_abs = w.norm();
+    let bounds @ [zero, root] = growth_bounds(([params], w_abs));
+    let end = (zero.max(root) + 1.0).min(last + HYP2F1_MAXITER as f64);
+    // Start where that growth overflows, which also leaves the most room for a decay before it.
+    let start = f64::MAX * (HYP2F1_EPS / SQRT_EPSILON);
+    let ratio = |k: f64| w_abs * (p + k) * (q + k) / ((r + k) * (k + 1.0));
+    let grown = || (last as i32..end as i32).fold(start, |size, k| size * ratio(k.into()));
+    !past_growth(last, bounds) && !grown().is_finite()
 }
 
 /// A bound on the sum of the norms of the terms after the terms k of both series
