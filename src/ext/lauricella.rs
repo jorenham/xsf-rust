@@ -152,7 +152,8 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
         } else {
             (Dd::ONE, 0.0)
         };
-        let ln_term = ln + (dt * coef.hi.abs()).ln();
+        // The lower limit keeps `scale` finite where `coef` underflows.
+        let ln_term = ln + (dt * coef.hi.abs().max(f64::MIN_POSITIVE)).ln();
         if ln_term > top {
             [sum, error] = [sum, error].map(|v| v * (top - ln_term).exp());
             top = ln_term;
