@@ -4,7 +4,7 @@ use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::consts::DENORM_MIN;
+use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::utils::pow2;
 use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
@@ -374,6 +374,39 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
         .map_or(f64::NEG_INFINITY, |y| y + lgam(r) - lgam(p) - lgam(q))
 }
 
+/// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
+/// the sum, can grow until the sum has lost half the significand, unless they seem to cancel to at
+/// most that small term
+//
+// Multiply the ratios, as `ln_max_growth` needs positive ones, and the gamma functions of
+// `ln_regrown_term` can take longer than the sum. Each step is a small part of a term of the sum.
+pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
+    let w_abs = w.norm();
+    let bounds @ [zero, root] = growth_bounds(([params], w_abs));
+    let end = (zero.max(root) + 1.0).min(last + HYP2F1_MAXITER as f64);
+    let ratio = |k: f64| w_abs * (p + k) * (q + k) / ((r + k) * (k + 1.0));
+    let grow = |size: f64, from: f64, to: f64| {
+        (from as i32..to as i32).fold(size, |size, k| size * ratio(k.into()))
+    };
+    // The first index past the pole, if in range
+    let m = ((-r).floor() + 1.0).max(last).min(end);
+    let grown = || {
+        // Start where that growth overflows, which also leaves the most room for a decay before it.
+        let start = f64::MAX * (HYP2F1_EPS / SQRT_EPSILON);
+        let term = grow(start, last, m);
+        // The later terms can cancel. If the pole is still ahead and no factor changes sign after
+        // it, their sum is usually about as large as term m / (r + m), which drives its equation
+        // (DLMF 15.10.1), or as that times the solution (1 - w)^(r - p - q) at w = 1. It can be
+        // larger, so only skip it if that is at most the small term. Try that before the slower
+        // ratios.
+        let past_signs = p + m > 0.0 && q + m > 0.0 && r + m > 0.0 && r + m <= 1.0;
+        let growth = || (1.0 - w).norm().powf(r - p - q).max(1.0);
+        let negligible = past_signs && term.abs() / (r + m) * growth() <= start;
+        !(negligible || grow(term, m, end).is_finite())
+    };
+    !past_growth(last, bounds) && grown()
+}
+
 /// A bound on the sum of the norms of the terms after the terms k of both series
 //
 // 1 + |x - y| / |k + y| bounds each factor |k + x| / |k + y| of the later term ratios.
@@ -625,5 +658,13 @@ mod tests {
         let mut terms = scaled_series_generator::<false, _, _>(params, c64(0.5, DENORM_MIN), 1.0);
         let [_, term] = [(); 2].map(|()| terms());
         assert_eq!(term, c64(pow2(519), pow2(-554)));
+    }
+
+    #[test]
+    fn test_regrows_cancelling_terms() {
+        // The later terms reach 4e9 times the sum, but add up to 1e-16 times it (Arb).
+        assert!(!regrows([5.15, -122.8, -220.3], c64(0.8262, -0.2155), 54.0));
+        // They make up nearly all of the sum.
+        assert!(regrows([-33.35, 14.07, -57.42], c64(0.7832, -0.1827), 37.0));
     }
 }
