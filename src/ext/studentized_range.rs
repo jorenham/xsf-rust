@@ -1,19 +1,21 @@
 use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::multivariate_t_cdf::{chi_log_density, log_radius_step};
-use crate::consts::{LN_EPSILON, LN_SQRT_TAU, SQRT_TAU};
+use crate::consts::{DENORM_MIN, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU};
 use crate::utils::pow2;
 use crate::xsf::cephes::igam_fac;
-use crate::xsf::{erf, log_ndtr, ndtr, ndtri};
+use crate::xsf::{erf, erfc, log_ndtr, ndtr, ndtri};
 
 /// Both trapezoidal rules aim for a relative error of exp(-DIGITS).
 const DIGITS: f64 = -LN_EPSILON;
 /// Terms below this fraction of the sum are negligible.
 const NEGLIGIBLE: f64 = 0.5 * f64::EPSILON;
 /// Bound on the terms on each side of the outer sum, for huge k, or for huge q with a small df
-const MAX_TERMS: i32 = 1 << 12;
+const MAX_TERMS: i32 = 1 << 15;
 /// For a smaller df the density of ln(s) is so wide that the outer sum becomes slow.
 const MIN_DF: f64 = 1e-10;
+/// For k > 1e145 the normal tails can underflow where P(W > w) does not.
+const MAX_K: f64 = 1e100;
 
 /// The range W of k standard normal samples, integrated over the largest sample z:
 ///
@@ -36,6 +38,8 @@ struct Node {
     z: f64,
     /// Φ(z)
     cdf: f64,
+    /// 1 - Φ(z)
+    sf: f64,
     /// Density of the largest sample times the step
     weight: f64,
 }
@@ -70,6 +74,7 @@ impl NormalRange {
             self.nodes.push(Node {
                 z,
                 cdf: ndtr(z),
+                sf: ndtr(-z),
                 weight: self.step * self.k * (-0.5 * z * z).exp() / SQRT_TAU * others,
             });
         }
@@ -81,7 +86,7 @@ impl NormalRange {
         let k = self.k;
         let below = range_cdf_bound(k, ln_w);
         // Each of the k (k - 1) / 2 differences is normal with variance 2.
-        let above = k * ((k - 1.0).max(2.0) * ndtr(-FRAC_1_SQRT_2 * w));
+        let above = (k.ln() + (k - 1.0).max(2.0).ln() + log_ndtr(-FRAC_1_SQRT_2 * w)).exp();
         let (bound, other, peak) = if self.upper {
             (above, below, self.median.max(0.5 * w))
         } else {
@@ -118,25 +123,27 @@ impl NormalRange {
 impl Node {
     /// ln(1 - Φ(z - w) / Φ(z)), for the probability that a sample below z is above z - w
     fn ln_fraction(&self, w: f64, ln_w: f64) -> f64 {
-        // The next term of the series in w has a smaller error than the difference from here on.
-        if w >= const { pow2(-6) } {
-            (-ndtr(self.z - w) / self.cdf).ln_1p()
-        } else {
+        if w < const { pow2(-6) } {
+            // The next term of this series in w has a smaller error than the differences below.
             let m = self.z - 0.5 * w;
             let (m2, w2) = (m * m, w * w);
             let series = w2 / 24.0 * (m2 - 1.0 + w2 / 80.0 * ((m2 - 6.0) * m2 + 3.0));
             ln_w - LN_SQRT_TAU - 0.5 * m2 + series.ln_1p() - self.cdf.ln()
+        } else if self.z < w {
+            (-ndtr(self.z - w) / self.cdf).ln_1p()
+        } else {
+            ((ndtr(w - self.z) - self.sf) / self.cdf).ln()
         }
     }
 }
 
 /// Upper bound on P(W <= w), from the probability of the central interval of width w
 fn range_cdf_bound(k: f64, ln_w: f64) -> f64 {
-    // The density φ(0) w is accurate for small w, also where w underflows.
-    let ln_center = if ln_w < LN_EPSILON {
+    // φ(0) w is a bound for all w, also where w underflows. For large w a huge k needs the tails.
+    let ln_center = if ln_w < 0.0 {
         ln_w - LN_SQRT_TAU
     } else {
-        erf(0.5 * FRAC_1_SQRT_2 * ln_w.exp()).ln()
+        (-erfc(0.5 * FRAC_1_SQRT_2 * ln_w.exp())).ln_1p()
     };
     k * ((k - 1.0) * ln_center).exp()
 }
@@ -144,7 +151,7 @@ fn range_cdf_bound(k: f64, ln_w: f64) -> f64 {
 /// d ln P(W <= w) / d ln(w) where the samples are near the center, and about 0 for large w
 fn range_log_slope(k: f64, ln_w: f64) -> f64 {
     let w = ln_w.exp().clamp(f64::MIN_POSITIVE, f64::MAX);
-    (k - 1.0) * w / SQRT_TAU * (-0.125 * w * w).exp() / erf(0.5 * FRAC_1_SQRT_2 * w)
+    (k - 1.0) * (-0.125 * w * w).exp() * w / (SQRT_TAU * erf(0.5 * FRAC_1_SQRT_2 * w))
 }
 
 /// ln(q s) at the peak of P(W <= q s) times the density of ln(s), for s = χ_ν / √ν
@@ -163,7 +170,7 @@ fn ln_range_at_peak(ln_q: f64, k: f64, df: f64) -> f64 {
 
 /// Either tail of the studentized range distribution
 fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> f64 {
-    if !(k > 1.0 && k < f64::INFINITY && df >= MIN_DF) || q.is_nan() {
+    if !(k > 1.0 && k <= MAX_K && df >= MIN_DF) || q.is_nan() {
         return f64::NAN;
     }
     if q <= 0.0 || q == f64::INFINITY {
@@ -180,11 +187,12 @@ fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> f64 {
     }
     let slope = range_log_slope(k, ln_peak);
     let mut range = NormalRange::new(k, slope, upper);
-    if df == f64::INFINITY {
+    let p = if df == f64::INFINITY {
         range.probability(q, q.ln(), 0.0)
     } else {
         average_over_scale(range, q, df, slope)
-    }
+    };
+    p.clamp(0.0, 1.0)
 }
 
 /// Average the probability for the normal range q s over s = χ_ν / √ν, or NaN if that is too slow.
@@ -211,7 +219,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
         let u = step * f64::from(i);
         let t = center - (-u).exp_m1() + u;
         let weight = norm * (1.0 + (-u).exp()) * chi_log_density(a, t).exp();
-        let floor = NEGLIGIBLE * sum / weight;
+        let floor = (NEGLIGIBLE * sum).max(DENORM_MIN) / weight;
         if !(floor < 1.0) {
             return false;
         }
@@ -223,7 +231,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
     if (0..MAX_TERMS).all(&mut add) || (1..MAX_TERMS).all(|i| add(-i)) {
         f64::NAN
     } else {
-        sum.min(1.0)
+        sum
     }
 }
 
@@ -242,8 +250,8 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
 /// - The range of the normal variables at $\nu = \infty$
-/// - NaN unless $1 < k < \infty$ and $\nu \ge 10^{-10}$
-/// - NaN if the integral is too expensive, which requires $k > 10^3$ or $q > 10^4$
+/// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
+/// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
 ///
 /// [^Lund]: Lund and Lund, [Algorithm AS 190: Probabilities and Upper Quantiles for the Studentized
 ///     Range](https://doi.org/10.2307/2347300), 1983.
@@ -272,8 +280,8 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
 /// - The range of the normal variables at $\nu = \infty$
-/// - NaN unless $1 < k < \infty$ and $\nu \ge 10^{-10}$
-/// - NaN if the integral is too expensive, which requires $k > 10^3$ or $q > 10^4$
+/// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
+/// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
 ///
 /// [^Lund]: Lund and Lund, [Algorithm AS 190: Probabilities and Upper Quantiles for the Studentized
 ///     Range](https://doi.org/10.2307/2347300), 1983.

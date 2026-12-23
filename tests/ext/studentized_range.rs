@@ -38,6 +38,12 @@ fn test_studentized_range_values() {
             ((5.0, 8.0, 1e5), [0.990_313_678_726_755_1, 0.009_686_321_273_244_887]),
             ((6.0, 1000.0, 3.0), [0.324_477_138_907_054_7, 0.675_522_861_092_945_3]),
             ((10.0, 1e5, 20.0), [0.748_658_750_425_669_2, 0.251_341_249_574_330_85]),
+            // k near 1
+            ((0.1, 1.000_000_001, INF), [0.999_999_997_277_227, 2.722_772_980_643_295_5e-9]),
+            (
+                (0.1, 1.0 + 9.0 * f64::EPSILON, 1.0),
+                [0.999_999_999_999_993_3, 6.710_537_035_688_623e-15],
+            ),
             ((0.001, 4.0, 8.0), [1.384_763_508_173_681e-10, 0.999_999_999_861_523_6]),
         ],
     );
@@ -45,7 +51,7 @@ fn test_studentized_range_values() {
 
 #[test]
 fn test_studentized_range_complement() {
-    for k in [1.01, 2.0, 7.5, 300.0] {
+    for k in [1.01, 2.0, 7.5, 1e5] {
         for df in [1e-10, 0.3, 12.0, 1e300, INF] {
             for q in [1e-320, 0.02, 1.0, 5.0, 1e5] {
                 let [cdf, sf] = tails((q, k, df));
@@ -66,7 +72,13 @@ fn test_studentized_range_limits() {
     // The tail underflows at a large df, but not at df = 3.
     assert_eq!(studentized_range_sf(1e100, 4.0, 1e5), 0.0);
     assert!(studentized_range_sf(1e100, 4.0, 3.0) > 0.0);
-    assert_eq!(tails((1.0, 1e15, INF)), [0.0, 1.0]);
+    // P(W <= q) is 0 for these k, although erf(q / √8) rounds to 1 for q >= 18.
+    for (q, k) in [(1.0, 1e15), (18.0, 1e28), (30.0, 1e100)] {
+        assert_eq!(tails((q, k, INF)), [0.0, 1.0]);
+        assert_eq!(tails((q, k, 1e15)), [0.0, 1.0]);
+    }
+    // The sum rounds to more than 1.
+    assert!(studentized_range_sf(0.816_063_344_270_623_9, 35.836_581_695_562_224, INF) <= 1.0);
 }
 
 #[test]
@@ -80,11 +92,12 @@ fn test_studentized_range_domain() {
                 (1.0, nan, 5.0),
                 (1.0, 3.0, nan),
                 (1.0, 1.0, 5.0),
+                (1.0, 1e101, 5.0),
                 (1.0, INF, 5.0),
                 (1.0, 3.0, 0.0),
                 (1.0, 3.0, -1.0),
                 // Too many terms
-                (1.0, 1e300, 5.0),
+                (1.0, 1e90, 1e-9),
             ],
         );
     }
