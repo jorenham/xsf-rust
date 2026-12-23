@@ -116,8 +116,8 @@ pub(super) fn reflection_margin(log_terms: f64) -> f64 {
     32.0 * f64::EPSILON * (1.0 + log_terms)
 }
 
-/// Below this, the real `digamma` and `gammaln` use double-double for `x < 0`. Just above it, their
-/// relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
+/// Below this, the real `digamma` uses double-double for `x < -1`, and `gammaln` for `x < -2`. Just
+/// above it, their relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
 pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
 
 /// `xsf::digamma` for real `z`, accurate only absolutely near its zeros below -1
@@ -131,6 +131,7 @@ pub(crate) fn digamma_plain(z: f64) -> f64 {
     crate::xsf::cephes::psi(z)
 }
 
+/// `xsf::digamma` for real `z`
 fn digamma_f64(z: f64) -> f64 {
     if z >= -1.0 {
         digamma_plain(z)
