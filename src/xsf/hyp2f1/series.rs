@@ -381,12 +381,16 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
 // pole: the norm of their ratio increases up to the pole if p < 1 or q < 1, and is 1 at most twice
 // otherwise, where they start at 1. If that term is below EPSILON^2, even 1 / EPSILON such terms
 // are negligible.
+//
+// Its index k is at most about (|p| + |q| + |r|) / (1 - |z|). Keep that below 1 / SQRT_EPSILON, as
+// the logarithm of the term has a rounding error of about EPSILON k ln(k).
 #[cold]
 pub(super) fn gauss_before_pole(params @ [p, q, r]: [f64; 3], z: C64) -> Option<Estimate> {
     let x = z.norm();
     let first = (-p).max(-q).max(0.0).ceil();
+    let reliable = SQRT_EPSILON * (p.abs() + q.abs() + r.abs()) < 1.0 - x;
     let negligible = ln_regrown_term(params, x, first) < 2.0 * LN_EPSILON;
-    (x < 1.0 && first < (-r).min(HYP2F1_MAXITER as f64) && negligible)
+    (reliable && first < (-r).min(HYP2F1_MAXITER as f64) && negligible)
         .then(|| gauss_series_conditioned(params, z, HYP2F1_EPS, first))
         .flatten()
         .map(Estimate::from)
@@ -688,6 +692,14 @@ mod tests {
         let largest = norms[51..].iter().copied().fold(0.0, f64::max);
         assert_eq!(largest, norms[51]);
         assert!((ln_regrown_term(params, x, 50.0) - largest.ln()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_gauss_before_pole_near_unit_circle() {
+        // The terms grow again up to an index above 1e19, so that the result is near -1e113 (Arb).
+        let params = [(-1.0_f64).next_up(), -2.8, -3000.5];
+        assert!(gauss_before_pole(params, c64(0.6, 0.8_f64.next_down())).is_none());
+        assert!(gauss_before_pole(params, c64(0.06, 0.08)).is_some());
     }
 
     #[test]
