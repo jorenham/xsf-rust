@@ -30,7 +30,8 @@ pub(super) fn inverse(params: [f64; 3], z: C64) -> Option<C64> {
     let w = ComplexDd(x, -y).scale(Dd::ONE.div_corrected(x * x + y * y));
     // Where both connections converge, a part of the sum can cancel in this one only.
     let by_part = (1.0 - z).norm() < 1.0;
-    connection([solution(a, b), solution(b, a)], w, ComplexDd(-x, -y), WEIGHT_ERROR, by_part)
+    let solutions = [solution(a, b), solution(b, a)];
+    connection(solutions, w, ComplexDd(-x, -y), weight_error(a, b), by_part)
 }
 
 /// F(a, b; c; z) by its solutions at 1 - z, unless z is real or the guard bits do not suffice
@@ -40,12 +41,16 @@ pub(super) fn offset(params: [f64; 3], z: C64) -> Option<C64> {
     let regular = ([a, b, 1.0 - d], [c, d], [ca, cb], Dd::ZERO);
     let singular = ([ca, cb, d + 1.0], [c, -d], [a, b], d);
     let w = ComplexDd(Dd::ONE - z.re, Dd::new(-z.im));
-    // F - 1 is proportional to a small upper parameter (DLMF 15.2.1).
-    let variation = a.hi.abs().min(b.hi.abs()).min(1.0);
-    connection([regular, singular], w, w, WEIGHT_ERROR / variation, false)
+    connection([regular, singular], w, w, weight_error(a, b), false)
 }
 
-/// The sum of both solutions, unless its error exceeds an epsilon of it, or `by_part` of a part
+/// [`WEIGHT_ERROR`], raised for a small upper parameter: F - 1 is proportional to it (DLMF 15.2.1),
+/// so the imaginary part of F can cancel unseen beside F = 1
+fn weight_error(a: Dd, b: Dd) -> f64 {
+    WEIGHT_ERROR / a.hi.abs().min(b.hi.abs()).min(1.0)
+}
+
+/// Both solutions summed, only if the guard bits resolve the larger part, or `by_part` both parts
 fn connection(
     solutions: [Solution; 2],
     w: ComplexDd,

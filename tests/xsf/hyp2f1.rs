@@ -9088,8 +9088,8 @@ fn test_hyp2f1_c64_inverse_keeps_rounding_errors() {
         ((5.7, 2.74, -8.4, c64(-2.9, 1.6)), c64(3.156_128_607_628_676, -1.283_131_828_924_665_6)),
         ((-4.3, -3.32, 4.1, c64(-2.6, 3.0)), c64(7.382_166_896_786_017, -15.182_028_181_530_189)),
         (
-            (-2.8, 0.24, -11.9, c64(-1.5, 0.6)),
-            c64(0.925_593_657_415_585_4, 0.024_860_181_029_701_733),
+            (2.1, -4.4, -7.7, c64(-1.2, 0.7)),
+            c64(0.183_292_980_001_121_5, 0.151_861_273_740_922_81),
         ),
     ];
     xsref::assert_cases(hyp2f1_complex, 2e-15, &cases);
@@ -9110,10 +9110,12 @@ fn test_hyp2f1_c64_near_one_keeps_rounding_errors() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_keeps_small_parts() {
-    // The imaginary parts of both 1/z solutions cancel. mpmath by both connections
+    // The imaginary parts of both 1/z solutions cancel. mpmath by both connections, the last Arb at
+    // the exact binary64 inputs
     let cases = [
         ((-2.47e-121, -8.5, 2.0, c64(1.267, 2.4e-164)), 1.524_259_956_110_670_3e-129),
         ((-4.737, -3.715, 0.329, c64(1.238, 1.3e-231)), -5.753_813_657_703_511_5e-9),
+        ((1e-9, 3.00001, 1.7, c64(2.5, 0.5)), 2.915_693_993_300_947_4e-9),
     ];
     xsref::assert_cases(|input| hyp2f1_complex(input).im, 5e-14, &cases);
 }
