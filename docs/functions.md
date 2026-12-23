@@ -132,6 +132,7 @@ column shows what it uses instead.
 | [`elliprj`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.elliprj.html)                               | `elliprj`                                           | C++                    |
 |                                                                                                                            | `ellipcel`                                          |                        |
 | [`entr`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.entr.html)                                     | `entr`                                              | Cython                 |
+|                                                                                                                            | `epstein_zeta`                                      |                        |
 | [`erf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf.html)                                       | `erf`                                               |                        |
 | [`erf_zeros`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erf_zeros.html)                           | `erf_zeros`                                         |                        |
 | [`erfc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.erfc.html)                                     | `erfc`                                              |                        |
