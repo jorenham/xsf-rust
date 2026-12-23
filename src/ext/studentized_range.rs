@@ -85,7 +85,9 @@ impl NormalRange {
     fn probability(&mut self, w: f64, ln_w: f64, floor: f64) -> f64 {
         let k = self.k;
         let below = range_cdf_bound(k, ln_w);
-        // Each of the k (k - 1) / 2 differences is normal with variance 2.
+        // For x = Φ(z - w) / Φ(z), 1 - (1 - x)^(k - 1) is at most (k - 1) x if k >= 2, and at most
+        // x if k < 2. The factor is then 2 by Chebyshev's integral inequality, as x increases with
+        // z.
         let above = (k.ln() + (k - 1.0).max(2.0).ln() + log_ndtr(-FRAC_1_SQRT_2 * w)).exp();
         let (bound, other, peak) = if self.upper {
             (above, below, self.median.max(0.5 * w))
@@ -249,7 +251,8 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
 ///
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
-/// - The range of the normal variables at $\nu = \infty$
+/// - At $\nu = \infty$, $Q$ is the range of the normal variables
+/// - 0 for $q \le 0$
 /// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
 /// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
 ///
@@ -274,12 +277,13 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
 /// where $Z_1, \ldots, Z_k \sim N(0, 1)$ and $V \sim \chi^2_\nu$ are independent, with $\nu$ = `df`
 /// [^Lund]. Real $k$ is defined by the integral
 ///
-/// $$ P(Q \le q) = k \int_0^\infty f(s) \int_{-\infty}^\infty \varphi(z)
-///     \left[ \Phi(z) - \Phi(z - q s) \right]^{k - 1} dz\\, ds $$
+/// $$ P(Q > q) = k \int_0^\infty f(s) \int_{-\infty}^\infty \varphi(z) \left( \Phi(z)^{k - 1} -
+///     \left[ \Phi(z) - \Phi(z - q s) \right]^{k - 1} \right) dz\\, ds $$
 ///
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
-/// - The range of the normal variables at $\nu = \infty$
+/// - At $\nu = \infty$, $Q$ is the range of the normal variables
+/// - 1 for $q \le 0$
 /// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
 /// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
 ///
