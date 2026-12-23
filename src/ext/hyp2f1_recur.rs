@@ -538,7 +538,7 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
-    let (mut prev, delta) = legendre_seeds_dd(n.fract(), x, w, t);
+    let (mut prev, delta) = legendre_seeds_dd(n.fract(), w, t);
     let mut p = x * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
     for j in (0..n as u32 - 1).rev() {
@@ -554,7 +554,7 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
 /// Double-double `P_n` and `P_(n+1) - x P_n` for `-1 < n < 1`, from the series in w or its
 /// logarithmic continuation near the left endpoint, matched at `t = 1/2`. The difference keeps the
 /// digits of a tiny `n`.
-pub(crate) fn legendre_seeds_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
+pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     // P_(n+1) - x P_n is linear in n to a relative O(n). Scale it from EPSILON_SQ for smaller n,
     // whose series terms would underflow.
     let (n, ratio) = if n.abs() < EPSILON_SQ {
