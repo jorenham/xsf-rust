@@ -42,6 +42,7 @@ mod rank_distribution;
 mod sequences;
 mod spin_sph_harm_y;
 mod stirling;
+mod studentized_range;
 mod tracy_widom;
 pub(crate) mod tridiag;
 mod weierstrass;
@@ -93,6 +94,7 @@ pub use sequences::bernoulli_exact;
 pub use sequences::{bell, busy_beaver, euler_exact, fibonacci, lucas, partition};
 pub use spin_sph_harm_y::spin_sph_harm_y;
 pub use stirling::stirling1;
+pub use studentized_range::{studentized_range_cdf, studentized_range_sf};
 pub use tracy_widom::{tracy_widom_cdf, tracy_widom_pdf, tracy_widom_sf};
 pub use weierstrass::{
     klein_invariant, weierstrass_half_periods, weierstrass_invariants, weierstrass_p,

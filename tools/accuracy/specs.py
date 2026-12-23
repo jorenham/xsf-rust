@@ -8405,6 +8405,99 @@ add(
 )
 
 
+def _r_studentized_range(
+    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat, *, upper: bool
+) -> mp.mpf:
+    """Average the chi tail at r/q over the density of the range r of k normal samples."""
+    log_tol = 60
+    with flint.ctx.workdps(100):
+        arb = flint.arb
+        q, k, a = arb(float(q)), arb(float(k)), arb(float(df)) / 2
+
+        def trapezoid(
+            f: Callable[[flint.arb], flint.arb], step: flint.arb
+        ) -> flint.arb:
+            """Sum the unimodal f from its largest term near 0 outwards."""
+            mode, top = 0, f(arb(0))
+            for d in (1, -1):
+                while (y := f((mode + d) * step)) > top:
+                    mode, top = mode + d, y
+            total = top
+            for d in (1, -1):
+                j = mode + d
+                while (y := f(j * step)) > total * arb(-log_tol).exp():
+                    total += y
+                    j += d
+            return total * step
+
+        # On Im(x) = v the integrand's L1 norm is at most exp(k*v^2/2) times its integral, and on
+        # Im(ln(r)) = v it is 1/cos(2v)^(a+(k-1)/2) times that. Both steps then bound the aliasing
+        # by 2*exp(-log_tol) (Poisson summation).
+        x_step = arb.pi() * (2 / (k * log_tol)).sqrt()
+        power = 2 * a + k - 1
+        c = 4 * log_tol / power
+        t_step = arb.pi() * c.sqrt().atan() / (power * (1 + c).log() / 4 + log_tol)
+
+        def density(r: flint.arb) -> flint.arb:
+            def integrand(x: flint.arb) -> flint.arb:
+                lo, hi = ((x + d) / arb(2).sqrt() for d in (-r / 2, r / 2))
+                return (-x * x).exp() * ((hi.erf() - lo.erf()) / 2) ** (k - 2)
+
+            return (
+                k
+                * (k - 1)
+                / (2 * arb.pi())
+                * (-r * r / 4).exp()
+                * trapezoid(integrand, x_step)
+            )
+
+        def term(t: flint.arb) -> flint.arb:
+            r = q * t.exp()
+            z = a * (2 * t).exp()
+            # Arb's bounds on this 1F1 can be too wide for z near a.
+            if upper and 2 * z < a:
+                f = z.hypgeom_1f1(1, a + 1, regularized=True)
+                tail = z**a * (-z).exp() * f  # DLMF 8.5.1
+            else:
+                tail = z.gamma_upper(a, 1)
+                tail = 1 - tail if upper else tail
+            # A wide ball would end the sum too early.
+            assert tail.rel_accuracy_bits() > 100
+            return r * density(r) * tail
+
+        p = trapezoid(term, t_step)
+        assert p.rel_accuracy_bits() > 70
+        return mp.mpf(p.str(30, radius=False, more=True))
+
+
+def r_studentized_range_cdf(
+    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat
+) -> mp.mpf:
+    return _r_studentized_range(q, k, df, upper=False)
+
+
+def r_studentized_range_sf(
+    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat
+) -> mp.mpf:
+    return _r_studentized_range(q, k, df, upper=True)
+
+
+section("Studentized range", 3)
+for f, r in [
+    ("studentized_range_cdf", r_studentized_range_cdf),
+    ("studentized_range_sf", r_studentized_range_sf),
+]:
+    add(
+        f,
+        "q k df",
+        r,
+        D(U(1, 10), Int(2, 20), Int(2, 120), n=128),
+        D(LU(0.1, 100), LU(2, 100), LU(0.5, 1000), n=64),
+        cpp=False,
+        note="srange",
+    )
+
+
 @cache
 def _gauss_legendre(n: int, prec: int) -> list[tuple[flint.arb, flint.arb]]:
     """The nodes and weights on [0, 1]."""
@@ -12561,6 +12654,7 @@ NOTES |= {
         "Conditional Gaussian density propagation and chi quadrature give an estimated "
         "relative reference error below 3e-11."
     ),
+    "srange": "The reference averages the chi tail over the density of the normal range in Arb.",
     "tw": (
         "The reference is a Gauss-Legendre discretization in Arb of the Fredholm determinants of "
         "the Airy kernel."

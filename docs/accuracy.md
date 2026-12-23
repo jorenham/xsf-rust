@@ -986,6 +986,25 @@ the details.
 
 <sup>§</sup> The second column is SciPy.
 
+### Studentized range
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>studentized_range_cdf</code><sup>*†</sup></td><td>q ∈ [1, 10]<br>k ∈ {2, …, 20}<br>df ∈ {2, …, 120}</td><td align="right" nowrap>128</td><td align="right" nowrap><b><samp>1.6e-15</samp></b></td><td align="right" nowrap><b><samp>3.5e-16</samp></b></td><td align="right" nowrap>❗<samp>2.9e-11</samp></td><td align="right" nowrap><samp>6.8e-15</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>studentized_range_cdf</code><sup>*†</sup></td><td>q ∈ [0.1, 100] (log)<br>k ∈ [2, 100] (log)<br>df ∈ [0.5, 1000] (log)</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>9.5e-15</samp></b></td><td align="right" nowrap><b><samp>4.9e-16</samp></b></td><td align="right" nowrap>❗<samp>2.3e-01</samp></td><td align="right" nowrap>❗<samp>2.1e-12</samp></td><td align="right" nowrap>1.5%</td></tr>
+<tr><td><code>studentized_range_sf</code><sup>*†</sup></td><td>q ∈ [1, 10]<br>k ∈ {2, …, 20}<br>df ∈ {2, …, 120}</td><td align="right" nowrap>128</td><td align="right" nowrap><b><samp>2.4e-15</samp></b></td><td align="right" nowrap><b><samp>7.3e-16</samp></b></td><td align="right" nowrap>❗<samp>9.8e-07</samp></td><td align="right" nowrap><samp>6.0e-13</samp></td><td align="right" nowrap>0.0%</td></tr>
+<tr><td><code>studentized_range_sf</code><sup>*†</sup></td><td>q ∈ [0.1, 100] (log)<br>k ∈ [2, 100] (log)<br>df ∈ [0.5, 1000] (log)</td><td align="right" nowrap>64</td><td align="right" nowrap><b><samp>8.7e-15</samp></b></td><td align="right" nowrap><b><samp>8.0e-16</samp></b></td><td align="right" nowrap>❗<samp>6.4e+58</samp></td><td align="right" nowrap>❗<samp>3.1e-11</samp></td><td align="right" nowrap>6.2%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference averages the chi tail over the density of the normal range in Arb.
+
+<sup>†</sup> The second column is SciPy.
+
 ### Pearson type IV
 
 <table>

@@ -200,6 +200,13 @@
 //! | [`pearson4_pdf`]    | Probability density function     |
 //! | [`pearson4_logpdf`] | Logarithm of [`pearson4_pdf`]    |
 //!
+//! ## Studentized range
+//!
+//! | Function                  | Description                      |
+//! | ------------------------- | -------------------------------- |
+//! | [`studentized_range_cdf`] | Cumulative distribution function |
+//! | [`studentized_range_sf`]  | Survival function                |
+//!
 //! ## Tracy-Widom
 //!
 //! | Function            | Description                      |

@@ -35,6 +35,7 @@ mod polylog;
 mod sequences;
 mod spin_sph_harm_y;
 mod stirling;
+mod studentized_range;
 mod tracy_widom;
 mod weierstrass;
 mod whittaker;
