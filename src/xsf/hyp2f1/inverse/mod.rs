@@ -19,7 +19,7 @@ use super::series::{
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64, continuation,
-    fixed_ode, fixed_series, lopez_temme, pfaff,
+    fixed_ode, fixed_series, guarded, lopez_temme, pfaff,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, ln_dd, scaled_gamma_ratio_dd, split_exp};
@@ -463,6 +463,10 @@ pub(super) fn hyp2f1_inverse(
     if super::integer_distance(a - b) < HYP2F1_EPS {
         // Unlike in xsf, replace an inaccurate limit by fixed-point continuation.
         return fixed_ode::replace_inaccurate(params, z, inverse_limit(params, z, euler));
+    }
+    // Unlike in xsf, keep the rounding errors that a cancellation of the two solutions magnifies.
+    if let Some(value) = guarded::inverse(params, z) {
+        return value;
     }
     // Unlike in xsf, count both term norms when a is near b.
     let near = (a - b).abs() < TRANSFORM2_POLE_OFFSET;

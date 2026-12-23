@@ -23,7 +23,7 @@ use super::series::{
 };
 use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
-    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, negative_c,
+    SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, guarded, negative_c,
 };
 use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
@@ -996,6 +996,12 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     let offset = super::integer_distance(balance);
     let near_integer = offset.powi(3) < f64::EPSILON;
     let w = 1.0 - z;
+    // Unlike in xsf, keep the rounding errors that a cancellation of the two solutions magnifies.
+    if offset >= HYP2F1_EPS
+        && let Some(value) = guarded::offset(params, z)
+    {
+        return retry(value, 0.0, 1.0);
+    }
     // The series, its pole loss, and the number of terms summed and first pair of terms if direct
     let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));
     let (mut estimate, poles, (terms, first)) = if offset < HYP2F1_EPS {

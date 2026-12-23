@@ -53,6 +53,7 @@ mod estimate;
 mod fixed_ode;
 mod fixed_series;
 mod gamma_ratio;
+mod guarded;
 mod inverse;
 mod lopez_temme;
 mod maclaurin;
