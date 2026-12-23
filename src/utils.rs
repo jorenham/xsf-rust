@@ -1,5 +1,7 @@
 use core::ops::Neg;
 
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+
 /// `2^k` for a normal result (`-1022 <= k <= 1023`)
 pub(crate) const fn pow2(k: i32) -> f64 {
     assert!(-1022 <= k && k <= 1023);
@@ -38,6 +40,11 @@ pub(crate) fn mul_exp(m: f64, e: f64) -> f64 {
     }
     let h = (0.5 * e).exp();
     m * h * h
+}
+
+/// `m * e^e`
+pub(crate) fn mul_exp_dd(m: f64, e: Dd) -> f64 {
+    mul_exp(m * (1.0 + e.lo), e.hi)
 }
 
 /// An integer, or an integer-valued `f64`, as the exponent of `neg_one_pow` and `neg_if_odd`

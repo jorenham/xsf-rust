@@ -393,6 +393,10 @@ column shows what it uses instead.
 | [`pdtrc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtrc.html)                                   | `pdtrc`                                             |                        |
 | [`pdtri`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtri.html)                                   | `pdtri`                                             |                        |
 | [`pdtrik`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.pdtrik.html)                                 | `pdtrik`                                            | Boost                  |
+|                                                                                                                            | `pearson4_cdf`                                      |                        |
+|                                                                                                                            | `pearson4_logpdf`                                   |                        |
+|                                                                                                                            | `pearson4_pdf`                                      |                        |
+|                                                                                                                            | `pearson4_sf`                                       |                        |
 | [`perm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html)                                     | `perm`, `pow_falling`                               | Python                 |
 |                                                                                                                            | `polylog`                                           |                        |
 |                                                                                                                            | `pow_falling_ln`                                    |                        |

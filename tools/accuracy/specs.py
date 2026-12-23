@@ -8458,6 +8458,33 @@ def _arb_tracy_widom(i: int, beta: flint.arb, x: flint.arb) -> flint.arb:
     return (cdf, 1 - cdf, scale * pdf)[i]
 
 
+def _arb_pearson4_logpdf(x: flint.arb, m: flint.arb, nu: flint.arb) -> flint.arb:
+    log_gamma = 2 * flint.acb(m, nu / 2).lgamma().real - m.lgamma()
+    norm = log_gamma - (m - flint.arb(0.5)).lgamma() - flint.arb.pi().log() / 2
+    return norm - m * (1 + x * x).log() - nu * x.atan()
+
+
+def _arb_pearson4_cdf(x: flint.arb, m: flint.arb, nu: flint.arb) -> flint.arb:
+    """For x != 0, by the 2F1 of Heinrich (2004) for x < 0, and by reflection for x > 0."""
+    if x > 0:
+        return 1 - _arb_pearson4_cdf(-x, m, -nu)
+    z = 2 / flint.acb(1, -x)
+    f = (flint.acb(-x, 1) * z.hypgeom_2f1(1, flint.acb(m, nu / 2), 2 * m)).real
+    return f * _arb_pearson4_logpdf(x, m, nu).exp() / (2 * m - 1)
+
+
+section("Pearson type IV", 3)
+for f in ("pearson4_cdf", "pearson4_sf", "pearson4_pdf", "pearson4_logpdf"):
+    add(
+        f,
+        "x m nu",
+        lambda x, m, nu, f=f: _arb(f, x, m, nu),
+        D(LU(1e-2, 100, 0), LU(0.6, 100), LU(1e-2, 100, 0), n=1000),
+        D(LU(1e-3, 0.1, 0), LU(100, 1000), LU(1, 100, 0), n=500),
+        cpp=False,
+        note="zeros_c" if "log" in f else "",
+    )
+
 section("Tracy-Widom", 3)
 for f in ("tracy_widom_cdf", "tracy_widom_sf", "tracy_widom_pdf"):
     add(
@@ -12717,6 +12744,10 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "tracy_widom_cdf": lambda beta, x: _arb_tracy_widom(0, beta, x),
     "tracy_widom_sf": lambda beta, x: _arb_tracy_widom(1, beta, x),
     "tracy_widom_pdf": lambda beta, x: _arb_tracy_widom(2, beta, x),
+    "pearson4_cdf": _arb_pearson4_cdf,
+    "pearson4_sf": lambda x, m, nu: _arb_pearson4_cdf(-x, m, -nu),
+    "pearson4_pdf": lambda x, m, nu: _arb_pearson4_logpdf(x, m, nu).exp(),
+    "pearson4_logpdf": _arb_pearson4_logpdf,
     "log_betainc": _arb_log_betainc,
     "log_betaincc": lambda a, b, x: _arb_log_betainc(a, b, x, upper=True),
     "expn#real": lambda nu, x: x.expint(nu),
