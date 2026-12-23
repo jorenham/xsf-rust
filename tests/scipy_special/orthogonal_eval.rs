@@ -1044,6 +1044,42 @@ fn test_sh_jacobi_integer_degree_negative_alpha() {
 }
 
 #[test]
+fn test_eval_jacobi_binom_overflow() {
+    // Arb at the exact f64 inputs, where binom(n + alpha, n) or the 2F1 overflows.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            // The 2F1 underflows.
+            ((604.9, 813.7, 8.01, -0.795), -4.634_155_974_506_986e19),
+            ((4.5, -0.5, 80.0, -0.9999), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_sh_jacobi_binom_overflow() {
+    // Arb at the exact f64 inputs.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_sh_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            // The 2F1 underflows.
+            ((604.9, 813.7, 8.01, 0.1), -4.708_559_322_819_547e19),
+            ((500.5, 700.0, 8.0, 0.2), 2.853_271_599_191_506_3e33),
+            ((60.5, 900.0, 800.0, 0.1), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_gegenbauer_binom_overflow() {
+    // Arb at the exact f64 inputs.
+    let (n, a) = (700.5, 300.0);
+    assert_close(eval_gegenbauer(n, a, 0.1), 4.370_579_535_445_892_6e193, 1e-12, (n, a));
+}
+
+#[test]
 fn test_gengegenbauer_complex_overflow() {
     let eps = f64::EPSILON;
     // Arb at the binary64 inputs. The Jacobi polynomial, the binomial, or both overflow.
@@ -4670,8 +4706,9 @@ fn test_eval_fractional_degree_overflow_near_minus_one() {
     // Arb: 6.8e866 and -1.5e814
     assert_eq!(eval_gegenbauer(3.5, 90.0, -0.999_999_999_9), f64::INFINITY);
     assert_eq!(eval_jacobi(4.5, 0.5, 80.0, -0.999_999_999_9), f64::NEG_INFINITY);
-    // not infinite, as the binomial is tiny (Arb: 2.6e303)
-    assert_nan(|x| eval_jacobi(-188.000_000_001, 1.5, 80.0, x), &[-0.99995]);
+    // not infinite, as the binomial is tiny (Arb)
+    let y = eval_jacobi(-188.000_000_001, 1.5, 80.0, -0.99995);
+    assert_close(y, 2.604_265_081_170_784e303, 1e-13, -0.99995);
 }
 
 #[test]
