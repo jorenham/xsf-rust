@@ -368,7 +368,7 @@ impl Scalar for C64 {
     }
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        // as for `f64`
+        // NaN instead of infinities, as for `f64`
         Hyp1F1Arg::hyp1f1(Complex::from(self), a, b).into()
     }
 }

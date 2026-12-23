@@ -2474,7 +2474,7 @@ fn test_hyp1f1_complex_kummer_overflow() {
 
 #[test]
 fn test_hyp1f1_complex_overflow() {
-    // Arb; NaN in xsf (jorenham/xsf-rust#3823)
+    // Arb (jorenham/xsf-rust#3823)
     xsref::assert_cases(
         |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
         5e-16,
@@ -2994,7 +2994,7 @@ fn test_hyp1f1_complex_long_laguerre() {
     // Rounding the log scale for subnormal b can cost 1.1e-13.
     let tiny = (-1.001e6, 5e-324, c64(5e-324, 0.0));
     xsref::assert_close(hyp1f1_parts(tiny), [-1_000_999.0, 0.0], 2e-13, tiny);
-    // Near the 260th zero, where the real retry cannot resolve it.
+    // Arb, near the 260th zero
     let near_zero = (-1_000_001.0, 1.5, c64(0.166_796_024_803_771, 0.0));
     xsref::assert_close(
         hyp1f1_parts(near_zero),
