@@ -116,6 +116,10 @@ pub(super) fn reflection_margin(log_terms: f64) -> f64 {
     32.0 * f64::EPSILON * (1.0 + log_terms)
 }
 
+/// Below this, the real `digamma` and `gammaln` use double-double for `x < 0`. Just above it, their
+/// relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
+pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
+
 /// `xsf::digamma` for real `z`
 fn digamma_f64(z: f64) -> f64 {
     /* Wrap Cephes' psi to take advantage of the series expansion around
@@ -132,10 +136,6 @@ fn digamma_f64(z: f64) -> f64 {
         psi
     }
 }
-
-/// Below this, the real `digamma` and `gammaln` use double-double for `x < 0`. Just above it, their
-/// relative error is at most about 1e-13 for `x > -30`, and 5e-13 for a huge `|x|`.
-pub(super) const NEAR_ZERO: f64 = 1.0 / 64.0;
 
 /// ψ(x) for `x < 0` by reflection in double-double (<https://dlmf.nist.gov/5.5.E4>)
 #[cold]
