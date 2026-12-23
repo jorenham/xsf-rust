@@ -10,7 +10,7 @@ use crate::xsf::complex::Num;
 use crate::xsf::{
     Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_sum_dd, laguerre_poly, reflection_cos_sin,
 };
-use crate::{gammaln, gammasgn, hyp1f1, hypu, rgamma};
+use crate::{gammaln, gammasgn, hypu, rgamma};
 
 /// Argument type for [`whittaker_m`].
 pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
@@ -59,7 +59,7 @@ impl WhittakerMArg for Complex<f64> {
 ///
 /// # See also
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
-/// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a, b, z)$
+/// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function $M(a, b, z)$
 #[must_use]
 pub fn whittaker_m<T: WhittakerMArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
     z.whittaker_m(kappa, mu)
@@ -368,7 +368,8 @@ impl Scalar for C64 {
     }
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        hyp1f1(a, b, Complex::from(self)).into()
+        // as for `f64`
+        Hyp1F1Arg::hyp1f1(Complex::from(self), a, b).into()
     }
 }
 

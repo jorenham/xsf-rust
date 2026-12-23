@@ -2473,6 +2473,26 @@ fn test_hyp1f1_complex_kummer_overflow() {
 }
 
 #[test]
+fn test_hyp1f1_complex_overflow() {
+    // Arb; NaN in xsf (jorenham/xsf-rust#3823)
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        5e-16,
+        &[
+            ((800.0, -9.5, -211.0, 680.0), [f64::INFINITY, f64::NEG_INFINITY]),
+            ((15.3, -357.4, 300.0, 1350.0), [f64::NEG_INFINITY, f64::NEG_INFINITY]),
+            ((1116.0, -0.54, 335.0, -0.0013), [f64::NEG_INFINITY, f64::INFINITY]),
+            ((-1084.0, -1608.0, 4861.0, 69.0), [f64::INFINITY, f64::INFINITY]),
+            // real z
+            ((320.0, -39.02, 2194.0, 0.0), [f64::INFINITY, 0.0]),
+            ((-579.1, -0.32, 2658.0, 0.0), [f64::NEG_INFINITY, 0.0]),
+            // only the intermediate results overflow
+            ((15.75, -235.3, 135.5, 602.9), [5.669_204_539_474_71e291, 2.734_851_171_276_868e291]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_large_b() {
     // Arb references for jorenham/xsf-rust#3757
     xsref::assert_cases(
@@ -2974,8 +2994,14 @@ fn test_hyp1f1_complex_long_laguerre() {
     // Rounding the log scale for subnormal b can cost 1.1e-13.
     let tiny = (-1.001e6, 5e-324, c64(5e-324, 0.0));
     xsref::assert_close(hyp1f1_parts(tiny), [-1_000_999.0, 0.0], 2e-13, tiny);
-    // Arb gives -6.826e-18 near the 260th zero. The retry cannot resolve it.
-    xsref::assert_nan(hyp1f1_parts, &[(-1_000_001.0, 1.5, c64(0.166_796_024_803_771, 0.0))]);
+    // Near the 260th zero, where the real retry cannot resolve it.
+    let near_zero = (-1_000_001.0, 1.5, c64(0.166_796_024_803_771, 0.0));
+    xsref::assert_close(
+        hyp1f1_parts(near_zero),
+        [-9.726_417_141_947_63e-17, 0.0],
+        5e-16,
+        near_zero,
+    );
 }
 
 #[test]

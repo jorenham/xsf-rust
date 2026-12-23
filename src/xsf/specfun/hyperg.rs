@@ -1834,6 +1834,14 @@ fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C
     None
 }
 
+/// `M(a, b, z)`, which can overflow to infinities, where the other methods give NaN
+pub(crate) fn cchg_nan_retry(a: f64, b: f64, z: C64) -> Option<C64> {
+    let finite = a.is_finite() && b.is_finite() && z.is_finite();
+    finite
+        .then(|| cchg_band(a, b, z, z.norm(), C64::NAN))
+        .flatten()
+}
+
 #[cold]
 fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
     let previous_zero = previous == C64::ZERO;
@@ -1890,7 +1898,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         },
     };
     let target_bits = target_bits - SIGNIFICAND_BITS;
-    let negative_b = b < 0.0;
+    let negative_b = b < 0.0 && !z.is_real();
     // Keep guard bits for the sign of a component proportional to a tiny Im z.
     let im_exp = if negative_b { frexp_f64(z.im).1 } else { 0 };
     let goal = target_bits + im_exp.min(0);
