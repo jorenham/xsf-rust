@@ -9107,3 +9107,13 @@ fn test_hyp2f1_c64_near_one_keeps_rounding_errors() {
     xsref::assert_cases(hyp2f1_complex, 2e-15, &cases);
     xsref::assert_cases(hyp2f1_conj, 2e-15, &cases);
 }
+
+#[test]
+fn test_hyp2f1_c64_inverse_keeps_small_parts() {
+    // The imaginary parts of both 1/z solutions cancel. mpmath by both connections
+    let cases = [
+        ((-2.47e-121, -8.5, 2.0, c64(1.267, 2.4e-164)), 1.524_259_956_110_670_3e-129),
+        ((-4.737, -3.715, 0.329, c64(1.238, 1.3e-231)), -5.753_813_657_703_511_5e-9),
+    ];
+    xsref::assert_cases(|input| hyp2f1_complex(input).im, 5e-14, &cases);
+}

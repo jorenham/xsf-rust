@@ -278,28 +278,25 @@ pub(super) fn gamma_two_sum(x: f64, m: f64) -> (f64, f64) {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(super) fn gamma_quotient(x: f64, e: f64) -> (f64, f64) {
-    gamma_quotient_as(x, e, |hi, lo| hi + lo)
+    quotient_as(Dd { hi: x, lo: e }, |hi, lo| hi + lo)
 }
 
 /// [`gamma_quotient`] with a relative error mostly below 2^-56 and at most 2^-52
 pub(crate) fn gamma_quotient_dd(x: Dd) -> Option<(Dd, Dd)> {
-    let in_table = x.hi.abs() <= GAMMA_STIRLING_CUTOFF;
-    in_table.then(|| gamma_quotient_as(x.hi, x.lo, |hi, lo| Dd::new(hi) + lo))
+    (x.hi.abs() <= GAMMA_STIRLING_CUTOFF).then(|| quotient_as(x, |hi, lo| Dd::new(hi) + lo))
 }
 
 /// [`gamma_quotient`] with the last `sum` of two parts in the precision of `T`
 #[allow(clippy::inline_always)]
 #[inline(always)]
-fn gamma_quotient_as<T>(x: f64, e: f64, sum: impl Fn(f64, f64) -> T) -> (T, T)
-where
-    T: From<f64> + Mul<Output = T>,
-{
+fn quotient_as<T: From<f64> + Mul<Output = T>>(x: Dd, sum: impl Fn(f64, f64) -> T) -> (T, T) {
     // The spacing about SHIFT is one. Its low 32 bits are zero, so adding 2x gives the signed row
     // offset in those bits and the rounded center without an integer conversion.
     const SHIFT: f64 = 1.5 * pow2(52);
     // The spacing about GRID is 2^-10.
     const GRID: f64 = 1.5 * pow2(42);
 
+    let Dd { hi: x, lo: e } = x;
     let shifted = 2.0 * x + SHIFT;
     let m = shifted.to_bits() as i32;
     let r = x - 0.5 * (shifted - SHIFT);
