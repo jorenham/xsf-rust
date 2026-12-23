@@ -375,7 +375,7 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
 }
 
 /// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
-/// the sum, can grow until the sum has lost half the significand
+/// the sum, can grow and add up until the sum has lost half the significand
 //
 // Multiply the ratios, as `ln_max_growth` needs positive ones, and the gamma functions of
 // `ln_regrown_term` can take longer than the sum. Each step is a small part of a term of the sum.
@@ -383,11 +383,23 @@ pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
     let w_abs = w.norm();
     let bounds @ [zero, root] = growth_bounds(([params], w_abs));
     let end = (zero.max(root) + 1.0).min(last + HYP2F1_MAXITER as f64);
-    // Start where that growth overflows, which also leaves the most room for a decay before it.
-    let start = f64::MAX * (HYP2F1_EPS / SQRT_EPSILON);
     let ratio = |k: f64| w_abs * (p + k) * (q + k) / ((r + k) * (k + 1.0));
-    let grown = || (last as i32..end as i32).fold(start, |size, k| size * ratio(k.into()));
-    !past_growth(last, bounds) && !grown().is_finite()
+    let grow = |size: f64, from: f64, to: f64| {
+        (from as i32..to as i32).fold(size, |size, k| size * ratio(k.into()))
+    };
+    // The first index past the pole, if in range
+    let m = ((-r).floor() + 1.0).max(last).min(end);
+    let grown = || {
+        // Start where that growth overflows, which also leaves the most room for a decay before it.
+        let term = grow(f64::MAX * (HYP2F1_EPS / SQRT_EPSILON), last, m);
+        // The later terms can cancel. Unless a factor of theirs still changes sign, their sum is
+        // about as large as term m / (r + m), which drives its equation (DLMF 15.10.1), or as that
+        // times the solution (1 - w)^(r - p - q) at w = 1. Try that before the slower ratios.
+        let past_signs = p + m > 0.0 && q + m > 0.0 && r + m > 0.0 && r + m <= 1.0;
+        let sum = || term / (r + m) * (1.0 - w).norm().powf(r - p - q).max(1.0);
+        !(past_signs && sum().is_finite()) && !grow(term, m, end).is_finite()
+    };
+    !past_growth(last, bounds) && grown()
 }
 
 /// A bound on the sum of the norms of the terms after the terms k of both series
