@@ -430,6 +430,8 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "geninvgauss_sf": (cols(st.geninvgauss.sf), OWN),
     "studentized_range_cdf": (cols(st.studentized_range.cdf), OWN),
     "studentized_range_sf": (cols(st.studentized_range.sf), OWN),
+    "studentized_range_invcdf": (cols(st.studentized_range.ppf), OWN),
+    "studentized_range_invsf": (cols(st.studentized_range.isf), OWN),
     "betaincc": (cols(sp.betaincc), BOOST),
     "betainccinv": (cols(sp.betainccinv), BOOST),
     "diric": (cols(diric), OWN),

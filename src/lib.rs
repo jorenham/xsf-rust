@@ -206,10 +206,12 @@
 //!
 //! ## Studentized range
 //!
-//! | Function                  | Description                      |
-//! | ------------------------- | -------------------------------- |
-//! | [`studentized_range_cdf`] | Cumulative distribution function |
-//! | [`studentized_range_sf`]  | Survival function                |
+//! | Function                     | Description                                  |
+//! | ---------------------------- | -------------------------------------------- |
+//! | [`studentized_range_cdf`]    | Cumulative distribution function             |
+//! | [`studentized_range_sf`]     | Survival function                            |
+//! | [`studentized_range_invcdf`] | Quantile function                            |
+//! | [`studentized_range_invsf`]  | Critical value for an upper tail probability |
 //!
 //! ## Tracy-Widom
 //!

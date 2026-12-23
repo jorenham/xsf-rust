@@ -430,6 +430,12 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("studentized_range_sf", &[q, k, df]) => {
             xsf::studentized_range_sf(q, k, df).unwrap_or(f64::NAN)
         },
+        ("studentized_range_invcdf", &[p, k, df]) => {
+            xsf::studentized_range_invcdf(p, k, df).unwrap_or(f64::NAN)
+        },
+        ("studentized_range_invsf", &[p, k, df]) => {
+            xsf::studentized_range_invsf(p, k, df).unwrap_or(f64::NAN)
+        },
         ("nrdtrimn", &[p, s, x]) => xsf::nrdtrimn(p, s, x),
         ("nrdtrisd", &[m, p, x]) => xsf::nrdtrisd(m, p, x),
         // elementary functions
