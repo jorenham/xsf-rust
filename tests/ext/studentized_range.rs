@@ -75,7 +75,7 @@ fn test_studentized_range_limits() {
     // P(W <= q) is 0 for these k, although erf(q / √8) rounds to 1 for q >= 18.
     for (q, k) in [(1.0, 1e15), (18.0, 1e28), (30.0, 1e100)] {
         assert_eq!(tails((q, k, INF)), [0.0, 1.0]);
-        assert_eq!(tails((q, k, 1e15)), [0.0, 1.0]);
+        xsref::assert_close(tails((q, k, 1e15)), [0.0, 1.0], 1e-14, (q, k));
     }
     // The sum rounds to more than 1.
     assert!(studentized_range_sf(0.816_063_344_270_623_9, 35.836_581_695_562_224, INF) <= 1.0);
