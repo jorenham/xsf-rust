@@ -220,15 +220,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, sum to a tail bound for negative orders too when the last 50 terms may not
     // halve. Reflection (DLMF 14.9.3) cancels the gamma ratio in DLMF 14.3.4.
     if m < 0 && excess < 0.0 && x >= 0.0 && slow_tail {
-        let x = Dd::new(x);
-        let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
-        let mut p = lpmv_sum(x, mx, Dd::new(v));
-        let mut exponent = 0;
-        for j in 1..=mx {
-            exponent += ferrers_rescale([&mut p]);
-            p = p * s / f64::from(j);
-        }
-        return p.ldexp_rounded(exponent);
+        return lpmv_sum_negative_order(x, mx, v);
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
@@ -323,6 +315,25 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         }
     } else {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
+        // Unlike in xsf, the separate normalization in lpmv0 can overflow below order although the
+        // value is zero or finite (DLMF 14.3.1).
+        if !pmv.is_finite() && excess < 0.0 && x.abs() <= 1.0 {
+            if m < 0 {
+                if x >= 0.0 {
+                    return lpmv_sum_negative_order(x, mx, v);
+                }
+            } else if v0 == 0.0 {
+                // The sign of the finite normalization, (-1)^(m-1).
+                return neg_one_pow(m) * -0.0;
+            } else if x < 0.0 {
+                if vx <= HYP2F1_RECUR_MAXITER {
+                    return lpmv_by_order(x, m, vx);
+                }
+            } else if (order + 1.0) * (2.0 / (1.0 + x)).log2() < f64::from(f64::MAX_EXP - 1) {
+                // The bound (2/(1+x))^(m+1) on the sums in lpmv_series is finite.
+                return lpmv_series(x, m, v);
+            }
+        }
     }
     lpmv_finish(pmv, neg_m, mx, vx)
 }
@@ -434,6 +445,19 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
             return sum;
         }
     }
+}
+
+/// `P_v^-m(x)` for `-m-1 < v < m` and `x >= 0`, without the gamma ratio of DLMF 14.9.3.
+fn lpmv_sum_negative_order(x: f64, m: i32, v: f64) -> f64 {
+    let x = Dd::new(x);
+    let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
+    let mut p = lpmv_sum(x, m, Dd::new(v));
+    let mut exponent = 0;
+    for j in 1..=m {
+        exponent += ferrers_rescale([&mut p]);
+        p = p * s / f64::from(j);
+    }
+    p.ldexp_rounded(exponent)
 }
 
 /// Series near `x = 1` or for `-m-1 < v < m`, else degree recurrence from two series below order
