@@ -9238,3 +9238,28 @@ fn test_hyp2f1_c64_large_negative_lower() {
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_cancelling_euler_polynomial() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        (
+            (-9.5, 10.0, -241.5, c64(0.4993, 0.0364)),
+            c64(1.145_821_813_650_94, -0.035_090_071_569_801_07),
+        ),
+        // the polynomial overflows
+        (
+            (-10.5, -7.981, -903.5, c64(0.5555, -0.3438)),
+            c64(5_086_173.652_279_725, -573_096.873_997_167_6),
+        ),
+        // negative integers c - a and c - b
+        (
+            (-16.5, 16.5, -400.5, c64(0.3289, 0.3392)),
+            c64(1.217_510_520_740_128_4, 0.285_703_324_352_058_25),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}

@@ -19,6 +19,7 @@ use crate::utils::{is_neg_int, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::cpow_integral;
+use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 use crate::{cospi, sinpi};
 
@@ -298,7 +299,14 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool)
         && z.linf_norm() <= pow2(256);
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
-        Estimate::from(population(origin, other, c, n, z, accept_zero))
+        let (value, error) = if origin.accurate() {
+            (origin.value, 0.0)
+        } else {
+            let sum = population(origin, other, c, n, z, accept_zero);
+            // Only the Euler polynomial has a fast retry.
+            (sum.value, if accept_zero { 0.0 } else { sum.error })
+        };
+        Estimate { value, error }
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -456,15 +464,22 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
 
 /// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the rounded `c - a` or `c - b` is a negative integer.
 pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
-    let value = euler_polynomial(a, b, c, z, z_abs);
-    if !value.is_finite() && z.is_finite() && z != C64::ONE {
-        // Unlike in xsf, retry with the reversed polynomial.
-        return euler_reversed(a, b, c, z).unwrap_or(value);
+    let mut lost = false;
+    let value = euler_polynomial(a, b, c, z, z_abs, &mut lost);
+    // Unlike in xsf, retry with the reversed polynomial.
+    if !value.is_finite()
+        && z.is_finite()
+        && z != C64::ONE
+        && let Some(reversed) = euler_reversed(a, b, c, z)
+    {
+        return reversed;
     }
-    value
+    // Unlike in xsf, retry a sum that has lost half the significand.
+    let retried = lost.then(|| euler_pfaff(a, b, c, z)).flatten();
+    retried.map_or(value, |f| f.keep_if_close(value))
 }
 
-fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
+fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool) -> C64 {
     let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
     let max_degree = (c - upper).abs();
 
@@ -526,6 +541,7 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     let estimate = degree_and_other(c - a, c - b).map_or(Estimate::from(C64::NAN), |(n, other)| {
         evaluate(c - a, c - b, c, z, n, other, false)
     });
+    *lost = !estimate.accurate();
     // Unlike in xsf, keep a small other parameter that c - other loses.
     let estimate = complement(other, c, max_degree as u64, z, estimate);
     let polynomial = estimate.value;
@@ -564,14 +580,45 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     value
 }
 
+/// (n, a, b) with the smallest exact integer n = a - c > 0 for either order of a and b, if at most
+/// `HYP2F1_RECUR_MAXITER`
+fn euler_degree(a: f64, b: f64, c: f64) -> Option<(f64, f64, f64)> {
+    let (a, b) = (a.min(b), a.max(b)); // Avoid a zero Chu-Vandermonde factor.
+    [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
+        let (p, tail) = two_sum(c, -a);
+        (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
+    })
+}
+
+/// (1 - z)^(-b) F(-n, b; c; z / (z - 1)) (DLMF 15.8.1) in double-double, if accurate
+#[cold]
+fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
+    let (n, _, b) = euler_degree(a, b, c)?;
+    let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
+    let norm = u * u + v * v;
+    let w = ComplexDd((v * v - u * z.re) / norm, -v / norm);
+    let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
+    let (mut sum, mut mass) = (term, 1.0);
+    for k in (0..n as u32).map(f64::from) {
+        let ratio = (Dd::new(b) + k) * (k - n) / ((Dd::new(c) + k) * (k + 1.0));
+        term = term * w.scale(ratio);
+        sum = sum + term;
+        mass += (k + 2.0) * C64::from(term).l1_norm();
+    }
+    let sum = C64::from(sum);
+    // Each update of a term adds a relative roundoff of about EPSILON_SQ.
+    let error = f64::EPSILON + mass * EPSILON_SQ / sum.norm();
+    (error <= HYP2F1_RECUR_TOL).then(|| {
+        let value = (one_minus_z_pow_sqrt(z, -b) * sum).to_c64();
+        let error = error * value.norm();
+        Estimate { value, error }
+    })
+}
+
 // Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
 #[cold]
 fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
-    let (a, b) = (a.min(b), a.max(b)); // Avoid a zero Chu-Vandermonde factor.
-    let (n, a, b) = [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
-        let (p, tail) = two_sum(c, -a);
-        (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
-    })?;
+    let (n, a, b) = euler_degree(a, b, c)?;
     let w = 1.0 - z;
     let small = w.min_component_abs();
     if power::error(z, b) > HYP2F1_RECUR_TOL || small != 0.0 && below_tilt(b, small, w.linf_norm())
@@ -690,20 +737,17 @@ fn rounding_change(p: f64, rounding: f64, n: u64) -> f64 {
 
 /// Compare the origin and centered sums by their estimated absolute rounding errors.
 #[cold]
-fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero: bool) -> C64 {
-    if origin.accurate() {
-        return origin.value;
-    }
+fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero: bool) -> Estimate {
     let estimate = centered(n, other, c, z);
     let centered = estimate.value;
     if !centered.is_finite() {
-        return origin.value;
+        return origin;
     }
     if rounded_zero(&estimate, accept_zero) {
-        return centered;
+        return estimate;
     }
     if c > 0.0 {
-        return select_positive_beta(origin.value, &estimate, n, z);
+        return select_positive_beta(origin.value, &estimate, n, z).into();
     }
     let magnitude = centered.linf_norm();
     // Replace a nonfinite origin result only when the centered estimate resolves a component.
@@ -713,9 +757,9 @@ fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero:
         magnitude
     };
     if estimate.error + f64::EPSILON * magnitude < limit {
-        centered
+        estimate
     } else {
-        origin.value
+        origin
     }
 }
 
