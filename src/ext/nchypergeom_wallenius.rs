@@ -125,7 +125,7 @@ fn slopes(k: f64, t: f64) -> (f64, f64) {
 
 /// (exp(s) - 1 - s)/s, with degree-12 remainder below 2^-60 for |s| < 1/4.
 #[inline]
-fn exprel_minus_one(s: f64) -> f64 {
+pub(super) fn exprel_minus_one(s: f64) -> f64 {
     /// Reciprocal factorials from 1/13! down to 1/2!.
     const COEFF: [f64; 12] = exp_remainder_coeffs();
     if s.abs() >= 0.25 {

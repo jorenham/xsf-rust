@@ -799,8 +799,16 @@ fn eval_xsf_3(f: &str, a: &[f64]) -> Option<Call> {
         ("tracy_widom_pdf", &[beta, x]) => tracy_widom!(tracy_widom_pdf, beta, x),
         ("tukeylambdacdf", &[x, l]) => xsf::tukeylambdacdf(x, l),
         ("von_mises_cdf", &[k, x]) => xsf::von_mises_cdf(k, x),
+        ("geninvgauss_cdf", &[x, p, b]) => xsf::geninvgauss_cdf(x, p, b).unwrap_or(f64::NAN),
+        ("geninvgauss_sf", &[x, p, b]) => xsf::geninvgauss_sf(x, p, b).unwrap_or(f64::NAN),
         ("geninvgauss_pdf", &[x, p, b]) => xsf::geninvgauss_pdf(x, p, b),
         ("geninvgauss_logpdf", &[x, p, b]) => xsf::geninvgauss_logpdf(x, p, b),
+        ("genhyperbolic_cdf", &[x, p, a, b]) => {
+            xsf::genhyperbolic_cdf(x, p, a, b).unwrap_or(f64::NAN)
+        },
+        ("genhyperbolic_sf", &[x, p, a, b]) => {
+            xsf::genhyperbolic_sf(x, p, a, b).unwrap_or(f64::NAN)
+        },
         ("genhyperbolic_pdf", &[x, p, a, b]) => xsf::genhyperbolic_pdf(x, p, a, b),
         ("genhyperbolic_logpdf", &[x, p, a, b]) => xsf::genhyperbolic_logpdf(x, p, a, b),
         ("cdf_cvm_2samp", &[m, n, u]) => xsf::cdf_cvm_2samp(m as i32, n as i32, u),

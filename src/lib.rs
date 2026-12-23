@@ -181,6 +181,8 @@
 //!
 //! | Function                 | Description                        |
 //! | ------------------------ | ---------------------------------- |
+//! | [`genhyperbolic_cdf`]    | Cumulative distribution function   |
+//! | [`genhyperbolic_sf`]     | Survival function                  |
 //! | [`genhyperbolic_pdf`]    | Probability density function       |
 //! | [`genhyperbolic_logpdf`] | Logarithm of [`genhyperbolic_pdf`] |
 //!
@@ -188,6 +190,8 @@
 //!
 //! | Function               | Description                      |
 //! | ---------------------- | -------------------------------- |
+//! | [`geninvgauss_cdf`]    | Cumulative distribution function |
+//! | [`geninvgauss_sf`]     | Survival function                |
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!

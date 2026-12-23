@@ -773,7 +773,7 @@ the details.
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
@@ -781,26 +781,36 @@ the details.
 <tr><td><code>genhyperbolic_pdf</code></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><b><samp>2.3e-15</samp></b></td><td align="right" nowrap><samp>1.3e-13</samp></td><td align="right" nowrap><samp>2.8e-15</samp></td><td align="right" nowrap>73.7%</td></tr>
 <tr><td><code>genhyperbolic_logpdf</code><sup>*</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>b ∈ a [−0.99, 0.99]</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>8.3e-13</samp></td><td align="right" nowrap><b><samp>2.0e-16</samp></b></td><td align="right" nowrap><samp>8.3e-13</samp></td><td align="right" nowrap><samp>2.6e-16</samp></td><td align="right" nowrap>64.1%</td></tr>
 <tr><td><code>genhyperbolic_logpdf</code><sup>*</sup></td><td>x ∈ [−1000, 1000]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>8.9e-13</samp></td><td align="right" nowrap><b><samp>3.9e-16</samp></b></td><td align="right" nowrap><samp>8.9e-13</samp></td><td align="right" nowrap><samp>4.0e-16</samp></td><td align="right" nowrap>95.9%</td></tr>
+<tr><td><code>genhyperbolic_cdf</code><sup>†</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>b ∈ a [−0.99, 0.99]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>8.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap>❗<samp>9.7e-10</samp></td><td align="right" nowrap><samp>1.5e-15</samp></td><td align="right" nowrap>7.8%</td></tr>
+<tr><td><code>genhyperbolic_cdf</code><sup>†</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>1.0e-15</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap>❗<samp>8.0e+00</samp></td><td align="right" nowrap><samp>3.0e-14</samp></td><td align="right" nowrap>16.6%</td></tr>
+<tr><td><code>genhyperbolic_sf</code><sup>†</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>b ∈ a [−0.99, 0.99]</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>8.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap>❗<samp>1.2e-10</samp></td><td align="right" nowrap><samp>1.4e-15</samp></td><td align="right" nowrap>8.5%</td></tr>
+<tr><td><code>genhyperbolic_sf</code><sup>†</sup></td><td>x ∈ [−10, 10]<br>p ∈ [−5, 5]<br>a ∈ [0.01, 100] (log)<br>|b/a| = 1 − 2⁻ᵏ<br>k ∈ {1, …, 40}</td><td align="right" nowrap>500</td><td align="right" nowrap><b><samp>6.3e-16</samp></b></td><td align="right" nowrap><b><samp>1.4e-16</samp></b></td><td align="right" nowrap>❗<samp>6.6e+00</samp></td><td align="right" nowrap><samp>7.8e-14</samp></td><td align="right" nowrap>11.6%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros.
 
+<sup>†</sup> The second column is SciPy.
+
 ### Generalized inverse Gaussian
 
 <table>
 <thead>
-<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf / SciPy</th><th rowspan="2">same</th></tr>
 <tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
 </thead>
 <tbody>
 <tr><td><code>geninvgauss_pdf</code></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><b><samp>1.2e-15</samp></b></td><td align="right" nowrap><samp>2.0e-13</samp></td><td align="right" nowrap><samp>1.3e-15</samp></td><td align="right" nowrap>87.4%</td></tr>
 <tr><td><code>geninvgauss_logpdf</code><sup>*</sup></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>10,000</td><td align="right" nowrap><b><samp>1.9e-13</samp></b></td><td align="right" nowrap><b><samp>1.6e-16</samp></b></td><td align="right" nowrap>❗<samp>2.0e-12</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>87.5%</td></tr>
 <tr><td><code>geninvgauss_logpdf</code><sup>*</sup></td><td>x ∈ [10⁻³⁰⁰, 10³⁰⁰] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>2,000</td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap><samp>1.1e-16</samp></td><td align="right" nowrap>99.9%</td></tr>
+<tr><td><code>geninvgauss_cdf</code><sup>†</sup></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>7.5e-16</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>4.7e-13</samp></td><td align="right" nowrap>13.0%</td></tr>
+<tr><td><code>geninvgauss_sf</code><sup>†</sup></td><td>x ∈ [10⁻³, 1000] (log)<br>p ∈ [−10, 10]<br>b ∈ [10⁻³, 1000] (log)</td><td align="right" nowrap>1,000</td><td align="right" nowrap><b><samp>6.9e-16</samp></b></td><td align="right" nowrap><b><samp>1.3e-16</samp></b></td><td align="right" nowrap>❗<samp>4.5e+307</samp></td><td align="right" nowrap>❗<samp>1.9e+31</samp></td><td align="right" nowrap>36.6%</td></tr>
 </tbody>
 </table>
 
 <sup>*</sup> Ill-conditioned near the zeros.
+
+<sup>†</sup> The second column is SciPy.
 
 ### Noncentral t
 

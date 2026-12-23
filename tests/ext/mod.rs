@@ -14,6 +14,7 @@ mod dedekind_zeta;
 mod dirichlet_l;
 mod epstein_zeta;
 mod gammainc_da;
+mod genhyperbolic;
 mod hahn;
 mod jacobi_theta;
 mod kendalltau;
