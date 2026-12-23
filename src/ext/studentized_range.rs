@@ -171,12 +171,15 @@ fn ln_range_at_peak(ln_q: f64, k: f64, df: f64) -> f64 {
 }
 
 /// Either tail of the studentized range distribution
-fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> f64 {
-    if !(k > 1.0 && k <= MAX_K && df >= MIN_DF) || q.is_nan() {
-        return f64::NAN;
+fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
+    if !(k > 1.0 && df > 0.0) || q.is_nan() {
+        return Some(f64::NAN);
     }
     if q <= 0.0 || q == f64::INFINITY {
-        return f64::from(u8::from((q > 0.0) != upper));
+        return Some(f64::from(u8::from((q > 0.0) != upper)));
+    }
+    if k > MAX_K || df < MIN_DF {
+        return None;
     }
     // P(W > w) does not need the narrow peak of P(W <= w) for small w.
     let ln_peak = if upper {
@@ -185,20 +188,20 @@ fn studentized_range(q: f64, k: f64, df: f64, upper: bool) -> f64 {
         ln_range_at_peak(q.ln(), k, df)
     };
     if range_cdf_bound(k, ln_peak) == 0.0 {
-        return 0.0;
+        return Some(0.0);
     }
     let slope = range_log_slope(k, ln_peak);
     let mut range = NormalRange::new(k, slope, upper);
     let p = if df == f64::INFINITY {
-        range.probability(q, q.ln(), 0.0)
+        Some(range.probability(q, q.ln(), 0.0))
     } else {
         average_over_scale(range, q, df, slope)
     };
-    p.clamp(0.0, 1.0)
+    p.map(|p| p.clamp(0.0, 1.0))
 }
 
-/// Average the probability for the normal range q s over s = χ_ν / √ν, or NaN if that is too slow.
-fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f64 {
+/// Average the probability for the normal range q s over s = χ_ν / √ν, or None if that is too slow.
+fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Option<f64> {
     let (k, upper) = (range.k, range.upper);
     // For large k, ln(W) has a Gumbel density of scale 1 / (4 ln k). As in `NormalRange::new`, that
     // is as if the power k - 1 of W were this.
@@ -230,11 +233,8 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
         // P(W > w) stays 0 for larger w, and P(W <= w) for smaller w.
         p > 0.0 || upper == (i < 0)
     };
-    if (0..MAX_TERMS).all(&mut add) || (1..MAX_TERMS).all(|i| add(-i)) {
-        f64::NAN
-    } else {
-        sum
-    }
+    let too_slow = (0..MAX_TERMS).all(&mut add) || (1..MAX_TERMS).all(|i| add(-i));
+    (!too_slow).then_some(sum)
 }
 
 /// Cumulative distribution function of the studentized range distribution
@@ -252,9 +252,10 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
 /// - At $\nu = \infty$, $Q$ is the range of the normal variables
-/// - 0 for $q \le 0$
-/// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
-/// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
+/// - 0 for $q \le 0$ and 1 for $q = \infty$
+/// - Returns `Some(NaN)` if $k \le 1$, $\nu \le 0$, or an argument is NaN.
+/// - Returns `None` if $k > 10^{100}$ or $0 < \nu < 10^{-10}$, except at these $q$.
+/// - Returns `None` if the evaluation is too expensive, which requires $k > 10^9$ or $q > 10^{15}$.
 ///
 /// [^Lund]: Lund and Lund, [Algorithm AS 190: Probabilities and Upper Quantiles for the Studentized
 ///     Range](https://doi.org/10.2307/2347300), 1983.
@@ -264,7 +265,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> f6
 /// - [`studentized_range_sf`]: Survival function
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
-pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
+pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range(q, k, df, false)
 }
 
@@ -283,9 +284,10 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
 /// where $f$ is the density of $\sqrt{V / \nu}$.
 ///
 /// - At $\nu = \infty$, $Q$ is the range of the normal variables
-/// - 1 for $q \le 0$
-/// - NaN unless $1 < k \le 10^{100}$ and $\nu \ge 10^{-10}$
-/// - NaN if the integral is too expensive, which requires $k > 10^9$ or $q > 10^{15}$
+/// - 1 for $q \le 0$ and 0 for $q = \infty$
+/// - Returns `Some(NaN)` if $k \le 1$, $\nu \le 0$, or an argument is NaN.
+/// - Returns `None` if $k > 10^{100}$ or $0 < \nu < 10^{-10}$, except at these $q$.
+/// - Returns `None` if the evaluation is too expensive, which requires $k > 10^9$ or $q > 10^{15}$.
 ///
 /// [^Lund]: Lund and Lund, [Algorithm AS 190: Probabilities and Upper Quantiles for the Studentized
 ///     Range](https://doi.org/10.2307/2347300), 1983.
@@ -295,6 +297,6 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
 /// - [`studentized_range_cdf`]: Cumulative distribution function
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
-pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> f64 {
+pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range(q, k, df, true)
 }

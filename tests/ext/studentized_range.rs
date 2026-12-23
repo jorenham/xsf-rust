@@ -5,7 +5,7 @@ use xsf::{erf, erfc, stdtr, studentized_range_cdf, studentized_range_sf};
 const INF: f64 = f64::INFINITY;
 
 fn tails((q, k, df): (f64, f64, f64)) -> [f64; 2] {
-    [studentized_range_cdf(q, k, df), studentized_range_sf(q, k, df)]
+    [studentized_range_cdf, studentized_range_sf].map(|f| f(q, k, df).unwrap())
 }
 
 #[test]
@@ -14,8 +14,9 @@ fn test_studentized_range_two_samples() {
     for q in [0.01, 0.5, 3.0, 20.0] {
         for df in [0.1, 1.0, 4.5, 30.0, 1e10] {
             let sf = 2.0 * stdtr(df, -q * FRAC_1_SQRT_2);
-            xsref::assert_close(studentized_range_sf(q, 2.0, df), sf, 2e-14, (q, df));
-            xsref::assert_close(studentized_range_cdf(q, 2.0, df), 1.0 - sf, 1e-13, (q, df));
+            let [cdf, upper] = tails((q, 2.0, df));
+            xsref::assert_close(upper, sf, 2e-14, (q, df));
+            xsref::assert_close(cdf, 1.0 - sf, 1e-13, (q, df));
         }
         xsref::assert_close(tails((q, 2.0, INF)), [erf(0.5 * q), erfc(0.5 * q)], 1e-14, q);
     }
@@ -69,36 +70,45 @@ fn test_studentized_range_limits() {
         }
         assert_eq!(tails((INF, 3.0, df)), [1.0, 0.0]);
     }
+    // These need no integral, so k and df may be too large or small for one.
+    assert_eq!(tails((0.0, 1e101, 1e-11)), [0.0, 1.0]);
+    assert_eq!(tails((INF, 1e101, 1e-11)), [1.0, 0.0]);
     // The tail underflows at a large df, but not at df = 3.
-    assert_eq!(studentized_range_sf(1e100, 4.0, 1e5), 0.0);
-    assert!(studentized_range_sf(1e100, 4.0, 3.0) > 0.0);
+    assert_eq!(studentized_range_sf(1e100, 4.0, 1e5), Some(0.0));
+    assert!(studentized_range_sf(1e100, 4.0, 3.0).unwrap() > 0.0);
     // P(W <= q) is 0 for these k, although erf(q / √8) rounds to 1 for q >= 18.
     for (q, k) in [(1.0, 1e15), (18.0, 1e28), (30.0, 1e100)] {
         assert_eq!(tails((q, k, INF)), [0.0, 1.0]);
         xsref::assert_close(tails((q, k, 1e15)), [0.0, 1.0], 1e-14, (q, k));
     }
     // The sum rounds to more than 1.
-    assert!(studentized_range_sf(0.816_063_344_270_623_9, 35.836_581_695_562_224, INF) <= 1.0);
+    let [_, sf] = tails((0.816_063_344_270_623_9, 35.836_581_695_562_224, INF));
+    assert!(sf <= 1.0);
 }
 
 #[test]
 fn test_studentized_range_domain() {
     let nan = f64::NAN;
     for f in [studentized_range_cdf, studentized_range_sf] {
-        xsref::assert_nan(
-            |(q, k, df)| f(q, k, df),
-            &[
-                (nan, 3.0, 5.0),
-                (1.0, nan, 5.0),
-                (1.0, 3.0, nan),
-                (1.0, 1.0, 5.0),
-                (1.0, 1e101, 5.0),
-                (1.0, INF, 5.0),
-                (1.0, 3.0, 0.0),
-                (1.0, 3.0, -1.0),
-                // Too many terms
-                (1.0, 1e90, 1e-9),
-            ],
-        );
+        for (q, k, df) in [
+            (nan, 3.0, 5.0),
+            (1.0, nan, 5.0),
+            (1.0, 3.0, nan),
+            (1.0, 1.0, 5.0),
+            (0.0, -INF, 5.0),
+            (1.0, 3.0, 0.0),
+            (1.0, 3.0, -1.0),
+        ] {
+            assert!(f(q, k, df).is_some_and(f64::is_nan), "{:?}", (q, k, df));
+        }
+        for (q, k, df) in [
+            (1.0, 1e101, 5.0),
+            (1.0, INF, 5.0),
+            (1.0, 3.0, 1e-11),
+            // Too many terms
+            (1.0, 1e90, 1e-9),
+        ] {
+            assert_eq!(f(q, k, df), None, "{:?}", (q, k, df));
+        }
     }
 }
