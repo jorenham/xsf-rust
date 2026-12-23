@@ -445,11 +445,10 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
 /// `P_v^m(x)` for a degree `v` with `vx = max(v, -v-1) < |m|` and `|x| <= 1`, by a scaled method
 /// where one applies.
 fn lpmv_below_order(x: f64, m: i32, v: f64, vx: f64) -> Option<f64> {
-    match (m < 0, x < 0.0) {
-        (true, false) => Some(lpmv_sum_negative_order(x, -m, v)),
-        (true, true) => None,
-        (false, true) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, vx)),
-        (false, false) => {
+    match (m < 0, x >= 0.0) {
+        (true, right) => right.then(|| lpmv_sum_negative_order(x, -m, v)),
+        (false, false) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, vx)),
+        (false, true) => {
             // Here lpmv_series only calls lpmv_sum, whose terms are positive and add up to at most
             // (2/(1+x))^(m+1), as (m-v+j)(m+v+1+j) <= (m+1+j)^2. It needs a finite sum to stop.
             let log2_bound = (f64::from(m) + 1.0) * (2.0 / (1.0 + x)).log2();
