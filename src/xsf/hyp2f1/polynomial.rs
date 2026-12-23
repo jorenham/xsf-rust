@@ -589,10 +589,8 @@ fn euler_degree(a: f64, b: f64, c: f64) -> Option<(f64, f64, f64)> {
 #[cold]
 fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (n, _, b) = euler_degree(a, b, c)?;
-    // The first ratio, a multiple of b / c, needs both words of its double-double.
-    if (b / c).abs() < f64::MIN_POSITIVE / f64::EPSILON {
-        return None;
-    }
+    // The ratio at k = 0, -n b / c, needs both words of its double-double.
+    ((b / c).abs() >= f64::MIN_POSITIVE / f64::EPSILON).then_some(())?;
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let w = ComplexDd((v * v - u * z.re) / norm, -v / norm);
