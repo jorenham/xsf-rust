@@ -6,7 +6,8 @@ use core::iter;
 use num_bigint::BigInt;
 
 use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
-use super::power::ScaledC64;
+use super::estimate::separated;
+use super::power::{ScaledC64, ldexp_sat};
 use super::{C64, Estimate, HYP2F1_MAXITER, c64};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed;
@@ -261,7 +262,7 @@ fn continue_from_half(params: [f64; 3], z: C64, prec: i32) -> Option<(ScaledC64,
 /// F(a, b; c; z) by fixed-point continuation, at increasing precision until two runs agree, given
 /// an approximation to estimate the loss of a binary64 run
 #[cold]
-fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<C64> {
+fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<ScaledC64> {
     // Both upper factors must be positive by the last Taylor iteration.
     (a.min(b) > 1.0 - HYP2F1_MAXITER as f64).then_some(())?;
     // Leave two significands on the grid for each parameter and for a*b, even if the product
@@ -290,7 +291,7 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
         let old = old.mantissa.ldexp((old.exponent - value.exponent) as i32);
         let error = ((value.mantissa - old) / value.mantissa).norm();
         if bits > u64::from(2 * f64::MANTISSA_DIGITS) && error <= f64::EPSILON {
-            return Some(value.to_c64());
+            return Some(value);
         }
         // Rerun with one more significand, or with two beyond the loss of the last run, or at
         // double precision without a finite estimate.
@@ -313,9 +314,19 @@ pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -
     // Unlike in xsf, continue an inaccurate estimate in fixed point.
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
         evaluate(params, z, estimate).map_or(value, |f| {
-            // (capped, so that an infinity replaces a finite value)
-            let error = f64::EPSILON * f.norm().min(f64::MAX);
-            Estimate { value: f, error }.keep_close_components(value)
+            let error = f64::EPSILON * f.mantissa.norm();
+            // Take an infinite part only if its entire interval overflows.
+            let part = |old: f64, m: f64| {
+                let [new, error, lower] =
+                    [m, error, m.abs() - error].map(|x| ldexp_sat(x, f.exponent));
+                let replace = error.is_finite() && separated(old, new, error);
+                if lower == f64::INFINITY || replace {
+                    new
+                } else {
+                    old
+                }
+            };
+            c64(part(value.re, f.mantissa.re), part(value.im, f.mantissa.im))
         })
     } else {
         value

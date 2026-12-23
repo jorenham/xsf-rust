@@ -9125,9 +9125,9 @@ fn test_hyp2f1_c64_near_one_out_of_range() {
     let inf = f64::INFINITY;
     // Arb at the exact binary64 inputs: overflows, also at an integer balance, and an underflow
     let cases = [
-        ((-139.4, 544.9, 42.97, c64(0.9965, -0.008307)), c64(-inf, -inf)),
-        ((-78.85, 645.7, 237.0, c64(0.9853, -0.004229)), c64(inf, inf)),
-        ((-265.5, 656.0, 113.5, c64(1.004, 0.001318)), c64(-inf, inf)),
+        ((-139.4, 544.9, 42.97, c64(0.9965, -0.0083)), c64(-inf, -inf)),
+        ((-78.85, 645.7, 237.0, c64(0.9853, -0.0042)), c64(inf, inf)),
+        ((-265.5, 656.0, 113.5, c64(1.004, 0.0013)), c64(-inf, inf)),
         ((633.2, -620.2, 278.0, c64(0.9826, 0.01516)), c64(0.0, 0.0)),
     ];
     xsref::assert_cases(hyp2f1_complex, 0.0, &cases);
@@ -9136,7 +9136,7 @@ fn test_hyp2f1_c64_near_one_out_of_range() {
     // A result in range
     let cases = [(
         (470.3, -556.7, -36.38, c64(1.091, 0.2356)),
-        c64(4.287_819_184_160_554_5e228, -4.581_066_699_410_673e228),
+        c64(4.287_819_184_160_555e228, -4.581_066_699_410_673e228),
     )];
     xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
 }
