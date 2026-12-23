@@ -616,7 +616,7 @@ fn jacobi_hyp2f1_scaled(n: f64, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
 #[cold]
 fn jacobi_scaled_product(g: f64, [n, b, c, s]: [Dd; 4], x: f64, lo: f64) -> Option<f64> {
     // (not at x = -1, or if n + b + c can't resolve n)
-    let resolved = x != -1.0 && (n + b + c).hi < 1.0 / f64::EPSILON;
+    let resolved = x != -1.0 && (n + b + c).hi.abs() < 1.0 / f64::EPSILON;
     (resolved && n.hi.fract() != 0.0).then_some(())?;
     // Keep an overflow by more than a factor e, which exceeds the error of `g` except next to a
     // zero, where `g` is roundoff, so that the infinity can have the wrong sign.
@@ -4206,8 +4206,9 @@ where
             return Z::from_parts(v.ldexp_rounded(ev), 0.0);
         }
     }
-    // (for real z, scaled as the first product can overflow)
-    let start = z.as_f64().map_or(0, |t| frexp_f64(t).1);
+    // (scaled where the first product can overflow, for real z)
+    let huge = n > 1.0 && z.as_f64().is_some_and(|t| t.abs() > max_x);
+    let start = if huge { frexp_f64(t).1 } else { 0 };
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y, start, Div::div);
     // Skip the double-double run where every value it can be accepted as rounds to 0. Unlike in
     // xsf, return a signed zero rather than NaN.
@@ -4222,6 +4223,10 @@ where
         } else {
             g
         };
+    }
+    // Unlike in xsf, also skip it far beyond the zeros if every such value overflows to `g`.
+    if huge && g.re().is_infinite() && ldexp_f64(u / factor, eu) == g.re() {
+        return g;
     }
     let (v, vi, ev) = gengegenbauer_monic(n, p, q, t, y, start, Dd::div_corrected);
     if y != 0.0 {
@@ -4244,16 +4249,21 @@ where
     let u = ldexp_f64(u, eu - ev);
     if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
         Z::from_parts(v.ldexp_rounded(ev), 0.0)
-    } else if settled || z.as_f64().is_none() || p.abs() >= 1.0 / f64::EPSILON {
+    } else if settled
+        || z.as_f64().is_none()
+        || !g.is_nan() && p.abs().max(q.abs()) >= 1.0 / f64::EPSILON
+    {
         g
     } else {
+        // Unlike in xsf, sum the terminating 2F1 where the recurrence overflows, or cancels, as it
+        // can if a Jacobi shape is below -1. For huge shapes, 0 and ∞ are nearly always right.
         let shapes = shapes.map(|(hi, lo)| dd(hi, lo));
         gengegenbauer_series(n, p, shapes, t).map_or(g, |y| Z::from_parts(y, 0.0))
     }
 }
 
 /// G_n^{(p,q)}(t) for an integer `n >= 1` and the shapes `[p - q, q - 1]` from the terminating 2F1
-/// at `t = 0` (DLMF 18.5.7 and Table 18.6.1), which can cancel less than the recurrence
+/// in `t` (DLMF 18.5.7 and Table 18.6.1), which can cancel less than the recurrence
 fn gengegenbauer_series(n: f64, p: f64, [a, b]: [Dd; 2], t: f64) -> Option<f64> {
     let y = jacobi_poly_scaled(n, b, a, t.into()).filter(|y| y.err <= HYP2F1_RECUR_TOL)?;
     let s = Dd::new(n) + p;
