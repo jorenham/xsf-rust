@@ -11,7 +11,7 @@ at least 7.07 away from v = 0.
 
 from flint import acb, arb, arb_series, ctx
 
-TERMS = 14
+TERMS = 13
 
 
 def main() -> None:

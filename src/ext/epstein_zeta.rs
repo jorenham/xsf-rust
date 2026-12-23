@@ -4,24 +4,23 @@ use core::f64::consts::{PI, TAU};
 use core::mem::swap;
 
 use num_bigint::BigInt;
-use num_traits::{Euclid, Num};
+use num_traits::Euclid;
 
 use super::fixed;
 use super::hyp2f1_recur::{exp_rounded_times, ln_dd, ln_gamma_stirling};
 use crate::consts::{LN_EPSILON, SQRT_PI};
 use crate::utils::mul_exp_dd;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64};
-use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, rgamma};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
+use crate::xsf::cephes::{gamma, rgamma};
 use crate::{bessel_k, cospi, exprel, riemann_zeta, sinpi};
 
-/// The s from which the lattice sum takes fewer than 200 terms
+/// The s from which the lattice sum takes at most 171 terms
 const LATTICE_SUM_MIN: f64 = 10.0;
 
 /// Taylor coefficients of ln(ξ(1 + 2 v) / ξ(1 - 2 v)) / v in v^2 for |v| < 1/2, with the Riemann ξ
 /// function (DLMF 25.4.4), from tools/coeffs/epstein_zeta_table.py
 #[rustfmt::skip]
-const XI_RATIO: [Dd; 14] = [
-    dd(-1.3969677174322343e-24, -3.713661786404952e-42),
+const XI_RATIO: [Dd; 13] = [
     dd(7.148953363954721e-23, 2.841200417162157e-39),
     dd(-3.651368736356639e-21, 2.0797501447640416e-37),
     dd(1.8614893409506466e-19, -8.51500171570268e-36),
@@ -96,69 +95,44 @@ struct ReducedForm {
 impl ReducedForm {
     /// `None` if the form is not positive definite
     fn new(a: f64, b: f64, c: f64) -> Option<Self> {
-        /// Coefficients below 2^61 have 4 a c below 2^124, which fits in i128.
-        const SMALL_BITS: i32 = 61;
-
-        let max = a.max(b.abs()).max(c);
-        if !(a > 0.0 && c > 0.0 && b.is_finite() && max.is_finite()) {
+        if !(a > 0.0 && c > 0.0 && [a, b, c].iter().all(|x| x.is_finite())) {
             return None;
         }
         // Integer coefficients times 2^-shift
-        let shift = SMALL_BITS - frexp_f64(max).1;
-        let small = [a, b, c].map(|x| {
-            let n = ldexp_f64(x, shift).trunc();
-            (ldexp_f64(n, -shift) == x).then_some(n as i128)
-        });
-        if let [Some(a), Some(b), Some(c)] = small {
-            let split = |n: &i128| Some((dd(*n as f64, (n - *n as f64 as i128) as f64), 0));
-            return Self::reduce(a, b, c, shift, split);
-        }
         let ((a, b, i), (c, _, j)) = (fixed::pair(a, b), fixed::pair(c, 0.0));
         let shift = i.max(j);
-        let split = |n: &BigInt| {
-            let bits = i32::try_from(n.bits()).ok()?;
-            Some((fixed::to_dd(n, bits)?, bits))
-        };
-        Self::reduce(a << (shift - i), b << (shift - i), c << (shift - j), shift, split)
-    }
-
-    /// Reduce the form with integer coefficients times 2^-shift, where `split` gives (m, e) for an
-    /// integer m 2^e.
-    fn reduce<T: Clone + Euclid + From<i32> + Num + PartialOrd>(
-        mut a: T,
-        mut b: T,
-        mut c: T,
-        shift: i32,
-        split: impl Fn(&T) -> Option<(Dd, i32)>,
-    ) -> Option<Self> {
-        let double = |x: &T| x.clone() + x.clone();
-        let four_ac = double(&a) * double(&c);
-        let b_sq = b.clone() * b.clone();
-        if four_ac <= b_sq {
+        let (mut a, mut b, mut c) = (a << (shift - i), b << (shift - i), c << (shift - j));
+        let disc: BigInt = 4 * &a * &c - &b * &b;
+        if disc <= BigInt::ZERO {
             return None;
         }
-        let (disc, disc_exp) = split(&(four_ac - b_sq))?;
         // Gauss reduction. A ratio of coefficients is one of 53-bit integers times a power of two,
         // so there are at most about 80 steps, as in Euclid's algorithm.
         loop {
-            let k = (a.clone() + b.clone()).div_euclid(&double(&a));
-            let ka = k.clone() * a.clone();
-            c = c + k * (ka.clone() - b.clone());
-            b = b - double(&ka);
+            let k = (&a + &b).div_euclid(&(2 * &a));
+            c += &k * (&k * &a - &b);
+            b -= 2 * k * &a;
             if a <= c {
                 break;
             }
             swap(&mut a, &mut c);
         }
-        let (scale, exp) = split(&a)?;
-        let gap = |x: T| split(&x).map(|(m, e)| (m / scale).ldexp(e - exp).hi);
+        // (m, e) for an integer m 2^e
+        let split = |n: &BigInt| {
+            let bits = n.bits() as i32;
+            (fixed::to_dd(n, bits).unwrap(), bits)
+        };
+        let ((disc, disc_exp), (scale, exp)) = (split(&disc), split(&a));
+        let gap = |n: BigInt| {
+            let (m, e) = split(&n);
+            (m / scale).ldexp(e - exp).hi
+        };
         let ln_y_sq = ln_dd(disc / (scale * scale)) + Dd::LN_2 * f64::from(disc_exp - 2 * exp - 2);
-        let (left, right) = (a.clone() + b.clone(), a.clone() - b);
         Some(Self {
             ln_a: ln_dd(scale.ldexp(exp - shift)),
             ln_y: 0.5 * ln_y_sq,
-            gap_b: gap(if left < right { left } else { right })?,
-            gap_c: gap(c - a)?,
+            gap_b: gap((&a + &b).min(&a - &b)),
+            gap_c: gap(c - a),
         })
     }
 
@@ -168,9 +142,9 @@ impl ReducedForm {
         } else if s == 1.0 {
             return f64::INFINITY;
         }
-        // At larger s the result is that at infinity, unless ln(a) underflows.
+        // Finite, as ∞ · 0 is NaN. The result is already the limit.
         let s = s.min(1e300);
-        if s >= -0.5 {
+        if s >= -0.25 {
             let (m, log) = self.scaled(s);
             return exp_rounded_times(log - self.ln_a * s, m.into());
         }
@@ -180,17 +154,13 @@ impl ReducedForm {
         }
         // The functional equation, with 1 / Γ(s) = Γ(1 - s) sin(π s) / π
         let t = Dd::ONE - s;
-        let (gamma_sq, ln_gamma) = if t.hi < LGAM_STIRLING_MIN {
-            (gamma(t.hi).powi(2), Dd::ZERO)
-        } else {
-            (1.0, ln_gamma_stirling(t))
-        };
         let (m, log) = self.scaled(t.hi);
-        let log = log - self.ln_a * s + 2.0 * ln_gamma + (t - s) * (self.ln_y - Dd::LN_PI);
-        exp_rounded_times(log, (sin / PI * gamma_sq * m).into())
+        let log =
+            log - self.ln_a * s + 2.0 * ln_gamma_stirling(t) + (t - s) * (self.ln_y - Dd::LN_PI);
+        exp_rounded_times(log, (sin / PI * m).into())
     }
 
-    /// a^s Z(s) for s >= -1/2, as m exp(log)
+    /// a^s Z(s) for s >= -1/4, as m exp(log)
     fn scaled(&self, s: f64) -> (f64, Dd) {
         if s >= LATTICE_SUM_MIN {
             (self.lattice_sum(s), Dd::ZERO)
@@ -228,17 +198,11 @@ impl ReducedForm {
     /// 2 ζ(2 s) exp(log) + 2 √π Γ(s - 1/2) ζ(2 s - 1) / Γ(s) exp(log_mean)
     fn leading_terms(&self, s: f64, log_mean: Dd, log: Dd) -> f64 {
         let v = s - 0.5;
-        let gamma_zeta = if s < 0.25 {
-            // The functional equation of ζ, as 2 s - 1 is inexact
-            v * PI.powf(2.0 * v) * gamma(1.0 - s) * riemann_zeta(2.0 - 2.0 * s)
-        } else {
-            SQRT_PI * gamma(1.0 + v) * riemann_zeta(2.0 * v)
-        };
         // The coefficient of the mean, times v
-        let mean = 2.0 * rgamma(s) * gamma_zeta;
+        let mean = 2.0 * SQRT_PI * rgamma(s) * gamma(1.0 + v) * riemann_zeta(2.0 * v);
         // The poles at s = 1/2 cancel, and so do the terms at any other zero between 0 and 1.
         if 0.0 < s && s < 1.0 {
-            let slope = self.ln_ratio_slope(s, v);
+            let slope = self.ln_ratio_slope(s);
             let ln_ratio = (slope * v).hi;
             if ln_ratio.abs() < 1.0 {
                 return -mean * mul_exp_dd(slope.hi * exprel(ln_ratio), log_mean);
@@ -248,8 +212,10 @@ impl ReducedForm {
     }
 
     /// ln(-r) / v for the ratio r of the two leading terms, with v = s - 1/2 and 0 < s < 1
-    fn ln_ratio_slope(&self, s: f64, v: f64) -> Dd {
-        let v_sq = Dd::new(v) * v;
+    fn ln_ratio_slope(&self, s: f64) -> Dd {
+        // Exact, as rounding would shift the zeros near s = 0
+        let v = Dd::new(s) - 0.5;
+        let v_sq = v * v;
         let xi = XI_RATIO.iter().fold(Dd::ZERO, |sum, &c| sum * v_sq + c);
         let odds = if v == 0.0 {
             Dd::new(4.0)
