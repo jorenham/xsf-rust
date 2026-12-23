@@ -305,6 +305,20 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
     None
 }
 
+/// F(a, b; c; z) by fixed-point continuation, given an estimate that has lost half the significand
+/// but does not overflow, for |1 - z| >= 1, where no evaluator of z tries it, and Re z > 1/2, where
+/// `path` keeps its distance to 0
+pub(super) fn continued(params: [f64; 3], z: C64, estimate: Estimate) -> Option<Estimate> {
+    let lost = !(estimate.accurate() || estimate.value.norm().is_infinite());
+    let in_range = (1.0 - z).norm() >= 1.0 && z.re > 0.5;
+    // Larger parameters need too long a grid.
+    let bounded = params.iter().all(|x| x.abs() < HYP2F1_MAXITER as f64);
+    let value = (lost && in_range && bounded)
+        .then(|| evaluate(params, z, estimate))??
+        .to_c64();
+    value.is_finite().then(|| Estimate::within_epsilon(value))
+}
+
 /// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
 /// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
 /// the continuation's estimated error. A part that overflows becomes infinite only if it exceeds

@@ -1107,7 +1107,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     }
     // Unlike in xsf, unless continued, also check a sum that stops before terms that grow again
     // past a lower pole, or where c - a or c - b loses half the digits of its distance to a pole.
-    let regrown = || {
+    let regrows = || {
         let (first, p, q) = if balance > 0.0 {
             (first.0, a, b)
         } else {
@@ -1116,11 +1116,13 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         let growth = ln_regrown_term([p, q, 1.0 - balance.abs()], w.norm(), terms);
         first.norm().ln() + growth > (HYP2F1_ETHRESH * estimate.value.norm()).ln()
     };
-    let incomplete = c < 0.0
-        && continued.is_none()
+    let unchecked = c < 0.0 && continued.is_none();
+    let regrown = unchecked && regrows();
+    let incomplete = unchecked
         && (difference_rounding(c, a).max(difference_rounding(c, b)) > SQRT_EPSILON
-            || a.max(b) > 0.0 && regrown());
-    if incomplete {
+            || a.max(b) > 0.0 && regrown);
+    // For a, b < 0, leave a sum before such terms to the caller, as the check can be less accurate.
+    if incomplete || regrown {
         result.relative_error = f64::INFINITY;
     }
     result.check_offset = incomplete || estimate.is_lossy() && continued.is_none();
