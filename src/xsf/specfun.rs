@@ -24,8 +24,9 @@ pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
-    ComplexDd, Term, cchg, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd, chgu,
-    hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x, laguerre_poly,
+    ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
+    chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
+    laguerre_poly,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};
@@ -91,7 +92,7 @@ pub trait Hyp1F1Arg: crate::sealed::Sealed + Sized {
     /// `xsf::hyp1f1`, also for the functions built on it, which take NaN as a failed evaluation
     fn hyp1f1(self, a: f64, b: f64) -> Self;
 
-    /// The public `hyp1f1`, which for real `x` also recovers overflowing polynomials
+    /// The public `hyp1f1`, which also recovers overflowing results
     #[inline]
     fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
         self.hyp1f1(a, b)
@@ -124,6 +125,19 @@ impl Hyp1F1Arg for Complex<f64> {
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
         self.via(|z| hyp1f1_c64(a, b, z))
+    }
+
+    #[inline]
+    fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
+        self.via(|z| {
+            let m = hyp1f1_c64(a, b, z);
+            // Unlike in xsf, which gives NaN for many overflowing results, retry those.
+            if m.is_nan() && a.is_finite() && b.is_finite() && z.is_finite() {
+                cchg_band(a, b, z, z.norm(), m).unwrap_or(m)
+            } else {
+                m
+            }
+        })
     }
 }
 
@@ -266,8 +280,7 @@ pub fn euler<const N: usize>() -> [f64; N] {
 /// $b = 0, -1, \ldots$, both real and complex inputs give 1 at $z = 0$ (the limit in $b$).
 /// For nonzero `f64` input `z` at these poles, the result is NaN.
 ///
-/// The function may return NaN for ill-conditioned real inputs or when evaluating a terminating
-/// series at complex $z$.
+/// The function may return NaN for ill-conditioned inputs.
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/13.2#E2>
 ///

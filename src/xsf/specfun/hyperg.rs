@@ -1834,8 +1834,9 @@ fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C
     None
 }
 
+/// Retry by the endpoints or in fixed point, where `M(a, b, z)` can overflow to infinities
 #[cold]
-fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
+pub(crate) fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
     let previous_zero = previous == C64::ZERO;
     (r > b)
         .then(|| cchg_endpoints(a, b, z, r, previous))
@@ -1940,7 +1941,7 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
         (&a + &k, (&b + k) * j)
     });
     // For negative b there is no final rotation. Resolve both components on the grid.
-    let (bits, error_bits) = if negative_b {
+    let (bits, error_bits) = if negative_b && !z.is_real() {
         // Shifting then dividing by an integer loses < 1 unit per component. In units
         // of 2^(growth-prec), the grid costs < sqrt(2)*n/2^padding <= sqrt(2)/4.
         // The stopping test adds at most 1/2 for the tail, leaving room for log roundoff.
