@@ -24,7 +24,7 @@
 //! needed here. Note that the error terms of the products are only exact if they don't underflow.
 
 use core::cmp::Ordering;
-use core::f64::consts::{E as E_HI, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2};
+use core::f64::consts::{E as E_HI, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, SQRT_2};
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::consts::{DENORM_MIN, LN_PI, LN_SQRT_TAU, MIN_SUBNORMAL_EXP};
@@ -628,6 +628,9 @@ impl DoubleDouble {
 
     /// `ln(2)` in double-double precision
     pub(crate) const LN_2: Self = dd(LN_2, 2.319_046_813_846_299_6e-17);
+
+    /// `sqrt(2)` in double-double precision
+    pub(crate) const SQRT_2: Self = dd(SQRT_2, -9.667_293_313_452_913e-17);
 
     /// `ln(pi)` in double-double precision
     pub(crate) const LN_PI: Self = dd(LN_PI, 1.026_595_116_270_782_6e-17);

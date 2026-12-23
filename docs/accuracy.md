@@ -986,6 +986,25 @@ the details.
 
 <sup>§</sup> The second column is SciPy.
 
+### Tracy-Widom
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">xsf</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>tracy_widom_cdf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−6, 6]</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>3.5e-15</samp></td><td align="right" nowrap><samp>1.7e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>tracy_widom_cdf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−12, 40]</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>2.7e-15</samp></td><td align="right" nowrap><samp>1.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>tracy_widom_sf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−6, 6]</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>1.1e-13</samp></td><td align="right" nowrap><samp>2.4e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>tracy_widom_sf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−12, 40]</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>2.8e-14</samp></td><td align="right" nowrap><samp>1.9e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>tracy_widom_pdf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−6, 6]</td><td align="right" nowrap>256</td><td align="right" nowrap><samp>1.5e-13</samp></td><td align="right" nowrap><samp>3.1e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+<tr><td><code>tracy_widom_pdf</code><sup>*</sup></td><td>β ∈ {1, 2, 4}<br>x ∈ [−12, 40]</td><td align="right" nowrap>128</td><td align="right" nowrap><samp>1.0e-14</samp></td><td align="right" nowrap><samp>2.8e-16</samp></td><td align="right" nowrap>—</td><td align="right" nowrap>—</td><td align="right" nowrap>—</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference is a Gauss-Legendre discretization in Arb of the Fredholm determinants of the Airy kernel.
+
 ### Tukey-Lambda
 
 <table>
