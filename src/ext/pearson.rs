@@ -10,8 +10,10 @@ use crate::xsf::cephes::{
     incbet_lnpow_ratio,
 };
 
-/// Largest excess kurtosis for which the products of the moments can't overflow
-const MAX_KURTOSIS: f64 = 1e300;
+/// Up to this excess kurtosis k, the square of (1 + 2 ρ) s = s (k + 6) / (3 (k + 2 - s^2)) can't
+/// overflow for a skewness s: if s > 2^54 then k + 2 - s^2 >= 2, as k - s^2 is a multiple of
+/// ulp(s)^2 >= 4, and otherwise k + 2 - s^2 >= 2^-160.
+const MAX_KURTOSIS: f64 = 1e100;
 /// Larger |z| count as infinite, as the density and the tail underflow there for any moments
 const MAX_POINT: f64 = 1e200;
 /// Type III is the limit of type I for ρ = 1 / (a + b) -> 0
@@ -49,9 +51,7 @@ impl BetaPoint {
         } else {
             self
         };
-        if p.x == 0.0 || p.y == 0.0 {
-            (1.0, f64::NEG_INFINITY)
-        } else if p.a.min(p.b) < LGAM_STIRLING_MIN {
+        if p.a.min(p.b) < LGAM_STIRLING_MIN {
             let norm = &mut IncbetNorm::default();
             (1.0, incbet_cf_log(p.a, p.b, p.x, p.y, None, norm).0)
         } else {
@@ -70,8 +70,8 @@ enum Pearson {
 }
 
 impl Pearson {
-    /// `f` at z, `limit` if z is infinite, `Some(NaN)` if undefined, and `None` if the kurtosis is
-    /// too large to support
+    /// `f` at z, `limit` if z is infinite or outside the support, `Some(NaN)` if undefined, and
+    /// `None` if the kurtosis is too large to support
     fn evaluate(
         [z, skewness, kurtosis]: [f64; 3],
         limit: f64,
@@ -90,11 +90,12 @@ impl Pearson {
         } else {
             // 1 / (a + b) for the shapes of type I
             let rho = (3.0 * skewness2 - 2.0 * Dd::new(kurtosis)) / (6.0 * excess);
-            Some(f(Self::new(z, skewness, rho)))
+            Some(Self::new(z, skewness, rho).map_or(limit, f))
         }
     }
 
-    fn new(z: f64, skewness: f64, rho: Dd) -> Self {
+    /// `None` outside the support
+    fn new(z: f64, skewness: f64, rho: Dd) -> Option<Self> {
         let rho = if rho.hi.abs() < TYPE_3_RHO {
             Dd::new(TYPE_3_RHO)
         } else {
@@ -115,41 +116,46 @@ impl Pearson {
             let m = 1.0 - 0.5 / rho;
             let nu = slope / (rho * root);
             let x = (slope - 4.0 * rho * z) / root;
-            Self::Type4(Pearson4::new(m, nu), x, (-4.0 * rho / root).hi)
+            Some(Self::Type4(Pearson4::new(m, nu), x, (-4.0 * rho / root).hi))
         }
     }
 
-    fn beta(z: f64, slope: Dd, rho: Dd, root: Dd) -> Self {
+    fn beta(z: f64, slope: Dd, rho: Dd, root: Dd) -> Option<Self> {
         // For a positive skewness, the nearest end of the support is at -end.
         let mirrored = slope.hi < 0.0;
         let z = if mirrored { -z } else { z };
         let b_rho = 0.5 * slope.abs() / root + 0.5;
         let end = 2.0 * (rho + 1.0) / (b_rho * root);
         let a = 2.0 * end / root;
-        let distance = end + z;
-        let distance = if distance.hi > 0.0 {
-            distance
-        } else {
-            Dd::new(0.0)
+        // The ends of the support are at 0, up to rounding and the ρ of type III.
+        let snap = |t: Dd| {
+            if t.hi.abs() < pow2(-96) {
+                Dd::new(0.0)
+            } else {
+                t
+            }
         };
+        // The distance to the nearest end, relative to that of the mean
+        let distance = snap((end + z) / end);
         // This is x for type I, and -x / y for type VI.
-        let ratio = rho * a * (distance / end);
+        let ratio = rho * a * distance;
         let lambda = -a * (z / end);
         let (b, x, y, lambda, derivative) = if rho.hi > 0.0 {
-            let y = 1.0 - ratio;
-            (b_rho / rho, ratio, y, lambda, 1.0 / (distance * y))
+            let y = snap(1.0 - ratio);
+            (b_rho / rho, ratio, y, lambda, 1.0 / (end * distance * y))
         } else {
             let y = 1.0 / (1.0 - ratio);
-            (1.0 - 1.0 / rho, -ratio * y, y, (lambda + ratio) * y, 1.0 / distance)
+            (1.0 - 1.0 / rho, -ratio * y, y, (lambda + ratio) * y, 1.0 / (end * distance))
         };
         let point = BetaPoint {
             a: a.hi,
             b: b.hi,
-            x: x.hi.min(1.0),
-            y: y.hi.max(0.0),
+            x: x.hi,
+            y: y.hi,
             lambda: lambda.hi,
         };
-        Self::Beta(if mirrored { point.reflect() } else { point }, derivative.hi)
+        let point = if mirrored { point.reflect() } else { point };
+        (distance.hi >= 0.0 && y.hi >= 0.0).then_some(Self::Beta(point, derivative.hi))
     }
 
     fn sf(self) -> f64 {
@@ -159,13 +165,17 @@ impl Pearson {
         }
     }
 
-    /// The density as c exp(log), which is 0 at the ends of the support
+    /// The density as c exp(log)
     fn density(self) -> (f64, Dd) {
         match self {
-            Self::Beta(point, derivative) => {
+            Self::Beta(point, derivative) if derivative.is_finite() => {
                 let (c, log) = point.power();
-                // The derivative is infinite at the ends of the support.
-                (if log.is_finite() { c * derivative } else { 1.0 }, log.into())
+                (c * derivative, log.into())
+            },
+            // The limit at an end of the support, which is 0 or infinite unless the shape is 1
+            Self::Beta(BetaPoint { a, b, lambda, .. }, _) => {
+                let shape = if lambda > 0.0 { a } else { b };
+                (0.0_f64.powf(shape - 1.0), Dd::new(0.0))
             },
             Self::Type4(dist, x, derivative) => {
                 let (c, log) = dist.density(x);
@@ -210,10 +220,10 @@ impl Pearson {
 /// - Continuous in all arguments across the borders between the types
 /// - With mean $\mu$ and standard deviation $\sigma$, it is $f((x - \mu) / \sigma) / \sigma$
 /// - For type III, it is [`scipy.stats.pearson3`][scipy] with skewness $\gamma_1$
-/// - 0 outside a finite end of the support, and at that end
+/// - 0 outside the support, and the limit from inside, which can be $\infty$, at a finite end of it
 /// - Returns `Some(NaN)` if $\gamma_2 \le \gamma_1^2 - 2$, where no such density exists, or if any
 ///   argument is NaN
-/// - Returns `None` if $\gamma_2 > 10^{300}$
+/// - Returns `None` if $\gamma_2 > 10^{100}$
 ///
 /// # See also
 ///

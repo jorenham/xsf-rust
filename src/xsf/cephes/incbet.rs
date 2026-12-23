@@ -970,8 +970,7 @@ pub(crate) fn incbet_tail<const LOG: bool>(
         // Unlike in xsf (scipy/xsf#358), `yy` is also compared with its mean, as `xx` or the mean
         // can be rounded to 1. The sign of `lambda` is right even if `xx` is rounded to the mean.
         let sum = aa + bb;
-        let past_mean =
-            lambda.map_or_else(|| xx > aa / sum || yy < bb / sum, |lambda| lambda < 0.0);
+        let past_mean = lambda.map_or(xx > aa / sum || yy < bb / sum, |l| l < 0.0);
         // Unlike in xsf (scipy/xsf#358), they are also reversed if the power series of the
         // complement applies and its absolute error of ~(1 - ln(b)) ε, relative to its result of
         // at least ~b/5 (both measured), is below the ~0.1 ε / y of the continued fractions, or

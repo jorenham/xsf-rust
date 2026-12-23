@@ -159,6 +159,20 @@ fn test_pearson_limits() {
         assert_eq!(logpdf((x, skew, kurt)), -INF);
     }
 
+    // At an end of the support, where the shape of the beta distribution is 1, 1/2, 3/2 and 1.6
+    let ends = [
+        (-1.0, 2.0, 6.0, 1.0),
+        (-1.0, 1.0, 0.0, INF),
+        (3.0, 1.0, 0.0, 0.0),
+        (12.0, 6.5, 48.375, 0.0),
+    ];
+    for (x, skew, kurt, pdf) in ends {
+        let cdf = f64::from(x > 0.0);
+        assert_eq!(pearson((x, skew, kurt)), [pdf, cdf, 1.0 - cdf]);
+        assert_eq!(pearson((-x, -skew, kurt)), [pdf, 1.0 - cdf, cdf]);
+        assert_eq!(logpdf((x, skew, kurt)), pdf.ln());
+    }
+
     let all = |x, skew, kurt| {
         [pearson_pdf, pearson_logpdf, pearson_cdf, pearson_sf].map(|f| f(x, skew, kurt))
     };
@@ -179,6 +193,11 @@ fn test_pearson_limits() {
             "{skew} {kurt}"
         );
     }
-    assert_eq!(all(0.0, 1.0, 2e300), [None; 4]);
+    // Close to the largest excess kurtosis, at skewness^2
+    let (skew, kurt) = (2_f64.powi(165), 2_f64.powi(330));
+    let actual = [pearson_logpdf, pearson_sf].map(|f| f(0.0, skew, kurt).unwrap());
+    let expected = [-340.622_947_727_384_94, 4.571_949_565_129_1e-100];
+    xsref::assert_close(actual, expected, 1e-14, skew);
+    assert_eq!(all(0.0, 1.0, 1.1e100), [None; 4]);
     assert_eq!(all(0.0, 1.0, INF), [None; 4]);
 }
