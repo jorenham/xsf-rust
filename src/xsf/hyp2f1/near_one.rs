@@ -1223,8 +1223,9 @@ pub(super) fn hyp2f1_near_one_checked(
         estimate.error = relative_error * estimate.value.norm();
         return fixed_ode::replace_inaccurate(params, z, estimate);
     }
-    // Unlike in xsf, flag an inaccurate result.
-    recheck.lost = estimate.exceeds(CONFIRM_BAND);
+    // A check that keeps the value does not raise its error.
+    let kept = (estimate.value == selected.value).then_some(relative_error);
+    recheck.error = estimate.relative_error().min(kept.unwrap_or(f64::INFINITY));
     estimate.value
 }
 

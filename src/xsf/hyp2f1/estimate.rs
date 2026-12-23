@@ -150,8 +150,12 @@ impl Estimate<C64> {
 pub(super) struct Recheck {
     /// An independent estimate to compare the result with
     pub(super) estimate: Option<Estimate>,
-    /// Whether the result is inaccurate
+    /// Whether the result has lost half the significand
     pub(super) lost: bool,
+    /// The relative error of the result of a connection
+    pub(super) error: f64,
+    /// Whether the 1/z connection resolves F in double-double
+    pub(super) inverse_dd: bool,
 }
 
 /// A `Cancelled` sum with its estimated absolute error

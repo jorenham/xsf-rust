@@ -211,36 +211,38 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         near_one::past_pole(params, z, z_abs, gap).map_or(result, |f| f.keep_if_close(result));
     // Unlike in xsf, retry an inaccurate result, unless another estimate is more accurate. For
     // recurrence seeds, leave that to the caller.
-    let checks = [check, recheck.estimate];
-    if recheck.lost && !seed && checks.iter().flatten().all(|f| f.exceeds(CONFIRM_BAND)) {
-        recheck.estimate = retry_lost(params, z, z_abs).or(recheck.estimate);
+    let lost = recheck.lost || !result.is_finite();
+    let own = if lost { f64::INFINITY } else { recheck.error };
+    let checks = [check, recheck.estimate].into_iter().flatten();
+    let error = checks.map(Estimate::relative_error).fold(own, f64::min);
+    if !(seed || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
+        recheck.estimate = resolve(params, z, recheck.inverse_dd, error).or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     recheck.estimate.map_or(result, |f| f.keep_if_close(result))
 }
 
-/// F(a, b; c; z) by the first series in double-double or fixed point that resolves it
+/// F(a, b; c; z) by the first series in double-double that resolves it or, if the relative `error`
+/// of the result exceeds half the significand, in fixed point, as smaller ones are often overstated
 #[cold]
-fn retry_lost(params: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
+fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Estimate> {
     let w = 1.0 - z;
     let [a, b, c] = params.map(Dd::new);
     let connection = || {
         // (1 - z is exact for 1/2 <= Re z <= 2)
-        if z.re >= 0.5 && w.norm() < z_abs.recip().min(1.0) {
+        if z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0) {
             hyp2f1_at_offset([a, c - b, c], w)
                 .filter(|&(_, error)| error < 2.0 * f64::EPSILON)
                 .map(|(value, _)| value)
         } else {
-            (z_abs > 1.0)
-                .then(|| inverse::direct_dd(params, z))
-                .flatten()
+            inverse_dd.then(|| inverse::direct_dd(params, z)).flatten()
         }
     };
-    quadratic::evaluate(params, z)
+    let fixed = !(error <= SQRT_EPSILON);
+    quadratic::evaluate(params, z, fixed)
         .or_else(connection)
-        .or_else(|| quadratic::evaluate_fixed(params, z))
         .map(Estimate::within_epsilon)
-        .or_else(|| fixed_series::evaluate([a, b, c], z))
+        .or_else(|| fixed.then(|| fixed_series::evaluate([a, b, c], z))?)
 }
 
 fn hyp2f1_nonterminating(

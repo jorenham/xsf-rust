@@ -558,15 +558,17 @@ pub(super) fn hyp2f1_inverse(
         SumEnd::Early(..) | SumEnd::Exhausted => f64::INFINITY,
     };
     // Unlike in xsf, replace an inaccurate result by fixed-point continuation where |1 - z| < 1, or
-    // else flag it.
-    let mut replace_or_flag = |mut estimate: Estimate| {
+    // else leave that to the caller.
+    let mut replace_or_leave = |mut estimate: Estimate| {
         if estimate.value == unpaired.value {
             estimate.error += coefficient_error();
         }
         if (1.0 - z).norm() < 1.0 {
             fixed_ode::replace_inaccurate(params, z, estimate)
         } else {
-            recheck.lost = estimate.exceeds(CONFIRM_BAND);
+            recheck.error = estimate.relative_error();
+            let mass = unpaired.cancellation / rounding * unpaired.value.norm();
+            recheck.inverse_dd = SERIES_ROUNDOFF * f64::EPSILON * mass < estimate.value.norm();
             estimate.value
         }
     };
@@ -725,7 +727,7 @@ pub(super) fn hyp2f1_inverse(
         let own = (chosen == value).then(|| retained.map_or(retried.error, |bound| bound + later));
         let error = own.map_or(errors.norm(), |own| own.min(errors.norm()));
         let value = checks.select_parts(chosen, errors, false).value;
-        return replace_or_flag(Estimate { value, error });
+        return replace_or_leave(Estimate { value, error });
     }
     // Unlike in xsf, retry Taylor continuation (DLMF 15.10.1) with more terms when the retained
     // finite 1/z sum has lost half the significand and the preceding checks leave it unresolved.
@@ -804,7 +806,7 @@ pub(super) fn hyp2f1_inverse(
         && let Some(f) = continuation::from_one(params, z).filter(|f| f.error < error)
     {
         // Unlike in xsf, also check an inaccurate continuation.
-        return replace_or_flag(checks.select(f));
+        return replace_or_leave(checks.select(f));
     }
     let scaled = checks.select_parts(value, c64(error, error), unscaled);
     let value = scaled.value;
@@ -824,8 +826,8 @@ pub(super) fn hyp2f1_inverse(
             .map_or(value, |s| s.keep_if_close(value));
     }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
-    let inaccurate = Estimate { value, error }.exceeds(CONFIRM_BAND);
-    let unresolved = c < 0.0 && unresolved(value) && inaccurate;
+    let unresolved =
+        c < 0.0 && unresolved(value) && Estimate { value, error }.exceeds(CONFIRM_BAND);
     if unresolved && let Some(f) = continuation::from_real(params, z, value) {
         return f;
     }
@@ -833,7 +835,7 @@ pub(super) fn hyp2f1_inverse(
     let error = if unresolved { f64::INFINITY } else { error };
     let estimate = Estimate { value, error };
     check_level(estimate);
-    replace_or_flag(estimate)
+    replace_or_leave(estimate)
 }
 
 /// Log modulus and argument in quarter turns of -z for the powers in DLMF 15.8.2.

@@ -7723,12 +7723,12 @@ fn test_hyp2f1_c64_maclaurin_tiny_a_growth() {
         xsref::assert_close(actual[0], expected[0], rtol[0], input);
         xsref::assert_close(actual[1], expected[1], rtol[1], input);
     }
-    // Arb: 1.119560506102335e168 and 1.2112660936866382e213, but the later terms take too many
-    // steps to sum.
-    xsref::assert_nan(
-        hyp2f1_complex,
-        &[(1e-20, 700.0, 240.125, c64(0.84, 0.0)), (1e-20, 700.0, 240.125, c64(0.875, 0.0))],
-    );
+    // Here the later terms take too many steps to sum.
+    let cases = [
+        ((1e-20, 700.0, 240.125, c64(0.84, 0.0)), c64(1.119_560_506_102_335e168, 0.0)),
+        ((1e-20, 700.0, 240.125, c64(0.875, 0.0)), c64(1.211_266_093_686_638_2e213, 0.0)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
     // Here the later terms cancel to below their rounding errors.
     let (a, b, c) = (6.077_191_929_165_988e-17, 1_109.068_702_298_363_9, 50.284_871_626_278_594);
     let input = (a, b, c, c64(0.332_873_860_275_033_1, -0.666_992_080_834_871_5));
@@ -9058,6 +9058,21 @@ fn test_hyp2f1_c64_cancelling_connections() {
         (
             (66.1, -38.28, -69.66, c64(0.572, -1.024)),
             c64(8_180_701_543_371.186, 28_947_903_988_906.934),
+        ),
+        // the quadratic argument, where the recurrence cancels beyond its first fixed precision
+        (
+            (-26.49, -10.37, -191.9, c64(-0.5013, -1.108)),
+            c64(0.296_781_748_413_873_3, 2.238_253_389_933_147_4),
+        ),
+        // 1 / z connection whose Euler-transformed solution does not converge
+        (
+            (-20.12, -276.4, -10.05, c64(-0.018_58, -1.123)),
+            c64(-2.275_520_134_995_96e39, 7.114_374_258_588_013e38),
+        ),
+        // 1 / z connection that is not finite
+        (
+            (-4.5, 85.5, -16.46, c64(0.2473, -1.553)),
+            c64(1_047.383_200_705_39, -3_033.690_317_717_904_2),
         ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {

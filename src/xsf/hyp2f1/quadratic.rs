@@ -11,36 +11,21 @@ use crate::ext::{Scaled, fixed};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::specfun::ComplexDd;
 
-/// F(a, b; c; z) within an epsilon by a double-double series, if that is precise enough
-pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
-    transformed(params, z, |params, t| {
-        let (sum, bits) = series(params, t)?;
-        (bits < 2 * DIGITS).then_some(sum)
-    })
-}
-
-/// F(a, b; c; z) within an epsilon by the same series in fixed point
-#[cold]
-pub(super) fn evaluate_fixed(params: [f64; 3], z: C64) -> Option<C64> {
-    transformed(params, z, |params, t| {
-        let (_, bits) = series(params, t)?;
-        fixed_series(params, z, bits + DIGITS)
-    })
-}
-
-/// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) at z = 4t/(1 + t)^2, |t| <= 1/2, where `sum` gives G
-/// from its parameters, of which p is the first, and t
-fn transformed(
-    params: [f64; 3],
-    z: C64,
-    sum: impl FnOnce([Dd; 3], ComplexDd) -> Option<ComplexDd>,
-) -> Option<C64> {
+/// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) within an epsilon at z = 4t/(1 + t)^2, |t| <= 1/2,
+/// where p is the first parameter of G. Sum G in double-double or, if that is not precise enough
+/// and `fixed` allows it, in fixed point.
+pub(super) fn evaluate(params: [f64; 3], z: C64, fixed: bool) -> Option<C64> {
     let [one_minus_z, one_plus_t] = open_cut(z);
     let t = ComplexDd(one_plus_t.0 - 1.0, one_plus_t.1);
     // At least one bit per term asymptotically, or NaN on the cut
     (C64::from(t).norm() <= 0.5).then_some(())?;
     let (params @ [p, ..], d) = select_params(params);
-    let sum = sum(params, t)?;
+    let (sum, bits) = series(params, t)?;
+    let sum = if bits < 2 * DIGITS {
+        sum
+    } else {
+        fixed.then(|| fixed_series(params, z, bits + DIGITS))??
+    };
     let (factor, exponent) = power_product([(one_plus_t, p + p), (one_minus_z, d)])?;
     let f = C64::from((sum * factor).ldexp(exponent));
     f.norm().is_normal().then_some(f)
