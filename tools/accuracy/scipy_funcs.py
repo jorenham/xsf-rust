@@ -290,6 +290,15 @@ def trivariate_t_cdf(
     )
 
 
+def levy_stable(name: str, *args: float) -> float:
+    """`stats.levy_stable` in the S0 parametrization, which can raise if its integrand is NaN"""
+    st.levy_stable.parameterization = "S0"
+    try:
+        return float(getattr(st.levy_stable, name)(*args))
+    except ValueError:
+        return math.nan
+
+
 def logsumexp(*x: float) -> float:
     return sp.logsumexp(x)
 
@@ -428,6 +437,9 @@ FUNCS: Final[dict[str, tuple[Callable[[list[Args]], Values], str]]] = {
     "genhyperbolic_sf": (cols(st.genhyperbolic.sf), OWN),
     "geninvgauss_cdf": (cols(st.geninvgauss.cdf), OWN),
     "geninvgauss_sf": (cols(st.geninvgauss.sf), OWN),
+    "levy_stable_cdf": (each(partial(levy_stable, "cdf")), OWN),
+    "levy_stable_pdf": (each(partial(levy_stable, "pdf")), OWN),
+    "levy_stable_sf": (each(partial(levy_stable, "sf")), OWN),
     "studentized_range_cdf": (cols(st.studentized_range.cdf), OWN),
     "studentized_range_sf": (cols(st.studentized_range.sf), OWN),
     "betaincc": (cols(sp.betaincc), BOOST),

@@ -424,6 +424,9 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
             (lower[n - 1], upper[n - 1]) = (-h, f64::INFINITY);
             xsf::multivariate_t_cdf(&lower, &upper, &cov, df)
         },
+        ("levy_stable_pdf", &[x, a, b]) => xsf::levy_stable_pdf(x, a, b).unwrap_or(f64::NAN),
+        ("levy_stable_cdf", &[x, a, b]) => xsf::levy_stable_cdf(x, a, b).unwrap_or(f64::NAN),
+        ("levy_stable_sf", &[x, a, b]) => xsf::levy_stable_sf(x, a, b).unwrap_or(f64::NAN),
         ("studentized_range_cdf", &[q, k, df]) => {
             xsf::studentized_range_cdf(q, k, df).unwrap_or(f64::NAN)
         },

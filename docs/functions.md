@@ -304,6 +304,9 @@ column shows what it uses instead.
 | [`legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p.html)                         | `legendre_p`                                        |                        |
 | [`legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p_all.html)                 | `legendre_p_all`                                    |                        |
 |                                                                                                                            | `lerch_phi`                                         |                        |
+| [`levy_stable.cdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.levy_stable.html)                     | `levy_stable_cdf`                                   |                        |
+| [`levy_stable.pdf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.levy_stable.html)                     | `levy_stable_pdf`                                   |                        |
+| [`levy_stable.sf`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.levy_stable.html)                      | `levy_stable_sf`                                    |                        |
 | [`lmbda`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lmbda.html)                                   | `jahnke_emden_lambda`                               |                        |
 | [`log1p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log1p.html)                                   | `log1p`                                             |                        |
 |                                                                                                                            | `log1pmx`                                           |                        |

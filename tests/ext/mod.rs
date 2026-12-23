@@ -21,6 +21,7 @@ mod kendalltau;
 mod kolmogn1;
 mod kolmogn2;
 mod lerch_phi;
+mod levy_stable;
 mod log_betainc;
 mod logint;
 mod lommel;
