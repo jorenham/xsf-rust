@@ -2,42 +2,18 @@
 
 use super::hyp2f1_recur::ln_dd;
 use super::nchypergeom_wallenius::exprel_minus_one;
-use super::quadpack::quad_unimodal_capped;
-use crate::utils::{mul_exp_dd, pow2};
+use super::quadpack::{REL_ROUNDOFF_FLOOR, quad_unimodal};
+use crate::utils::mul_exp_dd;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{erfc, erfcx};
 
-/// Largest |p|, a, or b, as the rounding error of `Point::fall` is about 2^-104 times that
-const MAX_PARAMETER: f64 = 1e20;
-/// Smallest scale parameter, for which `MAX_OFFSET` is far enough
-const MIN_SCALE: f64 = 1e-300;
-/// Bound on |u|: e^(u/2) is finite, and the kernel vanishes before it, as α β >= `MIN_SCALE` / 2
-const MAX_OFFSET: f64 = 1400.0;
-/// Largest width of a piece of the integral
-///
-/// Beside a plateau, the kernel exp(-α^2 e^u) falls from 0.99 to 1e-16 over a width of 8 in u. The
-/// 21 nodes in a piece of width 32 are at most 2.4 apart, so that the error estimate sees it.
-const MAX_WIDTH: f64 = 32.0;
-/// Largest `Point::fall` of a point where the kernel is above `f64::EPSILON` times its maximum
-const MAX_FALL: f64 = 36.0;
-/// Relative tolerance of each piece of the integral, with a true error far below it
-const QUAD_TOLERANCE: f64 = 2e-14;
-
-/// sqrt(x) for x > 0, also where the residual in `Dd::sqrt` would underflow
-fn sqrt(x: Dd) -> Dd {
-    if x.hi < pow2(-500) {
-        x.mul_pwr2(pow2(600)).sqrt().mul_pwr2(pow2(-300))
-    } else {
-        x.sqrt()
-    }
-}
-
-/// sqrt(x^2 + y^2) without over- or underflow of the squares
-fn hypot(x: Dd, y: Dd) -> Dd {
-    let scale = x.abs().hi.max(y.abs().hi);
-    let (x, y) = (x / scale, y / scale);
-    (x * x + y * y).sqrt() * scale
-}
+/// Largest |p|, a, or b, far below where the rounding errors of [`Point::scale`] show
+const MAX_PARAMETER: f64 = 1e15;
+/// Smallest b or sqrt(a^2 - b^2), as the pieces of the integral can miss the ends of a longer
+/// plateau of the kernel, which is about 2 ln(2 / b) wide
+const MIN_SCALE: f64 = 1e-30;
+/// Largest b |x| or a |x|, beyond which the supported parameters leave no mass
+const MAX_PRODUCT: f64 = 1e40;
 
 /// A point v on the axis of v^p exp(-(ψ v + χ / v) / 2)
 #[derive(Clone, Copy)]
@@ -51,7 +27,8 @@ struct Point {
 impl Point {
     /// The mode in ln(v), where α^2 - β^2 = p, for k = sqrt(ψ χ) = 2 α β
     fn mode(p: f64, k: Dd) -> Self {
-        let large = sqrt((hypot(Dd::new(p), k) + p.abs()) / 2.0);
+        let p2 = Dd::new(p) * p;
+        let large = (((p2 + k * k).sqrt() + p.abs()) / 2.0).sqrt();
         let small = k / (large * 2.0);
         let (alpha, beta) = if p < 0.0 {
             (small, large)
@@ -61,38 +38,36 @@ impl Point {
         Self { alpha, beta }
     }
 
-    /// ln(v / v0), where v0 is the mode, from the coordinate that can't underflow there
+    /// ln(v / v0), where v0 is the mode
     fn offset(self, mode: Self) -> Dd {
-        let ratio = if mode.alpha > mode.beta {
-            self.alpha / mode.alpha
-        } else {
-            mode.beta / self.beta
-        };
-        ln_dd(ratio) * 2.0
+        ln_dd(self.alpha / mode.alpha) * 2.0
     }
 
-    /// The logarithm of the kernel at the mode, relative to that here, or NaN if it overflows
-    fn fall(self, mode: Self, p: f64) -> Dd {
+    /// The kernel here, relative to that at the mode, times exp(-shift)
+    fn scale(self, mode: Self, p: f64, shift: Dd) -> f64 {
         let diff = |x: Dd, y: Dd| (x - y) * (x + y);
-        diff(self.alpha, mode.alpha) + diff(self.beta, mode.beta) - self.offset(mode) * p
+        let fall = diff(self.alpha, mode.alpha) + diff(self.beta, mode.beta);
+        // Far below underflow, the low part of the exponent can make this -0.
+        mul_exp_dd(1.0, self.offset(mode) * p - fall - shift).abs()
     }
 }
 
 /// v^p exp(-(ψ v + χ / v) / 2) relative to its value at a point v0, as a function of u = ln(v / v0)
 struct Kernel {
-    alpha: f64,
-    beta: f64,
+    /// α^2
+    a: f64,
+    /// β^2
+    b: f64,
     /// α^2 - β^2 - p
     slope: f64,
     p: f64,
 }
 
 impl Kernel {
-    fn new(origin: Point, p: f64) -> Self {
-        let Point { alpha, beta } = origin;
+    fn new(Point { alpha, beta }: Point, p: f64) -> Self {
         Self {
-            alpha: alpha.hi,
-            beta: beta.hi,
+            a: alpha.hi * alpha.hi,
+            b: beta.hi * beta.hi,
             slope: ((alpha - beta) * (alpha + beta) - p).hi,
             p,
         }
@@ -100,200 +75,118 @@ impl Kernel {
 
     /// Minus the logarithm, α^2 (e^u - 1) + β^2 (e^-u - 1) - p u
     fn decay(&self, u: f64) -> f64 {
-        let (alpha, beta) = (self.alpha, self.beta);
         if u.abs() < 0.25 {
             // The linear terms cancel near the mode.
-            let rest = alpha * alpha * exprel_minus_one(u) - beta * beta * exprel_minus_one(-u);
-            u * (self.slope + rest)
+            u * (self.slope + self.a * exprel_minus_one(u) - self.b * exprel_minus_one(-u))
         } else {
-            // α^2 can underflow where α^2 e^u does not.
-            let half = (0.5 * u).exp();
-            let (a, b) = (alpha * half, beta / half);
-            (a * a - alpha * alpha) + (b * b - beta * beta) - self.p * u
+            let e = u.exp();
+            (e - 1.0) * (self.a - self.b / e) - self.p * u
         }
     }
 
-    /// Three times the scale in u on which the logarithm changes by about 1, but at most 3
-    ///
-    /// The 21-point rule resolves a Gaussian on pieces of about three standard deviations.
-    fn width(&self) -> f64 {
-        3.0 / (1.0 + self.alpha.hypot(self.beta) + self.slope.abs())
+    /// Integral of a function of u that is about as wide as the kernel, from `start` to `end`
+    fn integrate(&self, f: impl Fn(f64) -> f64, start: f64, end: f64) -> f64 {
+        // The 21-point rule resolves a Gaussian on pieces of about three standard deviations.
+        let width = 3.0 / (1.0 + (self.a + self.b).sqrt() + self.slope.abs());
+        quad_unimodal(f, start, end, 0.0, width, 2.0 * REL_ROUNDOFF_FLOOR)
     }
 
-    fn integral(&self, a: f64, b: f64) -> f64 {
-        integrate(|u| (-self.decay(u)).exp(), a, b, self.width())
+    fn integral(&self, start: f64, end: f64) -> f64 {
+        self.integrate(|u| (-self.decay(u)).exp(), start, end)
     }
 }
 
-/// Integral of a function that is largest near 0 between a and b, which have 0 between them, in any
-/// order
-fn integrate(f: impl Fn(f64) -> f64, a: f64, b: f64, width: f64) -> f64 {
-    quad_unimodal_capped(f, a, b, 0.0, width, MAX_WIDTH, QUAD_TOLERANCE)
-}
-
-/// exp(-x), and 0 if x is NaN from an overflow
-fn exp_neg(x: Dd) -> f64 {
-    if x.hi < 1e3 { mul_exp_dd(1.0, -x) } else { 0.0 }
+/// Whether the parameters are neither too large nor too small to support
+fn supported(p: f64, scale: f64, largest: f64) -> bool {
+    p.abs().max(largest) <= MAX_PARAMETER && scale >= MIN_SCALE
 }
 
 /// The CDF and survival function, as the integrals on both sides of x over their sum
-fn geninvgauss(x: f64, p: f64, b: f64) -> (f64, f64) {
+fn geninvgauss(x: f64, p: f64, b: f64) -> Option<(f64, f64)> {
+    if b <= 0.0 || [x, p, b].into_iter().any(f64::is_nan) {
+        return Some((f64::NAN, f64::NAN));
+    } else if !supported(p, b, b) {
+        return None;
+    }
     let mode = Point::mode(p, Dd::new(b));
-    let (root_b, root_x) = (sqrt(Dd::new(b) / 2.0), sqrt(Dd::new(x)));
+    let root_b = (Dd::new(b) / 2.0).sqrt();
+    let root_x = Dd::new(x.clamp(b / MAX_PRODUCT, MAX_PRODUCT / b)).sqrt();
     let origin = Point {
         alpha: root_b * root_x,
         beta: root_b / root_x,
     };
-    let offset = origin.offset(mode).hi.clamp(-MAX_OFFSET, MAX_OFFSET);
-    let end = MAX_OFFSET.copysign(offset);
-    let scale = exp_neg(origin.fall(mode, p));
-    let tail = if scale > 0.0 {
-        Kernel::new(origin, p).integral(0.0, end)
-    } else {
-        0.0
-    };
+    let offset = origin.offset(mode).hi;
+    let end = f64::INFINITY.copysign(offset);
+    let tail = Kernel::new(origin, p).integral(0.0, end);
     let rest = Kernel::new(mode, p).integral(-end, offset);
+    let scale = origin.scale(mode, p, Dd::ZERO);
     let total = scale * tail + rest;
     let (tail, rest) = (scale * (tail / total), rest / total);
-    if end > 0.0 {
+    Some(if end > 0.0 {
         (rest, tail)
     } else {
         (tail, rest)
-    }
+    })
 }
 
-/// [`geninvgauss`] with its limits, `None` for parameters that are too large or small to support
-fn geninvgauss_checked(x: f64, p: f64, b: f64) -> Option<(f64, f64)> {
-    if b <= 0.0 || [x, p, b].into_iter().any(f64::is_nan) {
-        Some((f64::NAN, f64::NAN))
-    } else if p.abs() > MAX_PARAMETER || !(MIN_SCALE..=MAX_PARAMETER).contains(&b) {
-        None
-    } else if x <= 0.0 {
-        Some((0.0, 1.0))
-    } else if x.is_infinite() {
-        Some((1.0, 0.0))
-    } else {
-        Some(geninvgauss(x, p, b))
-    }
-}
-
-/// X = b V + sqrt(V) Z, where Z is standard normal and ln(V) has the kernel with χ = 1 and ψ = γ^2,
-/// for γ^2 = a^2 - b^2
+/// The CDF and survival function of X = b V + sqrt(V) Z, where Z is standard normal and ln(V) has
+/// the kernel with χ = 1 and ψ = γ^2 = a^2 - b^2
 ///
 /// P(X > x) is the mean of erfc(t) / 2, with t = (x / sqrt(v) - b sqrt(v)) / sqrt(2) at V = v.
-struct Mixture {
-    x: f64,
-    p: f64,
-    a: f64,
-    b: f64,
-    gamma: Dd,
-    mode: Point,
+fn genhyperbolic(x: f64, p: f64, a: f64, b: f64) -> Option<(f64, f64)> {
+    if b.abs() >= a || [x, p, a, b].into_iter().any(f64::is_nan) {
+        return Some((f64::NAN, f64::NAN));
+    }
+    let gamma = (Dd::new(a) - b).sqrt() * (Dd::new(a) + b).sqrt();
+    if !supported(p, gamma.hi, a) {
+        return None;
+    }
+    let mode = Point::mode(p, gamma);
+    let x = x.clamp(-MAX_PRODUCT / a, MAX_PRODUCT / a);
+    let sign = (mode.beta * x - mode.alpha * (b / gamma)).hi.signum();
+    let tail = upper_tail(sign * x, p, a, sign * b, gamma, mode);
+    // The tail is not close to 1, as t >= 0 at the mode.
+    Some(if sign > 0.0 {
+        (1.0 - tail, tail)
+    } else {
+        (tail, 1.0 - tail)
+    })
 }
 
-impl Mixture {
-    fn new(x: f64, p: f64, a: f64, b: f64) -> Self {
-        let gamma = sqrt(Dd::new(a) - b) * sqrt(Dd::new(a) + b);
-        let mode = Point::mode(p, gamma);
-        Self {
-            x,
-            p,
-            a,
-            b,
-            gamma,
-            mode,
-        }
-    }
-
-    fn sf(&self) -> f64 {
-        let left = self.mode.beta.hi * self.x;
-        if left.is_infinite() {
-            // x is infinite, or V is concentrated far below x^2.
-            0.5 - 0.5 * left.signum()
-        } else {
-            let (_, right) = self.terms(self.mode);
-            let (scale, integral) = if left > right.hi {
-                self.upper_tail()
-            } else {
-                self.body()
-            };
-            let norm = Kernel::new(self.mode, self.p).integral(-MAX_OFFSET, MAX_OFFSET);
-            (scale * (0.5 * integral / norm)).min(1.0)
-        }
-    }
-
-    /// The terms of t = x β - (b / γ) α
-    fn terms(&self, at: Point) -> (Dd, Dd) {
-        (at.beta * self.x, at.alpha * (self.b / self.gamma))
-    }
-
-    /// Integral of erfc(t) times the kernel relative to its mode, for t > 0 there, as two factors,
-    /// the first of which can be tiny
-    ///
-    /// Times exp(-t^2) and up to a factor, it is the kernel with ψ = a^2 and χ = 1 + x^2, which has
-    /// t > 0 at its mode too.
-    fn upper_tail(&self) -> (f64, f64) {
-        let root = hypot(Dd::ONE, Dd::new(self.x));
-        let joint = Point::mode(self.p, root * self.a);
-        let origin = Point {
-            alpha: joint.alpha * (self.gamma / self.a),
-            beta: joint.beta / root,
-        };
-        let (left, right) = self.terms(origin);
-        let t0 = left - right;
-        let scale = exp_neg(origin.fall(self.mode, self.p) + t0 * t0);
-        if scale > 0.0 {
-            let t = scaled_difference(left, right);
-            let kernel = Kernel::new(origin, self.p);
-            let joint = Kernel::new(joint, self.p);
-            let integrand = |u: f64| match t(u) {
-                t if t > 0.0 => erfcx(t) * (-joint.decay(u)).exp(),
-                t => erfc(t) * (t0.hi * t0.hi - kernel.decay(u)).exp(),
-            };
-            (scale, integrate(integrand, -MAX_OFFSET, MAX_OFFSET, joint.width()))
-        } else {
-            (0.0, 0.0)
-        }
-    }
-
-    /// Integral of erfc(t) times the kernel relative to its mode, for t <= 0 there, as two factors
-    fn body(&self) -> (f64, f64) {
-        // erfc(t) steps at v = x / b, which can be too narrow to find from the mode.
-        let (root_x, root_b) = (sqrt(Dd::new(0.5 * self.x.abs())), sqrt(Dd::new(self.b.abs())));
-        let step = Point {
-            alpha: self.gamma * (root_x / root_b),
-            beta: root_b / (root_x * 2.0),
-        };
-        let steps = self.b != 0.0
-            && self.x * self.b.signum() > 0.0
-            && step.fall(self.mode, self.p).hi < MAX_FALL;
-        let origin = if steps { step } else { self.mode };
-        let (left, right) = self.terms(origin);
-        let t = scaled_difference(left, right);
-        let kernel = Kernel::new(origin, self.p);
-        let integrand = |u: f64| erfc(t(u)) * (-kernel.decay(u)).exp();
-        let rate = if steps { left.hi.abs() } else { 0.0 };
-        let width = kernel.width().min(1.5 / rate);
-        let scale = exp_neg(origin.fall(self.mode, self.p));
-        (scale, integrate(integrand, -MAX_OFFSET, MAX_OFFSET, width))
-    }
+/// P(X > x) for t >= 0 at the mode of the kernel
+///
+/// Times exp(-t^2) and up to a factor, the kernel is that with ψ = a^2 and χ = 1 + x^2, whose mode
+/// also has t >= 0.
+fn upper_tail(x: f64, p: f64, a: f64, b: f64, gamma: Dd, mode: Point) -> f64 {
+    let root = (Dd::new(x) * x + 1.0).sqrt();
+    let joint = Point::mode(p, root * a);
+    let origin = Point {
+        alpha: joint.alpha * (gamma / a),
+        beta: joint.beta / root,
+    };
+    let (left, right) = (origin.beta * x, joint.alpha * (Dd::new(b) / a));
+    let t0 = left - right;
+    let t = scaled_difference(left, right);
+    let (kernel, joint) = (Kernel::new(origin, p), Kernel::new(joint, p));
+    let integrand = |u: f64| match t(u) {
+        t if t > 0.0 => erfcx(t) * (-joint.decay(u)).exp(),
+        t => erfc(t) * (t0.hi * t0.hi - kernel.decay(u)).exp(),
+    };
+    let integral = joint.integrate(integrand, f64::NEG_INFINITY, f64::INFINITY);
+    let norm = Kernel::new(mode, p).integral(f64::NEG_INFINITY, f64::INFINITY);
+    origin.scale(mode, p, t0 * t0) * (0.5 * integral / norm)
 }
 
 /// x e^(-u/2) - y e^(u/2) as a function of u, without extra cancellation where x is close to y
 fn scaled_difference(x: Dd, y: Dd) -> impl Fn(f64) -> f64 {
-    let (diff, x, y) = ((x - y).hi, x.hi, y.hi);
+    let (sum, diff, x, y) = ((x + y).hi, (x - y).hi, x.hi, y.hi);
     move |u| {
         let half = 0.5 * u;
-        let root = half.exp();
-        let two_sinh = if u.abs() < 0.25 {
-            // The exponentials cancel.
-            2.0 * half.sinh()
+        if u.abs() < 0.25 {
+            diff * half.cosh() - sum * half.sinh()
         } else {
-            root - 1.0 / root
-        };
-        if y.abs() < x.abs() {
-            diff / root - y * two_sinh
-        } else {
-            diff * root - x * two_sinh
+            let root = half.exp();
+            x / root - y * root
         }
     }
 }
@@ -316,8 +209,7 @@ fn scaled_difference(x: Dd, y: Dd) -> impl Fn(f64) -> f64 {
 /// - $F(x; p, b) = 1 - F(1/x; -p, b)$, and $p = -1/2$ is the inverse Gaussian distribution
 /// - 0 for $x \le 0$ and 1 for $x = \infty$
 /// - Returns `Some(NaN)` if $b \le 0$ or any argument is NaN
-/// - Returns `None` if $|p| > 10^{20}$, or if $b$ is not in $[10^{-300}, 10^{20}]$
-/// - Less accurate if $|p|$ or $b$ is above about $10^{17}$
+/// - Returns `None` if $|p| > 10^{15}$, or if $b$ is not in $[10^{-30}, 10^{15}]$
 ///
 /// # See also
 ///
@@ -328,7 +220,7 @@ fn scaled_difference(x: Dd, y: Dd) -> impl Fn(f64) -> f64 {
 ///     Distribution](https://doi.org/10.1007/978-1-4612-5698-4), 1982.
 #[must_use]
 pub fn geninvgauss_cdf(x: f64, p: f64, b: f64) -> Option<f64> {
-    geninvgauss_checked(x, p, b).map(|(cdf, _)| cdf)
+    geninvgauss(x, p, b).map(|(cdf, _)| cdf)
 }
 
 /// Survival function of the generalized inverse Gaussian distribution
@@ -351,7 +243,7 @@ pub fn geninvgauss_cdf(x: f64, p: f64, b: f64) -> Option<f64> {
 /// - [`geninvgauss_pdf`](crate::geninvgauss_pdf): Probability density function
 #[must_use]
 pub fn geninvgauss_sf(x: f64, p: f64, b: f64) -> Option<f64> {
-    geninvgauss_checked(x, p, b).map(|(_, sf)| sf)
+    geninvgauss(x, p, b).map(|(_, sf)| sf)
 }
 
 /// Cumulative distribution function of the generalized hyperbolic distribution
@@ -370,8 +262,7 @@ pub fn geninvgauss_sf(x: f64, p: f64, b: f64) -> Option<f64> {
 /// - $F(x; p, a, b) = 1 - F(-x; p, a, -b)$, and $p = -1/2$ is the normal-inverse Gaussian
 ///   distribution
 /// - Returns `Some(NaN)` if $|b| \ge a$ or any argument is NaN
-/// - Returns `None` if $|p|$ or $a$ is above $10^{20}$, or if $\sqrt{a^2 - b^2} < 10^{-300}$
-/// - Less accurate if $|p|$ or $a$ is above about $10^{17}$
+/// - Returns `None` if $|p|$ or $a$ is above $10^{15}$, or if $\sqrt{a^2 - b^2} < 10^{-30}$
 ///
 /// # See also
 ///
@@ -382,7 +273,7 @@ pub fn geninvgauss_sf(x: f64, p: f64, b: f64) -> Option<f64> {
 ///     particle size](https://doi.org/10.1098/rspa.1977.0041), 1977.
 #[must_use]
 pub fn genhyperbolic_cdf(x: f64, p: f64, a: f64, b: f64) -> Option<f64> {
-    genhyperbolic_sf(-x, p, a, -b)
+    genhyperbolic(x, p, a, b).map(|(cdf, _)| cdf)
 }
 
 /// Survival function of the generalized hyperbolic distribution
@@ -406,10 +297,5 @@ pub fn genhyperbolic_cdf(x: f64, p: f64, a: f64, b: f64) -> Option<f64> {
 /// - [`genhyperbolic_pdf`](crate::genhyperbolic_pdf): Probability density function
 #[must_use]
 pub fn genhyperbolic_sf(x: f64, p: f64, a: f64, b: f64) -> Option<f64> {
-    if b.abs() >= a || [x, p, a, b].into_iter().any(f64::is_nan) {
-        Some(f64::NAN)
-    } else {
-        let mixture = Mixture::new(x, p, a, b);
-        (p.abs().max(a) <= MAX_PARAMETER && mixture.gamma.hi >= MIN_SCALE).then(|| mixture.sf())
-    }
+    genhyperbolic(x, p, a, b).map(|(_, sf)| sf)
 }
