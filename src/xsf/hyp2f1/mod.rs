@@ -158,6 +158,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     if a_neg_int || b_neg_int {
         return polynomial::terminating_direct(a, b, c, z);
     }
+    // Unlike in xsf, try the asymptotic series for large -c first.
+    if let Some(value) = negative_c::large_c([a, b, c], z) {
+        return value;
+    }
     // Unlike in xsf, separate the tail when a+n can lose half its bits to rounding in a.
     let (lo, hi) = (a.min(b), a.max(b));
     if gamma_ratio::pole_rounding(lo) >= SQRT_EPSILON

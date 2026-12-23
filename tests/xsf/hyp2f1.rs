@@ -9240,6 +9240,58 @@ fn test_hyp2f1_c64_large_negative_lower() {
 }
 
 #[test]
+fn test_hyp2f1_c64_large_negative_lower_asymptotic() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        // only the Gauss series matters
+        (
+            (3.476, -1.728, -22165.6, c64(-1.843, -2.036)),
+            c64(0.999_500_561_148_129_8, -5.515_743_935_259_631e-4),
+        ),
+        (
+            (-7.6, -2.677, -891.2, c64(0.5329, -1.801)),
+            c64(0.987_415_412_150_917_9, 0.040_841_731_661_601_35),
+        ),
+        // the solution z^(1 - c) (1 - z)^(c - a - b) F(1 - a, 1 - b; 2 - c; z) dominates
+        (
+            (-1.207, -4.502, -871.1, c64(0.6333, 1.255)),
+            c64(7_193_612_852.919_742, -9_202_798_438.088_661),
+        ),
+        (
+            (3.3, -2.3, -1_000_000.3, c64(0.5001, 0.4)),
+            c64(8.422_676_341_646_043e105, -2.371_963_882_572_182_5e104),
+        ),
+        // both matter
+        (
+            (-30.2, 1.4, -1500.6, c64(0.55, 0.8)),
+            c64(1.015_261_598_695_138_3, 0.023_122_501_145_767_704),
+        ),
+        // a and c next to integers
+        (
+            (-3.000_000_1, 8.3, -4000.4, c64(0.5, 1.2)),
+            c64(110_537.691_498_762_36, 183_803.331_526_787_57),
+        ),
+        (
+            (2.5, -1.3, -5_000.000_001, c64(0.49, 0.9)),
+            c64(1.000_318_461_111_869, 5.850_602_095_726_713e-4),
+        ),
+        // next to the cut
+        (
+            (2.5, 1.5, -300.3, c64(1.5, 0.0)),
+            c64(-2.447_935_751_274_358_3e152, -3.369_294_510_529_299_7e152),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 2e-15, &cases);
+        xsref::assert_cases(swapped(f), 2e-15, &cases);
+        // beyond f64, also where a b underflows
+        let infinity = c64(f64::INFINITY, f64::INFINITY);
+        assert_eq!(f((-1.703, -4.168, -80227.3, c64(0.7964, 0.522))), infinity);
+        assert_eq!(f((-1e-200, 3e-200, -9000.3, c64(1.2, 0.1))), infinity);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_cancelling_euler_polynomial() {
     // Arb at the exact binary64 inputs
     let cases = [
