@@ -9,7 +9,7 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, exp_rounded, hyp2f1_recur, legendre_pair_dd,
     legendre_seeds_dd, ln_dd, ln_gamma,
 };
-use crate::utils::{neg_one_pow, pow2};
+use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::phase::{Quadrant, reduce_radians_dd};
 use crate::xsf::tools::int_x86;
@@ -141,6 +141,12 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     {
         return value;
     }
+    // Unlike in xsf, return the exact zero for an integer degree below a positive order (DLMF
+    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1). Test v
+    // itself, as vx = -v-1 rounds to -1 for tiny v < 0.
+    if v.fract() == 0.0 && vx < f64::from(m) && x.abs() <= 1.0 {
+        return neg_if_odd(m, -0.0);
+    }
     let order = f64::from(mx);
     let excess = vx - order;
     let k = f64::from(TAIL_TERMS);
@@ -220,15 +226,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, sum to a tail bound for negative orders too when the last 50 terms may not
     // halve. Reflection (DLMF 14.9.3) cancels the gamma ratio in DLMF 14.3.4.
     if m < 0 && excess < 0.0 && x >= 0.0 && slow_tail {
-        let x = Dd::new(x);
-        let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
-        let mut p = lpmv_sum(x, mx, Dd::new(v));
-        let mut exponent = 0;
-        for j in 1..=mx {
-            exponent += ferrers_rescale([&mut p]);
-            p = p * s / f64::from(j);
-        }
-        return p.ldexp_rounded(exponent);
+        return lpmv_sum_negative_order(x, mx, v);
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
@@ -323,6 +321,15 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         }
     } else {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
+        // Unlike in xsf, retry below order where the separate normalization in lpmv0 overflows
+        // although the value can be finite (DLMF 14.3.1).
+        if !pmv.is_finite()
+            && excess < 0.0
+            && x.abs() <= 1.0
+            && let Some(p) = lpmv_below_order(x, m, v, vx)
+        {
+            return p;
+        }
     }
     lpmv_finish(pmv, neg_m, mx, vx)
 }
@@ -436,6 +443,36 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
     }
 }
 
+/// `P_v^m(x)` for a degree `v` with `vx = max(v, -v-1) < |m|` and `|x| <= 1`, by a scaled method
+/// where one applies.
+fn lpmv_below_order(x: f64, m: i32, v: f64, vx: f64) -> Option<f64> {
+    match (m < 0, x >= 0.0) {
+        // Its sum is at most 2^(|m|+1), and `lpmv` returned earlier if v + |m| is far above 170.
+        (true, right) => right.then(|| lpmv_sum_negative_order(x, -m, v)),
+        // Of the equal degrees v and -v-1, the larger one keeps the digits of a tiny v.
+        (false, false) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, v.max(vx))),
+        (false, true) => {
+            // Here lpmv_series only calls lpmv_sum, whose terms are positive and add up to at most
+            // (2/(1+x))^(m+1), as (m-v+j)(m+v+1+j) <= (m+1+j)^2. It needs a finite sum to stop.
+            let log2_bound = (f64::from(m) + 1.0) * (2.0 / (1.0 + x)).log2();
+            (log2_bound < f64::from(f64::MAX_EXP - 1)).then(|| lpmv_series(x, m, v))
+        },
+    }
+}
+
+/// `P_v^-m(x)` for `-m-1 < v < m` and `x >= 0`, without the gamma ratio of DLMF 14.9.3.
+fn lpmv_sum_negative_order(x: f64, m: i32, v: f64) -> f64 {
+    let x = Dd::new(x);
+    let s = (1.0 - x * x).sqrt().mul_pwr2(0.5);
+    let mut p = lpmv_sum(x, m, Dd::new(v));
+    let mut exponent = 0;
+    for j in 1..=m {
+        exponent += ferrers_rescale([&mut p]);
+        p = p * s / f64::from(j);
+    }
+    p.ldexp_rounded(exponent)
+}
+
 /// Series near `x = 1` or for `-m-1 < v < m`, else degree recurrence from two series below order
 /// (DLMF 14.3.4).
 fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
@@ -480,8 +517,7 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     let s = (1.0 - x * x).sqrt();
     // Unlike in xsf, start below degree one from the next degree.
     let (mut p, mut q) = if v < 1.0 {
-        let (p, next) = legendre_seeds_dd(v, x, w, t);
-        let delta = next - x * p;
+        let (p, delta) = legendre_seeds_dd(v, w, t);
         let q = if m > 0 {
             (Dd::ONE + v) * delta / s
         } else {

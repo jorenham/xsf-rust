@@ -1597,6 +1597,27 @@ fn test_pmv_diagonal_with_underflowing_normalization() {
 }
 
 #[test]
+fn test_pmv_below_order_with_overflowing_normalization() {
+    // Arb at the exact binary64 inputs.
+    let cases = [
+        ((-96, 60.5, 0.9), 6.053_255_611_920_822e-213),
+        ((-100, 45.5, 0.99), 1.101_105_502_820_337e-273),
+        ((1100, 0.5, -0.5), f64::NEG_INFINITY),
+        ((1100, 0.5, 1.0 - 2.0_f64.powi(-16)), -3.638_808_738_761_78e51),
+        ((40, -1.084e-27, 0.4014), 9.038_707_780_309_357e11),
+        ((120, -1e-15, -0.4), 6.680_665_371_007_4e203),
+        ((107, 3.426e-27, -0.3998), -1.861_114_895_235_394e163),
+        ((153, 1e-240, -0.999), -4.264_741_342_042_66e279),
+    ];
+    xsref::assert_cases(|(m, v, x)| xsf::assoc_legendre_p(v, m, x), 1e-13, &cases);
+    // Exactly zero, with the sign (-1)^(m-1) of the orders that do not overflow.
+    for (m, zero) in [(100, -0.0_f64), (101, 0.0)] {
+        let value = xsf::assoc_legendre_p(88.0, m, 0.8);
+        assert_eq!(value.to_bits(), zero.to_bits());
+    }
+}
+
+#[test]
 fn test_pmv_large_m() {
     // NaN in xsf, which overflows `-m`
     assert!(xsf::assoc_legendre_p(0.5, i32::MIN, 0.5).is_nan());
