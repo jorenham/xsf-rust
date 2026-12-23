@@ -134,7 +134,8 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
     let negative = all.iter().map(|[b, _]| (-b.hi).max(0.0)).sum::<f64>();
     let step = step(d.hi.min((a + m).hi) + negative);
 
-    let (mut sum, mut error, mut top) = (0.0, 0.0, 0.0_f64);
+    // The sums are relative to the largest term e^top, which can be far from the local maximum q0.
+    let (mut sum, mut error, mut top) = (0.0, 0.0, f64::NEG_INFINITY);
     // Add the node at u = center + i step. Return whether to stop, as the rest is negligible.
     let mut add = |i: f64| {
         let v = step * i;
@@ -151,15 +152,19 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
         } else {
             (Dd::ONE, 0.0)
         };
-        let scale = dt * ln.exp();
+        let ln_term = ln + (dt * coef.hi.abs()).ln();
+        if ln_term > top {
+            [sum, error] = [sum, error].map(|v| v * (top - ln_term).exp());
+            top = ln_term;
+        }
+        let scale = dt * (ln - top).exp();
         let term = scale * coef.hi;
         sum += term;
         error += f64::EPSILON * (1.0 + size) * term.abs() + DD_ROUNDING * scale * err;
-        top = top.max(term.abs());
         let q = q0 * t.exp();
         let growth = |[b, z]: &Factor| b.hi.max(0.0) * if t > 0.0 { z.hi } else { q } / (q + z.hi);
         let rate = if t > 0.0 { a + m } else { d }.hi - growing.iter().map(growth).sum::<f64>();
-        term.abs() < UNIT_ROUNDOFF * top && dt * rate > 1.0
+        term.abs() < UNIT_ROUNDOFF && dt * rate > 1.0
     };
     let cost = (1.0 + m) * all.len() as f64;
     let mut nodes = (0..(work.get() / cost) as u32).map(f64::from);
@@ -169,7 +174,7 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
 
     let gammas = scaled_gamma_ratio_dd([a + d, Dd::new(m + 1.0)], [d, a + m])?;
     let powers = all.iter().map(|&[b, z]| -b * ln_dd(z + q0));
-    let y = mul_exp_sum(gammas, powers.chain([d * ln_dd(q0), m * ln_dd(z_max)]));
+    let y = mul_exp_sum(gammas, powers.chain([d * ln_dd(q0), m * ln_dd(z_max), Dd::new(top)]));
     Some(Scaled {
         m: y.m * step * sum,
         err: y.err + error / sum.abs(),
