@@ -375,7 +375,8 @@ pub(super) fn ln_regrown_term([p, q, r]: [f64; 3], x: f64, n: f64) -> f64 {
 }
 
 /// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
-/// the sum, can grow and add up until the sum has lost half the significand
+/// the sum, can grow until the sum has lost half the significand, unless they seem to cancel to at
+/// most that small term
 //
 // Multiply the ratios, as `ln_max_growth` needs positive ones, and the gamma functions of
 // `ln_regrown_term` can take longer than the sum. Each step is a small part of a term of the sum.
@@ -391,14 +392,16 @@ pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
     let m = ((-r).floor() + 1.0).max(last).min(end);
     let grown = || {
         // Start where that growth overflows, which also leaves the most room for a decay before it.
-        let term = grow(f64::MAX * (HYP2F1_EPS / SQRT_EPSILON), last, m);
+        let start = f64::MAX * (HYP2F1_EPS / SQRT_EPSILON);
+        let term = grow(start, last, m);
         // The later terms can cancel. If the pole is still ahead and no factor changes sign after
-        // it, their sum is about as large as term m / (r + m), which drives its equation (DLMF
-        // 15.10.1), or as that times the solution (1 - w)^(r - p - q) at w = 1. Try that before the
-        // slower ratios.
+        // it, their sum is usually about as large as term m / (r + m), which drives its equation
+        // (DLMF 15.10.1), or as that times the solution (1 - w)^(r - p - q) at w = 1. It can be
+        // larger, so only skip it if that is at most the small term. Try that before the slower
+        // ratios.
         let past_signs = p + m > 0.0 && q + m > 0.0 && r + m > 0.0 && r + m <= 1.0;
-        let negligible =
-            past_signs && (term / (r + m) * (1.0 - w).norm().powf(r - p - q).max(1.0)).is_finite();
+        let growth = || (1.0 - w).norm().powf(r - p - q).max(1.0);
+        let negligible = past_signs && term.abs() / (r + m) * growth() <= start;
         !(negligible || grow(term, m, end).is_finite())
     };
     !past_growth(last, bounds) && grown()
