@@ -193,7 +193,7 @@ impl Pearson {
 /// solves [^Pearson]
 ///
 /// $$
-/// \frac{f'(x)}{f(x)} = -\frac{
+/// \frac{f^\prime(x)}{f(x)} = -\frac{
 ///     \gamma_1 (\gamma_2 + 6) + (10 \gamma_2 - 12 \gamma_1^2 + 12) x
 /// }{
 ///     4 \gamma_2 - 3 \gamma_1^2 + 12 + \gamma_1 (\gamma_2 + 6) x + (2 \gamma_2 - 3 \gamma_1^2) x^2
@@ -202,27 +202,20 @@ impl Pearson {
 ///
 /// Up to location and scale, it is one of these types:
 ///
-/// | Type | Condition                                      | Distribution                    |
-/// | ---- | ---------------------------------------------- | ------------------------------- |
-/// | 0    | $\gamma_1 = \gamma_2 = 0$                      | normal                          |
-/// | I    | $\gamma_1^2 - 2 < \gamma_2 < 3 \gamma_1^2 / 2$ | beta                            |
-/// | II   | $\gamma_1 = 0$, $-2 < \gamma_2 < 0$            | symmetric beta                  |
-/// | III  | $\gamma_2 = 3 \gamma_1^2 / 2$                  | gamma                           |
-/// | IV   | $\gamma_2 > \gamma_V$                          | [type IV](crate::pearson4_pdf)  |
-/// | V    | $\gamma_2 = \gamma_V$                          | inverse gamma                   |
-/// | VI   | $3 \gamma_1^2 / 2 < \gamma_2 < \gamma_V$       | beta prime                      |
-/// | VII  | $\gamma_1 = 0$, $\gamma_2 > 0$                 | Student's t                     |
+/// | Type | Condition                                      | Distribution                   |
+/// | ---- | ---------------------------------------------- | ------------------------------ |
+/// | I    | $\gamma_1^2 - 2 < \gamma_2 < 3 \gamma_1^2 / 2$ | beta                           |
+/// | III  | $\gamma_2 = 3 \gamma_1^2 / 2$                  | gamma                          |
+/// | VI   | $3 \gamma_1^2 / 2 < \gamma_2 < \gamma_V$       | beta prime                     |
+/// | V    | $\gamma_2 = \gamma_V$                          | inverse gamma                  |
+/// | IV   | $\gamma_2 > \gamma_V$                          | [type IV](crate::pearson4_pdf) |
 ///
 /// Here $\gamma_V = 6 (\gamma_1^2 - 2 + r) / (6 - r)$ with $r = \sqrt{\gamma_1^2 + 4}$ if $r < 6$,
 /// and $\gamma_V = \infty$ otherwise.
 ///
-/// - For type VII, Student's t distribution has $4 + 6 / \gamma_2$ degrees of freedom
-/// - Continuous in all arguments across the borders between the types
-/// - With mean $\mu$ and standard deviation $\sigma$, it is $f((x - \mu) / \sigma) / \sigma$
-/// - For type III, it is [`scipy.stats.pearson3`][scipy] with skewness $\gamma_1$
-/// - 0 outside the support, and the limit from inside, which can be $\infty$, at a finite end of it
-/// - Returns `Some(NaN)` if $\gamma_2 \le \gamma_1^2 - 2$, where no such density exists, or if any
-///   argument is NaN
+/// - Normal for $\gamma_1 = \gamma_2 = 0$, and Student's t for $\gamma_1 = 0 < \gamma_2$
+/// - 0 outside the support, and the limit from inside at its ends, which can be $\infty$
+/// - Returns `Some(NaN)` if $\gamma_2 \le \gamma_1^2 - 2$ or any argument is NaN
 /// - Returns `None` if $\gamma_2 > 10^{100}$
 ///
 /// # See also
@@ -230,6 +223,7 @@ impl Pearson {
 /// - [`pearson_logpdf`]: Logarithm of the density
 /// - [`pearson_cdf`]: Cumulative distribution function
 /// - [`pearson_sf`]: Survival function
+/// - [`scipy.stats.pearson3`][scipy]: Type III
 ///
 /// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearson3.html
 ///
@@ -252,9 +246,6 @@ pub fn pearson_pdf(x: f64, skewness: f64, excess_kurtosis: f64) -> Option<f64> {
 /// where $f$ is [`pearson_pdf`].
 ///
 /// - Returns `Some(NaN)` and `None` as [`pearson_pdf`] does
-/// - Finite where the density underflows inside the support, for $|x| \le 10^{70}$
-/// - With mean $\mu$ and standard deviation $\sigma$, it is
-///   $\ln f((x - \mu) / \sigma) - \ln \sigma$
 ///
 /// # See also
 ///
@@ -273,17 +264,14 @@ pub fn pearson_logpdf(x: f64, skewness: f64, excess_kurtosis: f64) -> Option<f64
 ///
 /// $$ F(x; \gamma_1, \gamma_2) = \int_{-\infty}^x f(t; \gamma_1, \gamma_2) \dd t $$
 ///
-/// where $f$ is [`pearson_pdf`], with skewness $\gamma_1$ and excess kurtosis $\gamma_2$.
+/// where $f$ is [`pearson_pdf`].
 ///
-/// - With mean $\mu$ and standard deviation $\sigma$, it is $F((x - \mu) / \sigma)$
-/// - 0 or 1 outside the support
 /// - Returns `Some(NaN)` and `None` as [`pearson_pdf`] does
 ///
 /// # See also
 ///
 /// - [`pearson_sf`]: Survival function
 /// - [`pearson_pdf`]: Probability density function
-/// - [`pearson4_cdf`](crate::pearson4_cdf): CDF of the type IV distribution from its own parameters
 #[must_use]
 pub fn pearson_cdf(x: f64, skewness: f64, excess_kurtosis: f64) -> Option<f64> {
     pearson_sf(-x, -skewness, excess_kurtosis)
