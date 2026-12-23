@@ -21,7 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, reduce
 from itertools import accumulate, count, groupby, islice, product
 from random import Random
 from string import digits
@@ -11178,11 +11178,9 @@ def _arb_lauricella_fd(*args: flint.arb) -> flint.arb:
     b = [c - sum(b, flint.arb(0)), *b]
     m = (min(z, key=float) + max(z, key=float)) / 2
     w = [1 - v / m for v in z]
-    radius = flint.arb(max(float(abs(v).upper()) for v in w)) * (
-        1 + flint.arb(2) ** -50
-    )
+    radius = reduce(flint.arb.max, map(abs, w))
     growth = sum((abs(u * v) for u, v in zip(b, w)), flint.arb(0))
-    # term * k = sum(h), as in `appell_f1`; |a + j| <= ratio |c + j| for all j >= k > kmin
+    # term * k = sum(h), and |a + j| <= ratio |c + j| for all j >= k > kmin
     h, term, y, k = [flint.arb(0)] * (n + 1), flint.arb(1), flint.arb(1), 0
     kmin = max(0, -float(a), -float(c)) + 1
     while True:
@@ -11199,10 +11197,10 @@ def _arb_lauricella_fd(*args: flint.arb) -> flint.arb:
 
 
 def r_lauricella_fd(*args: mp.mpf) -> mp.mpf:
-    a, b1, b2, b3, c, x1, x2, x3 = args
-    if (a, b1, b2, b3, c) == (1.5, 0.5, 0.5, 1, 2.5):
+    *params, x1, x2, x3 = args
+    if params == [1.5, 0.5, 0.5, 1, 2.5]:
         # https://dlmf.nist.gov/19.16.E16
-        return _arb("elliprj#fd", x1, x2, x3)
+        return r_elliprj(1 - x1, 1 - x2, mp.mpf(1), 1 - x3)
     return _arb("lauricella_fd", *args)
 
 
@@ -13266,7 +13264,6 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "elliprf": flint.acb.elliptic_rf,
     "elliprg": flint.acb.elliptic_rg,
     "elliprj": flint.acb.elliptic_rj,
-    "elliprj#fd": lambda *x: flint.acb.elliptic_rj(1, *(1 - v for v in x)).real,
     "lauricella_fd": _arb_lauricella_fd,
     "hyp0f1": lambda b, z: z.hypgeom_0f1(b),
     "hyp1f1": arb_hyp1f1,
