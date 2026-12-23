@@ -299,14 +299,9 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool)
         && z.linf_norm() <= pow2(256);
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
-        let (value, error) = if origin.accurate() {
-            (origin.value, 0.0)
-        } else {
-            let sum = population(origin, other, c, n, z, accept_zero);
-            // Only the Euler polynomial has a fast retry.
-            (sum.value, if accept_zero { 0.0 } else { sum.error })
-        };
-        Estimate { value, error }
+        let sum = population(origin, other, c, n, z, accept_zero);
+        // Only the Euler polynomial has a fast retry.
+        if accept_zero { sum.value.into() } else { sum }
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -594,19 +589,25 @@ fn euler_degree(a: f64, b: f64, c: f64) -> Option<(f64, f64, f64)> {
 #[cold]
 fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (n, _, b) = euler_degree(a, b, c)?;
+    // The first ratio, a multiple of b / c, needs both words of its double-double.
+    if (b / c).abs() < f64::MIN_POSITIVE / f64::EPSILON {
+        return None;
+    }
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let w = ComplexDd((v * v - u * z.re) / norm, -v / norm);
-    let mut term = ComplexDd(Dd::ONE, Dd::ZERO);
-    let (mut sum, mut mass) = (term, 1.0);
-    for k in (0..n as u32).map(f64::from) {
+    let one = ComplexDd(Dd::ONE, Dd::ZERO);
+    let (mut sum, mut mass) = (one, 1.0);
+    // Horner's rule overflows where terms would underflow and grow again. With f = w ratio, the
+    // rounding error of s' = f s + 1 is at most |f| times that of s, plus EPSILON_SQ times a small
+    // multiple of 1 + |s'|.
+    for k in (0..n as u32).rev().map(f64::from) {
         let ratio = (Dd::new(b) + k) * (k - n) / ((Dd::new(c) + k) * (k + 1.0));
-        term = term * w.scale(ratio);
-        sum = sum + term;
-        mass += (k + 2.0) * C64::from(term).l1_norm();
+        let factor = w.scale(ratio);
+        sum = factor * sum + one;
+        mass = 1.0 + C64::from(factor).norm() * mass + C64::from(sum).norm();
     }
     let sum = C64::from(sum);
-    // Each update of a term adds a relative roundoff of about EPSILON_SQ.
     let error = f64::EPSILON + mass * EPSILON_SQ / sum.norm();
     (error <= HYP2F1_RECUR_TOL).then(|| {
         let value = (one_minus_z_pow_sqrt(z, -b) * sum).to_c64();
@@ -738,6 +739,9 @@ fn rounding_change(p: f64, rounding: f64, n: u64) -> f64 {
 /// Compare the origin and centered sums by their estimated absolute rounding errors.
 #[cold]
 fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero: bool) -> Estimate {
+    if origin.accurate() {
+        return origin.value.into();
+    }
     let estimate = centered(n, other, c, z);
     let centered = estimate.value;
     if !centered.is_finite() {

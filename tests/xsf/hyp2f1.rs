@@ -9257,9 +9257,16 @@ fn test_hyp2f1_c64_cancelling_euler_polynomial() {
             (-16.5, 16.5, -400.5, c64(0.3289, 0.3392)),
             c64(1.217_510_520_740_128_4, 0.285_703_324_352_058_25),
         ),
+        // Pfaff terms that cancel to 1e-16 of the largest
+        (
+            (-10.5, 9.5, -926.5, c64(0.5111, 0.3866)),
+            c64(4_652_476.232_208_412, 5_770_940.418_919_053),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
+        // beyond f64, where a subnormal b leaves the first Pfaff ratio without precision
+        assert!(f((-603.5, 5e-324, -903.5, c64(1.001, 1e-5))).is_infinite());
     }
 }
