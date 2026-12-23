@@ -5864,31 +5864,46 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         Some(n) if !y.is_finite() => eval_genlaguerre_l(n, alpha, z).0,
         // (a subnormal or zero `m` has lost its digits)
         None if d.is_infinite() && m.norm().is_normal() => {
-            mul_large_binom(m, 0, n, alpha).unwrap_or(y)
+            scaled_binom(n, alpha).map_or(y, |d| mul_scaled(m, 0, d))
         },
         _ => y,
     }
 }
 
-/// `m 2^e binom(n + alpha, n)` where the binomial overflows, unless that is NaN
-// Unlike in xsf, where this is infinite, also if the product is representable
-#[cold]
-fn mul_large_binom<Z: sealed::OrthoPolyArg>(m: Z, e: i32, n: f64, alpha: f64) -> Option<Z> {
+/// `binom(n + alpha, n) = (alpha + 1)_n / n!` (DLMF 5.2.5) at a separate scale
+fn scaled_binom(n: f64, alpha: f64) -> Option<Scaled> {
     let b = Dd::new(alpha) + 1.0;
-    // (alpha + 1)_n / n! (DLMF 5.2.5)
-    let d = scaled_gamma_ratio_dd([b + n], [b, Dd::new(n) + 1.0])?;
-    let mul = |m: f64| Scaled::new(d.m * m, d.e + e, d.err).map_or(m, |y| y.with_l(d.l).to_f64().0);
-    let m = m.into();
-    let y = Z::from_parts(mul(m.re), mul(m.im));
-    (!y.is_nan()).then_some(y)
+    scaled_gamma_ratio_dd([b + n], [b, Dd::new(n) + 1.0])
 }
 
-/// `L_n^(alpha)(x)` for `n >= 1` where `binom(n + alpha, n)` overflows, unless that is NaN
+/// `m 2^e d`, by parts if complex
+fn mul_scaled<Z: sealed::OrthoPolyArg>(m: Z, e: i32, d: Scaled) -> Z {
+    let e = e.saturating_add(d.e);
+    let mul = |m: f64| Scaled::new(d.m * m, e, d.err).map_or(m, |y| y.with_l(d.l).to_f64().0);
+    let m = m.into();
+    Z::from_parts(mul(m.re), mul(m.im))
+}
+
+/// `L_n^(alpha)(x)` where `d = binom(n + alpha, n)` overflows, for `(p, e)` of
+/// `laguerre_normalized`, or `None` if that certainly overflows, or on failure
+// Unlike in xsf, where this is infinite, also if the value is representable
 #[cold]
-fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Option<Z> {
+fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(
+    n: i32,
+    alpha: f64,
+    x: Z,
+    (p, e): (Z, i32),
+) -> Option<Z> {
+    // Only a normal `p` without any right digits could hide an L that is smaller by `2^MARGIN`.
+    const MARGIN: i32 = 32;
+
+    let d = scaled_binom(f64::from(n), alpha)?;
+    let (low, parts) = (mul_scaled(p, e.saturating_sub(MARGIN), d).into(), p.into());
+    let sure = |low: f64, p: f64| low.is_infinite() && p.is_normal();
+    let overflows = sure(low.re, parts.re) && (x.as_f64().is_some() || sure(low.im, parts.im));
     // Keep the scale exponent of `laguerre_poly`, at most 512 n, in range.
-    (f64::from(n) <= MAX_SERIES_ITERATIONS).then_some(())?;
-    // The ratio to the binomial can underflow, unlike in `laguerre_poly`.
+    (!overflows && f64::from(n) <= MAX_SERIES_ITERATIONS).then_some(())?;
+    // `p` can underflow, unlike in `laguerre_poly`.
     let (m, e) = if let Some(x) = x.as_f64() {
         let (p, _, e) = laguerre_poly(n, Dd::new(alpha) + 1.0, Dd::new(x));
         (Z::from(p.hi), e)
@@ -5896,7 +5911,7 @@ fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> Op
         let (p, _, e) = laguerre_poly(n, alpha + 1.0, C64::from(x.into()));
         (Z::from_parts(p.re, p.im), e)
     };
-    mul_large_binom(m, -e, f64::from(n), alpha)
+    Some(mul_scaled(m, -e, d)).filter(|y| !y.is_nan())
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
@@ -5993,7 +6008,7 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, 
     let d = binom_alpha(f64::from(n), alpha);
     let l = (p * d).ldexp(e);
     if d.is_infinite() {
-        (laguerre_large_binom(n, alpha, x).unwrap_or(l), e)
+        (laguerre_large_binom(n, alpha, x, (p, e)).unwrap_or(l), e)
     } else {
         (l, e)
     }
