@@ -203,6 +203,15 @@
 //! | [`levy_stable_sf`]  | Survival function                |
 //! | [`levy_stable_pdf`] | Probability density function     |
 //!
+//! ## Pearson
+//!
+//! | Function           | Description                      |
+//! | ------------------ | -------------------------------- |
+//! | [`pearson_cdf`]    | Cumulative distribution function |
+//! | [`pearson_sf`]     | Survival function                |
+//! | [`pearson_pdf`]    | Probability density function     |
+//! | [`pearson_logpdf`] | Logarithm of [`pearson_pdf`]     |
+//!
 //! ## Pearson type IV
 //!
 //! | Function            | Description                      |

@@ -32,6 +32,7 @@ mod multivariate_t;
 mod multivariate_t_cdf;
 mod nchypergeom_fisher;
 mod nchypergeom_wallenius;
+mod pearson;
 mod pearson4;
 mod pfq;
 mod polylog;

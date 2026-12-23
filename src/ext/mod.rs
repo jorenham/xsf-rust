@@ -37,6 +37,7 @@ mod multivariate_t;
 mod multivariate_t_cdf;
 mod nchypergeom_fisher;
 mod nchypergeom_wallenius;
+mod pearson;
 mod pearson4;
 mod pfq;
 mod polylog;
@@ -90,6 +91,7 @@ pub use nchypergeom_fisher::{
 pub use nchypergeom_wallenius::{
     nchypergeom_wallenius_cdf, nchypergeom_wallenius_pmf, nchypergeom_wallenius_sf,
 };
+pub use pearson::{pearson_cdf, pearson_logpdf, pearson_pdf, pearson_sf};
 pub use pearson4::{pearson4_cdf, pearson4_logpdf, pearson4_pdf, pearson4_sf};
 pub(crate) use pfq::{
     abs_gamma_ratio_dd, digamma_regular, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,

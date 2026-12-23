@@ -460,6 +460,11 @@ pub(crate) fn incbet_lnpow(a: f64, b: f64, x: f64, y: f64) -> f64 {
 
 /// `incbet_lnpow` with precomputed `d = b x - a (1 - x)`.
 pub(crate) fn incbet_lnpow_d(a: f64, b: f64, x: f64, d: f64) -> f64 {
+    incbet_lnpow_ratio(a, b, x, d) + 0.5 * (a / (a + b) * (b / TAU)).ln() + incbet_corr(a, b)
+}
+
+/// The logarithm of `x^a y^b` relative to its maximum, with `d` as in `incbet_lnpow_d`
+pub(crate) fn incbet_lnpow_ratio(a: f64, b: f64, x: f64, d: f64) -> f64 {
     let c = a + b;
     // 1 + d / a = c x / a can be close to 0, so its log is then computed directly
     let t = d / a;
@@ -468,7 +473,7 @@ pub(crate) fn incbet_lnpow_d(a: f64, b: f64, x: f64, d: f64) -> f64 {
     } else {
         (c * x / a).ln() - t
     };
-    a * phi_a + b * log1pmx(-d / b) + 0.5 * (a / c * (b / TAU)).ln() + incbet_corr(a, b)
+    a * phi_a + b * log1pmx(-d / b)
 }
 
 /// `I_x(a, b)` for `a, b > 100` and `|lambda| <= 0.03 min(a, b)`, with `lambda = a (1 - x) - b x`
@@ -963,9 +968,10 @@ pub(crate) fn incbet_tail<const LOG: bool>(
 
         /* Reverse a and b if x is greater than the mean. */
         // Unlike in xsf (scipy/xsf#358), `yy` is also compared with its mean, as `xx` or the mean
-        // can be rounded to 1.
+        // can be rounded to 1. The sign of `lambda` is right even if `xx` is rounded to the mean.
         let sum = aa + bb;
-        let past_mean = xx > aa / sum || yy < bb / sum;
+        let past_mean =
+            lambda.map_or_else(|| xx > aa / sum || yy < bb / sum, |lambda| lambda < 0.0);
         // Unlike in xsf (scipy/xsf#358), they are also reversed if the power series of the
         // complement applies and its absolute error of ~(1 - ln(b)) ε, relative to its result of
         // at least ~b/5 (both measured), is below the ~0.1 ε / y of the continued fractions, or

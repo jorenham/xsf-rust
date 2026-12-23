@@ -405,6 +405,10 @@ column shows what it uses instead.
 |                                                                                                                            | `pearson4_logpdf`                                   |                        |
 |                                                                                                                            | `pearson4_pdf`                                      |                        |
 |                                                                                                                            | `pearson4_sf`                                       |                        |
+|                                                                                                                            | `pearson_cdf`                                       |                        |
+|                                                                                                                            | `pearson_logpdf`                                    |                        |
+|                                                                                                                            | `pearson_pdf`                                       |                        |
+|                                                                                                                            | `pearson_sf`                                        |                        |
 | [`perm`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.perm.html)                                     | `perm`, `pow_falling`                               | Python                 |
 |                                                                                                                            | `polylog`                                           |                        |
 |                                                                                                                            | `pow_falling_ln`                                    |                        |
