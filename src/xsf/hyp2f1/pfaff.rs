@@ -88,8 +88,8 @@ fn pfaff_minus_one(a: f64, b: f64, c: f64, z: C64, w: C64) -> Option<C64> {
         (term, next >= first && term.im.abs() <= im_tol)
     });
     // Retry in fixed point if the terms past the pole grow and then cancel in F - 1.
-    let regrows = c < 0.0 && root > (-c).floor() + 1.0;
-    if regrows
+    let can_regrow = c < 0.0 && root > (-c).floor() + 1.0;
+    if can_regrow
         && sum.value.is_finite()
         && sum.is_continued()
         && let Some(value) = fixed_sum(a, b, c, z)
