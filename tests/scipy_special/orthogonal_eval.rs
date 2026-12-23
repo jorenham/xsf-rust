@@ -2839,7 +2839,7 @@ fn test_eval_genlaguerre_binom_overflow() {
     assert_close(eval_genlaguerre(600, 600.0, points), values, 1e-15, 600);
     let cases = [
         ((600.0, 600.0, 600.0), -1.029_513_589_887_295_2e179),
-        ((600.5, 600.0, 600.0), -1.349_485_125_400_732_8e179),
+        ((600.5, 600.0, 600.0), -1.349_485_125_400_733e179),
         // The ratio to the binomial underflows.
         ((1115.0, 5.184e4, 7.469e4), f64::NEG_INFINITY),
     ];
