@@ -8518,11 +8518,11 @@ def _r_studentized_range_quantile(
         )
 
 
-def r_studentized_range_invcdf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
+def r_studentized_range_icdf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
     return _r_studentized_range_quantile(p, k, df, upper=False)
 
 
-def r_studentized_range_invsf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
+def r_studentized_range_isf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
     return _r_studentized_range_quantile(p, k, df, upper=True)
 
 
@@ -8542,8 +8542,8 @@ for f, r in [
     )
 critical: Dist
 for f, r, critical in [
-    ("studentized_range_invcdf", r_studentized_range_invcdf, U(0.9, 0.999)),
-    ("studentized_range_invsf", r_studentized_range_invsf, LU(0.001, 0.1)),
+    ("studentized_range_icdf", r_studentized_range_icdf, U(0.9, 0.999)),
+    ("studentized_range_isf", r_studentized_range_isf, LU(0.001, 0.1)),
 ]:
     add(
         f,

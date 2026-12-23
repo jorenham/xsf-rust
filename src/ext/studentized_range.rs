@@ -296,7 +296,7 @@ fn studentized_range_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f6
 /// # See also
 ///
 /// - [`studentized_range_sf`]: Survival function
-/// - [`studentized_range_invcdf`]: Inverse in $q$
+/// - [`studentized_range_icdf`]: Inverse in $q$
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
@@ -329,7 +329,7 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
 /// # See also
 ///
 /// - [`studentized_range_cdf`]: Cumulative distribution function
-/// - [`studentized_range_invsf`]: Inverse in $q$
+/// - [`studentized_range_isf`]: Inverse in $q$
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
@@ -344,9 +344,9 @@ pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
 ///
 /// # See also
 ///
-/// - [`studentized_range_invsf`]: Inverse of the survival function, for $p$ close to 1
+/// - [`studentized_range_isf`]: Inverse of the survival function, for $p$ close to 1
 #[must_use]
-pub fn studentized_range_invcdf(p: f64, k: f64, df: f64) -> Option<f64> {
+pub fn studentized_range_icdf(p: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range_quantile(p, k, df, false)
 }
 
@@ -360,8 +360,8 @@ pub fn studentized_range_invcdf(p: f64, k: f64, df: f64) -> Option<f64> {
 ///
 /// # See also
 ///
-/// - [`studentized_range_invcdf`]: Inverse of the cumulative distribution function
+/// - [`studentized_range_icdf`]: Inverse of the cumulative distribution function
 #[must_use]
-pub fn studentized_range_invsf(p: f64, k: f64, df: f64) -> Option<f64> {
+pub fn studentized_range_isf(p: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range_quantile(p, k, df, true)
 }

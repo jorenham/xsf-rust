@@ -206,12 +206,12 @@
 //!
 //! ## Studentized range
 //!
-//! | Function                     | Description                      |
-//! | ---------------------------- | -------------------------------- |
-//! | [`studentized_range_cdf`]    | Cumulative distribution function |
-//! | [`studentized_range_sf`]     | Survival function                |
-//! | [`studentized_range_invcdf`] | Inverse of the CDF               |
-//! | [`studentized_range_invsf`]  | Inverse of the survival function |
+//! | Function                   | Description                      |
+//! | -------------------------- | -------------------------------- |
+//! | [`studentized_range_cdf`]  | Cumulative distribution function |
+//! | [`studentized_range_sf`]   | Survival function                |
+//! | [`studentized_range_icdf`] | Inverse of the CDF               |
+//! | [`studentized_range_isf`]  | Inverse of the survival function |
 //!
 //! ## Tracy-Widom
 //!

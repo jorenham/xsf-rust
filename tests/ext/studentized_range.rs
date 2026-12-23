@@ -1,7 +1,7 @@
 use core::f64::consts::FRAC_1_SQRT_2;
 
 use xsf::{
-    erf, erfc, stdtr, studentized_range_cdf, studentized_range_invcdf, studentized_range_invsf,
+    erf, erfc, stdtr, studentized_range_cdf, studentized_range_icdf, studentized_range_isf,
     studentized_range_sf,
 };
 
@@ -127,9 +127,9 @@ fn test_studentized_range_inverse_values() {
         ((0.25, 2.5, 0.5), 12.647_663_076_677_322),
         ((0.75, 10.0, 20.0), 2.490_945_032_877_554),
     ] {
-        xsref::assert_close(studentized_range_invsf(p, k, df).unwrap(), q, 1e-14, (p, k, df));
+        xsref::assert_close(studentized_range_isf(p, k, df).unwrap(), q, 1e-14, (p, k, df));
         if p >= 0.25 {
-            let actual = studentized_range_invcdf(1.0 - p, k, df).unwrap();
+            let actual = studentized_range_icdf(1.0 - p, k, df).unwrap();
             xsref::assert_close(actual, q, 1e-14, (p, k, df));
         }
     }
@@ -140,13 +140,13 @@ fn test_studentized_range_inverse_round_trip() {
     for k in [1.01, 2.0, 7.5, 1e4] {
         for df in [0.3, 12.0, 1e10, INF] {
             for p in [1e-300, 1e-12, 0.01, 0.5] {
-                let q = studentized_range_invcdf(p, k, df).unwrap();
+                let q = studentized_range_icdf(p, k, df).unwrap();
                 // For k = 1.01 q underflows at the smallest p.
                 if q > 0.0 {
                     let cdf = studentized_range_cdf(q, k, df).unwrap();
                     xsref::assert_close(cdf, p, 1e-11, (p, k, df));
                 }
-                let q = studentized_range_invsf(p, k, df).unwrap();
+                let q = studentized_range_isf(p, k, df).unwrap();
                 // For df = 0.3 q overflows at the smallest p.
                 if q < INF {
                     let sf = studentized_range_sf(q, k, df).unwrap();
@@ -162,11 +162,11 @@ fn test_studentized_range_inverse_near_one() {
     // The closest p to 1, which is 1 - 2^-53
     let eps = 0.5 * f64::EPSILON;
     for (k, df) in [(3.0, 10.0), (1.5, 4.0), (50.0, INF)] {
-        let q = studentized_range_invcdf(1.0 - eps, k, df);
-        assert_eq!(q, studentized_range_invsf(eps, k, df));
+        let q = studentized_range_icdf(1.0 - eps, k, df);
+        assert_eq!(q, studentized_range_isf(eps, k, df));
         xsref::assert_close(studentized_range_sf(q.unwrap(), k, df).unwrap(), eps, 1e-13, (k, df));
-        let q = studentized_range_invsf(1.0 - eps, k, df);
-        assert_eq!(q, studentized_range_invcdf(eps, k, df));
+        let q = studentized_range_isf(1.0 - eps, k, df);
+        assert_eq!(q, studentized_range_icdf(eps, k, df));
     }
 }
 
@@ -174,19 +174,19 @@ fn test_studentized_range_inverse_near_one() {
 fn test_studentized_range_inverse_limits() {
     for df in [1.0, INF] {
         for (p, q) in [(0.0, 0.0), (1.0, INF)] {
-            assert_eq!(studentized_range_invcdf(p, 3.0, df), Some(q));
-            assert_eq!(studentized_range_invsf(1.0 - p, 3.0, df), Some(q));
+            assert_eq!(studentized_range_icdf(p, 3.0, df), Some(q));
+            assert_eq!(studentized_range_isf(1.0 - p, 3.0, df), Some(q));
         }
     }
     // The quantile underflows for k near 1, and overflows for a small df.
-    assert_eq!(studentized_range_invcdf(1e-9, 1.001, 5.0), Some(0.0));
-    assert_eq!(studentized_range_invsf(1e-9, 3.0, 0.01), Some(INF));
+    assert_eq!(studentized_range_icdf(1e-9, 1.001, 5.0), Some(0.0));
+    assert_eq!(studentized_range_isf(1e-9, 3.0, 0.01), Some(INF));
 }
 
 #[test]
 fn test_studentized_range_inverse_domain() {
     let nan = f64::NAN;
-    for f in [studentized_range_invcdf, studentized_range_invsf] {
+    for f in [studentized_range_icdf, studentized_range_isf] {
         for (p, k, df) in [
             (nan, 3.0, 5.0),
             (-0.1, 3.0, 5.0),
