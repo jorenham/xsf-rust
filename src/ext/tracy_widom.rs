@@ -3,10 +3,13 @@
 use core::f64::consts::{LN_2, SQRT_2};
 
 use crate::utils::mul_exp;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod};
 use crate::xsf::cephes::zeta_dd;
 
 /// The `|s|` beyond which the tail expansions are used
 const EDGE: f64 = 6.0;
+
+const SQRT_2_DD: Dd = dd(SQRT_2, -9.667_293_313_452_913e-17);
 
 // The tables are from tools/coeffs/tracy_widom_tables.py.
 
@@ -41,7 +44,7 @@ struct HastingsMcLeod {
     q: f64,
     v: f64,
     int_q: f64,
-    int_v: f64,
+    int_v: Dd,
 }
 
 impl HastingsMcLeod {
@@ -74,14 +77,19 @@ impl HastingsMcLeod {
             q: q.iter().rev().sum(),
             v: v.iter().rev().sum(),
             int_q: int_q - integral(&q),
-            int_v: int_v - integral(&v),
+            int_v: Dd::new(int_v - integral(&v)),
         }
     }
 
     /// Corrections to the leading terms for s -> -∞ (DLMF 32.14.4)
-    fn left(s: f64) -> Self {
-        let t = -s;
+    fn left(s: Dd) -> Self {
+        let t = -s.hi;
         let root = t.sqrt();
+        // `short` has at most 17 bits and `cube` 24, so short^3 - 12 cube is exact.
+        let short = (t * 4096.0).trunc() / 4096.0;
+        let cube = f64::from((t.powi(3) / 12.0) as f32);
+        let rest =
+            short.powi(3) - 12.0 * cube + (t - short - s.lo) * (t * t + t * short + short * short);
         let w = (EDGE / t).powi(3);
         let (a, da) = polevl_diff(w - 0.5, &LEFT[0]);
         let (b, db) = polevl_diff(w - 0.5, &LEFT[1]);
@@ -89,29 +97,34 @@ impl HastingsMcLeod {
             q: root * (1.5 * a - 3.0 * w * da),
             v: 0.25 * t * t + (0.125 - 3.0 * w * db) / t,
             int_q: t * root * a + 0.5 * LN_2,
-            int_v: t.powi(3) / 12.0 + 0.125 * t.ln() + b,
+            int_v: Dd::new(cube) + (rest / 12.0 + 0.125 * t.ln() + b),
         }
     }
 
     /// The CDF, SF and PDF of s, which is √2 x for β = 4
     fn distribution(&self, beta: u8) -> [f64; 3] {
         let &Self { q, v, int_q, int_v } = self;
-        let from_ln = |ln: f64, slope: f64| [ln.exp(), -ln.exp_m1(), mul_exp(slope, ln)];
+        let from_ln = |ln, slope| [mul_exp_dd(1.0, ln), -ln.hi.exp_m1(), mul_exp_dd(slope, ln)];
         match beta {
-            1 => from_ln(-0.5 * (int_v + int_q), 0.5 * (v + q)),
+            1 => from_ln((int_v + int_q).mul_pwr2(-0.5), 0.5 * (v + q)),
             2 => from_ln(-int_v, v),
             _ => {
                 // F_4 = √F_2 cosh(y)
-                let (ln, y) = (-0.5 * int_v, 0.5 * int_q);
+                let (ln, y) = (int_v.mul_pwr2(-0.5), 0.5 * int_q);
                 let cosh_m1 = 2.0 * (0.5 * y).sinh().powi(2);
                 [
-                    mul_exp(y.cosh(), ln),
-                    -ln.exp_m1() - mul_exp(cosh_m1, ln),
-                    mul_exp(0.5 * (v * y.cosh() - q * y.sinh()), ln),
+                    mul_exp_dd(y.cosh(), ln),
+                    -ln.hi.exp_m1() - mul_exp_dd(cosh_m1, ln),
+                    mul_exp_dd(0.5 * (v * y.cosh() - q * y.sinh()), ln),
                 ]
             },
         }
     }
+}
+
+/// `m * e^e`
+fn mul_exp_dd(m: f64, e: Dd) -> f64 {
+    mul_exp(m * (1.0 + e.lo), e.hi)
 }
 
 /// `(p(x), p'(x))` for the coefficients `coef` of p, from the highest degree down
@@ -123,33 +136,35 @@ fn polevl_diff(x: f64, coef: &[f64]) -> (f64, f64) {
 /// The CDF, SF and PDF of s > EDGE
 ///
 /// With ζ = 2/3 s^(3/2) and w = (EDGE / s)^(3/2), SF(s) = exp(-a ζ) w^(β/2) p(w - 1/2).
-fn right(s: f64, beta: u8) -> [f64; 3] {
+fn right(Dd { hi: s, lo }: Dd, beta: u8) -> [f64; 3] {
     let a = f64::from(beta.min(2));
     let power = 0.5 * f64::from(beta);
     let root = s.sqrt();
     let w = (EDGE / s).powf(1.5);
     let (p, dp) = polevl_diff(w - 0.5, &RIGHT[usize::from(beta / 2)]);
     let slope = a * root * p + 1.5 / s * (power * p + w * dp);
-    let exponent = zeta_dd(s, root) * -a;
-    let scale = w.powf(power) * (1.0 + exponent.lo);
-    let sf = mul_exp(scale * p, exponent.hi);
-    [1.0 - sf, sf, mul_exp(scale * slope, exponent.hi)]
+    let exponent = (zeta_dd(s, root) + root * lo) * -a;
+    let scale = w.powf(power);
+    let sf = mul_exp_dd(scale * p, exponent);
+    [1.0 - sf, sf, mul_exp_dd(scale * slope, exponent)]
 }
 
 /// The CDF, SF and PDF
 fn tracy_widom<const BETA: u8>(x: f64) -> [f64; 3] {
     const { assert!(matches!(BETA, 1 | 2 | 4), "beta must be 1, 2, or 4") };
-    let scale = if BETA == 4 { SQRT_2 } else { 1.0 };
+    let scale = if BETA == 4 { SQRT_2_DD } else { Dd::ONE };
     // The CDF underflows below this range, and the SF above it.
-    let s = (scale * x).clamp(-32.0, 128.0);
+    let x = x.clamp(-32.0, 128.0);
+    let (s, residual) = two_prod(scale.hi, x);
+    let s_dd = dd(s, residual + scale.lo * x);
     let [cdf, sf, pdf] = if s > EDGE {
-        right(s, BETA)
+        right(s_dd, BETA)
     } else if s < -EDGE {
-        HastingsMcLeod::left(s).distribution(BETA)
+        HastingsMcLeod::left(s_dd).distribution(BETA)
     } else {
         HastingsMcLeod::central(s).distribution(BETA)
     };
-    [cdf, sf, scale * pdf]
+    [cdf, sf, scale.hi * pdf]
 }
 
 /// Cumulative distribution function of the Tracy-Widom distribution
