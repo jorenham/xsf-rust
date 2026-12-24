@@ -826,6 +826,10 @@ fn test_geninvgauss() {
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
     assert_eq!(xsf::geninvgauss_pdf(2e6, 50.0, 2.0), 0.0);
+    for p in [-2.0, 1.0, 2.5] {
+        assert_eq!(xsf::geninvgauss_logpdf(f64::INFINITY, p, 1.0), f64::NEG_INFINITY);
+        assert_eq!(xsf::geninvgauss_pdf(f64::INFINITY, p, 1.0), 0.0);
+    }
     xsref::assert_nan(|b| xsf::geninvgauss_logpdf(1.0, 0.5, b), &[0.0, -1.0]);
     assert_eq!(xsf::geninvgauss_logpdf(f64::MIN_POSITIVE / 4.0, 0.5, 1.0), -(2.0_f64.powi(1023)));
 }
@@ -865,6 +869,13 @@ fn test_genhyperbolic() {
             ((0.1, -1e6, 1e4, 0.0), [-9_944.250_419_466_953, 0.0]),
         ],
     );
+    for x in [f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(logpdf((x, 2.0, 3.0, 1.5)), f64::NEG_INFINITY);
+        assert_eq!(pdf((x, 2.0, 3.0, 1.5)), 0.0);
+    }
+    // a * x overflows, but (a - b) * x does not.
+    let input = (2.0_f64.powi(1023), 2.0, 4.0, 3.75);
+    xsref::assert_close(logpdf(input), -(2.0_f64.powi(1021)), 1e-15, input);
     let input = (1.0, -40.0, 0.01, 0.009_999_999_999_990_905);
     xsref::assert_close(logpdf(input), -26.793_512_213_003_332, 1e-14, input);
     xsref::assert_close(pdf(input), 2.310_603_862_999_326_4e-12, 2e-13, input);
