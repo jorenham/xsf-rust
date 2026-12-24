@@ -14,7 +14,7 @@ use super::{
     centered, continuation, lopez_temme, mod_upper, negative_c_dd,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
-use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp, scaled_gamma_ratio_dd};
+use crate::ext::{HYP2F1_RECUR_TOL, scaled_gamma_ratio_dd};
 use crate::sinpi;
 use crate::utils::{integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
@@ -160,14 +160,6 @@ fn connection_gauss([a, b, c]: [f64; 3], z: C64, bounded: bool) -> (Cancelled, f
     })
 }
 
-/// The gamma arguments in the numerator and denominator of the coefficient of w2 in
-/// `negative_c_connection`, over a b π / sin(π c)
-//
-// (with Γ(a) = Γ(a + 1) / a, as `ln_gamma` fails at a subnormal a)
-fn second_gammas(a: Dd, b: Dd, one_c: Dd) -> ([Dd; 2], [Dd; 4]) {
-    ([one_c + a, one_c + b], [a + 1.0, b + 1.0, one_c, one_c + 1.0])
-}
-
 // DLMF 15.10.17 solved for w1 = F(a,b;c;z), with w2 = z^(1-c) (1-z)^(c-a-b) F(1-a,1-b;2-c;z)
 // (DLMF 15.10.12, 15.8.1), w3 = F(a,b;a+b+1-c;1-z), and Γ(c-1) by reflection (DLMF 5.5.3),
 // and an estimated bound of its absolute error. For a, b > 0 > c, the gamma ratios are positive
@@ -205,9 +197,11 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let (f2, f2_tail) = connection_gauss([1.0 - a, 1.0 - b, 2.0 - c], z, bounded);
     // The gamma ratios can over- or underflow where the terms do not, so keep their logs.
     let one_c = -Dd::new(c) + 1.0;
-    let (num, den) = second_gammas(a.into(), b.into(), one_c);
-    let g1 = scaled_gamma_ratio(num, [num[0] + b, one_c])?;
-    let g2 = scaled_gamma_ratio(num, den)?;
+    let (a1, b1) = (one_c + a, one_c + b);
+    let g1 = scaled_gamma_ratio([a1, b1], [a1 + b, one_c])?;
+    // (with Γ(a) = Γ(a + 1) / a, as `ln_gamma` fails at a subnormal a)
+    let (a_1, b_1) = (Dd::new(a) + 1.0, Dd::new(b) + 1.0);
+    let g2 = scaled_gamma_ratio([a1, b1], [a_1, b_1, one_c, one_c + 1.0])?;
     let sin = sinpi(c);
     let ln_g2 = g2.l.hi + a.abs().ln() + b.abs().ln() + (PI / sin.abs()).ln();
     let g = g1.l.exp().hi;
@@ -231,11 +225,11 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
 /// F(a, b; c; z) for large -c as in `negative_c_connection`, if both series are asymptotic
 //
 // The truncated series at z is also that of w3, as for its integral over t < 0 (DLMF 15.6.1), with
-// a negligible tail for c < min(a, b). Leave c >= 2 ln(eps) to the other forms, which lose up to
+// a negligible tail for c < min(a, b). Leave c >= ln(eps) to the other forms, which lose up to
 // about exp(-c), but can use double-double.
 #[inline]
 pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
-    (c < a.min(b).min(2.0 * LN_EPSILON) && z != C64::ONE).then_some(())?;
+    (c < a.min(b).min(LN_EPSILON) && z != C64::ONE).then_some(())?;
     let first = falling_series(params, z)?;
     let second = 1.0 + falling_series([1.0 - a, 1.0 - b, 2.0 - c], z)?;
     let (w, one_c) = (1.0 - z, -Dd::new(c) + 1.0);
@@ -244,19 +238,18 @@ pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let ln_gammas = |p: f64| p.max(0.0) * (one_c.hi + p).ln();
     let (ln_z, ln_w) = (z.ln(), w.ln());
     let ln_powers = c * (ln_w.re - ln_z.re) - (a + b) * ln_w.re + ln_gammas(a) + ln_gammas(b);
-    if ln_powers + (second.norm() / integer_distance(c)).ln() < 2.0 * LN_EPSILON {
+    if ln_powers + (second.norm() / integer_distance(c)).ln() < LN_EPSILON {
         return Some(C64::ONE + first);
     }
     // Next to the negative real axis, the tail can exceed Im F, and w2 can lose a subnormal Im z.
     (z.re >= -z.im.abs() && !z.im.is_subnormal()).then_some(())?;
-    let (num, den) = second_gammas(a.into(), b.into(), one_c);
+    // (with a b taken out of the gamma functions, as in `negative_c_connection`)
+    let (a_1, b_1) = (Dd::new(a) + 1.0, Dd::new(b) + 1.0);
+    let gammas = scaled_gamma_ratio_dd([one_c + a, one_c + b], [a_1, b_1, one_c, one_c + 1.0])?;
     let d = Dd::new(c) - a - b;
     let powers = scaled_pow(z.re.into(), z.im, one_c.hi) * one_minus_z_pow_sqrt(z, d.hi);
     let low = (ln_z * one_c.lo + ln_w * d.lo).exp();
-    let Scaled { m, e, .. } = fold_exp(scaled_gamma_ratio_dd(num, den)?);
-    let exponent = powers.exponent + f64::from(e);
-    let scaled = ScaledC64 { exponent, ..powers } * (m * PI / sinpi(c)) * low * second * a * b;
-    let w2 = scaled.to_c64();
+    let w2 = (powers * ScaledC64::from(gammas) * (PI / sinpi(c)) * low * second * a * b).to_c64();
     let value = C64::ONE + first + w2;
     (HYP2F1_EPS * w2.norm() <= CONTINUED_ROUNDOFF * value.norm()).then_some(value)
 }

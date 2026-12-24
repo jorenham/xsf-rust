@@ -4,7 +4,7 @@ use core::f64::consts::{FRAC_1_PI, PI};
 
 use super::power::ScaledC64;
 use super::{C64, c64};
-use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
+use crate::ext::{Scaled, mul_gamma_ratio};
 use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
@@ -144,11 +144,5 @@ pub(super) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd
             return ScaledC64::from(c64(direct, 0.0)).normalized();
         }
     }
-    scaled_gamma_ratio(num, den).map_or(ScaledC64::from(C64::ZERO), |y| {
-        let Scaled { m, e, .. } = fold_exp(y);
-        ScaledC64 {
-            mantissa: c64(m, 0.0),
-            exponent: e.into(),
-        }
-    })
+    scaled_gamma_ratio(num, den).map_or(C64::ZERO.into(), ScaledC64::from)
 }

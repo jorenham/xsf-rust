@@ -189,15 +189,13 @@ fn series_eval_until(
 /// lower pole, if the terms only fall until then
 pub(super) fn falling_series(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     // Leave out the factor a b, as it can underflow.
-    let first = z / c;
-    let mut last = first.norm();
-    (last >= f64::MIN_POSITIVE && last * (a * b).abs() < 1.0).then_some(())?;
-    let terms = recurrence(first, 1, |term, k| next_term(term, params, k, z));
+    let mut last = f64::INFINITY;
+    let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
     let ends = |n: u64, term: C64, _, _| {
         let previous = mem::replace(&mut last, term.norm());
         last > previous || n as f64 >= c.abs()
     };
-    let stop = series_eval_until(terms, UNIT_ROUNDOFF / 4.0, ends);
+    let stop = series_eval_until(terms, UNIT_ROUNDOFF, ends);
     let sum = stop.sum.value * a * b;
     sum.is_finite().then_some(sum)
 }

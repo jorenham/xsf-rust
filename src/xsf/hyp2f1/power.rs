@@ -4,7 +4,7 @@ use core::ops::{Div, Mul};
 
 use super::{C64, c64};
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
-use crate::ext::HYP2F1_RECUR_TOL;
+use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::specfun::ComplexDd;
@@ -106,6 +106,16 @@ impl From<C64> for ScaledC64 {
         Self {
             mantissa,
             exponent: 0.0,
+        }
+    }
+}
+
+impl From<Scaled> for ScaledC64 {
+    fn from(y: Scaled) -> Self {
+        let Scaled { m, e, .. } = fold_exp(y);
+        Self {
+            mantissa: c64(m, 0.0),
+            exponent: e.into(),
         }
     }
 }
