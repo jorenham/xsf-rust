@@ -2781,6 +2781,7 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
+    // Unlike in xsf, not from the rounded logarithm for large parameters
     geninvgauss_peak(x, p, b)
         .map_or_else(|| geninvgauss_logpdf(x, p, b).exp(), |density| density.value())
 }
@@ -2895,6 +2896,7 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn genhyperbolic_pdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
+    // Unlike in xsf, not from the rounded logarithm for large parameters
     genhyperbolic_peak(x, p, a, b)
         .map_or_else(|| genhyperbolic_logpdf(x, p, a, b).exp(), |density| density.value())
 }

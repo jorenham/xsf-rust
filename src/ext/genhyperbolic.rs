@@ -142,7 +142,7 @@ fn has_sharp_kernel(p: f64, k: f64, largest: f64) -> bool {
     supported(p, k, largest) && p * p + k * k >= 50.0 * 50.0
 }
 
-/// The density `factor * exp(-decay)`, relative to the peak of a [`SharpKernel`]
+/// A density as `factor * exp(-decay)`, from the peak of a [`SharpKernel`]
 pub(crate) struct PeakDensity {
     factor: f64,
     decay: Dd,
