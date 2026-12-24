@@ -1105,11 +1105,15 @@ pub(crate) fn mtu12(
         && q > 0.0
         && q.min(1.0) * fg[0] < f64::MIN_POSITIVE * f64::from(km * (km + 1))
         && first_kind_near_origin(kd, m, q, a, 0.0, fg, true).is_none();
+    let converges = q > 0.0 && x >= -1.0 && u1 <= u2.max(1.0);
     // Below `JYNB_TINY`, `jynb` returns placeholders for the orders of J to shift to.
-    let can_shift = kc != 1 || u1.max(u2) >= JYNB_TINY || tiny;
+    let can_shift = if kc == 1 {
+        u1.max(u2) >= JYNB_TINY || tiny
+    } else {
+        converges
+    };
     let resolved = u1.max(u2) * f64::EPSILON * SQRT_EPSILON.sqrt() < 1.0;
-    let converges = x >= -1.0 && u1 <= u2.max(1.0);
-    let shift = if a > 2.0 * q && can_shift && resolved && (kc == 1 || converges) {
+    let shift = if a > 2.0 * q && resolved && can_shift {
         largest(fg)
     } else {
         0
@@ -1184,7 +1188,7 @@ pub(crate) fn mtu12(
         let eps_s = if shift + offset == 0 { 2.0 } else { 1.0 };
         let scale = neg_one_pow(ic - 1) / (eps_s * fg[shift]);
         let (mut y, mut dy, mut ay, mut ady) = (0.0, 0.0, 0.0, 0.0);
-        for (k, &c) in fg.iter().enumerate().filter(|&(_, &c)| c != 0.0) {
+        for (k, &c) in fg.iter().enumerate() {
             let lo = k.abs_diff(shift);
             let hi = k + shift + offset;
             let cross = |p: &[f64], q: &[f64]| {
@@ -1249,7 +1253,7 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, continue the orders of Y that `jynb` leaves out: where J_n(u2) < 10^-200, Y_m
     // can still be finite.
-    let continued = kc != 1 && q > 0.0 && converges && (u2 < JYNB_TINY || nm2 < n);
+    let continued = kc != 1 && converges && (u2 < JYNB_TINY || nm2 < n);
     let continued_sum = |by: &mut [f64], dby: &mut [f64]| {
         // Leave room for Y_k'(u2) ~ k Y_k(u2) / u2 and for the orders above m.
         let scale = pow2(-200) * u2.min(1.0);
@@ -1260,6 +1264,7 @@ pub(crate) fn mtu12(
         let step = rounding(u2, x) / u2;
         let value = (y + step * dy) / scale;
         let derivative = (dy + step * gap * y) / scale;
+        // The clamped orders can lose the sign of an overflowing derivative.
         if value.is_infinite() {
             [(f64::NEG_INFINITY, cond), (f64::INFINITY, d_cond)]
         } else {
@@ -1268,7 +1273,7 @@ pub(crate) fn mtu12(
     };
     // Unlike in xsf, drop the shift for the first kind well below the turning point if the zeroed
     // orders can exceed its rounding error.
-    if continued || shift != 0 && (near_turning_point || kc == 2 || first_kept) {
+    if continued || shift != 0 && (near_turning_point || kc != 1 || first_kept) {
         if let Some([(y, cond), (dy, d_cond)]) = first {
             (*f1r, *d1r) = (y, dy);
             if estimate {

@@ -468,6 +468,11 @@ fn test_mathieu_mod_second_kind_negative_x() {
     xsref::assert_close(y, 7.435_397_957_285_476e295, 1e-7, (m, q, x));
     // q = 0 keeps the series and its sentinel
     assert_eq!(xsf::mathieu_modcem2(1, 0.0, -2.0), (-1e300, 0.0));
+    for q in [0.0, -0.0] {
+        for (y, dy) in [xsf::mathieu_modcem2(2, q, 1.0), xsf::mathieu_modsem2(3, q, 0.0)] {
+            assert!(y.is_nan() && dy.is_nan());
+        }
+    }
 }
 
 #[test]
