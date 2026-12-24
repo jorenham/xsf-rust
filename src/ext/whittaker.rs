@@ -240,12 +240,7 @@ fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
     // W is even in μ (DLMF 13.14.31).
     let (a, b, p) = parameters(kappa, mu.abs());
     let u = interpolate_dd(a, pole_distance(a.hi), |a| hypu(a, b, Complex::from(z)).into());
-    let t = z * -0.5;
-    // `scale` loses digits where e^(t/2) is subnormal.
-    let subnormal = (t.re * 0.5).exp() < f64::MIN_POSITIVE;
-    let parts = || scale_parts(u, 0, t, p, z);
-    let y = subnormal.then(parts).flatten();
-    y.or_else(|| scale_checked(u, t, p, z))
+    scale_checked(u, z * -0.5, p, z)
 }
 
 /// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
@@ -469,11 +464,16 @@ fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
     let (e, w) = (t.exp(), z.powf(p));
     let ew = e * w;
     if is_normal(e) && is_normal(w) && is_normal(ew) {
-        ew * f
-    } else {
-        let h = (t.real() * 0.5).exp() * z.abs().powf(0.5 * p);
-        f.scale_polar(h, t.imag(), p * z.imag().atan2(z.real()))
+        return ew * f;
     }
+    let h = (t.real() * 0.5).exp();
+    // A subnormal e^(t/2) has lost digits.
+    let parts = || scale_parts(f, 0, t, p, z);
+    let y = (h < f64::MIN_POSITIVE).then(parts).flatten();
+    y.unwrap_or_else(|| {
+        let h = h * z.abs().powf(0.5 * p);
+        f.scale_polar(h, t.imag(), p * z.imag().atan2(z.real()))
+    })
 }
 
 /// $e^t z^p f$, or `None` if f is not normal, or if the result is NaN, or is infinite or 0 although
