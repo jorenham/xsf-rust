@@ -475,14 +475,22 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 }
 
 fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool) -> C64 {
-    let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
+    let degree_limit = u64::MAX as f64;
+    let (small, large) = (a.min(b), a.max(b));
+    // Unlike in xsf, take the upper of the degree that is summed below, the smaller one if both
+    // terminate, except beside an oversized one, where either can be accurate.
+    let (upper, other) = if is_neg_int(c - small) && large - c < degree_limit {
+        (small, large)
+    } else if is_neg_int(c - b) {
+        (b, a)
+    } else {
+        (a, b)
+    };
     let max_degree = (c - upper).abs();
 
-    let degree_limit = u64::MAX as f64;
     // A degree created by rounding can hide the oversized degree in the other order.
     let oversized =
         max_degree >= degree_limit || (other - c >= degree_limit && two_sum(c, -upper).1 != 0.0);
-    let (small, large) = (a.min(b), a.max(b));
     // Unlike in xsf, try Maclaurin for an oversized Euler degree.
     // |small| <= 1 bounds the upper-factor ratio and |large*z| <= 1 caps the starting scale.
     if oversized && small.abs() <= 1.0 && z_abs * large <= 1.0 {
@@ -525,12 +533,15 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool)
 
     let w = 1.0 - z;
     let regular = w.is_finite() && w != C64::ZERO;
+    // Unlike in xsf, take c - a - b from the degree -max_degree = c - upper, as rounding c - other
+    // first (e.g. to c) would make it depend on the order of a and b.
+    let exponent = Dd::new(-max_degree) - other;
     // Unlike in xsf, retain the phase of exactly integral Euler powers across the cut.
     let integral = other.fract() == 0.0 && regular && two_sum(c, -upper).1 == 0.0;
     let prefactor = integral
-        .then(|| cpow_integral(w, Dd::new(-max_degree) - other))
+        .then(|| cpow_integral(w, exponent))
         .filter(|power| power.is_finite())
-        .unwrap_or_else(|| w.powf(c - a - b));
+        .unwrap_or_else(|| w.powf(exponent.hi));
 
     // Unlike in xsf, sum the polynomial like a directly terminating one.
     let estimate = degree_and_other(c - a, c - b).map_or(Estimate::from(C64::NAN), |(n, other)| {
@@ -556,7 +567,7 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool)
 
     if regular && scale {
         // (with the exponent as the sum of two words, which keeps an integral one exact)
-        let Dd { hi, lo } = Dd::new(c) - a - b;
+        let Dd { hi, lo } = exponent;
         let power = one_minus_z_pow_sqrt(z, hi) * one_minus_z_pow_sqrt(z, lo);
         let scaled = (power * polynomial).to_c64();
 
