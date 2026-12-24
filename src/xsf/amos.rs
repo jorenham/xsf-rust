@@ -1100,6 +1100,49 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
     s1 / sfac
 }
 
+/// The sums `(Σ (-1)^k a_k(v) / z^k, Σ a_k(v) / z^k)` of the large-argument expansions of I and K
+/// (DLMF 10.40.1, 10.40.2), for `fdn = 4 v^2`.
+///
+/// Unlike in xsf, there's no exit without convergence, which `|z| >= max(rl, v^2 / 2)` ensures.
+fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> (C64, C64) {
+    // WHEN Z IS IMAGINARY, THE ERROR TEST MUST BE MADE RELATIVE TO THE FIRST RECIPROCAL POWER SINCE
+    // THIS IS THE LEADING TERM OF THE EXPANSION FOR THE IMAGINARY PART.
+    let ez = z * 8.0;
+    let aez = 8.0 * z.norm();
+    let s = tol / aez;
+    let jl = (rl + rl) as i32 + 2;
+    let mut sqk = fdn - 1.0;
+    let atol = s * sqk.abs();
+    let mut sgn: f64 = 1.0;
+    let mut cs1 = C64::ONE;
+    let mut cs2 = C64::ONE;
+    let mut ck = C64::ONE;
+    let mut ak: f64 = 0.0;
+    let mut aa: f64 = 1.0;
+    let mut bb = aez;
+    let mut dk = ez;
+    for _ in 1..=jl {
+        // Unlike in xsf, use real division on the imaginary axis.
+        ck *= if z.re == 0.0 {
+            c64(0.0, -sqk / dk.im)
+        } else {
+            sqk / dk
+        };
+        cs2 += ck;
+        sgn = -sgn;
+        cs1 += ck * sgn;
+        dk += ez;
+        aa *= sqk.abs() / bb;
+        bb += aez;
+        ak += 8.0;
+        sqk -= ak;
+        if !(aa > atol) {
+            break;
+        }
+    }
+    (cs1, cs2)
+}
+
 fn asyi(
     z: C64,
     fnu: f64,
@@ -1126,7 +1169,6 @@ fn asyi(
     let pi: f64 = 3.14159265358979324;
     let rpi: f64 = 0.159154943091895336; /* (1 / pi) */
     let nz = 0;
-    let az = z.norm();
     let x = z.re;
     let arm = 1e3 * D1MACH[0];
     let rtr1 = arm.sqrt();
@@ -1154,14 +1196,6 @@ fn asyi(
         if dnu2 > rtr1 {
             fdn = dnu2 * dnu2;
         }
-        let ez = z * 8.0;
-        // WHEN Z IS IMAGINARY, THE ERROR TEST MUST BE MADE
-        // RELATIVE TO THE FIRST RECIPROCAL POWER SINCE THIS
-        // IS THE LEADING TERM OF THE EXPANSION FOR THE
-        // IMAGINARY PART.
-        let aez = 8.0 * az;
-        let s = tol / aez;
-        let jl = (rl + rl) as i32 + 2;
         let yy = z.im;
         let mut p1 = C64::ZERO;
         if yy != 0.0 {
@@ -1177,41 +1211,7 @@ fn asyi(
             p1 = neg_if_odd(inu, p1);
         }
         for k in 1..=il {
-            let mut sqk = fdn - 1.0;
-            let atol = s * sqk.abs();
-            let mut sgn: f64 = 1.0;
-            let mut cs1 = C64::ONE;
-            let mut cs2 = C64::ONE;
-            let mut ck = C64::ONE;
-            ak = 0.0;
-            let mut aa: f64 = 1.0;
-            let mut bb = aez;
-            let mut dk = ez;
-            // C++: `j = 1; for (j = 1; j < (jl + 1); j++) { ... }` (j is used after the loop)
-            let mut j = 1;
-            while j < (jl + 1) {
-                // Unlike in xsf, use real division on the imaginary axis.
-                ck *= if x == 0.0 {
-                    c64(0.0, -sqk / dk.im)
-                } else {
-                    sqk / dk
-                };
-                cs2 += ck;
-                sgn = -sgn;
-                cs1 += ck * sgn;
-                dk += ez;
-                aa *= sqk.abs() / bb;
-                bb += aez;
-                ak += 8.0;
-                sqk -= ak;
-                if aa <= atol {
-                    break;
-                }
-                j += 1;
-            }
-            if (j == (jl + 1)) && (aa > atol) {
-                return -2;
-            }
+            let (cs1, cs2) = large_argument_sums(fdn, z, rl, tol);
 
             /* 50 */
             let mut s2 = cs1;
@@ -3507,6 +3507,25 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                 pt = a1 * C64::cis(yy).conj();
                 coef *= pt;
             }
+        }
+
+        // Unlike in xsf, take K_fnu and K_(fnu+1) from the large-argument expansion where binu uses
+        // it for I above fnul, as the forward recurrence from dnu takes fnu steps.
+        let (.., rl, fnul) = MACH;
+        if fnu > fnul && binu_uses_large_argument(caz, fnu + f64::from(n - 1), rl) {
+            if iflag == 1 {
+                // kscl would round Im(z) together with the argument of the sum
+                coef *= C64::cis(yy).conj();
+            }
+            // DLMF 10.40.2, for |z| >= fnu^2 / 2 and Re(z) >= 0, where the remainder is at most
+            // 2e^2 times the first omitted term (DLMF 10.40.10-12).
+            let orders = [(fnu, &mut s1), (fnu + 1.0, &mut s2)];
+            for (v, s) in orders.into_iter().take(n as usize) {
+                *s = coef * large_argument_sums(4.0 * v * v, z, rl, tol).1;
+            }
+            ck = (fnu + 1.0) * rz;
+            zd = c64(xx, 0.0);
+            break 'pre if iflag == 1 { Goto::L190 } else { Goto::L130 };
         }
 
         if dnu.abs() == 0.5 {
