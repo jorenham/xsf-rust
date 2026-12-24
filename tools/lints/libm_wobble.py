@@ -20,8 +20,9 @@ Actions, they are warning annotations instead (exit status 0), as an exact compa
 (`assert_eq!`) can also fail by an ulp, and the results are in the job summary. The same holds if
 the tests of the base do not compile with `testing/` of `HEAD`.
 
-With a directory as `LIBM_WOBBLE_CACHE`, all tests are run at the base, and those that fail twice are
-kept there for the next run with the same base. Some always fail, so this saves a build of the base.
+With a directory as `LIBM_WOBBLE_CACHE`, all tests are run at the base, and those that fail twice
+are kept there for the next run with the same base. Some always fail, so this saves a build of the
+base.
 """
 
 import contextlib
@@ -121,7 +122,7 @@ def base_key(merge_base: str, head: str) -> str:
     parts = [
         git("rev-parse", f"{merge_base}^{{tree}}", f"{head}:testing").decode(),
         *(
-            f.read_text()
+            f.read_bytes()
             for f in sorted(Path(__file__).parent.iterdir())
             if f.is_file()
         ),
