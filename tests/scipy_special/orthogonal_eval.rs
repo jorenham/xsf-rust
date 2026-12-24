@@ -866,6 +866,17 @@ fn test_gengegenbauer_inexact_alpha_near_pole() {
 }
 
 #[test]
+fn test_gengegenbauer_near_pole_high_degree() {
+    // Arb, past the overflow of the unnormalized recurrence
+    assert_close(
+        eval_gengegenbauer(536.0, -296.999_999_999_999, -38.88, -0.907),
+        6.289_810_708_238_738e92,
+        1e-13,
+        "p next to -297",
+    );
+}
+
+#[test]
 fn test_jacobi_integer_degree_near_negative_integer_alpha() {
     let ulp = 2.0_f64.powi(-50);
     let (n, b, x) = (20, 1.0, 0.9585);
@@ -1553,6 +1564,12 @@ fn test_eval_jacobi_tiny_x() {
         |(n, a, b, z)| eval_jacobi(n, a, b, z),
         1e-14,
         &[
+            // adding 1 loses the real part that decides the value of an odd polynomial
+            ((3.0, -26.1, -26.1, c64(1e-20, 1e-22)), c64(-1.391_775e-18, -1.391_775e-20)),
+            (
+                (9.0, -40.3, -40.3, c64(1e-20, 2e-25)),
+                c64(-6.634_507_842_436_52e-17, -1.326_901_568_487_304e-21),
+            ),
             ((5.0, 1.0, 1.0, c64(1e-20, 1e-20)), c64(3.75e-20, 3.75e-20)),
             ((135.0, 189.0, 189.0, c64(0.0, 1e-280)), c64(0.0, -3.359_555_796_132_309_4e-248)),
             (
