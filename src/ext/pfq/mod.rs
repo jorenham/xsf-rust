@@ -19,6 +19,7 @@ use crate::xsf::cephes::gammasgn;
 use crate::xsf::cephes::hyp2f1::HYP2F1_LOST;
 use crate::xsf::cospi;
 
+mod alternating;
 mod asymptotic;
 mod borel;
 mod conformal;
@@ -1170,10 +1171,12 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             let shape = (a.len(), b.len());
             let retry = matches!(shape, (0, 2..=3) | (1, 1..=3) | (2..=3, 3))
                 || (z < 0.0 && shape == (2, 2));
+            let (a, b) = (descending(a), descending(b));
             if retry && z.is_finite() {
-                fixed_endpoint::estimate(&descending(a), &descending(b), z)
+                fixed_endpoint::estimate(&a, &b, z)
             } else {
-                fixed_endpoint::taylor(&descending(a), &descending(b), z)
+                fixed_endpoint::taylor(&a, &b, z)
+                    .or_better(|| alternating::pfq_alternating(&a, &b, z))
             }
         })
     }

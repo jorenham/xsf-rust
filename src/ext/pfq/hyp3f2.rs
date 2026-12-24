@@ -4,8 +4,9 @@ use core::f64::consts::FRAC_2_PI;
 
 use super::recurrence::recurrence_paired;
 use super::{
-    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, asymptotic,
-    descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real, series, sort_descending,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, alternating,
+    asymptotic, descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real, series,
+    sort_descending,
 };
 use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
@@ -75,7 +76,7 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
         }
     });
     // For z < 0 the series in z or 1/z can cancel (DLMF 16.2.1, 16.8.8), but 0 < z/(z-1) < 1.
-    Estimate::or_nan(y.or_better(|| {
+    let y = y.or_better(|| {
         (z < 0.0 && z.is_finite() && a.into_iter().chain(b).all(regular)).then_some(())?;
         let mut prefix = None;
         asymptotic::continuation_fixed(&a, &b, z)
@@ -83,7 +84,10 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
             .or_else(|| euler::estimate(&mut a, &mut b, z, &mut prefix))
             .or_else(|| euler::columns(&a, &b, z, prefix?))
             .or_else(|| fixed_endpoint::taylor(&descending(a), &descending(b), z))
-    }))
+    });
+    // The slow accelerated sum last, and only where the result would be NaN.
+    let last = || alternating::pfq_alternating(&descending(a), &descending(b), z);
+    Estimate::or_nan(y.filter(|v| v.trusted().is_some()).or_else(last))
 }
 
 /// `hyp3f2` and an estimate of its relative error
