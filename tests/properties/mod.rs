@@ -35,6 +35,7 @@ fn config() -> Config {
 ///
 /// Unlike with `proptest!`, whose runner is generic over `check`, tests with inputs of the same
 /// types share their code, which takes 40% off the compile time of the test crate.
+#[track_caller]
 fn run<S: Strategy>(
     test_name: &'static str,
     source_file: &'static str,
