@@ -4,7 +4,8 @@
 //! of the partial sums of `n` to `n + m` terms, weighted by the sizes of the coefficients of the
 //! Chebyshev polynomial `T_m` on `[0, end]`. If the terms from `n` on are moments of a positive
 //! measure on `[0, end]`, its error is at most their sum over `T_m(1 + 2 / end)` (Proposition 1 of
-//! Cohen, Rodriguez Villegas and Zagier, Experiment. Math. 9 (2000), 3-12, for `end = 1`).
+//! Cohen, Rodriguez Villegas and Zagier, Experiment. Math. 9 (2000), 3-12, for `end = 1`), so that
+//! each term gains `log2(3 + sqrt(8))`, or about 2.5 bits, for `end = 1`.
 use core::f64::consts::LOG2_E;
 use core::iter::successors;
 
@@ -64,7 +65,8 @@ pub(super) fn pfq_alternating(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
 
     // For a result of about `2^-small`. Terms that grow like `(1 + k / n)^(growth n)` are moments
     // of a distribution at the end of `[0, |z|]`, where a small slope of `T_m` matters more: in an
-    // interval wider by a factor of `1 + x`, they cost about `x + growth / sqrt(x)` per term.
+    // interval wider by a factor of `1 + x`, they cost about `x + growth / sqrt(x)` per term. As
+    // `growth` is an upper bound, `gain` counts only `ln(2)` times its bits.
     let plan = |n: f64, small: f64| {
         let growth = (pfq_ratio_bound_log(a, b, z, n) / z.abs()).ln().max(0.0);
         let end = (z.abs() * (1.0 + growth.powi(2).cbrt()) * END_SCALE).ceil() / END_SCALE;
@@ -84,7 +86,7 @@ pub(super) fn pfq_alternating(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
 
     let (mut small, mut total) = (0.0, 0.0);
     while small < f64::from(-MIN_SUBNORMAL_EXP) {
-        let first = pfq_settled(a, b).ceil() + 8.0;
+        let first = pfq_settled(a, b).ceil() + 1.0;
         let plans = successors(Some(first), |n| Some((n * 1.125).ceil()))
             .take_while(|&n| n < f64::from(PFQ_MAXITER))
             .filter_map(|n| plan(n, small));
@@ -130,6 +132,7 @@ fn weighted_sum(num: &[BigInt], den: &[BigInt], plan: &Plan) -> Option<(BigInt, 
         weight += &w;
         sum = sum * &u / &v + &weight;
         let [i, m] = [i, m].map(u64::from);
+        // the ratio of the sizes of the coefficients of `x^i` and `x^(i + 1)` in T_m(1 - 2 x / end)
         w = w * &scaled * ((2 * i + 1) * (i + 1)) / ((m + i) * (m - i) * scale);
         diff = diff * u / v + &w;
     }

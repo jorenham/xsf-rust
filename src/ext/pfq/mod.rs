@@ -1175,6 +1175,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             if retry && z.is_finite() {
                 fixed_endpoint::estimate(&a, &b, z)
             } else {
+                // the slow accelerated sum last
                 fixed_endpoint::taylor(&a, &b, z)
                     .or_better(|| alternating::pfq_alternating(&a, &b, z))
             }
