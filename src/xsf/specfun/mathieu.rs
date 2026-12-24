@@ -1090,7 +1090,8 @@ pub(crate) fn mtu12(
         && q > 0.0
         && q.min(1.0) * fg[0] < f64::MIN_POSITIVE * f64::from(km * (km + 1))
         && first_kind_near_origin(kd, m, q, a, 0.0, fg, true).is_none();
-    let can_shift = q > 1.0e-7 || gap < 0.0 || tiny;
+    // Below `JYNB_TINY`, `jynb` returns placeholders for the orders to shift to.
+    let can_shift = u1.max(u2) >= JYNB_TINY || tiny;
     let resolved = u1.max(u2) * f64::EPSILON * SQRT_EPSILON.sqrt() < 1.0;
     let shift = if a > 2.0 * q && can_shift && resolved && (kc == 1 || x >= 0.0) {
         largest(fg)
