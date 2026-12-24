@@ -694,6 +694,22 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
+/// For `b < 0`, DLMF 13.2.39 in double-double if that keeps half the digits, else fixed point.
+/// `None` where the double-double series is unavailable, as fixed point can be very slow there,
+/// unless the sum is a polynomial.
+fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> {
+    let reflected = (b < 0.0).then(|| cchg_reflected_dd(a, b, z, r)).flatten();
+    match reflected {
+        Some((s, err)) if err <= SQRT_EPSILON * s.norm() => reflected,
+        None if b >= 0.0 || !is_nonpos_int(a) => None,
+        _ => {
+            let previous_zero = previous == C64::ZERO;
+            let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
+            Some((s, f64::EPSILON * s.l1_norm()))
+        },
+    }
+}
+
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     let ak = Dd::new(b) - a;
@@ -861,6 +877,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         {
             return (s, err);
         }
+        let fixed = |previous| {
+            let target = FixedTarget::Fallback {
+                previous_zero: previous == C64::ZERO,
+            };
+            cchg_fixed(original_a, b, original_z, r, target)
+        };
         let mut nl = 0;
         let mut la = 0;
         if a >= 2.0 {
@@ -902,19 +924,23 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 {
                     return rounded(c64(m, 0.0));
                 }
+                // Unlike in xsf, use fixed point if neither series keeps half the digits.
+                if !reflected
+                    && neg_b_series.is_some_and(|(s, err)| !(err <= SQRT_EPSILON * s.norm()))
+                    && let Some(s) = fixed(C64::ZERO)
+                {
+                    return rounded(s);
+                }
             }
             a -= f64::from(la.wrapping_add(1));
         }
-        let fixed = |previous| {
-            let target = FixedTarget::Fallback {
-                previous_zero: previous == C64::ZERO,
-            };
-            cchg_fixed(original_a, b, original_z, r, target)
-        };
         let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
         let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
-        let track = seed.is_some() || large || negative && reflected;
+        // Unlike in xsf, for b < 0 < a and Re z < 0, track the errors of the recurrence, as it can
+        // lose all digits.
+        let mixed_signs = seed.is_none() && reflected && b < 0.0 && original_a > 0.0 && y > 0.0;
+        let track = seed.is_some() || large || negative && reflected || mixed_signs;
         let mut estimate = f64::INFINITY;
         // Unlike in xsf, estimate seed errors from weighted terms or the first omitted terms.
         let mut seeds = [(C64::ZERO, 0.0); 2];
@@ -1076,7 +1102,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let tight =
                         series.is_some_and(|(s, e)| 4.0 * e <= SQRT_EPSILON * s.linf_norm());
                     (chg, estimate) =
-                        cchg_forward_a(a, b, z, seeds, la, seed.is_some() || negative && !tight);
+                        cchg_forward_a(a, b, z, seeds, la, track && (seed.is_some() || !tight));
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
                     // forward recurrence in a above if they differ by more than twice the series'
                     // error bound.
@@ -1181,10 +1207,11 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 .then_some(steps)
         };
         // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
-        // tolerance. An infinite estimate can mean the seed errors were not tracked.
+        // tolerance. An infinite estimate can mean the seed errors were not tracked. With
+        // `mixed_signs`, the estimate only selects the retry by `cchg_neg_b` below.
         let inexact = {
             let tol = REPLAY_TOL * chg.norm();
-            !(error <= tol) || estimate.is_finite() && estimate > tol
+            !(error <= tol) || !mixed_signs && estimate.is_finite() && estimate > tol
         };
         let mut retry_dd = small && !real_fallback && !retry_series && inexact;
         if a < 0.0 && !real_fallback {
@@ -1222,9 +1249,19 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
                     cchg_impl(args[i], b, original_z, cache)
                 });
-                let forward =
-                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large);
+                let forward = |pair| {
+                    cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
+                };
                 let (mut s, mut err) = forward(seeds);
+                // Unlike in xsf, the rough estimates of the seeds can dominate that of a
+                // `mixed_signs` recurrence, so retry it with seeds from DLMF 13.2.39 in
+                // double-double.
+                if mixed_signs
+                    && retry(s, err)
+                    && let [Some(u), Some(v)] = args.map(|a| cchg_reflected_dd(a, b, original_z, r))
+                {
+                    (s, err) = forward([u, v]);
+                }
                 // Linear growth from the turning point can warrant refining the seeds. Use the
                 // propagated estimate to decide whether the result itself needs a retry.
                 if large
@@ -1276,13 +1313,15 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
             None => sum_dd(original_a),
         };
-        // Unlike in xsf, retry inexact b < 0 < a results with DLMF 13.2.39 in double-double.
-        if nl == 0
-            && !reflected
-            && b < 0.0
-            && original_a > 0.0
-            && inexact
-            && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
+        // Unlike in xsf, retry b < 0 < a if the recurrence lost half the digits or, without one, if
+        // the result is inexact.
+        let suspect = if mixed_signs {
+            retry(chg, estimate)
+        } else {
+            nl == 0 && !reflected && b < 0.0 && original_a > 0.0 && inexact
+        };
+        if suspect
+            && let Some((s, err)) = cchg_neg_b(original_a, b, original_z, r, chg)
             && cchg_series_replaces(chg, (s, err))
         {
             (chg, estimate) = (s, err);
@@ -1620,7 +1659,10 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
                 cond * f64::EPSILON <= p.norm()
             }
         })
-        .map_or(sum, |(p, _, e)| p.ldexp(-e))
+        .map(|(p, _, e)| p.ldexp(-e))
+        // Unlike in xsf, replace a rejected recurrence for b < 0.
+        .or_else(|| cchg_neg_b(-f64::from(n), b, z, z.norm(), sum).map(|(s, _)| s))
+        .unwrap_or(sum)
 }
 
 #[cold]
