@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex64, c64};
 
 use crate::DENORM_MIN;
 
@@ -108,11 +108,62 @@ fn test_bessel_i_prime() {
     );
 }
 
-/// As in xsf where `I` overflows in a part (`ierr = 2`): the exact `Re I_250'` is 1.5958e308, but
-/// the sum would mix the finite part of `I_249` with the overflowing one
+/// Arb, where terms of the difference overflow
 #[test]
-fn test_bessel_i_prime_overflow() {
-    xsref::assert_nan(|z| xsf::bessel_i_prime(250.0, z, 1), &[num_complex::c64(754.9, 0.001)]);
+fn test_bessel_prime_overflow() {
+    let near = |f: fn(f64, f64, u32) -> f64, case: (f64, f64, u32), expected: f64| {
+        xsref::assert_cases(|(v, x, n)| f(v, x, n), 1e-13, &[(case, expected)]);
+    };
+    near(xsf::bessel_j_prime, (-148.5, 0.97, 2), 7.342_069_151_024_731e307);
+    near(xsf::bessel_y_prime, (88.5, 0.03, 4), -1.326_083_061_241_549_7e308);
+    // where Y_v and J_v are small beside their derivatives
+    near(xsf::bessel_y_prime, (-0.5, 1e-300, 4), -f64::INFINITY);
+    near(xsf::bessel_j_prime, (1.0 + 4e-16, 1.4e-293, 14), f64::INFINITY);
+    near(xsf::bessel_i_prime, (15.5, 710.0, 6), 2.816_437_864_463_676_5e306);
+    near(xsf::bessel_k_prime, (18.0, 5.2e-15, 2), 7.630_230_801_195_653e307);
+}
+
+/// Arb, where terms of the difference overflow in one or both parts
+#[test]
+fn test_bessel_prime_c64_overflow() {
+    type Prime = fn(f64, Complex64, u32) -> Complex64;
+    let inf = f64::INFINITY;
+    let near = |f: Prime, case: (f64, Complex64, u32), expected: [f64; 2]| {
+        let parts = |(v, z, n)| {
+            let y = f(v, z, n);
+            [y.re, y.im]
+        };
+        xsref::assert_cases(parts, 1e-12, &[(case, expected)]);
+    };
+    let j = [5.953_598_156_586_971e306, -1.362_848_526_189_297e307];
+    near(xsf::bessel_j_prime, (111.0, c64(-2.7, -720.0), 4), j);
+    // v - 3 and v - 1 round.
+    let j = [2.854_993_201_959_578e305, -inf];
+    near(xsf::bessel_j_prime, (-0.001, c64(0.0, -714.0), 3), j);
+    let y = [-6.043_944_720_793_434e296, -inf];
+    near(xsf::bessel_y_prime, (0.0, c64(8.3e-15, 720.0), 6), y);
+    // from the sign of the leading term (DLMF 10.7.4)
+    near(xsf::bessel_y_prime, (1e8 + 0.25, c64(0.0, 1e-3), 3), [inf, inf]);
+    let i = [1.595_831_411_119_064_1e308, 1.679_905_189_062_740_9e305];
+    near(xsf::bessel_i_prime, (250.0, c64(754.9, 0.001), 1), i);
+    let i = [inf, -3.797_042_092_841_488_6e307];
+    near(xsf::bessel_i_prime, (0.0, c64(-720.0, 5.2e-4), 2), i);
+    let i = [3.924_679_133_964_822_6e305, -2.993_555_998_122_067_4e306];
+    near(xsf::bessel_i_prime, (-99.5, c64(-0.071, -0.02), 3), i);
+    // next to the imaginary axis
+    let i = [-1.349_249_329_523_368_5e307, 5.588_773_735_878_778e306];
+    near(xsf::bessel_i_prime, (-99.25, c64(-1e-12, 0.071), 3), i);
+    let k = [4.559_206_435_650_398e307, 1.833_134_729_592_412_4e306];
+    near(xsf::bessel_k_prime, (130.5, c64(0.25, -0.4), 3), k);
+    let k = [2.427_724_909_520_763_3e306, -1.003_335_852_133_437_8e307];
+    near(xsf::bessel_k_prime, (-1.0, c64(-710.0, -170.0), 5), k);
+    let h = [-3.376_514_386_096_238e300, inf];
+    near(xsf::hankel_1_prime, (166.0, c64(1.7, -3.9e-11), 1), h);
+    // on the real axis, where sin(π v) times an overflowing Y is finite
+    let h = [-2.027_150_900_872_106_3e302, inf];
+    near(xsf::hankel_1_prime, (-253.000_000_01, c64(13.85, 0.0), 20), h);
+    let h = [-2.311_986_075_762_965e306, -6.187_928_387_308_732e306];
+    near(xsf::hankel_2_prime, (3.5, c64(-2.0, 710.0), 6), h);
 }
 
 /// Translated from `scipy.special.tests.test_basic.TestBessel.test_kvp_v0n1`
