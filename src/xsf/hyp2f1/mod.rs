@@ -353,6 +353,9 @@ fn hyp2f1_nonterminating(
     if in_annulus {
         return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
     }
+    if let Some(value) = series::very_large_c(params, z, z_abs) {
+        return value;
+    }
     let value = inverse::hyp2f1_inverse(params, z, z_abs, recheck);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
     // A second term ratio below one allows initial growth but only one later turning point.
