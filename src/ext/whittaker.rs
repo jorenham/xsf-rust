@@ -12,40 +12,30 @@ use crate::xsf::{
 };
 use crate::{gammaln, gammasgn, hypu, rgamma};
 
-/// Argument type for [`whittaker_m`].
-pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
+/// Argument type for [`whittaker_m`] and [`whittaker_w`].
+pub trait WhittakerArg: crate::sealed::Sealed + Sized {
     /// Evaluate $M_{\kappa,\mu}(z)$.
     fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self>;
-}
-
-impl WhittakerMArg for f64 {
-    #[inline]
-    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
-        whittaker_m_impl(kappa, mu, self)
-    }
-}
-
-impl WhittakerMArg for Complex<f64> {
-    #[inline]
-    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
-        whittaker_m_impl(kappa, mu, C64::from(self)).map(Into::into)
-    }
-}
-
-/// Argument type for [`whittaker_w`].
-pub trait WhittakerWArg: crate::sealed::Sealed + Sized {
     /// Evaluate $W_{\kappa,\mu}(z)$.
     fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self>;
 }
 
-impl WhittakerWArg for f64 {
+impl WhittakerArg for f64 {
+    #[inline]
+    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_m_impl(kappa, mu, self)
+    }
     #[inline]
     fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
         whittaker_w_real(kappa, mu, self)
     }
 }
 
-impl WhittakerWArg for Complex<f64> {
+impl WhittakerArg for Complex<f64> {
+    #[inline]
+    fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_m_impl(kappa, mu, C64::from(self)).map(Into::into)
+    }
     #[inline]
     fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
         whittaker_w_complex(kappa, mu, C64::from(self)).map(Into::into)
@@ -81,18 +71,23 @@ impl WhittakerWArg for Complex<f64> {
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function $M(a, b, z)$
 #[must_use]
-pub fn whittaker_m<T: WhittakerMArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+pub fn whittaker_m<T: WhittakerArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
     z.whittaker_m(kappa, mu)
 }
 
-/// Evaluate $M_{\kappa,\mu}(z)$ for real or complex `z`
-fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
+/// Whether M and W are defined, apart from the poles of M in μ
+fn is_valid<T: Scalar>(kappa: f64, mu: f64, z: T) -> bool {
     let valid_z = if T::COMPLEX {
         z.is_finite() || z == T::from(f64::INFINITY)
     } else {
         z.real() >= 0.0
     };
-    if !(valid_z && kappa.is_finite() && mu.is_finite()) || is_neg_int(2.0 * mu) {
+    valid_z && kappa.is_finite() && mu.is_finite()
+}
+
+/// Evaluate $M_{\kappa,\mu}(z)$ for real or complex `z`
+fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    if !is_valid(kappa, mu, z) || is_neg_int(2.0 * mu) {
         return Some(T::NAN);
     }
     let (a, b, p) = parameters(kappa, mu);
@@ -123,19 +118,15 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         } else {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
-        let y = scale(m, t, p, z);
-        let l = || t.real() + p * z.abs().ln();
-        // An infinity or 0 is right if y is out of range by its logarithm too.
-        let out_of_range = || (l() + m.abs().ln()).abs() > -MINLOG;
-        if is_normal(m) && (is_normal(y) || !is_nan(y) && out_of_range()) {
-            y
-        } else {
+        let y = scale_checked(m, t, p, z).or_else(|| laguerre(q, b, p, z));
+        y.unwrap_or_else(|| {
             // If one function overflows and the other underflows, only the size of e^t z^p tells
             // whether the infinity or 0 is right.
-            let unknown = f.is_finite() && !m.is_finite() && l() < 0.0
-                || !f.is_finite() && m == T::from(0.0) && l() > 0.0;
-            laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
-        }
+            let l = t.real() + p * z.abs().ln();
+            let unknown = f.is_finite() && !m.is_finite() && l < 0.0
+                || !f.is_finite() && m == T::from(0.0) && l > 0.0;
+            if unknown { T::NAN } else { scale(m, t, p, z) }
+        })
     };
     // With defined arguments, NaN means that the evaluation failed.
     Some(y).filter(|&y| !is_nan(y))
@@ -167,8 +158,7 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 ///   side of the branch cut.
 /// - Returns `Some(NaN)` if real $z < 0$, $\kappa$ or $\mu$ is infinite, complex $z$ is nonfinite
 ///   other than $+\infty$, or any argument is NaN. For complex $z$ both components are NaN.
-/// - Returns `None` if the evaluation fails numerically. For complex $z$ off the positive real
-///   axis this can happen where $W$ overflows, or $U$ is out of the range of [`f64`].
+/// - Returns `None` if the evaluation fails numerically.
 ///
 /// # Types
 /// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
@@ -179,13 +169,13 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E3>.
 #[must_use]
-pub fn whittaker_w<T: WhittakerWArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+pub fn whittaker_w<T: WhittakerArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
     z.whittaker_w(kappa, mu)
 }
 
 /// $W_{\kappa,\mu}(z)$ for real `z`
 fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
-    if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) {
+    if !is_valid(kappa, mu, z) {
         return Some(f64::NAN);
     }
     // W is even in μ (DLMF 13.14.31).
@@ -237,8 +227,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
 
 /// $W_{\kappa,\mu}(z)$ for complex `z`
 fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
-    let valid_z = z.is_finite() || z == C64::from(f64::INFINITY);
-    if !(valid_z && kappa.is_finite() && mu.is_finite()) {
+    if !is_valid(kappa, mu, z) {
         return Some(C64::NAN);
     }
     if z.im == 0.0 && z.re >= 0.0 {
@@ -246,13 +235,8 @@ fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
     }
     // W is even in μ (DLMF 13.14.31).
     let (a, b, p) = parameters(kappa, mu.abs());
-    let f = |a| C64::from(hypu(a, b, Complex::from(z)));
-    let u = interpolate_dd(a, pole_distance(a.hi), f);
-    let t = z * -0.5;
-    let y = scale(u, t, p, z);
-    // An infinity or 0 is right if y is out of range by its logarithm too.
-    let out_of_range = || (t.re + p * z.abs().ln() + u.abs().ln()).abs() > -MINLOG;
-    (is_normal(u) && (is_normal(y) || !is_nan(y) && out_of_range())).then_some(y)
+    let u = interpolate_dd(a, pole_distance(a.hi), |a| hypu(a, b, Complex::from(z)).into());
+    scale_checked(u, z * -0.5, p, z)
 }
 
 /// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
@@ -459,6 +443,14 @@ fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
         let h = (t * 0.5).exp() * z.powf(0.5 * p);
         h * f * h
     }
+}
+
+/// $e^t z^p f$, or `None` if f is not normal, or if the result is not although its logarithm is in
+/// range
+fn scale_checked<T: Scalar>(f: T, t: T, p: f64, z: T) -> Option<T> {
+    let y = scale(f, t, p, z);
+    let out_of_range = || (t.real() + p * z.abs().ln() + f.abs().ln()).abs() > -MINLOG;
+    (is_normal(f) && (is_normal(y) || !is_nan(y) && out_of_range())).then_some(y)
 }
 
 /// $2^{-e} e^t z^p f$ from n equal parts $e^{t/n} z^{p/n} 2^{-k} \approx 1$, or `None` if n > 512
