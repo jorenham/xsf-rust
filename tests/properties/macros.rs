@@ -16,13 +16,18 @@ macro_rules! property {
         $check:path,
         $name:ident($($arg:pat $(in $strategy:expr)?),+) $(if $assume:expr)? => $call:expr
     ) => {
-        proptest::proptest! {
-            #![proptest_config($crate::properties::config())]
-            #[test]
-            fn $name($($arg in strategy!($($strategy)?)),+) {
-                $(proptest::prop_assume!($assume);)?
-                $check($call)?;
-            }
+        #[test]
+        fn $name() {
+            $crate::properties::run(
+                concat!(module_path!(), "::", stringify!($name)),
+                file!(),
+                stringify!($($arg),+),
+                &($(proptest::strategy::Strategy::boxed(strategy!($($strategy)?)),)+),
+                |($($arg,)+)| {
+                    $(proptest::prop_assume!($assume);)?
+                    $check($call)
+                },
+            );
         }
     };
     ($check:path, $name:ident($($arg:ident $(in $strategy:expr)?),+) $(if $assume:expr)?) => {

@@ -25,6 +25,12 @@ pub fn wobble_rtol(rtol: f64) -> f64 {
 /// must be finite, with an extended relative error (norm-wise if complex) of at most `rtol`.
 #[track_caller]
 pub fn assert_close<T: TestOutput>(actual: T, expected: T, rtol: f64, input: impl Debug) {
+    let close = is_close(actual, expected, rtol);
+    assert!(close, "{input:?}: got {actual:?}, expected {expected:?}");
+}
+
+/// The condition of [`assert_close`] (apart from it, as that is compiled for each type of `input`)
+fn is_close<T: TestOutput>(actual: T, expected: T, rtol: f64) -> bool {
     let rtol = wobble_rtol(rtol);
     let equal = |a: T::Value, e: T::Value| {
         (a.parts().into_iter().zip(e.parts()))
@@ -35,8 +41,7 @@ pub fn assert_close<T: TestOutput>(actual: T, expected: T, rtol: f64, input: imp
         _ => same_class(a, e, !T::Value::COMPLEX) && extended_relative_error(a, e) <= rtol,
     };
     let (a, e) = (actual.values(), expected.values());
-    let close = a.len() == e.len() && a.into_iter().zip(e).all(close);
-    assert!(close, "{input:?}: got {actual:?}, expected {expected:?}");
+    a.len() == e.len() && a.into_iter().zip(e).all(close)
 }
 
 /// Asserts that `actual` is within an absolute and relative tolerance of `expected`

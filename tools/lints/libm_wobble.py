@@ -27,6 +27,8 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fails_on_base import FAILED, summarize, target_dir
@@ -91,6 +93,13 @@ def run_tests(
     return failed, panics(log)
 
 
+def each_mode[T](run: Callable[[str], T], modes: Iterable[str]) -> dict[str, T]:
+    """`run` of each mode, all at once (the first Cargo builds the tests, and the others wait)"""
+    modes = list(modes)
+    with ThreadPoolExecutor(len(modes)) as pool:
+        return dict(zip(modes, pool.map(run, modes), strict=True))
+
+
 def panics(log: str) -> dict[str, Panic]:
     """The path, line and first line of the message of the panic of each test in `log`"""
     return {
@@ -112,10 +121,10 @@ def fail_on_base(
         build = [*TEST, host(), "--no-run", "--quiet"]
         if subprocess.run(build, check=False, cwd=work, env=env).returncode:
             return None
-        return {
-            mode: run_tests(work, target, shim, mode, sorted(failed))[0]
-            for mode, failed in failing.items()
-        }
+        return each_mode(
+            lambda mode: run_tests(work, target, shim, mode, sorted(failing[mode]))[0],
+            failing,
+        )
 
 
 def report(name: str, modes: list[str], panic: Panic | None) -> tuple[str, str]:
@@ -137,7 +146,7 @@ def main(argv: list[str]) -> int:
     os.makedirs(target, exist_ok=True)
     build_shim(shim)
 
-    head = {mode: run_tests(".", target, shim, mode, []) for mode in MODES}
+    head = each_mode(lambda mode: run_tests(".", target, shim, mode, []), MODES)
     failing = {mode: failed for mode, (failed, _) in head.items() if failed}
     on_base = fail_on_base(merge_base, shim, failing) if failing else {}
     if on_base is None:

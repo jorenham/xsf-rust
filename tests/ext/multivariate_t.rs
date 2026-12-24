@@ -1,4 +1,5 @@
 use std::f64::consts::FRAC_1_PI;
+use std::hint::black_box;
 
 use xsf::{bivariate_normal_cdf, bivariate_t_cdf, stdtr, trivariate_normal_cdf, trivariate_t_cdf};
 
@@ -37,7 +38,8 @@ fn multivariate_t_values() {
 
 #[test]
 fn multivariate_t_limits() {
-    let (h, k, nu, inf) = (0.25, -1.5, 2.75, f64::INFINITY);
+    // (hidden from the compiler, so that both sides of a comparison call libm at run time)
+    let (h, k, nu, inf) = black_box((0.25, -1.5, 2.75, f64::INFINITY));
     assert_eq!(bivariate_t_cdf(h, k, 0.5, inf), bivariate_normal_cdf(h, k, 0.5));
     assert_eq!(
         trivariate_t_cdf(h, k, 0.0, 0.5, 0.25, 0.0, inf),
