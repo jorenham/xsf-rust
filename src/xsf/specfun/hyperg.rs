@@ -695,15 +695,18 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
 }
 
 /// For `b < 0`, DLMF 13.2.39 in double-double if that keeps half the digits, else fixed point.
-/// `None` where the double-double series is unavailable, as fixed point can be very slow there.
+/// `None` where the double-double series is unavailable, as fixed point can be very slow there,
+/// unless the sum is a polynomial.
 fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> {
-    let (s, err) = (b < 0.0).then(|| cchg_reflected_dd(a, b, z, r)).flatten()?;
-    if err <= SQRT_EPSILON * s.norm() {
-        Some((s, err))
-    } else {
-        let previous_zero = previous == C64::ZERO;
-        let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
-        Some((s, f64::EPSILON * s.l1_norm()))
+    let reflected = (b < 0.0).then(|| cchg_reflected_dd(a, b, z, r)).flatten();
+    match reflected {
+        Some((s, err)) if err <= SQRT_EPSILON * s.norm() => reflected,
+        None if b >= 0.0 || !is_nonpos_int(a) => None,
+        _ => {
+            let previous_zero = previous == C64::ZERO;
+            let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
+            Some((s, f64::EPSILON * s.l1_norm()))
+        },
     }
 }
 
