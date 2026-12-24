@@ -1100,7 +1100,7 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
         // Unlike in xsf, let each part overflow on its own.
         let s = if kode == 1 { C64::ZERO } else { z };
         let small = (kode == 1).then(|| bessel_small_argument_overflow(v, z, 1.0));
-        let recover = || recover_bessel_ik(K_FROM_H, v, z, s);
+        let recover = || recover_bessel_ik(K_FROM_H, v, &[(1.0, 0.0)], z, s);
         return small.flatten().or_else(recover).unwrap_or(cy);
     }
     // AMOS flushes K to zero near Re(z) = 700, also where K is normal. Scale K exp(z) by
@@ -1120,9 +1120,15 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
     cy
 }
 
+/// `z e^(iπ (t0 + t1))`
+fn rotate2(z: C64, turns: [f64; 2]) -> C64 {
+    // A rotation by 0 would lose a negative zero.
+    turns.into_iter().filter(|t| *t != 0.0).fold(z, rotate)
+}
+
 /// `f_v = e^(iπ p v) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
 #[derive(Clone, Copy)]
-struct HankelSum {
+pub(crate) struct HankelSum {
     a: C64,
     b: C64,
     p: f64,
@@ -1133,13 +1139,14 @@ const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
 }
 
 /// J and Y (DLMF 10.4.4)
-const J_FROM_H: HankelSum = hankel_sum(c64(0.5, 0.0), c64(0.5, 0.0), 0.0);
-const Y_FROM_H: HankelSum = hankel_sum(c64(0.0, -0.5), c64(0.0, 0.5), 0.0);
-/// `K_v(-iz)` for `Re z >= 0` (DLMF 10.27.8)
-const K_FROM_H: HankelSum = hankel_sum(c64(0.0, FRAC_PI_2), C64::ZERO, 0.5);
+pub(crate) const J_FROM_H: HankelSum = hankel_sum(c64(0.5, 0.0), c64(0.5, 0.0), 0.0);
+pub(crate) const Y_FROM_H: HankelSum = hankel_sum(c64(0.0, -0.5), c64(0.0, 0.5), 0.0);
+/// `I_v(-iz)` and `K_v(-iz)` for `Re z >= 0` (DLMF 10.27.6, 10.27.8)
+pub(crate) const I_FROM_H: HankelSum = hankel_sum(c64(0.5, 0.0), c64(0.5, 0.0), -0.5);
+pub(crate) const K_FROM_H: HankelSum = hankel_sum(c64(0.0, FRAC_PI_2), C64::ZERO, 0.5);
 
 /// H1 or H2
-const fn hankel(m: i32) -> HankelSum {
+pub(crate) const fn hankel(m: i32) -> HankelSum {
     if m == 1 {
         hankel_sum(C64::ONE, C64::ZERO, 0.0)
     } else {
@@ -1154,38 +1161,57 @@ impl HankelSum {
         Self { a, b, p }
     }
 
-    /// The coefficients of `f_v(z)` for `Im z >= 0` in J and Y of order `|v|` at `±z` if `jy`,
-    /// where `±Re z >= 0`, and otherwise in I and K at `-iz`
-    fn coefficients(self, v: f64, z: C64, jy: bool) -> (C64, C64) {
+    /// The coefficients of `f_(v + n)(z)` for `Im z >= 0` in J and Y of order `|v + n|` at `±z` if
+    /// `jy`, where `±Re z >= 0`, and otherwise in I and K at `-iz`
+    ///
+    /// Each phase keeps the bits of `v` that `v + n` rounds away.
+    fn coefficients(self, v: f64, n: f64, z: C64, jy: bool) -> (C64, C64) {
         let Self { a, b, p } = self;
-        if v < 0.0 {
+        if v + n < 0.0 && p == 0.0 {
             // DLMF 10.4.6
-            let (a, b) = (rotate(a, -v), rotate(b, v));
-            return Self { a, b, p }.coefficients(-v, z, jy);
+            let (a, b) = (rotate2(a, [-v, -n]), rotate2(b, [v, n]));
+            return Self { a, b, p }.coefficients(-v, -n, z, jy);
         }
-        let turn = |w: C64, s: f64| rotate(w, (p + s) * v);
+        let turn = |w: C64, s: f64| rotate2(w, [(p + s) * v, (p + s) * n]);
+        // cos(π (v + n)) and sin(π (v + n)) if v + n < 0
+        let r = if v + n < 0.0 {
+            rotate2(C64::ONE, [v, n])
+        } else {
+            C64::ONE
+        };
         if !jy {
             // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
             let i = 2.0 * turn(b, 0.5);
             let k = -FRAC_2_PI * C64::I * turn(a - b, -0.5);
-            return (i, k);
+            // DLMF 10.27.2
+            return (i, k - FRAC_2_PI * r.im * i);
         }
-        if z.re > 0.0 {
+        let (j, y) = if z.re > 0.0 {
             (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
         } else {
             // DLMF 10.11.1, 10.11.2
             let h = turn(a - b, -1.0);
             (2.0 * turn(b, 1.0) - h, C64::I * h)
-        }
+        };
+        // DLMF 10.2.3
+        (r.re * j - r.im * y, r.re * y + r.im * j)
     }
 
-    /// `f_v(z)` for `Im z >= 0`, to multiply by `e^s`
+    /// `c f_(v + n)(z)` for `Im z >= 0`, to multiply by `e^s`
     ///
     /// Without `only_jy`, the terms are in J and Y close to their axis, and in I and K elsewhere.
-    fn terms(self, v: f64, z: C64, s: C64, only_jy: bool) -> Option<BesselTerms> {
-        let order = v.abs();
+    fn terms(
+        self,
+        v: f64,
+        (c, n): (f64, f64),
+        z: C64,
+        s: C64,
+        only_jy: bool,
+    ) -> Option<BesselTerms> {
+        let order = (v + n).abs();
         let jy = only_jy || off_axis(order, z.re, z.im) < f64::EPSILON.sqrt();
-        let ab = self.coefficients(v, z, jy);
+        let (a, b) = self.coefficients(v, n, z, jy);
+        let ab = (c * a, c * b);
         if !jy {
             bessel_from_ik(order, c64(z.im, -z.re), ab, s)
         } else if z.re > 0.0 {
@@ -1196,32 +1222,50 @@ impl HankelSum {
     }
 }
 
-/// `f_v(z) e^s` where AMOS overflows
+/// `sum c f_(v + n)(z) e^s` over the `shifts` `(c, n)`, where AMOS overflows
 #[cold]
-fn recover_bessel(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
+pub(crate) fn recover_bessel(
+    f: HankelSum,
+    v: f64,
+    shifts: &[(f64, f64)],
+    z: C64,
+    s: C64,
+) -> Option<C64> {
     // false for a NaN, unlike with `f64::max`
     let in_range = v.abs() <= AMOS_MAX_ORDER && z.norm() <= AMOS_MAX_ORDER;
     if !in_range || z == C64::ZERO {
         None
     } else if z.im < 0.0 {
-        recover_bessel(f.conj(), v, z.conj(), s.conj()).map(C64::conj)
+        recover_bessel(f.conj(), v, shifts, z.conj(), s.conj()).map(C64::conj)
     } else {
-        let sum = |only_jy: bool| sum_scaled_bessel(&f.terms(v, z, s, only_jy)?, s);
+        let sum = |only_jy: bool| {
+            let terms = shifts.iter().map(|&shift| f.terms(v, shift, z, s, only_jy));
+            sum_scaled_bessel(&terms.collect::<Option<Vec<_>>>()?.concat(), s)
+        };
         sum(false).or_else(|| sum(true))
     }
 }
 
-/// [`recover_bessel`] for `K_FROM_H`
-fn recover_bessel_ik(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
+/// [`recover_bessel`] for `I_FROM_H` and `K_FROM_H`
+pub(crate) fn recover_bessel_ik(
+    f: HankelSum,
+    v: f64,
+    shifts: &[(f64, f64)],
+    z: C64,
+    s: C64,
+) -> Option<C64> {
     let mirror = |w: C64| if z.im < 0.0 { w } else { w.conj() };
-    recover_bessel(f, v, c64(z.im.abs(), z.re), mirror(s)).map(mirror)
+    let out = recover_bessel(f, v, shifts, c64(z.im.abs(), z.re), mirror(s)).map(mirror)?;
+    // The mirrored zero is -0 on the positive real axis.
+    let real = z.is_real() && z.re > 0.0;
+    Some(if real { out.re.into() } else { out })
 }
 
 /// Unlike in xsf, let each part of J, Y, or H times `e^s` overflow on its own where AMOS gives NaN
 /// (`out`).
 fn recover_overflow(out: C64, v: f64, z: C64, f: HankelSum, s: C64) -> C64 {
     if out.is_nan() {
-        recover_bessel(f, v, z, s).unwrap_or(out)
+        recover_bessel(f, v, &[(1.0, 0.0)], z, s).unwrap_or(out)
     } else {
         out
     }

@@ -3,8 +3,8 @@ use core::f64::consts::LN_2;
 
 use crate::utils::{neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
-    BesselArg, bessel_j_cut, bessel_y_cut, cyl_hankel_c64, hankel_from_jy, hankel_with_j,
-    oscillatory_cutoff,
+    BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Y_FROM_H, bessel_j_cut, bessel_y_cut, cyl_hankel_c64,
+    hankel, hankel_from_jy, hankel_with_j, oscillatory_cutoff, recover_bessel, recover_bessel_ik,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::lgam1p;
@@ -24,13 +24,21 @@ fn shifted_cut<T: BesselArg>(
 }
 
 /// Derivatives of J and I at small noninteger orders
-fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f64) -> T) -> T {
+fn bessel_ji_prime<T: BesselArg>(
+    v: f64,
+    z: T,
+    n: u32,
+    phase: f64,
+    f: impl Fn(f64) -> T,
+    recover: impl FnOnce(&[(f64, f64)]) -> Option<C64>,
+) -> T {
     let z = C64::from(z.into());
     // Unlike in scipy, differentiate the series (DLMF 10.2.2, 10.25.2) for |z| <= 1 when the
     // relative error O(eps / |v|) in (v - 1) + 1 can cost a quarter of the bits.
     let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
     if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
-        return bessel_diff_formula(v, z, n, phase, f);
+        let out = bessel_diff_formula(v, z, n, phase, &f);
+        return bessel_prime_overflow(out, v, z, n, phase, f, recover);
     }
     // Both imaginary zeros give the upper lip of the cut.
     let log = c64(z.re, z.im + 0.0).ln();
@@ -59,6 +67,66 @@ fn bessel_ji_prime<T: BesselArg>(v: f64, z: T, n: u32, phase: f64, f: impl Fn(f6
     }
 }
 
+/// `out` from [`bessel_diff_formula`], or unlike in scipy, `recover` if a term overflowed (see
+/// [`recover_bessel_prime`])
+fn bessel_prime_overflow<T: BesselArg>(
+    out: T,
+    v: f64,
+    z: C64,
+    n: u32,
+    sign: f64,
+    f: impl Fn(f64) -> T,
+    recover: impl FnOnce(&[(f64, f64)]) -> Option<C64>,
+) -> T {
+    let is_nan = out.into().is_nan();
+    // The real functions are NaN there, unlike the complex ones.
+    let on_cut = T::REAL && is_nan && z.re < 0.0;
+    let real_inf = || T::REAL && !is_nan && prime_overflows(v, z.re, n, sign, f(v));
+    if n == 0 || out.into().is_finite() || on_cut || real_inf() {
+        return out;
+    }
+    recover_bessel_prime(n, sign, recover).map_or(out, |value| T::from_amos(value.into()))
+}
+
+/// Whether the size of `f = f_v(x)` implies that its `n`th derivative overflows
+fn prime_overflows<T: BesselArg>(v: f64, x: f64, n: u32, sign: f64, f: T) -> bool {
+    let (order, x, f) = (v.abs(), x.abs(), f.into().re);
+    // A small f_v can mainly be the solution that does not grow, which is at most 1 here, such as
+    // J_|v| in Y_v next to a negative half-integer v.
+    let growing = f.abs() >= 2.0;
+    // Where it grows, |f^(j+1) / f^(j)| is at least g(j).
+    let shrink = if sign < 0.0 { x / order } else { 0.0 };
+    let g = |j: u32| ((order + f64::from(j)) / x - shrink).max(1.0);
+    let monotonic = sign > 0.0 || x <= order / 2.0;
+    monotonic && growing && (f * (0..n).map(g).product::<f64>()).is_infinite()
+}
+
+/// The `n`th derivative from `recover`, which takes the shifts of the order with their weights, so
+/// that each part of the derivative overflows on its own
+fn recover_bessel_prime(
+    n: u32,
+    sign: f64,
+    recover: impl FnOnce(&[(f64, f64)]) -> Option<C64>,
+) -> Option<C64> {
+    let scale = (-f64::from(n)).exp2();
+    let shifts: Vec<_> = diff_terms(n, sign)
+        .map(|(w, shift)| (w * scale, -shift))
+        .collect();
+    recover(&shifts)
+}
+
+/// The weights `sign^k C(n, k)` of the orders `v - shift` in [`bessel_diff_formula`], and the
+/// shifts `n - 2k`
+fn diff_terms(n: u32, sign: f64) -> impl Iterator<Item = (f64, f64)> {
+    let nf = f64::from(n);
+    (0..=n).map(f64::from).scan(1.0, move |w, k| {
+        if k > 0.0 {
+            *w = sign * (*w * (nf - k + 1.0)) / k;
+        }
+        Some((*w, nf - 2.0 * k))
+    })
+}
+
 /// Difference of orders (DLMF 10.6.7, 10.29.5)
 ///
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
@@ -71,14 +139,12 @@ fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl 
     // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence. Only n = 2 keeps
     // the initial f(v - n).
     let check = sign < 0.0 && n >= 2;
-    let (nf, mut w) = (f64::from(n), 1.0);
+    let nf = f64::from(n);
     let mut diff = f(v - nf);
     let mut near = [C64::ZERO, C64::ZERO, C64::from(diff.into())];
     let mut bound = if check { diff.into().norm() } else { 0.0 };
-    for k in (1..=n).map(f64::from) {
-        let shift = nf - 2.0 * k;
+    for (w, shift) in diff_terms(n, sign).skip(1) {
         let y = f(v - shift);
-        w = sign * (w * (nf - k + 1.0)) / k;
         diff = diff + y * w.into();
         if check {
             bound += y.into().norm() * w.abs();
@@ -190,7 +256,8 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
-    let res = bessel_ji_prime(v, z, n, -1.0, j);
+    let recover = |shifts: &[_]| recover_bessel(J_FROM_H, v, shifts, z.into().into(), C64::ZERO);
+    let res = bessel_ji_prime(v, z, n, -1.0, j, recover);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -267,15 +334,14 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
     let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
-    let res = bessel_diff_formula(v, C64::from(z.into()), n, -1.0, y);
-    if T::REAL && res.into().re.is_nan() {
-        // Unlike in scipy, alternate the sign of an overflowing Y_v for x <= |v|/2 (DLMF 10.9.7).
-        let y = z.bessel_y(v).into().re;
-        if y.is_infinite() && x <= v.abs() / 2.0 {
-            return neg_if_odd(n, y).into();
-        }
+    let z0 = C64::from(z.into());
+    let recover = |shifts: &[_]| recover_bessel(Y_FROM_H, v, shifts, z0, C64::ZERO);
+    let out = bessel_diff_formula(v, z0, n, -1.0, y);
+    if T::REAL && out.into().is_nan() && prime_overflows(v, x, n, -1.0, y(v)) {
+        // Unlike in scipy, alternate the sign of an overflowing Y_v (DLMF 10.9.7).
+        return neg_if_odd(n, f64::INFINITY.copysign(y(v).into().re)).into();
     }
-    res
+    bessel_prime_overflow(out, v, z0, n, -1.0, y, recover)
 }
 
 /// $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
@@ -308,8 +374,9 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         // Unlike in scipy, take the limit of the leading term at x = ±0.
         return bessel_prime_zero(v, x, n).into();
     }
-    // as in xsf, as a sum with a finite and an overflowing part can be inf where xsf is NaN
-    bessel_ji_prime(v, z, n, 1.0, |v| z.bessel_i_xsf(v))
+    let recover = |shifts: &[_]| recover_bessel_ik(I_FROM_H, v, shifts, z.into().into(), C64::ZERO);
+    // `bessel_i` itself takes longer where it underflows.
+    bessel_ji_prime(v, z, n, 1.0, |v| z.bessel_i_xsf(v), recover)
 }
 
 /// $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`
@@ -337,8 +404,11 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 #[doc(alias = "kvp")]
 #[inline]
 pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
-    let sign = neg_one_pow(n);
-    bessel_diff_formula(v, C64::from(z.into()), n, 1.0, |v| z.bessel_k(v)) * sign.into()
+    let (z0, k) = (C64::from(z.into()), |v| z.bessel_k(v));
+    let recover = |shifts: &[_]| recover_bessel_ik(K_FROM_H, v, shifts, z0, C64::ZERO);
+    let out = bessel_diff_formula(v, z0, n, 1.0, k);
+    let res = bessel_prime_overflow(out, v, z0, n, 1.0, k, recover);
+    T::from_amos((neg_one_pow(n) * C64::from(res.into())).into())
 }
 
 /// $n$th derivative of [`hankel_1(v, z)`](crate::hankel_1) w.r.t. `z`
@@ -392,11 +462,27 @@ pub fn hankel_2_prime<T: BesselArg>(v: f64, z: T, n: u32) -> num_complex::Comple
 }
 
 fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_complex::Complex<f64> {
+    let (out, z) = (hankel_prime_from_jy(v, z, n, m), C64::from(z));
+    // On the real axis, both parts are infinite if Y overflows, but its product with sin(π v) or
+    // cos(π v) can be finite.
+    let one_inf = !out.is_nan() && (out.re.is_finite() || out.im.is_finite());
+    if n == 0 || out.is_finite() || z.im == 0.0 && one_inf {
+        return out;
+    }
+    let recover = |shifts: &[_]| recover_bessel(hankel(m), v, shifts, z, C64::ZERO);
+    recover_bessel_prime(n, -1.0, recover).map_or(out, Into::into)
+}
+
+fn hankel_prime_from_jy(
+    v: f64,
+    z: num_complex::Complex<f64>,
+    n: u32,
+    m: i32,
+) -> num_complex::Complex<f64> {
     let max_order = v.abs() + f64::from(n);
     let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order));
     let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);
-    // Off the real axis, use this fallback only for the first derivative of H2.
-    if n == 0 || derivative.is_finite() || z.im != 0.0 && (m, n) != (2, 1) {
+    if n == 0 || derivative.is_finite() || z.im != 0.0 {
         return derivative;
     }
     // Unlike in scipy, recur from the neighbour with the smaller absolute order (DLMF 10.6.2), and
@@ -406,7 +492,7 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
     let h0 = h(v);
     let dh = s * (h(v - s) - h0 * (v / z));
     let d = bessel_eq_diff(v, z, n, [h0, dh], |_| {});
-    if z.im != 0.0 || n == 1 && d.is_finite() {
+    if n == 1 && d.is_finite() {
         return d.into();
     }
     // Unlike in scipy, take the J part on the real axis from the derivative of J at |x|.
@@ -421,16 +507,16 @@ fn hankel_prime(v: f64, z: num_complex::Complex<f64>, n: u32, m: i32) -> num_com
         }
     }
     // Where Y overflows, take the components without Y from J, and the others from d, or from Y^(n)
-    // at |x| where d is NaN.
+    // at |x| where d is not finite.
     let y = at_x(bessel_y_prime);
     let (a, b) = (h(j, 0.0), h(0.0, 1.0));
     let part = |a, b, d: f64| {
         if b == 0.0 {
             a
-        } else if d.is_nan() {
-            a + b * y
-        } else {
+        } else if d.is_finite() {
             d
+        } else {
+            a + b * y
         }
     };
     c64(part(a.re, b.re, d.re), part(a.im, b.im, d.im)).into()
