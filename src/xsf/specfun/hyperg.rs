@@ -861,6 +861,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         {
             return (s, err);
         }
+        let fixed = |previous| {
+            let target = FixedTarget::Fallback {
+                previous_zero: previous == C64::ZERO,
+            };
+            cchg_fixed(original_a, b, original_z, r, target)
+        };
         let mut nl = 0;
         let mut la = 0;
         if a >= 2.0 {
@@ -902,19 +908,24 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 {
                     return rounded(c64(m, 0.0));
                 }
+                // Unlike in xsf, use fixed point if neither the direct series nor the reflected one
+                // keeps half the digits, as the recurrence can lose them all.
+                if !reflected
+                    && neg_b_series.is_some_and(|(s, err)| !(err <= SQRT_EPSILON * s.norm()))
+                    && let Some(s) = fixed(C64::ZERO)
+                {
+                    return rounded(s);
+                }
             }
             a -= f64::from(la.wrapping_add(1));
         }
-        let fixed = |previous| {
-            let target = FixedTarget::Fallback {
-                previous_zero: previous == C64::ZERO,
-            };
-            cchg_fixed(original_a, b, original_z, r, target)
-        };
         let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
         let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
-        let track = seed.is_some() || large || negative && reflected;
+        // Unlike in xsf, also track the errors of b < 0 < a with Re z < 0 < |Im z|, to retry it
+        // below.
+        let mixed_signs = seed.is_none() && reflected && b < 0.0 && original_a > 0.0 && y > 0.0;
+        let track = seed.is_some() || large || negative && reflected || mixed_signs;
         let mut estimate = f64::INFINITY;
         // Unlike in xsf, estimate seed errors from weighted terms or the first omitted terms.
         let mut seeds = [(C64::ZERO, 0.0); 2];
@@ -1181,10 +1192,12 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 .then_some(steps)
         };
         // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
-        // tolerance. An infinite estimate can mean the seed errors were not tracked.
+        // tolerance. An infinite estimate can mean the seed errors were not tracked. With
+        // `mixed_signs` the estimate only selects the reflected retry below, as the series at z
+        // cancels there.
         let inexact = {
             let tol = REPLAY_TOL * chg.norm();
-            !(error <= tol) || estimate.is_finite() && estimate > tol
+            !(error <= tol) || !mixed_signs && estimate.is_finite() && estimate > tol
         };
         let mut retry_dd = small && !real_fallback && !retry_series && inexact;
         if a < 0.0 && !real_fallback {
@@ -1222,8 +1235,9 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
                     cchg_impl(args[i], b, original_z, cache)
                 });
-                let forward =
-                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large);
+                let forward = |pair| {
+                    cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
+                };
                 let (mut s, mut err) = forward(seeds);
                 // Linear growth from the turning point can warrant refining the seeds. Use the
                 // propagated estimate to decide whether the result itself needs a retry.
@@ -1276,13 +1290,18 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
             None => sum_dd(original_a),
         };
-        // Unlike in xsf, retry inexact b < 0 < a results with DLMF 13.2.39 in double-double.
+        // Unlike in xsf, retry inexact b < 0 < a results with DLMF 13.2.39 in double-double, and
+        // `mixed_signs` ones in fixed point if that doesn't keep half the digits either.
+        let reflected_sum = || {
+            let (s, err) = cchg_reflected_dd(original_a, b, original_z, r)?;
+            let exact = (mixed_signs && retry(s, err)).then(|| fixed(chg)).flatten();
+            Some(exact.map_or((s, err), rounded))
+        };
         if nl == 0
-            && !reflected
             && b < 0.0
             && original_a > 0.0
-            && inexact
-            && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
+            && (mixed_signs && retry(chg, estimate) || !reflected && inexact)
+            && let Some((s, err)) = reflected_sum()
             && cchg_series_replaces(chg, (s, err))
         {
             (chg, estimate) = (s, err);
@@ -1576,7 +1595,21 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         _ if z.is_real() && !accurate => c64(z.re.hyp1f1(a, b), 0.0),
         // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
         // |z| < -b.
-        _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
+        _ if !accurate => {
+            let poly = cchg_laguerre_poly(degree, b, z, sum, mass);
+            // Unlike in xsf, if the recurrence is rejected too, use DLMF 13.2.39 in double-double
+            // where that keeps half the digits, else fixed point.
+            (poly == sum)
+                .then(|| {
+                    let r = z.norm();
+                    cchg_reflected_dd(a, b, z, r)
+                        .filter(|&(s, err)| err <= SQRT_EPSILON * s.norm())
+                        .map(|(s, _)| s)
+                        .or_else(|| cchg_band(a, b, z, r, poly))
+                })
+                .flatten()
+                .unwrap_or(poly)
+        },
         _ => sum,
     }
 }
