@@ -461,7 +461,7 @@ type Method = fn(&[f64], &[f64], f64) -> Option<Estimate>;
 ///
 /// Unless it is a polynomial, the last methods are `pfq_conformal`, which is the slowest, and for
 /// `|z| < 1` `pfq_recurrence`, `pfq_series_long`, and `pfq_recurrence_extended` (3F2 only for the
-/// recurrences), and then `pfq_overflow`.
+/// recurrences), and then `pfq_peak_overflow` and `pfq_overflow`.
 fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let series: Method = |a, b, z| Some(series::pfq_series(a, b, z));
     let weniger: Method = |a, b, z| series::pfq_weniger::<f64>(a, b, z).map(Estimate::absolute);
@@ -498,8 +498,9 @@ fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else {
         &[]
     };
-    let overflow: Option<Method> = (!polynomial).then_some(series::pfq_overflow);
-    let methods = methods.iter().chain(&last).chain(inside).chain(&overflow);
+    let overflow: [Method; 2] = [series::pfq_peak_overflow, series::pfq_overflow];
+    let overflow = overflow.iter().filter(|_| !polynomial);
+    let methods = methods.iter().chain(&last).chain(inside).chain(overflow);
     methods.fold(best, |y, method| y.or_better(|| method(a, b, z)))
 }
 

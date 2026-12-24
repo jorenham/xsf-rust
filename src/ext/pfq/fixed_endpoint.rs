@@ -1,43 +1,26 @@
 //! Enclose a cancelling series when double-double precision is exhausted.
-use core::cell::OnceCell;
 use core::f64::consts::LOG2_E;
-use core::iter::{successors, zip};
-use core::{iter, mem};
+use core::iter::{self, successors, zip};
+use core::mem;
 
-use num_bigint::{BigInt, Sign};
-use num_traits::{One, Signed};
+use num_bigint::BigInt;
+use num_traits::{FromPrimitive, One, Signed};
 
 use super::series::{UNITY_LAST_PREFIX, pfq_ratio, pfq_ratio_bound, pfq_ratio_bound_log};
-use super::{
-    Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, entire_cancellation, hyp3f2_endpoint::N, pfq_settled,
-};
+use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, entire_cancellation, pfq_settled};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed::{pair, to_f64};
 use crate::utils::pow2;
 
-const FIT_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
+const FIRST_BITS: u32 = 2 * f64::MANTISSA_DIGITS;
 const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
 // Bound on a tail summed in pairs with norm ratio below 15/16, in units of its first pair: 2
 // (15/16)/(1-15/16)
 const PAIRED_TAIL: u32 = 30;
-// Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
-// and the degree and check count bound the coefficient shifts.
+// Bits of `UnityTail` beyond those of its result
+const GUARD_BITS: i32 = 64;
+// Charge ratio construction and term steps across all grids.
 pub(super) const MAX_BIT_STEPS: u64 = 1 << 26;
-// As in ENDPOINT_ORDER, each inverse power at N contributes log2(N) nominal bits.
-const TAIL_POWER: usize = FIT_BITS.div_ceil(N.ilog2()) as usize - 1;
-
-// For large parameters the D/k² term of the ratio can dominate the corrections to h(k). Its j-fold
-// contribution relative to the leading term is (D/k)^j / ((s+1)...(s+j)) for excess s. At k >= |D|
-// this is at most 1/j!. Fit through the first j with j! >= 2^FIT_BITS, or k^(1-j). The exact defect
-// still decides whether the fit suffices.
-const LONG_TAIL_POWER: usize = {
-    let (mut j, mut factorial) = (1, 1_u128);
-    while factorial < 1 << FIT_BITS {
-        j += 1;
-        factorial *= j as u128;
-    }
-    j - 1
-};
 
 // Multiply a polynomial (ascending coefficients) by v + d*x.
 fn mul_linear(c: &mut Vec<BigInt>, v: &BigInt, d: &BigInt) {
@@ -85,54 +68,145 @@ pub(super) fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     c
 }
 
-/// h(k) = P(k)/(2^FIT_BITS k^power). Fit h(k) - A(k)/B(k) h(k+1) to 1 in descending powers of k,
-/// retaining the exact numerator of the defect for these rounded coefficients.
-fn tail_model(
-    a: &[BigInt],
-    b: &[BigInt],
-    power: usize,
-) -> Option<impl Fn(u32, i32) -> Option<(BigInt, BigInt)>> {
-    let one = BigInt::one();
-    let basis = |c: &[BigInt], zeros: usize, ones: usize| {
-        let mut v = c.to_vec();
-        for _ in 0..ones {
-            mul_linear(&mut v, &one, &one);
-        }
-        iter::repeat_n(BigInt::ZERO, zeros)
-            .chain(v)
-            .collect::<Vec<_>>()
-    };
-    let lower = basis(b, 0, power);
-    let q = basis(&lower, power, 0);
-    let mut defect = vec![BigInt::ZERO; q.len()];
-    let mut p = vec![BigInt::ZERO; power + 2];
-    // Clear denominators with Q = B(k) k^power (k+1)^power. The leading powers of the two basis
-    // polynomials cancel, leaving the coefficient at degree d.
-    for i in (0..p.len()).rev() {
-        let d = a.len() + power + i - 2;
-        let (l, r) = (basis(&lower, i, 0), basis(a, power, i));
-        let lead = &l[d] - &r[d]; // proportional to excess + power + 1 - i
-        (lead.sign() == Sign::Plus).then_some(())?;
-        p[i] = ((&q[d] << FIT_BITS) - &defect[d]) / lead;
-        for ((x, l), r) in zip(zip(&mut defect, l), r) {
-            *x += &p[i] * (l - r);
+/// The forward differences of a polynomial at 1, which are its Newton coefficients times j!.
+fn differences(c: &[BigInt]) -> Vec<BigInt> {
+    let mut d: Vec<_> = (1..=c.len() as u32).map(|k| eval_at(c, k)).collect();
+    for i in 1..d.len() {
+        for j in (i..d.len()).rev() {
+            d[j] = &d[j] - &d[j - 1];
         }
     }
-    // The fitted difference h(k) - r_k h(k+1) is now C/(2^FIT_BITS Q).
-    // Shifting the origin preserves the leading coefficient.
-    (defect[q.len() - 1].sign() == Sign::Plus).then_some(())?;
-    Some(move |n, bits: i32| {
-        let h = eval_at(&p, n) << bits;
-        let den = BigInt::from(n).pow(power as u32);
-        // Once settled, Q(n+x) has positive coefficients. For x >= 0, Q/C is a weighted
-        // mean of its coefficient ratios when the coefficients of C are also positive.
-        // Telescoping t_k h(k) (which tends to zero) then encloses tail/t_n.
-        let n = n.cast_signed();
-        let bounds: Vec<_> = zip(shift_origin(&q, n), shift_origin(&defect, n))
-            .map(|(q, c)| (c.sign() == Sign::Plus).then(|| &h * q / (&den * c)))
-            .collect::<Option<_>>()?;
-        Some((bounds.iter().min()?.clone(), bounds.iter().max()? + 1))
+    d
+}
+
+/// Move `differences` from k to k-1.
+fn step_down(d: &mut [BigInt]) {
+    for j in (1..d.len()).rev() {
+        d[j - 1] = &d[j - 1] - &d[j];
+    }
+}
+
+/// n choose j for j = 0, 1, ...
+fn binomials(n: u32) -> impl Iterator<Item = BigInt> {
+    (0..).scan(BigInt::ONE, move |c, j| {
+        let next = &*c * (n - j) / (j + 1);
+        Some(mem::replace(c, next))
     })
+}
+
+/// The tail at z = 1, by inverse factorials of k + `origin`
+struct UnityTail {
+    num: Vec<BigInt>,
+    den: Vec<BigInt>,
+    /// The size of the largest parameter
+    largest: f64,
+    origin: i32,
+    /// The first n for `expansion`
+    start: u32,
+}
+
+impl UnityTail {
+    /// The terms are like k^(-s-1) e^(-d/(2k)) for the excess s and the difference d of the sums of
+    /// squares, or d - 2 (s+1) c around the origin -c. The j-th coefficient is then like
+    /// (d/n)^j/(s+1)_j, so start at n (n / (p+1) + s) = |d|.
+    fn new(a: &[f64], b: &[f64], num: &[BigInt], den: &[BigInt]) -> Self {
+        let largest = a.iter().chain(b).fold(0.0, |v: f64, x| v.max(x.abs()));
+        let sum = |v: &[f64], power| v.iter().map(|x| x.powi(power)).sum::<f64>();
+        let [s, d] = [1, 2].map(|power| sum(b, power) - sum(a, power));
+        // (half of the range, so that n + origin fits)
+        let limit = largest.min(f64::from(i32::MAX / 2));
+        let origin = (d / (2.0 * (s + 1.0))).clamp(0.0, limit) as i32;
+        let d = (d - 2.0 * (s + 1.0) * f64::from(origin)).abs();
+        let start = 2.0 * d / (s + (s * s + 4.0 * d / num.len() as f64).sqrt());
+        let [num, den] = [num, den].map(|c| shift_origin(c, -origin));
+        Self {
+            num,
+            den,
+            largest,
+            origin,
+            start: start.ceil() as u32,
+        }
+    }
+
+    /// Bounds on `sum_(m >= n) t_m / t_n` in units of 2^-bits, for n >= `pfq_settled` and the `sum`
+    /// of the terms before the `term` t_n
+    fn bounds(&self, n: u32, bits: i32, prefix: [&BigInt; 2]) -> Option<(BigInt, BigInt)> {
+        let expansion = (n >= self.start).then(|| self.expansion(n, bits, prefix));
+        let linear = || Some((BigInt::one() << bits, self.linear_bound(n)? << bits));
+        expansion.flatten().or_else(linear)
+    }
+
+    /// An upper bound 2 C n on the T(n) of `expansion`, for the least integer C for which no
+    /// coefficient of C ((k+n) B(k) - (k+n+1) A(k)) - B(k) in k-n is negative. By induction, the
+    /// partial sums of T(k) are then below C (k+n) for all k >= n.
+    fn linear_bound(&self, n: u32) -> Option<BigInt> {
+        let n = n.cast_signed();
+        let [den, num] = [&self.den, &self.num].map(|c| shift_origin(c, n + self.origin));
+        let mut diff: Vec<_> = zip(&den, &num).map(|(b, a)| b - a).collect();
+        mul_linear(&mut diff, &BigInt::from(2 * n), &BigInt::one());
+        let c = zip(den, zip(diff, num))
+            .try_fold(BigInt::ZERO, |c, (b, (d, a))| (d > a).then(|| c.max(b / (d - a) + 1)));
+        Some(c? * 2 * n)
+    }
+
+    /// `bounds` by inverse factorials
+    ///
+    /// The sum is the T(n) of T(k) = 1 + A(k)/B(k) T(k+1). For f_i(k) = 1/(k)_i with f_-1(k) = k-1,
+    /// B(k) f_i(k) - A(k) f_i(k+1) is f_(i+1)(k) times a polynomial of degree p, and so a sum of
+    /// f_(i+1-j)(k) for j <= p. Solve for the coefficients of h(k) = sum_i c_i f_i(k) from i = -1
+    /// on, until the rest R(k) of B(k) - B(k) h(k) + A(k) h(k+1) is small. If |R(k)/B(k)| <= e for
+    /// all k >= n, then |T(n) - h(n)| <= e T(n), as all terms from n on have the same sign.
+    fn expansion(&self, n: u32, bits: i32, [sum, term]: [&BigInt; 2]) -> Option<(BigInt, BigInt)> {
+        let p = self.den.len() - 1;
+        let degree = p as u32;
+        // A step takes about p+1 products, and one of the series two: spend at most as much.
+        let steps = (2 * n / (degree + 1)).min(PFQ_DD_MAXITER);
+        // A result close to a rounding boundary needs more bits, which are cheap for a larger n.
+        let goal = u64::from(f64::MANTISSA_DIGITS + 3 + 2 * n.ilog2());
+        let n = n.wrapping_add_signed(self.origin);
+        (n > degree).then_some(())?;
+        let grid = bits + GUARD_BITS;
+        let scale = eval_at(&self.den, n);
+        // N_i(k) = (k+i) B(k) - k A(k) = C(k) + i B(k) is the polynomial for f_i, and its Newton
+        // series from the node k = -i on gives the coefficients of f_(i+1-j).
+        let diff = zip(&self.den, &self.num).map(|(b, a)| b - a);
+        let c: Vec<_> = iter::once(BigInt::ZERO).chain(diff).take(p + 1).collect();
+        let (mut c, mut b) = (differences(&c), differences(&self.den));
+        // The coefficients of f_(i+1-j) in R(k), times f_(i+1-j)(n)/B(n).
+        let mut rest: Vec<_> = zip(&b, binomials(n - 1))
+            .map(|(b, binom)| ((b * binom) << grid) / &scale)
+            .collect();
+        let (mut h, mut lost) = (BigInt::ZERO, BigInt::from(p + 1));
+        for m in n - 1..n - 1 + steps {
+            let w: Vec<_> = zip(zip(&c, &b), binomials(m))
+                .map(|((c, b), binom)| (c + b * (i64::from(m) - i64::from(n))) * binom)
+                .collect();
+            let shift = w[p].bits();
+            let q = (&rest[p] << shift) / &w[p];
+            for (r, w) in zip(&mut rest, w) {
+                *r -= (&q * w) >> shift;
+            }
+            h += (q * &scale * m) >> shift;
+            // One grid unit for each rounding above.
+            lost += mem::take(&mut rest[p]).abs() + p + 2;
+            rest.rotate_right(1);
+            step_down(&mut b);
+            step_down(&mut c);
+            let size = rest.iter().map(Signed::abs).sum::<BigInt>();
+            let y = (sum << grid) + term * &h;
+            let err = size.bits() + h.bits() + term.bits() + goal;
+            if m >= n + degree && size.bits() < grid as u64 && err <= y.bits() + grid as u64 {
+                // From i = p on, f_(i+1-j)(k)/B(k) decreases for k >= n. Before, each (k-l)/(k+b_j)
+                // with l <= p grows by at most (n+b_j)/(n-l).
+                let growth = (f64::from(n) + self.largest) / f64::from(n - degree);
+                let growth = BigInt::from_f64(growth.ceil() + 1.0)?.pow(degree);
+                let err = ((&h * (size + lost * growth)) >> grid) + 1;
+                let (lo, hi) = (&h - &err, &h + 2 * &err);
+                return (err * 2 < h).then(|| (lo >> GUARD_BITS, (hi >> GUARD_BITS) + 1));
+            }
+        }
+        None
+    }
 }
 
 /// The exact term ratio A(k)/B(k), with a common dyadic scale in each pair.
@@ -390,7 +464,7 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
             (f64::from(carry) * sum).log2()
         })
         .sum();
-    let first = seed_error_bits(a, b, s, max_bits) + carried + f64::from(FIT_BITS);
+    let first = seed_error_bits(a, b, s, max_bits) + carried + f64::from(FIRST_BITS);
     (first < f64::from(max_bits))
         .then(|| chain(first.ceil() as i32))
         .flatten()
@@ -426,32 +500,31 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         let last = 1 << PFQ_DD_MAXITER.ilog2();
         (last, last, MAX_BITS, 0.0)
     };
-    let first = (f64::from(FIT_BITS) + lost).min(f64::from(max_bits)).ceil() as i32;
-    let (model, last) = if entire {
+    let first = (f64::from(FIRST_BITS) + lost)
+        .min(f64::from(max_bits))
+        .ceil() as i32;
+    let last = if entire {
         (settled <= decay_at).then_some(())?;
         ratio(decay_at)?;
         // The factorial has no matching numerator factor (DLMF 16.2.1).
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
-        (None, last)
+        last
     } else if z == 1.0 {
-        (Some(tail_model(&num, &den, TAIL_POWER)?), UNITY_LAST_PREFIX)
+        // Without a positive excess the series diverges.
+        (&den[b.len()] - &num[b.len()] > den[a.len()]).then_some(())?;
+        UNITY_LAST_PREFIX
     } else {
         let last = 1 << PFQ_MAXITER.ilog2();
         // For z < 0, leave a series that decays late to the faster accelerated sum.
         let decay_at = if z > 0.0 { last } else { PFQ_DD_MAXITER / 2 };
         ratio(settled.max(decay_at))?;
-        (None, last)
+        last
     };
-    let extended = OnceCell::new();
-    let tail = |n, bits: i32| {
-        if let Some(model) = &model {
-            // Keep the cheaper fit for short prefixes. From the first endpoint checkpoint N, reuse
-            // the higher-order fit across longer prefixes and precision retries.
-            if n >= N {
-                let fit = extended.get_or_init(|| tail_model(&num, &den, LONG_TAIL_POWER));
-                return fit.as_ref()?(n, bits);
-            }
-            model(n, bits)
+    let unity = (z == 1.0).then(|| UnityTail::new(a, b, &num, &den));
+    let start = unity.as_ref().map_or(settled, |v| settled.max(v.start));
+    let tail = |n, bits: i32, prefix: [&BigInt; 2]| {
+        if let Some(unity) = &unity {
+            unity.bounds(n, bits, prefix)
         } else {
             // After settlement, tail/t_n lies in [0, 1] for decreasing alternating terms
             // or [1, 1/(1-rho)] for positive ratios (DLMF 16.2.1).
@@ -474,7 +547,13 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             (!entire && z > 0.0).then_some(2 * bits)
         }
     });
+    let mut noise = 0;
     'precision: for bits in grids {
+        // Skip the grids that leave no digit of a finite result, as the sum is uncertain by about
+        // the same number of units on each.
+        if bits + f64::MAX_EXP <= noise {
+            continue;
+        }
         let (mut num, mut den) = (polynomial_values(&num), polynomial_values(&den));
         let one = BigInt::one() << bits;
         let (mut term_lo, mut term_hi) = (one.clone(), one);
@@ -493,20 +572,25 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             // Integer division truncates toward zero. Widen by one grid unit on either side.
             term_lo = term_lo * &u / &v - 1;
             term_hi = term_hi * u / v + 1;
-            if n < settled || (n != settled && !n.is_power_of_two()) {
+            if n < settled || !(n == settled || n == start || n.is_power_of_two()) {
                 continue;
+            }
+            noise = (&sum_hi - &sum_lo).bits() as i32;
+            let [y, y_hi] = [&sum_lo + &term_lo, &sum_hi + &term_hi].map(|v| to_f64(&v, bits));
+            let (y, certain) = (y?, y == y_hi);
+            let zero = !term_lo.is_positive() && !term_hi.is_negative();
+            // For z > 0 all later terms have the sign of t_n, so that they can't undo an overflow.
+            let grows = z > 0.0 && !zero && term_lo.is_positive() == (y > 0.0);
+            if certain && y.is_infinite() && grows {
+                return Some(Estimate::new(y, f64::EPSILON));
             }
             // At unity all subsequent ratios are nonnegative. Once the term interval contains zero,
             // every later prefix encloses this one, even if the terms grow again. Refine now if the
             // prefix through t_n already spans two rounding bins.
-            if z == 1.0
-                && !term_lo.is_positive()
-                && !term_hi.is_negative()
-                && to_f64(&(&sum_lo + &term_lo), bits)? != to_f64(&(&sum_hi + &term_hi), bits)?
-            {
+            if z == 1.0 && zero && !certain {
                 continue 'precision;
             }
-            if let Some((l, h)) = tail(n, bits) {
+            if let Some((l, h)) = tail(n, bits, [&sum_lo, &term_lo]) {
                 let lo_factor = if term_lo.is_negative() { &h } else { &l };
                 let hi_factor = if term_hi.is_negative() { &l } else { &h };
                 let lower = &sum_lo + ((&term_lo * lo_factor) >> bits);
@@ -515,9 +599,9 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 if (y.is_normal() || y.is_infinite()) && y == to_f64(&upper, bits)? {
                     return Some(Estimate::new(y, f64::EPSILON));
                 }
-                // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
+                // Refine the grid once the prefix and t_n are less certain than the multiplier.
                 let size = term_lo.abs().max(term_hi.abs());
-                if size * (h - l) <= ((&sum_hi - &sum_lo) << bits) {
+                if size * (h - l) * 2 <= (upper - lower) << bits {
                     continue 'precision;
                 }
             }

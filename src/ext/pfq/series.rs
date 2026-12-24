@@ -2,6 +2,7 @@
 //! overflow detection for `pFq`.
 
 use core::array;
+use core::f64::consts::LN_2;
 use core::iter::{once, zip};
 use core::mem;
 use core::ops::RangeInclusive;
@@ -974,6 +975,36 @@ pub(super) fn pfq_weniger_dd(a: &[f64], b: &[f64], z: f64, settled: f64) -> Opti
 /// Of its 57 results without it on 1657 points where the other methods are not accurate, 55 are
 /// within it, and 54 within half of it (measured).
 const PFQ_OVERFLOW_MAXITER: u32 = 4 * PFQ_MAXITER;
+
+/// `+-inf` for `0 < z < 1` where the largest term shows that `_{q+1}F_q` overflows, else `None`
+///
+/// It is near the maximum of `n^(-s-1) z^n` for the excess `s`. From `pfq_settled` on, all terms
+/// have its sign, so that a quarter of it, which overflows, only has to exceed the sum before.
+pub(super) fn pfq_peak_overflow(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let settled = pfq_settled(a, b);
+    let n = ((super::sum_dd(a) - super::sum_dd(b) - 1.0).hi / -z.ln()).ceil();
+    (n > settled && settled <= f64::from(PFQ_OVERFLOW_MAXITER)).then_some(())?;
+    // t_n = z^n (a)_n / ((b)_n n!), where (x)_n = Gamma(x + n) / Gamma(x)
+    let shifted = |v: &[f64], n| v.iter().map(|&x| Dd::new(x) + n).collect::<Vec<_>>();
+    let num = zip([a, b], [n, 0.0]).flat_map(|(v, n)| shifted(v, n));
+    let den = zip([b, a, &[1.0]], [n, 0.0, n]).flat_map(|(v, n)| shifted(v, n));
+    let log = n * super::ln_dd(Dd::new(z)) - 2.0 * LN_2;
+    let quarter = super::fold_exp(super::scaled_gamma_ratio_dd(num, den)?.mul_exp(log));
+    let y = Estimate::scaled_certain(quarter)?;
+    (y.is_certain_overflow() && quarter.err <= 0.5).then_some(())?;
+
+    // The log2 of each of the terms before is finite and below this bound.
+    let max = f64::from(quarter.e) + quarter.m.abs().log2() - (settled + 2.0).log2();
+    let checked = pfq_extreme(a, b);
+    (0..settled.ceil() as u32)
+        .scan(0.0, |log, k| {
+            let ratio = pfq_ratio::<f64>(a, b, f64::from(k), checked);
+            *log += (ratio * z).abs().log2();
+            Some(*log)
+        })
+        .all(|log| log.is_finite() && log < max)
+        .then_some(y)
+}
 
 /// `+-inf` for `0 < z < 1` where the series shows that `_{q+1}F_q` overflows, else `None`
 ///
