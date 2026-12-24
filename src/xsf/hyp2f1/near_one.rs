@@ -596,13 +596,17 @@ pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -
     ((0.9..1.0).contains(&r) && gap.is_none_or(|d| d > HYP2F1_ETHRESH)).then_some(())?;
     let (a, b) = (a.min(b), a.max(b));
     (-a < HYP2F1_MAXITER as f64 && is_past_pole([a, b, c])).then_some(())?;
+    let floored = |f: Estimate| {
+        let error = f.error.max(0.5 * HYP2F1_ETHRESH * f.value.norm());
+        Estimate { error, ..f }
+    };
     if (gap.is_some() || z.is_real())
         && (HYP2F1_EPS..1.0).contains(&(1.0 - z).norm())
         && let Some((f, _)) = offset_connection::<true>([a, b, c], 1.0 - z, true)
             .or_else(|| offset_connection::<false>([a, b, c], 1.0 - z, false))
         && 2.0 * f.error < HYP2F1_ETHRESH * f.value.norm()
     {
-        return Some(f.floored());
+        return Some(floored(f));
     }
     (!z.is_real()).then_some(())?;
     // Take |p / z|^MAXITER = epsilon, so that the geometric tail drops by epsilon in one budget.
@@ -618,7 +622,7 @@ pub(super) fn past_pole([a, b, c]: [f64; 3], z: C64, r: f64, gap: Option<f64>) -
         continuation::hyp2f1_taylor_c64([a, b, c], p.into(), z.into(), x, errors)?;
     let value = C64::from(y);
     (error < SQRT_EPSILON * value.min_component_abs()).then_some(())?;
-    Some(Estimate { value, error }.floored())
+    Some(floored(Estimate { value, error }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -944,32 +948,26 @@ fn near_logarithmic_limit(
 }
 
 /// The relative error of a sum of the 1 - z series from the offset of c - a - b to the integer next
-/// to it, given the number of terms summed and the norms of the first ones relative to the sum
+/// to it, given the number of terms summed and the norm, relative to the sum, of the first term
+/// with the factor Γ(-|c - a - b|)
 //
-// The poles of the two series in c - a - b cancel. If an upper parameter of the one with the factor
-// Γ(±(c - a - b)) is next to a pole too, its coefficient is small, and so the cancellation does not
-// show this loss.
-fn offset_error([a, b, c]: [f64; 3], z: C64, terms: f64, [first, second]: [f64; 2]) -> f64 {
-    let (balance, exact) = (c - a - b, Dd::new(c) - a - b);
-    let other = a + b - c;
-    let (p, q, norm) = if balance > 0.0 {
-        (a, b, second)
-    } else {
-        (c - a, c - b, first)
-    };
-    let offset = f64::from(exact - exact.hi.round()).abs();
-    if super::integer_distance(balance) < HYP2F1_EPS {
+// The poles of the two series in c - a - b cancel. Next to a pole of another gamma function too,
+// their terms can be small, and so the cancellation does not show this loss.
+fn offset_error(params @ [a, b, c]: [f64; 3], z: C64, terms: f64, norm: f64) -> f64 {
+    let balance = c - a - b;
+    let distance = super::integer_distance(balance);
+    if distance < HYP2F1_EPS {
         // The logarithmic limit leaves out the offset.
-        offset * limit_sensitivity([p, q, c], z)
+        let offset = f64::from(Dd::new(c) - a - b - balance.round()).abs();
+        offset * limit_sensitivity(params, z)
     } else if terms <= balance.abs() {
         // The other series stopped before its pole.
         norm
     } else {
-        let (_, gammas) = four_gammas_estimate(c, -balance.abs(), p, q);
-        // The series take the offset from c - a - b and from a + b - c, rounded separately.
-        let drift = [exact - balance, exact + other].map(|d| f64::from(d).abs());
-        let rounding = drift[0].max(drift[1]) / offset;
-        norm * (rounding + gammas + difference_rounding(c, a) + difference_rounding(c, b))
+        // The series take the offset from c - a - b and from a + b - c, both rounded.
+        let rounding = f64::EPSILON * a.abs().max(b.abs()).max(c.abs()) / distance;
+        let poles: f64 = [a, b, c - a, c - b].map(pole_rounding).iter().sum();
+        norm * (rounding + poles)
     }
 }
 
@@ -1138,15 +1136,15 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     }
     result.check_offset = incomplete || estimate.is_lossy() && continued.is_none();
     // Unlike in xsf, replace a sum that hides a loss from the offset of c - a - b to an integer.
-    let norms = || [first.0, first.1].map(|term| term.norm() / result.value.norm());
-    let hides_loss =
-        near && !result.pair && offset_error(params, z, terms, norms()) > HYP2F1_ETHRESH;
-    if hides_loss
+    let reflected = if balance > 0.0 { first.1 } else { first.0 };
+    let norm = reflected.norm() / result.value.norm();
+    if near
+        && !result.pair
+        && offset_error(params, z, terms, norm) > HYP2F1_ETHRESH
         && let Some((check, _)) = offset_connection::<false>(params, w, false)
-        && check.floored().keep_if_close(result.value) != result.value
+        && check.keep_if_close(result.value) != result.value
     {
-        let exact = params.map(Dd::new);
-        let check = super::connection_at_one(exact, w, check.value).unwrap_or(check);
+        let check = super::connection_at_one(params.map(Dd::new), w, check.value).unwrap_or(check);
         (result.value, result.relative_error) = (check.value, check.relative_error());
     }
     result

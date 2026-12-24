@@ -89,12 +89,6 @@ impl Estimate<C64> {
         Self { value, error }
     }
 
-    /// The estimate, to replace only values that miss HYP2F1_ETHRESH
-    pub(super) fn floored(self) -> Self {
-        let error = self.error.max(0.5 * HYP2F1_ETHRESH * self.value.norm());
-        Self { error, ..self }
-    }
-
     pub(super) fn relative_error(self) -> f64 {
         self.error / self.value.norm()
     }
