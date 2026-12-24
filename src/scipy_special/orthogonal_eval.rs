@@ -35,8 +35,8 @@ use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
     ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
     hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x,
-    laguerre_poly, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
-    xsf_binom,
+    laguerre_poly, laguerre_poly_from, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi,
+    sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -627,7 +627,6 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
 }
 
 /// `y`, or where it is NaN, `jacobi_rescaled` if that succeeds
-// Unlike in xsf, which is NaN where a factor or a term of a recurrence overflows.
 #[inline]
 fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     y: Z,
@@ -638,11 +637,7 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
 ) -> Z {
     // (the NaN on the real cut stays, and returns at once)
     let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
-    if y.is_nan() && !cut() {
-        jacobi_rescaled::<MONIC, _>(n, shapes, x, lo).unwrap_or(y)
-    } else {
-        y
-    }
+    retry_nan(y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
 }
 
 /// `jacobi_rescued` at `x + lo = 2t - 1`
@@ -673,7 +668,10 @@ fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     }
     int_degree(n, 0.0, 0.0)
         .and_then(|_| jacobi_scaled_parts::<MONIC>(n, a, b, [z.re, lo, z.im]))
-        .map(|[re, im]| Z::from_parts(re, im))
+        .map(|parts| {
+            let [re, im] = parts.map(|(v, e)| v.ldexp_rounded(e));
+            Z::from_parts(re, im)
+        })
         .or_else(|| {
             // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires; this also skips the cut)
             let x = x.as_f64().filter(|&x| x > -1.0)?;
@@ -692,8 +690,25 @@ fn jacobi_scaled_2f1<const MONIC: bool>(n: f64, a: Dd, b: Dd, x: f64, lo: f64) -
     } else {
         mul_gamma_ratio([c + n], [Dd::ONE + n, c], f)
     };
+    accurate_value(y)
+}
+
+/// The value of `y`, if its error estimate is small enough
+fn accurate_value(y: Option<Scaled>) -> Option<f64> {
     y.filter(|y| y.err <= HYP2F1_RECUR_TOL)
         .map(|y| y.to_f64().0)
+}
+
+/// `y`, or where it is NaN, the value of `retry` if that isn't
+// Unlike in xsf, which is NaN where a factor or a term overflows.
+#[inline]
+fn retry_nan<Z: sealed::OrthoPolyArg>(y: Z, retry: impl FnOnce() -> Option<Z>) -> Z {
+    // (a retry can end in NaN, which must not replace an infinite part of y)
+    if y.is_nan() {
+        retry().filter(|r| !r.is_nan()).unwrap_or(y)
+    } else {
+        y
+    }
 }
 
 /// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
@@ -2156,7 +2171,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_gegenbauer(self, n: f64, alpha: f64) -> Self {
-        gegenbauer(n, alpha, self)
+        retry_nan(gegenbauer(n, alpha, self), || gegenbauer_rescaled(n, alpha, self))
     }
 
     #[inline]
@@ -2171,7 +2186,9 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_genlaguerre(self, n: f64, alpha: f64) -> Z {
-        genlaguerre(n, alpha, self)
+        let y = genlaguerre(n, alpha, self);
+        // (the NaN for an α that isn't above -1 is by definition, and returns at once)
+        retry_nan(y, || (alpha > -1.0).then(|| laguerre_rescaled(n, alpha, self))?)
     }
 }
 
@@ -3535,9 +3552,15 @@ fn scaled_coeff<T: Real, const MONIC: bool>(
     (next, im, exponent)
 }
 
-/// `(re, im)` of `P_n^(α, β)(x + lo + iy)`, divided by `binom(2n + α + β, n)` if `MONIC`, by
-/// `scaled_coeff` for an integer `n >= 1`, unless its double-double repeat disagrees in a part
-fn jacobi_scaled_parts<const MONIC: bool>(n: f64, a: Dd, b: Dd, arg: [f64; 3]) -> Option<[f64; 2]> {
+/// `(re, im)` of `P_n^(α, β)(x + lo + iy)`, divided by `binom(2n + α + β, n)` if `MONIC`, each as
+/// `(m, e)` for `m 2^e`, by `scaled_coeff` for an integer `n >= 1`, unless its double-double repeat
+/// disagrees in a part
+fn jacobi_scaled_parts<const MONIC: bool>(
+    n: f64,
+    a: Dd,
+    b: Dd,
+    arg: [f64; 3],
+) -> Option<[(Dd, i32); 2]> {
     let [x, _, y] = arg;
     // P_n(x) = 2^(kn) [2^(-kn) P_n(x)]: scale a large argument by 2^-k to keep its square finite.
     let k = (frexp_f64(x.abs().max(y.abs())).1 - 1).max(0);
@@ -3554,7 +3577,7 @@ fn jacobi_scaled_parts<const MONIC: bool>(n: f64, a: Dd, b: Dd, arg: [f64; 3]) -
     let agrees =
         |u: f64, v: f64| agrees_with_dd(ldexp_f64(u, e - ev), v) || parity && u == 0.0 && v == 0.0;
     let (m, ey) = frexp_f64(y);
-    let parts = [(v, 0), (vi * m, ey - k)].map(|(v, e)| v.ldexp_rounded(ev + k * n as i32 + e));
+    let parts = [(v, 0), (vi * m, ey - k)].map(|(v, e)| (v, ev + k * n as i32 + e));
     (agrees(u, v.hi) && (y == 0.0 || agrees(ui, vi.hi))).then_some(parts)
 }
 
@@ -3869,7 +3892,8 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self {
-        eval_gegenbauer_l::<true>(i64::from(n), alpha, self)
+        let y = eval_gegenbauer_l::<true>(i64::from(n), alpha, self);
+        retry_nan(y, || gegenbauer_rescaled(n.into(), alpha, self))
     }
 
     #[inline]
@@ -4988,6 +5012,50 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
     g * d
 }
 
+/// `C_n^(alpha)(z)` at a separate scale: for integer degrees by the recurrence of
+/// `jacobi_scaled_parts`, else for real `z > -1` by DLMF 18.5.9
+#[cold]
+fn gegenbauer_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
+    (alpha.is_finite() && z.is_finite()).then_some(())?;
+    let a = Dd::new(alpha);
+    if n.fract() == 0.0 {
+        // (above its limit, the 2F1 takes up to seconds)
+        int_degree(n, 0.0, 0.0).and_then(|_| gegenbauer_scaled_recurrence(n, a, z))
+    } else {
+        gegenbauer_scaled_2f1(n, a, z.as_real()?).map(Z::from)
+    }
+}
+
+/// `C_n^(a)(z) = 4^n (a)_n / n! P_n^(a-1/2, a-1/2)(z) / binom(2n + 2a - 1, n)` (DLMF 18.7.1 and
+/// 18.5.7) for an integer `n >= 1`, unless that binomial vanishes
+fn gegenbauer_scaled_recurrence<Z: sealed::OrthoPolyArg>(n: f64, a: Dd, z: Z) -> Option<Z> {
+    (!vanishing_binom(n, 2.0 * a.hi)).then_some(())?;
+    let (z, shape) = (z.into(), a - 0.5);
+    let parts = jacobi_scaled_parts::<true>(n, shape, shape, [z.re, 0.0, z.im])?;
+    let (m, k) = rising_ratio(a, n as u32);
+    let [re, im] = parts.map(|(v, e)| (v * m).ldexp_rounded(e + k + 2 * n as i32));
+    Some(Z::from_parts(re, im))
+}
+
+/// `(m, e)` with `m 2^e = (a)_n / n!`, also for a huge `a` or `a <= 0`, where the Gamma functions
+/// of `scaled_binom` lose digits or have poles
+fn rising_ratio(a: Dd, n: u32) -> (Dd, i32) {
+    (0..n).map(f64::from).fold((Dd::ONE, 0), |(m, e), k| {
+        let (m, shift) = (m * (a + k) / (k + 1.0)).frexp();
+        (m, e + shift)
+    })
+}
+
+/// `C_n^(a)(x)` for `x > -1` by DLMF 18.5.9, with the 2F1 and the Gamma functions at a separate
+/// scale
+fn gegenbauer_scaled_2f1(n: f64, a: Dd, x: f64) -> Option<f64> {
+    // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires)
+    (x > -1.0).then_some(())?;
+    let two_a = a.mul_pwr2(2.0);
+    let f = || jacobi_hyp2f1_scaled(n, a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
+    accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f))
+}
+
 /// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`
 fn gegenbauer_binom(n: f64, alpha2: f64) -> f64 {
     let beta = crate::beta(alpha2, n);
@@ -6095,6 +6163,31 @@ fn laguerre_large_binom<Z: sealed::OrthoPolyArg>(
         (Z::from_parts(p.re, p.im), e)
     };
     mul_scaled(m, -e, binom).filter(|y| !y.is_nan())
+}
+
+/// `L_n^(alpha)(z)` where `genlaguerre` is NaN: at a separate scale for real `x < 0`, and as for
+/// real `x` for complex `z` on the real axis
+#[cold]
+fn laguerre_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
+    match z.as_f64() {
+        Some(x) => laguerre_negative(n, alpha, x).map(Z::from),
+        None => z.as_real().map(|x| Z::from(x.eval_genlaguerre(n, alpha))),
+    }
+}
+
+/// `L_n^(alpha)(x)` for `alpha > -1`, `x < 0` and `n >= 0` by the recurrence in the degree from
+/// `n.fract()`, whose terms are all positive
+fn laguerre_negative(n: f64, alpha: f64, x: f64) -> Option<f64> {
+    let in_range = x < 0.0 && (0.0..=MAX_SERIES_ITERATIONS).contains(&n);
+    in_range.then_some(())?;
+    let (k0, b) = (n.fract(), alpha + 1.0);
+    let p = crate::hyp1f1(-k0, b, x);
+    // (M(-k0, b, x) >= 1 for x < 0, but hyp1f1 can fail for a huge b)
+    (p >= 1.0).then_some(())?;
+    // M(-k0, b, x) - M(1 - k0, b, x) (DLMF 13.3.4)
+    let d = -x / b * crate::hyp1f1(1.0 - k0, b + 1.0, x);
+    let (p, _, e) = laguerre_poly_from(k0, n as i32, b, x, d, p);
+    mul_scaled(p, -e, scaled_binom(n.into(), alpha.into())?)
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
