@@ -1525,6 +1525,61 @@ fn test_bessel_k_complex_near_overflow() {
 }
 
 #[test]
+fn test_bessel_k_overflows_by_part() {
+    // Arb. K_v(-z) overflows in each of these, but not always both parts of the result.
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_ke(v, z),
+        1e-13,
+        &[
+            (
+                (900.5, c64(-200.0, 300.0)),
+                c64(-2.684_751_962_446_936e154, -3.257_581_234_482_433_4e155),
+            ),
+            (
+                (2023.5, c64(-900.0, -480.0)),
+                c64(1.030_809_727_213_425_8e-92, 1.514_802_026_937_264_8e-92),
+            ),
+        ],
+    );
+    let inf = f64::INFINITY;
+    assert_eq!(xsf::bessel_k(2.5, c64(-715.0, 2.5)), c64(-inf, inf));
+    assert_eq!(xsf::bessel_ke(30.0, c64(-2e-10, 0.0)), c64(inf, 0.0));
+    assert_eq!(xsf::bessel_k(30.5, c64(0.0, 1.5e-9)), c64(-inf, inf));
+    assert_eq!(xsf::bessel_k(300.5, c64(0.0, -8.5)), c64(inf, inf));
+    assert_eq!(xsf::bessel_ke(516.0, c64(2.8, 1.7e-16)), c64(inf, -inf));
+    assert_eq!(xsf::bessel_k(147.5, c64(-5.2e3, 1e-320)), c64(-inf, -inf));
+    // Both I_v(-z) and K_v(-z) are normal, but e^z is below 1e-385.
+    assert_eq!(xsf::bessel_ke(1641.0, c64(-888.8, 804.0)), c64(0.0, 0.0));
+    // K_4(z) ~ 48 / z^4 (DLMF 10.30.2), where J_4(5.5e-81) rounds to zero.
+    let x: f64 = 5.5e-81;
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ke(v, z)),
+        1e-13,
+        &[((4.0, c64(0.0, x)), [inf, 48.0 / x / x / x])],
+    );
+    // Near an axis, the smaller part can be far below the rounding error of the larger one.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-10,
+        &[
+            ((0.86, c64(-716.0, 0.0)), [-4.704_011_152_75e-313, -inf]),
+            ((377.0, c64(41.0, -3.5e-11)), [inf, 7.177_116_669_558_121e301]),
+            ((300.0, c64(1e-100, 19.0)), [inf, 5.238_607_601_030_1e219]),
+            ((1014.0, c64(5e-270, -358.5)), [-inf, 2.866_675_764_318_659e66]),
+        ],
+    );
+    // The smaller part is proportional to the subnormal one of z.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ke(v, z)),
+        1e-13,
+        &[
+            ((-37.5, c64(-7e-8, -1.3e-322)), [-3.070_989_905_439_713e8, -inf]),
+            ((300.0, c64(-19.0, -3e-322)), [inf, -5.163_283_439_503_566e-11]),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_jyi_near_overflow() {
     // mpmath: bessely(v, x), besselj(v, x), and besseli(v, x) * exp(-x)
     xsref::assert_cases(

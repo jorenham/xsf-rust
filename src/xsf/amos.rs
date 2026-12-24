@@ -5895,7 +5895,7 @@ fn unik(
 // before applying the scaling.
 pub(super) fn debye_parts(v: f64, w: C64, ikflg: i32) -> Option<(C64, C64)> {
     let tol = MACH.0;
-    if w.re <= 0.0 {
+    if w.re < 0.0 {
         return None;
     }
     let (mut phi, mut zeta1, mut zeta2, mut sum) = (C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO);

@@ -2648,13 +2648,12 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                 ),
                 AMOS_RANGE,
                 CBESSEL_AT_0,
-                Rule(
-                    _overflows("k"),
-                    complex(math.nan, math.nan),
-                    "AMOS returns NaN where a part overflows off the real axis z >= 0"
-                    " (`ierr = 2`)",
-                ),
                 overrides=(
+                    Override(
+                        _overflows("k"),
+                        "xsf returns NaN where a part overflows off the real axis z >= 0"
+                        " (AMOS's `ierr = 2`)",
+                    ),
                     Override(
                         lambda a: abs(a[0]) == 10 and a[1] == a[2] == -1e-30,
                         "xsf returns NaN where |K_v(z)| exceeds AMOS's overflow threshold"

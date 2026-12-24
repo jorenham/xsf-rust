@@ -171,14 +171,7 @@ impl BesselArg for Complex<f64> {
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
-        self.via(|z| {
-            let k = cyl_bessel_k_kode::<true>(v, z, 1);
-            // Unlike in xsf, return signed overflow when both components can be resolved.
-            if k.re.is_nan() && k.im.is_nan() {
-                return bessel_small_argument_overflow(v.abs(), z, 1.0).unwrap_or(k);
-            }
-            k
-        })
+        self.via(|z| cyl_bessel_k_kode::<true>(v, z, 1))
     }
     #[inline]
     fn bessel_ke(self, v: f64) -> Self {
@@ -1113,7 +1106,11 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
         /* overflow */
         cy = C64::INFINITY;
     } else if RECOVER && ierr == 2 {
-        return recover_bessel_k(v, z, kode).unwrap_or(cy);
+        // Unlike in xsf, let each part overflow on its own.
+        let s = if kode == 1 { C64::ZERO } else { z };
+        let small = (kode == 1).then(|| bessel_small_argument_overflow(v, z, 1.0));
+        let recover = || recover_bessel_ik(K_FROM_H, v, z, s);
+        return small.flatten().or_else(recover).unwrap_or(cy);
     }
     // AMOS flushes K to zero near Re(z) = 700, also where K is normal. Scale K exp(z) by
     // exp(-z) in two steps.
@@ -1132,29 +1129,315 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
     cy
 }
 
-// Unlike in xsf, check for signed overflow before recurring from lower orders near the limit.
-#[cold]
-fn recover_bessel_k(v: f64, z: C64, kode: i32) -> Option<C64> {
-    // For |arg z| <= pi/4, Re(1 + (z/v)^2) >= 1 keeps the Debye expansion away from its turning
-    // points. Project the prefactor there before applying the large exponential.
-    // Allow for roundoff in the phase when testing the smaller component for overflow.
-    if (amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&v)
-        && z.im.abs() <= z.re
-        && z.re >= v * f64::MIN_POSITIVE
-        && let Some((factor, mut exponent)) = amos::debye_parts(v, z, 2)
-    {
-        if kode == 2 {
-            exponent += z;
+/// `f_v = e^(iπ p v) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
+#[derive(Clone, Copy)]
+struct HankelSum {
+    a: C64,
+    b: C64,
+    p: f64,
+}
+
+const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
+    HankelSum { a, b, p }
+}
+
+/// `K_v(-iz)` for `Re z >= 0` (DLMF 10.27.8)
+const K_FROM_H: HankelSum = hankel_sum(c64(0.0, FRAC_PI_2), C64::ZERO, 0.5);
+
+impl HankelSum {
+    /// `z -> conj(f(conj(z)))` (DLMF 10.11.9)
+    fn conj(self) -> Self {
+        let (a, b, p) = (self.b.conj(), self.a.conj(), -self.p);
+        Self { a, b, p }
+    }
+
+    /// The coefficients of `f_v(z)` for `v >= 0` and `Im z >= 0` in J and Y at `±z` if `jy`, where
+    /// `±Re z >= 0`, and otherwise in I and K at `-iz`
+    fn coefficients(self, v: f64, z: C64, jy: bool) -> (C64, C64) {
+        let Self { a, b, p } = self;
+        let turn = |w: C64, s: f64| rotate(w, (p + s) * v);
+        if !jy {
+            // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
+            let i = 2.0 * turn(b, 0.5);
+            let k = -FRAC_2_PI * C64::I * turn(a - b, -0.5);
+            return (i, k);
         }
-        let p = factor * C64::cis(exponent.im);
-        let error = AMOS_ERROR_UNITS * f64::EPSILON * v.max(z.norm()) * factor.norm();
-        let min = p.min_component_abs() - error;
-        if min > 0.0 && exponent.re + min.ln() > MAXLOG {
-            return Some(p * f64::INFINITY);
+        if z.re > 0.0 {
+            (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
+        } else {
+            // DLMF 10.11.1, 10.11.2
+            let h = turn(a - b, -1.0);
+            (2.0 * turn(b, 1.0) - h, C64::I * h)
         }
     }
-    let k = |nu: f64| amos1(amos::besk, z, nu.abs(), kode).0;
-    scaled_bessel_from_lower_orders(v, z, 1.0, k)
+
+    /// `f_v(z)` for `v >= 0` and `Im z >= 0`, to multiply by `e^s`
+    ///
+    /// Without `only_jy`, the terms are in J and Y close to their axis, and in I and K elsewhere.
+    fn terms(self, v: f64, z: C64, s: C64, only_jy: bool) -> Option<BesselTerms> {
+        let jy = only_jy || off_axis(v, z.re, z.im) < f64::EPSILON.sqrt();
+        let ab = self.coefficients(v, z, jy);
+        if !jy {
+            bessel_from_ik(v, c64(z.im, -z.re), ab, s)
+        } else if z.re > 0.0 {
+            bessel_from_jy(v, z.re, z.im, ab)
+        } else {
+            bessel_from_jy(v, -z.re, -z.im, ab)
+        }
+    }
+}
+
+/// `f_v(z) e^s` where AMOS overflows
+#[cold]
+fn recover_bessel(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
+    if z.im < 0.0 {
+        recover_bessel(f.conj(), v, z.conj(), s.conj()).map(C64::conj)
+    } else {
+        let sum = |only_jy: bool| sum_scaled_bessel(&f.terms(v, z, s, only_jy)?, s);
+        sum(false).or_else(|| sum(true))
+    }
+}
+
+/// [`recover_bessel`] for `K_FROM_H`
+fn recover_bessel_ik(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
+    let mirror = |w: C64| if z.im < 0.0 { w } else { w.conj() };
+    recover_bessel(f, v, c64(z.im.abs(), z.re), mirror(s)).map(mirror)
+}
+
+/// Two terms with their coefficients, which add up to a Bessel function
+type BesselTerms = [(C64, ScaledTerm); 2];
+
+/// The largest relative error of a part of a recovered value, or relative to the norm if finite
+const MAX_PART_ERROR: f64 = 1e-10;
+
+/// `f e^(x + iy) 2^n` for the exponent `(x, y)`, with error bounds `df` of the parts of `f`
+#[derive(Clone, Copy)]
+struct ScaledTerm {
+    f: C64,
+    df: C64,
+    exponent: (Dd, Dd),
+    n: i32,
+}
+
+impl ScaledTerm {
+    /// A real function at a distance to its axis of `mix` as in [`off_axis`], with the relative
+    /// error `error`
+    ///
+    /// The parts of `f` and their errors mix by no more than `mix`, and underflow off the axis.
+    fn new(f: C64, mix: f64, error: f64, exponent: (Dd, Dd), n: i32) -> Self {
+        let (x, y, mix) = (f.re.abs(), f.im.abs(), mix.min(1.0));
+        let unit = if mix > 0.0 { f64::from_bits(1) } else { 0.0 };
+        let df = c64(error * (x + mix * y) + unit, error * (y + mix * x) + unit);
+        Self { f, df, exponent, n }
+    }
+
+    /// The term at `x + it` from the one at `x + i 2^k t` of [`lift_subnormal`]
+    fn lower(self, k: i32) -> Self {
+        if k == 0 {
+            self
+        } else {
+            let (x, y) = self.exponent;
+            let down = |f: C64| c64(ldexp_f64(f.re, k), f.im);
+            let (f, df) = (down(self.f * C64::cis(y.hi)), down(self.df));
+            Self {
+                f,
+                df,
+                exponent: (x, Dd::ZERO),
+                n: self.n - k,
+            }
+        }
+    }
+}
+
+/// `(x + i 2^k t, k)` for `w = x + it`: `k = 64` if products with `t` would be subnormal, and lose
+/// bits, while Bessel functions of order `v` are still linear in `2^k t`, and `k = 0` otherwise
+fn lift_subnormal(v: f64, w: C64) -> (C64, i32) {
+    let lifted = c64(w.re, ldexp_f64(w.im, 64));
+    let subnormal = (w.im * w.re.abs().min(1.0)).abs() < f64::MIN_POSITIVE;
+    if subnormal && off_axis(v, lifted.re, lifted.im) < f64::EPSILON.sqrt() {
+        (lifted, 64)
+    } else {
+        (w, 0)
+    }
+}
+
+/// A bound of `|t f'(x) / f(x)|` for the Bessel functions of order `v`, where they are monotonic
+fn off_axis(v: f64, x: f64, t: f64) -> f64 {
+    t.abs() + v * (t / x).abs()
+}
+
+/// `a I_v(w) + b K_v(w)` for `v >= 0` and `Re w > 0`, to multiply by `e^s`
+fn bessel_from_ik(v: f64, w: C64, (a, b): (C64, C64), s: C64) -> Option<BesselTerms> {
+    let (w, shift) = lift_subnormal(v, w);
+    // Allow for the lifted imaginary part where K is checked for overflow.
+    let k = scaled_bessel_k(v, w, b, s - f64::from(shift) * LN_2)?;
+    let mix = off_axis(v, w.re, w.im);
+    let (x, y) = k.exponent;
+    let i = if a == C64::ZERO {
+        ScaledTerm::new(a, 0.0, 0.0, k.exponent, 0)
+    } else if v >= amos::MACH.4
+        && !(LN_EPSILON..=0.0).contains(&x.hi)
+        && let Some((i, _)) = amos::debye_parts(v, w, 1)
+    {
+        // I has the negated Debye exponent of K (DLMF 10.41.3), unless K adds to it, which matters
+        // where K is smaller than I by less than eps^2.
+        ScaledTerm::new(i, mix, DEBYE_ERROR, (-x, -y), 0)
+    } else {
+        let z = Complex::from(w);
+        // For large orders, I is normal here, but I e^-w can underflow.
+        let (i, x) = if v >= amos::MACH.4 {
+            (z.bessel_i(v), 0.0)
+        } else {
+            (z.bessel_ie(v), w.re)
+        };
+        let error = amos_error(v, w.norm());
+        ScaledTerm::new(i.into(), mix, error, (Dd::new(x), Dd::ZERO), 0)
+    };
+    Some([(a, i.lower(shift)), (b, k.lower(shift))])
+}
+
+/// `a J_v(z) + b Y_v(z)` for `z = x + it` with a small `t`, `v >= 0` and `x > 0`
+fn bessel_from_jy(v: f64, x: f64, t: f64, (a, b): (C64, C64)) -> Option<BesselTerms> {
+    let mix = off_axis(v, x, t);
+    // The next terms in t are smaller by mix^4.
+    let truncation = mix.powi(4);
+    // For large orders, `scaled_bessel_y` leaves out J, which is only negligible for x < v.
+    let negligible_j = v < amos::MACH.4 || x < v - 1.0;
+    if !(truncation <= MAX_PART_ERROR && negligible_j) {
+        return None;
+    }
+    let (w, shift) = lift_subnormal(v, c64(x, t));
+    let y = scaled_bessel_y(v, x, w.im, truncation)?.lower(shift);
+    // J rounds to a multiple of 2^-1074, and surely to zero where 1 / |Y|, which bounds it for a
+    // large Y (DLMF 10.19.3), is below half of that.
+    let unit = f64::from_bits(1);
+    let log_y = y.exponent.0.hi + y.f.re.abs().ln() + f64::from(y.n) * LN_2;
+    let (j, rounding) = if log_y > LN_2 - MINLOG {
+        (0.0, 0.0)
+    } else {
+        (x.bessel_j(v), unit)
+    };
+    // Beside a large Y, J_v(z) - J_v(x) is negligible.
+    let df = c64((amos_error(v, x) + mix * mix) * j.abs() + rounding, mix * j.abs());
+    let j = ScaledTerm {
+        f: j.into(),
+        df,
+        exponent: (Dd::ZERO, Dd::ZERO),
+        n: 0,
+    };
+    Some([(a, j), (b, y)])
+}
+
+/// The sum of terms with their coefficients, times `e^s`
+///
+/// J, Y, H, I and K are all a sum of I and K, or of J and Y (DLMF 10.4, 10.27, 10.34), which AMOS
+/// gives up on as a whole where one of them overflows. Here the exponents stay apart, so that each
+/// part of the sum overflows on its own. `None` if the error bound leaves the overflow of a part
+/// open, or more than [`MAX_PART_ERROR`].
+fn sum_scaled_bessel(terms: &[(C64, ScaledTerm)], s: C64) -> Option<C64> {
+    let parts = terms.iter().map(|&(c, term)| {
+        let (x, y) = term.exponent;
+        // exp(x + s.re) = 2^k exp(r)
+        let k = ((x + s.re).hi / LN_2).round();
+        let r = x + s.re - Dd::LN_2 * k;
+        let (sin, cos) = (y + s.im).sin_cos();
+        // Keep the products with subnormal parts normal.
+        let (scale, n) = (ldexp_f64(r.hi.exp(), 64), i64::from(term.n) + k as i64 - 64);
+        let (f, df) = (scale * term.f, scale * term.df);
+        let g = c * (c64(cos, sin) * f);
+        // The coefficients and the phase have accurate parts, but their products can cancel.
+        let p = (c.re * cos).abs() + (c.im * sin).abs();
+        let q = (c.re * sin).abs() + (c.im * cos).abs();
+        ((g.re, p * df.re + q * df.im, n), (g.im, p * df.im + q * df.re, n))
+    });
+    let (re, im): (Vec<_>, Vec<_>) = parts.unzip();
+    let ((re, re_error), (im, im_error)) = (scaled_sum(&re)?, scaled_sum(&im)?);
+    let value = c64(re, im);
+    let resolved = |x: f64, error: f64| {
+        let size = if value.is_finite() {
+            value.linf_norm()
+        } else {
+            x.abs()
+        };
+        error <= MAX_PART_ERROR * size
+    };
+    (resolved(re, re_error) && resolved(im, im_error)).then_some(value)
+}
+
+/// `sum x 2^n` with its error bound for terms `(x, error, n)`, or `None` if that leaves the
+/// overflow open
+fn scaled_sum(terms: &[(f64, f64, i64)]) -> Option<(f64, f64)> {
+    let nonzero = terms.iter().filter(|(_, error, _)| *error > 0.0);
+    let e = nonzero
+        .map(|(_, error, n)| n + i64::from(frexp_f64(*error).1))
+        .max()
+        .unwrap_or(0);
+    // Past 2^+-5000, any nonzero part over- or underflows.
+    let ldexp = |x: f64, n: i64| ldexp_f64(x, n.clamp(-5000, 5000) as i32);
+    let sum: f64 = terms.iter().map(|&(x, _, n)| ldexp(x, n - e)).sum();
+    let error: f64 = terms.iter().map(|&(_, error, n)| ldexp(error, n - e)).sum();
+    let [sum, error, lo, hi] =
+        [sum, error, sum.abs() - error, sum.abs() + error].map(|x| ldexp(x, e));
+    ((lo > f64::MAX) == (hi > f64::MAX)).then_some((sum, error))
+}
+
+/// `K_v(w)` for `v >= 0` and `Re w >= 0`, with an exponent rounded to f64 if `b K_v(w) e^s`
+/// overflows in both parts
+fn scaled_bessel_k(v: f64, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
+    let mix = off_axis(v, w.re, w.im);
+    let error = amos_error(v, w.norm());
+    if v < amos::MACH.4 {
+        let (_, f, n) = recur_up_scaled(v, w, 1.0, |u| amos1(amos::besk, w, u.abs(), 2).0)?;
+        return Some(ScaledTerm::new(f, mix, error, (Dd::new(-w.re), Dd::new(-w.im)), n));
+    }
+    let (f, x) = amos::debye_parts(v, w, 2)?;
+    let min = (b * f * C64::cis(x.im + s.im)).min_component_abs() - error * (b * f).norm();
+    Some(if x.re + s.re + min.ln() > MAXLOG {
+        ScaledTerm::new(f, 1.0, error, (Dd::new(x.re), Dd::new(x.im)), 0)
+    } else {
+        ScaledTerm::new(f, mix, DEBYE_ERROR, debye_k_exponent(v, w), 0)
+    })
+}
+
+/// `Y_v(x + it)` to third order in `t` for `v >= 0` and `x > 0` where Y is large, with the relative
+/// error `truncation` from the omitted terms
+fn scaled_bessel_y(v: f64, x: f64, t: f64, truncation: f64) -> Option<ScaledTerm> {
+    let (y, ratio, error, exponent, n) = if v < amos::MACH.4 {
+        let (y0, y, n) = recur_up_scaled(v, c64(x, 0.0), -1.0, |u| x.bessel_y(u).into())?;
+        (y.re, y0.re / y.re, amos_error(v, x), Dd::ZERO, n)
+    } else {
+        // |K_v(ix)| = pi/2 |J_v(x) - i Y_v(x)|, where J_v(x) is negligible (DLMF 10.27.8).
+        let k = |v| {
+            let (f, _) = amos::debye_parts(v, c64(0.0, x), 2)?;
+            Some((-FRAC_2_PI * f.re, debye_k_exponent(v, c64(0.0, x)).0))
+        };
+        let ((y0, e0), (y, e)) = (k(v - 1.0)?, k(v)?);
+        (y, y0 / y * (e0 - e).hi.exp(), DEBYE_ERROR, e, 0)
+    };
+    // q = t Y'/Y (DLMF 10.6.2), and t^2 Y''/Y and t^3 Y'''/Y from Bessel's equation (DLMF 10.2.1)
+    let (s, vs, t2) = (t / x, v * (t / x), t * t);
+    let q = t * ratio - vs;
+    let c2 = -s * q - (t2 - vs * vs);
+    let c3 = -3.0 * s * c2 - (s * s + t2 - vs * vs) * q - 2.0 * s * t2;
+    let f = c64(y * (1.0 - c2 / 2.0), y * (q - c3 / 6.0));
+    Some(ScaledTerm::new(f, off_axis(v, x, t), error + truncation, (exponent, Dd::ZERO), n))
+}
+
+/// `(f0, f1, n)` with `f_(v-1)(z) = f0 2^n` and `f_v(z) = f1 2^n` for K (`c = 1`, DLMF 10.29.1) or
+/// Y (`c = -1`, DLMF 10.6.1) of order `0 <= v < fnul`, from the orders `u - 1` and `u` in `(0, 1]`
+fn recur_up_scaled(v: f64, z: C64, c: f64, seed: impl Fn(f64) -> C64) -> Option<(C64, C64, i32)> {
+    let steps = (v.ceil() - 1.0).max(0.0);
+    let u = v - steps;
+    let (f0, f1) = (seed(u - 1.0), seed(u));
+    // For z = 2^e w with |w| >= 1/2, 2^(e k) f_(u+k) grows by at most 4 (u + k) + 1 per step, which
+    // is below 2^700 in total.
+    let (m, e) = (frexp_f64(f1.linf_norm()).1, frexp_f64(z.linf_norm()).1.min(0));
+    let (q, scale) = (2.0 / z.ldexp(-e), ldexp_f64(1.0, e));
+    let (mut f0, mut f1) = (f0.ldexp(-m), f1.ldexp(-m));
+    for j in 0..steps as i32 {
+        (f0, f1) = (scale * f1, (u + f64::from(j)) * q * f1 + c * scale * f0);
+    }
+    f1.is_finite().then_some((f0, f1, m - e * steps as i32))
 }
 
 /* AMOS rejects orders above 0.5 / tol (~2e15). For real z = x > 0, check if K_v(x)
@@ -1300,6 +1583,13 @@ fn scaled_bessel(
 /// nominal error (see `besh`), with a margin over the measured 7.3
 pub(super) const AMOS_ERROR_UNITS: f64 = 16.0;
 
+/// The same for the Debye expansion with a double-double exponent, a few rounding errors
+const DEBYE_ERROR: f64 = f64::EPSILON * AMOS_ERROR_UNITS;
+
+fn amos_error(v: f64, z_norm: f64) -> f64 {
+    DEBYE_ERROR * v.max(z_norm).max(10.0)
+}
+
 // Unlike in xsf, recur from lower orders where AMOS fails, with f_(v+1) = 2v/z f_v + c f_(v-1)
 // (c = -1 for J, Y, and H, DLMF 10.6.1; c = 1 for K, DLMF 10.29.1), in units of a power of two so
 // that each component overflows separately. Keep a component only if the estimated seed error,
@@ -1319,7 +1609,7 @@ fn scaled_bessel_from_lower_orders(v: f64, z: C64, c: f64, f: impl Fn(f64) -> C6
     }
     let e = frexp_f64(f1.linf_norm()).1;
     (f0, f1) = (f0.ldexp(-e), f1.ldexp(-e));
-    let error = f64::EPSILON * AMOS_ERROR_UNITS * v.abs().max(z.norm()).max(10.0);
+    let error = amos_error(v.abs(), z.norm());
     let (mut e0, mut e1) = (error * f0.norm(), error * f1.norm());
     for j in (1..=k).rev() {
         let q = 2.0 * (v - f64::from(j) * d) / z;
@@ -1477,13 +1767,37 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
             scaled_hankel_k(v, w, k, direct)
         }
     };
-    // Keep the low words of v * log((v + s) / w) - s, s = √(v^2 + w^2).
+    let (log_re, log_im) = debye_k_exponent(order, w);
+    let sign = if use_i { -1.0 } else { 1.0 };
+    let (sin, cos) = (sign * log_im + shift.im).sin_cos();
+    let value = prefactor * c64(cos, sin);
+    // A component below the roundoff of the projection has an unresolved sign.
+    if !(value.min_component_abs() > f64::EPSILON * factor.norm()) {
+        return None;
+    }
+    let exponent = log_re * sign + shift.re;
+    // Split a subnormal exponential so only the final product rounds to subnormal.
+    let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
+    let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);
+    Some(if z.im < 0.0 { value } else { value.conj() })
+}
+
+/// The parts of the exponent `v log((v + s) / w) - s`, with `s = √(v^2 + w^2)`, of the Debye
+/// expansion of `K_v(w)` (DLMF 10.41.4), with their low words
+fn debye_k_exponent(v: f64, w: C64) -> (Dd, Dd) {
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
-    let a = (x - y) * (x + y) + Dd::new(order) * order;
+    let a = (x - y) * (x + y) + Dd::new(v) * v;
     let b = x * y * 2.0;
-    let sr = (((a * a + b * b).sqrt() + a) * 0.5).sqrt();
-    let si = x * y / sr;
-    let u = sr + order;
+    // Take the square root that does not cancel first, and the other one from `2 sr si = b`, as the
+    // phase is wrong for `|Im w| >> Re w` otherwise.
+    let larger = (((a * a + b * b).sqrt() + a.abs()) * 0.5).sqrt();
+    let (sr, si) = if a.hi >= 0.0 {
+        (larger, x * y / larger)
+    } else {
+        let si = larger * w.im.signum();
+        (x * y / si, si)
+    };
+    let u = sr + v;
     let r = si / u;
     // |w| = x √(1 + t^2) = |y| √(1 + q^2) with t = y / x = 1 / q. Where the low word of
     // 1 / (1 + t^2) would be subnormal, use |y| and divide the atan2 arguments by |y|.
@@ -1501,18 +1815,7 @@ fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
         (x, t, num.ldexp(e).atan2(den.ldexp(e)))
     };
     let log_ratio = ln_dd(u) - ln_dd(d) + 0.5 * ln_dd((r * r + 1.0) / (q * q + 1.0));
-    let sign = if use_i { -1.0 } else { 1.0 };
-    let (sin, cos) = (sign * (order * arg_ratio - si) + shift.im).sin_cos();
-    let value = prefactor * c64(cos, sin);
-    // A component below the roundoff of the projection has an unresolved sign.
-    if !(value.min_component_abs() > f64::EPSILON * factor.norm()) {
-        return None;
-    }
-    let exponent = (order * log_ratio - sr) * sign + shift.re;
-    // Split a subnormal exponential so only the final product rounds to subnormal.
-    let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
-    let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);
-    Some(if z.im < 0.0 { value } else { value.conj() })
+    (v * log_ratio - sr, v * arg_ratio - si)
 }
 
 fn scaled_hankel_k(v: f64, w: C64, k: C64, direct: bool) -> (C64, C64) {
