@@ -32,17 +32,21 @@ fn exp1_f64(x: f64) -> f64 {
     if x == 0.0 {
         f64::INFINITY
     } else if x <= 1.0 {
-        let mut e1 = 1.0;
+        // Unlike in xsf, the series without its leading term, which is added to `-GA` first, as
+        // that difference is exact for x in [GA / 2, 2 GA], where E1 is smallest
+        let mut tail = 0.0;
         let mut r = 1.0;
         for k in 1..26 {
             let k = f64::from(k);
             r = -r * k * x / (k + 1.0).powi(2);
-            e1 += r;
-            if r.abs() <= e1.abs() * 1e-15 {
+            // stop before adding a negligible term, as a nonzero `tail` would make the product with
+            // a tiny x a slow subnormal
+            if r.abs() <= f64::EPSILON / 8.0 {
                 break;
             }
+            tail += r;
         }
-        -GA - x.ln() + x * e1
+        (x - GA) + x * tail - x.ln()
     } else {
         let m = 20 + (80.0 / x) as i32;
         let mut t0 = 0.0;
