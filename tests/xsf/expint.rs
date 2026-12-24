@@ -49,6 +49,13 @@ fn test_scaled_exp1_cancelling_range() {
 }
 
 #[test]
+fn test_exp1_c64_cancelling_range() {
+    // Arb, where the series nearly cancels with `-γ - ln(z)`
+    let got = xsf::exp1(Complex::new(0.902, 0.0));
+    xsref::assert_close(got.re, 0.259_282_355_135_032_7, 5e-16, 0.902);
+}
+
+#[test]
 fn test_expn_real_order() {
     let expn = |(nu, x): (f64, f64)| expn(nu, x);
     // Arb expint at the exact binary64 inputs.
