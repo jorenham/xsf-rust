@@ -116,7 +116,10 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_j(v), self.im)
         } else {
-            self.via(|z| recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1))
+            self.via(|z| {
+                let j = recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1);
+                recover_overflow(j, v, z, J_FROM_H, C64::ZERO)
+            })
         }
     }
     #[inline]
@@ -134,11 +137,13 @@ impl BesselArg for Complex<f64> {
         } else {
             self.via(|z| {
                 let y = cyl_bessel_y_c64(v, z);
-                // Unlike in xsf, recover signed overflow at small complex arguments.
-                if y.re.is_nan() && y.im.is_nan() {
-                    bessel_small_argument_overflow(v, z, 1.0).map_or(y, |k| -k)
+                // Unlike in xsf, take the signed overflow at small arguments from one term.
+                if y.is_nan()
+                    && let Some(k) = bessel_small_argument_overflow(v, z, 1.0)
+                {
+                    -k
                 } else {
-                    y
+                    recover_overflow(y, v, z, Y_FROM_H, C64::ZERO)
                 }
             })
         }
@@ -177,20 +182,6 @@ impl BesselArg for Complex<f64> {
     fn bessel_ke(self, v: f64) -> Self {
         self.via(|z| cyl_bessel_ke_c64(v, z))
     }
-}
-
-/// `f(z, v)` for J, Y, or H of order `v`. Unlike in xsf, where that is NaN off the real axis, recur
-/// it from lower orders, as AMOS's overflow screen for large orders rejects some finite values.
-/// Only a finite result replaces NaN.
-fn recover_overflow<T: BesselArg>(z: T, v: f64, f: impl Fn(T, f64) -> T) -> T {
-    let out = f(z, v);
-    let w = C64::from(z.into());
-    if !out.into().is_nan() || !w.is_finite() || w.is_real() {
-        return out;
-    }
-    scaled_bessel_from_lower_orders(v, w, -1.0, |u| f(z, u).into().into())
-        .filter(|f| f.is_finite())
-        .map_or(out, |f| T::from_amos(f.into()))
 }
 
 /// Recover complex I and J underflows using the right half-plane I (DLMF 10.27.6 and 10.34.1).
@@ -1137,12 +1128,24 @@ struct HankelSum {
     p: f64,
 }
 
+const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
+    HankelSum { a, b, p }
+}
+
+/// J and Y (DLMF 10.4.4)
+const J_FROM_H: HankelSum = hankel_sum(c64(0.5, 0.0), c64(0.5, 0.0), 0.0);
+const Y_FROM_H: HankelSum = hankel_sum(c64(0.0, -0.5), c64(0.0, 0.5), 0.0);
 /// `K_v(-iz)` for `Re z >= 0` (DLMF 10.27.8)
-const K_FROM_H: HankelSum = HankelSum {
-    a: c64(0.0, FRAC_PI_2),
-    b: C64::ZERO,
-    p: 0.5,
-};
+const K_FROM_H: HankelSum = hankel_sum(c64(0.0, FRAC_PI_2), C64::ZERO, 0.5);
+
+/// H1 or H2
+const fn hankel(m: i32) -> HankelSum {
+    if m == 1 {
+        hankel_sum(C64::ONE, C64::ZERO, 0.0)
+    } else {
+        hankel_sum(C64::ZERO, C64::ONE, 0.0)
+    }
+}
 
 impl HankelSum {
     /// `z -> conj(f(conj(z)))` (DLMF 10.11.9)
@@ -1151,32 +1154,44 @@ impl HankelSum {
         Self { a, b, p }
     }
 
-    /// The coefficients of `f_v(z)` for `v >= 0`, `Re z >= 0`, and `Im z >= 0` in J and Y at `z` if
-    /// `jy`, and otherwise in I and K at `-iz`
-    fn coefficients(self, v: f64, jy: bool) -> (C64, C64) {
+    /// The coefficients of `f_v(z)` for `Im z >= 0` in J and Y of order `|v|` at `±z` if `jy`,
+    /// where `±Re z >= 0`, and otherwise in I and K at `-iz`
+    fn coefficients(self, v: f64, z: C64, jy: bool) -> (C64, C64) {
         let Self { a, b, p } = self;
+        if v < 0.0 {
+            // DLMF 10.4.6
+            let (a, b) = (rotate(a, -v), rotate(b, v));
+            return Self { a, b, p }.coefficients(-v, z, jy);
+        }
         let turn = |w: C64, s: f64| rotate(w, (p + s) * v);
-        if jy {
-            // DLMF 10.4.3
-            (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
-        } else {
+        if !jy {
             // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
             let i = 2.0 * turn(b, 0.5);
             let k = -FRAC_2_PI * C64::I * turn(a - b, -0.5);
-            (i, k)
+            return (i, k);
+        }
+        if z.re > 0.0 {
+            (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
+        } else {
+            // DLMF 10.11.1, 10.11.2
+            let h = turn(a - b, -1.0);
+            (2.0 * turn(b, 1.0) - h, C64::I * h)
         }
     }
 
-    /// `f_v(z)` for `v >= 0`, `Re z >= 0`, and `Im z >= 0`, to multiply by `e^s`
+    /// `f_v(z)` for `Im z >= 0`, to multiply by `e^s`
     ///
     /// Without `only_jy`, the terms are in J and Y close to their axis, and in I and K elsewhere.
     fn terms(self, v: f64, z: C64, s: C64, only_jy: bool) -> Option<BesselTerms> {
-        let jy = only_jy || off_axis(v, z.re, z.im) < f64::EPSILON.sqrt();
-        let ab = self.coefficients(v, jy);
-        if jy {
-            bessel_from_jy(v, z.re, z.im, ab)
+        let order = v.abs();
+        let jy = only_jy || off_axis(order, z.re, z.im) < f64::EPSILON.sqrt();
+        let ab = self.coefficients(v, z, jy);
+        if !jy {
+            bessel_from_ik(order, c64(z.im, -z.re), ab, s)
+        } else if z.re > 0.0 {
+            bessel_from_jy(order, z.re, z.im, ab)
         } else {
-            bessel_from_ik(v, c64(z.im, -z.re), ab, s)
+            bessel_from_jy(order, -z.re, -z.im, ab)
         }
     }
 }
@@ -1184,7 +1199,11 @@ impl HankelSum {
 /// `f_v(z) e^s` where AMOS overflows
 #[cold]
 fn recover_bessel(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
-    if z.im < 0.0 {
+    // false for a NaN, unlike with `f64::max`
+    let in_range = v.abs() <= AMOS_MAX_ORDER && z.norm() <= AMOS_MAX_ORDER;
+    if !in_range || z == C64::ZERO {
+        None
+    } else if z.im < 0.0 {
         recover_bessel(f.conj(), v, z.conj(), s.conj()).map(C64::conj)
     } else {
         let sum = |only_jy: bool| sum_scaled_bessel(&f.terms(v, z, s, only_jy)?, s);
@@ -1196,6 +1215,16 @@ fn recover_bessel(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
 fn recover_bessel_ik(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
     let mirror = |w: C64| if z.im < 0.0 { w } else { w.conj() };
     recover_bessel(f, v, c64(z.im.abs(), z.re), mirror(s)).map(mirror)
+}
+
+/// Unlike in xsf, let each part of J, Y, or H times `e^s` overflow on its own where AMOS gives NaN
+/// (`out`).
+fn recover_overflow(out: C64, v: f64, z: C64, f: HankelSum, s: C64) -> C64 {
+    if out.is_nan() {
+        recover_bessel(f, v, z, s).unwrap_or(out)
+    } else {
+        out
+    }
 }
 
 /// Two terms with their coefficients, which add up to a Bessel function
@@ -1494,54 +1523,8 @@ fn cyl_bessel_je_f64(v: f64, x: f64) -> f64 {
 }
 
 fn cyl_bessel_ye_c64(v: f64, z: C64) -> C64 {
-    scaled_bessel(
-        z,
-        c64(-z.im.abs(), 0.0),
-        |kode| cyl_bessel_y_kode(v, z, kode),
-        || {
-            // From the AMOS cutoff of e^-2|Im z| on, a seed can lack its damped Hankel term.
-            let lower =
-                || scaled_bessel_from_lower_orders(v, z, -1.0, |nu| cyl_bessel_y_kode(nu, z, 2));
-            scaled_bessel_y_on_imaginary_axis(v, z)
-                .or_else(|| scaled_bessel_from_k(v, z, 0))
-                .or_else(|| (2.0 * z.im.abs() < amos::MACH.1).then(lower).flatten())
-        },
-    )
-}
-
-// Unlike in xsf, recover integer-order Y on the imaginary axis when its
-// scaled I component is below half the least subnormal (DLMF 10.27.8 and 10.27.11).
-#[cold]
-fn scaled_bessel_y_on_imaginary_axis(v: f64, z: C64) -> Option<C64> {
-    let k = scaled_axis_k_when_i_rounds_to_zero(v, z)?;
-    let quadrant = v.rem_euclid(4.0) as u32;
-    let (re, im) = Quadrant::from_index(u64::from(quadrant)).rotate(0.0, neg_if_odd(quadrant, -k));
-    let value = c64(re, im);
-    Some(if z.im < 0.0 { value.conj() } else { value })
-}
-
-#[cold]
-fn scaled_axis_k_when_i_rounds_to_zero(v: f64, z: C64) -> Option<f64> {
-    let (n, y) = (v.abs(), z.im.abs());
-    // Normal decay implies y < 710. The integral over [1, 2] alone gives
-    // K_n(y) > exp(n - 4y)/2 (DLMF 10.32.9), so n >= 4096 overflows.
-    if z.re != 0.0 || v.fract() != 0.0 || !(1.0..4096.0).contains(&n) {
-        return None;
-    }
-    let decay = (-y).exp();
-    if !decay.is_normal() {
-        return None;
-    }
-    let (raw_k, k) = normal_scaled_axis_k(n, y, decay)?;
-    // The Wronskian and K recurrence give 2n I_n(y) K_n(y) < 1 (DLMF 10.28.2, 10.29.1).
-    // With n >= 1, a zero quotient leaves at least a factor of two for rounding in K.
-    (decay / raw_k == 0.0).then_some(k)
-}
-
-fn normal_scaled_axis_k(n: f64, y: f64, decay: f64) -> Option<(f64, f64)> {
-    let raw = cyl_bessel_k_f64(n, y);
-    let scaled = (FRAC_2_PI * raw) * decay;
-    scaled.is_normal().then_some((raw, scaled))
+    let ye = cyl_bessel_y_kode(v, z, 2);
+    recover_overflow(ye, v, z, Y_FROM_H, c64(-z.im.abs(), 0.0))
 }
 
 fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
@@ -1550,26 +1533,6 @@ fn cyl_bessel_ye_f64(v: f64, x: f64) -> f64 {
     } else {
         let ye = cyl_bessel_ye_c64(v, c64(x, 0.0)).re;
         cyl_bessel_y_overflow(cyl_bessel_ye_c64, v, x, ye)
-    }
-}
-
-fn scaled_bessel(
-    z: C64,
-    exponent: C64,
-    evaluate: impl Fn(i32) -> C64,
-    recover: impl FnOnce() -> Option<C64>,
-) -> C64 {
-    let value = evaluate(2);
-    // Unlike in xsf, recover a failed scaled result from the unscaled kernel, and return zero if
-    // the unscaled value rounds to zero after scaling.
-    if value.re.is_nan() && value.im.is_nan() && z.is_finite() && !z.is_real() {
-        let raw = evaluate(1);
-        rescale_bessel(raw, exponent)
-            .or_else(recover)
-            .or_else(|| rescaled_bessel_rounds_to_zero(raw, exponent).then_some(C64::ZERO))
-            .unwrap_or(value)
-    } else {
-        value
     }
 }
 
@@ -1584,90 +1547,17 @@ fn amos_error(v: f64, z_norm: f64) -> f64 {
     DEBYE_ERROR * v.max(z_norm).max(10.0)
 }
 
-// Unlike in xsf, recur from lower orders where AMOS fails, with f_(v+1) = 2v/z f_v + c f_(v-1)
-// (c = -1 for J, Y, and H, DLMF 10.6.1; c = 1 for K, DLMF 10.29.1), in units of a power of two so
-// that each component overflows separately. Keep a component only if the estimated seed error,
-// carried through the recurrence, leaves about eight digits or decides its overflow.
-#[cold]
-fn scaled_bessel_from_lower_orders(v: f64, z: C64, c: f64, f: impl Fn(f64) -> C64) -> Option<C64> {
-    let d = v.signum();
-    let h = |k: u8| f(v - f64::from(k) * d);
-    let (k, mut f1) = OVERFLOW_SEEDS
-        .into_iter()
-        .take_while(|&k| f64::from(k) < v.abs())
-        .map(|k| (k, h(k)))
-        .find(|(_, f1)| f1.is_finite())?;
-    let mut f0 = h(k + 1);
-    if !(f0.is_finite() && f0.linf_norm().min(f1.linf_norm()) >= f64::MIN_POSITIVE) {
-        return None;
-    }
-    let e = frexp_f64(f1.linf_norm()).1;
-    (f0, f1) = (f0.ldexp(-e), f1.ldexp(-e));
-    let error = amos_error(v.abs(), z.norm());
-    let (mut e0, mut e1) = (error * f0.norm(), error * f1.norm());
-    for j in (1..=k).rev() {
-        let q = 2.0 * (v - f64::from(j) * d) / z;
-        (f0, f1) = (f1, q * f1 + c * f0);
-        (e0, e1) = (e1, q.norm() * e1 + e0);
-    }
-    let resolved = |x: f64| {
-        let (lo, hi) = (ldexp_f64(x.abs() - e1, e), ldexp_f64(x.abs() + e1, e));
-        lo > f64::MAX || hi <= f64::MAX && e1 <= f64::EPSILON.sqrt() * x.abs()
-    };
-    (f1.is_finite() && resolved(f1.re) && resolved(f1.im)).then(|| f1.ldexp(e))
-}
-
-#[cold]
-fn rescale_bessel(raw: C64, exponent: C64) -> Option<C64> {
-    // Halve before rotating so the sum of two components cannot overflow.
-    if !raw.is_finite() {
-        return None;
-    }
-    let raw = 0.5 * raw;
-    let rotated = raw * C64::cis(exponent.im);
-    // The rotation amplifies errors by at most √2 in max norm. Keep
-    // components large enough to limit the subsequent relative error.
-    let min = (raw.linf_norm() / 32.0).max(2.0 * f64::MIN_POSITIVE);
-    if rotated.min_component_abs() < min {
-        return None;
-    }
-    // Apply the exponential in two steps, sharing the factor between components.
-    let factor = (0.5 * exponent.re).exp();
-    let value = rotated * factor * factor * 2.0;
-    // Leave headroom from the overflow and subnormal thresholds.
-    let range = 2.0 * f64::MIN_POSITIVE..=0.5 * f64::MAX;
-    (range.contains(&value.re.abs()) && range.contains(&value.im.abs())).then_some(value)
-}
-
-// Values below e^MINLOG = 2^-1075 round to zero. Leave a factor of two for the error of the
-// normal raw value.
-fn rescaled_bessel_rounds_to_zero(raw: C64, exponent: C64) -> bool {
-    let norm = raw.norm();
-    norm.is_normal() && norm.ln() + exponent.re < MINLOG - LN_2
+fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
+    let h = cyl_hankel_c64(v, z, 1, m, v.abs());
+    recover_overflow(h, v, z, hankel(m), C64::ZERO)
 }
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
-    let sign = if m == 1 { 1.0 } else { -1.0 };
-    if let Some(value) = scaled_hankel_axis(v, z, m) {
-        return value;
-    }
-    scaled_bessel(
-        z,
-        c64(sign * z.im, -sign * z.re),
-        |kode| cyl_hankel_c64(v, z, kode, m, v.abs()),
-        || {
-            let hankel = |nu| cyl_hankel_c64(nu, z, 2, m, v.abs());
-            let lower = || scaled_bessel_from_lower_orders(v, z, -1.0, hankel);
-            if sign * z.im < 0.0 {
-                // Unlike in xsf, recover a failed damped Hankel value on the imaginary axis.
-                damped_hankel_on_imaginary_axis(v, z)
-                    .or_else(|| scaled_bessel_from_k(v, z, m))
-                    .or_else(lower)
-            } else {
-                scaled_bessel_from_k(v, z, m).or_else(lower)
-            }
-        },
-    )
+    scaled_hankel_axis(v, z, m).unwrap_or_else(|| {
+        let sign = if m == 1 { 1.0 } else { -1.0 };
+        let he = cyl_hankel_c64(v, z, 2, m, v.abs());
+        recover_overflow(he, v, z, hankel(m), c64(sign * z.im, -sign * z.re))
+    })
 }
 
 /// Unlike in xsf, evaluate both normal imaginary-axis projections separately.
@@ -1693,87 +1583,15 @@ fn damped_hankel_axis_normal(v: f64, y: f64) -> Option<C64> {
     if !i.is_normal() {
         return None;
     }
-    let (_, k) = normal_scaled_axis_k(n, t, decay)?;
-    Some(damped_hankel_axis_projection(v, y, 2.0 * i, k))
-}
-
-// With 2 exp(-|Im z|) I_n rounded to zero (DLMF 10.4.4 and 10.27.8),
-// the remaining projection is a quarter turn of the scaled Y value.
-#[cold]
-fn damped_hankel_on_imaginary_axis(v: f64, z: C64) -> Option<C64> {
-    // 2 I_n K_n < 1/n. An order of at least two leaves the same
-    // factor-of-two margin as the single I_n in the scaled Y check.
-    if v.abs() < 2.0 {
+    let k = (FRAC_2_PI * cyl_bessel_k_f64(n, t)) * decay;
+    if !k.is_normal() {
         return None;
     }
-    let k = scaled_axis_k_when_i_rounds_to_zero(v, z)?;
-    Some(damped_hankel_axis_projection(v, z.im, 0.0, k))
-}
-
-fn damped_hankel_axis_projection(v: f64, y: f64, i: f64, k: f64) -> C64 {
     let quadrant = v.rem_euclid(4.0) as u32;
-    let (re, im) = Quadrant::from_index(u64::from(quadrant)).rotate(neg_if_odd(quadrant, k), i);
+    let (re, im) =
+        Quadrant::from_index(u64::from(quadrant)).rotate(neg_if_odd(quadrant, k), 2.0 * i);
     let value = c64(re, im);
-    if y < 0.0 { value.conj() } else { value }
-}
-
-// Unlike in xsf, evaluate a failed scaled Y or Hankel value from the single dominant Debye I or K
-// term. Use the I and K continuations (DLMF 10.27.6, 10.27.8 and 10.27.11) and
-// H1 = 2J - H2 (DLMF 10.4.4).
-#[cold]
-fn scaled_bessel_from_k(v: f64, z: C64, m: i32) -> Option<C64> {
-    let order = v.abs();
-    // Use the Debye expansion from fnul up to sqrt(AMOS_MAX_ORDER), where besh flags a loss of
-    // precision.
-    if !(amos::MACH.4..=AMOS_MAX_ORDER.sqrt()).contains(&order) {
-        return None;
-    }
-    let w = c64(z.im.abs(), z.re);
-    let direct = m != 0 && (m == 2) == (z.im < 0.0);
-    let (factor, exponent) = amos::debye_parts(order, w, 2)?;
-    // For large |z| the I exponent nearly cancels the scale, so use I only up to the |z| where
-    // besh flags a loss of precision.
-    let use_i = !direct && exponent.re < 0.0 && z.norm() <= AMOS_MAX_ORDER.sqrt();
-    // Omit I for Y and continued H when I/K is of order epsilon squared or less, and K when K/I is.
-    if !(exponent.re > 0.0 || use_i) || (!direct && exponent.re.abs() < -LN_EPSILON) {
-        return None;
-    }
-    let factor = if use_i {
-        amos::debye_parts(order, w, 1)?.0
-    } else {
-        factor
-    };
-    // Work in the lower half-plane, where H2(z) is proportional to K(i*z) and J(z) to I(i*z).
-    // Reflect the order before applying the real exponential.
-    let (shift, prefactor) = if use_i {
-        // Y and continued H tend to -iJ and 2J.
-        let j = rotate(factor, -0.5 * v);
-        if m == 0 {
-            (c64(-w.re, 0.0), -C64::I * j)
-        } else {
-            (-w, 2.0 * j)
-        }
-    } else {
-        let k = FRAC_2_PI * factor;
-        if m == 0 {
-            (c64(-w.re, 0.0), -cephes_cospi(v.min(0.0)) * rotate(k, 0.5 * order))
-        } else {
-            scaled_hankel_k(v, w, k, direct)
-        }
-    };
-    let (log_re, log_im) = debye_k_exponent(order, w);
-    let sign = if use_i { -1.0 } else { 1.0 };
-    let (sin, cos) = (sign * log_im + shift.im).sin_cos();
-    let value = prefactor * c64(cos, sin);
-    // A component below the roundoff of the projection has an unresolved sign.
-    if !(value.min_component_abs() > f64::EPSILON * factor.norm()) {
-        return None;
-    }
-    let exponent = log_re * sign + shift.re;
-    // Split a subnormal exponential so only the final product rounds to subnormal.
-    let scale = exponent.hi.max(f64::MIN_POSITIVE.ln());
-    let value = value.mul_exp((exponent - scale).hi).mul_exp(scale);
-    Some(if z.im < 0.0 { value } else { value.conj() })
+    Some(if y < 0.0 { value.conj() } else { value })
 }
 
 /// The parts of the exponent `v log((v + s) / w) - s`, with `s = √(v^2 + w^2)`, of the Debye
@@ -1810,14 +1628,6 @@ fn debye_k_exponent(v: f64, w: C64) -> (Dd, Dd) {
     };
     let log_ratio = ln_dd(u) - ln_dd(d) + 0.5 * ln_dd((r * r + 1.0) / (q * q + 1.0));
     (v * log_ratio - sr, v * arg_ratio - si)
-}
-
-fn scaled_hankel_k(v: f64, w: C64, k: C64, direct: bool) -> (C64, C64) {
-    if direct {
-        (w, rotate(C64::I * k, 0.5 * v))
-    } else {
-        (-w, rotate(rotate(-C64::I * k, 0.5 * v.abs()), (-v).max(0.0)))
-    }
 }
 
 fn hankel_corrects_real_part(v: f64, z: C64, kode: i32) -> bool {
@@ -2633,13 +2443,7 @@ fn bessel_j_cephes_or(v: f64, x: f64, res: f64) -> f64 {
 }
 
 pub(crate) fn cyl_bessel_y_c64(v: f64, z: C64) -> C64 {
-    let y = bessel_y_positive_axis_overflow(v, z, cyl_bessel_y_kode(v, z, 1));
-    let order = v.abs();
-    // Unlike in xsf, recover finite integer-order values on the other axes by continuation.
-    if y.re.is_nan() && y.im.is_nan() && order >= 1.0 && order == order.trunc() {
-        return bessel_y_axis_continuation(v, z).unwrap_or(y);
-    }
-    y
+    bessel_y_positive_axis_overflow(v, z, cyl_bessel_y_kode(v, z, 1))
 }
 
 /// Unlike in xsf, retry with the real `bessel_y` on the positive real axis, where `Y_v` and
@@ -2676,10 +2480,7 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
         return None;
     }
     // Γ(v) m^(-v) / π is below either leading magnitude since r ≤ 2m.
-    let mut log_component = crate::gammaln(v) - v * m.ln() - LN_PI + clearance.ln();
-    if weight != 1.0 {
-        log_component += weight.abs().ln();
-    }
+    let log_component = crate::gammaln(v) - v * m.ln() - LN_PI + clearance.ln() + weight.abs().ln();
     (log_component > MAXLOG + 1.0).then(|| {
         let value = c64(f64::INFINITY.copysign(re), f64::INFINITY.copysign(im));
         if weight < 0.0 { -value } else { value }
@@ -2733,41 +2534,6 @@ fn bessel_series_underflow<const J: bool>(v: f64, z: C64, az: f64, kode: i32) ->
         reflect_jy(&mut y, order);
     }
     (y.is_finite() && y != C64::ZERO).then_some(y)
-}
-
-fn bessel_y_axis_continuation(v: f64, z: C64) -> Option<C64> {
-    let order = v.abs();
-    let x = if z.is_real() && z.re < 0.0 {
-        -z.re
-    } else if z.re == 0.0 {
-        z.im.abs()
-    } else {
-        return None;
-    };
-    if !(x > 0.0
-        && x <= 1.0
-        && bessel_y_axis_log_leading(order, x) + 0.5 * x < MAXLOG - BESSEL_Y_OVERFLOW_LOG_MARGIN)
-    {
-        return None;
-    }
-    let odd = order % 2.0 == 1.0;
-    let value = if z.is_real() {
-        // AMOS takes the upper lip for either imaginary zero (DLMF 10.11.6).
-        let y = cyl_bessel_y_f64(v, x);
-        let j = cyl_bessel_j_f64(v, x);
-        let upper = c64(y, 2.0 * j);
-        if odd { -upper } else { upper }
-    } else {
-        // DLMF 10.27.8 with H1 = J + iY. Scale the K seeds before raising the order.
-        let seed = |n, z| c64(cyl_bessel_k_c64(n, z).re * FRAC_2_PI, 0.0);
-        let k = cyl_bessel_overflow(seed, 1.0, order, x, seed(order, c64(x, 0.0)).re);
-        let i = crate::xsf::cephes::iv(order, x);
-        let upper = rotate(c64(-k, if odd { -i } else { i }), -0.5 * order);
-        let value = if z.im < 0.0 { upper.conj() } else { upper };
-        if v < 0.0 && odd { -value } else { value }
-    };
-    // The finite Y bound keeps both true components above half the smallest subnormal.
-    (value.is_finite() && value.re != 0.0 && value.im != 0.0).then_some(value)
 }
 
 // This margin covers arithmetic rounding and the additive terms in the bounds.
@@ -2957,7 +2723,7 @@ pub(crate) fn cyl_bessel_y_f64(v: f64, x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_j<T: BesselArg>(v: f64, z: T) -> T {
-    recover_overflow(z, v, T::bessel_j)
+    z.bessel_j(v)
 }
 
 /// Bessel function of the first kind of order 0, $J_0(x)$
@@ -3102,7 +2868,7 @@ pub fn bessel_y1(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn bessel_y<T: BesselArg>(v: f64, z: T) -> T {
-    recover_overflow(z, v, T::bessel_y)
+    z.bessel_y(v)
 }
 
 /// Exponentially scaled Bessel function of the second kind, $e^{-\abs{\mathrm{Im}(z)}} Y_v(z)$
@@ -3914,8 +3680,8 @@ pub fn bessel_j_jprime_zeros<const N: usize>() -> ([f64; N], [u32; N], [u32; N],
 #[must_use]
 #[inline]
 pub fn hankel_1<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 1, v.abs()));
-    recover_overflow(z.into(), v, h)
+    let z: Complex<f64> = z.into();
+    z.via(|z| cyl_hankel_unscaled_c64(v, z, 1))
 }
 
 /// Exponentially scaled Hankel function of the first kind, $e^{-iz} H_v^{(1)}(z)$
@@ -3973,8 +3739,8 @@ pub fn hankel_1e<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hankel_2<T: BesselArg>(v: f64, z: T) -> Complex<f64> {
-    let h = |z: Complex<f64>, u| z.via(|z| cyl_hankel_c64(u, z, 1, 2, v.abs()));
-    recover_overflow(z.into(), v, h)
+    let z: Complex<f64> = z.into();
+    z.via(|z| cyl_hankel_unscaled_c64(v, z, 2))
 }
 
 /// Exponentially scaled Hankel function of the second kind, $e^{iz} H_v^{(2)}(z)$

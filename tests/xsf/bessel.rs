@@ -1317,8 +1317,9 @@ fn test_scaled_hankel_large_order_overflow() {
         1e-12,
         &[((189.0, c64(PI, 1.2e-14)), [5.381_793_731_516_882e297, inf])],
     );
-    // Arb: 0 - 1.03e309i and inf + 1.27e154i, with a finite part below the cutoff
-    xsref::assert_nan(|(v, z)| xsf::hankel_1e(v, z), &[(244.0, c64(0.0, 10.0))]);
+    // Arb: 0 - 1.03e309i
+    assert_eq!(xsf::hankel_1e(244.0, c64(0.0, 10.0)), c64(0.0, -inf));
+    // Arb: inf + 1.27e154i, with a finite part below the cutoff
     xsref::assert_nan(|(v, z)| xsf::hankel_2e(v, z), &[(2.0, c64(5e-155, 5e-155))]);
 }
 
@@ -1585,6 +1586,60 @@ fn test_bessel_k_overflows_by_part() {
 }
 
 #[test]
+fn test_bessel_jyh_overflow_by_part() {
+    // Arb. AMOS overflows in each of these, but not always both parts of the result.
+    let inf = f64::INFINITY;
+    let z = c64(24.827_927_967_836_224, -184.775_114_068_472_28);
+    assert_eq!(xsf::bessel_y(750.25, z), c64(-inf, -inf));
+    assert_eq!(xsf::bessel_k(750.25, z), c64(inf, inf));
+    assert_eq!(xsf::bessel_y(200.5, c64(-3.0, 2.0)), c64(inf, inf));
+    assert_eq!(xsf::hankel_1e(40.0, c64(1.3e-142, 0.0)), c64(-inf, -inf));
+    assert_eq!(xsf::bessel_ye(120.0, c64(-0.05, 0.0)), c64(-inf, 0.0));
+
+    let near = |f: fn(f64, Complex64) -> Complex64, cases: &[((f64, Complex64), [f64; 2])]| {
+        xsref::assert_cases(|(v, z)| re_im(f(v, z)), 1e-9, cases);
+    };
+    near(xsf::bessel_j, &[((-204.5, c64(-2.6, 3.8)), [-1.390_363_346_045_428_7e308, inf])]);
+    near(
+        xsf::hankel_1,
+        &[
+            ((2383.0, c64(1428.0, 0.0)), [7.521_799_615e-313, -inf]),
+            ((377.0, c64(-3.5e-11, -41.0)), [inf, 4.569_094_380_429_664e301]),
+            (
+                (244.0, c64(5.9e-16, 9.69)),
+                [1.521_568_971_906_254_6e294, -1.023_363_626_106_194_6e308],
+            ),
+        ],
+    );
+    near(xsf::hankel_2e, &[((11.5, c64(-2.6e-27, 0.0)), [-inf, 1.524_055_666_088_047_4e289])]);
+}
+
+#[test]
+fn test_bessel_jyh_overflow_near_axes() {
+    // Arb. The finite part is far below the rounding error of the other one.
+    let inf = f64::INFINITY;
+    let near = |f: fn(f64, Complex64) -> Complex64, cases: &[((f64, Complex64), [f64; 2])]| {
+        xsref::assert_cases(|(v, z)| re_im(f(v, z)), 1e-10, cases);
+    };
+    near(
+        xsf::bessel_y,
+        &[
+            ((448.0, c64(61.0, -1e-80)), [-inf, -3.859_063_909_260_691e248]),
+            ((-549.0, c64(90.0, 4.2e-93)), [inf, -3.381_022_498_205_29e266]),
+        ],
+    );
+    near(xsf::bessel_ye, &[((56.5, c64(8e-7, -3e-234)), [-inf, -1.946_909_045_997_171_7e209])]);
+    assert_eq!(xsf::hankel_1(-34.5, c64(-8.9e-9, 5.5e-25)), c64(inf, -inf));
+    let z = c64(2e-49, 1.4e-164);
+    near(xsf::hankel_2e, &[((6.3, z), [-6.439_169_443_786_71e261, inf])]);
+    // The smaller part is proportional to the subnormal one of z.
+    let z = c64(114.8, 6.2e-317);
+    near(xsf::bessel_j, &[((-559.5, z), [-inf, 7.412_532_961_063_34e-5])]);
+    let z = c64(-2e-321, 104.4);
+    near(xsf::hankel_1, &[((-549.0, z), [inf, -0.102_032_608_291_158_92])]);
+}
+
+#[test]
 fn test_bessel_jyi_near_overflow() {
     // mpmath: bessely(v, x), besselj(v, x), and besseli(v, x) * exp(-x)
     xsref::assert_cases(
@@ -1610,11 +1665,17 @@ fn test_bessel_jyi_near_overflow() {
             ((500.0, c64(89.02, 1e-16)), [f64::NEG_INFINITY, 1.365_077_095_166_594e293]),
         ],
     );
-    // Arb: -3.73e-302 + 2.92e-315i where AMOS supplies subnormal seeds, and
-    // 3.38e-293 + 6.18e-295i where e^-2|Im z| is past the AMOS cutoff
-    xsref::assert_nan(
-        |(v, z)| xsf::bessel_ye(v, z),
-        &[(1076.0, c64(0.0, 705.0)), (1058.0, c64(0.01, 690.0))],
+    // Arb, where the smaller part is subnormal, and where e^-2|Im z| is past the AMOS cutoff
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ye(v, z)),
+        1e-12,
+        &[
+            ((1076.0, c64(0.0, 705.0)), [-3.734_537_014_233_952e-302, 2.924_293_53e-315]),
+            (
+                (1058.0, c64(0.01, 690.0)),
+                [3.375_914_076_514_957e-293, 6.181_382_935_186_546_5e-295],
+            ),
+        ],
     );
     xsref::assert_cases(
         |(v, x)| xsf::bessel_je(v, x),
@@ -4210,4 +4271,12 @@ fn test_bessel_c64_large_order_near_overflow() {
             ),
         ],
     );
+}
+
+#[test]
+fn test_bessel_y_huge_real_part_overflow_signs() {
+    // Arb. The square root in the Debye exponent cancelled for |Im w| >> Re w.
+    let inf = f64::INFINITY;
+    let z = c64(1.7e14, 969.0);
+    assert_eq!(xsf::bessel_y(100.5, z), c64(-inf, inf));
 }
