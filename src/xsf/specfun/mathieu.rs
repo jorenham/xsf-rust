@@ -1089,9 +1089,8 @@ pub(crate) fn mtu12(
     let gap = a - (u1 * u1 + u2 * u2);
     // Unlike in xsf, return signed infinities if the first Fourier coefficient underflows.
     //
-    // For q < m - 1 the ±2q bands around m² and (m - 2)² do not overlap (DLMF 28.2.1). Both outputs
-    // overflow for x <= 0 before the turning point (DLMF 28.24.2-5).
-    if kc == 2 && x <= 0.0 && gap >= 0.0 && fg[0] == 0.0 && q > 0.0 && q < f64::from(m - 1) {
+    // Both outputs overflow for x <= 0 before the turning point (DLMF 28.24.2-5).
+    if kc == 2 && x <= 0.0 && gap >= 0.0 && fg[0] == 0.0 && q > 0.0 {
         *f2r = f64::NEG_INFINITY;
         *d2r = f64::INFINITY;
         return None;
