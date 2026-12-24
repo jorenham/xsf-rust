@@ -28,7 +28,7 @@ use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
-use crate::xsf::hyp2f1_cut_limit;
+use crate::xsf::{hyp2f1_cut_limit, hyp2f1_gauss_fixed};
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
@@ -2260,7 +2260,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             // Bound each sum by the power-series term limit.
             let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
             if outer && (short(a, ia) || short(b, ib)) {
-                return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
+                return hypok_polynomial(a, b, c, x, f64::NAN, neg, saved).unwrap_or(f64::NAN);
             }
             // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
             // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
@@ -2593,13 +2593,13 @@ fn hypok(
     let polynomial = neg_int_a || neg_int_b;
 
     let retry = allow_retry && saved.is_none();
-    if retry && polynomial {
+    if allow_retry && polynomial {
         let (n, other) = polynomial_degree(a, b);
         // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
         if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
             || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full))
-            && let Some(alt) = hypok_polynomial(a, b, c, x, y, neg)
+            && let Some(alt) = hypok_polynomial(a, b, c, x, y, neg, saved)
         {
             return alt;
         }
@@ -2610,7 +2610,7 @@ fn hypok(
     // Near polynomial roots, a large relative error can still be small in absolute terms.
     let compare_absolute = polynomial && beyond_one;
     let abs_err = |(alt, bound): (f64, f64)| bound * alt.abs();
-    // Unlike in xsf, consider a saved recurrence and a scaled double-double retry.
+    // Unlike in xsf, consider a saved recurrence.
     if let Some(best @ (alt, bound)) = saved
         && (bound < HYP2F1_LOST || compare_absolute)
         && (if compare_absolute {
@@ -2619,14 +2619,6 @@ fn hypok(
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        if allow_retry
-            && compare_absolute
-            && let Some(poly @ (p, _)) = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
-            && p.is_normal()
-            && abs_err(poly) < abs_err(best)
-        {
-            return p;
-        }
         return alt;
     }
 
@@ -2677,9 +2669,9 @@ fn cut_poly_retry(n: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> bool {
     mass < mass_needed
 }
 
-/// The terminating `F(a, b; c; x)` in scaled double-double if it is more accurate than `y`, else
-/// for x > 1 the polynomial with near-negative-integer `a` or `b` rounded, or the real part of
-/// the complex principal value.
+/// The terminating `F(a, b; c; x)` in scaled double-double or fixed point if it is more accurate
+/// than `y`, else for x > 1 the polynomial with near-negative-integer `a` or `b` rounded, or the
+/// real part of the complex principal value.
 fn hypok_polynomial(
     a: f64,
     b: f64,
@@ -2687,15 +2679,22 @@ fn hypok_polynomial(
     x: f64,
     y: f64,
     [neg_int_a, neg_int_b]: [bool; 2],
+    saved: Option<(f64, f64)>,
 ) -> Option<f64> {
     // Not `less_accurate`: the bound is proven, so a larger disagreement means that the
     // error of `y` exceeds that of `alt`
     let better =
         |&(alt, bound): &(f64, f64)| !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs();
-    let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
+    // For an integer c, the inaccurate `saved` is this polynomial.
+    let poly = saved
+        .filter(|_| is_nonpos_int(c))
+        .or_else(|| hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64));
     // A present polynomial excludes the rounded retry, even if a filter rejects it
     if poly.is_some() {
-        return poly.filter(is_accurate).filter(better).map(|(y, _)| y);
+        // Unlike in xsf, sum it in fixed point if it cancels beyond double-double.
+        let fixed = || Some((hyp2f1_gauss_fixed([a, b, c].map(Dd::new), x)?, MACHEP));
+        let poly = poly.filter(is_accurate).or_else(fixed);
+        return poly.filter(better).map(|(y, _)| y);
     }
     // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
     // the unrounded series diverges. Use its disagreement with the complex principal value

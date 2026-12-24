@@ -224,6 +224,11 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
     convergent.find_map(|(_, form)| form())
 }
 
+/// `gauss` at real x
+pub(crate) fn hyp2f1_gauss_fixed(params: [Dd; 3], x: f64) -> Option<f64> {
+    gauss(params, c64(x, 0.0)).map(|f| f.value.re)
+}
+
 /// `evaluate` as a complex number
 pub(crate) fn hyp2f1_fixed_c64(params: [Dd; 3], z: Complex64) -> Option<Complex64> {
     evaluate(params, z.into()).map(|f| f.value.into())

@@ -6614,6 +6614,17 @@ fn test_hyp2f1_f64_polynomial_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_f64_cancelling_polynomial() {
+    // Arb at the exact inputs, where the sum cancels beyond double-double.
+    let cases = [
+        ((-80.0, -73.6, -134.5, 1.73), [7.285_334_080_335_603e-26; 2]),
+        ((-65.0, 42.8, 121.0, 2.45), [3.647_466_745_993_26e-20; 2]),
+        ((-75.0, 121.0, -147.0, -0.663), [1.739_120_016_171_726e-17; 2]),
+    ];
+    xsref::assert_cases(both_orders(hyp2f1), 1e-15, &cases);
+}
+
+#[test]
 fn test_hyp2f1_f64_degree_1() {
     // unlike in xsf: not rounded to 0 below 1e-15; xsf gives 0 (in this order of a and b), 0 and
     // 2.2e-16 (references: exact)
