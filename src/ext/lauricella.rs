@@ -158,6 +158,7 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
     if a == 0.0 {
         return Scaled::new(1.0, 0, 0.0);
     }
+    // For a < 0, a + m is in (1, 2].
     let m = if a > 0.0 { 0.0 } else { 2.0 - a.hi.ceil() };
     let powers = [a + m, d];
     // T_m can underflow at large q if b_i = 0 for the largest z_i.
@@ -179,7 +180,9 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
     let term = |v: f64| {
         spend(work, cost)?;
         let (right, left) = ((center - hi + v).exp(), (lo - center - v).exp());
-        let (t, dt) = (v + right - left, 1.0 + right + left);
+        // For a tiny power, the integrand can decay beyond the largest t.
+        let t = Some(v + right - left).filter(|t| t.is_finite())?;
+        let dt = 1.0 + right + left;
         let q = q0 * t.exp();
         let (ln, size) = ln_integrand(powers, &all, q0, t);
         let (coef, coef_err) = if m > 0.0 {
@@ -242,11 +245,10 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
     // The steps of `path_weight` in all terms
     spend(work, (rows + cols).powi(2))?;
     let (rows, cols) = (rows as u32, cols as u32);
+    // The factor of 1 - t, with b = c - sum b_i
+    let (&[b0, z0], rest) = factors.split_last()?;
     let term = |i: u32, j: u32, weight: f64| {
-        let mut factors = factors.to_vec();
-        // The factor of 1 - t, with b = c - sum b_i
-        let [b0, _] = factors.last_mut()?;
-        *b0 = *b0 + f64::from(i + j);
+        let factors = [rest, &[[b0 + f64::from(i + j), z0]]].concat();
         let (y, err) = carlson_r(a + f64::from(i), d + f64::from(j), &factors, work)?;
         Some((weight * y, (err + f64::EPSILON) * (weight * y).abs()))
     };
@@ -269,8 +271,7 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
 ///   \prod\_{i=1}^n \frac{\rpow {b_i} {m_i}}{m_i!} x_i^{m_i} ,
 /// $$
 ///
-/// where $\rpow a n$ is the rising factorial ([`pow_rising`](crate::pow_rising)). It is
-/// $_2F_1(a,b_1;c;x_1)$ for $n = 1$ and the Appell function $F_1$ for $n = 2$.
+/// where $\rpow a n$ is the rising factorial ([`pow_rising`](crate::pow_rising)).
 ///
 /// - Returns the analytic continuation for finite arguments with all $x_i < 1$.
 /// - Returns `Some(NaN)` for nonpositive integer $c$, nonfinite inputs, or an $x_i \ge 1$.
@@ -284,8 +285,8 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
 /// Panics if `b` and `x` have different lengths.
 ///
 /// # See also
-/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function
-/// - [`appell_f1`](crate::appell_f1): Appell function $F_1$
+/// - [`hyp2f1`](crate::hyp2f1): Gauss' hypergeometric function, for $n = 1$
+/// - [`appell_f1`](crate::appell_f1): Appell function $F_1$, for $n = 2$
 /// - [`elliprj`](crate::elliprj): Carlson's elliptic integral $R_J$, a special case
 #[must_use]
 pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>) -> Option<f64> {
@@ -298,13 +299,12 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
         return Some(f64::NAN);
     }
     let used = zip(b, x).filter(|&(&b, &x)| b != 0.0 && x != 0.0);
-    let mut factors: Vec<_> = used
-        .map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)])
-        .collect();
-    if factors.is_empty() {
+    let b0 = used.clone().fold(Dd::new(c), |s, (&b, _)| s - b);
+    let factors = used.map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)]);
+    let factors: Vec<_> = factors.chain([[b0, Dd::ONE]]).collect();
+    if a == 0.0 || factors.len() == 1 {
         return Some(1.0);
     }
-    factors.push([factors.iter().fold(Dd::new(c), |s, &[b, _]| s - b), Dd::ONE]);
 
     let (a, d) = (Dd::new(a), Dd::new(c) - a);
     let method = if a > 0.0 || d > 0.0 {
