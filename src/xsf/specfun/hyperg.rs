@@ -664,7 +664,14 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
-    let (chg, _) = cchg_impl(a, b, z, None, false);
+    let (chg, err) = cchg_impl(a, b, z, None);
+    // Unlike in xsf, check results that may have lost half the digits against DLMF 13.2.42.
+    if !(err < SQRT_EPSILON * chg.norm())
+        && let Some(series) = hyp1f1_large_neg_b(a, b, z)
+        && cchg_series_replaces(chg, series)
+    {
+        return series.0;
+    }
     // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
     cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
 }
@@ -738,7 +745,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
 
 /// Complex Kummer series, transformations and recurrences.
 // Unlike in xsf, return an absolute error estimate for the final fixed-point retry.
-fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: bool) -> CchgSum {
+fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,z) with real parameters a, b and a
@@ -1250,7 +1257,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 let dd = [CchgSeed::new(), CchgSeed::new()];
                 let seeds = [0, 1].map(|i| {
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
-                    cchg_impl(args[i], b, original_z, cache, true)
+                    cchg_impl(args[i], b, original_z, cache)
                 });
                 let forward = |pair| {
                     cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
@@ -1399,20 +1406,9 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 .or_else(|| cchg_band(original_a, b, original_z, r, chg))
                 .map_or((chg, estimate), rounded);
         }
-        // Unlike in xsf, check results that may have lost half the digits against the expansion for
-        // large negative b. Seeds have retries of their own. Without a recurrence, the roundoff of
-        // the sum estimates the error.
-        let err = if nl == 0 && ended && !track {
-            error
-        } else {
-            estimate
-        };
-        if !is_seed
-            && !(err < SQRT_EPSILON * chg.norm())
-            && let Some(series) = hyp1f1_large_neg_b(original_a, b, original_z)
-            && cchg_series_replaces(chg, series)
-        {
-            return series;
+        // Without a tracked estimate, use the roundoff of the sum (for the check in `cchg`).
+        if b < LN_EPSILON && nl == 0 && ended && !track {
+            estimate = estimate.min(error);
         }
         (chg, estimate)
     }

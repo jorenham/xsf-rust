@@ -83,6 +83,7 @@ pub use log_betainc::{log_betainc, log_betaincc};
 pub use logint::{logint, offset_logint, riemann_r};
 pub use lommel::{lommel_s1, lommel_s2, lommel_u, lommel_v};
 pub use mannwhitneyu::{mannwhitneyu, mannwhitneyuc};
+pub(crate) use mittag_leffler::ln_dd_c64;
 pub use mittag_leffler::mittag_leffler;
 pub use multivariate_normal_cdf::multivariate_normal_cdf;
 pub use multivariate_t::{bivariate_t_cdf, trivariate_t_cdf};

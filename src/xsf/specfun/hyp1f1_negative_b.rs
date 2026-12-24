@@ -1,19 +1,15 @@
 //! Kummer's `M(a, b, z)` for large negative `b`.
 
-use core::f64::consts::PI;
-
 use super::hyperg::{
     CCHG_DD_ROUNDOFF, CCHG_ROTATION_ROUNDOFF, CCHG_TRIAL_TERMS, CchgSum, ComplexDd, REPLAY_TOL,
     cchg_mul_exp, centered_coefficients, centered_step,
 };
 use crate::consts::LN_EPSILON;
-use crate::ext::ln_gamma;
-use crate::sinpi;
+use crate::ext::{Scaled, ln_dd_c64, mul_gamma_ratio};
+use crate::utils::is_nonpos_int;
 use crate::xsf::c64::C64;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::hyp2f1::polar_dd;
-use crate::xsf::trig::sinpi_sub;
 
 const ONE: ComplexDd = ComplexDd(Dd::ONE, Dd::ZERO);
 
@@ -52,48 +48,52 @@ fn uncentered((sum, err): CenteredSum, [a, b, x, y]: [Dd; 4], z: C64) -> Option<
     Some((value, rel_err * value.norm()))
 }
 
-/// The two solutions in DLMF 13.2.42 for `M(a, b, z)` with `b < ln(eps)`, if the error estimate of
-/// their sum is at most `REPLAY_TOL`
-pub(super) fn hyp1f1_large_neg_b(a: f64, b: f64, z: C64) -> Option<CchgSum> {
-    (b < LN_EPSILON && b != b.trunc() && z.is_finite()).then_some(())?;
-    // Reflect by DLMF 13.2.39 to c >= b / 2, which changes neither centered series.
-    let (c, w, sinpi_c) = if 2.0 * a < b {
-        (Dd::new(b) - a, -z, sinpi_sub(b, a))
-    } else {
-        (Dd::new(a), z, sinpi(a))
-    };
+/// The term of `U(c, b, w)` in DLMF 13.2.42, for `U` about the truncated series of `M(c, b, w)`
+fn first_solution(a: f64, b: f64, c: f64, z: C64) -> Option<CchgSum> {
+    let (a, b) = (Dd::new(a), Dd::new(b));
+    // For c > -1, the first term will do if the other solution dominates (by DLMF 13.4.4 for the
+    // difference).
+    let first_term = || (ONE, centered_coefficients(a, b, z).1.norm());
+    let sum = centered_sum(a, b, z).or_else(|| (c > -1.0).then(first_term))?;
+    uncentered(sum, [a, b, Dd::ZERO, Dd::ZERO], z)
+}
+
+/// The term of `w^n M(n + c, n + 1, w)` in DLMF 13.2.42 with `n = 1 - b`
+fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64) -> Option<CchgSum> {
+    // At the poles of Γ(c), only the first solution is left.
+    if c.lo == 0.0 && is_nonpos_int(c.hi) {
+        return Some((C64::ZERO, 0.0));
+    }
     let n = Dd::ONE - b;
-    let (a, b_dd) = (Dd::new(a), Dd::new(b));
+    let factor = mul_gamma_ratio([n + c, -n], [n, c], || Scaled::new(-1.0, 0, 0.0))?;
+    let (ln_r, theta) = ln_dd_c64(w);
+    let (x, y) = (factor.l + n * ln_r, n * theta);
+    // Skip the sum if the result overflows.
+    if x.hi + ((n + a) / (n + 1.0)).hi * z.re >= MAXLOG {
+        return None;
+    }
+    let sum = centered_sum(n + a, n + 1.0, z)?;
+    let (value, err) = uncentered(sum, [n + a, n + 1.0, x, y], z)?;
+    // Near the negative axis, the factor is uncertain (the Stokes phenomenon). The sector was
+    // measured.
+    let certain = -w.re <= (1.0 - 2.0 * (c / b).hi).min(1.0) * w.im.abs();
+    let rel_err = if certain { factor.err } else { 2.0 };
+    Some((factor.m * value, err + rel_err * value.norm()))
+}
 
-    // U(c, b, w) is about the truncated series of M(c, b, w). For c > -1, its first term will do if
-    // the other solution dominates (by DLMF 13.4.4 for the difference).
-    let first_term = || (ONE, centered_coefficients(a, b_dd, z).1.norm());
-    let first = centered_sum(a, b_dd, z).or_else(|| (c.hi > -1.0).then(first_term))?;
-    let (first, first_err) = uncentered(first, [a, b_dd, Dd::ZERO, Dd::ZERO], z)?;
-
-    // The factor of w^n M(n + a, n + 1, z), with 1 / Γ(c) by reflection for c < 1/2
-    let ln_g = |x: Dd| ln_gamma(x).map(|(value, _, _)| value);
-    let (ln_rgamma_c, sign) = if c.hi > 0.5 {
-        (-ln_g(c)?, PI)
+/// The sum of the two solutions in DLMF 13.2.42 for `M(a, b, z)` with `b < ln(eps)`, if it isn't a
+/// polynomial and the error estimate is at most `REPLAY_TOL`
+pub(super) fn hyp1f1_large_neg_b(a: f64, b: f64, z: C64) -> Option<CchgSum> {
+    (!is_nonpos_int(a) && b < LN_EPSILON && b != b.trunc() && z.is_finite()).then_some(())?;
+    // Reflect by DLMF 13.2.39 to c >= b / 2, which changes neither centered series.
+    let (c, w) = if 2.0 * a < b {
+        (Dd::new(b) - a, -z)
     } else {
-        (ln_g(Dd::ONE - c)?, sinpi_c)
+        (Dd::new(a), z)
     };
-    let ln_factor = ln_g(n + c)? + ln_rgamma_c - ln_g(n)? - ln_g(n + 1.0)?;
-    let factor = sign / sinpi(b);
-
-    let (ln_r, turns) = polar_dd(Dd::new(w.re), w.im);
-    let (x, y) = (ln_factor + n * ln_r, n * turns * Dd::FRAC_PI_2);
-    // Skip the sum if the second solution overflows.
-    (x.hi + ((n + a) / (n + 1.0)).hi * z.re < MAXLOG).then_some(())?;
-    let second = centered_sum(n + a, n + 1.0, z)?;
-    let (second, second_err) = uncentered(second, [n + a, n + 1.0, x, y], z)?;
-
-    // Near the negative axis, `factor` changes by about 1 (the Stokes phenomenon). The other sector
-    // is empirical.
-    let certain = -w.re <= (1.0 - 2.0 * (c / b).hi) * w.im.abs();
-    let stokes = if certain { 0.0 } else { second.norm() };
-    let value = first + second * factor;
-    let err = first_err + second_err * factor.abs() + 2.0 * stokes;
+    let (first, first_err) = first_solution(a, b, c.hi, z)?;
+    let (second, second_err) = second_solution(a, b, c, z, w)?;
+    let (value, err) = (first + second, first_err + second_err);
     let norm = value.norm();
     (norm.is_normal() && err <= REPLAY_TOL * norm).then_some((value, err))
 }

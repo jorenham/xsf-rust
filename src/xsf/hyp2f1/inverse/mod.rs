@@ -853,7 +853,7 @@ fn inverse_polar(z: C64) -> (Dd, Dd) {
 }
 
 /// Log modulus and argument in quarter turns of x + i y, retaining the low part of x.
-pub(crate) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
+pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
     let (ComplexDd(x, y), e) = power::frexp_dd(ComplexDd(x, y.into()));
     let log_r = 0.5 * ln_dd(x * x + y * y) + Dd::LN_2 * f64::from(e);
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
