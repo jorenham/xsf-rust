@@ -522,8 +522,8 @@ fn diverges_at_one(a: &[f64], b: &[f64]) -> Option<bool> {
     });
     // a bound on the rounding errors of the additions, each at most `EPSILON_SQ * size / 2`
     let bound = (a.len() + b.len()).max(8) as f64 * EPSILON_SQ * size;
-    let uncertain = exact.is_none() && excess.abs() <= bound;
-    (!uncertain).then_some(excess <= 0.0)
+    let certain = exact.is_some() || excess.abs() > bound;
+    certain.then_some(excess <= 0.0)
 }
 
 /// Whether `_{q+1}F_q` converges to zero at `z = 1`: each `b_j` has its own `a_i`, larger by an

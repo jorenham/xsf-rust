@@ -502,6 +502,9 @@ fn test_hyppfq_vanishing_at_one() {
             (([-4.5, -1.0, 2.0], [-2.0, 1.0], 1.0), -3.5),
         ],
     );
+    // The sums of the parameters overflow, and the series diverges.
+    let y = hyppfq([9.1e307, 9.1e307, 5.0], [9e307, 9e307], 1.0);
+    assert!([None, Some(f64::INFINITY)].contains(&y), "{y:?}");
 }
 
 #[test]
