@@ -3976,6 +3976,30 @@ fn test_hyp2f1_c64_euler_power_underflow() {
 }
 
 #[test]
+fn test_hyp2f1_c64_euler_exponent_order() {
+    // Arb at the binary64 inputs, where c - b = -n exactly, but c - a rounds.
+    let k = 2.0_f64.powi(60);
+    xsref::assert_cases(
+        both_orders(hyp2f1_complex),
+        2e-14,
+        &[
+            (
+                (0.5, k + 256.0, k, c64(2.0, 1e-10)),
+                [c64(4.999_999_999_999_998e-11, 0.999_999_999_999_999_8); 2],
+            ),
+            (
+                (0.3, 10_000_003.0, 1e7, c64(-2.0, 1.0)),
+                [c64(0.704_650_295_665_447_9, 0.068_228_522_600_780_84); 2],
+            ),
+            (
+                (0.3, -99_997.5, -100_000.5, c64(3.0, 0.5)),
+                [c64(0.519_652_759_663_710_4, 0.614_688_028_799_124_4); 2],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_euler_reversed() {
     // Arb at the exact binary64 inputs.
     let cases = [
