@@ -167,6 +167,7 @@ pub(super) fn hyp2f1_paired<T: Copy + Into<f64> + Add<f64, Output = T> + Add<Out
     let bounded = error.is_finite() || !signed;
     (accurate && value.is_finite() && bounded).then_some(Bounded {
         series: Cancelled { value, ..series },
+        between: series.cancellation,
         error,
     })
 }
