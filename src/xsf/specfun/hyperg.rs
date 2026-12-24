@@ -1592,8 +1592,7 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         }
         let seed = |k: f64| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
         let (p, p1) = seed(k).zip(seed(k - 1.0))?;
-        let ks = (k as i32..n).map(f64::from);
-        Some(laguerre_poly_from(ks, b, z, p - p1, p))
+        Some(laguerre_poly_from(k, n - k as i32, b, z, p - p1, p))
     };
     let usable = (mass.is_finite() || !sum.is_finite())
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
@@ -2559,13 +2558,14 @@ where
     B: Copy + Add<f64, Output = B>,
     T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
 {
-    laguerre_poly_from((0..n).map(f64::from), b, x, T::default(), T::from(1.0))
+    laguerre_poly_from(0.0, n, b, x, T::default(), T::from(1.0))
 }
 
-/// `laguerre_poly` continued through the degrees `k0..n` given by `ks`, from `p = M(-k0, b, x)` and
-/// `d = M(-k0, b, x) - M(1 - k0, b, x)`, for any real `k0`
+/// `laguerre_poly` continued by `steps` degrees from any real degree `k0`, `p = M(-k0, b, x)` and
+/// `d = M(-k0, b, x) - M(1 - k0, b, x)`
 pub(crate) fn laguerre_poly_from<T, B>(
-    ks: impl Iterator<Item = f64>,
+    k0: f64,
+    steps: i32,
     b: B,
     x: T,
     mut d: T,
@@ -2577,7 +2577,8 @@ where
 {
     // `M = p 2^-e`
     let mut e = 0_i32;
-    for k in ks {
+    for i in 0..steps {
+        let k = k0 + f64::from(i);
         d = (d * k - p * x) / (b + k);
         p = p + d;
         chgm_poly_rescale(&mut p, &mut d, &mut e);

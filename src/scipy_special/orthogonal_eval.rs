@@ -627,7 +627,6 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
 }
 
 /// `y`, or where it is NaN, `jacobi_rescaled` if that succeeds
-// Unlike in xsf, which is NaN where a factor or a term of a recurrence overflows.
 #[inline]
 fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     y: Z,
@@ -638,11 +637,7 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
 ) -> Z {
     // (the NaN on the real cut stays, and returns at once)
     let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
-    if y.is_nan() && !cut() {
-        jacobi_rescaled::<MONIC, _>(n, shapes, x, lo).unwrap_or(y)
-    } else {
-        y
-    }
+    retry_nan(y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
 }
 
 /// `jacobi_rescued` at `x + lo = 2t - 1`
@@ -673,8 +668,10 @@ fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     }
     int_degree(n, 0.0, 0.0)
         .and_then(|_| jacobi_scaled_parts::<MONIC>(n, a, b, [z.re, lo, z.im]))
-        .map(|parts| parts.map(|(v, e)| v.ldexp_rounded(e)))
-        .map(|[re, im]| Z::from_parts(re, im))
+        .map(|parts| {
+            let [re, im] = parts.map(|(v, e)| v.ldexp_rounded(e));
+            Z::from_parts(re, im)
+        })
         .or_else(|| {
             // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires; this also skips the cut)
             let x = x.as_f64().filter(|&x| x > -1.0)?;
@@ -706,6 +703,7 @@ fn accurate_value(y: Option<Scaled>) -> Option<f64> {
 // Unlike in xsf, which is NaN where a factor or a term overflows.
 #[inline]
 fn retry_nan<Z: sealed::OrthoPolyArg>(y: Z, retry: impl FnOnce() -> Option<Z>) -> Z {
+    // (a retry can end in NaN, which must not replace an infinite part of y)
     if y.is_nan() {
         retry().filter(|r| !r.is_nan()).unwrap_or(y)
     } else {
@@ -2173,8 +2171,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_gegenbauer(self, n: f64, alpha: f64) -> Self {
-        let y = gegenbauer(n, alpha, self);
-        retry_nan(y, || gegenbauer_rescaled(n, alpha, self))
+        retry_nan(gegenbauer(n, alpha, self), || gegenbauer_rescaled(n, alpha, self))
     }
 
     #[inline]
@@ -2190,7 +2187,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     #[inline]
     fn eval_genlaguerre(self, n: f64, alpha: f64) -> Z {
         let y = genlaguerre(n, alpha, self);
-        // (all other NaNs for α <= -1 are by definition, and return at once)
+        // (the NaN for an α that isn't above -1 is by definition, and returns at once)
         retry_nan(y, || (alpha > -1.0).then(|| laguerre_rescaled(n, alpha, self))?)
     }
 }
@@ -5015,34 +5012,47 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
     g * d
 }
 
-/// `C_n^(alpha)(z)` at a separate scale: for an integer degree from the recurrence of
+/// `C_n^(alpha)(z)` at a separate scale: for integer degrees by the recurrence of
 /// `jacobi_scaled_parts`, else for real `z > -1` by DLMF 18.5.9
 #[cold]
 fn gegenbauer_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
-    (n.is_finite() && alpha.is_finite() && z.is_finite()).then_some(())?;
-    let zc = z.into();
+    (alpha.is_finite() && z.is_finite()).then_some(())?;
     let a = Dd::new(alpha);
-    let two_a = a.mul_pwr2(2.0);
-    if let Some(degree) = int_degree(n, 0.0, 0.0) {
-        // C_n = 4^n (α)_n / n! P_n^(α-1/2, α-1/2) / binom(2n + 2α - 1, n), where the last binomial
-        // is nonzero (DLMF 18.7.1 and 18.5.7)
-        (!vanishing_binom(n, two_a.hi)).then_some(())?;
-        let shape = a - 0.5;
-        let parts = jacobi_scaled_parts::<true>(n, shape, shape, [zc.re, 0.0, zc.im])?;
-        // (by factors, as the Gamma functions lose digits at a huge α and have poles at α <= 0)
-        let (m, k) = (0..degree).fold((Dd::ONE, 2 * degree), |(m, e), j| {
-            let m = m * (a + f64::from(j)) / Dd::new(f64::from(j + 1));
-            let s = frexp_f64(m.hi).1;
-            (m.ldexp(-s), e + s)
-        });
-        let [re, im] = parts.map(|(v, e)| (v * m).ldexp_rounded(e + k));
-        Some(Z::from_parts(re, im))
+    if int_degree(n, 0.0, 0.0).is_some() {
+        gegenbauer_scaled_recurrence(n, a, z)
     } else {
-        // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires)
-        let x = z.as_real().filter(|&x| x > -1.0)?;
-        let f = || jacobi_hyp2f1_scaled(n, a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
-        accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f)).map(Z::from)
+        gegenbauer_scaled_2f1(n, a, z.as_real()?).map(Z::from)
     }
+}
+
+/// `C_n^(a)(z) = 4^n (a)_n / n! P_n^(a-1/2, a-1/2)(z) / binom(2n + 2a - 1, n)` (DLMF 18.7.1 and
+/// 18.5.7) for an integer `n >= 1`, unless that binomial vanishes
+fn gegenbauer_scaled_recurrence<Z: sealed::OrthoPolyArg>(n: f64, a: Dd, z: Z) -> Option<Z> {
+    (!vanishing_binom(n, 2.0 * a.hi)).then_some(())?;
+    let (z, shape) = (z.into(), a - 0.5);
+    let parts = jacobi_scaled_parts::<true>(n, shape, shape, [z.re, 0.0, z.im])?;
+    let (m, k) = rising_ratio(a, n as u32);
+    let [re, im] = parts.map(|(v, e)| (v * m).ldexp_rounded(e + k + 2 * n as i32));
+    Some(Z::from_parts(re, im))
+}
+
+/// `(m, e)` with `m 2^e = (a)_n / n!`, also for a huge `a` or `a <= 0`, where the Gamma functions
+/// of `scaled_binom` lose digits or have poles
+fn rising_ratio(a: Dd, n: u32) -> (Dd, i32) {
+    (0..n).map(f64::from).fold((Dd::ONE, 0), |(m, e), k| {
+        let (m, shift) = (m * (a + k) / (k + 1.0)).frexp();
+        (m, e + shift)
+    })
+}
+
+/// `C_n^(a)(x)` for `x > -1` by DLMF 18.5.9, with the 2F1 and the Gamma functions at a separate
+/// scale
+fn gegenbauer_scaled_2f1(n: f64, a: Dd, x: f64) -> Option<f64> {
+    // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires)
+    (x > -1.0).then_some(())?;
+    let two_a = a.mul_pwr2(2.0);
+    let f = || jacobi_hyp2f1_scaled(n, a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
+    accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f))
 }
 
 /// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`
@@ -6164,21 +6174,19 @@ fn laguerre_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Optio
     }
 }
 
-/// `L_n^(alpha)(x)` for `x < 0` and `n >= 0` by the recurrence in the degree from `n.fract()`,
-/// whose terms are all positive
+/// `L_n^(alpha)(x)` for `alpha > -1`, `x < 0` and `n >= 0` by the recurrence in the degree from
+/// `n.fract()`, whose terms are all positive
 fn laguerre_negative(n: f64, alpha: f64, x: f64) -> Option<f64> {
     let in_range = x < 0.0 && (0.0..=MAX_SERIES_ITERATIONS).contains(&n);
     in_range.then_some(())?;
     let (k0, b) = (n.fract(), alpha + 1.0);
-    // (M(-k0, b, x) >= 1 for x < 0, so a smaller value shows that hyp1f1 failed, as for a huge b)
-    let p = Some(crate::hyp1f1(-k0, b, x)).filter(|&p| p >= 1.0)?;
+    let p = crate::hyp1f1(-k0, b, x);
+    // (M(-k0, b, x) >= 1 for x < 0, but hyp1f1 can fail for a huge b)
+    (p >= 1.0).then_some(())?;
     // M(-k0, b, x) - M(1 - k0, b, x) (DLMF 13.3.4)
     let d = -x / b * crate::hyp1f1(1.0 - k0, b + 1.0, x);
-    let ks = (0..n as i32).map(|i| k0 + f64::from(i));
-    let (p, _, e) = laguerre_poly_from(ks, b, x, d, p);
-    let binom = scaled_binom(n.into(), alpha.into())?;
-    let (m, e) = (binom.m * p, binom.e - e);
-    accurate_value(Some(Scaled { m, e, ..binom }))
+    let (p, _, e) = laguerre_poly_from(k0, n as i32, b, x, d, p);
+    mul_scaled(p, -e, scaled_binom(n.into(), alpha.into())?)
 }
 
 /// `scale * M(-n, 1 + alpha, x)` from `M(a, c, x)` and its derivative, for positive n and x.
