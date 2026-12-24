@@ -1386,6 +1386,9 @@ fn test_hypu_complex_gammas() {
                 (79.5, 4000.0, c64(9100.0, 50.0)),
                 c64(2.334_234_023_442_190_4e-296, -2.212_348_695_403_866e-296),
             ),
+            // a tiny a, where 1/a² or 1/a overflows
+            ((1e-200, 41.0, c64(1.0, 1.0)), c64(1.0, 4.640_714_974_805_67e-160)),
+            ((1e-310, 40.0, c64(1e-7, 1e-7)), c64(50.879_323_717_746_25, 49.879_333_956_134_8)),
             // series that cancel or grow
             (
                 (-44.1, 38.97, c64(10.0, 4.5)),
@@ -1412,6 +1415,9 @@ fn test_hypu_complex_gammas() {
             ),
         ],
     );
+    // the recurrence of the integral overflows
+    let actual = xsf::hypu((-190f64).next_down(), (-15f64).next_down(), c64(-14.0, -12.0));
+    assert_eq!(actual, c64(f64::NEG_INFINITY, f64::INFINITY));
 }
 
 #[test]

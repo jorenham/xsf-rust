@@ -4,7 +4,7 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use core::ops::{Add, Mul};
 
 use super::hyperg::{ComplexDd, ID_ACCEPT, MAX_TERMS, Term, term_ratio_bound};
-use crate::consts::LN_EPSILON;
+use crate::consts::{EPSILON_SQ, LN_EPSILON};
 use crate::ext::gamma_quot;
 use crate::gammaln;
 use crate::numpy::sinc;
@@ -16,11 +16,11 @@ use crate::xsf::hyp2f1::{ScaledC64, cancellation, gamma_ratio, scaled_pow, sum_s
 use crate::xsf::tools::Real;
 use crate::xsf::{cexpm1, kahan_step};
 
-/// The estimated relative error below which no further method is tried, as the more accurate ones
-/// are much slower
+/// The estimated relative error below which no further method is tried. A lower one gains only the
+/// last digits, but runs the integral more often, which is up to 45 times slower.
 const TOL: f64 = 128.0 * f64::EPSILON;
 
-/// The error in ε of the factors of a sum, as `gamma` is accurate to 2.3e-15
+/// The error in ε of the factors of a sum: up to three gamma factors, about 3 ε each
 const FACTOR_ERROR: f64 = 10.0;
 
 /// The largest distance of `b` to an integer for `paired_series`, as `gamma_quot` supports
@@ -63,6 +63,8 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
         u
     } else if b < 1.0 && z.powf(1.0 - b).norm() < f64::MIN_POSITIVE {
         small_z(a, b, z)
+    } else if a.abs() < f64::MIN_POSITIVE / f64::EPSILON {
+        small_a(a, b, z)
     } else {
         select(a, b, z)
     }
@@ -82,6 +84,16 @@ fn small_z(a: f64, b: f64, z: C64) -> C64 {
     let a = Dd::new(a);
     let gammas = scaled_gamma(Dd::ONE - b) * scaled_rgamma(a - b + 1.0);
     finite_sum::<C64>(a, b, z).map_or(C64::NAN, |(sum, _)| (gammas * sum).to_c64())
+}
+
+/// `U(a, b, z)` for a tiny `a`, where it is linear in `a`, from a larger one, as `1/a` can overflow
+fn small_a(a: f64, b: f64, z: C64) -> C64 {
+    let u = select(a / EPSILON_SQ, b, z);
+    if u.is_finite() {
+        C64::ONE + (u - 1.0) * EPSILON_SQ
+    } else {
+        select(a, b, z)
+    }
 }
 
 /// `U(a, b, z)` by the method with the smallest estimated error, or NaN if that is above
@@ -197,7 +209,7 @@ fn nearby_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
         if error <= TOL {
             (v, error + change)
         } else {
-            // the other sum for the polynomial, with the difference as the error if both cancel
+            // the other sum for the polynomial, with the difference between the two as its error
             polynomial(m, b, z).map_or(FAILED, |u| (u, change + cancellation((u - v).norm(), u)))
         }
     } else {
@@ -341,20 +353,20 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
     };
     // the product of the factors 1 + d q of g(-d) / g(0)
     let gammas = [(Dd::ONE - d, 1.0), (Dd::new(n + 1.0), 1.0), (p, -1.0)];
-    let start = (power, power.norm_sqr());
-    let (beta_0, var_0) = gammas
+    let start = (power, power.norm());
+    let (beta_0, error_0) = gammas
         .into_iter()
-        .try_fold(start, |(beta, var), (v, sign)| {
+        .try_fold(start, |(beta, error), (v, sign)| {
             let (q, _) = gamma_quot(v, Dd::new(d * sign))?;
             let step = (beta * d + 1.0) * (sign * q);
-            Some((beta + step, var + step.norm_sqr()))
+            Some((beta + step, error.hypot(step.norm())))
         })?;
     let (one, real) = (T::from(C64::ONE), T::Real::from_f64);
     let (mut t, mut beta) = (one, T::from(beta_0));
     let (mut sum, mut sum_t, mut mass) = (beta, t, beta.norm());
     let rz = z.norm();
     let (mut k, mut settled) = (0.0, false);
-    // This ends, as the terms converge within about 500 steps or overflow, which counts as small.
+    // This ends, as the terms converge within about 1,000 steps or overflow, which counts as small.
     loop {
         k += 1.0;
         let ratio = T::Real::from(p + (k - 1.0)) / ((real(n + k) + real(d)) * real(k));
@@ -370,7 +382,7 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
             // the derivative to β_0, as β_k d + 1 is proportional to β_0 d + 1
             let slope = (sum_t + sum * d).into() / (beta_0 * d + 1.0);
             let (value, error) = rounded(sum, mass);
-            return Some((value, (error * error + slope.norm_sqr() * var_0).sqrt()));
+            return Some((value, error.hypot(slope.norm() * error_0)));
         }
         settled = small;
     }
@@ -430,9 +442,9 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
     }
     let a0 = a + m;
     // 1/Γ(a0) and |power|, in the exponent if they underflow, so that the sum doesn't
-    let (g, ln_gamma, power, ln_power) = match (rgamma(a0), power.norm()) {
-        (g, r) if g.is_normal() && (g * r).is_normal() => (g, 0.0, power, 0.0),
-        (_, r) => (1.0, gammaln(a0), power / r, r.ln()),
+    let (g, power, ln_scale) = match (rgamma(a0), power.norm()) {
+        (g, r) if g.is_normal() && (g * r).is_normal() => (g, power, 0.0),
+        (_, r) => (1.0, power / r, r.ln() - gammaln(a0)),
     };
     // On the ray t = τ e^(iφ), the exponential decays at least like e^(-|z| τ cos(π/4)), and the
     // ray stays sin(π/4) away from the branch point t = -1.
@@ -450,13 +462,13 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let (zt, r) = (z * t, t / (t + 1.0));
         let x = c64(ln_tau, phi) * a0;
         let y = (t + 1.0).ln() * k;
-        let v = (x - zt + y - (ln_gamma - ln_power)).exp() * (1.0 + e_u);
+        let v = (x - zt + y + ln_scale).exp() * (1.0 + e_u);
         // Relative variance from the exponent terms and the sensitivity of the exponent and ln r to
         // ln τ, with variance ε²/12 per rounding (uniform in ±ε/2).
         let slope = (r * k - zt + a0).l1_norm() + (1.0 - r).l1_norm();
         let node = (ln_sigma.abs() + u.abs() + e_u) * slope;
         let logs = x.norm_sqr() + zt.norm_sqr() + y.norm_sqr();
-        let terms = logs + node * node + ln_gamma * ln_gamma;
+        let terms = logs + node * node + ln_scale * ln_scale;
         let var = f64::EPSILON * f64::EPSILON / 12.0 * terms;
         if m > 0.0 {
             s1.add(v * r, var);
@@ -494,9 +506,12 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         }
         let g = g * h;
         if m == 0.0 {
-            let error = s0.relative_error() + f64::EPSILON * ln_gamma;
+            let error = s0.relative_error() + f64::EPSILON * ln_scale.abs();
             return (s0.value * (power * g), error);
         }
+        // scaled, so that an overflow of U is an infinity and not a NaN from the recurrence
+        let headroom = 2f64.powi(600);
+        let g = g / headroom;
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
         // parts x and y of U(a) that start from them, and the rounding error of each step, about ε
@@ -524,7 +539,7 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let e = x[0].norm() * s0.relative_error()
             + y[0].norm() * s1.relative_error()
             + v0.sqrt() * (u0.norm() + u1.norm());
-        return (power * u0, e / u0.norm());
+        return (power * u0 * headroom, e / u0.norm());
     }
     FAILED
 }
