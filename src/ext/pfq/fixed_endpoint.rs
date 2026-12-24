@@ -520,7 +520,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         ratio(settled.max(decay_at))?;
         last
     };
-    let unity = (z == 1.0).then(|| UnityTail::new(a, b, &num, &den));
+    let unity = (!entire && z == 1.0).then(|| UnityTail::new(a, b, &num, &den));
     let start = unity.as_ref().map_or(settled, |v| settled.max(v.start));
     let tail = |n, bits: i32, prefix: [&BigInt; 2]| {
         if let Some(unity) = &unity {
