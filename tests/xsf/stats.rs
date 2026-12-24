@@ -908,6 +908,7 @@ fn test_genhyperbolic() {
     }
     assert_eq!(pdf((1.5e298, 0.5, 1e10, -5e9)), 0.0);
     assert_eq!(pdf((1e308, 0.5, 1.0, -0.999)), 0.0);
+    assert_eq!(logpdf((f64::MAX, 0.0, 0.1, 0.0)), -0.1 * f64::MAX);
 }
 
 #[test]

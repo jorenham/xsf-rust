@@ -2784,6 +2784,10 @@ fn geninvgauss_density(x: f64, p: f64, b: f64) -> Density {
 
 /// `s + p ln(x / y)`
 fn add_mul_ln_ratio(s: Dd, p: f64, x: Dd, y: Dd) -> Dd {
+    // x / y can overflow
+    if p == 0.0 {
+        return s;
+    }
     let approx = p * (x.hi / y.hi).ln();
     let size = p.abs().max(approx.abs());
     // In f64 if the power is small, or if the density underflows and s dominates its logarithm
