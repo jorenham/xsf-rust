@@ -55,25 +55,35 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
     // continue in fixed point if its error may exceed HYP2F1_ETHRESH (for c > 0, unless the
     // recurrence past degree one agrees with it to that tolerance or resolves it).
-    let tol = HYP2F1_ETHRESH * sum.value.norm();
-    let agrees = |f: &Estimate| (f.value - sum.value).norm() <= tol;
     if !sum.accurate() {
         // Unlike in xsf, sum it again in double-double or fixed point if neither resolves it.
-        let resummed = || {
-            let w = ComplexDd(z.re.into(), z.im.into());
-            Some(horner_dd(n as f64, other, c, w))
-                .filter(|f| !f.exceeds(1.0) || agrees(f))
-                .or_else(|| fixed_series::gauss([a, b, c].map(Dd::new), z))
+        let retry = match polynomial_recurrence(n, other, c, z) {
+            None if !seed && sum.value.is_finite() => resum(n, other, c, z),
+            retry => retry,
         };
-        return polynomial_recurrence(n, other, c, z)
-            .or_else(|| (!seed && sum.value.is_finite()).then(resummed)?)
-            .map_or(sum.value, |f| f.keep_if_close(sum.value));
+        return retry.map_or(sum.value, |f| f.keep_if_close(sum.value));
     }
+    let tol = HYP2F1_ETHRESH * sum.value.norm();
     let recurrence = (c > 0.0 && sum.error > tol).then(|| polynomial_recurrence(n, other, c, z));
     match recurrence.flatten() {
-        Some(f) if n > 1 && agrees(&f) => sum.value,
+        Some(f) if n > 1 && (f.value - sum.value).norm() <= tol => sum.value,
         Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)),
         None => fixed_ode::replace_inaccurate([a, b, c], z, sum),
+    }
+}
+
+/// F(-n, b; c; z), if accurate, from the double-double polynomial at z or at z / (z - 1) (DLMF
+/// 15.8.1), or else from the Gauss series in fixed point
+#[cold]
+fn resum(n: u64, b: f64, c: f64, z: C64) -> Option<Estimate> {
+    let n = n as f64;
+    let sum = horner_dd(n, b.into(), c, ComplexDd(z.re.into(), z.im.into()));
+    // An infinite sum has no relative error.
+    if sum.relative_error() <= HYP2F1_ETHRESH {
+        Some(sum)
+    } else {
+        pfaff_dd(n, Dd::new(c) - b, c, z, n, HYP2F1_ETHRESH)
+            .or_else(|| fixed_series::gauss([-n, b, c].map(Dd::new), z))
     }
 }
 
@@ -310,14 +320,12 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool)
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
         let sum = population(origin, other, c, n, z, accept_zero);
-        // For c > 0, the double-double estimate often overstates the error. For c < 0, only the
-        // Euler polynomial has a fast retry for an accurate sum.
-        let trusted = if c > 0.0 {
-            sum.resolved()
+        // Only the Euler polynomial has a fast retry for an accurate sum.
+        if accept_zero && sum.accurate() {
+            sum.value.into()
         } else {
-            accept_zero && sum.accurate()
-        };
-        if trusted { sum.value.into() } else { sum }
+            sum
+        }
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -618,26 +626,32 @@ fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let (n, _, b) = euler_degree(a, b, c)?;
     // The ratio at k = 0, -n b / c, needs both words of its double-double.
     ((b / c).abs() >= f64::MIN_POSITIVE / f64::EPSILON).then_some(())?;
+    pfaff_dd(n, b.into(), c, z, -b, HYP2F1_RECUR_TOL)
+}
+
+/// (1 - z)^p F(-n, b; c; z / (z - 1)) with the sum in double-double, if its relative error is at
+/// most `tol`
+fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate> {
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let sum = horner_dd(n, b, c, ComplexDd((v * v - u * z.re) / norm, -v / norm));
     let error = sum.relative_error();
-    (error <= HYP2F1_RECUR_TOL).then(|| {
-        let value = (one_minus_z_pow_sqrt(z, -b) * sum.value).to_c64();
+    (error <= tol).then(|| {
+        let value = (one_minus_z_pow_sqrt(z, p) * sum.value).to_c64();
         let error = error * value.norm();
         Estimate { value, error }
     })
 }
 
 /// F(-n, b; c; w) in double-double
-fn horner_dd(n: f64, b: f64, c: f64, w: ComplexDd) -> Estimate {
+fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
     let one = ComplexDd(Dd::ONE, Dd::ZERO);
     let (mut sum, mut mass) = (one, 1.0);
     // Horner's rule overflows where terms would underflow and grow again. With f = w ratio, the
     // rounding error of s' = f s + 1 is at most |f| times that of s, plus EPSILON_SQ times a small
     // multiple of 1 + |s'|.
     for k in (0..n as u32).rev().map(f64::from) {
-        let ratio = (Dd::new(b) + k) * (k - n) / ((Dd::new(c) + k) * (k + 1.0));
+        let ratio = (b + k) * (k - n) / ((Dd::new(c) + k) * (k + 1.0));
         let factor = w.scale(ratio);
         sum = factor * sum + one;
         mass = 1.0 + C64::from(factor).norm() * mass + C64::from(sum).norm();

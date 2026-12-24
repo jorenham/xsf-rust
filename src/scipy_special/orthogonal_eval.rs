@@ -757,7 +757,7 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
         }
         return Some(y);
     }
-    // The callers check polynomials themselves.
+    // Skip the resummation of polynomials: the callers have their own checks for some of them.
     let y = w.hyp2f1(a, b, c, seed || is_neg_int(a));
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
@@ -4750,6 +4750,7 @@ fn gegenbauer_fixed<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option
     let (n, a, w) = (Dd::new(n), Dd::new(alpha), z * -0.5 + 0.5);
     let b = n + 2.0 * alpha;
     let (ratio, error) = scaled_gamma_ratio_dd([b], [n + 1.0, (2.0 * alpha).into()])?.to_f64();
+    // Integer degrees keep their polynomial paths.
     (!n.is_integer() && ratio.is_normal() && error <= HYP2F1_ETHRESH).then_some(())?;
     let y = hyp2f1_fixed_c64([-n, b, a + 0.5], w.into())? * ratio;
     y.norm().is_normal().then(|| Z::from_parts(y.re, y.im))

@@ -40,7 +40,7 @@ impl Argument {
             .fold(HYP2F1_MAXITER as f64, |n, v| n.min(-v.hi)) as i32;
         // The binary logarithms of bounds of the last term and of the sum of the moduli
         let (mut term, mut mass) = (0.0_f64, 0.0_f64);
-        // A polynomial ends past its degree, where a higher goal repeats the sum.
+        // Past the degree of a polynomial no terms remain, so only the goal of its sum can rise.
         for n in (1..=HYP2F1_MAXITER as i32).map(|n| n.min(degree + 1)) {
             let k = f64::from(n);
             if n <= degree {
@@ -151,7 +151,7 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
     };
     let unit = Scaled::new(1.0, 0, 0.0)?;
     let polar = || polar_dd(1.0 - Dd::new(z.re), -z.im);
-    let gauss = || gauss(params, z);
+    let gauss = || gauss([a, b, c], z);
     let pfaff = || {
         let yy = &y * &y;
         let w = argument((&x * &u + &yy, -&y << shift, 0), &u * &u + yy, r / r1);
