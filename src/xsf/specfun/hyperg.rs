@@ -1481,7 +1481,7 @@ impl ComplexDd {
         Self(self.0 * x, self.1 * x)
     }
 
-    pub(super) fn mul_components<T: Copy>(self, re: T, im: T) -> Self
+    fn mul_components<T: Copy>(self, re: T, im: T) -> Self
     where
         Dd: Mul<T, Output = Dd>,
     {

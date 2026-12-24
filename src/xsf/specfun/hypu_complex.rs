@@ -16,9 +16,12 @@ use crate::xsf::hyp2f1::{ScaledC64, cancellation, gamma_ratio, scaled_pow, sum_s
 use crate::xsf::tools::Real;
 use crate::xsf::{cexpm1, kahan_step};
 
-/// The estimated relative error below which no further method is tried, as the final products and
-/// powers add a few ε each
-const TOL: f64 = 16.0 * f64::EPSILON;
+/// The estimated relative error below which no further method is tried, as the more accurate ones
+/// are much slower
+const TOL: f64 = 128.0 * f64::EPSILON;
+
+/// The error in ε of the factors of a sum, as `gamma` is accurate to 2.3e-15
+const FACTOR_ERROR: f64 = 10.0;
 
 /// The largest distance of `b` to an integer for `paired_series`, as `gamma_quot` supports
 const PAIRED_MAX_OFFSET: f64 = 0.04;
@@ -34,8 +37,6 @@ trait SeriesTerm: Term + Add<Output = Self> + Mul<Output = Self> + From<C64> + I
     type Real: Real + From<Dd>;
     /// `x self`
     fn scale(self, x: Self::Real) -> Self;
-    /// `z self`
-    fn times(self, z: C64) -> Self;
 }
 
 impl SeriesTerm for C64 {
@@ -43,18 +44,12 @@ impl SeriesTerm for C64 {
     fn scale(self, x: f64) -> Self {
         self * x
     }
-    fn times(self, z: C64) -> Self {
-        self * z
-    }
 }
 
 impl SeriesTerm for ComplexDd {
     type Real = Dd;
     fn scale(self, x: Dd) -> Self {
         Self::scale(self, x)
-    }
-    fn times(self, z: C64) -> Self {
-        self.mul_components(z.re, z.im)
     }
 }
 
@@ -95,6 +90,8 @@ fn select(a: f64, b: f64, z: C64) -> C64 {
     // Skip the series when its terms can reach e^|z| >= 1 / sqrt(ε) (DLMF 13.2.2).
     let methods: &[Method] = if z.norm() >= -0.5 * LN_EPSILON {
         &[nearby_polynomial, integral]
+    } else if b.fract() == 0.0 {
+        &[nearby_polynomial, paired_series::<C64>, paired_series::<ComplexDd>, integral]
     } else {
         &[
             nearby_polynomial,
@@ -185,7 +182,7 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
         mass += t.norm();
         n += 1.0;
     }
-    (z.powf(-a) * best.0, best.1)
+    ((power(z, -a) * best.0).to_c64(), best.1)
 }
 
 /// `U(m, b, z)` for the integer `m <= 0` within `TOL` of `a`, and the estimated relative change of
@@ -196,7 +193,8 @@ fn nearby_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
     let offset = (a - m).abs();
     if offset <= TOL && s > 0.0 {
         let change = offset * (z.norm().max(1.0).ln() + psi(s).abs());
-        polynomial(m, b, z).map_or(FAILED, |u| (u, change))
+        let (u, error) = asymptotic(m, b, z);
+        (u, error + change)
     } else {
         FAILED
     }
@@ -204,18 +202,14 @@ fn nearby_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
 
 /// DLMF 13.2.42 for non-integer `b`, and its estimated relative error
 fn connection<T: SeriesTerm>(a: f64, b: f64, z: C64) -> (C64, f64) {
-    if b.fract() == 0.0 {
-        FAILED
-    } else {
-        let (a, c) = (Dd::new(a), Dd::new(2.0) - b);
-        let s = a - b + 1.0;
-        let sine = PI / crate::sinpi(b);
-        let z_pow = power(z, 1.0 - b);
-        combine([
-            (kummer::<T>(a, Dd::new(b), z), scaled_rgamma(Dd::new(b)) * scaled_rgamma(s) * sine),
-            (kummer::<T>(s, c, z), z_pow * scaled_rgamma(c) * scaled_rgamma(a) * -sine),
-        ])
-    }
+    let (a, c) = (Dd::new(a), Dd::new(2.0) - b);
+    let s = a - b + 1.0;
+    let sine = PI / crate::sinpi(b);
+    let z_pow = power(z, 1.0 - b);
+    combine([
+        (kummer::<T>(a, Dd::new(b), z), scaled_rgamma(Dd::new(b)) * scaled_rgamma(s) * sine),
+        (kummer::<T>(s, c, z), z_pow * scaled_rgamma(c) * scaled_rgamma(a) * -sine),
+    ])
 }
 
 /// `M(a, b, z)` and its error in ε, by DLMF 13.2.2, or for `Re z < 0` after DLMF 13.2.39
@@ -234,6 +228,7 @@ fn kummer<T: SeriesTerm>(a: Dd, b: Dd, z: C64) -> (C64, f64) {
 fn combine(parts: [((C64, f64), ScaledC64); 2]) -> (C64, f64) {
     let (u, error) = sum_scaled_parts(parts.map(|((sum, error), factor)| {
         let ScaledC64 { mantissa, exponent } = factor;
+        let error = error + FACTOR_ERROR * sum.norm();
         (mantissa * sum, mantissa.norm() * error, exponent)
     }));
     (u.to_c64(), f64::EPSILON * cancellation(error, u.mantissa))
@@ -251,7 +246,7 @@ fn kummer_sum<T: SeriesTerm>(a: Dd, b: Dd, z: C64) -> (C64, f64) {
         if tail.is_some_and(|tail| tail <= f64::EPSILON * sum.norm()) {
             return rounded(sum, mass);
         }
-        t = t.times(z).scale(kummer_ratio::<T>(a, b, k));
+        t = (t * T::from(z)).scale(kummer_ratio::<T>(a, b, k));
         sum = sum + t;
         mass += t.norm();
         if !mass.is_finite() {
@@ -263,7 +258,7 @@ fn kummer_sum<T: SeriesTerm>(a: Dd, b: Dd, z: C64) -> (C64, f64) {
 
 /// `(a + k) / ((b + k) (k + 1))`, the ratio of two successive coefficients of DLMF 13.2.2
 fn kummer_ratio<T: SeriesTerm>(a: Dd, b: Dd, k: f64) -> T::Real {
-    T::Real::from(a + k) / T::Real::from((b + k) * (k + 1.0))
+    T::Real::from(a + k) / (T::Real::from(b + k) * T::Real::from_f64(k + 1.0))
 }
 
 /// The value of a sum and its error in ε, from the sum of the moduli of its terms
@@ -318,7 +313,7 @@ fn finite_sum<T: SeriesTerm>(a: Dd, c: f64, z: C64) -> Option<(C64, f64)> {
         }
         sum = sum + t;
         mass += t.norm();
-        t = t.times(z).scale(kummer_ratio::<T>(a, Dd::new(c), k));
+        t = (t * T::from(z)).scale(kummer_ratio::<T>(a, Dd::new(c), k));
         k += 1.0;
     }
     Some(rounded(sum, mass))
@@ -353,12 +348,13 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
     let (mut t, mut beta) = (one, T::from(beta_0));
     let (mut sum, mut sum_t, mut mass) = (beta, t, beta.norm());
     let rz = z.norm();
-    let mut settled = false;
-    for k in 1..=MAX_TERMS + 1 {
-        let k = f64::from(k);
+    let (mut k, mut settled) = (0.0, false);
+    // This ends, as the terms converge within about 500 steps or overflow, which counts as small.
+    loop {
+        k += 1.0;
         let ratio = T::Real::from(p + (k - 1.0)) / ((real(n + k) + real(d)) * real(k));
         let step = (real(n + 2.0 * k) - real(1.0) / ratio) / ((real(k) - real(d)) * real(n + k));
-        t = t.times(z).scale(ratio);
+        t = (t * T::from(z)).scale(ratio);
         beta = beta + (beta * d + one).scale(step);
         let term = t * beta;
         let size = term.norm();
@@ -373,7 +369,6 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
         }
         settled = small;
     }
-    None
 }
 
 /// `z^p`, without the rounding error of a phase `p arg z`
@@ -429,10 +424,10 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         return FAILED;
     }
     let a0 = a + m;
-    // 1/Γ(a0), in the exponent if it underflows
-    let (g, ln_gamma) = match rgamma(a0) {
-        g if g.is_normal() => (g, 0.0),
-        _ => (1.0, gammaln(a0)),
+    // 1/Γ(a0), in the exponent if it underflows, with |power| so that the terms don't
+    let (g, ln_gamma, power, ln_power) = match (rgamma(a0), power.norm()) {
+        (g, _) if g.is_normal() => (g, 0.0, power, 0.0),
+        (_, r) => (1.0, gammaln(a0), power / r, r.ln()),
     };
     // On the ray t = τ e^(iφ), the exponential decays at least like e^(-|z| τ cos(π/4)), and the
     // ray stays sin(π/4) away from the branch point t = -1.
@@ -450,7 +445,7 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let (zt, r) = (z * t, t / (t + 1.0));
         let x = c64(ln_tau, phi) * a0;
         let y = (t + 1.0).ln() * k;
-        let v = (x - zt + y - ln_gamma).exp() * (1.0 + e_u);
+        let v = (x - zt + y - (ln_gamma - ln_power)).exp() * (1.0 + e_u);
         // Relative variance from the exponent terms and the sensitivity of the exponent and ln r to
         // ln τ, with variance ε²/12 per rounding (uniform in ±ε/2).
         let slope = (r * k - zt + a0).l1_norm() + (1.0 - r).l1_norm();
@@ -495,7 +490,7 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let g = g * h;
         if m == 0.0 {
             let error = s0.relative_error() + f64::EPSILON * ln_gamma;
-            return (s0.value * (power * g), error);
+            return (power * (s0.value * g), error);
         }
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
