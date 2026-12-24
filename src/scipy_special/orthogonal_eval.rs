@@ -3511,7 +3511,7 @@ fn scaled_coeff<T: Real, const MONIC: bool>(
     unit: f64,
 ) -> (T, T, i32) {
     let [x, lo, y] = arg;
-    // x + 1 loses such an x, or the 1, and then both runs can agree without it.
+    // Adding 1 loses a tiny x or, for a large x, the scaled 1, and both runs can agree without it.
     let split = x.abs().min(unit) < f64::EPSILON;
     let dy = if y == 0.0 { 0.0 } else { 0.5 };
     let y = y * unit;
