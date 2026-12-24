@@ -2755,7 +2755,8 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
         b * (x + 1.0 / x) / 2.0
     };
 
-    log_norm + (p - 1.0) * x.ln() - exponent
+    // Unlike in xsf, keep the logarithm finite, so that the exponent dominates at infinite x.
+    log_norm + (p - 1.0) * x.min(f64::MAX).ln() - exponent
 }
 
 /// Generalized inverse Gaussian probability density function
@@ -2846,6 +2847,10 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     let t2 = 1.0_f64.hypot(x);
     let t3 = (p - 0.5) * t2.ln();
     let z = a * t2;
+    if z.is_infinite() {
+        // Unlike in xsf, keep only the dominant terms when z overflows.
+        return t1 - (a - b * x.signum()) * x.abs();
+    }
     let ke = cyl_bessel_ke_f64(p - 0.5, z);
     let t5 = b * x;
     let log_ke = if ke.is_infinite() && z > 0.0 {
