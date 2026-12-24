@@ -6641,6 +6641,8 @@ fn test_hyp2f1_f64_polynomial_exact_zero() {
 #[test]
 fn test_hyp2f1_f64_polynomial_nan_parameters() {
     xsref::assert_nan(both_orders(hyp2f1), &[(-3.0, f64::NAN, f64::NAN, 1.0)]);
+    // not (1 - x)^3
+    assert!(!hyp2f1((f64::NAN, -3.0, -3.0, 2.0)).is_finite());
 }
 
 #[test]

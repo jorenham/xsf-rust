@@ -1447,7 +1447,7 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
         }
-        if a.min(b) == c && is_nonpos_int(a.max(b)) {
+        if a.min(b) == c && is_nonpos_int(a) && is_nonpos_int(b) {
             return Some(pow_1mx(x, -a.max(b)));
         }
         if c_eq && let Some(y) = cancelled_polynomial(y, [-c, if a == c { b } else { a }, c, x]) {
