@@ -468,7 +468,7 @@ fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
     } else if let Some(y) = scale_parts(f, 0, t, p, z).filter(|y| y.is_finite()) {
         y
     } else {
-        let h = (t.real() * 0.5).exp() * z.abs().powf(0.5 * p);
+        let h = (0.5 * (t.real() + p * z.abs().ln())).exp();
         f.scale_polar(h, t.imag(), p * z.imag().atan2(z.real()))
     }
 }
