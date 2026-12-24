@@ -664,7 +664,7 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
-    let (chg, err) = cchg_impl(a, b, z, None);
+    let (chg, err) = cchg_impl(a, b, z, None, false);
     // Unlike in xsf, check results that may have lost half the digits against DLMF 13.2.42.
     if !(err < SQRT_EPSILON * chg.norm())
         && let Some(series) = hyp1f1_large_neg_b(a, b, z)
@@ -745,7 +745,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
 
 /// Complex Kummer series, transformations and recurrences.
 // Unlike in xsf, return an absolute error estimate for the final fixed-point retry.
-fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum {
+fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: bool) -> CchgSum {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,z) with real parameters a, b and a
@@ -1257,7 +1257,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 let dd = [CchgSeed::new(), CchgSeed::new()];
                 let seeds = [0, 1].map(|i| {
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
-                    cchg_impl(args[i], b, original_z, cache)
+                    cchg_impl(args[i], b, original_z, cache, true)
                 });
                 let forward = |pair| {
                     cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
@@ -1407,7 +1407,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 .map_or((chg, estimate), rounded);
         }
         // Without a tracked estimate, use the roundoff of the sum (for the check in `cchg`).
-        if b < LN_EPSILON && nl == 0 && ended && !track {
+        if !is_seed && nl == 0 && ended && !track {
             estimate = estimate.min(error);
         }
         (chg, estimate)

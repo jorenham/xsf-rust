@@ -59,7 +59,7 @@ fn first_solution(a: f64, b: f64, c: f64, z: C64) -> Option<CchgSum> {
 }
 
 /// The term of `w^n M(n + c, n + 1, w)` in DLMF 13.2.42 with `n = 1 - b`
-fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64) -> Option<CchgSum> {
+fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64, certain: bool) -> Option<CchgSum> {
     // At the poles of Γ(c), only the first solution is left.
     if c.lo == 0.0 && is_nonpos_int(c.hi) {
         return Some((C64::ZERO, 0.0));
@@ -74,9 +74,6 @@ fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64) -> Option<CchgSum> {
     }
     let sum = centered_sum(n + a, n + 1.0, z)?;
     let (value, err) = uncentered(sum, [n + a, n + 1.0, x, y], z)?;
-    // Near the negative axis, the factor is uncertain (the Stokes phenomenon). The sector was
-    // measured.
-    let certain = -w.re <= (1.0 - 2.0 * (c / b).hi).min(1.0) * w.im.abs();
     let rel_err = if certain { factor.err } else { 2.0 };
     Some((factor.m * value, err + rel_err * value.norm()))
 }
@@ -92,7 +89,12 @@ pub(super) fn hyp1f1_large_neg_b(a: f64, b: f64, z: C64) -> Option<CchgSum> {
         (Dd::new(a), z)
     };
     let (first, first_err) = first_solution(a, b, c.hi, z)?;
-    let (second, second_err) = second_solution(a, b, c, z, w)?;
+    // Near the negative axis, the factor of the second one is uncertain (the Stokes phenomenon).
+    // The sector was measured.
+    let certain = -w.re <= (1.0 - 2.0 * (c / b).hi).min(1.0) * w.im.abs();
+    // If both errors are too large, so is that of the sum.
+    (certain || first_err <= REPLAY_TOL * first.norm()).then_some(())?;
+    let (second, second_err) = second_solution(a, b, c, z, w, certain)?;
     let (value, err) = (first + second, first_err + second_err);
     let norm = value.norm();
     (norm.is_normal() && err <= REPLAY_TOL * norm).then_some((value, err))
