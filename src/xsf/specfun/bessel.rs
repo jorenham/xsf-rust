@@ -1,5 +1,5 @@
-//! Bessel functions of integer order, translated into pure Rust from
-//! `xsf/cpu/specfun/specfun.h` (scipy/xsf@e9f0bf7).
+//! Bessel functions of integer order, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
+//! (scipy/xsf@d3b3d44).
 
 #![allow(clippy::approx_constant)]
 
@@ -524,7 +524,6 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
     //          point for backward recurrence
     // =====================================================
 
-    let r2p = 0.63661977236758;
     let mut bj0: f64;
     let mut bj1: f64;
     let mut by0: f64;
@@ -601,8 +600,8 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
         bj0 = f1 / s0;
         bj1 = f2 / s0;
         let ec = (x / 2.0).ln() + 0.5772156649015329;
-        by0 = r2p * (ec * bj0 - 4.0 * su / s0);
-        by1 = r2p * ((ec - 1.0) * bj1 - bj0 / x - 4.0 * sv / s0);
+        by0 = FRAC_2_PI * (ec * bj0 - 4.0 * su / s0);
+        by1 = FRAC_2_PI * ((ec - 1.0) * bj1 - bj0 / x - 4.0 * sv / s0);
 
         if 0 >= nmin {
             by[(0 - nmin) as usize] = by0;
@@ -1350,5 +1349,33 @@ pub(crate) fn sphy(x: Dd, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64]) 
     }
     for k in 1..=*nm {
         dy[k as usize] = sy[(k - 1) as usize] - (f64::from(k) + 1.0) * sy[k as usize] / x;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // jynbh and lamv used 2 / pi with only 14 digits.
+
+    fn assert_close(actual: f64, desired: f64) {
+        let error = ((actual - desired) / desired).abs();
+        assert!(error <= 4.0 * f64::EPSILON, "{actual} != {desired}");
+    }
+
+    #[test]
+    fn test_jynbh_frac_2_pi() {
+        let (mut nm, mut bj, mut by) = (0, [0.0; 2], [0.0; 2]);
+        jynbh(1, 0, Dd::from(1.875), &mut nm, &mut bj, &mut by);
+        assert_close(by[0], 0.492_527_042_107_794_8);
+        assert_close(by[1], -0.179_048_019_497_154_8);
+    }
+
+    #[test]
+    fn test_lamv_frac_2_pi() {
+        // Lambda_0(x) = J_0(x)
+        let (mut vm, mut vl, mut dl) = (0.0, [0.0; 2], [0.0; 2]);
+        lamv(0.0, 44.75, &mut vm, &mut vl, &mut dl);
+        assert_close(vl[0], 0.119_244_633_640_270_69);
     }
 }
