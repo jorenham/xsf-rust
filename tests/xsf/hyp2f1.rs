@@ -9434,3 +9434,29 @@ fn test_hyp2f1_c64_vanishing_series_sum() {
     )];
     xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
 }
+
+#[test]
+fn test_hyp2f1_c64_near_one_rounded_balance() {
+    // Arb. c - a - b is next to an integer, and in all but the last case, so is c - a or c - b.
+    let cases = [
+        (
+            (1e-16, -2.1, -4.1, c64(0.97, 0.11)),
+            c64(0.999_999_999_999_999_6, -1.081_872_791_336_797e-16),
+        ),
+        (
+            (-3e-10, -0.4, -1.4, c64(0.91, -0.07)),
+            c64(1.000_000_000_617_809_8, -9.555_332_023_167_89e-10),
+        ),
+        // a + b - c rounds differently from c - a - b.
+        (
+            (-24.97, 3e-14, -24.970_000_000_000_2, c64(1.001, 0.001)),
+            c64(1.000_000_000_000_196_7, 7.068_583_470_629_145e-14),
+        ),
+        // The series stop before the pole of the first one.
+        ((2.0, 5.9, 18.900_000_001, c64(0.99, 0.0)), c64(2.265_006_822_077_076_3, 0.0)),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-15, &cases);
+        xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}

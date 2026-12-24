@@ -947,6 +947,30 @@ fn near_logarithmic_limit(
     (error < f64::EPSILON.cbrt() && !agree).then_some((limit, error))
 }
 
+/// The relative error of a sum of the 1 - z series from the offset of c - a - b to the integer next
+/// to it, given the number of terms summed and the norm, relative to the sum, of the first term
+/// with the factor Γ(-|c - a - b|)
+//
+// The poles of the two series in c - a - b cancel. Next to a pole of another gamma function too,
+// their terms can be small, and so the cancellation does not show this loss.
+fn offset_error(params @ [a, b, c]: [f64; 3], z: C64, terms: f64, norm: f64) -> f64 {
+    let balance = c - a - b;
+    let distance = super::integer_distance(balance);
+    if distance < HYP2F1_EPS {
+        // The logarithmic limit leaves out the offset.
+        let offset = f64::from(Dd::new(c) - a - b - balance.round()).abs();
+        offset * limit_sensitivity(params, z)
+    } else if terms <= balance.abs() {
+        // The other series stopped before its pole.
+        norm
+    } else {
+        // The series take the offset from c - a - b and from a + b - c, both rounded.
+        let rounding = f64::EPSILON * a.abs().max(b.abs()).max(c.abs()) / distance;
+        let poles: f64 = [a, b, c - a, c - b].map(pole_rounding).iter().sum();
+        norm * (rounding + poles)
+    }
+}
+
 /// Value of the 1 − z connection and the independent checks its error warrants.
 struct NearOne {
     value: C64,
@@ -1111,6 +1135,18 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         result.relative_error = f64::INFINITY;
     }
     result.check_offset = incomplete || estimate.is_lossy() && continued.is_none();
+    // Unlike in xsf, replace a sum that hides a loss from the offset of c - a - b to an integer.
+    let reflected = if balance > 0.0 { first.1 } else { first.0 };
+    let norm = reflected.norm() / result.value.norm();
+    if near
+        && !result.pair
+        && offset_error(params, z, terms, norm) > HYP2F1_ETHRESH
+        && let Some((check, _)) = offset_connection::<false>(params, w, false)
+        && check.keep_if_close(result.value) != result.value
+    {
+        let check = super::connection_at_one(params.map(Dd::new), w, check.value).unwrap_or(check);
+        (result.value, result.relative_error) = (check.value, check.relative_error());
+    }
     result
 }
 
