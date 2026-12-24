@@ -1101,8 +1101,10 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
 }
 
 /// The sums `(Σ (-1)^k a_k(v) / z^k, Σ a_k(v) / z^k)` of the large-argument expansions of I and K
-/// (DLMF 10.40.1, 10.40.2), for `fdn = 4 v^2`, or `None` if they don't converge.
-fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> Option<(C64, C64)> {
+/// (DLMF 10.40.1, 10.40.2), for `fdn = 4 v^2`.
+///
+/// Unlike in xsf, there's no exit without convergence, which `|z| >= max(rl, v^2 / 2)` ensures.
+fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> (C64, C64) {
     // WHEN Z IS IMAGINARY, THE ERROR TEST MUST BE MADE RELATIVE TO THE FIRST RECIPROCAL POWER SINCE
     // THIS IS THE LEADING TERM OF THE EXPANSION FOR THE IMAGINARY PART.
     let ez = z * 8.0;
@@ -1135,10 +1137,10 @@ fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> Option<(C64, C64)
         ak += 8.0;
         sqk -= ak;
         if !(aa > atol) {
-            return Some((cs1, cs2));
+            break;
         }
     }
-    None
+    (cs1, cs2)
 }
 
 fn asyi(
@@ -1209,9 +1211,7 @@ fn asyi(
             p1 = neg_if_odd(inu, p1);
         }
         for k in 1..=il {
-            let Some((cs1, cs2)) = large_argument_sums(fdn, z, rl, tol) else {
-                return -2;
-            };
+            let (cs1, cs2) = large_argument_sums(fdn, z, rl, tol);
 
             /* 50 */
             let mut s2 = cs1;
@@ -3521,9 +3521,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
             // 2e^2 times the first omitted term (DLMF 10.40.10-12).
             let orders = [(fnu, &mut s1), (fnu + 1.0, &mut s2)];
             for (v, s) in orders.into_iter().take(n as usize) {
-                let sums = large_argument_sums(4.0 * v * v, z, rl, tol);
-                let Some((_, sum)) = sums else { return -2 };
-                *s = coef * sum;
+                *s = coef * large_argument_sums(4.0 * v * v, z, rl, tol).1;
             }
             ck = (fnu + 1.0) * rz;
             zd = c64(xx, 0.0);
