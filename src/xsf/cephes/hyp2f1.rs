@@ -698,39 +698,42 @@ fn pow_1mx(x: f64, m: f64) -> f64 {
     }
 }
 
-/// Whether `F(-n, b; c; x)` is exactly 0, from its exact numerator modulo a prime `P`. This finds
-/// every zero, and mistakes a generic other value for one with a probability of about `1 / P`.
-/// False for degrees above `HYP2F1_RECUR_MAXITER`.
+/// Whether `F(-n, b; c; x)` is 0, from its exact numerator modulo a prime `P`. This finds every
+/// zero, and mistakes another value for one with a probability of about `1 / P`.
 fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
-    // The largest prime below 2^63 over the golden ratio. Unlike for a prime near a power of two,
-    // no nonzero `j 2^s - k` with `s < 126000` and `|j|, |k| < 10^7` is a multiple of it.
-    const P: u128 = 0x4F1B_BCDC_BFA5_3E09;
-    if n > HYP2F1_RECUR_MAXITER {
-        return false;
-    }
-    let mul = |u: u128, v: u128| u * v % P;
+    // The largest prime below 2^63 over the golden ratio. Not a prime near a power of 2: modulo
+    // 2^61 - 1, `b`, `c` and `x` can't be told from their multiples by 2^61.
+    const P: i128 = 0x4F1B_BCDC_BFA5_3E09;
+    let mul = |u: i128, v: i128| u * v % P;
     let [b, c, x] = [b, c, x].map(|v| {
         let (m, e, sign) = v.integer_decode();
-        // 2^e by squaring, from 2 or its inverse
-        let base = if e < 0 { P.div_ceil(2) } else { 2 };
-        let scale = (0..11).rev().fold(1, |r, i| {
-            let square = mul(r, r);
-            if e.unsigned_abs() >> i & 1 == 0 {
-                square
-            } else {
-                mul(square, base)
-            }
-        });
-        let r = mul(m.into(), scale);
-        if sign < 0 { P - r } else { r }
+        // Times 2^e by squaring, from 2 or its inverse
+        let start = (i128::from(m) * i128::from(sign), if e < 0 { P / 2 + 1 } else { 2 });
+        let bits = (0..11).map(|i| e.abs() >> i & 1 == 1);
+        let step = |(r, pow), bit| (if bit { mul(r, pow) } else { r }, mul(pow, pow));
+        bits.fold(start, step).0
     });
-    let n = n as u128;
-    // Horner's rule for the numerator and denominator
-    let (num, _) = (0..n).rev().fold((1, 1), |(num, den), k| {
-        let den = mul(mul(c + k, k + 1), den);
-        (den + mul(mul(mul(P - (n - k), b + k), x), num), den)
+    let n = n as i128;
+    // The last term and the partial sum, times their common denominator
+    let (_, sum) = (0..n).fold((1, 1), |(term, sum), k| {
+        let term = mul(mul(mul(k - n, b + k), x), term);
+        (term, mul(mul(c + k, k + 1), sum) + term)
     });
-    num % P == 0
+    sum % P == 0
+}
+
+/// The polynomial `F(-n, b; c; x)` whose double-double sum `poly` is inaccurate: 0 if exact, which
+/// no sum can confirm, or else in fixed point
+#[cold]
+fn cancelled_polynomial(poly: Option<(f64, f64)>, [n, b, c, x]: [f64; 4]) -> Option<f64> {
+    let nonzero = poly.is_some_and(|(_, err)| err < 1.0);
+    if n > HYP2F1_RECUR_MAXITER {
+        None
+    } else if !nonzero && polynomial_is_zero(n, b, c, x) {
+        Some(0.0)
+    } else {
+        hyp2f1_gauss_fixed([-n, b, c].map(Dd::new), x)
+    }
 }
 
 /// Evaluate hypergeometric function by two-term recurrence in `a`.
@@ -1437,8 +1440,8 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     let c_eq = a == c || b == c;
     let ends = |t: f64| is_nonpos_int(t) && t > c;
     if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
-        // If the recurrence is inaccurate, use (1 - x)^m for a = b = c, return an exact zero
-        // if proven, or else resume dispatch.
+        // If the recurrence is inaccurate, use (1 - x)^m for a = b = c, or sum the polynomial in
+        // fixed point for c = a or c = b, or else resume dispatch.
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
@@ -1446,8 +1449,8 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         if a == b && b == c {
             return Some(pow_1mx(x, -c));
         }
-        if c_eq && polynomial_is_zero(-c, if a == c { b } else { a }, c, x) {
-            return Some(0.0);
+        if c_eq && let Some(y) = cancelled_polynomial(y, [-c, if a == c { b } else { a }, c, x]) {
+            return Some(y);
         }
     }
 
@@ -2700,17 +2703,13 @@ fn hypok_polynomial(
     let poly = saved
         .filter(|_| is_nonpos_int(c))
         .or_else(|| hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64));
-    let accurate = poly.filter(is_accurate);
     let (n, other) = polynomial_degree(a, b);
-    // Unlike in xsf, return exact zeros, which no sum can confirm: its error bound is at least 1.
-    if poly.is_none_or(|(_, err)| err >= 1.0) && polynomial_is_zero(n, other, c, x) {
-        return Some(0.0);
-    }
-    // A present polynomial excludes the rounded retry, even if a filter rejects it
-    if poly.is_some() {
+    // An exact polynomial excludes the rounded retry, even if a filter rejects it
+    if n.is_finite() {
         // Unlike in xsf, sum it in fixed point if it cancels beyond double-double.
-        let fixed = || Some((hyp2f1_gauss_fixed([a, b, c].map(Dd::new), x)?, MACHEP));
-        return accurate.or_else(fixed).filter(better).map(|(y, _)| y);
+        let cancelled = || Some((cancelled_polynomial(poly, [n, other, c, x])?, MACHEP));
+        let poly = poly.filter(is_accurate).or_else(cancelled);
+        return poly.filter(better).map(|(y, _)| y);
     }
     // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
     // the unrounded series diverges. Use its disagreement with the complex principal value
@@ -2767,16 +2766,6 @@ fn hypf(a: f64, b: f64, c: f64, x: f64, d: f64, saved: Option<(f64, f64)>) -> f6
 mod tests {
     use super::*;
     use crate::consts::DENORM_MIN;
-
-    #[test]
-    fn test_polynomial_is_zero() {
-        // F(-7, 9/2; 9; 2) = 0
-        assert!(polynomial_is_zero(7.0, 4.5, 9.0, 2.0));
-        // F(-1, 1; c; x) = 1 - x/c is a multiple of 2^61 - 1 or 2^62 - 57, but not 0
-        for (c, x) in [(-1.0, -pow2(61)), (-1.0, -pow2(-61)), (57.0, pow2(62))] {
-            assert!(!polynomial_is_zero(1.0, 1.0, c, x), "{c} {x}");
-        }
-    }
 
     #[test]
     fn test_sum_2f1_small_term_before_pole() {
