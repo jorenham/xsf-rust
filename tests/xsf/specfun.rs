@@ -1484,6 +1484,32 @@ fn test_hypu_complex_cancellation() {
 }
 
 #[test]
+fn test_hypu_complex_continued() {
+    // Arb
+    xsref::assert_cases(
+        |(a, b, z)| xsf::hypu(a, b, z),
+        5e-14,
+        &[
+            // the lower side of the cut
+            (
+                (5.5, -24.25, c64(-12.75, -0.0)),
+                c64(4.131_754_512_432_089_5e-07, 1.477_497_946_343_652e-06),
+            ),
+            // b = 1, for a tiny z and |z| = -4a
+            ((0.5, 1.0, c64(1e-20, 1e-20)), c64(26.242_831_057_099_735, -0.443_113_462_726_379)),
+            ((-2.5, 1.0, c64(6.0, 8.0)), c64(-230.593_912_761_510_04, 47.502_111_370_080_05)),
+            // where e^z underflows
+            (
+                (-119.1, -981.1, c64(-736.6, 0.5)),
+                c64(4.640_520_378_729_863e+294, 6.288_808_288_786_403e+293),
+            ),
+            // a subnormal imaginary part
+            ((22.5, -43.5, c64(152.5, 1e-314)), c64(2.957_794_066_706_863e-53, -0.0)),
+        ],
+    );
+}
+
+#[test]
 fn test_hypu_complex() {
     // Arb; U(1, 2, z) = 1 / z, the positive real axis, both sides of the cut, integer b,
     // near-integer b, polynomials (one where z^(1 - b) underflows), cancellation, a tiny a, a tiny
