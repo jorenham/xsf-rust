@@ -240,6 +240,10 @@ fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
     } else if x.is_infinite() {
         // the leading term
         x.powf(-a)
+    } else if a == b && b < -MAX_SERIES_ITERATIONS {
+        // e^x up to degree -a: the rest is negligible for |x| <= -a / 8 and both overflow above,
+        // and below, no sum here ends within the cost bound
+        if x >= a / 8.0 { x.exp() } else { f64::NAN }
     } else {
         match terminating_poly_sum(a, b, x, 0.0) {
             // (for x >= 0 the sum is only NaN if it overflows)
