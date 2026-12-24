@@ -17,7 +17,7 @@ use crate::{cospi, sinpi};
 
 /// The sum of the (value, sum of absolute terms, exponent) parts at the largest exponent of a
 /// nonzero part, and the sum of the absolute bounds at that exponent
-pub(super) fn sum_scaled_parts(parts: [(C64, f64, f64); 2]) -> (ScaledC64, f64) {
+pub(crate) fn sum_scaled_parts(parts: [(C64, f64, f64); 2]) -> (ScaledC64, f64) {
     let exponent = parts
         .iter()
         .filter_map(|&(part, _, exponent)| (part != C64::ZERO).then_some(exponent))

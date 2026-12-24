@@ -1,25 +1,26 @@
-//! Tricomi's `U(a, b, z)` for real `a`, `b` and complex `z`
+//! Tricomi's `U(a, b, z)` for real `a`, `b` and complex `z`, an extension of `xsf::hypu`
 
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use core::f64::consts::{FRAC_PI_2, PI};
 
-use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
+use super::hyperg::{LOG2_SCALE, MAX_TERMS, SCALE, term_ratio_bound};
 use crate::consts::{EGAMMA, LN_EPSILON};
+use crate::gammaln;
 use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::two_sum;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::cephes::{gamma, rgamma, rgamma_sum};
 use crate::xsf::digamma_plain;
-use crate::xsf::kahan_step;
+use crate::xsf::hyp2f1::{ScaledC64, gamma_ratio, scaled_pow, sum_scaled_parts};
 
 /// The estimated relative error below which no further method is tried, as the final products and
 /// powers add a few ε each
 const TOL: f64 = 16.0 * f64::EPSILON;
 
-/// A method that does not apply: no value, with an infinite error estimate
-const FAILED: (C64, f64) = (C64::NAN, f64::INFINITY);
+/// The largest estimated relative error of a result that isn't NaN
+const MAX_ERROR: f64 = 1e-10;
 
-/// A method for `U(a, b, z)`, returning its value and estimated relative error
-type Method = fn(f64, f64, C64) -> (C64, f64);
+/// A value and its estimated relative error
+type Estimate = (ScaledC64, f64);
 
 /// `U(a, b, z)` on the principal branch
 pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
@@ -29,79 +30,108 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
         c64(super::hypu_f64(a, b, z.re), z.im)
     } else if let Some(u) = polynomial(a, b, z) {
         u
-    } else if b < 1.0 {
-        // DLMF 13.2.40, after which 1 - b, 2 - b and b - 1 are exact
-        let p = z.powf(1.0 - b);
-        if p.norm() < f64::MIN_POSITIVE {
-            small_z(a, b, z)
-        } else {
-            p * select(a - b + 1.0, 2.0 - b, z)
-        }
     } else {
-        select(a, b, z)
+        let (u, error) = hypu_scaled(a, b, z);
+        if error <= MAX_ERROR {
+            u.to_c64()
+        } else {
+            C64::NAN
+        }
     }
 }
 
 /// `U(a, b, z) = (-1)^m (b)_m M(-m, b, z)` for an integer `-m <= 0` (DLMF 13.2.7), as `hypu_poly`
 fn polynomial(a: f64, b: f64, z: C64) -> Option<C64> {
     let (n, c, reflected) = super::hypu_poly_params(a, b)?;
-    let s = if reflected { z.powf(1.0 - b) } else { C64::ONE };
+    let s = if reflected {
+        power(z, 1.0 - b).to_c64()
+    } else {
+        C64::ONE
+    };
     let u = s * super::hyp1f1_c64(n, c, z) * neg_if_odd(n, crate::pow_rising(c, -n));
     (s.norm().is_normal() && u.norm().is_normal()).then_some(u)
 }
 
-/// DLMF 13.2.42 (13.2.40 and 13.2.9 for an integer `b`) for `b < 1`, without the terms of order
-/// `z^(1-b)`, where that underflows
-fn small_z(a: f64, b: f64, z: C64) -> C64 {
-    let (mut sum, mut t, mut k) = (C64::ONE, C64::ONE, 1.0);
-    while k < 1.0 - b && t.norm() > f64::EPSILON * sum.norm() {
-        t = t * z * ((a + (k - 1.0)) / ((b + (k - 1.0)) * k));
-        sum += t;
-        k += 1.0;
+/// `U(a, b, z)`, also beyond the range of `f64`
+fn hypu_scaled(a: f64, b: f64, z: C64) -> Estimate {
+    let (a, c) = (Dd::new(a), Dd::new(a) - b + 1.0);
+    let u = asymptotic(a.hi, c, b, z);
+    if u.1 <= TOL {
+        return u;
     }
-    sum * (gamma(1.0 - b) * rgamma_sum(a, 1.0 - b))
+    let v = if b <= 1.0 {
+        convergent(a, c, b, z)
+    } else {
+        // DLMF 13.2.40
+        times(power(z, 1.0 - b), convergent(c, a, 2.0 - b, z))
+    };
+    better(u, v)
 }
 
-/// `U(a, b, z)` for `b >= 1` by the method with the smallest estimated error, or NaN if that is
-/// above `10^-ID_ACCEPT` as in `chgu`
-fn select(a: f64, b: f64, z: C64) -> C64 {
-    // Skip the series when its terms can reach e^|z| >= 1 / sqrt(ε) (DLMF 13.2.2).
-    let methods: &[Method] = if z.norm() >= -0.5 * LN_EPSILON {
-        &[integral]
-    } else if b == b.round() {
-        &[integer_b, integral]
-    } else {
-        &[connection, integral]
-    };
-    let mut best = asymptotic(a, b, z);
-    for method in methods {
+/// `U(a, b, z)` for `b <= 1` and `c = a - b + 1`
+fn convergent(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let mut best = failed();
+    for method in [first_series, series, continued] {
+        best = better(best, method(a, c, b, z));
         if best.1 <= TOL {
-            break;
-        }
-        let next = method(a, b, z);
-        if next.1 < best.1 {
-            best = next;
+            return best;
         }
     }
-    if best.1 <= 10f64.powi(-ID_ACCEPT) {
-        best.0
+    // (17 continuations, so only for those that lost three digits)
+    if best.1 > 1e-13 {
+        better(best, near_polynomial(a, c, b, z))
     } else {
-        C64::NAN
+        best
+    }
+}
+
+/// The value with the smaller estimated error
+fn better(u: Estimate, v: Estimate) -> Estimate {
+    if v.1 < u.1 { v } else { u }
+}
+
+/// A method that does not apply: no value, with an infinite error estimate
+fn failed() -> Estimate {
+    (C64::NAN.into(), f64::INFINITY)
+}
+
+fn times(factor: ScaledC64, (u, error): Estimate) -> Estimate {
+    (factor * u, error)
+}
+
+fn add(terms: [Estimate; 2]) -> Estimate {
+    let (sum, error) = sum_scaled_parts(terms.map(|(u, error)| {
+        let ScaledC64 { mantissa, exponent } = u.normalized();
+        (mantissa, error * mantissa.norm(), exponent)
+    }));
+    (sum, error / sum.mantissa.norm())
+}
+
+/// `z^p`
+fn power(z: C64, p: f64) -> ScaledC64 {
+    scaled_pow(Dd::new(z.re), z.im, p)
+}
+
+/// `1 / Γ(x)`
+fn scaled_rgamma(x: Dd) -> ScaledC64 {
+    if x.hi.abs() <= 170.0 {
+        ScaledC64::from(c64(rgamma_sum(x.hi, x.lo), 0.0)).normalized()
+    } else {
+        gamma_ratio([], [x])
     }
 }
 
 /// DLMF 13.7.3 to the term with the smallest error bound DLMF 13.7.5 relative to the sum, or to the
 /// end if it terminates, and that bound plus the rounding error of the sum
-fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
-    // a - b + 1 = s + e exactly
-    let (s, e) = two_sum(a, 1.0 - b);
+fn asymptotic(a: f64, c: Dd, b: f64, z: C64) -> (ScaledC64, f64) {
+    let Dd { hi: s, lo: e } = c;
     let terminates = super::hypu_poly_params(a, b).is_some();
     let rz = z.norm();
     // DLMF 13.7.6-13.7.9 for |z| >= 2r, i.e. outside the excluded region of DLMF Figure 13.7.1
     let r = (b - 2.0 * a).abs();
     let sigma = r / rz;
     if !(terminates || sigma <= 0.5) {
-        return FAILED;
+        return failed();
     }
     let r1 = z.re >= r;
     let r3 = z.re < 0.0 && z.im.abs() < r;
@@ -130,7 +160,7 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
 
     let w = -1.0 / z;
     let (mut sum, mut t, mut mass) = (C64::ONE, C64::ONE, 1.0);
-    let mut best = FAILED;
+    let mut best = (C64::NAN, f64::INFINITY);
     // The terms grow from n = |z| + |a| + |s| on, as their ratio is about (n - |a| - |s|) / |z|.
     let n_max = (rz + a.abs() + s.abs()).min(f64::from(MAX_TERMS));
     let mut n = 1.0;
@@ -154,51 +184,99 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
         mass += t.norm();
         n += 1.0;
     }
-    (z.powf(-a) * best.0, best.1)
+    (power(z, -a) * best.0, best.1)
 }
 
-/// DLMF 13.2.42 for non-integer `b > 1`, and its estimated relative error from the moduli of the
-/// terms of both series
-fn connection(a: f64, b: f64, z: C64) -> (C64, f64) {
-    let s = a - b + 1.0;
-    let (c1, c2) = (rgamma(b) * rgamma_sum(a, 1.0 - b), rgamma(2.0 - b) * rgamma(a));
-    let p = z.powf(1.0 - b);
-    let u = super::hyp1f1_c64(a, b, z) * c1 - p * super::hyp1f1_c64(s, 2.0 - b, z) * c2;
-    let mass = hyp1f1_mass(a, b, z) * c1.abs() + p.norm() * hyp1f1_mass(s, 2.0 - b, z) * c2.abs();
-    (u * (PI / crate::sinpi(b)), f64::EPSILON * mass / u.norm())
-}
-
-/// An estimate of the cancellation in `cchg` for `M(a, b, z)`: the sum of the moduli of the terms
-/// of DLMF 13.2.2, or of `e^z M(b - a, b, -z)` (DLMF 13.2.39) for `Re z < 0`
-fn hyp1f1_mass(a: f64, b: f64, z: C64) -> f64 {
-    let (a, scale) = if z.re < 0.0 {
-        (b - a, z.re.exp())
+/// The first term of DLMF 13.2.42 for `b <= 1`, with the terms before the possible pole of `(b)_k`
+/// of `M(a, b, z)`, or of its transform DLMF 13.2.39. The others are of order `z^(1-b)`, and
+/// included in the estimated error.
+fn first_series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let (n, r) = (1.0 - b, z.norm());
+    // a bound of the second term of DLMF 13.2.42 relative to Γ(1 - b) / Γ(c), but for the factors
+    // of sin(πb), and with 1 / Γ(a) for a < 1/2 by DLMF 5.5.3
+    let ln_rgamma = if a.hi < 0.5 {
+        gammaln(1.0 - a.hi)
     } else {
-        (a, 1.0)
+        -gammaln(a.hi)
+    };
+    let growth = r * (c.hi.abs() / (n + 1.0)).max(1.0);
+    let ln_rest = n * r.ln() + gammaln(c.hi) + ln_rgamma - gammaln(n) - gammaln(n + 1.0) + growth;
+    let rest = ln_rest.exp() * (1.0 + r.ln().abs());
+    // the terms are about ((p / b) w)^k / k!
+    let d = 1.0 - c;
+    let (p, w, scale) = if d.hi.abs() < a.hi.abs() {
+        (d, -z, z.exp())
+    } else {
+        (a, z, C64::ONE)
+    };
+    // From a ratio of 1/4 next to the pole, the terms at least halve.
+    let halve = (p.hi.abs() + n) * r <= 0.25 * n;
+    if !(rest <= MAX_ERROR && (halve || n <= f64::from(MAX_TERMS))) {
+        return failed();
+    }
+    let (mut sum, mut mass, mut t, mut k) = (C64::ZERO, 0.0, C64::ONE, 0.0);
+    while k < n.round() && !(halve && t.norm() <= f64::EPSILON * sum.norm()) {
+        sum += t;
+        mass += t.norm();
+        t = t * w * ((p + k).hi / ((b + k) * (k + 1.0)));
+        k += 1.0;
+    }
+    let error = (f64::EPSILON * scale.norm() * mass + rest) / (scale * sum).norm();
+    let gammas = gamma_ratio([Dd::ONE - b], []) * scaled_rgamma(c);
+    (gammas * (scale * sum), error)
+}
+
+/// `U(a, b, z)` by both series at 0
+fn series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    if b < -f64::from(MAX_TERMS) {
+        failed()
+    } else if b.fract() == 0.0 {
+        times(power(z, 1.0 - b), integer_b(c, a, 2.0 - b, z))
+    } else {
+        connection(a, c, b, z)
+    }
+}
+
+/// DLMF 13.2.42 for non-integer `b`
+fn connection(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let scale = PI / crate::sinpi(b);
+    let gammas = scaled_rgamma(Dd::new(b)) * scaled_rgamma(c) * scale;
+    let first = times(gammas, kummer(a, b, 1.0 - c, z));
+    let gammas = scaled_rgamma(Dd::new(2.0) - b) * scaled_rgamma(a) * -scale;
+    let second = times(power(z, 1.0 - b) * gammas, kummer(c, 2.0 - b, 1.0 - a, z));
+    add([first, second])
+}
+
+/// `M(a, b, z)` by DLMF 13.2.2, or for `Re z < 0` by `e^z M(d, b, -z)` with `d = b - a` (DLMF
+/// 13.2.39)
+fn kummer(a: Dd, b: f64, d: Dd, z: C64) -> Estimate {
+    let (p, w, scale) = if z.re < 0.0 {
+        (d, -z, z.exp())
+    } else {
+        (a, z, C64::ONE)
     };
     let r = z.norm();
-    let (mut sum, mut t) = (1.0, 1.0);
-    for k in 0..=MAX_TERMS {
-        let k = f64::from(k);
-        // the tail after the term t_k, whose ratios are at most q
-        if let Some(q) = term_ratio_bound(a, b, r, k) {
-            let tail = t * q / (1.0 - q);
-            if tail <= f64::EPSILON * sum {
-                return scale * (sum + tail);
-            }
-        }
-        t *= ((a + k) / (b + k)).abs() * r / (k + 1.0);
+    let (mut sum, mut mass, mut t, mut k) = (C64::ONE, 1.0, C64::ONE, 0.0);
+    // until the tail after the term t_k, whose ratios are at most q, is negligible
+    while term_ratio_bound(p.hi, b, r, k)
+        .is_none_or(|q| t.norm() * q > f64::EPSILON * (1.0 - q) * sum.norm())
+    {
+        t = t * w * ((p + k).hi / ((b + k) * (k + 1.0)));
         sum += t;
+        mass += t.norm();
+        k += 1.0;
     }
-    f64::INFINITY
+    let m = scale * sum;
+    (m.into(), f64::EPSILON * scale.norm() * mass / m.norm())
 }
 
-/// DLMF 13.2.9 for an integer `b >= 1`, and its estimated relative error from the cancellation of
-/// the terms
-fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
+/// DLMF 13.2.9 for an integer `b >= 1`
+fn integer_b(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let [ga, gc] = [a, c].map(scaled_rgamma);
+    let a = a.hi;
     let n = b - 1.0;
     if n > f64::from(MAX_TERMS) {
-        return FAILED;
+        return failed();
     }
     let ln_z = z.ln();
     let rz = z.norm();
@@ -222,8 +300,6 @@ fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
         }
         settled = small;
     }
-    // (-1)^(n + 1) / (n! Γ(a - n))
-    let c = neg_if_odd(b, rgamma_sum(a, -n) * rgamma(b));
     // sum_{k=1}^n (k - 1)! (1 - a + k)_(n - k) / (n - k)! z^-k, by Horner from k = n
     let w = 1.0 / z;
     let (mut poly, mut poly_mass, mut ck) = (C64::ZERO, 0.0, gamma(n));
@@ -236,161 +312,215 @@ fn integer_b(a: f64, b: f64, z: C64) -> (C64, f64) {
         }
         k -= 1.0;
     }
-    let g = rgamma(a);
-    let u = sum * c + poly * g;
-    (u, f64::EPSILON * (mass * c.abs() + poly_mass * g.abs()) / u.norm())
+    let estimate = |sum: C64, mass: f64| (sum.into(), f64::EPSILON * mass / sum.norm());
+    add([
+        times(gc * neg_if_odd(b, rgamma(b)), estimate(sum, mass)),
+        times(ga, estimate(poly, poly_mass)),
+    ])
 }
 
-/// DLMF 13.4.4 for `U(a + m)` and `U(a + m + 1)` with `a + m >= 1`, and the recurrence DLMF 13.3.7
-/// back to `a`; with its estimated relative error
-fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
-    // The refinement budget: at most six halvings of the step of the double exponential rule, down
-    // to 2^-7. Its error about squares per halving, from 1/2 at h = 1/2, so it is below ε by then.
-    const LEVELS: u32 = 6;
-
-    let m = (1.0 - a).ceil().max(0.0);
-    if m > f64::from(MAX_TERMS) {
-        return FAILED;
+/// `U(a, b, z)` for `b <= 1` and `c = a - b + 1` next to an integer `-n <= 0`, by interpolation in
+/// `c` between the polynomial `z^(b-1) U` at `-n` and `U` around it, where `continued` is accurate
+fn near_polynomial(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    // the nodes of degree 16 in [-1/2, 1/2]
+    const NODES: usize = 16;
+    let node = |k: usize| 0.5 * (PI * (k as f64 + 0.5) / NODES as f64).cos();
+    let n = -c.hi.round();
+    let offset = (c + n).hi;
+    // Farther from -n, `continued` loses less than three digits.
+    if !(n >= 0.0 && offset.abs() <= 1e-3) {
+        return failed();
     }
-    let a0 = a + m;
-    // On the ray t = τ e^(iφ), the exponential decays at least like e^(-|z| τ cos(π/4)), and the
-    // ray stays sin(π/4) away from the branch point t = -1.
-    let theta = z.im.atan2(z.re);
-    let phi = -theta.signum() * theta.abs().min(3.0 * FRAC_PI_4);
-    let dir = C64::cis(phi);
-    // the decay length σ of the exponential
-    let ln_sigma = -(z * dir).re.ln();
-    // τ = σ exp(u - e^-u). The integrand for U(a0 + 1) has an extra factor r = t / (1 + t).
-    let k = b - a0 - 1.0;
-    let add_node = |u: f64, s0: &mut Sum, s1: &mut Sum| {
-        let e_u = (-u).exp();
-        let ln_tau = ln_sigma + u - e_u;
-        let t = dir * ln_tau.exp();
-        let (zt, r) = (z * t, t / (t + 1.0));
-        let x = c64(ln_tau, phi) * a0;
-        let y = (t + 1.0).ln() * k;
-        let v = (x - zt + y).exp() * (1.0 + e_u);
-        // Relative variance from the exponent terms and the sensitivity of the exponent and ln r to
-        // ln τ, with variance ε²/12 per rounding (uniform in ±ε/2).
-        let slope = (r * k - zt + a0).l1_norm() + (1.0 - r).l1_norm();
-        let node = (ln_sigma.abs() + u.abs() + e_u) * slope;
-        let terms = x.norm_sqr() + zt.norm_sqr() + y.norm_sqr() + node * node;
-        let var = f64::EPSILON * f64::EPSILON / 12.0 * terms;
-        if m > 0.0 {
-            s1.add(v * r, var);
-        }
-        s0.add(v, var)
+    // the Lagrange polynomial of the node x at the offset, without the factor of the node 0
+    let weight = |x: f64| {
+        let others = (0..NODES).map(node).filter(|&y| y != x);
+        others.map(|y| (offset - y) / (x - y)).product::<f64>()
     };
-    let mut h = 0.5;
-    let (mut s0, mut s1) = (Sum::default(), Sum::default());
-    add_node(0.0, &mut s0, &mut s1);
-    // Stop below ε times the largest term. A dip at |1 + t| < 1 can precede the large-τ peak of
-    // τ^(b - 1) e^(-τ / σ), so walk up to at least ln(τ / σ) = ln(b - 1).
-    let ln_peak = (b - 1.0).ln();
-    let [lo, hi] = [-1.0, 1.0].map(|sign| {
-        let mut u = 0.0;
-        loop {
-            u += sign * h;
-            let size = add_node(u, &mut s0, &mut s1);
-            let small = !(size > f64::EPSILON * s0.max);
-            if small && (sign < 0.0 || !(u - (-u).exp() < ln_peak)) {
-                break u;
-            }
-        }
-    });
-    (s0.prev, s1.prev) = (s0.value * h, s1.value * h);
-    for _ in 0..LEVELS {
-        h *= 0.5;
-        let mut u = lo + h;
-        while u < hi {
-            add_node(u, &mut s0, &mut s1);
-            u += 2.0 * h;
-        }
-        // Update both previous sums even when the first has yet to converge.
-        if !(s0.converged(h) & (m == 0.0 || s1.converged(h))) {
-            continue;
-        }
-        let g = rgamma(a0) * h;
-        if !g.is_normal() {
-            return FAILED;
-        }
-        if m == 0.0 {
-            return (s0.value * g, s0.relative_error());
-        }
-        let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
-        // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
-        // parts x and y of U(a) that start from them, and the rounding error of each step, about ε
-        // (|p u0| + |q u1|), as an estimated covariance (v0, v01, v1) of the errors of u0 and u1 in
-        // units of (|u0| + |u1|)².
-        let (mut x, mut y) = ([u0, C64::ZERO], [C64::ZERO, u1]);
-        let (mut v0, mut v01, mut v1) = (0.0, C64::ZERO, 0.0);
-        let mut c = a0;
-        for _ in 0..m as u32 {
-            // U(c - 1) = (2c - b + z) U(c) - c (c - b + 1) U(c + 1)
-            let (p, q) = (z + (2.0 * c - b), c * (c - b + 1.0));
-            let (pu, qu, n) = (p * u0, u1 * q, u0.norm() + u1.norm());
-            (u0, u1) = (pu - qu, u0);
-            x = [p * x[0] - x[1] * q, x[0]];
-            y = [p * y[0] - y[1] * q, y[0]];
-            let d = f64::EPSILON * (pu.norm() + qu.norm()) / n;
-            let scale = (n / (u0.norm() + u1.norm())).powi(2);
-            (v0, v01, v1) = (
-                (p.norm_sqr() * v0 - 2.0 * q * (p * v01).re + q * q * v1 + d * d) * scale,
-                (p * v0 - v01.conj() * q) * scale,
-                v0 * scale,
-            );
-            c -= 1.0;
-        }
-        let e = x[0].norm() * s0.relative_error()
-            + y[0].norm() * s1.relative_error()
-            + v0.sqrt() * (u0.norm() + u1.norm());
-        return (u0, e / u0.norm());
-    }
-    FAILED
+    let rising = neg_if_odd(n, crate::pow_rising(2.0 - b, n));
+    let polynomial = power(z, 1.0 - b) * (super::hyp1f1_c64(-n, 2.0 - b, z) * rising);
+    let start = (polynomial * weight(0.0), f64::EPSILON);
+    (0..NODES).map(node).fold(start, |sum, x| {
+        let u = continued(a + (x - offset), Dd::new(x) - n, b, z);
+        add([sum, times(ScaledC64::ONE * (weight(x) * offset / x), u)])
+    })
 }
 
-/// Compensated quadrature sum assuming independent relative rounding errors in the terms
-#[derive(Default)]
-struct Sum {
-    value: C64,
-    comp: C64,
-    /// Σ |x|
-    l1: f64,
-    /// Σ v |x|, with the estimated variance v of the relative error of x
-    sq: f64,
-    /// max |x|
-    max: f64,
-    /// the rule `value h` with the last step h
-    prev: C64,
-    /// the change of the rule at the last halving of the step, divided by h
-    change: f64,
+/// `U(a, b, z)` for `b <= 1` by Taylor steps from the positive real axis, along which `U` does not
+/// become much smaller than the other solutions
+fn continued(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let (a, c) = (a.hi, c.hi);
+    // The modulus of the turning point next to 0, a zero of (z + 1 - b)² + 4az. Inside it, U can
+    // become smaller on the arc from the axis to z, but not on the way inward.
+    let (turning, outer) = if a > 0.0 {
+        (0.0, 0.0)
+    } else if c > 0.0 {
+        (1.0 - b, 1.0 - b)
+    } else {
+        (((-a).sqrt() - (-c).sqrt()).powi(2), 1.0 - b)
+    };
+    let r = z.norm();
+    let start = r.max(outer).max(1.0);
+    // about the numbers of recurrence steps, Taylor steps, and oscillations
+    if (-a).max(start - b).max((a.abs() * start).sqrt()) > f64::from(MAX_TERMS) {
+        return failed();
+    }
+    let mut u = Solution::on_axis(a, c, b, start);
+    u.continue_to(c64(turning.max(r).min(start), 0.0));
+    u.continue_to(z);
+    let u_scaled = ScaledC64 {
+        mantissa: u.u,
+        exponent: u.exponent,
+    };
+    (u_scaled, u.errors[0].max(u.errors[1]) / u.u.norm())
 }
 
-impl Sum {
-    /// Add a term and return its modulus for the range search.
-    fn add(&mut self, x: C64, var: f64) -> f64 {
-        kahan_step(&mut self.value, &mut self.comp, x);
-        let n = x.norm();
-        (self.l1, self.sq, self.max) = (self.l1 + n, self.sq + var * n, self.max.max(n));
-        n
+/// `-x U'(a, b, x) / U(a, b, x)` for `a, c > 0` by backward recurrence in `a`, where `U` is the
+/// minimal solution (DLMF 13.3.22 and 13.3.25)
+fn log_derivative(a: f64, c: f64, x: f64) -> f64 {
+    // The other solutions decrease by exp(-4 (sqrt((a + n) x) - sqrt(a x))) = ε.
+    let d = -0.25 * LN_EPSILON / x.sqrt();
+    let n = (d * (d + 2.0 * a.max(c).sqrt())).ceil() as u32;
+    // the fixed point of the recurrence
+    let (t, p) = (x + (c - a), 4.0 * x * (a + f64::from(n)));
+    let start = 0.5 * p / (t + (t * t + p).sqrt());
+    (0..n).rev().map(f64::from).fold(start, |v, k| {
+        let v = x + v;
+        (a + k) * v / (c + k + v)
+    })
+}
+
+/// `M(a, b, x)` and `x M'(a, b, x)` for `a, b, x > 0`, divided by `2^e`, and `e`
+fn kummer_on_axis(a: f64, b: f64, x: f64) -> (f64, f64, f64) {
+    let (mut t, mut sum, mut derivative, mut k, mut e) = (1.0, 1.0, 0.0, 0.0, 0.0);
+    loop {
+        let q = (a + k) * x / ((b + k) * (k + 1.0));
+        k += 1.0;
+        t *= q;
+        sum += t;
+        derivative += k * t;
+        if q < 0.5 && k * t <= f64::EPSILON * derivative {
+            return (sum, derivative, e);
+        }
+        if derivative > SCALE {
+            (t, sum, derivative, e) =
+                (t / SCALE, sum / SCALE, derivative / SCALE, e + f64::from(LOG2_SCALE));
+        }
+    }
+}
+
+/// `U(a, b, z)` and `z U'(a, b, z)`, divided by `2^exponent`
+struct Solution {
+    a: f64,
+    b: f64,
+    z: C64,
+    u: C64,
+    du: C64,
+    exponent: f64,
+    /// `sqrt((z + 1 - b)² + 4az)`, the difference of the exponents `λ` of the solutions `z^λ`
+    root: C64,
+    /// the larger `|λ|`
+    scale: f64,
+    /// the errors that grow as each of these
+    errors: [f64; 2],
+}
+
+impl Solution {
+    /// For `x > 0`, from `U(a + m)` with `a + m >= 1` and the Wronskian DLMF 13.2.35, and the
+    /// recurrence DLMF 13.3.22 and 13.3.25 back to `a`
+    fn on_axis(a: f64, c: f64, b: f64, x: f64) -> Self {
+        let m = (1.0 - a).ceil().max(0.0);
+        let (n, c0) = (1.0 - b, c + m);
+        let v = log_derivative(a + m, c0, x);
+        let (y, dy, e) = kummer_on_axis(c0, 1.0 + n, x);
+        let gammas = gamma_ratio([Dd::ONE + n], [Dd::new(c0)]);
+        let u = gammas * ScaledC64::exp(Dd::new(x)) / ((n + v) * y + dy);
+        let mut s = Self {
+            a,
+            b,
+            z: c64(x, 0.0),
+            u: u.mantissa,
+            du: u.mantissa * -v,
+            exponent: u.exponent - e,
+            root: C64::ONE,
+            scale: 1.0,
+            errors: [0.0; 2],
+        };
+        for j in (0..m as u32).rev().map(f64::from) {
+            let t = s.u * x - s.du;
+            (s.u, s.du) = (s.u * (c + j) + t, t * -(a + j));
+            s.normalize(s.u.norm() + s.du.norm());
+        }
+        s.update_exponents();
+        s.errors = [f64::EPSILON * s.size(); 2];
+        s
     }
 
-    /// Whether the rule with the step h changed by at most the rounding error from the step 2h
-    fn converged(&mut self, h: f64) -> bool {
-        self.change = (self.value * h - self.prev).norm() / h;
-        self.prev = self.value * h;
-        !(self.change > self.rounding())
+    fn update_exponents(&mut self) {
+        let w = self.z + (1.0 - self.b);
+        let root = (w * w + self.z * (4.0 * self.a)).sqrt();
+        let same_branch = (root * self.root.conj()).re >= 0.0;
+        self.root = if same_branch { root } else { -root };
+        self.scale = 0.5 * (w + root).norm().max((w - root).norm());
     }
 
-    /// An estimate of the rounding error: that of the compensated sum, at most about ε Σ |x|
-    /// (Higham 2002, section 4.3), plus the standard deviation sqrt(Σ v |x|²) of the errors of the
-    /// terms, at most sqrt(max |x| Σ v |x|)
-    fn rounding(&self) -> f64 {
-        f64::EPSILON * self.l1 + self.max.sqrt() * self.sq.sqrt()
+    fn size(&self) -> f64 {
+        self.u.norm() + self.du.norm() / self.scale
     }
 
-    /// Relative quadrature error estimated from the rounding error and the last change
-    fn relative_error(&self) -> f64 {
-        (self.rounding() + self.change) / self.value.norm()
+    fn normalize(&mut self, size: f64) {
+        let e = frexp_f64(size).1;
+        let s = 2f64.powi(-e);
+        self.u *= s;
+        self.du *= s;
+        self.errors = self.errors.map(|x| x * s);
+        self.exponent += f64::from(e);
+    }
+
+    /// Along the straight line in `ln z`
+    fn continue_to(&mut self, target: C64) {
+        while self.z != target {
+            let distance = (target / self.z).ln();
+            // half the radius of convergence, and changes of the solutions by up to e²
+            let steps = (distance.norm() * (0.5 * self.scale).max(2.0)).ceil();
+            let d = distance / steps;
+            let next = if steps <= 1.0 {
+                target
+            } else {
+                self.z * d.exp()
+            };
+            self.step(next, d);
+        }
+    }
+
+    /// To `next = z e^d`
+    fn step(&mut self, next: C64, d: C64) {
+        let (z, root) = (self.z, self.root);
+        self.taylor(next - z);
+        self.z = next;
+        self.update_exponents();
+        // the growth of both solutions, from the mean exponents
+        let (mean, split) = ((z + next) * 0.5 + (1.0 - self.b), (root + self.root) * 0.5);
+        let growth = [mean + split, mean - split].map(|l| (0.5 * (l * d).re).exp());
+        let size = self.size();
+        self.errors = [0, 1].map(|i| self.errors[i] * growth[i] + f64::EPSILON * size);
+        self.normalize(size);
+    }
+
+    /// The Taylor series of `U` and `z U'` at `z + h`, from the differential equation DLMF 13.2.1
+    fn taylor(&mut self, h: C64) {
+        let r = h / self.z;
+        let (p, q) = (r * (self.z - self.b), r * h);
+        let (mut t0, mut t1) = (self.u, r * self.du);
+        let (mut sum, mut derivative, mut k) = (t0 + t1, t1, 0.0);
+        while !((k + 1.0) * (t0.l1_norm() + t1.l1_norm())
+            <= 0.25 * f64::EPSILON * (sum.l1_norm() + derivative.l1_norm()))
+        {
+            let t2 = ((p - r * k) * t1 + q * t0 * ((self.a + k) / (k + 1.0))) * (1.0 / (k + 2.0));
+            sum += t2;
+            derivative += t2 * (k + 2.0);
+            (t0, t1) = (t1, t2);
+            k += 1.0;
+        }
+        (self.u, self.du) = (sum, derivative * ((self.z + h) / h));
     }
 }

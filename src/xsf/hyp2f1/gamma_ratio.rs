@@ -134,7 +134,7 @@ pub(super) fn scaled_gamma_ratio(
 }
 
 /// The product of the gamma functions at `num` divided by that at `den`, or 0 at a pole
-pub(super) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd; M]) -> ScaledC64 {
+pub(crate) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd; M]) -> ScaledC64 {
     // (directly where that tends to be more accurate, as in `four_gammas`)
     let (num_f64, den_f64) = (num.map(f64::from), den.map(f64::from));
     if in_direct_gamma_range(num_f64.into_iter().chain(den_f64)) {

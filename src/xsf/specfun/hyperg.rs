@@ -83,8 +83,8 @@ const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
 const MAX_BOUND_EXP: f64 = 64.0;
 
 /// The (exact) factor that keeps polynomial recurrences and series terms in range.
-const LOG2_SCALE: i32 = 512;
-const SCALE: f64 = pow2(LOG2_SCALE);
+pub(super) const LOG2_SCALE: i32 = 512;
+pub(super) const SCALE: f64 = pow2(LOG2_SCALE);
 
 /// From this `x0` down, `chgm` applies `e^x0` gradually, as it nears the subnormals (`e^-708.4`)
 const GRADUAL_EXP_X0: f64 = -700.0;
@@ -4229,9 +4229,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
 /// once (step 1); chgubi needs as many to be kept as is (step 2).
 pub(super) const ID_MIN: i32 = 12;
 
-/// The digits below which `chgu` flags its result (NaN in `hypu`), and the estimated digits below
-/// which complex `hypu` is NaN
-pub(super) const ID_ACCEPT: i32 = 6;
+/// The digits below which `chgu` flags its result (NaN in `hypu`)
+const ID_ACCEPT: i32 = 6;
 
 /// Tricomi's function `U(a, b, x)`.
 ///
