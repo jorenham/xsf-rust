@@ -28,13 +28,20 @@ commit-msg:
 pre-push:
   jobs:
     - name: clippy
+      # a tool that ran these jobs can leave the tree and the compiler that it checked, to not repeat them
+      skip: &checked
+        - run: >-
+            test "$(cat "$(git rev-parse --git-path checked-tree)" 2>/dev/null)"
+            = "$(git rev-parse 'HEAD^{tree}') $(rustc --version)"
       run: cargo clippy --all-targets --all-features -- -D warnings
     - name: msrv
+      skip: *checked
       # the `rust-version` of Cargo.toml
       run: >-
         cargo +"$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')"
         check --all-targets --all-features
     - name: pyrefly
+      skip: *checked
       root: tools/
       run: uv run --locked pyrefly check && uv run --locked pyrefly coverage check --extend-project-excludes stubs
     # The stubs cover only the mpmath and gmpy2 API that the tools use.
