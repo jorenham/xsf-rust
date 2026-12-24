@@ -13,9 +13,9 @@ use crate::ext::split_exp;
 use crate::utils::{mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
-    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64,
-    cyl_bessel_j_c64, cyl_bessel_j_f64, cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow,
-    cyl_bessel_y_c64,
+    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, HankelSum, J_FROM_H, K_FROM_H, Y_FROM_H,
+    bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64,
+    cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow, cyl_bessel_y_c64, recover_bessel,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -380,6 +380,57 @@ fn finite_or(out: C64, fallback: impl FnOnce() -> Option<C64>) -> C64 {
     } else {
         fallback().unwrap_or(out)
     }
+}
+
+/// `out`, or unlike in xsf, `recover()` where a part of `out` for `n >= 0` is NaN
+///
+/// For `|z| < pi / 2` each part must also be normal, as `sqrt(pi / 2z) > 1` would scale a part of
+/// the cylindrical function that has already underflowed.
+fn recover_or(out: C64, n: i64, z: C64, recover: impl FnOnce() -> Option<C64>) -> C64 {
+    (n >= 0 && out.is_nan())
+        .then(recover)
+        .flatten()
+        .filter(|f| f.min_component_abs() >= f64::MIN_POSITIVE || z.norm() >= FRAC_PI_2)
+        .unwrap_or(out)
+}
+
+/// `sqrt(pi / 2z) f_(n + 1/2)(z)`, or its `derivative` with this sign of `f_(n - 1)` (DLMF 10.51.2,
+/// 10.51.5), where each part overflows on its own
+///
+/// `None` if `n < 0` or if that is not accurate enough.
+fn sph_bessel_scaled(f: HankelSum, n: i64, derivative: Option<f64>, z: C64) -> Option<C64> {
+    // Take the square root next to the real axis, and the rest of its phase together with that of
+    // f, as rounding either would lose the smaller part next to an axis.
+    let (w, q) = if z.re.abs() >= z.im.abs() {
+        (z, 0.0)
+    } else {
+        (c64(z.im, -z.re), -0.25)
+    };
+    let m = FRAC_PI_2.sqrt() / w.sqrt();
+    // A part of m that underflows has lost its digits.
+    if n < 0 || w.im != 0.0 && m.min_component_abs() < f64::MIN_POSITIVE {
+        return None;
+    }
+    let (nf, d) = (n as f64, 2.0 * n as f64 + 1.0);
+    let shifts = match derivative {
+        Some(sign) => &[(sign * nf / d, -1.0), (-(nf + 1.0) / d, 1.0)][..],
+        None => &[(1.0, 0.0)],
+    };
+    recover_bessel(f.times(m, q), half(n), shifts, z, C64::ZERO)
+}
+
+/// Unlike in xsf, `j_n(z)` or `y_n(z)`, or their `derivative`, from [`sph_bessel_scaled`]
+fn sph_bessel_jy_scaled(f: HankelSum, n: i64, z: C64, derivative: bool) -> Option<C64> {
+    let mirror = |w: C64| if z.im < 0.0 { w.conj() } else { w };
+    sph_bessel_scaled(f, n, derivative.then_some(1.0), mirror(z)).map(mirror)
+}
+
+/// [`sph_bessel_jy_scaled`] for `k_n(z)`, at `iz`, with the phase of `sqrt(pi / 2z)` apart
+fn sph_bessel_k_scaled(n: i64, z: C64, derivative: bool) -> Option<C64> {
+    let mirror = |w: C64| if z.im < 0.0 { w } else { w.conj() };
+    let f = K_FROM_H.times(C64::ONE, 0.25);
+    let w = c64(z.im.abs(), z.re);
+    sph_bessel_scaled(f, n, derivative.then_some(-1.0), w).map(mirror)
 }
 
 // Share the overflow result for order n.
@@ -813,10 +864,11 @@ fn sph_bessel_j_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
             c64(out.re, 0.0) // Small imaginary part is spurious
         } else if RECOVER {
             // Unlike in xsf, recur upward where the cylindrical J overflows but j_n(z) does not.
-            finite_or(out, || {
+            let out = finite_or(out, || {
                 let (f, _) = sph_bessel_jy_overflow::<true>(n, z)?;
                 f.is_finite().then_some(f)
-            })
+            });
+            recover_or(out, n, z, || sph_bessel_jy_scaled(J_FROM_H, n, z, false))
         } else {
             out
         }
@@ -851,10 +903,11 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
         // DLMF 10.51.2
         sph_bessel_ji_jac_underflow::<true>(n, z, f_m, f_n).unwrap_or_else(|| {
             // Unlike in xsf, recur upward where this overflows but j_n'(z) does not.
-            finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
+            let out = finite_or(f_m - c64(np1(n), 0.0) * f_n / z, || {
                 let (_, df) = sph_bessel_jy_overflow::<true>(n, z)?;
                 df.is_finite().then_some(df)
-            })
+            });
+            recover_or(out, n, z, || sph_bessel_jy_scaled(J_FROM_H, n, z, true))
         })
     }
 }
@@ -896,7 +949,8 @@ fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
         if RECOVER {
-            finite_or(out, || sph_bessel_jy_overflow::<false>(n, z).map(|f| f.0))
+            let out = finite_or(out, || sph_bessel_jy_overflow::<false>(n, z).map(|f| f.0));
+            recover_or(out, n, z, || sph_bessel_jy_scaled(Y_FROM_H, n, z, false))
         } else {
             out
         }
@@ -936,13 +990,14 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
     } else if n == 0 {
         -sph_bessel_y_c64::<true>(1, x)
     } else {
-        sph_bessel_yk_jac(
+        let out = sph_bessel_yk_jac(
             n,
             x,
             sph_bessel_y_c64::<false>(n, x),
             || sph_bessel_y_c64::<true>(n.wrapping_sub(1), x),
             || sph_bessel_jy_overflow::<false>(n, x),
-        )
+        );
+        recover_or(out, n, x, || sph_bessel_jy_scaled(Y_FROM_H, n, x, true))
     }
 }
 
@@ -1259,7 +1314,8 @@ fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
         if RECOVER {
-            finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0))
+            let out = finite_or(out, || sph_bessel_k_overflow(n, z).map(|f| f.0));
+            recover_or(out, n, z, || sph_bessel_k_scaled(n, z, false))
         } else {
             out
         }
@@ -1367,13 +1423,14 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
     } else if n == 0 {
         -sph_bessel_k_c64::<true>(1, x)
     } else {
-        sph_bessel_yk_jac(
+        let out = sph_bessel_yk_jac(
             n,
             x,
             sph_bessel_k_c64::<false>(n, x),
             || -sph_bessel_k_c64::<true>(n.wrapping_sub(1), x),
             || sph_bessel_k_overflow(n, x),
-        )
+        );
+        recover_or(out, n, x, || sph_bessel_k_scaled(n, x, true))
     }
 }
 

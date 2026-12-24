@@ -315,12 +315,13 @@ fn test_sph_bessel_complex_overflow() {
         xsref::assert_close([y.re, y.im, dy.re, dy.im], [nan, inf, inf, nan], 0.0, z);
     }
 
-    // NaN where the error interval of the nonzero part of `y_n(iy)` crosses `f64::MAX`, as for
-    // `Im y_190 = -1.7977e308` (finite) and `Im y_65' = 1.7977e308` (overflows)
+    // NaN where the error interval of the nonzero part of `y_n(iy)` crosses `f64::MAX`, as for `Im
+    // y_65' = 1.7977e308` (overflows), unlike for `Im y_190 = -1.7977e308` (Arb)
     let y = xsf::sph_bessel_y(190, c(0.0, 3.319_797_795_277_489_5));
     let dy = xsf::sph_bessel_y_prime(65, c(0.0, 720.031_463_373_729_7));
     assert_eq!([y.re, dy.re], [0.0; 2]);
-    assert!(y.im.is_nan() && dy.im.is_nan());
+    xsref::assert_close(y.im, -1.797_693_134_862_259e308, 1e-13, 190);
+    xsref::assert_nan(|x| x, &[dy.im]);
 
     // Within the cutoff on the error growth `exp(n (n + 1) / |z|) = 1024` of the recurrence
     let z = c(-717.02, 1e-8);
@@ -332,11 +333,64 @@ fn test_sph_bessel_complex_overflow() {
         -1.723_474_510_911_305e299,
     ];
     xsref::assert_close([k.re, k.im, dk.re, dk.im], expected, 1e-12, z);
+}
 
-    // NaN past that cutoff (`k_300(-800 + i) = -inf + inf i`), and for an infinite `z`
+/// Past the cutoff of the recurrence, where the scaled cylindrical functions still give the value
+#[test]
+fn test_sph_bessel_k_complex_overflow_past_cutoff() {
+    let c = num_complex::c64;
+    let inf = f64::INFINITY;
+    // Arb
+    let z = c(-717.01, 1e-8);
+    let (k, dk) = (xsf::sph_bessel_k(70, z), xsf::sph_bessel_k_prime(70, z));
+    let expected = [-1.694_628_104_741_958_4e307, 1.700_447_529_749_160_5e307];
+    xsref::assert_close([k.re, dk.re], expected, 1e-12, z);
+    let z = c(-800.0, 1.0);
+    assert_eq!(xsf::sph_bessel_k(300, z), c(-inf, inf));
+    assert_eq!(xsf::sph_bessel_k_prime(300, z), c(inf, -inf));
+
+    // NaN for an infinite `z`
     xsref::assert_nan(
         |(n, z)| [xsf::sph_bessel_k(n, z).re, xsf::sph_bessel_k_prime(n, z).re],
-        &[(70, c(-717.01, 1e-8)), (300, c(-800.0, 1.0)), (1, c(inf, 1.0))],
+        &[(1, c(inf, 1.0))],
+    );
+}
+
+/// Arb: each part overflows on its own where the cylindrical functions overflow (#3991)
+#[test]
+fn test_sph_bessel_complex_overflow_scaled() {
+    type F = fn(i64, Complex64) -> Complex64;
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(f, n, z): (F, i64, Complex64)| {
+            let w = f(n, z);
+            [w.re, w.im]
+        },
+        1e-12,
+        &[
+            ((xsf::sph_bessel_j as F, 2, c64(300.0, 718.0)), [1.724_542_559_148_032e308, -inf]),
+            (
+                (xsf::sph_bessel_j_prime as F, 10, c64(3.0, 718.0)),
+                [6.217_262_431_421_139e307, -inf],
+            ),
+            (
+                (xsf::sph_bessel_y as F, 80, c64(12.0, -718.0)),
+                [-2.480_639_130_351_08e306, -4.457_611_397_303_285e306],
+            ),
+            ((xsf::sph_bessel_y as F, 139, c64(0.431, -0.431)), [inf, -2.711_662_786_380_416e306]),
+            (
+                (xsf::sph_bessel_y_prime as F, 83, c64(-7.5, 720.0)),
+                [2.585_590_075_320_207e307, -8.402_049_905_852_308e306],
+            ),
+            (
+                (xsf::sph_bessel_k as F, 194, c64(-3.68, -0.101)),
+                [-5.279_276_011_160_017e307, -7.103_506_801_875_051e307],
+            ),
+            (
+                (xsf::sph_bessel_k_prime as F, 144, c64(0.558, 0.558)),
+                [1.470_827_632_029_075_5e306, inf],
+            ),
+        ],
     );
 }
 
