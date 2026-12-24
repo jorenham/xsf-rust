@@ -1454,6 +1454,11 @@ fn test_hypu_complex_cancellation() {
                 (-44.1, 38.97, c64(10.0, 4.5)),
                 c64(-9.856_332_935_678_15e72, 1.079_373_536_147_135_2e73),
             ),
+            // where the second series at 0 starts before the last terms of the first
+            (
+                (100.3, -0.49, c64(1e-13, 1e-13)),
+                c64(2.479_394_446_295_193e-160, -5.075_126_396_586_287e-171),
+            ),
             // next to a polynomial
             (
                 ((-21f64).next_up(), -297.4, c64(-291.8, 46.6)),
