@@ -17,10 +17,13 @@ use std::sync::LazyLock;
 
 use num_complex::Complex64;
 
-use crate::consts::{DENORM_MIN, LN_PI, SQRT_PI, SQRT_TAU};
+use crate::consts::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd};
 use crate::utils::pow2;
-use crate::xsf::bessel::{bessel_k_factors, cyl_bessel_k_f64, hypot_dd};
+use crate::xsf::bessel::{
+    MIN_DEBYE_ORDER, bessel_k_debye_factor, bessel_k_ln, bessel_ke_extended, cyl_bessel_k_f64,
+    hypot_dd,
+};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_prod_split, two_sum};
@@ -29,6 +32,7 @@ use crate::xsf::cephes::{
     ZETA, betainc_xy, gamma, incbet_cf_factor, incbet_pseries_sum, incbet_pseries_sum_to, lgam,
     lgam1p, mul_exp_sq,
 };
+use crate::xsf::log::log1pmx;
 use crate::xsf::multivariate_normal::{LAGUERRE_W20, LAGUERRE_X20};
 use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::kahan_step;
@@ -2733,73 +2737,146 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     geninvgauss_density(x, p, b).ln()
 }
 
-/// The density `root^2 * exp(exponent)`
-///
-/// Unlike in xsf, the exponent is in double-double and without the logarithm of K, as terms of the
-/// size of the parameters cancel near the mode.
+/// The density `factor * exp(-decay)`
 struct Density {
-    exponent: Dd,
-    root: f64,
+    factor: f64,
+    decay: Dd,
 }
 
 impl Density {
-    fn exp(exponent: f64) -> Self {
+    const fn exp(exponent: f64) -> Self {
         Self {
-            exponent: Dd::new(exponent),
-            root: 1.0,
+            factor: 1.0,
+            decay: Dd::new(-exponent),
         }
+    }
+
+    /// `None` if a term is out of range
+    fn new(factor: f64, decay: Dd) -> Option<Self> {
+        (factor.is_normal() && decay.is_finite()).then_some(Self { factor, decay })
     }
 
     fn ln(&self) -> f64 {
-        self.exponent.hi + (self.exponent.lo + 2.0 * self.root.ln())
+        self.factor.ln() - self.decay.lo - self.decay.hi
     }
 
     fn value(&self) -> f64 {
-        let half = self.exponent.mul_pwr2(0.5);
-        if half.hi > 1000.0 {
-            // No density is that large, so this is the rounding error of larger terms.
-            0.0
+        let exp = (-self.decay.hi).exp();
+        // exp can underflow before the density does.
+        if exp.is_normal() {
+            self.factor * exp * (1.0 - self.decay.lo)
         } else {
-            (self.root * half.hi.exp() * (1.0 + half.lo)).powi(2)
+            self.ln().exp()
         }
+    }
+}
+
+/// The density as the exponential of a sum, or from `factors` if the terms of the sum cancel
+///
+/// `sum` returns the sum and the sum of the absolute values.
+fn sum_or_factors(
+    k_overflows: bool,
+    sum: impl Fn() -> (f64, f64),
+    factors: impl FnOnce() -> Option<Density>,
+) -> Density {
+    // The sum rounds by up to about size * EPSILON / 2. Scaled K errs by up to 64 EPSILON for
+    // |v| < 32, so that the factors are not more accurate for a smaller size than this.
+    const MAX_SIZE: f64 = 128.0;
+    match (!k_overflows).then(&sum) {
+        Some((sum, size)) if size < MAX_SIZE * sum.abs().max(1.0) => Density::exp(sum),
+        _ => factors().unwrap_or_else(|| Density::exp(sum().0)),
+    }
+}
+
+/// `ln(K_v(z) e^z)` from `ke = K_v(z) e^z`
+fn ln_ke(v: f64, z: f64, ke: f64) -> f64 {
+    // Unlike in xsf, compute log(K) when scaled K overflows.
+    if ke.is_infinite() {
+        bessel_k_ln(v, z) + z
+    } else {
+        ke.ln()
+    }
+}
+
+/// `(t, y)` with `K_v(z) e^z = t y^-|v|` from `ke = K_v(z) e^z`, where `y` is 1 or `z`
+fn ke_factors(v: f64, z: f64, ke: f64) -> (f64, f64) {
+    if ke.is_infinite() {
+        // DLMF 10.30.2
+        (gamma(v.abs()) * (v.abs() - 1.0).exp2() * z.exp(), z)
+    } else {
+        (ke, 1.0)
     }
 }
 
 fn geninvgauss_density(x: f64, p: f64, b: f64) -> Density {
-    let decay = Dd::new(b) * (0.5 * x) + Dd::new(b) / (2.0 * x).min(f64::MAX);
-    if x <= 0.0 {
-        Density::exp(f64::NEG_INFINITY)
-    } else if b <= 0.0 || x.is_nan() || !(p + b).is_finite() {
+    if x.is_nan() || x > 0.0 && (b <= 0.0 || !(p + b).is_finite()) {
         Density::exp(f64::NAN)
-    } else if !decay.is_finite() {
+    } else if x <= 0.0 || x.is_infinite() {
         Density::exp(f64::NEG_INFINITY)
     } else {
-        let (w, m, t) = bessel_k_factors(p, Dd::new(b));
-        Density {
-            exponent: add_mul_ln_ratio(w - decay, p, Dd::new(x), m),
-            root: (0.5 / t).sqrt() / x.sqrt(),
-        }
+        geninvgauss_factors_debye(x, p, b).unwrap_or_else(|| {
+            let ke = bessel_ke_extended(p, b);
+            sum_or_factors(
+                ke.is_infinite(),
+                || geninvgauss_log_sum(x, p, b, ln_ke(p, b, ke)),
+                || geninvgauss_factors(x, p, b, ke_factors(p, b, ke)),
+            )
+        })
     }
 }
 
-/// `s + p ln(x / y)`
-fn add_mul_ln_ratio(s: Dd, p: f64, x: Dd, y: Dd) -> Dd {
-    // x / y can overflow
-    if p == 0.0 {
-        return s;
-    }
-    let approx = p * (x.hi / y.hi).ln();
-    let size = p.abs().max(approx.abs());
-    // In f64 if the power is small, or if the density underflows and s dominates its logarithm
-    if size < 32.0 || size.max(1000.0) < -0.25 * s.hi {
-        return s + approx;
-    }
-    let ratio = x / y;
-    if ratio.hi.is_normal() {
-        s + ln_dd(ratio) * p
+/// The logarithm of the density, and the sum of the absolute values of its terms
+fn geninvgauss_log_sum(x: f64, p: f64, b: f64, ln_ke: f64) -> (f64, f64) {
+    // At and below 2^-1024, the reciprocal overflows before multiplication by b.
+    let decay = if x <= 0.25 * f64::MIN_POSITIVE {
+        b / (2.0 * x) + 0.5 * (b * x)
     } else {
-        s + (ln_dd(x) - ln_dd(y)) * p
+        b * (x + 1.0 / x) / 2.0
+    };
+    let power = (p - 1.0) * x.ln();
+    (-LN_2 - ln_ke + b + power - decay, ln_ke.abs() + b + power.abs() + decay)
+}
+
+fn geninvgauss_factors(x: f64, p: f64, b: f64, (t, y): (f64, f64)) -> Option<Density> {
+    let power = if p > 0.0 { x * y } else { x / y }.powf(p);
+    // b (x + 1/x) / 2 - b
+    let scale = if x < 1.0 { b / (2.0 * x) } else { 0.5 * b * x };
+    let gap = (x - 1.0) / x.max(1.0);
+    Density::new(power / (2.0 * x * t), Dd::new(scale * gap * gap))
+}
+
+/// `geninvgauss_factors` for `|p| >= MIN_DEBYE_ORDER`
+///
+/// The decay is relative to the peak of `x^p exp(-b (x + 1/x) / 2)`.
+fn geninvgauss_factors_debye(x: f64, p: f64, b: f64) -> Option<Density> {
+    let (order, b_dd) = (p.abs(), Dd::new(b));
+    if order < MIN_DEBYE_ORDER {
+        return None;
     }
+    let w = hypot_dd(Dd::new(p), b_dd);
+    let (product, weight) = if p > 0.0 {
+        (b_dd * x, b_dd.div_corrected(Dd::new(2.0 * x)))
+    } else {
+        (b_dd.div_corrected(Dd::new(x)), b_dd * (0.5 * x))
+    };
+    Density::new(
+        (w.hi / TAU).sqrt() / (x * bessel_k_debye_factor(order, w.hi)),
+        decay_from_peak(order, weight, product.div_corrected(w + order)),
+    )
+}
+
+/// `order (u - 1 - ln u) + weight (u - 1)^2`, or NaN if `u` is out of range
+fn decay_from_peak(order: f64, weight: Dd, u: Dd) -> Dd {
+    let delta = u - 1.0;
+    // The error is relative to the terms, of size 1 or delta^2.
+    let gap = if !u.hi.is_normal() {
+        Dd::new(f64::NAN)
+    } else if delta.hi.abs() < f64::EPSILON.sqrt() {
+        Dd::new(-log1pmx(delta.hi))
+    } else {
+        delta - ln_dd(u)
+    };
+    gap * order + delta * delta * weight
 }
 
 /// Generalized inverse Gaussian probability density function
@@ -2856,22 +2933,137 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
 }
 
 fn genhyperbolic_density(x: f64, p: f64, a: f64, b: f64) -> Density {
+    // The density is even in (x, b).
+    let (x, b) = (x.abs(), b * x.signum());
     // Unlike in xsf, also NaN for |b| = a, as in `genhyperbolic_cdf`.
     if b.abs() >= a || (x + b).is_nan() || !(p + a).is_finite() {
-        return Density::exp(f64::NAN);
-    } else if a * x.abs() > 0.25 * f64::MAX {
+        Density::exp(f64::NAN)
+    } else if a * x > 0.25 * f64::MAX {
         // The sum of the terms of the exponent could overflow.
-        return Density::exp((b * x.signum() - a) * x.abs());
+        Density::exp((b - a) * x)
+    } else {
+        genhyperbolic_factors_debye(x, p, a, b)
+            .unwrap_or_else(|| genhyperbolic_density_ke(x, p, a, b))
     }
-    let gamma = (Dd::new(a) - b).sqrt() * (Dd::new(a) + b).sqrt();
+}
+
+/// The density for `x >= 0` from scaled K
+fn genhyperbolic_density_ke(x: f64, p: f64, a: f64, b: f64) -> Density {
+    let square = (a + b) * (a - b);
+    let (g, ln_g) = if square.is_normal() {
+        (square.sqrt(), 0.5 * square.ln())
+    } else {
+        // Unlike in xsf, take the root of a product out of range from its factors.
+        let g = (a + b).sqrt() * (a - b).sqrt();
+        (g, g.ln())
+    };
+    let r = 1.0_f64.hypot(x);
+    let (q, z) = (p - 0.5, a * r);
+    let (ke0, ke1) = (bessel_ke_extended(p, g), bessel_ke_extended(q, z));
+    sum_or_factors(
+        ke0.is_infinite() || ke1.is_infinite(),
+        || {
+            let ln_k = (ln_ke(p, g, ke0), ln_ke(q, z, ke1));
+            genhyperbolic_log_sum((x, p, a, b), (r, g, ln_g), ln_k)
+        },
+        || {
+            let (k0, k1) = (ke_factors(p, g, ke0), ke_factors(q, z, ke1));
+            genhyperbolic_factors((x, p, a, b), (q, z, g), k0, k1)
+        },
+    )
+}
+
+/// The logarithm of the density for `x >= 0`, and the sum of the absolute values of its terms
+fn genhyperbolic_log_sum(
+    (x, p, a, b): (f64, f64, f64, f64),
+    (r, g, ln_g): (f64, f64, f64),
+    (ln_k0, ln_k1): (f64, f64),
+) -> (f64, f64) {
+    let (t2, t3, t4) = (p * ln_g, (p - 0.5) * r.ln(), (p - 0.5) * a.ln());
+    let t1 = t2 - 0.5 * LN_TAU - t4 - (ln_k0 - g);
+    let (z, t5) = (a * r, b * x);
+    // Unlike in xsf, avoid cancellation in b*x - a*r for large z, as r - x = 1 / (r + x).
+    let (sum, decay) = if z >= f64::from(1 << 19) && t5 > 0.0 {
+        let decay = (a - b).mul_add(x, a / (r + x));
+        (t1 + t3 + ln_k1 - decay, decay)
+    } else {
+        (t1 + t3 + (ln_k1 - z) + t5, z + t5.abs())
+    };
+    let size = t2.abs() + t3.abs() + t4.abs() + ln_k0.abs() + g + ln_k1.abs() + decay;
+    (sum, size)
+}
+
+fn genhyperbolic_factors(
+    (x, p, a, b): (f64, f64, f64, f64),
+    (q, z, g): (f64, f64, f64),
+    (t0, y0): (f64, f64),
+    (t1, y1): (f64, f64),
+) -> Option<Density> {
+    // The change of ln(t1) by the rounding of q = p - 1/2
+    let rounding = match 0.5 - (p - q) {
+        0.0 => 0.0,
+        error => error * (q * y1 / z).asinh(),
+    };
     let r = hypot_dd(Dd::new(x), Dd::ONE);
-    let (w0, m0, t0) = bessel_k_factors(p, gamma);
-    let (w1, m1, t1) = bessel_k_factors(p - 0.5, r * a);
-    let exponent = w0 - w1 + Dd::new(b) * x;
-    Density {
-        exponent: add_mul_ln_ratio(exponent, p, m1 / m0, Dd::new(a) / gamma / r),
-        root: (t1 / SQRT_TAU * a.sqrt() / r.hi.sqrt()).sqrt() / t0.sqrt() / m1.hi.sqrt().sqrt(),
+    let v = r.div_corrected(Dd::new(a));
+    let square = (Dd::new(a) - b) * v * ((Dd::new(a) + b) * v);
+    let gv = square.sqrt_corrected();
+    // y0 is 1 or g, which can be subnormal.
+    let base = match (y0 == 1.0, p > 0.0) {
+        (true, _) => gv,
+        (false, true) => square.div_corrected(v),
+        (false, false) => v,
+    };
+    let (power, root_y1) = if p > 0.0 {
+        ((base.hi / y1).powf(p), y1.sqrt())
+    } else {
+        ((base.hi * y1).powf(p), 1.0 / y1.sqrt())
+    };
+    // a r - b x - g = (a x - b r)^2 / (a r - b x + g), without cancellation in a r - b x
+    let linear = (Dd::new(a) - b) * x;
+    let gap = (linear - Dd::new(b).div_corrected(r + x)).hi;
+    Density::new(
+        power * (1.0 + p * (base.lo / base.hi) - rounding) * (t1 / t0) * root_y1
+            / (SQRT_TAU * v.hi.sqrt()),
+        Dd::new(gap * (gap / (linear.hi + a / (r.hi + x) + g))),
+    )
+}
+
+/// `genhyperbolic_factors` for `|p| >= MIN_DEBYE_ORDER`
+///
+/// The density is an integral over v of `v^(p - 3/2) exp(b x - (a^2 v + r^2 / v) / 2)`.
+///
+/// The decay is that of the integrand at its peak, relative to the peak of the integrand of
+/// `K_p(g)`, `v^p exp(-(g^2 v + 1 / v) / 2)`. Here, `r^2 = 1 + x^2` and `g^2 = a^2 - b^2`.
+fn genhyperbolic_factors_debye(x: f64, p: f64, a: f64, b: f64) -> Option<Density> {
+    let (order, order1) = (p.abs(), (p - 0.5).abs());
+    if order < MIN_DEBYE_ORDER {
+        return None;
     }
+    let r = hypot_dd(Dd::new(x), Dd::ONE);
+    let (a_dd, b_dd) = (Dd::new(a), Dd::new(b));
+    let over_a = |v: Dd| v.div_corrected(a_dd);
+    let g_a = over_a(a_dd - b) * over_a(a_dd + b);
+    let g = g_a.sqrt_corrected() * a_dd;
+    let w0 = hypot_dd(Dd::new(p), g);
+    let w1 = hypot_dd(Dd::new(order1), r * a_dd);
+    let (h0, h1) = (w0 + order, w1 + order1);
+    // `ratio` is v / v0 with v = h1 / a^2 and v0 = h0 / g^2 for p > 0, and v0 / v with v = r^2 / h1
+    // and v0 = 1 / h0 otherwise. `shift^2 / h1` is (x - b v)^2 / v.
+    let ratio = h1.div_corrected(h0);
+    let (ratio, shift, root) = if p > 0.0 {
+        (g_a * ratio, a_dd * x - over_a(b_dd) * h1, a)
+    } else {
+        let over_r = |v: Dd| v.div_corrected(r);
+        (over_r(over_r(ratio)), over_r(Dd::new(x)) * h1 - r * b_dd, h1.hi / r.hi)
+    };
+    let weight_root = if p > 0.0 { a_dd } else { g * r };
+    let weight = weight_root * weight_root.div_corrected(h1) * 0.5;
+    let bessel = bessel_k_debye_factor(order1, w1.hi) / bessel_k_debye_factor(order, w0.hi);
+    Density::new(
+        (w0.hi / w1.hi / TAU).sqrt() * (root / h1.hi.sqrt()) * bessel,
+        decay_from_peak(order, weight, ratio) + shift * shift.div_corrected(h1) * 0.5,
+    )
 }
 
 /// Generalized hyperbolic probability density function

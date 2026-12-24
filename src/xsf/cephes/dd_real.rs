@@ -474,6 +474,13 @@ impl DoubleDouble {
         Self::new(s) + (self - Self::new(s) * s) / (2.0 * s)
     }
 
+    /// `sqrt(self)` for `self > 0`, with an `f64` correction
+    #[inline]
+    pub(crate) fn sqrt_corrected(self) -> Self {
+        let s = self.hi.sqrt();
+        Self::new(s) + (self - Self::new(s) * Self::new(s)).hi / (2.0 * s)
+    }
+
     /// `atan(self)` for `self >= 0`
     pub(crate) fn atan(self) -> Self {
         if self > 1.0 {

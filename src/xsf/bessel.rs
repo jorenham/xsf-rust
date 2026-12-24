@@ -22,7 +22,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, gamma, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
     ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
@@ -697,46 +697,36 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
 
 /// `sqrt(x^2 + y^2)` without overflow of the squares
 pub(super) fn hypot_dd(x: Dd, y: Dd) -> Dd {
-    let scale = if x.hi.abs().max(y.hi.abs()) > pow2(500) {
-        pow2(-600)
+    let (scale, inverse) = if x.hi.abs().max(y.hi.abs()) > pow2(500) {
+        (pow2(-600), pow2(600))
     } else {
-        1.0
+        (1.0, 1.0)
     };
     let (x, y) = (x.mul_pwr2(scale), y.mul_pwr2(scale));
-    (x * x + y * y).sqrt().mul_pwr2(1.0 / scale)
+    (x * x + y * y).sqrt_corrected().mul_pwr2(inverse)
 }
 
-/// `(w, m, t)` with `K_v(z) = t m^v e^-w` for `z > 0`, where `t` is neither tiny nor huge if v or z
-/// is large
-pub(super) fn bessel_k_factors(v: f64, z: Dd) -> (Dd, Dd, f64) {
-    let (order, x) = (v.abs(), z.hi);
-    if x > 0.0 && x < 1e-200 * order && order > 0.5 {
-        // K_v(z) is proportional to z^-|v| (DLMF 10.30.2), also at the scaled z. The scaling keeps
-        // m and 1/m from overflowing.
-        let (w, m, t) = bessel_k_factors(v, z.mul_pwr2(pow2(600)));
-        (w - Dd::LN_2 * 600.0 * order, m, t)
-    } else if order >= 32.0 || x >= 50.0 {
-        bessel_k_factors_debye(v, z)
+/// `K_v(z) e^z` for `z > 0`, also beyond the range of AMOS
+pub(super) fn bessel_ke_extended(v: f64, z: f64) -> f64 {
+    let ke = cyl_bessel_ke_f64(v, z);
+    // Unlike in xsf, expand scaled K beyond the AMOS range (DLMF 10.40.2).
+    let u = 0.5 * (v * v - 0.25) / z;
+    // For small u, (|u| + 3/z)^3 bounds the remainder (DLMF 10.40.11).
+    if ke.is_nan() && (u.abs() + 3.0 / z).powi(3) < f64::EPSILON {
+        (FRAC_PI_2 / z).sqrt() * (1.0 + u + 0.5 * u * (u - 1.0 / z))
     } else {
-        let half = z.mul_pwr2(0.5);
-        match cyl_bessel_ke_f64(v, x) {
-            // DLMF 10.30.2
-            f64::INFINITY if v < 0.0 => (Dd::ZERO, half, 0.5 * gamma(order)),
-            f64::INFINITY => (Dd::ZERO, 1.0 / half, 0.5 * gamma(order)),
-            ke => (z, Dd::ONE, ke),
-        }
+        ke
     }
 }
 
-/// `bessel_k_factors` for large v or z (DLMF 10.41.4)
-fn bessel_k_factors_debye(v: f64, z: Dd) -> (Dd, Dd, f64) {
-    let w = hypot_dd(Dd::new(v), z);
-    let m = if v < 0.0 { z / (w - v) } else { (w + v) / z };
-    // K_v is even in v, and v = 0 would divide by zero.
-    let order = v.abs().max(1e-10);
-    // The first omitted term is below f64::EPSILON / 2.
-    let (_, tail) = ikv_asymptotic_uniform_sums_from(order, order / w.hi, 0.0);
-    (w, m, (FRAC_PI_2 / w.hi).sqrt() * (1.0 + tail))
+/// The least order for which `bessel_k_debye_factor` omits only terms below `EPSILON / 2`
+///
+/// The first one is at most `3.6 / v^11`.
+pub(super) const MIN_DEBYE_ORDER: f64 = 32.0;
+
+/// `K_v(z) / (sqrt(pi / (2 w)) ((w + v) / z)^v e^-w)` with `w = hypot(v, z)` (DLMF 10.41.4)
+pub(super) fn bessel_k_debye_factor(v: f64, w: f64) -> f64 {
+    1.0 + ikv_asymptotic_uniform_sums_from(v, v / w, 0.0).1
 }
 
 // 2*cosh(7/32) and 2*cosh(3/32).

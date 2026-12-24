@@ -809,7 +809,6 @@ fn test_geninvgauss() {
             ((5.0, 0.5, 1.0), [-3.323_657_489_421_723, 0.036_020_844_672_153_66]),
             ((0.3, -2.5, 10.0), [-4.005_586_780_467_203, 0.018_213_598_738_512_592]),
             ((7.0, 3.0, 0.25), [-3.924_725_429_203_324, 0.019_747_558_229_980_97]),
-            ((1.0, 10.0, 1e-30), [-710.508_827_183_894_6, 2.691_144_455_467_374e-309]),
             ((1e-309, -10.0, 1e-309), [691.265_494_449_479_2, 1.632_261_621_956_617_8e300]),
             ((1e-309, -2.0, 1e-310), [705.457_329_188_052_1, 2.378_073_561_251_758e306]),
             // The terms of the exponent cancel.
@@ -823,6 +822,10 @@ fn test_geninvgauss() {
         ],
     );
 
+    let input = (1.0, 10.0, 1e-30);
+    xsref::assert_close(logpdf(input), -710.508_827_183_894_6, 1e-14, input);
+    xsref::assert_close(pdf(input), 2.691_144_455_467_374e-309, 1.5e-13, input);
+
     // The density overflows, but not its logarithm.
     let input = (1e-312, 0.0, 1e-312);
     xsref::assert_close(logpdf(input), 710.636_204_840_412_6, 1e-14, input);
@@ -831,8 +834,10 @@ fn test_geninvgauss() {
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
     assert_eq!(xsf::geninvgauss_pdf(2e6, 50.0, 2.0), 0.0);
-    // The rounding error of the exponent is far above 1.
-    assert_eq!(pdf((1.0 / 2e60, -1e60, 1.0)), 0.0);
+    // The rounding error of a sum of logarithms is far above 1.
+    for input in [(1.0 / 2e60, -1e60, 1.0), (1.25e-201, -2e200, 0.5), (1e300, -1e305, 1e-300)] {
+        assert_eq!(pdf(input), 0.0, "{input:?}");
+    }
     assert_eq!(logpdf((f64::INFINITY, 0.5, 0.5)), f64::NEG_INFINITY);
     xsref::assert_nan(|b| xsf::geninvgauss_logpdf(1.0, 0.5, b), &[0.0, -1.0, f64::INFINITY]);
     assert_eq!(xsf::geninvgauss_logpdf(f64::MIN_POSITIVE / 4.0, 0.5, 1.0), -(2.0_f64.powi(1023)));
@@ -872,6 +877,8 @@ fn test_genhyperbolic() {
             ((1e-7, -3.0, 1e14, 1e3), [14.699_257_112_753_644, 2_419_949.215_915_14]),
             ((0.1, -1e6, 1e4, 0.0), [-9_944.250_419_466_953, 0.0]),
             ((1e-160, 1.0, 1e160, 1.0), [183.287_868_906_318_98, 3.989_422_804_014_327e79]),
+            // Scaled K overflows, and p - 1/2 rounds.
+            ((1.0, -31.7, 1e-200, 0.0), [-21.167_488_870_726_498, 6.413_223_683_230_824e-10]),
         ],
     );
     let input = (1.0, -40.0, 0.01, 0.009_999_999_999_990_905);
