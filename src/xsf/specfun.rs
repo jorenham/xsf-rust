@@ -8,6 +8,7 @@
 mod bessel;
 mod erf;
 mod gamma;
+mod hyp1f1_negative_b;
 mod hyp1f1_recurrence;
 mod hyperg;
 mod hypu_complex;
