@@ -499,6 +499,32 @@ fn test_hyppfq_alternating() {
 }
 
 #[test]
+fn test_hyppfq_positive_cancellation() {
+    // Arb references where the terms for 0 < z <= 1 cancel to far below their size, or overflow
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        1e-14,
+        &[
+            (([0.1185, -988.4, 752.6], [12.29, -22.28], 1.0), 0.481_669_399_567_755_56),
+            (([-455.6, 265.2, 14.1], [-21.8, -6.061], 1.0), 6.743_602_730_764_404e-36),
+            (([-2.388, -835.8, -721.6], [-0.4976, 0.175], 1.0), f64::INFINITY),
+        ],
+    );
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-14,
+        &[
+            // no cancellation, but a term ratio that is bounded below 1 late
+            ((&[60.8, 4.11, 921.0], &[639.0, 380.0], 0.999), 2.971_270_683_592_093_2),
+            ((&[194.7, 18.18, -514.5], &[2.31, -3.197], 0.8142), 6.142_020_845_266_517e-58),
+            ((&[880.6, -262.9, 666.8], &[0.1181, -18.98], 0.8412), f64::INFINITY),
+        ],
+    );
+    // An exact zero can't be told from an inaccurate result.
+    assert!(hyppfq([2.5, 2.5, -2.75], [1.5, -3.75], 0.5).is_none());
+}
+
+#[test]
 fn test_hyppfq_vanishing_at_one() {
     // Karlsson and Minton: each b_j has its own a_i = b_j + m_j, and sum(b) > sum(a)
     xsref::assert_cases(
@@ -588,7 +614,7 @@ fn test_hyp3f2_thomae_at_one() {
         // This excess requires more than two words.
         ([1.0, u, 6.25], [2.0, large], Some(1.0)),
         ([1.0, 401.25, 402.25], [2.0, 1000.25], Some(1.814_085_481_913_264e125)),
-        ([1.0, 1001.5, 1002.5], [2.0, 2100.25], None),
+        ([1.0, 1001.5, 1002.5], [2.0, 2100.25], Some(f64::INFINITY)),
     ] {
         assert_eq!(hyppfq(a, b, 1.0), expected);
         let y = hyp3f2(a[0], a[1], a[2], b[0], b[1], 1.0);
@@ -610,8 +636,9 @@ fn test_hyp3f2_thomae_at_one() {
             (([3.5, 0.125, -11.25], [-1.25, 4.875], 1.0), 1.139_151_259_376_898_5),
         ],
     );
-    // A subnormal first term.
-    xsref::assert_nan(hyp3f2_at, &[([1.25, 1.125, -0.75], [1.625, DENORM_MIN], 1.0)]);
+    // A subnormal denominator, after which all terms are negative and the first one overflows.
+    let input = ([1.25, 1.125, -0.75], [1.625, DENORM_MIN], 1.0);
+    xsref::assert_cases(hyp3f2_and_hyppfq, 0.0, &[(input, f64::NEG_INFINITY)]);
 }
 
 #[test]
@@ -980,7 +1007,7 @@ fn test_hyppfq_2f2_fixed() {
         ],
     );
     // The subnormal denominator gives an overflowing result (Arb 3.766e335).
-    assert_eq!(hyppfq([-68.1, 24.2], [1e-310, 44.4], 173.0), None);
+    assert_eq!(hyppfq([-68.1, 24.2], [1e-310, 44.4], 173.0), Some(f64::INFINITY));
 }
 
 #[test]
@@ -1035,6 +1062,9 @@ fn test_hyp2f2_special() {
     assert_eq!(hyp2f2(1.5, 2.5, 3.5, 4.5, f64::NEG_INFINITY), 0.0);
     let input = ([1.5, -2.5], [3.5, 4.5], f64::INFINITY);
     xsref::assert_cases(hyp2f2_at, 0.0, &[(input, f64::NEG_INFINITY)]);
+    // a finite argument that overflows (Arb)
+    let input = ([34.44, 892.6], [94.5, 0.121], 526.4);
+    xsref::assert_cases(hyp2f2_at, 0.0, &[(input, f64::INFINITY)]);
     assert!(hyp2f2(f64::INFINITY, 2.5, 3.5, 4.5, 0.25).is_nan());
 
     // a zero of (b_2)_n, also if the polynomial terminates after it
@@ -1326,6 +1356,8 @@ fn test_hyp1f2_special() {
             ((1.5, [f64::INFINITY, 4.5], 0.25), 1.0),
             ((1.5, [-2.5, 3.5], f64::INFINITY), f64::NEG_INFINITY),
             ((-3.0, [2.5, 3.5], f64::NEG_INFINITY), f64::INFINITY),
+            // a finite argument that overflows (Arb)
+            ((-502.8, [53.72, 1.662], 285_000.0), f64::INFINITY),
         ],
     );
     assert!(hyp1f2(1.5, 0.25, 0.5, f64::NEG_INFINITY).is_nan());
@@ -3342,13 +3374,14 @@ fn test_hyppfq_disk_fixed() {
         ],
     );
 
-    // The fixed-point retry requires a normal result. Arb gives zero, a subnormal,
-    // a value below half a subnormal unit and an overflow, respectively.
+    // The fixed-point retry requires a normal or infinite result. Arb gives zero, a subnormal, a
+    // value below half a subnormal unit and an overflow, respectively.
     assert_eq!(hyppfq([9.0, 4.25, 12.0], [3.25, 11.0], -0.5), None);
     for a in [1800.0, 1900.0] {
         assert_eq!(hyppfq([a, 4.25, 0.5], [3.25, -0.5], -0.5), None);
     }
-    assert_eq!(hyppfq([34.25, 36.25, -57.8, 83.6], [1e-310, 63.9, 59.2], 0.216), None);
+    let y = hyppfq([34.25, 36.25, -57.8, 83.6], [1e-310, 63.9, 59.2], 0.216);
+    assert_eq!(y, Some(f64::INFINITY));
 }
 
 #[test]
