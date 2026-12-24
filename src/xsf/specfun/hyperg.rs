@@ -894,6 +894,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                         neg_b_series = Some((s, err));
                     }
                 }
+                // Unlike in xsf, use the real `hyp1f1` on the real axis, where the recurrence can
+                // lose all digits.
+                if y == 0.0
+                    && let m = original_z.re.hyp1f1(original_a, b)
+                    && !m.is_nan()
+                {
+                    return rounded(c64(m, 0.0));
+                }
             }
             a -= f64::from(la.wrapping_add(1));
         }
