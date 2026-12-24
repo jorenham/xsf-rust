@@ -1464,6 +1464,10 @@ fn test_hypu_complex_polynomials() {
             // terms about 1/b that overflow
             ((-2.0, -1e-310, c64(3e-290, 1e-290)), c64(-6e-290, -2e-290)),
             ((-8.0, 3e-308, c64(8e-142, -1e-141)), c64(-3.2256e-137, 4.032e-137)),
+            (
+                (-203.0, 5e-324, c64(-1e-256, 3e-257)),
+                c64(-6.500_280_606_341_28e125, 1.950_084_181_902_384e125),
+            ),
         ],
     );
     // an overflow with Γ(1 - b) and Γ(a - b + 1) far out of range
@@ -1759,6 +1763,18 @@ fn test_hyp1f1_huge_a() {
     // `(int)a` is INT_MIN like in xsf, instead of ~2^31 iterations
     let _ = xsf::hyp1f1(3e9, 1.0, 1.0);
     let _ = xsf::hyp1f1(3e9, 1.0, c64(1.0, 0.0));
+}
+
+#[test]
+fn test_hyp1f1_complex_nan() {
+    xsref::assert_nan(
+        |(a, b, z)| xsf::hyp1f1(a, b, z),
+        &[
+            (f64::NAN, 1.5, c64(2.0, 1.0)),
+            (0.5, f64::NAN, c64(2.0, 1.0)),
+            (0.5, 1.5, c64(f64::NAN, 1.0)),
+        ],
+    );
 }
 
 #[test]
