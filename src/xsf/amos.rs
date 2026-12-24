@@ -1119,9 +1119,7 @@ fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> Option<(C64, C64)
     let mut aa: f64 = 1.0;
     let mut bb = aez;
     let mut dk = ez;
-    // C++: `j = 1; for (j = 1; j < (jl + 1); j++) { ... }` (j is used after the loop)
-    let mut j = 1;
-    while j < (jl + 1) {
+    for _ in 1..=jl {
         // Unlike in xsf, use real division on the imaginary axis.
         ck *= if z.re == 0.0 {
             c64(0.0, -sqk / dk.im)
@@ -1136,12 +1134,11 @@ fn large_argument_sums(fdn: f64, z: C64, rl: f64, tol: f64) -> Option<(C64, C64)
         bb += aez;
         ak += 8.0;
         sqk -= ak;
-        if aa <= atol {
-            break;
+        if !(aa > atol) {
+            return Some((cs1, cs2));
         }
-        j += 1;
     }
-    (j != (jl + 1) || !(aa > atol)).then_some((cs1, cs2))
+    None
 }
 
 fn asyi(
@@ -3515,22 +3512,18 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
         // Unlike in xsf, take K_fnu and K_(fnu+1) from the large-argument expansion where binu uses
         // it for I above fnul, as the forward recurrence from dnu takes fnu steps.
         let (.., rl, fnul) = MACH;
-        if fnu > fnul && !k_uses_uniform(caz, fnu, fnu + f64::from(n - 1)) {
-            // DLMF 10.40.2, for |z| >= fnu^2 / 2 and Re(z) >= 0, where the remainder is at most
-            // 2e^2 times the first omitted term (DLMF 10.40.10-12).
+        if fnu > fnul && binu_uses_large_argument(caz, fnu + f64::from(n - 1), rl) {
             if iflag == 1 {
                 // kscl would round Im(z) together with the argument of the sum
                 coef *= C64::cis(yy).conj();
             }
-            let k =
-                |v: f64| large_argument_sums(4.0 * v * v, z, rl, tol).map(|(_, sum)| coef * sum);
-            let Some(first) = k(fnu) else { return -2 };
-            s1 = first;
-            if n > 1 {
-                let Some(second) = k(fnu + 1.0) else {
-                    return -2;
-                };
-                s2 = second;
+            // DLMF 10.40.2, for |z| >= fnu^2 / 2 and Re(z) >= 0, where the remainder is at most
+            // 2e^2 times the first omitted term (DLMF 10.40.10-12).
+            let orders = [(fnu, &mut s1), (fnu + 1.0, &mut s2)];
+            for (v, s) in orders.into_iter().take(n as usize) {
+                let sums = large_argument_sums(4.0 * v * v, z, rl, tol);
+                let Some((_, sum)) = sums else { return -2 };
+                *s = coef * sum;
             }
             ck = (fnu + 1.0) * rz;
             zd = c64(xx, 0.0);
