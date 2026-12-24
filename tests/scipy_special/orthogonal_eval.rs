@@ -1073,6 +1073,67 @@ fn test_eval_sh_jacobi_binom_overflow() {
 }
 
 #[test]
+fn test_eval_jacobi_factor_overflow() {
+    // Arb at the exact f64 inputs, where a factor or a term of a recurrence overflows.
+    xsref::assert_cases(
+        |(n, a, b, x)| eval_jacobi(n, a, b, x),
+        1e-12,
+        &[
+            ((-2777.5, 545.8, 4.274, -0.2348), 3.473_632_696_873_307e56),
+            ((2320.0, -613.3, 4.268, 19.2), f64::INFINITY),
+            ((1131.0, -425.8, 5.881, 7.3e6), f64::INFINITY),
+        ],
+    );
+    assert_eq!(eval_jacobi(1131, -425.8, 5.881, 7.3e6), f64::INFINITY);
+    xsref::assert_cases(
+        |(n, a, b, z)| {
+            let y = eval_jacobi(n, a, b, z);
+            [y.re, y.im]
+        },
+        1e-12,
+        &[
+            ((400.0, 1.5, 0.5, c64(3.0, 2.0)), [f64::NEG_INFINITY; 2]),
+            (
+                (1127.0, 3.34, 907.9, c64(-0.2052, 0.1586)),
+                [3.727_278_380_174_632e274, 8.870_395_849_379_857e274],
+            ),
+            ((3.0, 10.0, -1.0, c64(-0.9753, 7.872e268)), [f64::INFINITY, f64::NEG_INFINITY]),
+        ],
+    );
+}
+
+#[test]
+fn test_eval_sh_jacobi_factor_overflow() {
+    // Arb at the exact f64 inputs.
+    assert_eq!(eval_sh_jacobi(1131.0, -425.8, 5.881, 3.65e6), f64::INFINITY);
+    assert_eq!(eval_sh_jacobi(1131, -425.8, 5.881, 3.65e6), f64::INFINITY);
+}
+
+#[test]
+fn test_eval_gengegenbauer_factor_overflow() {
+    // Arb at the exact f64 inputs, where the Jacobi polynomial and its normalization overflow.
+    xsref::assert_cases(
+        |(n, p, q, x)| eval_gengegenbauer(n, p, q, x),
+        1e-12,
+        &[
+            ((1000.0, 5.0, 100.5, 1.5), 2.745_825_942_689_417_6e-54),
+            ((1160.0, -11.27, -2691.0, 0.5), 2.690_258_891_604_667_7e215),
+            ((-423.4, 1809.0, -0.01644, 0.05353), 1.782_832_415_385_934_2e234),
+            ((1050.0, 0.31, -260.8, 1.4e264), f64::INFINITY),
+        ],
+    );
+    assert_close(
+        eval_gengegenbauer(1000, 5.0, 100.5, 1.5),
+        2.745_825_942_689_417_6e-54,
+        1e-12,
+        1000,
+    );
+    let y = eval_gengegenbauer(1069.0, -116.3, 2.956, c64(0.3591, 0.501));
+    let arb = c64(1.400_000_642_750_341_7e-220, 4.188_191_887_831_208e-220);
+    assert!((y - arb).norm() < 1e-12 * arb.norm(), "{y}");
+}
+
+#[test]
 fn test_eval_gegenbauer_binom_overflow() {
     // Arb at the exact f64 inputs.
     let (n, a) = (700.5, 300.0);
