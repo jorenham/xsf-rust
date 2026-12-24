@@ -1,6 +1,6 @@
 use core::ops::Neg;
 
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 
 /// `2^k` for a normal result (`-1022 <= k <= 1023`)
 pub(crate) const fn pow2(k: i32) -> f64 {
@@ -45,6 +45,24 @@ pub(crate) fn mul_exp(m: f64, e: f64) -> f64 {
 /// `m * e^e`
 pub(crate) fn mul_exp_dd(m: f64, e: Dd) -> f64 {
     mul_exp(m * (1.0 + e.lo), e.hi)
+}
+
+/// Terms of increasing magnitude that don't overlap and add up to the exact sum of `values`
+pub(crate) fn expansion(values: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut partials = Vec::new();
+    for mut x in values {
+        partials.retain_mut(|y| {
+            (x, *y) = two_sum(x, *y);
+            *y != 0.0
+        });
+        partials.push(x);
+    }
+    partials
+}
+
+/// Sum from an exact expansion, so that cancellation leaves zero exactly
+pub(crate) fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
+    expansion(values).into_iter().sum()
 }
 
 /// An integer, or an integer-valued `f64`, as the exponent of `neg_one_pow` and `neg_if_odd`

@@ -173,7 +173,7 @@ fn test_pearson_limits() {
         assert_eq!(logpdf((x, skew, kurt)), pdf.ln());
     }
 
-    // Inside the support, at relative distances of 1e-31 and 4e-36 from its end
+    // Inside the support, close to its end
     let near_ends = [
         (
             (-1.0 - 2.0 * f64::EPSILON, 2.0, 6.0 + 12.0 * f64::EPSILON),
@@ -183,8 +183,17 @@ fn test_pearson_limits() {
             (-2_f64.powi(-60), 2_f64.powi(60), 2_f64.powi(120)),
             [2.081_668_171_172_168_4e-18, 1.0, 7.523_163_845_262_64e-37],
         ),
+        (
+            (-6.103_515_670_474_734e-5, 16_384.0, 268_435_455.0),
+            [263_882_790_469.630_34, 0.999_999_996_274_703_7, 3.725_296_337_573_825e-9],
+        ),
     ];
     xsref::assert_cases(pearson, 1e-13, &near_ends);
+
+    // Far tails, at and next to where the beta distribution ends
+    assert_eq!(pearson((2_f64.powi(250), 0.0, 0.0)), [0.0, 1.0, 0.0]);
+    let args = (-8.686_677_075_752_03e18, -0.024_633_835_233_242_658, 0.000_910_238_757_447_821);
+    assert_eq!(pearson(args), [0.0, 0.0, 1.0]);
 
     let all = |x, skew, kurt| {
         [pearson_pdf, pearson_logpdf, pearson_cdf, pearson_sf].map(|f| f(x, skew, kurt))

@@ -2,9 +2,8 @@
 
 use core::f64::consts::TAU;
 
-use super::dirichlet_l::expansion;
 use super::pearson4::Pearson4;
-use crate::utils::{mul_exp_dd, pow2};
+use crate::utils::{expansion, mul_exp_dd, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod};
 use crate::xsf::cephes::{
     IncbetNorm, LGAM_STIRLING_MIN, betainc_xy_lambda, incbet_cf_log, incbet_corr,
@@ -161,6 +160,7 @@ impl Pearson {
         let ratio = rho * distance / half;
         let (b, x, y, lambda, derivative) = if rho.hi > 0.0 {
             let mut y = 1.0 - ratio;
+            // Type III has no far end.
             if cancels(y) && rho.hi > TYPE_3_RHO {
                 y = denominator(args) / (distance * half);
             }
