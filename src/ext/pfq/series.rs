@@ -131,21 +131,24 @@ pub(super) fn pfq_ratio_bound(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
     pfq_ratio_bound_iter(a, with_one(b), b.len() + 1, z, n)
 }
 
-/// `pfq_ratio_bound` for `p = q + 1`, also from the paired ratios below 1
+/// `h` for which `exp(h / m)` bounds `|t_{m+1} / t_m|` at `z = 1` for `m >= n > 0`, `p = q + 1`
 ///
 /// With `d_i` the `b_j` and the 1 of `n!`, and `c_i = a_i - d_i`, `ln(1 + x) <= x` bounds the log
-/// of the ratio by `ln|z| + sum_i c_i / (d_i + m)`. Each `c_i m / (d_i + m)` is monotone in `m`, so
-/// the sum is at most `h / m` for `h` the sum of their largest values at `m = n` or `m -> inf`, and
-/// the ratio at most `|z| exp(max(h, 0) / n)` for `n > 0`.
-pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
-    let sums = zip(a, with_one(b)).try_fold((0.0, 0.0), |(h, size), (&ai, di)| {
+/// of the ratio by `sum_i c_i / (d_i + m)`. Each `c_i m / (d_i + m)` is monotone in `m`, so the sum
+/// is at most `h / m` for `h` the sum of their largest values at `m = n` or `m -> inf`.
+pub(super) fn pfq_ratio_exponent(a: &[f64], b: &[f64], n: f64) -> Option<f64> {
+    let (h, size) = zip(a, with_one(b)).try_fold((0.0, 0.0), |(h, size), (&ai, di)| {
         let (c, w) = (ai - di, n / (di + n));
         let v = c * if c > 0.0 { w.max(1.0) } else { w.min(1.0) };
         (di + n > 0.0).then_some((h + v, size + v.abs()))
-    });
-    let bound = sums.map_or(f64::INFINITY, |(h, size)| {
-        // (each term has 4 roundings, and the sum one per term, with a factor 2 to spare)
-        let h = h + (a.len() + 4) as f64 * f64::EPSILON * size;
+    })?;
+    // (each term has 4 roundings, and the sum one per term, with a factor 2 to spare)
+    Some(h + (a.len() + 4) as f64 * f64::EPSILON * size)
+}
+
+/// `pfq_ratio_bound` for `p = q + 1`, also from the paired ratios below 1, by `pfq_ratio_exponent`
+pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
+    let bound = pfq_ratio_exponent(a, b, n).map_or(f64::INFINITY, |h| {
         // (the division, exp and product, each within 1 ulp, with a factor 2 to spare; a NaN `h` of
         // overflowing terms leaves `pfq_ratio_bound`)
         let growth = if h <= 0.0 {
@@ -563,7 +566,10 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Op
             })
         })
         .or_else(|| super::hyp3f2::thomae_twice_at_one(a, b, z))
-        .or_else(|| super::fixed_endpoint::estimate(a, b, z));
+        .or_else(|| {
+            let [a, b] = [a, b].map(|v| super::descending(v.to_vec()));
+            super::fixed_endpoint::estimate(&a, &b, z)
+        });
     }
     // Two dyadic prefixes must reach the quadratic scale of the gamma-ratio corrections.
     let start = a.iter().chain(b).fold(s * s + 1.0, |v, x| v + x * x);
@@ -974,6 +980,35 @@ pub(super) fn pfq_weniger_dd(a: &[f64], b: &[f64], z: f64, settled: f64) -> Opti
 /// Of its 57 results without it on 1657 points where the other methods are not accurate, 55 are
 /// within it, and 54 within half of it (measured).
 const PFQ_OVERFLOW_MAXITER: u32 = 4 * PFQ_MAXITER;
+
+/// `+-inf` for `0 < z < 1` where the largest term shows that `_{q+1}F_q` overflows, else `None`
+///
+/// It is near the maximum of `n^(-s-1) z^n` for the excess `s`. From `pfq_settled` on, all terms
+/// have its sign, so that a quarter of it, which overflows, only has to exceed the sum before.
+pub(super) fn pfq_peak_overflow(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let settled = pfq_settled(a, b);
+    let n = ((super::sum_dd(a) - super::sum_dd(b) - 1.0).hi / -z.ln()).ceil();
+    (n > settled && settled <= f64::from(PFQ_OVERFLOW_MAXITER)).then_some(())?;
+    // t_n = z^n (a)_n / ((b)_n n!), where (x)_n = Gamma(x + n) / Gamma(x)
+    let shifted = |v: &[f64], n| v.iter().map(|&x| Dd::new(x) + n).collect::<Vec<_>>();
+    let num = zip([a, b], [n, 0.0]).flat_map(|(v, n)| shifted(v, n));
+    let den = zip([b, a, &[1.0]], [n, 0.0, n]).flat_map(|(v, n)| shifted(v, n));
+    let mut term = super::scaled_gamma_ratio_dd(num, den)?.mul_exp(n * super::ln_dd(Dd::new(z)));
+    term.e -= 2;
+    let quarter = super::fold_exp(term);
+    let certain = |v: &Estimate| v.is_certain_overflow() && quarter.err <= 0.5;
+    let y = Estimate::scaled_certain(quarter).filter(certain)?;
+
+    // The log2 of each of the terms before is finite and below this bound.
+    let max = f64::from(quarter.e) + quarter.m.abs().log2() - (settled + 2.0).log2();
+    let checked = pfq_extreme(a, b);
+    let indices = (0..settled.ceil() as u32).map(f64::from);
+    let mut terms = indices.scan(0.0, |log, k| {
+        *log += (pfq_ratio::<f64>(a, b, k, checked) * z).abs().log2();
+        Some(*log)
+    });
+    terms.all(|log| log.is_finite() && log < max).then_some(y)
+}
 
 /// `+-inf` for `0 < z < 1` where the series shows that `_{q+1}F_q` overflows, else `None`
 ///

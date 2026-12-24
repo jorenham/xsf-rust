@@ -668,6 +668,8 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
         ([1.0, 2.0_f64.next_down(), 6.0], [4.0, 5.0], 5_404_319_552_844_596.0),
         ([1.0, 3.25, 57.0], [2.0, 100.0], 4.605_543_910_743_371),
         ([1.0, 2.0_f64.powi(1000), 3.0], [2.0, 2.0_f64.powi(1001)], 3.0),
+        // 2F1(1, 5; 4; 1/2)
+        ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 2.5),
     ] {
         for [i, j, k] in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             let a = [a[i], a[j], a[k]];
@@ -686,14 +688,9 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, 1.0), 3.918_615_005_147_226e16)]);
     let (a, b) = ([1.0, 3.25, 58.0], [2.0, 100.0]);
     xsref::assert_cases(hyp3f2_and_hyppfq, 1e-13, &[((a, b, 1.0), 4.824_556_671_331_086)]);
-    for (a, b, z) in [
-        ([1.0, 2.0_f64.powi(1022), 5.0], [4.0, 2.0_f64.powi(1023)], 1.0),
-        ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_down()),
-    ] {
-        assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], z).is_nan());
-        assert_eq!(hyppfq(a, b, z), None);
-    }
-    assert!(hyp3f2(1.0, 14.0, 14.0, 12.0, 20.0, 1.0_f64.next_up()).is_nan());
+    let (a, b, z) = ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64);
+    xsref::assert_nan(hyp3f2_at, &[(a, b, z.next_down()), (a, b, z.next_up())]);
+    assert_eq!(hyppfq(a, b, z.next_down()), None);
     assert!(hyppfq([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_up()).is_some_and(f64::is_nan));
     xsref::assert_cases(
         hyp3f2_and_hyppfq,
@@ -3439,6 +3436,26 @@ fn test_hyppfq_endpoint_near_one() {
 }
 
 #[test]
+fn test_hyppfq_unity_large_parameters() {
+    // The terms decay slowly, and only beyond n of about the squared parameters. Arb references.
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            ((&[-1.3, -27.8, 8.9], &[613.5, -633.6], 1.0), 0.999_172_622_041_786_1),
+            ((&[-93.4, -6.3, 2.3], &[-963.9, 866.7], 1.0), 0.998_381_567_654_847_5),
+            ((&[1.1, -140.2, 6.5], &[-821.2, 688.7], 1.0), 1.001_775_896_294_681),
+            ((&[-27.3, -11.9, -17.3], &[-649.9, 593.9], 1.0), 1.014_649_575_994_839_3),
+            ((&[-264.1, 1.6, 2.9, 3.1], &[-700.8, -1.5, 445.9], 1.0), 0.992_193_542_565_143_4),
+            ((&[511.5, 42.0, 135.4, -804.8], &[-120.2, -385.7, 390.2], 1.0), f64::INFINITY),
+            // one of the terms overflows
+            ((&[-793.1, 289.1, 652.4], &[-55.16, 1.439], 0.9999), f64::INFINITY),
+            ((&[326.9, -7.04, 95.01], &[-763.6, -4.947], 1.0_f64.next_down()), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_unity_fixed() {
     // The absolute term mass exceeds the result by a factor of 2.5e18.
     let y = xsf::hyppfq([-48.4, -0.00408, -0.597], [0.0197, -4.88], 1.0);
@@ -3448,11 +3465,12 @@ fn test_hyppfq_unity_fixed() {
     let y = xsf::hyppfq([-0.004, 0.24, 0.005, -65.1], [-0.02, -2.16, 84.5], 1.0);
     assert_eq!(y, Some(1.000_163_564_862_016_6));
 
-    // The inverse-factorial tail still fails its estimate at the last prefix.
+    // The terms decay slowly, like n^-1.4.
     let y = xsf::hyppfq([0.003, -0.18, -0.03, -2.2], [-59.4, -19.7, 77.1], 1.0);
     assert_eq!(y, Some(-23_062_046.535_407_256));
-    // At huge excess even the leading tail coefficient rounds to zero on the fitting grid.
-    assert_eq!(xsf::hyppfq([-100.5, 70.5, 5e40], [2.0, 1e41], 1.0), None);
+    // At huge excess it is 2F1(-100.5, 70.5; 2; 1/2), whose terms cancel.
+    let y = xsf::hyppfq([-100.5, 70.5, 5e40], [2.0, 1e41], 1.0);
+    assert_eq!(y, Some(-2.242_811_614_705_025_5e-8));
 
     // The quadratic correction to the term ratio is still large at the last prefix.
     let y = xsf::hyppfq([2.0, 200.0, 200.0], [402.0, 0.125], 1.0);
