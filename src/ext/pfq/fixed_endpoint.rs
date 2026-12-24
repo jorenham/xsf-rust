@@ -195,8 +195,7 @@ impl UnityTail {
             let size = rest.iter().map(Signed::abs).sum::<BigInt>();
             let y = (sum << grid) + term * &h;
             let err = size.bits() + h.bits() + term.bits() + goal;
-            let valid = m >= n + degree && size.bits() < grid as u64;
-            if valid && err <= y.bits() + grid as u64 {
+            if m >= n + degree && size.bits() < grid as u64 && err <= y.bits() + grid as u64 {
                 // From i = p on, f_(i+1-j)(k)/B(k) decreases for k >= n. Before, each (k-l)/(k+b_j)
                 // with l <= p grows by at most (n+b_j)/(n-l).
                 let growth = (f64::from(n) + self.largest) / f64::from(n - degree);
@@ -512,8 +511,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         last
     } else if z == 1.0 {
         // Without a positive excess the series diverges.
-        let i = b.len();
-        (&den[i] - &num[i] > den[i + 1]).then_some(())?;
+        (&den[b.len()] - &num[b.len()] > den[a.len()]).then_some(())?;
         UNITY_LAST_PREFIX
     } else {
         let last = 1 << PFQ_MAXITER.ilog2();
