@@ -1137,12 +1137,12 @@ struct HankelSum {
     p: f64,
 }
 
-const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
-    HankelSum { a, b, p }
-}
-
 /// `K_v(-iz)` for `Re z >= 0` (DLMF 10.27.8)
-const K_FROM_H: HankelSum = hankel_sum(c64(0.0, FRAC_PI_2), C64::ZERO, 0.5);
+const K_FROM_H: HankelSum = HankelSum {
+    a: c64(0.0, FRAC_PI_2),
+    b: C64::ZERO,
+    p: 0.5,
+};
 
 impl HankelSum {
     /// `z -> conj(f(conj(z)))` (DLMF 10.11.9)
@@ -1151,38 +1151,32 @@ impl HankelSum {
         Self { a, b, p }
     }
 
-    /// The coefficients of `f_v(z)` for `v >= 0` and `Im z >= 0` in J and Y at `±z` if `jy`, where
-    /// `±Re z >= 0`, and otherwise in I and K at `-iz`
-    fn coefficients(self, v: f64, z: C64, jy: bool) -> (C64, C64) {
+    /// The coefficients of `f_v(z)` for `v >= 0`, `Re z >= 0`, and `Im z >= 0` in J and Y at `z` if
+    /// `jy`, and otherwise in I and K at `-iz`
+    fn coefficients(self, v: f64, jy: bool) -> (C64, C64) {
         let Self { a, b, p } = self;
         let turn = |w: C64, s: f64| rotate(w, (p + s) * v);
-        if !jy {
+        if jy {
+            // DLMF 10.4.3
+            (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
+        } else {
             // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
             let i = 2.0 * turn(b, 0.5);
             let k = -FRAC_2_PI * C64::I * turn(a - b, -0.5);
-            return (i, k);
-        }
-        if z.re > 0.0 {
-            (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
-        } else {
-            // DLMF 10.11.1, 10.11.2
-            let h = turn(a - b, -1.0);
-            (2.0 * turn(b, 1.0) - h, C64::I * h)
+            (i, k)
         }
     }
 
-    /// `f_v(z)` for `v >= 0` and `Im z >= 0`, to multiply by `e^s`
+    /// `f_v(z)` for `v >= 0`, `Re z >= 0`, and `Im z >= 0`, to multiply by `e^s`
     ///
     /// Without `only_jy`, the terms are in J and Y close to their axis, and in I and K elsewhere.
     fn terms(self, v: f64, z: C64, s: C64, only_jy: bool) -> Option<BesselTerms> {
         let jy = only_jy || off_axis(v, z.re, z.im) < f64::EPSILON.sqrt();
-        let ab = self.coefficients(v, z, jy);
-        if !jy {
-            bessel_from_ik(v, c64(z.im, -z.re), ab, s)
-        } else if z.re > 0.0 {
+        let ab = self.coefficients(v, jy);
+        if jy {
             bessel_from_jy(v, z.re, z.im, ab)
         } else {
-            bessel_from_jy(v, -z.re, -z.im, ab)
+            bessel_from_ik(v, c64(z.im, -z.re), ab, s)
         }
     }
 }
