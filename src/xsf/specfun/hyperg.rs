@@ -240,10 +240,6 @@ fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
     } else if x.is_infinite() {
         // the leading term
         x.powf(-a)
-    } else if a == b && -a > MAX_SERIES_ITERATIONS && x >= a / 8.0 {
-        // M(a, a, x) is e^x up to degree n = -a. For |x| <= n / 8, the rest (of order
-        // |x|^(n + 1) / (n + 1)!) is negligible next to e^x, and for x > n / 8 both overflow.
-        x.exp()
     } else {
         match terminating_poly_sum(a, b, x, 0.0) {
             // (for x >= 0 the sum is only NaN if it overflows)
@@ -3894,7 +3890,8 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 ///
 /// 1. NaNs, `a = 0`, and `a = b` for finite non-pole `b` return at once (scipy/xsf#365). At the
 ///    poles `b = 0, -1, ...`, unless the series terminates before them, so do 1 for `x = 0` and
-///    NaN otherwise, and else `chgm_pole_poly` if `x < 0 || a = b` (no issue).
+///    NaN otherwise, and else `chgm_pole_poly` if `x < 0 || a = b` (no issue); for `b < -10^6`,
+///    where it can give up, its NaN leaves the methods below.
 /// 2. For `-10^6 <= a = -n`, non-integer `b < a` and finite `x0 < 0`, the caller tries the
 ///    terminating polynomial (#2839), deferring long recurrences until `chgm` fails.
 ///    For non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
@@ -3961,7 +3958,11 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         // Unlike in xsf, sum the polynomial itself: for x < 0, xsf sums e^x M(b - a, b, -x), whose
         // series stops at the pole too early, and for a = b, x > 0 its term ratio is 0/0
         if x < 0.0 || a == b {
-            return chgm_pole_poly(a, b, x);
+            let p = chgm_pole_poly(a, b, x);
+            // for b < -10^6, where the sum can give up, NaN leaves the methods below
+            if !p.is_nan() || b >= -MAX_SERIES_ITERATIONS {
+                return p;
+            }
         }
     }
 

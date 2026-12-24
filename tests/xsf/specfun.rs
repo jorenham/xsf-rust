@@ -2853,8 +2853,8 @@ fn test_hyp1f1_pole_polynomial_large_b() {
         ],
     );
     assert_eq!(xsf::hyp1f1(-2e6, -2e6, 800.0), f64::INFINITY);
-    // too many terms
-    xsref::assert_nan(hyp1f1, &[(-2e6, -2e6, -1e6)]);
+    // too many terms for this underflow
+    xsref::assert_nan(hyp1f1, &[(-2e6, -3e6, -2e5)]);
 }
 
 #[test]
