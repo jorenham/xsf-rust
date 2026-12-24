@@ -109,6 +109,9 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         let out_of_range = || (l() + m.abs().ln()).abs() > -MINLOG;
         if is_normal(m) && (is_normal(y) || !is_nan(y) && out_of_range()) {
             y
+        } else if is_normal(m) && is_nan(y) && l() + m.abs().ln() < MINLOG {
+            // `scale` gives NaN if e^t overflows and z^p underflows.
+            T::from(0.0)
         } else {
             // If one function overflows and the other underflows, only the size of e^t z^p tells
             // whether the infinity or 0 is right.
