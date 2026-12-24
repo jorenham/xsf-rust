@@ -813,6 +813,19 @@ fn test_bessel_i_complex_reflection_finite_part() {
 }
 
 #[test]
+fn test_bessel_prime_complex_reflection_rounded_order() {
+    // The order 3.7 + 5 of one term is rounded in binary64. The imaginary parts overflow, so the
+    // real parts are compared apart (Arb).
+    let z = c64(1e-35, 6.0168e-36);
+    let k = xsf::bessel_k_prime(3.7, z, 5);
+    let expected = [2.677_128_641_643_982e302, -f64::INFINITY];
+    xsref::assert_close([k.re, k.im], expected, 1e-12, z);
+    let i = xsf::bessel_i_prime(-3.7, z, 5);
+    let expected = [-1.378_818_202_126_277e302, f64::INFINITY];
+    xsref::assert_close([i.re, i.im], expected, 1e-12, z);
+}
+
+#[test]
 fn test_bessel_i_complex_reflection_uncertain() {
     xsref::assert_nan(|(v, z)| xsf::bessel_i(v, z), &[(-0.125, c64(-714.0, 0.3))]);
 }

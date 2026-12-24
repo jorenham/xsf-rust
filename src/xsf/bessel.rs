@@ -1118,7 +1118,8 @@ impl HankelSum {
         let jy = only_jy || off_axis(order, z.re, z.im) < f64::EPSILON.sqrt();
         let ab = self.coefficients(v, n, z, jy).map(|(a, y)| (c * a, y));
         if !jy {
-            bessel_from_ik(order, c64(z.im, -z.re), ab, s)
+            // The phases need the bits of the order that `order` rounds away.
+            bessel_from_ik((Dd::new(v) + n).abs(), c64(z.im, -z.re), ab, s)
         } else if z.re > 0.0 {
             bessel_from_jy(order, z.re, z.im, ab)
         } else {
@@ -1249,14 +1250,17 @@ fn debye_mix(v: f64, w: C64) -> f64 {
 }
 
 /// `a I_v(w) + b K_v(w)` for `v >= 0` and `Re w > 0`, to multiply by `e^s`
-fn bessel_from_ik(v: f64, w: C64, [a, b]: [Coefficient; 2], s: C64) -> Option<BesselTerms> {
+fn bessel_from_ik(order: Dd, w: C64, [a, b]: [Coefficient; 2], s: C64) -> Option<BesselTerms> {
+    let v = order.hi;
     let (w, shift) = lift_subnormal(v, w);
     // Allow for the lifted imaginary part where K is checked for overflow.
-    let k = scaled_bessel_k(v, w, b.0, s + c64(-f64::from(shift) * LN_2, b.1.hi))?;
+    let k = scaled_bessel_k(order, w, b.0, s + c64(-f64::from(shift) * LN_2, b.1.hi))?;
     let mix = off_axis(v, w.re, w.im);
     let (x, y) = k.exponent;
     let i = if a.0 == C64::ZERO {
         ScaledTerm::new(a.0, 0.0, 0.0, k.exponent, 0)
+    } else if is_small(v, w) {
+        small_bessel(-v, w, 1.0 / gamma(v + 1.0), (-x, -y))
     } else if v >= amos::MACH.4
         && !(LN_EPSILON..=0.0).contains(&x.hi)
         && let Some((i, _)) = amos::debye_parts(v, w, 1)
@@ -1365,12 +1369,15 @@ fn scaled_sum(terms: &[(f64, f64, i64)]) -> Option<(f64, f64)> {
 
 /// `K_v(w)` for `v >= 0` and `Re w >= 0`, with an exponent rounded to f64 if `b K_v(w) e^s`
 /// overflows in both parts
-fn scaled_bessel_k(v: f64, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
+fn scaled_bessel_k(order: Dd, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
+    let v = order.hi;
     let mix = off_axis(v, w.re, w.im);
     let error = amos_error(v, w.norm());
     if v < amos::MACH.4 {
-        if v > 1.0 && (0.5 * w.norm()).powf(v) < f64::EPSILON {
-            return Some(small_bessel_k(v, w));
+        if is_small(v, w) {
+            let (x, y) = ln_dd_c64(w);
+            let exponent = ((Dd::LN_2 - x) * order, -y * order);
+            return Some(small_bessel(v, w, 0.5 * gamma(v), exponent));
         }
         let (_, f, n) = recur_up_scaled(v, w, 1.0, |u| amos1(amos::besk, w, u.abs(), 2).0)?;
         return Some(ScaledTerm::new(f, mix, error, (Dd::new(-w.re), Dd::new(-w.im)), n));
@@ -1380,20 +1387,24 @@ fn scaled_bessel_k(v: f64, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
     Some(if x.re + s.re + min.ln() > MAXLOG {
         ScaledTerm::new(f, 1.0, error, (Dd::new(x.re), Dd::new(x.im)), 0)
     } else {
-        ScaledTerm::new(f, debye_mix(v, w), DEBYE_ERROR, debye_k_exponent(v, w), 0)
+        ScaledTerm::new(f, debye_mix(v, w), DEBYE_ERROR, debye_k_exponent(order, w), 0)
     })
 }
 
-/// `K_v(w)` for `1 < v < fnul` and `|w / 2|^v < eps`, by the terms `k < v` of its series (DLMF
-/// 10.27.4, 10.25.2), with an exact phase
-fn small_bessel_k(v: f64, w: C64) -> ScaledTerm {
+/// Whether [`small_bessel`] holds for the order `±v`
+fn is_small(v: f64, w: C64) -> bool {
+    v > 1.0 && v < amos::MACH.4 && (0.5 * w.norm()).powf(v) < f64::EPSILON
+}
+
+/// `K_v(w)` with `c = Γ(v) / 2`, or `I_-v(w)` with `c = 1 / Γ(1 - v)`, by the terms `k < |v|` of
+/// the series (DLMF 10.27.4, 10.25.2), for the exponent of `(w / 2)^-v` with an exact phase
+fn small_bessel(v: f64, w: C64, c: f64, exponent: (Dd, Dd)) -> ScaledTerm {
     let h2 = 0.25 * w * w;
     // The terms with k > 5 are negligible.
-    let terms = (1..=5).rev().map(f64::from).filter(|k| *k < v);
+    let terms = (1..=5).rev().map(f64::from).filter(|k| *k < v.abs());
     let sum = terms.fold(C64::ONE, |s, k| 1.0 + s * h2 / (k * (k - v)));
-    let mix = h2.im.abs() / (v - 1.0);
-    let (x, y) = ln_dd_c64(w);
-    ScaledTerm::new(0.5 * gamma(v) * sum, mix, DEBYE_ERROR, ((x - Dd::LN_2) * -v, y * -v), 0)
+    let mix = h2.im.abs() / (v.abs() - 1.0);
+    ScaledTerm::new(c * sum, mix, DEBYE_ERROR, exponent, 0)
 }
 
 /// `Y_v(x + it)` to third order in `t` for `v >= 0` and `x > 0` where Y is large, with the relative
@@ -1570,9 +1581,10 @@ fn damped_hankel_axis_normal(v: f64, y: f64) -> Option<C64> {
 
 /// The parts of the exponent `v log((v + s) / w) - s`, with `s = √(v^2 + w^2)`, of the Debye
 /// expansion of `K_v(w)` (DLMF 10.41.4), with their low words
-fn debye_k_exponent(v: f64, w: C64) -> (Dd, Dd) {
+fn debye_k_exponent(v: impl Into<Dd>, w: C64) -> (Dd, Dd) {
+    let v = v.into();
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
-    let a = (x - y) * (x + y) + Dd::new(v) * v;
+    let a = (x - y) * (x + y) + v * v;
     let b = x * y * 2.0;
     // Take the square root that does not cancel first, and the other one from `2 sr si = b`, as the
     // phase is wrong for `|Im w| >> Re w` otherwise.
