@@ -512,6 +512,7 @@ fn test_mathieu_mod2_small_q() {
     let overflow = (f64::NEG_INFINITY, f64::INFINITY);
     assert_eq!(xsf::mathieu_modcem2(18, 1.8e-61, 0.03), overflow);
     assert_eq!(xsf::mathieu_modsem2(39, 3.4e-72, 5e-4), overflow);
+    assert_eq!(xsf::mathieu_modcem2(374, 417.8, -0.7073), overflow);
 }
 
 #[test]
