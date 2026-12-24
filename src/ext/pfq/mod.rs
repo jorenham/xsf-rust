@@ -498,11 +498,8 @@ fn pfq_accurate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else {
         &[]
     };
-    let overflow: &[Method] = if polynomial {
-        &[]
-    } else {
-        &[series::pfq_peak_overflow, series::pfq_overflow]
-    };
+    let overflow: [Method; 2] = [series::pfq_peak_overflow, series::pfq_overflow];
+    let overflow = overflow.iter().filter(|_| !polynomial);
     let methods = methods.iter().chain(&last).chain(inside).chain(overflow);
     methods.fold(best, |y, method| y.or_better(|| method(a, b, z)))
 }
