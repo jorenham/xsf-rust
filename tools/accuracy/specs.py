@@ -8610,6 +8610,64 @@ def _arb_tracy_widom(i: int, beta: flint.arb, x: flint.arb) -> flint.arb:
     return (cdf, 1 - cdf, scale * pdf)[i]
 
 
+def _arb_levy_stable(i: int, x: flint.arb, a: flint.arb, b: flint.arb) -> flint.arb:
+    """The PDF, CDF or SF for i = 0, 1, 2 and alpha != 1, by the trapezoidal rule in q for the
+    integral of the characteristic function over a ray arg(t) = -w, with ln|t| = c + q - exp(-q)."""
+    arb, acb = flint.arb, flint.acb
+    if b < 0:
+        return _arb_levy_stable((0, 2, 1)[i], -x, a, -b)
+    pi = arb.pi()
+    shift = b * (pi * a / 2).tan()
+    log_tol = (flint.ctx.prec + 16) * arb(2).log()
+
+    def exponent(log_t: flint.acb) -> flint.acb:
+        t, power = log_t.exp(), (a * log_t).exp()
+        return -power - acb(0, 1) * (x * t + shift * (t - power))
+
+    def decay(w: float) -> tuple[float, int]:
+        """The largest exponent on the ray, and where its integrand becomes negligible."""
+        largest = -math.inf
+        for p in range(-20, 700):
+            re = exponent(acb(p, -w)).real
+            if re < -log_tol:
+                return largest, p
+            largest = max(largest, float(re))
+        return math.inf, 0
+
+    w = min((0.6, 0.3, 0.05, -0.3, -0.6), key=lambda w: decay(w)[0])
+    _, end = decay(w)
+    step = arb(1.5) / log_tol
+    c = -abs(x).max(1).log()
+    start = -(log_tol / a.min(1) - c + 5).log()
+
+    def trapezoid(offset: float) -> flint.arb:
+        total = arb(0)
+        for k in range(int(float((end + 1 - c - start) / step)) + 2):
+            q = start + (k + offset) * step
+            log_t = acb(c + q - (-q).exp(), -w)
+            term = exponent(log_t).exp() * (1 + (-q).exp())
+            total += (term * log_t.exp()).real if i == 0 else term.imag
+        return total * step / pi
+
+    y, z = trapezoid(0), trapezoid(0.5)
+    y = (y + z) / 2 + arb(0, abs(y - z).upper())
+    return y if i == 0 else 0.5 + (y - w / pi) * (1 if i == 2 else -1)
+
+
+section("Lévy alpha-stable", 3)
+for f in ("levy_stable_cdf", "levy_stable_sf", "levy_stable_pdf"):
+    add(
+        f,
+        "x a b",
+        lambda x, a, b, f=f: _arb(f, x, a, b),
+        D(U(-10, 10), U(0.5, 2), U(-1, 1), n=300),
+        D(LU(1e-3, 1e4, 0), LU(0.3, 2), U(-1, 1), n=200),
+        D(U(-10, 10), U(0.99, 1.01), U(-1, 1), n=100),
+        cpp=False,
+        note="stable",
+    )
+
+
 def _arb_pearson4_logpdf(x: flint.arb, m: flint.arb, nu: flint.arb) -> flint.arb:
     log_gamma = 2 * flint.acb(m, nu / 2).lgamma().real - m.lgamma()
     norm = log_gamma - (m - flint.arb(0.5)).lgamma() - flint.arb.pi().log() / 2
@@ -12775,6 +12833,9 @@ NOTES |= {
         "relative reference error below 3e-11."
     ),
     "srange": "The reference averages the chi tail over the density of the normal range in Arb.",
+    "stable": (
+        "The reference is a trapezoidal sum in Arb for the integral of the characteristic function."
+    ),
     "tw": (
         "The reference is a Gauss-Legendre discretization in Arb of the Fredholm determinants of "
         "the Airy kernel."
@@ -12990,6 +13051,9 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "geninvgauss_sf": _arb_geninvgauss_sf,
     "genhyperbolic_cdf": lambda x, p, a, b: _arb_genhyperbolic_sf(-x, p, a, -b),
     "genhyperbolic_sf": _arb_genhyperbolic_sf,
+    "levy_stable_pdf": lambda x, a, b: _arb_levy_stable(0, x, a, b),
+    "levy_stable_cdf": lambda x, a, b: _arb_levy_stable(1, x, a, b),
+    "levy_stable_sf": lambda x, a, b: _arb_levy_stable(2, x, a, b),
     "pearson4_cdf": _arb_pearson4_cdf,
     "pearson4_sf": lambda x, m, nu: _arb_pearson4_cdf(-x, m, -nu),
     "pearson4_pdf": lambda x, m, nu: _arb_pearson4_logpdf(x, m, nu).exp(),

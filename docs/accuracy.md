@@ -1019,6 +1019,30 @@ the details.
 
 <sup>†</sup> The second column is SciPy.
 
+### Lévy alpha-stable
+
+<table>
+<thead>
+<tr><th rowspan="2">Function</th><th rowspan="2">Domain</th><th rowspan="2">N</th><th colspan="2">xsf-rust</th><th colspan="2">SciPy</th><th rowspan="2">same</th></tr>
+<tr><th>peak</th><th>gmean</th><th>peak</th><th>gmean</th></tr>
+</thead>
+<tbody>
+<tr><td><code>levy_stable_cdf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.5, 2]<br>b ∈ [−1, 1]</td><td align="right" nowrap>300</td><td align="right" nowrap><b><samp>2.9e-15</samp></b></td><td align="right" nowrap><b><samp>1.7e-16</samp></b></td><td align="right" nowrap>❗<samp>1.3e-01</samp></td><td align="right" nowrap><samp>4.9e-16</samp></td><td align="right" nowrap>18.3%</td></tr>
+<tr><td><code>levy_stable_cdf</code><sup>*†</sup></td><td>x ∈ ±⁠[10⁻³, 10⁴] (log)<br>a ∈ [0.3, 2] (log)<br>b ∈ [−1, 1]</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>2.2e-15</samp></b></td><td align="right" nowrap><b><samp>1.7e-16</samp></b></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>8.4e-15</samp></td><td align="right" nowrap>14.5%</td></tr>
+<tr><td><code>levy_stable_cdf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.99, 1.01]<br>b ∈ [−1, 1]</td><td align="right" nowrap>100</td><td align="right" nowrap><b><samp>8.0e-16</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (8)</samp></td><td align="right" nowrap>❗<samp>2.2e-09</samp></td><td align="right" nowrap>3.0%</td></tr>
+<tr><td><code>levy_stable_sf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.5, 2]<br>b ∈ [−1, 1]</td><td align="right" nowrap>299</td><td align="right" nowrap><b><samp>1.1e-15</samp></b></td><td align="right" nowrap><b><samp>1.7e-16</samp></b></td><td align="right" nowrap>❗<samp>7.1e-04</samp></td><td align="right" nowrap><samp>6.9e-16</samp></td><td align="right" nowrap>19.6%</td></tr>
+<tr><td><code>levy_stable_sf</code><sup>*†</sup></td><td>x ∈ ±⁠[10⁻³, 10⁴] (log)<br>a ∈ [0.3, 2] (log)<br>b ∈ [−1, 1]</td><td align="right" nowrap>200</td><td align="right" nowrap><b><samp>1.9e-15</samp></b></td><td align="right" nowrap><b><samp>1.8e-16</samp></b></td><td align="right" nowrap>❗<samp>1.0e+00</samp></td><td align="right" nowrap><samp>1.9e-14</samp></td><td align="right" nowrap>19.0%</td></tr>
+<tr><td><code>levy_stable_sf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.99, 1.01]<br>b ∈ [−1, 1]</td><td align="right" nowrap>100</td><td align="right" nowrap><b><samp>8.9e-16</samp></b></td><td align="right" nowrap><b><samp>1.9e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (4)</samp></td><td align="right" nowrap>❗<samp>2.5e-09</samp></td><td align="right" nowrap>3.0%</td></tr>
+<tr><td><code>levy_stable_pdf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.5, 2]<br>b ∈ [−1, 1]</td><td align="right" nowrap>300</td><td align="right" nowrap><b><samp>2.2e-15</samp></b></td><td align="right" nowrap><b><samp>2.4e-16</samp></b></td><td align="right" nowrap>❗<samp>1.9e-03</samp></td><td align="right" nowrap><samp>1.1e-15</samp></td><td align="right" nowrap>6.3%</td></tr>
+<tr><td><code>levy_stable_pdf</code><sup>*†</sup></td><td>x ∈ ±⁠[10⁻³, 10⁴] (log)<br>a ∈ [0.3, 2] (log)<br>b ∈ [−1, 1]</td><td align="right" nowrap>199</td><td align="right" nowrap><b><samp>2.2e-15</samp></b></td><td align="right" nowrap><b><samp>2.3e-16</samp></b></td><td align="right" nowrap>❗<samp>5.0e-03</samp></td><td align="right" nowrap><samp>2.3e-15</samp></td><td align="right" nowrap>10.0%</td></tr>
+<tr><td><code>levy_stable_pdf</code><sup>*†</sup></td><td>x ∈ [−10, 10]<br>a ∈ [0.99, 1.01]<br>b ∈ [−1, 1]</td><td align="right" nowrap>100</td><td align="right" nowrap><b><samp>1.9e-15</samp></b></td><td align="right" nowrap><b><samp>3.3e-16</samp></b></td><td align="right" nowrap>❗<samp>∞ (7)</samp></td><td align="right" nowrap>❗<samp>8.8e-10</samp></td><td align="right" nowrap>0.0%</td></tr>
+</tbody>
+</table>
+
+<sup>*</sup> The reference is a trapezoidal sum in Arb for the integral of the characteristic function.
+
+<sup>†</sup> The second column is SciPy.
+
 ### Pearson type IV
 
 <table>

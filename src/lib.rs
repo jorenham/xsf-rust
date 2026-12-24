@@ -195,6 +195,14 @@
 //! | [`geninvgauss_pdf`]    | Probability density function     |
 //! | [`geninvgauss_logpdf`] | Logarithm of [`geninvgauss_pdf`] |
 //!
+//! ## Lévy alpha-stable
+//!
+//! | Function            | Description                      |
+//! | ------------------- | -------------------------------- |
+//! | [`levy_stable_cdf`] | Cumulative distribution function |
+//! | [`levy_stable_sf`]  | Survival function                |
+//! | [`levy_stable_pdf`] | Probability density function     |
+//!
 //! ## Pearson type IV
 //!
 //! | Function            | Description                      |
