@@ -14,7 +14,8 @@ mod ranges;
 mod real_axis;
 mod symmetry;
 
-use proptest::test_runner::{Config, RngSeed};
+use proptest::strategy::Strategy;
+use proptest::test_runner::{Config, RngSeed, TestCaseResult, TestRunner, contextualize_config};
 
 /// The default config, but with a fixed seed, and as many rejects as cases
 fn config() -> Config {
@@ -27,6 +28,27 @@ fn config() -> Config {
         rng_seed,
         max_global_rejects: default.cases,
         ..default
+    }
+}
+
+/// The body of a `proptest!` test that applies `check` to `inputs`, which match the patterns `args`
+///
+/// Unlike with `proptest!`, whose runner is generic over `check`, tests with inputs of the same
+/// types share their code, which takes 40% off the compile time of the test crate.
+fn run<S: Strategy>(
+    test_name: &'static str,
+    source_file: &'static str,
+    args: &str,
+    inputs: &S,
+    check: fn(S::Value) -> TestCaseResult,
+) {
+    let mut runner = TestRunner::new(Config {
+        test_name: Some(test_name),
+        source_file: Some(source_file),
+        ..contextualize_config(config())
+    });
+    if let Err(error) = runner.run(inputs, check) {
+        panic!("({args}): {error}\n{runner}");
     }
 }
 

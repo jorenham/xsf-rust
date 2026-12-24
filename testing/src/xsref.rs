@@ -516,7 +516,8 @@ where
     F: Fn(&[f64]) -> T,
 {
     let cases = load_testcases::<T>(name, signature).unwrap();
-    match check(name, &cases, test_fn) {
+    // (as `dyn`, so that `check` is compiled once per `T`, and not for each table)
+    match check(name, &cases, &test_fn as &dyn Fn(&[f64]) -> T) {
         Ok(0) => {},
         Ok(known_gaps) => println!("{name} {signature}: {known_gaps} known gaps"),
         Err(message) => panic!("{message}"),
