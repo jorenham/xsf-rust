@@ -247,9 +247,7 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
         }
     };
     let fixed = !(error <= SQRT_EPSILON);
-    let opened = quadratic::evaluate(params, z, fixed);
-    opened
-        .filter(|y| !y.is_nan())
+    quadratic::evaluate(params, z, fixed)
         .or_else(connection)
         .map(Estimate::within_epsilon)
         .or_else(|| {
@@ -258,8 +256,6 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
                 .flatten()
         })
         .or_else(|| series::gauss_before_pole(params, z))
-        // Do not keep an inaccurate result if t is lost.
-        .or(opened.map(Estimate::within_epsilon))
 }
 
 fn hyp2f1_nonterminating(

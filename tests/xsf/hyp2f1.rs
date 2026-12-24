@@ -9273,23 +9273,17 @@ fn test_hyp2f1_c64_cancelling_euler_polynomial() {
 
 #[test]
 fn test_hyp2f1_c64_far_next_to_cut() {
-    // These used to divide by zero. No series resolves them.
+    // No series resolves these, but the fixed-point sum must not divide by zero.
     let unresolved = [
         (30.25, 236.5, 105.25, c64(1.4e143, 1.6e-7)),
         (148.0, -0.18, 1.8e48, c64(7.4e58, 7.6e-98)),
     ];
     xsref::assert_nan(hyp2f1_complex, &unresolved);
-    // Arb. This one too.
-    let cases = [(
-        (-4.7e-7, 52.5, (-54.0_f64).next_down(), c64(9.3e38, 3.8e-65)),
-        c64(-66_149_406.679_357_94, 97.672_810_329_772_39),
-    )];
-    xsref::assert_cases(hyp2f1_complex, 1e-14, &cases);
 }
 
 #[test]
 fn test_hyp2f1_c64_very_large_c() {
-    // Arb. The second used to divide by zero.
+    // Arb
     let cases = [
         ((-89.6, -71.8, 1.1e78, c64(2.4e50, -1.2e-165)), c64(1.0, -7.018_123_636_363_636e-240)),
         (

@@ -13,7 +13,7 @@ use crate::xsf::specfun::ComplexDd;
 
 /// F(a, b; c; z) = (1 + t)^(2p) (1 - z)^d G(t) within an epsilon at z = 4t/(1 + t)^2, |t| <= 1/2,
 /// where p is the first parameter of G. Sum G in double-double or, if that is not precise enough
-/// and `fixed` allows it, in fixed point. NaN if rounding has lost t.
+/// and `fixed` allows it, in fixed point. NaN, which ends the search, if rounding has lost t.
 pub(super) fn evaluate(params: [f64; 3], z: C64, fixed: bool) -> Option<C64> {
     let [one_minus_z, one_plus_t] = open_cut(z);
     let t = ComplexDd(one_plus_t.0 - 1.0, one_plus_t.1);

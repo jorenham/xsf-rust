@@ -46,7 +46,7 @@ where
     term * (a + k).into() * (b + k).into() / ((k + 1.0) * (c + k).into()) * z
 }
 
-/// The large-c expansion (DLMF 15.12.2) for |z| > 1 where its term ratios are below 1/1024
+/// The large-c expansion (DLMF 15.12.2) for c >= 1024 |z| (|a| + 1) (|b| + 1)
 //
 // Unlike in xsf, sum this expansion where it holds, before trying the 1/z connection.
 pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C64> {
@@ -54,7 +54,7 @@ pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C6
     // Next to the cut, the solution that the expansion leaves out, about exp(-c / |z|), has to be
     // below the binary64 range.
     (f64::from(f64::MAX_EXP) * growth <= c && c.is_finite()).then(|| {
-        // The next term is far below an epsilon of the first one.
+        // The first omitted term is far below an epsilon of a b z / c.
         (0..8).rev().map(f64::from).fold(C64::ONE, |sum, k| {
             // Divide by c last, so that a small component does not underflow.
             1.0 + z * ((a + k) * (b + k) / (k + 1.0)) / (c + k) * sum
