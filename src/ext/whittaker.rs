@@ -156,8 +156,8 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 /// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function, with principal branches cut
 /// along the negative real axis [^DLMF].
 ///
-/// - At $z = 0$ and $z = +\infty$ it is the limit along the positive real axis, which can be
-///   $\pm\infty$.
+/// - At $z = 0$ it is the limit along the positive real axis, which can be $\pm\infty$. At
+///   $z = +\infty$ it is 0.
 /// - For complex $z$ on the negative real axis, the sign of the zero imaginary part selects the
 ///   side of the branch cut.
 /// - Returns `Some(NaN)` if real $z < 0$, $\kappa$ or $\mu$ is infinite, complex $z$ is nonfinite
@@ -240,7 +240,12 @@ fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
     // W is even in μ (DLMF 13.14.31).
     let (a, b, p) = parameters(kappa, mu.abs());
     let u = interpolate_dd(a, pole_distance(a.hi), |a| hypu(a, b, Complex::from(z)).into());
-    scale_checked(u, z * -0.5, p, z)
+    let t = z * -0.5;
+    // `scale` loses digits where e^(t/2) is subnormal.
+    let subnormal = (t.re * 0.5).exp() < f64::MIN_POSITIVE;
+    let parts = || scale_parts(u, 0, t, p, z);
+    let y = subnormal.then(parts).flatten();
+    y.or_else(|| scale_checked(u, t, p, z))
 }
 
 /// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
