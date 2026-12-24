@@ -475,14 +475,22 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 }
 
 fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool) -> C64 {
-    let (upper, other) = if is_neg_int(c - b) { (b, a) } else { (a, b) };
+    let degree_limit = u64::MAX as f64;
+    let (small, large) = (a.min(b), a.max(b));
+    // (the upper of the degree summed below, the smaller one if both c - a and c - b terminate,
+    // except beside an oversized one, where either order of a and b can be the accurate one)
+    let (upper, other) = if is_neg_int(c - small) && large - c < degree_limit {
+        (small, large)
+    } else if is_neg_int(c - b) {
+        (b, a)
+    } else {
+        (a, b)
+    };
     let max_degree = (c - upper).abs();
 
-    let degree_limit = u64::MAX as f64;
     // A degree created by rounding can hide the oversized degree in the other order.
     let oversized =
         max_degree >= degree_limit || (other - c >= degree_limit && two_sum(c, -upper).1 != 0.0);
-    let (small, large) = (a.min(b), a.max(b));
     // Unlike in xsf, try Maclaurin for an oversized Euler degree.
     // |small| <= 1 bounds the upper-factor ratio and |large*z| <= 1 caps the starting scale.
     if oversized && small.abs() <= 1.0 && z_abs * large <= 1.0 {
