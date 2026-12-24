@@ -526,6 +526,25 @@ fn diverges_at_one(a: &[f64], b: &[f64]) -> Option<bool> {
     (!uncertain).then_some(excess <= 0.0)
 }
 
+/// Whether `_{q+1}F_q` converges to zero at `z = 1`: each `b_j` has its own `a_i`, larger by an
+/// integer `m_j >= 0`
+///
+/// The terms are `(a)_k / k!`, for the remaining `a_i`, `a`, times a polynomial in `k` of a degree
+/// `m < -a`, the sum of the `m_j`. They sum to multiples of `1F0(a + j; 1) = 0` for `j <= m`
+/// (Karlsson and Minton, Eq. 2 for `b -> inf` in <https://arxiv.org/pdf/1902.04936#page=2>).
+fn vanishes_at_one(a: &[f64], b: &[f64]) -> bool {
+    // The counts suffice, as each `a_i` that fits a `b_j` also fits the smaller ones of its class.
+    let paired = b.iter().all(|&bj| {
+        let count = |params: &[f64]| {
+            let shifts = params.iter().map(|&v| Dd::new(v) - bj);
+            shifts.filter(|m| m.hi >= 0.0 && m.is_integer()).count()
+        };
+        count(a) >= count(b)
+    });
+    // (for an integer `b_j <= 0`, its `a_i` can end the series too early)
+    paired && first_zero(b).is_infinite() && diverges_at_one(a, b) == Some(false)
+}
+
 /// The sign of `prod Gamma(a_i) / prod Gamma(b_j)`, and so of the late terms of the series for
 /// `z > 0`, as `(v)_n = Gamma(v + n) / Gamma(v)`
 fn late_sign(a: &[f64], b: &[f64]) -> f64 {
@@ -540,7 +559,9 @@ fn pfq_real(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
     let Some(degree) = pfq_degree(a, b) else {
         return Some(Estimate::exact(f64::INFINITY));
     };
-    if degree.is_infinite() && z > 1.0 {
+    if z == 1.0 && vanishes_at_one(a, b) {
+        Some(Estimate::exact(0.0))
+    } else if degree.is_infinite() && z > 1.0 {
         // complex
         Some(Estimate::exact(f64::NAN))
     } else if degree.is_infinite() && z == 1.0 {

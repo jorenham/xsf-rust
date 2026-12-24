@@ -466,9 +466,42 @@ fn test_hyp3f2_inverse_factorial_at_one() {
             (([-9.2, 4.2, 1.4], [-3.8, 5.8], 1.0), -2.808_941_448_810_885_4),
         ],
     );
-    // The -1 pair cancels to 2F1(3, -1.5; 2; 1) = 0, which is not detected.
-    let y = xsf::hyp3f2(-1.0, 3.0, -1.5, -1.0, 2.0, 1.0);
-    assert!(y.is_nan() || y == 0.0, "{y}");
+}
+
+#[test]
+fn test_hyppfq_vanishing_at_one() {
+    // Karlsson and Minton: each b_j has its own a_i = b_j + m_j, and sum(b) > sum(a)
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        0.0,
+        &[
+            (([6.0, -9.0, 4.0], [1.0, 5.0], 1.0), 0.0),
+            (([1.5, -8.5, 6.5], [5.5, -4.5], 1.0), 0.0),
+            (([-8.5, 10.0, 5.0], [4.0, 4.0], 1.0), 0.0),
+        ],
+    );
+    // The -1 pair cancels to 2F1(3, -1.5; 2; 1).
+    xsref::assert_cases(hyp3f2_at, 0.0, &[(([-1.0, 3.0, -1.5], [-1.0, 2.0], 1.0), 0.0)]);
+    xsref::assert_cases(
+        hyppfq_at,
+        0.0,
+        &[
+            ((&[9.5, -7.5, 2.5, -7.5], &[0.5, -9.5, 8.5], 1.0), 0.0),
+            ((&[5.0, -8.5, 3.5, 5.0], &[2.0, 2.0, 2.5], 1.0), 0.0),
+        ],
+    );
+    // Near misses (Arb): a shift that isn't an integer, one a_i for two b_j, sum(b) = sum(a), and a
+    // series that ends before the pole of a b_j
+    xsref::assert_cases(
+        hyp3f2_at,
+        1e-13,
+        &[
+            (([1.5, -8.5, 6.5_f64.next_up()], [5.5, -4.5], 1.0), -6.725_364_942_208_311e-15),
+            (([-4.5, 3.0, 1.0], [2.0, 2.0], 1.0), 1.0 / 11.0),
+            (([-3.0, 3.5, 4.0], [1.5, 3.0], 1.0), -8.0 / 15.0),
+            (([-4.5, -1.0, 2.0], [-2.0, 1.0], 1.0), -3.5),
+        ],
+    );
 }
 
 #[test]
