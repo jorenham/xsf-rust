@@ -477,8 +477,8 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
 fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool) -> C64 {
     let degree_limit = u64::MAX as f64;
     let (small, large) = (a.min(b), a.max(b));
-    // (the upper of the degree summed below, the smaller one if both c - a and c - b terminate,
-    // except beside an oversized one, where either order of a and b can be the accurate one)
+    // Unlike in xsf, take the upper of the degree that is summed below, the smaller one if both
+    // terminate, except beside an oversized one, where either can be accurate.
     let (upper, other) = if is_neg_int(c - small) && large - c < degree_limit {
         (small, large)
     } else if is_neg_int(c - b) {
