@@ -621,7 +621,6 @@ fn jynbh(n: i32, nmin: i32, x: Dd, nm: &mut i32, bj: &mut [f64], by: &mut [f64])
             q0 += b[(k - 1) as usize] * x.powf(f64::from(-2 * k - 1));
         }
 
-        // Unlike in xsf, all digits of 2/π
         let cu = (FRAC_2_PI / x).sqrt();
         bj0 = cu * (p0 * cos - q0 * sin);
         by0 = cu * (p0 * sin + q0 * cos);

@@ -4979,17 +4979,12 @@ def _mathieu_long_cvf(odd: int, kind: int, derivative: bool) -> Floor:
     )
 
 
-def _mathieu_lucky_xsf(odd: int, kind: int, derivative: bool) -> Floor:
-    """A floor at the inputs where the error of xsf happens to be far below its errors at the
-    neighboring inputs, which are as large as those of xsf-rust."""
-    inputs = {
-        (1, 2, False): {(6.0, 1000.9, 0.00100000000001), (9.0, 1.0, 1e-05)},
-    }.get((odd, kind, derivative), set())
-    return Floor(
-        lambda a: a in inputs,
-        1e-15,
-        "both implementations round by up to 10 eps nearby, and xsf is almost exact here",
-    )
+# for Ms^(2), where xsf happens to be far more accurate than at the neighboring inputs
+MATHIEU_LUCKY_XSF: Final = Floor(
+    lambda a: a in {(6.0, 1000.9, 0.00100000000001), (9.0, 1.0, 1e-05)},
+    1e-15,
+    "both implementations round by up to 10 eps nearby, and xsf is almost exact here",
+)
 
 
 def _mathieu_all_terms(odd: int, kind: int, derivative: bool) -> Floor:
@@ -5103,7 +5098,7 @@ def _mathieu_radial2(odd: int) -> Entry:
                 floors=(
                     MATHIEU_SMALL_Q,
                     _mathieu_long_cvf(odd, 2, derivative),
-                    _mathieu_lucky_xsf(odd, 2, derivative),
+                    *((MATHIEU_LUCKY_XSF,) if odd and not derivative else ()),
                 ),
             )
             for derivative in (False, True)
