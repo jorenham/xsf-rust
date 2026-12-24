@@ -950,31 +950,12 @@ fn first_kind_near_origin(
     Some([(value, cond), (derivative, cond)])
 }
 
-/// Shift to the largest coefficient if the Fourier-Bessel terms can cost a quarter of the bits,
-/// split over all terms if `relative`. `p` is the index of the expected largest coefficient. For
-/// real t >= 0, |J_k(t)| <= min(1, (t/2)^k/k!) (DLMF 10.14.1 and 10.14.4).
-fn radial_shift(fg: &[f64], t: f64, p: i32, relative: bool) -> i32 {
-    let terms = if relative { fg.len() as f64 } else { 1.0 };
-    let limit = fg[0].abs() / (SQRT_EPSILON.sqrt() * terms);
-    if limit < 1.0 {
-        let mut bound: f64 = 1.0;
-        for (k, c) in fg.iter().enumerate() {
-            // A subnormal fg[0] has lost bits itself, so always shift.
-            if !fg[0].is_normal() || c.abs() * bound.min(1.0) >= limit {
-                // The squares sum to at most one (DLMF 28.4.9-12), so one above 1/2 is the largest.
-                if fg[p as usize].powi(2) > 0.5 {
-                    return p;
-                }
-                return fg
-                    .iter()
-                    .zip(0..)
-                    .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
-                    .map_or(0, |(_, k)| k);
-            }
-            bound *= 0.5 * t / (k + 1) as f64;
-        }
-    }
-    0
+/// The index of the largest Fourier coefficient
+fn largest(fg: &[f64]) -> i32 {
+    fg.iter()
+        .zip(0..)
+        .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+        .map_or(0, |(_, k)| k)
 }
 
 /// Whether `x` lies past the turning point `2 q cosh(2x) = a` of the modified Mathieu functions
@@ -1085,9 +1066,9 @@ pub(crate) fn mtu12(
     let u2 = q.sqrt() * c2;
     let fg = &fg[..km as usize];
     let offset = (kd / 2) as usize;
-    // Unlike in xsf, shift the products to a large Fourier coefficient if a small Bessel argument
-    // can cost a quarter of the significand (DLMF 28.24.2-5). Retain three quarters of the bits in
-    // the phases, as the double-double arguments err by about ε² u.
+    // Unlike in xsf, divide by the largest Fourier coefficient (DLMF 28.24.2-5), as the products
+    // cancel by up to its ratio to the first one. Retain three quarters of the bits in the phases,
+    // as the double-double arguments err by about ε² u.
     //
     // For the second kind, shift only for x >= 0, and more than one Airy length below the turning
     // point only where that cancels less. The cutoff a - V = |V'|^(2/3) linearizes V = 2q cosh 2x.
@@ -1112,9 +1093,7 @@ pub(crate) fn mtu12(
     let can_shift = q > 1.0e-7 || gap < 0.0 || tiny;
     let resolved = u1.max(u2) * f64::EPSILON * SQRT_EPSILON.sqrt() < 1.0;
     let shift = if a > 2.0 * q && can_shift && resolved && (kc == 1 || x >= 0.0) {
-        // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
-        let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
-        radial_shift(fg, u1.min(u2), ic - 1, relative)
+        largest(fg)
     } else {
         0
     };

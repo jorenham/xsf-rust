@@ -584,6 +584,32 @@ fn test_mathieu_mod_large_x_phase() {
 }
 
 #[test]
+fn test_mathieu_mod_largest_coefficient() {
+    // Dividing by the first Fourier coefficient cancels three to four digits. References from
+    // `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-14,
+        &[((28, 20.0, 2.0), (0.093_101_808_581_099_33, -3.085_312_138_457_722))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-14,
+        &[((28, 80.0, 1.2), (0.211_000_726_274_676_06, 0.626_968_448_913_264_1))],
+    );
+    xsref::assert_cases(
+        mathieu_modcem2,
+        1e-14,
+        &[((30, 80.0, 1.5), (-0.122_957_869_078_777_39, -2.357_488_393_191_997))],
+    );
+    xsref::assert_cases(
+        mathieu_modsem2,
+        1e-14,
+        &[((28, 5.0, 2.6), (-0.077_151_941_665_605_83, 2.817_628_716_039_527))],
+    );
+}
+
+#[test]
 fn test_mathieu_mod2_below_turning_point() {
     // jorenham/xsf-rust#4073. 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     xsref::assert_cases(
