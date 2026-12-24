@@ -409,7 +409,7 @@ fn sph_bessel_scaled(f: HankelSum, n: i64, derivative: Option<f64>, z: C64) -> O
     if n < 0 || w.im != 0.0 && turns.hi.abs() < f64::MIN_POSITIVE {
         return None;
     }
-    let f = f.times((FRAC_PI_2 / z.norm()).sqrt(), turns - 0.25 * quarters);
+    let f = f.times(FRAC_PI_2.sqrt() / z.norm().sqrt(), turns - 0.25 * quarters);
     let (nf, d) = (n as f64, 2.0 * n as f64 + 1.0);
     let shifts = match derivative {
         Some(sign) => &[(sign * nf / d, -1.0), (-(nf + 1.0) / d, 1.0)][..],

@@ -411,6 +411,10 @@ fn test_sph_bessel_complex_overflow_small_part() {
     let z = c(0.003, 0.003_f64.next_up());
     let y = xsf::sph_bessel_y(75, z);
     xsref::assert_close([y.re, y.im], [inf, 7.340_624_682_251_924e303], 1e-13, (75, z));
+    // π / (2z) overflows, but its square root does not.
+    let z = c(1e-310, 1e-309);
+    let y = xsf::sph_bessel_y(3_000_000, z);
+    assert_eq!([y.re, y.im], [-inf, -inf]);
 }
 
 #[test]
