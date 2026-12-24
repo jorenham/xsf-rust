@@ -1520,10 +1520,6 @@ fn test_bessel_k_complex_near_overflow() {
                 (740.1, c64(-39.42, 208.9)),
                 c64(1.403_881_126_450_104_6e307, -8.870_495_269_929_01e306),
             ),
-            (
-                (120.5, c64(-713.0, 800.0)),
-                c64(-7.117_624_138_857_776e305, -1.744_009_357_089_976e306),
-            ),
         ],
     );
 }
@@ -1560,6 +1556,11 @@ fn test_bessel_k_overflows_by_part() {
         |(v, z)| re_im(xsf::bessel_ke(v, z)),
         1e-13,
         &[((4.0, c64(0.0, x)), [inf, 48.0 / x / x / x])],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-12,
+        &[((100.5, c64(-716.0, 900.0)), [inf, 4.720_455_090_924_166e307])],
     );
     // Near an axis, the smaller part can be far below the rounding error of the larger one.
     xsref::assert_cases(
