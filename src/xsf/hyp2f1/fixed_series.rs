@@ -24,7 +24,7 @@ struct Argument {
 }
 
 impl Argument {
-    /// F(p, q; r; w) (DLMF 15.2.1) with a relative error below 2^-105
+    /// F(p, q; r; w) (DLMF 15.2.1), also for a polynomial, with a relative error below 2^-105
     fn sum(&self, params @ [p, q, r]: [Dd; 3]) -> Option<ComplexDd> {
         let parts = params.map(|v| fixed::pair(v.hi, v.lo));
         let grid = parts.iter().map(|part| part.2).max()?;
@@ -34,20 +34,28 @@ impl Argument {
         let mut goal = (2 + i32::from(r > 1.0 || self.budget.is_none())) * DIGITS;
         let excess = (p + q - r - 1.0).hi;
         let product = ((p - 1.0).hi * (q - 1.0).hi).max(0.0);
+        let degree = [p, q]
+            .into_iter()
+            .filter(|v| v.hi <= 0.0 && v.is_integer())
+            .fold(HYP2F1_MAXITER as f64, |n, v| n.min(-v.hi)) as i32;
         // The binary logarithms of bounds of the last term and of the sum of the moduli
         let (mut term, mut mass) = (0.0_f64, 0.0_f64);
-        for n in 1..=HYP2F1_MAXITER as i32 {
+        // A polynomial ends past its degree, where a higher goal repeats the sum.
+        for n in (1..=HYP2F1_MAXITER as i32).map(|n| n.min(degree + 1)) {
             let k = f64::from(n);
-            let [u, v, w] = params.map(|x| (x + (k - 1.0)).hi);
-            term += (self.radius * (u / k) * (v / w)).abs().log2();
-            term.is_finite().then_some(())?;
-            mass += (term - mass).exp2().ln_1p() * LOG2_E;
-            // (p + k)(q + k) / ((k + 1)(r + k)) = 1 + (excess + (p - 1)(q - 1) / (k + 1)) / (r + k)
-            // without its negative parts falls past the zeros, and so bounds the later ratios.
-            let ratio = 1.0 + (excess + product / (k + 1.0)).max(0.0) / (r.hi + k);
-            let gap = 1.0 - self.radius * ratio;
-            if k <= last_zero || gap <= 0.0 || term >= gap.log2() - f64::from(goal) {
-                continue;
+            if n <= degree {
+                let [u, v, w] = params.map(|x| (x + (k - 1.0)).hi);
+                term += (self.radius * (u / k) * (v / w)).abs().log2();
+                term.is_finite().then_some(())?;
+                mass += (term - mass).exp2().ln_1p() * LOG2_E;
+                // (p + k)(q + k) / ((k + 1)(r + k))
+                //     = 1 + (excess + (p - 1)(q - 1) / (k + 1)) / (r + k)
+                // without its negative parts falls past the zeros, and so bounds the later ratios.
+                let ratio = 1.0 + (excess + product / (k + 1.0)).max(0.0) / (r.hi + k);
+                let gap = 1.0 - self.radius * ratio;
+                if k <= last_zero || gap <= 0.0 || term >= gap.log2() - f64::from(goal) {
+                    continue;
+                }
             }
             // Each Horner step rounds by at most sqrt(2) grid units times its prefix.
             let prec = goal + mass.ceil() as i32 + 2;
@@ -113,6 +121,19 @@ pub(super) fn inverse([a, b, c]: [Dd; 3], z: C64, budget: Option<i32>) -> Option
     rounded(part(a, b)? + part(b, a)?)
 }
 
+/// F(a, b; c; z), if accurate, from the Gauss series at z (DLMF 15.2.1)
+#[cold]
+pub(super) fn gauss(params: [Dd; 3], z: C64) -> Option<Estimate> {
+    let w = Argument {
+        w: fixed::pair(z.re, z.im),
+        den: BigInt::ONE,
+        radius: z.norm() * OUTWARD,
+        budget: None,
+    };
+    let unit = Scaled::new(1.0, 0, 0.0)?;
+    rounded(w.part(params, unit, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?)
+}
+
 /// F(a, b; c; z), if accurate, from the Gauss series at z or z / (z - 1) (DLMF 15.8.1), or from the
 /// connection at 1 - z (DLMF 15.8.4) or 1 / z, trying the smallest argument first
 #[cold]
@@ -130,10 +151,7 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
     };
     let unit = Scaled::new(1.0, 0, 0.0)?;
     let polar = || polar_dd(1.0 - Dd::new(z.re), -z.im);
-    let gauss = || {
-        let w = argument((x.clone(), y.clone(), shift), BigInt::ONE, r);
-        rounded(w.part([a, b, c], unit, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?)
-    };
+    let gauss = || gauss(params, z);
     let pfaff = || {
         let yy = &y * &y;
         let w = argument((&x * &u + &yy, -&y << shift, 0), &u * &u + yy, r / r1);

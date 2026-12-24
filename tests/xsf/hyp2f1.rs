@@ -4389,6 +4389,27 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
 }
 
 #[test]
+fn test_hyp2f1_c64_cancelling_polynomial() {
+    // Arb at the exact inputs, where neither the sums nor the recurrence resolve the polynomial.
+    let cases = [
+        (
+            (-163.0, 131.0, -599.8, c64(-2.445, 0.4664)),
+            [4.258_193_409_749_836e-33, -1.419_964_300_874_023e-32],
+        ),
+        (
+            (-156.0, -156.0, -794.0, c64(64.11, 9.568)),
+            [9.836_427_994_184_477e115, -3.424_313_013_712_096e115],
+        ),
+        (
+            (45.0, -349.0, 176.3, c64(1.535, -1.673)),
+            [3.279_673_183_872_205e-13, 2.774_117_455_987_125_4e-13],
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 4e-15, &cases);
+    xsref::assert_cases(swapped(hyp2f1_parts), 4e-15, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_upper_recurrence() {
     // Arb at the exact inputs (#3594), with the Gauss series in z, then in z / (z - 1).
     let cases = [

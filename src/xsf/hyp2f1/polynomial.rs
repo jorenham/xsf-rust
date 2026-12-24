@@ -8,7 +8,8 @@ use super::series::{
     series_eval_settled,
 };
 use super::{
-    C64, Estimate, HYP2F1_MAXITER, c64, fixed_ode, integer_distance, near_one, negative_c,
+    C64, Estimate, HYP2F1_MAXITER, c64, fixed_ode, fixed_series, integer_distance, near_one,
+    negative_c,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::{
@@ -46,7 +47,7 @@ fn degree_and_other(a: f64, b: f64) -> Option<(u64, f64)> {
 
 #[allow(clippy::inline_always)]
 #[inline(always)] // Avoid an extra call on short terminating polynomials.
-pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
+pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     let Some((n, other)) = degree_and_other(a, b) else {
         return C64::NAN;
     };
@@ -54,14 +55,23 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64) -> C64 {
     // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
     // continue in fixed point if its error may exceed HYP2F1_ETHRESH (for c > 0, unless the
     // recurrence past degree one agrees with it to that tolerance or resolves it).
+    let tol = HYP2F1_ETHRESH * sum.value.norm();
+    let agrees = |f: &Estimate| (f.value - sum.value).norm() <= tol;
     if !sum.accurate() {
+        // Unlike in xsf, sum it again in double-double or fixed point if neither resolves it.
+        let resummed = || {
+            let w = ComplexDd(z.re.into(), z.im.into());
+            Some(horner_dd(n as f64, other, c, w))
+                .filter(|f| !f.exceeds(1.0) || agrees(f))
+                .or_else(|| fixed_series::gauss([a, b, c].map(Dd::new), z))
+        };
         return polynomial_recurrence(n, other, c, z)
+            .or_else(|| (!seed && sum.value.is_finite()).then(resummed)?)
             .map_or(sum.value, |f| f.keep_if_close(sum.value));
     }
-    let tol = HYP2F1_ETHRESH * sum.value.norm();
     let recurrence = (c > 0.0 && sum.error > tol).then(|| polynomial_recurrence(n, other, c, z));
     match recurrence.flatten() {
-        Some(f) if n > 1 && (f.value - sum.value).norm() <= tol => sum.value,
+        Some(f) if n > 1 && agrees(&f) => sum.value,
         Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)),
         None => fixed_ode::replace_inaccurate([a, b, c], z, sum),
     }
@@ -300,8 +310,14 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool)
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
         let sum = population(origin, other, c, n, z, accept_zero);
-        // Only the Euler polynomial has a fast retry.
-        if accept_zero { sum.value.into() } else { sum }
+        // For c > 0, the double-double estimate often overstates the error. For c < 0, only the
+        // Euler polynomial has a fast retry for an accurate sum.
+        let trusted = if c > 0.0 {
+            sum.resolved()
+        } else {
+            accept_zero && sum.accurate()
+        };
+        if trusted { sum.value.into() } else { sum }
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -604,7 +620,17 @@ fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     ((b / c).abs() >= f64::MIN_POSITIVE / f64::EPSILON).then_some(())?;
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
-    let w = ComplexDd((v * v - u * z.re) / norm, -v / norm);
+    let sum = horner_dd(n, b, c, ComplexDd((v * v - u * z.re) / norm, -v / norm));
+    let error = sum.relative_error();
+    (error <= HYP2F1_RECUR_TOL).then(|| {
+        let value = (one_minus_z_pow_sqrt(z, -b) * sum.value).to_c64();
+        let error = error * value.norm();
+        Estimate { value, error }
+    })
+}
+
+/// F(-n, b; c; w) in double-double
+fn horner_dd(n: f64, b: f64, c: f64, w: ComplexDd) -> Estimate {
     let one = ComplexDd(Dd::ONE, Dd::ZERO);
     let (mut sum, mut mass) = (one, 1.0);
     // Horner's rule overflows where terms would underflow and grow again. With f = w ratio, the
@@ -616,13 +642,9 @@ fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
         sum = factor * sum + one;
         mass = 1.0 + C64::from(factor).norm() * mass + C64::from(sum).norm();
     }
-    let sum = C64::from(sum);
-    let error = f64::EPSILON + mass * EPSILON_SQ / sum.norm();
-    (error <= HYP2F1_RECUR_TOL).then(|| {
-        let value = (one_minus_z_pow_sqrt(z, -b) * sum).to_c64();
-        let error = error * value.norm();
-        Estimate { value, error }
-    })
+    let value = C64::from(sum);
+    let error = f64::EPSILON * value.norm() + mass * EPSILON_SQ;
+    Estimate { value, error }
 }
 
 // Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
@@ -760,7 +782,8 @@ fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero:
         return estimate;
     }
     if c > 0.0 {
-        return select_positive_beta(origin.value, &estimate, n, z).into();
+        let value = select_positive_beta(origin.value, &estimate, n, z);
+        return Estimate { value, ..estimate };
     }
     let magnitude = centered.linf_norm();
     // Replace a nonfinite origin result only when the centered estimate resolves a component.

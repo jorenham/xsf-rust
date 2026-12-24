@@ -156,7 +156,7 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         }
     }
     if a_neg_int || b_neg_int {
-        return polynomial::terminating_direct(a, b, c, z);
+        return polynomial::terminating_direct(a, b, c, z, seed);
     }
     // Unlike in xsf, try the asymptotic series for large -c first.
     if let Some(f) = negative_c::large_c([a, b, c], z, false) {
