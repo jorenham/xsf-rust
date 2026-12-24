@@ -623,6 +623,9 @@ fn eval_xsf_2(f: &str, a: &[f64]) -> Option<Call> {
         ("coulomb_g_prime", &[l, eta, rho]) => xsf::coulomb_g_prime(l, eta, rho).unwrap_or(f64::NAN),
         ("hyp2f1", &[a, b, c, x]) => xsf::hyp2f1(a, b, c, x),
         ("appell_f1", &[a, b1, b2, c, x, y]) => xsf::appell_f1(a, b1, b2, c, x, y).unwrap_or(f64::NAN),
+        ("lauricella_fd", &[a, ref b @ .., c, x1, x2, x3]) => {
+            xsf::lauricella_fd(a, b, c, [x1, x2, x3]).unwrap_or(f64::NAN)
+        },
         ("hyp3f2", &[a1, a2, a3, b1, b2, z]) => xsf::hyp3f2(a1, a2, a3, b1, b2, z),
         ("hyp2f2", &[a1, a2, b1, b2, z]) => xsf::hyp2f2(a1, a2, b1, b2, z),
         ("hyp1f2", &[a, b1, b2, z]) => xsf::hyp1f2(a, b1, b2, z),

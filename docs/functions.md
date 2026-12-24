@@ -300,6 +300,7 @@ column shows what it uses instead.
 | [`laguerre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.laguerre.html)                             |                                                     | Python                 |
 | [`lambertw`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.lambertw.html)                             | `lambertw`                                          |                        |
 |                                                                                                                            | `lambertw_bp`                                       |                        |
+|                                                                                                                            | `lauricella_fd`                                     |                        |
 | [`legendre`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre.html)                             |                                                     | Python                 |
 | [`legendre_p`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p.html)                         | `legendre_p`                                        |                        |
 | [`legendre_p_all`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.legendre_p_all.html)                 | `legendre_p_all`                                    |                        |

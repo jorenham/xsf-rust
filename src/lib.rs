@@ -460,11 +460,12 @@
 //! | $p = 2$ | [`hyp2f0`] | [`hyp2f1`], Gauss'          | [`hyp2f2`] |
 //! | $p = 3$ |            |                             | [`hyp3f2`] |
 //!
-//! | Function      | Description                         | Notation                                               |
-//! | ------------- | ----------------------------------- | ------------------------------------------------------ |
-//! | [`hyppfq`]    | Generalized hypergeometric function | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
-//! | [`hyp!`]      | Shorthand for [`hyppfq`]            |                                                        |
-//! | [`appell_f1`] | Appell function                     | $F_1(a;b_1,b_2;c;x,y)$                                 |
+//! | Function          | Description                         | Notation                                               |
+//! | ----------------- | ----------------------------------- | ------------------------------------------------------ |
+//! | [`hyppfq`]        | Generalized hypergeometric function | $\hyp p q {a_1\enspace \cdots} {b_1\enspace \cdots} z$ |
+//! | [`hyp!`]          | Shorthand for [`hyppfq`]            |                                                        |
+//! | [`appell_f1`]     | Appell function                     | $F_1(a;b_1,b_2;c;x,y)$                                 |
+//! | [`lauricella_fd`] | Lauricella function                 | $F_D(a;b_1,\ldots,b_n;c;x_1,\ldots,x_n)$               |
 //!
 //! ## Confluent hypergeometric functions
 //!

@@ -41,6 +41,7 @@ const TAIL_FACTOR: f64 = HYP2F1_MAXITER as f64 / (f64::MANTISSA_DIGITS as f64 * 
 ///
 /// # See also
 /// - [`hyp2f1`]: Gauss' hypergeometric function
+/// - [`lauricella_fd`](crate::lauricella_fd): Lauricella function $F_D$, for more variables
 #[must_use]
 pub fn appell_f1(a: f64, b1: f64, b2: f64, c: f64, x: f64, y: f64) -> Option<f64> {
     let defined = [a, b1, b2, c, x, y].into_iter().all(f64::is_finite)

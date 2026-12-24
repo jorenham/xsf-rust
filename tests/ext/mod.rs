@@ -20,6 +20,7 @@ mod jacobi_theta;
 mod kendalltau;
 mod kolmogn1;
 mod kolmogn2;
+mod lauricella;
 mod lerch_phi;
 mod levy_stable;
 mod log_betainc;
