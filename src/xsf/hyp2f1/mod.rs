@@ -159,8 +159,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         return polynomial::terminating_direct(a, b, c, z);
     }
     // Unlike in xsf, try the asymptotic series for large -c first.
-    if let Some(value) = negative_c::large_c([a, b, c], z) {
-        return value;
+    if let Some(f) = negative_c::large_c([a, b, c], z, false) {
+        return f.value;
     }
     // Unlike in xsf, separate the tail when a+n can lose half its bits to rounding in a.
     let (lo, hi) = (a.min(b), a.max(b));
@@ -230,7 +230,12 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
             .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
-    recheck.estimate.map_or(result, |f| f.keep_if_close(result))
+    let result = recheck.estimate.map_or(result, |f| f.keep_if_close(result));
+    // Unlike in xsf, check the result against the asymptotic series for large -c.
+    if !seed && let Some(f) = negative_c::large_c(params, z, true) {
+        return f.keep_if_close(result);
+    }
+    result
 }
 
 /// F(a, b; c; z) by the first series in double-double that resolves it or, if the relative `error`
