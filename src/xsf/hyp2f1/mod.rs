@@ -239,15 +239,17 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
 }
 
 /// F(a, b; c; z) by the first series in double-double that resolves it or, if the relative `error`
-/// of the result exceeds half the significand, in fixed point, as smaller ones are often
-/// overstated, or else by the Gauss sum, if accurate
+/// of the result exceeds half the significand (as smaller ones are often overstated) or the balance
+/// c - a - b is next to an integer, in fixed point, or else by the logarithmic limit for an integer
+/// balance or the Gauss sum, if accurate
 #[cold]
 fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Estimate> {
     let w = 1.0 - z;
     let [a, b, c] = params.map(Dd::new);
+    // (1 - z is exact for 1/2 <= Re z <= 2)
+    let near_one = z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0);
     let connection = || {
-        // (1 - z is exact for 1/2 <= Re z <= 2)
-        if z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0) {
+        if near_one {
             hyp2f1_at_offset([a, c - b, c], w)
                 .filter(|&(_, error)| error < 2.0 * f64::EPSILON)
                 .map(|(value, _)| value)
@@ -255,8 +257,14 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
             inverse_dd.then(|| inverse::direct_dd(params, z)).flatten()
         }
     };
-    let fixed = !(error <= SQRT_EPSILON);
-    quadratic::evaluate(params, z, fixed)
+    let balance = c - a - b;
+    let m = balance.hi.round();
+    let offset = f64::from(balance - m).abs();
+    let limit = || near_one::hyp2f1_transform1_limit_dd(params, m, z);
+    let lost = !(error <= SQRT_EPSILON);
+    // (the poles of the gamma functions at a tiny offset cost the connection as much)
+    let fixed = lost || near_one && 0.0 < offset && offset < SQRT_EPSILON;
+    quadratic::evaluate(params, z, lost)
         .or_else(connection)
         .map(Estimate::within_epsilon)
         .or_else(|| {
@@ -264,6 +272,7 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, error: f64) -> Option<Est
                 .then(|| fixed_series::evaluate([a, b, c], z))
                 .flatten()
         })
+        .or_else(|| (near_one && offset == 0.0).then(limit).flatten())
         .or_else(|| series::gauss_before_pole(params, z))
 }
 
