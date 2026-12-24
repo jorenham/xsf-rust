@@ -138,9 +138,13 @@ fn test_whittaker_m_complex() {
     assert_eq!(whittaker_m(318.0, -11.8, c64(1410.0, 0.0)), None);
     // Arb gives -295.6
     assert_eq!(whittaker_m(623.2, 0.5, c64(2615.0, 0.0)), None);
-    // Arb gives 1.2e2760 + 1.6e2760i and 1.9e-982 + 1.3e-982i
-    assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)).unwrap().im, f64::INFINITY);
+    // Arb gives 5.9e433 + 3.2e433i, -1.3e868 + 2.7e868i and 1.9e-982 + 1.3e-982i
+    let inf = f64::INFINITY;
+    assert_eq!(whittaker_m(0.3, 1.2, c64(2000.0, 1.0)), Some(c64(inf, inf)));
+    assert_eq!(whittaker_m(0.0, 0.3, c64(-4000.0, 1.0)), Some(c64(-inf, inf)));
     assert_eq!(whittaker_m(-99.0, -499.75, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
+    // Arb gives 1.2e2760 + 1.6e2760i, but M(a, b, z) overflows
+    assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)), None);
 }
 
 #[test]
@@ -255,6 +259,12 @@ fn test_whittaker_w_complex() {
     );
     // Arb gives 8.9e-432 - 4.9e-432i
     assert_eq!(whittaker_w(1.0, 0.5, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
+    // Arb gives 3.4e868 - 1.9e868i and -1.4e5845 - 5.8e5844i
+    let inf = f64::INFINITY;
+    assert_eq!(whittaker_w(0.0, 0.3, c64(-4000.0, 1.0)), Some(c64(inf, -inf)));
+    assert_eq!(whittaker_w(-4.0, 5.0, c64(-27_000.0, 8000.0)), Some(c64(-inf, -inf)));
+    // Arb gives -5.4e1593 + 0i, and the sign of the rounding error in the imaginary part is unknown
+    assert_eq!(whittaker_w(-9.0, 0.0, c64(-7500.0, 0.0)), None);
     // W is 7.7e-189 - 3.8e-189i, but U underflows
     assert_eq!(whittaker_w(105.0, 0.0, c64(2500.0, 1.0)), None);
 }

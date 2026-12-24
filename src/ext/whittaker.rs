@@ -3,7 +3,7 @@ use num_complex::Complex;
 use crate::ext::pfq::gamma_series;
 use crate::ext::{Scaled, add_exp_in, ln_dd, ln_gamma};
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
-use crate::xsf::c64::C64;
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
@@ -125,7 +125,11 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             let l = t.real() + p * z.abs().ln();
             let unknown = f.is_finite() && !m.is_finite() && l < 0.0
                 || !f.is_finite() && m == T::from(0.0) && l > 0.0;
-            if unknown { T::NAN } else { scale(m, t, p, z) }
+            if is_normal(m) || unknown {
+                T::NAN
+            } else {
+                scale(m, t, p, z)
+            }
         })
     };
     // With defined arguments, NaN means that the evaluation failed.
@@ -382,6 +386,9 @@ trait Scalar: Num + PartialEq + Term {
     fn exp(self) -> Self;
     fn powf(self, p: f64) -> Self;
     fn hyp1f1(self, a: f64, b: f64) -> Self;
+    /// $h^2 e^{i (t + φ)}$ times `self`, for t = φ = 0 if real. A component that overflows is NaN
+    /// if the rounding errors can change its sign.
+    fn scale_polar(self, h: f64, t: f64, phi: f64) -> Self;
 }
 
 impl Scalar for f64 {
@@ -401,6 +408,10 @@ impl Scalar for f64 {
         // `whittaker_m_impl` would then return 0 where M(b - a, b, -x) underflows
         Hyp1F1Arg::hyp1f1(self, a, b)
     }
+    #[inline]
+    fn scale_polar(self, h: f64, _: f64, _: f64) -> Self {
+        h * self * h
+    }
 }
 
 impl Scalar for C64 {
@@ -419,6 +430,21 @@ impl Scalar for C64 {
         // NaN instead of infinities, as for `f64`
         Hyp1F1Arg::hyp1f1(Complex::from(self), a, b).into()
     }
+    #[inline]
+    fn scale_polar(self, h: f64, t: f64, phi: f64) -> Self {
+        let w = Self::cis(t) * Self::cis(phi) * self;
+        // The rounding error of e^{iφ}, and an assumed relative error of 2^-40 of `self`
+        let err = (pow2(-40) + 2.0 * f64::EPSILON * phi.abs()) * w.norm();
+        let scale = |x: f64| {
+            let y = h * x * h;
+            if y.is_infinite() && x.abs() <= err {
+                f64::NAN
+            } else {
+                y
+            }
+        };
+        c64(scale(w.re), scale(w.im))
+    }
 }
 
 /// Whether either component is NaN
@@ -433,24 +459,29 @@ fn is_normal<T: Num>(z: T) -> bool {
     z.is_finite() && z.real().abs().max(z.imag().abs()).is_normal()
 }
 
-/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
+/// $e^t z^p f$, also where $e^t$, $z^p$ or their product overflows or underflows
 fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
     let (e, w) = (t.exp(), z.powf(p));
     let ew = e * w;
     if is_normal(e) && is_normal(w) && is_normal(ew) {
         ew * f
     } else {
-        let h = (t * 0.5).exp() * z.powf(0.5 * p);
-        h * f * h
+        let h = (t.real() * 0.5).exp() * z.abs().powf(0.5 * p);
+        f.scale_polar(h, t.imag(), p * z.imag().atan2(z.real()))
     }
 }
 
-/// $e^t z^p f$, or `None` if f is not normal, or if the result is not although its logarithm is in
-/// range
+/// $e^t z^p f$, or `None` if f is not normal, or if the result is NaN, or is infinite or 0 although
+/// its logarithm is in range
 fn scale_checked<T: Scalar>(f: T, t: T, p: f64, z: T) -> Option<T> {
     let y = scale(f, t, p, z);
-    let out_of_range = || (t.real() + p * z.abs().ln() + f.abs().ln()).abs() > -MINLOG;
-    (is_normal(f) && (is_normal(y) || !is_nan(y) && out_of_range())).then_some(y)
+    let l = || t.real() + p * z.abs().ln() + f.abs().ln();
+    let valid = if y == T::from(0.0) {
+        l() < MINLOG
+    } else {
+        y.is_finite() || !is_nan(y) && l() > MAXLOG
+    };
+    (is_normal(f) && valid).then_some(y)
 }
 
 /// $2^{-e} e^t z^p f$ from n equal parts $e^{t/n} z^{p/n} 2^{-k} \approx 1$, or `None` if n > 512
