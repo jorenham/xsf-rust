@@ -341,13 +341,13 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
     };
     // the product of the factors 1 + d q of g(-d) / g(0)
     let gammas = [(Dd::ONE - d, 1.0), (Dd::new(n + 1.0), 1.0), (p, -1.0)];
-    let start = (power, power.norm());
-    let (beta_0, error_0) = gammas
+    let start = (power, power.norm_sqr());
+    let (beta_0, var_0) = gammas
         .into_iter()
-        .try_fold(start, |(beta, error), (v, sign)| {
+        .try_fold(start, |(beta, var), (v, sign)| {
             let (q, _) = gamma_quot(v, Dd::new(d * sign))?;
             let step = (beta * d + 1.0) * (sign * q);
-            Some((beta + step, error.hypot(step.norm())))
+            Some((beta + step, var + step.norm_sqr()))
         })?;
     let (one, real) = (T::from(C64::ONE), T::Real::from_f64);
     let (mut t, mut beta) = (one, T::from(beta_0));
@@ -367,9 +367,9 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
         let small = !(size > f64::EPSILON * sum.norm());
         if k > rz && small && settled {
             // the derivative to β_0, as β_k d + 1 is proportional to β_0 d + 1
-            let slope = (sum_t + sum * d).norm() / (beta_0 * d + 1.0).norm();
+            let slope = (sum_t + sum * d).into() / (beta_0 * d + 1.0);
             let (value, error) = rounded(sum, mass);
-            return Some((value, error.hypot(slope * error_0)));
+            return Some((value, (error * error + slope.norm_sqr() * var_0).sqrt()));
         }
         settled = small;
     }
