@@ -172,6 +172,8 @@ pub(super) struct Recheck {
 /// A `Cancelled` sum with its estimated absolute error
 pub(super) struct Bounded {
     pub(super) series: Cancelled,
+    /// The cancellation between its parts, without that within a finite sum
+    pub(super) between: f64,
     pub(super) error: f64,
 }
 

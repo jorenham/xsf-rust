@@ -238,56 +238,51 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     result
 }
 
-/// F(a, b; c; z) by the first series in double-double that resolves it, or that confirms the
-/// `result` near one. Otherwise by the fixed-point sum, if the relative error of the `result`
-/// exceeds half the significand, as smaller ones are often overstated, or c - a - b is next to an
-/// integer, by the logarithmic limit at an integer c - a - b, or by the Gauss sum, if accurate
+/// The connection at one (DLMF 15.8.4) in double-double, if accurate or confirming the `result`
+fn connection_at_one([a, b, c]: [Dd; 3], w: C64, result: C64) -> Option<Estimate> {
+    let (value, error) = hyp2f1_at_offset([a, c - b, c], w)?;
+    // (a sum that agrees with the result confirms it, even if both overstate their errors)
+    let confirms = (value - result).norm() <= HYP2F1_ETHRESH * value.norm();
+    (error < CONFIRM_BAND * HYP2F1_ETHRESH || confirms).then_some(Estimate {
+        value,
+        error: error * value.norm(),
+    })
+}
+
+/// F(a, b; c; z), if accurate, by the first series that resolves it or confirms the `result`
 #[cold]
 fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Option<Estimate> {
     let w = 1.0 - z;
     let [a, b, c] = params.map(Dd::new);
-    let lost = !(result.relative_error() <= SQRT_EPSILON);
     // (1 - z is exact for 1/2 <= Re z <= 2)
     let near_one = z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0);
-    let connection = || {
-        if near_one {
-            // (a lost result can also afford the fixed-point sum)
-            let tol = if lost {
-                2.0 * f64::EPSILON
-            } else {
-                CONFIRM_BAND * HYP2F1_ETHRESH
-            };
-            // (a sum that agrees with the result confirms it, even if both overstate their errors)
-            let confirms =
-                |value: C64| (value - result.value).norm() <= HYP2F1_ETHRESH * value.norm();
-            hyp2f1_at_offset([a, c - b, c], w)
-                .filter(|&(value, error)| error < tol || confirms(value))
-                .map(|(value, error)| Estimate {
-                    value,
-                    error: error * value.norm(),
-                })
-        } else {
+    let balance = c - a - b;
+    let m = balance.hi.round();
+    let offset = f64::from(balance - m).abs();
+    // Smaller error estimates are often overstated, and not worth a sum in fixed point, unless the
+    // gamma functions of the connection at one are next to their poles.
+    let lost = !(result.relative_error() <= SQRT_EPSILON);
+    let fixed = lost || near_one && 0.0 < offset && offset < SQRT_EPSILON;
+    quadratic::evaluate(params, z, lost)
+        .map(Estimate::within_epsilon)
+        .or_else(|| {
+            near_one
+                .then(|| connection_at_one([a, b, c], w, result.value))
+                .flatten()
+        })
+        .or_else(|| {
             inverse_dd
                 .then(|| inverse::direct_dd(params, z))
                 .flatten()
                 .map(Estimate::within_epsilon)
-        }
-    };
-    let balance = c - a - b;
-    let m = balance.hi.round();
-    let offset = f64::from(balance - m).abs();
-    // (the poles of the gamma functions at a tiny offset cost the connection as much)
-    let fixed = lost || near_one && 0.0 < offset && offset < SQRT_EPSILON;
-    quadratic::evaluate(params, z, lost)
-        .map(Estimate::within_epsilon)
-        .or_else(connection)
+        })
         .or_else(|| {
             fixed
                 .then(|| fixed_series::evaluate([a, b, c], z))
                 .flatten()
         })
         .or_else(|| {
-            (near_one && offset == 0.0)
+            near_one
                 .then(|| near_one::hyp2f1_transform1_limit_dd(params, m, z))
                 .flatten()
         })
