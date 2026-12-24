@@ -11,7 +11,7 @@ use crate::numpy::sinc;
 use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::{gamma, rgamma, rgamma_sum};
+use crate::xsf::cephes::{gamma, psi, rgamma, rgamma_sum};
 use crate::xsf::hyp2f1::{ScaledC64, cancellation, gamma_ratio, scaled_pow, sum_scaled_parts};
 use crate::xsf::tools::Real;
 use crate::xsf::{cexpm1, kahan_step};
@@ -94,9 +94,10 @@ fn small_z(a: f64, b: f64, z: C64) -> C64 {
 fn select(a: f64, b: f64, z: C64) -> C64 {
     // Skip the series when its terms can reach e^|z| >= 1 / sqrt(ε) (DLMF 13.2.2).
     let methods: &[Method] = if z.norm() >= -0.5 * LN_EPSILON {
-        &[integral]
+        &[nearby_polynomial, integral]
     } else {
         &[
+            nearby_polynomial,
             paired_series::<C64>,
             paired_series::<ComplexDd>,
             connection::<C64>,
@@ -185,6 +186,20 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
         n += 1.0;
     }
     (z.powf(-a) * best.0, best.1)
+}
+
+/// `U(m, b, z)` for the integer `m <= 0` within `TOL` of `a`, and the estimated relative change of
+/// `U` from its factors `z^-a` for large `z` (DLMF 13.7.3) and `1/Γ(s)` with `s = a - b + 1 > 0`
+/// (DLMF 13.2.42)
+fn nearby_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
+    let (m, s) = (a.round(), a - b + 1.0);
+    let offset = (a - m).abs();
+    if offset <= TOL && s > 0.0 {
+        let change = offset * (z.norm().max(1.0).ln() + psi(s).abs());
+        polynomial(m, b, z).map_or(FAILED, |u| (u, change))
+    } else {
+        FAILED
+    }
 }
 
 /// DLMF 13.2.42 for non-integer `b`, and its estimated relative error
