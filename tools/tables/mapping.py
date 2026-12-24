@@ -2537,13 +2537,12 @@ def _bessel_y_c_entry() -> tuple[tuple[str, str], Entry]:
         ),
         _amos_range_gap(_y_arb),
         AMOS_RANGE,
-        Rule(
-            _overflows("y"),
-            complex(math.nan, math.nan),
-            "AMOS returns a NaN pair where a Y component overflows off the positive real axis",
-        ),
     )
     overrides = (
+        Override(
+            _overflows("y"),
+            "xsf returns NaN where a part overflows off the real axis z >= 0 (AMOS's `ierr = 2`)",
+        ),
         Override(
             _y_huge_axis,
             "xsf reports out-of-range NaNs where Rust can classify positive-axis overflow",
