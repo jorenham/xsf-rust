@@ -469,6 +469,36 @@ fn test_hyp3f2_inverse_factorial_at_one() {
 }
 
 #[test]
+fn test_hyppfq_alternating() {
+    // Arb references where the terms cancel past double-double, or grow before they decrease
+    xsref::assert_cases(
+        hyp3f2_and_hyppfq,
+        1e-14,
+        &[
+            (([3.0, 2.0, 900.5], [1.5, -950.5], -1.0), -23_404.708_456_478_64),
+            // a result far below the first terms, and one that overflows
+            (([899.0, 66.0, 64.0], [9.5, 230.0], -0.825), 1.941_260_787_339_347e-53),
+            (([2.5, 900.0, -800.5], [1.5, -700.5], -1.0), f64::NEG_INFINITY),
+        ],
+    );
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-14,
+        &[
+            ((&[1.47, 13.5, 797.0], &[12.6, 123.0], -1.02), 0.045_531_938_273_545_13),
+            ((&[2.5, -1.5, -11.5], &[5.5, 692.0], -3280.0), 136_811_943_602.415_7),
+            ((&[364.0, 994.0, 15.0, 3.0], &[301.0, 1.5, 38.0], -0.633), 1.879_112_331_054_923_7e-8),
+            (
+                (&[142.0, -0.5, 828.0, 2.0, 229.0], &[511.0, 20.5, -19.5, 18.0], -1.0),
+                0.004_015_888_635_649_043,
+            ),
+        ],
+    );
+    // An exact zero can't be told from an inaccurate result.
+    assert!(hyppfq([2.0, 4.0, 2.25], [3.0, 1.25], -1.0).is_none());
+}
+
+#[test]
 fn test_hyppfq_vanishing_at_one() {
     // Karlsson and Minton: each b_j has its own a_i = b_j + m_j, and sum(b) > sum(a)
     xsref::assert_cases(

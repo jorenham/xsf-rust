@@ -22,7 +22,7 @@ const MAX_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed() - MIN_SUBNORMAL_EXP;
 const PAIRED_TAIL: u32 = 30;
 // Charge ratio construction and term steps across all grids. The ratio degree bounds the tail fit,
 // and the degree and check count bound the coefficient shifts.
-const MAX_BIT_STEPS: u64 = 1 << 26;
+pub(super) const MAX_BIT_STEPS: u64 = 1 << 26;
 // As in ENDPOINT_ORDER, each inverse power at N contributes log2(N) nominal bits.
 const TAIL_POWER: usize = FIT_BITS.div_ceil(N.ilog2()) as usize - 1;
 
@@ -54,7 +54,7 @@ fn eval_at(c: &[BigInt], n: u32) -> BigInt {
 
 /// Unlike in xsf, tabulate the term ratio polynomials at successive integers. After degree + 1
 /// values the highest backward difference is constant, so each step needs only additions.
-fn polynomial_values(c: &[BigInt]) -> impl FnMut() -> BigInt {
+pub(super) fn polynomial_values(c: &[BigInt]) -> impl FnMut() -> BigInt {
     let mut diffs = Vec::with_capacity(c.len());
     move || {
         if diffs.len() < c.len() {
@@ -75,7 +75,7 @@ fn polynomial_values(c: &[BigInt]) -> impl FnMut() -> BigInt {
 }
 
 // Coefficients in x = k-n, by synthetic division at n.
-fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
+pub(super) fn shift_origin(c: &[BigInt], n: i32) -> Vec<BigInt> {
     let mut c = c.to_vec();
     for i in 1..c.len() {
         for j in (i..c.len()).rev() {
@@ -136,7 +136,7 @@ fn tail_model(
 }
 
 /// The exact term ratio A(k)/B(k), with a common dyadic scale in each pair.
-fn polynomials(
+pub(super) fn polynomials(
     a: &[f64],
     b: &[f64],
     z: f64,
