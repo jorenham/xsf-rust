@@ -1,5 +1,6 @@
 //! Gauss series terms, stopping rules, and estimates of the omitted tail.
 
+use core::mem;
 use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
@@ -182,6 +183,21 @@ fn series_eval_until(
         }
     }
     stop
+}
+
+/// The Gauss series (DLMF 15.2.1) without its first term, 1, up to a term below `tol` of the sum
+/// before the lower pole, if the terms only fall until then
+pub(super) fn falling_series(params @ [a, b, c]: [f64; 3], z: C64, tol: f64) -> Option<C64> {
+    // Leave out the factor a b, as it can underflow.
+    let mut last = f64::INFINITY;
+    let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
+    let ends = |n: u64, term: C64, _, _| {
+        let previous = mem::replace(&mut last, term.norm_sqr());
+        !(last <= previous) || n as f64 >= c.abs()
+    };
+    let stop = series_eval_until(terms, tol, ends);
+    let sum = stop.sum.value * a * b;
+    sum.is_finite().then_some(sum)
 }
 
 /// Maclaurin comparison for the near-one expansion, with an early rejection bound.

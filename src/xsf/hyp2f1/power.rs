@@ -1,5 +1,6 @@
 //! Scaled complex powers for the connection and transformation formulas.
 
+use core::f64::consts::LN_2;
 use core::ops::{Div, Mul};
 
 use super::{C64, c64};
@@ -88,6 +89,15 @@ impl ScaledC64 {
 
     pub(super) fn to_c64(self) -> C64 {
         self.mantissa.ldexp(self.exponent as i32)
+    }
+
+    /// exp(l), also beyond f64 (`split_exp` clamps the exponent, which gives NaN far beyond it)
+    pub(super) fn exp(l: Dd) -> Self {
+        let exponent = (l.hi / LN_2).round();
+        Self {
+            mantissa: c64((l - Dd::LN_2 * exponent).hi.exp(), 0.0),
+            exponent,
+        }
     }
 
     // The same value, exactly, with the larger component of a finite mantissa in [0.5, 1).

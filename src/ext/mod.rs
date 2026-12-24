@@ -71,6 +71,7 @@ pub use epstein_zeta::epstein_zeta;
 pub use gammainc_da::gammainc_da;
 pub use genhyperbolic::{genhyperbolic_cdf, genhyperbolic_sf, geninvgauss_cdf, geninvgauss_sf};
 pub use hahn::eval_hahn;
+pub(crate) use jacobi_theta::cispi;
 pub use jacobi_theta::{jacobi_theta, jacobi_theta_ln};
 pub use kendalltau::{kendalltau, kendalltauc};
 pub(crate) use kolmogn1::smirnov_lattice;

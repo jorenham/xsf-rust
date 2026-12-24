@@ -334,7 +334,8 @@ fn reduce_height(j: i32, x: Dd, y: Dd, a: Dd, t: Dd) -> (Dd, Dd, Dd) {
     (x - shift * PI_DD, v, phase)
 }
 
-pub(super) fn cispi(x: Dd) -> C64 {
+/// exp(i π x)
+pub(crate) fn cispi(x: Dd) -> C64 {
     let k = (x.mul_pwr2(2.0) + 0.5).floor();
     let r = x - k.mul_pwr2(0.5);
     let (re, im) = ReducedPhase::new(k.integer_mod(4) as u64, PI * r.hi).cos_sin();
