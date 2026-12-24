@@ -1,26 +1,57 @@
 //! Derivatives of Bessel functions
-use core::f64::consts::LN_2;
+use core::f64::consts::{LN_2, PI};
 
-use crate::utils::{neg_if_odd, neg_one_pow};
+use num_complex::Complex;
+
+use crate::utils::{integer_distance, neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
     BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Y_FROM_H, bessel_j_cut, bessel_y_cut, cyl_hankel_c64,
     hankel, hankel_from_jy, hankel_with_j, oscillatory_cutoff, recover_bessel, recover_bessel_ik,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::dd_real::two_sum;
 use crate::xsf::cephes::lgam1p;
 use crate::{cospi, sinpi};
 
-/// The term of order `u` on the cut of the complex overloads, where `cutoff` holds
+/// `f` at the order `u`, or `cut` on the cut of the complex overloads, where `cutoff` holds
 fn shifted_cut<T: BesselArg>(
     cutoff: bool,
     z: T,
     u: f64,
     cut: fn(f64, C64) -> Option<C64>,
-) -> Option<T> {
-    cutoff
-        .then(|| cut(u, C64::from(z.into())))
-        .flatten()
-        .map(|value| T::from_amos(value.into()))
+    f: fn(T, f64) -> T,
+) -> T {
+    let on_cut = cutoff.then(|| cut(u, C64::from(z.into()))).flatten();
+    on_cut.map_or_else(|| f(z, u), |value| T::from_amos(value.into()))
+}
+
+/// `value` of J, Y or I at the order `u = v ± k`, plus unlike in scipy, the rounding error of `u`
+/// times `slope`, the derivative in the order next to an integer (for Y, to a half-integer)
+///
+/// For `u < -|z|`, the function is nearly proportional to the distance `d` of its order to that
+/// integer or half-integer, so that a rounding error `e` costs a relative error of about `e / d`.
+fn correct_order<T: BesselArg>(
+    v: f64,
+    u: f64,
+    z: T,
+    d: f64,
+    value: T,
+    slope: impl FnOnce() -> Complex<f64>,
+) -> T {
+    let (_, e) = two_sum(v, (u - v).round());
+    // Correct where `e / d` can cost a quarter of the bits, and the order `e^2` term is negligible.
+    let matters = e.abs() > d * f64::EPSILON.powf(0.75) && e.abs() < f64::EPSILON.sqrt();
+    let r = z.into().norm();
+    if !matters || u >= -r || !value.into().is_finite() {
+        return value;
+    }
+    // Skip the costly `slope` if the correction rounds away: |Y_u / J_u| and |K_u / I_u| are at
+    // most about (2|u| / |z|)^(2|u|) here (DLMF 10.19.1, 10.41.1), and `e` is 0 for |u| < 1/2.
+    if e.abs() * (-2.0 * u / r).powf(-2.0 * u) < f64::EPSILON {
+        return value;
+    }
+    // If `slope` overflows, the sum is not finite and recovers in scaled form.
+    T::from_amos(value.into() + slope() * e)
 }
 
 /// Derivatives of J and I at small noninteger orders
@@ -255,9 +286,13 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
-    let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut).unwrap_or_else(|| z.bessel_j(u));
+    let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut, T::bessel_j);
     let recover = |shifts: &[_]| recover_bessel(J_FROM_H, v, shifts, z.into().into(), C64::ZERO);
-    let res = bessel_ji_prime(v, z, n, -1.0, j, recover);
+    let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut, T::bessel_y);
+    // dJ_u/du ~ pi Y_u for negative orders (DLMF 10.2.3)
+    let d = integer_distance(v);
+    let term = |u| correct_order(v, u, z, d, j(u), || y(u).into() * PI);
+    let res = bessel_ji_prime(v, z, n, -1.0, term, recover);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -333,15 +368,19 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // Unlike in scipy, share the cutoff of the oscillatory expansions between all orders of the
     // difference on the cut.
     let cutoff = !T::REAL && z.into().im == 0.0 && oscillatory_cutoff(-x, (v, n));
-    let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut).unwrap_or_else(|| z.bessel_y(u));
+    let y = |u| shifted_cut(cutoff, z, u, bessel_y_cut, T::bessel_y);
     let z0 = C64::from(z.into());
     let recover = |shifts: &[_]| recover_bessel(Y_FROM_H, v, shifts, z0, C64::ZERO);
-    let out = bessel_diff_formula(v, z0, n, -1.0, y);
+    let j = |u| shifted_cut(cutoff, z, u, bessel_j_cut, T::bessel_j);
+    // dY_u/du ~ -pi J_u for negative orders (DLMF 10.2.3)
+    let d = 0.5 - integer_distance(v);
+    let term = |u| correct_order(v, u, z, d, y(u), || j(u).into() * -PI);
+    let out = bessel_diff_formula(v, z0, n, -1.0, term);
     if T::REAL && out.into().is_nan() && prime_overflows(v, x, n, -1.0, y(v)) {
         // Unlike in scipy, alternate the sign of an overflowing Y_v (DLMF 10.9.7).
         return neg_if_odd(n, f64::INFINITY.copysign(y(v).into().re)).into();
     }
-    bessel_prime_overflow(out, v, z0, n, -1.0, y, recover)
+    bessel_prime_overflow(out, v, z0, n, -1.0, term, recover)
 }
 
 /// $n$th derivative of [`bessel_i(v, z)`](crate::bessel_i) w.r.t. `z`
@@ -375,8 +414,12 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
         return bessel_prime_zero(v, x, n).into();
     }
     let recover = |shifts: &[_]| recover_bessel_ik(I_FROM_H, v, shifts, z.into().into(), C64::ZERO);
+    // dI_u/du ~ -2 cos(pi u) K_u for negative orders (DLMF 10.27.2)
+    let slope = |u| z.bessel_k(u).into() * (-2.0 * cospi(u));
+    let d = integer_distance(v);
     // `bessel_i` itself takes longer where it underflows.
-    bessel_ji_prime(v, z, n, 1.0, |v| z.bessel_i_xsf(v), recover)
+    let term = |u| correct_order(v, u, z, d, z.bessel_i_xsf(u), || slope(u));
+    bessel_ji_prime(v, z, n, 1.0, term, recover)
 }
 
 /// $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`

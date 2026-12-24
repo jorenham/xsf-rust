@@ -314,3 +314,42 @@ fn test_bessel_jy_prime_c64_cut() {
         );
     }
 }
+
+/// Arb, where rounding the orders `v ± k` changes their distance to an integer, or for Y to a
+/// half-integer
+#[test]
+fn test_bessel_prime_near_integer_order() {
+    let v = (-9.0_f64).next_up();
+    let close = |actual: f64, expected: f64| xsref::assert_close(actual, expected, 1e-13, v);
+    close(xsf::bessel_j_prime(v, 0.5, 12), 4.645_737_214_718_703e12);
+    close(xsf::bessel_i_prime(v, 0.02, 12), 1.055_101_113_474_235_5e42);
+    close(xsf::bessel_y_prime((-9.5_f64).next_up(), 0.5, 12), 4.232_711_742_691_859e13);
+    close(xsf::bessel_y_prime((-3.5_f64).next_up(), 1e-9, 1), -1.848_074_432_369_57e27);
+    close(xsf::bessel_j_prime(3.0_f64.next_up(), 0.5, 17), -0.136_370_480_820_414_2);
+
+    let z = c64(0.5, 0.5);
+    let close = |actual: Complex64, expected: Complex64| {
+        xsref::assert_close(actual, expected, 1e-13, v);
+    };
+    let j = c64(-2_271_029_334.229_777, 2_260_594_655.856_094);
+    close(xsf::bessel_j_prime(v, z, 12), j);
+    let i = c64(-2_260_594_655.856_1, 2_271_029_334.229_770_7);
+    close(xsf::bessel_i_prime(v, z, 12), i);
+    let y = c64(-9_447_736_031.125_31, 22_658_406_672.402_798);
+    close(xsf::bessel_y_prime((-9.5_f64).next_up(), z, 12), y);
+
+    // K overflows at the order -48.
+    let i = xsf::bessel_i_prime((-29.0_f64).next_down(), c64(0.0, 1e-5), 19);
+    xsref::assert_close(i.re, 4.932_846_861_100_438e293, 1e-12, -29.0);
+
+    // where the correction is negligible, and where the term is already infinite
+    let j = xsf::bessel_j_prime(1e-100, 2.5, 3);
+    xsref::assert_close(j, 0.318_670_479_088_427_16, 1e-13, 1e-100);
+    assert_eq!(xsf::bessel_i_prime(v, 1e-90, 19), -f64::INFINITY);
+    // too large an order for a first-order correction
+    assert_eq!(xsf::bessel_j_prime(-4_503_599_627_370_495.5, 1.0, 1), -f64::INFINITY);
+
+    // The real part comes from `bessel_j_prime`.
+    let h = xsf::hankel_1_prime(3.0_f64.next_up(), c64(4e-27, 0.0), 17);
+    assert_eq!([h.re, h.im], [-f64::INFINITY, f64::INFINITY]);
+}
