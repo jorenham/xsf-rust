@@ -1,6 +1,10 @@
+from pathlib import Path
 from subprocess import CompletedProcess
 
-from libm_wobble import failures, panics, report
+import pytest
+
+import libm_wobble
+from libm_wobble import fail_on_base, failures, panics, report
 
 LOG = """\
 thread 'xsf::a::test_tight' (1234) panicked at tests/xsf/a.rs:12:9:
@@ -50,3 +54,33 @@ def test_report() -> None:
         "- `t` fails under LIBM_WOBBLE=down",
         "::warning::`t` fails under LIBM_WOBBLE=down",
     )
+
+
+def test_fail_on_base_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = []
+
+    def run_tests(*args: object) -> tuple[set[str], dict[str, object]]:
+        runs.append(args[-2:])
+        return {"a", "b"} if args[-2] == "up" else set(), {}
+
+    monkeypatch.setattr(libm_wobble, "run_tests", run_tests)
+    monkeypatch.setattr(libm_wobble, "TEST", ["true"])
+    head = libm_wobble.git("rev-parse", "HEAD").decode().strip()
+
+    monkeypatch.delenv("LIBM_WOBBLE_CACHE", raising=False)
+    assert fail_on_base(head, "", {"up": {"a"}}) == {"up": {"a", "b"}}
+    assert runs == [("up", ["a"])]
+
+    # all modes and tests, and only once
+    monkeypatch.setenv("LIBM_WOBBLE_CACHE", str(tmp_path))
+    runs.clear()
+    failed = {"up": {"a", "b"}, "down": set(), "1": set()}
+    assert fail_on_base(head, "", {"up": {"a"}}) == failed
+    assert sorted(runs) == [("1", []), ("down", []), ("up", [])]
+    assert fail_on_base(head, "", {"down": {"c"}}) == failed
+    assert len(runs) == 3
+
+    # other flags of the compiler, other results
+    monkeypatch.setenv("RUSTFLAGS", "-Ctarget-cpu=native")
+    fail_on_base(head, "", {"up": {"a"}})
+    assert len(runs) == 6

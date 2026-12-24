@@ -19,9 +19,13 @@ its own target directory. A test that fails under a mode at the working tree, bu
 Actions, they are warning annotations instead (exit status 0), as an exact comparison
 (`assert_eq!`) can also fail by an ulp, and the results are in the job summary. The same holds if
 the tests of the base do not compile with `testing/` of `HEAD`.
+
+With a directory as `LIBM_WOBBLE_CACHE`, all tests are run at the base, and those that fail are kept
+there for the next run with the same base. Some always fail, so this saves a build of the base.
 """
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -38,6 +42,8 @@ MODES = ("up", "down", "1")
 # (followed by the target)
 TEST = ["cargo", "test", "--release", "--all-features", "--tests", "--target"]
 TITLE = "Tests with libm an ulp off"
+# the environment variables that change the compiled tests
+CODEGEN = re.compile(r"^CARGO_PROFILE_|RUSTFLAGS$|^RUSTC")
 PANIC = re.compile(
     r"^thread '([^']+)'(?: \(\d+\))? panicked at ([^:\n]+):(\d+):\d+:\n(.*)$",
     re.MULTILINE,
@@ -107,12 +113,35 @@ def panics(log: str) -> dict[str, Panic]:
     }
 
 
+def base_key(merge_base: str, head: str) -> str:
+    """A hash of all that the results of the tests at the base depend on"""
+    config = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"), "config.toml")
+    cpu = re.search(r"^flags.*$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)
+    parts = [
+        git("rev-parse", f"{merge_base}^{{tree}}", f"{head}:testing").decode(),
+        Path(__file__).read_text(),
+        Path(__file__).with_suffix(".c").read_text(),
+        subprocess.check_output(["rustc", "-vV"], text=True),
+        os.confstr("CS_GNU_LIBC_VERSION"),
+        cpu and cpu[0],  # (libm has variants for some of them)
+        config.read_text() if config.exists() else None,
+        *(f"{k}={v}" for k, v in sorted(os.environ.items()) if CODEGEN.search(k)),
+    ]
+    return hashlib.sha256(repr(parts).encode()).hexdigest()
+
+
 def fail_on_base(
     merge_base: str, shim: str, failing: dict[str, set[str]]
 ) -> dict[str, set[str]] | None:
     """The `failing` tests of each mode that fail at the base too, with `testing/` of `HEAD`, or
     `None` if the tests do not compile there"""
     head = git("rev-parse", "HEAD").decode().strip()
+    cache = None
+    if directory := os.environ.get("LIBM_WOBBLE_CACHE"):
+        cache = Path(directory, f"{base_key(merge_base, head)}.json")
+        if cache.exists():
+            print(f"The failing tests of the base are from {cache}.")
+            return {k: set(v) for k, v in json.loads(cache.read_text()).items()}
     target = f"{target_dir()}/libm-wobble-base"
     with worktree(merge_base) as work:
         restore = ["git", "restore", f"--source={head}", "--", "testing"]
@@ -121,10 +150,20 @@ def fail_on_base(
         build = [*TEST, host(), "--no-run", "--quiet"]
         if subprocess.run(build, check=False, cwd=work, env=env).returncode:
             return None
-        return each_mode(
-            lambda mode: run_tests(work, target, shim, mode, sorted(failing[mode]))[0],
-            failing,
+        names = (
+            {m: [] for m in MODES}
+            if cache
+            else {m: sorted(t) for m, t in failing.items()}
         )
+        failed = each_mode(
+            lambda mode: run_tests(work, target, shim, mode, names[mode])[0], names
+        )
+    if cache:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        part = cache.with_suffix(f".{os.getpid()}")
+        part.write_text(json.dumps({mode: sorted(t) for mode, t in failed.items()}))
+        part.replace(cache)
+    return failed
 
 
 def report(name: str, modes: list[str], panic: Panic | None) -> tuple[str, str]:
