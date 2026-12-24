@@ -232,10 +232,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     let result = recheck.estimate.map_or(result, |f| f.keep_if_close(result));
     // Unlike in xsf, check the result against the asymptotic series for large -c.
-    let asymptotic = (!seed)
-        .then(|| negative_c::large_c(params, z, true))
-        .flatten();
-    asymptotic.map_or(result, |f| f.keep_if_close(result))
+    if !seed && let Some(f) = negative_c::large_c(params, z, true) {
+        return f.keep_if_close(result);
+    }
+    result
 }
 
 /// F(a, b; c; z) by the first series in double-double that resolves it or, if the relative `error`

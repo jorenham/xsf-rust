@@ -198,7 +198,7 @@ pub(super) fn truncated_series(
     let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
     let ends = |n: u64, term: C64, _, _| {
         let previous = mem::replace(&mut last, term.norm_sqr());
-        !(grow || last <= previous) || n as f64 >= c.abs()
+        !(last <= previous || grow && term.is_finite()) || n as f64 >= c.abs()
     };
     let rest = series_eval_until(terms, tol, ends).sum;
     let value = rest.value * a * b;
