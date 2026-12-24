@@ -1113,6 +1113,22 @@ fn test_eval_jacobi_factor_overflow() {
 }
 
 #[test]
+fn test_eval_jacobi_symmetric_next_to_zero() {
+    // Arb, where adding 1 loses the real part that decides the value of an odd polynomial
+    xsref::assert_cases(
+        |(n, a, z)| eval_jacobi(n, a, a, z),
+        1e-14,
+        &[
+            ((3.0, -26.1, c64(1e-20, 1e-22)), c64(-1.391_775e-18, -1.391_775e-20)),
+            (
+                (9.0, -40.3, c64(1e-20, 2e-25)),
+                c64(-6.634_507_842_436_52e-17, -1.326_901_568_487_304e-21),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_eval_sh_jacobi_factor_overflow() {
     // Arb at the exact f64 inputs.
     assert_eq!(eval_sh_jacobi(1131.0, -425.8, 5.881, 3.65e6), f64::INFINITY);
