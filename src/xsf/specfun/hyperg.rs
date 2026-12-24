@@ -236,17 +236,24 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
 fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
     if a == -1.0 {
         // `1 - x / b`, exact near its root `x = b`, where the subtraction is exact
-        return (x - b) / -b;
-    }
-    if x.is_infinite() {
+        (x - b) / -b
+    } else if x.is_infinite() {
         // the leading term
-        return x.powf(-a);
-    }
-    match terminating_poly_sum(a, b, x, 0.0) {
-        // (for x >= 0 the sum is only NaN if it overflows)
-        Some((p, _)) if x >= 0.0 && p.is_nan() => f64::INFINITY,
-        Some((p, err)) if x >= 0.0 || err <= f64::EPSILON * p.abs() => p,
-        _ => chgm_pole_poly_kummer(a, b, x).unwrap_or(f64::NAN),
+        x.powf(-a)
+    } else if a == b && b < -MAX_SERIES_ITERATIONS {
+        // e^x up to degree -a: the rest is negligible for |x| <= -a / 8 and both overflow above,
+        // and below, no sum here ends within the cost bound
+        if x >= a / 8.0 { x.exp() } else { f64::NAN }
+    } else if a < b - a && b < -MAX_SERIES_ITERATIONS && x >= b / 8.0 {
+        // `Q` of `chgm_pole_poly_kummer`, as `|R / Q| <= |x|^(1 - b) e^-x / (1 - b)!` is negligible
+        terminating_poly_sum(b - a, b, -x, x).map_or(f64::NAN, |(q, _)| q)
+    } else {
+        match terminating_poly_sum(a, b, x, 0.0) {
+            // (for x >= 0 the sum is only NaN if it overflows)
+            Some((p, _)) if x >= 0.0 && p.is_nan() => f64::INFINITY,
+            Some((p, err)) if x >= 0.0 || err <= f64::EPSILON * p.abs() => p,
+            _ => chgm_pole_poly_kummer(a, b, x).unwrap_or(f64::NAN),
+        }
     }
 }
 
@@ -258,6 +265,17 @@ fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
     let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
     // Pad the bound (a+n)/(b+n) <= a/b for four roundings through the tail-ratio division.
     let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
+    // A sum takes O(radius) terms; one that may overflow (of terms up to e^(radius + l)) is counted
+    // as -a, to leave large degrees to `chgm_pole_poly_kummer` at once. For b < -10^6, no more than
+    // `MAX_TERMS` of them; else the degrees, -a here and a - b there, are at most 10^6.
+    let terms = if radius + l > MAXLOG {
+        -a
+    } else {
+        (-a).min(2.0 * radius)
+    };
+    if b < -MAX_SERIES_ITERATIONS && terms > f64::from(MAX_TERMS) {
+        return None;
+    }
     let (p, err) = hyp1f1_sum::<_, false>(a, b, radius, next_term, Dd::ONE, l, Some(-a as i32))?;
     Some((p.hi, err))
 }
@@ -3879,7 +3897,8 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 ///
 /// 1. NaNs, `a = 0`, and `a = b` for finite non-pole `b` return at once (scipy/xsf#365). At the
 ///    poles `b = 0, -1, ...`, unless the series terminates before them, so do 1 for `x = 0` and
-///    NaN otherwise, and else `chgm_pole_poly` if `b >= -10^6 && (x < 0 || a = b)` (no issue).
+///    NaN otherwise, and else `chgm_pole_poly` if `x < 0 || a = b` (no issue); for `b < -10^6`,
+///    where it can give up, its NaN leaves the methods below.
 /// 2. For `-10^6 <= a = -n`, non-integer `b < a` and finite `x0 < 0`, the caller tries the
 ///    terminating polynomial (#2839), deferring long recurrences until `chgm` fails.
 ///    For non-integer `b - a < 0`, `30 + |b| < -x0 < 100000`, or `b > 0` and `0 < -x0` if rounding
@@ -3945,8 +3964,12 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         }
         // Unlike in xsf, sum the polynomial itself: for x < 0, xsf sums e^x M(b - a, b, -x), whose
         // series stops at the pole too early, and for a = b, x > 0 its term ratio is 0/0
-        if b >= -MAX_SERIES_ITERATIONS && (x < 0.0 || a == b) {
-            return chgm_pole_poly(a, b, x);
+        if x < 0.0 || a == b {
+            let p = chgm_pole_poly(a, b, x);
+            // for b < -10^6, where the sum can give up, NaN leaves the methods below
+            if !p.is_nan() || b >= -MAX_SERIES_ITERATIONS {
+                return p;
+            }
         }
     }
 

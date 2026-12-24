@@ -2834,6 +2834,30 @@ fn test_hyp1f1_pole_polynomial() {
 }
 
 #[test]
+fn test_hyp1f1_pole_polynomial_large_b() {
+    // Arb sums at the binary64 inputs
+    xsref::assert_cases(
+        hyp1f1,
+        1e-14,
+        &[
+            ((-2e6, -3e6, -1000.0), 2.846_175_023_770_834e-290),
+            ((-600.0, -2e6, -5000.0), 0.222_711_611_486_138_96),
+            ((-1219.0, -1.284e7, -1981.0), 0.828_543_381_910_892),
+            ((-3e4, -4e6, -900.0), 0.001_169_997_354_541_642),
+            ((-2e6, -2.5e6, -5.0), 0.018_315_624_236_234_79),
+            ((-1200.0, -1.5e9, -2e5), 0.852_134_698_680_176_4),
+            ((-3.0, -1e20, -1e19), 0.729),
+            // a = b, the partial sum of e^x, which is e^x here
+            ((-2e6, -2e6, -20.0), 2.061_153_622_438_558e-9),
+            ((-2e6, -2e6, 500.0), 1.403_592_217_852_837_4e217),
+        ],
+    );
+    assert_eq!(xsf::hyp1f1(-2e6, -2e6, 710.0), f64::INFINITY);
+    // too many terms for this underflow
+    xsref::assert_nan(hyp1f1, &[(-2e6, -3e6, -2e5)]);
+}
+
+#[test]
 fn test_hyp1f1_pole_polynomial_tail_underflow() {
     // exact rational sums at the binary64 inputs
     xsref::assert_cases(
