@@ -1,10 +1,13 @@
+use core::cell::Cell;
 use core::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::multivariate_t_cdf::{chi_log_density, log_radius_step};
 use crate::consts::{DENORM_MIN, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU, UNIT_ROUNDOFF};
 use crate::utils::pow2;
 use crate::xsf::cephes::igam_fac;
-use crate::xsf::{erf, erfc, log_ndtr, ndtr, ndtri};
+use crate::xsf::{
+    bracket_root_for_cdf_inversion, erf, erfc, find_root_chandrupatla, log_ndtr, ndtr, ndtri,
+};
 
 /// Bound on the terms on each side of the outer sum, for huge k, or for huge q with a small df
 const MAX_TERMS: i32 = 1 << 15;
@@ -233,6 +236,40 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
     (!too_slow).then_some(sum)
 }
 
+/// Root in ln(q) of the logarithm of either tail relative to p
+fn ln_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
+    let failed = Cell::new(false);
+    // 0 ends the search where the tail is `None`.
+    let residual = |ln_q: f64| {
+        let tail = studentized_range(ln_q.exp().min(f64::MAX), k, df, upper);
+        failed.set(tail.is_none());
+        tail.map_or(0.0, |tail| (tail / p).ln())
+    };
+    let (lo, hi) = (DENORM_MIN.ln(), f64::MAX.ln());
+    let (a, b, fa, fb, status) =
+        bracket_root_for_cdf_inversion(residual, 0.0, lo, hi, -2.0, 2.0, 4.0, 4.0, !upper, 64);
+    let ln_q = match status {
+        0 => find_root_chandrupatla(residual, a, b, fa, fb, f64::EPSILON, f64::EPSILON, 100).0,
+        1 => f64::NEG_INFINITY,
+        _ => f64::INFINITY,
+    };
+    (!failed.get() && !ln_q.is_nan()).then_some(ln_q)
+}
+
+/// Inverse of either tail of the studentized range distribution
+fn studentized_range_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
+    if !(k > 1.0 && df > 0.0 && (0.0..=1.0).contains(&p)) {
+        Some(f64::NAN)
+    } else if p > 0.5 {
+        // 1 - p is exact, and the smaller tail determines q best.
+        studentized_range_quantile(1.0 - p, k, df, !upper)
+    } else if p == 0.0 {
+        Some(if upper { f64::INFINITY } else { 0.0 })
+    } else {
+        ln_quantile(p, k, df, upper).map(f64::exp)
+    }
+}
+
 /// Cumulative distribution function of the studentized range distribution
 ///
 /// # Definition
@@ -259,6 +296,7 @@ fn average_over_scale(mut range: NormalRange, q: f64, df: f64, slope: f64) -> Op
 /// # See also
 ///
 /// - [`studentized_range_sf`]: Survival function
+/// - [`studentized_range_icdf`]: Inverse in $q$
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
@@ -291,8 +329,39 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
 /// # See also
 ///
 /// - [`studentized_range_cdf`]: Cumulative distribution function
+/// - [`studentized_range_isf`]: Inverse in $q$
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
     studentized_range(q, k, df, true)
+}
+
+/// Inverse of [`studentized_range_cdf`] with respect to $q$
+///
+/// - 0 at $p = 0$ and $\infty$ at $p = 1$, or if $q$ is out of range for `f64`
+/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, `df` $\le 0$, or an argument is NaN.
+/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_cdf`] fails in the search for $q$.
+///
+/// # See also
+///
+/// - [`studentized_range_isf`]: Inverse of the survival function, for $p$ close to 1
+#[must_use]
+pub fn studentized_range_icdf(p: f64, k: f64, df: f64) -> Option<f64> {
+    studentized_range_quantile(p, k, df, false)
+}
+
+/// Inverse of [`studentized_range_sf`] with respect to $q$
+///
+/// The critical value of Tukey's range test at the significance level $p$.
+///
+/// - $\infty$ at $p = 0$ and 0 at $p = 1$, or if $q$ is out of range for `f64`
+/// - Returns `Some(NaN)` if $p \notin [0, 1]$, $k \le 1$, `df` $\le 0$, or an argument is NaN.
+/// - Returns `None` if $0 \lt p \lt 1$ and [`studentized_range_sf`] fails in the search for $q$.
+///
+/// # See also
+///
+/// - [`studentized_range_icdf`]: Inverse of the cumulative distribution function
+#[must_use]
+pub fn studentized_range_isf(p: f64, k: f64, df: f64) -> Option<f64> {
+    studentized_range_quantile(p, k, df, true)
 }

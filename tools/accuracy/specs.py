@@ -8429,14 +8429,16 @@ add(
 )
 
 
-def _r_studentized_range(
-    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat, *, upper: bool
-) -> mp.mpf:
-    """Average the chi tail at r/q over the density of the range r of k normal samples."""
+def _r_studentized_range(*args: mp.mpf, upper: bool) -> mp.mpf:
+    """Average the chi tail at r/q over the density of the range r of k normal samples.
+
+    The arguments are q, k, and df.
+    """
     log_tol = 60
     with flint.ctx.workdps(100):
         arb = flint.arb
-        q, k, a = arb(float(q)), arb(float(k)), arb(float(df)) / 2
+        q, k, df = map(arb, args)
+        a = df / 2
 
         def trapezoid(
             f: Callable[[flint.arb], flint.arb], step: flint.arb
@@ -8494,16 +8496,34 @@ def _r_studentized_range(
         return mp.mpf(p.str(30, radius=False, more=True))
 
 
-def r_studentized_range_cdf(
-    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat
-) -> mp.mpf:
+def r_studentized_range_cdf(q: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
     return _r_studentized_range(q, k, df, upper=False)
 
 
-def r_studentized_range_sf(
-    q: SupportsFloat, k: SupportsFloat, df: SupportsFloat
-) -> mp.mpf:
+def r_studentized_range_sf(q: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
     return _r_studentized_range(q, k, df, upper=True)
+
+
+def _r_studentized_range_quantile(
+    p: mp.mpf, k: mp.mpf, df: mp.mpf, *, upper: bool
+) -> mp.mpf:
+    if p > 0.5:
+        p, upper = 1 - p, not upper
+    with mp.workdps(20):
+        return _invert_pos(
+            lambda q: require_mpf(mp.log(_r_studentized_range(q, k, df, upper=upper))),
+            require_mpf(mp.log(p)),
+            3,
+            decreasing=upper,
+        )
+
+
+def r_studentized_range_icdf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
+    return _r_studentized_range_quantile(p, k, df, upper=False)
+
+
+def r_studentized_range_isf(p: mp.mpf, k: mp.mpf, df: mp.mpf) -> mp.mpf:
+    return _r_studentized_range_quantile(p, k, df, upper=True)
 
 
 section("Studentized range", 3)
@@ -8519,6 +8539,21 @@ for f, r in [
         D(LU(0.1, 100), LU(2, 100), LU(0.5, 1000), n=64),
         cpp=False,
         note="srange",
+    )
+critical: Dist
+for f, r, critical in [
+    ("studentized_range_icdf", r_studentized_range_icdf, U(0.9, 0.999)),
+    ("studentized_range_isf", r_studentized_range_isf, LU(0.001, 0.1)),
+]:
+    add(
+        f,
+        "p k df",
+        r,
+        D(critical, Int(2, 20), Int(2, 120), n=64),
+        D(LU(1e-10, 1), LU(2, 100), LU(0.5, 1000), n=32),
+        cpp=False,
+        note="srange",
+        timeout=120,
     )
 
 
