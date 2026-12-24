@@ -522,8 +522,24 @@ fn diverges_at_one(a: &[f64], b: &[f64]) -> Option<bool> {
     });
     // a bound on the rounding errors of the additions, each at most `EPSILON_SQ * size / 2`
     let bound = (a.len() + b.len()).max(8) as f64 * EPSILON_SQ * size;
-    let uncertain = exact.is_none() && excess.abs() <= bound;
-    (!uncertain).then_some(excess <= 0.0)
+    let certain = exact.is_some() || excess.abs() > bound;
+    certain.then_some(excess <= 0.0)
+}
+
+/// Whether `_{q+1}F_q` is zero at `z = 1` because it converges and each `b_j` has an `a_i` of its
+/// own, larger by an integer `m_j >= 0`
+///
+/// With `c` the `a_i` that is left, `m = sum_j m_j < -c`, and the terms are `(c)_k / k!` times a
+/// polynomial in `k` of degree `m`, so they sum to multiples of `1F0(c + n; 1) = 0` for `n <= m`
+/// (Eq. 2 of <https://arxiv.org/pdf/1902.04936#page=2>, by Karlsson and Minton, as its `b -> inf`).
+fn vanishes_at_one(a: &[f64], b: &[f64]) -> bool {
+    // The counts suffice, as each `a_i` that fits a `b_j` also fits the smaller ones of its class.
+    let paired = b.iter().all(|&bj| {
+        let count = |v: &[f64]| v.iter().filter(|&&v| is_pole(&(Dd::new(bj) - v))).count();
+        count(a) >= count(b)
+    });
+    // (for an integer `b_j <= 0`, its `a_i` can end the series too early)
+    paired && first_zero(b).is_infinite() && diverges_at_one(a, b) == Some(false)
 }
 
 /// The sign of `prod Gamma(a_i) / prod Gamma(b_j)`, and so of the late terms of the series for
@@ -540,7 +556,9 @@ fn pfq_real(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
     let Some(degree) = pfq_degree(a, b) else {
         return Some(Estimate::exact(f64::INFINITY));
     };
-    if degree.is_infinite() && z > 1.0 {
+    if z == 1.0 && vanishes_at_one(a, b) {
+        Some(Estimate::exact(0.0))
+    } else if degree.is_infinite() && z > 1.0 {
         // complex
         Some(Estimate::exact(f64::NAN))
     } else if degree.is_infinite() && z == 1.0 {
