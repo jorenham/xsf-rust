@@ -59,7 +59,7 @@ fn first_solution(a: f64, b: f64, c: f64, z: C64) -> Option<CchgSum> {
 }
 
 /// The term of `w^n M(n + c, n + 1, w)` in DLMF 13.2.42 with `n = 1 - b`
-fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64, certain: bool) -> Option<CchgSum> {
+fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64) -> Option<CchgSum> {
     // At the poles of Γ(c), only the first solution is left.
     if c.lo == 0.0 && is_nonpos_int(c.hi) {
         return Some((C64::ZERO, 0.0));
@@ -74,8 +74,7 @@ fn second_solution(a: f64, b: f64, c: Dd, z: C64, w: C64, certain: bool) -> Opti
     }
     let sum = centered_sum(n + a, n + 1.0, z)?;
     let (value, err) = uncentered(sum, [n + a, n + 1.0, x, y], z)?;
-    let rel_err = if certain { factor.err } else { 2.0 };
-    Some((factor.m * value, err + rel_err * value.norm()))
+    Some((factor.m * value, err + factor.err * value.norm()))
 }
 
 /// The sum of the two solutions in DLMF 13.2.42 for `M(a, b, z)` with `b < ln(eps)`, if it isn't a
@@ -93,9 +92,12 @@ pub(super) fn hyp1f1_large_neg_b(a: f64, b: f64, z: C64) -> Option<CchgSum> {
     // The sector was measured.
     let certain = -w.re <= (1.0 - 2.0 * (c / b).hi).min(1.0) * w.im.abs();
     // If both errors are too large, so is that of the sum.
-    (certain || first_err <= REPLAY_TOL * first.norm()).then_some(())?;
-    let (second, second_err) = second_solution(a, b, c, z, w, certain)?;
-    let (value, err) = (first + second, first_err + second_err);
+    if !(certain || first_err <= REPLAY_TOL * first.norm()) {
+        return None;
+    }
+    let (second, second_err) = second_solution(a, b, c, z, w)?;
+    let stokes = if certain { 0.0 } else { 2.0 * second.norm() };
+    let (value, err) = (first + second, first_err + second_err + stokes);
     let norm = value.norm();
     (norm.is_normal() && err <= REPLAY_TOL * norm).then_some((value, err))
 }
