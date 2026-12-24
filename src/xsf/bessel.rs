@@ -278,7 +278,7 @@ fn imaginary_axis_i(v: f64, z: C64) -> Option<C64> {
 
 // Translated from `xsf/cpu/bessel.h` (scipy/xsf@117df23)
 
-fn rotate(z: C64, v: f64) -> C64 {
+pub(crate) fn rotate(z: C64, v: f64) -> C64 {
     let c = cephes_cospi(v);
     let s = cephes_sinpi(v);
 
@@ -866,8 +866,8 @@ fn amos_underflow(res: f64, v: f64, x: f64) -> bool {
     res == 0.0 && x != 0.0 && (v >= 0.0 || v == v.floor())
 }
 
-/// The smallest component to recover when a rotation of `I_v` or its reflection term
-/// has an error relative to the magnitude of the complex result.
+/// The smallest component to recover when a rotation of `I_v` has an error relative to the
+/// magnitude of the complex result.
 const I_ROTATED_PART_MIN: f64 = 1.0 / 16.0;
 
 /// `I_v(z)` for `v >= 0` where AMOS overflowed, off the real axis or for a non-integer `v`.
@@ -934,12 +934,14 @@ fn cyl_bessel_i_amos(mut v: f64, z: C64, by_part: bool) -> C64 {
     if sign == -1.0 && !reflect_i(&mut cy, v) {
         let (cy_k, ierr_k) = amos1(amos::besk, z, v, kode);
         // Unlike in xsf, let each part overflow on its own.
-        if by_part && ierr_k == 2 && cy.is_finite() {
-            let weight = FRAC_2_PI * cephes_sinpi(v);
-            let recover = || recover_bessel_ik(I_FROM_H, -v, &[(1.0, 0.0)], z, C64::ZERO);
-            if let Some(value) = bessel_small_argument_overflow(v, z, weight).or_else(recover) {
-                return value;
-            }
+        let recover = || recover_bessel_ik(I_FROM_H, -v, &[(1.0, 0.0)], z, C64::ZERO);
+        if by_part
+            && ierr_k == 2
+            && cy.is_finite()
+            && let Some(value) =
+                bessel_small_argument_overflow(v, z, FRAC_2_PI * cephes_sinpi(v)).or_else(recover)
+        {
+            return value;
         }
         cy = rotate_i(cy, cy_k, v);
     }
@@ -996,8 +998,8 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
     cy
 }
 
-/// `z e^(iπ (t0 + t1))`
-fn rotate2(z: C64, turns: [f64; 2]) -> C64 {
+/// `z e^(iπ t)` for the sum `t` of `turns`
+fn rotate_all<const N: usize>(z: C64, turns: [f64; N]) -> C64 {
     // A rotation by 0 would lose a negative zero.
     turns.into_iter().filter(|t| *t != 0.0).fold(z, rotate)
 }
@@ -1005,26 +1007,26 @@ fn rotate2(z: C64, turns: [f64; 2]) -> C64 {
 /// A coefficient `c e^(iy)` as `(c, y)`
 type Coefficient = (C64, Dd);
 
-/// [`rotate2`] with only the quarter turns in `c`, so that the errors of its parts don't mix
-fn split_turns(z: C64, turns: [f64; 2]) -> Coefficient {
-    let quarters = turns.map(|t| 0.5 * (2.0 * t).round());
-    let rest = Dd::new(turns[0] - quarters[0]) + (turns[1] - quarters[1]);
-    (rotate2(z, quarters), Dd::FRAC_PI_2 * 2.0 * rest)
+/// `z e^(iπ t)` with only the quarter turns in `c`, so that the errors of its parts don't mix
+fn split_turns(z: C64, t: Dd) -> Coefficient {
+    let quarters = 0.5 * (2.0 * t.hi).round();
+    (rotate(z, quarters), Dd::FRAC_PI_2 * 2.0 * (t - quarters))
 }
 
 /// `f_v = e^(iπ (p v + q)) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
 ///
-/// `q` is only nonzero for half-integers `v`.
+/// `q` is only nonzero for spherical Bessel functions.
 #[derive(Clone, Copy)]
 pub(crate) struct HankelSum {
     a: C64,
     b: C64,
     p: f64,
-    q: f64,
+    q: Dd,
 }
 
 const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
-    HankelSum { a, b, p, q: 0.0 }
+    let q = Dd::ZERO;
+    HankelSum { a, b, p, q }
 }
 
 /// J and Y (DLMF 10.4.4)
@@ -1045,7 +1047,7 @@ pub(crate) const fn hankel(m: i32) -> HankelSum {
 
 impl HankelSum {
     /// `m e^(iπ q) f`
-    pub(crate) fn times(self, m: C64, q: f64) -> Self {
+    pub(crate) fn times(self, m: f64, q: Dd) -> Self {
         let (a, b, q) = (m * self.a, m * self.b, self.q + q);
         Self { a, b, q, ..self }
     }
@@ -1063,34 +1065,33 @@ impl HankelSum {
     /// Each phase keeps the bits of `v` that `v + n` rounds away.
     fn coefficients(self, v: f64, n: f64, z: C64, jy: bool) -> [Coefficient; 2] {
         let Self { a, b, p, q } = self;
-        if v + n < 0.0 && p == 0.0 {
+        if jy && v + n < 0.0 && p == 0.0 {
             // DLMF 10.4.6
-            let (a, b) = (rotate2(a, [-v, -n]), rotate2(b, [v, n]));
+            let (a, b) = (rotate_all(a, [-v, -n]), rotate_all(b, [v, n]));
             return Self { a, b, p, q }.coefficients(-v, -n, z, jy);
         }
-        let turns = |s: f64| [(p + s) * v + q, (p + s) * n];
-        let turn = |w: C64, s: f64| rotate2(w, turns(s));
+        let turn = |w: C64, s: f64| {
+            let t = q + (p + s) * v;
+            rotate_all(w, [t.hi, t.lo, (p + s) * n])
+        };
         // cos(π (v + n)) and sin(π (v + n)) if v + n < 0
         let r = if v + n < 0.0 {
-            rotate2(C64::ONE, [v, n])
+            rotate_all(C64::ONE, [v, n])
         } else {
             C64::ONE
         };
         if !jy {
             // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
-            let i = split_turns(2.0 * b, turns(0.5));
-            // DLMF 10.27.2 for v + n < 0, where a = b (I), or only one of them is nonzero (K)
-            let k = if a == b {
-                (-FRAC_2_PI * r.im * i.0, i.1)
+            let split = |w: C64, s: f64| split_turns(w, (Dd::new(v) + n) * (p + s) + q);
+            // DLMF 10.4.6 and 10.27.2 for v + n < 0, with a and b apart if one of them is zero
+            let (k, t) = if v + n >= 0.0 || b == C64::ZERO {
+                (a - b, -0.5)
+            } else if a == C64::ZERO {
+                (-b, 1.5)
             } else {
-                let s = if v + n < 0.0 && a == C64::ZERO {
-                    1.5
-                } else {
-                    -0.5
-                };
-                split_turns(-FRAC_2_PI * C64::I * (a - b), turns(s))
+                (r.re * (a - b) - r.im * C64::I * (a + b), 0.5)
             };
-            return [i, k];
+            return [split(2.0 * b, 0.5), split(-FRAC_2_PI * C64::I * k, t)];
         }
         let (j, y) = if z.re > 0.0 {
             (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
@@ -1213,9 +1214,7 @@ impl ScaledTerm {
         } else {
             let (x, y) = self.exponent;
             let down = |f: C64| c64(ldexp_f64(f.re, k), f.im);
-            let (phase, df) = (C64::cis(y.hi), self.df);
-            let df = df + phase.im.abs() * c64(df.im, df.re);
-            let (f, df) = (down(self.f * phase), down(df));
+            let (f, df) = (down(self.f * C64::cis(y.hi)), down(self.df));
             Self {
                 f,
                 df,

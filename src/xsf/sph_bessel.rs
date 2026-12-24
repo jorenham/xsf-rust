@@ -9,13 +9,14 @@ use core::f64::consts::{E, FRAC_PI_2, LN_2, LOG2_E, PI};
 use num_complex::Complex64;
 
 use crate::consts::{MIN_SUBNORMAL_EXP, SQRT_EPSILON};
-use crate::ext::split_exp;
+use crate::ext::{ln_dd_c64, split_exp};
 use crate::utils::{mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
     AMOS_ERROR_UNITS, AMOS_MAX_ORDER, HankelSum, J_FROM_H, K_FROM_H, Y_FROM_H,
     bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64,
     cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow, cyl_bessel_y_c64, recover_bessel,
+    rotate,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -399,24 +400,22 @@ fn recover_or(out: C64, n: i64, z: C64, recover: impl FnOnce() -> Option<C64>) -
 ///
 /// `None` if `n < 0` or if that is not accurate enough.
 fn sph_bessel_scaled(f: HankelSum, n: i64, derivative: Option<f64>, z: C64) -> Option<C64> {
-    // Take the square root next to the real axis, and the rest of its phase together with that of
-    // f, as rounding either would lose the smaller part next to an axis.
-    let (w, q) = if z.re.abs() >= z.im.abs() {
-        (z, 0.0)
-    } else {
-        (c64(z.im, -z.re), -0.25)
-    };
-    let m = FRAC_PI_2.sqrt() / w.sqrt();
-    // A part of m that underflows has lost its digits.
-    if n < 0 || w.im != 0.0 && m.min_component_abs() < f64::MIN_POSITIVE {
+    // Keep the phase of the square root apart, relative to the nearest axis, as rounding it would
+    // lose a much smaller part.
+    let quarters = (z.im.atan2(z.re) / FRAC_PI_2).round();
+    let w = rotate(z, -0.5 * quarters);
+    let turns = ln_dd_c64(w).1 / (Dd::FRAC_PI_2 * -4.0);
+    // Turns that underflow have lost their digits.
+    if n < 0 || w.im != 0.0 && turns.hi.abs() < f64::MIN_POSITIVE {
         return None;
     }
+    let f = f.times((FRAC_PI_2 / z.norm()).sqrt(), turns - 0.25 * quarters);
     let (nf, d) = (n as f64, 2.0 * n as f64 + 1.0);
     let shifts = match derivative {
         Some(sign) => &[(sign * nf / d, -1.0), (-(nf + 1.0) / d, 1.0)][..],
         None => &[(1.0, 0.0)],
     };
-    recover_bessel(f.times(m, q), half(n), shifts, z, C64::ZERO)
+    recover_bessel(f, half(n), shifts, z, C64::ZERO)
 }
 
 /// Unlike in xsf, `j_n(z)` or `y_n(z)`, or their `derivative`, from [`sph_bessel_scaled`]
@@ -428,7 +427,7 @@ fn sph_bessel_jy_scaled(f: HankelSum, n: i64, z: C64, derivative: bool) -> Optio
 /// [`sph_bessel_jy_scaled`] for `k_n(z)`, at `iz`, with the phase of `sqrt(pi / 2z)` apart
 fn sph_bessel_k_scaled(n: i64, z: C64, derivative: bool) -> Option<C64> {
     let mirror = |w: C64| if z.im < 0.0 { w } else { w.conj() };
-    let f = K_FROM_H.times(C64::ONE, 0.25);
+    let f = K_FROM_H.times(1.0, Dd::new(0.25));
     let w = c64(z.im.abs(), z.re);
     sph_bessel_scaled(f, n, derivative.then_some(-1.0), w).map(mirror)
 }

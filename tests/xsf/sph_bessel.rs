@@ -407,6 +407,10 @@ fn test_sph_bessel_complex_overflow_small_part() {
     let z = c(-1e-240, 1e-105);
     let k = xsf::sph_bessel_k(3, z);
     xsref::assert_close([k.re, k.im], [inf, -9.424_777_960_769_381e286], 1e-15, z);
+    // Next to a diagonal, the rounded phase of sqrt(π / (2z)) would lose the smaller part.
+    let z = c(0.003, 0.003_f64.next_up());
+    let y = xsf::sph_bessel_y(75, z);
+    xsref::assert_close([y.re, y.im], [inf, 7.340_624_682_251_924e303], 1e-13, (75, z));
 }
 
 #[test]

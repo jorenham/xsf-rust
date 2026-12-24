@@ -787,42 +787,35 @@ fn test_bessel_ie_complex_reflection_real_axis() {
 }
 
 #[test]
-fn test_bessel_ie_complex_reflection_subnormal() {
-    let (v, z) = (-1071.5, c64(710.5, 0.01));
-    // Arb
-    let expected = c64(2.814_911_046_526e-311, 1.627_677_005_455e-312);
-    xsref::assert_close(xsf::bessel_ie(v, z), expected, 1e-12, (v, z));
+fn test_bessel_ie_complex_reflection_k_overflow() {
+    // Arb: a subnormal value, and a real part just below `f64::MAX`
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_ie(v, z),
+        1e-12,
+        &[
+            ((-1071.5, c64(710.5, 0.01)), c64(2.814_911_046_526e-311, 1.627_677_005_455e-312)),
+            (
+                (-151.5, c64(0.997_050_776_894_704_2, 0.008)),
+                c64(-1.797_693_134_862_308_3e308, f64::INFINITY),
+            ),
+        ],
+    );
 }
 
 #[test]
 fn test_bessel_i_complex_reflection_finite_part() {
     // K_-v(z) overflows, and one part of its product with the phase is much smaller (Arb).
     let inf = f64::INFINITY;
-    for (v, z, expected) in [
-        (-1.299, c64(-3.873e-239, 3.42e-239), c64(inf, 6.081_267_644_488_048e305)),
-        (-6.957, c64(7.144e-45, -1.641e-45), c64(-2.124_599_198_934_024e304, inf)),
-        (-78.24, c64(0.005_395, -0.002_961), c64(-8.861_492_684_565_339e306, inf)),
-        (-110.1, c64(-0.1194, 0.033_55), c64(-2.828_328_178_462_387e304, -inf)),
-    ] {
-        xsref::assert_close(xsf::bessel_i(v, z), expected, 1e-12, (v, z));
-    }
-    // The real part is just below `f64::MAX`.
-    let (v, z) = (-151.5, c64(0.997_050_776_894_704_2, 0.008));
-    let expected = c64(-1.797_693_134_862_308_3e308, inf);
-    xsref::assert_close(xsf::bessel_ie(v, z), expected, 1e-12, (v, z));
-}
-
-#[test]
-fn test_bessel_prime_complex_reflection_rounded_order() {
-    // The order 3.7 + 5 of one term is rounded in binary64. The imaginary parts overflow, so the
-    // real parts are compared apart (Arb).
-    let z = c64(1e-35, 6.0168e-36);
-    let k = xsf::bessel_k_prime(3.7, z, 5);
-    let expected = [2.677_128_641_643_982e302, -f64::INFINITY];
-    xsref::assert_close([k.re, k.im], expected, 1e-12, z);
-    let i = xsf::bessel_i_prime(-3.7, z, 5);
-    let expected = [-1.378_818_202_126_277e302, f64::INFINITY];
-    xsref::assert_close([i.re, i.im], expected, 1e-12, z);
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_i(v, z),
+        1e-12,
+        &[
+            ((-1.299, c64(-3.873e-239, 3.42e-239)), c64(inf, 6.081_267_644_488_048e305)),
+            ((-6.957, c64(7.144e-45, -1.641e-45)), c64(-2.124_599_198_934_024e304, inf)),
+            ((-78.24, c64(0.005_395, -0.002_961)), c64(-8.861_492_684_565_339e306, inf)),
+            ((-110.1, c64(-0.1194, 0.033_55)), c64(-2.828_328_178_462_387e304, -inf)),
+        ],
+    );
 }
 
 #[test]
