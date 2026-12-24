@@ -690,8 +690,9 @@ pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     {
         return series.0;
     }
-    // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
-    cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
+    // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor, or for a 0
+    // with a nonzero error estimate, as e^z can underflow before it meets a large sum.
+    cchg_reflected_retry(a, b, z, chg, err).unwrap_or(chg)
 }
 
 /// `e^z M(b - a, b, -z)` (DLMF 13.2.39) in double-double with exact `b - a`, and its error bound.
@@ -736,7 +737,7 @@ fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> 
 }
 
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
-fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
+fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64, err: f64) -> Option<C64> {
     let ak = Dd::new(b) - a;
     let r = z.norm();
     // A rounded integer b - a ends the series early. Rounding other b - a = 1 - m + δ, |δ| <= 1/2,
@@ -744,7 +745,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     // |ak.lo| e^Re z r^m / ((b)_m (1 - q)) if q = r / (b + m) < 1.
     let applies = z.re < 0.0
         && !is_nonpos_int(b)
-        && rounding_ratio(ak) > REPLAY_TOL
+        && (rounding_ratio(ak) > REPLAY_TOL || chg == C64::ZERO && err != 0.0)
         && (b < 0.0 || is_nonpos_int(ak.hi) || {
             let m = 1.0 - ak.hi.round();
             let ln_shift = ak.lo.abs().ln() + z.re + m * r.ln()

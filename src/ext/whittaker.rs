@@ -113,7 +113,9 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             // If one function overflows and the other underflows, only the size of e^t z^p tells
             // whether the infinity or 0 is right.
             let unknown = f.is_finite() && !m.is_finite() && l() < 0.0
-                || !f.is_finite() && m == T::from(0.0) && l() > 0.0;
+                || !f.is_finite() && m == T::from(0.0) && l() > 0.0
+                // (or a 0 that is wrong, as `scale` can underflow in z^p alone)
+                || y == T::from(0.0) && l() + m.abs().ln() > f64::MIN_POSITIVE.ln();
             laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
         }
     };
