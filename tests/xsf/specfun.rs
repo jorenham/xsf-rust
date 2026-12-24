@@ -1708,6 +1708,21 @@ fn test_hyp1f1_complex_near_integer_parameter_gap() {
 }
 
 #[test]
+fn test_hyp1f1_complex_negative_b_real_axis() {
+    // Arb at the binary64 inputs (jorenham/xsf-rust#4702).
+    xsref::assert_cases(
+        hyp1f1_complex,
+        1e-13,
+        &[
+            ((-209.8, -170.6, c64(-26.84, 0.0)), c64(7.796_230_370_337_985e-15, 0.0)),
+            ((-141.6, -126.7, c64(-22.26, -0.0)), c64(1.968_634_588_452_133_4e-11, 0.0)),
+            ((288.2, -800.4, c64(62.28, 0.0)), c64(5.438_436_211_722_026e-10, 0.0)),
+            ((316.5, -1000.5, c64(100.0, 0.0)), c64(1.200_991_001_374_333_8e-13, 0.0)),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_exprel_near_period() {
     // Arb; check each component so the much smaller imaginary part is tested.
     xsref::assert_cases(
