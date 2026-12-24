@@ -32,17 +32,21 @@ fn exp1_f64(x: f64) -> f64 {
     if x == 0.0 {
         f64::INFINITY
     } else if x <= 1.0 {
-        let mut e1 = 1.0;
+        // Unlike in xsf, add the leading term x of the series to -GA first, which is exact where E1
+        // is smallest, x >= GA / 2
+        let mut tail = 0.0;
         let mut r = 1.0;
         for k in 1..26 {
             let k = f64::from(k);
             r = -r * k * x / (k + 1.0).powi(2);
-            e1 += r;
-            if r.abs() <= e1.abs() * 1e-15 {
+            // EPSILON / 8 is an ulp of E1(1), the smallest value here; adding such a term would
+            // make `x * tail` a slow subnormal for a tiny x
+            if r.abs() <= f64::EPSILON / 8.0 {
                 break;
             }
+            tail += r;
         }
-        -GA - x.ln() + x * e1
+        (x - GA) + x * tail - x.ln()
     } else {
         let m = 20 + (80.0 / x) as i32;
         let mut t0 = 0.0;
@@ -89,22 +93,23 @@ fn exp1_c64_scaled<const HALF: bool>(z: C64) -> C64 {
     // Unlike in xsf, for |z| < 5 use the fraction above the measured error crossover at
     // |z| + Re z = 2 (x = 1 in `exp1_f64`), instead of at 4
     if (a0 < 5.0 && a0 + x <= 2.0) || ((x < xt) && (a0 < 40.0)) {
-        // Power series
-        ce1 = C64::ONE;
+        // Power series. Unlike in xsf, without the leading term, which is added to `-EL` first (see
+        // `exp1_f64`)
+        ce1 = C64::ZERO;
         let mut cr = C64::ONE;
         for k in 1..501 {
             cr = -cr * z * (f64::from(k) / f64::from(k + 1).powi(2));
             ce1 += cr;
-            if cr.norm() < ce1.norm() * 1e-15 {
+            if cr.norm() < (ce1 + 1.0).norm() * 1e-15 {
                 break;
             }
         }
         if (x <= 0.0) && z.is_real() {
             // Careful on the branch cut -- use the sign of the imaginary part
             //  to get the right sign on the factor if pi.
-            ce1 = -EL - (-z).ln() + z * ce1 - PI.copysign(z.im) * C64::I;
+            ce1 = (z - EL) + z * ce1 - (-z).ln() - PI.copysign(z.im) * C64::I;
         } else {
-            ce1 = -EL - z.ln() + z * ce1;
+            ce1 = (z - EL) + z * ce1 - z.ln();
         }
         ce1 *= scale;
     } else if a0 < 5.0 && z.is_real() {
