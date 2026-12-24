@@ -195,7 +195,7 @@ fn series(mu: f64, x: f64, a: Dd, b: Dd, peel: Option<f64>) -> f64 {
         return f64::NAN;
     }
     let z = -0.25 * x * x;
-    let shift = |v: Dd| peel.map_or_else(|| v.hi + 1.0, |j| (v + j + 1.0).hi);
+    let shift = |v: Dd| peel.map_or(v.hi + 1.0, |j| (v + j + 1.0).hi);
     let tail = hyp1f2(1.0, shift(a), shift(b), z);
     let y = (1..=k as i32).rev().fold(tail, |y, i| {
         let j = f64::from(i);

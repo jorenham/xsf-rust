@@ -3291,7 +3291,7 @@ fn nct_nc_series(df: f64, p: f64, t: f64, start: f64) -> Option<f64> {
         let (mut s, mut ss) = (s0, xa * (a * y));
         let mut sum = 0.0;
         let mut slope = SQRT_FRAC_2_PI * d * xa;
-        let inv = |k: usize| NCT_INV.get(k).map_or_else(|| 2.0 / k as f64, |v| v.hi);
+        let inv = |k: usize| NCT_INV.get(k).map_or(2.0 / k as f64, |v| v.hi);
         for i in 1..=f64::MAX_EXP as usize {
             sum += d * b + e * bb;
             slope += u * (d * s + e * ss);

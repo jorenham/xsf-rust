@@ -301,7 +301,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         };
         // Unlike in xsf, repeat the Newton step once where its second-order terms can matter, and
         // else fall back to iterated refinement.
-        let (root, w, e) = newton(Dd::new(z)).or_else(&newton).ok()?;
+        let (root, w, e) = newton(Dd::new(z)).or_else(newton).ok()?;
         if !w.hi.is_normal() {
             return None;
         }
