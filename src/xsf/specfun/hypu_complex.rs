@@ -1,8 +1,9 @@
 //! Tricomi's `U(a, b, z)` for real `a`, `b` and complex `z`
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use core::ops::{Add, Mul};
 
-use super::hyperg::{ID_ACCEPT, MAX_TERMS, term_ratio_bound};
+use super::hyperg::{ComplexDd, ID_ACCEPT, MAX_TERMS, Term, term_ratio_bound};
 use crate::consts::LN_EPSILON;
 use crate::ext::gamma_quot;
 use crate::gammaln;
@@ -12,6 +13,7 @@ use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::{gamma, rgamma, rgamma_sum};
 use crate::xsf::hyp2f1::{ScaledC64, cancellation, gamma_ratio, scaled_pow, sum_scaled_parts};
+use crate::xsf::tools::Real;
 use crate::xsf::{cexpm1, kahan_step};
 
 /// The estimated relative error below which no further method is tried, as the final products and
@@ -26,6 +28,35 @@ const FAILED: (C64, f64) = (C64::NAN, f64::INFINITY);
 
 /// A method for `U(a, b, z)`, returning its value and estimated relative error
 type Method = fn(f64, f64, C64) -> (C64, f64);
+
+/// The arithmetic of a series: `C64`, or `ComplexDd` where its terms cancel
+trait SeriesTerm: Term + Add<Output = Self> + Mul<Output = Self> + From<C64> + Into<C64> {
+    type Real: Real + From<Dd>;
+    /// `x self`
+    fn scale(self, x: Self::Real) -> Self;
+    /// `z self`
+    fn times(self, z: C64) -> Self;
+}
+
+impl SeriesTerm for C64 {
+    type Real = f64;
+    fn scale(self, x: f64) -> Self {
+        self * x
+    }
+    fn times(self, z: C64) -> Self {
+        self * z
+    }
+}
+
+impl SeriesTerm for ComplexDd {
+    type Real = Dd;
+    fn scale(self, x: Dd) -> Self {
+        Self::scale(self, x)
+    }
+    fn times(self, z: C64) -> Self {
+        self.mul_components(z.re, z.im)
+    }
+}
 
 /// `U(a, b, z)` on the principal branch
 pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
@@ -55,7 +86,7 @@ fn polynomial(a: f64, b: f64, z: C64) -> Option<C64> {
 fn small_z(a: f64, b: f64, z: C64) -> C64 {
     let a = Dd::new(a);
     let gammas = scaled_gamma(Dd::ONE - b) * scaled_rgamma(a - b + 1.0);
-    finite_sum(a, b, z).map_or(C64::NAN, |(sum, _)| (gammas * sum).to_c64())
+    finite_sum::<C64>(a, b, z).map_or(C64::NAN, |(sum, _)| (gammas * sum).to_c64())
 }
 
 /// `U(a, b, z)` by the method with the smallest estimated error, or NaN if that is above
@@ -65,7 +96,13 @@ fn select(a: f64, b: f64, z: C64) -> C64 {
     let methods: &[Method] = if z.norm() >= -0.5 * LN_EPSILON {
         &[integral]
     } else {
-        &[series, integral]
+        &[
+            paired_series::<C64>,
+            paired_series::<ComplexDd>,
+            connection::<C64>,
+            connection::<ComplexDd>,
+            integral,
+        ]
     };
     let mut best = asymptotic(a, b, z);
     for method in methods {
@@ -150,96 +187,83 @@ fn asymptotic(a: f64, b: f64, z: C64) -> (C64, f64) {
     (z.powf(-a) * best.0, best.1)
 }
 
-/// DLMF 13.2.42, with its terms paired if `b` is so close to an integer that they cancel
-fn series(a: f64, b: f64, z: C64) -> (C64, f64) {
-    let offset = (b - b.round()).abs();
-    if offset > PAIRED_MAX_OFFSET {
-        return connection(a, b, z);
-    }
-    let paired = paired_series(a, b, z);
-    // The unpaired terms lose about 1 / offset, i.e. here all digits.
-    if paired.1 <= TOL || offset < f64::EPSILON {
-        return paired;
-    }
-    // `cchg` is often more accurate than estimated, so only pair if that avoids a cancellation.
-    let unpaired = connection(a, b, z);
-    if PAIRED_MAX_OFFSET * unpaired.1 <= paired.1 {
-        unpaired
+/// DLMF 13.2.42 for non-integer `b`, and its estimated relative error
+fn connection<T: SeriesTerm>(a: f64, b: f64, z: C64) -> (C64, f64) {
+    if b.fract() == 0.0 {
+        FAILED
     } else {
-        paired
+        let (a, c) = (Dd::new(a), Dd::new(2.0) - b);
+        let s = a - b + 1.0;
+        let sine = PI / crate::sinpi(b);
+        let z_pow = power(z, 1.0 - b);
+        combine([
+            (kummer::<T>(a, Dd::new(b), z), scaled_rgamma(Dd::new(b)) * scaled_rgamma(s) * sine),
+            (kummer::<T>(s, c, z), z_pow * scaled_rgamma(c) * scaled_rgamma(a) * -sine),
+        ])
     }
 }
 
-/// DLMF 13.2.42 for non-integer `b`, and its estimated relative error from the moduli of the terms
-/// of both series
-fn connection(a: f64, b: f64, z: C64) -> (C64, f64) {
-    let (a, c) = (Dd::new(a), Dd::new(2.0) - b);
-    let s = a - b + 1.0;
-    let sine = PI / crate::sinpi(b);
-    let z_pow = power(z, 1.0 - b);
-    combine([
-        (kummer(a, Dd::new(b), z), scaled_rgamma(Dd::new(b)) * scaled_rgamma(s) * sine),
-        (kummer(s, c, z), z_pow * scaled_rgamma(c) * scaled_rgamma(a) * -sine),
-    ])
+/// `M(a, b, z)` and its error in ε, by DLMF 13.2.2, or for `Re z < 0` after DLMF 13.2.39
+fn kummer<T: SeriesTerm>(a: Dd, b: Dd, z: C64) -> (C64, f64) {
+    if z.re < 0.0 {
+        let (sum, error) = kummer_sum::<T>(b - a, b, -z);
+        let scale = z.exp();
+        (scale * sum, scale.norm() * error)
+    } else {
+        kummer_sum::<T>(a, b, z)
+    }
 }
 
-/// `M(a, b, z)`, and its error in ε, estimated from the terms of DLMF 13.2.2, or for `Re z < 0` of
-/// `e^z M(b - a, b, -z)` (DLMF 13.2.39)
-fn kummer(a: Dd, b: Dd, z: C64) -> (C64, f64) {
-    let (p, scale) = if z.re < 0.0 {
-        (b - a, z.exp())
-    } else {
-        (a, C64::ONE)
-    };
-    // `cchg` would round b - a.hi again
-    let value = if z.re < 0.0 && a.lo != 0.0 {
-        scale * super::hyp1f1_c64(p.hi, b.hi, -z)
-    } else {
-        super::hyp1f1_c64(a.hi, b.hi, z)
-    };
-    let mass = scale.norm() * hyp1f1_mass(p, b.hi, z.norm());
-    (value, mass)
-}
-
-/// The sum of the parts `factor sum`, each with the sum of the moduli of its terms, and its
-/// estimated relative error
+/// The sum of the products of a sum, given with its error in ε, and a factor, and its estimated
+/// relative error
 fn combine(parts: [((C64, f64), ScaledC64); 2]) -> (C64, f64) {
-    let (u, mass) = sum_scaled_parts(parts.map(|((sum, mass), factor)| {
+    let (u, error) = sum_scaled_parts(parts.map(|((sum, error), factor)| {
         let ScaledC64 { mantissa, exponent } = factor;
-        (mantissa * sum, mantissa.norm() * mass, exponent)
+        (mantissa * sum, mantissa.norm() * error, exponent)
     }));
-    (u.to_c64(), f64::EPSILON * cancellation(mass, u.mantissa))
+    (u.to_c64(), f64::EPSILON * cancellation(error, u.mantissa))
 }
 
-/// The sum of the moduli of the terms of `M(a, b, z)` for `|z| = r` (DLMF 13.2.2), and of their
-/// errors in ε from leaving out `a.lo`
-fn hyp1f1_mass(a: Dd, b: f64, r: f64) -> f64 {
-    let (mut sum, mut t, mut error) = (1.0, 1.0, 0.0);
+/// DLMF 13.2.2 and its error in ε
+fn kummer_sum<T: SeriesTerm>(a: Dd, b: Dd, z: C64) -> (C64, f64) {
+    let r = z.norm();
+    let mut t = T::from(C64::ONE);
+    let (mut sum, mut mass) = (t, 1.0);
     for k in 0..=MAX_TERMS {
         let k = f64::from(k);
         // the tail after the term t_k, whose ratios are at most q
-        if let Some(q) = term_ratio_bound(a.hi, b, r, k) {
-            let tail = (t + error) * q / (1.0 - q);
-            if tail <= f64::EPSILON * sum {
-                return sum + tail;
-            }
+        let tail = term_ratio_bound(a.hi, b.hi, r, k).map(|q| t.norm() * q / (1.0 - q));
+        if tail.is_some_and(|tail| tail <= f64::EPSILON * sum.norm()) {
+            return rounded(sum, mass);
         }
-        let (ak, ratio) = ((a.hi + k).abs(), r / ((b + k).abs() * (k + 1.0)));
-        error = (error * ak + t * (a.lo.abs() / f64::EPSILON)) * ratio;
-        t *= ak * ratio;
-        sum += t + error;
-        if !sum.is_finite() {
+        t = t.times(z).scale(kummer_ratio::<T>(a, b, k));
+        sum = sum + t;
+        mass += t.norm();
+        if !mass.is_finite() {
             break;
         }
     }
-    f64::INFINITY
+    FAILED
+}
+
+/// `(a + k) / ((b + k) (k + 1))`, the ratio of two successive coefficients of DLMF 13.2.2
+fn kummer_ratio<T: SeriesTerm>(a: Dd, b: Dd, k: f64) -> T::Real {
+    T::Real::from(a + k) / T::Real::from((b + k) * (k + 1.0))
+}
+
+/// The value of a sum and its error in ε, from the sum of the moduli of its terms
+fn rounded<T: SeriesTerm>(sum: T, mass: f64) -> (C64, f64) {
+    (sum.into(), sum.norm().max(T::EPS / f64::EPSILON * mass))
 }
 
 /// DLMF 13.2.42 with the terms that have a pole at an integer `b` paired, so that it has the limit
-/// DLMF 13.2.9 there, and its estimated relative error from the moduli of the terms
-fn paired_series(a: f64, b: f64, z: C64) -> (C64, f64) {
+/// DLMF 13.2.9 there, and its estimated relative error
+fn paired_series<T: SeriesTerm>(a: f64, b: f64, z: C64) -> (C64, f64) {
     // b = 1 + n + d, or b = 1 - n - d, where U(a, b, z) = z^(1 - b) U(s, 2 - b, z) (DLMF 13.2.40)
     let nearest = b.round();
+    if (b - nearest).abs() > PAIRED_MAX_OFFSET {
+        return FAILED;
+    }
     let n = (nearest - 1.0).abs();
     let s = Dd::new(a) - b + 1.0;
     let z_pow = power(z, 1.0 - b);
@@ -248,7 +272,8 @@ fn paired_series(a: f64, b: f64, z: C64) -> (C64, f64) {
     } else {
         (s, Dd::new(a), nearest - b, ScaledC64::ONE, z_pow)
     };
-    let (Some(head), Some(tail)) = (finite_sum(q, b.min(2.0 - b), z), paired_tail(p, n, d, z))
+    let (Some(head), Some(tail)) =
+        (finite_sum::<T>(q, b.min(2.0 - b), z), paired_tail::<T>(p, n, d, z))
     else {
         return FAILED;
     };
@@ -265,23 +290,23 @@ fn paired_series(a: f64, b: f64, z: C64) -> (C64, f64) {
 }
 
 /// The terms of `M(a, c, z)` before the possible pole of `(c)_k` for `c < 1` (DLMF 13.2.2), and the
-/// sum of their moduli
-fn finite_sum(a: Dd, c: f64, z: C64) -> Option<(C64, f64)> {
+/// error of their sum in ε
+fn finite_sum<T: SeriesTerm>(a: Dd, c: f64, z: C64) -> Option<(C64, f64)> {
     let n = 1.0 - c.round();
     // the ratios of the terms are at most 1/2
     let decreasing = 4.0 * (a.hi.abs() + n) * z.norm() <= n - 1.0;
-    let (mut sum, mut mass, mut t) = (C64::ZERO, 0.0, C64::ONE);
+    let (mut sum, mut mass, mut t) = (T::default(), 0.0, T::from(C64::ONE));
     let mut k = 0.0;
     while k < n && !(decreasing && t.norm() <= f64::EPSILON * sum.norm()) {
         if k > f64::from(MAX_TERMS) {
             return None;
         }
-        sum += t;
+        sum = sum + t;
         mass += t.norm();
-        t = t * z * (((a.hi + k) + a.lo) / ((c + k) * (k + 1.0)));
+        t = t.times(z).scale(kummer_ratio::<T>(a, Dd::new(c), k));
         k += 1.0;
     }
-    Some((sum, mass))
+    Some(rounded(sum, mass))
 }
 
 /// `sum_k (p)_k / (n + 1 + d)_k z^k / k! β_k` with
@@ -291,8 +316,8 @@ fn finite_sum(a: Dd, c: f64, z: C64) -> Option<(C64, f64)> {
 ///     = ψ(k + 1) + ψ(n + k + 1) - ψ(p + k) - ln z if d = 0
 /// ```
 ///
-/// and the sum of the moduli of its terms (as `recip_log` for `hyp2f1`)
-fn paired_tail(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64)> {
+/// (as `recip_log` for `hyp2f1`), and its error in ε
+fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64)> {
     let ln_z = z.ln();
     let power = if d.is_normal() {
         cexpm1(ln_z * -d) * d.recip()
@@ -301,32 +326,39 @@ fn paired_tail(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64)> {
     };
     // the product of the factors 1 + d q of g(-d) / g(0)
     let gammas = [(Dd::ONE - d, 1.0), (Dd::new(n + 1.0), 1.0), (p, -1.0)];
-    let mut beta = gammas.into_iter().try_fold(power, |beta, (v, sign)| {
-        let (q, _) = gamma_quot(v, Dd::new(d * sign))?;
-        Some(beta + (beta * d + 1.0) * (sign * q))
-    })?;
+    let start = (power, power.norm());
+    let (beta_0, error_0) = gammas
+        .into_iter()
+        .try_fold(start, |(beta, error), (v, sign)| {
+            let (q, _) = gamma_quot(v, Dd::new(d * sign))?;
+            let step = (beta * d + 1.0) * (sign * q);
+            Some((beta + step, error + step.norm()))
+        })?;
+    let (one, real) = (T::from(C64::ONE), T::Real::from_f64);
+    let (mut t, mut beta) = (one, T::from(beta_0));
+    let (mut sum, mut sum_t, mut mass) = (beta, t, beta.norm());
     let rz = z.norm();
-    let mut t = C64::ONE;
-    let mut sum = beta;
-    let mut mass = sum.norm();
     let mut settled = false;
     for k in 1..=MAX_TERMS + 1 {
         let k = f64::from(k);
-        let (pk, ck) = ((p.hi + (k - 1.0)) + p.lo, n + k + d);
-        t = t * z * (pk / (ck * k));
-        beta += (beta * d + 1.0) * (((n + 2.0 * k) - k * ck / pk) / ((k - d) * (n + k)));
+        let ratio = T::Real::from(p + (k - 1.0)) / ((real(n + k) + real(d)) * real(k));
+        let step = (real(n + 2.0 * k) - real(1.0) / ratio) / ((real(k) - real(d)) * real(n + k));
+        t = t.times(z).scale(ratio);
+        beta = beta + (beta * d + one).scale(step);
         let term = t * beta;
-        sum += term;
         let size = term.norm();
-        mass += size;
+        (sum, sum_t, mass) = (sum + term, sum_t + t, mass + size);
         // A single term can vanish where β does. Require two successive small terms.
         let small = !(size > f64::EPSILON * sum.norm());
         if k > rz && small && settled {
-            break;
+            // the derivative to β_0, as β_k d + 1 is proportional to β_0 d + 1
+            let slope = (sum_t + sum * d).norm() / (beta_0 * d + 1.0).norm();
+            let (value, error) = rounded(sum, mass);
+            return Some((value, error + slope * error_0));
         }
         settled = small;
     }
-    Some((sum, mass))
+    None
 }
 
 /// `z^p`, without the rounding error of a phase `p arg z`
@@ -343,7 +375,7 @@ fn power(z: C64, p: f64) -> ScaledC64 {
     scaled_pow(Dd::new(z.re), z.im, p)
 }
 
-/// The largest integer where 1/Γ(x) is a normal number
+/// Up to this `|x|`, Γ(x) and 1/Γ(x) don't overflow or underflow, except at poles
 const DIRECT_GAMMA_MAX: f64 = 170.0;
 
 /// `1 / Γ(x)`

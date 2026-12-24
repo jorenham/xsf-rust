@@ -1481,7 +1481,7 @@ impl ComplexDd {
         Self(self.0 * x, self.1 * x)
     }
 
-    fn mul_components<T: Copy>(self, re: T, im: T) -> Self
+    pub(super) fn mul_components<T: Copy>(self, re: T, im: T) -> Self
     where
         Dd: Mul<T, Output = Dd>,
     {
@@ -1494,6 +1494,12 @@ impl ComplexDd {
 
     fn norm(self) -> f64 {
         self.to_c64().norm()
+    }
+}
+
+impl From<C64> for ComplexDd {
+    fn from(z: C64) -> Self {
+        Self(Dd::new(z.re), Dd::new(z.im))
     }
 }
 
