@@ -6639,6 +6639,11 @@ fn test_hyp2f1_f64_polynomial_exact_zero() {
 }
 
 #[test]
+fn test_hyp2f1_f64_polynomial_nan_parameters() {
+    xsref::assert_nan(both_orders(hyp2f1), &[(-3.0, f64::NAN, f64::NAN, 1.0)]);
+}
+
+#[test]
 fn test_hyp2f1_f64_degree_1() {
     // unlike in xsf: not rounded to 0 below 1e-15; xsf gives 0 (in this order of a and b), 0 and
     // 2.2e-16 (references: exact)
@@ -6692,6 +6697,9 @@ fn test_hyp2f1_f64_c_eq_a_or_b_neg_int() {
     assert_eq!(xsf::hyp2f1(-400.0, -400.0, -400.0, 6.984_779_578_287_557), f64::INFINITY);
     // (the sum of (-1)^k for k <= 10001)
     assert_eq!(xsf::hyp2f1(-10_001.0, 1.0, -10_001.0, -1.0), 0.0);
+    // ((1 - x)^2)
+    let input = (-2.0, -3.0, -3.0, 1.0 + 2f64.powi(-45));
+    xsref::assert_close(both_orders(hyp2f1)(input), [2f64.powi(-90); 2], 1e-15, input);
     // ((1 - x)^m, where 1 - x rounds to 1; reference: Arb)
     let input = (-1e20, -1e20, -1e20, 1e-20);
     xsref::assert_close(hyp2f1(input), 0.367_879_441_171_442_33, 1e-15, input);

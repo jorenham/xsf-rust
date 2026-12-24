@@ -727,7 +727,8 @@ fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
 #[cold]
 fn cancelled_polynomial(poly: Option<(f64, f64)>, [n, b, c, x]: [f64; 4]) -> Option<f64> {
     let nonzero = poly.is_some_and(|(_, err)| err < 1.0);
-    if n > HYP2F1_RECUR_MAXITER {
+    // (`polynomial_is_zero` needs finite parameters)
+    if n > HYP2F1_RECUR_MAXITER || ![b, c, x].into_iter().all(f64::is_finite) {
         None
     } else if !nonzero && polynomial_is_zero(n, b, c, x) {
         Some(0.0)
@@ -1440,14 +1441,14 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     let c_eq = a == c || b == c;
     let ends = |t: f64| is_nonpos_int(t) && t > c;
     if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
-        // If the recurrence is inaccurate, use (1 - x)^m for a = b = c, or sum the polynomial in
-        // fixed point for c = a or c = b, or else resume dispatch.
+        // If the recurrence is inaccurate, use (1 - x)^-a for integers a >= b = c (or its mirror),
+        // or sum the polynomial in fixed point for c = a or c = b, or else resume dispatch.
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
         }
-        if a == b && b == c {
-            return Some(pow_1mx(x, -c));
+        if a.min(b) == c && is_nonpos_int(a.max(b)) {
+            return Some(pow_1mx(x, -a.max(b)));
         }
         if c_eq && let Some(y) = cancelled_polynomial(y, [-c, if a == c { b } else { a }, c, x]) {
             return Some(y);
