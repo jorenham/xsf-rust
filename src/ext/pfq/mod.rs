@@ -162,12 +162,9 @@ impl Estimate {
     }
 }
 
-/// The trusted result, or `hyppfq` for a polynomial, or NaN if there is none
+/// The trusted result, also of `pfq_estimate` for a polynomial, or NaN if there is none
 fn or_polynomial(y: Option<Estimate>, a: &[f64], b: &[f64], z: f64) -> f64 {
-    let polynomial = || first_zero(a).is_finite().then(|| hyppfq(a, b, z))?;
-    y.and_then(Estimate::trusted)
-        .or_else(polynomial)
-        .unwrap_or(f64::NAN)
+    Estimate::or_nan(y.or_better(|| first_zero(a).is_finite().then(|| pfq_estimate(a, b, z))?))
 }
 
 /// Whether the folded `y` times `1 + err` overflows
@@ -657,7 +654,7 @@ fn pfq_entire_with_exp(
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for some large parameters;
-/// - near a zero, unless it is a polynomial of moderate degree, or if the result underflows;
+/// - if the result underflows, or near a zero unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -769,7 +766,7 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///
 /// - for about half of $z < -10^{40}$;
 /// - for some large parameters, e.g. `hyp1f2(25.5, -80.25, 80.05, -4000.0)`;
-/// - near a zero, unless it is a polynomial of moderate degree, or if the result underflows;
+/// - if the result underflows, or near a zero unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -998,8 +995,7 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// - for $p > q + 1$ and $z > 0$, unless it is a polynomial;
 /// - for $p > q + 1$ and $z < 0$ where its Borel sum can't be computed accurately, e.g. for some
 ///   $\abs z \lesssim 1$ and $a_i \lesssim -10$, and where it underflows;
-/// - for a polynomial if the result is subnormal or underflows, or where the terms cancel and its
-///   degree or parameters are large;
+/// - for a polynomial if the result underflows, or where the terms cancel and its degree is large;
 /// - for the other $p \le q + 1$ where it can't be computed accurately, as for
 ///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can return a value where `hyp3f2`
 ///   is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if $p < q$;

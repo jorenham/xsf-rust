@@ -2392,6 +2392,7 @@ fn test_hyppfq_exact_polynomial() {
             ((&[-60.0, 0.5, 0.5], &[1.5, 1.5, 1.5], 200.0), 3.721_627_905_584_875_4e36),
         ],
     );
+    assert_eq!(hyp3f2(-34.0, 14.0, 16.0, 0.5, 4.0, 1.0), 6.867_799_309_679_528e-4);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
 }
@@ -3153,7 +3154,7 @@ fn test_hyppfq_trilogarithm() {
 #[test]
 fn test_hyppfq_none() {
     // the sum cancels too much, and is too long to be exact
-    assert_eq!(hyppfq([-6000.0, 0.5, 0.5], [1.5, 1.5, 1.5], 2e4), None);
+    assert_eq!(hyppfq([-20_000.0, 0.5, 0.5], [1.5, 1.5, 1.5], 2e4), None);
     assert_eq!(hyppfq([0.5, 1.5], [], 0.5), None);
     // The residue recurrence and its initial weight can each exhaust the tolerance (Arb).
     let a = [

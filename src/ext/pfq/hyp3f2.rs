@@ -53,8 +53,8 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 ///
 /// - for some $1 - 10^{-5} \lesssim z \lt 1$, also where an $a_i$ cancels a $b_j$;
 /// - for many $z \lesssim -10^{30}$;
-/// - if the terms cancel too much (e.g. for large parameters), unless it is a polynomial of
-///   moderate degree, or if they overflow or underflow;
+/// - if the terms overflow or underflow, or cancel too much (e.g. for large parameters) unless it
+///   is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`](crate::hyppfq).
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
