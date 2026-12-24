@@ -125,7 +125,11 @@ fn polynomial_sum(n: f64, c: f64, z: C64) -> Option<(C64, f64)> {
 /// `(-1)^n (x)_n = (1 - x - n)_n != 0` for an integer `n >= 0`
 fn alternating_rising(x: f64, n: f64) -> ScaledC64 {
     let (x, end) = (Dd::new(x), Dd::new(x) + n);
-    if end.hi > 0.0 {
+    let mid = x + 0.5 * (n - 1.0);
+    if n.powi(3) <= 24.0 * f64::EPSILON * mid.hi * mid.hi {
+        // (x)_n = mid^n (1 - n (n^2 - 1) / (24 mid^2) + ...); Γ would lose digits for a huge x
+        scaled_pow(-mid, 0.0, n)
+    } else if end.hi > 0.0 {
         gamma_ratio([end], [x]) * neg_if_odd(n, 1.0)
     } else {
         gamma_ratio([1.0 - x], [1.0 - end])
