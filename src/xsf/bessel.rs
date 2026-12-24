@@ -1126,16 +1126,19 @@ fn rotate2(z: C64, turns: [f64; 2]) -> C64 {
     turns.into_iter().filter(|t| *t != 0.0).fold(z, rotate)
 }
 
-/// `f_v = e^(iπ p v) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
+/// `f_v = e^(iπ (p v + q)) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
+///
+/// `q` is only nonzero for half-integers `v`.
 #[derive(Clone, Copy)]
 pub(crate) struct HankelSum {
     a: C64,
     b: C64,
     p: f64,
+    q: f64,
 }
 
 const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
-    HankelSum { a, b, p }
+    HankelSum { a, b, p, q: 0.0 }
 }
 
 /// J and Y (DLMF 10.4.4)
@@ -1155,10 +1158,17 @@ pub(crate) const fn hankel(m: i32) -> HankelSum {
 }
 
 impl HankelSum {
+    /// `m e^(iπ q) f`
+    pub(crate) fn times(self, m: C64, q: f64) -> Self {
+        let (a, b, q) = (m * self.a, m * self.b, self.q + q);
+        Self { a, b, q, ..self }
+    }
+
     /// `z -> conj(f(conj(z)))` (DLMF 10.11.9)
     fn conj(self) -> Self {
-        let (a, b, p) = (self.b.conj(), self.a.conj(), -self.p);
-        Self { a, b, p }
+        let (a, b) = (self.b.conj(), self.a.conj());
+        let (p, q) = (-self.p, -self.q);
+        Self { a, b, p, q }
     }
 
     /// The coefficients of `f_(v + n)(z)` for `Im z >= 0` in J and Y of order `|v + n|` at `±z` if
@@ -1166,13 +1176,13 @@ impl HankelSum {
     ///
     /// Each phase keeps the bits of `v` that `v + n` rounds away.
     fn coefficients(self, v: f64, n: f64, z: C64, jy: bool) -> (C64, C64) {
-        let Self { a, b, p } = self;
+        let Self { a, b, p, q } = self;
         if v + n < 0.0 && p == 0.0 {
             // DLMF 10.4.6
             let (a, b) = (rotate2(a, [-v, -n]), rotate2(b, [v, n]));
-            return Self { a, b, p }.coefficients(-v, -n, z, jy);
+            return Self { a, b, p, q }.coefficients(-v, -n, z, jy);
         }
-        let turn = |w: C64, s: f64| rotate2(w, [(p + s) * v, (p + s) * n]);
+        let turn = |w: C64, s: f64| rotate2(w, [(p + s) * v + q, (p + s) * n]);
         // cos(π (v + n)) and sin(π (v + n)) if v + n < 0
         let r = if v + n < 0.0 {
             rotate2(C64::ONE, [v, n])
