@@ -172,7 +172,6 @@ impl UnityTail {
         let diff = zip(&self.den, &self.num).map(|(b, a)| b - a);
         let c: Vec<_> = iter::once(BigInt::ZERO).chain(diff).take(p + 1).collect();
         let (mut c, mut b) = (differences(&c), differences(&self.den));
-        (c[p] > b[p]).then_some(())?; // The excess is positive.
         // The coefficients of f_(i+1-j) in R(k), times f_(i+1-j)(n)/B(n).
         let mut rest: Vec<_> = zip(&b, binomials(n - 1))
             .map(|(b, binom)| ((b * binom) << grid) / &scale)
@@ -512,6 +511,9 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         last
     } else if z == 1.0 {
+        // Without a positive excess the series diverges.
+        let i = b.len();
+        (&den[i] - &num[i] > den[i + 1]).then_some(())?;
         UNITY_LAST_PREFIX
     } else {
         let last = 1 << PFQ_MAXITER.ilog2();
