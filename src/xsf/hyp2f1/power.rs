@@ -75,23 +75,23 @@ pub(super) fn ldexp_sat(m: f64, e: f64) -> f64 {
 
 // mantissa 2^exponent, where the exponent can exceed i32.
 #[derive(Clone, Copy)]
-pub(super) struct ScaledC64 {
-    pub(super) mantissa: C64,
-    pub(super) exponent: f64,
+pub(crate) struct ScaledC64 {
+    pub(crate) mantissa: C64,
+    pub(crate) exponent: f64,
 }
 
 impl ScaledC64 {
-    pub(super) const ONE: Self = Self {
+    pub(crate) const ONE: Self = Self {
         mantissa: C64::ONE,
         exponent: 0.0,
     };
 
-    pub(super) fn to_c64(self) -> C64 {
+    pub(crate) fn to_c64(self) -> C64 {
         self.mantissa.ldexp(self.exponent as i32)
     }
 
     // The same value, exactly, with the larger component of a finite mantissa in [0.5, 1).
-    pub(super) fn normalized(self) -> Self {
+    pub(crate) fn normalized(self) -> Self {
         let Self { mantissa, exponent } = self;
         let (_, shift) = frexp_f64(mantissa.linf_norm());
         Self {
@@ -197,7 +197,7 @@ pub(super) fn frexp_dd(z: ComplexDd) -> (ComplexDd, i32) {
 }
 
 // (real + i im)^p, for finite nonzero real + i im, or NaN for a nonfinite p.
-pub(super) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
+pub(crate) fn scaled_pow(real: Dd, im: f64, p: f64) -> ScaledC64 {
     // (halving a nonfinite degree never reaches zero)
     if !p.is_finite() {
         return C64::NAN.into();

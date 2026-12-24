@@ -8,7 +8,7 @@ use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::complex::Num;
 
 /// The estimated cancellation `abs_sum / |sum|`, or infinity if NaN (e.g. if `sum` is NaN)
-pub(super) fn cancellation(abs_sum: f64, sum: C64) -> f64 {
+pub(crate) fn cancellation(abs_sum: f64, sum: C64) -> f64 {
     let ratio = abs_sum / sum.norm();
     if ratio.is_nan() { f64::INFINITY } else { ratio }
 }
