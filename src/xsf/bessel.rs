@@ -1208,7 +1208,7 @@ fn recover_bessel_ik(f: HankelSum, v: f64, z: C64, s: C64) -> Option<C64> {
 type BesselTerms = [(C64, ScaledTerm); 2];
 
 /// The largest relative error of a part of a recovered value, or relative to the norm if finite
-const MAX_PART_ERROR: f64 = 1e-10;
+const MAX_PART_ERROR: f64 = 1e-9;
 
 /// `f e^(x + iy) 2^n` for the exponent `(x, y)`, with error bounds `df` of the parts of `f`
 #[derive(Clone, Copy)]
