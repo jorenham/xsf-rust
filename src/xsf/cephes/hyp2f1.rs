@@ -698,20 +698,30 @@ fn pow_1mx(x: f64, m: f64) -> f64 {
     }
 }
 
-/// Whether `F(-n, b; c; x)` is exactly 0, from its exact numerator modulo the prime `2^61 - 1`.
-/// This finds every zero, and mistakes another value for one with a probability of about `2^-61`.
+/// Whether `F(-n, b; c; x)` is exactly 0, from its exact numerator modulo a prime `P`. This finds
+/// every zero, and mistakes a generic other value for one with a probability of about `1 / P`.
 /// False for degrees above `HYP2F1_RECUR_MAXITER`.
 fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
-    const P: u128 = (1 << 61) - 1;
+    // The largest prime below 2^63 over the golden ratio. Unlike for a prime near a power of two,
+    // no nonzero `j 2^s - k` with `s < 126000` and `|j|, |k| < 10^7` is a multiple of it.
+    const P: u128 = 0x4F1B_BCDC_BFA5_3E09;
     if n > HYP2F1_RECUR_MAXITER {
         return false;
     }
-    // 2^61 is 1 modulo P, so its multiples fold back.
-    let fold = |v: u128| (v & P) + (v >> 61);
-    let mul = |u: u128, v: u128| fold(fold(u * v));
+    let mul = |u: u128, v: u128| u * v % P;
     let [b, c, x] = [b, c, x].map(|v| {
         let (m, e, sign) = v.integer_decode();
-        let r = (u128::from(m) << e.rem_euclid(61)) % P;
+        // 2^e by squaring, from 2 or its inverse
+        let base = if e < 0 { P.div_ceil(2) } else { 2 };
+        let scale = (0..11).rev().fold(1, |r, i| {
+            let square = mul(r, r);
+            if e.unsigned_abs() >> i & 1 == 0 {
+                square
+            } else {
+                mul(square, base)
+            }
+        });
+        let r = mul(m.into(), scale);
         if sign < 0 { P - r } else { r }
     });
     let n = n as u128;
@@ -2692,8 +2702,8 @@ fn hypok_polynomial(
         .or_else(|| hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64));
     let accurate = poly.filter(is_accurate);
     let (n, other) = polynomial_degree(a, b);
-    // Unlike in xsf, return exact zeros, which no sum can confirm.
-    if accurate.is_none() && polynomial_is_zero(n, other, c, x) {
+    // Unlike in xsf, return exact zeros, which no sum can confirm: its error bound is at least 1.
+    if poly.is_none_or(|(_, err)| err >= 1.0) && polynomial_is_zero(n, other, c, x) {
         return Some(0.0);
     }
     // A present polynomial excludes the rounded retry, even if a filter rejects it
@@ -2757,6 +2767,16 @@ fn hypf(a: f64, b: f64, c: f64, x: f64, d: f64, saved: Option<(f64, f64)>) -> f6
 mod tests {
     use super::*;
     use crate::consts::DENORM_MIN;
+
+    #[test]
+    fn test_polynomial_is_zero() {
+        // F(-7, 9/2; 9; 2) = 0
+        assert!(polynomial_is_zero(7.0, 4.5, 9.0, 2.0));
+        // F(-1, 1; c; x) = 1 - x/c is a multiple of 2^61 - 1 or 2^62 - 57, but not 0
+        for (c, x) in [(-1.0, -pow2(61)), (-1.0, -pow2(-61)), (57.0, pow2(62))] {
+            assert!(!polynomial_is_zero(1.0, 1.0, c, x), "{c} {x}");
+        }
+    }
 
     #[test]
     fn test_sum_2f1_small_term_before_pole() {
