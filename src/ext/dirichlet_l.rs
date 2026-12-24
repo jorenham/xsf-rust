@@ -1,7 +1,8 @@
 use num_complex::{Complex, Complex64};
 
+use crate::utils::expansion_sum;
 use crate::xsf::c64::{C64, c64};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::{hurwitz_power, hurwitz_regular};
 use crate::{cospi, polylog, riemann_zeta, sinpi, zeta};
 
@@ -122,19 +123,6 @@ fn period<T: PartialEq>(chi: &[T]) -> usize {
     (1..=k / 2)
         .find(|&p| k.is_multiple_of(p) && chi[p..] == chi[..k - p])
         .unwrap_or(k)
-}
-
-/// Accumulate an exact expansion so cancellation leaves zero exactly.
-fn expansion_sum(values: impl Iterator<Item = f64>) -> f64 {
-    let mut partials = Vec::new();
-    for mut x in values {
-        partials.retain_mut(|y| {
-            (x, *y) = two_sum(x, *y);
-            *y != 0.0
-        });
-        partials.push(x);
-    }
-    partials.into_iter().sum()
 }
 
 /// Terms of the Hurwitz sum for real s >= 2.

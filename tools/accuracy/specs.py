@@ -8734,6 +8734,93 @@ def _arb_genhyperbolic_sf(
     return total * psi.sqrt() ** p / (2 * psi.sqrt().bessel_k(p))
 
 
+def _arb_pearson(i: int, x: flint.arb, skew: flint.arb, kurt: flint.arb) -> flint.arb:
+    """The CDF, SF and log PDF (i = 0, 1, 2), by the parameters of the types I, IV and VI."""
+    if skew < 0:
+        return _arb_pearson((1, 0, 2)[i], -x, -skew, kurt)
+    r = 6 * (kurt + 2 - skew**2) / (3 * skew**2 - 2 * kurt)
+    slope = skew * (r + 2)
+    disc = slope**2 + 16 * (r + 1)
+    root = abs(disc).sqrt()
+    if disc < 0:
+        m, nu, scale = 1 - r / 2, -r * slope / root, root / 4
+        y = (x - slope / 4) / scale
+        if i == 2:
+            return _arb_pearson4_logpdf(y, m, nu) - scale.log()
+        return _arb_pearson4_cdf(-y if i else y, m, -nu if i else nu)
+    a = r / 2 * (1 - abs(slope) / root)
+    if r > 0:
+        b = r - a
+        scale = (a * b / (r + 1)).sqrt() / r
+        y = a / r + scale * x
+        z, dz = y, scale / (y * (1 - y))
+    else:
+        b = 1 - r
+        scale = (a * (a - r) / (-r - 1)).sqrt() / -r
+        y = scale * x - a / r
+        z, dz = y / (1 + y), scale / y
+    if y <= 0 or z >= 1:
+        return flint.arb((int(y > 0), int(y <= 0), "-inf")[i])
+    if i == 2:
+        log_beta = a.lgamma() + b.lgamma() - (a + b).lgamma()
+        return a * z.log() + b * (1 - z).log() - log_beta + dz.log()
+    return (1 - z).beta_lower(b, a, 1) if i else z.beta_lower(a, b, 1)
+
+
+def r_pearson(f: str, *args: mp.mpf) -> mp.mpf:
+    if f == "pearson_logpdf" and _arb("pearson_pdf", *args) == 0:
+        return -mp.inf
+    return _arb(f, *args)
+
+
+def _pearson_domain(
+    skew: LU, offset: LU, kurt: Callable[[float, float], float], name: str, *, n: int
+) -> D:
+    """The kurtosis is `kurt(skewness, u)`, where u from `offset` is `name`."""
+
+    def sample(rng: Random) -> tuple[float, ...]:
+        g = skew.sample(rng)
+        return U(-5, 10).sample(rng), g, kurt(g, offset.sample(rng))
+
+    return D(
+        sampler=sample,
+        label=f"x in [-5, 10], γ₁ in {skew.desc()}, {name} in {offset.desc()}",
+        pretty="<br>".join(
+            (
+                nobreak("x", IN, "[−5, 10]"),
+                nobreak("γ₁", IN, skew.pretty()) + " (log)",
+                nobreak(name, IN, offset.pretty()) + " (log)",
+            )
+        ),
+        n=n,
+    )
+
+
+section("Pearson", 3)
+for f in ("pearson_cdf", "pearson_sf", "pearson_pdf", "pearson_logpdf"):
+    add(
+        f,
+        "x skewness kurtosis",
+        lambda x, skew, kurt, f=f: r_pearson(f, x, skew, kurt),
+        _pearson_domain(
+            LU(0.01, 10, 0),
+            LU(0.01, 100),
+            lambda g, u: g**2 - 2 + u,
+            "γ₂ − γ₁² + 2",
+            n=1000,
+        ),
+        # Near type III
+        _pearson_domain(
+            LU(0.3, 5, 0),
+            LU(1e-12, 0.1, 0),
+            lambda g, u: 1.5 * g**2 * (1 + u),
+            "γ₂ / (1.5 γ₁²) − 1",
+            n=500,
+        ),
+        cpp=False,
+        note="zeros_c" if "log" in f else "",
+    )
+
 section("Pearson type IV", 3)
 for f in ("pearson4_cdf", "pearson4_sf", "pearson4_pdf", "pearson4_logpdf"):
     add(
@@ -13054,6 +13141,10 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "levy_stable_pdf": lambda x, a, b: _arb_levy_stable(0, x, a, b),
     "levy_stable_cdf": lambda x, a, b: _arb_levy_stable(1, x, a, b),
     "levy_stable_sf": lambda x, a, b: _arb_levy_stable(2, x, a, b),
+    "pearson_cdf": lambda x, g, k: _arb_pearson(0, x, g, k),
+    "pearson_sf": lambda x, g, k: _arb_pearson(1, x, g, k),
+    "pearson_pdf": lambda x, g, k: _arb_pearson(2, x, g, k).exp(),
+    "pearson_logpdf": lambda x, g, k: _arb_pearson(2, x, g, k),
     "pearson4_cdf": _arb_pearson4_cdf,
     "pearson4_sf": lambda x, m, nu: _arb_pearson4_cdf(-x, m, -nu),
     "pearson4_pdf": lambda x, m, nu: _arb_pearson4_logpdf(x, m, nu).exp(),

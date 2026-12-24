@@ -39,7 +39,10 @@ impl Point {
     }
 }
 
-struct Pearson4 {
+pub(super) struct Pearson4 {
+    /// 2 m
+    two_m: Dd,
+    nu: Dd,
     /// 2 m - i ν
     w: C64,
     mode: Point,
@@ -55,16 +58,21 @@ impl Pearson4 {
         if m <= 0.5 || [x, m, nu].into_iter().any(f64::is_nan) {
             Some(f64::NAN)
         } else {
-            (m <= MAX_PARAMETER && nu.abs() <= MAX_PARAMETER).then(|| f(Self::new(m, nu)))
+            (m <= MAX_PARAMETER && nu.abs() <= MAX_PARAMETER)
+                .then(|| f(Self::new(m.into(), nu.into())))
         }
     }
 
-    fn new(m: f64, nu: f64) -> Self {
-        let correction = stirling_correction(c64(m, 0.5 * nu)) - stirling_correction(m.into());
+    pub(super) fn new(m: Dd, nu: Dd) -> Self {
+        let two_m = 2.0 * m;
+        let correction =
+            stirling_correction(c64(m.hi, 0.5 * nu.hi)) - stirling_correction(m.hi.into());
         Self {
-            w: c64(2.0 * m, -nu),
-            mode: Point::new(Dd::new(-nu) / (2.0 * m)),
-            peak: FRAC_1_SQRT_PI * poch(m - 0.5, 0.5) * (2.0 * correction).exp(),
+            two_m,
+            nu,
+            w: c64(two_m.hi, -nu.hi),
+            mode: Point::new(-nu / two_m),
+            peak: FRAC_1_SQRT_PI * poch(m.hi - 0.5, 0.5) * (2.0 * correction).exp(),
         }
     }
 
@@ -75,16 +83,16 @@ impl Pearson4 {
         let sin = x.sin * x0.cos - x.cos * x0.sin;
         let cos = x.cos * x0.cos + x.sin * x0.sin;
         let log_hypot = ln_dd(x.hypot * x0.cos);
-        let log_density = sin.atan2(cos) * self.w.im - log_hypot * self.w.re;
+        let log_density = sin.atan2(cos) * -self.nu - log_hypot * self.two_m;
         (sin.hi, log_hypot, log_density)
     }
 
     /// The density as c exp(log)
-    fn density(&self, x: f64) -> (f64, Dd) {
-        let log = if x.is_infinite() {
+    pub(super) fn density(&self, x: Dd) -> (f64, Dd) {
+        let log = if x.hi.is_infinite() {
             Dd::new(f64::NEG_INFINITY)
         } else {
-            self.log_ratios(&Point::new(Dd::new(x))).2
+            self.log_ratios(&Point::new(x)).2
         };
         (self.peak * self.mode.cos.hi, log)
     }
@@ -92,8 +100,8 @@ impl Pearson4 {
     /// Integral of the density from a finite x, over s in y = a + sqrt(1 + a^2) sinh(s)
     ///
     /// With a = tan(α) and h = sinh(s), (1 + i y) / (1 + i a) = 1 + (sin(α) + i cos(α)) h.
-    fn sf(&self, x: f64) -> f64 {
-        let x = Point::new(Dd::new(x));
+    pub(super) fn sf(&self, x: Dd) -> f64 {
+        let x = Point::new(x);
         let (sin, log_hypot, log_density) = self.log_ratios(&x);
         // Start from the larger of x and the mode, where the density is largest.
         let (a, start, slope, scale) = if sin > 0.0 {
@@ -177,7 +185,7 @@ fn stirling_correction(z: C64) -> f64 {
 #[must_use]
 pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> Option<f64> {
     Pearson4::evaluate(x, m, nu, |p| {
-        let (c, log) = p.density(x);
+        let (c, log) = p.density(x.into());
         mul_exp_dd(c, log)
     })
 }
@@ -200,7 +208,7 @@ pub fn pearson4_pdf(x: f64, m: f64, nu: f64) -> Option<f64> {
 #[must_use]
 pub fn pearson4_logpdf(x: f64, m: f64, nu: f64) -> Option<f64> {
     Pearson4::evaluate(x, m, nu, |p| {
-        let (c, log) = p.density(x);
+        let (c, log) = p.density(x.into());
         log.hi + (log.lo + c.ln())
     })
 }
@@ -244,7 +252,7 @@ pub fn pearson4_cdf(x: f64, m: f64, nu: f64) -> Option<f64> {
 pub fn pearson4_sf(x: f64, m: f64, nu: f64) -> Option<f64> {
     Pearson4::evaluate(x, m, nu, |p| {
         if x.is_finite() {
-            p.sf(x)
+            p.sf(x.into())
         } else {
             0.5 - 0.5 * x.signum()
         }
