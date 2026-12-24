@@ -695,6 +695,15 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
 }
 
+/// `K_v(z) / (sqrt(pi / (2 w)) ((w + v) / z)^v e^-w)` with `w = hypot(v, z)` (DLMF 10.41.4)
+///
+/// The omitted terms are below `EPSILON` for `w >= 50`.
+pub(crate) fn bessel_k_debye_factor(v: f64, w: f64) -> f64 {
+    // The factor is even in v, and v = 0 would divide by zero.
+    let v = v.abs().max(1e-10);
+    1.0 + ikv_asymptotic_uniform_sums_from(v, v / w, 0.0).1
+}
+
 // 2*cosh(7/32) and 2*cosh(3/32).
 const TWO_COSH_7_32: Dd = dd(2.048_042_681_455_156, -1.110_239_912_618_147_2e-16);
 const TWO_COSH_3_32: Dd = dd(2.008_795_501_687_86, 1.684_782_687_146_775_1e-16);

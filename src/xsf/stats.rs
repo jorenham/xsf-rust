@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 use num_complex::Complex64;
 
 use crate::consts::{DENORM_MIN, LN_PI, LN_TAU, SQRT_PI, SQRT_TAU};
-use crate::ext::{exp_rounded_times, ln_dd};
+use crate::ext::{exp_rounded_times, genhyperbolic_peak, geninvgauss_peak, ln_dd};
 use crate::utils::pow2;
 use crate::xsf::bessel::{bessel_k_ln, cyl_bessel_k_f64, cyl_bessel_ke_f64};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -2724,12 +2724,16 @@ pub fn cdf_cvm(x: f64, n: i32) -> f64 {
 ///
 /// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
 ///
-/// - Returns $-\infty$ for $x \le 0$.
+/// - Returns $-\infty$ for $x \le 0$, and NaN for $x > 0$ if $b \le 0$.
 ///
 /// # See also
 /// - [`geninvgauss_pdf`]: the density $f(x; p, b)$
 #[must_use]
 pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
+    // Unlike in xsf, avoid the cancellation of the terms below for large parameters.
+    if let Some(density) = geninvgauss_peak(x, p, b) {
+        return density.ln();
+    }
     if x <= 0.0 {
         return f64::NEG_INFINITY;
     }
@@ -2770,21 +2774,23 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
 ///
 /// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
 ///
-/// - Returns 0 for $x \le 0$.
+/// - Returns 0 for $x \le 0$, and NaN for $x > 0$ if $b \le 0$.
 ///
 /// # See also
 /// - [`geninvgauss_logpdf`]: logarithm of the density, $\ln f(x; p, b)$
 #[must_use]
 #[inline]
 pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
-    geninvgauss_logpdf(x, p, b).exp()
+    // Unlike in xsf, not from the rounded logarithm for large parameters
+    geninvgauss_peak(x, p, b)
+        .map_or_else(|| geninvgauss_logpdf(x, p, b).exp(), |density| density.value())
 }
 
 fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
     let (u, v) = (a + b, a - b);
     let t1 = u * v;
-    // Unlike in xsf, take the root of a subnormal product from its factors, for both the power
-    // and the Bessel argument.
+    // Unlike in xsf, take the root of a subnormal product from its factors, for both the power and
+    // the Bessel argument.
     let (t2, t5) = if u > 0.0 && v > 0.0 && t1 < f64::MIN_POSITIVE {
         let root = u.sqrt() * v.sqrt();
         (p * root.ln(), root)
@@ -2822,10 +2828,20 @@ fn genhyperbolic_log_norming_constant(p: f64, a: f64, b: f64) -> f64 {
 ///
 /// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
 ///
+/// - Returns NaN if $|b| \ge a$ or any argument is NaN.
+///
 /// # See also
 /// - [`genhyperbolic_pdf`]: the density $f(x; p, a, b)$
 #[must_use]
 pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
+    // Unlike in xsf, also NaN for |b| = a, as in `genhyperbolic_cdf`.
+    if b.abs() >= a {
+        return f64::NAN;
+    }
+    // Unlike in xsf, avoid the cancellation of the terms below for large parameters.
+    if let Some(density) = genhyperbolic_peak(x, p, a, b) {
+        return density.ln();
+    }
     let t1 = genhyperbolic_log_norming_constant(p, a, b);
     let t2 = 1.0_f64.hypot(x);
     let t3 = (p - 0.5) * t2.ln();
@@ -2846,9 +2862,9 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
     } else {
         ke.ln()
     };
-    // Unlike in xsf, avoid cancellation in b*x - a*t2 for large z.
-    // Use t2 - |x| = 1 / (t2 + |x|) when b*x > 0.
-    if z >= f64::from(1 << 19) && t5 > 0.0 {
+    // Unlike in xsf, avoid cancellation in b*x - a*t2 for large z. Use t2 - |x| = 1 / (t2 + |x|)
+    // when b*x > 0.
+    if z >= f64::from(1 << 10) && t5 > 0.0 {
         let decay = (a - b.abs()).mul_add(x.abs(), a / (t2 + x.abs()));
         t1 + t3 + log_ke - decay
     } else {
@@ -2873,10 +2889,14 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
 ///
 /// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
 ///
+/// - Returns NaN if $|b| \ge a$ or any argument is NaN.
+///
 /// # See also
 /// - [`genhyperbolic_logpdf`]: logarithm of the density, $\ln f(x; p, a, b)$
 #[must_use]
 #[inline]
 pub fn genhyperbolic_pdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
-    genhyperbolic_logpdf(x, p, a, b).exp()
+    // Unlike in xsf, not from the rounded logarithm for large parameters
+    genhyperbolic_peak(x, p, a, b)
+        .map_or_else(|| genhyperbolic_logpdf(x, p, a, b).exp(), |density| density.value())
 }

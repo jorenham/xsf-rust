@@ -797,7 +797,7 @@ fn test_von_mises_cdf() {
 
 #[test]
 fn test_geninvgauss() {
-    // (x, p, b), with references from mpmath and the last three from Arb at the exact inputs.
+    // (x, p, b), with references from mpmath, and from Arb at the exact inputs from b = 1e-30 on.
     for ((x, p, b), log, pdf, log_tol, pdf_tol) in [
         ((0.01, 0.5, 1.0), -47.621_353_440_210_626, 2.081_176_820_202_832e-21, 1e-14, 1e-14),
         ((1.0, 0.5, 1.0), -0.918_938_533_204_672_8, 0.398_942_280_401_432_7, 1e-14, 1e-14),
@@ -813,6 +813,11 @@ fn test_geninvgauss() {
             2e-12,
         ),
         ((1e-309, -2.0, 1e-310), 705.457_329_188_052_1, 2.378_073_561_251_758e306, 1e-14, 2e-12),
+        // Terms as large as the parameters cancel.
+        ((1.0001, 3.0, 1e6), 5.984_012_860_730_324, 397.030_403_441_257_8, 1e-14, 1e-14),
+        ((1.000_000_1, 2.0, 1e14), 14.699_157_267_169_75, 2_419_707.606_734_690_3, 1e-14, 1e-14),
+        ((0.02, -1e6, 4e4), 9.821_281_983_307_625, 18_421.651_859_902_107, 1e-14, 1e-14),
+        ((2.4, 1e12, 1e12), -24_620_613.686_984_36, 0.0, 1e-14, 1e-14),
     ] {
         xsref::assert_close(xsf::geninvgauss_logpdf(x, p, b), log, log_tol, (x, p, b));
         xsref::assert_close(xsf::geninvgauss_pdf(x, p, b), pdf, pdf_tol, (x, p, b));
@@ -852,6 +857,12 @@ fn test_genhyperbolic() {
                 (1000.0, 1.0, 1e4, 9_999.999_999_990_905),
                 [-23.515_106_933_649_818, 6.130_823_555_449_843e-11],
             ),
+            // Terms as large as the parameters cancel.
+            ((0.001, 2.0, 1e6, 0.0), [5.488_816_495_777_089_5, 241.970_664_026_379_04]),
+            ((0.75, 2.0, 1e10, 6e9), [10.259_271_604_639_865, 28_545.985_854_037_55]),
+            ((0.75, 1e6, 1e10, 6e9), [-12.240_768_332_836_964, 4.829_496_534_787_159e-6]),
+            ((1e-7, -3.0, 1e14, 1e3), [14.699_257_112_753_644, 2_419_949.215_915_14]),
+            ((0.1, -1e6, 1e4, 0.0), [-9_944.250_419_466_953, 0.0]),
         ],
     );
     let input = (1.0, -40.0, 0.01, 0.009_999_999_999_990_905);
@@ -861,9 +872,15 @@ fn test_genhyperbolic() {
     xsref::assert_close(logpdf(input), -560.180_304_982_047_6, 1e-14, input);
     xsref::assert_close(pdf(input), 5.209_363_651_610_71e-244, 1e-12, input);
     let input = (2.0_f64.powi(52), 400.0, 1.0, 1.0 - 2.0_f64.powi(-43));
-    // At p = 400, large terms amplify the rounding of the logarithms.
-    xsref::assert_close(logpdf(input), -47.223_036_809_452_464, 8e-14, input);
-    xsref::assert_close(pdf(input), 3.099_528_934_781_655e-21, 4e-12, input);
+    xsref::assert_close(logpdf(input), -47.223_036_809_452_464, 1e-14, input);
+    xsref::assert_close(pdf(input), 3.099_528_934_781_655e-21, 1e-14, input);
+
+    // Rounding of a x and b x, which cancel, with a reference from Arb
+    let input = (205.0, 27.5, 2137.75, 2137.625);
+    xsref::assert_close(pdf(input), 5.376_885_441_774_322e-3, 1e-13, input);
+
+    xsref::assert_nan(|b| pdf((1.0, 0.5, 1.0, b)), &[1.0, -1.0, 2.0]);
+    xsref::assert_nan(|a| pdf((0.0, 0.5, a, 0.0)), &[0.0, -1.0, -100.0]);
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
     for x in [-30.0, -1.0, 0.0, 0.5, 20.0] {
