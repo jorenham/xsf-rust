@@ -6625,6 +6625,17 @@ fn test_hyp2f1_f64_cancelling_polynomial() {
 }
 
 #[test]
+fn test_hyp2f1_f64_polynomial_exact_zero() {
+    // The exact rational sums are 0.
+    let cases = [
+        ((-3.0, -16.0, 14.0, -1.0), [0.0; 2]),
+        ((-7.0, 232.0, 113.0, 0.5), [0.0; 2]),
+        ((-3.0, 1.25, 2.5, 2.0), [0.0; 2]),
+    ];
+    xsref::assert_cases(both_orders(hyp2f1), 0.0, &cases);
+}
+
+#[test]
 fn test_hyp2f1_f64_degree_1() {
     // unlike in xsf: not rounded to 0 below 1e-15; xsf gives 0 (in this order of a and b), 0 and
     // 2.2e-16 (references: exact)

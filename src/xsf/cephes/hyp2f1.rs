@@ -17,6 +17,8 @@ use core::convert::identity;
 use core::mem;
 use core::{f64::consts::LN_2, iter};
 
+use num_traits::Float;
+
 use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
@@ -26,7 +28,7 @@ use crate::ext::{
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
 use crate::xsf::{hyp2f1_cut_limit, hyp2f1_gauss_fixed};
 
@@ -696,30 +698,29 @@ fn pow_1mx(x: f64, m: f64) -> f64 {
     }
 }
 
-/// Whether `sum_{k <= m} (b)_k x^k / k!` (DLMF 15.2.5) is exactly 0, as are all its terms and
-/// partial sums in `f64` (for `m <= HYP2F1_RECUR_MAXITER`)
-fn sums_to_zero(b: f64, m: f64, x: f64) -> bool {
-    // `p q` if exact: `two_prod` gives its rounding error exactly if `|p q| >= 2^-969`
-    // (2^53 times the smallest normal), else only if `p` or `q` is 0
-    let exact_prod = |p: f64, q: f64| {
-        let (r, err) = two_prod(p, q);
-        (err == 0.0 && (r.abs() >= const { pow2(53 - 1022) } || p == 0.0 || q == 0.0)).then_some(r)
-    };
-    let (mut t, mut sum, mut k) = (1.0, 1.0, 0.0);
-    while k < m && m <= HYP2F1_RECUR_MAXITER {
-        let (u, u_err) = two_sum(b, k);
-        let Some(q) = exact_prod(t, u).and_then(|p| exact_prod(p, x)) else {
-            return false;
-        };
-        let next = q / (k + 1.0);
-        let (s, s_err) = two_sum(sum, next);
-        // (`next` is exact iff `next (k + 1) = q` exactly)
-        if u_err != 0.0 || s_err != 0.0 || exact_prod(next, k + 1.0) != Some(q) {
-            return false;
-        }
-        (t, sum, k) = (next, s, k + 1.0);
+/// Whether `F(-n, b; c; x)` is exactly 0, from its exact numerator modulo the prime `2^61 - 1`.
+/// This finds every zero, and mistakes another value for one with a probability of about `2^-61`.
+/// False for degrees above `HYP2F1_RECUR_MAXITER`.
+fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
+    const P: u128 = (1 << 61) - 1;
+    if n > HYP2F1_RECUR_MAXITER {
+        return false;
     }
-    sum == 0.0
+    // 2^61 is 1 modulo P, so its multiples fold back.
+    let fold = |v: u128| (v & P) + (v >> 61);
+    let mul = |u: u128, v: u128| fold(fold(u * v));
+    let [b, c, x] = [b, c, x].map(|v| {
+        let (m, e, sign) = v.integer_decode();
+        let r = (u128::from(m) << e.rem_euclid(61)) % P;
+        if sign < 0 { P - r } else { r }
+    });
+    let n = n as u128;
+    // Horner's rule for the numerator and denominator
+    let (num, _) = (0..n).rev().fold((1, 1), |(num, den), k| {
+        let den = mul(mul(c + k, k + 1), den);
+        (den + mul(mul(mul(P - (n - k), b + k), x), num), den)
+    });
+    num % P == 0
 }
 
 /// Evaluate hypergeometric function by two-term recurrence in `a`.
@@ -1435,7 +1436,7 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         if a == b && b == c {
             return Some(pow_1mx(x, -c));
         }
-        if c_eq && sums_to_zero(if a == c { b } else { a }, -c, x) {
+        if c_eq && polynomial_is_zero(-c, if a == c { b } else { a }, c, x) {
             return Some(0.0);
         }
     }
@@ -2689,12 +2690,17 @@ fn hypok_polynomial(
     let poly = saved
         .filter(|_| is_nonpos_int(c))
         .or_else(|| hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64));
+    let accurate = poly.filter(is_accurate);
+    let (n, other) = polynomial_degree(a, b);
+    // Unlike in xsf, return exact zeros, which no sum can confirm.
+    if accurate.is_none() && polynomial_is_zero(n, other, c, x) {
+        return Some(0.0);
+    }
     // A present polynomial excludes the rounded retry, even if a filter rejects it
     if poly.is_some() {
         // Unlike in xsf, sum it in fixed point if it cancels beyond double-double.
         let fixed = || Some((hyp2f1_gauss_fixed([a, b, c].map(Dd::new), x)?, MACHEP));
-        let poly = poly.filter(is_accurate).or_else(fixed);
-        return poly.filter(better).map(|(y, _)| y);
+        return accurate.or_else(fixed).filter(better).map(|(y, _)| y);
     }
     // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
     // the unrounded series diverges. Use its disagreement with the complex principal value
