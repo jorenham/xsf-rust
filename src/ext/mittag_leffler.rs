@@ -655,7 +655,7 @@ fn residue<const RETRY: bool>(a: f64, b: Dd, s: C64, rho: f64, log: (Dd, Dd)) ->
 }
 
 /// (ln |v|, arg v) in double-double for finite nonzero v.
-fn ln_dd_c64(v: C64) -> (Dd, Dd) {
+pub(crate) fn ln_dd_c64(v: C64) -> (Dd, Dd) {
     let e = frexp_f64(v.linf_norm()).1;
     let (re, im) = (Dd::new(v.re).ldexp(-e), Dd::new(v.im).ldexp(-e));
     (ln_dd(re * re + im * im).mul_pwr2(0.5) + Dd::LN_2 * f64::from(e), im.atan2(re))

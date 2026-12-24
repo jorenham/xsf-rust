@@ -5,6 +5,7 @@ use core::cell::{LazyCell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul, RangeInclusive, Sub};
 
+use super::hyp1f1_negative_b::hyp1f1_large_neg_b;
 use super::hyp1f1_recurrence::{
     MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
 };
@@ -39,14 +40,14 @@ use crate::{exprel, gammaln, gammasgn, hyp0f1};
 pub(super) const MAX_TERMS: i32 = 100_000;
 
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
-const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
-const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
+pub(super) const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
+pub(super) const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 // Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
 // series trial.
-const CCHG_TRIAL_TERMS: i32 = 500;
+pub(super) const CCHG_TRIAL_TERMS: i32 = 500;
 // Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
 const CCHG_DD_SERIES_TERMS: i32 = 4096;
 const CCHG_CANCELLATION_BITS: i32 = 7;
@@ -65,7 +66,7 @@ const CCHG_BAND: RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATION..=100.0;
 const NEG_B_MAX_A: f64 = 1e5;
 
 /// The relative error above which a series is replayed in double-double
-const REPLAY_TOL: f64 = 1e-13;
+pub(super) const REPLAY_TOL: f64 = 1e-13;
 
 /// The largest relative error bound that `chgm_neg_x_asymptotic` (and `cchg_asymptotic`) accepts
 /// (its bounds are at least 3x the actual errors, and up to about 100 eps for `|a|, |b| <= 100`)
@@ -404,7 +405,7 @@ fn cchg_asymptotic_rejects(p: Dd, q: Dd, abs_w: f64, slack: f64) -> bool {
     }
 }
 
-type CchgSum = (C64, f64);
+pub(super) type CchgSum = (C64, f64);
 type CchgSeed = OnceCell<Option<(ComplexDd, f64)>>;
 
 /// DLMF 13.7.3 for `U(h, b, -v)` up to the first term `t_n` that is zero or whose remainder
@@ -663,7 +664,14 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
-    let (chg, _) = cchg_impl(a, b, z, None);
+    let (chg, err) = cchg_impl(a, b, z, None, false);
+    // Unlike in xsf, check results that may have lost half the digits against DLMF 13.2.42.
+    if !(err < SQRT_EPSILON * chg.norm())
+        && let Some(series) = hyp1f1_large_neg_b(a, b, z)
+        && cchg_series_replaces(chg, series)
+    {
+        return series.0;
+    }
     // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
     cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
 }
@@ -702,6 +710,8 @@ fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> 
     match reflected {
         Some((s, err)) if err <= SQRT_EPSILON * s.norm() => reflected,
         None if b >= 0.0 || !is_nonpos_int(a) => None,
+        // The terms of this polynomial grow at least threefold, so it overflows with its last one.
+        None if !previous.is_finite() && r > 3.0 * a * (a + b) => None,
         _ => {
             let previous_zero = previous == C64::ZERO;
             let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
@@ -735,7 +745,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
 
 /// Complex Kummer series, transformations and recurrences.
 // Unlike in xsf, return an absolute error estimate for the final fixed-point retry.
-fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum {
+fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: bool) -> CchgSum {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,z) with real parameters a, b and a
@@ -1247,7 +1257,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 let dd = [CchgSeed::new(), CchgSeed::new()];
                 let seeds = [0, 1].map(|i| {
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
-                    cchg_impl(args[i], b, original_z, cache)
+                    cchg_impl(args[i], b, original_z, cache, true)
                 });
                 let forward = |pair| {
                     cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
@@ -1396,6 +1406,10 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 .or_else(|| cchg_band(original_a, b, original_z, r, chg))
                 .map_or((chg, estimate), rounded);
         }
+        // Without a tracked estimate, use the roundoff of the sum (for the check in `cchg`).
+        if !is_seed && nl == 0 && ended && !track {
+            estimate = estimate.min(error);
+        }
         (chg, estimate)
     }
 }
@@ -1539,7 +1553,7 @@ impl ComplexDd {
         c64(self.0.hi, self.1.hi)
     }
 
-    fn norm(self) -> f64 {
+    pub(super) fn norm(self) -> f64 {
         self.to_c64().norm()
     }
 }
@@ -1705,7 +1719,30 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> 
     (sum.is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
 }
 
+/// The coefficients of `n t_n` and `t_(n-1)` in the numerator of `centered_step`
 // For m = a/b, F = exp(-m*z) M satisfies z F'' + (b + (2*m-1)*z) F' = m*(1-m)*z F.
+pub(super) fn centered_coefficients(a: Dd, b: Dd, z: C64) -> (ComplexDd, ComplexDd) {
+    let m = a / b;
+    let w = ComplexDd(z.re / b, z.im / b);
+    let p = w.scale(1.0 - 2.0 * m);
+    // Subtract first to avoid inheriting the absolute rounding error in a/b.
+    let q = w * ComplexDd(m * z.re, m * z.im).scale((b - a) / b);
+    (p, q)
+}
+
+/// The term `t_(n+1)` of the Maclaurin series of `e^(-a z / b) M(a, b, z)`
+pub(super) fn centered_step(
+    p: ComplexDd,
+    q: ComplexDd,
+    b: Dd,
+    n: f64,
+    prev: ComplexDd,
+    term: ComplexDd,
+) -> ComplexDd {
+    let scale = 1.0 / ((n / b + 1.0) * (n + 1.0));
+    ((p * term).scale(n) + q * prev).scale(scale)
+}
+
 #[cold]
 fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
     const MAX_P: f64 = 0.5;
@@ -1719,10 +1756,7 @@ fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
         return None;
     }
 
-    let w = ComplexDd(z.re / b, z.im / b);
-    let p = w.scale(1.0 - 2.0 * m);
-    // Subtract first to avoid inheriting the absolute rounding error in a/b.
-    let q = w * ComplexDd(x, y).scale((b - a) / b);
+    let (p, q) = centered_coefficients(Dd::new(a), b, z);
     let (p_abs, q_abs) = (p.norm(), q.norm());
     let slope = q_abs / (1.0 - p_abs);
     let max_slope = if band { -EPSILON_SQ.ln() } else { -LN_EPSILON };
@@ -1738,8 +1772,7 @@ fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
         if !(n + 1.0 < tail_start || prev.norm().max(term.norm()) > EPSILON_SQ) {
             break;
         }
-        let scale = 1.0 / ((n / b + 1.0) * (n + 1.0));
-        (prev, term) = (term, ((p * term).scale(n) + q * prev).scale(scale));
+        (prev, term) = (term, centered_step(p, q, b, n, prev, term));
         sum = sum + term;
     }
 
@@ -1752,7 +1785,7 @@ fn cchg_centered(a: f64, b: f64, z: C64, band: bool) -> Option<C64> {
     cchg_mul_exp(sum, x, y)
 }
 
-fn cchg_mul_exp(sum: ComplexDd, x: Dd, y: Dd) -> Option<C64> {
+pub(super) fn cchg_mul_exp(sum: ComplexDd, x: Dd, y: Dd) -> Option<C64> {
     let (sin, cos) = y.sin_cos();
     let result = sum.mul_components(cos, sin).scale(x.exp()).to_c64();
     result.is_finite().then_some(result)
