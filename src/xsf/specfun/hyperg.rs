@@ -894,6 +894,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                         neg_b_series = Some((s, err));
                     }
                 }
+                // Unlike in xsf, use the real `hyp1f1` on the real axis, where the recurrence can
+                // lose all digits.
+                if y == 0.0
+                    && let m = original_z.re.hyp1f1(original_a, b)
+                    && !m.is_nan()
+                {
+                    return rounded(c64(m, 0.0));
+                }
             }
             a -= f64::from(la.wrapping_add(1));
         }
@@ -1318,26 +1326,14 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 return rounded(s);
             }
         }
-        let real = || c64(original_z.re.hyp1f1(original_a, b), 0.0);
         if real_fallback || y == 0.0 && original_a < 0.0 && !chg.is_finite() {
             // Unlike in xsf, evaluate real z with the real `hyp1f1` if the series cancels or
             // doesn't end, or if the result and the small-b series are nonfinite for a < 0.
             let s = (!cancels)
                 .then(|| hyp1f1_small_b(original_a, b, original_z, chg))
                 .filter(|m| m.is_finite())
-                .unwrap_or_else(real);
+                .unwrap_or_else(|| c64(original_z.re.hyp1f1(original_a, b), 0.0));
             return rounded(s);
-        }
-        // Unlike in xsf, check the forward recurrence in a on the real axis for b < 0, where it can
-        // lose all digits, which the errors of its seeds don't show. Unless its error estimate
-        // meets the replay tolerance, take the real `hyp1f1` if that differs by more.
-        let within = |err| chg.is_finite() && err <= REPLAY_TOL * chg.norm();
-        let suspect = y == 0.0 && b < 0.0 && a0 >= 2.0 && !within(estimate);
-        if let Some(m) = suspect
-            .then(real)
-            .filter(|&m| !m.is_nan() && !within((chg - m).norm()))
-        {
-            return rounded(m);
         }
         let tight = if retry_series {
             let (sum, error) = cchg_series_dd(original_a, b, original_z, r, chg);
