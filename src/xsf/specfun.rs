@@ -143,14 +143,20 @@ impl Hyp1F1Arg for Complex<f64> {
 
 /// `xsf::hyp1f1` for complex `z`
 fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
+    hyp1f1_estimate(a, b, z).0
+}
+
+/// `hyp1f1_c64` and its estimated absolute error
+fn hyp1f1_estimate(a: f64, b: f64, z: C64) -> (C64, f64) {
     if a.is_nan() || b.is_nan() || z.is_nan() {
-        C64::NAN
+        (C64::NAN, f64::NAN)
     } else if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
         out
     } else {
+        let (m, error) = cchg(a, b, z);
         // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
         // derivative on the real axis.
-        hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
+        (hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, m)), error)
     }
 }
 

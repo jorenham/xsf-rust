@@ -195,8 +195,9 @@ fn rest_is_negligible(a: f64, a_err: f64, b: f64, abs_z: f64, n: f64) -> bool {
         || (k_h > 0.0 && k_h * LN_2 >= growth_h)
 }
 
-/// `M(-m, -n, z)` terminates at `m <= n`, before the first zero denominator.
-pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
+/// `M(-m, -n, z)`, which terminates at `m <= n`, before the first zero denominator, and its
+/// estimated absolute error.
+pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<CchgSum> {
     if !(b.is_finite()
         && is_nonpos_int(b)
         && is_nonpos_int(a)
@@ -206,13 +207,13 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         return None;
     }
     Some(if a == 0.0 || z == C64::ZERO {
-        C64::ONE
+        (C64::ONE, 0.0)
     } else if a == -1.0 {
         // Near the root, z.re and b are within a factor of two, so the subtraction is exact.
         if z.re <= b * 0.5 && z.re * 0.5 >= b {
-            (z - b) / (-b)
+            rounded((z - b) / (-b))
         } else {
-            1.0 - z / b
+            rounded(1.0 - z / b)
         }
     } else {
         let degree = -a as i32;
@@ -220,11 +221,11 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             && sum.is_finite()
             && err <= (sum * SQRT_EPSILON).norm()
         {
-            sum
+            (sum, err)
         } else if degree <= CCHG_TRIAL_TERMS {
-            cchg_pole_poly_dd(a, b, z, degree).map_or(C64::NAN, |(sum, _)| sum)
+            cchg_pole_poly_dd(a, b, z, degree).unwrap_or((C64::NAN, f64::INFINITY))
         } else {
-            C64::NAN
+            (C64::NAN, f64::INFINITY)
         }
     })
 }
@@ -662,10 +663,11 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 }
 
 /// Kummer's M with real parameters and a complex argument.
-pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
-    let (chg, _) = cchg_impl(a, b, z, None);
+// Unlike in xsf, also return an absolute error estimate.
+pub(crate) fn cchg(a: f64, b: f64, z: C64) -> CchgSum {
+    let (chg, err) = cchg_impl(a, b, z, None);
     // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor.
-    cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
+    cchg_reflected_retry(a, b, z, chg).unwrap_or((chg, err))
 }
 
 /// `e^z M(b - a, b, -z)` (DLMF 13.2.39) in double-double with exact `b - a`, and its error bound.
@@ -695,7 +697,7 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
 }
 
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
-fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
+fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<CchgSum> {
     let ak = Dd::new(b) - a;
     let r = z.norm();
     // A rounded integer b - a ends the series early. Rounding other b - a = 1 - m + δ, |δ| <= 1/2,
@@ -714,7 +716,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     let (s, err) = applies.then(|| cchg_reflected_dd(a, b, z, r)).flatten()?;
     let mag = s.norm();
     (err <= SQRT_EPSILON * mag && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
-        .then_some(s)
+        .then_some((s, err))
 }
 
 /// Complex Kummer series, transformations and recurrences.
@@ -736,7 +738,6 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
     // NOTE: `a1 = a; z0 = z;` are omitted: they are only used for the dead stores
     // `a = a1; z = z0;` at the end.
     let mut chg = C64::ZERO;
-    let rounded = |s: C64| (s, f64::EPSILON * s.l1_norm());
     // Unlike in xsf, check a = 0 and z = 0 before the poles of b (DLMF 13.2.2).
     if a == 0.0 || z == C64::ZERO {
         return (C64::ONE, 0.0);
@@ -777,7 +778,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 }
             };
             if !well_conditioned {
-                return rounded(cchg_terminating_checked(a, b, z, m));
+                return cchg_terminating_checked(a, b, z, m);
             }
             if m <= 3 {
                 return rounded(cchg_terminating::<false>(a, b, z, m).0);
@@ -803,7 +804,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         };
         // Unlike in xsf, retry an overflowing sum with the recurrence.
         if !recurrence && !chg.is_finite() {
-            chg = cchg_laguerre_poly(m, b, z, chg, f64::INFINITY);
+            return cchg_laguerre_poly(m, b, z, chg, f64::INFINITY);
         }
         rounded(chg)
     } else {
@@ -1365,6 +1366,11 @@ fn exp_rounded_times_parts(l: Dd, re: impl Into<Dd>, im: impl Into<Dd>) -> C64 {
     c64(part(re.into()), part(im.into()))
 }
 
+/// A value with the error of its rounding
+fn rounded(s: C64) -> CchgSum {
+    (s, f64::EPSILON * s.l1_norm())
+}
+
 /// A double-double sum rounded to binary64, with the dropped low parts added to its error
 fn round_dd((s, err): (ComplexDd, f64)) -> CchgSum {
     (s.to_c64(), err + s.0.lo.hypot(s.1.lo))
@@ -1552,12 +1558,13 @@ fn cchg_long_polynomial_retry(a: f64, b: f64, x: f64) -> Option<f64> {
     }
 }
 
-fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
+/// The terminating sum, or a retry if it cancels, and its estimated absolute error
+fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> CchgSum {
     let (sum, mass) = cchg_terminating::<true>(a, b, z, degree);
     // Cancel (8m + 4)u from the mass-based estimate and the budget 2^7 * (8m + 4)u * |sum|_inf.
     // Unlike in xsf, retry sums that exceed the roundoff budget.
     if mass.is_finite() && mass <= CCHG_CANCELLATION_LIMIT * sum.linf_norm() {
-        return sum;
+        return (sum, f64::EPSILON * mass);
     }
     let checked = cchg_pole_poly_dd(a, b, z, degree);
     let accurate =
@@ -1567,21 +1574,21 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         Some((checked, err))
             if !sum.is_finite() || accurate && (checked - sum).linf_norm() > 4.0 * err =>
         {
-            checked
+            (checked, err)
         },
         // Unlike in xsf, evaluate real z with the real `hyp1f1` unless the double-double sum is
         // accurate.
-        _ if z.is_real() && !accurate => c64(z.re.hyp1f1(a, b), 0.0),
+        _ if z.is_real() && !accurate => rounded(c64(z.re.hyp1f1(a, b), 0.0)),
         // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
         // |z| < -b.
         _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
-        _ => sum,
+        _ => rounded(sum),
     }
 }
 
 /// `M(-n, b, z)` by `laguerre_poly`, if its scaled value is finite and it likely improves on a
-/// `sum` with `mass`
-fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
+/// `sum` with `mass`, and its estimated absolute error
+fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> CchgSum {
     // As `hyp1f1` would; a nonfinite sum has a nonfinite `mass`.
     let sum = hyp1f1_small_b(-f64::from(n), b, z, sum);
     // Empirically, the non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence from
@@ -1618,7 +1625,7 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
                 cond * f64::EPSILON <= p.norm()
             }
         })
-        .map_or(sum, |(p, _, e)| p.ldexp(-e))
+        .map_or((sum, f64::EPSILON * mass), |(p, _, e)| rounded(p.ldexp(-e)))
 }
 
 #[cold]
@@ -1851,13 +1858,13 @@ pub(crate) fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option
 }
 
 #[derive(Clone, Copy)]
-enum FixedTarget {
+pub(super) enum FixedTarget {
     Fallback { previous_zero: bool },
     Refine(f64),
 }
 
 // DLMF 13.2.2 in backward (Horner) order, with Kummer reflection for the fallback.
-fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64> {
+pub(super) fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64> {
     use num_bigint::BigInt;
 
     // Bound the sum of Horner accumulator widths.

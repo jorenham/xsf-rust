@@ -3,8 +3,10 @@
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use core::ops::{Add, Mul};
 
-use super::hyperg::{ComplexDd, ID_ACCEPT, MAX_TERMS, Term, term_ratio_bound};
-use crate::consts::{EPSILON_SQ, LN_EPSILON};
+use super::hyperg::{
+    ComplexDd, FixedTarget, ID_ACCEPT, MAX_TERMS, Term, cchg_fixed, term_ratio_bound,
+};
+use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::gamma_quot;
 use crate::gammaln;
 use crate::numpy::sinc;
@@ -70,20 +72,66 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     }
 }
 
-/// `U(a, b, z) = (-1)^m (b)_m M(-m, b, z)` for an integer `-m <= 0` (DLMF 13.2.7), as `hypu_poly`
+/// `U(a, b, z) = (-1)^m (b)_m M(-m, b, z)` for an integer `-m <= 0` (DLMF 13.2.7), as `hypu_poly`,
+/// if `hyp1f1` keeps half the digits
 fn polynomial(a: f64, b: f64, z: C64) -> Option<C64> {
     let (n, c, reflected) = super::hypu_poly_params(a, b)?;
     let s = if reflected { z.powf(1.0 - b) } else { C64::ONE };
-    let u = s * super::hyp1f1_c64(n, c, z) * neg_if_odd(n, crate::pow_rising(c, -n));
-    (s.norm().is_normal() && u.norm().is_normal()).then_some(u)
+    s.norm().is_normal().then_some(())?;
+    let (m, error) = super::hyp1f1_estimate(n, c, z);
+    let u = s * m * neg_if_odd(n, crate::pow_rising(c, -n));
+    (error <= SQRT_EPSILON * m.norm() && u.norm().is_normal()).then_some(u)
+}
+
+/// `polynomial` with factors that can overflow or underflow, and its estimated relative error
+fn scaled_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
+    let Some((n, c, reflected)) = super::hypu_poly_params(a, b) else {
+        return FAILED;
+    };
+    polynomial_sum(n, c, z).map_or(FAILED, |(m, error)| {
+        let s = if reflected {
+            power(z, 1.0 - b)
+        } else {
+            ScaledC64::ONE
+        };
+        let u = s * m * alternating_rising(c, -n);
+        (u.to_c64(), error / m.norm() + FACTOR_ERROR * f64::EPSILON)
+    })
+}
+
+/// `M(n, c, z)` for an integer `n <= 0` and its estimated error, in fixed point if `hyp1f1` loses
+/// half the digits
+fn polynomial_sum(n: f64, c: f64, z: C64) -> Option<(C64, f64)> {
+    let target = FixedTarget::Fallback {
+        previous_zero: false,
+    };
+    Some(super::hyp1f1_estimate(n, c, z))
+        .filter(|(m, error)| *error <= SQRT_EPSILON * m.norm())
+        .or_else(|| cchg_fixed(n, c, z, z.norm(), target).map(|m| (m, f64::EPSILON * m.norm())))
+        .filter(|(m, _)| m.norm().is_normal())
+}
+
+/// `(-1)^n (x)_n = (1 - x - n)_n != 0` for an integer `n >= 0`
+fn alternating_rising(x: f64, n: f64) -> ScaledC64 {
+    let (x, end) = (Dd::new(x), Dd::new(x) + n);
+    if end.hi > 0.0 {
+        gamma_ratio([end], [x]) * neg_if_odd(n, 1.0)
+    } else {
+        gamma_ratio([1.0 - x], [1.0 - end])
+    }
 }
 
 /// DLMF 13.2.42 (13.2.40 and 13.2.9 for an integer `b`) for `b < 1`, without the terms of order
 /// `z^(1-b)`, where that underflows
 fn small_z(a: f64, b: f64, z: C64) -> C64 {
-    let a = Dd::new(a);
-    let gammas = scaled_gamma(Dd::ONE - b) * scaled_rgamma(a - b + 1.0);
-    finite_sum::<C64>(a, b, z).map_or(C64::NAN, |(sum, _)| (gammas * sum).to_c64())
+    if let Some((_, _, true)) = super::hypu_poly_params(a, b) {
+        // Only terms of that order remain.
+        scaled_polynomial(a, b, z).0
+    } else {
+        let a = Dd::new(a);
+        let gammas = scaled_gamma(Dd::ONE - b) * scaled_rgamma(a - b + 1.0);
+        finite_sum::<C64>(a, b, z).map_or(C64::NAN, |(sum, _)| (gammas * sum).to_c64())
+    }
 }
 
 /// `U(a, b, z)` for a tiny `a`, where it is linear in `a`, from a larger one, as `1/a` can overflow
@@ -115,7 +163,7 @@ fn select(a: f64, b: f64, z: C64) -> C64 {
         ]
     };
     let mut best = asymptotic(a, b, z);
-    for method in methods {
+    for method in methods.iter().chain(&[scaled_polynomial as Method]) {
         if best.1 <= TOL {
             break;
         }

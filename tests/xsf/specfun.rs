@@ -1429,6 +1429,43 @@ fn test_hypu_complex_gammas() {
 }
 
 #[test]
+fn test_hypu_complex_polynomials() {
+    // Arb; a or a - b + 1 is a negative integer
+    xsref::assert_cases(
+        |(a, b, z)| xsf::hypu(a, b, z),
+        5e-15,
+        &[
+            // sums that cancel
+            (
+                (-21.0, -297.4, c64(-291.8, 46.6)),
+                c64(-8.854_497_814_025_306e36, 1.369_268_877_168_393_3e36),
+            ),
+            (
+                (66.25, 148.25, c64(-60.0, -5.5)),
+                c64(2.434_229_844_311_983_6e-115, -1.429_873_994_797_753_8e-115),
+            ),
+            (
+                (-47.0, -185.0, c64(-114.3, 2e-4)),
+                c64(4.759_571_851_530_789e87, 3.842_902_071_595_698e83),
+            ),
+            // z^(1 - b) or (b)_n out of range
+            (
+                (-361.5, -292.5, c64(-0.008, 0.05)),
+                c64(1.304_808_371_917_198e-210, -5.966_967_516_830_065e-210),
+            ),
+            (
+                (-181.0, -19.0, c64(5e-5, -2e-3)),
+                c64(-1.371_778_081_940_043_3e259, -7.767_619_873_741_121e258),
+            ),
+            (
+                (99.25, 213.25, c64(-273.0, -832.0)),
+                c64(4.038_607_053_081_145e-296, -1.529_321_677_556_957_7e-294),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hypu_complex() {
     // Arb; U(1, 2, z) = 1 / z, the positive real axis, both sides of the cut, integer b,
     // near-integer b, polynomials (one where z^(1 - b) underflows), cancellation, a tiny a, a tiny
