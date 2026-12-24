@@ -185,19 +185,27 @@ fn series_eval_until(
     stop
 }
 
-/// The Gauss series (DLMF 15.2.1) without its first term, 1, up to a term below `tol` of the sum
-/// before the lower pole, if the terms only fall until then
-pub(super) fn falling_series(params @ [a, b, c]: [f64; 3], z: C64, tol: f64) -> Option<C64> {
+/// The Gauss series (DLMF 15.2.1) up to a term before the lower pole that is below `tol` of the sum
+/// without the first term, 1, if the terms only fall until then or may also `grow`
+pub(super) fn truncated_series(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    tol: f64,
+    grow: bool,
+) -> Option<Cancelled> {
     // Leave out the factor a b, as it can underflow.
     let mut last = f64::INFINITY;
     let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
     let ends = |n: u64, term: C64, _, _| {
         let previous = mem::replace(&mut last, term.norm_sqr());
-        !(last <= previous) || n as f64 >= c.abs()
+        !(grow || last <= previous) || n as f64 >= c.abs()
     };
-    let stop = series_eval_until(terms, tol, ends);
-    let sum = stop.sum.value * a * b;
-    sum.is_finite().then_some(sum)
+    let rest = series_eval_until(terms, tol, ends).sum;
+    let value = rest.value * a * b;
+    let mass = 1.0 + rest.cancellation * value.norm();
+    value
+        .is_finite()
+        .then(|| Cancelled::from_sum(1.0 + value, mass))
 }
 
 /// Maclaurin comparison for the near-one expansion, with an early rejection bound.

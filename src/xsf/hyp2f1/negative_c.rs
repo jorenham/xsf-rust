@@ -2,13 +2,13 @@
 
 use core::f64::consts::PI;
 
-use super::estimate::CONTINUED_ROUNDOFF;
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
 use super::gamma_ratio::{difference_rounding, scaled_gamma_ratio};
 use super::inverse::polar_dd;
 use super::power::{ScaledC64, pfaff_power};
 use super::series::{
-    TermMass, falling_series, gauss_form, hypergeometric_series_generator, series_eval,
-    series_eval_cancellation,
+    TermMass, gauss_form, hypergeometric_series_generator, series_eval, series_eval_cancellation,
+    truncated_series,
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
@@ -19,6 +19,7 @@ use crate::ext::{HYP2F1_RECUR_TOL, cispi, ln_dd_series};
 use crate::sinpi;
 use crate::utils::{integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::hyp2f1::HYP2F1_ETHRESH;
 use crate::xsf::cephes::lgam_stirling_corr_fit;
 
 fn seed_series(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
@@ -273,13 +274,14 @@ fn ln_second_bound([a, b, c]: [f64; 3], z: C64) -> f64 {
     ln_powers + ln_gammas(a) + ln_gammas(b) - integer_distance(c).ln()
 }
 
-/// F(a, b; c; z) for large -c as in `negative_c_connection`, if both series are asymptotic
+/// F(a, b; c; z) for large -c as in `negative_c_connection`, if both series are asymptotic, with
+/// terms that only fall or may also `grow`, and little cancels
 //
 // The truncated series at z is also that of w3, as for its integral over t < 0 (DLMF 15.6.1), with
 // a negligible tail for c < min(a, b). Leave c >= ln(eps) to the other forms, which lose up to
 // about exp(-c), but can use double-double.
 #[inline]
-pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, grow: bool) -> Option<Estimate> {
     (c < a.min(b).min(LN_EPSILON) && z != C64::ONE).then_some(())?;
     let bound = ln_second_bound(params, z);
     // Next to the negative real axis, the tail can exceed Im F, and w2 can lose a subnormal Im z.
@@ -291,15 +293,31 @@ pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     } else {
         UNIT_ROUNDOFF
     };
-    let second = 1.0 + falling_series([1.0 - a, 1.0 - b, 2.0 - c], z, tol)?;
-    let first = 1.0 + falling_series(params, z, UNIT_ROUNDOFF)?;
-    if bound + second.norm().ln() < LN_EPSILON {
-        return Some(first);
-    }
-    let w2 = (second_solution(params, z) * second).to_c64();
-    let value = first + w2;
-    let resolved = HYP2F1_EPS * w2.norm() <= CONTINUED_ROUNDOFF * value.norm();
-    (accurate && resolved).then_some(value)
+    let second = truncated_series([1.0 - a, 1.0 - b, 2.0 - c], z, tol, grow)?;
+    let first = truncated_series(params, z, UNIT_ROUNDOFF, grow)?;
+    let w2 = if bound + second.value.norm().ln() < LN_EPSILON {
+        C64::ZERO
+    } else {
+        accurate.then_some(())?;
+        (second_solution(params, z) * second.value).to_c64()
+    };
+    let value = first.value + w2;
+    let size = value.norm();
+    let cancellation = if size.is_finite() {
+        first.cancellation * (first.value.norm() / size) + second.cancellation * (w2.norm() / size)
+    } else {
+        // (w2 dominates beyond f64)
+        second.cancellation
+    };
+    let tolerance = if grow {
+        CONFIRM_BAND * HYP2F1_ETHRESH
+    } else {
+        CONTINUED_ROUNDOFF
+    };
+    (HYP2F1_EPS * cancellation <= tolerance).then_some(Estimate {
+        value,
+        error: tolerance * size,
+    })
 }
 
 // Unlike in xsf, retry with the negative-c connection when its series have positive denominators.
