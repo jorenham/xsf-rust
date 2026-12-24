@@ -702,6 +702,8 @@ fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> 
     match reflected {
         Some((s, err)) if err <= SQRT_EPSILON * s.norm() => reflected,
         None if b >= 0.0 || !is_nonpos_int(a) => None,
+        // The terms of this polynomial grow at least threefold, so it overflows with its last one.
+        None if !previous.is_finite() && r > 3.0 * a * (a + b) => None,
         _ => {
             let previous_zero = previous == C64::ZERO;
             let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
