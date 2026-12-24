@@ -244,6 +244,9 @@ fn chgm_pole_poly(a: f64, b: f64, x: f64) -> f64 {
         // e^x up to degree -a: the rest is negligible for |x| <= -a / 8 and both overflow above,
         // and below, no sum here ends within the cost bound
         if x >= a / 8.0 { x.exp() } else { f64::NAN }
+    } else if a < b - a && b < -MAX_SERIES_ITERATIONS && x >= b / 8.0 {
+        // `Q` of `chgm_pole_poly_kummer`, as `|R / Q| <= |x|^(1 - b) e^-x / (1 - b)!` is negligible
+        terminating_poly_sum(b - a, b, -x, x).map_or(f64::NAN, |(q, _)| q)
     } else {
         match terminating_poly_sum(a, b, x, 0.0) {
             // (for x >= 0 the sum is only NaN if it overflows)
@@ -262,9 +265,9 @@ fn terminating_poly_sum(a: f64, b: f64, x: f64, l: f64) -> Option<(f64, f64)> {
     let next_term = |t: Dd, n: f64| t * (Dd::new(a + n) * x / (Dd::new(b + n) * (n + 1.0)));
     // Pad the bound (a+n)/(b+n) <= a/b for four roundings through the tail-ratio division.
     let radius = x.abs() * (a / b) * (1.0 + 4.0 * f64::EPSILON);
-    // An overflowing sum (of terms up to e^(radius + l)) only ends at the degree -a, others at a
-    // negligible term after O(radius) ones. For b < -10^6, no more than `MAX_TERMS` of them; else
-    // the degrees, -a here and a - b in `chgm_pole_poly_kummer`, are at most 10^6.
+    // A sum takes O(radius) terms; one that may overflow (of terms up to e^(radius + l)) is counted
+    // as -a, to leave large degrees to `chgm_pole_poly_kummer` at once. For b < -10^6, no more than
+    // `MAX_TERMS` of them; else the degrees, -a here and a - b there, are at most 10^6.
     let terms = if radius + l > MAXLOG {
         -a
     } else {
