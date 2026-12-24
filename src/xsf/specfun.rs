@@ -26,7 +26,7 @@ pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
     ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
     chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
-    laguerre_poly,
+    laguerre_poly, laguerre_poly_from,
 };
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};

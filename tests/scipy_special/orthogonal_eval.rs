@@ -1155,6 +1155,37 @@ fn test_eval_gegenbauer_binom_overflow() {
 }
 
 #[test]
+fn test_eval_gegenbauer_factor_overflow() {
+    // Arb at the exact f64 inputs, where a factor or a term of a recurrence overflows.
+    xsref::assert_cases(
+        |(n, a, x)| eval_gegenbauer(n, a, x),
+        1e-12,
+        &[
+            ((2519.7, -450.6, 1.121), -6.395_104_943_020_357e-102),
+            ((571.0, -2629.0, 1e-270), -7.714_312_359_033_801e123),
+            ((10.0, 8.475e180, 0.844), f64::INFINITY),
+            ((78.0, -3.188e60, 0.9347), f64::INFINITY),
+        ],
+    );
+    assert_close(eval_gegenbauer(571, -2629.0, 1e-270), -7.714_312_359_033_801e123, 1e-12, 571);
+    let y = eval_gegenbauer(1885.0, -363.1, c64(-0.2978, 0.1922));
+    let arb = c64(-6.823_221_915_456_041e-152, 2.954_769_526_071_954_6e-152);
+    assert!((y - arb).norm() < 1e-12 * arb.norm(), "{y}");
+    let y = eval_gegenbauer(787.0, 480.9, c64(180_500.0, -436_400.0));
+    assert_eq!(y, c64(f64::NEG_INFINITY, f64::INFINITY));
+}
+
+#[test]
+fn test_eval_genlaguerre_factor_overflow() {
+    // Arb at the exact f64 inputs, where a factor or a term overflows.
+    assert_eq!(eval_genlaguerre(321.6, 10.2, -185_800.0), f64::INFINITY);
+    assert_eq!(eval_laguerre(130.9, -673_100.0), f64::INFINITY);
+    // (the imaginary part of an infinite L at a real argument is 0, not 0 * inf)
+    let y = eval_genlaguerre(2006.0, 1.095e30, c64(-0.9, 0.0));
+    assert_eq!(y, c64(f64::INFINITY, 0.0));
+}
+
+#[test]
 fn test_gengegenbauer_complex_overflow() {
     let eps = f64::EPSILON;
     // Arb at the binary64 inputs. The Jacobi polynomial, the binomial, or both overflow.
@@ -1975,11 +2006,15 @@ fn test_eval_gegenbauer_integer_degree_off_axis() {
             ),
         ],
     );
-    // Arb: -8.79e-198i and 1.45e-364i, where the 2F1 and the odd seeds of the degree recurrence
-    // lose all digits
-    xsref::assert_nan(
+    // Arb, where the 2F1 and the odd seeds of the degree recurrence lose all digits (the second
+    // value, 1.45e-364i, underflows)
+    xsref::assert_cases(
         |(n, a, z)| eval_gegenbauer(n, a, z),
-        &[(585.0, -29.42, c64(0.0, -3e-157)), (585.0, -29.42, c64(0.0, 5e-324))],
+        5e-14,
+        &[
+            ((585.0, -29.42, c64(0.0, -3e-157)), c64(0.0, -8.792_859_084_568_366e-198)),
+            ((585.0, -29.42, c64(0.0, 5e-324)), c64(0.0, 0.0)),
+        ],
     );
 }
 
@@ -2475,8 +2510,9 @@ fn test_eval_integer_degree_complex() {
             assert_close_atol(actual, c64(desired, 0.0), 0.0, 1e-13 * desired, "integer degree");
         }
     }
-    // and the series where the recurrence overflows (mpmath: 12.881371905539124)
-    xsref::assert_nan(gegenbauer, &[(171.0, 1e-310, c64(34.0, 0.0))]);
+    // and where the series and the recurrence overflow (mpmath)
+    let y = c64(12.881_371_905_539_124, 0.0);
+    xsref::assert_cases(gegenbauer, 1e-13, &[((171.0, 1e-310, c64(34.0, 0.0)), y)]);
     // and nearly equal parameters aren't symmetric: like the real x, not `-(a + 2) / 4` (exact:
     // 4.109481173084667e208)
     let a = 2f64.powi(400);
