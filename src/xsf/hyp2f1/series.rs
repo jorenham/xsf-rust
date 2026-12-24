@@ -5,7 +5,7 @@ use core::ops::{Add, Div, Mul, Range};
 
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
-use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON, UNIT_ROUNDOFF};
+use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
 use crate::utils::pow2;
 use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
 use crate::xsf::tools::{self, series_eval_fixed_length};
@@ -185,17 +185,17 @@ fn series_eval_until(
     stop
 }
 
-/// The Gauss series (DLMF 15.2.1) without its first term, 1, up to a negligible term before the
-/// lower pole, if the terms only fall until then
-pub(super) fn falling_series(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+/// The Gauss series (DLMF 15.2.1) without its first term, 1, up to a term below `tol` of the sum
+/// before the lower pole, if the terms only fall until then
+pub(super) fn falling_series(params @ [a, b, c]: [f64; 3], z: C64, tol: f64) -> Option<C64> {
     // Leave out the factor a b, as it can underflow.
     let mut last = f64::INFINITY;
     let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
     let ends = |n: u64, term: C64, _, _| {
-        let previous = mem::replace(&mut last, term.norm());
-        last > previous || n as f64 >= c.abs()
+        let previous = mem::replace(&mut last, term.norm_sqr());
+        !(last <= previous) || n as f64 >= c.abs()
     };
-    let stop = series_eval_until(terms, UNIT_ROUNDOFF, ends);
+    let stop = series_eval_until(terms, tol, ends);
     let sum = stop.sum.value * a * b;
     sum.is_finite().then_some(sum)
 }

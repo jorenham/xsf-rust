@@ -9284,10 +9284,11 @@ fn test_hyp2f1_c64_large_negative_lower_asymptotic() {
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 2e-15, &cases);
         xsref::assert_cases(swapped(f), 2e-15, &cases);
-        // beyond f64, also where a b underflows
+        // beyond f64, also where a b underflows or by more than 2^(1e12)
         let infinity = c64(f64::INFINITY, f64::INFINITY);
         assert_eq!(f((-1.703, -4.168, -80227.3, c64(0.7964, 0.522))), infinity);
         assert_eq!(f((-1e-200, 3e-200, -9000.3, c64(1.2, 0.1))), infinity);
+        assert_eq!(f((5.3, 3.7, -5e12 - 0.3, c64(1.1, 3.0))), infinity);
     }
 }
 

@@ -4,7 +4,7 @@ use core::f64::consts::PI;
 
 use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::{difference_rounding, scaled_gamma_ratio};
-use super::power::{ScaledC64, one_minus_z_pow_sqrt, pfaff_power, scaled_pow};
+use super::power::{ScaledC64, pfaff_power};
 use super::series::{
     TermMass, falling_series, gauss_form, hypergeometric_series_generator, series_eval,
     series_eval_cancellation,
@@ -14,10 +14,11 @@ use super::{
     centered, continuation, lopez_temme, mod_upper, negative_c_dd,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
-use crate::ext::{HYP2F1_RECUR_TOL, scaled_gamma_ratio_dd};
+use crate::ext::{HYP2F1_RECUR_TOL, cispi, ln_dd_series};
 use crate::sinpi;
 use crate::utils::{integer_distance, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
+use crate::xsf::cephes::lgam_stirling_corr_fit;
 
 fn seed_series(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
     let (mut sum, mut term) = (C64::ONE, C64::ONE);
@@ -222,6 +223,58 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     })
 }
 
+/// ln Γ(x) for x >= 1/2 by Stirling's formula (DLMF 5.11.1), with only its correction in f64
+fn ln_gamma(x: Dd) -> Dd {
+    (x - 0.5) * ln_dd_series::<3>(x) - x + Dd::LN_SQRT_TAU + lgam_stirling_corr_fit(x.hi)
+}
+
+/// 1/Γ(p + 1) as a logarithm and a factor, by reflection for p < -1/2 (DLMF 5.5.3)
+fn reciprocal_gamma(p: f64) -> (Dd, f64) {
+    if p < -0.5 {
+        (ln_gamma(Dd::new(-p)), -sinpi(p) / PI)
+    } else {
+        (-ln_gamma(Dd::new(p) + 1.0), 1.0)
+    }
+}
+
+/// w2 in `negative_c_connection` with its coefficient, over F(1 - a, 1 - b; 2 - c; z)
+fn second_solution([a, b, c]: [f64; 3], z: C64) -> ScaledC64 {
+    let (n, d) = (-Dd::new(c) + 1.0, Dd::new(c) - a - b);
+    let ((l_a, s_a), (l_b, s_b)) = (reciprocal_gamma(a), reciprocal_gamma(b));
+    let ln_gammas = ln_gamma(n + a) + ln_gamma(n + b) - 2.0 * ln_gamma(n) + l_a + l_b;
+    // Log modulus and argument in half turns
+    let polar = |x: Dd, y: Dd| {
+        let ln = ln_dd_series::<3>(x * x + y * y);
+        (ln.mul_pwr2(0.5), y.atan2(x) * Dd::FRAC_2_PI.mul_pwr2(0.5))
+    };
+    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
+    let (ln_z, turns_z) = polar(x, y);
+    // Take the half turn between 1 - z and z - 1 apart, as the argument of either can be tiny.
+    let (half_turn, (ln_w, turns_w)) = if z.re > 1.0 {
+        (z.im.signum(), polar(x - 1.0, y))
+    } else {
+        (0.0, polar(1.0 - x, -y))
+    };
+    let size = ScaledC64::exp(ln_gammas + n * ln_z + d * ln_w);
+    let phase = cispi(n * turns_z + d * turns_w - d * half_turn);
+    size * phase * (PI / sinpi(c) * s_a * s_b / n.hi) * a * b
+}
+
+/// About an upper bound of ln |w2 / (a b z / c)| for the w2 of `second_solution`
+//
+// With n = 1 - c, Γ(n+p) / (Γ(n) |Γ(p+1)|) is at most about (n+p)^(n+p) / (n^n |p|^p) by Stirling's
+// formula (DLMF 5.11.3), for p < 0 after a reflection, and then also proportional to the distance
+// of p to a pole.
+fn ln_second_bound([a, b, c]: [f64; 3], z: C64) -> f64 {
+    let n = 1.0 - c;
+    let ln_gammas = |p: f64| {
+        let distance = if p < -1.0 { integer_distance(p) } else { 0.5 };
+        p * ((n + p).ln() - p.abs().ln()) + n * (p / n).ln_1p() + (2.0 * distance).ln()
+    };
+    let ln_powers = (c - a - b) * (1.0 - z).norm().ln() - c * z.norm().ln();
+    ln_powers + ln_gammas(a) + ln_gammas(b) - integer_distance(c).ln()
+}
+
 /// F(a, b; c; z) for large -c as in `negative_c_connection`, if both series are asymptotic
 //
 // The truncated series at z is also that of w3, as for its integral over t < 0 (DLMF 15.6.1), with
@@ -230,27 +283,25 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
 #[inline]
 pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     (c < a.min(b).min(LN_EPSILON) && z != C64::ONE).then_some(())?;
-    let first = falling_series(params, z)?;
-    let second = 1.0 + falling_series([1.0 - a, 1.0 - b, 2.0 - c], z)?;
-    let (w, one_c) = (1.0 - z, -Dd::new(c) + 1.0);
-    // Bound w2 over a b z / c. With n = 1 - c, Γ(n+p) / (Γ(n) |Γ(p+1)|) is at most about (n+p)^p
-    // for p > 0, and at most 1 for p < 0 (DLMF 5.5.3, 5.12.1).
-    let ln_gammas = |p: f64| p.max(0.0) * (one_c.hi + p).ln();
-    let (ln_z, ln_w) = (z.ln(), w.ln());
-    let ln_powers = c * (ln_w.re - ln_z.re) - (a + b) * ln_w.re + ln_gammas(a) + ln_gammas(b);
-    if ln_powers + (second.norm() / integer_distance(c)).ln() < LN_EPSILON {
-        return Some(C64::ONE + first);
+    let sum = |params, tol| Some(1.0 + falling_series(params, z, tol)?);
+    let second_params @ [p, q, r] = [1.0 - a, 1.0 - b, 2.0 - c];
+    // The terms of the second series can't fall faster than by this ratio, so r can be too few.
+    let ratio = z.norm() * p.max(q) / r * p.min(q).clamp(0.0, 1.0);
+    let second = |tol| {
+        (ratio.powf(r) < tol)
+            .then(|| sum(second_params, tol))
+            .flatten()
+    };
+    let bound = ln_second_bound(params, z);
+    let negligible = |second: C64| bound + second.norm().ln() < LN_EPSILON;
+    if bound < LN_EPSILON && second(SQRT_EPSILON).is_some_and(negligible) {
+        return sum(params, UNIT_ROUNDOFF);
     }
     // Next to the negative real axis, the tail can exceed Im F, and w2 can lose a subnormal Im z.
     (z.re >= -z.im.abs() && !z.im.is_subnormal()).then_some(())?;
-    // (with a b taken out of the gamma functions, as in `negative_c_connection`)
-    let (a_1, b_1) = (Dd::new(a) + 1.0, Dd::new(b) + 1.0);
-    let gammas = scaled_gamma_ratio_dd([one_c + a, one_c + b], [a_1, b_1, one_c, one_c + 1.0])?;
-    let d = Dd::new(c) - a - b;
-    let powers = scaled_pow(z.re.into(), z.im, one_c.hi) * one_minus_z_pow_sqrt(z, d.hi);
-    let low = (ln_z * one_c.lo + ln_w * d.lo).exp();
-    let w2 = (powers * ScaledC64::from(gammas) * (PI / sinpi(c)) * low * second * a * b).to_c64();
-    let value = C64::ONE + first + w2;
+    let (second, first) = (second(UNIT_ROUNDOFF)?, sum(params, UNIT_ROUNDOFF)?);
+    let w2 = (second_solution(params, z) * second).to_c64();
+    let value = first + w2;
     (HYP2F1_EPS * w2.norm() <= CONTINUED_ROUNDOFF * value.norm()).then_some(value)
 }
 

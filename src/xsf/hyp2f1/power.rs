@@ -1,10 +1,11 @@
 //! Scaled complex powers for the connection and transformation formulas.
 
+use core::f64::consts::LN_2;
 use core::ops::{Div, Mul};
 
 use super::{C64, c64};
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
-use crate::ext::{HYP2F1_RECUR_TOL, Scaled, fold_exp};
+use crate::ext::HYP2F1_RECUR_TOL;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::specfun::ComplexDd;
@@ -90,6 +91,15 @@ impl ScaledC64 {
         self.mantissa.ldexp(self.exponent as i32)
     }
 
+    /// exp(l), also beyond f64
+    pub(super) fn exp(l: Dd) -> Self {
+        let exponent = (l.hi / LN_2).round();
+        Self {
+            mantissa: c64((l - Dd::LN_2 * exponent).hi.exp(), 0.0),
+            exponent,
+        }
+    }
+
     // The same value, exactly, with the larger component of a finite mantissa in [0.5, 1).
     pub(super) fn normalized(self) -> Self {
         let Self { mantissa, exponent } = self;
@@ -106,16 +116,6 @@ impl From<C64> for ScaledC64 {
         Self {
             mantissa,
             exponent: 0.0,
-        }
-    }
-}
-
-impl From<Scaled> for ScaledC64 {
-    fn from(y: Scaled) -> Self {
-        let Scaled { m, e, .. } = fold_exp(y);
-        Self {
-            mantissa: c64(m, 0.0),
-            exponent: e.into(),
         }
     }
 }
