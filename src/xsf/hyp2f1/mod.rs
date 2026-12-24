@@ -243,7 +243,10 @@ fn connection_at_one([a, b, c]: [Dd; 3], w: C64, result: C64) -> Option<Estimate
     let (value, error) = hyp2f1_at_offset([a, c - b, c], w)?;
     // (a sum that agrees with the result confirms it, even if both overstate their errors)
     let confirms = (value - result).norm() <= HYP2F1_ETHRESH * value.norm();
-    (error < CONFIRM_BAND * HYP2F1_ETHRESH || confirms).then_some(Estimate {
+    let accurate = confirms || error < CONFIRM_BAND * HYP2F1_ETHRESH;
+    // (it exceeds the actual error, so an accepted sum that disagrees replaces the result)
+    let error = if confirms { error } else { f64::EPSILON };
+    accurate.then_some(Estimate {
         value,
         error: error * value.norm(),
     })
