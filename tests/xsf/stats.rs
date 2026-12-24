@@ -817,6 +817,9 @@ fn test_geninvgauss() {
             ((1.000_000_1, 2.0, 1e14), [14.699_157_267_169_75, 2_419_707.606_734_690_3]),
             ((0.02, -1e6, 4e4), [9.821_281_983_307_625, 18_421.651_859_902_107]),
             ((2.4, 1e12, 1e12), [-24_620_613.686_984_36, 0.0]),
+            ((1.0, 1e300, 1e-10), [-7.134_945_260_087_142e302, 0.0]),
+            // Scaled K overflows.
+            ((1e10, 31.0, 1e-10), [-119.671_649_876_128_92, 1.064_787_192_090_498_5e-52]),
         ],
     );
 
@@ -828,8 +831,10 @@ fn test_geninvgauss() {
     assert_eq!(xsf::geninvgauss_logpdf(0.0, 0.5, 0.5), f64::NEG_INFINITY);
     assert_eq!(xsf::geninvgauss_pdf(0.0, 0.5, 0.5), 0.0);
     assert_eq!(xsf::geninvgauss_pdf(2e6, 50.0, 2.0), 0.0);
+    // The rounding error of the exponent is far above 1.
+    assert_eq!(pdf((1.0 / 2e60, -1e60, 1.0)), 0.0);
     assert_eq!(logpdf((f64::INFINITY, 0.5, 0.5)), f64::NEG_INFINITY);
-    xsref::assert_nan(|b| xsf::geninvgauss_logpdf(1.0, 0.5, b), &[0.0, -1.0]);
+    xsref::assert_nan(|b| xsf::geninvgauss_logpdf(1.0, 0.5, b), &[0.0, -1.0, f64::INFINITY]);
     assert_eq!(xsf::geninvgauss_logpdf(f64::MIN_POSITIVE / 4.0, 0.5, 1.0), -(2.0_f64.powi(1023)));
 }
 
@@ -891,11 +896,18 @@ fn test_genhyperbolic() {
     let input = (2.0_f64.powi(537), 400.0, 7.0 * 2.0_f64.powi(-540), 0.0);
     xsref::assert_close(logpdf(input), -376.614_353_784_893_6, 1e-14, input);
 
-    // Outside the domain, and at infinity
+    // Subnormal sqrt(a^2 - b^2)
+    let input = (2.0, -20.0, 2.3e-308, 2.299e-308);
+    xsref::assert_close(logpdf(input), -32.074_225_360_492_456, 1e-14, input);
+    xsref::assert_close(pdf(input), 1.175_820_193_877_807e-14, 1e-14, input);
+
+    // Outside the domain, and at large |x|
     xsref::assert_nan(|b| pdf((1.0, 0.5, 1.0, b)), &[1.0, -1.0, 2.0]);
     for x in [f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(logpdf((x, 0.5, 2.0, 1.0)), f64::NEG_INFINITY);
     }
+    assert_eq!(pdf((1.5e298, 0.5, 1e10, -5e9)), 0.0);
+    assert_eq!(pdf((1e308, 0.5, 1.0, -0.999)), 0.0);
 }
 
 #[test]

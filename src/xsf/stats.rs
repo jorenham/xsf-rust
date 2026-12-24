@@ -19,8 +19,8 @@ use num_complex::Complex64;
 
 use crate::consts::{DENORM_MIN, LN_PI, SQRT_PI, SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd};
-use crate::utils::{mul_exp_dd, pow2};
-use crate::xsf::bessel::{bessel_k_factors, cyl_bessel_k_f64};
+use crate::utils::pow2;
+use crate::xsf::bessel::{bessel_k_factors, cyl_bessel_k_f64, hypot_dd};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, two_prod_split, two_sum};
@@ -2724,7 +2724,7 @@ pub fn cdf_cvm(x: f64, n: i32) -> f64 {
 ///
 /// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
 ///
-/// - Returns $-\infty$ for $x \le 0$.
+/// - Returns $-\infty$ for $x \le 0$, and NaN for $x > 0$ if $b \le 0$.
 ///
 /// # See also
 /// - [`geninvgauss_pdf`]: the density $f(x; p, b)$
@@ -2733,75 +2733,68 @@ pub fn geninvgauss_logpdf(x: f64, p: f64, b: f64) -> f64 {
     geninvgauss_density(x, p, b).ln()
 }
 
-/// The density `numer / denom * exp(exponent)`
+/// The density `root^2 * exp(exponent)`
 ///
 /// Unlike in xsf, the exponent is in double-double and without the logarithm of K, as terms of the
 /// size of the parameters cancel near the mode.
 struct Density {
     exponent: Dd,
-    numer: f64,
-    denom: f64,
+    root: f64,
 }
 
 impl Density {
     fn exp(exponent: f64) -> Self {
         Self {
             exponent: Dd::new(exponent),
-            numer: 1.0,
-            denom: 1.0,
+            root: 1.0,
         }
     }
 
     fn ln(&self) -> f64 {
-        let factor = self.numer / self.denom;
-        let ln_factor = if factor.is_normal() {
-            factor.ln()
-        } else {
-            self.numer.ln() - self.denom.ln()
-        };
-        self.exponent.hi + (self.exponent.lo + ln_factor)
+        self.exponent.hi + (self.exponent.lo + 2.0 * self.root.ln())
     }
 
     fn value(&self) -> f64 {
-        let factor = self.numer / self.denom;
-        // The low word of a huge exponent can be large, too.
-        if factor.is_normal() && self.exponent.hi.abs() < 1400.0 {
-            mul_exp_dd(factor, self.exponent)
+        let half = self.exponent.mul_pwr2(0.5);
+        if half.hi > 1000.0 {
+            // No density is that large, so this is the rounding error of larger terms.
+            0.0
         } else {
-            self.ln().exp()
+            (self.root * half.hi.exp() * (1.0 + half.lo)).powi(2)
         }
     }
 }
 
 fn geninvgauss_density(x: f64, p: f64, b: f64) -> Density {
-    let (half, double) = (0.5 * x, (2.0 * x).min(f64::MAX));
+    let decay = Dd::new(b) * (0.5 * x) + Dd::new(b) / (2.0 * x).min(f64::MAX);
     if x <= 0.0 {
-        return Density::exp(f64::NEG_INFINITY);
-    } else if b <= 0.0 || p.is_nan() {
-        return Density::exp(f64::NAN);
-    } else if b * half + b / double == f64::INFINITY {
-        return Density::exp(f64::NEG_INFINITY);
-    }
-    let (w, m, t) = bessel_k_factors(p, Dd::new(b));
-    let decay = Dd::new(b) * half + Dd::new(b) / double;
-    Density {
-        exponent: w - decay + mul_ln_ratio(p, Dd::new(x), m),
-        numer: 0.5 / t,
-        denom: x,
+        Density::exp(f64::NEG_INFINITY)
+    } else if b <= 0.0 || x.is_nan() || !(p + b).is_finite() {
+        Density::exp(f64::NAN)
+    } else if !decay.is_finite() {
+        Density::exp(f64::NEG_INFINITY)
+    } else {
+        let (w, m, t) = bessel_k_factors(p, Dd::new(b));
+        Density {
+            exponent: add_mul_ln_ratio(w - decay, p, Dd::new(x), m),
+            root: (0.5 / t).sqrt() / x.sqrt(),
+        }
     }
 }
 
-/// `p ln(x / y)`
-fn mul_ln_ratio(p: f64, x: Dd, y: Dd) -> Dd {
+/// `s + p ln(x / y)`
+fn add_mul_ln_ratio(s: Dd, p: f64, x: Dd, y: Dd) -> Dd {
     let approx = p * (x.hi / y.hi).ln();
-    if p.abs().max(approx.abs()) < 32.0 {
-        return Dd::new(approx);
+    let size = p.abs().max(approx.abs());
+    // In f64 if the power is small, or if the density underflows and s dominates its logarithm
+    if size < 32.0 || size.max(1000.0) < -0.25 * s.hi {
+        return s + approx;
     }
     let ratio = x / y;
     if ratio.hi.is_normal() {
-        ln_dd(ratio) * p
+        s + ln_dd(ratio) * p
     } else {
-        (ln_dd(x) - ln_dd(y)) * p
+        s + (ln_dd(x) - ln_dd(y)) * p
     }
 }
 
@@ -2821,7 +2814,7 @@ fn mul_ln_ratio(p: f64, x: Dd, y: Dd) -> Dd {
 ///
 /// where $x > 0$, and $K_p$ is the modified Bessel function of the second kind.
 ///
-/// - Returns 0 for $x \le 0$.
+/// - Returns 0 for $x \le 0$, and NaN for $x > 0$ if $b \le 0$.
 ///
 /// # See also
 /// - [`geninvgauss_logpdf`]: logarithm of the density, $\ln f(x; p, b)$
@@ -2849,6 +2842,8 @@ pub fn geninvgauss_pdf(x: f64, p: f64, b: f64) -> f64 {
 ///
 /// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
 ///
+/// - Returns NaN if $|b| \ge a$ or any argument is NaN.
+///
 /// # See also
 /// - [`genhyperbolic_pdf`]: the density $f(x; p, a, b)$
 #[must_use]
@@ -2857,32 +2852,21 @@ pub fn genhyperbolic_logpdf(x: f64, p: f64, a: f64, b: f64) -> f64 {
 }
 
 fn genhyperbolic_density(x: f64, p: f64, a: f64, b: f64) -> Density {
-    if b.abs() >= a || p.is_nan() {
+    // Unlike in xsf, also NaN for |b| = a, as in `genhyperbolic_cdf`.
+    if b.abs() >= a || (x + b).is_nan() || !(p + a).is_finite() {
         return Density::exp(f64::NAN);
-    }
-    // Powers of two keep the products in range.
-    let k = match a {
-        ..1e-140 => pow2(600),
-        1e140.. => pow2(-600),
-        _ => 1.0,
-    };
-    let (ka, kb) = (Dd::new(k * a), k * b);
-    let gamma = ((ka - kb) * (ka + kb)).sqrt().mul_pwr2(1.0 / k);
-    let r = if x.abs() < pow2(500) {
-        (Dd::new(x) * x + 1.0).sqrt()
-    } else {
-        Dd::new(x.abs())
-    };
-    if r.hi * a == f64::INFINITY {
+    } else if a * x.abs() > 0.25 * f64::MAX {
+        // The sum of the terms of the exponent could overflow.
         return Density::exp((b * x.signum() - a) * x.abs());
     }
+    let gamma = (Dd::new(a) - b).sqrt() * (Dd::new(a) + b).sqrt();
+    let r = hypot_dd(Dd::new(x), Dd::ONE);
     let (w0, m0, t0) = bessel_k_factors(p, gamma);
     let (w1, m1, t1) = bessel_k_factors(p - 0.5, r * a);
-    let power = mul_ln_ratio(p, m1 / m0, Dd::new(a) / (r * gamma));
+    let exponent = w0 - w1 + Dd::new(b) * x;
     Density {
-        exponent: w0 - w1 + Dd::new(b) * x + power,
-        numer: t1 / SQRT_TAU * a.sqrt() / r.hi.sqrt(),
-        denom: t0 * m1.hi.sqrt(),
+        exponent: add_mul_ln_ratio(exponent, p, m1 / m0, Dd::new(a) / gamma / r),
+        root: (t1 / SQRT_TAU * a.sqrt() / r.hi.sqrt()).sqrt() / t0.sqrt() / m1.hi.sqrt().sqrt(),
     }
 }
 
@@ -2902,6 +2886,8 @@ fn genhyperbolic_density(x: f64, p: f64, a: f64, b: f64) -> Density {
 /// $$
 ///
 /// where $|b| < a$, and $K_p$ is the modified Bessel function of the second kind.
+///
+/// - Returns NaN if $|b| \ge a$ or any argument is NaN.
 ///
 /// # See also
 /// - [`genhyperbolic_logpdf`]: logarithm of the density, $\ln f(x; p, a, b)$

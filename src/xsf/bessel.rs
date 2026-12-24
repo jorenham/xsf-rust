@@ -695,40 +695,48 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
 }
 
+/// `sqrt(x^2 + y^2)` without overflow of the squares
+pub(super) fn hypot_dd(x: Dd, y: Dd) -> Dd {
+    let scale = if x.hi.abs().max(y.hi.abs()) > pow2(500) {
+        pow2(-600)
+    } else {
+        1.0
+    };
+    let (x, y) = (x.mul_pwr2(scale), y.mul_pwr2(scale));
+    (x * x + y * y).sqrt().mul_pwr2(1.0 / scale)
+}
+
 /// `(w, m, t)` with `K_v(z) = t m^v e^-w` for `z > 0`, where `t` is neither tiny nor huge if v or z
 /// is large
 pub(super) fn bessel_k_factors(v: f64, z: Dd) -> (Dd, Dd, f64) {
     let (order, x) = (v.abs(), z.hi);
-    if x > 0.0 && x < 1e-200 && order > 0.5 {
+    if x > 0.0 && x < 1e-200 * order && order > 0.5 {
         // K_v(z) is proportional to z^-|v| (DLMF 10.30.2), also at the scaled z. The scaling keeps
         // m and 1/m from overflowing.
         let (w, m, t) = bessel_k_factors(v, z.mul_pwr2(pow2(600)));
-        return (w - Dd::LN_2 * 600.0 * order, m, t);
-    }
-    if order >= 32.0 || x >= 50.0 {
-        // DLMF 10.41.4, with w = v sqrt(1 + (z / v)^2). The first omitted term of the tail is below
-        // f64::EPSILON / 2. K_v is even in v, and v = 0 would divide by zero.
-        let scale = if order.max(x) > 1e150 {
-            pow2(-600)
-        } else {
-            1.0
-        };
-        let (a, b) = (Dd::new(v * scale), z.mul_pwr2(scale));
-        let w = (a * a + b * b).sqrt().mul_pwr2(1.0 / scale);
-        let m = if v < 0.0 { z / (w - v) } else { (w + v) / z };
-        let order = order.max(1e-10);
-        let (_, tail) = ikv_asymptotic_uniform_sums_from(order, order / w.hi, 0.0);
-        return (w, m, (FRAC_PI_2 / w.hi).sqrt() * (1.0 + tail));
-    }
-    let ke = cyl_bessel_ke_f64(v, x);
-    if ke.is_infinite() {
-        // DLMF 10.30.2
-        let half = z.mul_pwr2(0.5);
-        let m = if v < 0.0 { half } else { 1.0 / half };
-        (z, m, 0.5 * gamma(order))
+        (w - Dd::LN_2 * 600.0 * order, m, t)
+    } else if order >= 32.0 || x >= 50.0 {
+        bessel_k_factors_debye(v, z)
     } else {
-        (z, Dd::ONE, ke)
+        let half = z.mul_pwr2(0.5);
+        match cyl_bessel_ke_f64(v, x) {
+            // DLMF 10.30.2
+            f64::INFINITY if v < 0.0 => (Dd::ZERO, half, 0.5 * gamma(order)),
+            f64::INFINITY => (Dd::ZERO, 1.0 / half, 0.5 * gamma(order)),
+            ke => (z, Dd::ONE, ke),
+        }
     }
+}
+
+/// `bessel_k_factors` for large v or z (DLMF 10.41.4)
+fn bessel_k_factors_debye(v: f64, z: Dd) -> (Dd, Dd, f64) {
+    let w = hypot_dd(Dd::new(v), z);
+    let m = if v < 0.0 { z / (w - v) } else { (w + v) / z };
+    // K_v is even in v, and v = 0 would divide by zero.
+    let order = v.abs().max(1e-10);
+    // The first omitted term is below f64::EPSILON / 2.
+    let (_, tail) = ikv_asymptotic_uniform_sums_from(order, order / w.hi, 0.0);
+    (w, m, (FRAC_PI_2 / w.hi).sqrt() * (1.0 + tail))
 }
 
 // 2*cosh(7/32) and 2*cosh(3/32).
