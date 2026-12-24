@@ -951,6 +951,7 @@ fn near_logarithmic_limit(
 // show this loss.
 fn offset_error([a, b, c]: [f64; 3], z: C64, terms: f64, [first, second]: [f64; 2]) -> f64 {
     let (balance, exact) = (c - a - b, Dd::new(c) - a - b);
+    let other = a + b - c;
     let (p, q, norm) = if balance > 0.0 {
         (a, b, second)
     } else {
@@ -965,7 +966,9 @@ fn offset_error([a, b, c]: [f64; 3], z: C64, terms: f64, [first, second]: [f64; 
         norm
     } else {
         let (_, gammas) = four_gammas_estimate(c, -balance.abs(), p, q);
-        let rounding = f64::from(exact - balance).abs() / offset;
+        // The series take the offset from c - a - b and from a + b - c, rounded separately.
+        let drift = [exact - balance, exact + other].map(|d| f64::from(d).abs());
+        let rounding = drift[0].max(drift[1]) / offset;
         norm * (rounding + gammas + difference_rounding(c, a) + difference_rounding(c, b))
     }
 }
