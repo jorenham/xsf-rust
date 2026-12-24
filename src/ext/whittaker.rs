@@ -232,15 +232,15 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
 /// $W_{\kappa,\mu}(z)$ for complex `z`
 fn whittaker_w_complex(kappa: f64, mu: f64, z: C64) -> Option<C64> {
     if !is_valid(kappa, mu, z) {
-        return Some(C64::NAN);
+        Some(C64::NAN)
+    } else if z.im == 0.0 && z.re >= 0.0 {
+        whittaker_w_real(kappa, mu, z.re).map(C64::from)
+    } else {
+        // W is even in μ (DLMF 13.14.31).
+        let (a, b, p) = parameters(kappa, mu.abs());
+        let u = interpolate_dd(a, pole_distance(a.hi), |a| hypu(a, b, Complex::from(z)).into());
+        scale_checked(u, z * -0.5, p, z)
     }
-    if z.im == 0.0 && z.re >= 0.0 {
-        return whittaker_w_real(kappa, mu, z.re).map(C64::from);
-    }
-    // W is even in μ (DLMF 13.14.31).
-    let (a, b, p) = parameters(kappa, mu.abs());
-    let u = interpolate_dd(a, pole_distance(a.hi), |a| hypu(a, b, Complex::from(z)).into());
-    scale_checked(u, z * -0.5, p, z)
 }
 
 /// $W_{\kappa,\mu}(z)$ for a < 1, b = 1 + 2μ and small z > 0 by DLMF 13.14.33, or `None` if its
@@ -464,16 +464,13 @@ fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
     let (e, w) = (t.exp(), z.powf(p));
     let ew = e * w;
     if is_normal(e) && is_normal(w) && is_normal(ew) {
-        return ew * f;
-    }
-    let h = (t.real() * 0.5).exp();
-    // A subnormal e^(t/2) has lost digits.
-    let parts = || scale_parts(f, 0, t, p, z);
-    let y = (h < f64::MIN_POSITIVE).then(parts).flatten();
-    y.unwrap_or_else(|| {
-        let h = h * z.abs().powf(0.5 * p);
+        ew * f
+    } else if let Some(y) = scale_parts(f, 0, t, p, z).filter(|y| y.is_finite()) {
+        y
+    } else {
+        let h = (t.real() * 0.5).exp() * z.abs().powf(0.5 * p);
         f.scale_polar(h, t.imag(), p * z.imag().atan2(z.real()))
-    })
+    }
 }
 
 /// $e^t z^p f$, or `None` if f is not normal, or if the result is NaN, or is infinite or 0 although
@@ -498,7 +495,8 @@ fn scale_parts<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> Option<T> {
     let n = (n < 512.0 && is_normal(f)).then(|| (n as u32).next_power_of_two())?;
     let m = f64::from(n);
     let k = ((u + v) / (m * Dd::LN_2.hi)).round() as i32;
-    let h = ((t / m).exp() * z.powf(p / m)).ldexp(-k);
+    // The product of both can be subnormal without 2^(-k).
+    let h = (t / m).exp().ldexp(-k) * z.powf(p / m);
     let y = (0..n.trailing_zeros()).fold(h, |y, _| y * y) * f;
     is_normal(y).then(|| y.ldexp(n.cast_signed() * k - e))
 }
