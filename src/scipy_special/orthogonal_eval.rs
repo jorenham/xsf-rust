@@ -5018,8 +5018,9 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
 fn gegenbauer_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
     (alpha.is_finite() && z.is_finite()).then_some(())?;
     let a = Dd::new(alpha);
-    if int_degree(n, 0.0, 0.0).is_some() {
-        gegenbauer_scaled_recurrence(n, a, z)
+    if n.fract() == 0.0 {
+        // (above its limit, the 2F1 takes up to seconds)
+        int_degree(n, 0.0, 0.0).and_then(|_| gegenbauer_scaled_recurrence(n, a, z))
     } else {
         gegenbauer_scaled_2f1(n, a, z.as_real()?).map(Z::from)
     }
