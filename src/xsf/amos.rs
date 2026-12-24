@@ -3275,7 +3275,9 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     let mut st: C64;
     let mut s1: C64;
     let mut s2: C64;
-    let mut zd: C64 = C64::ZERO; // uninitialized in C++; required by Rust (goto paths)
+    // Unlike in xsf, the underflow paths get Re z instead of z, and coef gets the phase of e^-z,
+    // which is lost if Im z is added to the argument of a logarithm.
+    let mut zd: C64 = c64(z.re, 0.0);
     let aa: f64;
     let mut ak: f64;
     let mut ascle: f64;
@@ -3301,7 +3303,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     let mut t2: f64;
     let mut elm: f64;
     let mut xd: f64;
-    let mut yd: f64;
     let mut alas: f64;
     let mut as_: f64; // NOTE: C++ `as` is a Rust keyword
     let mut iflag: i32;
@@ -3498,25 +3499,22 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
         coef = rthpi / z.sqrt();
         kflag = 2;
         if koded != 2 {
+            pt = C64::cis(yy).conj();
             if xx > alim {
                 koded = 2;
                 iflag = 1;
                 kflag = 2;
             } else {
                 a1 = (-xx).exp() * css[(kflag - 1) as usize].re;
-                pt = a1 * C64::cis(yy).conj();
-                coef *= pt;
+                pt = a1 * pt;
             }
+            coef *= pt;
         }
 
         // Unlike in xsf, take K_fnu and K_(fnu+1) from the large-argument expansion where binu uses
         // it for I above fnul, as the forward recurrence from dnu takes fnu steps.
         let (.., rl, fnul) = MACH;
         if fnu > fnul && binu_uses_large_argument(caz, fnu + f64::from(n - 1), rl) {
-            if iflag == 1 {
-                // kscl would round Im(z) together with the argument of the sum
-                coef *= C64::cis(yy).conj();
-            }
             // DLMF 10.40.2, for |z| >= fnu^2 / 2 and Re(z) >= 0, where the remainder is at most
             // 2e^2 times the first omitted term (DLMF 10.40.10-12).
             let orders = [(fnu, &mut s1), (fnu + 1.0, &mut s2)];
@@ -3524,7 +3522,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                 *s = coef * large_argument_sums(4.0 * v * v, z, rl, tol).1;
             }
             ck = (fnu + 1.0) * rz;
-            zd = c64(xx, 0.0);
             break 'pre if iflag == 1 { Goto::L190 } else { Goto::L130 };
         }
 
@@ -3641,7 +3638,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
         cs = cs.conj() * pt;
         s1 *= coef * cs;
         if (inu <= 0) && (n <= 1) {
-            zd = z;
             if iflag == 1 {
                 break 'pre Goto::L190;
             }
@@ -3673,7 +3669,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                     if n <= 1 {
                         s1 = s2;
                     }
-                    zd = z;
                     if iflag == 1 {
                         goto = Goto::L190;
                         continue;
@@ -3761,9 +3756,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
             //
             Goto::L160 => {
                 elm = (-elim).exp();
-                zd = z;
                 xd = xx;
-                yd = yy;
                 ic = -1;
                 j = 2;
                 goto = 'l160: {
@@ -3797,7 +3790,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                             xd -= elim;
                             s1 *= elm;
                             s2 *= elm;
-                            zd = c64(xd, yd);
+                            zd = c64(xd, 0.0);
                         }
                         i += 1;
                     }
