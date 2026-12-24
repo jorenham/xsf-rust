@@ -690,14 +690,15 @@ pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     {
         return series.0;
     }
-    // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor, or, with up
-    // to `MAX_TERMS` terms, for a 0, as e^z can underflow before it meets a large sum.
-    cchg_reflected_retry(a, b, z, chg).unwrap_or(chg)
+    // Unlike in xsf, retry DLMF 13.2.39 if rounding b - a distorts a numerator factor, or for a 0
+    // with a nonzero error estimate, as e^z can underflow before it meets a large sum.
+    cchg_reflected_retry(a, b, z, chg, err).unwrap_or(chg)
 }
 
 /// `e^z M(b - a, b, -z)` (DLMF 13.2.39) in double-double with exact `b - a`, and its error bound.
-fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64, limit: i32) -> Option<CchgSum> {
+fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     // The geometric tail bound needs b + n >= |z|.
+    let limit = CCHG_DD_SERIES_TERMS;
     if !(r <= b + f64::from(limit)) {
         return None;
     }
@@ -724,8 +725,7 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64, limit: i32) -> Option<CchgS
 /// `None` where the double-double series is unavailable, as fixed point can be very slow there,
 /// unless the sum is a polynomial.
 fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> {
-    let dd = || cchg_reflected_dd(a, b, z, r, CCHG_DD_SERIES_TERMS);
-    let reflected = (b < 0.0).then(dd).flatten();
+    let reflected = (b < 0.0).then(|| cchg_reflected_dd(a, b, z, r)).flatten();
     match reflected {
         Some((s, err)) if err <= SQRT_EPSILON * s.norm() => reflected,
         None if b >= 0.0 || !is_nonpos_int(a) => None,
@@ -737,7 +737,7 @@ fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> 
 }
 
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
-fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
+fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64, err: f64) -> Option<C64> {
     let ak = Dd::new(b) - a;
     let r = z.norm();
     // A rounded integer b - a ends the series early. Rounding other b - a = 1 - m + δ, |δ| <= 1/2,
@@ -745,8 +745,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     // |ak.lo| e^Re z r^m / ((b)_m (1 - q)) if q = r / (b + m) < 1.
     let applies = z.re < 0.0
         && !is_nonpos_int(b)
-        // (the sum of a polynomial doesn't converge here)
-        && (rounding_ratio(ak) > REPLAY_TOL || chg == C64::ZERO && !is_nonpos_int(ak.hi))
+        && (rounding_ratio(ak) > REPLAY_TOL || chg == C64::ZERO && err != 0.0)
         && (b < 0.0 || is_nonpos_int(ak.hi) || {
             let m = 1.0 - ak.hi.round();
             let ln_shift = ak.lo.abs().ln() + z.re + m * r.ln()
@@ -754,14 +753,7 @@ fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
                 - (1.0 - r / (b + m)).ln();
             !(ln_shift <= (REPLAY_TOL * chg.norm()).ln())
         });
-    let limit = if chg == C64::ZERO {
-        MAX_TERMS
-    } else {
-        CCHG_DD_SERIES_TERMS
-    };
-    let (s, err) = applies
-        .then(|| cchg_reflected_dd(a, b, z, r, limit))
-        .flatten()?;
+    let (s, err) = applies.then(|| cchg_reflected_dd(a, b, z, r)).flatten()?;
     let mag = s.norm();
     (err <= SQRT_EPSILON * mag && cchg_series_replaces(chg, (s, err + SKIP_RECURRENCE_TOL * mag)))
         .then_some(s)
@@ -937,8 +929,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 // Unlike in xsf, try DLMF 13.2.39 in double-double when the direct series cancels.
                 if !reflected
                     && neg_b_series.is_none_or(|(s, err)| err > REPLAY_TOL * s.norm())
-                    && let Some((s, err)) =
-                        cchg_reflected_dd(original_a, b, original_z, r, CCHG_DD_SERIES_TERMS)
+                    && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
                 {
                     if err <= f64::EPSILON * s.norm() {
                         return (s, err);
@@ -1286,10 +1277,9 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 // Unlike in xsf, the rough estimates of the seeds can dominate that of a
                 // `mixed_signs` recurrence, so retry it with seeds from DLMF 13.2.39 in
                 // double-double.
-                let dd_seed = |a| cchg_reflected_dd(a, b, original_z, r, CCHG_DD_SERIES_TERMS);
                 if mixed_signs
                     && retry(s, err)
-                    && let [Some(u), Some(v)] = args.map(dd_seed)
+                    && let [Some(u), Some(v)] = args.map(|a| cchg_reflected_dd(a, b, original_z, r))
                 {
                     (s, err) = forward([u, v]);
                 }
