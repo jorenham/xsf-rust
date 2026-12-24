@@ -880,6 +880,7 @@ fn test_genhyperbolic() {
     xsref::assert_close(pdf(input), 5.376_885_441_774_322e-3, 1e-13, input);
 
     xsref::assert_nan(|b| pdf((1.0, 0.5, 1.0, b)), &[1.0, -1.0, 2.0]);
+    xsref::assert_nan(|a| pdf((0.0, 0.5, a, 0.0)), &[0.0, -1.0, -100.0]);
 
     // Cauchy limit: p = -1/2, a -> 0, b = 0
     for x in [-30.0, -1.0, 0.0, 0.5, 20.0] {

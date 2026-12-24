@@ -182,7 +182,7 @@ pub(crate) fn geninvgauss_peak(x: f64, p: f64, b: f64) -> Option<PeakDensity> {
 /// The joint density is that of v times that of a normal distribution with mean b v and variance v.
 /// As a function of v, it is the kernel with p - 1/2 and k = a r in v / r^2, where r^2 = 1 + x^2.
 pub(crate) fn genhyperbolic_peak(x: f64, p: f64, a: f64, b: f64) -> Option<PeakDensity> {
-    if has_sharp_kernel(p, ((a - b) * (a + b)).sqrt(), a) {
+    if b.abs() < a && has_sharp_kernel(p, ((a - b) * (a + b)).sqrt(), a) {
         let (q, a2, r2) = (p - 0.5, Dd::new(a) * a, Dd::new(x) * x + 1.0);
         let marginal = SharpKernel::new(p, (Dd::new(a) - b) * (Dd::new(a) + b));
         let joint = SharpKernel::new(q, a2 * r2);
