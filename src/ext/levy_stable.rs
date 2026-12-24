@@ -239,21 +239,16 @@ impl Stable {
 ///
 /// # Definition
 ///
-/// The density $f(x; \alpha, \beta)$ of $X$ with the characteristic function
+/// The density $f(x; \alpha, \beta)$ with the characteristic function
 ///
-/// $$
-/// \mathbb{E}\left[e^{i t X}\right] = \begin{cases}
-/// \exp\left(-|t|^\alpha \left[1 + i \beta \sgn(t) \tan\left(\tfrac{\pi \alpha}{2}\right)
-///     \left(|t|^{1 - \alpha} - 1\right)\right]\right) & \alpha \ne 1 \\\\
-/// \exp\left(-|t| \left[1 + i \beta \sgn(t) \tfrac{2}{\pi} \ln |t|\right]\right) & \alpha = 1
-/// \end{cases}
-/// $$
+/// $$ \exp\left(-|t|^\alpha \left[1 + i \beta \sgn(t) \tan\left(\tfrac{\pi \alpha}{2}\right)
+///     \left(|t|^{1 - \alpha} - 1\right)\right]\right) $$
 ///
-/// for $0 < \alpha \le 2$ and $-1 \le \beta \le 1$. This is the $S_0$ parametrization of Nolan
-/// [^Nolan]. In $S_1$, the default of `scipy.stats.levy_stable`, the density is $f(x - \beta
-/// \tan(\pi \alpha / 2); \alpha, \beta)$ for $\alpha \ne 1$, and the same for $\alpha = 1$.
+/// for $0 < \alpha \le 2$ and $-1 \le \beta \le 1$, with the limit at $\alpha = 1$. This is the
+/// $S_0$ parametrization [^Nolan]. The density in $S_1$, SciPy's default, is $f(x - \beta \tan(\pi
+/// \alpha / 2); \alpha, \beta)$ for $\alpha \ne 1$.
 ///
-/// - Returns `Some(NaN)` if an argument is NaN, or $\alpha$ or $\beta$ is out of range
+/// - Returns `Some(NaN)` if $\alpha$ or $\beta$ is out of range
 /// - Returns `None` if $\alpha < 0.01$ or $10^{100} < |x| < \infty$, or if the evaluation fails
 ///
 /// # See also
