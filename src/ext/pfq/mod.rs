@@ -526,19 +526,16 @@ fn diverges_at_one(a: &[f64], b: &[f64]) -> Option<bool> {
     certain.then_some(excess <= 0.0)
 }
 
-/// Whether `_{q+1}F_q` converges to zero at `z = 1`: each `b_j` has its own `a_i`, larger by an
-/// integer `m_j >= 0`
+/// Whether `_{q+1}F_q` is zero at `z = 1` because it converges and each `b_j` has an `a_i` of its
+/// own, larger by an integer `m_j >= 0`
 ///
-/// The terms are `(a)_k / k!`, for the remaining `a_i`, `a`, times a polynomial in `k` of a degree
-/// `m < -a`, the sum of the `m_j`. They sum to multiples of `1F0(a + j; 1) = 0` for `j <= m`
-/// (Karlsson and Minton, Eq. 2 for `b -> inf` in <https://arxiv.org/pdf/1902.04936#page=2>).
+/// With `c` the `a_i` that is left, `m = sum_j m_j < -c`, and the terms are `(c)_k / k!` times a
+/// polynomial in `k` of degree `m`, so they sum to multiples of `1F0(c + n; 1) = 0` for `n <= m`
+/// (Eq. 2 of <https://arxiv.org/pdf/1902.04936#page=2>, by Karlsson and Minton, as its `b -> inf`).
 fn vanishes_at_one(a: &[f64], b: &[f64]) -> bool {
     // The counts suffice, as each `a_i` that fits a `b_j` also fits the smaller ones of its class.
     let paired = b.iter().all(|&bj| {
-        let count = |params: &[f64]| {
-            let shifts = params.iter().map(|&v| Dd::new(v) - bj);
-            shifts.filter(|m| m.hi >= 0.0 && m.is_integer()).count()
-        };
+        let count = |v: &[f64]| v.iter().filter(|&&v| is_pole(&(Dd::new(bj) - v))).count();
         count(a) >= count(b)
     });
     // (for an integer `b_j <= 0`, its `a_i` can end the series too early)
