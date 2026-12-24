@@ -730,11 +730,8 @@ fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> 
         None if b >= 0.0 || !is_nonpos_int(a) => None,
         // The terms of this polynomial grow at least threefold, so it overflows with its last one.
         None if !previous.is_finite() && r > 3.0 * a * (a + b) => None,
-        _ => {
-            let previous_zero = previous == C64::ZERO;
-            let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
-            Some((s, f64::EPSILON * s.l1_norm()))
-        },
+        _ => cchg_fixed(a, b, z, r, FixedTarget::Fallback(previous))
+            .map(|s| (s, f64::EPSILON * s.l1_norm())),
     }
 }
 
@@ -905,12 +902,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
         {
             return (s, err);
         }
-        let fixed = |previous| {
-            let target = FixedTarget::Fallback {
-                previous_zero: previous == C64::ZERO,
-            };
-            cchg_fixed(original_a, b, original_z, r, target)
-        };
+        let fixed =
+            |previous| cchg_fixed(original_a, b, original_z, r, FixedTarget::Fallback(previous));
         let mut nl = 0;
         let mut la = 0;
         if a >= 2.0 {
@@ -1277,9 +1270,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                     let cache = (large || original_z.re < 0.0).then_some(&dd[i]);
                     cchg_impl(args[i], b, original_z, cache, true)
                 });
-                let forward = |pair| {
-                    cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
-                };
+                let forward =
+                    |pair| cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, track);
                 let (mut s, mut err) = forward(seeds);
                 // Unlike in xsf, the rough estimates of the seeds can dominate that of a
                 // `mixed_signs` recurrence, so retry it with seeds from DLMF 13.2.39 in
@@ -1938,16 +1930,17 @@ fn cchg_taylor_dd<const RETRY: bool>(a: f64, b: f64, z: C64, r: f64) -> Option<C
 /// Retry by the endpoints or in fixed point, where `M(a, b, z)` can overflow to infinities
 #[cold]
 pub(crate) fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> {
-    let previous_zero = previous == C64::ZERO;
     (r > b)
         .then(|| cchg_endpoints(a, b, z, r, previous))
         .flatten()
-        .or_else(|| cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero }))
+        .or_else(|| cchg_fixed(a, b, z, r, FixedTarget::Fallback(previous)))
 }
 
 #[derive(Clone, Copy)]
 enum FixedTarget {
-    Fallback { previous_zero: bool },
+    /// Replaces this previous result, or NaN if there is none.
+    Fallback(C64),
+    /// Refines a result of this magnitude.
     Refine(f64),
 }
 
@@ -1984,8 +1977,8 @@ fn cchg_fixed(a: f64, b: f64, z: C64, r: f64, target: FixedTarget) -> Option<C64
     // At a known magnitude, resolve a rounding unit to another significand. Otherwise
     // use a subnormal unit, allowing for tail, grid and the residual exponential.
     let (budget, target_bits, keep_zero) = match target {
-        FixedTarget::Fallback { previous_zero } => {
-            (MAX_BIT_STEPS, (MIN_SUBNORMAL_EXP - 3 - exponent).min(0), previous_zero)
+        FixedTarget::Fallback(previous) => {
+            (MAX_BIT_STEPS, (MIN_SUBNORMAL_EXP - 3 - exponent).min(0), previous == C64::ZERO)
         },
         FixedTarget::Refine(magnitude) => {
             (REFINE_BIT_STEPS, frexp_f64(magnitude).1 - SIGNIFICAND_BITS, false)
@@ -4073,9 +4066,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         } else if x.is_finite()
             // Unlike in xsf, sum at the original parameters in fixed point. Rounding b - a to -n
             // drops the tail after term n, which can dominate beyond the last root.
-            && let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0), x, FixedTarget::Fallback {
-                previous_zero: false,
-            })
+            && let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0), x, FixedTarget::Fallback(C64::NAN))
         {
             return value.re;
         }
@@ -5620,9 +5611,7 @@ mod tests {
     fn test_cchg_fixed_unresolved_component() {
         // Arb gives Im M = 1.6256e-110, below the capped grid error.
         let z = c64(-1540.0, 1e-250);
-        let target = FixedTarget::Fallback {
-            previous_zero: false,
-        };
+        let target = FixedTarget::Fallback(C64::NAN);
         assert!(cchg_fixed(1500.5, -500.5, z, z.norm(), target).is_none());
     }
 
