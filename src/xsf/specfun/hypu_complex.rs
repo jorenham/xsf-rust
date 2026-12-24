@@ -193,8 +193,13 @@ fn nearby_polynomial(a: f64, b: f64, z: C64) -> (C64, f64) {
     let offset = (a - m).abs();
     if offset <= TOL && s > 0.0 {
         let change = offset * (z.norm().max(1.0).ln() + psi(s).abs());
-        let (u, error) = asymptotic(m, b, z);
-        (u, error + change)
+        let (v, error) = asymptotic(m, b, z);
+        if error <= TOL {
+            (v, error + change)
+        } else {
+            // the other sum for the polynomial, with the difference as the error if both cancel
+            polynomial(m, b, z).map_or(FAILED, |u| (u, change + cancellation((u - v).norm(), u)))
+        }
     } else {
         FAILED
     }
@@ -424,9 +429,9 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         return FAILED;
     }
     let a0 = a + m;
-    // 1/Γ(a0), in the exponent if it underflows, with |power| so that the terms don't
+    // 1/Γ(a0) and |power|, in the exponent if they underflow, so that the sum doesn't
     let (g, ln_gamma, power, ln_power) = match (rgamma(a0), power.norm()) {
-        (g, _) if g.is_normal() => (g, 0.0, power, 0.0),
+        (g, r) if g.is_normal() && (g * r).is_normal() => (g, 0.0, power, 0.0),
         (_, r) => (1.0, gammaln(a0), power / r, r.ln()),
     };
     // On the ray t = τ e^(iφ), the exponential decays at least like e^(-|z| τ cos(π/4)), and the
@@ -490,7 +495,7 @@ fn integral(a: f64, b: f64, z: C64) -> (C64, f64) {
         let g = g * h;
         if m == 0.0 {
             let error = s0.relative_error() + f64::EPSILON * ln_gamma;
-            return (power * (s0.value * g), error);
+            return (s0.value * (power * g), error);
         }
         let (mut u0, mut u1) = (s0.value * g, s1.value * (g / a0));
         // The recurrence propagates the relative errors of U(a + m) and U(a + m + 1) as it does the
