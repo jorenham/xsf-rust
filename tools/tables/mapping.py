@@ -2107,30 +2107,22 @@ def _i_overflows(a: tuple[float, ...]) -> bool:
 
 
 def _i_recovers_from_overflow(a: tuple[float, ...]) -> bool:
-    """Whether the reflected I can recover from real-axis AMOS overflow."""
+    """Whether xsf-rust recovers the reflected I where the K_-v(|x|) of AMOS overflows."""
     v, x, y = a
     if y != 0 or x == 0 or v >= 0 or v.is_integer() or _amos_range(a):
         return False
     with flint.ctx.workprec(128):
         w, order = flint.arb(abs(x)), flint.arb(-v)
-        limit = (2**31 - 1) // sys.float_info.max_exp
-        return (
-            -v < limit + 1
-            and 2 * order / w <= sys.float_info.max
-            and w.bessel_k(order, scaled=True).log() - w > AMOS_ELIM
-            and w.bessel_k(1 + (-v) % 1, scaled=True).log() <= LOG_MAX
-        )
+        return w.bessel_k(order, scaled=True).log() - w > AMOS_ELIM
 
 
 def _i_nan(a: tuple[float, ...]) -> bool:
-    """Whether real-axis I is NaN from reflection K overflow or scaled-I underflow without recovery."""
+    """Whether I is NaN on the negative axis from an overflow of I_|v|(x), or scaled-I underflow."""
     v, x, y = a
-    if y != 0 or v.is_integer() or not _i_overflows(a) or _i_recovers_from_overflow(a):
+    if y != 0 or x > 0 or v.is_integer():
         return False
-    if x > 0:
-        with flint.ctx.workprec(128):
-            k = flint.arb(x).bessel_k(flint.arb(-v))
-        return v < 0 and float(k.log().mid()) > LOG_MAX
+    if not _i_overflows(a) or _i_recovers_from_overflow(a):
+        return False
     return v < 0 or _i_log(a) - abs(x) < -AMOS_ELIM
 
 
@@ -2680,9 +2672,9 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                 Rule(
                     _i_nan,
                     complex(math.nan, math.nan),
-                    "AMOS returns NaN where I_v(x) overflows for a non-integer v < 0 and x < 0, or"
-                    " x > 0 where the K_-v(x) of DLMF 10.27.2 overflows, and for v > 0 and x < 0"
-                    " where xsf's e^-|x| I_v(x) times inf is NaN, as AMOS underflows it to 0",
+                    "AMOS returns NaN where I_|v|(x) overflows for a non-integer v < 0 and x < 0,"
+                    " and for v > 0 and x < 0 where xsf's e^-|x| I_v(x) times inf is NaN, as AMOS"
+                    " underflows it to 0",
                 ),
                 Rule(
                     lambda a: (
