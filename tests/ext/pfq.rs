@@ -1005,6 +1005,8 @@ fn test_hyppfq_2f2_fixed() {
     );
     // The subnormal denominator gives an overflowing result (Arb 3.766e335).
     assert_eq!(hyppfq([-68.1, 24.2], [1e-310, 44.4], 173.0), Some(f64::INFINITY));
+    // The exact sum is about 1e353.
+    assert_eq!(hyppfq([-100.5], [1e-200, 1e-150], 1.0), Some(f64::INFINITY));
 }
 
 #[test]
