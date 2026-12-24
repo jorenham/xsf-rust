@@ -160,7 +160,7 @@ fn endpoint_mean(
             * (a_n / (n + 1.0)).max(1.0)
             * (1.0 + 16.0 * UNIT_ROUNDOFF);
         let positive = alpha_n > 0.0 && a_n > 0.0 && gamma_n > 0.0;
-        let ratio_bound = (positive && rho < 1.0).then(|| 1.0 / (1.0 - rho));
+        let ratio_bound = (positive && rho < 1.0).then_some(1.0 / (1.0 - rho));
         let bound = beta_bounds.chain(ratio_bound).fold(f64::INFINITY, f64::min);
         abs_term * bound * (1.0 + 4096.0 * UNIT_ROUNDOFF)
     };

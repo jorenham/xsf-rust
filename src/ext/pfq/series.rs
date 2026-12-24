@@ -596,7 +596,7 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Op
                 // (rounding c_j - n, both products, c_j, the difference, c_j (1 - z), the quotient)
                 let rounding = u.abs() * (err + 3.0 * f64::EPSILON) + cj.hi.abs() * f64::EPSILON;
                 let e = rounding / v.abs() + 4.0 * f64::EPSILON;
-                (e <= err).then(|| (v / (cj.hi * (1.0 - z)), e))
+                (e <= err).then_some((v / (cj.hi * (1.0 - z)), e))
             });
             kernels[j] =
                 recurred.or_else(|| Some(crate::ext::hyp2f1_recur(1.0, n, cj, z)?.to_f64()));

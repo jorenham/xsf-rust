@@ -171,7 +171,7 @@ fn erfc_rescale_overflow(z: C64, k: f64, result: C64) -> Option<C64> {
     let scaled = projected * scale;
     let finite = |val: f64, error: f64| {
         let a = val.abs();
-        (a > error && a + error < limit).then(|| val / f64::MIN_POSITIVE)
+        (a > error && a + error < limit).then_some(val / f64::MIN_POSITIVE)
     };
     let reflect_real = |re| if z.re < 0.0 { k - re } else { re };
     let certify = |val: f64, error: f64| {
