@@ -459,7 +459,7 @@ pub(crate) const JYNB_TINY: f64 = 1e-100;
 const JYNB_SEED: f64 = 1e-100;
 
 /// Whether the unscaled J_0 overflows. At tiny x the subtractions round away (DLMF 10.7.3).
-pub(crate) fn jynb_overflows(n: i32, x: f64) -> bool {
+fn jynb_overflows(n: i32, x: f64) -> bool {
     let step = |f, k| 2.0 * f64::from(k) / x * f;
     let f0 = || (1..=msta2(x, n, 15) + 1).rev().fold(JYNB_SEED, step);
     (JYNB_TINY..f64::EPSILON).contains(&x) && n <= msta1(x, 200) && f0().is_infinite()
