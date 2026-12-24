@@ -1461,8 +1461,13 @@ fn test_hypu_complex_polynomials() {
                 (99.25, 213.25, c64(-273.0, -832.0)),
                 c64(4.038_607_053_081_145e-296, -1.529_321_677_556_957_7e-294),
             ),
+            // terms about 1/b that overflow
+            ((-2.0, -1e-310, c64(3e-290, 1e-290)), c64(-6e-290, -2e-290)),
+            ((-8.0, 3e-308, c64(8e-142, -1e-141)), c64(-3.2256e-137, 4.032e-137)),
         ],
     );
+    // an overflow with Γ(1 - b) and Γ(a - b + 1) far out of range
+    assert_eq!(xsf::hypu(-35.0, -1e10, c64(3e-5, 1e-7)), c64(f64::INFINITY, f64::INFINITY));
 }
 
 #[test]

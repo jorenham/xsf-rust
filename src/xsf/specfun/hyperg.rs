@@ -1590,7 +1590,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> CchgSum {
 /// `sum` with `mass`, and its estimated absolute error
 fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> CchgSum {
     // As `hyp1f1` would; a nonfinite sum has a nonfinite `mass`.
-    let sum = hyp1f1_small_b(-f64::from(n), b, z, sum);
+    let (sum, err) = hyp1f1_small_b_estimate(-f64::from(n), b, z, (sum, f64::EPSILON * mass));
     // Empirically, the non-real zeros of M(-n, b, z) lie in |z| < -b, where the recurrence from
     // degree 0 can lose all digits. There, start it from double-double sums at a conservative
     // estimate of the degree k at which |z| is the smaller turning point of L_k^(b-1).
@@ -1625,7 +1625,7 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> CchgSum {
                 cond * f64::EPSILON <= p.norm()
             }
         })
-        .map_or((sum, f64::EPSILON * mass), |(p, _, e)| rounded(p.ldexp(-e)))
+        .map_or((sum, err), |(p, _, e)| rounded(p.ldexp(-e)))
 }
 
 #[cold]
@@ -2521,7 +2521,12 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool>(
 /// DLMF 13.2.39, unless rounding `b - a` moves it relatively far (over `sqrt(eps)`) from an
 /// integer `<= 0`. Also `hg` if the sum loses over half of its digits or underflows.
 pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
-    if hg.is_finite() || !(a.is_finite() && z.is_finite() && b != 0.0 && b.abs() < 1.0) {
+    hyp1f1_small_b_estimate(a, b, z, (hg, f64::INFINITY)).0
+}
+
+/// `hyp1f1_small_b` for `hg` with its absolute error, and the absolute error of the result
+pub(super) fn hyp1f1_small_b_estimate(a: f64, b: f64, z: C64, hg: CchgSum) -> CchgSum {
+    if hg.0.is_finite() || !(a.is_finite() && z.is_finite() && b != 0.0 && b.abs() < 1.0) {
         return hg;
     }
     let (a, z, ln_scale, phase) = if z.re < 0.0 {
@@ -2541,7 +2546,7 @@ pub(crate) fn hyp1f1_small_b(a: f64, b: f64, z: C64, hg: C64) -> C64 {
     };
     series
         .filter(|&(m, err)| m.norm().is_normal() && err <= SQRT_EPSILON * m.norm())
-        .map_or(hg, |(m, _)| m / b_abs)
+        .map_or(hg, |(m, err)| (m / b_abs, err / b_abs))
 }
 
 #[inline]

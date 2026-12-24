@@ -63,6 +63,8 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
         c64(super::hypu_f64(a, b, z.re), z.im)
     } else if let Some(u) = polynomial(a, b, z) {
         u
+    } else if is_negligible_b(a, b, z) {
+        hypu_c64(a, 0.0, z)
     } else if b < 1.0 && z.powf(1.0 - b).norm() < f64::MIN_POSITIVE {
         small_z(a, b, z)
     } else if a.abs() < f64::MIN_POSITIVE / f64::EPSILON {
@@ -70,6 +72,15 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     } else {
         select(a, b, z)
     }
+}
+
+/// Whether the polynomial `U(a, b, z)` equals `U(a, 0, z)` to full precision, for a `b != 0` so
+/// tiny that the terms of `M(a, b, z)`, about `1/b`, can overflow
+fn is_negligible_b(a: f64, b: f64, z: C64) -> bool {
+    b != 0.0
+        && b.abs() < f64::MIN_POSITIVE / f64::EPSILON
+        && b.abs() <= f64::EPSILON * z.norm()
+        && super::hypu_poly_params(a, b).is_some()
 }
 
 /// `U(a, b, z) = (-1)^m (b)_m M(-m, b, z)` for an integer `-m <= 0` (DLMF 13.2.7), as `hypu_poly`,
@@ -124,8 +135,7 @@ fn alternating_rising(x: f64, n: f64) -> ScaledC64 {
 /// DLMF 13.2.42 (13.2.40 and 13.2.9 for an integer `b`) for `b < 1`, without the terms of order
 /// `z^(1-b)`, where that underflows
 fn small_z(a: f64, b: f64, z: C64) -> C64 {
-    if let Some((_, _, true)) = super::hypu_poly_params(a, b) {
-        // Only terms of that order remain.
+    if super::hypu_poly_params(a, b).is_some() {
         scaled_polynomial(a, b, z).0
     } else {
         let a = Dd::new(a);
@@ -162,9 +172,13 @@ fn select(a: f64, b: f64, z: C64) -> C64 {
             integral,
         ]
     };
+    let accepted = 10f64.powi(-ID_ACCEPT);
     let mut best = asymptotic(a, b, z);
     for method in methods.iter().chain(&[scaled_polynomial as Method]) {
-        if best.1 <= TOL {
+        // More digits don't change a result that overflows or underflows.
+        let out_of_range =
+            best.0 == C64::ZERO || best.0.re.is_infinite() && best.0.im.is_infinite();
+        if best.1 <= if out_of_range { accepted } else { TOL } {
             break;
         }
         let next = method(a, b, z);
@@ -172,11 +186,7 @@ fn select(a: f64, b: f64, z: C64) -> C64 {
             best = next;
         }
     }
-    if best.1 <= 10f64.powi(-ID_ACCEPT) {
-        best.0
-    } else {
-        C64::NAN
-    }
+    if best.1 <= accepted { best.0 } else { C64::NAN }
 }
 
 /// DLMF 13.7.3 to the term with the smallest error bound DLMF 13.7.5 relative to the sum, or to the

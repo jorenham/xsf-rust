@@ -153,10 +153,10 @@ fn hyp1f1_estimate(a: f64, b: f64, z: C64) -> (C64, f64) {
     } else if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
         out
     } else {
-        let (m, error) = cchg(a, b, z);
+        let (m, error) = hyperg::hyp1f1_small_b_estimate(a, b, z, cchg(a, b, z));
         // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
         // derivative on the real axis.
-        (hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, m)), error)
+        (hyp1f1_near_axis_im(a, b, z, m), error)
     }
 }
 
