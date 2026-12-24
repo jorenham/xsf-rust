@@ -20,10 +20,11 @@ Actions, they are warning annotations instead (exit status 0), as an exact compa
 (`assert_eq!`) can also fail by an ulp, and the results are in the job summary. The same holds if
 the tests of the base do not compile with `testing/` of `HEAD`.
 
-With a directory as `LIBM_WOBBLE_CACHE`, all tests are run at the base, and those that fail are kept
-there for the next run with the same base. Some always fail, so this saves a build of the base.
+With a directory as `LIBM_WOBBLE_CACHE`, all tests are run at the base, and those that fail twice are
+kept there for the next run with the same base. Some always fail, so this saves a build of the base.
 """
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -119,8 +120,11 @@ def base_key(merge_base: str, head: str) -> str:
     cpu = re.search(r"^flags.*$", Path("/proc/cpuinfo").read_text(), re.MULTILINE)
     parts = [
         git("rev-parse", f"{merge_base}^{{tree}}", f"{head}:testing").decode(),
-        Path(__file__).read_text(),
-        Path(__file__).with_suffix(".c").read_text(),
+        *(
+            f.read_text()
+            for f in sorted(Path(__file__).parent.iterdir())
+            if f.is_file()
+        ),
         subprocess.check_output(["rustc", "-vV"], text=True),
         os.confstr("CS_GNU_LIBC_VERSION"),
         cpu and cpu[0],  # (libm has variants for some of them)
@@ -139,9 +143,11 @@ def fail_on_base(
     cache = None
     if directory := os.environ.get("LIBM_WOBBLE_CACHE"):
         cache = Path(directory, f"{base_key(merge_base, head)}.json")
-        if cache.exists():
+        # (computed again if missing or damaged)
+        with contextlib.suppress(OSError, ValueError):
+            failed = {k: set(v) for k, v in json.loads(cache.read_text()).items()}
             print(f"The failing tests of the base are from {cache}.")
-            return {k: set(v) for k, v in json.loads(cache.read_text()).items()}
+            return failed
     target = f"{target_dir()}/libm-wobble-base"
     with worktree(merge_base) as work:
         restore = ["git", "restore", f"--source={head}", "--", "testing"]
@@ -150,19 +156,20 @@ def fail_on_base(
         build = [*TEST, host(), "--no-run", "--quiet"]
         if subprocess.run(build, check=False, cwd=work, env=env).returncode:
             return None
-        names = (
-            {m: [] for m in MODES}
-            if cache
-            else {m: sorted(t) for m, t in failing.items()}
-        )
-        failed = each_mode(
-            lambda mode: run_tests(work, target, shim, mode, names[mode])[0], names
-        )
-    if cache:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        part = cache.with_suffix(f".{os.getpid()}")
-        part.write_text(json.dumps({mode: sorted(t) for mode, t in failed.items()}))
-        part.replace(cache)
+
+        def fail(tests: dict[str, set[str]]) -> dict[str, set[str]]:
+            run = functools.partial(run_tests, work, target, shim)
+            return each_mode(lambda mode: run(mode, sorted(tests[mode]))[0], tests)
+
+        if not cache:
+            return fail(failing)
+        failed = fail({mode: set() for mode in MODES})
+        # a test that fails by chance must not hide a failure of every later run
+        failed |= fail({mode: tests for mode, tests in failed.items() if tests})
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    part = cache.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps({mode: sorted(tests) for mode, tests in failed.items()}))
+    part.replace(cache)
     return failed
 
 
