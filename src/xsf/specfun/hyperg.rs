@@ -694,18 +694,16 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
-/// For `b < 0`, DLMF 13.2.39 in double-double if that keeps half the digits, else fixed point
+/// For `b < 0`, DLMF 13.2.39 in double-double if that keeps half the digits, else fixed point.
+/// `None` where the double-double series is unavailable, as fixed point can be very slow there.
 fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> {
-    if b < 0.0 {
-        let previous_zero = previous == C64::ZERO;
-        cchg_reflected_dd(a, b, z, r)
-            .filter(|&(s, err)| err <= SQRT_EPSILON * s.norm())
-            .or_else(|| {
-                let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
-                Some((s, f64::EPSILON * s.l1_norm()))
-            })
+    let (s, err) = (b < 0.0).then(|| cchg_reflected_dd(a, b, z, r)).flatten()?;
+    if err <= SQRT_EPSILON * s.norm() {
+        Some((s, err))
     } else {
-        None
+        let previous_zero = previous == C64::ZERO;
+        let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
+        Some((s, f64::EPSILON * s.l1_norm()))
     }
 }
 
@@ -1252,6 +1250,15 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     cchg_forward_a(c - steps + 1.0, b, -z, pair, steps as i32, large || mixed_signs)
                 };
                 let (mut s, mut err) = forward(seeds);
+                // Unlike in xsf, the rough estimates of the seeds can dominate that of a
+                // `mixed_signs` recurrence, so retry it with seeds from DLMF 13.2.39 in
+                // double-double.
+                if mixed_signs
+                    && retry(s, err)
+                    && let [Some(u), Some(v)] = args.map(|a| cchg_reflected_dd(a, b, original_z, r))
+                {
+                    (s, err) = forward([u, v]);
+                }
                 // Linear growth from the turning point can warrant refining the seeds. Use the
                 // propagated estimate to decide whether the result itself needs a retry.
                 if large
