@@ -141,8 +141,8 @@ fn test_whittaker_m_complex() {
     // Arb gives 1.2e2760 + 1.6e2760i and 1.9e-982 + 1.3e-982i
     assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)).unwrap().im, f64::INFINITY);
     assert_eq!(whittaker_m(-99.0, -499.75, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
-    // Arb gives 9.2e-64 + 1.3e-63i, but z^(μ+1/2) alone underflows
-    assert_eq!(whittaker_m(77.5, -274.6, c64(-2673.0, 21.0)), None);
+    // Arb gives -5.7e-123 + 2.1e-122i, but z^(μ+1/2) alone underflows
+    assert_eq!(whittaker_m(-5.5, -227.4, c64(-2149.0, -66.0)), None);
 }
 
 #[test]
