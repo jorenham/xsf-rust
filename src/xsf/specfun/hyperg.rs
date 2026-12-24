@@ -1416,6 +1416,23 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 .or_else(|| cchg_band(original_a, b, original_z, r, chg))
                 .map_or((chg, estimate), rounded);
         }
+        // Unlike in xsf, check a 0 without an error estimate, as e^z can underflow before it meets
+        // a large sum, against DLMF 13.2.39 in double-double or else in binary64, or give NaN.
+        if reflected && !is_seed && chg == C64::ZERO && estimate.is_nan() {
+            // (absolute where the result underflows; an infinite error never passes)
+            let accurate = |&(s, err): &CchgSum| {
+                err <= SQRT_EPSILON * s.linf_norm().clamp(f64::MIN_POSITIVE, f64::MAX)
+            };
+            let binary64 = || {
+                let exact = rounding_ratio(Dd::new(b) - original_a) <= SQRT_EPSILON;
+                let series = || hyp1f1_series::<false>(a0, b, z, C64::cis(-z.im), -z.re, None);
+                exact.then(series).flatten().filter(accurate)
+            };
+            chg = cchg_reflected_dd(original_a, b, original_z, r)
+                .filter(accurate)
+                .or_else(binary64)
+                .map_or(C64::NAN, |(s, _)| s);
+        }
         // Without a tracked estimate, use the roundoff of the sum (for the check in `cchg`).
         if !is_seed && nl == 0 && ended && !track {
             estimate = estimate.min(error);
