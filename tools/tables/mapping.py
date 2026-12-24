@@ -4965,6 +4965,7 @@ def _mathieu_long_cvf(odd: int, kind: int, derivative: bool) -> Floor:
         (1, 2, False): {
             (3.0, 1000.9, 5e-08),
             (3.0, 1000.9, 1e-05),
+            (6.0, 1000.9, 0.00100000000001),
             (7.0, 1000.9, 0.0),
             (7.0, 1000.9, 0.00100000000001),
             (8.0, 1000.9, 1e-09),
@@ -4976,6 +4977,23 @@ def _mathieu_long_cvf(odd: int, kind: int, derivative: bool) -> Floor:
         2e-15,
         "unlike xsf, `refine` continues `cvf` further, so the characteristic value rounds "
         "differently",
+    )
+
+
+def _mathieu_higher_orders(odd: int) -> Floor:
+    """A floor of the second kind before the turning point, where `mtu12`
+    (src/xsf/specfun/mathieu.rs), unlike xsf, uses Y of the orders around m, which is about
+    proportional to u^-m."""
+    characteristic = mathieu.characteristic(odd)
+    return Floor(
+        lambda a: (
+            a[1] > 0
+            and a[2] >= 0
+            and 2 * a[1] * mp.cosh(2 * a[2]) < characteristic(*map(mp.mpf, a[:2]))
+        ),
+        lambda a: (a[0] + 1) * 2**-53,
+        "unlike xsf, `mtu12` divides by the largest Fourier coefficient, so the series multiplies "
+        "the rounding error of u = sqrt(q) exp(x) by about m",
     )
 
 
@@ -5087,7 +5105,11 @@ def _mathieu_radial2(odd: int) -> Entry:
                         "the xsf series in Y_n(sqrt(q) exp(x)) cancels catastrophically (#1742)",
                     ),
                 ),
-                floors=(MATHIEU_SMALL_Q, _mathieu_long_cvf(odd, 2, derivative)),
+                floors=(
+                    MATHIEU_SMALL_Q,
+                    _mathieu_long_cvf(odd, 2, derivative),
+                    _mathieu_higher_orders(odd),
+                ),
             )
             for derivative in (False, True)
         ),
