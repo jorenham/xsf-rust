@@ -216,9 +216,7 @@ fn mathieu_mod2_reflected(
         let estimate = mtu12(kf, kc, m, q, x, &mut f1r, &mut d1r, &mut f2r, &mut d2r);
         ((f1r, d1r, f2r, d2r), estimate)
     };
-    let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
-    // An overflow from the origin has the right signs, so it needs no estimate.
-    let estimate = estimate.filter(|_| (f2r, d2r) != (f64::NEG_INFINITY, f64::INFINITY));
+    let ((_, _, f2r, d2r), _) = at(2, 0.0);
     // Unlike in xsf, propagate overflow from the origin before the turning point.
     //
     // For x > 1, both outputs overflow at -x if Y2(0) < 0 and Y2'(0) > f64::MAX (DLMF 28.20.1).
@@ -226,15 +224,6 @@ fn mathieu_mod2_reflected(
         return Some(((f64::NEG_INFINITY, f64::INFINITY), [0.0; 2]));
     }
     let wronskian = |f1, d1, f2, d2| FRAC_PI_2 * (f1 * d2 - d1 * f2);
-    // If the origin series fails its stopping test, use alpha only where the Wronskian holds within
-    // a factor of two (DLMF 28.20.21).
-    if estimate.is_some() {
-        let ((f1r, d1r, _, _), _) = at(1, 0.0);
-        let w = wronskian(f1r, d1r, f2r, d2r);
-        if !(0.5..2.0).contains(&w) {
-            return None;
-        }
-    }
     let alpha = PI * f2r * d2r;
     // Unlike in xsf, apply the origin factors separately if alpha overflows.
     let apply = |v| {
@@ -264,7 +253,7 @@ fn mathieu_mod2_reflected(
     };
     // Unlike in xsf, check the Wronskian if the coefficient or either output overflows.
     let valid = (alpha.is_finite() && y.is_finite() && dy.is_finite())
-        || (estimate.is_none() && residual <= SQRT_EPSILON && !y.is_nan() && !dy.is_nan());
+        || (residual <= SQRT_EPSILON && !y.is_nan() && !dy.is_nan());
     valid.then_some(((y, dy), first.map(|e| e + residual)))
 }
 

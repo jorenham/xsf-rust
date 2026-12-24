@@ -1084,21 +1084,17 @@ pub(crate) fn mtu12(
     // as the double-double arguments err by about ε² u.
     //
     // For the second kind, shift only for x >= 0 or small u1, as the products relative to the
-    // largest are about (-u1²/4)^j / j!² (DLMF 10.7.3-4, 28.4.22). More than one Airy length below
-    // the turning point, shift only where that cancels less. The cutoff a - V = |V'|^(2/3)
-    // linearizes V = 2q cosh 2x.
-    let (v1, v2) = (u1 * u1, u2 * u2);
-    let gap = a - (v1 + v2);
+    // largest are about (-u1²/4)^j / j!² (DLMF 10.7.3-4, 28.4.22). For larger u1, shift only where
+    // that cancels less.
+    let gap = a - (u1 * u1 + u2 * u2);
     // Unlike in xsf, return signed infinities if the first Fourier coefficient underflows.
     //
-    // For q < m - 1 the ±2q bands around m² and (m - 2)² do not overlap (DLMF 28.2.1). Both outputs
-    // overflow for x <= 0 before the turning point (DLMF 28.24.2-5).
-    if kc == 2 && x <= 0.0 && gap >= 0.0 && fg[0] == 0.0 && q > 0.0 && q < f64::from(m - 1) {
+    // Both outputs overflow for x <= 0 before the turning point (DLMF 28.24.2-5).
+    if kc == 2 && x <= 0.0 && gap >= 0.0 && fg[0] == 0.0 && q > 0.0 {
         *f2r = f64::NEG_INFINITY;
         *d2r = f64::INFINITY;
         return None;
     }
-    let near_turning_point = gap.powi(3) <= (2.0 * (v2 - v1)).powi(2);
     // Unlike in xsf, also shift if the origin normalization underflows. Its denominator is at most
     // 2 + 4 + ... + 2 km since |fg[k]| <= 1 (DLMF 28.4.9-12, 28.23.7, 9, 11, 13).
     let tiny = kc == 1
@@ -1228,7 +1224,7 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, recover truncated J orders when continuation is unavailable. Match halfway
     // between t and the cutoff to avoid the inaccurate last orders of the backward recurrence.
-    if kc == 1 && shift != 0 && !near_turning_point && !first_kept && (tiny || !try_origin) {
+    if kc == 1 && shift != 0 && !first_kept && (tiny || !try_origin) {
         for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
             if nm >= n {
                 continue;
@@ -1273,7 +1269,7 @@ pub(crate) fn mtu12(
     };
     // Unlike in xsf, drop the shift for the first kind well below the turning point if the zeroed
     // orders can exceed its rounding error.
-    if continued || shift != 0 && (near_turning_point || kc != 1 || first_kept) {
+    if continued || shift != 0 && (kc != 1 || first_kept) {
         if let Some([(y, cond), (dy, d_cond)]) = first {
             (*f1r, *d1r) = (y, dy);
             if estimate {
@@ -1286,7 +1282,7 @@ pub(crate) fn mtu12(
             } else {
                 sum(shift, &bj1, &dj1, &by2, &dy2)
             };
-            if !near_turning_point && u1 > 1.0 {
+            if u1 > 1.0 {
                 // Keep the unshifted sum where its condition estimate is smaller.
                 for (out, unshifted) in out.iter_mut().zip(sum(0, &bj1, &dj1, &by2, &dy2)) {
                     if unshifted.1 < out.1 {
