@@ -12,7 +12,7 @@ use num_complex::Complex;
 use num_traits::ToPrimitive;
 
 use crate::consts::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI};
-use crate::ext::{ln_dd, ln_gamma_stirling};
+use crate::ext::{ln_dd, ln_dd_c64, ln_gamma_stirling};
 use crate::utils::{integer_distance, is_neg_int, mul_exp, neg_if_odd, pow2};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
@@ -22,7 +22,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
+    LGAM_STIRLING_MIN, gamma, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
     ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
@@ -278,7 +278,7 @@ fn imaginary_axis_i(v: f64, z: C64) -> Option<C64> {
 
 // Translated from `xsf/cpu/bessel.h` (scipy/xsf@117df23)
 
-fn rotate(z: C64, v: f64) -> C64 {
+pub(crate) fn rotate(z: C64, v: f64) -> C64 {
     let c = cephes_cospi(v);
     let s = cephes_sinpi(v);
 
@@ -443,14 +443,13 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
 
     if sign == -1 && !reflect_i(&mut cy, v) {
         let (mut cy_k, ierr) = amos1(amos::besk, z, v, kode);
-        // Unlike in xsf, scale the reflection term before the K recurrence if K overflowed.
-        if ierr == 2 {
-            if let Some(value) = i_reflection_from_lower_orders(cy, v, z, kode) {
-                return value;
-            }
-            if recover_reflection && let Some(value) = i_reflection_scaled(cy, v, z, kode) {
-                return value;
-            }
+        // Unlike in xsf, let each part overflow on its own.
+        let s = c64(-z.re.abs(), 0.0);
+        if recover_reflection
+            && ierr == 2
+            && let Some(value) = recover_bessel_ik(I_FROM_H, -v, &[(1.0, 0.0)], z, s)
+        {
+            return value;
         }
         /* adjust scaling to match zbesi */
         cy_k *= C64::cis(z.im).conj();
@@ -867,124 +866,9 @@ fn amos_underflow(res: f64, v: f64, x: f64) -> bool {
     res == 0.0 && x != 0.0 && (v >= 0.0 || v == v.floor())
 }
 
-/// The smallest component to recover when a rotation of `I_v` or its reflection term
-/// has an error relative to the magnitude of the complex result.
+/// The smallest component to recover when a rotation of `I_v` has an error relative to the
+/// magnitude of the complex result.
 const I_ROTATED_PART_MIN: f64 = 1.0 / 16.0;
-
-#[cold]
-fn i_reflection_from_lower_orders(i: C64, v: f64, z: C64, kode: i32) -> Option<C64> {
-    // Keep the first small-argument correction |z|²/(4(v−1)) at most 1/2.
-    if !(i.is_finite() && v >= 2.0 && z.re > 0.0 && !z.is_real() && z.norm_sqr() <= v) {
-        return None;
-    }
-    // Use the order reflection (DLMF 10.27.2). The seeds are unscaled K,
-    // so Ie only needs exp(-|Re z|).
-    let scale = if kode == 2 { (-z.re).exp() } else { 1.0 };
-    let weight = (FRAC_2_PI * cephes_sinpi(v)) * scale;
-    let weight = weight.is_normal().then_some(weight)?;
-
-    let evaluate = |offset: i32| {
-        let mut ierr = 0;
-        let mut seeds = [C64::NAN; 2];
-        let nz = amos::besk(z, v - f64::from(offset), 1, 2, &mut seeds, &mut ierr);
-        (ierr == 0 && nz == 0).then_some(seeds).ok_or(ierr)
-    };
-    // Unlike in xsf, try another pair of lower orders if the first pair overflows.
-    let (offset, seeds) = match evaluate(2) {
-        Ok(seeds) => (2, seeds),
-        Err(2) if v >= 4.0 => {
-            // The K integral (DLMF 10.32.9) bounds its relative displacement from K_v(Re z)
-            // by |Im z| * (v/Re z + 1).
-            // If I is also nearly real, their sum cannot pass the final imaginary-part check.
-            let margin = I_ROTATED_PART_MIN / 2.0;
-            if z.im.abs() * (v + z.re) <= margin * z.re && i.im.abs() <= margin * i.norm() {
-                return None;
-            }
-            (4, evaluate(4).ok()?)
-        },
-        Err(_) => return None,
-    };
-    let weighted = seeds.map(|seed| seed * weight);
-    let [lower, upper] = (2..offset).rev().try_fold(weighted, |[lower, upper], k| {
-        let step = (upper / z) * (2.0 * (v - f64::from(k)));
-        let next = lower + step;
-        // Bound amplification from cancellation in each additional step.
-        (next.norm() >= 0.5 * (lower.norm() + step.norm())).then_some([upper, next])
-    })?;
-    let step = (upper / z) * (2.0 * (v - 1.0));
-    let value = i + lower + step;
-    let amplitude = i.norm() + lower.norm() + step.norm();
-    let minimum = (I_ROTATED_PART_MIN * amplitude).max(2.0 * f64::MIN_POSITIVE);
-    let range = minimum..=0.5 * f64::MAX;
-    (range.contains(&value.re.abs()) && range.contains(&value.im.abs())).then_some(value)
-}
-
-// Unlike in xsf, carry a binary exponent through the K recurrence before weighting and rotating.
-#[cold]
-fn i_reflection_scaled(i: C64, v: f64, z: C64, kode: i32) -> Option<C64> {
-    const COMPONENT_REL_TOL: f64 = pow2(-13);
-    i.is_finite().then_some(())?;
-    let n = v.to_i32().filter(|n| *n <= i32::MAX / f64::MAX_EXP)?;
-    let (w, phase) = if z.re < 0.0 {
-        (-z, if z.im < 0.0 { v } else { -v })
-    } else {
-        (z, 0.0)
-    };
-    let rz = 2.0 / w;
-    let down = frexp_f64(1.0 + v * rz.l1_norm()).1;
-    let limit = ldexp_f64(f64::MAX, -down);
-    let mut seeds = [C64::ZERO; 2];
-    let mut ierr = 0;
-    amos::besk(w, v.fract(), 2, 2, &mut seeds, &mut ierr);
-    matches!(ierr, 0 | 3).then_some(())?;
-    let mut exp = 0;
-    for k in (1..n).rev() {
-        if seeds[0].linf_norm().max(seeds[1].linf_norm()) > limit {
-            seeds = seeds.map(|y| y.ldexp(-down));
-            exp += down;
-        }
-        let [lower, upper] = seeds;
-        seeds = [upper, lower + (upper * rz) * (v - f64::from(k))];
-    }
-    let shift = -w.re * f64::from(kode);
-    let scale = (shift / LN_2).ceil();
-    let tail = (Dd::new(shift) - Dd::LN_2 * scale).hi.exp();
-    let seed = seeds[usize::from(n != 0)];
-    let norm = frexp_f64(seed.linf_norm()).1;
-    let exp = (exp + norm).checked_add(scale.to_i32()?)?;
-    let inv = exp.checked_neg()?;
-    let i = rotate(i.ldexp(inv), phase);
-    let weight = FRAC_2_PI * cephes_sinpi(v);
-    let k = seed.ldexp(-norm) * (tail * weight) * C64::cis(-w.im);
-    let sum = i + k;
-    // Allow 16 roundoffs per order or argument unit for the reciprocal, recurrence and phase.
-    let roundoff = 16.0 * f64::EPSILON * (1.0 + v.max(w.linf_norm()));
-    // Rounding the fractional seed exponent adds error proportional to log(2/|w|) for |w| < 2.
-    let seed_roundoff = f64::EPSILON * (LN_2 - w.norm().ln()).max(0.0);
-    let error = roundoff * (i.linf_norm() + k.linf_norm())
-        + seed_roundoff * k.linf_norm()
-        + ldexp_f64((-amos::MACH.1).exp(), inv);
-    let (value, error) = if w.is_real() || w.re == 0.0 {
-        let axis = if w.is_real() {
-            0.0
-        } else {
-            -0.5 * v.copysign(w.im)
-        };
-        (
-            rotate(c64(rotate(sum, -axis).re, 0.0), axis + phase),
-            rotate(c64(error, 0.0), axis + phase),
-        )
-    } else {
-        (rotate(sum, phase), c64(error, error))
-    };
-    let part = |value: f64, error: f64| {
-        let (abs, error) = (value.abs(), error.abs());
-        (ldexp_f64(abs - error, exp) == f64::INFINITY
-            || error <= COMPONENT_REL_TOL * abs && ldexp_f64(abs + error, exp).is_finite())
-        .then(|| ldexp_f64(value, exp))
-    };
-    Some(c64(part(value.re, error.re)?, part(value.im, error.im)?))
-}
 
 /// `I_v(z)` for `v >= 0` where AMOS overflowed, off the real axis or for a non-integer `v`.
 ///
@@ -1049,21 +933,15 @@ fn cyl_bessel_i_amos(mut v: f64, z: C64, by_part: bool) -> C64 {
 
     if sign == -1.0 && !reflect_i(&mut cy, v) {
         let (cy_k, ierr_k) = amos1(amos::besk, z, v, kode);
-        // Unlike in xsf, scale the reflection term before the K recurrence if K overflowed.
-        if ierr_k == 2 {
-            if let Some(value) = i_reflection_from_lower_orders(cy, v, z, kode) {
-                return value;
-            }
-            if by_part {
-                // Unlike in xsf, recover both reflection signs when the weighted K overflows.
-                // At these small arguments the positive-order I is bounded by 2.
-                let weight = FRAC_2_PI * cephes_sinpi(v);
-                if let Some(value) = bessel_small_argument_overflow(v, z, weight)
-                    .or_else(|| i_reflection_scaled(cy, v, z, kode))
-                {
-                    return value;
-                }
-            }
+        // Unlike in xsf, let each part overflow on its own.
+        let recover = || recover_bessel_ik(I_FROM_H, -v, &[(1.0, 0.0)], z, C64::ZERO);
+        if by_part
+            && ierr_k == 2
+            && cy.is_finite()
+            && let Some(value) =
+                bessel_small_argument_overflow(v, z, FRAC_2_PI * cephes_sinpi(v)).or_else(recover)
+        {
+            return value;
         }
         cy = rotate_i(cy, cy_k, v);
     }
@@ -1120,25 +998,35 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
     cy
 }
 
-/// `z e^(iπ (t0 + t1))`
-fn rotate2(z: C64, turns: [f64; 2]) -> C64 {
+/// `z e^(iπ t)` for the sum `t` of `turns`
+fn rotate_all<const N: usize>(z: C64, turns: [f64; N]) -> C64 {
     // A rotation by 0 would lose a negative zero.
     turns.into_iter().filter(|t| *t != 0.0).fold(z, rotate)
 }
 
+/// A coefficient `c e^(iy)` as `(c, y)`
+type Coefficient = (C64, Dd);
+
+/// `z e^(iπ t)` with only the quarter turns in `c`, so that the errors of its parts don't mix
+fn split_turns(z: C64, t: Dd) -> Coefficient {
+    let quarters = 0.5 * (2.0 * t.hi).round();
+    (rotate(z, quarters), Dd::FRAC_PI_2 * 2.0 * (t - quarters))
+}
+
 /// `f_v = e^(iπ (p v + q)) (a H1_v + b H2_v)`, with the phase apart, as it often cancels
 ///
-/// `q` is only nonzero for half-integers `v`.
+/// `q` is only nonzero for spherical Bessel functions.
 #[derive(Clone, Copy)]
 pub(crate) struct HankelSum {
     a: C64,
     b: C64,
     p: f64,
-    q: f64,
+    q: Dd,
 }
 
 const fn hankel_sum(a: C64, b: C64, p: f64) -> HankelSum {
-    HankelSum { a, b, p, q: 0.0 }
+    let q = Dd::ZERO;
+    HankelSum { a, b, p, q }
 }
 
 /// J and Y (DLMF 10.4.4)
@@ -1159,7 +1047,7 @@ pub(crate) const fn hankel(m: i32) -> HankelSum {
 
 impl HankelSum {
     /// `m e^(iπ q) f`
-    pub(crate) fn times(self, m: C64, q: f64) -> Self {
+    pub(crate) fn times(self, m: f64, q: Dd) -> Self {
         let (a, b, q) = (m * self.a, m * self.b, self.q + q);
         Self { a, b, q, ..self }
     }
@@ -1175,26 +1063,35 @@ impl HankelSum {
     /// `jy`, where `±Re z >= 0`, and otherwise in I and K at `-iz`
     ///
     /// Each phase keeps the bits of `v` that `v + n` rounds away.
-    fn coefficients(self, v: f64, n: f64, z: C64, jy: bool) -> (C64, C64) {
+    fn coefficients(self, v: f64, n: f64, z: C64, jy: bool) -> [Coefficient; 2] {
         let Self { a, b, p, q } = self;
-        if v + n < 0.0 && p == 0.0 {
+        if jy && v + n < 0.0 && p == 0.0 {
             // DLMF 10.4.6
-            let (a, b) = (rotate2(a, [-v, -n]), rotate2(b, [v, n]));
+            let (a, b) = (rotate_all(a, [-v, -n]), rotate_all(b, [v, n]));
             return Self { a, b, p, q }.coefficients(-v, -n, z, jy);
         }
-        let turn = |w: C64, s: f64| rotate2(w, [(p + s) * v + q, (p + s) * n]);
+        let turn = |w: C64, s: f64| {
+            let t = q + (p + s) * v;
+            rotate_all(w, [t.hi, t.lo, (p + s) * n])
+        };
         // cos(π (v + n)) and sin(π (v + n)) if v + n < 0
         let r = if v + n < 0.0 {
-            rotate2(C64::ONE, [v, n])
+            rotate_all(C64::ONE, [v, n])
         } else {
             C64::ONE
         };
         if !jy {
             // DLMF 10.27.6, 10.27.8, and H2 = 2J - H1
-            let i = 2.0 * turn(b, 0.5);
-            let k = -FRAC_2_PI * C64::I * turn(a - b, -0.5);
-            // DLMF 10.27.2
-            return (i, k - FRAC_2_PI * r.im * i);
+            let split = |w: C64, s: f64| split_turns(w, (Dd::new(v) + n) * (p + s) + q);
+            // DLMF 10.4.6 and 10.27.2 for v + n < 0, with a and b apart if one of them is zero
+            let (k, t) = if v + n >= 0.0 || b == C64::ZERO {
+                (a - b, -0.5)
+            } else if a == C64::ZERO {
+                (-b, 1.5)
+            } else {
+                (r.re * (a - b) - r.im * C64::I * (a + b), 0.5)
+            };
+            return [split(2.0 * b, 0.5), split(-FRAC_2_PI * C64::I * k, t)];
         }
         let (j, y) = if z.re > 0.0 {
             (turn(a + b, 0.0), C64::I * turn(a - b, 0.0))
@@ -1204,7 +1101,7 @@ impl HankelSum {
             (2.0 * turn(b, 1.0) - h, C64::I * h)
         };
         // DLMF 10.2.3
-        (r.re * j - r.im * y, r.re * y + r.im * j)
+        [r.re * j - r.im * y, r.re * y + r.im * j].map(|c| (c, Dd::ZERO))
     }
 
     /// `c f_(v + n)(z)` for `Im z >= 0`, to multiply by `e^s`
@@ -1220,10 +1117,10 @@ impl HankelSum {
     ) -> Option<BesselTerms> {
         let order = (v + n).abs();
         let jy = only_jy || off_axis(order, z.re, z.im) < f64::EPSILON.sqrt();
-        let (a, b) = self.coefficients(v, n, z, jy);
-        let ab = (c * a, c * b);
+        let ab = self.coefficients(v, n, z, jy).map(|(a, y)| (c * a, y));
         if !jy {
-            bessel_from_ik(order, c64(z.im, -z.re), ab, s)
+            // The phases need the bits of the order that `order` rounds away.
+            bessel_from_ik((Dd::new(v) + n).abs(), c64(z.im, -z.re), ab, s)
         } else if z.re > 0.0 {
             bessel_from_jy(order, z.re, z.im, ab)
         } else {
@@ -1282,7 +1179,7 @@ fn recover_overflow(out: C64, v: f64, z: C64, f: HankelSum, s: C64) -> C64 {
 }
 
 /// Two terms with their coefficients, which add up to a Bessel function
-type BesselTerms = [(C64, ScaledTerm); 2];
+type BesselTerms = [(Coefficient, ScaledTerm); 2];
 
 /// The largest relative error of a part of a recovered value, or relative to the norm if finite
 const MAX_PART_ERROR: f64 = 1e-9;
@@ -1304,7 +1201,9 @@ impl ScaledTerm {
     fn new(f: C64, mix: f64, error: f64, exponent: (Dd, Dd), n: i32) -> Self {
         let (x, y, mix) = (f.re.abs(), f.im.abs(), mix.min(1.0));
         let unit = if mix > 0.0 { f64::from_bits(1) } else { 0.0 };
-        let df = c64(error * (x + mix * y) + unit, error * (y + mix * x) + unit);
+        // The rounding error of the phase
+        let turn = EPSILON_SQ * AMOS_ERROR_UNITS * exponent.1.hi.abs();
+        let df = error * c64(x + mix * y, y + mix * x) + turn * c64(y, x) + c64(unit, unit);
         Self { f, df, exponent, n }
     }
 
@@ -1343,22 +1242,31 @@ fn off_axis(v: f64, x: f64, t: f64) -> f64 {
     t.abs() + v * (t / x).abs()
 }
 
+/// [`off_axis`] for the factors of the Debye expansions (DLMF 10.41.3, 10.41.4) without their
+/// exponential functions: about the phase of `(v^2 + w^2)^(-1/4)`
+fn debye_mix(v: f64, w: C64) -> f64 {
+    (w.re * w.im / (v * v + w * w).norm()).abs()
+}
+
 /// `a I_v(w) + b K_v(w)` for `v >= 0` and `Re w > 0`, to multiply by `e^s`
-fn bessel_from_ik(v: f64, w: C64, (a, b): (C64, C64), s: C64) -> Option<BesselTerms> {
+fn bessel_from_ik(order: Dd, w: C64, [a, b]: [Coefficient; 2], s: C64) -> Option<BesselTerms> {
+    let v = order.hi;
     let (w, shift) = lift_subnormal(v, w);
     // Allow for the lifted imaginary part where K is checked for overflow.
-    let k = scaled_bessel_k(v, w, b, s - f64::from(shift) * LN_2)?;
+    let k = scaled_bessel_k(order, w, b.0, s + c64(-f64::from(shift) * LN_2, b.1.hi))?;
     let mix = off_axis(v, w.re, w.im);
     let (x, y) = k.exponent;
-    let i = if a == C64::ZERO {
-        ScaledTerm::new(a, 0.0, 0.0, k.exponent, 0)
+    let i = if a.0 == C64::ZERO {
+        ScaledTerm::new(a.0, 0.0, 0.0, k.exponent, 0)
+    } else if is_small(v, w) {
+        small_bessel(-v, w, 1.0 / gamma(v + 1.0), (-x, -y))
     } else if v >= amos::MACH.4
         && !(LN_EPSILON..=0.0).contains(&x.hi)
         && let Some((i, _)) = amos::debye_parts(v, w, 1)
     {
         // I has the negated Debye exponent of K (DLMF 10.41.3), unless K adds to it, which matters
         // where K is smaller than I by less than eps^2.
-        ScaledTerm::new(i, mix, DEBYE_ERROR, (-x, -y), 0)
+        ScaledTerm::new(i, debye_mix(v, w), DEBYE_ERROR, (-x, -y), 0)
     } else {
         let z = Complex::from(w);
         // For large orders, I is normal here, but I e^-w can underflow.
@@ -1374,7 +1282,7 @@ fn bessel_from_ik(v: f64, w: C64, (a, b): (C64, C64), s: C64) -> Option<BesselTe
 }
 
 /// `a J_v(z) + b Y_v(z)` for `z = x + it` with a small `t`, `v >= 0` and `x > 0`
-fn bessel_from_jy(v: f64, x: f64, t: f64, (a, b): (C64, C64)) -> Option<BesselTerms> {
+fn bessel_from_jy(v: f64, x: f64, t: f64, [a, b]: [Coefficient; 2]) -> Option<BesselTerms> {
     let mix = off_axis(v, x, t);
     // The next terms in t are smaller by mix^4.
     let truncation = mix.powi(4);
@@ -1411,13 +1319,13 @@ fn bessel_from_jy(v: f64, x: f64, t: f64, (a, b): (C64, C64)) -> Option<BesselTe
 /// gives up on as a whole where one of them overflows. Here the exponents stay apart, so that each
 /// part of the sum overflows on its own. `None` if the error bound leaves the overflow of a part
 /// open, or more than [`MAX_PART_ERROR`].
-fn sum_scaled_bessel(terms: &[(C64, ScaledTerm)], s: C64) -> Option<C64> {
-    let parts = terms.iter().map(|&(c, term)| {
+fn sum_scaled_bessel(terms: &[(Coefficient, ScaledTerm)], s: C64) -> Option<C64> {
+    let parts = terms.iter().map(|&((c, phase), term)| {
         let (x, y) = term.exponent;
         // exp(x + s.re) = 2^k exp(r)
         let k = ((x + s.re).hi / LN_2).round();
         let r = x + s.re - Dd::LN_2 * k;
-        let (sin, cos) = (y + s.im).sin_cos();
+        let (sin, cos) = (y + phase + s.im).sin_cos();
         // Keep the products with subnormal parts normal.
         let (scale, n) = (ldexp_f64(r.hi.exp(), 64), i64::from(term.n) + k as i64 - 64);
         let (f, df) = (scale * term.f, scale * term.df);
@@ -1460,10 +1368,16 @@ fn scaled_sum(terms: &[(f64, f64, i64)]) -> Option<(f64, f64)> {
 
 /// `K_v(w)` for `v >= 0` and `Re w >= 0`, with an exponent rounded to f64 if `b K_v(w) e^s`
 /// overflows in both parts
-fn scaled_bessel_k(v: f64, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
+fn scaled_bessel_k(order: Dd, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
+    let v = order.hi;
     let mix = off_axis(v, w.re, w.im);
     let error = amos_error(v, w.norm());
     if v < amos::MACH.4 {
+        if is_small(v, w) {
+            let (x, y) = ln_dd_c64(w);
+            let exponent = ((Dd::LN_2 - x) * order, -y * order);
+            return Some(small_bessel(v, w, 0.5 * gamma(v), exponent));
+        }
         let (_, f, n) = recur_up_scaled(v, w, 1.0, |u| amos1(amos::besk, w, u.abs(), 2).0)?;
         return Some(ScaledTerm::new(f, mix, error, (Dd::new(-w.re), Dd::new(-w.im)), n));
     }
@@ -1472,8 +1386,24 @@ fn scaled_bessel_k(v: f64, w: C64, b: C64, s: C64) -> Option<ScaledTerm> {
     Some(if x.re + s.re + min.ln() > MAXLOG {
         ScaledTerm::new(f, 1.0, error, (Dd::new(x.re), Dd::new(x.im)), 0)
     } else {
-        ScaledTerm::new(f, mix, DEBYE_ERROR, debye_k_exponent(v, w), 0)
+        ScaledTerm::new(f, debye_mix(v, w), DEBYE_ERROR, debye_k_exponent(order, w), 0)
     })
+}
+
+/// Whether [`small_bessel`] holds for the order `±v`
+fn is_small(v: f64, w: C64) -> bool {
+    v > 1.0 && v < amos::MACH.4 && (0.5 * w.norm()).powf(v) < f64::EPSILON
+}
+
+/// `K_v(w)` with `c = Γ(v) / 2`, or `I_-v(w)` with `c = 1 / Γ(1 - v)`, by the terms `k < |v|` of
+/// the series (DLMF 10.27.4, 10.25.2), for the exponent of `(w / 2)^-v` with an exact phase
+fn small_bessel(v: f64, w: C64, c: f64, exponent: (Dd, Dd)) -> ScaledTerm {
+    let h2 = 0.25 * w * w;
+    // The terms with k > 5 are negligible.
+    let terms = (1..=5).rev().map(f64::from).filter(|k| *k < v.abs());
+    let sum = terms.fold(C64::ONE, |s, k| 1.0 + s * h2 / (k * (k - v)));
+    let mix = h2.im.abs() / (v.abs() - 1.0);
+    ScaledTerm::new(c * sum, mix, DEBYE_ERROR, exponent, 0)
 }
 
 /// `Y_v(x + it)` to third order in `t` for `v >= 0` and `x > 0` where Y is large, with the relative
@@ -1650,9 +1580,10 @@ fn damped_hankel_axis_normal(v: f64, y: f64) -> Option<C64> {
 
 /// The parts of the exponent `v log((v + s) / w) - s`, with `s = √(v^2 + w^2)`, of the Debye
 /// expansion of `K_v(w)` (DLMF 10.41.4), with their low words
-fn debye_k_exponent(v: f64, w: C64) -> (Dd, Dd) {
+fn debye_k_exponent(v: impl Into<Dd>, w: C64) -> (Dd, Dd) {
+    let v = v.into();
     let (x, y) = (Dd::new(w.re), Dd::new(w.im));
-    let a = (x - y) * (x + y) + Dd::new(v) * v;
+    let a = (x - y) * (x + y) + v * v;
     let b = x * y * 2.0;
     // Take the square root that does not cancel first, and the other one from `2 sr si = b`, as the
     // phase is wrong for `|Im w| >> Re w` otherwise.

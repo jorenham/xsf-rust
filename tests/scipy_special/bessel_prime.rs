@@ -153,6 +153,10 @@ fn test_bessel_prime_c64_overflow() {
     // next to the imaginary axis
     let i = [-1.349_249_329_523_368_5e307, 5.588_773_735_878_778e306];
     near(xsf::bessel_i_prime, (-99.25, c64(-1e-12, 0.071), 3), i);
+    // v + 5 rounds.
+    let z = c64(1e-35, 6.0168e-36);
+    near(xsf::bessel_i_prime, (-3.7, z, 5), [-1.378_818_202_126_277e302, inf]);
+    near(xsf::bessel_k_prime, (3.7, z, 5), [2.677_128_641_643_982e302, -inf]);
     let k = [4.559_206_435_650_398e307, 1.833_134_729_592_412_4e306];
     near(xsf::bessel_k_prime, (130.5, c64(0.25, -0.4), 3), k);
     let k = [2.427_724_909_520_763_3e306, -1.003_335_852_133_437_8e307];
@@ -162,6 +166,8 @@ fn test_bessel_prime_c64_overflow() {
     // on the real axis, where sin(π v) times an overflowing Y is finite
     let h = [-2.027_150_900_872_106_3e302, inf];
     near(xsf::hankel_1_prime, (-253.000_000_01, c64(13.85, 0.0), 20), h);
+    let h = [3.519_773_926_959_026_5e305, inf];
+    near(xsf::hankel_2_prime, (-39.3, c64(-5.32e-7, -5e-14), 1), h);
     let h = [-2.311_986_075_762_965e306, -6.187_928_387_308_732e306];
     near(xsf::hankel_2_prime, (3.5, c64(-2.0, 710.0), 6), h);
 }
