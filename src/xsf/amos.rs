@@ -3275,9 +3275,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     let mut st: C64;
     let mut s1: C64;
     let mut s2: C64;
-    // Unlike in xsf, the underflow paths get Re z instead of z, and coef gets the phase of e^-z,
-    // which is lost if Im z is added to the argument of a logarithm.
-    let mut zd: C64 = c64(z.re, 0.0);
     let aa: f64;
     let mut ak: f64;
     let mut ascle: f64;
@@ -3302,14 +3299,12 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     let mut t1: f64;
     let mut t2: f64;
     let mut elm: f64;
-    let mut xd: f64;
     let mut alas: f64;
     let mut as_: f64; // NOTE: C++ `as` is a Rust keyword
     let mut iflag: i32;
     let mut inu: i32;
     let k: i32;
     let mut kflag: i32;
-    let mut koded: i32;
     let mut ic: i32;
     // uninitialized in C++; required by Rust because they're only assigned in some goto paths
     let mut kk: i32 = 0;
@@ -3336,6 +3331,9 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
         6.11609510448141582e-09,
     ];
     let xx: f64 = z.re;
+    // Unlike in xsf, the underflow paths only get Re z, and coef has the phase of e^-z, which is
+    // lost if Im z is added to the argument of a logarithm.
+    let mut xd: f64 = xx;
     let yy: f64 = z.im;
     let caz: f64 = z.norm();
     let cscl: C64 = c64(1. / tol, 0.0);
@@ -3345,7 +3343,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
     let bry: [f64; 3] = [1e3 * D1MACH[0] / tol, tol / (1e3 * D1MACH[0]), D1MACH[1]];
     let mut nz = 0;
     iflag = 0;
-    koded = kode;
     let rz: C64 = 2.0 / z;
     inu = (fnu + 0.5) as i32;
     let dnu: f64 = fnu - f64::from(inu);
@@ -3440,7 +3437,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                         }
                     }
                     y[0] = s1;
-                    if koded == 1 {
+                    if kode == 1 {
                         return nz;
                     }
                     y[0] = s1 * z.exp();
@@ -3482,7 +3479,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                     2.0 * p2 / z
                 };
                 s1 *= css[(kflag - 1) as usize];
-                if koded != 1 {
+                if kode != 1 {
                     f = z.exp();
                     s1 *= f;
                     s2 *= f;
@@ -3498,17 +3495,14 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
         //
         coef = rthpi / z.sqrt();
         kflag = 2;
-        if koded != 2 {
-            pt = C64::cis(yy).conj();
-            if xx > alim {
-                koded = 2;
+        if kode != 2 {
+            a1 = if xx > alim {
                 iflag = 1;
-                kflag = 2;
+                1.0
             } else {
-                a1 = (-xx).exp() * css[(kflag - 1) as usize].re;
-                pt = a1 * pt;
-            }
-            coef *= pt;
+                (-xx).exp()
+            };
+            coef *= a1 * C64::cis(yy).conj();
         }
 
         // Unlike in xsf, take K_fnu and K_(fnu+1) from the large-argument expansion where binu uses
@@ -3756,7 +3750,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
             //
             Goto::L160 => {
                 elm = (-elim).exp();
-                xd = xx;
                 ic = -1;
                 j = 2;
                 goto = 'l160: {
@@ -3770,7 +3763,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                         alas = as_.ln();
                         p2r = alas - xd;
                         if p2r >= -elim {
-                            p2 = -zd + s2.ln();
+                            p2 = s2.ln() - xd;
                             p2r = p2.re;
                             p2i = p2.im;
                             p2m = p2r.exp() / tol;
@@ -3790,7 +3783,6 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                             xd -= elim;
                             s1 *= elm;
                             s2 *= elm;
-                            zd = c64(xd, 0.0);
                         }
                         i += 1;
                     }
@@ -3820,7 +3812,7 @@ fn bknu(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                 if n != 1 {
                     y[1] = s2;
                 }
-                nz = kscl(zd, fnu, n, y, rz, tol, elim);
+                nz = kscl(xd, fnu, n, y, rz, tol, elim);
                 inu = n - nz;
                 if inu <= 0 {
                     return nz;
@@ -4349,7 +4341,8 @@ fn mlri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64) -> i32 {
     nz
 }
 
-fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) -> i32 {
+// Unlike in xsf, only the real part of z is passed, as y already has the phase of e^-z.
+fn kscl(xr: f64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) -> i32 {
     //***BEGIN PROLOGUE  ZKSCL
     //***REFER TO  ZBESK
     //
@@ -4370,25 +4363,24 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) 
     let mut s2: C64;
     let mut cs: C64;
     let mut ck: C64;
-    let mut zd: C64;
     let mut nz = 0;
     let mut ic = 0;
     let nn = if n > 2 { 2 } else { n };
     let mut kk;
     let elm = (-elim).exp();
-    xx = zr.re;
+    xx = xr;
 
     for i in 1..=nn {
         s1 = y[(i - 1) as usize];
         cy[(i - 1) as usize] = s1;
         as_ = s1.norm();
-        acs = -zr.re + as_.ln();
+        acs = -xr + as_.ln();
         nz += 1;
         y[(i - 1) as usize] = C64::ZERO;
         if acs < -elim {
             continue;
         }
-        cs = -zr + s1.ln();
+        cs = s1.ln() - xr;
         cs = (cs.re.exp() / tol) * C64::cis(cs.im);
         if uchk(cs, tol) == 0 {
             y[(i - 1) as usize] = cs;
@@ -4414,8 +4406,6 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) 
     ck = fn_ * rz;
     s1 = cy[0];
     s2 = cy[1];
-    let zri: f64 = zr.im;
-    zd = zr;
     for i in 3..=n {
         kk = i;
         cs = s2;
@@ -4430,7 +4420,7 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) 
         y[(i - 1) as usize] = C64::ZERO;
         if acs >= -elim {
             cs = s2.ln();
-            cs -= zd;
+            cs -= xx;
             cs = (cs.re.exp() / tol) * C64::cis(cs.im);
             if uchk(cs, tol) == 0 {
                 y[(i - 1) as usize] = cs;
@@ -4448,7 +4438,6 @@ fn kscl(zr: C64, fnu: f64, n: i32, y: &mut [C64], rz: C64, tol: f64, elim: f64) 
         }
         if alas >= 0.5 * elim {
             xx -= elim;
-            zd = c64(xx, zri);
             s1 *= elm;
             s2 *= elm;
         }
