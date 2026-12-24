@@ -695,37 +695,12 @@ fn bessel_k_ln_debye(v: f64, x: f64) -> f64 {
     (k_pref - bessel_debye_exponent(v, x, scale, terms.normalized_eta)).hi
 }
 
-/// `sqrt(x^2 + y^2)` without overflow of the squares
-pub(super) fn hypot_dd(x: Dd, y: Dd) -> Dd {
-    let (scale, inverse) = if x.hi.abs().max(y.hi.abs()) > pow2(500) {
-        (pow2(-600), pow2(600))
-    } else {
-        (1.0, 1.0)
-    };
-    let (x, y) = (x.mul_pwr2(scale), y.mul_pwr2(scale));
-    (x * x + y * y).sqrt_corrected().mul_pwr2(inverse)
-}
-
-/// `K_v(z) e^z` for `z > 0`, also beyond the range of AMOS
-pub(super) fn bessel_ke_extended(v: f64, z: f64) -> f64 {
-    let ke = cyl_bessel_ke_f64(v, z);
-    // Unlike in xsf, expand scaled K beyond the AMOS range (DLMF 10.40.2).
-    let u = 0.5 * (v * v - 0.25) / z;
-    // For small u, (|u| + 3/z)^3 bounds the remainder (DLMF 10.40.11).
-    if ke.is_nan() && (u.abs() + 3.0 / z).powi(3) < f64::EPSILON {
-        (FRAC_PI_2 / z).sqrt() * (1.0 + u + 0.5 * u * (u - 1.0 / z))
-    } else {
-        ke
-    }
-}
-
-/// The least order for which `bessel_k_debye_factor` omits only terms below `EPSILON / 2`
-///
-/// The first one is at most `3.6 / v^11`.
-pub(super) const MIN_DEBYE_ORDER: f64 = 32.0;
-
 /// `K_v(z) / (sqrt(pi / (2 w)) ((w + v) / z)^v e^-w)` with `w = hypot(v, z)` (DLMF 10.41.4)
-pub(super) fn bessel_k_debye_factor(v: f64, w: f64) -> f64 {
+///
+/// The omitted terms are below `EPSILON` for `w >= 50`.
+pub(crate) fn bessel_k_debye_factor(v: f64, w: f64) -> f64 {
+    // The factor is even in v, and v = 0 would divide by zero.
+    let v = v.abs().max(1e-10);
     1.0 + ikv_asymptotic_uniform_sums_from(v, v / w, 0.0).1
 }
 

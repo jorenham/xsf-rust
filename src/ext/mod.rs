@@ -70,6 +70,7 @@ pub use dirichlet_l::dirichlet_l;
 pub use epstein_zeta::epstein_zeta;
 pub use gammainc_da::gammainc_da;
 pub use genhyperbolic::{genhyperbolic_cdf, genhyperbolic_sf, geninvgauss_cdf, geninvgauss_sf};
+pub(crate) use genhyperbolic::{genhyperbolic_peak, geninvgauss_peak};
 pub use hahn::eval_hahn;
 pub(crate) use jacobi_theta::cispi;
 pub use jacobi_theta::{jacobi_theta, jacobi_theta_ln};

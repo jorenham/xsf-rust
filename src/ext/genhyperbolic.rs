@@ -1,9 +1,12 @@
 //! Generalized inverse Gaussian and generalized hyperbolic distributions
 
+use std::f64::consts::TAU;
+
 use super::hyp2f1_recur::ln_dd;
 use super::nchypergeom_wallenius::exprel_minus_one;
 use super::quadpack::{REL_ROUNDOFF_FLOOR, quad_unimodal};
 use crate::utils::mul_exp_dd;
+use crate::xsf::bessel::bessel_k_debye_factor;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{erfc, erfcx};
 
@@ -99,6 +102,105 @@ impl Kernel {
 /// Whether the parameters are neither too large nor too small to support
 fn supported(p: f64, scale: f64, largest: f64) -> bool {
     p.abs().max(largest) <= MAX_PARAMETER && scale >= MIN_SCALE
+}
+
+/// The kernel v^p exp(-(k^2 v + 1 / v) / 2) for large p or k, where its peak in ln(v) is sharp
+struct SharpKernel {
+    p: f64,
+    k2: Dd,
+    /// w = sqrt(p^2 + k^2)
+    w: Dd,
+}
+
+impl SharpKernel {
+    fn new(p: f64, k2: Dd) -> Self {
+        let w = (Dd::new(p) * p + k2).sqrt();
+        Self { p, k2, w }
+    }
+
+    /// Minus the logarithm at v = n / d, relative to the peak, as a sum of nonnegative terms
+    fn decay(&self, n: Dd, d: Dd) -> Dd {
+        let h = self.w + self.p.abs();
+        // The peak is at 1 / h if p < 0, and at h / k^2 otherwise.
+        let (ratio, weight) = if self.p < 0.0 {
+            (d.div_corrected(n * h), (self.k2 * n).div_corrected(d))
+        } else {
+            ((n * self.k2).div_corrected(d * h), d.div_corrected(n))
+        };
+        let delta = ratio - 1.0;
+        weight * delta * delta * 0.5 + (delta - ln_dd(ratio)) * self.p.abs()
+    }
+
+    /// Integral over ln(v), relative to the peak, for w of at least about 50
+    fn integral(&self) -> f64 {
+        (TAU / self.w.hi).sqrt() * bessel_k_debye_factor(self.p, self.w.hi)
+    }
+}
+
+/// Whether the parameters are supported and [`SharpKernel::integral`] holds
+fn has_sharp_kernel(p: f64, k: f64, largest: f64) -> bool {
+    supported(p, k, largest) && p * p + k * k >= 50.0 * 50.0
+}
+
+/// The density `factor * exp(-decay)`, relative to the peak of a [`SharpKernel`]
+pub(crate) struct PeakDensity {
+    factor: f64,
+    decay: Dd,
+}
+
+impl PeakDensity {
+    /// `None` if a term is out of range
+    fn new(factor: f64, decay: Dd) -> Option<Self> {
+        (factor.is_normal() && decay.hi <= MAX_PRODUCT).then_some(Self { factor, decay })
+    }
+
+    pub(crate) fn ln(&self) -> f64 {
+        self.factor.ln() - self.decay.lo - self.decay.hi
+    }
+
+    pub(crate) fn value(&self) -> f64 {
+        // Far below underflow, the low part of the exponent can make this -0.
+        mul_exp_dd(self.factor, -self.decay).abs()
+    }
+}
+
+/// The density without the cancellation of terms as large as p and b
+///
+/// `None` if p and b are small or not supported, or if x is out of range.
+pub(crate) fn geninvgauss_peak(x: f64, p: f64, b: f64) -> Option<PeakDensity> {
+    if has_sharp_kernel(p, b, b) {
+        // In v = x / b
+        let kernel = SharpKernel::new(p, Dd::new(b) * b);
+        PeakDensity::new(1.0 / (x * kernel.integral()), kernel.decay(Dd::new(x), Dd::new(b)))
+    } else {
+        None
+    }
+}
+
+/// Like [`geninvgauss_peak`], from the peak over v of the joint density of x and v
+///
+/// The joint density is that of v times that of a normal distribution with mean b v and variance v.
+/// As a function of v, it is the kernel with p - 1/2 and k = a r in v / r^2, where r^2 = 1 + x^2.
+pub(crate) fn genhyperbolic_peak(x: f64, p: f64, a: f64, b: f64) -> Option<PeakDensity> {
+    if has_sharp_kernel(p, ((a - b) * (a + b)).sqrt(), a) {
+        let (q, a2, r2) = (p - 0.5, Dd::new(a) * a, Dd::new(x) * x + 1.0);
+        let marginal = SharpKernel::new(p, (Dd::new(a) - b) * (Dd::new(a) + b));
+        let joint = SharpKernel::new(q, a2 * r2);
+        // The peak is at v = n / d.
+        let (n, d) = if q < 0.0 {
+            (r2, joint.w - q)
+        } else {
+            (joint.w + q, a2)
+        };
+        // (x - b v)^2 / v = shift^2 / (n d)
+        let shift = d * x - n * b;
+        PeakDensity::new(
+            joint.integral() / marginal.integral() * (d.hi / (TAU * n.hi)).sqrt(),
+            marginal.decay(n, d) + (shift * shift).div_corrected(n * d) * 0.5,
+        )
+    } else {
+        None
+    }
 }
 
 /// The CDF and survival function, as the integrals on both sides of x over their sum
