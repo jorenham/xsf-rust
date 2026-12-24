@@ -12,8 +12,8 @@ use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
 use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::utils::{neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
-use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
+use crate::xsf::cephes::{lgam, y0, y1};
 
 /// The `cv0` polynomials in `q` (highest degree first), as `(m, kd, q_max, coefficients)`
 #[rustfmt::skip]
@@ -958,6 +958,19 @@ fn largest(fg: &[f64]) -> i32 {
         .map_or(0, |(_, k)| k)
 }
 
+/// `Y_k(t)` and `Y_k'(t)` times `scale`, but at most 2^1000 to keep their sums finite
+fn scaled_y(t: f64, scale: f64, y: &mut [f64], dy: &mut [f64]) {
+    let limit = |v: f64| v.clamp(-pow2(1000), pow2(1000));
+    (y[0], y[1]) = (scale * y0(t), scale * y1(t));
+    (dy[0], dy[1]) = (-y[1], y[0] - y[1] / t);
+    for k in 2..y.len() {
+        let n = k as f64;
+        // DLMF 10.6.1 and 10.6.2
+        y[k] = limit(2.0 * (n - 1.0) / t * y[k - 1] - y[k - 2]);
+        dy[k] = limit(y[k - 1] - n / t * y[k]);
+    }
+}
+
 /// Whether `x` lies past the turning point `2 q cosh(2x) = a` of the modified Mathieu functions
 /// with characteristic value `a`
 pub(crate) fn past_turning_point(q: f64, a: f64, x: f64) -> bool {
@@ -1070,8 +1083,10 @@ pub(crate) fn mtu12(
     // cancel by up to its ratio to the first one. Retain three quarters of the bits in the phases,
     // as the double-double arguments err by about ε² u.
     //
-    // For the second kind, shift only for x >= 0, and more than one Airy length below the turning
-    // point only where that cancels less. The cutoff a - V = |V'|^(2/3) linearizes V = 2q cosh 2x.
+    // For the second kind, shift only for x >= 0 or small u1, as the products relative to the
+    // largest are about (-u1²/4)^j / j!² (DLMF 10.7.3-4, 28.4.22). More than one Airy length below
+    // the turning point, shift only where that cancels less. The cutoff a - V = |V'|^(2/3)
+    // linearizes V = 2q cosh 2x.
     let (v1, v2) = (u1 * u1, u2 * u2);
     let gap = a - (v1 + v2);
     // Unlike in xsf, return signed infinities if the first Fourier coefficient underflows.
@@ -1090,10 +1105,15 @@ pub(crate) fn mtu12(
         && q > 0.0
         && q.min(1.0) * fg[0] < f64::MIN_POSITIVE * f64::from(km * (km + 1))
         && first_kind_near_origin(kd, m, q, a, 0.0, fg, true).is_none();
-    // Below `JYNB_TINY`, `jynb` returns placeholders for the orders to shift to.
-    let can_shift = u1.max(u2) >= JYNB_TINY || tiny;
+    let converges = q > 0.0 && x >= -1.0 && u1 <= u2.max(1.0);
+    // Below `JYNB_TINY`, `jynb` returns placeholders for the orders of J to shift to.
+    let can_shift = if kc == 1 {
+        u1.max(u2) >= JYNB_TINY || tiny
+    } else {
+        converges
+    };
     let resolved = u1.max(u2) * f64::EPSILON * SQRT_EPSILON.sqrt() < 1.0;
-    let shift = if a > 2.0 * q && can_shift && resolved && (kc == 1 || x >= 0.0) {
+    let shift = if a > 2.0 * q && resolved && can_shift {
         largest(fg)
     } else {
         0
@@ -1104,10 +1124,13 @@ pub(crate) fn mtu12(
     // Hankel expansion, which `jynb` only uses above 300. Square exp(x/2), since the double-double
     // exp overflows before the f64 one. Above the limit of `resolved`, keep the rounded phase and
     // so the signs of xsf.
+    let rounding = |u: f64, x: f64| -> f64 {
+        let half = Dd::from(0.5 * x).exp();
+        (Dd::from(q).sqrt() * half * half - u).into()
+    };
     let with_error = |u: f64, x: f64| {
         if u > 300.0 && resolved {
-            let half = Dd::from(0.5 * x).exp();
-            dd(u, (Dd::from(q).sqrt() * half * half - u).into())
+            dd(u, rounding(u, x))
         } else {
             u.into()
         }
@@ -1186,7 +1209,7 @@ pub(crate) fn mtu12(
         [(y, ay / y.abs()), (dy, ady / dy.abs())]
     };
     let shift = shift as usize;
-    let mut first = (shift != 0 && kc != 2).then(|| sum(shift, &bj1, &dj1, &bj2, &dj2));
+    let mut first = (kc == 3 || kc == 1 && shift != 0).then(|| sum(shift, &bj1, &dj1, &bj2, &dj2));
     // DLMF 10.14.4 and 10.6.1 bound the orders k > nm > t/2 that `jynb` zeroes: |J_k(t)| and
     // |J_k'(t)| are at most (t/2)^nm / nm!. Their partners are at most 1 (DLMF 10.14.1), and so are
     // the coefficients relative to the largest one, which the shift divides by.
@@ -1228,10 +1251,29 @@ pub(crate) fn mtu12(
         first_kept = true;
     }
 
-    // Unlike in xsf, drop the shift well below the turning point if `jynb` truncated the orders,
-    // for the second kind only those of Y: the J orders that `jynb` zeroes are below 10^-200. For
-    // the first kind, drop it only if the zeroed orders can exceed its rounding error.
-    if shift != 0 && (near_turning_point || (kc == 2 || first_kept) && (kc == 1 || nm2 >= n)) {
+    // Unlike in xsf, continue the orders of Y that `jynb` leaves out: where J_n(u2) < 10^-200, Y_m
+    // can still be finite.
+    let continued = kc != 1 && converges && (u2 < JYNB_TINY || nm2 < n);
+    let continued_sum = |by: &mut [f64], dby: &mut [f64]| {
+        // Leave room for Y_k'(u2) ~ k Y_k(u2) / u2 and for the orders above m.
+        let scale = pow2(-200) * u2.min(1.0);
+        scaled_y(u2, scale, &mut by[..=n as usize], dby);
+        let [(y, cond), (dy, d_cond)] = sum(shift, &bj1, &dj1, by, dby);
+        // Rounding u2 is a small step in x, amplified by about m. Undo it to first order: DLMF
+        // 28.20.1 gives w'' = gap w.
+        let step = rounding(u2, x) / u2;
+        let value = (y + step * dy) / scale;
+        let derivative = (dy + step * gap * y) / scale;
+        // The clamped orders can lose the sign of an overflowing derivative.
+        if value.is_infinite() {
+            [(f64::NEG_INFINITY, cond), (f64::INFINITY, d_cond)]
+        } else {
+            [(value, cond), (derivative, d_cond)]
+        }
+    };
+    // Unlike in xsf, drop the shift for the first kind well below the turning point if the zeroed
+    // orders can exceed its rounding error.
+    if continued || shift != 0 && (near_turning_point || kc != 1 || first_kept) {
         if let Some([(y, cond), (dy, d_cond)]) = first {
             (*f1r, *d1r) = (y, dy);
             if estimate {
@@ -1239,8 +1281,12 @@ pub(crate) fn mtu12(
             }
         }
         if kc != 1 {
-            let mut out = sum(shift, &bj1, &dj1, &by2, &dy2);
-            if !near_turning_point {
+            let mut out = if continued {
+                continued_sum(&mut by1, &mut dy1)
+            } else {
+                sum(shift, &bj1, &dj1, &by2, &dy2)
+            };
+            if !near_turning_point && u1 > 1.0 {
                 // Keep the unshifted sum where its condition estimate is smaller.
                 for (out, unshifted) in out.iter_mut().zip(sum(0, &bj1, &dj1, &by2, &dy2)) {
                     if unshifted.1 < out.1 {
