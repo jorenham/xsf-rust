@@ -6,7 +6,6 @@ uv run --project tools -m unittest discover -s tools/lints -p 'test_fails*.py'
 import contextlib
 import io
 import os
-import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,10 +20,6 @@ BEFORE: Files = {TEST: "#[test]\nfn t() {}\n", SRC: CODE}
 AFTER: Files = {TEST: "#[test]\nfn t() { f(); }\n", SRC: "fn f() { g() }\n"}
 
 
-def run(code: int, out: str = "") -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess([], code, out, "")
-
-
 class FailsOnBase(unittest.TestCase):
     def repo(self, before: Files, after: Files, *config: tuple[str, str]) -> Path:
         repo = make_repo(self, before, *config)
@@ -32,15 +27,20 @@ class FailsOnBase(unittest.TestCase):
         return repo.root
 
     def run_main(
-        self, after: Files, *runs: subprocess.CompletedProcess[str], ci: str = ""
+        self, after: Files, tests: str | None = None, ci: str = ""
     ) -> tuple[int, str]:
-        results = iter(runs)
+        """The status and output of `main`, with a shell script as the test executable"""
 
-        def cargo(work: str, *_: str) -> subprocess.CompletedProcess[str]:
+        def build_tests(work: str, *_: object) -> str | None:
             # the tests of the PR, with `src/` of the base
             self.assertEqual((Path(work) / SRC).read_text(), CODE)
             self.assertEqual((Path(work) / TEST).read_text(), AFTER[TEST])
-            return next(results)
+            if tests is None:
+                return None
+            exe = Path(work) / "tests.sh"
+            exe.write_text(f"#!/bin/sh\n{tests}\n")
+            exe.chmod(0o755)
+            return str(exe)
 
         out = io.StringIO()
         with (
@@ -49,7 +49,7 @@ class FailsOnBase(unittest.TestCase):
             mock.patch.dict(
                 os.environ, {"GITHUB_ACTIONS": ci, "GITHUB_STEP_SUMMARY": ""}
             ),
-            mock.patch.object(f, "cargo", cargo),
+            mock.patch.object(f, "build_tests", build_tests),
         ):
             status = f.main(["", "HEAD~", "HEAD"])
         return status, out.getvalue()
@@ -74,19 +74,19 @@ class FailsOnBase(unittest.TestCase):
                 self.assertTrue(f.src_changed("HEAD~", "HEAD"))
 
     def test_runs(self) -> None:
-        for runs, status, expected in [
-            ([run(101)], 0, "do not compile"),
-            ([run(0), run(101, "test xsf::f::t ... FAILED\n")], 0, "- `xsf::f::t`"),
-            ([run(0), run(101)], 0, "did not complete"),
-            ([run(0), run(0, "test xsf::f::t ... ok\n")], 1, "all tests pass"),
+        for tests, status, expected in [
+            (None, 0, "do not compile"),
+            ("echo test xsf::f::t ... FAILED; exit 101", 0, "- `xsf::f::t`"),
+            ("exit 101", 0, "did not complete"),
+            ("echo test xsf::f::t ... ok", 1, "all tests pass"),
         ]:
             with self.subTest(expected):
-                result, out = self.run_main(AFTER, *runs)
+                result, out = self.run_main(AFTER, tests)
                 self.assertEqual(result, status)
                 self.assertIn(expected, out)
 
     def test_ci_warning(self) -> None:
-        status, out = self.run_main(AFTER, run(0), run(0), ci="true")
+        status, out = self.run_main(AFTER, "true", ci="true")
         self.assertEqual(status, 0)
         self.assertIn("::warning::", out)
 
@@ -96,9 +96,9 @@ class FailsOnBase(unittest.TestCase):
             mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "t"}),
         ):
             self.assertEqual(f.target_dir(), str(Path.cwd() / "t"))
-            with mock.patch.object(f.subprocess, "run") as run:
-                f.cargo("w")
-            env = run.call_args.kwargs["env"]
+            with mock.patch.object(f, "build_tests", return_value=None) as build:
+                f.run_on_base("HEAD~", "HEAD")
+            *_, env = build.call_args.args
             target = str(Path.cwd() / "t" / "fails-on-base")
             self.assertEqual(env["CARGO_TARGET_DIR"], target)
             self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], target)

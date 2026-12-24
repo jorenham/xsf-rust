@@ -18,7 +18,6 @@ unless the PR has the `allow:uncovered` label.
 """
 
 import asyncio
-import json
 import os
 import re
 import subprocess
@@ -26,11 +25,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+from fails_on_base import build_tests
 from git_helpers import DIFF, git_text, hunks
 
-TEST = ["cargo", "test", "--all-features", "--tests"]
+TARGETS = (["--lib"], ["--test=main"])
 # the property tests have their own job
-TEST_ARGS = ["--", "--skip", "properties"]
+TEST_ARGS = ["--skip", "properties"]
 # per test executable; more of them balance better, but each one writes a few MB of profile
 BATCHES = 128
 # the sources of the dependencies and of the standard library
@@ -176,7 +176,7 @@ async def run_tests(executables: list[str], env: dict[str, str]) -> None:
     env = env | {"CARGO_MANIFEST_DIR": os.getcwd()}
     batches: list[tuple[str, list[str]]] = []
     for exe in executables:
-        listed = stdout(exe, "--list", "--format=terse", *TEST_ARGS[1:], env=env)
+        listed = stdout(exe, "--list", "--format=terse", *TEST_ARGS, env=env)
         names = [line.removesuffix(": test") for line in listed.splitlines()]
         # Small batches of names from all over, as slow tests tend to be neighbors.
         count = min(len(names), BATCHES)
@@ -198,14 +198,9 @@ def coverage_lcov(tmp: Path) -> str:
         "CARGO_TARGET_DIR": str(tmp / "target"),
         "LLVM_PROFILE_FILE": str(tmp / "%p-%m.profraw"),
     }
-    build = stdout(*TEST, "--no-run", "--message-format=json", env=env)
-    objects = [
-        msg["executable"]
-        for msg in map(json.loads, build.splitlines())
-        if msg["reason"] == "compiler-artifact"
-        and msg["profile"]["test"]
-        and msg["executable"]
-    ]
+    objects = [exe for target in TARGETS if (exe := build_tests(".", target, env))]
+    if len(objects) < len(TARGETS):
+        sys.exit("the tests do not compile")
     asyncio.run(run_tests(objects, env))
 
     profdata = str(tmp / "tests.profdata")
