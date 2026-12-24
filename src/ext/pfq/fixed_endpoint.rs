@@ -436,9 +436,11 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     } else if z == 1.0 {
         (Some(tail_model(&num, &den, TAIL_POWER)?), UNITY_LAST_PREFIX)
     } else {
-        // Require decay by the midpoint of the double-double budget or settlement, if later.
-        ratio(settled.max(PFQ_DD_MAXITER / 2))?;
-        (None, 1 << PFQ_MAXITER.ilog2())
+        let last = 1 << PFQ_MAXITER.ilog2();
+        // For z < 0, leave a series that decays late to the faster accelerated sum.
+        let decay_at = if z > 0.0 { last } else { PFQ_DD_MAXITER / 2 };
+        ratio(settled.max(decay_at))?;
+        (None, last)
     };
     let extended = OnceCell::new();
     let tail = |n, bits: i32| {
@@ -464,8 +466,14 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             }
         }
     };
-    let grids =
-        successors(Some(first), |&bits| (bits < max_bits).then_some((2 * bits).min(max_bits)));
+    let grids = successors(Some(first), |&bits| {
+        if bits < max_bits {
+            Some((2 * bits).min(max_bits))
+        } else {
+            // For p = q + 1 and z > 0, refine beyond `max_bits` until the bit steps run out.
+            (!entire && z > 0.0).then_some(2 * bits)
+        }
+    });
     'precision: for bits in grids {
         let (mut num, mut den) = (polynomial_values(&num), polynomial_values(&den));
         let one = BigInt::one() << bits;
@@ -505,7 +513,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 let upper = &sum_hi + ((&term_hi * hi_factor) >> bits) + 1;
                 let y = to_f64(&lower, bits)?;
                 if (y.is_normal() || y.is_infinite()) && y == to_f64(&upper, bits)? {
-                    return y.is_normal().then(|| Estimate::new(y, f64::EPSILON));
+                    return Some(Estimate::new(y, f64::EPSILON));
                 }
                 // Refine the grid once prefix uncertainty dominates the tail multiplier's width.
                 let size = term_lo.abs().max(term_hi.abs());

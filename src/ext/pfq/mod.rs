@@ -637,7 +637,7 @@ fn pfq_entire_with_exp(
 ///
 /// - $+\infty$ if a $b_j$ is a non-positive integer $-m$ and $z \ne 0$, unless it is a
 ///   polynomial of degree $\lt m$;
-/// - $\pm\infty$ where it detects that it overflows, for large $\abs z$, and otherwise NaN;
+/// - $\pm\infty$ where it detects that it overflows, and otherwise NaN;
 /// - NaN if an argument is NaN;
 /// - for an infinite argument, the limit as in [`hyppfq`].
 ///
@@ -987,9 +987,8 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// - for $p > q + 1$ and $z < 0$ where its Borel sum can't be computed accurately, e.g. for some
 ///   $\abs z \lesssim 1$ and $a_i \lesssim -10$, and where it underflows;
 /// - for the other $p \le q + 1$ where it can't be computed accurately, as for
-///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can be finite on the negative
-///   real axis and at or near $z = 1$ where `hyp3f2` is NaN), for [`hyp2f2`] if $p = q$, and
-///   for [`hyp1f2`] if $p < q$;
+///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can return a value where `hyp3f2`
+///   is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if $p < q$;
 /// - for the other infinite arguments, unless $p \le 2$ and $q \le 1$ where the function in the
 ///   table has a limit there.
 ///
