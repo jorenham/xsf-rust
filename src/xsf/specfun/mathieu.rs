@@ -11,6 +11,7 @@ use core::array;
 use super::{JYNB_TINY, Status, jynb, msta2, try_zeroed};
 use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::utils::{neg_if_odd, neg_one_pow, pow2};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd};
 use crate::xsf::cephes::lgam;
 use crate::xsf::cephes::polevl::polevl;
 
@@ -958,7 +959,8 @@ fn radial_shift(fg: &[f64], t: f64, p: i32, relative: bool) -> i32 {
     if limit < 1.0 {
         let mut bound: f64 = 1.0;
         for (k, c) in fg.iter().enumerate() {
-            if c.abs() * bound.min(1.0) >= limit {
+            // A subnormal fg[0] has lost bits itself, so always shift.
+            if !fg[0].is_normal() || c.abs() * bound.min(1.0) >= limit {
                 // The squares sum to at most one (DLMF 28.4.9-12), so one above 1/2 is the largest.
                 if fg[p as usize].powi(2) > 0.5 {
                     return p;
@@ -1084,7 +1086,8 @@ pub(crate) fn mtu12(
     let fg = &fg[..km as usize];
     let offset = (kd / 2) as usize;
     // Unlike in xsf, shift the products to a large Fourier coefficient if a small Bessel argument
-    // can cost a quarter of the significand (DLMF 28.24.2-5). Retain half the bits in the phases.
+    // can cost a quarter of the significand (DLMF 28.24.2-5). Retain three quarters of the bits in
+    // the phases, as the double-double arguments err by about ε² u.
     //
     // For the second kind, shift only for x >= 0, and more than one Airy length below the turning
     // point only where that cancels less. The cutoff a - V = |V'|^(2/3) linearizes V = 2q cosh 2x.
@@ -1106,19 +1109,31 @@ pub(crate) fn mtu12(
         && q > 0.0
         && q.min(1.0) * fg[0] < f64::MIN_POSITIVE * f64::from(km * (km + 1))
         && first_kind_near_origin(kd, m, q, a, 0.0, fg, true).is_none();
-    let can_shift = q > 1.0e-7 || tiny;
-    let shift =
-        if a > 2.0 * q && can_shift && v1.max(v2) * f64::EPSILON < 1.0 && (kc == 1 || x >= 0.0) {
-            // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
-            let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
-            radial_shift(fg, u1.min(u2), ic - 1, relative)
-        } else {
-            0
-        };
+    let can_shift = q > 1.0e-7 || gap < 0.0 || tiny;
+    let resolved = u1.max(u2) * f64::EPSILON * SQRT_EPSILON.sqrt() < 1.0;
+    let shift = if a > 2.0 * q && can_shift && resolved && (kc == 1 || x >= 0.0) {
+        // Unlike in xsf, budget for all Fourier terms when reflection may need the first kind.
+        let relative = kc == 3 || (kc == 1 && x.abs() > 1.0 && gap >= 0.0);
+        radial_shift(fg, u1.min(u2), ic - 1, relative)
+    } else {
+        0
+    };
     let n = km + shift + 1;
     let (mut nm1, mut nm2) = (0, 0);
-    jynb(n, u1, &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
-    jynb(n, u2, &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
+    // Unlike in xsf, keep the rounding error of a Bessel argument, as it shifts the phase of the
+    // Hankel expansion, which `jynb` only uses above 300. Square exp(x/2), since the double-double
+    // exp overflows before the f64 one. Above the limit of `resolved`, keep the rounded phase and
+    // so the signs of xsf.
+    let with_error = |u: f64, x: f64| {
+        if u > 300.0 && resolved {
+            let half = Dd::from(0.5 * x).exp();
+            dd(u, (Dd::from(q).sqrt() * half * half - u).into())
+        } else {
+            u.into()
+        }
+    };
+    jynb(n, with_error(u1, -x), &mut nm1, &mut bj1, &mut dj1, &mut by1, &mut dy1);
+    jynb(n, with_error(u2, x), &mut nm2, &mut bj2, &mut dj2, &mut by2, &mut dy2);
 
     // Unlike in xsf, try continuation from the origin. Bound x², |a|x² and 2qx² by 2^-12 for the
     // five Taylor terms in x² (DLMF 28.20.1), so their fifth powers are at most 2^-60.

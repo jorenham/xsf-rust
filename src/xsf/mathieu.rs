@@ -224,6 +224,8 @@ fn mathieu_mod2_reflected(
         ((f1r, d1r, f2r, d2r), estimate)
     };
     let ((_, _, f2r, d2r), estimate) = at(2, 0.0);
+    // An overflow from the origin has the right signs, so it needs no estimate.
+    let estimate = estimate.filter(|_| (f2r, d2r) != (f64::NEG_INFINITY, f64::INFINITY));
     // Unlike in xsf, propagate overflow from the origin before the turning point.
     //
     // For x > 1, both outputs overflow at -x if Y2(0) < 0 and Y2'(0) > f64::MAX (DLMF 28.20.1).
