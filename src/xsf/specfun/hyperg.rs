@@ -694,6 +694,21 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
+/// For `b < 0`, DLMF 13.2.39 in double-double if that keeps half the digits, else fixed point
+fn cchg_neg_b(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<CchgSum> {
+    if b < 0.0 {
+        let previous_zero = previous == C64::ZERO;
+        cchg_reflected_dd(a, b, z, r)
+            .filter(|&(s, err)| err <= SQRT_EPSILON * s.norm())
+            .or_else(|| {
+                let s = cchg_fixed(a, b, z, r, FixedTarget::Fallback { previous_zero })?;
+                Some((s, f64::EPSILON * s.l1_norm()))
+            })
+    } else {
+        None
+    }
+}
+
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64) -> Option<C64> {
     let ak = Dd::new(b) - a;
@@ -908,8 +923,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                 {
                     return rounded(c64(m, 0.0));
                 }
-                // Unlike in xsf, use fixed point if neither the direct series nor the reflected one
-                // keeps half the digits, as the recurrence can lose them all.
+                // Unlike in xsf, use fixed point if neither series keeps half the digits.
                 if !reflected
                     && neg_b_series.is_some_and(|(s, err)| !(err <= SQRT_EPSILON * s.norm()))
                     && let Some(s) = fixed(C64::ZERO)
@@ -922,8 +936,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         let negative = seed.is_none() && original_a < 0.0 && y > 0.0;
         let small = r < CCHG_ASYMPTOTIC_MIN_RADIUS;
         let large = negative && r >= CCHG_ASYMPTOTIC_MIN_RADIUS;
-        // Unlike in xsf, also track the errors of b < 0 < a with Re z < 0 < |Im z|, to retry it
-        // below.
+        // Unlike in xsf, for b < 0 < a and Re z < 0, track the errors of the recurrence, as it can
+        // lose all digits.
         let mixed_signs = seed.is_none() && reflected && b < 0.0 && original_a > 0.0 && y > 0.0;
         let track = seed.is_some() || large || negative && reflected || mixed_signs;
         let mut estimate = f64::INFINITY;
@@ -1087,7 +1101,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
                     let tight =
                         series.is_some_and(|(s, e)| 4.0 * e <= SQRT_EPSILON * s.linf_norm());
                     (chg, estimate) =
-                        cchg_forward_a(a, b, z, seeds, la, seed.is_some() || negative && !tight);
+                        cchg_forward_a(a, b, z, seeds, la, track && (seed.is_some() || !tight));
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
                     // forward recurrence in a above if they differ by more than twice the series'
                     // error bound.
@@ -1193,8 +1207,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
         };
         // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
         // tolerance. An infinite estimate can mean the seed errors were not tracked. With
-        // `mixed_signs` the estimate only selects the reflected retry below, as the series at z
-        // cancels there.
+        // `mixed_signs`, the estimate only selects the retry by `cchg_neg_b` below.
         let inexact = {
             let tol = REPLAY_TOL * chg.norm();
             !(error <= tol) || !mixed_signs && estimate.is_finite() && estimate > tol
@@ -1290,18 +1303,15 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>) -> CchgSum
             Some(cache) => *cache.get_or_init(|| sum_dd(original_a)),
             None => sum_dd(original_a),
         };
-        // Unlike in xsf, retry inexact b < 0 < a results with DLMF 13.2.39 in double-double, and
-        // `mixed_signs` ones in fixed point if that doesn't keep half the digits either.
-        let reflected_sum = || {
-            let (s, err) = cchg_reflected_dd(original_a, b, original_z, r)?;
-            let exact = (mixed_signs && retry(s, err)).then(|| fixed(chg)).flatten();
-            Some(exact.map_or((s, err), rounded))
+        // Unlike in xsf, retry b < 0 < a if the recurrence lost half the digits or, without one, if
+        // the result is inexact.
+        let suspect = if mixed_signs {
+            retry(chg, estimate)
+        } else {
+            nl == 0 && !reflected && b < 0.0 && original_a > 0.0 && inexact
         };
-        if nl == 0
-            && b < 0.0
-            && original_a > 0.0
-            && (mixed_signs && retry(chg, estimate) || !reflected && inexact)
-            && let Some((s, err)) = reflected_sum()
+        if suspect
+            && let Some((s, err)) = cchg_neg_b(original_a, b, original_z, r, chg)
             && cchg_series_replaces(chg, (s, err))
         {
             (chg, estimate) = (s, err);
@@ -1595,21 +1605,7 @@ fn cchg_terminating_checked(a: f64, b: f64, z: C64, degree: i32) -> C64 {
         _ if z.is_real() && !accurate => c64(z.re.hyp1f1(a, b), 0.0),
         // Unlike in xsf, fall back to the Laguerre recurrence, seeded in double-double inside
         // |z| < -b.
-        _ if !accurate => {
-            let poly = cchg_laguerre_poly(degree, b, z, sum, mass);
-            // Unlike in xsf, if the recurrence is rejected too, use DLMF 13.2.39 in double-double
-            // where that keeps half the digits, else fixed point.
-            (poly == sum)
-                .then(|| {
-                    let r = z.norm();
-                    cchg_reflected_dd(a, b, z, r)
-                        .filter(|&(s, err)| err <= SQRT_EPSILON * s.norm())
-                        .map(|(s, _)| s)
-                        .or_else(|| cchg_band(a, b, z, r, poly))
-                })
-                .flatten()
-                .unwrap_or(poly)
-        },
+        _ if !accurate => cchg_laguerre_poly(degree, b, z, sum, mass),
         _ => sum,
     }
 }
@@ -1653,7 +1649,10 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
                 cond * f64::EPSILON <= p.norm()
             }
         })
-        .map_or(sum, |(p, _, e)| p.ldexp(-e))
+        .map(|(p, _, e)| p.ldexp(-e))
+        // Unlike in xsf, replace a rejected recurrence for b < 0.
+        .or_else(|| cchg_neg_b(-f64::from(n), b, z, z.norm(), sum).map(|(s, _)| s))
+        .unwrap_or(sum)
 }
 
 #[cold]
