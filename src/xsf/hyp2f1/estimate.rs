@@ -122,6 +122,17 @@ impl Estimate<C64> {
         self.with_value(self.keep_close_components(old))
     }
 
+    /// The estimate, with the components of `old` within its error, or only those within rounding
+    /// if the error of `old` is unknown
+    pub(super) fn with_close(self, old: Self) -> Self {
+        let error = if old.error.is_finite() {
+            self.error
+        } else {
+            self.error.min(HYP2F1_EPS * self.value.norm())
+        };
+        self.with_value(Self { error, ..self }.keep_close_components(old.value))
+    }
+
     pub(super) fn with_close_value(self, old: C64) -> Self {
         self.with_value(self.keep_if_close(old))
     }

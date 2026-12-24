@@ -247,9 +247,8 @@ fn hyp2f1_transform1_limiting_case<
     let tail = prefactor * series.value;
     let mut series = Cancelled::from_sum(finite + tail, abs_sum);
     // Unlike in xsf, count the terms of a bounded or cancelling finite sum.
-    let counted = finite_mass.filter(|&(_, mass, _)| {
-        bound.is_some() || mass * f64::EPSILON > HYP2F1_ETHRESH * series.value.norm()
-    });
+    let counted = finite_mass
+        .filter(|&(_, mass, _)| bound.is_some() || mass * f64::EPSILON > HYP2F1_ETHRESH * abs_sum);
     if let Some((_, mass, _)) = counted {
         series = Cancelled::from_sum(series.value, mass + tail_abs);
     }
@@ -1195,7 +1194,7 @@ pub(super) fn hyp2f1_near_one_checked(
     if selected.pair
         && let Some(s) = near_integer_connection(a, b, c, w)
     {
-        estimate = s.with_close_components(estimate.value);
+        estimate = s.with_close(estimate);
     }
     // Unlike in xsf, check a lossy sum with the scaled 1 - z connection or, for exact c = a + b,
     // the double-double zero-balance limit (DLMF 15.8.10).
@@ -1212,7 +1211,7 @@ pub(super) fn hyp2f1_near_one_checked(
             offset_connection::<false>(params, w, true).map(|(check, _)| check)
         };
         if let Some(s) = check {
-            estimate = s.with_close_components(estimate.value);
+            estimate = s.with_close(estimate);
             // Unlike in xsf, retry an inaccurate check in fixed point.
             if c > 0.0 && estimate.value.is_finite() && estimate.value != selected.value {
                 return fixed_ode::replace_inaccurate(params, z, estimate);
