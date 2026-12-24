@@ -331,7 +331,7 @@ fn finite_sum<T: SeriesTerm>(a: Dd, c: f64, z: C64) -> Option<(C64, f64)> {
 ///     = ψ(k + 1) + ψ(n + k + 1) - ψ(p + k) - ln z if d = 0
 /// ```
 ///
-/// (as `recip_log` for `hyp2f1`), and its error in ε
+/// (as `recip_log` for `hyp2f1`), and its error in ε if those of the parts are independent
 fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64)> {
     let ln_z = z.ln();
     let power = if d.is_normal() {
@@ -347,7 +347,7 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
         .try_fold(start, |(beta, error), (v, sign)| {
             let (q, _) = gamma_quot(v, Dd::new(d * sign))?;
             let step = (beta * d + 1.0) * (sign * q);
-            Some((beta + step, error + step.norm()))
+            Some((beta + step, error.hypot(step.norm())))
         })?;
     let (one, real) = (T::from(C64::ONE), T::Real::from_f64);
     let (mut t, mut beta) = (one, T::from(beta_0));
@@ -369,7 +369,7 @@ fn paired_tail<T: SeriesTerm>(p: Dd, n: f64, d: f64, z: C64) -> Option<(C64, f64
             // the derivative to β_0, as β_k d + 1 is proportional to β_0 d + 1
             let slope = (sum_t + sum * d).norm() / (beta_0 * d + 1.0).norm();
             let (value, error) = rounded(sum, mass);
-            return Some((value, error + slope * error_0));
+            return Some((value, error.hypot(slope * error_0)));
         }
         settled = small;
     }
