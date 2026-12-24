@@ -222,6 +222,28 @@ fn bessel_sequence_k_large_argument_dispatch() {
 }
 
 #[test]
+fn bessel_sequence_k_large_argument_expansion() {
+    assert_cases(
+        |(v, z)| bessel_k_seq::<8, _>(v, z)[7],
+        1e-13,
+        // Arb at the order plus 7 and the binary64 argument.
+        &[
+            // near the underflow threshold, with a large phase
+            (
+                (1e4, c64(690.0, 6e7)),
+                c64(1.944_487_845_238_568_3e-304, 2.926_915_438_731_949_7e-304),
+            ),
+        ],
+    );
+    assert_cases(
+        |(v, z)| bessel_k_seq::<8, _>(v, z)[7],
+        5e-15,
+        // Arb at order 100007 and the binary64 argument, continued to Re(z) < 0.
+        &[((1e5, c64(-1.0, 1e10)), c64(2.430_982_300_907_083_7e-5, -2.386_844_618_063_308e-5))],
+    );
+}
+
+#[test]
 fn bessel_sequence_scaled_j_turning_point() {
     assert_cases(
         |(v, z)| bessel_je_seq::<50, _>(v, z)[37],

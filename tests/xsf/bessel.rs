@@ -3942,6 +3942,26 @@ fn test_amos_large_order_large_z() {
 }
 
 #[test]
+fn test_bessel_k_large_order_large_argument_expansion() {
+    // Arb at the binary64 inputs.
+    let actual = [
+        xsf::bessel_ke(1e5, c64(1.0, 1e10)),
+        xsf::hankel_1(1e5, c64(1e10, 1.0)),
+        c64(xsf::bessel_ke(1e5, 5e9), 0.0),
+    ];
+    let expected = [
+        c64(3.528_574_746_909_413_6e-6, -1.202_617_116_785_408e-5),
+        c64(2.056_289_892_470_505_5e-6, -2.094_608_221_161_047e-6),
+        c64(4.818_029_093_935_867_4e-5, 0.0),
+    ];
+    xsref::assert_close(actual, expected, 5e-15, "large order and argument");
+    // near the underflow threshold, with a large phase
+    let z = c64(690.0, 6e7);
+    let expected = c64(1.941_070_565_833_937_3e-304, 2.929_182_768_713_914_4e-304);
+    xsref::assert_close(xsf::bessel_k(1e4, z), expected, 1e-13, (1e4, z));
+}
+
+#[test]
 fn test_amos_orders_above_2_30() {
     // based on scipy/xsf#513: the first was NaN (J_v(v) and Y_v(v) from DLMF 10.19.8)
     let v30 = 2.0_f64.powi(30);
