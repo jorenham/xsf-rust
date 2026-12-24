@@ -23,6 +23,9 @@ const PAIRED_TAIL: u32 = 30;
 const GUARD_BITS: i32 = 64;
 // Charge ratio construction and term steps across all grids.
 pub(super) const MAX_BIT_STEPS: u64 = 1 << 26;
+// Bound on the bits of the fraction in `polynomial`, whose time grows as their square: a degree of
+// about 1000 for 3F2 with 53-bit parameters.
+const MAX_FRACTION_BITS: u64 = 1 << 19;
 
 // Multiply a polynomial (ascending coefficients) by v + d*x.
 fn mul_linear(c: &mut Vec<BigInt>, v: &BigInt, d: &BigInt) {
@@ -240,6 +243,37 @@ pub(super) fn polynomials(
         mul_linear(&mut den, &y, &d);
     }
     Some((num, den))
+}
+
+/// The exact sum of a polynomial of this degree, rounded at the end
+#[cold]
+pub(super) fn polynomial(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<Estimate> {
+    // v = x / d for each parameter, with d = 2^e
+    let factors = |v: &[f64]| v.iter().map(|&v| pair(v, 1.0)).collect::<Vec<_>>();
+    let (a, b, z) = (factors(a), factors(&[b, &[1.0]].concat()), pair(z, 1.0));
+    let n = degree as u32;
+    let width = |(x, d, _): &(BigInt, BigInt, i32)| x.bits().max((d * n).bits()) + 1;
+    let bits = a.iter().chain(&b).chain([&z]).map(width).sum::<u64>();
+    (bits.saturating_mul(n.into()) <= MAX_FRACTION_BITS).then_some(())?;
+    let exponent = |v: &[(_, _, i32)]| v.iter().map(|f| f.2).sum::<i32>();
+    let e = exponent(&b) - exponent(&a);
+    let (u, v) = (z.0 << e.max(0), z.1 << (-e).max(0));
+    let product = |c: &BigInt, v: &[(BigInt, BigInt, i32)], k: u32| {
+        v.iter().fold(c.clone(), |c, (x, d, _)| c * (x + d * k))
+    };
+    // Horner's rule 1 + A(k)/B(k) num/den from the last term on (DLMF 16.2.1)
+    let start = (BigInt::one(), BigInt::one());
+    let (num, den) = (0..n).rev().fold(start, |(num, den), k| {
+        let den = den * product(&v, &b, k);
+        (num * product(&u, &a, k) + &den, den)
+    });
+    if num == BigInt::ZERO {
+        return Some(Estimate::exact(0.0));
+    }
+    // a quotient of at least 63 bits
+    let shift = (den.bits() + 64).saturating_sub(num.bits());
+    let y = to_f64(&((num << shift) / den), shift as i32)?;
+    Some(Estimate::rounded(y, f64::EPSILON))
 }
 
 /// Sum Y_j = θ^j F at -s/4. Each θ multiplies t_n by n (DLMF 16.2.1, 16.3.1).
