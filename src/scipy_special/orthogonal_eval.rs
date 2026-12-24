@@ -3485,24 +3485,33 @@ fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, arg: [f64; 3]) -> Option<(f64
 }
 
 /// Jacobi coefficient and binary exponent, optionally divided by binom(2n + a + b, k) at step k,
-/// with 1 and `arg` both scaled by `unit`. `split` assembles the linear factor around x, for an x
-/// that x ± 1 can't hold.
+/// with 1 and `arg` both scaled by `unit`. `rescue` also covers an x that x ± 1 can't hold, and a y
+/// whose square underflows.
 fn scaled_coeff<T: Real, const MONIC: bool>(
     n: f64,
     a: T,
     b: T,
     arg: [f64; 3],
     unit: f64,
-    split: bool,
+    rescue: bool,
 ) -> (T, T, i32) {
     let [x, lo, y] = arg;
+    // x + 1 loses such an x, or the 1, and then both runs can agree without it.
+    let split = rescue && x != 0.0 && !(f64::EPSILON..=1.0 / f64::EPSILON).contains(&x.abs());
     let dy = if y == 0.0 { 0.0 } else { 0.5 };
     let y = y * unit;
     let [one, half, dy, x, lo, unit] = [1.0, 0.5, dy, x * unit, lo * unit, unit].map(T::from_f64);
     let (u, v) = ((x + unit + lo) * half, (x - unit + lo) * half);
     let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
     let (mut prev_im, mut im) = (prev, prev);
-    let yy = T::from_f64(y) * T::from_f64(y);
+    let (yy, y) = (T::from_f64(y) * T::from_f64(y), T::from_f64(y));
+    let y2 = |w: T| {
+        if rescue && yy.to_f64() < f64::MIN_POSITIVE {
+            y * (y * w)
+        } else {
+            yy * w
+        }
+    };
     for i in 0..n as u32 {
         let k = f64::from(i);
         let m = T::from_f64(n - k);
@@ -3514,9 +3523,9 @@ fn scaled_coeff<T: Real, const MONIC: bool>(
         let t = T::from_f64(2.0 * n + 1.0 - k) + a + b;
         let d = T::from_f64(k + 1.0);
         let (t, d) = if MONIC { (d - one, t - one) } else { (t, d) };
-        let q = t * u * v - t * yy * half * half;
+        let q = t * u * v - y2(t) * half * half;
         let (pi, qi) = ((m + a + m + b) * dy, t * (x + lo) * dy);
-        let re = (p * next + q * prev - yy * (pi * im + qi * prev_im)) / d;
+        let re = (p * next + q * prev - y2(pi * im + qi * prev_im)) / d;
         let ni = (p * im + q * prev_im + pi * next + qi * prev) / d;
         let e = frexp_f64(re.to_f64().abs().max(ni.to_f64().abs())).1;
         let scale = T::from_f64(ldexp_f64(1.0, -e));
@@ -3538,10 +3547,8 @@ fn jacobi_scaled_parts<const MONIC: bool>(n: f64, a: Dd, b: Dd, arg: [f64; 3]) -
     if x != 0.0 && (x * unit).abs() < f64::from_bits(1) / HYP2F1_ETHRESH {
         return None;
     }
-    // x + 1 loses such an x, or the 1, and then both runs can agree without it.
-    let split = x != 0.0 && !(f64::EPSILON..=1.0 / f64::EPSILON).contains(&x.abs());
-    let (u, ui, e) = scaled_coeff::<f64, MONIC>(n, a.hi, b.hi, arg, unit, split);
-    let (v, vi, ev) = scaled_coeff::<Dd, MONIC>(n, a, b, arg, unit, split);
+    let (u, ui, e) = scaled_coeff::<f64, MONIC>(n, a.hi, b.hi, arg, unit, true);
+    let (v, vi, ev) = scaled_coeff::<Dd, MONIC>(n, a, b, arg, unit, true);
     // (on the imaginary axis, a part of a symmetric polynomial vanishes by parity)
     let parity = x == 0.0 && a.hi == b.hi && a.lo == b.lo;
     let agrees =

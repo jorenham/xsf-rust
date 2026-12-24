@@ -1099,6 +1099,8 @@ fn test_eval_jacobi_factor_overflow() {
             ),
             ((3.0, 10.0, -1.0, c64(-0.9753, 7.872e268)), [f64::INFINITY, f64::NEG_INFINITY]),
             ((3.0, 0.5, 0.5, c64(1e-10, 1e300)), [f64::NEG_INFINITY; 2]),
+            // y^2 underflows, its product with the large alpha doesn't.
+            ((8.0, 1e250, 1.5, c64(-1.0, 1e-200)), [f64::INFINITY; 2]),
         ],
     );
     // x + 1 loses this x even in double-double, so the recurrence must not form it first.
