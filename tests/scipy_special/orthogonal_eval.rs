@@ -1098,8 +1098,16 @@ fn test_eval_jacobi_factor_overflow() {
                 [3.727_278_380_174_632e274, 8.870_395_849_379_857e274],
             ),
             ((3.0, 10.0, -1.0, c64(-0.9753, 7.872e268)), [f64::INFINITY, f64::NEG_INFINITY]),
+            ((3.0, 0.5, 0.5, c64(1e-10, 1e300)), [f64::NEG_INFINITY; 2]),
         ],
     );
+    // x + 1 loses this x even in double-double, so the recurrence must not form it first.
+    let y = eval_jacobi(19.0, 5e38, 5e38, c64(6e-76, 8e-83));
+    let arb = c64(-6.159_540_837_403_955e300, -8.212_721_116_538_607e293);
+    assert!((y - arb).norm() < 1e-12 * arb.norm(), "{y}");
+    // x - 1 loses the 1 here, which the large a - b then needs.
+    let y = eval_jacobi(2.0, 1e300, -1e300, c64(1e300, 0.0));
+    assert_eq!(y, c64(f64::INFINITY, 0.0));
 }
 
 #[test]
@@ -1107,6 +1115,8 @@ fn test_eval_sh_jacobi_factor_overflow() {
     // Arb at the exact f64 inputs.
     assert_eq!(eval_sh_jacobi(1131.0, -425.8, 5.881, 3.65e6), f64::INFINITY);
     assert_eq!(eval_sh_jacobi(1131, -425.8, 5.881, 3.65e6), f64::INFINITY);
+    // 2x - 1 rounds to -1.
+    assert_eq!(eval_sh_jacobi(1001, 0.5, 2000.5, 1e-20), f64::NEG_INFINITY);
 }
 
 #[test]
@@ -1131,6 +1141,8 @@ fn test_eval_gengegenbauer_factor_overflow() {
     let y = eval_gengegenbauer(1069.0, -116.3, 2.956, c64(0.3591, 0.501));
     let arb = c64(1.400_000_642_750_341_7e-220, 4.188_191_887_831_208e-220);
     assert!((y - arb).norm() < 1e-12 * arb.norm(), "{y}");
+    // G = 0 / 0 at a negative integer degree.
+    assert_nan(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), &[(-5.0, 0.5, -4.0, 0.5)]);
 }
 
 #[test]

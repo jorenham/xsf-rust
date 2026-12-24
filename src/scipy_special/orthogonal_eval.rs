@@ -626,17 +626,33 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
     mul_scaled(f.m, f.e, scaled_binom(n, a)?.mul_exp(f.l))
 }
 
-/// `y`, or where it is NaN, `P_n^(α, β)(x + lo)` at a separate scale if that can be evaluated
+/// `y`, or where it is NaN, `jacobi_rescaled` if that succeeds
 // Unlike in xsf, which is NaN where a factor or a term of a recurrence overflows.
 #[inline]
-fn jacobi_rescued<Z: sealed::OrthoPolyArg>(y: Z, n: f64, [a, b]: [f64; 2], x: Z, lo: f64) -> Z {
+fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
+    y: Z,
+    n: f64,
+    shapes: [Dd; 2],
+    x: Z,
+    lo: f64,
+) -> Z {
     // (the NaN on the real cut stays, and returns at once)
     let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
     if y.is_nan() && !cut() {
-        jacobi_rescaled::<false, _>(n, a.into(), b.into(), x, lo).unwrap_or(y)
+        jacobi_rescaled::<MONIC, _>(n, shapes, x, lo).unwrap_or(y)
     } else {
         y
     }
+}
+
+/// `jacobi_rescued` at `x + lo = 2t - 1`
+#[inline]
+fn shifted_jacobi_rescued<const MONIC: bool, Z>(y: Z, n: f64, shapes: [Dd; 2], t: Z) -> Z
+where
+    Z: sealed::OrthoPolyArg,
+{
+    let lo = two_sum(2.0 * t.re(), -1.0).1;
+    jacobi_rescued::<MONIC, _>(y, n, shapes, t * 2.0 - 1.0, lo)
 }
 
 /// `P_n^(α, β)(x + lo)`, divided by `binom(2n + α + β, n)` if `MONIC`, at a separate scale: by
@@ -644,18 +660,20 @@ fn jacobi_rescued<Z: sealed::OrthoPolyArg>(y: Z, n: f64, [a, b]: [f64; 2], x: Z,
 #[cold]
 fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     n: f64,
-    a: Dd,
-    b: Dd,
+    [a, b]: [Dd; 2],
     x: Z,
     lo: f64,
 ) -> Option<Z> {
     let z = x.into();
-    if ![a.hi, b.hi, z.re, z.im].iter().all(|v| v.is_finite()) {
+    // (G is undefined at a negative integer degree and where its normalization vanishes)
+    let undefined =
+        || MONIC && n.fract() == 0.0 && (n < 0.0 || vanishing_binom(n, (a + b + 1.0).hi));
+    if ![a.hi, b.hi, z.re, z.im].iter().all(|v| v.is_finite()) || undefined() {
         return None;
     }
     int_degree(n, 0.0, 0.0)
         .and_then(|_| jacobi_scaled_parts::<MONIC>(n, a, b, [z.re, lo, z.im]))
-        .map(|(re, im)| Z::from_parts(re, im))
+        .map(|[re, im]| Z::from_parts(re, im))
         .or_else(|| {
             // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires; this also skips the cut)
             let x = x.as_f64().filter(|&x| x > -1.0)?;
@@ -1971,7 +1989,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_jacobi(self, n: f64, a: f64, b: f64) -> Self {
-        jacobi_rescued(self.jacobi_of_real_degree(n, a, b), n, [a, b], self, 0.0)
+        let y = self.jacobi_of_real_degree(n, a, b);
+        jacobi_rescued::<false, _>(y, n, [a.into(), b.into()], self, 0.0)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre`
@@ -2007,8 +2026,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             return Self::from(y.hi);
         }
         let y = self.shifted_jacobi::<true>(n, [(a, 0.0), (b, 0.0)]);
-        let lo = two_sum(2.0 * self.re(), -1.0).1;
-        jacobi_rescued(y, n, [a, b], self * 2.0 - 1.0, lo)
+        shifted_jacobi_rescued::<false, _>(y, n, [a.into(), b.into()], self)
     }
 
     #[inline]
@@ -2025,7 +2043,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             Self::from(exp_rounded_times(l, y))
         } else {
             let g = gengegenbauer_point(self, n, p, q, norm);
-            gengegenbauer_rescued(g, n, p, q, self)
+            shifted_jacobi_rescued::<true, _>(g, n, [Dd::new(p) - q, Dd::new(q) - 1.0], self)
         }
     }
 
@@ -3460,30 +3478,39 @@ fn jacobi_recurrence_region(n: f64, a: f64, b: f64, x: f64) -> bool {
 /// Differentiate the product and clear both linear denominators to advance its coefficients.
 /// For complex arguments carry the imaginary part divided by y, even for subnormal y.
 fn jacobi_coefficient<T: Real>(n: f64, a: T, b: T, arg: [f64; 3]) -> Option<(f64, f64)> {
-    let (next, im, exponent, k) = scaled_coeff::<_, false>(n, a, b, arg);
+    let (next, im, exponent) = scaled_coeff::<_, false>(n, a, b, arg, 1.0, false);
     let y = ldexp_f64(next.to_f64(), exponent);
-    let im = ldexp_f64(im.to_f64(), exponent - k);
+    let im = ldexp_f64(im.to_f64(), exponent);
     y.is_normal().then_some((y, im))
 }
 
-/// Jacobi coefficient and binary exponent `e`, optionally divided by binom(2n + a + b, k) at step
-/// k, with the imaginary part as `(Im / y) 2^(k - e)` for the returned `k`
-fn scaled_coeff<T: Real, const MONIC: bool>(n: f64, a: T, b: T, arg: [f64; 3]) -> (T, T, i32, i32) {
+/// Jacobi coefficient and binary exponent, optionally divided by binom(2n + a + b, k) at step k,
+/// with 1 and `arg` both scaled by `unit`. `split` assembles the linear factor around x, for an x
+/// that x ± 1 can't hold.
+fn scaled_coeff<T: Real, const MONIC: bool>(
+    n: f64,
+    a: T,
+    b: T,
+    arg: [f64; 3],
+    unit: f64,
+    split: bool,
+) -> (T, T, i32) {
     let [x, lo, y] = arg;
-    // Recur on a large argument scaled by 2^-k, so that the products below stay finite. This scales
-    // the coefficient of degree n by 2^(-nk).
-    let k = (frexp_f64(x.abs().max(y.abs())).1 - 1).max(0);
-    let s = ldexp_f64(1.0, -k);
-    let [one, half, x, lo, unit] = [1.0, 0.5, x * s, lo * s, s].map(T::from_f64);
+    let dy = if y == 0.0 { 0.0 } else { 0.5 };
+    let y = y * unit;
+    let [one, half, dy, x, lo, unit] = [1.0, 0.5, dy, x * unit, lo * unit, unit].map(T::from_f64);
     let (u, v) = ((x + unit + lo) * half, (x - unit + lo) * half);
     let (mut prev, mut next, mut exponent) = (T::from_f64(0.0), one, 0);
     let (mut prev_im, mut im) = (prev, prev);
-    let dy = if y == 0.0 { T::from_f64(0.0) } else { half };
-    let yy = T::from_f64(y * s) * T::from_f64(y * s);
+    let yy = T::from_f64(y) * T::from_f64(y);
     for i in 0..n as u32 {
         let k = f64::from(i);
         let m = T::from_f64(n - k);
-        let p = (m + a) * u + (m + b) * v;
+        let p = if split {
+            ((a - b) * unit + (m + m + a + b) * (x + lo)) * half
+        } else {
+            (m + a) * u + (m + b) * v
+        };
         let t = T::from_f64(2.0 * n + 1.0 - k) + a + b;
         let d = T::from_f64(k + 1.0);
         let (t, d) = if MONIC { (d - one, t - one) } else { (t, d) };
@@ -3496,31 +3523,32 @@ fn scaled_coeff<T: Real, const MONIC: bool>(n: f64, a: T, b: T, arg: [f64; 3]) -
         (prev, next, exponent) = (next * scale, re * scale, exponent + e);
         (prev_im, im) = (im * scale, ni * scale);
     }
-    (next, im, exponent + k * n as i32, k)
+    (next, im, exponent)
 }
 
 /// `(re, im)` of `P_n^(α, β)(x + lo + iy)`, divided by `binom(2n + α + β, n)` if `MONIC`, by
 /// `scaled_coeff` for an integer `n >= 1`, unless its double-double repeat disagrees in a part
-fn jacobi_scaled_parts<const MONIC: bool>(
-    n: f64,
-    a: Dd,
-    b: Dd,
-    arg: [f64; 3],
-) -> Option<(f64, f64)> {
+fn jacobi_scaled_parts<const MONIC: bool>(n: f64, a: Dd, b: Dd, arg: [f64; 3]) -> Option<[f64; 2]> {
     let [x, _, y] = arg;
-    // A subnormal scaled x would lose digits in both runs alike.
-    if x != 0.0 && (x / y).abs() < f64::MIN_POSITIVE {
+    // P_n(x) = 2^(kn) [2^(-kn) P_n(x)]: scale a large argument by 2^-k to keep its square finite.
+    let k = (frexp_f64(x.abs().max(y.abs())).1 - 1).max(0);
+    let unit = ldexp_f64(1.0, -k);
+    // The parts proportional to x are stored at its scale, so a subnormal scaled x can leave them
+    // too few bits for the comparison below, in both runs alike.
+    if x != 0.0 && (x * unit).abs() < f64::from_bits(1) / HYP2F1_ETHRESH {
         return None;
     }
-    let (u, ui, e, _) = scaled_coeff::<f64, MONIC>(n, a.hi, b.hi, arg);
-    let (v, vi, ev, k) = scaled_coeff::<Dd, MONIC>(n, a, b, arg);
+    // x + 1 loses such an x, or the 1, and then both runs can agree without it.
+    let split = x != 0.0 && !(f64::EPSILON..=1.0 / f64::EPSILON).contains(&x.abs());
+    let (u, ui, e) = scaled_coeff::<f64, MONIC>(n, a.hi, b.hi, arg, unit, split);
+    let (v, vi, ev) = scaled_coeff::<Dd, MONIC>(n, a, b, arg, unit, split);
     // (on the imaginary axis, a part of a symmetric polynomial vanishes by parity)
     let parity = x == 0.0 && a.hi == b.hi && a.lo == b.lo;
     let agrees =
         |u: f64, v: f64| agrees_with_dd(ldexp_f64(u, e - ev), v) || parity && u == 0.0 && v == 0.0;
     let (m, ey) = frexp_f64(y);
-    (agrees(u, v.hi) && (y == 0.0 || agrees(ui, vi.hi)))
-        .then(|| (v.ldexp_rounded(ev), (vi * m).ldexp_rounded(ev - k + ey)))
+    let parts = [(v, 0), (vi * m, ey - k)].map(|(v, e)| v.ldexp_rounded(ev + k * n as i32 + e));
+    (agrees(u, v.hi) && (y == 0.0 || agrees(ui, vi.hi))).then_some(parts)
 }
 
 /// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
@@ -3742,14 +3770,13 @@ impl PolyArg<i32> for f64 {
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
         let y = eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0, true);
-        jacobi_rescued(y, n.into(), [alpha, beta], self, 0.0)
+        jacobi_rescued::<false, _>(y, n.into(), [alpha.into(), beta.into()], self, 0.0)
     }
 
     #[inline]
     fn eval_sh_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
         let y = self.shifted_jacobi::<true>(n, [(alpha, 0.0), (beta, 0.0)]);
-        let (x, lo) = two_sum(2.0 * self, -1.0);
-        jacobi_rescued(y, n.into(), [alpha, beta], x, lo)
+        shifted_jacobi_rescued::<false, _>(y, n.into(), [alpha.into(), beta.into()], self)
     }
 
     fn shifted_jacobi<const CHECKED: bool>(self, n: i32, shapes: [(f64, f64); 2]) -> Self {
@@ -3765,7 +3792,7 @@ impl PolyArg<i32> for f64 {
     #[inline]
     fn gengegenbauer(self, n: i32, p: f64, q: f64, norm: f64) -> Self {
         let g = gengegenbauer_point(self, n, p, q, norm);
-        gengegenbauer_rescued(g, n.into(), p, q, self)
+        shifted_jacobi_rescued::<true, _>(g, n.into(), [Dd::new(p) - q, Dd::new(q) - 1.0], self)
     }
 
     /// Corresponds to `xsf::detail::eval_legendre_l`
@@ -4285,8 +4312,8 @@ where
         // Unlike in xsf, normalize each coefficient so the last divisor is n + p, away from 0.
         let [a, b] = shapes.map(|(hi, lo)| dd(hi, lo));
         let (x, lo) = two_sum(2.0 * t, -1.0);
-        let (u, _, eu, _) = scaled_coeff::<_, true>(n, a.hi, b.hi, [x, lo, 0.0]);
-        let (v, _, ev, _) = scaled_coeff::<_, true>(n, a, b, [x, lo, 0.0]);
+        let (u, _, eu) = scaled_coeff::<_, true>(n, a.hi, b.hi, [x, lo, 0.0], 1.0, false);
+        let (v, _, ev) = scaled_coeff::<_, true>(n, a, b, [x, lo, 0.0], 1.0, false);
         if (ldexp_f64(u, eu - ev) - v.hi).abs() < HYP2F1_ETHRESH * v.hi.abs() {
             return Z::from_parts(v.ldexp_rounded(ev), 0.0);
         }
@@ -4327,24 +4354,6 @@ where
     let u = ldexp_f64(u, eu - ev);
     if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
         Z::from_parts(v.ldexp_rounded(ev), 0.0)
-    } else {
-        g
-    }
-}
-
-/// `g`, or where it is NaN, `G_n^{(p,q)}(t)` at a separate scale if that can be evaluated
-// Unlike in xsf, which is NaN where the Jacobi polynomial and its normalization overflow.
-#[inline]
-fn gengegenbauer_rescued<Z>(g: Z, n: f64, p: f64, q: f64, t: Z) -> Z
-where
-    Z: sealed::OrthoPolyArg,
-{
-    if g.is_nan() && !(n.fract() == 0.0 && vanishing_binom(n, p)) {
-        let z = t.into();
-        let (x, lo) = two_sum(2.0 * z.re, -1.0);
-        let x = Z::from_parts(x, 2.0 * z.im);
-        let (a, b) = (Dd::new(p) - q, Dd::new(q) - 1.0);
-        jacobi_rescaled::<true, _>(n, a, b, x, lo).unwrap_or(g)
     } else {
         g
     }
