@@ -214,30 +214,25 @@ impl Pearson {
 /// The density with mean 0, variance 1, skewness $\gamma_1$ and excess kurtosis $\gamma_2$ that
 /// solves [^Pearson]
 ///
-/// $$
-/// \frac{f^\prime(x)}{f(x)} = -\frac{
-///     \gamma_1 (\gamma_2 + 6) + (10 \gamma_2 - 12 \gamma_1^2 + 12) x
-/// }{
-///     4 \gamma_2 - 3 \gamma_1^2 + 12 + \gamma_1 (\gamma_2 + 6) x + (2 \gamma_2 - 3 \gamma_1^2) x^2
-/// }
-/// $$
+/// $$ \frac{f^\prime(x)}{f(x)} = -\frac{c_1 + (c_0 + 3 c_2) x}{c_0 + c_1 x + c_2 x^2} $$
 ///
-/// Up to location and scale, it is one of these types:
+/// where $c_0 = 4 \gamma_2 - 3 \gamma_1^2 + 12$, $c_1 = \gamma_1 (\gamma_2 + 6)$ and $c_2 = 2
+/// \gamma_2 - 3 \gamma_1^2$. With $\kappa = c_1^2 / (4 c_0 c_2)$, it is one of these distributions,
+/// shifted and scaled:
 ///
-/// | Type | Condition                                      | Distribution                   |
-/// | ---- | ---------------------------------------------- | ------------------------------ |
-/// | I    | $\gamma_1^2 - 2 < \gamma_2 < 3 \gamma_1^2 / 2$ | beta                           |
-/// | III  | $\gamma_2 = 3 \gamma_1^2 / 2$                  | gamma                          |
-/// | VI   | $3 \gamma_1^2 / 2 < \gamma_2 < \gamma_V$       | beta prime                     |
-/// | V    | $\gamma_2 = \gamma_V$                          | inverse gamma                  |
-/// | IV   | $\gamma_2 > \gamma_V$                          | [type IV](crate::pearson4_pdf) |
+/// | Type | Distribution                      | Condition                    |
+/// | ---- | --------------------------------- | ---------------------------- |
+/// |      | normal                            | $\gamma_1 = \gamma_2 = 0$    |
+/// | I    | beta                              | $\kappa < 0$                 |
+/// | II   | symmetric beta                    | $\kappa = 0$, $\gamma_2 < 0$ |
+/// | III  | gamma                             | $c_2 = 0$, $\gamma_1 \ne 0$  |
+/// | IV   | [Pearson IV](crate::pearson4_pdf) | $0 < \kappa < 1$             |
+/// | V    | inverse gamma                     | $\kappa = 1$                 |
+/// | VI   | beta prime                        | $\kappa > 1$                 |
+/// | VII  | Student's t                       | $\kappa = 0$, $\gamma_2 > 0$ |
 ///
-/// Here $\gamma_V = 6 (\gamma_1^2 - 2 + r) / (6 - r)$ with $r = \sqrt{\gamma_1^2 + 4}$ if $r < 6$,
-/// and $\gamma_V = \infty$ otherwise.
-///
-/// - Normal for $\gamma_1 = \gamma_2 = 0$, and Student's t for $\gamma_1 = 0 < \gamma_2$
-/// - 0 outside the support, and the limit from inside at its ends, which can be $\infty$
-/// - Returns `Some(NaN)` if $\gamma_2 \le \gamma_1^2 - 2$ or any argument is NaN
+/// - Returns the limit from inside at the ends of the support, which can be $\infty$
+/// - Returns `Some(NaN)` if $\gamma_2 \le \gamma_1^2 - 2$
 /// - Returns `None` if $\gamma_2 > 10^{100}$
 ///
 /// # See also
@@ -245,9 +240,6 @@ impl Pearson {
 /// - [`pearson_logpdf`]: Logarithm of the density
 /// - [`pearson_cdf`]: Cumulative distribution function
 /// - [`pearson_sf`]: Survival function
-/// - [`scipy.stats.pearson3`][scipy]: Type III
-///
-/// [scipy]: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearson3.html
 ///
 /// [^Pearson]: Pearson, [Mathematical Contributions to the Theory of Evolution. XIX. Second
 ///     Supplement to a Memoir on Skew Variation](https://doi.org/10.1098/rsta.1916.0009), 1916.
