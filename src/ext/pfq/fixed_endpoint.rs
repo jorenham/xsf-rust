@@ -437,8 +437,9 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         (Some(tail_model(&num, &den, TAIL_POWER)?), UNITY_LAST_PREFIX)
     } else {
         let last = 1 << PFQ_MAXITER.ilog2();
-        // The accelerated sum for z < 0 is faster than a series that decays later.
-        ratio(settled.max(if z > 0.0 { last } else { PFQ_DD_MAXITER / 2 }))?;
+        // For z < 0, leave a series that decays late to the faster accelerated sum.
+        let decay_at = if z > 0.0 { last } else { PFQ_DD_MAXITER / 2 };
+        ratio(settled.max(decay_at))?;
         (None, last)
     };
     let extended = OnceCell::new();
@@ -469,7 +470,7 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         if bits < max_bits {
             Some((2 * bits).min(max_bits))
         } else {
-            // For p = q + 1 and z > 0, refine further for as long as the bit steps last.
+            // For p = q + 1 and z > 0, refine beyond `max_bits` until the bit steps run out.
             (!entire && z > 0.0).then_some(2 * bits)
         }
     });
