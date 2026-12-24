@@ -91,7 +91,7 @@ impl ScaledC64 {
         self.mantissa.ldexp(self.exponent as i32)
     }
 
-    /// exp(l), also beyond f64
+    /// exp(l), also beyond f64 (`split_exp` clamps the exponent, which gives NaN far beyond it)
     pub(super) fn exp(l: Dd) -> Self {
         let exponent = (l.hi / LN_2).round();
         Self {

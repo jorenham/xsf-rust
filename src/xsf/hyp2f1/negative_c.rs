@@ -4,6 +4,7 @@ use core::f64::consts::PI;
 
 use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::{difference_rounding, scaled_gamma_ratio};
+use super::inverse::polar_dd;
 use super::power::{ScaledC64, pfaff_power};
 use super::series::{
     TermMass, falling_series, gauss_form, hypergeometric_series_generator, series_eval,
@@ -224,6 +225,8 @@ fn negative_c_connection([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
 }
 
 /// ln Γ(x) for x >= 1/2 by Stirling's formula (DLMF 5.11.1), with only its correction in f64
+//
+// (The correction of `ln_gamma_stirling` in `ext` cancels for x < 13.)
 fn ln_gamma(x: Dd) -> Dd {
     (x - 0.5) * ln_dd_series::<3>(x) - x + Dd::LN_SQRT_TAU + lgam_stirling_corr_fit(x.hi)
 }
@@ -242,21 +245,16 @@ fn second_solution([a, b, c]: [f64; 3], z: C64) -> ScaledC64 {
     let (n, d) = (-Dd::new(c) + 1.0, Dd::new(c) - a - b);
     let ((l_a, s_a), (l_b, s_b)) = (reciprocal_gamma(a), reciprocal_gamma(b));
     let ln_gammas = ln_gamma(n + a) + ln_gamma(n + b) - 2.0 * ln_gamma(n) + l_a + l_b;
-    // Log modulus and argument in half turns
-    let polar = |x: Dd, y: Dd| {
-        let ln = ln_dd_series::<3>(x * x + y * y);
-        (ln.mul_pwr2(0.5), y.atan2(x) * Dd::FRAC_2_PI.mul_pwr2(0.5))
-    };
-    let (x, y) = (Dd::new(z.re), Dd::new(z.im));
-    let (ln_z, turns_z) = polar(x, y);
+    let (ln_z, turns_z) = polar_dd(z.re.into(), z.im);
     // Take the half turn between 1 - z and z - 1 apart, as the argument of either can be tiny.
+    let w = Dd::ONE - z.re;
     let (half_turn, (ln_w, turns_w)) = if z.re > 1.0 {
-        (z.im.signum(), polar(x - 1.0, y))
+        (z.im.signum(), polar_dd(-w, z.im))
     } else {
-        (0.0, polar(1.0 - x, -y))
+        (0.0, polar_dd(w, -z.im))
     };
     let size = ScaledC64::exp(ln_gammas + n * ln_z + d * ln_w);
-    let phase = cispi(n * turns_z + d * turns_w - d * half_turn);
+    let phase = cispi((n * turns_z + d * turns_w).mul_pwr2(0.5) - d * half_turn);
     size * phase * (PI / sinpi(c) * s_a * s_b / n.hi) * a * b
 }
 
@@ -283,26 +281,25 @@ fn ln_second_bound([a, b, c]: [f64; 3], z: C64) -> f64 {
 #[inline]
 pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     (c < a.min(b).min(LN_EPSILON) && z != C64::ONE).then_some(())?;
-    let sum = |params, tol| Some(1.0 + falling_series(params, z, tol)?);
-    let second_params @ [p, q, r] = [1.0 - a, 1.0 - b, 2.0 - c];
-    // The terms of the second series can't fall faster than by this ratio, so r can be too few.
-    let ratio = z.norm() * p.max(q) / r * p.min(q).clamp(0.0, 1.0);
-    let second = |tol| {
-        (ratio.powf(r) < tol)
-            .then(|| sum(second_params, tol))
-            .flatten()
-    };
     let bound = ln_second_bound(params, z);
-    let negligible = |second: C64| bound + second.norm().ln() < LN_EPSILON;
-    if bound < LN_EPSILON && second(SQRT_EPSILON).is_some_and(negligible) {
-        return sum(params, UNIT_ROUNDOFF);
-    }
     // Next to the negative real axis, the tail can exceed Im F, and w2 can lose a subnormal Im z.
-    (z.re >= -z.im.abs() && !z.im.is_subnormal()).then_some(())?;
-    let (second, first) = (second(UNIT_ROUNDOFF)?, sum(params, UNIT_ROUNDOFF)?);
+    let accurate = z.re >= -z.im.abs() && !z.im.is_subnormal();
+    (accurate || bound < LN_EPSILON).then_some(())?;
+    // (half the digits of the second series suffice if w2 is about negligible)
+    let tol = if bound < LN_EPSILON {
+        SQRT_EPSILON
+    } else {
+        UNIT_ROUNDOFF
+    };
+    let second = 1.0 + falling_series([1.0 - a, 1.0 - b, 2.0 - c], z, tol)?;
+    let first = 1.0 + falling_series(params, z, UNIT_ROUNDOFF)?;
+    if bound + second.norm().ln() < LN_EPSILON {
+        return Some(first);
+    }
     let w2 = (second_solution(params, z) * second).to_c64();
     let value = first + w2;
-    (HYP2F1_EPS * w2.norm() <= CONTINUED_ROUNDOFF * value.norm()).then_some(value)
+    let resolved = HYP2F1_EPS * w2.norm() <= CONTINUED_ROUNDOFF * value.norm();
+    (accurate && resolved).then_some(value)
 }
 
 // Unlike in xsf, retry with the negative-c connection when its series have positive denominators.
