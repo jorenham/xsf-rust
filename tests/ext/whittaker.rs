@@ -132,6 +132,7 @@ fn test_whittaker_m_complex() {
                 c64(-2.329_156_152_111_786_5e-27, 3.223_965_176_295_194_3e-25),
             ),
             // and overflows
+            ((318.0, -11.8, c64(1410.0, 0.0)), c64(-449_079_637_372_135.8, 0.0)),
             (
                 (240.0, -2.55, c64(2431.0, -0.125)),
                 c64(4.178_967_460_893_84e198, -2.032_972_839_548_39e197),
@@ -153,9 +154,6 @@ fn test_whittaker_m_complex() {
             (f64::INFINITY, 1.2, c64(1.0, 1.0)),
         ],
     );
-    // On the real axis, 1F1 keeps half the digits here.
-    let m = whittaker_m(318.0, -11.8, c64(1410.0, 0.0)).unwrap();
-    xsref::assert_close(m, c64(-449_079_637_372_135.8, 0.0), 2e-7, ());
     // Arb gives -295.6
     assert_eq!(whittaker_m(623.2, 0.5, c64(2615.0, 0.0)), None);
     // Arb gives 5.9e433 + 3.2e433i, -1.3e868 + 2.7e868i and 1.9e-982 + 1.3e-982i

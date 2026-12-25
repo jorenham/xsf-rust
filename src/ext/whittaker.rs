@@ -131,16 +131,17 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
         let y = scale(m, 0, t, p, z);
-        if is_normal(m) {
+        // On the real axis the reflected series can cancel below 1 even when M(q, b, z) overflows.
+        let cancelled = b < 0.0 && z.imag() == 0.0 && !f.is_finite() && m.abs() < 1.0;
+        if is_normal(m) && !cancelled {
             y
         } else {
             // An infinity or 0 is right if e^t z^p does not reverse it.
             let l = t.real() + p * z.abs().ln();
             let unknown = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
-            // (the signs of complex infinities are lost)
-            let exact = m == T::from(0.0) || z.imag() == 0.0 && m.abs() == f64::INFINITY;
+            let retry = b < 0.0 && (unknown || m != T::from(0.0));
             laguerre(q, b, p, z)
-                .or_else(|| (b < 0.0 && (unknown || !exact)).then(|| scaled(q, b, p, z))?)
+                .or_else(|| if retry { scaled(q, b, p, z) } else { None })
                 .unwrap_or(if unknown { T::NAN } else { y })
         }
     };

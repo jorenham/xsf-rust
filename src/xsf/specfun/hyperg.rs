@@ -52,7 +52,7 @@ const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
 pub(super) const CCHG_TRIAL_TERMS: i32 = 500;
 // Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
 const CCHG_DD_SERIES_TERMS: i32 = 4096;
-/// Bound of the sum of the accumulator widths in `cchg_fixed`
+/// Budget for the estimated sum of accumulator widths in `hyp1f1_fixed`
 const MAX_BIT_STEPS: i32 = 1 << 27;
 const CCHG_CANCELLATION_BITS: i32 = 7;
 const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
@@ -686,6 +686,14 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 
 /// Kummer's M with real parameters and a complex argument.
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
+    // Unlike in xsf, return 1 if |t_1| < 1/8 subnormal unit and the rest is at most 2 |t_1|.
+    if a.is_subnormal()
+        && b < -1.0
+        && 8.0 * (a.abs() / DENORM_MIN) * z.l1_norm() < -b
+        && rest_is_negligible(a, 0.0, b, z.norm(), 1.0)
+    {
+        return C64::ONE;
+    }
     let (chg, err) = cchg_impl(a, b, z, None, false);
     // Unlike in xsf, replace a result that may have lost half the digits by DLMF 13.2.42, by DLMF
     // 13.2.39, or for b < 0 by `cchg_neg_b`. Also retry DLMF 13.2.39 if rounding b - a distorts a
@@ -728,8 +736,7 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
-/// `M(a, b, z)` for `b < 0` by DLMF 13.2.41 if that keeps half the digits of both components, else
-/// in fixed point if possible
+/// For `b < 0`, try DLMF 13.2.41 unless one component is tiny relative to the other.
 fn cchg_neg_b(a: f64, b: f64, z: C64) -> Option<C64> {
     cchg_endpoints(a, b, z, z.norm(), C64::NAN)
         .filter(|s| !(s.min_component_abs() < SQRT_EPSILON * s.norm()))
@@ -1249,9 +1256,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
             if let Some(steps) = step_count(c)
                 && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
             {
-                // Unlike in xsf, retry the defining series at the original arguments
-                // in fixed point.
-                // In the oscillatory region both reflected seeds can lose all digits.
+                // Unlike in xsf, retry before the recurrence in the oscillatory region, where both
+                // reflected seeds can lose all digits.
                 let saddle = (z.re + b) * 0.5;
                 if reflected
                     && b < 0.0
@@ -1955,8 +1961,8 @@ pub(crate) fn cchg_band(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option
         .or_else(|| cchg_fixed(a, b, z))
 }
 
-/// The number of terms of DLMF 13.2.2 whose tail is below the rounding error `2^(growth - prec)` of
-/// `fixed::horner`, and `growth`, if the sum of the accumulator widths is within `MAX_BIT_STEPS`
+/// Term count and growth exponent for DLMF 13.2.2, with tail and grid errors together bounded by
+/// `2^(growth - prec)`, subject to the estimated work budget.
 fn cchg_fixed_plan(a: Dd, b: f64, r: f64, prec: i32) -> Option<(i32, i32)> {
     let ends = a.lo == 0.0 && is_nonpos_int(a.hi)
         || term_ratio_bound(a.hi, b, r, f64::from(MAX_TERMS)).is_some();
@@ -1965,7 +1971,8 @@ fn cchg_fixed_plan(a: Dd, b: f64, r: f64, prec: i32) -> Option<(i32, i32)> {
     let (mut log_term, mut peak, mut prefix_work) = (0.0, 0.0_f64, 0.0);
     (1..=MAX_TERMS).find_map(|j| {
         let n = f64::from(j);
-        // Horner division loses < 2 grid units, weighted by |t_k| for k < n.
+        // Each step loses < √2 grid units weighted by |t_k| for k < n. Padding by at least 4n
+        // leaves over half the budget for the tail.
         let growth = peak.ceil() as i32 + j.ilog2().cast_signed() + 3;
         let num = (a + (n - 1.0)).hi.abs();
         if num == 0.0 {
@@ -1991,11 +1998,10 @@ fn cchg_fixed(a: f64, b: f64, z: C64) -> Option<C64> {
     hyp1f1_fixed(Dd::new(a), b, z, MIN_SUBNORMAL_EXP - 2).map(|(m, e)| m.ldexp(e))
 }
 
-/// `(m, e)` with `M(a, b, z) = 2^e m`, where `e = 0` unless that is out of range, by DLMF 13.2.2 in
-/// backward (Horner) order at the original arguments or after Kummer reflection (DLMF 13.2.39),
-/// with an error below `2^min_exp` or a relative one below 2^-64 per component
+/// Scaled `M(a, b, z) ≈ 2^e m` by DLMF 13.2.2 in Horner order, optionally after DLMF 13.2.39.
+/// Before rotation and rounding, aim for error `2^min_exp` on the original scale or relative error
+/// 2^-64 in each component of the sum.
 pub(crate) fn hyp1f1_fixed(a: Dd, b: f64, z: C64, min_exp: i32) -> Option<(C64, i32)> {
-    // Both components of the sum have at least this many bits above its error bound.
     const DIGITS: i32 = 64;
     let r = z.norm() * BOUND_SLACK;
     let plan = |a: Dd, prec| cchg_fixed_plan(a, b, r, prec);
@@ -2006,7 +2012,7 @@ pub(crate) fn hyp1f1_fixed(a: Dd, b: f64, z: C64, min_exp: i32) -> Option<(C64, 
     let forms = [Some((a, z, 0)), reflects.then_some((Dd::new(b) - a, -z, exponent))]
         .map(|form| form.and_then(|(c, w, e)| Some((c, w, e, plan(c, 0)?.1))));
     let forms = || forms.into_iter().flatten();
-    // Both sums have the same value, so the smaller terms bound it.
+    // Both forms bound the same result.
     let bound = forms().map(|(_, _, e, growth)| growth + e).min()?;
     // Im M is proportional to Im z where that is small.
     let im_exp = frexp_f64(z.im / r).1;
@@ -2368,7 +2374,7 @@ fn cchg_im_taylor(a: f64, b: f64, z: C64, asymptotic_error: f64, asymptotic: C64
     }
     sum.im *= y;
     mass.im *= abs_y;
-    // Unlike in xsf, retry severe cancellation in double-double, then unreflected in fixed point.
+    // Unlike in xsf, retry severe cancellation in double-double, then in fixed point.
     if mass.l1_norm() > CCHG_CANCELLATION_LIMIT * sum.l1_norm() {
         let r = z.norm();
         cchg_taylor_dd::<true>(a, b, z, r).or_else(|| cchg_fixed(a, b, z))
@@ -3382,6 +3388,15 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         hg.filter(|&(hg, _)| hg.is_finite())
             .map(|(hg, err)| (mul_exp(hg, ln_scale) * d.exp(), (err + underflow) / hg.abs()))
     }
+    // Unlike in xsf, keep a subnormal first ratio when the terms can grow again past -b.
+    if a.is_subnormal()
+        && x > 0.0
+        && b < -1.0
+        && !rest_is_negligible(a, 0.0, b, x, 1.0)
+        && let Some(s) = cchg_fixed(a, b, c64(x, 0.0))
+    {
+        return Some(s.re);
+    }
     let (ak, xk) = kummer_args(x, a, b);
     // whether the series can end with a finite sum, i.e. within `MAX_TERMS` (see `term_ratio`)
     let ends = b + f64::from(MAX_TERMS) >= xk;
@@ -4116,8 +4131,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
                 return value;
             }
         } else if x.is_finite()
-            // Unlike in xsf, sum at the original parameters in fixed point. Rounding b - a to -n
-            // drops the tail after term n, which can dominate beyond the last root.
+            // Unlike in xsf, keep the exact b - a in fixed point. Rounding b - a to -n drops the
+            // tail after term n, which can dominate beyond the last root.
             && let Some(value) = cchg_fixed(a1, b, c64(x0, 0.0))
         {
             return value.re;
