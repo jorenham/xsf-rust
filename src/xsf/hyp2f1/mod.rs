@@ -233,11 +233,18 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
     let result = recheck.estimate.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, check the result against the asymptotic series for large -c.
-    if !seed && let Some(f) = negative_c::large_c(params, z, true) {
-        return f.keep_if_close(result);
+    if seed {
+        return result;
     }
-    result
+    // Unlike in xsf, check the result against the asymptotic series for large -c, in fixed point if
+    // no other sum resolves it (one infinite component can hide a wrong or NaN other one).
+    let infinite = overflow && result.re.is_infinite() && result.im.is_infinite();
+    let unresolved = !(infinite || error <= SQRT_EPSILON || recheck.estimate.is_some());
+    let check = match negative_c::large_c(params, z, true) {
+        None if unresolved => negative_c::large_c_fixed(params, z),
+        check => check,
+    };
+    check.map_or(result, |f| f.keep_if_close(result))
 }
 
 /// The connection at one (DLMF 15.8.4) in double-double, if accurate or confirming the `result`
