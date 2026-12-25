@@ -63,8 +63,7 @@ impl Argument {
         for n in (1..=HYP2F1_MAXITER as i32).map(|n| n.min(degree + 1)) {
             let k = f64::from(n);
             if n <= degree {
-                let [u, v, w] = params.map(|x| (x + (k - 1.0)).hi);
-                term += (self.radius * (u / k) * (v / w)).abs().log2();
+                term += term_ratio(params, self.radius, k - 1.0).log2();
                 term.is_finite().then_some(())?;
                 mass += (term - mass).exp2().ln_1p() * LOG2_E;
                 // (p + k)(q + k) / ((k + 1)(r + k))
@@ -109,6 +108,12 @@ impl Argument {
     }
 }
 
+/// The modulus of the ratio of the terms k + 1 and k of F(p, q; r; z) (DLMF 15.2.1), |z| = radius
+fn term_ratio(params: [Dd; 3], radius: f64, k: f64) -> f64 {
+    let [u, v, w] = params.map(|x| (x + k).hi);
+    (radius * (u / (k + 1.0)) * (v / w)).abs()
+}
+
 /// The rounded sum, if accurate
 fn rounded(sum: Estimate<ComplexDd>) -> Option<Estimate> {
     let value = C64::from(sum.value);
@@ -148,25 +153,25 @@ pub(super) fn gauss(params: [Dd; 3], z: C64) -> Option<Estimate> {
 #[cold]
 pub(super) fn truncated(params @ [p, q, r]: [Dd; 3], z: C64, size: f64) -> Option<C64> {
     let w = Argument::new(z);
-    let ratio = |k: f64| {
-        let [u, v, w] = params.map(|x| (x + k).hi);
-        (z.norm() * (u / (k + 1.0)) * (v / w)).abs()
-    };
+    let ratio = |k| term_ratio(params, z.norm(), k);
+    let last_zero = (-p.hi).max(-q.hi);
     // The grid bits that resolve a sum of a given binary logarithm
     let bits = |log2_sum: f64| f64::from(DIGITS + 1) - log2_sum.max(size);
     let mut goal = bits(0.0);
     // The binary logarithms of the last and the largest term
     let (mut term, mut largest) = (0.0, 0.0_f64);
     let end = r.hi.abs().min(HYP2F1_MAXITER as f64) as i32;
-    for (n, k) in (1..end).map(|n| (n, f64::from(n))) {
+    for n in 1..end {
+        let k = f64::from(n);
         term += ratio(k - 1.0).log2();
         largest = largest.max(term);
-        // Past the zeros, the terms can only grow once before they fall to the least one.
-        let falls = k > (-p.hi).max(-q.hi) && ratio(k) < 1.0;
-        if !(falls && term < (1.0 - ratio(k)).log2() - goal) {
+        // Past the zeros, the terms can only grow once before they fall to the least one. The
+        // logarithm is NaN or -infinity while they grow.
+        let negligible = k > last_zero && term < (1.0 - ratio(k)).log2() - goal;
+        if !negligible {
             continue;
         }
-        // (with up to one unit of rounding per term)
+        // Each Horner step rounds by about one grid unit times its prefix.
         let prec = (goal + largest + k.log2()).ceil().max(0.0) as i32 + 2;
         (prec <= MAX_PREC).then_some(())?;
         let (re, im) = w.terms(params, n, prec)?;
@@ -174,7 +179,7 @@ pub(super) fn truncated(params @ [p, q, r]: [Dd; 3], z: C64, size: f64) -> Optio
         if goal >= needed {
             return Some(c64(fixed::to_f64(&re, prec)?, fixed::to_f64(&im, prec)?));
         }
-        // (at least doubled, as `needed` is only a lower bound for a sum below the grid)
+        // At least doubled, as `needed` is only a lower bound for a sum below the grid.
         goal = needed.max(2.0 * goal);
     }
     None
