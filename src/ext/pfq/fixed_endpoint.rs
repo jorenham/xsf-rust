@@ -6,7 +6,9 @@ use core::mem;
 use num_bigint::BigInt;
 use num_traits::{FromPrimitive, One, Signed};
 
-use super::series::{UNITY_LAST_PREFIX, pfq_ratio, pfq_ratio_bound, pfq_ratio_bound_log};
+use super::series::{
+    EndpointTail, UNITY_LAST_PREFIX, pfq_ratio, pfq_ratio_bound, pfq_ratio_bound_log,
+};
 use super::{Estimate, PFQ_DD_MAXITER, PFQ_MAXITER, entire_cancellation, pfq_settled};
 use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::fixed::{pair, to_f64};
@@ -472,9 +474,19 @@ fn taylor_from(a: &[f64], b: &[f64], z: f64, inverse: bool) -> Option<Estimate> 
 }
 
 /// Fixed-point series for p = q + 1 at -1 < z <= 1 or p <= q. Sort descending off unity.
+pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    estimate_with(a, b, z, None)
+}
+
+/// `estimate` just below unity with the tail of `pfq_endpoint`, whose error is not bounded but
+/// estimated
+pub(super) fn below_unity(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    estimate_with(a, b, z, Some(&EndpointTail::new(a, b, z)?))
+}
+
 #[cold]
 #[inline(never)]
-pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> Option<Estimate> {
     let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
     (settled <= PFQ_DD_MAXITER).then_some(())?;
     let mut remaining = MAX_BIT_STEPS;
@@ -513,6 +525,8 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         // Without a positive excess the series diverges.
         (&den[b.len()] - &num[b.len()] > den[a.len()]).then_some(())?;
         UNITY_LAST_PREFIX
+    } else if below.is_some() {
+        UNITY_LAST_PREFIX
     } else {
         let last = 1 << PFQ_MAXITER.ilog2();
         // For z < 0, leave a series that decays late to the faster accelerated sum.
@@ -525,6 +539,13 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     let tail = |n, bits: i32, prefix: [&BigInt; 2]| {
         if let Some(unity) = &unity {
             unity.bounds(n, bits, prefix)
+        } else if let Some(below) = below {
+            let (y, err) = below.multiplier(f64::from(n))?;
+            let on_grid = |y| {
+                let (u, v, _) = pair(y, 1.0);
+                (u << bits) / v
+            };
+            Some((on_grid((y - err).next_down()), on_grid((y + err).next_up()) + 1))
         } else {
             // After settlement, tail/t_n lies in [0, 1] for decreasing alternating terms
             // or [1, 1/(1-rho)] for positive ratios (DLMF 16.2.1).
@@ -596,8 +617,14 @@ pub(super) fn estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
                 let lower = &sum_lo + ((&term_lo * lo_factor) >> bits);
                 let upper = &sum_hi + ((&term_hi * hi_factor) >> bits) + 1;
                 let y = to_f64(&lower, bits)?;
-                if (y.is_normal() || y.is_infinite()) && y == to_f64(&upper, bits)? {
+                let y_hi = to_f64(&upper, bits)?;
+                if (y.is_normal() || y.is_infinite()) && y == y_hi {
                     return Some(Estimate::new(y, f64::EPSILON));
+                }
+                let err = (y_hi - y).abs() + f64::EPSILON * y.abs();
+                let estimate = Estimate::absolute((y, err));
+                if below.is_some() && y.is_normal() && estimate.is_accurate() {
+                    return Some(estimate);
                 }
                 // Refine the grid once the prefix and t_n are less certain than the multiplier.
                 let size = term_lo.abs().max(term_hi.abs());

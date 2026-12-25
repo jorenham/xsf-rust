@@ -1150,6 +1150,9 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
             (z < 1.0).then_some(())?;
             series::pfq_endpoint(&a, &b, z, series::UNITY_LAST_PREFIX)
         })
+        .or_better(|| {
+            fixed_endpoint::below_unity(&descending(a.clone()), &descending(b.clone()), z)
+        })
         // The slow Laplace transform last, to preserve accepted results.
         .or_better(|| borel::hyp3f1_laplace(&a, &b, z))
         .or_better(|| {
