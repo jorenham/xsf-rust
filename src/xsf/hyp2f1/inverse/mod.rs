@@ -437,7 +437,7 @@ fn mixed_dd([p, q, c]: [Dd; 3], z: C64, [gq, gp]: [Scaled; 2]) -> Option<C64> {
     let (gp, phase) = euler_ratio(gp, c - p - q, z);
     let mut second = connection_part(second, w, gp, c - q, polar)?;
     second.value = second.value * phase;
-    resolved_dd(first + second)
+    resolved_dd(first + second, f64::EPSILON)
 }
 
 /// The gamma ratio `gp` of `mixed_connection` times |1 - z|^d, and the phase of (1 - z)^d, as
@@ -867,20 +867,57 @@ pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
     if (b - a).is_integer() {
         return None;
     }
+    direct_sum::<false>([a, b, c], z)
+}
+
+/// log Γ(c) - log Γ(c-p) through c^-3 (DLMF 5.11.8). For (|p|+1)/c < sqrt(eps) the omitted terms
+/// are O(|p| eps²), within the power roundoff in `connection_part_theta`.
+fn log_ratio(p: Dd, c: Dd) -> Dd {
+    let t = (p + 1.0) / c;
+    p * (ln_dd(c) - t * ((2.0 * p + 1.0 + p * t) / c / 12.0 + 0.5))
+}
+
+/// The 1/z connection without subtracting log gamma values of order c log c.
+pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    (a.abs().max(b.abs()) + 1.0 < SQRT_EPSILON * c).then_some(())?;
+    // Rounding c-p by e changes log Γ(c-p) by about e log c. Even with the exact difference,
+    // subtracting the two double-double logs loses about c log(c) eps².
+    let lost = two_sum(c, -a).1.abs().max(two_sum(c, -b).1.abs());
+    ((lost + c * EPSILON_SQ) * c.ln() > CONTINUED_ROUNDOFF).then_some(())?;
+    let args = params.map(Dd::new);
+    if (args[0] - args[1]).is_integer() {
+        limit::large_c(params, z)
+    } else {
+        direct_sum::<true>(args, z)
+    }
+}
+
+/// Both solutions at 1/z with each gamma ratio scaled together with its power.
+fn direct_sum<const LARGE: bool>([a, b, c]: [Dd; 3], z: C64) -> Option<C64> {
     let w = scaled::inverse_argument(z.re.into(), z.im);
     let polar = inverse_polar(z);
     let part = |p: Dd, q: Dd| {
-        let g = scaled_gamma_ratio_dd([c, q - p], [q, c - p])?;
+        let g = if LARGE {
+            scaled_gamma_ratio_dd([q - p], [q])?.mul_exp(log_ratio(p, c))
+        } else {
+            scaled_gamma_ratio_dd([c, q - p], [q, c - p])?
+        };
         let args = [p, p - c + 1.0, p - q + 1.0];
-        connection_part(args, w, g, p, polar)
+        // Leave a solution whose error underflows to the scaled checks.
+        connection_part(args, w, g, p, polar).filter(|s| !LARGE || s.error > 0.0)
     };
-    resolved_dd(part(a, b)? + part(b, a)?)
+    let tol = if LARGE {
+        CONTINUED_ROUNDOFF
+    } else {
+        f64::EPSILON
+    };
+    resolved_dd(part(a, b)? + part(b, a)?, tol)
 }
 
-/// Accept a double-double connection only below one binary64 epsilon of relative error.
-fn resolved_dd(sum: Estimate<ComplexDd>) -> Option<C64> {
+/// Accept a double-double connection only below the requested relative error.
+fn resolved_dd(sum: Estimate<ComplexDd>, tol: f64) -> Option<C64> {
     let value = C64::from(sum.value);
-    (value.is_finite() && sum.error < f64::EPSILON * value.norm()).then_some(value)
+    (value.is_finite() && sum.error < tol * value.norm()).then_some(value)
 }
 
 /// One Gauss series times its gamma coefficient and the power with exponent `-p`.

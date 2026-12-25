@@ -6,7 +6,7 @@ use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
 use super::super::power::{self, ScaledC64, ldexp_sat};
 use super::super::series::{
-    hypergeometric_series_generator, series_eval, series_eval_finite, weighted,
+    hypergeometric_series_generator, series_eval, series_eval_finite, series_eval_settled, weighted,
 };
 use super::super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, c64, continuation};
 use super::hyp2f1_inverse_pfaff;
@@ -16,14 +16,19 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::poch;
 use crate::xsf::digamma_plain;
 
-fn hyp2f1_transform2_limit_series_generator(
+fn hyp2f1_transform2_limit_series_generator<const LARGE: bool>(
     [a, b, c]: [f64; 3],
     m: f64,
     factor: f64,
     z: C64,
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, c - a].map(digamma_plain);
-    let log_neg_z = (-z).ln();
+    let [mut d1, mut d2, mut d3] = [1.0, 1.0 + m, a].map(digamma_plain);
+    // Unlike in xsf, cancel log c analytically for large c (DLMF 5.11.2).
+    let (log_neg_z, mut d4) = if LARGE {
+        ((-z / c).ln(), (-a / c).ln_1p() - 0.5 / (c - a))
+    } else {
+        ((-z).ln(), digamma_plain(c - a))
+    };
     // Unlike in xsf, start from the caller's factor, which includes the gammas of the prefactor.
     let mut factor = c64(factor, 0.0);
     let mut k = 0.0;
@@ -167,7 +172,7 @@ fn hyp2f1_transform2_limiting_case(
             sum
         }
     } else {
-        let g = hyp2f1_transform2_limit_series_generator(params, m, factor.mantissa.re, z);
+        let g = hyp2f1_transform2_limit_series_generator::<false>(params, m, factor.mantissa.re, z);
         series_eval(weighted(g, &mut series_abs))
     };
     let prefactor = power::neg_z_pow(z, -a);
@@ -180,6 +185,29 @@ fn hyp2f1_transform2_limiting_case(
         ),
     ]);
     (result, cancellation(mass, result.mantissa))
+}
+
+/// Logarithmic limit with Γ(c) / Γ(c-p) combined with (-z)^(-p) before rounding.
+pub(super) fn large_c([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let (a, b) = (a.max(b), a.min(b));
+    let m = a - b;
+    (m <= HYP2F1_MAXITER as f64).then_some(())?;
+    let power = |p: f64| {
+        let ratio = ScaledC64::exp(super::log_ratio(p.into(), c.into()));
+        power::scaled_pow((-z.re).into(), -z.im, -p) * ratio
+    };
+    let head = power(b) * gamma_ratio([m.into()], [a.into()]);
+    let tail = power(a) * gamma_ratio([], [b.into(), (m + 1.0).into()]) * neg_one_pow(m);
+    let finite = hyp2f1_transform2_limit_finite_part_generator(b, c, m, z);
+    let mut mass = 0.0;
+    let finite = series_eval_finite(weighted(finite, &mut mass), m as u64);
+    let mut terms = hyp2f1_transform2_limit_series_generator::<true>([a, b, c], m, 1.0, z);
+    let sum = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + a > 0.0));
+    let x = head.to_c64();
+    let y = (tail * sum.value).to_c64();
+    let value = x * finite + y;
+    let error = f64::EPSILON * (x.norm() * mass + y.norm() * sum.cancellation);
+    (value.is_finite() && error < CONTINUED_ROUNDOFF * value.norm()).then_some(value)
 }
 
 /// Empirical largest distance of a - b from an integer where pairing the 1/z series helps.

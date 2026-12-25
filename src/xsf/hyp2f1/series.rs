@@ -63,6 +63,30 @@ pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C6
     })
 }
 
+/// As in `large_c`, with a remainder bound valid on the cut. From term n the binomial tail has beta
+/// weight with N = n+q, M = c-q. Bend t to s ± i s(1-s)/√(N+1) away from 1/z, giving a lower bound
+/// d = (1-s)/√(N+2). This costs exp(1/2) in |t^(N-1) dt|. The exponent of 1-s drops by at most D =
+/// (M-1)/(2(N+1)) + max(1,p), costing at most exp(N D/(M-1-D)) by the beta integral.
+pub(super) fn large_c_uniform([a, b, c]: [f64; 3], z: C64, r: f64) -> Option<C64> {
+    // Keep the first correction below half the leading term.
+    ((r / c) * (a * b).abs() < 0.5).then_some(())?;
+    let (p, q) = (a.min(b), a.max(b));
+    let largest = HYP2F1_MAXITER as f64 + q;
+    // (N+1) D <= 3(M-1)/4 gives a cost, including term n, below 1 + exp(5/4) < 5.
+    (p > -(HYP2F1_MAXITER as f64) && 4.0 * (largest + 1.0) * p.max(1.0) <= c - q - 1.0)
+        .then_some(())?;
+    let tol = (f64::EPSILON / 5.0) * (2.0 + largest).powf(-0.5 * p.max(1.0));
+    let terms =
+        recurrence(C64::ONE, 0, |term, k| term * (z / (c + k)) * ((p + k) * (q + k) / (k + 1.0)));
+    let mut last = f64::INFINITY;
+    let stop = series_eval_until(terms, tol, |_, t, _, _| {
+        let norm = t.norm();
+        norm >= mem::replace(&mut last, norm)
+    });
+    let n = stop.terms as f64 - 1.0;
+    (n + p > 0.0 && stop.sum.value.is_finite()).then_some(stop.sum.value)
+}
+
 /// Truncate the large-c expansion (DLMF 15.12.2) no later than its least term for |z| > 1.
 pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
     // In the beta integral (DLMF 15.6.1), the binomial tail divided by its first term is

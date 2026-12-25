@@ -399,6 +399,15 @@ fn hyp2f1_nonterminating(
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
     }
+    // Unlike in xsf, if c - p can lose half the bits of a unit shift, try a bounded expansion even
+    // on the cut, then the 1/z connection with the shifts kept separate.
+    if SQRT_EPSILON * c > 1.0
+        && z.is_finite()
+        && let Some(value) =
+            series::large_c_uniform(params, z, z_abs).or_else(|| inverse::large_c(params, z))
+    {
+        return value;
+    }
     let value = inverse::hyp2f1_inverse(params, z, z_abs, recheck);
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
     // A second term ratio below one allows initial growth but only one later turning point.
