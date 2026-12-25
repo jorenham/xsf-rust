@@ -18,9 +18,7 @@ use crate::consts::{
 use crate::ext::quadpack::quad_unimodal;
 use crate::ext::{exp_rounded, ln_abs_gamma_ratio_dd, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{exp_remainder_coeffs, pow2};
-use crate::xsf::cephes::dd_real::{
-    DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
-};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::cephes::{
     INCBET_DEVIANCE_CUTOFF, INCBET_LN_POW_MIN_GAIN, INCBET_PSERIES_COMPL_MAX, LGAM_STIRLING_MIN,
@@ -2306,13 +2304,6 @@ pub fn nctdtrit(df: f64, nc: f64, p: f64) -> f64 {
 const FRAC_1_SQRT_PI_DD: Dd = dd(FRAC_1_SQRT_PI, 7.667_729_806_582_94e-18);
 const FRAC_1_SQRT_TAU: Dd = dd(0.5 * SQRT_FRAC_2_PI, -2.492_327_202_277_73e-17);
 
-/// `sqrt(x)` to first order in the low part of `x`
-fn dd_sqrt(x: Dd) -> Dd {
-    let root = x.hi.sqrt();
-    let (square, error) = two_prod(root, root);
-    Dd::new(root) + ((x.hi - square - error) + x.lo) / (2.0 * root)
-}
-
 /// CDF of the noncentral t distribution for same-sign inputs.
 fn cumtnc(t: f64, df: f64, pnonc: f64) -> f64 {
     if nct_long_tail(t, pnonc) {
@@ -2403,7 +2394,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
             factorial *= f64::from(j);
             half *= f64::from(j) + 0.5;
         }
-        let e = (power * FRAC_1_SQRT_PI_DD * dd_sqrt(lmbda_dd)).div_corrected(Dd::new(half));
+        let e = (power * FRAC_1_SQRT_PI_DD * lmbda_dd.quick_sqrt()).div_corrected(Dd::new(half));
         (power.div_corrected(Dd::new(factorial)), e)
     } else {
         // exp(k log1pmx(δ / k) - corr(k)) / sqrt(2 π k) with δ = λ - k, by Stirling's formula (DLMF
@@ -2411,7 +2402,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         let poisson_weight = |k: f64| {
             let delta = (lmbda - k) + lmbda_dd.lo;
             let e = k * crate::log1pmx(delta / k) - lgam_stirling_corr(k);
-            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(dd_sqrt(Dd::new(k)))
+            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(Dd::new(k).quick_sqrt())
         };
         (poisson_weight(cent), poisson_weight(cent + 0.5))
     };
@@ -2734,7 +2725,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     let corr = lgam_stirling_corr_fit(sum.hi)
         - corr_a.get_or_init(|| lgam_stirling_corr_fit(a))
         - lgam_stirling_corr_fit(b);
-    let norm = dd_sqrt(Dd::new(a).div_corrected(sum) * Dd::new(b)) * FRAC_1_SQRT_TAU;
+    let norm = (Dd::new(a).div_corrected(sum) * Dd::new(b)).quick_sqrt() * FRAC_1_SQRT_TAU;
     // Use the two powers directly when the low parts enter only to first order. Either power can
     // underflow even if their product is normal. In that case combine the logs first.
     let product = || {

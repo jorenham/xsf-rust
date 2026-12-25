@@ -12,7 +12,7 @@ use num_complex::Complex;
 use num_traits::ToPrimitive;
 
 use crate::consts::{EGAMMA, EPSILON_SQ, FRAC_PI_SQ_6, I32_MAX, LN_EPSILON, LN_PI, SQRT_FRAC_2_PI};
-use crate::ext::{ln_dd, ln_dd_c64, ln_gamma_stirling};
+use crate::ext::{ln_dd, ln_dd_c64, ln_dd_series, ln_gamma_stirling};
 use crate::utils::{integer_distance, is_neg_int, mul_exp, neg_if_odd, pow2};
 use crate::xsf::airy::{airy, airy_scaled};
 use crate::xsf::amos::{self, ierr_to_sferr, set_error_and_nan};
@@ -2129,16 +2129,18 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     if !(v >= LARGE_ORDER_MIN_V && x > 0.0) {
         return None;
     }
-    let u = (Dd::new(v) - x) / v * ((Dd::new(v) + x) / v);
-    let w = if x == v { u } else { u.abs().sqrt() };
+    let order = Dd::new(v);
+    let u = (order - x).div_corrected(order) * (order + x).div_corrected(order);
+    let w = if x == v { u } else { u.abs().quick_sqrt() };
+    // The logarithm and arctangent sum their series in binary64 from degrees 7 and 5 on.
     let eta = if w.hi <= ETA_SERIES_MAX_W {
         // w^3 sum_k u^k / (2 k + 3), with u = 1 - (x / v)^2 = +-w^2
         let tail = u.hi * (0.2 + u.hi * (1.0 / 7.0 + u.hi / 9.0));
         u.abs() * w * (Dd::ONE / 3.0 + tail)
     } else if x <= v {
-        ((w + 1.0) * v / x).log() - w
+        ln_dd_series::<3>(((w + 1.0) * v).div_corrected(Dd::new(x))) - w
     } else {
-        w - w.atan()
+        w - w.atan2_stirling(Dd::ONE)
     } * v;
     let min_eta = if x <= v {
         UNHJ_MIN_ETA
@@ -2166,7 +2168,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     }
     // The Airy functions at dt - t, to first order in the rounding error dt of -t, as
     // f''(-t) = -t f(-t) for f = Ai, Bi.
-    let s = Dd::new(t).sqrt();
+    let s = Dd::new(t).quick_sqrt();
     let dt = (s * t - eta * 1.5).hi / (1.5 * s.hi);
     let sum_shifted = |f: f64, fp: f64| sum(f + fp * dt, fp - t * f * dt);
     let [ai, aip, bi, bip] = airy(-t);

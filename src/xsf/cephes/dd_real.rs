@@ -474,6 +474,14 @@ impl DoubleDouble {
         Self::new(s) + (self - Self::new(s) * s) / (2.0 * s)
     }
 
+    /// `sqrt(self)` for `self > 0`, with one residual correction in binary64
+    #[inline]
+    pub(crate) fn quick_sqrt(self) -> Self {
+        let s = self.hi.sqrt();
+        let (p, err) = two_sqr(s);
+        Self::new(s) + ((self.hi - p) - err + self.lo) / (2.0 * s)
+    }
+
     /// `atan(self)` for `self >= 0`
     pub(crate) fn atan(self) -> Self {
         if self > 1.0 {
@@ -848,6 +856,15 @@ mod tests {
         let y = DoubleDouble::dot(pairs);
         assert_eq!(y.hi, sum.hi);
         assert!((y - sum).hi.abs() <= pow2(-100) * sum.hi.abs());
+    }
+
+    #[test]
+    fn test_quick_sqrt() {
+        for (hi, lo) in [(2.0, 0.0), (3.0, 0.0), (1e-10, 0.0), (7e20, 0.0), (1.0, pow2(-54))] {
+            let x = dd(hi, lo);
+            let y = x.quick_sqrt();
+            assert!((y * y - x).hi.abs() <= pow2(-103) * hi);
+        }
     }
 
     #[test]
