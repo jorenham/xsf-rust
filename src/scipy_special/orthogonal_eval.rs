@@ -923,11 +923,12 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if !accurate
         && n < HYP2F1_MAXITER as f64
         && n == norm_degree
-        && let Some(([prev, rec], _)) = recurred
-        && let loss = JACOBI_STEP_ROUNDINGS * MACHEP * m * (prev / rec).abs()
-        && loss > HYP2F1_RECUR_TOL
+        && let Some(([prev, rec], error)) = recurred
+        && let roundoff = JACOBI_STEP_ROUNDINGS * MACHEP * m * prev.abs()
+        && roundoff > HYP2F1_RECUR_TOL * rec.abs()
         && let w = (Dd::ONE - x.re() - lo).mul_pwr2(0.5)
-        && let Some(y) = jacobi_lowered_dd(n, shapes, w, loss.min(SQRT_EPSILON))
+        && let tol = (roundoff.max(error) / rec.abs()).min(SQRT_EPSILON)
+        && let Some(y) = jacobi_lowered_dd(n, shapes, w, tol)
     {
         return Some((Z::from(y), true));
     }
