@@ -74,7 +74,7 @@ fn hypu_scaled(a: f64, b: f64, z: C64) -> Estimate {
 
 /// `U(a, b, z)` for `b <= 1` and `c = a - b + 1` by the first method with a negligible estimated
 /// error, or that with the smallest
-fn select(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+pub(crate) fn select(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     let mut best = failed();
     for method in [asymptotic, first_series, connection, integer_b, continued] {
         let next = method(a, c, b, z);

@@ -288,6 +288,11 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Opti
                 .flatten()
                 .map(Estimate::within_epsilon)
         })
+        // Unlike in xsf, expand about the confluent limit at large c.
+        .or_else(|| {
+            (c.hi > 0.0).then_some(())?;
+            series::confluent(params, z)
+        })
         .or_else(|| {
             fixed
                 .then(|| fixed_series::evaluate([a, b, c], z))
@@ -399,10 +404,9 @@ fn hyp2f1_nonterminating(
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
     }
-    // Unlike in xsf, for c > 1/sqrt(eps), where c - a and c - b can lose half the bits of a unit
-    // shift, try the large-c series with a tail bound even on the cut, then the 1/z connection with
-    // the shifts kept separate.
-    if SQRT_EPSILON * c > 1.0
+    // Unlike in xsf, first try the large-c series with a tail bound, even on the cut. If its shifts
+    // c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
+    if c > 0.0
         && z.is_finite()
         && let Some(value) =
             series::large_c_bounded(params, z, z_abs).or_else(|| inverse::split_shifts(params, z))
