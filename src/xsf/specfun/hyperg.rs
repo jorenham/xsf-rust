@@ -36,8 +36,8 @@ use crate::xsf::{Hyp1F1Arg, cospi, sinpi};
 use crate::{exprel, gammaln, gammasgn, hyp0f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
-/// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
-pub(super) const MAX_TERMS: i32 = 100_000;
+/// sum in `chgul`, and of `hypu_neg_x`
+const MAX_TERMS: i32 = 100_000;
 
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
 pub(super) const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;

@@ -21,7 +21,7 @@ const TOL: f64 = 64.0 * f64::EPSILON;
 /// margin, as the estimates aren't bounds
 const MAX_ERROR: f64 = 3e-11;
 
-/// The largest number of terms, recurrence steps or Taylor steps
+/// The largest number of terms, recurrence steps or Taylor steps, as a bound on the cost
 const MAX_STEPS: f64 = 1e4;
 
 /// A value and its estimated relative error
@@ -67,7 +67,7 @@ fn hypu_scaled(a: f64, b: f64, z: C64) -> Estimate {
 /// `U(a, b, z)` for `b <= 1` and `c = a - b + 1` by the first method with a negligible estimated
 /// error, or that with the smallest
 fn select(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
-    let mut best = (C64::NAN.into(), f64::INFINITY);
+    let mut best = failed();
     for method in [asymptotic, first_series, connection, integer_b, continued] {
         let next = method(a, c, b, z);
         if next.1 < best.1 {
@@ -178,8 +178,9 @@ where
 /// An estimate of the remainder of DLMF 13.7.3 after `t_k` divided by `|t_k|`, if known. DLMF
 /// 13.7.5 holds with `C_n = n |z|^n ∫ |dt| / |t|^(n + 1)` for a path from `z` to infinity in `|t|
 /// >= |z|` on which `|t^(b - 2a) e^-t|` does not increase. Here, that is the arc by the angle `φ`
-/// to `Re t = max(b - 2a, 0)`, and the ray from there. Its exponential bounds any growth of the sum
-/// on the path, but the sum is about `exp(-ac / t)`, with `Re(1 / t) <= 1 / (2|z|)` on the ray.
+/// to `Re t = max(b - 2a, 0)`, and the ray from there. The exponent `2 α ρ C_1 / |z|` of DLMF
+/// 13.7.5 is far too large for an estimate, as the sum is about `exp(-ac / t)`: here, `α ρ /
+/// (2|z|)`, from `Re(1 / t) <= 1 / (2|z|)` on a ray from the imaginary axis.
 fn remainder(a: Dd, c: Dd, b: f64, z: C64) -> Option<impl Fn(f64) -> f64> {
     let (r, kappa) = (z.norm(), b - 2.0 * a.hi);
     let sigma = kappa.abs() / r;
@@ -188,15 +189,16 @@ fn remainder(a: Dd, c: Dd, b: f64, z: C64) -> Option<impl Fn(f64) -> f64> {
     let rho = (a.hi * (a.hi - b) + 0.5 * b).abs() + sigma * (1.0 + 0.25 * sigma) * alpha * alpha;
     let bound = 2.0 * alpha * (0.5 * alpha * rho / r).exp();
     let ends = |x: Dd| x.hi <= 0.0 && (x - x.hi.round()).hi == 0.0;
-    let ratio = move |k: f64| ((a + k) * (c + k)).hi.abs() / ((k + 1.0) * r);
-    // (finite, for 0 after the last term)
-    let bound_c = move |n: f64| (bound * (1.0 + n * phi)).min(f64::MAX);
-    (bound.is_finite() || ends(a) || ends(c)).then_some(move |k| bound_c(k + 1.0) * ratio(k))
+    (bound.is_finite() || ends(a) || ends(c)).then_some(move |k: f64| {
+        let ratio = ((a + k) * (c + k)).hi.abs() / ((k + 1.0) * r);
+        // (finite, for 0 after the last term)
+        (bound * (1.0 + (k + 1.0) * phi)).min(f64::MAX) * ratio
+    })
 }
 
 /// The first term of DLMF 13.2.42 for `b <= 1`, with the terms before the possible pole of `(b)_k`
-/// of `M(a, b, z)`, or of its transform DLMF 13.2.39. The others are of order `z^min(n, 1 - b)` for
-/// `n = round(1 - b)`, and included in the estimated error.
+/// of `M(a, b, z)`, or of its transform DLMF 13.2.39. The others are of order `z^min(n, round(n))`
+/// for `n = 1 - b`, and included in the estimated error.
 fn first_series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     let (n, ln_r) = (1.0 - b, z.norm().ln());
     // a bound of the second term of DLMF 13.2.42 relative to Γ(1 - b) / Γ(c), but for the factors
@@ -239,13 +241,12 @@ fn connection(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     if b.fract() == 0.0 {
         failed()
     } else {
-        let (p, q, s) = (Dd::new(b), 2.0 - Dd::new(b), PI / crate::sinpi(b));
-        both_series(b, z, || {
-            let first = times(scaled_rgamma(p) * scaled_rgamma(c) * s, kummer(a, p, z, MAX_STEPS));
-            let second =
-                times(scaled_rgamma(q) * scaled_rgamma(a) * -s, kummer(c, q, z, MAX_STEPS));
-            [first, second]
-        })
+        // Γ(1 - b) = s / Γ(b) and Γ(b - 1) = -s / Γ(2 - b) (DLMF 5.5.3)
+        let s = PI / crate::sinpi(b);
+        let part = |a: Dd, b: Dd, c: Dd, s: f64| {
+            times(scaled_rgamma(b) * scaled_rgamma(c) * s, kummer(a, b, z, MAX_STEPS))
+        };
+        both_series(b, z, || [part(a, b.into(), c, s), part(c, 2.0 - Dd::new(b), a, -s)])
     }
 }
 
@@ -259,7 +260,8 @@ fn kummer(a: Dd, b: Dd, z: C64, n: f64) -> Estimate {
     };
     let r = z.norm();
     // While 6 q <= 1, the terms up to the pole of 1 / (b)_k add up to at most |t_k|, and those from
-    // there on to at most |t_k| / δ, with the distance δ of b to the integers.
+    // there on to at most |t_k| / δ, with the distance δ of b to the integers. (`first_series`
+    // stops before the pole)
     let pole = if n < MAX_STEPS {
         0.0
     } else {
@@ -341,7 +343,8 @@ fn continued(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     // The turning point next to 0, a zero (p - q)² of (z + 1 - b)² + 4az. Inside its modulus, U can
     // become smaller on the arc from the axis to z, but not on the way inward from halfway to it.
     let [p, q] = [a, c].map(|x| c64(-x.hi, 0.0).sqrt());
-    let (t, radius) = (p - q, (p - q).norm_sqr().max(r).min(start));
+    let t = p - q;
+    let radius = t.norm_sqr().max(r).min(start);
     let (half, arg) = (t.im.abs().atan2(t.re.abs()), z.im.abs().atan2(z.re));
     let angle = if half < arg { half } else { 0.0 };
     u.continue_to(C64::cis(angle.copysign(z.im)) * radius);
@@ -366,7 +369,7 @@ struct Solution {
 }
 
 impl Solution {
-    /// For `x >= 1` and `a + m` in `[1, 2)`, by the backward recurrence DLMF 13.3.22 and 13.3.25 in
+    /// For `x >= 1` and `a + m` in `[1, 2)`, by the backward recurrence DLMF 13.3.24 and 13.3.26 in
     /// `a`, where `U` is the minimal solution, with `sum_k (a+m)_k (c+m)_k / k! U(a + m + k) =
     /// x^-(a+m)`, and for `m > 0` on to `a`
     fn on_axis(a: Dd, c: Dd, b: f64, x: f64) -> Self {
@@ -471,6 +474,7 @@ impl Solution {
         let (mut t0, mut t1, mut t2) = (C64::ZERO, self.w, r * self.dw);
         let (mut sum, mut derivative, mut k) = (t1 + t2, self.dw, 1.0);
         let mut mass = t1.l1_norm() + t2.l1_norm();
+        // (so that the terms left out are negligible next to the roundings)
         let tol = 0.0625 * f64::EPSILON * mass;
         while k * (t1.l1_norm() + t2.l1_norm()) > tol {
             // (k + 1) t_(k+1) / r
