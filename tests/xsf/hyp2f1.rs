@@ -6615,6 +6615,15 @@ fn test_hyp2f1_f64_polynomial_cancellation() {
 
 #[test]
 fn test_hyp2f1_f64_cancelling_polynomial() {
+    // b + 521 and c + 633 are 0 modulo the prime of the zero check, but the sum is not (Arb).
+    let p = (
+        -1025.0,
+        5.700_357_409_661_599e18,
+        -0.133_195_520_107_675_66,
+        3.508_551_931_516_044_6e-18,
+    );
+    xsref::assert_close(hyp2f1(p), 803_619.132_305_633_7, 1e-12, p);
+
     // Arb at the exact inputs, where the sum cancels beyond double-double.
     let cases = [
         ((-80.0, -73.6, -134.5, 1.73), [7.285_334_080_335_603e-26; 2]),

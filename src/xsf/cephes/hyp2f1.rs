@@ -715,8 +715,8 @@ fn residue(v: f64) -> i128 {
 }
 
 /// Whether `F(-n, b; c; x)` is 0, for finite parameters, from its exact numerator modulo
-/// `ZERO_PRIME`. This finds every zero, and mistakes another value for one with a probability of
-/// about `1 / ZERO_PRIME`.
+/// `ZERO_PRIME`. This finds every zero, unless a denominator is 0 modulo the prime. Another value
+/// is mistaken for one only if its numerator is a multiple of the prime.
 fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
     let [b, c, x] = [b, c, x].map(residue);
     let n = n as i128;
@@ -725,7 +725,8 @@ fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
         let term = mul_mod(mul_mod(mul_mod(k - n, b + k), x), term);
         (term, mul_mod(mul_mod(c + k, k + 1), sum) + term)
     });
-    sum % ZERO_PRIME == 0
+    // (after a denominator c + k that is 0 modulo the prime, the sum says nothing)
+    (-c).rem_euclid(ZERO_PRIME) >= n && sum % ZERO_PRIME == 0
 }
 
 /// The polynomial F(-n, b; c; x), if accurate or certain to overflow or underflow, as n! / (c)_n
