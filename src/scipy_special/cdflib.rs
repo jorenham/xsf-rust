@@ -2394,8 +2394,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
             factorial *= f64::from(j);
             half *= f64::from(j) + 0.5;
         }
-        let e =
-            (power * FRAC_1_SQRT_PI_DD * lmbda_dd.sqrt_corrected()).div_corrected(Dd::new(half));
+        let e = (power * FRAC_1_SQRT_PI_DD * lmbda_dd.quick_sqrt()).div_corrected(Dd::new(half));
         (power.div_corrected(Dd::new(factorial)), e)
     } else {
         // exp(k log1pmx(δ / k) - corr(k)) / sqrt(2 π k) with δ = λ - k, by Stirling's formula (DLMF
@@ -2403,7 +2402,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         let poisson_weight = |k: f64| {
             let delta = (lmbda - k) + lmbda_dd.lo;
             let e = k * crate::log1pmx(delta / k) - lgam_stirling_corr(k);
-            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(Dd::new(k).sqrt_corrected())
+            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(Dd::new(k).quick_sqrt())
         };
         (poisson_weight(cent), poisson_weight(cent + 0.5))
     };
@@ -2726,7 +2725,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     let corr = lgam_stirling_corr_fit(sum.hi)
         - corr_a.get_or_init(|| lgam_stirling_corr_fit(a))
         - lgam_stirling_corr_fit(b);
-    let norm = (Dd::new(a).div_corrected(sum) * Dd::new(b)).sqrt_corrected() * FRAC_1_SQRT_TAU;
+    let norm = (Dd::new(a).div_corrected(sum) * Dd::new(b)).quick_sqrt() * FRAC_1_SQRT_TAU;
     // Use the two powers directly when the low parts enter only to first order. Either power can
     // underflow even if their product is normal. In that case combine the logs first.
     let product = || {

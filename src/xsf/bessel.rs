@@ -2131,7 +2131,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     }
     let order = Dd::new(v);
     let u = (order - x).div_corrected(order) * (order + x).div_corrected(order);
-    let w = if x == v { u } else { u.abs().sqrt_corrected() };
+    let w = if x == v { u } else { u.abs().quick_sqrt() };
     // The logarithm and arctangent sum their series in binary64 from degrees 7 and 5 on.
     let eta = if w.hi <= ETA_SERIES_MAX_W {
         // w^3 sum_k u^k / (2 k + 3), with u = 1 - (x / v)^2 = +-w^2
@@ -2168,7 +2168,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     }
     // The Airy functions at dt - t, to first order in the rounding error dt of -t, as
     // f''(-t) = -t f(-t) for f = Ai, Bi.
-    let s = Dd::new(t).sqrt_corrected();
+    let s = Dd::new(t).quick_sqrt();
     let dt = (s * t - eta * 1.5).hi / (1.5 * s.hi);
     let sum_shifted = |f: f64, fp: f64| sum(f + fp * dt, fp - t * f * dt);
     let [ai, aip, bi, bip] = airy(-t);

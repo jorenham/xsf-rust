@@ -476,7 +476,7 @@ impl DoubleDouble {
 
     /// `sqrt(self)` for `self > 0`, with one residual correction in binary64
     #[inline]
-    pub(crate) fn sqrt_corrected(self) -> Self {
+    pub(crate) fn quick_sqrt(self) -> Self {
         let s = self.hi.sqrt();
         let (p, err) = two_sqr(s);
         Self::new(s) + ((self.hi - p) - err + self.lo) / (2.0 * s)
@@ -859,10 +859,10 @@ mod tests {
     }
 
     #[test]
-    fn test_sqrt_corrected() {
+    fn test_quick_sqrt() {
         for (hi, lo) in [(2.0, 0.0), (3.0, 0.0), (1e-10, 0.0), (7e20, 0.0), (1.0, pow2(-54))] {
             let x = dd(hi, lo);
-            let y = x.sqrt_corrected();
+            let y = x.quick_sqrt();
             assert!((y * y - x).hi.abs() <= pow2(-103) * hi);
         }
     }
