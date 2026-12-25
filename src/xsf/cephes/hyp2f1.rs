@@ -2647,7 +2647,7 @@ fn hypok(
     if allow_retry && polynomial {
         let (n, other) = polynomial_degree(a, b);
         // Unlike in xsf, retry by `hypok_polynomial` for low degrees or suspected loss, also with a
-        // a `saved` recurrence.
+        // `saved` recurrence.
         if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
             || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full))
