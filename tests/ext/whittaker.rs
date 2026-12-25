@@ -202,7 +202,7 @@ fn test_whittaker_w() {
         ],
     );
     // Arb; keep the real value where the W series fails and complex continuation loses digits, and
-    // use the series where the recurrences of U cancel for a rounded a.
+    // use the series where the recurrences of U cancel.
     xsref::assert_cases(
         |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
         1e-12,
