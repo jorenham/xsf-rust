@@ -660,6 +660,22 @@ fn test_hyp2f1_rounded_complement_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_centered_series() {
+    // Arb at the exact binary64 inputs. The last two points lie outside the convergence disk. For
+    // the last, bracket the Euler integral with consecutive Taylor sums of its integrand.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-16,
+        &[
+            ((3.3, 400.0, 800.0, -5.0), [0.016_089_558_802_561_51; 2]),
+            ((3.7, 1799.0, 800.0, -2.0), [0.001_818_151_673_708_917_5; 2]),
+            ((2.25, 320.0, 999.0, -8.0), [0.057_581_215_489_466_03; 2]),
+            ((1.0, 1.0, 1e9, -1e6), [0.999_001_994_023_878_7; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_pfaff_nearly_equal_uppers() {
     // Arb at the exact binary64 inputs. Near zero the reciprocal gamma factors suppress
     // cancellation and the 1/x connection can still improve the sum.

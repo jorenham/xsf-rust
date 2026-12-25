@@ -2068,6 +2068,45 @@ fn hyp2f1_reciprocal_without_pfaff(
     prefer_recur(sum, saved)
 }
 
+/// Write F = (1 - b x/c)^(-a) G(1), with G(t) the correction at t w instead of w = -x/(c - b x).
+/// With A = slope and B = spread, the Gauss equation (DLMF 15.10.1) becomes
+///
+/// t(1 - A t - B t²) G'' + [c - (a+1)(A t + 2 B t²)] G' - a(a+1) B t G = 0.
+fn centered_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    // Choose N so that 6(N+1) 2^-N < MACHEP. Keep unit shifts resolved in the parameters.
+    const N: i32 = 64;
+    let n = f64::from(N);
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    if !(a > 0.0 && b <= 1.0 / f64::EPSILON && (n..=1.0 / f64::EPSILON).contains(&c)) {
+        return None;
+    }
+    let w = -x / (c - b * x);
+    let slope = (2.0 * b - c) * w;
+    let spread = (c - b) * w * (b * w);
+    // For 1 <= k <= N, bound/c bounds twice the first recurrence coefficient plus four times the
+    // second in absolute value. Thus |term_k| <= 2^-k through N+1 by induction.
+    let bound = 2.0 * (n + a) * slope.abs() + 4.0 * (n + 2.0 * a + a * a / 2.0) * spread.abs();
+    if !(bound <= c) {
+        return None;
+    }
+
+    // On [0, 1], 1 - A t - B t² = (1 - b w t)(1 + (c - b) w t) >= 0. At max |error'| the G'' term
+    // reinforces the G' term. Since |error| <= max |error'|, the bound above gives max |error'| <=
+    // 2 max |residual|/c. The residual has only powers k and k+1, bounded together by 3(k+1)c times
+    // max(|term_k|, |term_(k+1)|), even outside the convergence disk.
+    let (mut prev, mut term, mut sum) = (1.0, 0.0, Dd::ONE);
+    for k in (1..=N).map(f64::from) {
+        let next =
+            (a + k) * (k * slope * term + (a + (k - 1.0)) * spread * prev) / ((k + 1.0) * (c + k));
+        sum = sum + term;
+        if term.abs().max(next.abs()) <= pow2(-N) {
+            break;
+        }
+        (prev, term) = (term, next);
+    }
+    Some(exp_rounded_times(-a * ln_dd(Dd::ONE - Dd::new(b) * x / c), sum))
+}
+
 /// Pfaff's series (DLMF 15.8.1) with power parameter u, positive c and x < 0.
 /// The uppers satisfy u >= v > 0 with c > v, or u <= v < 0.
 #[cold]
@@ -2164,6 +2203,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         if !sign.is_nan() {
             return f64::INFINITY * sign;
         }
+    }
+
+    // Unlike in xsf, try the expansion about b/c before the 1/x transformation.
+    if outer
+        && (-HYP2F1_SCALE..-1.0).contains(&x)
+        && let Some(y) = centered_series(a, b, c, x)
+    {
+        return y;
     }
 
     // Unlike in xsf, sum Pfaff's series in DD before recurrence near integer gaps, using the
