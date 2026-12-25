@@ -7,7 +7,7 @@ use num_complex::Complex64;
 
 use super::fixed_ode::{DIGITS, MAX_PREC};
 use super::inverse::{polar_dd, power_factor};
-use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD, c64};
+use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD};
 use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, fixed, scaled_gamma_ratio_dd};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -222,11 +222,6 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
     forms.sort_by(|x, y| x.0.total_cmp(&y.0));
     let mut convergent = forms.into_iter().filter(|form| form.0 < 1.0);
     convergent.find_map(|(_, form)| form())
-}
-
-/// `gauss` at real x
-pub(crate) fn hyp2f1_gauss_fixed(params: [Dd; 3], x: f64) -> Option<f64> {
-    gauss(params, c64(x, 0.0)).map(|f| f.value.re)
 }
 
 /// `evaluate` as a complex number

@@ -29,9 +29,11 @@ mod gamma;
 pub(crate) use gamma::{
     abs_gamma_ratio_dd, digamma_regular, gamma_series, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
 };
+pub(crate) use polynomial::exact_polynomial;
 mod hyp3f2;
 mod hyp3f2_endpoint;
 pub use hyp3f2::hyp3f2;
+mod polynomial;
 mod recurrence;
 mod residue;
 mod series;

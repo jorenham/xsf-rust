@@ -1568,10 +1568,10 @@ pub(crate) fn hyp2f1_poly_dd(
     c: impl Into<Dd>,
     x: impl Into<Dd>,
 ) -> Option<Scaled> {
-    hyp2f1_poly_dd_with_tail::<false, false>(a, b, c, x)
+    hyp2f1_poly_dd_with_tail::<false>(a, b, c, x)
 }
 
-pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool, const ROUND: bool>(
+pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool>(
     a: impl Into<Dd>,
     b: impl Into<Dd>,
     c: impl Into<Dd>,
@@ -1616,15 +1616,7 @@ pub(crate) fn hyp2f1_poly_dd_with_tail<const NEAR_EQUAL: bool, const ROUND: bool
             Scaled::new(at_one.m * y.m, at_one.e + y.e, at_one.err + y.err + MACHEP)
         };
         let methods: [&dyn Fn() -> Option<Scaled>; 3] = [&direct, &pfaff, &reversal];
-        // For a final binary64 result, test twice the upper bound before dropping the exponent.
-        best_of(methods.into_iter().map(|method| {
-            let y = method()?;
-            if ROUND && y.l == 0.0 && ldexp_f64(y.m.abs() * (1.0 + y.err), y.e + 1) == 0.0 {
-                Some(Scaled::ZERO)
-            } else {
-                Some(y)
-            }
-        }))
+        best_of(methods.into_iter().map(|method| method()))
     };
     // (not if its mantissa is NaN or infinite, which `Scaled::new` accepts)
     y.filter(|y| y.m.is_finite())

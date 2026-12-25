@@ -19,18 +19,18 @@ use core::{f64::consts::LN_2, iter};
 
 use num_traits::Float;
 
-use crate::consts::{I32_MAX, MIN_SUBNORMAL_EXP};
+use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
-    exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail,
-    hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
-    mul_gamma_ratio_subnormal_den, poly_dd,
+    exact_polynomial, exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd,
+    hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd,
+    ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
-use crate::xsf::{hyp2f1_cut_limit, hyp2f1_gauss_fixed};
+use crate::xsf::hyp2f1_cut_limit;
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
@@ -705,6 +705,9 @@ fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
     // 2^61 - 1, `b`, `c` and `x` can't be told from their multiples by 2^61.
     const P: i128 = 0x4F1B_BCDC_BFA5_3E09;
     let mul = |u: i128, v: i128| u * v % P;
+    if ![b, c, x].into_iter().all(f64::is_finite) {
+        return false;
+    }
     let [b, c, x] = [b, c, x].map(|v| {
         let (m, e, sign) = v.integer_decode();
         // Times 2^e by squaring, from 2 or its inverse
@@ -722,118 +725,69 @@ fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
     sum % P == 0
 }
 
-/// Product of steps of `hyp2f1ra` in decreasing a, scaled as 2^e M/d, with an absolute error bound
-/// on M in the maximum row sum norm.
-struct Steps {
-    m: [Dd; 4],
-    err: f64,
-    d: Dd,
-    e: i32,
-}
-
-impl Steps {
-    /// Divide out a power of two so that ||M|| <= 1 up to rounding.
-    fn scaled(m: [Dd; 4], err: f64, d: Dd, e: i32) -> Option<Self> {
-        let [a, b, c, f] = m.map(|v| v.hi.abs());
-        let (_, i) = frexp_f64((a + b).max(c + f));
-        let (d, j) = d.frexp();
-        let s = ldexp_f64(1.0, -i);
-        let err = (err + f64::MIN_POSITIVE) * s;
-        (s.is_normal() && err.is_finite() && d.hi.is_normal()).then(|| Self {
-            m: m.map(|v| v.mul_pwr2(s)),
-            err,
-            d,
-            e: e + i - j,
-        })
-    }
-
-    /// A balanced product keeps cancellation within each block before propagating its error.
-    fn product(k: u32, n: u32, b: f64, c: f64, x: f64) -> Option<Self> {
-        if n == 1 {
-            let k = f64::from(k);
-            let d = Dd::new(c) + k;
-            let p = d + k - (Dd::new(b) + k) * x;
-            let q = (Dd::new(x) - 1.0) * k;
-            let size = c.abs() + 2.0 * k + (b.abs() + k) * x.abs() + k * (1.0 + x.abs());
-            // At most four successive roundings in a coefficient, with outward slack.
-            return Self::scaled([p, q, d, Dd::ZERO], 8.0 * DD_ROUNDING * size, d, 0);
-        }
+/// The matrix 2^e M of n steps of `hyp2f1ra` from F(-k, b; c; x) down, with an absolute error bound
+/// on M. As a balanced product, the steps cancel within each block before they amplify its error.
+fn degree_steps(k: u32, n: u32, [b, c, x]: [f64; 3]) -> Option<([Dd; 4], i32, f64)> {
+    let (m, e, err) = if n == 1 {
+        let k = f64::from(k);
+        let d = Dd::new(c) + k;
+        let p = (d + k - (Dd::new(b) + k) * x) / d;
+        let q = (Dd::new(x) - 1.0) * k / d;
+        let size = c.abs() + 2.0 * k + (b.abs() + k) * x.abs() + (1.0 + x.abs()) * k;
+        // (an underflow before the division as well)
+        let err = (8.0 * DD_ROUNDING * size + f64::MIN_POSITIVE) / d.hi.abs();
+        ([p, q, Dd::ONE, Dd::ZERO], 0, err)
+    } else {
         let half = n / 2;
-        let r = Self::product(k, half, b, c, x)?;
-        let l = Self::product(k + half, n - half, b, c, x)?;
-        let [a, b, c, d] = l.m;
-        let [u, v, w, z] = r.m;
-        let m = [a * u + b * w, a * v + b * z, c * u + d * w, c * v + d * z];
-        // ||L dR + dL R + dL dR|| plus one product and addition per path.
-        let err = l.err + r.err + l.err * r.err + 4.0 * DD_ROUNDING;
-        Self::scaled(m, err * (1.0 + 8.0 * f64::EPSILON), l.d * r.d, l.e + r.e)
-    }
+        let ([p, q, r, s], e0, err0) = degree_steps(k, half, [b, c, x])?;
+        let ([t, u, v, w], e1, err1) = degree_steps(k + half, n - half, [b, c, x])?;
+        let m = [t * p + u * r, t * q + u * s, v * p + w * r, v * q + w * s];
+        // For the maximum row sum norm |M|, which is at most 1 here
+        (m, e0 + e1, err0 + err1 + err0 * err1 + 4.0 * DD_ROUNDING)
+    };
+    let [p, q, r, s] = m.map(|v| v.hi.abs());
+    let (_, i) = frexp_f64((p + q).max(r + s));
+    let scale = ldexp_f64(1.0, -i);
+    let err = (err + f64::MIN_POSITIVE) * scale;
+    (scale.is_normal() && err.is_finite()).then(|| (m.map(|v| v.mul_pwr2(scale)), e + i, err))
 }
 
-/// For |c| > n, r bounds the sum of the absolute coefficients at each step of `hyp2f1ra`. If r < 1,
-/// |F(-n)| <= r^ceil(n/2) by induction from F(0) = 1 and |F(-1)| <= r.
-fn degree_underflows(n: f64, b: f64, c: f64, x: f64) -> bool {
-    let p = (Dd::new(c) - Dd::new(b) * x).hi.abs();
-    let r = (p + n * ((2.0 - x).abs() + (x - 1.0).abs())) / (c.abs() - n);
-    // Round up to a power of two, with one more bit for rounding in r.
-    let e = frexp_f64(r).1 + 1;
-    c.abs() > n && (0.5 * n).ceil() * f64::from(e) < f64::from(MIN_SUBNORMAL_EXP - 1)
-}
-
-/// F(-n, b; c; x) from F(0) = 1. The first step has zero second coefficient.
+/// The polynomial F(-n, b; c; x) from F(0, b; c; x) = 1, if accurate or certain to underflow
 fn degree_recurrence(n: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     (1.0..=HYP2F1_MAXITER as f64).contains(&n).then_some(())?;
-    let Steps { m, err, d, e } = Steps::product(0, n as u32, b, c, x)?;
-    let y = m[0] / d;
-    let error = err / d.hi.abs() + (2.0 * n + 1.0) * DD_ROUNDING * y.hi.abs();
-    if ldexp_f64(y.hi.abs() + error, e + 1) == 0.0 {
+    let ([y, ..], e, err) = degree_steps(0, n as u32, [b, c, x])?;
+    let size = y.hi.abs();
+    if ldexp_f64(size + err, e + 1) == 0.0 {
         Some(0.0)
     } else {
-        (error < HYP2F1_EPS * y.hi.abs()).then(|| y.ldexp_rounded(e))
+        (err < HYP2F1_EPS * size).then(|| y.ldexp_rounded(e))
     }
 }
 
-/// The first n + 1 terms of (1 - x)^-b (DLMF 15.2.5), if the tail is negligible.
+/// The sum of (b)_k x^k / k! for k <= n as (1 - x)^-b (DLMF 15.2.5), if the other terms are
+/// negligible
 fn binomial_prefix(n: f64, b: f64, x: f64) -> Option<f64> {
-    // For b > 0 every absolute ratio is at least b |x|/n >= 2^e. If e >= 1, even an alternating sum
-    // has at least half the magnitude of the last term.
-    let e = frexp_f64(b).1 + frexp_f64(x).1 - frexp_f64(n).1 - 2;
-    if b > 0.0 && n * f64::from(e) > f64::from(f64::MAX_EXP) {
-        Some(if x < 0.0 {
-            neg_if_odd(n, f64::INFINITY)
-        } else {
-            f64::INFINITY
-        })
-    } else {
-        // For k >= n, |(b+k)/(1+k)| is bounded by the larger of its initial value and 1.
-        let r = x.abs() * ((b + n).abs() / (1.0 + n)).max(1.0) * (1.0 + 4.0 * MACHEP);
-        (r < 1.0).then_some(())?;
-        let y = pow_1mx(x, -b);
-        let last = (0..n as u32)
-            .map(f64::from)
-            .fold(1.0, |t, k| (t * ((b + k) * x / (1.0 + k)).abs()).max(f64::MIN_POSITIVE));
-        // Twice the last term covers rounding in up to 4 * HYP2F1_RECUR_MAXITER operations.
-        (y.is_normal() && 2.0 * last * r < MACHEP * y.abs() * (1.0 - r)).then_some(y)
-    }
+    // For k >= n, |(b + k)/(1 + k)| is at most its value at n or 1.
+    let r = x.abs() * ((b + n).abs() / (1.0 + n)).max(1.0) * (1.0 + 4.0 * MACHEP);
+    let ratios = (0..n as u32)
+        .map(f64::from)
+        .map(|k| ((b + k) * x / (1.0 + k)).abs());
+    let last = ratios.fold(1.0, |t, v| (t * v).max(f64::MIN_POSITIVE));
+    let y = pow_1mx(x, -b);
+    (r < 1.0 && 2.0 * last * r < MACHEP * y * (1.0 - r)).then_some(y)
 }
 
-/// Unlike in xsf, retry a polynomial that cancels beyond double-double by a bounded recurrence in
-/// the degree, then in fixed point.
+/// Unlike in xsf, the polynomial F(-n, b; c; x) if its double-double sum `poly` is inaccurate
 #[cold]
 fn cancelled_polynomial(poly: Option<(f64, f64)>, [n, b, c, x]: [f64; 4]) -> Option<f64> {
-    let nonzero = poly.is_some_and(|(_, err)| err < 1.0);
-    // (`polynomial_is_zero` needs finite parameters)
-    if n > HYP2F1_RECUR_MAXITER || ![b, c, x].into_iter().all(f64::is_finite) {
-        None
-    } else if c == -n
-        && let Some(y) = binomial_prefix(n, b, x)
-    {
-        Some(y)
-    } else if degree_underflows(n, b, c, x) || !nonzero && polynomial_is_zero(n, b, c, x) {
-        Some(0.0)
-    } else {
-        degree_recurrence(n, b, c, x).or_else(|| hyp2f1_gauss_fixed([-n, b, c].map(Dd::new), x))
-    }
+    (n <= HYP2F1_RECUR_MAXITER).then_some(())?;
+    let is_zero = poly.is_none_or(|(_, err)| err >= 1.0) && polynomial_is_zero(n, b, c, x);
+    let prefix = || (c == -n).then(|| binomial_prefix(n, b, x))?;
+    is_zero
+        .then_some(0.0)
+        .or_else(prefix)
+        .or_else(|| degree_recurrence(n, b, c, x))
+        .or_else(|| exact_polynomial(&[-n, b], &[c], x))
 }
 
 /// Evaluate hypergeometric function by two-term recurrence in `a`.
@@ -1541,7 +1495,7 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     let ends = |t: f64| is_nonpos_int(t) && t > c;
     if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
         // If the recurrence is inaccurate, use (1 - x)^-a for integers a >= b = c (or its mirror),
-        // or sum the polynomial in fixed point for c = a or c = b, or else resume dispatch.
+        // or a more accurate sum for c = a or c = b, or else resume dispatch.
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
@@ -2476,7 +2430,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                     y.is_nan() || (y - alt).abs() > 2.0 * err * alt.abs()
                 }
             };
-            hyp2f1_poly_dd_with_tail::<true, false>(a, b, c, x)
+            hyp2f1_poly_dd_with_tail::<true>(a, b, c, x)
                 .map(Scaled::to_f64)
                 .filter(is_accurate)
                 .filter(better)
@@ -2783,9 +2737,9 @@ fn cut_poly_retry(n: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> bool {
     mass < mass_needed
 }
 
-/// The terminating `F(a, b; c; x)` in scaled double-double or fixed point if it is more accurate
-/// than `y`, else for x > 1 the polynomial with near-negative-integer `a` or `b` rounded, or the
-/// real part of the complex principal value.
+/// The terminating `F(a, b; c; x)` in scaled double-double, or by `cancelled_polynomial`, if it is
+/// more accurate than `y`, else for x > 1 the polynomial with near-negative-integer `a` or `b`
+/// rounded, or the real part of the complex principal value.
 fn hypok_polynomial(
     a: f64,
     b: f64,
@@ -2799,13 +2753,12 @@ fn hypok_polynomial(
     // error of `y` exceeds that of `alt`
     let better =
         |&(alt, bound): &(f64, f64)| !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs();
-    // For an integer c, the inaccurate `saved` is this polynomial.
-    let poly = saved
-        .filter(|_| is_nonpos_int(c))
-        .or_else(|| hyp2f1_poly_dd_with_tail::<false, true>(a, b, c, x).map(Scaled::to_f64));
     let (n, other) = polynomial_degree(a, b);
-    // An exact polynomial excludes the rounded retry, even if a filter rejects it
+    // A polynomial excludes the rounded retry, even if a filter rejects it
     if n.is_finite() {
+        // For an integer c, the inaccurate `saved` is this polynomial.
+        let poly = saved.filter(|_| is_nonpos_int(c));
+        let poly = poly.or_else(|| hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64));
         let cancelled = || Some((cancelled_polynomial(poly, [n, other, c, x])?, MACHEP));
         let poly = poly.filter(is_accurate).or_else(cancelled);
         return poly.filter(better).map(|(y, _)| y);

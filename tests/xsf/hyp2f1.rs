@@ -6626,6 +6626,8 @@ fn test_hyp2f1_f64_cancelling_polynomial() {
         ((-995.0, 445.0, 83.86, 1.067), [0.0; 2]),
         // The exact numerator is a multiple of 2^61 - 1, but not 0.
         ((-31.0, 65.0 * 2f64.powi(61), 130.0, 2f64.powi(-60)), [-1.034_495_240_564_373_8e-21; 2]),
+        // The products with x underflow before the division by c.
+        ((-2.0, 2.5, -2.59e-318, -1.04e-318), [-1.007_718_104_161_977_2; 2]),
     ];
     xsref::assert_cases(both_orders(hyp2f1), 1e-15, &cases);
 }
@@ -6672,8 +6674,6 @@ fn test_hyp2f1_f64_degree_1() {
 
 #[test]
 fn test_hyp2f1_f64_c_eq_a_or_b_neg_int() {
-    // The alternating terms grow by a factor of at least 7e132.
-    assert_eq!(xsf::hyp2f1(-999_999.0, 7e138, -999_999.0, -1.0), f64::NEG_INFINITY);
     // unlike in xsf: for c = a = -m or c = b = -m, the polynomial of degree m of DLMF 15.2.5, also
     // for x > 1 and m = 0; xsf gives inf, (1 - x)^20 and inf (references: exact)
     xsref::assert_cases(

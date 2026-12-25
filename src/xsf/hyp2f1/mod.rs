@@ -74,7 +74,7 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
 use estimate::{CONFIRM_BAND, Cancelled, Estimate, Recheck};
-pub(crate) use fixed_series::{hyp2f1_fixed_c64, hyp2f1_gauss_fixed};
+pub(crate) use fixed_series::hyp2f1_fixed_c64;
 use gamma_ratio::four_gammas;
 pub(crate) use gamma_ratio::gamma_ratio;
 pub(crate) use inverse::{hyp2f1_at_offset, offset_terms, sum_scaled_parts};
