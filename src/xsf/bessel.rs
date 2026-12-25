@@ -2132,8 +2132,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     let order = Dd::new(v);
     let u = (order - x).div_corrected(order) * (order + x).div_corrected(order);
     let w = if x == v { u } else { u.abs().sqrt_corrected() };
-    // The binary64 series tails in the logarithm and arctangent move η by at most ε: the latter
-    // errs by below 2^-72.5, and Debye's expansion leaves v w^3 <= 70 (3 + w^2) here for x > v
+    // The logarithm and arctangent sum their series in binary64 from degrees 7 and 5 on.
     let eta = if w.hi <= ETA_SERIES_MAX_W {
         // w^3 sum_k u^k / (2 k + 3), with u = 1 - (x / v)^2 = +-w^2
         let tail = u.hi * (0.2 + u.hi * (1.0 / 7.0 + u.hi / 9.0));
