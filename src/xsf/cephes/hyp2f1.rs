@@ -2707,8 +2707,12 @@ fn hypok_polynomial(
     let (n, other) = polynomial_degree(a, b);
     // An exact polynomial excludes the rounded retry, even if a filter rejects it
     if n.is_finite() {
-        // Unlike in xsf, sum it in fixed point if it cancels beyond double-double.
-        let cancelled = || Some((cancelled_polynomial(poly, [n, other, c, x])?, MACHEP));
+        // Unlike in xsf, sum it in fixed point if it cancels beyond double-double. This is slow at
+        // a high degree, where a `y` of 0 is an underflow rather than a lost sum.
+        let cancelled = || {
+            (y != 0.0 || n < 100.0).then_some(())?;
+            Some((cancelled_polynomial(poly, [n, other, c, x])?, MACHEP))
+        };
         let poly = poly.filter(is_accurate).or_else(cancelled);
         return poly.filter(better).map(|(y, _)| y);
     }
