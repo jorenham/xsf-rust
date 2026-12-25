@@ -8,9 +8,9 @@ use core::mem;
 use core::ops::RangeInclusive;
 
 use super::{
-    Dd, Estimate, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE,
-    PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero, hyp3f2_endpoint::N, is_normal,
-    ldexp_i64, pfq_settled, polynomial, sort_descending,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER,
+    PFQ_MODERATE, PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero,
+    hyp3f2_endpoint::N, is_normal, ldexp_i64, pfq_settled, polynomial, sort_descending,
 };
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
@@ -467,10 +467,10 @@ pub(super) fn pfq_series(a: &[f64], b: &[f64], z: f64) -> Estimate {
     sum.error *= pfq_rounding_scale(a, b);
     if sum.error <= PFQ_TOL * sum.value.abs() || sum.error == f64::INFINITY {
         sum.into()
-    } else if let Some(y) = polynomial::horner(a, b, z).filter(|y| y.is_accurate()) {
-        y
     } else {
-        pfq_sum::<Dd>(a, b, z, PFQ_DD_MAXITER).into()
+        let sum = pfq_sum::<Dd>(a, b, z, PFQ_DD_MAXITER).into();
+        let y = Some(sum).or_better(|| polynomial::horner(a, b, z));
+        y.unwrap_or(sum)
     }
 }
 
