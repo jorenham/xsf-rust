@@ -25,9 +25,9 @@ pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
-    ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
-    chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
-    laguerre_poly, laguerre_poly_from,
+    ComplexDd, ID_MIN as HYPU_MIN_DIGITS, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic,
+    chgm_poly_checked, chgm_sum_dd, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
+    hyp1f1_small_b, laguerre_large_x, laguerre_poly, laguerre_poly_from,
 };
 pub(crate) use hypu_complex::{select as hypu_pair, whittaker_w_c64};
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
@@ -296,12 +296,7 @@ pub fn hyp1f1<T: Hyp1F1Arg>(a: f64, b: f64, z: T) -> T {
     z.hyp1f1_or_overflow(a, b)
 }
 
-/// `xsf::hypu`
-fn xsf_hypu(a: f64, b: f64, x: f64) -> f64 {
-    xsf_hypu_digits(a, b, x).0
-}
-
-/// `xsf_hypu` with the numbers of digits that `chgu` estimates, as its methods compare them and
+/// `xsf::hypu` with the numbers of digits that `chgu` estimates, as its methods compare them and
 /// for the result (more if by the recurrence in a)
 pub(crate) fn xsf_hypu_digits(a: f64, b: f64, x: f64) -> (f64, i32, i32) {
     let mut out;
@@ -450,16 +445,32 @@ fn hypu_f64(a: f64, b: f64, x: f64) -> f64 {
             // Unlike in xsf, use the falling factorial to avoid rounding a - b + 1 onto a pole.
             crate::pow_falling(-b, -a)
         }
-    } else if is_nonpos_int(a)
+    } else {
+        let (u, digits) = hypu_digits(a, b, x);
+        // Unlike in xsf, a value with few digits is checked, e.g. for a next to a negative integer
+        // and b next to a positive one, where the recurrences cancel (but not an underflow to 0,
+        // which is reliable)
+        if digits < HYPU_MIN_DIGITS && u != 0.0 && a.is_finite() && b.is_finite() {
+            hypu_complex::hypu_corrected(u, digits, a, b, x)
+        } else {
+            u
+        }
+    }
+}
+
+/// `U(a, b, x)` for `x > 0` with its estimated number of digits, inaccurate below `HYPU_MIN_DIGITS`
+pub(crate) fn hypu_digits(a: f64, b: f64, x: f64) -> (f64, i32) {
+    if is_nonpos_int(a)
         && a.is_finite()
         && let Some(u) = hypu_poly(a, b, x)
     {
         // Unlike in xsf, the polynomial U(-m, b, x) by `hyp1f1`
-        u
+        (u, HYPU_MIN_DIGITS)
     } else {
         // Unlike in xsf, not by DLMF 13.3.7 for b = 1, small a, and x < 1, which cancels near the
         // zeros of U (`chgu` is accurate there)
-        xsf_hypu(a, b, x)
+        let (u, _, digits) = xsf_hypu_digits(a, b, x);
+        (u, digits)
     }
 }
 
@@ -491,9 +502,9 @@ fn hypu_poly_params(a: f64, b: f64) -> Option<(f64, f64, bool)> {
 /// digits as `chgu` compares it and for the result; NaN if a (heuristic) check finds that the
 /// recurrence is ill-conditioned; for small `a` by `hypu_sum_b`, unless that cancels
 ///
-/// `chgu` calls this only for `a < 1`, and the starting values have `a >= 1`, so their `xsf_hypu`
-/// (i.e. `chgu`) calls don't come back here (or only once, if `a + m` rounds to just below 1). A
-/// start `a + j` in `(-0.5, 0.5]` comes back here, but doesn't start near 0 again.
+/// `chgu` calls this only for `a < 1`, and the starting values have `a >= 1`, so their `chgu` calls
+/// don't come back here (or only once, if `a + m` rounds to just below 1). A start `a + j` in
+/// `(-0.5, 0.5]` comes back here, but doesn't start near 0 again.
 ///
 /// Unlike in xsf, `a + a_lo` (for `b < 1`, `a - b + 1 + a_lo`) is the value before rounding.
 fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
