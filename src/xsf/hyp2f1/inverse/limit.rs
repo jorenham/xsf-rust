@@ -203,11 +203,18 @@ pub(super) fn large_c([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let finite = series_eval_finite(weighted(finite, &mut mass), m as u64);
     let mut terms = hyp2f1_transform2_limit_series_generator::<true>([a, b, c], m, 1.0, z);
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + a > 0.0));
-    let x = head.to_c64();
-    let y = (tail * sum.value).to_c64();
-    let value = x * finite + y;
-    let error = f64::EPSILON * (x.norm() * mass + y.norm() * sum.cancellation);
-    (value.is_finite() && error < CONTINUED_ROUNDOFF * value.norm()).then_some(value)
+    // Scale the parts only when added, as either factor alone can underflow.
+    let (value, mass) = sum_scaled_parts([
+        (head.mantissa * finite, head.mantissa.norm() * mass, head.exponent),
+        (
+            tail.mantissa * sum.value,
+            tail.mantissa.norm() * sum.value.norm() * sum.cancellation,
+            tail.exponent,
+        ),
+    ]);
+    let error = f64::EPSILON * cancellation(mass, value.mantissa);
+    let value = value.to_c64();
+    (value.is_finite() && error < CONTINUED_ROUNDOFF).then_some(value)
 }
 
 /// Empirical largest distance of a - b from an integer where pairing the 1/z series helps.
