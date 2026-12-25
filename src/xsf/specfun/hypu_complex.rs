@@ -10,8 +10,8 @@ use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::cephes::rgamma_sum;
-use crate::xsf::digamma_plain;
 use crate::xsf::hyp2f1::{ScaledC64, gamma_ratio, scaled_pow, sum_scaled_parts};
+use crate::xsf::{digamma_plain, sinpi_sub};
 
 /// The estimated relative error below which no further method is tried, as the final products and
 /// powers add a few ε each
@@ -240,17 +240,24 @@ fn both_series(b: f64, z: C64, series: impl FnOnce() -> [Estimate; 2]) -> Estima
     }
 }
 
-/// DLMF 13.2.42 for a non-integer `b`
-fn connection(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
-    if b.fract() == 0.0 {
-        failed()
-    } else {
+/// DLMF 13.2.42 for a non-integer `b`, or for `c = -n`, where its first term is 0
+fn connection(a: Dd, c: Dd, _: f64, z: C64) -> Estimate {
+    // (without the rounding of `b`, as next to the poles of Γ, the two terms don't cancel)
+    let b = a - c + 1.0;
+    let d = 2.0 - b;
+    if !b.is_integer() {
         // Γ(1 - b) = s / Γ(b) and Γ(b - 1) = -s / Γ(2 - b) (DLMF 5.5.3)
-        let s = PI / crate::sinpi(b);
+        let s = PI / sinpi_sub(b.hi, -b.lo);
         let part = |a: Dd, b: Dd, c: Dd, s: f64| {
             times(scaled_rgamma(b) * scaled_rgamma(c) * s, kummer(a, b, z, MAX_STEPS))
         };
-        both_series(b, z, || [part(a, b.into(), c, s), part(c, 2.0 - Dd::new(b), a, -s)])
+        both_series(b.hi, z, || [part(a, b, c, s), part(c, d, a, -s)])
+    } else if c <= 0.0 && c.is_integer() {
+        // Γ(b - 1) / Γ(a) = (-1)^n (2 - b)_n
+        let scale = gamma_ratio([d - c], [d]) * neg_if_odd(c.hi, 1.0);
+        times(power(z, d - 1.0) * scale, kummer(c, d, z, MAX_STEPS))
+    } else {
+        failed()
     }
 }
 
@@ -301,8 +308,8 @@ fn integer_b(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
             times(scaled_rgamma(c) * gamma_ratio([Dd::ONE - b], []), sum)
         };
         let scale = scaled_rgamma(a) * scaled_rgamma(Dd::new(n) + 1.0) * -neg_if_odd(n, 1.0);
-        // (at `a + n`, for a finite limit where `a` is next to a pole)
-        let (sum, error) = logarithmic(c + delta, n, z);
+        // (for a finite limit where `a` is next to a pole)
+        let (sum, error) = logarithmic(a + n, n, z);
         let slope = z.ln().l1_norm() + (n + a.hi.abs()).ln_1p();
         [polynomial, (scale * sum, error * (1.0 + slope * delta.abs() / f64::EPSILON))]
     })
