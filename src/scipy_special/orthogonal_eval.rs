@@ -1725,9 +1725,17 @@ trait Jacobi: sealed::OrthoPolyArg {
             && n <= MAX_RECURRENCE_DEGREE
             && is_neg_int(b)
             && -b <= n
-            && self.as_f64().is_some_and(|x| (x + 1.0).abs() < 1.0)
+            && let Some(x) = self.as_f64()
+            && (x + 1.0).abs() < 1.0
         {
-            return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
+            if (lo, beta.lo) == (0.0, 0.0) {
+                return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
+            }
+            // (a nearby zero or a large α amplifies `lo`)
+            let w = half_1mx(-x, -lo);
+            if let Some(y) = jacobi_bounded(n, [beta, alpha, w], Scaled::ONE) {
+                return Self::from(y * neg_one_pow(n));
+            }
         }
         // Unlike in xsf, for an integer α < -n off the real axis, factor the zero at x = -1 of an
         // integer β in the exact (x + 1) / 2.

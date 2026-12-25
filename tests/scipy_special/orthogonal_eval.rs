@@ -995,6 +995,14 @@ fn test_jacobi_integer_degree_negative_alpha() {
 
 #[test]
 fn test_jacobi_factor_out_of_range() {
+    // 2t - 1 rounds, near -1 (Arb)
+    for (p, want) in [
+        ((30.0, 3e25, -1.0, 3e-17), 1.598_139_877_818_077_9e236),
+        ((7.0, -7.5, -7.0, 3e-17), -4.581_166_992_187_501e-117),
+    ] {
+        assert_close(eval_sh_jacobi(p.0, p.1, p.2, p.3), want, 1e-14, p);
+    }
+
     // A binomial, 2F1 or power overflows, underflows or fails, but not the product (Arb).
     let cases = [
         ((13, -14.0, -12.0, -1.0042), -7.355_827_511_386_253e-33),
