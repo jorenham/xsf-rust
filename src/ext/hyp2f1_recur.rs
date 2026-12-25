@@ -1757,8 +1757,9 @@ fn normalized<T: Real>((m, e, err): Scaled2x2<T>) -> Option<Scaled2x2<T>> {
     let (_, i) = frexp_f64(norm(m));
     let scale = ldexp_f64(1.0, -i);
     let err = (err + f64::MIN_POSITIVE) * scale;
+    let finite = m.iter().map(|v| v.to_f64().abs()).sum::<f64>().is_finite();
     let m = m.map(|v| v * T::from_f64(scale));
-    (scale.is_normal() && err.is_finite()).then_some((m, e + i, err))
+    (finite && scale.is_normal() && err.is_finite()).then_some((m, e + i, err))
 }
 
 /// The maximum row sum norm
@@ -1767,20 +1768,31 @@ fn norm<T: Real>(m: [T; 4]) -> f64 {
     (p + q).max(r + s)
 }
 
-/// The matrix of the n steps from `power_product_term(k, ..)` up. As a balanced product, the steps
-/// cancel within each block before they amplify its error.
+/// The matrix of the n steps from `power_product_term(k, ..)` up, if in range
+fn degree_block<T: Real>(k: u32, n: u32, params: [T; 4], eps: f64) -> Option<Scaled2x2<T>> {
+    let [zero, one] = [0.0, 1.0].map(T::from_f64);
+    let start = ([one, zero, zero, one], 0.0);
+    let (m, err) = (k..k + n).fold(start, |(m @ [r, s, v, w], err), k| {
+        let ([y, z], step_err) = degree_step(k, params, eps);
+        let next = [y * r + z * v, y * s + z * w, r, s];
+        let step = norm([y, z, one, zero]);
+        (next, err * (step + step_err) + (step_err + 4.0 * eps * step) * norm(m))
+    });
+    normalized((m, 0, err))
+}
+
+/// `degree_block` as a balanced product, in which the steps cancel within each block before they
+/// amplify its error
 fn degree_steps<T: Real>(k: u32, n: u32, params: [T; 4], eps: f64) -> Option<Scaled2x2<T>> {
     const BLOCK: u32 = 4;
-    if n <= BLOCK {
-        let [zero, one] = [0.0, 1.0].map(T::from_f64);
-        let start = ([one, zero, zero, one], 0.0);
-        let (m, err) = (k..k + n).fold(start, |(m @ [r, s, v, w], err), k| {
-            let ([y, z], step_err) = degree_step(k, params, eps);
-            let next = [y * r + z * v, y * s + z * w, r, s];
-            let step = norm([y, z, one, zero]);
-            (next, err * (step + step_err) + (step_err + 4.0 * eps * step) * norm(m))
-        });
-        return normalized((m, 0, err));
+    let block = if n <= BLOCK {
+        degree_block(k, n, params, eps)
+    } else {
+        None
+    };
+    // (split a block that overflows)
+    if block.is_some() || n <= 1 {
+        return block;
     }
     let half = n / 2;
     let ([p, q, r, s], e0, err0) = degree_steps(k, half, params, eps)?;

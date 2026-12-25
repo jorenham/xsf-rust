@@ -1004,6 +1004,8 @@ fn test_jacobi_factor_out_of_range() {
         ((853, -98.0, -21.0, 1.512), 1.637_499_242_841_690_1e302),
         // or a factor overflows and the product underflows
         ((1057, -508.0, -12.0, 1.01), 0.0),
+        // or a few steps of the recurrence overflow
+        ((203, -162.25, -44.75, -7e102), -1.061_511_685_694_226_7e262),
     ];
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &cases);
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(f64::from(n), a, b, x), 1e-14, &cases);
@@ -1013,6 +1015,8 @@ fn test_jacobi_factor_out_of_range() {
         ((1205, -1769.5, -882.0, 1.0), 5.217_969_963_567_755e59),
         ((544, -423.0, -222.0, 3.258), 7.725_043_258_451_025e237),
         ((1207, -1236.87, -533.0, 1.0), -2.882_801_376_924_434e-295),
+        ((179, -135.0, -135.0, -1.5e145), f64::NEG_INFINITY),
+        ((16, -15.0, -3.0, 1.0), 0.0),
     ];
     xsref::assert_cases(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), 1e-14, &cases);
 }

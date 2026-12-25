@@ -2669,6 +2669,8 @@ fn jacobi_retry<const MONIC: bool>(n: f64, [a, b]: [Dd; 2], x: f64, lo: f64) -> 
 /// `factor P_n^(α, β)(1 - 2w)` for an integer `n`, if accurate or certain to overflow or underflow
 #[cold]
 fn jacobi_bounded(n: f64, [a, b, w]: [Dd; 3], factor: Scaled) -> Option<f64> {
+    // (this bounds the cost of `ratio` as well)
+    (n <= HYP2F1_RECUR_MAXITER).then_some(())?;
     let in_degree = |v: Dd| v.is_integer() && (-n..=-1.0).contains(&v.hi);
     let sign = |k: f64| Scaled {
         m: neg_one_pow(k),
