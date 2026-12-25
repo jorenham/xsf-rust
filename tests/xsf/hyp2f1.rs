@@ -6614,6 +6614,55 @@ fn test_hyp2f1_f64_polynomial_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_f64_cancelling_polynomial() {
+    // b + 521 and c + 633 are 0 modulo the prime of the zero check, but the sum is not (Arb).
+    let p = (
+        -1025.0,
+        5.700_357_409_661_599e18,
+        -0.133_195_520_107_675_66,
+        3.508_551_931_516_044_6e-18,
+    );
+    xsref::assert_close(hyp2f1(p), 803_619.132_305_633_7, 1e-12, p);
+
+    // Arb at the exact inputs, where the sum cancels beyond double-double.
+    let cases = [
+        ((-80.0, -73.6, -134.5, 1.73), [7.285_334_080_335_603e-26; 2]),
+        ((-65.0, 42.8, 121.0, 2.45), [3.647_466_745_993_26e-20; 2]),
+        ((-75.0, 121.0, -147.0, -0.663), [1.739_120_016_171_726e-17; 2]),
+        ((-164.0, 240.4, -164.0, -0.1014), [8.249_063_681_031_355e-11; 2]),
+        ((-3223.0, -535.4, -33180.0, 2.483), [9.631_660_622_672_863e-67; 2]),
+        // The expansion about 1 gives 1.37e-430.
+        ((-995.0, 445.0, 83.86, 1.067), [0.0; 2]),
+        // The exact numerator is a multiple of 2^61 - 1, but not 0.
+        ((-31.0, 65.0 * 2f64.powi(61), 130.0, 2f64.powi(-60)), [-1.034_495_240_564_373_8e-21; 2]),
+        // The products with x underflow before the division by c.
+        ((-2.0, 2.5, -2.59e-318, -1.04e-318), [-1.007_718_104_161_977_2; 2]),
+        // Only their size is certain: -6.4e1887 and -1.2e347.
+        ((-3295.0, -15.42, 89.95, 5.4), [f64::NEG_INFINITY; 2]),
+        ((-1140.0, -71.1, -6.1, 3.51), [f64::NEG_INFINITY; 2]),
+    ];
+    xsref::assert_cases(both_orders(hyp2f1), 1e-15, &cases);
+}
+
+#[test]
+fn test_hyp2f1_f64_polynomial_exact_zero() {
+    // The exact rational sums are 0.
+    let cases = [
+        ((-3.0, -16.0, 14.0, -1.0), [0.0; 2]),
+        ((-7.0, 232.0, 113.0, 0.5), [0.0; 2]),
+        ((-3.0, 1.25, 2.5, 2.0), [0.0; 2]),
+    ];
+    xsref::assert_cases(both_orders(hyp2f1), 0.0, &cases);
+}
+
+#[test]
+fn test_hyp2f1_f64_polynomial_nan_parameters() {
+    xsref::assert_nan(both_orders(hyp2f1), &[(-3.0, f64::NAN, f64::NAN, 1.0)]);
+    // not (1 - x)^3
+    assert!(!hyp2f1((f64::NAN, -3.0, -3.0, 2.0)).is_finite());
+}
+
+#[test]
 fn test_hyp2f1_f64_degree_1() {
     // unlike in xsf: not rounded to 0 below 1e-15; xsf gives 0 (in this order of a and b), 0 and
     // 2.2e-16 (references: exact)
@@ -6667,6 +6716,9 @@ fn test_hyp2f1_f64_c_eq_a_or_b_neg_int() {
     assert_eq!(xsf::hyp2f1(-400.0, -400.0, -400.0, 6.984_779_578_287_557), f64::INFINITY);
     // (the sum of (-1)^k for k <= 10001)
     assert_eq!(xsf::hyp2f1(-10_001.0, 1.0, -10_001.0, -1.0), 0.0);
+    // ((1 - x)^2)
+    let input = (-2.0, -3.0, -3.0, 1.0 + 2f64.powi(-45));
+    xsref::assert_close(both_orders(hyp2f1)(input), [2f64.powi(-90); 2], 1e-15, input);
     // ((1 - x)^m, where 1 - x rounds to 1; reference: Arb)
     let input = (-1e20, -1e20, -1e20, 1e-20);
     xsref::assert_close(hyp2f1(input), 0.367_879_441_171_442_33, 1e-15, input);

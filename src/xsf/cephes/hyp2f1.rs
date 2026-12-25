@@ -17,16 +17,18 @@ use core::convert::identity;
 use core::mem;
 use core::{f64::consts::LN_2, iter};
 
+use num_traits::Float;
+
 use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
-    exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail,
-    hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
-    mul_gamma_ratio_subnormal_den, poly_dd,
+    chu_vandermonde, exact_polynomial, exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd,
+    hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, jacobi_powers,
+    ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_prod, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
 use crate::xsf::hyp2f1_cut_limit;
 
@@ -696,30 +698,79 @@ fn pow_1mx(x: f64, m: f64) -> f64 {
     }
 }
 
-/// Whether `sum_{k <= m} (b)_k x^k / k!` (DLMF 15.2.5) is exactly 0, as are all its terms and
-/// partial sums in `f64` (for `m <= HYP2F1_RECUR_MAXITER`)
-fn sums_to_zero(b: f64, m: f64, x: f64) -> bool {
-    // `p q` if exact: `two_prod` gives its rounding error exactly if `|p q| >= 2^-969`
-    // (2^53 times the smallest normal), else only if `p` or `q` is 0
-    let exact_prod = |p: f64, q: f64| {
-        let (r, err) = two_prod(p, q);
-        (err == 0.0 && (r.abs() >= const { pow2(53 - 1022) } || p == 0.0 || q == 0.0)).then_some(r)
+/// The modulus of `polynomial_is_zero`: the largest prime below 2^63 over the golden ratio. Not a
+/// prime near a power of 2, as modulo 2^61 - 1, a parameter can't be told from its multiple by 2^61
+const ZERO_PRIME: i128 = 0x4F1B_BCDC_BFA5_3E09;
+
+fn mul_mod(u: i128, v: i128) -> i128 {
+    u * v % ZERO_PRIME
+}
+
+/// The finite `v` modulo `ZERO_PRIME`
+fn residue(v: f64) -> i128 {
+    let (m, e, sign) = v.integer_decode();
+    // m 2^e, by 2 or its inverse
+    let base = if e < 0 { ZERO_PRIME / 2 + 1 } else { 2 };
+    iter::repeat_n(base, e.unsigned_abs().into()).fold(i128::from(m) * i128::from(sign), mul_mod)
+}
+
+/// Whether `F(-n, b; c; x)` is 0, for finite parameters, from its exact numerator modulo
+/// `ZERO_PRIME`. This finds every zero, unless a denominator is 0 modulo the prime. Another value
+/// is mistaken for one only if its numerator is a multiple of the prime.
+fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
+    let [b, c, x] = [b, c, x].map(residue);
+    let n = n as i128;
+    // The last term and the partial sum, times their common denominator
+    let (_, sum) = (0..n).fold((1, 1), |(term, sum), k| {
+        let term = mul_mod(mul_mod(mul_mod(k - n, b + k), x), term);
+        (term, mul_mod(mul_mod(c + k, k + 1), sum) + term)
+    });
+    // (after a denominator c + k that is 0 modulo the prime, the sum says nothing)
+    (-c).rem_euclid(ZERO_PRIME) >= n && sum % ZERO_PRIME == 0
+}
+
+/// The polynomial F(-n, b; c; x), if accurate or certain to overflow or underflow, as n! / (c)_n
+/// times P_n^(c-1, b-c-n)(1 - 2x) (DLMF 18.5.7)
+fn degree_recurrence(n: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    (1.0..=HYP2F1_MAXITER as f64).contains(&n).then_some(())?;
+    let [b, c, x] = [b, c, x].map(Dd::new);
+    let factor = chu_vandermonde(n, c - 1.0, c, false)?;
+    jacobi_powers(n, [c - 1.0, b - c - n, x], factor)
+}
+
+/// The sum of (b)_k x^k / k! for k <= n as (1 - x)^-b (DLMF 15.2.5), if the other terms are
+/// negligible
+fn binomial_prefix(n: f64, b: f64, x: f64) -> Option<f64> {
+    let y = pow_1mx(x, -b);
+    // For j >= k, `ratio(j)` is at most `ratio(k)` or 1.
+    let ratio = |k: f64| ((b + k) / (1.0 + k)).abs();
+    let mut terms = (0..=n as u32).map(f64::from).scan(1.0, |next, k| {
+        let size: f64 = *next;
+        *next = (size * ratio(k) * x.abs()).max(f64::MIN_POSITIVE);
+        Some((k, size))
+    });
+    // (by the geometric series of the bound `r` of the later ratios)
+    let negligible_after = |(k, size): (f64, f64)| {
+        let r = x.abs() * ratio(k).max(1.0) * (1.0 + 4.0 * MACHEP);
+        r < 1.0 && 2.0 * size * r < MACHEP * y.min(f64::MAX) * (1.0 - r)
     };
-    let (mut t, mut sum, mut k) = (1.0, 1.0, 0.0);
-    while k < m && m <= HYP2F1_RECUR_MAXITER {
-        let (u, u_err) = two_sum(b, k);
-        let Some(q) = exact_prod(t, u).and_then(|p| exact_prod(p, x)) else {
-            return false;
-        };
-        let next = q / (k + 1.0);
-        let (s, s_err) = two_sum(sum, next);
-        // (`next` is exact iff `next (k + 1) = q` exactly)
-        if u_err != 0.0 || s_err != 0.0 || exact_prod(next, k + 1.0) != Some(q) {
-            return false;
-        }
-        (t, sum, k) = (next, s, k + 1.0);
+    terms.any(negligible_after).then_some(y)
+}
+
+/// Unlike in xsf, the polynomial F(-n, b; c; x) if its double-double sum `poly` is inaccurate
+#[cold]
+fn cancelled_polynomial(poly: Option<(f64, f64)>, [n, b, c, x]: [f64; 4]) -> Option<f64> {
+    if n > HYP2F1_RECUR_MAXITER || ![b, c, x].into_iter().all(f64::is_finite) {
+        None
+    } else if c == -n
+        && let Some(y) = binomial_prefix(n, b, x)
+    {
+        Some(y)
+    } else if poly.is_none_or(|(_, err)| err >= 1.0) && polynomial_is_zero(n, b, c, x) {
+        Some(0.0)
+    } else {
+        degree_recurrence(n, b, c, x).or_else(|| exact_polynomial(&[-n, b], &[c], x))
     }
-    sum == 0.0
 }
 
 /// Evaluate hypergeometric function by two-term recurrence in `a`.
@@ -1426,17 +1477,18 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     let c_eq = a == c || b == c;
     let ends = |t: f64| is_nonpos_int(t) && t > c;
     if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
-        // If the recurrence is inaccurate, use (1 - x)^m for a = b = c, return an exact zero
-        // if proven, or else resume dispatch.
+        // Unlike in xsf, which can give NaN, if the recurrence is inaccurate, use (1 - x)^-a for
+        // integers 0 >= a >= b = c (or its mirror), or a more accurate sum for c = a or c = b, or
+        // else resume dispatch.
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
         }
-        if a == b && b == c {
-            return Some(pow_1mx(x, -c));
+        if a.min(b) == c && is_nonpos_int(a) && is_nonpos_int(b) {
+            return Some(pow_1mx(x, -a.max(b)));
         }
-        if c_eq && sums_to_zero(if a == c { b } else { a }, -c, x) {
-            return Some(0.0);
+        if c_eq && let Some(y) = cancelled_polynomial(y, [-c, if a == c { b } else { a }, c, x]) {
+            return Some(y);
         }
     }
 
@@ -2256,11 +2308,11 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             {
                 return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
             }
-            // Unlike in xsf, retry the exact terminating polynomial in double-double.
-            // Bound each sum by the power-series term limit.
+            // Unlike in xsf, retry the exact terminating polynomial by `hypok_polynomial`. Bound
+            // each sum by the power-series term limit.
             let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
             if outer && (short(a, ia) || short(b, ib)) {
-                return hypok_polynomial(a, b, c, x, f64::NAN, neg).unwrap_or(f64::NAN);
+                return hypok_polynomial(a, b, c, x, f64::NAN, neg, saved).unwrap_or(f64::NAN);
             }
             // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
             // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
@@ -2593,13 +2645,14 @@ fn hypok(
     let polynomial = neg_int_a || neg_int_b;
 
     let retry = allow_retry && saved.is_none();
-    if retry && polynomial {
+    if allow_retry && polynomial {
         let (n, other) = polynomial_degree(a, b);
-        // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
+        // Unlike in xsf, retry by `hypok_polynomial` for low degrees or suspected loss, also with a
+        // `saved` recurrence.
         if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
             || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full))
-            && let Some(alt) = hypok_polynomial(a, b, c, x, y, neg)
+            && let Some(alt) = hypok_polynomial(a, b, c, x, y, neg, saved)
         {
             return alt;
         }
@@ -2610,7 +2663,7 @@ fn hypok(
     // Near polynomial roots, a large relative error can still be small in absolute terms.
     let compare_absolute = polynomial && beyond_one;
     let abs_err = |(alt, bound): (f64, f64)| bound * alt.abs();
-    // Unlike in xsf, consider a saved recurrence and a scaled double-double retry.
+    // Unlike in xsf, consider a saved recurrence.
     if let Some(best @ (alt, bound)) = saved
         && (bound < HYP2F1_LOST || compare_absolute)
         && (if compare_absolute {
@@ -2619,14 +2672,6 @@ fn hypok(
             !(err_full <= bound)
         } || less_accurate(y, alt, bound))
     {
-        if allow_retry
-            && compare_absolute
-            && let Some(poly @ (p, _)) = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
-            && p.is_normal()
-            && abs_err(poly) < abs_err(best)
-        {
-            return p;
-        }
         return alt;
     }
 
@@ -2677,9 +2722,9 @@ fn cut_poly_retry(n: f64, b: f64, c: f64, x: f64, y: f64, err: f64) -> bool {
     mass < mass_needed
 }
 
-/// The terminating `F(a, b; c; x)` in scaled double-double if it is more accurate than `y`, else
-/// for x > 1 the polynomial with near-negative-integer `a` or `b` rounded, or the real part of
-/// the complex principal value.
+/// The terminating `F(a, b; c; x)` in scaled double-double, or by `cancelled_polynomial`, if it is
+/// more accurate than `y`, else for x > 1 the polynomial with near-negative-integer `a` or `b`
+/// rounded, or the real part of the complex principal value.
 fn hypok_polynomial(
     a: f64,
     b: f64,
@@ -2687,15 +2732,27 @@ fn hypok_polynomial(
     x: f64,
     y: f64,
     [neg_int_a, neg_int_b]: [bool; 2],
+    saved: Option<(f64, f64)>,
 ) -> Option<f64> {
     // Not `less_accurate`: the bound is proven, so a larger disagreement means that the
     // error of `y` exceeds that of `alt`
     let better =
         |&(alt, bound): &(f64, f64)| !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs();
-    let poly = hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64);
-    // A present polynomial excludes the rounded retry, even if a filter rejects it
-    if poly.is_some() {
-        return poly.filter(is_accurate).filter(better).map(|(y, _)| y);
+    let (n, other) = polynomial_degree(a, b);
+    // Unlike in xsf, sum a polynomial in scaled double-double, or if that is inaccurate, by
+    // `cancelled_polynomial`. This excludes the rounded retry, even if a filter rejects it.
+    if n.is_finite() {
+        // For an integer c, the inaccurate `saved` is this polynomial.
+        let poly = if saved.is_some() && is_nonpos_int(c) {
+            saved
+        } else {
+            hyp2f1_poly_dd(a, b, c, x).map(Scaled::to_f64)
+        };
+        let alt = match poly {
+            Some(sum) if is_accurate(&sum) => Some(sum),
+            _ => cancelled_polynomial(poly, [n, other, c, x]).map(|y| (y, MACHEP)),
+        };
+        return alt.filter(better).map(|(y, _)| y);
     }
     // Unlike in xsf, retry with near-negative-integer parameters rounded for x > 1, where
     // the unrounded series diverges. Use its disagreement with the complex principal value
