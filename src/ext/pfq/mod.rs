@@ -11,7 +11,7 @@ use core::ops::{Add, RangeInclusive};
 
 use super::quadpack::quad;
 use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
-use crate::consts::{DENORM_MIN, EPSILON_SQ};
+use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
@@ -516,6 +516,15 @@ fn sum_dd(v: &[f64]) -> Dd {
     v.iter().fold(Dd::ZERO, |s, &v| s + v)
 }
 
+/// The parametric excess if no partial sum rounds.
+fn exact_excess(a: &[f64], b: &[f64]) -> Option<f64> {
+    let mut terms = a.iter().map(|&v| -v).chain(b.iter().copied());
+    terms.try_fold(0.0, |s, v| {
+        let (s, e) = two_sum(s, v);
+        (e == 0.0).then_some(s)
+    })
+}
+
 /// Whether the series of `_{q+1}F_q` diverges at `z = 1`, where `sum_j b_j <= sum_i a_i`, or
 /// `None` if that is uncertain
 ///
@@ -523,15 +532,9 @@ fn sum_dd(v: &[f64]) -> Dd {
 fn diverges_at_one(a: &[f64], b: &[f64]) -> Option<bool> {
     let excess = (sum_dd(b) - sum_dd(a)).hi;
     let size = a.iter().chain(b).map(|v| v.abs()).sum::<f64>();
-    // certain if no partial sum of the excess rounds
-    let mut terms = a.iter().map(|v| -v).chain(b.iter().copied());
-    let exact = terms.try_fold(0.0, |s, v| {
-        let (s, e) = two_sum(s, v);
-        (e == 0.0).then_some(s)
-    });
     // a bound on the rounding errors of the additions, each at most `EPSILON_SQ * size / 2`
     let bound = (a.len() + b.len()).max(8) as f64 * EPSILON_SQ * size;
-    let certain = exact.is_some() || excess.abs() > bound;
+    let certain = exact_excess(a, b).is_some() || excess.abs() > bound;
     certain.then_some(excess <= 0.0)
 }
 
@@ -551,6 +554,25 @@ fn vanishes_at_one(a: &[f64], b: &[f64]) -> bool {
     paired && first_zero(b).is_infinite() && diverges_at_one(a, b) == Some(false)
 }
 
+/// Near a zero of order r at 1, the coefficients are (-1)^k binom(n, k) P(k) with P of degree n-r
+/// (see `vanishes_at_one`). Expanding z^k about 1 leaves only powers >= r, so the sum is bounded by
+/// |1-z|^r 3^n P(n), with P(n) <= (1 + n / min(b))^(n-r) for positive b.
+fn underflows_near_one(a: &[f64], b: &[f64], n: f64, z: f64) -> bool {
+    let gap = (1.0 - z).abs();
+    let lower = b.iter().copied().fold(f64::INFINITY, f64::min);
+    if !(lower > 0.0 && gap < 1.0 && n <= f64::from(PFQ_DD_MAXITER)) {
+        return false;
+    }
+    // Round the factors up to powers of two.
+    let bits = |x| f64::from(frexp_f64(x).1);
+    let factor = (1.0 + n / lower) * (1.0 + 2.0 * f64::EPSILON);
+    factor.is_finite()
+        && exact_excess(a, b).is_some_and(|r| {
+            r * bits(gap) + 2.0 * n + (n - r) * bits(factor) < f64::from(MIN_SUBNORMAL_EXP - 1)
+        })
+        && vanishes_at_one(a, b)
+}
+
 /// The sign of `prod Gamma(a_i) / prod Gamma(b_j)`, and so of the late terms of the series for
 /// `z > 0`, as `(v)_n = Gamma(v + n) / Gamma(v)`
 fn late_sign(a: &[f64], b: &[f64]) -> f64 {
@@ -565,7 +587,9 @@ fn pfq_real(a: &mut [f64], b: &mut [f64], z: f64) -> Option<Estimate> {
     let Some(degree) = pfq_degree(a, b) else {
         return Some(Estimate::exact(f64::INFINITY));
     };
-    if z == 1.0 && vanishes_at_one(a, b) {
+    if z == 1.0 && vanishes_at_one(a, b)
+        || degree.is_finite() && underflows_near_one(a, b, degree, z)
+    {
         Some(Estimate::exact(0.0))
     } else if degree.is_infinite() && z > 1.0 {
         // complex
@@ -779,15 +803,17 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///   $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp1f2(a: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    or_polynomial(hyp1f2_estimate(a, b1, b2, z), &[a], &[b1, b2], z)
+    if z == 0.0 && ![a, b1, b2].into_iter().any(f64::is_nan) {
+        1.0
+    } else {
+        or_polynomial(hyp1f2_estimate(a, b1, b2, z), &[a], &[b1, b2], z)
+    }
 }
 
 /// `hyp1f2` and an estimate of its relative error
 fn hyp1f2_estimate(a: f64, b1: f64, b2: f64, z: f64) -> Option<Estimate> {
     if ![a, b1, b2, z].into_iter().all(f64::is_finite) {
         pfq_estimate(&[a], &[b1, b2], z)
-    } else if z == 0.0 {
-        Some(Estimate::exact(1.0))
     } else {
         let b = [b1, b2];
         let series_first = z > -HYP1F2_ASYMPTOTIC_FIRST;

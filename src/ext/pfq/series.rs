@@ -7,6 +7,8 @@ use core::iter::{once, zip};
 use core::mem;
 use core::ops::RangeInclusive;
 
+use num_traits::Float;
+
 use super::{
     Dd, Estimate, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE,
     PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero, hyp3f2_endpoint::N, is_normal,
@@ -456,17 +458,105 @@ impl<T: SeriesReal, F: FnMut(f64, T) -> T> Iterator for Terms<T, F> {
     }
 }
 
+/// A Horner tail and its absolute error, both in units of 2^-bits.
+struct Tail {
+    h: i128,
+    err: f64,
+    bits: i32,
+}
+
+impl Tail {
+    // The highest bit of 1, with room for a carry and the sign.
+    const BITS: i32 = i128::BITS.cast_signed() - 3;
+
+    /// Multiply by p/q. Split h at a multiple of q so the remainder times p fits in two words.
+    fn scale(&mut self, p: i64, q: i64) {
+        let (p, q) = (i128::from(p), i128::from(q));
+        // Make room for h and h p/q. The latter needs at most bits(h) + bits(p) - bits(q) + 1.
+        let zeros = |v: i128| v.unsigned_abs().leading_zeros().cast_signed();
+        let growth = (1 + zeros(q) - zeros(p)).max(0);
+        let shift = (growth + 2 - zeros(self.h)).max(self.bits.saturating_sub(Self::BITS));
+        self.bits = self.bits.saturating_sub(shift);
+        let h = if shift < 0 {
+            self.h << -shift
+        } else {
+            self.h >> shift
+        };
+        self.h = h / q * p + h % q * p / q;
+        // Charge one unit per truncation and pad the error for two casts and four operations.
+        let err = self.err * pow2(-shift) + 1.0;
+        self.err = (err * (p as f64 / q as f64).abs() + 1.0) * (1.0 + 8.0 * f64::EPSILON);
+    }
+}
+
+/// Exact x and y with a common dyadic denominator d, allowing for offsets up to n.
+fn word_pair(x: f64, y: f64, n: f64) -> Option<(i64, i64, i64)> {
+    let bits = |v: f64| {
+        let (m, e, _) = v.integer_decode();
+        -(i32::from(e) + m.trailing_zeros().cast_signed())
+    };
+    let d = 1_i64.checked_shl(bits(x).max(bits(y)).max(0) as u32)?;
+    let (p, q) = (x * d as f64, y * d as f64);
+    let offset = n * d as f64;
+    let fits = |v: f64| v >= -pow2(63) && v + offset < pow2(63);
+    (d > 0 && offset < pow2(63) && fits(p) && fits(q)).then_some((p as i64, q as i64, d))
+}
+
+/// Horner's rule on a two-word grid, if each ratio factor fits in one word.
+fn polynomial(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let n = first_zero(a);
+    (n < f64::from(PFQ_DD_MAXITER) && first_zero(b) >= n && z.is_finite()).then_some(())?;
+    let len = a.len().max(b.len());
+    let mut factors = Vec::with_capacity(len + 1);
+    for i in 0..len {
+        let [x, y] = [a, b].map(|v| v.get(i).copied().unwrap_or(1.0));
+        let (p, q, d) = word_pair(x, y, n)?;
+        factors.push((p, q, d * i64::from(i < a.len()), d * i64::from(i < b.len())));
+    }
+    let (p, q, _) = word_pair(z, 1.0, 0.0)?;
+    factors.push((p, q, 0, 0));
+    let bits = Tail::BITS;
+    let mut t = Tail {
+        h: 1 << bits,
+        err: 0.0,
+        bits,
+    };
+    for k in (0..n as i64).rev() {
+        let (mut p, mut q) = (1_i64, k + 1);
+        for &(u, v, du, dv) in &factors {
+            let (x, y) = (u + du * k, v + dv * k);
+            (p, q) = if let (Some(p), Some(q)) = (p.checked_mul(x), q.checked_mul(y)) {
+                (p, q)
+            } else {
+                t.scale(p, q);
+                (x, y)
+            };
+        }
+        t.scale(p, q);
+        if t.bits >= 0 {
+            t.h += 1 << t.bits;
+        } else {
+            t.err += 1.0;
+        }
+    }
+    let y = ldexp_f64(t.h as f64, t.bits.saturating_neg());
+    let err = t.err / (t.h as f64).abs() + f64::EPSILON;
+    (y.is_normal() && err <= PFQ_TOL).then(|| Estimate::new(y, err))
+}
+
 /// The series `sum_n t_n` (DLMF 16.2.1) and an estimate of its relative error
 ///
-/// The estimate is infinite if the series did not converge within `PFQ_MAXITER` terms, or if
-/// its terms overflow, or underflow before they become large again. If it converged, but its
-/// terms cancel, then it is summed again in double-double arithmetic.
+/// The estimate is infinite if the series did not converge within `PFQ_MAXITER` terms, or if its
+/// terms overflow, or underflow before they become large again. On cancellation, try a polynomial
+/// on a two-word grid before using double-double arithmetic.
 pub(super) fn pfq_series(a: &[f64], b: &[f64], z: f64) -> Estimate {
     let mut sum = pfq_sum::<f64>(a, b, z, PFQ_MAXITER);
     // (not in double-double, whose `EPSILON` leaves room for many more parameters)
     sum.error *= pfq_rounding_scale(a, b);
     if sum.error <= PFQ_TOL * sum.value.abs() || sum.error == f64::INFINITY {
         sum.into()
+    } else if let Some(y) = polynomial(a, b, z) {
+        y
     } else {
         pfq_sum::<Dd>(a, b, z, PFQ_DD_MAXITER).into()
     }

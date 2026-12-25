@@ -2398,6 +2398,10 @@ fn test_hyppfq_exact_polynomial() {
     assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
+    // At 1 the zero has order 47. At the next float the exact fraction rounds to 0.
+    let z = 1.0 + f64::EPSILON;
+    assert_eq!(hyp3f2(20.5, 27.5, -84.0, 0.5, 10.5, z), 0.0);
+    assert_eq!(hyppfq([20.5, 27.5, -84.0], [0.5, 10.5], z), Some(0.0));
 }
 
 /// A case `((a, b, z), expected)` of `hyppfq`
