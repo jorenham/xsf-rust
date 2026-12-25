@@ -136,12 +136,12 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         if is_normal(m) && !cancelled {
             y
         } else {
-            // An infinity or 0 is right if e^t z^p does not reverse it.
+            // Scaling can reverse underflow or overflow. Complex infinities can also lose signs.
             let l = t.real() + p * z.abs().ln();
             let unknown = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
             let retry = b < 0.0 && (unknown || m != T::from(0.0));
             laguerre(q, b, p, z)
-                .or_else(|| if retry { scaled(q, b, p, z) } else { None })
+                .or_else(|| if retry { from_fixed(q, b, p, z) } else { None })
                 .unwrap_or(if unknown { T::NAN } else { y })
         }
     };
@@ -159,8 +159,9 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 }
 
 /// $M_{\kappa,\mu}(z)$ from a scaled M(q, b, z), which can be out of range
-fn scaled<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
+fn from_fixed<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
     let l = z.real() * -0.5 + p * z.abs().ln();
+    // Below about 2^min_exp the product with the prefactor underflows.
     let min_exp = MIN_SUBNORMAL_EXP.saturating_sub((l / LN_2) as i32);
     let (m, e) = hyp1f1_fixed(q, b, c64(z.real(), z.imag()), min_exp)?;
     Some(scale(T::from_c64(m), e, z * -0.5, p, z))

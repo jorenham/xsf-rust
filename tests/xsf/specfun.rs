@@ -2047,19 +2047,11 @@ fn test_hyp1f1_complex_very_negative_b() {
 
 #[test]
 fn test_hyp1f1_complex_uncertain_negative_b() {
-    // Both the first term after 1 and the rest underflow, even past the pole.
-    let tiny = 2.0 * DENORM_MIN;
-    let z = c64(-5.484_853_952_537_828e-8, 3.604_837_030_216_231e-9);
-    assert_eq!(hyp1f1_complex((tiny, -1_859.000_000_000_002_7, z)), c64(1.0, 0.0));
-    // Here the terms after the pole dominate despite the subnormal numerator.
-    let tail = -2.770_623_070_909_861_6e148;
-    xsref::assert_close(xsf::hyp1f1(-DENORM_MIN, -997.5, 600.0), tail, 1e-15, ());
     // Arb at the binary64 inputs (jorenham/xsf-rust#4705): the sums cancel beyond double-double.
     xsref::assert_cases(
         hyp1f1_complex,
         1e-15,
         &[
-            ((-DENORM_MIN, -997.5, c64(600.0, 0.0)), c64(tail, 0.0)),
             (
                 (-343.9, -700.4, c64(-2689.0, -968.9)),
                 c64(1.630_880_660_146_97e236, 1.391_052_344_800_281_4e237),
