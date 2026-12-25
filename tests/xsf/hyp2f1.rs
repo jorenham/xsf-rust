@@ -9507,6 +9507,33 @@ fn test_hyp2f1_c64_far_next_to_cut() {
 }
 
 #[test]
+fn test_hyp2f1_c64_large_c_far() {
+    // Arb at the binary64 inputs, including the two lips of the cut.
+    let cases = [
+        ((0.5, 0.25, 1e16, c64(-1e17, 0.0)), c64(0.744_825_078_404_409_1, 0.0)),
+        ((0.5, 1.5, 1e16, c64(1e17, 1e17)), c64(0.147_268_855_443_544_5, 0.265_961_627_810_630_2)),
+        ((2.5, -0.3, 8e15, c64(3e19, 1e15)), c64(8.753_459_183_393_64, -12.047_849_564_739_756)),
+        (
+            (0.5, 0.25, 1e300, c64(1e300, 0.0)),
+            c64(1.098_101_422_171_166_7, 0.144_790_917_723_567_53),
+        ),
+        (
+            (-2.2, -4.1, 1e200, c64(1e198, 1e193)),
+            c64(1.091_880_063_642_322, 9.356_246_576_383_81e-7),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+    }
+    // The finite part has a subnormal prefactor, and Im F underflows (Arb).
+    let input = (357.0, 1638.0, 7.5e29, c64(4.1e27, 0.0));
+    let [re, im] = hyp2f1_parts(input);
+    xsref::assert_close(re, -1.033_228_826_306_214e-297, 1e-14, input);
+    assert_eq!(im, 0.0);
+}
+
+#[test]
 fn test_hyp2f1_c64_very_large_c() {
     // Arb
     let cases = [

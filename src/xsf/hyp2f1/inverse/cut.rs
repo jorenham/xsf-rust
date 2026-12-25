@@ -137,5 +137,5 @@ pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
     let (gq, sq) = log_gamma(q)?;
     let h = gc + gd - gp - gq;
     let second = part([u, 1.0 - q, d + 1.0], h + d * lt - u * lz, d * tt - u * tz, sd * sp * sq)?;
-    resolved_dd(first + second)
+    resolved_dd(first + second, f64::EPSILON)
 }

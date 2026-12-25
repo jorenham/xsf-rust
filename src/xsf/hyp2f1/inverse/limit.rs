@@ -6,11 +6,11 @@ use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
 use super::super::power::{self, ScaledC64, ldexp_sat};
 use super::super::series::{
-    hypergeometric_series_generator, series_eval, series_eval_finite, weighted,
+    hypergeometric_series_generator, series_eval, series_eval_finite, series_eval_settled, weighted,
 };
 use super::super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, c64, continuation};
-use super::hyp2f1_inverse_pfaff;
 use super::scaled::sum_scaled_parts;
+use super::{hyp2f1_inverse_pfaff, ln_gamma_shift_large_c};
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::poch;
@@ -21,9 +21,9 @@ fn hyp2f1_transform2_limit_series_generator(
     m: f64,
     factor: f64,
     z: C64,
+    (log_neg_z, mut d4): (C64, f64),
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, c - a].map(digamma_plain);
-    let log_neg_z = (-z).ln();
+    let [mut d1, mut d2, mut d3] = [1.0, 1.0 + m, a].map(digamma_plain);
     // Unlike in xsf, start from the caller's factor, which includes the gammas of the prefactor.
     let mut factor = c64(factor, 0.0);
     let mut k = 0.0;
@@ -97,16 +97,15 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
     }
 }
 
-fn hyp2f1_transform2_limit_finite_part_generator(
-    b: f64,
-    c: f64,
-    m: f64,
-    z: C64,
-) -> impl FnMut() -> C64 {
-    // Unlike in xsf, start from 1, as the caller includes Γ(m) / Γ(c - b).
-    super::super::series::recurrence(C64::ONE, 0, move |term, k| {
+/// The first m terms and their weighted mass at the scale of the prefactor.
+fn finite_part(b: f64, c: f64, m: f64, z: C64, factor: ScaledC64) -> (C64, f64, f64) {
+    // Unlike in xsf, start from 1, as the prefactor includes the gamma ratios.
+    let terms = super::super::series::recurrence(C64::ONE, 0, |term, k| {
         term * (b + k) * (c - b - k - 1.0) / ((k + 1.0) * (m - k - 1.0)) / z
-    })
+    });
+    let mut mass = 0.0;
+    let sum = series_eval_finite(weighted(terms, &mut mass), m as u64);
+    (factor.mantissa * sum, factor.mantissa.norm() * mass, factor.exponent)
 }
 
 fn unscaled_inverse_limit(a: f64, b: f64, c: f64, n: f64, z: C64) -> bool {
@@ -134,15 +133,10 @@ fn hyp2f1_transform2_limiting_case(
     // (x is c - b rounded as in xsf, which in the Euler transform is the original a up to
     // rounding.)
     let [a_dd, b_dd, c_dd, cb] = [a, b, c, c - b].map(Dd::new);
-    let series_generator1 = hyp2f1_transform2_limit_finite_part_generator(b, c, m, z);
-    // Unlike in xsf, also return the estimated cancellation, with the norm of the k-th term of
-    // each sum weighted by k, as each step of its recurrence rounds.
-    let (mut finite_abs, mut series_abs) = (0.0, 0.0);
     // Unlike in xsf, keep a separate scale for each power and ratio, and for each part, as they
     // can underflow or overflow alone.
     let finite_factor = power::neg_z_pow(z, -b) * gamma_ratio([c_dd, m.into()], [a_dd, cb]);
-    let finite_sum = series_eval_finite(weighted(series_generator1, &mut finite_abs), m as u64);
-    let finite = finite_factor.mantissa * finite_sum;
+    let finite = finite_part(b, c, m, z, finite_factor);
     let n = c - a;
     // Unlike in xsf, require an integer c - a (in binary64), so that the switch at k == n occurs.
     let n_is_integer = n == n.round();
@@ -155,6 +149,8 @@ fn hyp2f1_transform2_limiting_case(
     };
     let mut factor = gamma_ratio([c_dd, b_dd + m], [a_dd, b_dd, x_m, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
+    // Unlike in xsf, weight each term by its index for the rounding in the recurrence.
+    let mut series_abs = 0.0;
     let series = if n_is_integer {
         let unscaled = unscaled_inverse_limit(a, b, c, n, z);
         let scale = (!unscaled).then_some(factor);
@@ -167,12 +163,13 @@ fn hyp2f1_transform2_limiting_case(
             sum
         }
     } else {
-        let g = hyp2f1_transform2_limit_series_generator(params, m, factor.mantissa.re, z);
+        let start = ((-z).ln(), digamma_plain(n));
+        let g = hyp2f1_transform2_limit_series_generator(params, m, factor.mantissa.re, z, start);
         series_eval(weighted(g, &mut series_abs))
     };
     let prefactor = power::neg_z_pow(z, -a);
     let (result, mass) = sum_scaled_parts([
-        (finite, finite_factor.mantissa.norm() * finite_abs, finite_factor.exponent),
+        finite,
         (
             prefactor.mantissa * series,
             prefactor.mantissa.norm() * series_abs,
@@ -180,6 +177,32 @@ fn hyp2f1_transform2_limiting_case(
         ),
     ]);
     (result, cancellation(mass, result.mantissa))
+}
+
+/// Logarithmic limit with Γ(c) / Γ(c-p) combined with (-z)^(-p) before rounding.
+pub(super) fn split_shifts([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+    let (a, b) = (a.max(b), a.min(b));
+    let m = a - b;
+    (m <= HYP2F1_MAXITER as f64).then_some(())?;
+    let power = |p: f64| {
+        let ratio = ScaledC64::exp(ln_gamma_shift_large_c(p.into(), c.into()));
+        power::scaled_pow((-z.re).into(), -z.im, -p) * ratio
+    };
+    let head = power(b) * gamma_ratio([m.into()], [a.into()]);
+    let tail = power(a) * gamma_ratio([], [b.into(), (m + 1.0).into()]) * neg_one_pow(m);
+    // Unlike in xsf, cancel log c analytically for large c (DLMF 5.11.2).
+    let start = ((-z / c).ln(), (-a / c).ln_1p() - 0.5 / (c - a));
+    let mut terms = hyp2f1_transform2_limit_series_generator([a, b, c], m, 1.0, z, start);
+    let sum = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + a > 0.0));
+    // Scale the parts only when added, as either factor alone can underflow.
+    let tail_mass = tail.mantissa.norm() * sum.value.norm() * sum.cancellation;
+    let (value, mass) = sum_scaled_parts([
+        finite_part(b, c, m, z, head),
+        (tail.mantissa * sum.value, tail_mass, tail.exponent),
+    ]);
+    let error = f64::EPSILON * cancellation(mass, value.mantissa);
+    let value = value.to_c64();
+    (value.is_finite() && error < CONTINUED_ROUNDOFF).then_some(value)
 }
 
 /// Empirical largest distance of a - b from an integer where pairing the 1/z series helps.

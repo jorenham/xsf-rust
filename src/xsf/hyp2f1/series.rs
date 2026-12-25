@@ -63,6 +63,32 @@ pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C6
     })
 }
 
+/// The large-c expansion (DLMF 15.12.2) with a proven tail bound, also on the cut.
+//
+// Let p <= q, P = max(1,p), N = n+q, M = c-q. For n+p > 0, matching coefficients gives the tail
+// from n divided by term n as the beta(N,M) mean of F(1,n+p;n+1;zt). Bend t to s ± i s(1-s)/√(N+1)
+// away from 1/z. Its angle gives |1-uzt| >= d = (1-s)/√(N+2) for 0 <= u <= 1, so |F| <= d^(-P) as
+// in `large_c`. The Jacobian times |t/s|^(N-1) is at most exp(1/2). Since |1-t| <=
+// (1-s)^(1-1/(2(N+1))), the exponent of 1-s drops by at most D = (M-1)/(2(N+1)) + P. Integrating
+// ψ(x+N)-ψ(x) <= N/(x-1) gives B(N,M-D)/B(N,M) <= exp(ND/(M-1-D)) <= exp(3/4) for 4(N+1)P <= M-1.
+// Removing the included term n costs one more unit, so (1 + exp(5/4)) (N+2)^(P/2) < 5 (N+2)^(P/2)
+// bounds the rest in units of term n.
+pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C64> {
+    // Lose at most one leading bit in the first addition, since |1 + abz/c| >= 1 - |abz/c| > 1/2.
+    ((z_abs / c) * (a * b).abs() < 0.5).then_some(())?;
+    let (p, q) = (a.min(b), a.max(b));
+    let largest = HYP2F1_MAXITER as f64 + q;
+    (p > -(HYP2F1_MAXITER as f64) && 4.0 * (largest + 1.0) * p.max(1.0) <= c - q - 1.0)
+        .then_some(())?;
+    let tol = (f64::EPSILON / 5.0) * (2.0 + largest).powf(-0.5 * p.max(1.0));
+    // Form z/(c+k) first, as (k+1)(c+k) can overflow and term/(c+k) can underflow.
+    let terms =
+        recurrence(C64::ONE, 0, |term, k| term * (z / (c + k)) * ((p + k) * (q + k) / (k + 1.0)));
+    let stop = series_eval_until(terms, tol, |s, _, _, _| s.terms > 1 && s.last >= s.previous);
+    let n = stop.terms as f64 - 1.0;
+    (n + p > 0.0 && stop.sum.value.is_finite()).then_some(stop.sum.value)
+}
+
 /// Truncate the large-c expansion (DLMF 15.12.2) no later than its least term for |z| > 1.
 pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<Estimate> {
     // In the beta integral (DLMF 15.6.1), the binomial tail divided by its first term is
@@ -160,7 +186,7 @@ pub(super) fn series_eval_cancellation(g: impl FnMut() -> C64, tol: f64) -> Seri
 fn series_eval_until(
     mut g: impl FnMut() -> C64,
     tol: f64,
-    mut reject: impl FnMut(u64, C64, C64, f64) -> bool,
+    mut reject: impl FnMut(&SeriesStop, C64, C64, f64) -> bool,
 ) -> SeriesStop {
     let (mut value, mut abs_sum) = (C64::ZERO, 0.0);
     let mut stop = SeriesStop {
@@ -178,7 +204,7 @@ fn series_eval_until(
             stop.sum = Cancelled::from_sum(value, abs_sum);
             break;
         }
-        if reject(n, term, value, abs_sum) {
+        if reject(&stop, term, value, abs_sum) {
             break;
         }
     }
@@ -196,9 +222,9 @@ pub(super) fn truncated_series(
     // Leave out the factor a b, as it can underflow.
     let mut last = f64::INFINITY;
     let terms = recurrence(z / c, 1, |term, k| next_term(term, params, k, z));
-    let ends = |n: u64, term: C64, _, _| {
+    let ends = |s: &SeriesStop, term: C64, _, _| {
         let previous = mem::replace(&mut last, term.norm_sqr());
-        !(last <= previous || grow && term.is_finite()) || n as f64 >= c.abs()
+        !(last <= previous || grow && term.is_finite()) || s.terms as f64 >= c.abs()
     };
     let rest = series_eval_until(terms, tol, ends).sum;
     let value = rest.value * a * b;
@@ -224,7 +250,8 @@ pub(super) fn series_eval_maclaurin_retry(params: [f64; 3], z: C64, limit: f64) 
         return series_eval_cancellation(g, HYP2F1_EPS).sum;
     }
 
-    series_eval_until(g, HYP2F1_EPS, |n, term, sum, abs_sum| {
+    series_eval_until(g, HYP2F1_EPS, |s, term, sum, abs_sum| {
+        let n = s.terms;
         (n.is_power_of_two() || n % 32 == 0)
             && maclaurin_retry_cannot_win(params, radius, n, term, sum, abs_sum, limit)
     })
