@@ -466,10 +466,10 @@ pub(crate) fn hypu_estimate(a: f64, b: f64, x: f64) -> (f64, bool) {
         // Unlike in xsf, not by DLMF 13.3.7 for b = 1, small a, and x < 1, which cancels near the
         // zeros of U (`chgu` is accurate there)
         let (u, _, digits) = xsf_hypu_digits(a, b, x);
-        // Unlike in xsf, check a value with few digits, e.g. for a next to a negative integer and b
-        // to a positive one, where the recurrences cancel, unless it underflows to 0, and an
-        // overflow for an integer b, where the sign of chgubi can be wrong (not of a polynomial)
+        // Unlike in xsf, check a value with few digits, as the recurrences in a and b can cancel,
+        // e.g. for a next to a negative integer and b next to a positive one.
         let few = digits < hyperg::ID_MIN && u != 0.0;
+        // Unlike in xsf, check an overflow for an integer b, where chgubi can lose the sign.
         let overflow = u.is_infinite() && a < 0.0 && a.fract() != 0.0 && b.fract() == 0.0;
         (u, few || overflow)
     }
