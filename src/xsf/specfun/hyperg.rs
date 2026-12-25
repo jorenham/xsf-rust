@@ -2681,14 +2681,32 @@ where
     (p, d, e)
 }
 
+/// `laguerre_poly`, but accurate next to the zeros in `x`
+fn laguerre_poly_checked(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
+    let (p, d, e) = laguerre_poly(n, b, x);
+    if last_step_is_accurate(p, d, f64::EPSILON) {
+        (p, d, e)
+    } else if n == 2 {
+        (quadratic_poly(b, x), ldexp_f64(d, -e), 0)
+    } else {
+        laguerre_poly_near_zero(n, b, x)
+    }
+}
+
 /// Whether adding `d` in the last step of `laguerre_poly` keeps the relative error of `p` small
 fn last_step_is_accurate(p: f64, d: f64, eps: f64) -> bool {
     eps * d.abs() <= REPLAY_TOL * p.abs()
 }
 
+/// `M(-2, b, x)`, also at `x = 2`, where the term in `1 / b` vanishes
+fn quadratic_poly(b: f64, x: f64) -> f64 {
+    let b1 = Dd::new(b) + 1.0;
+    ((((Dd::new(x) - 2.0) * x) / b + (b1 - 2.0 * x)) / b1).hi
+}
+
 /// `laguerre_poly` in double-double, or by the exact sum if that cancels too
 #[cold]
-fn laguerre_near_zero(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
+fn laguerre_poly_near_zero(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
     let (Dd { hi: p, .. }, Dd { hi: d, .. }, e) = laguerre_poly(n, Dd::new(b), Dd::new(x));
     if !last_step_is_accurate(p, d, EPSILON_SQ)
         && let Some(p) = cancelling_polynomial(&[-f64::from(n)], &[b], x)
@@ -2699,12 +2717,8 @@ fn laguerre_near_zero(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
     }
 }
 
-/// `exp(log_scale) M(-n, b, x)` by `laguerre_poly`, and `x M'/M = n (M(-n) - M(1-n))/M(-n)`
-fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
-    // Unlike in xsf, replay a recurrence that cancels near a zero.
-    let (p, d, e) = Some(laguerre_poly(n, b, x))
-        .filter(|&(p, d, _)| last_step_is_accurate(p, d, f64::EPSILON))
-        .unwrap_or_else(|| laguerre_near_zero(n, b, x));
+/// `exp(log_scale) M(-n, b, x)`, and `x M'/M = n (M(-n) - M(1-n))/M(-n)`, for `laguerre_poly`
+fn chgm_poly(n: i32, (p, d, e): (f64, f64, i32), log_scale: f64) -> (f64, f64) {
     let value = if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
@@ -4042,7 +4056,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
     // Unlike in xsf, sum the polynomial M(-n, b, x) directly for x < -n, where its terms have one
     // sign and are fewer than those of the series of DLMF 13.2.39 (over -x)
     if x < a && b > 0.0 && is_nonpos_int(a) && a >= -MAX_SERIES_ITERATIONS {
-        return chgm_poly(-a as i32, b, x, 0.0).0;
+        let n = -a as i32;
+        return chgm_poly(n, laguerre_poly(n, b, x), 0.0).0;
     }
 
     //  DLMF 13.2.39
@@ -4060,7 +4075,14 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         let kappa = 2.0 * b - 4.0 * a;
         let rounding = two_sum(b, -a1).1;
         if x0 > GRADUAL_EXP_X0 || x <= kappa {
-            let (value, log_derivative) = chgm_poly(n, b, x, x0.min(0.0));
+            // Unlike in xsf, sum M(-n, b, x) accurately next to its zeros, unless rounding b - a
+            // moves these.
+            let poly = if x0 > 0.0 || rounding == 0.0 {
+                laguerre_poly_checked(n, b, x)
+            } else {
+                laguerre_poly(n, b, x)
+            };
+            let (value, log_derivative) = chgm_poly(n, poly, x0.min(0.0));
             // Unlike in xsf, reject a rounded Kummer transform for x0 <= -700 whose estimated
             // relative error exceeds `SQRT_EPSILON`, as `KummerSum::accurate`. Rounding b - a
             // shifts the roots by about |rounding dx/dn|, and so M by |rounding M'(x) dx/dn|.
@@ -4081,7 +4103,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             if x.mul_add(-0.75, (-a).mul_add(1.39, 50.0)) <= -750.0 {
                 return neg_if_odd(a, 0.0);
             }
-            let (value, _) = chgm_poly(n, b, x, x0);
+            let (value, _) = chgm_poly(n, laguerre_poly(n, b, x), x0);
             if value.is_finite() {
                 return value;
             }

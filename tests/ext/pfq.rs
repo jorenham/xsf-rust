@@ -2401,7 +2401,7 @@ fn test_hyppfq_exact_polynomial() {
     // 1F1(-2; b; 2) = 1 - 4 / (1 + b), after a pair cancels
     let (a, b) = ([0.0118, -2.0], [0.0118, 2.0_f64.powi(-83)]);
     assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
-    assert_eq!(hyp2f2(1.0, -2.0, 1.0, 2.0_f64.powi(-103), 2.0), -3.0);
+    assert_eq!(hyp2f2(1.0, -2.0, 1.0, 1e-32, 2.0), -3.0);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
     // At 1 the zero has order 47. At the next float the exact fraction rounds to 0.
