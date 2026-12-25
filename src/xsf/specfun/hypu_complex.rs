@@ -332,15 +332,19 @@ fn logarithmic(a: Dd, n: f64, z: C64) -> Estimate {
 fn continued(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     let r = z.norm();
     let start = r.max(1.0 - b).max(1.0);
-    // about the numbers of recurrence and Taylor steps
-    if a.hi.abs().max(start - b) > MAX_STEPS {
+    // about the numbers of recurrence and Taylor steps, with fewer of these next to the axis
+    let arc = (z.ln() - start.ln()).norm().min(1.0);
+    if a.hi.abs().max((start - b) * arc) > MAX_STEPS {
         return failed();
     }
     let mut u = Solution::on_axis(a, c, b, start);
-    // The modulus of the turning point next to 0, a zero of (z + 1 - b)² + 4az. Inside it, U can
-    // become smaller on the arc from the axis to z, but not on the way inward.
+    // The turning point next to 0, a zero (p - q)² of (z + 1 - b)² + 4az. Inside its modulus, U can
+    // become smaller on the arc from the axis to z, but not on the way inward from halfway to it.
     let [p, q] = [a, c].map(|x| c64(-x.hi, 0.0).sqrt());
-    u.continue_to(c64((p - q).norm_sqr().max(r).min(start), 0.0));
+    let (t, radius) = (p - q, (p - q).norm_sqr().max(r).min(start));
+    let (half, arg) = (t.im.abs().atan2(t.re.abs()), z.im.abs().atan2(z.re));
+    let angle = if half < arg { half } else { 0.0 };
+    u.continue_to(C64::cis(angle.copysign(z.im)) * radius);
     u.continue_to(z);
     let w = ScaledC64 {
         mantissa: u.w * C64::cis(0.5 * z.im),
@@ -436,7 +440,7 @@ impl Solution {
 
     /// By Taylor steps along the straight line in `ln z`
     fn continue_to(&mut self, target: C64) {
-        let (start, path) = (self.z, (target / self.z.re).ln());
+        let (start, path) = (self.z, target.ln() - self.z.ln());
         let (n, mut s) = (1.0 - self.b, 0.0);
         while self.z != target {
             let (root, scale) = self.exponents();
