@@ -1413,9 +1413,14 @@ fn test_hypu_complex_gammas() {
             ),
         ],
     );
-    // out of range
+    // out of range, by the asymptotic series for a large a, and where a - b + 1 = -185 ends it
     let actual = xsf::hypu((-190f64).next_down(), (-15f64).next_down(), c64(-14.0, -12.0));
     assert_eq!(actual, c64(f64::NEG_INFINITY, f64::INFINITY));
+    assert_eq!(xsf::hypu(1100.5, 6.5, c64(-1e4, 1.0)).norm(), 0.0);
+    let actual = xsf::hypu(-1300.5, 3.5, c64(-1e4, -1.0));
+    assert_eq!(actual, c64(f64::INFINITY, f64::NEG_INFINITY));
+    let actual = xsf::hypu(-758.5, -572.5, c64(14.5, -13.1));
+    assert_eq!(actual, c64(f64::INFINITY, f64::INFINITY));
 }
 
 #[test]

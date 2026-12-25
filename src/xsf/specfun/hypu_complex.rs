@@ -105,7 +105,7 @@ fn scaled_rgamma(x: Dd) -> ScaledC64 {
 
 /// DLMF 13.7.3
 fn asymptotic(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
-    let Some(bound) = remainder(a.hi, b, z) else {
+    let Some(bound) = remainder(a, c, b, z) else {
         return failed();
     };
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
@@ -175,20 +175,23 @@ where
     best
 }
 
-/// The bound of the remainder of DLMF 13.7.3 after `t_k` divided by `|t_k|`, if known. DLMF 13.7.5
-/// holds with `C_n = n |z|^n ∫ |dt| / |t|^(n + 1)` for a path from `z` to infinity in `|t| >= |z|`
-/// on which `|t^(b - 2a) e^-t|` does not increase. Here, that is the arc by the angle `φ` to `Re t
-/// = max(b - 2a, 0)`, and the ray from there.
-fn remainder(a: f64, b: f64, z: C64) -> Option<impl Fn(f64) -> f64> {
-    let (r, kappa) = (z.norm(), b - 2.0 * a);
+/// An estimate of the remainder of DLMF 13.7.3 after `t_k` divided by `|t_k|`, if known. DLMF
+/// 13.7.5 holds with `C_n = n |z|^n ∫ |dt| / |t|^(n + 1)` for a path from `z` to infinity in `|t|
+/// >= |z|` on which `|t^(b - 2a) e^-t|` does not increase. Here, that is the arc by the angle `φ`
+/// to `Re t = max(b - 2a, 0)`, and the ray from there. Its exponential bounds any growth of the sum
+/// on the path, but the sum is about `exp(-ac / t)`, with `Re(1 / t) <= 1 / (2|z|)` on the ray.
+fn remainder(a: Dd, c: Dd, b: f64, z: C64) -> Option<impl Fn(f64) -> f64> {
+    let (r, kappa) = (z.norm(), b - 2.0 * a.hi);
     let sigma = kappa.abs() / r;
     let phi = (z.im.abs().atan2(z.re) - (kappa.max(0.0) / r).acos()).max(0.0);
-    let c = move |n: f64| 1.0 + n * phi;
-    let alpha = 1.0 / (1.0 - sigma);
-    let rho = 0.5 * (2.0 * a * (a - b) + b).abs() + sigma * (1.0 + 0.25 * sigma) * alpha * alpha;
-    let bound = 2.0 * alpha * (2.0 * alpha * rho * c(1.0) / r).exp();
-    let ratio = move |k: f64| ((a + k) * (a - b + 1.0 + k) / ((k + 1.0) * r)).abs();
-    (sigma < 1.0 && bound.is_finite()).then_some(move |k| bound * c(k + 1.0) * ratio(k))
+    let alpha = 1.0 / (1.0 - sigma).max(0.0);
+    let rho = (a.hi * (a.hi - b) + 0.5 * b).abs() + sigma * (1.0 + 0.25 * sigma) * alpha * alpha;
+    let bound = 2.0 * alpha * (0.5 * alpha * rho / r).exp();
+    let ends = |x: Dd| x.hi <= 0.0 && (x - x.hi.round()).hi == 0.0;
+    let ratio = move |k: f64| ((a + k) * (c + k)).hi.abs() / ((k + 1.0) * r);
+    // (finite, for 0 after the last term)
+    let bound_c = move |n: f64| (bound * (1.0 + n * phi)).min(f64::MAX);
+    (bound.is_finite() || ends(a) || ends(c)).then_some(move |k| bound_c(k + 1.0) * ratio(k))
 }
 
 /// The first term of DLMF 13.2.42 for `b <= 1`, with the terms before the possible pole of `(b)_k`
