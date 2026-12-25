@@ -214,17 +214,17 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         };
         // Next to a pole of Γ(a), an infinite U can have the sign for the rounded a.
         let right_sign = || rgamma_sign(a) == rgamma_sign(a.hi.into());
-        // Estimate the effect of rounding a only before the oscillations. Near roots of U the two
-        // terms of DLMF 13.2.42 can cancel, including their first-order changes when μ rounds out.
-        let sensitive = a.lo != 0.0 && a.hi < 0.0 && b > 1.0 && kappa * z <= mu * mu;
-        // At a pole, |Δ(1/Γ(a))| is about Γ(1 - a) |a.lo|. For M(a - 2μ, 1 - 2μ, z) estimate log M
-        // by z times the linear approximation to M'/M, keeping the leading powers of 2μ in the
-        // denominators.
+        // An estimate (not a bound) of the change of U by `a.lo` next to a pole of Γ(a), where
+        // 1/Γ(a) changes by about Γ(1 - a) a.lo. Its factor in U is Γ(b - 1) z^(1-b) M(c, d, z)
+        // with c = a - 2μ and d = 2 - b (DLMF 13.2.42). Here, ln(M) is to second order in z, for a
+        // large μ.
         let ln_change = || {
-            let x = (2.0 * mu - a.hi) * z / (2.0 * mu);
-            let growth = x * (1.0 - a.hi * z / (4.0 * mu * mu));
+            let growth = (2.0 * mu - a.hi) * z / (2.0 * mu) * (1.0 - a.hi * z / (8.0 * mu * mu));
             ln_first(-gammaln(1.0 - a.hi)) + growth + a.lo.abs().ln()
         };
+        // For larger z, about where U starts to oscillate, only its roots are sensitive to `a.lo`.
+        // The estimate fails there, as the changes of the two terms of DLMF 13.2.42 can cancel.
+        let sensitive = a.lo != 0.0 && a.hi < 0.0 && kappa * z <= mu * mu;
         let accurate = is_normal(f) && (!sensitive || ln_change() <= (pow2(-36) * f.abs()).ln());
         if accurate || y.is_infinite() && right_sign() && first() > MAXLOG {
             y
