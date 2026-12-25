@@ -570,6 +570,8 @@ pub(super) struct EndpointTail {
     z: f64,
     /// The least `n` for `multiplier`
     start: f64,
+    /// The largest `d` for which some `|c_j|` is `d^j / j!`
+    d: f64,
 }
 
 impl EndpointTail {
@@ -583,12 +585,18 @@ impl EndpointTail {
         // From here on, no weight in `endpoint_tail` is above half of the first one.
         let start = zip(1.., &c[1..])
             .fold(f64::from(N), |n, (j, w)| n.max((2.0 * w.abs()).powf(1.0 / f64::from(j)) - s));
+        let factorial = |j| (1..=j).map(f64::from).product::<f64>();
+        let d = zip(1.., &c[1..])
+            .map(|(j, w)| (factorial(j) * w.abs()).powf(1.0 / f64::from(j)))
+            .fold(0.0, f64::max);
         (start <= f64::from(UNITY_LAST_PREFIX)).then_some(Self {
             s,
             c,
             exponent,
             z,
-            start,
+            // (nearly equal a_i and b_j have small weights, but those only fall beyond n = |a_i|)
+            start: a.iter().chain(b).fold(start, |n, v| n.max(v.abs())),
+            d,
         })
     }
 
@@ -597,10 +605,10 @@ impl EndpointTail {
         (n >= self.start).then_some(())?;
         let kernels = endpoint_kernels(n, self.exponent, self.z);
         let (y, err) = endpoint_tail(n, self.s, &self.c, 1.0, |j| kernels[j])?;
-        // The first omitted weight can be small by accident: extrapolate the next from the last.
-        let last = ENDPOINT_ORDER - 1;
-        let rate = self.c[last].abs().powf(1.0 / last as f64) / (n + self.s);
-        let err = err + rate.powf(last as f64 + 2.0) * y;
+        // Any weight can be small by accident, also the first omitted one. Add the next one, which
+        // is about (d / (n + s))^j / j!.
+        let ratio = |j| self.d / (j as f64 * (n + self.s));
+        let err = err + (1..=self.c.len()).map(ratio).product::<f64>() * y;
         (err < y).then_some((y, err))
     }
 }

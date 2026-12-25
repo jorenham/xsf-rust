@@ -484,6 +484,18 @@ pub(super) fn below_unity(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     estimate_with(a, b, z, Some(&EndpointTail::new(a, b, z)?))
 }
 
+impl EndpointTail {
+    /// `multiplier` as `UnityTail::bounds`, rounded outwards
+    fn bounds(&self, n: u32, bits: i32) -> Option<(BigInt, BigInt)> {
+        let (y, err) = self.multiplier(f64::from(n))?;
+        let [lo, hi] = [(y - err).next_down(), (y + err).next_up()].map(|v| {
+            let (u, v, _) = pair(v, 1.0);
+            (u << bits) / v
+        });
+        Some((lo, hi + 1))
+    }
+}
+
 #[cold]
 #[inline(never)]
 fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> Option<Estimate> {
@@ -540,12 +552,7 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
         if let Some(unity) = &unity {
             unity.bounds(n, bits, prefix)
         } else if let Some(below) = below {
-            let (y, err) = below.multiplier(f64::from(n))?;
-            let on_grid = |y| {
-                let (u, v, _) = pair(y, 1.0);
-                (u << bits) / v
-            };
-            Some((on_grid((y - err).next_down()), on_grid((y + err).next_up()) + 1))
+            below.bounds(n, bits)
         } else {
             // After settlement, tail/t_n lies in [0, 1] for decreasing alternating terms
             // or [1, 1/(1-rho)] for positive ratios (DLMF 16.2.1).
