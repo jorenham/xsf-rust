@@ -205,25 +205,28 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
         let l = t + p * z.ln();
-        let ln_first = || gammaln(b.max(2.0) - 1.0) - 2.0 * mu * z.ln();
+        let ln_first = |g| gammaln(b.max(2.0) - 1.0) - g - 2.0 * mu * z.ln();
         let first = || {
             let valid = a.lo == 0.0 && (y < 0.0) == (a.hi % 2.0 != 0.0);
             let n = if valid { -a.hi } else { f64::NAN };
             let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
-            ln_gamma(a).map_or_else(poly, |v| ln_first() - v.0.hi) + l
+            ln_gamma(a).map_or_else(poly, |v| ln_first(v.0.hi)) + l
         };
         // Next to a pole of Γ(a), an infinite U can have the sign for the rounded a.
         let right_sign = || rgamma_sign(a) == rgamma_sign(a.hi.into());
-        // the change of U by `a.lo` next to a pole of Γ(a), where 1/Γ(a) changes by Γ(1 - a) a.lo
-        //
-        // The factor of 1/Γ(a) is Γ(b - 1) z^(1-b) M(c, 2 - b, z) for c = a - 2μ (DLMF 13.2.42).
-        // This M is about e^(-c z / 2μ) up to -c z = μ^2.
-        let change = || {
-            let growth = ((2.0 * mu - a.hi) * z / (2.0 * mu)).min(0.5 * mu);
-            a.lo.abs() * (gammaln(1.0 - a.hi) + ln_first() + growth).exp()
+        // Estimate the effect of rounding a only before the oscillations. Near roots of U the two
+        // terms of DLMF 13.2.42 can cancel, including their first-order changes when μ rounds out.
+        let sensitive = a.lo != 0.0 && a.hi < 0.0 && b > 1.0 && kappa * z <= mu * mu;
+        // At a pole, |Δ(1/Γ(a))| is about Γ(1 - a) |a.lo|. For M(a - 2μ, 1 - 2μ, z) estimate log M
+        // by z times the linear approximation to M'/M, keeping the leading powers of 2μ in the
+        // denominators.
+        let ln_change = || {
+            let x = (2.0 * mu - a.hi) * z / (2.0 * mu);
+            let growth = x * (1.0 - a.hi * z / (4.0 * mu * mu));
+            ln_first(-gammaln(1.0 - a.hi)) + growth + a.lo.abs().ln()
         };
-        let accurate = a.lo == 0.0 || a.hi >= 0.0 || change() <= pow2(-36) * f.abs();
-        if is_normal(f) && accurate || y.is_infinite() && right_sign() && first() > MAXLOG {
+        let accurate = is_normal(f) && (!sensitive || ln_change() <= (pow2(-36) * f.abs()).ln());
+        if accurate || y.is_infinite() && right_sign() && first() > MAXLOG {
             y
         } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
             0.0
