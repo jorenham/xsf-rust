@@ -18,8 +18,9 @@ use crate::ext::fixed;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
     exp_rounded, exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
-    jacobi_pfaff_pair, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd, legendre_seed,
-    legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio, scaled_gamma_ratio_dd,
+    jacobi_pfaff_pair, jacobi_powers, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd,
+    legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
+    scaled_gamma_ratio_dd,
 };
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
@@ -28,8 +29,7 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_prod_split, two_sum,
 };
 use crate::xsf::cephes::hyp2f1::{
-    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_pole,
-    near_poly,
+    HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_MIN, HYP2F1_RECUR_NEAR1, near_poly,
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
@@ -599,6 +599,17 @@ fn overflowed_hyp2f1<Z: sealed::OrthoPolyArg>(g: Z, [n, b, c]: [f64; 3], x: Z) -
     } else {
         g
     }
+}
+
+/// Whether the size `v` is finite, and didn't lose precision to underflow
+fn in_range(v: f64) -> bool {
+    (DENORM_MIN / HYP2F1_ETHRESH..=f64::MAX).contains(&v)
+}
+
+/// Whether the rounded product of `u` and `v` is that of the factors of these sizes, also where one
+/// of those overflowed or lost precision to underflow
+fn is_decided(u: f64, v: f64) -> bool {
+    in_range(u) && in_range(v) || u >= 1.0 && v >= 1.0 || u < 1.0 && v < 1.0
 }
 
 /// `2F1(-n, c + n + b; c; w)` at a separate scale
@@ -1684,13 +1695,22 @@ trait Jacobi: sealed::OrthoPolyArg {
             }
             let w = (self - 1.0) * 0.5;
             let p = self.jacobi::<CONNECT>(n + a, -alpha, beta, lo);
+            let factor = || Self::endpoint_power(Self::one(), w, n, -a, b).norm();
+            // Unlike in xsf, retry at a separate scale if `p` is out of range.
+            if let Some(x) = self.as_f64()
+                && !in_range(p.norm())
+                && !is_decided(p.norm(), factor())
+                && let Some(y) = jacobi_retry::<false>(n, [alpha, beta], x, lo)
+            {
+                return Self::from(y);
+            }
             return Self::endpoint_power(p, w, n, -a, b);
         }
         // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
         // of `jacobi_near_int_alpha` there on the real axis, and near an integer α < -1 for real
         // x, unless it is inaccurate.
         // (`w` is exact but for a subnormal low word)
-        if let Some(y) = self.near_int_alpha(n, a, b, |x| (Dd::ONE - x) * 0.5) {
+        if let Some(y) = self.near_int_alpha(n, a, b, |x| half_1mx(x, lo)) {
             return y;
         }
         // Unlike in xsf, use the recurrence where the 2F1 in (1 - x)/2 > 1 cancels.
@@ -1699,6 +1719,23 @@ trait Jacobi: sealed::OrthoPolyArg {
             .and_then(|x| try_jacobi_recurrence(n, a, b, x, 0.0))
         {
             return Self::from(p);
+        }
+        // Unlike in xsf, reflect (DLMF Table 18.6.1) to factor the zero at x = -1 of an integer β.
+        if n.fract() == 0.0
+            && n <= MAX_RECURRENCE_DEGREE
+            && is_neg_int(b)
+            && -b <= n
+            && let Some(x) = self.as_f64()
+            && (x + 1.0).abs() < 1.0
+        {
+            if (lo, beta.lo) == (0.0, 0.0) {
+                return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
+            }
+            // (a nearby zero or a large α amplifies `lo`)
+            let w = half_1mx(-x, -lo);
+            if let Some(y) = jacobi_bounded(n, [beta, alpha, w], Scaled::ONE) {
+                return Self::from(y * neg_one_pow(n));
+            }
         }
         // Unlike in xsf, for an integer α < -n off the real axis, factor the zero at x = -1 of an
         // integer β in the exact (x + 1) / 2.
@@ -1782,6 +1819,15 @@ trait Jacobi: sealed::OrthoPolyArg {
         if normalized {
             return g;
         }
+        // Unlike in xsf, retry at a separate scale if a factor that is out of range leaves the
+        // product undecided.
+        if n.fract() == 0.0
+            && !is_decided(g.norm(), d.abs())
+            && let Some(x) = self.as_f64()
+            && let Some(y) = jacobi_retry::<false>(n, [alpha, beta], x, lo)
+        {
+            return Self::from(y);
+        }
         let nonfinite = !d.is_finite() || !g.is_finite();
         // Unlike in xsf, retry near a pole with the unrounded upper parameter and combined scales.
         // B(alpha + 1, n) can overflow even when the binomial is representable.
@@ -1802,16 +1848,13 @@ trait Jacobi: sealed::OrthoPolyArg {
                 .or_else(combined)
                 .map_or_else(|| g * jacobi_binom(n, a), Self::from);
         }
-        // Unlike in xsf, retry with combined or separate scales if either factor is nonfinite or
-        // the 2F1 loses precision to underflow.
+        // Unlike in xsf, retry with separate scales for noninteger n if either factor is nonfinite.
         if let Some(x) = self.as_f64()
-            && (nonfinite || g.norm() < DENORM_MIN / HYP2F1_ETHRESH)
-            && let Some(y) = if nonfinite && n.fract() != 0.0 {
-                jacobi_scaled_product(g.re(), [n.into(), alpha, beta, alpha + 1.0], x, lo)
-                    .filter(|y| y.is_finite() || !monic)
-            } else {
-                jacobi_scaled_retry::<false>(n, a, b, x, lo, nonfinite)
-            }
+            && nonfinite
+            && n.fract() != 0.0
+            && let shapes = [n.into(), alpha, beta, alpha + 1.0]
+            && let Some(y) = jacobi_scaled_product(g.re(), shapes, x, lo)
+            && (y.is_finite() || !monic)
         {
             return Self::from(y);
         }
@@ -1825,30 +1868,6 @@ trait Jacobi: sealed::OrthoPolyArg {
             && let Some(y) = self.coefficient_retry(n, alpha, beta, lo, p)
         {
             return y;
-        }
-        // Unlike in xsf, retry a non-finite result by reflection (DLMF Table 18.6.1) when c = α + 1
-        // is near a pole, unless c = β + 1 is too.
-        if !p.is_finite()
-            && n >= 1.0
-            && n.fract() == 0.0
-            && near_pole(a + 1.0)
-            && !near_pole(b + 1.0)
-        {
-            return (self * -1.0).jacobi::<CONNECT>(n, beta, alpha, -lo) * neg_one_pow(n);
-        }
-        // Unlike in xsf, retry a failed 2F1 by the integer recurrence. As a last resort require
-        // half precision by the estimated error of the double-double repeat (see agrees_with_dd).
-        if a < -n
-            && !p.is_finite()
-            && let Some(x) = self.as_f64()
-            && jacobi_recurrence_region(n, a, b, x)
-        {
-            let k = n as i32;
-            let u = eval_jacobi_l::<_, false>(k, a, b, x, lo);
-            let v = eval_jacobi_l_dd::<true>(k, a, b, x, lo);
-            if (u - v).abs() * MACHEP < SQRT_EPSILON * u.abs().min(v.abs()) {
-                return Self::from(v);
-            }
         }
         // Unlike in xsf, factor the left endpoint zero if the original evaluation loses digits.
         if b <= -1.0
@@ -1888,13 +1907,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let w = w(x);
         jacobi_near_int_alpha(n, a, b, w)
             .map(|(y, _)| Self::from(y))
-            .or_else(|| {
-                if !return_nan || n > MAX_RECURRENCE_DEGREE {
-                    return None;
-                }
-                let z = Dd::ONE - w * 2.0;
-                jacobi_left_retry::<true>(n as i32, a, b, z.hi, z.lo).map(Self::from)
-            })
+            .or_else(|| jacobi_bounded(n, [a.into(), b.into(), w], Scaled::ONE).map(Self::from))
             .or_else(|| return_nan.then(|| *self * f64::NAN))
     }
 
@@ -2640,14 +2653,64 @@ fn jacobi_near_int_alpha(n: f64, a: f64, b: f64, w: Dd) -> Option<(f64, f64)> {
     let c = Dd::new(a) + 1.0;
     let q = c + n + b;
     let p = hyp2f1_poly_dd(-n, q, c, w)?;
-    let (y, err) = Scaled {
-        m: binom.m * p.m,
-        e: binom.e + p.e,
-        l: binom.l + p.l,
-        err: binom.err + p.err + MACHEP,
-    }
-    .to_f64();
+    let (y, err) = binom.times(p).to_f64();
     (err <= HYP2F1_RECUR_TOL).then_some((y, err))
+}
+
+/// (1 - x - lo) / 2
+fn half_1mx(x: f64, lo: f64) -> Dd {
+    ((Dd::ONE - x) - lo) * 0.5
+}
+
+/// `P_n^(α, β)(x + lo)`, divided by `binom(2n + α + β, n)` if `MONIC`, for an integer `n` by
+/// `jacobi_bounded` or `jacobi_rescaled`
+fn jacobi_retry<const MONIC: bool>(n: f64, [a, b]: [Dd; 2], x: f64, lo: f64) -> Option<f64> {
+    let finite = [a.hi, b.hi, x].iter().all(|v| v.is_finite());
+    finite.then_some(())?;
+    let factor = if MONIC {
+        // n! / (s)_n
+        let s = a + b + 1.0 + n;
+        chu_vandermonde(n, s - 1.0, s, false)?
+    } else {
+        Scaled::ONE
+    };
+    jacobi_bounded(n, [a, b, half_1mx(x, lo)], factor)
+        .or_else(|| jacobi_rescaled::<MONIC, _>(n, [a, b], x, lo))
+}
+
+/// `factor P_n^(α, β)(1 - 2w)` for an integer `n`, if accurate or certain to overflow or underflow
+#[cold]
+fn jacobi_bounded(n: f64, [a, b, w]: [Dd; 3], factor: Scaled) -> Option<f64> {
+    // (this bounds the cost of `ratio` as well)
+    (n <= HYP2F1_RECUR_MAXITER).then_some(())?;
+    let in_degree = |v: Dd| v.is_integer() && (-n..=-1.0).contains(&v.hi);
+    let sign = |k: f64| Scaled {
+        m: neg_one_pow(k),
+        ..Scaled::ONE
+    };
+    // (m + b + 1)_l / (m + 1)_l
+    let ratio = |l: f64, m: f64, b: Dd| chu_vandermonde(l, -b, Dd::new(m + 1.0), false);
+    let s = a + b + 1.0 + n;
+    if in_degree(a) {
+        // (the factorization of `eval_jacobi_l_real`)
+        let l = -a.hi;
+        let power = if w.hi == 0.0 {
+            Scaled::ZERO
+        } else {
+            sign(if w.hi > 0.0 { l } else { 0.0 }).with_l(ln_dd(w.abs()) * l)
+        };
+        let factor = factor.times(ratio(l, n - l, b)?).times(power);
+        jacobi_bounded(n - l, [-a, b, w], factor)
+    } else if in_degree(b) {
+        // DLMF Table 18.6.1
+        jacobi_bounded(n, [b, a, Dd::ONE - w], factor.times(sign(n)))
+    } else if in_degree(s) && s != -n {
+        // (the 2F1 of DLMF 18.5.7 is also that of degree m = -s)
+        let m = -s.hi;
+        jacobi_bounded(m, [a, b, w], factor.times(ratio(n - m, m, a)?))
+    } else {
+        jacobi_powers(n, [a, b, w], factor)
+    }
 }
 
 /// `binom(k + b, k)` at a Jacobi endpoint, including the polynomial at a negative integer top.
@@ -2964,7 +3027,7 @@ fn replay_jacobi_l(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, p_abs: f64) -
     if p_abs == 0.0 || x.abs() >= 1.0 || !is_classical(alpha, beta) {
         None
     } else {
-        let value = eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo);
+        let value = eval_jacobi_l_dd(n, alpha, beta, x, lo);
         value.is_finite().then_some(value)
     }
 }
@@ -3415,14 +3478,11 @@ fn jacobi_large_quadratic(a: f64, b: f64, z: num_complex::Complex64) -> Option<f
 
 /// The recurrence of `eval_jacobi_l` in double-double, for real x, `n >= 1` and `alpha != -1`,
 /// rounded to `f64`, or NaN on range loss. For `α < -n` in the recurrence region, reject subnormal
-/// normalized values unless β is a negative integer. On retry reject them for all β on the left and
-/// reject a subnormal running binomial on the right.
-fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
+/// normalized values unless β is a negative integer.
+fn eval_jacobi_l_dd(n: i32, alpha: f64, beta: f64, x: f64, lo: f64) -> f64 {
     let nf = f64::from(n);
-    // Unlike in xsf, use the checked final binomial on the left retry.
-    let final_binom = RETRY && x < -1.0;
-    let check_underflow = final_binom
-        || alpha < -nf && jacobi_recurrence_region(nf, alpha, beta, x) && !is_neg_int(beta);
+    let check_underflow =
+        alpha < -nf && jacobi_recurrence_region(nf, alpha, beta, x) && !is_neg_int(beta);
     let (a1, b) = (Dd::new(alpha) + 1.0, Dd::new(beta));
     let (ab2, xm1) = (a1 + (b + 1.0), Dd::new(x) - 1.0 + lo);
     let mut d = xm1 * ab2 / (a1 * 2.0);
@@ -3446,17 +3506,11 @@ fn eval_jacobi_l_dd<const RETRY: bool>(n: i32, alpha: f64, beta: f64, x: f64, lo
         if check_underflow && p.hi.is_subnormal() {
             return f64::NAN;
         }
-        if final_binom {
-            continue;
-        }
         binom = binom * ((a1 + k) / (k + 1.0));
         // Unlike in xsf, stop once the endpoint factor is unusable.
-        if !binom.is_finite() || RETRY && binom.hi.is_subnormal() {
+        if !binom.is_finite() {
             return f64::NAN;
         }
-    }
-    if final_binom {
-        binom = Dd::new(jacobi_int_binom(nf, alpha));
     }
     f64::from(p * binom)
 }
@@ -3581,61 +3635,19 @@ fn jacobi_scaled_parts<const MONIC: bool>(
     (agrees(u, v.hi) && (y == 0.0 || agrees(ui, vi.hi))).then_some(parts)
 }
 
-/// Recover a normal value at `x + lo` from the scaled product of DLMF 18.5.7 or its binomial sum.
-fn jacobi_scaled_retry<const PRODUCT_TRIED: bool>(
-    n: f64,
-    a: f64,
-    b: f64,
-    x: f64,
-    lo: f64,
-    coefficient_retry: bool,
-) -> Option<f64> {
-    if !(a < -n && jacobi_recurrence_region(n, a, b, x)) {
-        None
-    } else if !PRODUCT_TRIED
-        && let Some((y, _)) = jacobi_near_int_alpha(n, a, b, ((Dd::ONE - x) - lo) * 0.5)
-    {
-        y.is_normal().then_some(y)
-    } else if coefficient_retry {
-        // Unlike in xsf, retry with the coefficient recurrence of DLMF 18.5.8.
-        let arg = [x, lo, 0.0];
-        let (p, _) = jacobi_coefficient::<f64>(n, a, b, arg)?;
-        let (v, _) = jacobi_coefficient::<Dd>(n, a.into(), b.into(), arg)?;
-        (p.signum() == v.signum() && agrees_with_dd(p, v)).then_some(v)
-    } else {
-        None
-    }
-}
-
 /// `P_n^(α, β)(x + lo)` by the recurrence of `eval_jacobi_l_real`, if its double-double repeat
 /// agrees, for an integer `n`, `x < -1`, `α < -1` and `-n <= n + α + β + 1 < 0`, where the 2F1
 /// in (1 - x)/2 > 1 can cancel
 fn try_jacobi_recurrence(n: f64, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
     let k = n as i32;
-    let p_dd =
-        jacobi_recurrence_region(n, a, b, x).then(|| eval_jacobi_l_dd::<false>(k, a, b, x, lo))?;
+    let p_dd = jacobi_recurrence_region(n, a, b, x).then(|| eval_jacobi_l_dd(k, a, b, x, lo))?;
     if p_dd.is_finite() {
         agrees_with_dd(eval_jacobi_l::<_, false>(k, a, b, x, lo), p_dd).then_some(p_dd)
     } else {
-        jacobi_left_retry::<false>(k, a, b, x, lo)
+        jacobi_near_int_alpha(n, a, b, half_1mx(x, lo))
+            .map(|(y, _)| y)
+            .or_else(|| jacobi_retry::<false>(n, [a.into(), b.into()], x, lo))
     }
-}
-
-/// Retry from the opposite endpoint or with the scaled polynomial, excluding negative integer β.
-/// With `TRIED`, skip the product already rejected by `near_int_alpha`.
-fn jacobi_left_retry<const TRIED: bool>(n: i32, a: f64, b: f64, x: f64, lo: f64) -> Option<f64> {
-    let nf = f64::from(n);
-    if !(x < -1.0 && a < -nf && !is_neg_int(b) && (-nf..0.0).contains(&(nf + a + b + 1.0))) {
-        return None;
-    }
-    // Unlike in xsf, reflect (DLMF Table 18.6.1) when the running binomial becomes nonfinite.
-    // The reflected recurrence can also lose digits, so require agreement to the 2F1 tolerance.
-    let p = eval_jacobi_l::<_, false>(n, b, a, -x, -lo);
-    let v = eval_jacobi_l_dd::<true>(n, b, a, -x, -lo);
-    // Unlike in xsf, try the scaled polynomial if the reflected recurrences disagree.
-    ((p - v).abs() < HYP2F1_ETHRESH * v.abs())
-        .then_some(neg_one_pow(n) * v)
-        .or_else(|| jacobi_scaled_retry::<TRIED>(nf, a, b, x, lo, true))
 }
 
 /// Whether the error of the double-double repeat `v` of `u`, about `EPSILON |u - v|`, is below
@@ -3698,7 +3710,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         // no p_dd for α = -1
         f64::NAN
     } else {
-        eval_jacobi_l_dd::<false>(n, alpha, beta, x, lo)
+        eval_jacobi_l_dd(n, alpha, beta, x, lo)
     };
     // Unlike in xsf, compare the repeat with the scaled 2F1 of DLMF 18.5.7 from the nearer endpoint
     // (Table 18.6.1). Its bound includes rounding both factors and their product, so it cannot
@@ -3712,7 +3724,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         let (a, b, w, sign) = if x < 0.0 {
             (beta, alpha, ((Dd::ONE + x) + lo) * 0.5, neg_one_pow(n))
         } else {
-            (alpha, beta, ((Dd::ONE - x) - lo) * 0.5, 1.0)
+            (alpha, beta, half_1mx(x, lo), 1.0)
         };
         if let Some((y, err)) = jacobi_near_int_alpha(f64::from(n), a, b, w)
             && y.is_normal()
@@ -3725,9 +3737,8 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     if agrees_with_dd(p, p_dd) {
         return p_dd;
     }
-    if !p_dd.is_finite()
-        && let Some(y) = jacobi_left_retry::<false>(n, alpha, beta, x, lo)
-    {
+    // Unlike in xsf, retry at a separate scale where the recurrences disagree.
+    if let Some(y) = jacobi_retry::<false>(n.into(), [alpha.into(), beta.into()], x, lo) {
         return y;
     }
     // Unlike in xsf, use the 2F1 where those are nonfinite or cancel. For an integer
@@ -3763,14 +3774,6 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         } else {
             reflect()
         }
-    } else if is_int_alpha_below_n(f64::from(n), alpha) {
-        // Unlike in xsf, where the binomial is NaN for an integer α < -n, use the checked product
-        // of `jacobi_near_int_alpha`, unless a recurrence is within its error bound.
-        let w = ((Dd::ONE - x) - lo) * 0.5;
-        jacobi_near_int_alpha(f64::from(n), alpha, beta, w).map_or(f64::NAN, |(y, err)| {
-            let within = |v: f64| (v - y).abs() <= err * y.abs();
-            [p_dd, p].into_iter().find(|&v| within(v)).unwrap_or(y)
-        })
     } else {
         x.jacobi::<true>(f64::from(n), alpha.into(), beta.into(), lo)
     };
@@ -3785,8 +3788,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         if agrees_with_dd(f, p_dd) {
             return if x >= 0.0 { p_dd } else { f };
         }
-        // Unlike in xsf, retry a recurrence zero with the checked scaled product.
-        return jacobi_scaled_retry::<false>(f64::from(n), alpha, beta, x, lo, true).unwrap_or(p);
+        return p;
     }
     [f, p_dd, p]
         .into_iter()
@@ -4318,10 +4320,11 @@ where
     }
     let settled = g.is_finite() && norm.is_finite();
     let t = if settled { z.as_f64() } else { Some(z.re()) };
+    let decided = is_decided(jacobi.norm(), norm.recip().abs());
     // Unlike in xsf, retry a nonfinite quotient or normalization with a scaled recurrence, and
     // try it near the zeros of the normalization, where the Jacobi evaluations can fail.
     let t = t.filter(|_| {
-        (!settled || near_binom_zeros(n, n + p))
+        (!settled || !decided || near_binom_zeros(n, n + p))
             && !vanishing_binom(n, p)
             && n.fract() == 0.0
             && (1.0..=MAX_RECURRENCE_DEGREE).contains(&n)
@@ -4336,16 +4339,15 @@ where
     let j = -p.round();
     // On the real axis switch as soon as the f64 comparison can lose the requested accuracy.
     let eps = if y == 0.0 { f64::EPSILON } else { EPSILON_SQ };
-    if !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= eps {
-        if y != 0.0 {
-            return g;
-        }
-        // Unlike in xsf, normalize each coefficient so the last divisor is n + p, away from 0.
+    // Unlike in xsf, the quotient at a separate scale, or NaN if it stays undecided
+    let retry = || {
         let [a, b] = shapes.map(|(hi, lo)| dd(hi, lo));
         let (x, lo) = two_sum(2.0 * t, -1.0);
-        if let Some([(v, e), _]) = jacobi_scaled_parts::<true>(n, a, b, [x, lo, 0.0]) {
-            return Z::from_parts(v.ldexp_rounded(e), 0.0);
-        }
+        jacobi_retry::<true>(n, [a, b], x, lo)
+            .map_or(if decided { g } else { g * f64::NAN }, Z::from)
+    };
+    if !eq && (1.0..n).contains(&j) && HYP2F1_ETHRESH * (p + j).powi(2) <= eps {
+        return if y == 0.0 { retry() } else { g };
     }
     let (u, ui, eu) = gengegenbauer_monic::<f64>(n, p, q, t, y, Div::div);
     // Skip the double-double run where every value it can be accepted as rounds to 0. Unlike in
@@ -4384,7 +4386,7 @@ where
     if (u - v.hi).abs() * f64::EPSILON < tolerance * u.abs().min(v.hi.abs()) {
         Z::from_parts(v.ldexp_rounded(ev), 0.0)
     } else {
-        g
+        retry()
     }
 }
 
