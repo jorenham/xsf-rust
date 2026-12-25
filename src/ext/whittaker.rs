@@ -185,6 +185,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     }
     // W is even in μ (DLMF 13.14.31).
     let mu = mu.abs();
+    let two_mu = 2.0 * mu;
     let (a, b, p) = parameters(kappa, mu);
     let y = if z == 0.0 {
         // DLMF 13.14.15 - 13.14.19
@@ -205,22 +206,34 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
         let l = t + p * z.ln();
+        let ln_first = |g| gammaln(b.max(2.0) - 1.0) - g - two_mu * z.ln();
         let first = || {
-            let g = gammaln(b.max(2.0) - 1.0);
             let valid = a.lo == 0.0 && (y < 0.0) == (a.hi % 2.0 != 0.0);
             let n = if valid { -a.hi } else { f64::NAN };
             let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
-            ln_gamma(a).map_or_else(poly, |v| g - v.0.hi - 2.0 * mu * z.ln()) + l
+            ln_gamma(a).map_or_else(poly, |v| ln_first(v.0.hi)) + l
         };
         // Next to a pole of Γ(a), an infinite U can have the sign for the rounded a.
         let right_sign = || rgamma_sign(a) == rgamma_sign(a.hi.into());
-        if is_normal(f) || y.is_infinite() && right_sign() && first() > MAXLOG {
+        // An estimate (not a bound) of the change of U by `a.lo` next to a pole of Γ(a), where
+        // 1/Γ(a) changes by about Γ(1 - a) a.lo. Its factor in U is Γ(b - 1) z^(1-b) M(c, d, z)
+        // with c = a - 2μ and d = 2 - b (DLMF 13.2.42). Here, ln(M) is to second order in z, for a
+        // large μ.
+        let ln_change = || {
+            let growth = (two_mu - a.hi) * z / two_mu * (1.0 - a.hi * z / (2.0 * two_mu * two_mu));
+            ln_first(-gammaln(1.0 - a.hi)) + growth + a.lo.abs().ln()
+        };
+        // For larger z, about where U starts to oscillate, only its roots are sensitive to `a.lo`.
+        // The estimate fails there, as the changes of the two terms of DLMF 13.2.42 can cancel.
+        let sensitive = a.lo != 0.0 && a.hi < 0.0 && kappa * z <= mu * mu;
+        let accurate = is_normal(f) && (!sensitive || ln_change() <= (pow2(-36) * f.abs()).ln());
+        if accurate || y.is_infinite() && right_sign() && first() > MAXLOG {
             y
-        } else if l <= 0.0 && f * l.exp() == 0.0 {
+        } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
             0.0
         } else {
             // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
-            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
+            let series = || whittaker_w_series(a, Dd::from(two_mu) + 1.0, z);
             let y = (f != 0.0).then(series).flatten();
             y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))
                 .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))?
