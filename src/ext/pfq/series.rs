@@ -569,7 +569,7 @@ pub(super) struct EndpointTail {
     exponent: Dd,
     z: f64,
     /// The least `n` for `multiplier`
-    start: f64,
+    pub(super) start: u32,
     /// The largest `d` for which some `|c_j|` is `d^j / j!`
     d: f64,
 }
@@ -595,14 +595,14 @@ impl EndpointTail {
             exponent,
             z,
             // (nearly equal a_i and b_j have small weights, but those only fall beyond n = |a_i|)
-            start: a.iter().chain(b).fold(start, |n, v| n.max(v.abs())),
+            start: a.iter().chain(b).fold(start, |n, v| n.max(v.abs())).ceil() as u32,
             d,
         })
     }
 
     /// The sum of the terms from `t_n` on over `t_n`, and an estimate of its error
     pub(super) fn multiplier(&self, n: f64) -> Option<(f64, f64)> {
-        (n >= self.start).then_some(())?;
+        (n >= f64::from(self.start)).then_some(())?;
         let kernels = endpoint_kernels(n, self.exponent, self.z);
         let (y, err) = endpoint_tail(n, self.s, &self.c, 1.0, |j| kernels[j])?;
         // Any weight can be small by accident, also the first omitted one. Add the next one, which

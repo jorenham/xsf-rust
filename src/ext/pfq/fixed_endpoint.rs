@@ -547,7 +547,8 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
         last
     };
     let unity = (!entire && z == 1.0).then(|| UnityTail::new(a, b, &num, &den));
-    let start = unity.as_ref().map_or(settled, |v| settled.max(v.start));
+    let start = unity.as_ref().map(|v| v.start).or(below.map(|v| v.start));
+    let start = settled.max(start.unwrap_or(0));
     let tail = |n, bits: i32, prefix: [&BigInt; 2]| {
         if let Some(unity) = &unity {
             unity.bounds(n, bits, prefix)
@@ -586,6 +587,7 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
         let one = BigInt::one() << bits;
         let (mut term_lo, mut term_hi) = (one.clone(), one);
         let (mut sum_lo, mut sum_hi) = (BigInt::ZERO, BigInt::ZERO);
+        let mut previous = None;
         // At the tail check, [sum_lo, sum_hi] encloses the prefix before t_n
         // and [term_lo, term_hi] encloses t_n.
         for n in 1..=last {
@@ -623,19 +625,22 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
                 let hi_factor = if term_hi.is_negative() { &l } else { &h };
                 let lower = &sum_lo + ((&term_lo * lo_factor) >> bits);
                 let upper = &sum_hi + ((&term_hi * hi_factor) >> bits) + 1;
-                let y = to_f64(&lower, bits)?;
-                let y_hi = to_f64(&upper, bits)?;
-                if (y.is_normal() || y.is_infinite()) && y == y_hi {
-                    return Some(Estimate::new(y, f64::EPSILON));
-                }
-                let err = (y_hi - y).abs() + f64::EPSILON * y.abs();
-                let estimate = Estimate::absolute((y, err));
-                if below.is_some() && y.is_normal() && estimate.is_accurate() {
+                let (y, y_hi) = (to_f64(&lower, bits)?, to_f64(&upper, bits)?);
+                let width = if y == y_hi { 0.0 } else { (y_hi - y) / y.abs() };
+                let estimate = Estimate::new(y, width + f64::EPSILON);
+                let accurate = (y.is_normal() || y.is_infinite())
+                    && (width == 0.0 || below.is_some() && estimate.is_accurate());
+                // An estimated error can be too small, so the interval of the previous prefix must
+                // overlap this one.
+                let overlaps = |(lo, hi)| lo <= y_hi && y <= hi;
+                let confirmed =
+                    below.is_none() || previous.replace((y, y_hi)).is_some_and(overlaps);
+                if accurate && confirmed {
                     return Some(estimate);
                 }
                 // Refine the grid once the prefix and t_n are less certain than the multiplier.
                 let size = term_lo.abs().max(term_hi.abs());
-                if size * (h - l) * 2 <= (upper - lower) << bits {
+                if !accurate && size * (h - l) * 2 <= (upper - lower) << bits {
                     continue 'precision;
                 }
             }

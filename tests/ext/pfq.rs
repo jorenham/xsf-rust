@@ -3461,6 +3461,8 @@ fn test_hyppfq_below_one() {
             ),
             // the last two coefficients of the tail nearly vanish
             ((&[-62.075, -15.5, -27.5], &[-44.289, -57.5], 0.9999), -3.809_481_803_581_555e-14),
+            // the estimated error of the tail is too small at the first prefix
+            ((&[-26.68, -48.35, -14.93], &[-37.41, -45.33], 0.9999), 2.391_449_278_536_144e-14),
             // (1 - z)^-26 overflows
             ((&[19.0, 14.5, 6.0], &[9.0, 4.5], 1.0 - 1e-12), f64::INFINITY),
         ],
