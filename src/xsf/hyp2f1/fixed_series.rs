@@ -7,7 +7,7 @@ use num_complex::Complex64;
 
 use super::fixed_ode::{DIGITS, MAX_PREC};
 use super::inverse::{polar_dd, power_factor};
-use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD};
+use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD, c64};
 use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, fixed, scaled_gamma_ratio_dd};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -24,11 +24,30 @@ struct Argument {
 }
 
 impl Argument {
-    /// F(p, q; r; w) (DLMF 15.2.1), also for a polynomial, with a relative error below 2^-105
-    fn sum(&self, params @ [p, q, r]: [Dd; 3]) -> Option<ComplexDd> {
+    /// The argument z
+    fn new(z: C64) -> Self {
+        Self {
+            w: fixed::pair(z.re, z.im),
+            den: BigInt::ONE,
+            radius: z.norm() * OUTWARD,
+            budget: None,
+        }
+    }
+
+    /// The first n terms of F(p, q; r; w) (DLMF 15.2.1) on a grid of spacing 2^-prec
+    fn terms(&self, params: [Dd; 3], n: i32, prec: i32) -> Option<(BigInt, BigInt)> {
         let parts = params.map(|v| fixed::pair(v.hi, v.lo));
         let grid = parts.iter().map(|part| part.2).max()?;
         let [a, b, c] = parts.map(|(hi, lo, shift)| (hi + lo) << (grid - shift));
+        let (x, y, shift) = self.w.clone();
+        Some(fixed::horner(n, prec, (x, y, shift + grid), |j| {
+            let k = BigInt::from(j - 1) << grid;
+            ((&a + &k) * (&b + &k), &self.den * (&c + k) * j)
+        }))
+    }
+
+    /// F(p, q; r; w) (DLMF 15.2.1), also for a polynomial, with a relative error below 2^-105
+    fn sum(&self, params @ [p, q, r]: [Dd; 3]) -> Option<ComplexDd> {
         let last_zero = (-p.hi).max(-q.hi).max(-r.hi);
         // Within a budget, start one word higher only when (r)_k exceeds k! and suppresses the sum.
         let mut goal = (2 + i32::from(r > 1.0 || self.budget.is_none())) * DIGITS;
@@ -61,11 +80,7 @@ impl Argument {
             let prec = goal + mass.ceil() as i32 + 2;
             let affordable = self.budget.is_none_or(|bits| n * prec <= bits);
             (prec <= MAX_PREC && affordable).then_some(())?;
-            let (x, y, shift) = self.w.clone();
-            let (re, im) = fixed::horner(n, prec, (x, y, shift + grid), |j| {
-                let k = BigInt::from(j - 1) << grid;
-                ((&a + &k) * (&b + &k), &self.den * (&c + k) * j)
-            });
+            let (re, im) = self.terms(params, n, prec)?;
             // The goal that resolves a sum of this size to two words
             let needed = prec - re.bits().max(im.bits()) as i32 + 2 * DIGITS + 1;
             if goal >= needed {
@@ -124,14 +139,44 @@ pub(super) fn inverse([a, b, c]: [Dd; 3], z: C64, budget: Option<i32>) -> Option
 /// F(a, b; c; z), if accurate, from the Gauss series at z (DLMF 15.2.1)
 #[cold]
 pub(super) fn gauss(params: [Dd; 3], z: C64) -> Option<Estimate> {
-    let w = Argument {
-        w: fixed::pair(z.re, z.im),
-        den: BigInt::ONE,
-        radius: z.norm() * OUTWARD,
-        budget: None,
-    };
     let unit = Scaled::new(1.0, 0, 0.0)?;
-    rounded(w.part(params, unit, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?)
+    rounded(Argument::new(z).part(params, unit, Dd::ZERO, (Dd::ZERO, Dd::ZERO))?)
+}
+
+/// The Gauss series F(p, q; r; z) (DLMF 15.2.1) as an asymptotic series for large |r|, ended before
+/// index |r| at a term below f64::EPSILON times the larger of the sum and 2^size
+#[cold]
+pub(super) fn truncated(params @ [p, q, r]: [Dd; 3], z: C64, size: f64) -> Option<C64> {
+    let w = Argument::new(z);
+    let ratio = |k: f64| {
+        let [u, v, w] = params.map(|x| (x + k).hi);
+        (z.norm() * (u / (k + 1.0)) * (v / w)).abs()
+    };
+    // The grid bits that resolve a sum of a given binary logarithm
+    let bits = |log2_sum: f64| f64::from(DIGITS + 1) - log2_sum.max(size);
+    let mut goal = bits(0.0);
+    // The binary logarithms of the last and the largest term
+    let (mut term, mut largest) = (0.0, 0.0_f64);
+    let end = r.hi.abs().min(HYP2F1_MAXITER as f64) as i32;
+    for (n, k) in (1..end).map(|n| (n, f64::from(n))) {
+        term += ratio(k - 1.0).log2();
+        largest = largest.max(term);
+        // Past the zeros, the terms can only grow once before they fall to the least one.
+        let falls = k > (-p.hi).max(-q.hi) && ratio(k) < 1.0;
+        if !(falls && term < (1.0 - ratio(k)).log2() - goal) {
+            continue;
+        }
+        // (with up to one unit of rounding per term)
+        let prec = (goal + largest + k.log2()).ceil().max(0.0) as i32 + 2;
+        (prec <= MAX_PREC).then_some(())?;
+        let (re, im) = w.terms(params, n, prec)?;
+        let needed = bits((re.bits().max(im.bits()) as i32 - prec).into());
+        if goal >= needed {
+            return Some(c64(fixed::to_f64(&re, prec)?, fixed::to_f64(&im, prec)?));
+        }
+        goal = needed;
+    }
+    None
 }
 
 /// F(a, b; c; z), if accurate, from the Gauss series at z or z / (z - 1) (DLMF 15.8.1), or from the

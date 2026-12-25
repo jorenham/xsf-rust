@@ -12,7 +12,7 @@ use super::series::{
 };
 use super::{
     C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    centered, continuation, lopez_temme, mod_upper, negative_c_dd,
+    centered, continuation, fixed_series, lopez_temme, mod_upper, negative_c_dd,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{HYP2F1_RECUR_TOL, cispi, ln_dd_series};
@@ -316,8 +316,28 @@ pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64, grow: bool) -> Optio
     };
     (HYP2F1_EPS * cancellation <= tolerance).then_some(Estimate {
         value,
-        error: tolerance * size,
+        // (finite, so that an infinite value replaces a finite one)
+        error: tolerance * size.clamp(0.0, f64::MAX),
     })
+}
+
+/// `large_c` with its series in fixed point, for terms that cancel beyond f64
+#[cold]
+pub(super) fn large_c_fixed(params @ [a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
+    (c < a.min(b).min(LN_EPSILON) && z != C64::ONE && !z.im.is_subnormal()).then_some(())?;
+    let [p, q, r] = params.map(Dd::new);
+    let second = fixed_series::truncated([1.0 - p, 1.0 - q, 2.0 - r], z, f64::NEG_INFINITY)?;
+    let w2 = second_solution(params, z) * second;
+    // (next to a large w2, the least term of the first series need not resolve its sum)
+    let log2_w2 = w2.mantissa.norm().log2() + w2.exponent;
+    let first = fixed_series::truncated([p, q, r], z, log2_w2)?;
+    let w2 = w2.to_c64();
+    let value = first + w2;
+    // (finite, so that an infinite value replaces a finite one)
+    let [size, size_1, size_2] = [value, first, w2].map(|w| w.norm().clamp(0.0, f64::MAX));
+    let error = CONFIRM_BAND * HYP2F1_ETHRESH * size;
+    let resolved = HYP2F1_EPS * (size_1 + size_2) <= error;
+    resolved.then_some(Estimate { value, error })
 }
 
 // Unlike in xsf, retry with the negative-c connection when its series have positive denominators.
