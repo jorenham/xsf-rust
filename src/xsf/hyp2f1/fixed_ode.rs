@@ -9,8 +9,10 @@ use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
 use super::estimate::separated;
 use super::gamma_ratio::gamma_ratio;
 use super::power::{ScaledC64, ldexp_sat, neg_z_pow};
-use super::{C64, Estimate, HYP2F1_MAXITER, c64};
-use crate::consts::MIN_SUBNORMAL_EXP;
+use super::{
+    C64, Estimate, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, c64, fixed_series, hyp2f1_at_offset,
+};
+use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::fixed;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
 use crate::xsf::complex::Num;
@@ -331,16 +333,43 @@ pub(super) fn continued(params: [f64; 3], z: C64, estimate: Estimate) -> Option<
     value.is_finite().then(|| Estimate::within_epsilon(value))
 }
 
+/// F(a, b; c; z) by the connection at 1 - z (DLMF 15.8.4) or 1/z (15.8.2), if its estimated
+/// relative error is below 2 eps, of which one is for rounding the result
+fn connection(params: [f64; 3], z: C64) -> Option<ScaledC64> {
+    // Sums such as c - a - b + k of multiples of GRID below 4 HYP2F1_MAXITER are exact in
+    // double-double, also next to a pole.
+    const GRID: f64 = (4 * HYP2F1_MAXITER).next_power_of_two() as f64 * EPSILON_SQ;
+    let exact = |x: f64| x.abs() < HYP2F1_MAXITER as f64 && (x / GRID).fract() == 0.0;
+    params.into_iter().all(exact).then_some(())?;
+    let [a, b, c] = params.map(Dd::new);
+    let (w, r) = (1.0 - z, z.norm());
+    // Try the smaller of 1 - z, which is exact here (Sterbenz), and 1/z first.
+    if z.re >= 0.5
+        && w.norm() < r.recip()
+        && let Some((value, error)) = hyp2f1_at_offset([a, c - b, c], w)
+        && error < 2.0 * f64::EPSILON
+    {
+        return Some(value.into());
+    }
+    // At the limiting ratio 1/r, expect double-double precision within the series retry budget.
+    (r.powi(-(SERIES_RETRY_MAXITER as i32)) <= EPSILON_SQ).then_some(())?;
+    // As in hyp2f1_inverse, allow one binary64 series' worth of grid bits per pass.
+    let budget = HYP2F1_MAXITER as i32 * DIGITS;
+    let check = fixed_series::inverse([a, b, c], z, Some(budget))?;
+    (check.relative_error() < 2.0 * f64::EPSILON).then(|| check.value.into())
+}
+
 /// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
-/// exceed HYP2F1_ETHRESH, the fixed-point continuation in each part that differs by more than twice
-/// the continuation's estimated error. A part that overflows becomes infinite only if it exceeds
-/// that error.
+/// exceed HYP2F1_ETHRESH, a `connection` or the fixed-point continuation in each part that differs
+/// by more than twice the estimated error. A part that overflows becomes infinite only if it
+/// exceeds that error.
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let value = estimate.value;
     let r = (1.0 - z).norm();
-    // Unlike in xsf, continue an inaccurate estimate in fixed point.
+    // Unlike in xsf, check by a connection before continuing in fixed point.
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
-        evaluate(params, z, estimate).map_or(value, |f| {
+        let check = connection(params, z).or_else(|| evaluate(params, z, estimate));
+        check.map_or(value, |f| {
             let error = f64::EPSILON * f.mantissa.norm();
             // Compare at the scale of f, as its parts and their error can overflow.
             let part = |old: f64, m: f64| {
@@ -362,6 +391,26 @@ pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_hyp2f1_fixed_ode_connection() {
+        // Arb at the binary64 inputs, near an integer excess and at one (only 1/z applies).
+        for (params, z, expected) in [
+            (
+                [-2.25, -3.5, -6.751],
+                c64(0.95, 0.01),
+                [0.186_242_630_127_427_9, 0.000_454_801_134_942_559_74],
+            ),
+            (
+                [-53.25, -42.5, -96.75],
+                c64(1.5, 0.125),
+                [-1.154_990_255_066_005_4e-18, 9.565_600_134_876_181e-19],
+            ),
+        ] {
+            let value = connection(params, z).unwrap().to_c64();
+            xsref::assert_close([value.re, value.im], expected, 1e-15, (params, z));
+        }
+    }
 
     #[test]
     fn test_hyp2f1_fixed_ode_replace_inaccurate() {
