@@ -189,12 +189,14 @@ mod sealed {
         #[inline]
         fn hyp2f1_sh(self, n: f64, b: f64, c: f64, lam: f64, sym: bool) -> Self {
             let shapes = [super::two_sum(c, -1.0), super::two_sum(lam, -c), (1.0, 0.0)];
-            self.hyp2f1_sh_shapes(n, b, c, lam, sym, shapes, false).0
+            self.hyp2f1_sh_shapes(n, b, c, lam, sym, shapes, 0.0, false)
+                .0
         }
 
         /// `hyp2f1_sh`, with the unrounded Jacobi shapes `[c - 1, lam - c]` and a normalization `s`
         /// (as high and low words) for its degree recurrence, and whether that gave the value,
-        /// which it multiplies by (s)_n / Γ(n + 1), for a recurrence `seed` or a result
+        /// which it multiplies by (s)_n / Γ(n + 1), for a recurrence `seed` or a result. That
+        /// recurrence can use the rounding error `lo` of `self`.
         #[inline]
         fn hyp2f1_sh_shapes(
             self,
@@ -204,10 +206,13 @@ mod sealed {
             lam: f64,
             sym: bool,
             shapes: [(f64, f64); 3],
+            lo: f64,
             seed: bool,
         ) -> (Self, bool) {
-            self.hyp2f1_sh_recurrence(n, b, c, lam, sym)
-                .map_or_else(|| self.hyp2f1_sh_series(n, b, c, lam, shapes, seed), |y| (y, false))
+            self.hyp2f1_sh_recurrence(n, b, c, lam, sym).map_or_else(
+                || self.hyp2f1_sh_series(n, b, c, lam, shapes, lo, seed),
+                |y| (y, false),
+            )
         }
 
         /// `hyp2f1_sh` by the recurrence of the integer degrees of the Gegenbauer case, if it
@@ -222,6 +227,7 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            lo: f64,
             seed: bool,
         ) -> (Self, bool);
 
@@ -309,9 +315,10 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            lo: f64,
             seed: bool,
         ) -> (Self, bool) {
-            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, seed)
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, lo, seed)
         }
 
         #[inline]
@@ -418,6 +425,7 @@ mod sealed {
             c: f64,
             lam: f64,
             shapes: [(f64, f64); 3],
+            lo: f64,
             seed: bool,
         ) -> (Self, bool) {
             // Unlike in xsf, use `2F1(-n, n; 1/2; (1 - x) / 2) = cos(n acos(x))` (DLMF 15.4.12)
@@ -434,7 +442,7 @@ mod sealed {
                 let w = ((self + 1.0) * 0.5).sqrt() + i * ((1.0 - self) * 0.5).sqrt();
                 return ((w.ln() * (-2.0 * i) * n).cos(), false);
             }
-            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, seed)
+            super::hyp2f1_sh_series(self, n, b, c, lam, shapes, lo, seed)
         }
 
         #[inline]
@@ -523,6 +531,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
     c: f64,
     lam: f64,
     shapes: [(f64, f64); 3],
+    lo: f64,
     seed: bool,
 ) -> (Z, bool) {
     // Unlike in xsf, sum Pfaff's series directly with compensation for real 1 < x <= 7.
@@ -556,6 +565,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
             degrees,
             [lam, c],
             shapes,
+            lo,
             &mut series,
             continued,
             shared_only,
@@ -824,8 +834,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   error estimate `e < |G_n|` (see `jacobi_segment_recurrence`). It replaces `series` if that
 ///   isn't finite or differs from it by more than `e`, and without computing `series` if
 ///   `e <= HYP2F1_ETHRESH |G_n|`, `(1 - x) / 2 < HYP2F1_RECUR_NEAR1`, and `series` is estimated to
-///   cancel as below. Before that, if `e > HYP2F1_ETHRESH |G_n|` near a zero, `jacobi_short_seed`
-///   returns the value where it applies.
+///   cancel as below. Before that, if `e > HYP2F1_ETHRESH |G_n|` near a zero, `jacobi_lowered_dd`
+///   returns the value at `x + lo` where it applies.
 /// - Elsewhere, it is tried only if `series` isn't finite or is estimated to cancel by more than
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
@@ -868,6 +878,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     [n, norm_degree]: [f64; 2],
     [lam, c]: [f64; 2],
     shapes: [Dd; 3],
+    lo: f64,
     mut series: impl FnMut() -> Option<Z>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
     shared_only: bool,
@@ -910,10 +921,12 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // Unlike in xsf, retry near a zero in the unrounded parameters. Estimate the accumulated
     // roundoff of m steps on the scale of the preceding value, before cancellation in G_n.
     if !accurate
+        && n < HYP2F1_MAXITER as f64
         && n == norm_degree
         && let Some(([prev, rec], _)) = recurred
         && JACOBI_STEP_ROUNDINGS * MACHEP * m * prev.abs() > HYP2F1_RECUR_TOL * rec.abs()
-        && let Some(y) = jacobi_short_seed(x.re(), n, shapes)
+        && let w = (Dd::ONE - x.re() - lo).mul_pwr2(0.5)
+        && let Some(y) = jacobi_lowered_dd(n, shapes, w, SQRT_EPSILON)
     {
         return Some((Z::from(y), true));
     }
@@ -1471,25 +1484,15 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<([f64; 
     Some(([g.0, g.1], u.1.abs() * u_error + s.1.abs() * s_error))
 }
 
-/// Retry with a short seed outside the left endpoint region of `jacobi_of_real_degree`.
-fn jacobi_short_seed(x: f64, n: f64, [alpha, beta, s]: [Dd; 3]) -> Option<f64> {
+/// The 2F1 of degree `n` by lowering c in double-double if its relative error estimate is at most
+/// `tol`, including the normalization (s)_n / Γ(n + 1) for `s > -1` and `n > 1`
+fn jacobi_lowered_dd(n: f64, [alpha, beta, s]: [Dd; 3], w: Dd, tol: f64) -> Option<f64> {
     let c = alpha + 1.0;
-    let p = c + n + beta;
-    let w = (Dd::ONE - x).mul_pwr2(0.5);
-    // At c + m the seed ratios are at most rho. Require rho^m <= exp(-m (1 - rho)) <= ε².
-    let m = n.floor();
-    let rho = w.hi * (p.hi / (c.hi + m)).max(1.0);
-    let short = m * (1.0 - rho) >= -EPSILON_SQ.ln();
-    (x >= -0.5 && s > 0.0 && n < HYP2F1_MAXITER as f64 && short)
-        .then(|| jacobi_lowered_dd(n, c, beta, s, w))?
-}
-
-/// Lower c in double-double, including the normalization (s)_n / Γ(n + 1) for s > 0.
-fn jacobi_lowered_dd(n: f64, c: Dd, beta: Dd, s: Dd, w: Dd) -> Option<f64> {
     let (g, err) = jacobi_pfaff_dd(n.into(), c + n + beta, c, beta, w)?;
-    (err <= f64::EPSILON).then_some(())?;
+    (err <= tol).then_some(())?;
     let scale = ln_abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
-    Some(exp_rounded_times(scale, g))
+    // the sign of Γ(s)
+    Some(exp_rounded_times(scale, g * s.hi.signum()))
 }
 
 /// As `jacobi_segment_recurrence` for `beta >= 1`, but recur in the degree at `beta mod 1` and then
@@ -1697,12 +1700,12 @@ trait Jacobi: sealed::OrthoPolyArg {
         if ((a + 1.0).abs() < HYP2F1_EPS || shift) && EXACT_N_MINUS_1.contains(&n) {
             let c = a + 1.0;
             let d = n + c;
-            let child = |n, a| match connect(n, a) {
+            let child = |n, alpha: Dd| match connect(n, alpha.hi) {
                 Some((p, _)) => (Self::from(p), true),
-                None => (self.jacobi::<false>(n, dd(a, alpha.lo), beta, lo), false),
+                None => (self.jacobi::<false>(n, alpha, beta, lo), false),
             };
-            let (p, p_connected) = child(n, c);
-            let (q, q_connected) = child(n - 1.0, c + 1.0);
+            let (p, p_connected) = child(n, alpha + 1.0);
+            let (q, q_connected) = child(n - 1.0, alpha + 2.0);
             let (x, e) = (self - 1.0, 0.5 * (n + b));
             let y = if p_connected || q_connected {
                 // Scale before multiplying a near-overflow connected child.
@@ -1838,7 +1841,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let sym = a == b && a.is_finite() && !(tried && a == 0.0) && exact_lam;
         let shapes = [alpha, beta, alpha + 1.0].map(|s| (s.hi, s.lo));
         let (g, normalized) =
-            self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes, false);
+            self.hyp2f1_sh_shapes(n, n + a + b + 1.0, a + 1.0, a + b + 1.0, sym, shapes, lo, false);
         // (monic callers divide an infinity by their normalization, which can also be infinite)
         let g = if monic {
             g
@@ -2003,7 +2006,7 @@ trait Jacobi: sealed::OrthoPolyArg {
             let c = Dd::ONE + a;
             if n * w.hi > decay
                 && (1.0 - w.hi) * HYP2F1_MAXITER as f64 > decay
-                && let Some(y) = jacobi_lowered_dd(n, c, b.into(), c, w)
+                && let Some(y) = jacobi_lowered_dd(n, [a.into(), b.into(), c], w, f64::EPSILON)
             {
                 return Self::from(y);
             }
@@ -4970,7 +4973,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
     let c = alpha + 0.5;
     let shape = two_sum(alpha, -0.5);
     let shapes = [shape, shape, (alpha2, 0.0)];
-    let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes, seed);
+    let (g, normalized) = z.hyp2f1_sh_shapes(n, b, c, alpha2, true, shapes, 0.0, seed);
     let g = overflowed_hyp2f1(g, [n, b, c], z);
     // Unlike in xsf, a recurrence in the unrounded shapes includes the binomial.
     if normalized {
