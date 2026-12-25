@@ -2394,9 +2394,14 @@ fn test_hyppfq_exact_polynomial() {
         ],
     );
     assert_eq!(hyp3f2(-34.0, 14.0, 16.0, 0.5, 4.0, 1.0), 6.867_799_309_679_528e-4);
-    // `hyp1f1`, after a pair cancels, gives 0
+    // just above a tie in the subnormals
+    let b = -26_869_315_403_774.875 - 1.0;
+    let y = hyppfq([-520.0, b + 1.0, 3121.0], [b, 3120.0], 0.75);
+    assert_eq!(y, Some(f64::from_bits(8_589_934_593)));
+    // 1F1(-2; b; 2) = 1 - 4 / (1 + b), after a pair cancels
     let (a, b) = ([0.0118, -2.0], [0.0118, 2.0_f64.powi(-83)]);
     assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
+    assert_eq!(hyp2f2(1.0, -2.0, 1.0, 2.0_f64.powi(-103), 2.0), -3.0);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
     // At 1 the zero has order 47. At the next float the exact fraction rounds to 0.

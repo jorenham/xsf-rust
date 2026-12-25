@@ -1,7 +1,7 @@
 //! Sum a hypergeometric polynomial that cancels beyond double-double, by term ratios in integers.
 
 use num_bigint::BigInt;
-use num_traits::Float;
+use num_traits::{Float, Signed};
 
 use super::{Estimate, PFQ_DD_MAXITER, first_zero};
 use crate::ext::Scaled;
@@ -121,7 +121,10 @@ pub(super) fn exact_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
     let (n, factors) = factors(a, b, z)?;
     let [_, den, sum] = split(&factors, 0, n);
     let num = sum + &den;
-    // a quotient of at least 64 bits
+    // a quotient of at least 64 bits, and one bit that says if it is exact
     let shift = (den.bits() + 64).saturating_sub(num.bits());
-    to_f64(&((num << shift) / den), shift as i32)
+    let num = num << shift;
+    let quotient = &num / &den;
+    let rest = (num - &quotient * &den) * den.signum();
+    to_f64(&((quotient << 1) + rest.signum()), shift as i32 + 1)
 }
