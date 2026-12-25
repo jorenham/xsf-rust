@@ -158,15 +158,11 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 /// W_{\kappa,\mu}(z) = e^{-z/2} z^{\mu+1/2} U\left(\tfrac12 + \mu - \kappa, 1 + 2\mu, z\right),
 /// $$
 ///
-/// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function, with principal branches cut
-/// along the negative real axis [^DLMF].
+/// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function [^DLMF].
 ///
-/// - At $z = 0$ and $z = +\infty$ it is the limit along the positive real axis, which can be
-///   $\pm\infty$ at $z = 0$.
-/// - For complex $z$ on the negative real axis, the sign of the zero imaginary part selects the
-///   side of the branch cut.
-/// - Returns `Some(NaN)` if real $z < 0$, $\kappa$ or $\mu$ is infinite, complex $z$ is nonfinite
-///   other than $+\infty$, or any argument is NaN. For complex $z$ both components are NaN.
+/// - At $z = 0$ and $z = +\infty$ it is the limit along $z > 0$, possibly $\pm\infty$ at $z = 0$.
+/// - On the branch cut $z < 0$ of complex $z$, the sign of $\Im z = \pm 0$ selects the side.
+/// - Returns `Some(NaN)` for `f64` $z < 0$, any other infinite argument, or a NaN argument.
 /// - Returns `None` if the evaluation fails numerically.
 ///
 /// # Types
