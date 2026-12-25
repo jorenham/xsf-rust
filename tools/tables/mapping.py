@@ -2142,7 +2142,12 @@ def _k_reflection_overflows(a: tuple[float, ...]) -> bool:
     if v >= 0 or v.is_integer():
         return False
     with flint.ctx.workprec(128):
-        k = flint.acb(x, y).bessel_k(flint.arb(-v))
+        w, order = flint.acb(abs(x), y if x >= 0 else -y), flint.arb(-v)
+        k = w.bessel_k(order)
+        if x < 0:  # DLMF 10.34.2, as Arb's K_v(z) can be NaN for a large z here
+            m = 1 if y >= 0 else -1
+            k *= flint.acb(-m * order).exp_pi_i()
+            k -= m * 1j * flint.acb.pi() * w.bessel_i(order)
     return float(abs(k).log().mid()) > LOG_MAX
 
 
@@ -2174,20 +2179,9 @@ I_PART_OVERRIDES: Final = (
         " (`ierr = 2`)",
     ),
     Override(
-        lambda a: _k_reflection_overflows(a) and _i_part_overflows(a),
-        "xsref has the finite part where the other part of I_v(z) overflows, but xsf is NaN"
-        " there, by the K_-v(z) of its reflection (DLMF 10.27.2)",
-    ),
-    Override(
-        lambda a: (
-            a[2] == 0
-            and a[1] < 0
-            and a[0] < 0
-            and not a[0].is_integer()
-            and _i_overflows((-a[0], -a[1], a[2]))
-        ),
-        "xsf is NaN on the negative axis where I_-v(|x|) overflows for a non-integer v < 0, by"
-        " the K_-v(x) of its reflection (DLMF 10.27.2)",
+        lambda a: _k_reflection_overflows(a) and _i_overflows(a),
+        "xsf is NaN where a part of I_v(z) overflows, by the K_-v(z) of its reflection (DLMF"
+        " 10.27.2)",
     ),
 )
 
