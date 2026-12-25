@@ -217,6 +217,24 @@ fn test_eval_legendre_fractional_real_endpoints() {
 }
 
 #[test]
+fn test_eval_jacobi_fractional_near_roots() {
+    // Arb at the exact binary64 inputs.
+    let actual = [
+        eval_jacobi(200.5, 0.5, 1.5, 0.9),
+        eval_jacobi(466.5, 1.5, 1.0, 0.0176),
+        eval_sh_jacobi(200.5, 0.0, 1.0, 0.5),
+        eval_gegenbauer(200.5, 1.0, 0.136),
+    ];
+    let expected = [
+        -0.000_123_324_048_391_165_87,
+        -0.000_505_680_279_817_921_5,
+        9.862_359_312_789_602e-5,
+        -0.000_255_009_860_231_484_57,
+    ];
+    assert_close(actual, expected, 2e-15, "fractional degree near roots");
+}
+
+#[test]
 fn test_eval_jacobi_fractional_real_near_minus_one() {
     // Arb at the exact binary64 inputs, where (1 - x) / 2 rounds.
     let (x, y) = (-1.0 + f64::EPSILON / 2.0, -1.0 + 1e-9);

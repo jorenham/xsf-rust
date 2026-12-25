@@ -824,7 +824,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   error estimate `e < |G_n|` (see `jacobi_segment_recurrence`). It replaces `series` if that
 ///   isn't finite or differs from it by more than `e`, and without computing `series` if
 ///   `e <= HYP2F1_ETHRESH |G_n|`, `(1 - x) / 2 < HYP2F1_RECUR_NEAR1`, and `series` is estimated to
-///   cancel as below.
+///   cancel as below. Before that, if `e > HYP2F1_ETHRESH |G_n|` near a zero, `jacobi_short_seed`
+///   returns the value where it applies.
 /// - Elsewhere, it is tried only if `series` isn't finite or is estimated to cancel by more than
 ///   `HYP2F1_ETHRESH / EPSILON`, and if `x != -1`. There, `alpha, beta > -1` is checked as
 ///   `c, lam + 1 - c > -4 EPSILON`, which keeps the digits of a small `beta + 1` and admits the
@@ -857,10 +858,10 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 ///   which can exceed those in the starting values). Within `HYP2F1_EPS` of an integer degree, it
 ///   adds `HYP2F1_ETHRESH |G_n|`, as the starting values, with `a` near a nonpositive integer, can
 ///   share a relative error of up to about `HYP2F1_ETHRESH` that the residual doesn't show.
-/// - The flag says if the value is normalized, by `jacobi_offset_recurrence`: `G_n` times
-///   (s)_k / Γ(k + 1) for the unrounded `shapes = [alpha, beta, s]` and the degrees `[n, k]`, where
-///   `k` is `n` or `-n - lam` (`G_n` is symmetric in them). Otherwise it is `G_n`.
-/// - `lossy` is set for `-1 < x < 1` if `e > HYP2F1_ETHRESH |G_n|`, and `lam` and `beta` bound the
+/// - The flag says if the value includes the normalization (s)_k / Γ(k + 1) for the unrounded
+///   `shapes = [alpha, beta, s]` and the degrees `[n, k]`, where `k` is `n` or `-n - lam` (`G_n` is
+///   symmetric in them). Otherwise it is `G_n`.
+/// - `lossy` is set on the segment if `e > HYP2F1_ETHRESH |G_n|`, and `lam` and `beta` bound the
 ///   cost of `jacobi_raised_recurrence`.
 fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     x: Z,
@@ -903,17 +904,25 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return None;
     }
     // Unlike in xsf, on the segment, first recur from seeds with error estimates.
-    let resolved = segment_x
-        .and_then(|x| jacobi_segment_recurrence(x, n, lam, c))
-        // else, if a seed fails or the estimate can't resolve the sign, from `hyp2f1` values below
-        .filter(|&(rec, error)| error < rec.abs());
-    let accurate = resolved.is_some_and(|(rec, error)| error <= HYP2F1_ETHRESH * rec.abs());
+    let recurred = segment_x.and_then(|x| jacobi_segment_recurrence(x, n, lam, c));
+    let resolved = recurred.filter(|&([_, rec], error)| error < rec.abs());
+    let accurate = resolved.is_some_and(|([_, rec], error)| error <= HYP2F1_ETHRESH * rec.abs());
+    // Unlike in xsf, retry near a zero in the unrounded parameters. Estimate the accumulated
+    // roundoff of m steps on the scale of the preceding value, before cancellation in G_n.
+    if !accurate
+        && n == norm_degree
+        && let Some(([prev, rec], _)) = recurred
+        && JACOBI_STEP_ROUNDINGS * MACHEP * m * prev.abs() > HYP2F1_RECUR_TOL * rec.abs()
+        && let Some(y) = jacobi_short_seed(x.re(), n, shapes)
+    {
+        return Some((Z::from(y), true));
+    }
     // The seeds at a reduced beta take about `-ln(EPSILON) / (1 - w)` terms. Allow up to `lam`.
     let short_seeds = lam * (0.5 * (1.0 + x.re())) > -LN_EPSILON;
     let raisable = (1.0..MAX_RECURRENCE_DEGREE).contains(&beta) && short_seeds;
     *lossy = segment && raisable && !accurate;
     let w = x * -0.5 + 0.5;
-    if let Some((rec, error)) = resolved {
+    if let Some(([_, rec], error)) = resolved {
         // skip `series` where it cancels and the recurrence is accurate to `HYP2F1_ETHRESH`, but
         // not where `hyp2f1` can use `1 - w`, as `series_loss` is that of the series in `w`
         let near_left_endpoint = w.as_f64().is_some_and(|w| w >= HYP2F1_RECUR_NEAR1);
@@ -1437,9 +1446,9 @@ fn jacobi_pqr_dd(x: C64, [alpha, beta]: [Dd; 2]) -> impl Fn(Dd) -> (ComplexDd, D
 /// `(|p_terms G_{k-1}| + |q G_{k-2}|) / |r|`: 11 in `p`, 6 in `r`, and 3 in the step
 const JACOBI_STEP_ROUNDINGS: f64 = 20.0;
 
-/// `G_n` of `jacobi_hyp2f1_recurrence` for `-1 < x < 1`, `c > 0` and `lam - c > -1`, from the
-/// seeds of `jacobi_seed`, and a first-order estimate of its absolute error
-fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f64)> {
+/// `G_{n-1}, G_n` of `jacobi_hyp2f1_recurrence` for `-1 < x < 1`, `c > 0` and `lam - c > -1`, from
+/// the seeds of `jacobi_seed`, and a first-order estimate of the absolute error of `G_n`
+fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<([f64; 2], f64)> {
     let (m, w) = (n.floor(), (Dd::ONE - x).mul_pwr2(0.5));
     // `n - m + 1` is exact, as `n - j` is for integer `0 <= j <= n`
     let (v, b) = (n - m, Dd::new(n - m) + lam);
@@ -1459,7 +1468,28 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<(f64, f
         let step = |(a, b): (f64, f64)| (b, (p * b - q * a) / r);
         (g, u, s) = (step(g), step(u), step(s));
     }
-    Some((g.1, u.1.abs() * u_error + s.1.abs() * s_error))
+    Some(([g.0, g.1], u.1.abs() * u_error + s.1.abs() * s_error))
+}
+
+/// Retry with a short seed outside the left endpoint region of `jacobi_of_real_degree`.
+fn jacobi_short_seed(x: f64, n: f64, [alpha, beta, s]: [Dd; 3]) -> Option<f64> {
+    let c = alpha + 1.0;
+    let p = c + n + beta;
+    let w = (Dd::ONE - x).mul_pwr2(0.5);
+    // At c + m the seed ratios are at most rho. Require rho^m <= exp(-m (1 - rho)) <= ε².
+    let m = n.floor();
+    let rho = w.hi * (p.hi / (c.hi + m)).max(1.0);
+    let short = m * (1.0 - rho) >= -EPSILON_SQ.ln();
+    (x >= -0.5 && s > 0.0 && n < HYP2F1_MAXITER as f64 && short)
+        .then(|| jacobi_lowered_dd(n, c, beta, s, w))?
+}
+
+/// Lower c in double-double, including the normalization (s)_n / Γ(n + 1) for s > 0.
+fn jacobi_lowered_dd(n: f64, c: Dd, beta: Dd, s: Dd, w: Dd) -> Option<f64> {
+    let (g, err) = jacobi_pfaff_dd(n.into(), c + n + beta, c, beta, w)?;
+    (err <= f64::EPSILON).then_some(())?;
+    let scale = ln_abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
+    Some(exp_rounded_times(scale, g))
 }
 
 /// As `jacobi_segment_recurrence` for `beta >= 1`, but recur in the degree at `beta mod 1` and then
@@ -1971,14 +2001,11 @@ trait Jacobi: sealed::OrthoPolyArg {
             let w = (Dd::ONE - x).mul_pwr2(0.5);
             let decay = -EPSILON_SQ.ln();
             let c = Dd::ONE + a;
-            let top = c + n;
             if n * w.hi > decay
                 && (1.0 - w.hi) * HYP2F1_MAXITER as f64 > decay
-                && let Some((g, err)) = jacobi_pfaff_dd(n.into(), top + b, c, b.into(), w)
-                && err <= f64::EPSILON
-                && let Some(l) = ln_abs_gamma_ratio_dd([top], [Dd::ONE + n, c])
+                && let Some(y) = jacobi_lowered_dd(n, c, b.into(), c, w)
             {
-                return Self::from(exp_rounded_times(l, g));
+                return Self::from(y);
             }
         }
         // Unlike in xsf, try a lower-parameter Pfaff recurrence for -2 < α < -1, also for
