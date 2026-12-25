@@ -136,8 +136,10 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         } else {
             // Scaling can reverse underflow or overflow. Complex infinities can also lose signs.
             let l = t.real() + p * z.abs().ln();
-            let unknown = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
-            let retry = b < 0.0 && (unknown || m != T::from(0.0));
+            let reversed = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
+            let unknown = reversed || is_nan(m);
+            let subnormal = m.is_finite() && m != T::from(0.0);
+            let retry = b < 0.0 && (unknown || subnormal || T::COMPLEX && !m.is_finite());
             laguerre(q, b, p, z)
                 .or_else(|| if retry { from_fixed(q, b, p, z) } else { None })
                 .unwrap_or(if unknown { T::NAN } else { y })
