@@ -438,7 +438,7 @@ fn b_recurrence_residual(a: f64, b: f64, z: f64, n: i32, m: [f64; 3]) -> f64 {
 ///
 /// `None` for `b < -1e5`, where the recurrence is too slow.
 pub(super) fn hyp1f1_neg_b(a: f64, b: f64, z: f64, m: impl Fn(f64) -> f64) -> Option<f64> {
-    // With a margin to 1e-10, as the residual only estimates the errors.
+    // A tenth of 1e-10, as the residual only estimates the errors.
     const TOL: f64 = 1e-11;
     let from = |n: f64, max_rounding| {
         // `m` can be slow, so stop at the first non-finite initial value

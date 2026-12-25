@@ -3375,13 +3375,15 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
     None
 }
 
-/// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b`, or else from
-/// the series in double-double, if any loses at most half of its digits. If rounding `b - a` (for
-/// `x < 0`) errs by more than a rounding (see `rounding_ratio`), the series in double-double comes
-/// before `hyp1f1_neg_b`, which rounds it too, if its error bound is below `eps`. So it does, and
-/// before the series, if the error bound of the series is over `REPLAY_TOL` (and at most 1), unless
-/// that bound is at most `sqrt(eps)` and the largest term, off by `4 eps` plus the error of
-/// rounding `b - a`, errs by at most `REPLAY_TOL` relative to the series.
+/// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b` (to within
+/// 1e-11), or else from the series in double-double. A series may lose at most half of its digits.
+/// If rounding `b - a` (for `x < 0`) errs by more than a rounding (see `rounding_ratio`), the
+/// series in double-double comes before `hyp1f1_neg_b`, which rounds it too, if its error bound is
+/// below `eps`. So it does, and before the series, if the error bound of the series is over
+/// `REPLAY_TOL` (and at most 1), unless that bound is at most `sqrt(eps)` and the largest term, off
+/// by `4 eps` plus the error of rounding `b - a`, errs by at most `REPLAY_TOL` relative to the
+/// series.
+///
 /// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
 /// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound
 /// `x > max(4n + 2b, 0)`, `chgm_neg_b_poly` comes right after the series if that errs by over
