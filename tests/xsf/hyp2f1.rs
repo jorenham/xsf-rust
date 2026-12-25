@@ -6628,6 +6628,9 @@ fn test_hyp2f1_f64_cancelling_polynomial() {
         ((-31.0, 65.0 * 2f64.powi(61), 130.0, 2f64.powi(-60)), [-1.034_495_240_564_373_8e-21; 2]),
         // The products with x underflow before the division by c.
         ((-2.0, 2.5, -2.59e-318, -1.04e-318), [-1.007_718_104_161_977_2; 2]),
+        // Only their size is certain: -6.4e1887 and -1.2e347.
+        ((-3295.0, -15.42, 89.95, 5.4), [f64::NEG_INFINITY; 2]),
+        ((-1140.0, -71.1, -6.1, 3.51), [f64::NEG_INFINITY; 2]),
     ];
     xsref::assert_cases(both_orders(hyp2f1), 1e-15, &cases);
 }
