@@ -9550,6 +9550,16 @@ fn test_hyp2f1_c64_large_c_cancellation() {
             (-4.1, (-3.0_f64).next_down(), 4e8, c64(5e5, 3e5)),
             c64(1.015_413_125_829_435_9, 0.009_296_576_325_101_898),
         ),
+        // c - a and c - b are rounded, and a and b are not small next to sqrt(eps) c.
+        (
+            (-3.9, 2.1, 9.7e7, c64(-1.4e7, 3.1e6)),
+            c64(3.189_788_210_993_224_7, -0.828_547_035_037_093_7),
+        ),
+        // next to a zero
+        (
+            (-0.999_999_999_999_999_9, -5.999_999_999_999_998, 6e11, c64(-1e11, 6e3)),
+            c64(3.474_015_770_986_639e-16, 5.999_999_999_999_998e-8),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-13, &cases);

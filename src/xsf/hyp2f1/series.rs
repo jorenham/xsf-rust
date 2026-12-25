@@ -102,7 +102,7 @@ pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let w = -c / z;
     let w = c64(w.re, w.im.copysign(z.im));
     // The H recurrence gives |H_k| <= scale^k max(|H_0|, |H_1|/scale) through k = 6. The first
-    // omitted pair is (-H_5/3 + H_6/48)/c^3.
+    // omitted pair is -(H_5/3 + H_6/48)/c^3.
     let scale = w.norm() + 1.0 + 1.5 * (a.abs() + b.abs() + 8.0);
     let q = scale * scale / c;
     let tail = q.powi(3) * (1.0 / (3.0 * scale) + 1.0 / 48.0);
@@ -116,10 +116,6 @@ pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     };
     let (h0, relative) = u(0.0)?;
     h0.norm().is_normal().then_some(())?;
-    let error = (relative + rounding) * h0.norm();
-    if q < f64::EPSILON {
-        return Some(Estimate { value: h0, error });
-    }
     // Differentiate the 2F0 equation k times.
     let next =
         |k: f64, prev: C64, h: C64| -(w + (a + b + 1.0 + 2.0 * k)) * h - prev * ((a + k) * (b + k));
@@ -129,7 +125,8 @@ pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let h4 = next(2.0, h2, h3);
     let second = (h3 * (2.0 / 3.0) + h4 * (0.125 * (c - 6.0) / (c + 3.0))) / (c + 2.0);
     let value = h0 + (second - 0.5 * h2) / (c + 1.0);
-    let error = error + tail * h0.norm().max(h1.norm() / scale);
+    // Rounding w by e changes H_0 by e |H_1|, which matters next to a zero.
+    let error = relative * h0.norm() + (rounding + tail) * h0.norm().max(h1.norm() / scale);
     (value.is_finite() && error < CONTINUED_ROUNDOFF * value.norm())
         .then_some(Estimate { value, error })
 }
