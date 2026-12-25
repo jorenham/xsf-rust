@@ -23,9 +23,6 @@ const PAIRED_TAIL: u32 = 30;
 const GUARD_BITS: i32 = 64;
 // Charge ratio construction and term steps across all grids.
 pub(super) const MAX_BIT_STEPS: u64 = 1 << 26;
-// Bound on the bits of the fraction in `polynomial`: a degree of about 2000 for 3F2 with 53-bit
-// parameters
-const MAX_FRACTION_BITS: u64 = 1 << 20;
 
 // Multiply a polynomial (ascending coefficients) by v + d*x.
 fn mul_linear(c: &mut Vec<BigInt>, v: &BigInt, d: &BigInt) {
@@ -224,56 +221,25 @@ pub(super) fn polynomials(
     let (u, v, shift) = pair(z, 1.0);
     let mut product_bits = shift as u64;
     let (mut num, mut den) = (vec![u], vec![v]);
-    let b = [b, &[1.0]].concat();
-    for i in 0..a.len().max(b.len()) {
-        let [x, y] = [a, &b].map(|v| v.get(i).copied());
-        let (u, v, e) = pair(x.unwrap_or(1.0), y.unwrap_or(1.0));
+    let entire = a.len() <= b.len();
+    let lower = b.iter().copied().chain((!entire).then_some(1.0));
+    for (i, y) in lower.enumerate() {
+        let (x, y, e) = pair(a.get(i).copied().unwrap_or(1.0), y);
         let d = BigInt::one() << e;
         // Each coefficient fits within the product of the linear factors' one-norms.
-        product_bits += u.bits().max(v.bits()).max(d.bits()) + 1;
+        product_bits += x.bits().max(y.bits()).max(d.bits()) + 1;
         *remaining = remaining.checked_sub(product_bits * den.len() as u64)?;
-        // An unpaired parameter contributes only its dyadic scale to the other polynomial (DLMF
-        // 16.2.1).
-        for (c, x, v) in [(&mut num, x, u), (&mut den, y, v)] {
-            if x.is_some() {
-                mul_linear(c, &v, &d);
-            } else {
-                *c = c.iter().map(|c| c << e).collect();
+        if i < a.len() {
+            mul_linear(&mut num, &x, &d);
+        } else {
+            // An unpaired b_j + k contributes only its dyadic scale to A(k) (DLMF 16.2.1).
+            for c in &mut num {
+                *c <<= e;
             }
         }
+        mul_linear(&mut den, &y, &d);
     }
     Some((num, den))
-}
-
-/// The integers P, Q and T for the n terms from t_(k+1) on (DLMF 16.2.1), by binary splitting: the
-/// last one is t_k P/Q, and their sum t_k T/Q
-fn split_sum(num: &[BigInt], den: &[BigInt], k: u32, n: u32) -> [BigInt; 3] {
-    if n <= 1 {
-        let p = eval_at(num, k);
-        return [p.clone(), eval_at(den, k), p];
-    }
-    let half = n / 2;
-    let [p, q, t] = split_sum(num, den, k, half);
-    let [u, v, w] = split_sum(num, den, k + half, n - half);
-    [&p * u, q * &v, t * v + p * w]
-}
-
-/// The exact sum of a polynomial of this degree, rounded at the end
-#[cold]
-pub(super) fn polynomial(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<Estimate> {
-    let n = degree as u32;
-    let (num, den) = polynomials(a, b, z, &mut { MAX_BIT_STEPS })?;
-    let bits = |c: &[BigInt]| eval_at(&c.iter().map(Signed::abs).collect::<Vec<_>>(), n).bits();
-    ((bits(&num) + bits(&den)) * u64::from(n) <= MAX_FRACTION_BITS).then_some(())?;
-    let [_, scale, sum] = split_sum(&num, &den, 0, n);
-    let y = sum + &scale;
-    if y == BigInt::ZERO {
-        return Some(Estimate::exact(0.0));
-    }
-    // a quotient of at least 64 bits
-    let shift = (scale.bits() + 64).saturating_sub(y.bits());
-    let y = to_f64(&((y << shift) / scale), shift as i32)?;
-    Some(Estimate::rounded(y, f64::EPSILON))
 }
 
 /// Sum Y_j = θ^j F at -s/4. Each θ multiplies t_n by n (DLMF 16.2.1, 16.3.1).
@@ -536,7 +502,7 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
     let settled = pfq_settled(a, b).ceil().max(1.0) as u32;
     (settled <= PFQ_DD_MAXITER).then_some(())?;
     let mut remaining = MAX_BIT_STEPS;
-    let (num, den) = polynomials(a, b, z, &mut remaining)?;
+    let (num, mut den) = polynomials(a, b, z, &mut remaining)?;
     let entire = a.len() <= b.len();
     let ratio = |n: u32| {
         let n = f64::from(n);
@@ -564,6 +530,8 @@ fn estimate_with(a: &[f64], b: &[f64], z: f64, below: Option<&EndpointTail>) -> 
     let last = if entire {
         (settled <= decay_at).then_some(())?;
         ratio(decay_at)?;
+        // The factorial has no matching numerator factor (DLMF 16.2.1).
+        mul_linear(&mut den, &BigInt::one(), &BigInt::one());
         last
     } else if z == 1.0 {
         // Without a positive excess the series diverges.

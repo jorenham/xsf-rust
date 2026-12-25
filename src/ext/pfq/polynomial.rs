@@ -3,9 +3,10 @@
 use num_bigint::BigInt;
 use num_traits::Float;
 
-use super::{PFQ_DD_MAXITER, first_zero};
+use super::{Estimate, PFQ_DD_MAXITER, first_zero};
 use crate::ext::fixed::to_f64;
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::ldexp_f64;
 
 /// x, y and 1 times a common power of 2, as integers with room for x + n and y + n
 fn integers(x: f64, y: f64, n: f64) -> Option<[i128; 3]> {
@@ -33,6 +34,48 @@ fn factors(a: &[f64], b: &[f64], z: f64) -> Option<(u32, Vec<[i128; 4]>)> {
     });
     let argument = integers(z, 1.0, 0.0).map(|[u, v, _]| [u, v, 0, 0]);
     Some((n as u32, paired.chain([argument]).collect::<Option<_>>()?))
+}
+
+/// The tail (h 2^-bits, up to `err`) times p/q, for p and q below 2^63, on the finest grid with
+/// room for the result plus 1
+fn scale_tail((h, bits, err): (i128, i32, f64), p: i128, q: i128) -> (i128, i32, f64) {
+    const BITS: i32 = 124;
+    let len = |v: i128| (i128::BITS - v.unsigned_abs().leading_zeros()).cast_signed();
+    // (|p/q| < 2^growth)
+    let growth = (len(p) - len(q) + 1).max(0);
+    let shift = (len(h) + growth - BITS - 1).max(bits - BITS);
+    let h = if shift < 0 { h << -shift } else { h >> shift };
+    let quot = h / q;
+    // The shift, the division and a 1 below the grid each lose at most a unit.
+    let unit = ldexp_f64(1.0, shift - bits);
+    let err = (err + unit) * (p as f64 / q as f64).abs() + 2.0 * unit;
+    (quot * p + (h - quot * q) * p / q, bits - shift, err)
+}
+
+/// The polynomial pFq(a; b; z) by Horner's rule in 128-bit integers, if its factors fit in 64 bits
+#[cold]
+pub(super) fn horner(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    const MAX: i128 = 1 << 63;
+    let (n, factors) = factors(a, b, z)?;
+    let small = |[u, v, r, s]: &[i128; 4]| u.abs().max(v.abs()) + r.max(s) * i128::from(n) < MAX;
+    factors.iter().all(small).then_some(())?;
+    let (h, bits, err) = (0..i128::from(n)).rev().fold((1, 0, 0.0), |tail, k| {
+        // Multiply as many factors as fit before each slow division.
+        let (tail, p, q) = factors
+            .iter()
+            .fold((tail, 1, 1), |(tail, p, q), [u, v, r, s]| {
+                let (x, y) = (u + r * k, v + s * k);
+                if (p * x).abs().max((q * y).abs()) < MAX {
+                    (tail, p * x, q * y)
+                } else {
+                    (scale_tail(tail, p, q), x, y)
+                }
+            });
+        let (h, bits, err) = scale_tail(tail, p, q);
+        (h + 1_i128.checked_shl(bits.cast_unsigned()).unwrap_or(0), bits, err)
+    });
+    let y = ldexp_f64(h as f64, -bits);
+    Some(Estimate::rounded(y, err / y.abs() + f64::EPSILON))
 }
 
 /// The integers P, Q and T for the n terms from t_(k+1) on, by binary splitting: the last one is

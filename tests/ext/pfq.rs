@@ -1895,8 +1895,9 @@ fn test_hyppfq_2f0_hard_cases() {
             (([1e153; 2], -2.2e-305), 2.789_468_092_868_925_7e-10),
         ],
     );
-    // a subnormal result, ~8.63e-322 or ~6.8e-324 (Arb), is not that accurate
-    assert_eq!(hyppfq([-2000.0, -2000.0], [], -0.000_122_549_019_607_843_14), None);
+    // a subnormal result: a polynomial is rounded correctly (Python `fractions`), but the other,
+    // ~6.8e-324 (Arb), is not that accurate
+    assert_eq!(hyppfq([-2000.0, -2000.0], [], -0.000_122_549_019_607_843_14), Some(8.65e-322));
     assert_eq!(hyppfq([600.0, 4600.0], [], -0.000_56), None);
     // but one near `f64::MIN_POSITIVE` can be (Arb)
     xsref::assert_cases(
@@ -2394,7 +2395,7 @@ fn test_hyppfq_exact_polynomial() {
     );
     assert_eq!(hyp3f2(-34.0, 14.0, 16.0, 0.5, 4.0, 1.0), 6.867_799_309_679_528e-4);
     // `hyp1f1`, after a pair cancels, gives 0
-    let (a, b) = ([0.0118, -2.0], [0.0118, 8.9e-26]);
+    let (a, b) = ([0.0118, -2.0], [0.0118, 2.0_f64.powi(-83)]);
     assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
