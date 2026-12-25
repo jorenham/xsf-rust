@@ -22,9 +22,10 @@ use num_traits::Float;
 use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
-    chu_vandermonde, exact_polynomial, exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd,
-    hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, jacobi_powers,
-    ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
+    cancelling_polynomial, chu_vandermonde, exp_rounded, exp_rounded_times, fold_exp,
+    hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd,
+    jacobi_powers, ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den,
+    poly_dd,
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -769,7 +770,7 @@ fn cancelled_polynomial(poly: Option<(f64, f64)>, [n, b, c, x]: [f64; 4]) -> Opt
     } else if poly.is_none_or(|(_, err)| err >= 1.0) && polynomial_is_zero(n, b, c, x) {
         Some(0.0)
     } else {
-        degree_recurrence(n, b, c, x).or_else(|| exact_polynomial(&[-n, b], &[c], x))
+        degree_recurrence(n, b, c, x).or_else(|| cancelling_polynomial(&[-n, b], &[c], x))
     }
 }
 

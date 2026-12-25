@@ -99,7 +99,7 @@ pub use nchypergeom_wallenius::{
 pub use pearson::{pearson_cdf, pearson_logpdf, pearson_pdf, pearson_sf};
 pub use pearson4::{pearson4_cdf, pearson4_logpdf, pearson4_pdf, pearson4_sf};
 pub(crate) use pfq::{
-    abs_gamma_ratio_dd, digamma_regular, exact_polynomial, ln_abs_gamma_ratio_dd,
+    abs_gamma_ratio_dd, cancelling_polynomial, digamma_regular, ln_abs_gamma_ratio_dd,
     scaled_gamma_ratio_dd,
 };
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};

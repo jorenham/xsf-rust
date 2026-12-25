@@ -29,7 +29,7 @@ mod gamma;
 pub(crate) use gamma::{
     abs_gamma_ratio_dd, digamma_regular, gamma_series, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
 };
-pub(crate) use polynomial::exact_polynomial;
+pub(crate) use polynomial::cancelling_polynomial;
 mod hyp3f2;
 mod hyp3f2_endpoint;
 pub use hyp3f2::hyp3f2;
@@ -1138,7 +1138,7 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         polynomial
             .or_better(|| y.filter(agrees))
             .or_better(|| polynomial::horner(&a, &b, z))
-            .or_better(|| exact_polynomial(&a, &b, z).map(Estimate::exact))
+            .or_better(|| polynomial::exact_polynomial(&a, &b, z).map(Estimate::exact))
     } else {
         let mut prefix = None;
         y.or_better(|| {

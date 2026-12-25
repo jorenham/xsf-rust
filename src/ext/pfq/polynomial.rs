@@ -1,9 +1,10 @@
-//! Sum a hypergeometric polynomial that cancels beyond double-double by its exact term ratios.
+//! Sum a hypergeometric polynomial that cancels beyond double-double, by term ratios in integers.
 
 use num_bigint::BigInt;
 use num_traits::Float;
 
 use super::{Estimate, PFQ_DD_MAXITER, first_zero};
+use crate::ext::Scaled;
 use crate::ext::fixed::to_f64;
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::ldexp_f64;
@@ -36,7 +37,7 @@ fn factors(a: &[f64], b: &[f64], z: f64) -> Option<(u32, Vec<[i128; 4]>)> {
     Some((n as u32, paired.chain([argument]).collect::<Option<_>>()?))
 }
 
-/// The tail (h 2^-bits, up to `err`) times p/q, for p and q below 2^63, on the finest grid with
+/// The tail h 2^-bits (h up to `err`) times p/q, for p and q below 2^63, on the finest grid with
 /// room for the result plus 1
 fn scale_tail((h, bits, err): (i128, i32, f64), p: i128, q: i128) -> (i128, i32, f64) {
     const BITS: i32 = 124;
@@ -46,36 +47,43 @@ fn scale_tail((h, bits, err): (i128, i32, f64), p: i128, q: i128) -> (i128, i32,
     let shift = (len(h) + growth - BITS - 1).max(bits - BITS);
     let h = if shift < 0 { h << -shift } else { h >> shift };
     let quot = h / q;
-    // The shift, the division and a 1 below the grid each lose at most a unit.
-    let unit = ldexp_f64(1.0, shift - bits);
-    let err = (err + unit) * (p as f64 / q as f64).abs() + 2.0 * unit;
+    // The shift, the division and a 1 below the grid each lose at most 1.
+    let err = (ldexp_f64(err, -shift) + 1.0) * (p as f64 / q as f64).abs() + 2.0;
     (quot * p + (h - quot * q) * p / q, bits - shift, err)
+}
+
+/// The bound on the products of factors in `horner`
+const HORNER_MAX: i128 = 1 << 63;
+
+/// The tail times the term ratio at k, dividing only when the next product exceeds `HORNER_MAX`
+fn times_ratio(tail: (i128, i32, f64), factors: &[[i128; 4]], k: i128) -> (i128, i32, f64) {
+    let (tail, p, q) = factors
+        .iter()
+        .fold((tail, 1, 1), |(tail, p, q), [u, v, r, s]| {
+            let (x, y) = (u + r * k, v + s * k);
+            if (p * x).abs().max((q * y).abs()) < HORNER_MAX {
+                (tail, p * x, q * y)
+            } else {
+                (scale_tail(tail, p, q), x, y)
+            }
+        });
+    scale_tail(tail, p, q)
 }
 
 /// The polynomial pFq(a; b; z) by Horner's rule in 128-bit integers, if its factors fit in 64 bits
 #[cold]
 pub(super) fn horner(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
-    const MAX: i128 = 1 << 63;
     let (n, factors) = factors(a, b, z)?;
-    let small = |[u, v, r, s]: &[i128; 4]| u.abs().max(v.abs()) + r.max(s) * i128::from(n) < MAX;
+    let small =
+        |[u, v, r, s]: &[i128; 4]| u.abs().max(v.abs()) + r.max(s) * i128::from(n) < HORNER_MAX;
     factors.iter().all(small).then_some(())?;
     let (h, bits, err) = (0..i128::from(n)).rev().fold((1, 0, 0.0), |tail, k| {
-        // Multiply as many factors as fit before each slow division.
-        let (tail, p, q) = factors
-            .iter()
-            .fold((tail, 1, 1), |(tail, p, q), [u, v, r, s]| {
-                let (x, y) = (u + r * k, v + s * k);
-                if (p * x).abs().max((q * y).abs()) < MAX {
-                    (tail, p * x, q * y)
-                } else {
-                    (scale_tail(tail, p, q), x, y)
-                }
-            });
-        let (h, bits, err) = scale_tail(tail, p, q);
+        let (h, bits, err) = times_ratio(tail, &factors, k);
+        // Add 1, which is below the grid for negative `bits`.
         (h + 1_i128.checked_shl(bits.cast_unsigned()).unwrap_or(0), bits, err)
     });
-    let y = ldexp_f64(h as f64, -bits);
-    Some(Estimate::rounded(y, err / y.abs() + f64::EPSILON))
+    let y = Scaled::new(h as f64, -bits, 0.0)?;
+    Some(Estimate::folded(y, err / y.m.abs() + f64::EPSILON))
 }
 
 /// The integers P, Q and T for the n terms from t_(k+1) on, by binary splitting: the last one is
@@ -99,9 +107,17 @@ fn split(factors: &[[i128; 4]], k: u32, n: u32) -> [BigInt; 3] {
     [&p * u, q * &v, t * v + p * w]
 }
 
+/// The polynomial pFq(a; b; z) by `horner` if that is accurate, or else by `exact_polynomial`
+#[cold]
+pub(crate) fn cancelling_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
+    horner(a, b, z)
+        .and_then(Estimate::accurate)
+        .or_else(|| exact_polynomial(a, b, z))
+}
+
 /// The polynomial pFq(a; b; z) as an exact fraction, rounded at the end
 #[cold]
-pub(crate) fn exact_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
+pub(super) fn exact_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
     let (n, factors) = factors(a, b, z)?;
     let [_, den, sum] = split(&factors, 0, n);
     let num = sum + &den;
