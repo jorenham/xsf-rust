@@ -7,7 +7,7 @@ use num_complex::Complex64;
 
 use super::fixed_ode::{DIGITS, MAX_PREC};
 use super::inverse::{polar_dd, power_factor};
-use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD};
+use super::{C64, Estimate, HYP2F1_MAXITER, OUTWARD, c64};
 use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, fixed, scaled_gamma_ratio_dd};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
