@@ -280,6 +280,8 @@ fn test_whittaker_w_complex() {
     assert_eq!(whittaker_w(1.0, 0.5, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
     let inf = f64::INFINITY;
     assert_eq!(whittaker_w(0.0, 0.3, c64(-4000.0, 1.0)), Some(c64(inf, -inf)));
+    // e^(-z/2) z^κ (DLMF 13.19.3), with a phase of 0.3 π
+    assert_eq!(whittaker_w(0.3, 1.2, c64(-1e40, 0.0)), Some(c64(inf, inf)));
     // Arb gives 2.2e7 + 1.5e7i, but the terms cancel
     assert_eq!(whittaker_w(1.9, 158.7, c64(-148.0, -205.0)), None);
 }
