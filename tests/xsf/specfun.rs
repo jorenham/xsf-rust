@@ -360,6 +360,9 @@ fn test_hypu_near_neg_int_a_near_int_b() {
             ((-28.000_000_000_02, 46.999_999_999_999_99, 6.08), 1.019_360_476_564_849_5e48),
             ((-14.0001, 188.000_000_01, 31.3), -9.205_550_268_883_144e84),
             ((-32.999_999, 175.07, 33.0), -7.608_192_581_627_743e97),
+            // and U oscillates in x
+            ((-47.000_022_594_2, 9.89, 2.81), -8.112_367_063_864_991e61),
+            ((-14.999_961_583_7, 38.62, 19.86), -2.861_855_322_538_491e16),
         ],
     );
 }
@@ -1347,6 +1350,7 @@ fn test_hypu_int_b_overflow() {
     // Arb; the sign of the overflowing series is lost to cancellation or truncation.
     assert_eq!(xsf::hypu(-161.5, 58.0, 72.0), f64::NEG_INFINITY);
     assert_eq!(xsf::hypu(-99.5, 115.0, 6392.0), f64::INFINITY);
+    assert_eq!(xsf::hypu(-146.0 - 3e-14, 163.0, 28.7), f64::INFINITY);
 
     // Arb; where x^n, the sum that it multiplies in `chgubi`, or Gamma(a) (for the last four) over-
     // or underflow

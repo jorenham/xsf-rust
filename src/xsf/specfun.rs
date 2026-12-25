@@ -466,24 +466,12 @@ pub(crate) fn hypu_estimate(a: f64, b: f64, x: f64) -> (f64, bool) {
         // Unlike in xsf, not by DLMF 13.3.7 for b = 1, small a, and x < 1, which cancels near the
         // zeros of U (`chgu` is accurate there)
         let (u, _, digits) = xsf_hypu_digits(a, b, x);
-        (u, hypu_needs_check(a, b, x, u, digits))
-    }
-}
-
-/// Where cancellation can cost the sign of an overflow or the accuracy of a finite value.
-fn hypu_needs_check(a: f64, b: f64, x: f64, u: f64, digits: i32) -> bool {
-    if u.is_infinite() && a < 0.0 {
-        // Unlike in xsf, check the sign of an overflowing chgubi in the oscillatory region and a
-        // negative sign above it. For w = exp(-x/2) x^(b/2) U, 4x^2 w'' = q w, and w decays to zero
-        // from above, so it stays positive past the larger root of q.
-        let q = (x - b).powi(2) + 4.0 * a * x - 2.0 * b;
-        b.fract() == 0.0 && (q <= 0.0 || x > b - 2.0 * a && u < 0.0)
-    } else {
-        // Unlike in xsf, check for cancellation where the recurrence in b has real characteristic
-        // roots, so one solution can grow faster than the other (DLMF 13.3.8).
-        digits < hyperg::ID_MIN
-            && u != 0.0
-            && (!u.is_finite() || (x + 1.0 - b).powi(2) + 4.0 * a * x >= 0.0)
+        // Unlike in xsf, check a value with few digits, e.g. for a next to a negative integer and b
+        // to a positive one, where the recurrences cancel, unless it underflows to 0, and an
+        // overflow for an integer b, where the sign of chgubi can be wrong (not of a polynomial)
+        let few = digits < hyperg::ID_MIN && u != 0.0;
+        let overflow = u.is_infinite() && a < 0.0 && a.fract() != 0.0 && b.fract() == 0.0;
+        (u, few || overflow)
     }
 }
 

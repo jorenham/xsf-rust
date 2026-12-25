@@ -201,11 +201,15 @@ fn test_whittaker_w() {
             ((15.0, 12.5, 21.803_847_577_293_368), 0.006_893_578_905_466_25),
         ],
     );
-    // Arb; keep the real value where the W series fails and complex continuation loses digits.
+    // Arb; keep the real value where the W series fails and complex continuation loses digits, and
+    // use the series where the recurrences of U cancel for a rounded a.
     xsref::assert_cases(
         |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
         1e-12,
-        &[((147.8, 71.3, 32.08), 1.645_197_960_690_905_6e263)],
+        &[
+            ((147.8, 71.3, 32.08), 1.645_197_960_690_905_6e263),
+            ((17.0 - 4e-15, 6.5, 4.9), 411_341_263_627.354_74),
+        ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).
     assert_eq!(whittaker_w(0.25, -0.5, 0.0), Some(rgamma(0.75)));
