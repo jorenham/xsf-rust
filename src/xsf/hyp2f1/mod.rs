@@ -288,7 +288,7 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Opti
                 .flatten()
                 .map(Estimate::within_epsilon)
         })
-        // Unlike in xsf, retry a cancelled inverse sum even when c-a and c-b were exact.
+        // Unlike in xsf, expand about the confluent limit at large c.
         .or_else(|| {
             (SQRT_EPSILON * c.hi > 1.0).then_some(())?;
             series::confluent(params, z)
@@ -406,7 +406,7 @@ fn hyp2f1_nonterminating(
     }
     // Unlike in xsf, for c > 1/sqrt(eps), where c - a and c - b can lose half the bits of a unit
     // shift, try the large-c series with a tail bound even on the cut, then the 1/z connection with
-    // the shifts kept separate.
+    // the shifts kept separate or the confluent limit.
     if SQRT_EPSILON * c > 1.0
         && z.is_finite()
         && let Some(value) =

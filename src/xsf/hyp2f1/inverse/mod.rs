@@ -878,21 +878,31 @@ fn ln_gamma_shift_large_c(p: Dd, c: Dd) -> Dd {
     p * (ln_dd(c) - t * ((2.0 * p + 1.0 + p * t) / c / 12.0 + 0.5))
 }
 
-/// The 1/z connection without subtracting log gamma values of order c log c.
+/// The 1/z connection with the shifts c-a and c-b kept apart, or else `series::confluent`
 pub(super) fn split_shifts(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     // Rounding c-p by e changes log Γ(c-p) by about e log c. Even with the exact difference,
     // subtracting the two double-double logs loses about c log(c) eps².
     let lost = two_sum(c, -a).1.abs().max(two_sum(c, -b).1.abs());
-    let shifted = (lost + c * EPSILON_SQ) * c.ln() > CONTINUED_ROUNDOFF;
-    let fallback = || confluent(params, z).map(|f| f.value);
-    // Unlike in xsf, avoid the paired series near poles of both upper gammas and the 1/d
-    // cancellation when the shifts are too large for the log gamma expansion.
-    if !shifted || a.abs().max(b.abs()) + 1.0 >= SQRT_EPSILON * c {
-        let d = super::integer_distance(a - b);
-        let poles = d >= HYP2F1_EPS && pole_rounding(a).min(pole_rounding(b)) >= SQRT_EPSILON;
-        (poles || shifted && d * CONTINUED_ROUNDOFF < f64::EPSILON).then_some(())?;
-        return fallback();
+    let lossy = (lost + c * EPSILON_SQ) * c.ln() > CONTINUED_ROUNDOFF;
+    let confluent = || confluent(params, z).map(|f| f.value);
+    // The log gamma expansion needs small shifts.
+    if lossy && a.abs().max(b.abs()) + 1.0 < SQRT_EPSILON * c {
+        return paired_shifts(params, z).or_else(confluent);
     }
+    // Unlike in xsf, expand about the confluent limit if a and b are both next to poles, or if the
+    // shifts are lossy and the connection cancels like 1/d.
+    let d = super::integer_distance(a - b);
+    let near_poles = d >= HYP2F1_EPS && pole_rounding(a).min(pole_rounding(b)) >= SQRT_EPSILON;
+    let cancels = lossy && d * CONTINUED_ROUNDOFF < f64::EPSILON;
+    if near_poles || cancels {
+        confluent()
+    } else {
+        None
+    }
+}
+
+/// The 1/z connection without subtracting log gamma values of order c log c
+fn paired_shifts(params: [f64; 3], z: C64) -> Option<C64> {
     let args @ [a, b, c] = params.map(Dd::new);
     if (a - b).is_integer() {
         limit::split_shifts(params, z)
@@ -901,7 +911,6 @@ pub(super) fn split_shifts(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> 
             Some(scaled_gamma_ratio_dd([q - p], [q])?.mul_exp(ln_gamma_shift_large_c(p, c)))
         })
     }
-    .or_else(fallback)
 }
 
 /// Both solutions at 1/z with each gamma ratio scaled together with its power.

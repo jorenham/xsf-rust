@@ -94,12 +94,35 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option
     (ratio <= 0.5 && stop.sum.value.is_finite()).then_some(stop.sum.value)
 }
 
-/// For x = z/c and w = -1/x, expand in H_k = x^k G^(k)(x), G = w^a U(a, 1+a-b, w) (DLMF 13.4.8).
-/// Falling-power coefficients d_k of c^s Γ(c)/Γ(c+s) have generating function exp(-t) 0F1(;c;ct).
-/// Thus (k+1)(c+k)d_(k+1) = -2k d_k - d_(k-1), d_0 = 1, d_1 = 0.
+/// H_k = x^k G^(k)(x) for k <= 4 and the relative error of H_0, where G(x) = w^a U(a, 1+a-b, w) at
+/// x = -1/w, for a <= b
+fn confluent_derivatives(a: f64, b: f64, w: C64, rounding: f64) -> Option<([C64; 5], f64)> {
+    let power = power::scaled_pow(w.re.into(), w.im, a);
+    // `hypu_pair` needs 1 + a - b <= 1.
+    let u = |k: f64| {
+        let (u, error) = hypu_pair(Dd::new(a) + k, Dd::new(b) + k, 1.0 + (a - b), w);
+        (error + rounding < CONTINUED_ROUNDOFF).then(|| ((power * u).to_c64(), error))
+    };
+    let (h0, relative) = u(0.0)?;
+    h0.norm().is_normal().then_some(())?;
+    let h1 = u(1.0)?.0 * (-a * b);
+    // G solves the equation of 2F0(a, b; ; x), here differentiated k times.
+    let next =
+        |k: f64, prev: C64, h: C64| -(w + (a + b + 1.0 + 2.0 * k)) * h - prev * ((a + k) * (b + k));
+    let h2 = next(0.0, h0, h1);
+    let h3 = next(1.0, h1, h2);
+    let h4 = next(2.0, h2, h3);
+    Some(([h0, h1, h2, h3, h4], relative))
+}
+
+/// 2F1(a, b; c; z) for large c as sum d_k H_k about its confluent limit at x = z/c (DLMF 13.4.8)
+//
+// The d_k expand c^s Γ(c)/Γ(c+s) in s(s-1)...(s-k+1). Their generating function exp(-t) 0F1(;c;ct)
+// gives (k+1)(c+k)d_(k+1) = -2k d_k - d_(k-1), d_0 = 1, d_1 = 0.
 pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     let (a, b) = (a.min(b), a.max(b));
     let w = -c / z;
+    // Keep the side of the cut.
     let w = c64(w.re, w.im.copysign(z.im));
     // The H recurrence gives |H_k| <= scale^k max(|H_0|, |H_1|/scale) through k = 6. The first
     // omitted pair is -(H_5/3 + H_6/48)/c^3.
@@ -109,20 +132,7 @@ pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
     // Allow four unit roundoffs for the ratio, product, sum and division in -c/z.
     let rounding = 2.0 * scale * f64::EPSILON;
     (tail + rounding < CONTINUED_ROUNDOFF && w.norm().is_normal()).then_some(())?;
-    let power = power::scaled_pow(w.re.into(), w.im, a);
-    let u = |k: f64| {
-        let (u, error) = hypu_pair(Dd::new(a) + k, Dd::new(b) + k, 1.0 + (a - b), w);
-        (error + rounding < CONTINUED_ROUNDOFF).then(|| ((power * u).to_c64(), error))
-    };
-    let (h0, relative) = u(0.0)?;
-    h0.norm().is_normal().then_some(())?;
-    // Differentiate the 2F0 equation k times.
-    let next =
-        |k: f64, prev: C64, h: C64| -(w + (a + b + 1.0 + 2.0 * k)) * h - prev * ((a + k) * (b + k));
-    let h1 = u(1.0)?.0 * (-a * b);
-    let h2 = next(0.0, h0, h1);
-    let h3 = next(1.0, h1, h2);
-    let h4 = next(2.0, h2, h3);
+    let ([h0, h1, h2, h3, h4], relative) = confluent_derivatives(a, b, w, rounding)?;
     let second = (h3 * (2.0 / 3.0) + h4 * (0.125 * (c - 6.0) / (c + 3.0))) / (c + 2.0);
     let value = h0 + (second - 0.5 * h2) / (c + 1.0);
     // Rounding w by e changes H_0 by e |H_1|, which matters next to a zero.
