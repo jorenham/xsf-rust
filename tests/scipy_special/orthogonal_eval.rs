@@ -989,7 +989,32 @@ fn test_jacobi_integer_degree_negative_alpha() {
         ],
     );
     // Both recurrences underflow and give spurious agreement.
-    xsref::assert_nan(|(n, a, b, x)| eval_jacobi(n, a, b, x), &[(1800.0, -1945.5, -800.0, -2.3)]);
+    let case = ((1800.0, -1945.5, -800.0, -2.3), -2.947_478_558_495_76e-46);
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &[case]);
+}
+
+#[test]
+fn test_jacobi_factor_out_of_range() {
+    // A binomial, 2F1 or power overflows, underflows or fails, but not the product (Arb).
+    let cases = [
+        ((13, -14.0, -12.0, -1.0042), -7.355_827_511_386_253e-33),
+        ((16, -21.0, -11.0, -1.0002), -1.364_772_510_498_196_7e-41),
+        ((203, -116.1, 85.0, 12.5), 3.113_369_638_510_293_8e268),
+        ((219, -173.0, -21.0, 1.024), 3.233_062_044_357_281_3e-301),
+        ((853, -98.0, -21.0, 1.512), 1.637_499_242_841_690_1e302),
+        // or a factor overflows and the product underflows
+        ((1057, -508.0, -12.0, 1.01), 0.0),
+    ];
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &cases);
+    xsref::assert_cases(|(n, a, b, x)| eval_jacobi(f64::from(n), a, b, x), 1e-14, &cases);
+    let case = ((509.0, -303.5, 6.0, -0.7), -4.890_729_163_354_178e254);
+    xsref::assert_cases(|(n, a, b, x)| eval_sh_jacobi(n, a, b, x), 1e-14, &[case]);
+    let cases = [
+        ((1205, -1769.5, -882.0, 1.0), 5.217_969_963_567_755e59),
+        ((544, -423.0, -222.0, 3.258), 7.725_043_258_451_025e237),
+        ((1207, -1236.87, -533.0, 1.0), -2.882_801_376_924_434e-295),
+    ];
+    xsref::assert_cases(|(n, p, q, x)| eval_gengegenbauer(n, p, q, x), 1e-14, &cases);
 }
 
 #[test]

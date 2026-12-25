@@ -186,6 +186,11 @@ impl Scaled {
         err: 0.0,
     };
 
+    pub(crate) const ONE: Self = Self {
+        m: 1.0,
+        ..Self::ZERO
+    };
+
     /// `Some(m 2^e)` if `m` is nonzero and `err` is finite
     pub(crate) fn new(m: f64, e: i32, err: f64) -> Option<Self> {
         let l = Dd::ZERO;
@@ -199,6 +204,17 @@ impl Scaled {
     /// This times `exp(l)`
     pub(crate) fn mul_exp(self, l: Dd) -> Self {
         self.with_l(self.l + l)
+    }
+
+    /// The product, with its error bound to first order
+    pub(crate) fn times(self, rhs: Self) -> Self {
+        let [(m, e), (r, k)] = [self.m, rhs.m].map(frexp_f64);
+        Self {
+            m: m * r,
+            e: self.e + rhs.e + e + k,
+            l: self.l + rhs.l,
+            err: self.err + rhs.err + MACHEP,
+        }
     }
 
     /// A zero value whose scaled absolute error `|self| (1 + self.err)` is stored in `err`
@@ -216,10 +232,17 @@ impl Scaled {
     }
 
     /// The value as an `f64` (which can overflow or underflow), and its error bound (not counting
-    /// the rounding of an underflow)
+    /// the rounding of an underflow), or 0 if both ends of its interval overflow, or underflow to
+    /// the same `f64`
     pub(crate) fn to_f64(self) -> (f64, f64) {
         let y = fold_exp(self);
-        (ldexp_f64(y.m, y.e), y.err)
+        let [v, lo, hi] = [0.0, -y.err, y.err].map(|err| ldexp_f64(y.m * (1.0 + err), y.e));
+        if !v.is_normal() && lo == hi {
+            // (0, not -0, if the sign is uncertain)
+            ((lo + hi) / 2.0, 0.0)
+        } else {
+            (v, y.err)
+        }
     }
 }
 
@@ -1710,6 +1733,74 @@ pub(crate) fn chu_vandermonde(n: f64, b: Dd, c: Dd, round_subnormal: bool) -> Op
             Scaled::new(m, e, MACHEP + 3.0 * n * DD_ROUNDING)
         },
         None => Some(Scaled::ZERO),
+    }
+}
+
+/// A matrix 2^e M with a maximum row sum norm |M| below 1, and a bound of the absolute error of M
+type Scaled2x2<T> = ([T; 4], i32, f64);
+
+/// The first row (y, z) of the matrix ((y, z), (1, 0)) of the step from `power_product_term(k, ..)`
+/// up, and its absolute error bound, for operations with a relative error `eps`
+fn degree_step<T: Real>(k: u32, [p, u, q, v]: [T; 4], eps: f64) -> ([T; 2], f64) {
+    let k = f64::from(k);
+    let [j, d] = [k, k + 1.0].map(T::from_f64);
+    let y = ((p - j) * u + (q - j) * v) / d;
+    let z = (p + q + T::from_f64(1.0 - k)) * (u * v) / d;
+    let [p, u, q, v] = [p, u, q, v].map(|v| v.to_f64().abs());
+    let size = (p + k) * u + (q + k) * v + (p + q + k + 1.0) * u * v;
+    // (an underflow before the division as well)
+    ([y, z], (9.0 * eps * size + f64::MIN_POSITIVE) / d.to_f64())
+}
+
+/// 2^e M with M scaled by a power of 2, if in range
+fn normalized<T: Real>((m, e, err): Scaled2x2<T>) -> Option<Scaled2x2<T>> {
+    let (_, i) = frexp_f64(norm(m));
+    let scale = ldexp_f64(1.0, -i);
+    let err = (err + f64::MIN_POSITIVE) * scale;
+    let m = m.map(|v| v * T::from_f64(scale));
+    (scale.is_normal() && err.is_finite()).then_some((m, e + i, err))
+}
+
+/// The maximum row sum norm
+fn norm<T: Real>(m: [T; 4]) -> f64 {
+    let [p, q, r, s] = m.map(|v| v.to_f64().abs());
+    (p + q).max(r + s)
+}
+
+/// The matrix of the n steps from `power_product_term(k, ..)` up. As a balanced product, the steps
+/// cancel within each block before they amplify its error.
+fn degree_steps<T: Real>(k: u32, n: u32, params: [T; 4], eps: f64) -> Option<Scaled2x2<T>> {
+    const BLOCK: u32 = 4;
+    if n <= BLOCK {
+        let [zero, one] = [0.0, 1.0].map(T::from_f64);
+        let start = ([one, zero, zero, one], 0.0);
+        let (m, err) = (k..k + n).fold(start, |(m @ [r, s, v, w], err), k| {
+            let ([y, z], step_err) = degree_step(k, params, eps);
+            let next = [y * r + z * v, y * s + z * w, r, s];
+            let step = norm([y, z, one, zero]);
+            (next, err * (step + step_err) + (step_err + 4.0 * eps * step) * norm(m))
+        });
+        return normalized((m, 0, err));
+    }
+    let half = n / 2;
+    let ([p, q, r, s], e0, err0) = degree_steps(k, half, params, eps)?;
+    let ([t, v, w, z], e1, err1) = degree_steps(k + half, n - half, params, eps)?;
+    let m = [t * p + v * r, t * q + v * s, w * p + z * r, w * q + z * s];
+    let err = err0 + err1 + err0 * err1 + 4.0 * eps;
+    normalized((m, e0 + e1, err))
+}
+
+/// The coefficient of `t^n` in `(1 + u t)^p (1 + v t)^q` for `params = [p, u, q, v]`, by its
+/// recurrence in `n` in `T`, whose operations have a relative error `eps`
+pub(crate) fn power_product_term<T: Real>(n: f64, params: [T; 4], eps: f64) -> Option<Scaled> {
+    (0.0..=HYP2F1_RECUR_MAXITER).contains(&n).then_some(())?;
+    let ([y, ..], e, err) = degree_steps(0, n as u32, params, eps)?;
+    let y = y.to_f64();
+    if y == 0.0 {
+        // (an interval around the absolute error)
+        Scaled::new(err, e, 2.0)
+    } else {
+        Scaled::new(y, e, err / y.abs() + MACHEP)
     }
 }
 
