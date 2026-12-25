@@ -29,6 +29,7 @@ pub(crate) use hyperg::{
     chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
     laguerre_poly, laguerre_poly_from,
 };
+pub(crate) use hypu_complex::whittaker_w_c64;
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
 pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning_point};
 pub(crate) use numbers::{bernob, eulerb};

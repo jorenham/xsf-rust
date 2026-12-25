@@ -6,6 +6,7 @@ use core::ops::{Div, Mul};
 use super::{C64, c64};
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::HYP2F1_RECUR_TOL;
+use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::complex::Num;
 use crate::xsf::specfun::ComplexDd;
@@ -93,10 +94,25 @@ impl ScaledC64 {
 
     /// exp(l), also beyond f64 (`split_exp` clamps the exponent, which gives NaN far beyond it)
     pub(crate) fn exp(l: Dd) -> Self {
+        // (from there on, the double-double remainder below has no correct digits)
+        const MAX: f64 = pow2(60);
+        let l = if l.hi.abs() > MAX {
+            Dd::new(MAX.copysign(l.hi))
+        } else {
+            l
+        };
         let exponent = (l.hi / LN_2).round();
         Self {
             mantissa: c64((l - Dd::LN_2 * exponent).hi.exp(), 0.0),
             exponent,
+        }
+    }
+
+    /// `2^e` times this
+    pub(crate) fn ldexp(self, e: i32) -> Self {
+        Self {
+            exponent: self.exponent + f64::from(e),
+            ..self
         }
     }
 
