@@ -314,16 +314,22 @@ fn test_hypu_large_neg_a_large_b() {
 
 #[test]
 fn test_hypu_near_neg_int_a_large_b() {
-    // NaN, as the recurrence in b is unstable past b = x (Arb: 4.67e33, 1.64e146, and -1.63e93),
-    // instead of -6.94e34, -5.00e146, and 3.06e92; NaN, or 15% to 17% off, in xsf
-    let abx = [
-        (-12.0 + 4e-15, 814.0 + 4e-7, 503.0),
-        (-35.999_999_999_999_986, 839.121_528_298_220_1, 341.787_507_068_174_76),
-        (-6.000_000_000_000_011_5, 682.626_481_969_116_4, 257.665_363_374_949_04),
-    ];
-    for (a, b, x) in abx {
-        assert!(xsf::hypu(a, b, x).is_nan());
-    }
+    // Arb; the recurrence in b is unstable past b = x
+    xsref::assert_cases(
+        hypu,
+        1e-13,
+        &[
+            ((-12.0 + 4e-15, 814.0 + 4e-7, 503.0), 4.674_522_817_861_417e33),
+            (
+                (-35.999_999_999_999_986, 839.121_528_298_220_1, 341.787_507_068_174_76),
+                1.639_705_546_420_114e146,
+            ),
+            (
+                (-6.000_000_000_000_011_5, 682.626_481_969_116_4, 257.665_363_374_949_04),
+                -1.628_654_466_723_514_6e93,
+            ),
+        ],
+    );
 
     // Arb; by `chgus` with its prefactors in log scale, where the recurrence in b is unstable too
     // (-8.76e71 and 1.39e56)
@@ -339,6 +345,24 @@ fn test_hypu_near_neg_int_a_large_b() {
                 (-5.000_000_000_000_002, 72.000_168_440_354_41, 2.888_910_315_901_288_8),
                 1.147_991_418_568_042_2e56,
             ),
+        ],
+    );
+}
+
+#[test]
+fn test_hypu_near_neg_int_a_near_int_b() {
+    // Arb; the recurrences cancel
+    xsref::assert_cases(
+        hypu,
+        1e-12,
+        &[
+            ((-19.000_000_000_8, 53.000_000_000_000_01, 8.135), -3.056_876_399_114_331_6e32),
+            ((-28.000_000_000_02, 46.999_999_999_999_99, 6.08), 1.019_360_476_564_849_5e48),
+            ((-14.0001, 188.000_000_01, 31.3), -9.205_550_268_883_144e84),
+            ((-32.999_999, 175.07, 33.0), -7.608_192_581_627_743e97),
+            // and U oscillates in x
+            ((-47.000_022_594_2, 9.89, 2.81), -8.112_367_063_864_991e61),
+            ((-14.999_961_583_7, 38.62, 19.86), -2.861_855_322_538_491e16),
         ],
     );
 }
@@ -407,8 +431,8 @@ fn test_hypu_near_neg_int_a_small_x() {
 
 #[test]
 fn test_hypu_zero_start_b() {
-    // Arb: 8.08e52; NaN, not 0 by the recurrence in b, whose starting values underflow to 0
-    assert!(xsf::hypu(180.0, 180.5, 0.5).is_nan());
+    // Arb; the starting values of the recurrence in b underflow to 0
+    xsref::assert_cases(hypu, 1e-13, &[((180.0, 180.5, 0.5), 8.082_524_508_929_245e52)]);
 }
 
 #[test]
@@ -542,6 +566,9 @@ fn test_hypu_poly_rounded() {
 
 #[test]
 fn test_hypu_poly_overflow() {
+    // Beyond 2^53, a and b have no exact unit steps.
+    xsref::assert_nan(hypu, &[(-1e20, -1e-20, 1e-50)]);
+
     // Arb: 1.46e336, -1.38e338, and -2.24e367; -inf, inf, and NaN in xsf
     assert_eq!(xsf::hypu(-181.0, 1.0, 30.2), f64::INFINITY);
     assert_eq!(xsf::hypu(-182.0, 1.0, 30.0), f64::NEG_INFINITY);
@@ -1320,6 +1347,11 @@ fn test_hypu_int_b() {
 
 #[test]
 fn test_hypu_int_b_overflow() {
+    // Arb; the sign of the overflowing series is lost to cancellation or truncation.
+    assert_eq!(xsf::hypu(-161.5, 58.0, 72.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::hypu(-99.5, 115.0, 6392.0), f64::INFINITY);
+    assert_eq!(xsf::hypu(-146.0 - 3e-14, 163.0, 28.7), f64::INFINITY);
+
     // Arb; where x^n, the sum that it multiplies in `chgubi`, or Gamma(a) (for the last four) over-
     // or underflow
     xsref::assert_cases(

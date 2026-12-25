@@ -183,6 +183,8 @@ fn test_whittaker_w() {
             ((-130.0, 150.0, 30.0), 2.990_543_192_319_892_4e-179),
             ((0.0, 1.0, 1e-200), 1.128_379_167_095_512_7e100),
             ((-82.2, 88.9, 2.88), 5.037_310_590_836_462e-28),
+            // the recurrences of U cancel
+            ((89.4, 43.9, 15.5), -2.224_832_982_058_775e137),
             // and z is small, also with an integer 2μ or 1/2 + μ - κ
             ((110.9, 33.9, 0.025), -2.778_856_313_228_832_4e259),
             ((172.0, 1.5, 0.0025), 3.450_488_566_376_247e307),
@@ -197,6 +199,16 @@ fn test_whittaker_w() {
             ((2.5, 1e-18, 0.585_786_437_626_905), -2.317_637_742_794_676_4e-17),
             // U(-2, 26, z) at the float next to its root 27 - 27^(1/2)
             ((15.0, 12.5, 21.803_847_577_293_368), 0.006_893_578_905_466_25),
+        ],
+    );
+    // Arb; keep the real value where the W series fails and complex continuation loses digits, and
+    // use the series where the recurrences of U cancel.
+    xsref::assert_cases(
+        |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
+        1e-12,
+        &[
+            ((147.8, 71.3, 32.08), 1.645_197_960_690_905_6e263),
+            ((17.0 - 4e-15, 6.5, 4.9), 411_341_263_627.354_74),
         ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).

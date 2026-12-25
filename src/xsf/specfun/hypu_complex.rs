@@ -45,6 +45,21 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     }
 }
 
+/// Check a real result against the methods for complex `z`.
+pub(super) fn recheck(u: f64, a: f64, b: f64, x: f64) -> f64 {
+    let (v, error) = hypu_scaled(a, b, x.into());
+    let v = v.to_c64().re;
+    // With estimated error E in v, |u - v| > 3E would put u more than 2E from the true value.
+    // Include rounding of the parameters, and require the target relative accuracy of 1e-10.
+    let tol = error + TOL + f64::EPSILON * (a.abs() + b.abs());
+    let better = if !u.is_finite() {
+        error <= MAX_ERROR
+    } else {
+        error <= 1e-10 && (u / v - 1.0).abs() > 3.0 * tol
+    };
+    if better && !v.is_nan() { v } else { u }
+}
+
 /// `W_{κ,μ}(z)` on the principal branch (DLMF 13.14.3), or `None` if too inaccurate
 pub(crate) fn whittaker_w_c64(kappa: f64, mu: f64, z: C64) -> Option<C64> {
     // W is even in μ (DLMF 13.14.31).
