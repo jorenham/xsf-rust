@@ -236,19 +236,25 @@ fn test_eval_jacobi_fractional_near_roots() {
 
 #[test]
 fn test_eval_jacobi_fractional_next_to_roots() {
-    // Arb at the exact binary64 inputs, one float from the roots cos(π/3) and cos(2π/3).
+    // Arb at the exact binary64 inputs, next to the roots cos(π/3) and cos(2π/3) at first.
     let actual = [
         eval_jacobi(92.5, 0.5, -0.5, 0.5_f64.next_up()),
         eval_sh_jacobi(92.5, 0.5, -0.5, 0.75_f64.next_up()),
         // 2x - 1 rounds to the root
         eval_sh_jacobi(93.5, 0.5, 0.5, 0.25_f64.next_down()),
         eval_gegenbauer(93.5, 1.0, (-0.5_f64).next_down()),
+        // the values at a middle c underflow
+        eval_gegenbauer(1500.5, 1.0, (-0.5_f64).next_down()),
+        // α + 2 rounds to 1
+        eval_jacobi(10.0_f64.next_up(), (-1.0_f64).next_up(), 1.0, 0.0),
     ];
     let expected = [
         1.396_882_440_332_202_4e-15,
         2.793_764_880_664_405e-15,
         -8.108_032_361_229_25e-16,
         -1.398_881_011_027_697_4e-14,
+        -2.222_666_495_299_563_6e-13,
+        6.978_981_848_995_922e-16,
     ];
     assert_close(actual, expected, 1e-15, "fractional degree next to roots");
 }

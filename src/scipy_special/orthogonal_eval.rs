@@ -924,9 +924,10 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         && n < HYP2F1_MAXITER as f64
         && n == norm_degree
         && let Some(([prev, rec], _)) = recurred
-        && JACOBI_STEP_ROUNDINGS * MACHEP * m * prev.abs() > HYP2F1_RECUR_TOL * rec.abs()
+        && let loss = JACOBI_STEP_ROUNDINGS * MACHEP * m * (prev / rec).abs()
+        && loss > HYP2F1_RECUR_TOL
         && let w = (Dd::ONE - x.re() - lo).mul_pwr2(0.5)
-        && let Some(y) = jacobi_lowered_dd(n, shapes, w, SQRT_EPSILON)
+        && let Some(y) = jacobi_lowered_dd(n, shapes, w, loss.min(SQRT_EPSILON))
     {
         return Some((Z::from(y), true));
     }
@@ -1491,7 +1492,7 @@ fn jacobi_lowered_dd(n: f64, [alpha, beta, s]: [Dd; 3], w: Dd, tol: f64) -> Opti
     let (g, err) = jacobi_pfaff_dd(n.into(), c + n + beta, c, beta, w)?;
     (err <= tol).then_some(())?;
     let scale = ln_abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
-    // the sign of Γ(s)
+    // The sign of Γ(s) = Γ(s + 1) / s; the log ratio rejects the pole at 0.
     Some(exp_rounded_times(scale, g * s.hi.signum()))
 }
 
