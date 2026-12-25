@@ -185,6 +185,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
     }
     // W is even in μ (DLMF 13.14.31).
     let mu = mu.abs();
+    let two_mu = 2.0 * mu;
     let (a, b, p) = parameters(kappa, mu);
     let y = if z == 0.0 {
         // DLMF 13.14.15 - 13.14.19
@@ -205,7 +206,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
         let l = t + p * z.ln();
-        let ln_first = |g| gammaln(b.max(2.0) - 1.0) - g - 2.0 * mu * z.ln();
+        let ln_first = |g| gammaln(b.max(2.0) - 1.0) - g - two_mu * z.ln();
         let first = || {
             let valid = a.lo == 0.0 && (y < 0.0) == (a.hi % 2.0 != 0.0);
             let n = if valid { -a.hi } else { f64::NAN };
@@ -219,7 +220,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // with c = a - 2μ and d = 2 - b (DLMF 13.2.42). Here, ln(M) is to second order in z, for a
         // large μ.
         let ln_change = || {
-            let growth = (2.0 * mu - a.hi) * z / (2.0 * mu) * (1.0 - a.hi * z / (8.0 * mu * mu));
+            let growth = (two_mu - a.hi) * z / two_mu * (1.0 - a.hi * z / (2.0 * two_mu * two_mu));
             ln_first(-gammaln(1.0 - a.hi)) + growth + a.lo.abs().ln()
         };
         // For larger z, about where U starts to oscillate, only its roots are sensitive to `a.lo`.
@@ -232,7 +233,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             0.0
         } else {
             // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
-            let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
+            let series = || whittaker_w_series(a, Dd::from(two_mu) + 1.0, z);
             let y = (f != 0.0).then(series).flatten();
             y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))
                 .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))?
