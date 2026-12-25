@@ -9526,6 +9526,9 @@ fn test_hyp2f1_c64_large_c_far() {
         xsref::assert_cases(f, 1e-14, &cases);
         xsref::assert_cases(swapped(f), 1e-14, &cases);
     }
+    // The finite part has a subnormal prefactor. Arb gives Im F ≈ 2.81e-580.
+    let input = (357.0, 1638.0, 7.5e29, c64(4.1e27, 0.0));
+    xsref::assert_close(hyp2f1_parts(input), [-1.033_228_826_306_214e-297, 0.0], 1e-15, input);
 }
 
 #[test]

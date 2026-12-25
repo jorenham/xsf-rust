@@ -399,12 +399,13 @@ fn hyp2f1_nonterminating(
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
     }
-    // Unlike in xsf, if c - p can lose half the bits of a unit shift, try a bounded expansion even
-    // on the cut, then the 1/z connection with the shifts kept separate.
+    // Unlike in xsf, for c > 1/sqrt(eps), where c - a and c - b can lose half the bits of a unit
+    // shift, try the large-c series with a tail bound even on the cut, then the 1/z connection with
+    // the shifts kept separate.
     if SQRT_EPSILON * c > 1.0
         && z.is_finite()
         && let Some(value) =
-            series::large_c_uniform(params, z, z_abs).or_else(|| inverse::large_c(params, z))
+            series::large_c_bounded(params, z, z_abs).or_else(|| inverse::split_shifts(params, z))
     {
         return value;
     }

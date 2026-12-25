@@ -863,53 +863,51 @@ pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
 /// Try both scaled 1/z series with the coefficients and final addition in double-double.
 #[cold]
 pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
-    let [a, b, c] = params.map(Dd::new);
+    let args @ [a, b, c] = params.map(Dd::new);
     if (b - a).is_integer() {
         return None;
     }
-    direct_sum::<false>([a, b, c], z)
+    direct_sum(args, z, f64::EPSILON, |p, q| scaled_gamma_ratio_dd([c, q - p], [q, c - p]))
 }
 
 /// log Γ(c) - log Γ(c-p) through c^-3 (DLMF 5.11.8). For (|p|+1)/c < sqrt(eps) the omitted terms
 /// are O(|p| eps²), within the power roundoff in `connection_part_theta`.
-fn log_ratio(p: Dd, c: Dd) -> Dd {
+fn ln_gamma_shift_large_c(p: Dd, c: Dd) -> Dd {
     let t = (p + 1.0) / c;
     p * (ln_dd(c) - t * ((2.0 * p + 1.0 + p * t) / c / 12.0 + 0.5))
 }
 
 /// The 1/z connection without subtracting log gamma values of order c log c.
-pub(super) fn large_c(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
+pub(super) fn split_shifts(params @ [a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     (a.abs().max(b.abs()) + 1.0 < SQRT_EPSILON * c).then_some(())?;
     // Rounding c-p by e changes log Γ(c-p) by about e log c. Even with the exact difference,
     // subtracting the two double-double logs loses about c log(c) eps².
     let lost = two_sum(c, -a).1.abs().max(two_sum(c, -b).1.abs());
     ((lost + c * EPSILON_SQ) * c.ln() > CONTINUED_ROUNDOFF).then_some(())?;
-    let args = params.map(Dd::new);
-    if (args[0] - args[1]).is_integer() {
-        limit::large_c(params, z)
+    let args @ [a, b, c] = params.map(Dd::new);
+    if (a - b).is_integer() {
+        limit::split_shifts(params, z)
     } else {
-        direct_sum::<true>(args, z)
+        direct_sum(args, z, CONTINUED_ROUNDOFF, |p, q| {
+            Some(scaled_gamma_ratio_dd([q - p], [q])?.mul_exp(ln_gamma_shift_large_c(p, c)))
+        })
     }
 }
 
 /// Both solutions at 1/z with each gamma ratio scaled together with its power.
-fn direct_sum<const LARGE: bool>([a, b, c]: [Dd; 3], z: C64) -> Option<C64> {
+fn direct_sum(
+    [a, b, c]: [Dd; 3],
+    z: C64,
+    tol: f64,
+    ratio: impl Fn(Dd, Dd) -> Option<Scaled>,
+) -> Option<C64> {
     let w = scaled::inverse_argument(z.re.into(), z.im);
     let polar = inverse_polar(z);
     let part = |p: Dd, q: Dd| {
-        let g = if LARGE {
-            scaled_gamma_ratio_dd([q - p], [q])?.mul_exp(log_ratio(p, c))
-        } else {
-            scaled_gamma_ratio_dd([c, q - p], [q, c - p])?
-        };
         let args = [p, p - c + 1.0, p - q + 1.0];
-        // Leave a solution whose error underflows to the scaled checks.
-        connection_part(args, w, g, p, polar).filter(|s| !LARGE || s.error > 0.0)
-    };
-    let tol = if LARGE {
-        CONTINUED_ROUNDOFF
-    } else {
-        f64::EPSILON
+        // Only relax the tolerance when both error estimates survive underflow.
+        connection_part(args, w, ratio(p, q)?, p, polar)
+            .filter(|s| tol <= f64::EPSILON || s.error > 0.0)
     };
     resolved_dd(part(a, b)? + part(b, a)?, tol)
 }
