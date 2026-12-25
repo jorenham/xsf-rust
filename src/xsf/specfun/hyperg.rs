@@ -2686,8 +2686,9 @@ fn laguerre_poly_checked(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
     let (p, d, e) = laguerre_poly(n, b, x);
     if last_step_is_accurate(p, d, f64::EPSILON) {
         (p, d, e)
-    } else if n == 2 {
-        (quadratic_poly(b, x), ldexp_f64(d, -e), 0)
+    } else if n == 2 && x == 2.0 {
+        // (the term in 1 / b, which hides the other terms for tiny b, is 0)
+        ((b - 3.0) / (b + 1.0), ldexp_f64(d, -e), 0)
     } else {
         laguerre_poly_near_zero(n, b, x)
     }
@@ -2696,12 +2697,6 @@ fn laguerre_poly_checked(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
 /// Whether adding `d` in the last step of `laguerre_poly` keeps the relative error of `p` small
 fn last_step_is_accurate(p: f64, d: f64, eps: f64) -> bool {
     eps * d.abs() <= REPLAY_TOL * p.abs()
-}
-
-/// `M(-2, b, x)`, also at `x = 2`, where the term in `1 / b` vanishes
-fn quadratic_poly(b: f64, x: f64) -> f64 {
-    let b1 = Dd::new(b) + 1.0;
-    ((((Dd::new(x) - 2.0) * x) / b + (b1 - 2.0 * x)) / b1).hi
 }
 
 /// `laguerre_poly` in double-double, or by the exact sum if that cancels too
