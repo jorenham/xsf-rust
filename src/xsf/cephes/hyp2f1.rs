@@ -22,9 +22,9 @@ use num_traits::Float;
 use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
-    exact_polynomial, exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd,
-    hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, ln_dd,
-    ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
+    chu_vandermonde, exact_polynomial, exp_rounded, exp_rounded_times, fold_exp, hyp2f1_poly_dd,
+    hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd, jacobi_powers,
+    ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -728,56 +728,13 @@ fn polynomial_is_zero(n: f64, b: f64, c: f64, x: f64) -> bool {
     sum % ZERO_PRIME == 0
 }
 
-/// A matrix 2^e M, with an absolute error bound on M
-type Scaled2x2 = ([Dd; 4], i32, f64);
-
-/// The step of `hyp2f1ra` from F(-k, b; c; x) down as a matrix, and its absolute error bound
-fn degree_step(k: u32, [b, c, x]: [f64; 3]) -> ([Dd; 4], f64) {
-    let k = f64::from(k);
-    let d = Dd::new(c) + k;
-    let p = (d + k - (Dd::new(b) + k) * x) / d;
-    let q = (Dd::new(x) - 1.0) * k / d;
-    let size = c.abs() + 2.0 * k + (b.abs() + k) * x.abs() + (1.0 + x.abs()) * k;
-    // (an underflow before the division as well)
-    let err = (8.0 * DD_ROUNDING * size + f64::MIN_POSITIVE) / d.hi.abs();
-    ([p, q, Dd::ONE, Dd::ZERO], err)
-}
-
-/// 2^e M with M scaled by a power of 2 to a maximum row sum norm below 1, if in range
-fn normalized((m, e, err): Scaled2x2) -> Option<Scaled2x2> {
-    let [p, q, r, s] = m.map(|v| v.hi.abs());
-    let (_, i) = frexp_f64((p + q).max(r + s));
-    let scale = ldexp_f64(1.0, -i);
-    let err = (err + f64::MIN_POSITIVE) * scale;
-    (scale.is_normal() && err.is_finite()).then(|| (m.map(|v| v.mul_pwr2(scale)), e + i, err))
-}
-
-/// The matrix of n steps of `hyp2f1ra` from F(-k, b; c; x) down. As a balanced product, the steps
-/// cancel within each block before they amplify its error.
-fn degree_steps(k: u32, n: u32, params: [f64; 3]) -> Option<Scaled2x2> {
-    if n == 1 {
-        let (m, err) = degree_step(k, params);
-        return normalized((m, 0, err));
-    }
-    let half = n / 2;
-    let ([p, q, r, s], e0, err0) = degree_steps(k, half, params)?;
-    let ([t, u, v, w], e1, err1) = degree_steps(k + half, n - half, params)?;
-    let m = [t * p + u * r, t * q + u * s, v * p + w * r, v * q + w * s];
-    // For the maximum row sum norm |M|, which is below 1 for both factors
-    let err = err0 + err1 + err0 * err1 + 4.0 * DD_ROUNDING;
-    normalized((m, e0 + e1, err))
-}
-
-/// The polynomial F(-n, b; c; x) from F(0, b; c; x) = 1, if accurate or certain to underflow
+/// The polynomial F(-n, b; c; x), if accurate or certain to overflow or underflow, as n! / (c)_n
+/// times P_n^(c-1, b-c-n)(1 - 2x) (DLMF 18.5.7)
 fn degree_recurrence(n: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     (1.0..=HYP2F1_MAXITER as f64).contains(&n).then_some(())?;
-    let ([y, ..], e, err) = degree_steps(0, n as u32, [b, c, x])?;
-    let size = y.hi.abs();
-    if ldexp_f64(size + err, e + 1) == 0.0 {
-        Some(0.0)
-    } else {
-        (err < HYP2F1_EPS * size).then(|| y.ldexp_rounded(e))
-    }
+    let [b, c, x] = [b, c, x].map(Dd::new);
+    let factor = chu_vandermonde(n, c - 1.0, c, false)?;
+    jacobi_powers(n, [c - 1.0, b - c - n, x], factor)
 }
 
 /// The sum of (b)_k x^k / k! for k <= n as (1 - x)^-b (DLMF 15.2.5), if the other terms are
