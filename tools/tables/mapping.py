@@ -2117,13 +2117,12 @@ def _i_recovers_from_overflow(a: tuple[float, ...]) -> bool:
 
 
 def _i_nan(a: tuple[float, ...]) -> bool:
-    """Whether I is NaN on the negative axis from an overflow of I_|v|(x), or scaled-I underflow."""
+    """Whether I is NaN for a non-integer v >= 0 on the negative axis, where it overflows and
+    AMOS underflows e^-|x| I_v(x) to 0."""
     v, x, y = a
-    if y != 0 or x > 0 or v.is_integer():
+    if y != 0 or x > 0 or v < 0 or v.is_integer():
         return False
-    if not _i_overflows(a) or _i_recovers_from_overflow(a):
-        return False
-    return v < 0 or _i_log(a) - abs(x) < -AMOS_ELIM
+    return _i_overflows(a) and _i_log(a) - abs(x) < -AMOS_ELIM
 
 
 def _i_part_overflows(a: tuple[float, ...]) -> bool:
@@ -2143,7 +2142,12 @@ def _k_reflection_overflows(a: tuple[float, ...]) -> bool:
     if v >= 0 or v.is_integer():
         return False
     with flint.ctx.workprec(128):
-        k = flint.acb(x, y).bessel_k(flint.arb(-v))
+        w, order = flint.acb(abs(x), y if x >= 0 else -y), flint.arb(-v)
+        k = w.bessel_k(order)
+        if x < 0:  # DLMF 10.34.2, as Arb's K_v(z) can be NaN for a large z here
+            m = 1 if y >= 0 else -1
+            k *= flint.acb(-m * order).exp_pi_i()
+            k -= m * 1j * flint.acb.pi() * w.bessel_i(order)
     return float(abs(k).log().mid()) > LOG_MAX
 
 
@@ -2175,9 +2179,9 @@ I_PART_OVERRIDES: Final = (
         " (`ierr = 2`)",
     ),
     Override(
-        lambda a: _k_reflection_overflows(a) and _i_part_overflows(a),
-        "xsref has the finite part where the other part of I_v(z) overflows, but xsf is NaN"
-        " there, by the K_-v(z) of its reflection (DLMF 10.27.2)",
+        lambda a: _k_reflection_overflows(a) and _i_overflows(a),
+        "xsf is NaN where a part of I_v(z) overflows, by the K_-v(z) of its reflection (DLMF"
+        " 10.27.2)",
     ),
 )
 
@@ -2672,8 +2676,7 @@ def _bessel_c() -> dict[tuple[str, str], Entry]:
                 Rule(
                     _i_nan,
                     complex(math.nan, math.nan),
-                    "AMOS returns NaN where I_|v|(x) overflows for a non-integer v < 0 and x < 0,"
-                    " and for v > 0 and x < 0 where xsf's e^-|x| I_v(x) times inf is NaN, as AMOS"
+                    "xsf's e^-|x| I_v(x) times inf is NaN for v > 0 and x < 0 where AMOS"
                     " underflows it to 0",
                 ),
                 Rule(

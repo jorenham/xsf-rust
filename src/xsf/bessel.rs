@@ -937,7 +937,6 @@ fn cyl_bessel_i_amos(mut v: f64, z: C64, by_part: bool) -> C64 {
         let recover = || recover_bessel_ik(I_FROM_H, -v, &[(1.0, 0.0)], z, C64::ZERO);
         if by_part
             && ierr_k == 2
-            && cy.is_finite()
             && let Some(value) =
                 bessel_small_argument_overflow(v, z, FRAC_2_PI * cephes_sinpi(v)).or_else(recover)
         {
