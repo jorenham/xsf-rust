@@ -94,7 +94,7 @@ impl ScaledC64 {
 
     /// exp(l), also beyond f64 (`split_exp` clamps the exponent, which gives NaN far beyond it)
     pub(crate) fn exp(l: Dd) -> Self {
-        // (from there on, the double-double remainder below has no correct digits)
+        // (far beyond it, the rounding of `exponent` puts the remainder below out of range)
         const MAX: f64 = pow2(60);
         let l = if l.hi.abs() > MAX {
             Dd::new(MAX.copysign(l.hi))
@@ -108,12 +108,9 @@ impl ScaledC64 {
         }
     }
 
-    /// `2^e` times this
-    pub(crate) fn ldexp(self, e: i32) -> Self {
-        Self {
-            exponent: self.exponent + f64::from(e),
-            ..self
-        }
+    /// exp(z), also beyond f64
+    pub(crate) fn cexp(z: C64) -> Self {
+        Self::exp(z.re.into()) * C64::cis(z.im)
     }
 
     // The same value, exactly, with the larger component of a finite mantissa in [0.5, 1).

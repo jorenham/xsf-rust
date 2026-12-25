@@ -225,7 +225,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
             let y = (f != 0.0).then(series).flatten();
             y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))
-                .or_else(|| Some(whittaker_w_c64(kappa, mu, c64(z, 0.0))?.re))?
+                .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
@@ -432,9 +432,9 @@ fn scale<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> T {
     if e == 0 && [u, v, u * v].into_iter().all(is_normal) {
         u * v * f
     } else {
-        let [f, t, z] = [f, t, z].map(|x| c64(x.real(), x.imag()));
-        let exp = ScaledC64::exp(t.re.into()) * C64::cis(t.im);
-        let y = scaled_pow(z.re.into(), z.im, p) * exp * f;
-        T::from_c64(y.ldexp(e).to_c64())
+        let [mantissa, t, z] = [f, t, z].map(|x| c64(x.real(), x.imag()));
+        let exponent = e.into();
+        let f = ScaledC64 { mantissa, exponent }.normalized();
+        T::from_c64((scaled_pow(z.re.into(), z.im, p) * ScaledC64::cexp(t) * f).to_c64())
     }
 }
