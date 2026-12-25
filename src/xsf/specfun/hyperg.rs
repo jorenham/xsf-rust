@@ -728,7 +728,8 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
-/// For `b < 0`, try DLMF 13.2.41 unless one component is tiny relative to the other.
+/// For `b < 0`, by DLMF 13.2.41, or in fixed point if that fails or one component is tiny relative
+/// to the other
 fn cchg_neg_b(a: f64, b: f64, z: C64) -> Option<C64> {
     cchg_endpoints(a, b, z, z.norm(), C64::NAN)
         .filter(|s| !(s.min_component_abs() < SQRT_EPSILON * s.norm()))
@@ -2074,7 +2075,7 @@ pub(crate) fn hyp1f1_fixed(a: Dd, b: f64, z: C64, min_exp: i32) -> Option<(C64, 
             } else {
                 bound - goal
             };
-            goal = (goal - step).max(min_exp - DIGITS);
+            goal = (goal - step).max(min_exp.saturating_sub(DIGITS));
             continue;
         }
         // Leave a bit each for the rotation and the residual exponential.
@@ -5683,6 +5684,8 @@ mod tests {
         // The imaginary part is 250 orders of magnitude below the real one (Arb).
         let m = cchg_fixed(1500.5, -500.5, c64(-1540.0, 1e-250));
         assert_eq!(m, Some(c64(9.049_814_115_226_727e140, 1.625_625_634_419_661_7e-110)));
+        // The terms decrease by a factor of about 1 - n / b, which takes too many terms.
+        assert_eq!(cchg_fixed(1.0, 1e12, c64(1e12, 0.0)), None);
     }
 
     /// Whether the relative error is within the estimated digits

@@ -163,6 +163,8 @@ fn test_whittaker_m_complex() {
     assert_eq!(whittaker_m(-99.0, -499.75, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
     // Arb gives -2.6e333 - 3.9e332i, but e^(-z/2) z^(μ + 1/2) underflows
     assert_eq!(whittaker_m(-107.8, -42.69, c64(1023.0, -20.78)), Some(c64(-inf, -inf)));
+    // e^(-z/2) z^(μ + 1/2) is above 2^(2^31)
+    assert_eq!(whittaker_m(39.75, -0.75, c64(-4e9, 1e-320)), Some(c64(-inf, inf)));
     // Arb gives 1.2e2760 + 1.6e2760i, but the signs of M(a, b, z) are lost in its overflow
     assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)), None);
 }
