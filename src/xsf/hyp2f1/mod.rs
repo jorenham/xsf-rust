@@ -237,8 +237,9 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         return result;
     }
     // Unlike in xsf, check the result against the asymptotic series for large -c, in fixed point if
-    // no other sum resolves it.
-    let unresolved = !(error <= SQRT_EPSILON || recheck.estimate.is_some());
+    // no other sum resolves it (one infinite component can hide a wrong or NaN other one).
+    let infinite = overflow && result.re.is_infinite() && result.im.is_infinite();
+    let unresolved = !(infinite || error <= SQRT_EPSILON || recheck.estimate.is_some());
     let check = match negative_c::large_c(params, z, true) {
         None if unresolved => negative_c::large_c_fixed(params, z),
         check => check,

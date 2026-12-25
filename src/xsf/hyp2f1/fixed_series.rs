@@ -174,7 +174,8 @@ pub(super) fn truncated(params @ [p, q, r]: [Dd; 3], z: C64, size: f64) -> Optio
         if goal >= needed {
             return Some(c64(fixed::to_f64(&re, prec)?, fixed::to_f64(&im, prec)?));
         }
-        goal = needed;
+        // (at least doubled, as `needed` is only a lower bound for a sum below the grid)
+        goal = needed.max(2.0 * goal);
     }
     None
 }
