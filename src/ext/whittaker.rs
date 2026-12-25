@@ -3,32 +3,51 @@ use num_complex::Complex;
 use crate::ext::pfq::gamma_series;
 use crate::ext::{Scaled, add_exp_in, ln_dd, ln_gamma};
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
-use crate::xsf::c64::C64;
-use crate::xsf::cephes::consts::{MACHEP, MAXLOG, MINLOG};
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
+use crate::xsf::c64::{C64, c64};
+use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{
-    Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_sum_dd, laguerre_poly, reflection_cos_sin,
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, laguerre_poly,
+    reflection_cos_sin, scaled_pow, whittaker_w_c64,
 };
 use crate::{gammaln, gammasgn, hypu, rgamma};
 
-/// Argument type for [`whittaker_m`].
-pub trait WhittakerMArg: crate::sealed::Sealed + Sized {
+/// Argument type for [`whittaker_m`] and [`whittaker_w`].
+pub trait WhittakerArg: crate::sealed::Sealed + Sized {
     /// Evaluate $M_{\kappa,\mu}(z)$.
     fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self>;
+    /// Evaluate $W_{\kappa,\mu}(z)$.
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self>;
 }
 
-impl WhittakerMArg for f64 {
+impl WhittakerArg for f64 {
     #[inline]
     fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
         whittaker_m_impl(kappa, mu, self)
     }
+    #[inline]
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
+        whittaker_w_real(kappa, mu, self)
+    }
 }
 
-impl WhittakerMArg for Complex<f64> {
+impl WhittakerArg for Complex<f64> {
     #[inline]
     fn whittaker_m(self, kappa: f64, mu: f64) -> Option<Self> {
         whittaker_m_impl(kappa, mu, C64::from(self)).map(Into::into)
+    }
+    #[inline]
+    fn whittaker_w(self, kappa: f64, mu: f64) -> Option<Self> {
+        if !is_defined(kappa, mu, C64::from(self)) {
+            Some(C64::NAN.into())
+        } else if self.im == 0.0 && self.re >= 0.0 {
+            whittaker_w_real(kappa, mu, self.re).map(Self::from)
+        } else {
+            // (NaN where |z| overflows)
+            let w = whittaker_w_c64(kappa, mu, self.into()).filter(|&w| !is_nan(w));
+            w.map(Into::into)
+        }
     }
 }
 
@@ -61,18 +80,23 @@ impl WhittakerMArg for Complex<f64> {
 /// - [`whittaker_w`]: Whittaker function $W_{\kappa,\mu}(z)$
 /// - [`hyp1f1`](crate::hyp1f1): Kummer's confluent hypergeometric function $M(a, b, z)$
 #[must_use]
-pub fn whittaker_m<T: WhittakerMArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+pub fn whittaker_m<T: WhittakerArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
     z.whittaker_m(kappa, mu)
 }
 
-/// Evaluate $M_{\kappa,\mu}(z)$ for real or complex `z`
-fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
+/// Whether M and W are defined, but for the poles of M in μ
+fn is_defined<T: Scalar>(kappa: f64, mu: f64, z: T) -> bool {
     let valid_z = if T::COMPLEX {
         z.is_finite() || z == T::from(f64::INFINITY)
     } else {
         z.real() >= 0.0
     };
-    if !(valid_z && kappa.is_finite() && mu.is_finite()) || is_neg_int(2.0 * mu) {
+    valid_z && kappa.is_finite() && mu.is_finite()
+}
+
+/// Evaluate $M_{\kappa,\mu}(z)$ for real or complex `z`
+fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    if !is_defined(kappa, mu, z) || is_neg_int(2.0 * mu) {
         return Some(T::NAN);
     }
     let (a, b, p) = parameters(kappa, mu);
@@ -103,19 +127,13 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         } else {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
-        let y = scale(m, t, p, z);
-        let l = || t.real() + p * z.abs().ln();
-        // An infinity or 0 is right if y is out of range by its logarithm too.
-        let out_of_range = || (l() + m.abs().ln()).abs() > -MINLOG;
-        if is_normal(m) && (is_normal(y) || !is_nan(y) && out_of_range()) {
+        let y = scale(m, 0, t, p, z);
+        if is_normal(m) {
             y
         } else {
-            // If one function overflows and the other underflows, only the size of e^t z^p tells
-            // whether the infinity or 0 is right.
-            let unknown = f.is_finite() && !m.is_finite() && l() < 0.0
-                || !f.is_finite() && m == T::from(0.0) && l() > 0.0
-                // (or a 0 that is wrong, as `scale` can underflow in z^p alone)
-                || y == T::from(0.0) && l() + m.abs().ln() > f64::MIN_POSITIVE.ln();
+            // An infinity or 0 is right if e^t z^p does not reverse it.
+            let l = t.real() + p * z.abs().ln();
+            let unknown = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
             laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
         }
     };
@@ -129,10 +147,10 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
     let poly = q.lo == 0.0 && is_nonpos_int(q.hi) && q.hi >= -MAX_SERIES_ITERATIONS;
     (b > 0.0 && poly).then_some(())?;
     let (m, _, e) = laguerre_poly(-q.hi as i32, b, x);
-    scale_parts(m, e, x * -0.5, p, z)
+    is_normal(m).then(|| scale(m, -e, x * -0.5, p, z))
 }
 
-/// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and nonnegative argument
+/// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and real or complex argument
 ///
 /// # Definition
 ///
@@ -142,9 +160,13 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 ///
 /// where $U(a, b, z)$ is Tricomi's confluent hypergeometric function [^DLMF].
 ///
-/// - At $z = 0$ and $z = \infty$ it is the limit, which can be $\pm\infty$ at $z = 0$.
-/// - Returns `Some(NaN)` if $z < 0$, $\kappa$ or $\mu$ is infinite, or any argument is NaN.
+/// - At $z = 0$ and $z = +\infty$ it is the limit along $z > 0$, possibly $\pm\infty$ at $z = 0$.
+/// - On the branch cut $z < 0$ of complex $z$, the sign of $\Im z = \pm 0$ selects the side.
+/// - Returns `Some(NaN)` for `f64` $z < 0$, any other infinite argument, or a NaN argument.
 /// - Returns `None` if the evaluation fails numerically.
+///
+/// # Types
+/// - `T`: [`f64`] or [`Complex<f64>`](num_complex::Complex).
 ///
 /// # See also
 /// - [`whittaker_m`]: Whittaker function $M_{\kappa,\mu}(z)$
@@ -152,8 +174,13 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/13.14.E3>.
 #[must_use]
-pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
-    if !(z >= 0.0 && kappa.is_finite() && mu.is_finite()) {
+pub fn whittaker_w<T: WhittakerArg>(kappa: f64, mu: f64, z: T) -> Option<T> {
+    z.whittaker_w(kappa, mu)
+}
+
+/// $W_{\kappa,\mu}(z)$ for real `z`
+fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
+    if !is_defined(kappa, mu, z) {
         return Some(f64::NAN);
     }
     // W is even in μ (DLMF 13.14.31).
@@ -174,7 +201,7 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         0.0
     } else {
         let (f, t) = (hypu(a.hi, b, z), -0.5 * z);
-        let y = scale(f, t, p, z);
+        let y = scale(f, 0, t, p, z);
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
         let l = t + p * z.ln();
@@ -185,18 +212,18 @@ pub fn whittaker_w(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             let poly = || gammaln(b + n) - gammaln(b) + (-n * z / b).ln_1p();
             ln_gamma(a).map_or_else(poly, |v| g - v.0.hi - 2.0 * mu * z.ln()) + l
         };
-        if is_normal(f) && is_normal(y) || y.is_infinite() && first() > MAXLOG {
+        // Next to a pole of Γ(a), an infinite U can have the sign for the rounded a.
+        let right_sign = || rgamma_sign(a) == rgamma_sign(a.hi.into());
+        if is_normal(f) || y.is_infinite() && right_sign() && first() > MAXLOG {
             y
-        } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
+        } else if l <= 0.0 && f * l.exp() == 0.0 {
             0.0
-        } else if is_normal(f) {
-            let (f, e) = frexp_f64(f);
-            scale_parts(f, -e, t, p, z).unwrap_or(y)
         } else {
             // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
             let series = || whittaker_w_series(a, Dd::from(2.0 * mu) + 1.0, z);
             let y = (f != 0.0).then(series).flatten();
-            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))?
+            y.or_else(|| whittaker_w_scaled(a, kappa, mu, z))
+                .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
@@ -329,10 +356,12 @@ fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
     }
 }
 
-/// Real or complex functions for `whittaker_m`
+/// Real or complex functions for `whittaker_m` and `scale`
 trait Scalar: Num + PartialEq + Term {
     const NAN: Self;
 
+    /// `z`, or its real part
+    fn from_c64(z: C64) -> Self;
     fn exp(self) -> Self;
     fn powf(self, p: f64) -> Self;
     fn hyp1f1(self, a: f64, b: f64) -> Self;
@@ -341,6 +370,10 @@ trait Scalar: Num + PartialEq + Term {
 impl Scalar for f64 {
     const NAN: Self = Self::NAN;
 
+    #[inline]
+    fn from_c64(z: C64) -> Self {
+        z.re
+    }
     #[inline]
     fn exp(self) -> Self {
         Self::exp(self)
@@ -360,6 +393,10 @@ impl Scalar for f64 {
 impl Scalar for C64 {
     const NAN: Self = Self::NAN;
 
+    #[inline]
+    fn from_c64(z: C64) -> Self {
+        z
+    }
     #[inline]
     fn exp(self) -> Self {
         Self::exp(self)
@@ -387,28 +424,15 @@ fn is_normal<T: Num>(z: T) -> bool {
     z.is_finite() && z.real().abs().max(z.imag().abs()).is_normal()
 }
 
-/// $e^t z^p f$, in two halves if $e^t$, $z^p$ or their product overflows or underflows
-fn scale<T: Scalar>(f: T, t: T, p: f64, z: T) -> T {
-    let (e, w) = (t.exp(), z.powf(p));
-    let ew = e * w;
-    if is_normal(e) && is_normal(w) && is_normal(ew) {
-        ew * f
+/// $2^e e^t z^p f$, also where some factors are out of range
+fn scale<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> T {
+    let (u, v) = (t.exp(), z.powf(p));
+    if e == 0 && [u, v, u * v].into_iter().all(is_normal) {
+        u * v * f
     } else {
-        let h = (t * 0.5).exp() * z.powf(0.5 * p);
-        h * f * h
+        let [mantissa, t, z] = [f, t, z].map(|x| c64(x.real(), x.imag()));
+        let exponent = e.into();
+        let f = ScaledC64 { mantissa, exponent }.normalized();
+        T::from_c64((scaled_pow(z.re.into(), z.im, p) * ScaledC64::cexp(t) * f).to_c64())
     }
-}
-
-/// $2^{-e} e^t z^p f$ from n equal parts $e^{t/n} z^{p/n} 2^{-k} \approx 1$, or `None` if n > 512
-/// or if f is not normal
-fn scale_parts<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> Option<T> {
-    let (u, v) = (t.real(), p * z.abs().ln());
-    // |u| / n and |v| / n are below 512, so that e^(t/n) and z^(p/n) are normal.
-    let n = u.abs().max(v.abs()) / 256.0;
-    let n = (n < 512.0 && is_normal(f)).then(|| (n as u32).next_power_of_two())?;
-    let m = f64::from(n);
-    let k = ((u + v) / (m * Dd::LN_2.hi)).round() as i32;
-    let h = ((t / m).exp() * z.powf(p / m)).ldexp(-k);
-    let y = (0..n.trailing_zeros()).fold(h, |y, _| y * y) * f;
-    is_normal(y).then(|| y.ldexp(n.cast_signed() * k - e))
 }

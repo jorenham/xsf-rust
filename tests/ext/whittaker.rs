@@ -1,4 +1,4 @@
-use num_complex::c64;
+use num_complex::{Complex, c64};
 use xsf::{rgamma, whittaker_m, whittaker_w};
 
 #[test]
@@ -31,6 +31,8 @@ fn test_whittaker_m() {
             ((500.5, 1.0, 2000.0), -0.006_805_316_016_256_5),
             // z^((μ + 1/2)/2) overflows
             ((200.5, 200.0, 2600.0), 1.316_223_965_053_534e120),
+            // e^(-z/4) is subnormal
+            ((177.5, 167.0, 2980.0), 5.403_659_889_630_142e-57),
         ],
     );
     // M_{κ,-κ-1/2}(z) = e^{z/2} z^{-κ} (DLMF 13.18.3).
@@ -102,6 +104,11 @@ fn test_whittaker_m_complex() {
                 (-500.5, 1.0, c64(-2000.0, 1.0)),
                 c64(-2.290_829_165_589_376e-4, 0.006_806_163_637_238_967),
             ),
+            // z^(μ + 1/2) underflows
+            (
+                (-5.5, -227.4, c64(-2149.0, -66.0)),
+                c64(-5.711_419_737_699_372_8e-123, 2.110_121_738_108_951_5e-122),
+            ),
             // 1/2 + μ + κ = -2^-53 and 1/2 + μ - κ = -1 - 2^-53 at these binary64 inputs
             (
                 (-1.1, 0.6, c64(-49.0, 1.0)),
@@ -138,11 +145,13 @@ fn test_whittaker_m_complex() {
     assert_eq!(whittaker_m(318.0, -11.8, c64(1410.0, 0.0)), None);
     // Arb gives -295.6
     assert_eq!(whittaker_m(623.2, 0.5, c64(2615.0, 0.0)), None);
-    // Arb gives 1.2e2760 + 1.6e2760i and 1.9e-982 + 1.3e-982i
-    assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)).unwrap().im, f64::INFINITY);
+    // Arb gives 5.9e433 + 3.2e433i, -1.3e868 + 2.7e868i and 1.9e-982 + 1.3e-982i
+    let inf = f64::INFINITY;
+    assert_eq!(whittaker_m(0.3, 1.2, c64(2000.0, 1.0)), Some(c64(inf, inf)));
+    assert_eq!(whittaker_m(0.0, 0.3, c64(-4000.0, 1.0)), Some(c64(-inf, inf)));
     assert_eq!(whittaker_m(-99.0, -499.75, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
-    // Arb gives -5.7e-123 + 2.1e-122i, but z^(μ+1/2) alone underflows
-    assert_eq!(whittaker_m(-5.5, -227.4, c64(-2149.0, -66.0)), None);
+    // Arb gives 1.2e2760 + 1.6e2760i, but the signs of M(a, b, z) are lost in its overflow
+    assert_eq!(whittaker_m(1.0, 800.0, c64(-2000.0, 1.0)), None);
 }
 
 #[test]
@@ -166,6 +175,8 @@ fn test_whittaker_w() {
             ((10.0, -9.5, 1488.0), 4.082_580_680_506_289e-292),
             // z^((μ + 1/2)/2) overflows
             ((200.0, 200.0, 2600.0), 2.805_793_360_803_738_4e118),
+            // e^(-z/4) is subnormal
+            ((190.0, 167.0, 2980.0), 564_670_099_851.809_8),
             // U overflows or underflows
             ((105.0, 0.0, 2500.0), 8.583_223_179_730_556e-189),
             ((100.5, 1.0, 2600.0), 7.646_350_158_860_18e-224),
@@ -176,6 +187,8 @@ fn test_whittaker_w() {
             ((110.9, 33.9, 0.025), -2.778_856_313_228_832_4e259),
             ((172.0, 1.5, 0.0025), 3.450_488_566_376_247e307),
             ((266.0, 0.5, 1.3e-225), -1.666_453_959_326_396e306),
+            // U(-2, 26, z) at the float next to its root 27 - 27^(1/2)
+            ((15.0, 12.5, 21.803_847_577_293_368), 0.006_893_578_905_466_25),
         ],
     );
     // W_{κ,1/2}(0) = 1/Γ(1 - κ) (DLMF 13.14.17).
@@ -191,14 +204,88 @@ fn test_whittaker_w() {
     // 1/2 + μ - κ = -2 - 2^-52 and -2 + 2^-53, on either side of a pole of Γ
     assert_eq!(whittaker_w(3.25, 0.75 - f64::EPSILON, 0.0), Some(f64::NEG_INFINITY));
     assert_eq!(whittaker_w(3.25, 0.75 + 0.5 * f64::EPSILON, 0.0), Some(f64::INFINITY));
-    // U(-1, 3, 3) = 0, and U(-2, 26, z) at the float next to its root 27 - 27^(1/2)
+    // U(-1, 3, 3) = 0
     assert_eq!(whittaker_w(2.5, 1.0, 3.0), Some(0.0));
-    assert_eq!(whittaker_w(15.0, 12.5, 21.803_847_577_293_368), None);
     // Arb gives 2.2e-629 and 8.7e-885
     assert_eq!(whittaker_w(-300.0, 0.0, 1.0), Some(0.0));
     assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));
     // Arb gives 2.2e308
     assert_eq!(whittaker_w(171.97, 1.5, 0.0025), Some(f64::INFINITY));
+    // about e^(-z/2) z^κ = e^(-4.5e19)
+    assert_eq!(whittaker_w(1e17, 1e17, 1e20), Some(0.0));
     // U(-n, 2, z) has the sign (-1)^n for z <= 2 / n, here for n = 3e9 - 1 > 2^31
     assert_eq!(whittaker_w(3e9, 0.5, 1e-10), Some(f64::NEG_INFINITY));
+}
+
+#[test]
+fn test_whittaker_w_complex() {
+    // Arb at 1000 bits, DLMF 13.14.3, and its conjugate below the negative real axis
+    let above_cut = c64(-0.009_901_142_459_908_424, -11.090_445_923_410_746);
+    xsref::assert_cases(
+        |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
+        2e-14,
+        &[
+            ((0.5, 0.25, c64(1.0, 2.0)), c64(0.821_336_643_858_475_9, -0.414_128_137_089_257_4)),
+            ((-2.5, 1.5, c64(-3.0, 0.5)), c64(0.233_100_970_114_642_8, 0.468_836_515_496_235_1)),
+            ((3.0, -0.75, c64(0.0, -10.0)), c64(1_074.385_581_499_271, -275.816_821_724_501_6)),
+            ((7.5, 4.0, c64(-20.0, -5.0)), c64(441_128_462_570_457.3, -314_741_637_346_324.06)),
+            ((1.5, 0.3, c64(-2.0, 0.0)), above_cut),
+            ((1.5, 0.3, c64(-2.0, -0.0)), above_cut.conj()),
+            // 1/2 + |μ| - κ = -1
+            ((2.5, 1.0, c64(1.0, 1.0)), c64(-2.228_673_532_627_119, -0.485_402_137_609_885_43)),
+            // 1/2 + |μ| - κ = -9 + 2.8e-17 and 1 + 2|μ| round to integers
+            ((9.5, 2.8e-17, c64(0.25, 0.5)), c64(547_559.815_297_212_6, 175_187.556_071_281_2)),
+            // and to an integer, from -16 - 3.3e-16
+            (
+                (30.62, -14.12, c64(0.01, 0.01)),
+                c64(4.284_203_927_958_377_7e51, -1.338_845_806_966_619_3e52),
+            ),
+            // U is a polynomial that is small at 0
+            (
+                (131.0, 51.5, c64(0.001, 0.001)),
+                c64(4.479_107_248_562_85e21, -5.642_012_402_747_763e18),
+            ),
+            // U overflows or underflows
+            (
+                (-4.2, 1.3, c64(1e-135, 1e-135)),
+                c64(7.304_431_158_584_483e105, -5.306_979_879_599_097e105),
+            ),
+            (
+                (105.0, 0.0, c64(2500.0, 1.0)),
+                c64(7.705_928_573_291_29e-189, -3.780_441_850_508_204_5e-189),
+            ),
+            // e^(-z/4) is subnormal
+            (
+                (185.0, 167.0, c64(2980.0, 100.0)),
+                c64(5.068_812_996_384_551e-6, 1.386_551_914_017_412e-6),
+            ),
+        ],
+    );
+    // On the positive real axis, also at 0 and +∞, it is the real function.
+    for (kappa, mu, x) in
+        [(0.25, -0.5, 0.0), (0.3, 1.2, 0.0), (105.0, 0.0, 2500.0), (0.3, 1.2, f64::INFINITY)]
+    {
+        let real = whittaker_w(kappa, mu, x).map(Complex::from);
+        assert_eq!(whittaker_w(kappa, mu, c64(x, 0.0)), real);
+    }
+    xsref::assert_nan(
+        |(kappa, mu, z)| whittaker_w(kappa, mu, z).unwrap(),
+        &[
+            (0.3, 1.2, c64(f64::NAN, 1.0)),
+            (0.3, 1.2, c64(f64::NEG_INFINITY, 0.0)),
+            (0.3, 1.2, c64(0.0, f64::INFINITY)),
+            (0.3, f64::NAN, c64(1.0, 1.0)),
+            (f64::INFINITY, 1.2, c64(1.0, 1.0)),
+        ],
+    );
+    // Arb gives 8.9e-432 - 4.9e-432i and 3.4e868 - 1.9e868i
+    assert_eq!(whittaker_w(1.0, 0.5, c64(2000.0, 1.0)), Some(c64(0.0, 0.0)));
+    let inf = f64::INFINITY;
+    assert_eq!(whittaker_w(0.0, 0.3, c64(-4000.0, 1.0)), Some(c64(inf, -inf)));
+    // e^(-z/2) z^κ (DLMF 13.19.3), with a phase of 0.3 π
+    assert_eq!(whittaker_w(0.3, 1.2, c64(-1e40, 0.0)), Some(c64(inf, inf)));
+    // Arb gives 2.2e7 + 1.5e7i, but the terms cancel
+    assert_eq!(whittaker_w(1.9, 158.7, c64(-148.0, -205.0)), None);
+    // |z| overflows
+    assert_eq!(whittaker_w(1.0, 0.3, c64(1.3e308, 1.3e308)), None);
 }

@@ -166,14 +166,14 @@ pub(crate) use binom::xsf_binom;
 pub(crate) use cdflib::{find_positive_root, find_positive_root_from};
 pub(crate) use exp::cexpm1;
 pub(crate) use hyp2f1::{
-    Hyp2F1Arg, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_cut_limit, hyp2f1_fixed_c64,
-    hyp2f1_near_divergence, hyp2f1_taylor_c64, offset_terms,
+    Hyp2F1Arg, ScaledC64, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_cut_limit,
+    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, offset_terms, scaled_pow,
 };
 pub(crate) use loggamma::{STIRLING_COEFFS, cloggamma};
 pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{
     ComplexDd, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic, chgm_sum_dd,
-    laguerre_large_x, laguerre_poly, laguerre_poly_from, xsf_hypu_digits,
+    laguerre_large_x, laguerre_poly, laguerre_poly_from, whittaker_w_c64, xsf_hypu_digits,
 };
 pub(crate) use stirling2::stirling2 as stirling2_float;
 pub(crate) use tools::{Real, bracket_root_for_cdf_inversion, find_root_chandrupatla, kahan_step};

@@ -45,6 +45,14 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     }
 }
 
+/// `W_{κ,μ}(z)` on the principal branch (DLMF 13.14.3), or `None` if too inaccurate
+pub(crate) fn whittaker_w_c64(kappa: f64, mu: f64, z: C64) -> Option<C64> {
+    // W is even in μ (DLMF 13.14.31).
+    let [p, q] = [-mu.abs(), mu.abs()].map(|mu| Dd::from(mu) + 0.5);
+    let (u, error) = select(p - kappa, q - kappa, 2.0 * p.hi, z);
+    (error <= MAX_ERROR).then(|| (power(z, p) * ScaledC64::cexp(z * -0.5) * u).to_c64())
+}
+
 /// `U(a, b, z) = (-1)^m (b)_m M(-m, b, z)` for an integer `-m <= 0` (DLMF 13.2.7), as `hypu_poly`
 fn polynomial(a: f64, b: f64, z: C64) -> Option<C64> {
     let (n, c, reflected) = super::hypu_poly_params(a, b)?;
@@ -265,7 +273,7 @@ fn connection(a: Dd, c: Dd, _: f64, z: C64) -> Estimate {
 /// 13.2.39 for `e^z M(b - a, b, -z)`
 fn kummer(a: Dd, b: Dd, z: C64, n: f64) -> Estimate {
     let (p, w, scale) = if z.re < 0.0 {
-        (b - a, -z, ScaledC64::exp(Dd::new(z.re)) * C64::cis(z.im))
+        (b - a, -z, ScaledC64::cexp(z))
     } else {
         (a, z, ScaledC64::ONE)
     };
