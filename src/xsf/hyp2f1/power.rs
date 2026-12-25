@@ -94,16 +94,15 @@ impl ScaledC64 {
 
     /// exp(l), also beyond f64 (`split_exp` clamps the exponent, which gives NaN far beyond it)
     pub(crate) fn exp(l: Dd) -> Self {
-        // (far beyond it, the rounding of `exponent` puts the remainder below out of range)
-        const MAX: f64 = pow2(60);
-        let l = if l.hi.abs() > MAX {
-            Dd::new(MAX.copysign(l.hi))
-        } else {
-            l
-        };
         let exponent = (l.hi / LN_2).round();
+        // (from 2^60 on, the double-double remainder has no correct digits)
+        let rest = if l.hi.abs() > pow2(60) {
+            0.0
+        } else {
+            (l - Dd::LN_2 * exponent).hi
+        };
         Self {
-            mantissa: c64((l - Dd::LN_2 * exponent).hi.exp(), 0.0),
+            mantissa: c64(rest.exp(), 0.0),
             exponent,
         }
     }

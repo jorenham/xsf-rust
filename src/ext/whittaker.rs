@@ -44,7 +44,9 @@ impl WhittakerArg for Complex<f64> {
         } else if self.im == 0.0 && self.re >= 0.0 {
             whittaker_w_real(kappa, mu, self.re).map(Self::from)
         } else {
-            whittaker_w_c64(kappa, mu, self.into()).map(Into::into)
+            // (NaN where |z| overflows)
+            let w = whittaker_w_c64(kappa, mu, self.into()).filter(|&w| !is_nan(w));
+            w.map(Into::into)
         }
     }
 }

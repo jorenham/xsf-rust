@@ -211,6 +211,8 @@ fn test_whittaker_w() {
     assert_eq!(whittaker_w(-300.0, 5.0, 300.0), Some(0.0));
     // Arb gives 2.2e308
     assert_eq!(whittaker_w(171.97, 1.5, 0.0025), Some(f64::INFINITY));
+    // about e^(-z/2) z^κ = e^(-4.5e19)
+    assert_eq!(whittaker_w(1e17, 1e17, 1e20), Some(0.0));
     // U(-n, 2, z) has the sign (-1)^n for z <= 2 / n, here for n = 3e9 - 1 > 2^31
     assert_eq!(whittaker_w(3e9, 0.5, 1e-10), Some(f64::NEG_INFINITY));
 }
@@ -284,4 +286,6 @@ fn test_whittaker_w_complex() {
     assert_eq!(whittaker_w(0.3, 1.2, c64(-1e40, 0.0)), Some(c64(inf, inf)));
     // Arb gives 2.2e7 + 1.5e7i, but the terms cancel
     assert_eq!(whittaker_w(1.9, 158.7, c64(-148.0, -205.0)), None);
+    // |z| overflows
+    assert_eq!(whittaker_w(1.0, 0.3, c64(1.3e308, 1.3e308)), None);
 }
