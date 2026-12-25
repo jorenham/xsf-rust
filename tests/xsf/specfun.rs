@@ -1501,6 +1501,10 @@ fn test_hypu_complex_cancellation() {
                 (55.5, 8411.5, c64(7110.0, 10.0)),
                 c64(-2.440_226_351_204_415e-68, -3.485_732_459_944_988e-68),
             ),
+            (
+                (1.1, 1e11, c64(1.9e11, 1.0)),
+                c64(8.919_350_685_868_652e-13, -1.090_142_861_552_469e-23),
+            ),
         ],
     );
 }
@@ -1594,13 +1598,14 @@ fn test_hypu_complex() {
             ),
         ],
     );
-    // a NaN argument, a series with terms that underflow in between, and values that underflow or
-    // overflow for a huge |a|
+    // a NaN argument, a series with terms that underflow in between, a huge b, and values that
+    // underflow or overflow for a huge |a|
     xsref::assert_nan(
         |(a, b, z)| xsf::hypu(a, b, z),
         &[
             (f64::NAN, 1.0, c64(1.0, 1.0)),
             (-50.000_01, 1651.7, c64(-380.0, -120.0)),
+            (-12.85, 3e14, c64(4.8e14, 4e3)),
             (1e11, 1.5, c64(2.0, 1.0)),
             (-199_999.75, 0.5, c64(1.0, 1.0)),
         ],

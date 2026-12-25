@@ -89,9 +89,13 @@ fn times(factor: ScaledC64, (u, error): Estimate) -> Estimate {
     (factor * u, error)
 }
 
-/// `z^p`
+/// `z^p`, or NaN if its binary exponent can exceed the exact integers of `f64`, up to 2^53
 fn power(z: C64, p: Dd) -> ScaledC64 {
-    scaled_pow(Dd::new(z.re), z.im, p.hi) * (C64::ONE + z.ln() * p.lo)
+    if (p.hi * z.norm().log2()).abs() < 2.0 / f64::EPSILON {
+        scaled_pow(Dd::new(z.re), z.im, p.hi) * (z.ln() * p.lo).exp()
+    } else {
+        C64::NAN.into()
+    }
 }
 
 /// `1 / Γ(x)`
@@ -176,8 +180,8 @@ where
 }
 
 /// An estimate of the remainder of DLMF 13.7.3 after `t_k` divided by `|t_k|`, if known. DLMF
-/// 13.7.5 holds with `C_n = n |z|^n ∫ |dt| / |t|^(n + 1)` for a path from `z` to infinity in `|t|
-/// >= |z|` on which `|t^(b - 2a) e^-t|` does not increase. Here, that is the arc by the angle `φ`
+/// 13.7.5 holds with `C_n = n |z|^n ∫ |dt| / |t|^(n + 1)` for a path from `z` to infinity on which
+/// `|t| >= |z|` and `|t^(b - 2a) e^-t|` does not increase. Here, that is the arc by the angle `φ`
 /// to `Re t = max(b - 2a, 0)`, and the ray from there. The exponent `2 α ρ C_1 / |z|` of DLMF
 /// 13.7.5 is far too large for an estimate, as the sum is about `exp(-ac / t)`: here, `α ρ /
 /// (2|z|)`, from `Re(1 / t) <= 1 / (2|z|)` on a ray from the imaginary axis.
