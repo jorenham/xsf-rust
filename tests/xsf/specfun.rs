@@ -3012,6 +3012,21 @@ fn test_hyp1f1_pole_b() {
 }
 
 #[test]
+fn test_hyp1f1_polynomial_near_zero() {
+    // near a zero of b M(-n, b, x) at b = 0 (Python `fractions`)
+    for (a, b, x, want) in [
+        (-2.0, 1e-31, 2.0, -3.0),
+        (-2.0, 1e-12, 2.0, -2.999_999_999_996),
+        (-4.0, 1e-16, 0.935_822_227_524_087_8, -2.635_941_541_213_837_6),
+        (-5.0, 1e-20, 2.571_635_007_646_278_4, 42_821.494_359_256_98),
+        // a zero of L_2^(2)
+        (-2.0, 3.0, 2.0, 0.0),
+    ] {
+        assert_close(hyp1f1(a, b, x), want, 1e-15, (a, b, x));
+    }
+}
+
+#[test]
 fn test_hyp1f1_pole_polynomial() {
     // exact rational sums; unlike in xsf, these were NaN, e^-0.5, 9.28e-40, 3.26e14, 9.09e299
     // and 7.25e-12 (e^x times the polynomial M(b - a, b, -x))

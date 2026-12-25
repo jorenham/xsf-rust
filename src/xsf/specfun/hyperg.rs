@@ -12,8 +12,8 @@ use super::hyp1f1_recurrence::{
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::consts::{DENORM_MIN, EGAMMA, EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::{
-    Scaled, abs_gamma_ratio_dd, add_exp, exp_rounded_times, fixed, gamma_quot,
-    ln_abs_gamma_ratio_dd, ln_dd, ln_gamma, mul_gamma_ratio, quadpack::quad_unimodal,
+    Scaled, abs_gamma_ratio_dd, add_exp, cancelling_polynomial, exp_rounded_times, fixed,
+    gamma_quot, ln_abs_gamma_ratio_dd, ln_dd, ln_gamma, mul_gamma_ratio, quadpack::quad_unimodal,
 };
 use crate::numpy::sinc;
 use crate::utils::{
@@ -2681,9 +2681,30 @@ where
     (p, d, e)
 }
 
+/// Whether adding `d` in the last step of `laguerre_poly` keeps the relative error of `p` small
+fn last_step_is_accurate(p: f64, d: f64, eps: f64) -> bool {
+    eps * d.abs() <= REPLAY_TOL * p.abs()
+}
+
+/// `laguerre_poly` in double-double, or by the exact sum if that cancels too
+#[cold]
+fn laguerre_near_zero(n: i32, b: f64, x: f64) -> (f64, f64, i32) {
+    let (Dd { hi: p, .. }, Dd { hi: d, .. }, e) = laguerre_poly(n, Dd::new(b), Dd::new(x));
+    if !last_step_is_accurate(p, d, EPSILON_SQ)
+        && let Some(p) = cancelling_polynomial(&[-f64::from(n)], &[b], x)
+    {
+        (p, ldexp_f64(d, -e), 0)
+    } else {
+        (p, d, e)
+    }
+}
+
 /// `exp(log_scale) M(-n, b, x)` by `laguerre_poly`, and `x M'/M = n (M(-n) - M(1-n))/M(-n)`
 fn chgm_poly(n: i32, b: f64, x: f64, log_scale: f64) -> (f64, f64) {
-    let (p, d, e) = laguerre_poly(n, b, x);
+    // Unlike in xsf, replay a recurrence that cancels near a zero.
+    let (p, d, e) = Some(laguerre_poly(n, b, x))
+        .filter(|&(p, d, _)| last_step_is_accurate(p, d, f64::EPSILON))
+        .unwrap_or_else(|| laguerre_near_zero(n, b, x));
     let value = if log_scale > GRADUAL_EXP_X0 {
         ldexp_f64(p * log_scale.exp(), -e)
     } else {
