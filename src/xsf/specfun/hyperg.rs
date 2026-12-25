@@ -36,8 +36,8 @@ use crate::xsf::{Hyp1F1Arg, cospi, sinpi};
 use crate::{exprel, gammaln, gammasgn, hyp0f1};
 
 /// The cost bound of `hyp1f1_sum`, of the sum in `chgm` for non-integer `b < 0`, of an overflowing
-/// sum in `chgul`, of `hypu_neg_x`, and of the sums and recurrences of complex `hypu`
-pub(super) const MAX_TERMS: i32 = 100_000;
+/// sum in `chgul`, and of `hypu_neg_x`
+const MAX_TERMS: i32 = 100_000;
 
 // Allow for DD roundoff per series step and f64 roundoff in the final rotation.
 pub(super) const CCHG_DD_ROUNDOFF: f64 = 32.0 * EPSILON_SQ;
@@ -83,8 +83,8 @@ const BOUND_SLACK: f64 = 1.0 + 1.0 / pow2(30);
 const MAX_BOUND_EXP: f64 = 64.0;
 
 /// The (exact) factor that keeps polynomial recurrences and series terms in range.
-const LOG2_SCALE: i32 = 512;
-const SCALE: f64 = pow2(LOG2_SCALE);
+pub(super) const LOG2_SCALE: i32 = 512;
+pub(super) const SCALE: f64 = pow2(LOG2_SCALE);
 
 /// From this `x0` down, `chgm` applies `e^x0` gradually, as it nears the subnormals (`e^-708.4`)
 const GRADUAL_EXP_X0: f64 = -700.0;
@@ -4229,9 +4229,8 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
 /// once (step 1); chgubi needs as many to be kept as is (step 2).
 pub(super) const ID_MIN: i32 = 12;
 
-/// The digits below which `chgu` flags its result (NaN in `hypu`), and the estimated digits below
-/// which complex `hypu` is NaN
-pub(super) const ID_ACCEPT: i32 = 6;
+/// The digits below which `chgu` flags its result (NaN in `hypu`)
+const ID_ACCEPT: i32 = 6;
 
 /// Tricomi's function `U(a, b, x)`.
 ///

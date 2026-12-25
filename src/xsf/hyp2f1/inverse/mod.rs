@@ -32,6 +32,7 @@ use crate::xsf::{reflection_cos_sin, specfun::ComplexDd};
 pub(super) use limit::TRANSFORM2_POLE_OFFSET;
 use limit::{hyp2f1_transform2_near_integer, inverse_limit, prefer_paired};
 pub(super) use scaled::pfaff_check;
+pub(crate) use scaled::sum_scaled_parts;
 use scaled::{ScaledInverseSums, scaled_inverse};
 
 // Unlike in xsf, retry a lossy 1/z sum with a scaled Pfaff series (DLMF 15.8.1).
