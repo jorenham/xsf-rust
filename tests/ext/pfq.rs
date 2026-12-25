@@ -2393,6 +2393,9 @@ fn test_hyppfq_exact_polynomial() {
         ],
     );
     assert_eq!(hyp3f2(-34.0, 14.0, 16.0, 0.5, 4.0, 1.0), 6.867_799_309_679_528e-4);
+    // `hyp1f1`, after a pair cancels, gives 0
+    let (a, b) = ([0.0118, -2.0], [0.0118, 8.9e-26]);
+    assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
     // a zero
     assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
 }

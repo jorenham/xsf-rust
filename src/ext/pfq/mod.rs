@@ -1128,8 +1128,12 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         _ => None,
     };
     if degree.is_finite() {
+        // `y` can be an xsf function without error estimate: check it with the sum
+        let agrees = |y: &Estimate| {
+            polynomial.is_none_or(|sum| !((y.y - sum.y).abs() > sum.err * sum.y.abs()))
+        };
         polynomial
-            .or_better(|| y)
+            .or_better(|| y.filter(agrees))
             .or_better(|| fixed_endpoint::polynomial(&a, &b, z, degree))
     } else {
         let mut prefix = None;
