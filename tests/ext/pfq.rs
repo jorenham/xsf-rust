@@ -3438,6 +3438,20 @@ fn test_hyppfq_endpoint_near_one() {
 }
 
 #[test]
+fn test_hyppfq_below_one() {
+    // Arb: the solutions of the differential equation about z = 1, matched at z = 1/2
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            // sum(b) - sum(a) is -1, so that a Gauss kernel of the tail is 1 / (1 - z)
+            ((&[18.0, 5.5, 5.5], &[17.0, 11.0], 0.999_999_9), 779_099_530.466_435_4),
+            ((&[2.5, 4.0, 7.5, 3.5], &[5.0, 5.5, 6.0], 0.999_999_9), 30_391_505.472_077_37),
+        ],
+    );
+}
+
+#[test]
 fn test_hyppfq_unity_large_parameters() {
     // The terms decay slowly, and only beyond n of about the squared parameters. Arb references.
     xsref::assert_cases(

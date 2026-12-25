@@ -1920,6 +1920,11 @@ pub(crate) fn hyp2f1_recur_impl(
     }
     // (`log1p` of `Dd` is only as accurate as that of `f64`, but `ln_dd` is accurate)
     let ln_1mx = ln_dd(Dd::ONE - x);
+    // DLMF 15.4.6, as no step below has a polynomial of degree 0
+    if a == c || b == c {
+        let power = if b == c { a } else { b };
+        return Some(Scaled::new(1.0, 0, 0.0)?.with_l(-power * ln_1mx));
+    }
     let mut best = hyp2f1_recur_dd(a, b, c, x, ln_1mx);
     // step 6
     if !(err_of(best) <= HYP2F1_RECUR_TOL) && c.hi < 0.0 {
