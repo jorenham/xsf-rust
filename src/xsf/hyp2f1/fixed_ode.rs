@@ -333,16 +333,17 @@ pub(super) fn continued(params: [f64; 3], z: C64, estimate: Estimate) -> Option<
     value.is_finite().then(|| Estimate::within_epsilon(value))
 }
 
-/// A connection with estimated error below one binary64 epsilon before rounding. Both estimates
-/// include another epsilon for rounding the result.
+/// F(a, b; c; z) by the connection at 1 - z (DLMF 15.8.4) or 1/z (15.8.2), if its estimated
+/// relative error is below 2 eps, of which one is for rounding the result
 fn connection(params: [f64; 3], z: C64) -> Option<ScaledC64> {
-    // Keep shifts such as c - a - b + k exact in double-double, even next to a pole.
+    // Sums such as c - a - b + k of multiples of GRID below 4 HYP2F1_MAXITER are exact in
+    // double-double, also next to a pole.
     const GRID: f64 = (4 * HYP2F1_MAXITER).next_power_of_two() as f64 * EPSILON_SQ;
     let exact = |x: f64| x.abs() < HYP2F1_MAXITER as f64 && (x / GRID).fract() == 0.0;
     params.into_iter().all(exact).then_some(())?;
     let [a, b, c] = params.map(Dd::new);
     let (w, r) = (1.0 - z, z.norm());
-    // Try 1 - z in double-double when it is smaller and exact by Sterbenz's lemma.
+    // Try the smaller of 1 - z, which is exact here (Sterbenz), and 1/z first.
     if z.re >= 0.5
         && w.norm() < r.recip()
         && let Some((value, error)) = hyp2f1_at_offset([a, c - b, c], w)
@@ -358,8 +359,10 @@ fn connection(params: [f64; 3], z: C64) -> Option<ScaledC64> {
     (check.relative_error() < 2.0 * f64::EPSILON).then(|| check.value.into())
 }
 
-/// Check a possibly inaccurate estimate for 0 < |1 - z| < 1. Replace each part that differs by more
-/// than twice the check's estimated error. An overflowing part must also exceed that error.
+/// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
+/// exceed HYP2F1_ETHRESH, a `connection` or the fixed-point continuation in each part that differs
+/// by more than twice the estimated error. A part that overflows becomes infinite only if it
+/// exceeds that error.
 pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
     let value = estimate.value;
     let r = (1.0 - z).norm();
@@ -390,7 +393,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_hyp2f1_connection_before_continuation() {
+    fn test_hyp2f1_fixed_ode_connection() {
         // Arb at the binary64 inputs, near an integer excess and at one (only 1/z applies).
         for (params, z, expected) in [
             (
