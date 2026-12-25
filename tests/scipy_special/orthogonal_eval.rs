@@ -988,7 +988,7 @@ fn test_jacobi_integer_degree_negative_alpha() {
             ((990, -1093.0, -317.5, -1.5), [3.450_139_267_669_990_5e-129; 2]),
         ],
     );
-    // Both recurrences underflow and give spurious agreement.
+    // Both recurrences underflow, and agree on a wrong value.
     let case = ((1800.0, -1945.5, -800.0, -2.3), -2.947_478_558_495_76e-46);
     xsref::assert_cases(|(n, a, b, x)| eval_jacobi(n, a, b, x), 1e-14, &[case]);
 }

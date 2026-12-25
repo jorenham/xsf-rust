@@ -1804,7 +1804,7 @@ fn degree_steps<T: Real>(k: u32, n: u32, params: [T; 4], eps: f64) -> Option<Sca
 
 /// The coefficient of `t^n` in `(1 + u t)^p (1 + v t)^q` for `params = [p, u, q, v]`, by its
 /// recurrence in `n` in `T`, whose operations have a relative error `eps`
-pub(crate) fn power_product_term<T: Real>(n: f64, params: [T; 4], eps: f64) -> Option<Scaled> {
+fn power_product_term<T: Real>(n: f64, params: [T; 4], eps: f64) -> Option<Scaled> {
     (0.0..=HYP2F1_RECUR_MAXITER).contains(&n).then_some(())?;
     let ([y, ..], e, err) = degree_steps(0, n as u32, params, eps)?;
     let y = y.to_f64();
@@ -1814,6 +1814,26 @@ pub(crate) fn power_product_term<T: Real>(n: f64, params: [T; 4], eps: f64) -> O
     } else {
         Scaled::new(y, e, err / y.abs() + MACHEP)
     }
+}
+
+/// `factor P_n^(α, β)(1 - 2w)` for an integer `n`, if accurate or certain to overflow or underflow,
+/// by DLMF 18.5.7 as a coefficient of a product of powers
+pub(crate) fn jacobi_powers(n: f64, [a, b, w]: [Dd; 3], factor: Scaled) -> Option<f64> {
+    let s = a + b + 1.0 + n;
+    // From either endpoint, whichever has the least absolute error in `f64`
+    let forms = [[-s, w - 1.0, b + n, -Dd::ONE], [-s, w, a + n, Dd::ONE]];
+    let log2_error = |y: Scaled| (y.m.abs() * y.err).log2() + f64::from(y.e);
+    let (y, form) = forms
+        .into_iter()
+        .filter_map(|form| Some((power_product_term(n, form.map(|v| v.hi), MACHEP)?, form)))
+        .min_by(|(y, _), (z, _)| log2_error(*y).total_cmp(&log2_error(*z)))?;
+    let (y, err) = match y.times(factor).to_f64() {
+        certain @ (_, 0.0) => certain,
+        _ => power_product_term(n, form, DD_ROUNDING)?
+            .times(factor)
+            .to_f64(),
+    };
+    (err <= HYP2F1_RECUR_TOL).then_some(y)
 }
 
 // The direct series, if a bound on its term ratios shows that it is short.
