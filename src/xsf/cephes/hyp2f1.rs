@@ -1476,8 +1476,9 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     let c_eq = a == c || b == c;
     let ends = |t: f64| is_nonpos_int(t) && t > c;
     if c.is_finite() && is_nonpos_int(c) && (c_eq || x == 1.0 && (ends(a) || ends(b))) {
-        // If the recurrence is inaccurate, use (1 - x)^-a for integers 0 >= a >= b = c (or its
-        // mirror), or a more accurate sum for c = a or c = b, or else resume dispatch.
+        // Unlike in xsf, which can give NaN, if the recurrence is inaccurate, use (1 - x)^-a for
+        // integers 0 >= a >= b = c (or its mirror), or a more accurate sum for c = a or c = b, or
+        // else resume dispatch.
         let y = hyp2f1_recur(a, b, c, x).map(Scaled::to_f64);
         if let Some((y, _)) = y.filter(is_accurate) {
             return Some(y);
@@ -2306,8 +2307,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             {
                 return try_reciprocal_recur(a, b, c, x).unwrap_or(f64::NAN);
             }
-            // Unlike in xsf, retry the exact terminating polynomial in double-double.
-            // Bound each sum by the power-series term limit.
+            // Unlike in xsf, retry the exact terminating polynomial by `hypok_polynomial`. Bound
+            // each sum by the power-series term limit.
             let short = |p, ip| p == ip && (-(HYP2F1_MAXITER as f64)..0.0).contains(&p);
             if outer && (short(a, ia) || short(b, ib)) {
                 return hypok_polynomial(a, b, c, x, f64::NAN, neg, saved).unwrap_or(f64::NAN);
@@ -2645,7 +2646,8 @@ fn hypok(
     let retry = allow_retry && saved.is_none();
     if allow_retry && polynomial {
         let (n, other) = polynomial_degree(a, b);
-        // Unlike in xsf, retry in scaled double-double for low degrees or suspected loss.
+        // Unlike in xsf, retry by `hypok_polynomial` for low degrees or suspected loss, also with a
+        // a `saved` recurrence.
         if (!(y.is_finite() && err_full <= HYP2F1_ETHRESH)
             || n < HYP2F1_RECUR_MIN
             || x > 1.0 && err != err_full && cut_poly_retry(n, other, c, x, y, err_full))
@@ -2736,7 +2738,8 @@ fn hypok_polynomial(
     let better =
         |&(alt, bound): &(f64, f64)| !y.is_finite() || (y - alt).abs() > 2.0 * bound * alt.abs();
     let (n, other) = polynomial_degree(a, b);
-    // A polynomial excludes the rounded retry, even if a filter rejects it
+    // Unlike in xsf, sum a polynomial in scaled double-double, or if that is inaccurate, by
+    // `cancelled_polynomial`. This excludes the rounded retry, even if a filter rejects it.
     if n.is_finite() {
         // For an integer c, the inaccurate `saved` is this polynomial.
         let poly = if saved.is_some() && is_nonpos_int(c) {
