@@ -1484,8 +1484,8 @@ fn jacobi_segment_recurrence(x: f64, n: f64, lam: f64, c: f64) -> Option<([f64; 
     Some(([g.0, g.1], u.1.abs() * u_error + s.1.abs() * s_error))
 }
 
-/// The 2F1 of degree `n` by lowering c in double-double if its relative error estimate is at most
-/// `tol`, including the normalization (s)_n / Γ(n + 1) for `s > -1` and `n > 1`
+/// `(s)_n / Γ(n + 1) 2F1(-n, α + n + β + 1; α + 1; w)` for `s > -1` and `n > 1`, by lowering c in
+/// double-double, if its relative error estimate is at most `tol`
 fn jacobi_lowered_dd(n: f64, [alpha, beta, s]: [Dd; 3], w: Dd, tol: f64) -> Option<f64> {
     let c = alpha + 1.0;
     let (g, err) = jacobi_pfaff_dd(n.into(), c + n + beta, c, beta, w)?;
