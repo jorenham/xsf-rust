@@ -1,11 +1,13 @@
-//! Sum a hypergeometric polynomial that cancels beyond double-double by its exact term ratios.
+//! Sum a hypergeometric polynomial that cancels beyond double-double, by term ratios in integers.
 
 use num_bigint::BigInt;
-use num_traits::Float;
+use num_traits::{Float, Signed};
 
-use super::{PFQ_DD_MAXITER, first_zero};
+use super::{Estimate, PFQ_DD_MAXITER, first_zero};
+use crate::ext::Scaled;
 use crate::ext::fixed::to_f64;
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::ldexp_f64;
 
 /// x, y and 1 times a common power of 2, as integers with room for x + n and y + n
 fn integers(x: f64, y: f64, n: f64) -> Option<[i128; 3]> {
@@ -35,6 +37,55 @@ fn factors(a: &[f64], b: &[f64], z: f64) -> Option<(u32, Vec<[i128; 4]>)> {
     Some((n as u32, paired.chain([argument]).collect::<Option<_>>()?))
 }
 
+/// The tail h 2^-bits (h up to `err`) times p/q, for p and q below 2^63, on the finest grid with
+/// room for the result plus 1
+fn scale_tail((h, bits, err): (i128, i32, f64), p: i128, q: i128) -> (i128, i32, f64) {
+    const BITS: i32 = 124;
+    let len = |v: i128| (i128::BITS - v.unsigned_abs().leading_zeros()).cast_signed();
+    // (|p/q| < 2^growth)
+    let growth = (len(p) - len(q) + 1).max(0);
+    let shift = (len(h) + growth - BITS - 1).max(bits - BITS);
+    let h = if shift < 0 { h << -shift } else { h >> shift };
+    let quot = h / q;
+    // The shift, the division and a 1 below the grid each lose at most 1.
+    let err = (ldexp_f64(err, -shift) + 1.0) * (p as f64 / q as f64).abs() + 2.0;
+    (quot * p + (h - quot * q) * p / q, bits - shift, err)
+}
+
+/// The bound on the products of factors in `horner`
+const HORNER_MAX: i128 = 1 << 63;
+
+/// The tail times the term ratio at k, dividing only when the next product exceeds `HORNER_MAX`
+fn times_ratio(tail: (i128, i32, f64), factors: &[[i128; 4]], k: i128) -> (i128, i32, f64) {
+    let (tail, p, q) = factors
+        .iter()
+        .fold((tail, 1, 1), |(tail, p, q), [u, v, r, s]| {
+            let (x, y) = (u + r * k, v + s * k);
+            if (p * x).abs().max((q * y).abs()) < HORNER_MAX {
+                (tail, p * x, q * y)
+            } else {
+                (scale_tail(tail, p, q), x, y)
+            }
+        });
+    scale_tail(tail, p, q)
+}
+
+/// The polynomial pFq(a; b; z) by Horner's rule in 128-bit integers, if its factors fit in 64 bits
+#[cold]
+pub(super) fn horner(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    let (n, factors) = factors(a, b, z)?;
+    let small =
+        |[u, v, r, s]: &[i128; 4]| u.abs().max(v.abs()) + r.max(s) * i128::from(n) < HORNER_MAX;
+    factors.iter().all(small).then_some(())?;
+    let (h, bits, err) = (0..i128::from(n)).rev().fold((1, 0, 0.0), |tail, k| {
+        let (h, bits, err) = times_ratio(tail, &factors, k);
+        // Add 1, which is below the grid for negative `bits`.
+        (h + 1_i128.checked_shl(bits.cast_unsigned()).unwrap_or(0), bits, err)
+    });
+    let y = Scaled::new(h as f64, -bits, 0.0)?;
+    Some(Estimate::folded(y, err / y.m.abs() + f64::EPSILON))
+}
+
 /// The integers P, Q and T for the n terms from t_(k+1) on, by binary splitting: the last one is
 /// t_k P/Q, and their sum t_k T/Q
 fn split(factors: &[[i128; 4]], k: u32, n: u32) -> [BigInt; 3] {
@@ -56,13 +107,24 @@ fn split(factors: &[[i128; 4]], k: u32, n: u32) -> [BigInt; 3] {
     [&p * u, q * &v, t * v + p * w]
 }
 
+/// The polynomial pFq(a; b; z) by `horner` if that is accurate, or else by `exact_polynomial`
+#[cold]
+pub(crate) fn cancelling_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
+    horner(a, b, z)
+        .and_then(Estimate::accurate)
+        .or_else(|| exact_polynomial(a, b, z))
+}
+
 /// The polynomial pFq(a; b; z) as an exact fraction, rounded at the end
 #[cold]
-pub(crate) fn exact_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
+pub(super) fn exact_polynomial(a: &[f64], b: &[f64], z: f64) -> Option<f64> {
     let (n, factors) = factors(a, b, z)?;
     let [_, den, sum] = split(&factors, 0, n);
     let num = sum + &den;
-    // a quotient of at least 64 bits
+    // a quotient of at least 64 bits, and one bit that says if it is exact
     let shift = (den.bits() + 64).saturating_sub(num.bits());
-    to_f64(&((num << shift) / den), shift as i32)
+    let num = num << shift;
+    let quotient = &num / &den;
+    let rest = (num - &quotient * &den) * den.signum();
+    to_f64(&((quotient << 1) + rest.signum()), shift as i32 + 1)
 }

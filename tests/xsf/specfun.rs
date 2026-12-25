@@ -3012,6 +3012,27 @@ fn test_hyp1f1_pole_b() {
 }
 
 #[test]
+fn test_hyp1f1_polynomial_near_zero() {
+    // near a zero of b M(-n, b, x) at b = 0 (Python `fractions`)
+    let cases = [
+        ((-2.0, 1e-31, 2.0), -3.0),
+        ((-2.0, 1e-300, 2.0), -3.0),
+        // the exact sum (Arb)
+        ((-2.0, 5.250_000_000_000_004, 8.750_000_000_000_005), 2.404_147_520_673_556e-32),
+        (
+            (-2.0, 2.011_171_189_491_389_6e154, 2.011_171_189_491_389_3e154),
+            2.191_280_292_280_588_2e-32,
+        ),
+        ((-2.0, 1e-12, 2.0), -2.999_999_999_996),
+        ((-4.0, 1e-16, 0.935_822_227_524_087_8), -2.635_941_541_213_837_6),
+        ((-5.0, 1e-20, 2.571_635_007_646_278_4), 42_821.494_359_256_98),
+        // a zero of L_2^(2)
+        ((-2.0, 3.0, 2.0), 0.0),
+    ];
+    xsref::assert_cases(hyp1f1, 1e-15, &cases);
+}
+
+#[test]
 fn test_hyp1f1_pole_polynomial() {
     // exact rational sums; unlike in xsf, these were NaN, e^-0.5, 9.28e-40, 3.26e14, 9.09e299
     // and 7.25e-12 (e^x times the polynomial M(b - a, b, -x))
@@ -3214,6 +3235,10 @@ fn test_hyp1f1_neg_int_a_overflow() {
             ((-362.0, -536.0, 2219.6), 1.686_835_248_771_972_3e308),
             // next to a zero, where the rounding of b + k matters
             ((-462.0, -0.131_953_651_735_925, 1_429.502_557_620_596_2), 7.452_863_387_526_064e307),
+            (
+                (-1467.0, 3.009_886_244_115_873, 1_517.797_930_414_699_7),
+                -1.707_780_814_952_975_2e308,
+            ),
             // the last step of the recurrence overflows
             ((-2.0, 1000.0, 1e156), 9.990_009_990_009_99e305),
             ((-2.0, 50.0, 1e155), 3.921_568_627_450_980_4e306),
@@ -3223,14 +3248,13 @@ fn test_hyp1f1_neg_int_a_overflow() {
 
 #[test]
 fn test_hyp1f1_neg_int_a_overflow_unsure() {
-    // NaN where the recurrence loses the sign or the magnitude (Arb gives -8.4e50, -1.1e743, and
-    // -1.7e308), at a pole above a, and at infinite x
+    // NaN where the recurrence loses the sign or the magnitude (Arb gives -8.4e50 and -1.1e743), at
+    // a pole above a, and at infinite x
     xsref::assert_nan(
         |(a, b, x)| xsf::hyp1f1(a, b, x),
         &[
             (-1188.0, -387.999_999, 33.8),
             (-1920.0, -1799.9, 1500.0),
-            (-1467.0, 3.009_886_244_115_873, 1_517.797_930_414_699_7),
             (-10.0, -3.0, 5.0),
             (-400.0, 2.5, f64::INFINITY),
         ],

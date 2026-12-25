@@ -5,8 +5,8 @@ use core::f64::consts::FRAC_2_PI;
 use super::recurrence::recurrence_paired;
 use super::{
     Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_MODERATE, PFQ_TOL, SeriesReal, alternating,
-    asymptotic, descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real, series,
-    sort_descending,
+    asymptotic, descending, euler, first_zero, fixed_endpoint, pfq_estimate, pfq_real,
+    polynomial_estimate, series, sort_descending,
 };
 use crate::consts::EPSILON_SQ;
 use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
@@ -53,7 +53,8 @@ use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 ///
 /// - for some $1 - 10^{-5} \lesssim z \lt 1$, also where an $a_i$ cancels a $b_j$;
 /// - for many $z \lesssim -10^{30}$;
-/// - if the terms cancel too much (e.g. for large parameters), overflow, or underflow;
+/// - if the terms overflow or underflow, or cancel too much (e.g. for large parameters) unless it
+///   is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`](crate::hyppfq).
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -87,7 +88,8 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
     });
     // The slow accelerated sum last, and only where the result would be NaN.
     let last = || alternating::pfq_alternating(&descending(a), &descending(b), z);
-    Estimate::or_nan(y.filter(|v| v.trusted().is_some()).or_else(last))
+    let y = y.filter(|v| v.trusted().is_some()).or_else(last);
+    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a1, a2, a3], &[b1, b2], z)))
 }
 
 /// `hyp3f2` and an estimate of its relative error

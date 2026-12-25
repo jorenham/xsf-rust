@@ -1658,8 +1658,8 @@ fn test_hyp2f0() {
     let (a, z) = ([-62.084_104_456_978_59, -49.999_999_999_996_75], -249.109_088_375_704_2);
     xsref::assert_cases(hyp2f0_at, 3e-4, &[((a, z), 2.968_695_239_976_95e209)]);
     xsref::assert_cases(hyppfq_2f0, 1e-14, &[((a, z), 2.968_695_239_976_95e209)]);
-    // the zero 1 - 0.5 * 2 of a polynomial, where the error estimate is not 0
-    xsref::assert_nan(hyp2f0_at, &[([-1.0, 0.5], 2.0)]);
+    // the zero 1 - 0.5 * 2 of a polynomial
+    xsref::assert_cases(hyp2f0_at, 0.0, &[(([-1.0, 0.5], 2.0), 0.0)]);
 }
 
 #[test]
@@ -1895,8 +1895,9 @@ fn test_hyppfq_2f0_hard_cases() {
             (([1e153; 2], -2.2e-305), 2.789_468_092_868_925_7e-10),
         ],
     );
-    // a subnormal result, ~8.63e-322 or ~6.8e-324 (Arb), is not that accurate
-    assert_eq!(hyppfq([-2000.0, -2000.0], [], -0.000_122_549_019_607_843_14), None);
+    // a subnormal result: a polynomial is rounded correctly (Python `fractions`), but the other,
+    // ~6.8e-324 (Arb), is not that accurate
+    assert_eq!(hyppfq([-2000.0, -2000.0], [], -0.000_122_549_019_607_843_14), Some(8.65e-322));
     assert_eq!(hyppfq([600.0, 4600.0], [], -0.000_56), None);
     // but one near `f64::MIN_POSITIVE` can be (Arb)
     xsref::assert_cases(
@@ -2378,6 +2379,35 @@ fn test_hyppfq_polynomial() {
     );
     // the sum cancels too much, but (1 - z)^70 does not
     xsref::assert_cases(hyppfq_at, 0.0, &[((&[-70.0], &[], 3.0), 2.0_f64.powi(70))]);
+}
+
+#[test]
+fn test_hyppfq_exact_polynomial() {
+    // the sums cancel beyond double-double (Python `fractions`)
+    xsref::assert_cases(
+        hyppfq_at,
+        f64::EPSILON,
+        &[
+            ((&[-15.0, 25.0, 12.5], &[16.5, 13.0], 1.0), 1.247_184_304_195_426_7e-12),
+            ((&[-40.0, 4.0], &[1.0, 7.0], 50.0), 7_301_426.608_321_141),
+            ((&[-60.0, 0.5, 0.5], &[1.5, 1.5, 1.5], 200.0), 3.721_627_905_584_875_4e36),
+        ],
+    );
+    assert_eq!(hyp3f2(-34.0, 14.0, 16.0, 0.5, 4.0, 1.0), 6.867_799_309_679_528e-4);
+    // just above a tie in the subnormals
+    let b = -26_869_315_403_774.875 - 1.0;
+    let y = hyppfq([-520.0, b + 1.0, 3121.0], [b, 3120.0], 0.75);
+    assert_eq!(y, Some(f64::from_bits(8_589_934_593)));
+    // 1F1(-2; b; 2) = 1 - 4 / (1 + b), after a pair cancels
+    let (a, b) = ([0.0118, -2.0], [0.0118, 2.0_f64.powi(-83)]);
+    assert_eq!([hyppfq(a, b, 2.0), Some(hyp2f2(a[0], a[1], b[0], b[1], 2.0))], [Some(-3.0); 2]);
+    assert_eq!(hyp2f2(1.0, -2.0, 1.0, 1e-32, 2.0), -3.0);
+    // a zero
+    assert_eq!(hyp3f2(-2.0, 2.0, 6.0, 3.0, 2.5, 0.5), 0.0);
+    // At 1 the zero has order 47. At the next float the exact fraction rounds to 0.
+    let z = 1.0 + f64::EPSILON;
+    assert_eq!(hyp3f2(20.5, 27.5, -84.0, 0.5, 10.5, z), 0.0);
+    assert_eq!(hyppfq([20.5, 27.5, -84.0], [0.5, 10.5], z), Some(0.0));
 }
 
 /// A case `((a, b, z), expected)` of `hyppfq`
@@ -3136,8 +3166,8 @@ fn test_hyppfq_trilogarithm() {
 
 #[test]
 fn test_hyppfq_none() {
-    // the sum cancels too much
-    assert_eq!(hyppfq([-60.0, 0.5, 0.5], [1.5, 1.5, 1.5], 200.0), None);
+    // the sum cancels too much, and is too long to be exact
+    assert_eq!(hyppfq([-20_000.0, 0.5, 0.5], [1.5, 1.5, 1.5], 2e4), None);
     assert_eq!(hyppfq([0.5, 1.5], [], 0.5), None);
     // The residue recurrence and its initial weight can each exhaust the tolerance (Arb).
     let a = [

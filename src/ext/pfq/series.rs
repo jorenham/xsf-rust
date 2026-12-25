@@ -8,9 +8,9 @@ use core::mem;
 use core::ops::RangeInclusive;
 
 use super::{
-    Dd, Estimate, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER, PFQ_MODERATE,
-    PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero, hyp3f2_endpoint::N, is_normal,
-    ldexp_i64, pfq_settled, sort_descending,
+    Dd, Estimate, OrBetter, PFQ_DD_MAXITER, PFQ_LONG_MAXITER, PFQ_MAX_UNCHECKED, PFQ_MAXITER,
+    PFQ_MODERATE, PFQ_TOL, Scratch, SeriesReal, dd_hi_down, dd_hi_up, first_zero,
+    hyp3f2_endpoint::N, is_normal, ldexp_i64, pfq_settled, polynomial, sort_descending,
 };
 use crate::utils::pow2;
 use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
@@ -458,9 +458,9 @@ impl<T: SeriesReal, F: FnMut(f64, T) -> T> Iterator for Terms<T, F> {
 
 /// The series `sum_n t_n` (DLMF 16.2.1) and an estimate of its relative error
 ///
-/// The estimate is infinite if the series did not converge within `PFQ_MAXITER` terms, or if
-/// its terms overflow, or underflow before they become large again. If it converged, but its
-/// terms cancel, then it is summed again in double-double arithmetic.
+/// The estimate is infinite if the series did not converge within `PFQ_MAXITER` terms, or if its
+/// terms overflow, or underflow before they become large again. If it converged, but its terms
+/// cancel, then it is summed again more accurately.
 pub(super) fn pfq_series(a: &[f64], b: &[f64], z: f64) -> Estimate {
     let mut sum = pfq_sum::<f64>(a, b, z, PFQ_MAXITER);
     // (not in double-double, whose `EPSILON` leaves room for many more parameters)
@@ -468,7 +468,9 @@ pub(super) fn pfq_series(a: &[f64], b: &[f64], z: f64) -> Estimate {
     if sum.error <= PFQ_TOL * sum.value.abs() || sum.error == f64::INFINITY {
         sum.into()
     } else {
-        pfq_sum::<Dd>(a, b, z, PFQ_DD_MAXITER).into()
+        let sum = pfq_sum::<Dd>(a, b, z, PFQ_DD_MAXITER).into();
+        let y = Some(sum).or_better(|| polynomial::horner(a, b, z));
+        y.unwrap_or(sum)
     }
 }
 

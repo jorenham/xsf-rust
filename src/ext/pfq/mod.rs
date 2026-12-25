@@ -29,7 +29,7 @@ mod gamma;
 pub(crate) use gamma::{
     abs_gamma_ratio_dd, digamma_regular, gamma_series, ln_abs_gamma_ratio_dd, scaled_gamma_ratio_dd,
 };
-pub(crate) use polynomial::exact_polynomial;
+pub(crate) use polynomial::cancelling_polynomial;
 mod hyp3f2;
 mod hyp3f2_endpoint;
 pub use hyp3f2::hyp3f2;
@@ -160,6 +160,12 @@ impl Estimate {
     fn or_nan(y: Option<Self>) -> f64 {
         y.and_then(Self::trusted).unwrap_or(f64::NAN)
     }
+}
+
+/// A polynomial whose sum in double-double is inaccurate
+#[cold]
+fn polynomial_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
+    first_zero(a).is_finite().then(|| pfq_estimate(a, b, z))?
 }
 
 /// Whether the folded `y` times `1 + err` overflows
@@ -649,7 +655,7 @@ fn pfq_entire_with_exp(
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for some large parameters;
-/// - near a zero, or if the result underflows;
+/// - near a zero, or if the result underflows, unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -662,11 +668,12 @@ fn pfq_entire_with_exp(
 pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
     let y = hyp2f2_estimate(a1, a2, b1, b2, z);
     // The series (DLMF 16.2.1) can cancel before the expansion (DLMF 16.11.7) is accurate.
-    Estimate::or_nan(y.or_better(|| {
+    let y = y.or_better(|| {
         let regular = |v: f64| v.is_finite() && !is_nonpos_int(v);
         (z < 0.0 && z.is_finite() && [a1, a2, b1, b2].into_iter().all(regular)).then_some(())?;
         fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z)
-    }))
+    });
+    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a1, a2], &[b1, b2], z)))
 }
 
 /// `hyp2f2` and an estimate of its relative error
@@ -760,7 +767,7 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///
 /// - for about half of $z < -10^{40}$;
 /// - for some large parameters, e.g. `hyp1f2(25.5, -80.25, 80.05, -4000.0)`;
-/// - near a zero, or if the result underflows;
+/// - near a zero, or if the result underflows, unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -773,7 +780,8 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///   $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp1f2(a: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    Estimate::or_nan(hyp1f2_estimate(a, b1, b2, z))
+    let y = hyp1f2_estimate(a, b1, b2, z);
+    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a], &[b1, b2], z)))
 }
 
 /// `hyp1f2` and an estimate of its relative error
@@ -893,7 +901,7 @@ pub fn hyp0f2(b1: f64, b2: f64, z: f64) -> f64 {
 ///
 /// - if the result underflows, e.g. in random samples, for about 2% of $-10^6 < z < 0$ if
 ///   $\abs{a_1}, \abs{a_2} \le 100$, and for more of $z < -10^{12}$, or overflows undetected;
-/// - near a zero, also an exact one of a polynomial;
+/// - near a zero, unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
 /// [^1]: NIST Digital Library of Mathematical Functions <https://dlmf.nist.gov/16.2>
@@ -989,6 +997,8 @@ fn pfq_limit(a: &[f64], b: &[f64], z: f64, degree: f64) -> Option<f64> {
 /// - for $p > q + 1$ and $z > 0$, unless it is a polynomial;
 /// - for $p > q + 1$ and $z < 0$ where its Borel sum can't be computed accurately, e.g. for some
 ///   $\abs z \lesssim 1$ and $a_i \lesssim -10$, and where it underflows;
+/// - for a polynomial of large degree or with extreme parameters, if its terms cancel or it
+///   underflows;
 /// - for the other $p \le q + 1$ where it can't be computed accurately, as for
 ///   [`hyp3f2`](crate::hyp3f2) if $p = q + 1$ (though `hyppfq` can return a value where `hyp3f2`
 ///   is NaN), for [`hyp2f2`] if $p = q$, and for [`hyp1f2`] if $p < q$;
@@ -1121,7 +1131,14 @@ fn pfq_estimate(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         _ => None,
     };
     if degree.is_finite() {
-        polynomial.or_better(|| y)
+        // `y` can be an xsf function without error estimate: check it with the sum
+        let agrees = |y: &Estimate| {
+            polynomial.is_none_or(|sum| !((y.y - sum.y).abs() > sum.err * sum.y.abs()))
+        };
+        polynomial
+            .or_better(|| y.filter(agrees))
+            .or_better(|| polynomial::horner(&a, &b, z))
+            .or_better(|| polynomial::exact_polynomial(&a, &b, z).map(Estimate::exact))
     } else {
         let mut prefix = None;
         y.or_better(|| {
