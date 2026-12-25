@@ -3,11 +3,13 @@
 use core::mem;
 use core::ops::{Add, Div, Mul, Range};
 
+use super::estimate::CONTINUED_ROUNDOFF;
 use super::power::{self, ScaledC64};
-use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF};
+use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64};
 use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
 use crate::utils::pow2;
-use crate::xsf::cephes::{hyp2f1::max_term_root, lgam};
+use crate::xsf::cephes::{dd_real::DoubleDouble as Dd, hyp2f1::max_term_root, lgam};
+use crate::xsf::specfun::hypu_pair;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
 /// `tools::series_eval` with the tolerance and term limit of hyp2f1
@@ -86,7 +88,50 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option
         recurrence(C64::ONE, 0, |term, k| term * (z / (c + k)) * ((p + k) * (q + k) / (k + 1.0)));
     let stop = series_eval_until(terms, tol, |s, _, _, _| s.terms > 1 && s.last >= s.previous);
     let n = stop.terms as f64 - 1.0;
-    (n + p > 0.0 && stop.sum.value.is_finite()).then_some(stop.sum.value)
+    // Bound the ratios until n+p > 0. Halving each time costs at most one extra term in the sum of
+    // norms and halves the bound above.
+    let ratio = z_abs / c * (-p - n).max(0.0) * ((n + q).abs() / (n + 1.0)).max(1.0);
+    (ratio <= 0.5 && stop.sum.value.is_finite()).then_some(stop.sum.value)
+}
+
+/// For x = z/c and w = -1/x, expand in H_k = x^k G^(k)(x), G = w^a U(a, 1+a-b, w) (DLMF 13.4.8).
+/// Falling-power coefficients d_k of c^s Γ(c)/Γ(c+s) have generating function exp(-t) 0F1(;c;ct).
+/// Thus (k+1)(c+k)d_(k+1) = -2k d_k - d_(k-1), d_0 = 1, d_1 = 0.
+pub(super) fn confluent([a, b, c]: [f64; 3], z: C64) -> Option<Estimate> {
+    let (a, b) = (a.min(b), a.max(b));
+    let w = -c / z;
+    let w = c64(w.re, w.im.copysign(z.im));
+    // The H recurrence gives |H_k| <= scale^k max(|H_0|, |H_1|/scale) through k = 6. The first
+    // omitted pair is (-H_5/3 + H_6/48)/c^3.
+    let scale = w.norm() + 1.0 + 1.5 * (a.abs() + b.abs() + 8.0);
+    let q = scale * scale / c;
+    let tail = q.powi(3) * (1.0 / (3.0 * scale) + 1.0 / 48.0);
+    // Allow four unit roundoffs for the ratio, product, sum and division in -c/z.
+    let rounding = 2.0 * scale * f64::EPSILON;
+    (tail + rounding < CONTINUED_ROUNDOFF && w.norm().is_normal()).then_some(())?;
+    let power = power::scaled_pow(w.re.into(), w.im, a);
+    let u = |k: f64| {
+        let (u, error) = hypu_pair(Dd::new(a) + k, Dd::new(b) + k, 1.0 + (a - b), w);
+        (error + rounding < CONTINUED_ROUNDOFF).then(|| ((power * u).to_c64(), error))
+    };
+    let (h0, relative) = u(0.0)?;
+    h0.norm().is_normal().then_some(())?;
+    let error = (relative + rounding) * h0.norm();
+    if q < f64::EPSILON {
+        return Some(Estimate { value: h0, error });
+    }
+    // Differentiate the 2F0 equation k times.
+    let next =
+        |k: f64, prev: C64, h: C64| -(w + (a + b + 1.0 + 2.0 * k)) * h - prev * ((a + k) * (b + k));
+    let h1 = u(1.0)?.0 * (-a * b);
+    let h2 = next(0.0, h0, h1);
+    let h3 = next(1.0, h1, h2);
+    let h4 = next(2.0, h2, h3);
+    let second = (h3 * (2.0 / 3.0) + h4 * (0.125 * (c - 6.0) / (c + 3.0))) / (c + 2.0);
+    let value = h0 + (second - 0.5 * h2) / (c + 1.0);
+    let error = error + tail * h0.norm().max(h1.norm() / scale);
+    (value.is_finite() && error < CONTINUED_ROUNDOFF * value.norm())
+        .then_some(Estimate { value, error })
 }
 
 /// Truncate the large-c expansion (DLMF 15.12.2) no later than its least term for |z| > 1.

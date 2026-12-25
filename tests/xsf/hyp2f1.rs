@@ -9534,6 +9534,30 @@ fn test_hyp2f1_c64_large_c_far() {
 }
 
 #[test]
+fn test_hyp2f1_c64_large_c_cancellation() {
+    // Arb at the binary64 inputs, including both lips of the cut.
+    let cases = [
+        (
+            (2.5, 3.5, 1e70, c64(4e69, 0.0)),
+            c64(-2.080_224_379_945_361_7, -1.527_404_647_851_215_5),
+        ),
+        (
+            (2.0, 3.0_f64.next_up(), 1.6e17, c64(-3.5e17, 7.9e16)),
+            c64(0.035_272_909_716_013_684, 0.011_530_437_173_956_309),
+        ),
+        ((3.6, 2.1, 1e8, c64(3e6, -1e6)), c64(1.278_025_923_543_2, -0.123_435_972_744_268_87)),
+        (
+            (-4.1, (-3.0_f64).next_down(), 4e8, c64(5e5, 3e5)),
+            c64(1.015_413_125_829_435_9, 0.009_296_576_325_101_898),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-13, &cases);
+        xsref::assert_cases(swapped(f), 1e-13, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_very_large_c() {
     // Arb
     let cases = [

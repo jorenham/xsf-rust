@@ -288,6 +288,11 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Opti
                 .flatten()
                 .map(Estimate::within_epsilon)
         })
+        // Unlike in xsf, retry a cancelled inverse sum even when c-a and c-b were exact.
+        .or_else(|| {
+            (SQRT_EPSILON * c.hi > 1.0).then_some(())?;
+            series::confluent(params, z)
+        })
         .or_else(|| {
             fixed
                 .then(|| fixed_series::evaluate([a, b, c], z))
