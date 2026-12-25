@@ -68,7 +68,7 @@ fn hypu_scaled(a: f64, b: f64, z: C64) -> Estimate {
 /// error, or that with the smallest
 fn select(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     let mut best = (C64::NAN.into(), f64::INFINITY);
-    for method in [asymptotic, first_series, series, continued] {
+    for method in [asymptotic, first_series, connection, integer_b, continued] {
         let next = method(a, c, b, z);
         if next.1 < best.1 {
             best = next;
@@ -218,16 +218,12 @@ fn first_series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     (scaled_rgamma(c) * gamma_ratio([Dd::ONE - b], []) * m, error + (ln_rest - ln_m).exp())
 }
 
-/// `U(a, b, z)` by both series at 0
-fn series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+/// The sum of a series at 0 and `z^(1-b)` times another
+fn both_series(b: f64, z: C64, series: impl FnOnce() -> [Estimate; 2]) -> Estimate {
     if b < -MAX_STEPS || z.norm() > MAX_STEPS {
         failed()
     } else {
-        let [first, second] = if b.fract() == 0.0 {
-            integer_b(a, c, b, z)
-        } else {
-            connection(a, c, b, z)
-        };
+        let [first, second] = series();
         let parts = [first, times(power(z, Dd::ONE - b), second)].map(|(u, error)| {
             let ScaledC64 { mantissa, exponent } = u.normalized();
             // with the roundings of the gamma functions, the power, the sine and the products
@@ -238,13 +234,19 @@ fn series(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
     }
 }
 
-/// The two terms of DLMF 13.2.42 for a non-integer `b`, but for `z^(1-b)`
-fn connection(a: Dd, c: Dd, b: f64, z: C64) -> [Estimate; 2] {
-    let (b, scale) = (Dd::new(b), PI / crate::sinpi(b));
-    [
-        times(scaled_rgamma(b) * scaled_rgamma(c) * scale, kummer(a, b, z, MAX_STEPS)),
-        times(scaled_rgamma(2.0 - b) * scaled_rgamma(a) * -scale, kummer(c, 2.0 - b, z, MAX_STEPS)),
-    ]
+/// DLMF 13.2.42 for a non-integer `b`
+fn connection(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    if b.fract() == 0.0 {
+        failed()
+    } else {
+        let (p, q, s) = (Dd::new(b), 2.0 - Dd::new(b), PI / crate::sinpi(b));
+        both_series(b, z, || {
+            let first = times(scaled_rgamma(p) * scaled_rgamma(c) * s, kummer(a, p, z, MAX_STEPS));
+            let second =
+                times(scaled_rgamma(q) * scaled_rgamma(a) * -s, kummer(c, q, z, MAX_STEPS));
+            [first, second]
+        })
+    }
 }
 
 /// The first `n` terms, or all but a negligible tail, of DLMF 13.2.2 for `M(a, b, z)`, or of DLMF
@@ -276,29 +278,40 @@ fn kummer(a: Dd, b: Dd, z: C64, n: f64) -> Estimate {
     times(scale, hypergeometric([p], [b], ComplexDd(w.re.into(), w.im.into()), tail, n))
 }
 
-/// The polynomial in `1/z` of DLMF 13.2.9 and 13.2.40 for an integer `b <= 1`, and the sum but for
-/// `z^(1-b)`
-fn integer_b(a: Dd, c: Dd, b: f64, z: C64) -> [Estimate; 2] {
-    let n = 1.0 - b;
-    let polynomial = if n == 0.0 {
-        (C64::ZERO.into(), 0.0)
-    } else {
-        let last = |k: f64| if k == n - 1.0 { 0.0 } else { f64::INFINITY };
-        let w = ComplexDd(z.re.into(), z.im.into());
-        let sum = hypergeometric([a], [Dd::new(b)], w, last, n);
-        times(scaled_rgamma(c) * gamma_ratio([Dd::new(n)], []), sum)
-    };
-    let scale = -neg_if_odd(n, 1.0);
-    [
-        polynomial,
-        times(scaled_rgamma(a) * scaled_rgamma(Dd::new(n) + 1.0) * scale, logarithmic(c, n, z)),
-    ]
+/// DLMF 13.2.9 and 13.2.40 for an integer `b <= 1`, or with an error of about `δ ∂U/∂b` at the
+/// distance `δ` from it, less than the error `ε / δ` of `connection` for a small `δ`
+fn integer_b(a: Dd, c: Dd, b: f64, z: C64) -> Estimate {
+    let (n, delta) = (1.0 - b.round(), b - b.round());
+    if delta * delta > f64::EPSILON {
+        return failed();
+    }
+    both_series(b, z, || {
+        let polynomial = if n == 0.0 {
+            (C64::ZERO.into(), 0.0)
+        } else {
+            let last = |k: f64| if k == n - 1.0 { 0.0 } else { f64::INFINITY };
+            let w = ComplexDd(z.re.into(), z.im.into());
+            let sum = hypergeometric([a], [Dd::new(b)], w, last, n);
+            times(scaled_rgamma(c) * gamma_ratio([Dd::ONE - b], []), sum)
+        };
+        let scale = scaled_rgamma(a) * scaled_rgamma(Dd::new(n) + 1.0) * -neg_if_odd(n, 1.0);
+        // (at `a + n`, for a finite limit where `a` is next to a pole)
+        let (sum, error) = logarithmic(c + delta, n, z);
+        let slope = z.ln().l1_norm() + (n + a.hi.abs()).ln_1p();
+        [polynomial, (scale * sum, error * (1.0 + slope * delta.abs() / f64::EPSILON))]
+    })
 }
 
 /// `sum_k (a)_k z^k / ((n + 1)_k k!) (ln z + ψ(a + k) - ψ(1 + k) - ψ(n + 1 + k))`
 fn logarithmic(a: Dd, n: f64, z: C64) -> Estimate {
     let ln_z = z.ln();
-    let mut psi = digamma_plain(a.hi) + EGAMMA - digamma_plain(n + 1.0);
+    // DLMF 5.5.4, next to a pole
+    let psi_a = if a.hi < 0.5 {
+        digamma_plain((Dd::ONE - a).hi) - PI / (PI * (a - a.hi.round()).hi).tan()
+    } else {
+        digamma_plain(a.hi)
+    };
+    let mut psi = psi_a + EGAMMA - digamma_plain(n + 1.0);
     // the largest summand of ln z + ψ, which can cancel, next to a pole of ψ(a + k)
     let mut scale = ln_z.norm().max(psi.abs());
     let (mut t, mut sum, mut mass, mut k) = (C64::ONE, ln_z + psi, scale, 0.0);
