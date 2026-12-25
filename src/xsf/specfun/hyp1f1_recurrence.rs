@@ -20,8 +20,6 @@
 
 use core::ops::RangeInclusive;
 
-use crate::consts::SQRT_EPSILON;
-
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
 pub(crate) const MAX_SERIES_ITERATIONS: f64 = 1e6;
 
@@ -391,32 +389,24 @@ fn apply_log_scaling(mut result: f64, mut log_scaling: i64) -> f64 {
     result
 }
 
-/// Unlike in xsf (scipy/xsf#365): `M(a, b, z)` and its relative error, by DLMF 13.3.2 backward
-/// from `m(b + n)` and `m(b + n + 1)`, with `m(b') = M(a, b', z)`.
+/// Unlike in xsf (scipy/xsf#365): `M(a, b, z)` by DLMF 13.3.2 backward from its values `m0` and
+/// `m1` at `b + n` and `b + n + 1`, and the growth of their relative error, NaN if they aren't
+/// finite.
 ///
-/// The error is estimated by a rerun with `m(b + n + 1)` and every other step perturbed by
-/// `DELTA`, since errors made midway can grow far more, also if that growth alternates in sign
-/// (which perturbing each step would cancel). `DELTA = 2^-40` is far above rounding, yet small
-/// enough that an O(1) change in the rerun, as for a result lost to rounding, gives an error of
-/// about `2^-52 / DELTA = 2^-12`.
+/// The growth is estimated by a rerun with `m1` and every other step perturbed by `DELTA`, since
+/// errors made midway can grow far more, also if that growth alternates in sign (which perturbing
+/// each step would cancel). `DELTA = 2^-40` is far above rounding, yet small enough that an O(1)
+/// change in the rerun, as for a result lost to rounding, gives a growth of about `1 / DELTA`, i.e.
+/// an error of `2^-12` from rounding.
 pub(super) fn hyp1f1_b_recurrence(
     a: f64,
     b: f64,
     z: f64,
     n: i32,
-    m: impl Fn(f64) -> f64,
-) -> Option<(f64, f64)> {
+    [m0, m1]: [f64; 2],
+) -> (f64, f64) {
     const DELTA: f64 = 1.0 / (1_u64 << 40) as f64;
 
-    // `m` can be slow, so stop at the first non-finite initial value
-    let m0 = m(b + f64::from(n));
-    if !m0.is_finite() {
-        return None;
-    }
-    let m1 = m(b + f64::from(n + 1));
-    if !m1.is_finite() {
-        return None;
-    }
     // `scale` multiplies `a(n)` in every other step, i.e. divides that step's result
     let run = |m1, scale: f64| {
         let mut log_scaling = 0;
@@ -431,20 +421,35 @@ pub(super) fn hyp1f1_b_recurrence(
     let (w, log_scaling) = run(m1, 1.0);
     let (w2, log_scaling2) = run(m1 * (1.0 + DELTA), 1.0 + DELTA);
     let diff = w2 / w * ((log_scaling2 - log_scaling) as f64).exp() - 1.0;
-    let err = f64::EPSILON * (diff.abs() / DELTA + f64::from(n));
-    Some((apply_log_scaling(w, log_scaling), err))
+    (apply_log_scaling(w, log_scaling), diff.abs() / DELTA)
 }
 
-/// Unlike in xsf (scipy/xsf#365): `hyp1f1_b_recurrence` for non-integer `b < 0` from `b + n > 0`
-/// if its relative error is at most `sqrt(eps)`, first trying a farther start (with an error of at
-/// most 1e-12) where the series of `M(a, b + n, z)` hardly cancels if `a z < 0`.
+/// The relative residual of DLMF 13.3.2 for `m = M(a, b + n + (0, 1, 2), z)`, which estimates their
+/// errors; NaN if all are 0
+fn b_recurrence_residual(a: f64, b: f64, z: f64, n: i32, m: [f64; 3]) -> f64 {
+    let (an, bn, cn) = recurrence_small_b_coefficients(a, b, z, n + 1)(0);
+    let terms = [an * m[0], bn * m[1], cn * m[2]];
+    terms.iter().sum::<f64>().abs() / terms.map(f64::abs).iter().sum::<f64>()
+}
+
+/// Unlike in xsf (scipy/xsf#365): `hyp1f1_b_recurrence` for non-integer `b < 0` from `b + n > 0` if
+/// its relative error is at most `TOL`, first trying a farther start (with an error of at most
+/// 1e-12 from rounding) where the series of `M(a, b + n, z)` hardly cancels if `a z < 0`.
 ///
 /// `None` for `b < -1e5`, where the recurrence is too slow.
 pub(super) fn hyp1f1_neg_b(a: f64, b: f64, z: f64, m: impl Fn(f64) -> f64) -> Option<f64> {
-    let from = |n: f64, max_err| {
-        hyp1f1_b_recurrence(a, b, z, n as i32, &m)
-            .filter(|&(_, err)| err <= max_err)
-            .map(|(hg, _)| hg)
+    // With a margin to 1e-10, as the residual only estimates the errors.
+    const TOL: f64 = 1e-11;
+    let from = |n: f64, max_rounding| {
+        // `m` can be slow, so stop at the first non-finite initial value
+        let initial = |k| Some(m(b + (n + k))).filter(|m| m.is_finite());
+        let (m0, m1) = (initial(0.0)?, initial(1.0)?);
+        let (hg, growth) = hyp1f1_b_recurrence(a, b, z, n as i32, [m0, m1]);
+        let err = |initial_err| growth * initial_err + f64::EPSILON * n;
+        (err(f64::EPSILON) <= max_rounding).then_some(())?;
+        // The initial values can be inaccurate or subnormal.
+        let residual = b_recurrence_residual(a, b, z, n as i32, [m0, m1, initial(2.0)?]);
+        (err(residual) <= TOL).then_some(hg)
     };
     let n = -b.floor();
     if n > 1e5 {
@@ -459,5 +464,5 @@ pub(super) fn hyp1f1_neg_b(a: f64, b: f64, z: f64, m: impl Fn(f64) -> f64) -> Op
     {
         return Some(hg);
     }
-    from(n, SQRT_EPSILON)
+    from(n, TOL)
 }

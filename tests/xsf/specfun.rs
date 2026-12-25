@@ -1861,6 +1861,30 @@ fn test_hyp1f1_huge_a() {
 }
 
 #[test]
+fn test_hyp1f1_real_cancelling_negative_b() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        1e-14,
+        &[
+            // all methods in binary64 or double-double cancel
+            ((50.4, -700.3, -400.0), 5.628_204_103_226_995_5e20),
+            ((37.6, -669.5, -640.0), -1.966_936_774_459_461e31),
+            ((56.0, (-1393.0_f64).next_down(), -1780.0), -1.507_449_841_738_981_6e53),
+            ((395.3, -156.9, -1549.0), 1.266_251_240_222_882_7e-152),
+            ((395.3, -15.69, -1549.0), 1.846_695_537_149_973_4e-302),
+            // the recurrence in b starts from inaccurate values
+            ((285.0, (-1730.0_f64).next_down(), -1287.0), 2.394_925_053_527_479_5e175),
+            ((306.7, -22.6, -1410.0), -1.150_507_871_882_135_6e-256),
+            ((311.0, -1546.1, -1329.0), -1.182_163_797_279_483_6e178),
+            // the terms of the series are subnormal at first
+            ((-1269.4, (-1269.4_f64).next_down(), -698.7), -4.008_887_081_045_794_5e207),
+            ((-1200.4, (-1200.4_f64).next_down(), -698.0), 1.480_657_319_507_671_3e224),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_exprel() {
     // Arb; (e^z - 1) / z, which cancelled for small |z| (0 for the third), and where `expm1`
     // overflows or cancels
@@ -3256,8 +3280,9 @@ fn test_hyp1f1_beyond_500_terms() {
 
 #[test]
 fn test_hyp1f1_truncated() {
-    // Arb: 9.31e-145; 500 terms are too few, and this was 1.39e126
-    assert!(xsf::hyp1f1(-2e6 - 0.3, 2_880_000.5, 477.5).is_nan());
+    // Arb; 500 terms are too few, and this was 1.39e126
+    let y = xsf::hyp1f1(-2e6 - 0.3, 2_880_000.5, 477.5);
+    xsref::assert_close(y, 9.309_477_117_495_915e-145, 1e-14, ());
     // Arb: 2.7e84592; the terms shrink, but grow again near -b
     assert!(xsf::hyp1f1(-800.3, -100_000.5, 100_000.5).is_nan());
 }
@@ -3344,16 +3369,14 @@ fn test_hyp1f1_neg_int_a_overflow() {
 
 #[test]
 fn test_hyp1f1_neg_int_a_overflow_unsure() {
-    // NaN where the recurrence loses the sign or the magnitude (Arb gives -8.4e50 and -1.1e743), at
-    // a pole above a, and at infinite x
+    // Arb; the recurrence loses the sign or the magnitude (-1.1e743 for the second one)
+    let y = xsf::hyp1f1(-1188.0, -387.999_999, 33.8);
+    xsref::assert_close(y, -8.421_080_671_104_234e50, 1e-14, ());
+    assert_eq!(xsf::hyp1f1(-1920.0, -1799.9, 1500.0), f64::NEG_INFINITY);
+    // NaN at a pole above a, and at infinite x
     xsref::assert_nan(
         |(a, b, x)| xsf::hyp1f1(a, b, x),
-        &[
-            (-1188.0, -387.999_999, 33.8),
-            (-1920.0, -1799.9, 1500.0),
-            (-10.0, -3.0, 5.0),
-            (-400.0, 2.5, f64::INFINITY),
-        ],
+        &[(-10.0, -3.0, 5.0), (-400.0, 2.5, f64::INFINITY)],
     );
 }
 
@@ -4286,9 +4309,9 @@ fn test_hyp1f1_neg_b_minimal() {
         ],
     );
 
-    // Arb: 6.773662582844621e-53, but the continued fraction takes 30573 steps here, and K + I
-    // amplifies its rounding by 5e6
-    assert!(xsf::hyp1f1(1e6, -1000.3, 0.110_081_953_697_908_98).is_nan());
+    // Arb; the continued fraction takes 30573 steps here, and K + I amplifies its rounding by 5e6
+    let y = xsf::hyp1f1(1e6, -1000.3, 0.110_081_953_697_908_98);
+    xsref::assert_close(y, 6.773_662_582_844_622e-53, 1e-14, ());
 }
 
 #[test]

@@ -131,9 +131,7 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
             (hyp1f1_dd(b - q, b, -z), z * 0.5)
         };
         let y = scale(m, 0, t, p, z);
-        // On the real axis the reflected series can cancel below 1 even when M(q, b, z) overflows.
-        let cancelled = b < 0.0 && z.imag() == 0.0 && !f.is_finite() && m.abs() < 1.0;
-        if is_normal(m) && !cancelled {
+        if is_normal(m) {
             y
         } else {
             // Scaling can reverse underflow or overflow. Complex infinities can also lose signs.

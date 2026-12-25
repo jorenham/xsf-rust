@@ -26,8 +26,8 @@ pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
     ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
-    chgu, hyp1f1_fixed, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b,
-    laguerre_large_x, laguerre_poly, laguerre_poly_from,
+    chgu, hyp1f1_fixed, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_real_fixed,
+    hyp1f1_small_b, laguerre_large_x, laguerre_poly, laguerre_poly_from,
 };
 pub(crate) use hypu_complex::{select as hypu_pair, whittaker_w_c64};
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
@@ -114,9 +114,11 @@ impl Hyp1F1Arg for f64 {
     fn hyp1f1_or_overflow(self, a: f64, b: f64) -> Self {
         let y = self.hyp1f1(a, b);
         // Unlike in xsf, which gives NaN for many overflowing polynomials M(-n, b, x), retry the
-        // recurrence.
+        // recurrence, and then in fixed point, also where all other methods cancel.
         if y.is_nan() {
-            chgm_poly_checked(a, b, self).unwrap_or(y)
+            chgm_poly_checked(a, b, self)
+                .or_else(|| hyp1f1_real_fixed(a, b, self))
+                .unwrap_or(y)
         } else {
             y
         }

@@ -1984,6 +1984,13 @@ fn cchg_fixed(a: f64, b: f64, z: C64) -> Option<C64> {
     hyp1f1_fixed(Dd::new(a), b, z, MIN_SUBNORMAL_EXP - 2).map(|(m, e)| m.ldexp(e))
 }
 
+/// `M(a, b, x)` for finite arguments away from the poles of `b`, from `cchg_fixed`
+pub(crate) fn hyp1f1_real_fixed(a: f64, b: f64, x: f64) -> Option<f64> {
+    let regular = a.is_finite() && b.is_finite() && x.is_finite() && !is_nonpos_int(b);
+    regular.then_some(())?;
+    cchg_fixed(a, b, c64(x, 0.0)).map(|m| m.re)
+}
+
 /// Direct or reflected series with a magnitude bound on the original scale.
 struct KummerForm {
     a: Dd,
@@ -2547,13 +2554,14 @@ fn hyp1f1_sum_impl<T: Term, const NEG_B_TRIAL: bool>(
 ) -> Option<(T, f64)> {
     const SCALE_THRESHOLD: f64 = 1e250;
     // the term `tn` as scaled `k` times by `rescale_term`
-    let (mut t, mut k) = (scale, 0);
+    let mut k = 0;
+    let mut t = rescale_term(scale, T::norm, &mut k).0;
     let mut sum = scale;
     let mut comp = T::default();
     let roundoff = 4.0 * T::EPS;
     // Include the roundoff factor early for the unscaled pole polynomial to keep err finite.
     let err_scale = if degree.is_some() { roundoff } else { 1.0 };
-    let mut err = err_scale * t.norm();
+    let mut err = err_scale * scale.norm();
     let mut check_rest = !is_nonpos_int(a);
     for n in 0..degree.unwrap_or(max_terms) {
         let last = degree == Some(n + 1);
@@ -3909,10 +3917,9 @@ fn chgm_fallback(
     if large_cancellation && (1.0..=5e3).contains(&n) && sum.accurate() && a != a.trunc() && x > 0.0
     {
         let m = |b| chgm_series(a, b, x, x0).map_or(f64::NAN, |(hg, _)| hg);
-        let rec = hyp1f1_b_recurrence(a, b, x, n as i32, m);
-        if let Some((r, err)) = rec
-            && (r - hg).abs() > 2.0 * err * r.abs()
-        {
+        let (r, growth) = hyp1f1_b_recurrence(a, b, x, n as i32, [m(b + n), m(b + (n + 1.0))]);
+        let err = f64::EPSILON * (growth + n);
+        if (r - hg).abs() > 2.0 * err * r.abs() {
             return Some(r);
         }
     }
