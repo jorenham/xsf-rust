@@ -2068,9 +2068,12 @@ fn hyp2f1_reciprocal_without_pfaff(
     prefer_recur(sum, saved)
 }
 
-/// F(a, b; c; x) for x < 0 as (1 - b x / c)^-a G(1), if the terms of the Taylor series of G(t) = (1
-/// - b w t)^-a F(a, b; c; -c w t / (1 - b w t)) provably halve, for w = -x / (c - b x). By DLMF
-/// 15.10.1, with A = `slope` and B = `spread`,
+/// F(a, b; c; x) for x < 0 as (1 - b x / c)^-a G(1), if the terms of the Taylor series of G
+/// provably halve, where
+///
+/// G(t) = (1 - b w t)^-a F(a, b; c; -c w t / (1 - b w t)), w = -x / (c - b x).
+///
+/// By DLMF 15.10.1, with A = `slope` and B = `spread`,
 ///
 /// t (1 - A t - B t^2) G'' + (c - (a + 1) (A t + 2 B t^2)) G' - a (a + 1) B t G = 0.
 fn centered_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
