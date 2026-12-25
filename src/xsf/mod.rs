@@ -172,8 +172,8 @@ pub(crate) use hyp2f1::{
 pub(crate) use loggamma::{STIRLING_COEFFS, cloggamma};
 pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{
-    ComplexDd, HYPU_MIN_DIGITS, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic,
-    chgm_sum_dd, hypu_digits, laguerre_large_x, laguerre_poly, laguerre_poly_from, whittaker_w_c64,
+    ComplexDd, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic, chgm_sum_dd,
+    hypu_estimate, laguerre_large_x, laguerre_poly, laguerre_poly_from, whittaker_w_c64,
     xsf_hypu_digits,
 };
 pub(crate) use stirling2::stirling2 as stirling2_float;

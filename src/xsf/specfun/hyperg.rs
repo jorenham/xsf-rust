@@ -4265,7 +4265,7 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
 ///
 /// Unlike in xsf (scipy/xsf#380), chgus and chgul need 12 digits (instead of 9) to be returned at
 /// once (step 1); chgubi needs as many to be kept as is (step 2).
-pub(crate) const ID_MIN: i32 = 12;
+pub(super) const ID_MIN: i32 = 12;
 
 /// The digits below which `chgu` flags its result (NaN in `hypu`)
 const ID_ACCEPT: i32 = 6;

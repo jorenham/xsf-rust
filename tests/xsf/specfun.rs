@@ -351,7 +351,7 @@ fn test_hypu_near_neg_int_a_large_b() {
 
 #[test]
 fn test_hypu_near_neg_int_a_near_int_b() {
-    // Arb; the recurrences cancel, and were up to 4e-7 off
+    // Arb; the recurrences cancel
     xsref::assert_cases(
         hypu,
         1e-12,
@@ -563,6 +563,9 @@ fn test_hypu_poly_rounded() {
 
 #[test]
 fn test_hypu_poly_overflow() {
+    // Beyond 2^53, a and b have no exact unit steps.
+    xsref::assert_nan(hypu, &[(-1e20, -1e-20, 1e-50)]);
+
     // Arb: 1.46e336, -1.38e338, and -2.24e367; -inf, inf, and NaN in xsf
     assert_eq!(xsf::hypu(-181.0, 1.0, 30.2), f64::INFINITY);
     assert_eq!(xsf::hypu(-182.0, 1.0, 30.0), f64::NEG_INFINITY);
@@ -1341,6 +1344,10 @@ fn test_hypu_int_b() {
 
 #[test]
 fn test_hypu_int_b_overflow() {
+    // Arb; the sign of the overflowing series is lost to cancellation or truncation.
+    assert_eq!(xsf::hypu(-161.5, 58.0, 72.0), f64::NEG_INFINITY);
+    assert_eq!(xsf::hypu(-99.5, 115.0, 6392.0), f64::INFINITY);
+
     // Arb; where x^n, the sum that it multiplies in `chgubi`, or Gamma(a) (for the last four) over-
     // or underflow
     xsref::assert_cases(

@@ -45,25 +45,19 @@ pub(super) fn hypu_c64(a: f64, b: f64, z: C64) -> C64 {
     }
 }
 
-/// `u` with the given estimated number of digits, or `U(a, b, x)` for `x > 0` by the methods for
-/// complex `z` where these are accurate enough to show that `u` is wrong
-pub(super) fn hypu_corrected(u: f64, digits: i32, a: f64, b: f64, x: f64) -> f64 {
+/// Check a real result against the methods for complex `z`.
+pub(super) fn recheck(u: f64, a: f64, b: f64, x: f64) -> f64 {
     let (v, error) = hypu_scaled(a, b, x.into());
     let v = v.to_c64().re;
-    // (or for two digits more than `u`, as neither estimate is a bound)
-    let max_error = if u.is_nan() {
-        MAX_ERROR
-    } else {
-        10f64.powi(-digits - 2).max(MAX_ERROR)
-    };
-    // (also up to about the effect of the rounding of `a` and `b`)
+    // With estimated error E in v, |u - v| > 3E would put u more than 2E from the true value.
+    // Include rounding of the parameters, and require the target relative accuracy of 1e-10.
     let tol = error + TOL + f64::EPSILON * (a.abs() + b.abs());
-    let agrees = u == v || (u / v - 1.0).abs() <= tol;
-    if error <= max_error && !v.is_nan() && !agrees {
-        v
+    let better = if !u.is_finite() {
+        error <= MAX_ERROR
     } else {
-        u
-    }
+        error <= 1e-10 && (u / v - 1.0).abs() > 3.0 * tol
+    };
+    if better && !v.is_nan() { v } else { u }
 }
 
 /// `W_{κ,μ}(z)` on the principal branch (DLMF 13.14.3), or `None` if too inaccurate

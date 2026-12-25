@@ -8,8 +8,8 @@ use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{
-    HYPU_MIN_DIGITS, Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hypu_digits,
-    laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_w_c64,
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hypu_estimate, laguerre_poly,
+    reflection_cos_sin, scaled_pow, whittaker_w_c64,
 };
 use crate::{gammaln, gammasgn, rgamma};
 
@@ -201,7 +201,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // DLMF 13.14.21
         0.0
     } else {
-        let ((f, digits), t) = (hypu_digits(a.hi, b, z), -0.5 * z);
+        let ((f, check), t) = (hypu_estimate(a.hi, b, z), -0.5 * z);
         let y = scale(f, 0, t, p, z);
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
@@ -227,9 +227,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // The estimate fails there, as the changes of the two terms of DLMF 13.2.42 can cancel.
         let sensitive = a.lo != 0.0 && a.hi < 0.0 && kappa * z <= mu * mu;
         let accurate = is_normal(f) && (!sensitive || ln_change() <= (pow2(-36) * f.abs()).ln());
-        if accurate && digits >= HYPU_MIN_DIGITS
-            || y.is_infinite() && right_sign() && first() > MAXLOG
-        {
+        if accurate && !check || y.is_infinite() && right_sign() && first() > MAXLOG {
             y
         } else if !is_normal(f) && l <= 0.0 && f * l.exp() == 0.0 {
             0.0
@@ -237,9 +235,9 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
             // (at an exact root of a polynomial U, f = 0 and the terms of the series cancel)
             let series = || whittaker_w_series(a, Dd::from(two_mu) + 1.0, z);
             let w = (f != 0.0).then(series).flatten();
-            w.or_else(|| whittaker_w_scaled(a, kappa, mu, z))
-                .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))
-                .or_else(|| accurate.then_some(y))?
+            w.or(accurate.then_some(y))
+                .or_else(|| whittaker_w_scaled(a, kappa, mu, z))
+                .or_else(|| whittaker_w_c64(kappa, mu, z.into()).map(|w| w.re))?
         }
     };
     // With defined arguments, NaN means that the evaluation failed.

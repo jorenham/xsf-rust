@@ -25,9 +25,9 @@ pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
-    ComplexDd, ID_MIN as HYPU_MIN_DIGITS, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic,
-    chgm_poly_checked, chgm_sum_dd, chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback,
-    hyp1f1_small_b, laguerre_large_x, laguerre_poly, laguerre_poly_from,
+    ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
+    chgu, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_small_b, laguerre_large_x,
+    laguerre_poly, laguerre_poly_from,
 };
 pub(crate) use hypu_complex::{select as hypu_pair, whittaker_w_c64};
 pub(crate) use legendre::{lpmns, lpmv, lpmv_degree_step_ratio, lqmns};
@@ -360,7 +360,7 @@ fn hypu_scaled_rising(b: f64, m: u32) -> f64 {
 ///   the cut, the sign of the imaginary part of $z$ selects the side.
 /// - For `f64` $x < 0$, it is only computed where it is a polynomial, for
 ///   $a = 0, -1, -2, \ldots$ [^DLMF-poly], and `NaN` otherwise.
-/// - For complex $z$, the function may return `NaN` if it cannot be computed accurately.
+/// - `NaN` if the value cannot be computed accurately.
 ///
 /// # See also
 /// - [`hyp1f1`]: Kummer's confluent hypergeometric function $M(a,b,z)$
@@ -446,31 +446,44 @@ fn hypu_f64(a: f64, b: f64, x: f64) -> f64 {
             crate::pow_falling(-b, -a)
         }
     } else {
-        let (u, digits) = hypu_digits(a, b, x);
-        // Unlike in xsf, a value with few digits is checked, e.g. for a next to a negative integer
-        // and b next to a positive one, where the recurrences cancel (but not an underflow to 0,
-        // which is reliable)
-        if digits < HYPU_MIN_DIGITS && u != 0.0 && a.is_finite() && b.is_finite() {
-            hypu_complex::hypu_corrected(u, digits, a, b, x)
-        } else {
-            u
+        // Unlike in xsf, check by the complex series, which need unit steps in the parameters.
+        match hypu_estimate(a, b, x) {
+            (u, true) if a.abs().max(b.abs()) < pow2(53) => hypu_complex::recheck(u, a, b, x),
+            (u, _) => u,
         }
     }
 }
 
-/// `U(a, b, x)` for `x > 0` with its estimated number of digits, inaccurate below `HYPU_MIN_DIGITS`
-pub(crate) fn hypu_digits(a: f64, b: f64, x: f64) -> (f64, i32) {
+/// `U(a, b, x)` for `x > 0` and whether to check it by another method
+pub(crate) fn hypu_estimate(a: f64, b: f64, x: f64) -> (f64, bool) {
     if is_nonpos_int(a)
         && a.is_finite()
         && let Some(u) = hypu_poly(a, b, x)
     {
         // Unlike in xsf, the polynomial U(-m, b, x) by `hyp1f1`
-        (u, HYPU_MIN_DIGITS)
+        (u, false)
     } else {
         // Unlike in xsf, not by DLMF 13.3.7 for b = 1, small a, and x < 1, which cancels near the
         // zeros of U (`chgu` is accurate there)
         let (u, _, digits) = xsf_hypu_digits(a, b, x);
-        (u, digits)
+        (u, hypu_needs_check(a, b, x, u, digits))
+    }
+}
+
+/// Where cancellation can cost the sign of an overflow or the accuracy of a finite value.
+fn hypu_needs_check(a: f64, b: f64, x: f64, u: f64, digits: i32) -> bool {
+    if u.is_infinite() && a < 0.0 {
+        // Unlike in xsf, check the sign of an overflowing chgubi in the oscillatory region and a
+        // negative sign above it. For w = exp(-x/2) x^(b/2) U, 4x^2 w'' = q w, and w decays to zero
+        // from above, so it stays positive past the larger root of q.
+        let q = (x - b).powi(2) + 4.0 * a * x - 2.0 * b;
+        b.fract() == 0.0 && (q <= 0.0 || x > b - 2.0 * a && u < 0.0)
+    } else {
+        // Unlike in xsf, check for cancellation where the recurrence in b has real characteristic
+        // roots, so one solution can grow faster than the other (DLMF 13.3.8).
+        digits < hyperg::ID_MIN
+            && u != 0.0
+            && (!u.is_finite() || (x + 1.0 - b).powi(2) + 4.0 * a * x >= 0.0)
     }
 }
 
