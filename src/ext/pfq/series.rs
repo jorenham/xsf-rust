@@ -535,18 +535,93 @@ fn endpoint_tail(
     Some((weight * tail, weight.abs() * (omitted + noise)))
 }
 
+/// The `z` for `endpoint_tail`: for positive `z` below it, `z^n` falls by a factor of e or more
+/// every 16 terms
+pub(super) const ENDPOINT_NEAR_ONE: RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
+
+/// The kernels `F(1, n; n + exponent + j; z)` of `endpoint_tail` for `z < 1`, and their errors
+fn endpoint_kernels(n: f64, exponent: Dd, z: f64) -> [Option<(f64, f64)>; ENDPOINT_ORDER] {
+    // DLMF 15.5.16 with a = 1 gives each kernel F(1, n; c_j; z) from the next one,
+    //   c_j (1 - z) F(1, n; c_j; z) = c_j - (c_j - n) z F(1, n; c_j + 1; z),
+    // when its error bound does not exceed that of the next kernel; else it is evaluated directly.
+    // The first kernel always is: the others have weights O(n^-j) relative to it.
+    let mut kernels = [None; ENDPOINT_ORDER];
+    for j in (0..ENDPOINT_ORDER).rev() {
+        let cj = exponent + n + j as f64;
+        let next = kernels.get(j + 1).copied().flatten().filter(|_| j > 0);
+        let recurred = next.and_then(|(g, err): (f64, f64)| {
+            let u = (exponent + j as f64).hi * z * g;
+            let v = cj.hi - u;
+            // (rounding c_j - n, both products, c_j, the difference, c_j (1 - z), the quotient)
+            let rounding = u.abs() * (err + 3.0 * f64::EPSILON) + cj.hi.abs() * f64::EPSILON;
+            let e = rounding / v.abs() + 4.0 * f64::EPSILON;
+            (e <= err).then_some((v / (cj.hi * (1.0 - z)), e))
+        });
+        kernels[j] = recurred.or_else(|| Some(crate::ext::hyp2f1_recur(1.0, n, cj, z)?.to_f64()));
+    }
+    kernels.map(|kernel| kernel.filter(|&(g, _)| g >= 1.0))
+}
+
+/// The tail of `pfq_endpoint` for `z < 1` without its prefix
+pub(super) struct EndpointTail {
+    s: f64,
+    c: [f64; ENDPOINT_ORDER + 1],
+    exponent: Dd,
+    z: f64,
+    /// The least `n` for `multiplier`
+    pub(super) start: u32,
+    /// The largest `d` for which some `|c_j|` is `d^j / j!`
+    d: f64,
+}
+
+impl EndpointTail {
+    /// `None` if it needs a prefix of more than `UNITY_LAST_PREFIX` terms
+    pub(super) fn new(a: &[f64], b: &[f64], z: f64) -> Option<Self> {
+        let balanced = a.len() >= 3 && a.len() == b.len() + 1;
+        (balanced && z < 1.0 && ENDPOINT_NEAR_ONE.contains(&z)).then_some(())?;
+        let [ad, bd] = [a, b].map(|v| v.iter().copied().map(Dd::new).collect::<Vec<_>>());
+        let (s, c) = endpoint_coefficients(&ad, &bd);
+        let exponent = super::sum_dd(b) - super::sum_dd(a) + 1.0;
+        // From here on, no weight in `endpoint_tail` is above half of the first one.
+        let start = zip(1.., &c[1..])
+            .fold(f64::from(N), |n, (j, w)| n.max((2.0 * w.abs()).powf(1.0 / f64::from(j)) - s));
+        let factorial = |j| (1..=j).map(f64::from).product::<f64>();
+        let d = zip(1.., &c[1..])
+            .map(|(j, w)| (factorial(j) * w.abs()).powf(1.0 / f64::from(j)))
+            .fold(0.0, f64::max);
+        (start <= f64::from(UNITY_LAST_PREFIX)).then_some(Self {
+            s,
+            c,
+            exponent,
+            z,
+            // (nearly equal a_i and b_j have small weights, but those only fall beyond n = |a_i|)
+            start: a.iter().chain(b).fold(start, |n, v| n.max(v.abs())).ceil() as u32,
+            d,
+        })
+    }
+
+    /// The sum of the terms from `t_n` on over `t_n`, and an estimate of its error
+    pub(super) fn multiplier(&self, n: f64) -> Option<(f64, f64)> {
+        (n >= f64::from(self.start)).then_some(())?;
+        let kernels = endpoint_kernels(n, self.exponent, self.z);
+        let (y, err) = endpoint_tail(n, self.s, &self.c, 1.0, |j| kernels[j])?;
+        // Any weight can be small by accident, also the first omitted one. Add the next one, which
+        // is about (d / (n + s))^j / j!.
+        let ratio = |j| self.d / (j as f64 * (n + self.s));
+        let err = err + (1..=self.c.len()).map(ratio).product::<f64>() * y;
+        (err < y).then_some((y, err))
+    }
+}
+
 /// Inverse-factorial tail with Norlund's coefficients (Karp and Prilepkina, Eq. 19), after prefixes
 /// of at most `last_prefix` terms below unity. See <https://arxiv.org/pdf/1902.04936#page=9>.
 #[cold]
 #[inline(never)]
 pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Option<Estimate> {
-    // For positive z below this interval, z^n falls by a factor of e or more every 16 terms.
-    const NEAR_ONE: RangeInclusive<f64> = (1.0 - 1.0 / 16.0)..=1.0;
-
     let balanced = a.len() >= 3 && a.len() == b.len() + 1;
     // Preserve the unit-upper 3F2 endpoint dispatch at the immediate neighbor below unity.
     let unit_upper = a.len() == 3 && a.contains(&1.0) && pfq_settled(a, b) == 0.0;
-    if !balanced || !NEAR_ONE.contains(&z) || (unit_upper && z.next_up() == 1.0) {
+    if !balanced || !ENDPOINT_NEAR_ONE.contains(&z) || (unit_upper && z.next_up() == 1.0) {
         return None;
     }
 
@@ -583,27 +658,8 @@ pub(super) fn pfq_endpoint(a: &[f64], b: &[f64], z: f64, last_prefix: u32) -> Op
         }
 
         let n = f64::from(n);
-        // DLMF 15.5.16 with a = 1 gives each kernel F(1, n; c_j; z) from the next one,
-        //   c_j (1 - z) F(1, n; c_j; z) = c_j - (c_j - n) z F(1, n; c_j + 1; z),
-        // when its error bound does not exceed that of the next kernel; else it is evaluated
-        // directly. The first kernel always is: the others have weights O(n^-j) relative to it.
-        let mut kernels = [None; ENDPOINT_ORDER];
-        for j in (0..ENDPOINT_ORDER).rev() {
-            let cj = exponent + n + j as f64;
-            let next = kernels.get(j + 1).copied().flatten().filter(|_| j > 0);
-            let recurred = next.and_then(|(g, err): (f64, f64)| {
-                let u = (exponent + j as f64).hi * z * g;
-                let v = cj.hi - u;
-                // (rounding c_j - n, both products, c_j, the difference, c_j (1 - z), the quotient)
-                let rounding = u.abs() * (err + 3.0 * f64::EPSILON) + cj.hi.abs() * f64::EPSILON;
-                let e = rounding / v.abs() + 4.0 * f64::EPSILON;
-                (e <= err).then_some((v / (cj.hi * (1.0 - z)), e))
-            });
-            kernels[j] =
-                recurred.or_else(|| Some(crate::ext::hyp2f1_recur(1.0, n, cj, z)?.to_f64()));
-        }
-        let (correction, tail_error) =
-            endpoint_tail(n, s, &c, term.hi, |j| kernels[j].filter(|&(g, _)| g >= 1.0))?;
+        let kernels = endpoint_kernels(n, exponent, z);
+        let (correction, tail_error) = endpoint_tail(n, s, &c, term.hi, |j| kernels[j])?;
         let y = (sum + correction).hi;
         let rounding = n * pfq_ratio_roundings(a, b) * Dd::EPSILON * (abs_sum + correction.abs());
         let err = rounding + tail_error + (y - previous).abs();

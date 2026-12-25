@@ -625,7 +625,7 @@ fn test_hyp3f2_thomae_at_one() {
     let below = 1.0_f64.next_down();
     assert!(hyp3f2(a[0], a[1], a[2], b[0], b[1], above).is_nan());
     assert!(hyppfq(a, b, above).is_some_and(f64::is_nan));
-    assert_eq!(hyppfq(a, b, below), None);
+    xsref::assert_cases(hyppfq_at, 1e-13, &[((&a, &b, below), 2.259_850_619_351_810_5)]);
 
     xsref::assert_cases(
         hyp3f2_and_hyppfq,
@@ -690,7 +690,6 @@ fn test_hyp3f2_positive_integer_shift_at_one() {
     xsref::assert_cases(hyp3f2_and_hyppfq, 1e-13, &[((a, b, 1.0), 4.824_556_671_331_086)]);
     let (a, b, z) = ([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64);
     xsref::assert_nan(hyp3f2_at, &[(a, b, z.next_down()), (a, b, z.next_up())]);
-    assert_eq!(hyppfq(a, b, z.next_down()), None);
     assert!(hyppfq([1.0, 14.0, 14.0], [12.0, 20.0], 1.0_f64.next_up()).is_some_and(f64::is_nan));
     xsref::assert_cases(
         hyp3f2_and_hyppfq,
@@ -3433,6 +3432,39 @@ fn test_hyppfq_endpoint_near_one() {
                 ),
                 6.207_738_144_726_129e251,
             ),
+        ],
+    );
+}
+
+#[test]
+fn test_hyppfq_below_one() {
+    // Arb: the solutions of the differential equation about z = 1, matched at z = 1/2
+    xsref::assert_cases(
+        hyppfq_at,
+        1e-13,
+        &[
+            // sum(b) - sum(a) is -1, so that a Gauss kernel of the tail is 1 / (1 - z)
+            ((&[18.0, 5.5, 5.5], &[17.0, 11.0], 0.999_999_9), 779_099_530.466_435_4),
+            ((&[2.5, 4.0, 7.5, 3.5], &[5.0, 5.5, 6.0], 0.999_999_9), 30_391_505.472_077_37),
+            // a unit upper parameter next to z = 1
+            ((&[1.0, 14.0, 14.0], &[12.0, 20.0], 1.0_f64.next_down()), 6.869_230_769_230_763),
+            // the terms cancel
+            ((&[-28.7, 10.7, 6.61], &[0.815, -10.7], 0.999_999), -22_010_160_702.182_28),
+            ((&[62.8, -16.1, 132.0], &[88.4, 89.5], 0.9999), 6.388_586_029_461_752e-16),
+            (
+                (&[-16.5, 25.9, 21.5, 10.8], &[-1.53, 19.0, 28.7], 0.99999),
+                -0.289_023_670_933_283_56,
+            ),
+            (
+                (&[16.2, 27.4, 6.77, -27.3, 0.307], &[9.74, -10.1, 11.1, 14.8], 0.999_999_999_9),
+                2.043_343_139_117_012,
+            ),
+            // the last two coefficients of the tail nearly vanish
+            ((&[-62.075, -15.5, -27.5], &[-44.289, -57.5], 0.9999), -3.809_481_803_581_555e-14),
+            // the estimated error of the tail is too small at the first prefix
+            ((&[-26.68, -48.35, -14.93], &[-37.41, -45.33], 0.9999), 2.391_449_278_536_144e-14),
+            // (1 - z)^-26 overflows
+            ((&[19.0, 14.5, 6.0], &[9.0, 4.5], 1.0 - 1e-12), f64::INFINITY),
         ],
     );
 }
