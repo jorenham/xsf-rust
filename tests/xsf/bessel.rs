@@ -819,8 +819,23 @@ fn test_bessel_i_complex_reflection_finite_part() {
 }
 
 #[test]
-fn test_bessel_i_complex_reflection_uncertain() {
-    xsref::assert_nan(|(v, z)| xsf::bessel_i(v, z), &[(-0.125, c64(-714.0, 0.3))]);
+fn test_bessel_i_complex_reflection_both_overflow() {
+    // I_-v(z) and K_-v(z) both overflow; the parts of I_v(z) need not (Arb).
+    let inf = f64::INFINITY;
+    xsref::assert_cases(
+        |(v, z)| xsf::bessel_i(v, z),
+        1e-12,
+        &[
+            (
+                (-0.125, c64(-714.0, 0.3)),
+                c64(1.401_815_601_688_466_8e308, -1.162_846_783_056_726_6e308),
+            ),
+            ((-0.3, c64(-714.5, 1.0)), c64(-1.088_200_940_421_901_4e308, -inf)),
+            ((-2.5, c64(-720.0, 0.0)), c64(0.0, -inf)),
+            ((-7.5, c64(-900.0, -2.0)), c64(inf, inf)),
+            ((-110.1, c64(-900.0, 3.0)), c64(-inf, inf)),
+        ],
+    );
 }
 
 #[test]
