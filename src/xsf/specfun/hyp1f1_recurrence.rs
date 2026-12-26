@@ -1,5 +1,5 @@
 //! Unlike in xsf (scipy/xsf#365): the backward recurrences of Boost.Math for `M(a, b, z)` with
-//! non-integer `a < -1` and `b > 0`, translated into pure Rust from
+//! non-integer `a < -1`, translated into pure Rust from
 //! `boost/math/special_functions/detail/hypergeometric_1F1_recurrence.hpp` and
 //! `boost/math/tools/recurrence.hpp` (Boost.Math develop @ cf949b2).
 //!
@@ -35,7 +35,7 @@ const MAX_SCALING: i64 = 707;
 const MAX_NEG_B_STEPS: f64 = 1e5;
 
 /// Unlike in xsf, the recurrences also run in double-double.
-pub(super) trait Real:
+pub(super) trait RecurrenceReal:
     Term
     + From<f64>
     + From<Dd>
@@ -48,10 +48,11 @@ pub(super) trait Real:
     + Neg<Output = Self>
 {
     fn exp(self) -> Self;
+    /// `self / rhs`, up to a few roundings
     fn quotient(self, rhs: Self) -> Self;
 }
 
-impl Real for f64 {
+impl RecurrenceReal for f64 {
     fn exp(self) -> Self {
         self.exp()
     }
@@ -60,7 +61,7 @@ impl Real for f64 {
     }
 }
 
-impl Real for Dd {
+impl RecurrenceReal for Dd {
     fn exp(self) -> Self {
         self.exp()
     }
@@ -72,7 +73,7 @@ impl Real for Dd {
 
 /// `hypergeometric_1F1_recurrence_a_coefficients`, i.e. DLMF 13.3.1:
 /// `(b - a) M(a - 1, b, z) + (2a - b + z) M(a, b, z) - a M(a + 1, b, z) = 0`
-fn recurrence_a_coefficients<T: Real>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T, T) {
+fn recurrence_a_coefficients<T: RecurrenceReal>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let ai = a + f64::from(i);
 
@@ -88,7 +89,12 @@ fn recurrence_a_coefficients<T: Real>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T
 /// `b (b - 1) M(a, b - 1, z) + b (1 - b - z) M(a, b, z) + z (b - a) M(a, b + 1, z) = 0`
 //
 // for use when we're recursing to a small b:
-fn recurrence_small_b_coefficients<T: Real>(a: T, b: T, z: T, n: i32) -> impl Fn(i32) -> (T, T, T) {
+fn recurrence_small_b_coefficients<T: RecurrenceReal>(
+    a: T,
+    b: T,
+    z: T,
+    n: i32,
+) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let bi = b + f64::from(i + n);
         let bi_minus_1 = b + f64::from(i + n - 1);
@@ -103,7 +109,7 @@ fn recurrence_small_b_coefficients<T: Real>(a: T, b: T, z: T, n: i32) -> impl Fn
 
 /// `hypergeometric_1F1_recurrence_a_and_b_coefficients`, i.e.
 /// `b (b - 1) M(a - 1, b - 1, z) + b (z - b + 1) M(a, b, z) - a z M(a + 1, b + 1, z) = 0`
-fn recurrence_a_and_b_coefficients<T: Real>(
+fn recurrence_a_and_b_coefficients<T: RecurrenceReal>(
     a: T,
     b: T,
     z: T,
@@ -124,7 +130,7 @@ fn recurrence_a_and_b_coefficients<T: Real>(
 /// `tools::apply_recurrence_relation_backward`, which solves the recurrence relation
 /// `a(n) w(n-1) + b(n) w(n) + c(n) w(n+1) = 0` in the backward direction, starting from
 /// `first = w(1)` and `second = w(0)`, and returns `(w(-number_of_steps), w(1-number_of_steps))`.
-fn apply_recurrence_relation_backward<T: Real>(
+fn apply_recurrence_relation_backward<T: RecurrenceReal>(
     get_coefs: impl Fn(i32) -> (T, T, T),
     number_of_steps: i32,
     mut first: T,
@@ -218,7 +224,7 @@ fn backward_recurrence_for_negative_a(
 }
 
 /// `hypergeometric_1F1_backwards_recursion_on_b_for_negative_a`
-fn backwards_recursion_on_b_for_negative_a<T: Real>(
+fn backwards_recursion_on_b_for_negative_a<T: RecurrenceReal>(
     a: Dd,
     b: f64,
     z: f64,
@@ -408,7 +414,8 @@ pub(super) fn hyp1f1_neg_a(
 /// `e^s M(a, b, z)` for non-integer `b < 0` and `z > 0` by the recurrences of `hyp1f1_neg_a` in
 /// double-double, if `a < -1` and binary64 agrees to half of its digits
 ///
-/// From `b' > z`, the initial values are accurate and in range, unlike many of `hyp1f1_neg_b`.
+/// The initial values, at `b' > z`, are accurate and in range, unlike many of `hyp1f1_neg_b`. The
+/// run in binary64 detects cancellation.
 pub(super) fn hyp1f1_neg_a_dd(
     a: Dd,
     b: f64,
@@ -421,8 +428,13 @@ pub(super) fn hyp1f1_neg_a_dd(
     let (mut n, mut n_f64) = (0, 0);
     let w = backwards_recursion_on_b_for_negative_a(a, b, z, &m, &mut n)?;
     let w_f64 = backwards_recursion_on_b_for_negative_a(a, b, z, m_f64, &mut n_f64)?;
-    let ratio = w_f64 / w.hi * ((n_f64 - n) as f64).exp();
+    let ratio = scaled_ratio((w_f64, n_f64), (w.hi, n));
     ((ratio - 1.0).abs() <= SQRT_EPSILON).then(|| exp_rounded_times(Dd::new(s) + n as f64, w))
+}
+
+/// `w2 e^n2 / (w e^n)`
+fn scaled_ratio((w2, n2): (f64, i64), (w, n): (f64, i64)) -> f64 {
+    w2 / w * ((n2 - n) as f64).exp()
 }
 
 /// `result * e^log_scaling`, from `hypergeometric_1F1_imp`
@@ -479,8 +491,7 @@ pub(super) fn hyp1f1_b_recurrence(
         (w, log_scaling)
     };
     let (w, log_scaling) = run(m1, 1.0);
-    let (w2, log_scaling2) = run(m1 * (1.0 + DELTA), 1.0 + DELTA);
-    let diff = w2 / w * ((log_scaling2 - log_scaling) as f64).exp() - 1.0;
+    let diff = scaled_ratio(run(m1 * (1.0 + DELTA), 1.0 + DELTA), (w, log_scaling)) - 1.0;
     (apply_log_scaling(w, log_scaling), diff.abs() / DELTA)
 }
 

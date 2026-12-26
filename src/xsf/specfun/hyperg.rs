@@ -3375,14 +3375,9 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
     None
 }
 
-/// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b` (to within
-/// 1e-10) or `hyp1f1_neg_a_dd`, or else from the series in double-double. A series may lose at most
-/// half of its digits. If rounding `b - a` (for `x < 0`) errs by more than a rounding (see
-/// `rounding_ratio`), the series in double-double comes before `hyp1f1_neg_b`, which rounds it too,
-/// if its error bound is below `eps`. So it does, and before the series, if the error bound of the
-/// series is over `REPLAY_TOL` (and at most 1), unless that bound is at most `sqrt(eps)` and the
-/// largest term, off by `4 eps` plus the error of rounding `b - a`, errs by at most `REPLAY_TOL`
-/// relative to the series.
+/// `M(a, b, x)` for non-integer `b < 0` from the series in binary64 or double-double,
+/// `hyp1f1_neg_b`, or `hyp1f1_neg_a_dd`, whichever first passes its error test, or `None`. A series
+/// may lose at most half of its digits.
 ///
 /// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
 /// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound
@@ -3460,7 +3455,9 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     let sum = checked(x, ends, || *ln_max, series);
     let dd = LazyCell::new(|| checked(x, ends, || *ln_max, series_dd));
     let within = |hg: Option<(f64, f64)>, tol| hg.filter(|&(_, err)| err <= tol).map(|(hg, _)| hg);
+    // The largest term is off by `4 eps` and the error of rounding `b - a`.
     let cancels = |hg: f64| (*ln_max - hg.abs().ln()).exp() * (4.0 * f64::EPSILON + r) > REPLAY_TOL;
+    // `hyp1f1_neg_b` also rounds `b - a`, so prefer an exact sum in double-double.
     let replay = r > f64::EPSILON || within(sum, 1.0).is_some();
     let half_digits = within(sum, SQRT_EPSILON);
     let poly = is_neg_int(a)
@@ -3474,6 +3471,7 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         .or_else(|| replay.then(|| within(*dd, f64::EPSILON)).flatten())
         .or(half_digits)
         .or_else(|| (a.abs() <= NEG_B_MAX_A).then(neg_b).flatten())
+        // Unlike in xsf, run the recurrences in a and b in double-double.
         .or_else(neg_a)
         .or_else(|| within(*dd, SQRT_EPSILON))
 }
