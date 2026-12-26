@@ -1,6 +1,7 @@
 //! Unlike in xsf: `M_{κ,μ}(x)` for large `κ` and `x > 0`, where it oscillates, and from that also
 //! `M(a, b, x)` for large negative `a` and `L_n^(α)(x)` for large `n`, without their recurrences
 
+use core::cell::OnceCell;
 use core::f64::consts::PI;
 
 use super::hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
@@ -27,7 +28,7 @@ fn wave_error(kappa: f64, mu: f64, x: f64) -> f64 {
     let q = m / (kappa * kappa);
     let d = (s / f).powi(2) / f;
     // The bounds of `tools/coeffs/whittaker_phase.py` for the omitted parts of `p2` and `p3`, and
-    // for `p3' / 2` and `p4`, of which the last two are only close next to `f = 0`
+    // for `p3' / 2`, which is only close next to `f = 0` and covers `p4` for these small `d`
     let p2 = 0.76 * q * q / (1.0 - q).powi(3);
     let p3 = 0.22 * (v + 30.0 * q) / (1.0 - q).powi(5);
     let d_3_2 = d * d.sqrt();
@@ -134,12 +135,17 @@ pub(crate) fn hyp1f1_large_neg_a(a: f64, b: f64, x: f64) -> Option<f64> {
     whittaker_m_large_kappa(kappa, mu, x.abs(), || ln_kummer_factor(mu, x))
 }
 
-/// `L_n^(α)(x) = binom(n + α, n) M(-n, α + 1, x)` (DLMF 13.6.19) for large `n` and `x > 0`, if the
-/// error is below `tol`
+/// `x -> L_n^(α)(x) = binom(n + α, n) M(-n, α + 1, x)` (DLMF 13.6.19) for large `n` and `x > 0`, if
+/// the error is below `tol`
 #[inline]
-pub(crate) fn laguerre_large_n(n: f64, alpha: f64, x: f64, tol: f64) -> Option<f64> {
-    let (kappa, mu) = whittaker_parameters(-n, Dd::new(alpha) + 1.0, x)?;
-    let (w, error) = whittaker_wave(kappa, mu, x)?;
-    (error <= tol).then_some(())?;
-    Some(exp_rounded_times(ln_kummer_factor(mu, x) - ln_amplitude(kappa, mu)?, Dd::new(w)))
+pub(crate) fn laguerre_large_n(n: f64, alpha: f64, tol: f64) -> impl Fn(f64) -> Option<f64> {
+    let b = Dd::new(alpha) + 1.0;
+    let ln_amplitude = OnceCell::new();
+    move |x| {
+        let (kappa, mu) = whittaker_parameters(-n, b, x)?;
+        let (w, error) = whittaker_wave(kappa, mu, x)?;
+        (error <= tol).then_some(())?;
+        let ln_amplitude = (*ln_amplitude.get_or_init(|| self::ln_amplitude(kappa, mu)))?;
+        Some(exp_rounded_times(ln_kummer_factor(mu, x) - ln_amplitude, Dd::new(w)))
+    }
 }

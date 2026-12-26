@@ -6124,7 +6124,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         }
     }
     // Unlike in xsf, large real degrees need no recurrence.
-    let large_n = |x| laguerre_large_n(n, alpha, x, laguerre_tol(n.into()));
+    let large_n = laguerre_large_n(n, alpha, laguerre_tol(n.into()));
     if let Some(l) = z.as_f64().and_then(large_n) {
         return Z::from(l);
     }
@@ -6297,7 +6297,7 @@ fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
         -x + alpha + 1.0
     } else {
         // Unlike in xsf, large degrees need no recurrence.
-        laguerre_large_n(f64::from(n), alpha, x, f64::INFINITY)
+        laguerre_large_n(f64::from(n), alpha, f64::INFINITY)(x)
             .unwrap_or_else(|| eval_genlaguerre_l(n, alpha, x).0)
     }
 }
@@ -6406,8 +6406,9 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
         return;
     }
     let scale = binom_alpha(f64::from(n), alpha);
+    let large_n = laguerre_large_n(f64::from(n), alpha, f64::INFINITY);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let large_n = x.map(|x| laguerre_large_n(f64::from(n), alpha, x, f64::INFINITY));
+        let large_n = x.map(&large_n);
         if let [Some(a), Some(b), Some(c), Some(d)] = large_n {
             return Some([a, b, c, d]);
         }
