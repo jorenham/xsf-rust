@@ -64,13 +64,16 @@
 
 #![allow(non_snake_case)]
 
+use core::array;
 use core::f64::consts::{E, LN_2, PI, SQRT_2};
-use core::ops::RangeInclusive;
 
-use crate::consts::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_TAU_DOWN};
-use crate::ext::smirnov_lattice;
+use crate::consts::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
+use crate::utils::mul_exp_dd;
+use crate::xsf::c64::c64;
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::lgam_stirling_corr;
+use crate::xsf::cephes::zeta::ZETA_A;
 
 // cephes/const.h
 const SCIPY_EL: f64 = E; // (a `long double` in xsf)
@@ -88,26 +91,29 @@ const KOLMOG_MAXITER: i32 = 500;
  */
 const KOLMOG_CUTOVER: f64 = 0.82;
 
-/*
- * Smirnov One-sided:
- * n larger than SMIRNOV_MAX_COMPUTE_N will result in an approximation
- */
-const SMIRNOV_MAX_COMPUTE_N: i32 = 1_000_000;
-// x sqrt(n) >= 1/20 keeps the lattice cost, which grows like 1/(n x^2), far below the exact sum's.
-const SMIRNOV_LATTICE_MIN_NXX: f64 = 1.0 / 400.0;
-// ln(sf) = sum_k n^(-k/2) L_k(x sqrt(n)), coefficients of L_k in ascending powers, from the upper
-// sum for the cdf expanded in 1/n at fixed n x. Where it is used, the omitted n^(-5/2) L_5 is below
-// f64::EPSILON relative to 1 - sf.
+// Unlike in xsf, use asymptotic expansions of the exact sums where they hold, not from some n on.
+// They omit terms e^(s n x), with s = -2.0888 +- 7.4615i the roots of s = 1 - e^(-s) nearest 0.
+// Relative to sf ~ e^(-2 n x^2), these are below 2^-53 if n x (SMIRNOV_POLE - 2x) >= SMIRNOV_DECAY.
+const SMIRNOV_POLE: f64 = 2.088_8;
+const SMIRNOV_DECAY: f64 = f64::MANTISSA_DIGITS as f64 * LN_2;
+// The least n for which they hold down to the median, 2 n x^2 = ln(2). The direct sums also use
+// double-double binary powers from here on.
+const SMIRNOV_LARGE_N: i32 = 927;
+// ln(sf) = n x sum_k n^(-k) P_k(x), coefficients of P_k in ascending powers, from the upper sum for
+// the cdf expanded in 1/n at fixed n x. Below the median, the omitted terms of order n^(-9/2) at
+// fixed x sqrt(n) are below f64::EPSILON relative to 1 - sf, and below twice that relative to the
+// pdf.
+#[rustfmt::skip]
 const SMIRNOV_LN_SF: [&[f64]; 5] = [
-    &[0.0, 0.0, -2.0],
-    &[0.0, -2.0 / 3.0],
-    &[0.0, 0.0, 4.0 / 9.0, 0.0, -4.0 / 9.0],
-    &[0.0, 4.0 / 45.0, 0.0, -88.0 / 405.0],
-    &[0.0, 0.0, -4.0 / 45.0, 0.0, 128.0 / 405.0, 0.0, -32.0 / 135.0],
+    &[0.0, -2.0, 0.0, -4.0 / 9.0, 0.0, -32.0 / 135.0, 0.0, -7_072.0 / 42_525.0,
+      0.0, -153_088.0 / 1_148_175.0],
+    &[-2.0 / 3.0, 4.0 / 9.0, -88.0 / 405.0, 128.0 / 405.0, -416.0 / 2_835.0,
+      104_128.0 / 382_725.0, -15_488.0 / 127_575.0, 96_256.0 / 382_725.0],
+    &[4.0 / 45.0, -4.0 / 45.0, 256.0 / 2_835.0, -3_712.0 / 42_525.0, 3_904.0 / 42_525.0,
+      -27_968.0 / 382_725.0],
+    &[16.0 / 2_835.0, -848.0 / 42_525.0, 3_488.0 / 127_575.0, -25_408.0 / 382_725.0],
+    &[-16.0 / 1_701.0, 832.0 / 42_525.0],
 ];
-// The expansion also omits terms e^(s n x), with s = -2.0888 +- 7.4615i the roots of s = 1 - e^(-s)
-// nearest 0. From here on, they are below 2^-53.
-const SMIRNOV_LN_SF_MIN_NX: f64 = f64::MANTISSA_DIGITS as f64 * LN_2 / 2.088_8;
 
 /*
  * Use the upper sum formula, if the number of terms is at most SM_UPPER_MAX_TERMS,
@@ -681,44 +687,41 @@ where
     ans.ldexp(ans_e)
 }
 
-// Unlike in xsf, compute the next lower-sum term from its log ratio.
-fn next_av(aj: Dd, n: i32, j: i32, nx: f64) -> Dd {
-    const FACTOR_TERMS: usize = 11; // Keep the atanh tail below rounding for 0 <= u,w <= 1/2.
-    const POWER_TERMS: usize = 5; // Likewise for |a,b| <= 1/16.
+/// `(sf, pdf)` by a contour integral, for `n x (SMIRNOV_POLE - 2x) >= SMIRNOV_DECAY`
+// Unlike in xsf, don't sum n (1 - x) terms. At fixed t = n x, the series sum_n sf n^n/n! z^n is
+// e^(-t w) / (T + w - 1), up to the omitted terms, where T < 1 < T + w are the two solutions of T
+// e^(-T) = z. Cauchy's integral for sf, over w, is
+//
+//   sf = n!/n^n 1/(2 pi i) int exp(n (T - ln T) - t w) (1/w - 1/(e^w - 1)) dw.
+//
+// With b_k = B_2k / (2k)!, T - ln T = 1 + sum_k (1 + 1/(2k)) b_k w^(2k) = 1 + w^2/8 + O(w^4), so on
+// w = 4x + 2i u / sqrt(n) the integrand is e^(-2 n x^2 - u^2/2) times a smooth factor.
+fn smirnov_contour(n: f64, x: f64) -> (f64, f64) {
+    // The midpoint rule for e^(-u^2/2) errs by 2 e^(-2 (pi/STEP)^2) < 2^-56, and so does the cut at
+    // STEP * NODES.
+    const STEP: f64 = 0.7;
+    const NODES: i32 = 13;
+    // For n x^4 <= 1, the omitted n b_13 w^26 is below 2^-53 from n = 110 on, and 2^-50 for less n.
+    const TERMS: usize = ZETA_A.len();
 
-    // log1p(u) - u = -u*z + 2*(z^3/3 + z^5/5 + ...), z = u/(2+u).
-    fn log_remainder(u: f64, last: usize) -> f64 {
-        let z = u / (2.0 + u);
-        let z2 = z * z;
-        let tail = (1..=last)
-            .rev()
-            .fold(0.0, |p, k| 1.0 / (2 * k + 1) as f64 + z2 * p);
-        -u * z + 2.0 * z * z2 * tail
-    }
-
-    let (j, m) = (f64::from(j), f64::from(n - j));
-    let a = 1.0 / (j + nx);
-    let b = -1.0 / (m - nx);
-    let u = (nx - 1.0) / (j + 1.0);
-    let w = -nx * b;
-    // A[j+1]/A[j] = (1+u)(1+w)(1+a)^j(1+b)^(m-1).
-    // Combine u + w + j*a + (m-1)*b to avoid cancellation.
-    let linear = ((nx - 1.0) * u - 1.0) * a - b;
-    let log_ratio = linear
-        + log_remainder(u, FACTOR_TERMS)
-        + log_remainder(w, FACTOR_TERMS)
-        + j * log_remainder(a, POWER_TERMS)
-        + (m - 1.0) * log_remainder(b, POWER_TERMS);
-    aj + aj * log_ratio.exp_m1()
+    let b: [f64; TERMS] = array::from_fn(|i| ZETA_A[TERMS - 1 - i].recip());
+    let a: [f64; TERMS - 1] = array::from_fn(|i| b[i] * (1.0 + 0.5 / (TERMS - i) as f64));
+    let (sf, pdf) = (0..NODES)
+        .map(|j| {
+            let u = STEP * (f64::from(j) + 0.5);
+            let w = c64(4.0 * x, 2.0 * u / n.sqrt());
+            let w2 = w * w;
+            let log = n * w2 * w2 * w2.evalpoly(&a) - 0.5 * u * u;
+            let value = log.exp() * (0.5 - w * w2.evalpoly(&b));
+            (value.re, (value * w).re)
+        })
+        .fold((0.0, 0.0), |(s, d), (v, dv)| (s + v, d + dv));
+    let scale = 2.0 * STEP * SQRT_FRAC_2_PI * lgam_stirling_corr(n).exp();
+    let log = Dd::new(x) * x * (-2.0 * n);
+    (mul_exp_dd(scale * sf, log), mul_exp_dd(scale * n * pdf, log))
 }
 
 fn smirnov_(n: i32, x: f64) -> ThreeProbs {
-    // Preserve results through n = 1000 and ensure 2*nx + 1 >= 16 at the lower cutoff.
-    const RECURRENCE_MIN_N: i32 = 1_001;
-    // Measured accuracy window 1/4 ≤ x*√n ≤ 3.
-    const RECURRENCE_N_X_SQUARED: RangeInclusive<f64> = 1.0 / 16.0..=9.0;
-    const REANCHOR_INTERVAL: i32 = 16; // Limit rounding drift at the recurrence cutoffs.
-
     let mut aj_sum = Dd::ZERO;
     let mut daj_sum = Dd::ZERO;
     let (cdf, sf, mut pdf);
@@ -796,37 +799,36 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         pdf = (mantissa * f64::from(n)).ldexp_rounded(exponent);
         return ThreeProbs { sf, cdf, pdf };
     }
-    /* Special case:  n is so big, take too long to compute */
-    if n > SMIRNOV_MAX_COMPUTE_N {
-        // Unlike in xsf, use the lattice sum where it is fast enough.
-        if nx * x >= SMIRNOV_LATTICE_MIN_NXX {
-            let (sf, dsf) = smirnov_lattice::<true>(n, x, 1.0);
-            return ThreeProbs {
-                sf,
-                cdf: 1.0 - sf,
-                pdf: -dsf,
-            };
-        }
-        // Unlike in xsf, expand ln(sf) through n^-2, not as -(6nx+1)^2/(18n), get cdf from expm1,
-        // not as 1 - sf, and use the upper sum below SMIRNOV_LN_SF_MIN_NX.
-        if nx >= SMIRNOV_LN_SF_MIN_NX {
-            let r = f64::from(n).sqrt().recip();
-            let y = (nx * x).sqrt();
-            // (value, slope in y) of sum_k r^k L_k(y), by Horner in r and y.
-            let (logp, dlogp) = SMIRNOV_LN_SF.iter().rev().fold((0.0, 0.0), |(v, d), lk| {
-                let (p, dp) = lk
-                    .iter()
-                    .rev()
-                    .fold((0.0, 0.0), |(p, dp), &c| (p * y + c, dp * y + p));
-                (v * r + p, d * r + dp)
-            });
-            let sf = logp.exp();
-            return ThreeProbs {
-                sf,
-                cdf: -logp.exp_m1(),
-                pdf: -sf * dlogp / r,
-            };
-        }
+    let nxx = nx * x;
+    let asymptotic = nx * (SMIRNOV_POLE - 2.0 * x) >= SMIRNOV_DECAY;
+    // Unlike in xsf, expand ln(sf) through n^-4, not as -(6nx+1)^2/(18n), and get the cdf from
+    // expm1, not as 1 - sf.
+    if asymptotic && 2.0 * nxx < LN_2 {
+        let r = f64::from(n).recip();
+        // (value, slope in x) of sum_k r^k P_k(x), by Horner in r and x.
+        let (p, dp) = SMIRNOV_LN_SF.iter().rev().fold((0.0, 0.0), |(v, d), pk| {
+            let (p, dp) = pk
+                .iter()
+                .rev()
+                .fold((0.0, 0.0), |(p, dp), &c| (p * x + c, dp * x + p));
+            (v * r + p, d * r + dp)
+        });
+        let logp = nx * p;
+        let sf = logp.exp();
+        return ThreeProbs {
+            sf,
+            cdf: -logp.exp_m1(),
+            pdf: -sf * f64::from(n) * (p + x * dp),
+        };
+    }
+    // For n x^4 <= 1, the log of sf / e^(-2 n x^2) is below 1, so that its rounding is harmless.
+    if asymptotic && nxx * x * x <= 1.0 {
+        let (sf, pdf) = smirnov_contour(f64::from(n), x);
+        return ThreeProbs {
+            sf,
+            cdf: 1.0 - sf,
+            pdf,
+        };
     }
     {
         /*
@@ -835,8 +837,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
          * Otherwise it just drops accuracy, about 1.6bits * nUpperTerms
          */
         let n_upper_terms = n - n1mxceil + 1;
-        // Unlike in xsf, n > SMIRNOV_MAX_COMPUTE_N gets here only for n x < 18.
-        use_upper_sum = (n_upper_terms <= 1 && x < 0.5) || n > SMIRNOV_MAX_COMPUTE_N;
+        // Unlike in xsf, use the upper sum for large n below the expansions, where n x < 18.
+        use_upper_sum = (n_upper_terms <= 1 && x < 0.5) || (n >= SMIRNOV_LARGE_N && !asymptotic);
         use_upper_sum = use_upper_sum
             || ((n >= SM_UPPERSUM_MIN_N)
                 && (n_upper_terms <= SM_UPPER_MAX_TERMS)
@@ -850,8 +852,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let mut cexpt = 0;
         let (mut aj, mut daj_coeff);
         let one_over_x = Dd::ONE / x;
-        // Unlike in xsf, use double-double binary powers for the initial terms at large n.
-        let large_n = n >= RECURRENCE_MIN_N;
+        let nx_d = f64::from(n) * Dd::new(x);
+        // Unlike in xsf, use double-double binary powers at large n.
+        let large_n = n >= SMIRNOV_LARGE_N;
         // Unlike in xsf, scale the lower-sum terms by 2^scale.
         let scale = if use_upper_sum { 0 } else { SM_LOWER_SCALE };
 
@@ -890,20 +893,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         update_binomial(&mut cman, &mut cexpt, n, 0);
         first_j += 1;
 
-        // Unlike in xsf, use a recurrence for the central terms of the lower sum.
-        let use_recurrence =
-            !use_upper_sum && large_n && RECURRENCE_N_X_SQUARED.contains(&(nx * x));
-        // j >= 2*nx and n-j >= 3*nx keep the ratio increments within the series bounds.
-        let first = (2.0 * nx).ceil() as i32;
-        let last = n - (3.0 * nx).ceil() as i32;
         for j in first_j..n_terms {
             let v = start + j * step;
-            aj = if use_recurrence
-                && (first..=last).contains(&j)
-                && (j - first) % REANCHOR_INTERVAL != 0
-            {
-                next_av(aj, n, j - 1, nx)
-            } else if large_n {
+            aj = if large_n {
                 compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_binary)
             } else {
                 compute_av(n, x, v, cman, cexpt + scale, pow2_scaled_d)
@@ -911,11 +903,9 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
 
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
-                // Unlike in xsf, keep n (v - 1) exact and nxfl + v from overflowing at large n.
-                daj_coeff = (Dd::new(f64::from(n)) * f64::from(v - 1))
-                    / (Dd::new(f64::from(nxfl) + f64::from(v)) + alpha)
-                    - (f64::from(n - v) * f64::from(n))
-                        / (Dd::new(f64::from(n - nxfl - v)) - alpha);
+                // Unlike in xsf, keep n (v - 1) and n x exact, since the upper sum cancels.
+                daj_coeff = (Dd::new(f64::from(n)) * f64::from(v - 1)) / (nx_d + f64::from(v))
+                    - (f64::from(n - v) * f64::from(n)) / (f64::from(n - v) - nx_d);
                 daj_coeff = daj_coeff + one_over_x;
                 daj = aj * daj_coeff;
 

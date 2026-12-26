@@ -979,8 +979,7 @@ fn test_smirnov() {
 #[test]
 fn test_smirnov_huge_n() {
     // Alternating upper Abel sum in Arb for n x < 600, otherwise 40-digit mpmath quadrature of the
-    // Birnbaum-Tingey summand. The last rows are a lattice endpoint at n x = 64 and inputs where
-    // coarse lattice sums agree by chance.
+    // Birnbaum-Tingey summand.
     for (n, x, sf, dsf) in [
         (1_000_001, 2.898e-4, 0.845_217_393_958_897_8, -980.340_279_930_348_1),
         (1_000_001, 1e-3, 0.135_244_819_274_944_92, -541.070_101_585_947_6),
@@ -1013,6 +1012,27 @@ fn test_smirnov_huge_n() {
     xsref::assert_close(x, 2.220_021_872_610_714_3e-5, 2e-15, 0.999);
     let x = xsf::smirnovci(i32::MAX, 1e-8);
     xsref::assert_close(x, 1.450_279_235_771_409_5e-9, 2e-15, 1e-8);
+}
+
+#[test]
+fn test_smirnov_asymptotic() {
+    // Arb: below the median, above it, and in the tail
+    for (n, x, sf, cdf, dsf) in [
+        (1000, 0.01, 0.813_323_775_476_367_8, 0.186_676_224_523_632_22, -33.069_364_479_376_276),
+        (1000, 0.04, 0.039_672_223_454_917_56, 0.960_327_776_545_082_4, -6.377_147_911_600_08),
+        (10_000, 2e-3, 0.921_887_932_887_324_5, 0.078_112_067_112_675_45, -74.364_113_020_226_03),
+        (10_000, 0.09, 3.108_489_846_706_639_3e-71, 1.0, -1.123_294_981_718_929_5e-67),
+        (100_000, 2e-3, 0.448_730_736_721_388_1, 0.551_269_263_278_611_8, -359.283_584_423_136_7),
+    ] {
+        xsref::assert_close(xsf::smirnov(n, x), sf, 1e-15, (n, x));
+        xsref::assert_close(xsf::smirnovc(n, x), cdf, 1e-15, (n, x));
+        xsref::assert_close(xsf::smirnovp(n, x), dsf, 1e-15, (n, x));
+    }
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovc(n, x),
+        1e-15,
+        &[((1_000_001, 6e-5), 0.007_213_859_896_325_615)],
+    );
 }
 
 #[test]
