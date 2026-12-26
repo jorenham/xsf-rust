@@ -9,7 +9,7 @@ use super::rank_distribution::{
     RankDistribution, below_subnormal, binomial_bit_bound, exact_ratio, rounded_div,
 };
 
-/// Coefficient budget for direct counting before trying the other methods.
+/// The least k that is not counted directly first.
 const DIRECT_COUNTS: u64 = 1024;
 
 /// Largest m for `sparse_tail`. Its alternating sum can cancel by a factor of 2^m.
@@ -119,7 +119,7 @@ fn three_part_partitions(k: u64) -> u128 {
     ((k + 1) * (k * (2 * k + 19) + 47)).div_ceil(72)
 }
 
-/// Normalize the exact count, taking the complement in integer arithmetic.
+/// P(X <= k) or its complement from counts, which are rounded to f64 if a u128 may be too small.
 fn exact_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     let fixed = binomial_bit_bound(m + n, m) <= u64::from(u128::BITS);
     if fixed {

@@ -14,7 +14,7 @@ use super::rank_distribution::{
 /// Largest n for which n! fits in a u128.
 const FIXED_FACTORIAL_LIMIT: u64 = 34;
 
-/// Coefficient budget for direct counting before trying the integral.
+/// The least k that is not counted directly.
 const DIRECT_COUNTS: u64 = 512;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
@@ -66,7 +66,7 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
         k,
         d,
     };
-    // Without an even b, there is no second peak.
+    // As every b is 1, the integrand has no second peak from k = DIRECT_COUNTS on.
     let tail = dist.lower_tail(odd_sums(n as f64)).unwrap();
     if complement { 1.0 - tail } else { tail }
 }
@@ -79,7 +79,7 @@ fn odd_sums(n: f64) -> impl Iterator<Item = f64> + Clone {
     iter::successors(next(&(n * a, (n - 1.0) * b)), next).map(|(p, q)| 1.0 - p + q)
 }
 
-/// Normalize the exact count, taking the complement in integer arithmetic.
+/// P(X <= k) or its complement from counts, which are rounded to f64 if a u128 may be too small.
 fn exact_tail(n: u64, k: u64, complement: bool) -> f64 {
     if n <= FIXED_FACTORIAL_LIMIT {
         let count = tail_count(n, k);

@@ -63,6 +63,7 @@ fn test_kendalltau_large_samples() {
     ] {
         xsref::assert_close(tails(n, d), [p; 2], rtol, (n, d));
     }
+    assert_eq!(tails(300, 700.0), [0.0; 2]);
     assert_eq!(tails(275, 585.0), [f64::from_bits(38); 2]);
     assert!(kendalltau(100, 544.0) < kendalltau(100, 545.0));
     assert!(kendalltau(120, 2082.0) < kendalltau(120, 2083.0));

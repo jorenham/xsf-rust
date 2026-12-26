@@ -45,7 +45,7 @@ fn test_mannwhitneyu_rounding() {
 
 #[test]
 fn test_mannwhitneyu_large_samples() {
-    // Exact counts, and Cauchy's integral with 100 digits for the largest size.
+    // Exact counts, or Cauchy's integral with 144 bits where those take too long.
     for (m, n, u, p) in [
         (64, 64, 1657.0, 0.031_302_451_901_235_85),
         (100, 100, 3772.0, 0.001_292_848_241_316_903_8),
@@ -54,6 +54,7 @@ fn test_mannwhitneyu_large_samples() {
         (200, 200, 17_000.0, 0.004_687_461_007_550_849),
         (200, 200, 1000.0, 5.897_086_517_195_015e-87),
         (4, 3000, 4000.0, 0.129_896_995_246_054_28),
+        (12, 1339, 3997.0, 0.001_006_836_207_416_266_2),
         (6, 20_000, 10_000.0, 2.182_206_473_022_602_4e-5),
         (94, 180, 4537.0, 5.244_732_628_559_93e-11),
         (111, 437, 11_740.0, 1.536_837_813_041_730_1e-18),

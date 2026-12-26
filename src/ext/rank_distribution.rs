@@ -14,9 +14,6 @@ use crate::xsf::cephes::ZETA;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::cexpm1;
 
-/// Cap the number of coefficient slots weighted by integer word count.
-pub(super) const EXACT_WORK_LIMIT: u64 = 600_000;
-
 /// Binary shift of the least positive f64 subnormal.
 pub(super) const SUBNORMAL_SHIFT: u64 = MIN_SUBNORMAL_EXP.unsigned_abs() as u64;
 
@@ -72,8 +69,9 @@ pub(super) struct RankDistribution {
     pub(super) len: u64,
     pub(super) den: fn(u64) -> u64,
     pub(super) var: f64,
-    /// Cutoff below the mean, and the distance d from k + 1/2 to the mean.
+    /// Cutoff below the mean.
     pub(super) k: u64,
+    /// Distance from k + 1/2 to the mean.
     pub(super) d: f64,
 }
 
@@ -85,6 +83,7 @@ impl RankDistribution {
     pub(super) fn lower_tail(&self, odd_sums: impl Iterator<Item = f64> + Clone) -> Option<f64> {
         let logs = log_coeffs(self.width(), odd_sums);
         self.central_tail(logs.clone()).or_else(|| {
+            // Leave out the constant and first terms.
             let mut coeffs = vec![0.0, 0.0];
             coeffs.extend(logs.skip(1));
             coeffs.reverse();
@@ -104,7 +103,8 @@ impl RankDistribution {
     /// Edgeworth expansion through the order len^-5, `None` if that is not enough.
     fn central_tail(&self, logs: impl Iterator<Item = f64>) -> Option<f64> {
         // The integrand M(w) exp(-w*d) / (2 sinh(w/2)) has the pole 1/w of a continuous
-        // distribution with M(w) / sinhc(w/2). The sinhc only changes the variance at this order.
+        // distribution with the generating function M(w) / sinhc(w/2). At this order, the sinhc
+        // only changes the variance.
         let var = self.var - 1.0 / 12.0;
         let z = self.d / var.sqrt();
         let gaussian = (-0.5 * z * z).exp();
@@ -120,6 +120,7 @@ impl RankDistribution {
             log * power
         });
         let [_, logs @ ..]: [f64; 6] = array::from_fn(|_| scaled.next().unwrap());
+        // The Hermite polynomials He_i(z) by recurrence.
         let (mut odd, mut even, mut sum) = (z, 1.0, 0.0);
         for (j, coeff) in exp_coeffs(logs).into_iter().enumerate() {
             let i = (2 * j + 1) as f64;
@@ -163,30 +164,36 @@ impl Contour<'_> {
             return Some(0.0);
         }
 
-        // 2H nodes add the aliases P(X <= k + 2Hl) exp(-2Htl) with sign (-1)^l. Bound them by
-        // Chernoff's inequality at t -+ shift. As (log M)'' decreases, use its value at t above t.
+        // With H nodes on either side of the real axis, the rule adds the aliases P(X <= k + 2Hl)
+        // exp(-2Htl) with sign (-1)^l. Bound them by Chernoff's inequality at t -+ shift. (log M)''
+        // decreases, so its value at t bounds it above t.
         let log_eps = -UNIT_ROUNDOFF.ln();
         let shift = (2.0 * log_eps / curvature).sqrt();
-        let lower = shift * curvature + slope;
+        let above = shift * curvature + slope;
         let gain = (self.log_integrand(t - shift) - log_peak).hi;
         // The bound P <= 1 is there for when M(t - shift) overflows and the gain is NaN.
-        let upper = ((log_eps + gain) / shift).min((log_eps - log_peak.hi) / t);
-        let half = (upper.max(lower) / 2.0).ceil();
-        // For t < shift, Chernoff's inequality holds for 1 - P(X <= k + 2Hl). Add the rest.
-        let rest = if t < shift {
-            1.0 / ((2.0 * half * t).exp() + 1.0)
+        let below = ((log_eps + gain) / shift).min((log_eps - log_peak.hi) / t);
+        let nodes = (below.max(above) / 2.0).ceil();
+        // For t < shift, it holds for 1 - P(X <= k + 2Hl) instead. Then the aliases with l > 0 add
+        // up to -1 / (exp(2Ht) + 1).
+        let aliases = if t < shift {
+            -1.0 / ((2.0 * nodes * t).exp() + 1.0)
         } else {
             0.0
         };
 
         let radius = t.hypot(shift);
-        let ratio = self.ratio(t, radius);
-        // The largest other peak should be at π, where the 1 - q^b with even b are small again.
-        if !self.converges(radius) && ratio(PI).0.norm() * (t / 2.0).tanh() > UNIT_ROUNDOFF {
-            return None;
-        }
-        let sum = line_sum(t, half as u64, ratio);
-        Some(mul_exp_dd(sum / (2.0 * half * (t / 2.0).sinh()), log_peak) + rest)
+        let sum = if self.converges(radius) {
+            line_sum(t, nodes as u64, self.series_ratio(t))
+        } else {
+            let ratio = self.product_ratio(t);
+            // The largest other peak should be at π, where the 1 - q^b with even b are small again.
+            if ratio(PI).0.norm() * (t / 2.0).tanh() > UNIT_ROUNDOFF {
+                return None;
+            }
+            line_sum(t, nodes as u64, ratio)
+        };
+        Some(mul_exp_dd(sum / (2.0 * nodes * (t / 2.0).sinh()), log_peak) - aliases)
     }
 
     /// Point t near the minimum of the integrand for w > 0, with the first two derivatives of
@@ -256,16 +263,8 @@ impl Contour<'_> {
             .fold(start, |sum, (a, b)| sum + ((-t * a).exp_m1() * b / ((-t * b).exp_m1() * a)).ln())
     }
 
-    /// The function of θ that gives M(t + iθ) exp(-iθd) / M(t) and a bound on its size, for
-    /// |t + iθ| up to about the radius.
-    fn ratio(&self, t: f64, radius: f64) -> Box<dyn Fn(f64) -> (C64, f64) + '_> {
-        if self.converges(radius) {
-            Box::new(self.series_ratio(t))
-        } else {
-            Box::new(self.product_ratio(t))
-        }
-    }
-
+    /// The function of θ that gives M(t + iθ) exp(-iθd) / M(t) and a bound on its size, from the
+    /// power series of log M.
     fn series_ratio(&self, t: f64) -> impl Fn(f64) -> (C64, f64) {
         let peak = self.log_mgf(t.into());
         move |theta| {
@@ -275,6 +274,7 @@ impl Contour<'_> {
         }
     }
 
+    /// Same as `series_ratio`, from the factors of M.
     fn product_ratio(&self, t: f64) -> impl Fn(f64) -> (C64, f64) {
         // With q = exp(-t - iθ), 1 - q^a is 1 - |q|^a times 1 - (exp(-iaθ) - 1) / (exp(a t) - 1).
         let dist = self.dist;
@@ -293,7 +293,8 @@ impl Contour<'_> {
                 let y = -scale_b * turns[(dist.den)(i) as usize];
                 let den = 1.0 + y;
                 let inverse = 1.0 / den.norm_sqr();
-                // Times (1 + x) / (1 + y). The y can be equal, and so the roundings of 1 + y.
+                // Multiply by (1 + x) / (1 + y). For equal y, the rounding errors of 1 + y would
+                // add up in a plain product.
                 ratio += ratio * (x - y) * den.conj() * inverse;
                 // The bound has |sin(aθ/2)| <= min(aθ/2, 1) in |1 + x|^2.
                 let sin = (a * theta / 2.0).min(1.0);
