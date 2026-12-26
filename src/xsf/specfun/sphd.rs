@@ -1175,7 +1175,7 @@ fn rmn2l(
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
     // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
     // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
-    // for x > 1e-8 with angular normalization.
+    // for x > 0 with angular normalization.
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
@@ -1319,8 +1319,8 @@ fn rmn2so(
     let same = -FRAC_PI_2 * qs * r1;
     let opp = neg_one_pow(ip) * ck1 / (c * origin);
     // Unlike in xsf, give up if the power series loses at least the continuation tolerance, or if
-    // `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the size of
-    // `opp`. For large c, `same` is exponentially small.
+    // only `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the size
+    // of `opp`. For large c, `same` is exponentially small.
     let accurate = f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs();
     if x == 0.0 {
         *roundoff = accurate.then_some(0.0);
@@ -1818,9 +1818,13 @@ fn rmn2_checked(
     } else {
         let (f, d) = rmn2_continue(m, n, c, x, cv, df)?;
         // At x = 0, usually only rmn2so has the digits of the part that is exponentially small for
-        // large c. Keep what agrees within the error of the seed.
+        // large c. Keep what agrees within the error of the seed, unless its scale overflows (d / c
+        // for small c).
         let keep = |a: f64, b: f64, larger: f64| {
-            if x == 0.0 && (a - b).abs() <= rmn2_tolerance(m, n, c) * larger.abs() {
+            if x == 0.0
+                && larger.is_finite()
+                && (a - b).abs() <= rmn2_tolerance(m, n, c) * larger.abs()
+            {
                 a
             } else {
                 b
@@ -2000,6 +2004,7 @@ pub(crate) fn rswfo(
     }
     if kf > 1 {
         id = 10;
+        // Unlike in xsf, also try the Y series at 0 < x <= 1e-8.
         if x > 0.0
             && rmn2l(m, n, c, x, kd, NormLoss::Half, &df, r2f, r2d, &mut id, &mut false)
                 == Status::NoMemory
@@ -2053,8 +2058,9 @@ pub(crate) fn rswfo(
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
+            // With no roundoff estimate, rmn2_checked already tried the same continuation.
             if err > eps
-                && err.max(roundoff.unwrap_or(0.0)) > R2_CONTINUE_TOL
+                && roundoff.is_some_and(|loss| err.max(loss) > R2_CONTINUE_TOL)
                 && let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df)
                 && residual(f, d) < bound
             {
