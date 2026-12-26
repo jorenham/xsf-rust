@@ -5040,11 +5040,16 @@ def r_cdf_cvm_inf(x: mp.mpf) -> mp.mpf:
             k += 1
 
 
+def _cvm_stride(m: int, n: int) -> int:
+    """The distance between two atoms of U"""
+    g = math.gcd(m, n)
+    return g if ((m + n) // g) % 2 else 2 * g
+
+
 @cache
 def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     """Count pooled paths by squared CDF gap, packing one exact count per digit."""
-    s, g = m + n, math.gcd(m, n)
-    stride = g if (s // g) % 2 else 2 * g
+    s, stride = m + n, _cvm_stride(m, n)
     total = math.comb(s, m)
     size = (total.bit_length() + 7) // 8
     row = [1] + [0] * m
@@ -5124,8 +5129,7 @@ def r_cvm_2samp(m: SupportsInt, n: SupportsInt, u: mp.mpf, sf: bool = False) -> 
         k = (math.floor(u) - lo) // stride + 1
         count = counts[min(max(k, 0), len(counts) - 1)]
         return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
-    p, pool, g = m * n, m + n, math.gcd(m, n)
-    stride = g if (pool // g) % 2 else 2 * g
+    p, pool, stride = m * n, m + n, _cvm_stride(m, n)
     k = int(u) - (int(u) - p**2) % stride
     with flint.ctx.workprec(128):
         # The cutoff is halfway between two atoms.

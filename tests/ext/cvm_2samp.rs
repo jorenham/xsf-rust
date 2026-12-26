@@ -159,7 +159,7 @@ fn large_sample_sf() {
 }
 
 #[test]
-fn limiting_tails() {
+fn large_sample_extremes() {
     let n = 20_000;
     let a = f64::from(n);
     for t in [0.2, 8.0] {

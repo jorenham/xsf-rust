@@ -41,7 +41,7 @@ const REFERENCE_PRODUCT: u128 = 1024;
 ///
 /// # See also
 /// - [`sf_cvm_2samp`]: survival function of $U$
-/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
+/// - [`cdf_cvm_inf`](crate::cdf_cvm_inf): distribution of the normalized limiting statistic
 #[must_use]
 pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, false)
@@ -63,7 +63,7 @@ pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
 ///
 /// # See also
 /// - [`cdf_cvm_2samp`]: cumulative distribution function of $U$
-/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
+/// - [`cdf_cvm_inf`](crate::cdf_cvm_inf): distribution of the normalized limiting statistic
 #[must_use]
 pub fn sf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, true)

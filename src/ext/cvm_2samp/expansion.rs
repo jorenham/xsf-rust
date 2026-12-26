@@ -2,7 +2,6 @@
 
 use core::array;
 use core::f64::consts::{LN_2, PI};
-use core::ops::Add;
 
 use super::super::rank_distribution::SUBNORMAL_SHIFT;
 use crate::consts::UNIT_ROUNDOFF;
@@ -147,8 +146,11 @@ impl Contour {
         let (x, y) = (w * tanh, w / tanh);
         let [a, b, c] = array::from_fn(|j| {
             let size = 2 * j + 3;
-            let row = |i: usize| horner(logs[j][i][..size - i].iter().copied(), y);
-            horner((0..size).map(row), x)
+            let row = |i: usize| {
+                let coeffs = logs[j][i][..size - i].iter().rev();
+                coeffs.fold(C64::ZERO, |sum, &c| sum * y + c)
+            };
+            (0..size).rev().fold(C64::ZERO, |sum, i| sum * x + row(i))
         });
         // Expand the exponential of a/N + b/N^2 + c/N^3.
         let terms = [C64::ONE, a, b + 0.5 * a * a, c + a * b + a * a * a / 6.0];
@@ -174,12 +176,4 @@ fn log_terms(ratio: f64) -> LogTerms {
         }
         sums
     })
-}
-
-/// Evaluate a polynomial with the coefficients from the constant term up.
-fn horner<T>(coeffs: impl DoubleEndedIterator<Item = T>, x: C64) -> C64
-where
-    C64: Add<T, Output = C64>,
-{
-    coeffs.rev().fold(C64::ZERO, |sum, c| sum * x + c)
 }
