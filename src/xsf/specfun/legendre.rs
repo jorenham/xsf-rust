@@ -35,8 +35,8 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
 
     // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but (for |x| != 1) `pm[m]` and
     // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds when
-    // m + 1 > n (with an `n + 1`-element buffer). aswfa avoids it. For nonnegative c, rmn2sp passes
-    // n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
+    // m + 1 > n (with an `n + 1`-element buffer). ferrers_sum avoids it. For nonnegative c, rmn2sp
+    // passes n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
     // prolate_radial2_nocv(2, 200, 1, 1.5) (confirmed with ASan).
     for k in 0..=n {
         pm[k as usize] = 0.0;

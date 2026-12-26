@@ -125,7 +125,7 @@ fn test_aswfa_normalization() {
     xsref::assert_close(pro, expected, 1e-13, 0.9);
 
     // The Ferrers sum also cancels at the matching point.
-    let pro = xsf::prolate_aswfa(20, 32, 40.0, 1_501.035_897_292_006_4, 0.97);
+    let pro = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
     let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
     xsref::assert_close(pro, expected, 2e-12, 0.97);
 
@@ -138,7 +138,7 @@ fn test_aswfa_normalization() {
 #[test]
 fn test_prolate_aswfa_zero_coefficients() {
     // Overflow in sdmn leaves every coefficient zero.
-    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.4]);
+    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.1]);
 }
 
 #[test]
@@ -465,6 +465,23 @@ fn test_prolate_radial1_near_stationary_point() {
 
 /// https://github.com/jorenham/xsf-rust/issues/4793
 #[test]
+fn test_prolate_aswfa_large_c() {
+    // mpmath Legendre series at 60 digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            ((2, 7, 200.0, 0.3), (0.258_840_505_635_846_45, -11.094_026_591_200_426)),
+            ((3, 20, 300.0, -0.995), (-5.787_079_655_691_839e-94, -1.606_837_165_729_212_6e-90)),
+            ((0, 20, 1000.0, 0.3), (4.668_018_976_927_248e-8, -1.098_644_360_896_474_9e-5)),
+            // The value underflows.
+            ((0, 0, 1000.0, 0.999), (0.0, -0.0)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
 fn test_prolate_radial1_large_c() {
     // mpmath Bessel series at 130 digits, tools/accuracy/specs.py::_sw_rad.
     xsref::assert_cases(
@@ -507,7 +524,8 @@ fn test_prolate_radial2_overflow() {
 }
 
 #[test]
-fn test_prolate_radial_c_limit() {
+fn test_prolate_c_limit() {
+    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
     xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
     xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }

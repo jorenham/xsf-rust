@@ -11906,6 +11906,8 @@ for f, kd in SW_KD:
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
                     large_c,
                 )
+            elif not cv and f == "prolate" and g == "aswfa":
+                extra_sw = (large_c,)
             elif not cv and f == "prolate" and g == "radial1":
                 extra_sw = (
                     sw_domain(kd, U(1, 20), LU(100, 1000), False, n=1000),
