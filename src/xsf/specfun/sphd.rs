@@ -593,8 +593,8 @@ fn kmn(
         / (2.0 * f64::from(m) - 1.0);
     *ck2 = neg_one_pow(ip) * sb0 * r4 * r5 * g0 / r1 * su0;
 
-    // Unlike in xsf, flag a loss exceeding one continuation tolerance per coefficient of dn.
-    if product_error > f64::from(nn) * R2_CONTINUE_TOL {
+    // Unlike in xsf, flag a loss exceeding the continuation tolerance.
+    if product_error > R2_CONTINUE_TOL {
         Status::Other
     } else {
         Status::Ok
