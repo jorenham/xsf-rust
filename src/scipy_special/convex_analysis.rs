@@ -211,7 +211,10 @@ pub fn kl_div(x: f64, y: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn huber(delta: f64, r: f64) -> f64 {
-    if delta < 0.0 {
+    // Unlike in xsf, `NaN` takes precedence over the infinity for δ < 0.
+    if r.is_nan() {
+        f64::NAN
+    } else if delta < 0.0 {
         f64::INFINITY
     } else {
         let r_abs = r.abs();
@@ -261,7 +264,10 @@ pub fn huber(delta: f64, r: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn pseudo_huber(delta: f64, r: f64) -> f64 {
-    if delta < 0.0 {
+    // Unlike in xsf, `NaN` takes precedence over the infinity for δ < 0, and over the zeros.
+    if delta.is_nan() || r.is_nan() {
+        f64::NAN
+    } else if delta < 0.0 {
         f64::INFINITY
     } else if delta == 0.0 || r == 0.0 {
         0.0

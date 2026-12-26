@@ -175,8 +175,13 @@ pub(crate) fn ellie(phi: f64, m: f64) -> f64 {
     if phi.is_infinite() {
         return phi;
     }
+    // Unlike in xsf, keep the sign of phi, and its zero.
     if m.is_infinite() {
-        return -m;
+        return if phi == 0.0 {
+            phi
+        } else {
+            f64::INFINITY.copysign(phi)
+        };
     }
     if m == 0.0 {
         return phi;

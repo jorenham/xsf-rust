@@ -132,6 +132,13 @@ fn test_huber() {
     );
 }
 
+#[test]
+fn test_huber_nan() {
+    let args = [(f64::NAN, 0.0), (0.0, f64::NAN), (-1.0, f64::NAN)];
+    xsref::assert_nan(|(delta, r)| xsf::huber(delta, r), &args);
+    xsref::assert_nan(pseudo_huber, &args);
+}
+
 fn pseudo_huber((delta, r): (f64, f64)) -> f64 {
     xsf::pseudo_huber(delta, r)
 }

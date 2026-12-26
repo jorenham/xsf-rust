@@ -159,6 +159,15 @@ fn test_ellipkinc_ellipeinc_huge_phi() {
 }
 
 #[test]
+fn test_ellipeinc_infinite_m() {
+    // odd in phi, like for finite m
+    let inf = f64::INFINITY;
+    for (phi, expected) in [(1.0, inf), (-1.0, -inf), (0.0, 0.0), (-0.0, -0.0)] {
+        assert_eq!(xsf::ellipeinc(phi, -inf).to_bits(), expected.to_bits(), "phi={phi}");
+    }
+}
+
+#[test]
 fn test_ellipkinc_ellipeinc_agm_phase() {
     // Regression test for scipy/scipy#19498: the AGM loop chose the wrong multiple of pi.
     // Reference values from mpmath.ellipf(phi, m) and mpmath.ellipe(phi, m) at 50 digits.

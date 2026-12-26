@@ -662,7 +662,12 @@ impl LogGammaArg for f64 {
 
     #[inline]
     fn xsf_rgamma(self) -> f64 {
-        crate::xsf::cephes::rgamma_with_subnormals(self)
+        // Unlike in xsf, return NaN at -infinity, where there is no limit.
+        if self == f64::NEG_INFINITY {
+            f64::NAN
+        } else {
+            crate::xsf::cephes::rgamma_with_subnormals(self)
+        }
     }
 }
 
