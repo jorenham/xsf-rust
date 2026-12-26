@@ -75,7 +75,6 @@ pub use hahn::eval_hahn;
 pub(crate) use jacobi_theta::cispi;
 pub use jacobi_theta::{jacobi_theta, jacobi_theta_ln};
 pub use kendalltau::{kendalltau, kendalltauc};
-pub(crate) use kolmogn1::smirnov_lattice;
 pub use kolmogn1::{kolmogn1, kolmogn1c};
 pub use kolmogn2::{kolmogn2, kolmogn2c};
 pub use lauricella::lauricella_fd;

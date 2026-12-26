@@ -1016,6 +1016,27 @@ fn test_smirnov_huge_n() {
 }
 
 #[test]
+fn test_smirnov_asymptotic() {
+    // Arb: below the median, above it, and in the tail
+    for (n, x, sf, cdf, dsf) in [
+        (1000, 0.01, 0.813_323_775_476_367_8, 0.186_676_224_523_632_22, -33.069_364_479_376_276),
+        (1000, 0.04, 0.039_672_223_454_917_56, 0.960_327_776_545_082_4, -6.377_147_911_600_08),
+        (10_000, 2e-3, 0.921_887_932_887_324_5, 0.078_112_067_112_675_45, -74.364_113_020_226_03),
+        (10_000, 0.09, 3.108_489_846_706_639_3e-71, 1.0, -1.123_294_981_718_929_5e-67),
+        (100_000, 2e-3, 0.448_730_736_721_388_1, 0.551_269_263_278_611_8, -359.283_584_423_136_7),
+    ] {
+        xsref::assert_close(xsf::smirnov(n, x), sf, 1e-15, (n, x));
+        xsref::assert_close(xsf::smirnovc(n, x), cdf, 1e-15, (n, x));
+        xsref::assert_close(xsf::smirnovp(n, x), dsf, 1e-15, (n, x));
+    }
+    xsref::assert_cases(
+        |(n, x)| xsf::smirnovc(n, x),
+        1e-15,
+        &[((1_000_001, 6e-5), 0.007_213_859_896_325_615)],
+    );
+}
+
+#[test]
 fn test_smirnovp_large_n() {
     // scipy/xsf#315: `int` overflow made this -0.0
     let (n, x, h) = (50_000, 2e-3, 1e-8);

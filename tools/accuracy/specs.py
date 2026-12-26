@@ -5155,8 +5155,8 @@ def _smirnovc(n: SupportsInt, x: mp.mpf) -> mp.mpf:
         return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1, n + 1)))
 
 
-# Up to this n, smirnov uses its exact sums, which cost O(n) per call (for xsf as well), and so
-# does the Birnbaum-Tingey sum here.
+# Up to this n, xsf uses its exact sums, which cost O(n) per call, and so does the Birnbaum-Tingey
+# sum here.
 SMIRNOV_MAX_COMPUTE_N: Final = 10**6
 
 
@@ -9568,12 +9568,12 @@ add(
 )
 
 section("Kolmogorov-Smirnov", 3)
-# Where smirnov switches from the upper sum to the expansion of ln(sf), for n > 10^6
+# About where smirnov switches from the upper sum to the expansion of ln(sf)
 SMIRNOV_LN_SF_MIN_NX: Final = 53 * math.log(2) / 2.0888
 # Keeps the precision of `_smirnov_upper`, about 2 n x bits, below 4000.
 SMIRNOV_UPPER_MAX_NX: Final = 1500
-# smirnov uses the lattice sum for n > 10^6 from this x sqrt(n) on
-SMIRNOV_LATTICE_MIN_X_SQRT_N: Final = 1 / 20
+# Splits the domains above it; smirnov switches from that expansion at x sqrt(n) = 0.59
+SMIRNOV_SPLIT_X_SQRT_N: Final = 1 / 20
 
 
 def _smirnov_large_n(
@@ -9609,16 +9609,14 @@ SMIRNOV_LARGE_N: Final = [
     ),
     _smirnov_large_n(
         lambda _: SMIRNOV_LN_SF_MIN_NX,
-        lambda n: min(
-            math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N, SMIRNOV_UPPER_MAX_NX
-        ),
+        lambda n: min(math.sqrt(n) * SMIRNOV_SPLIT_X_SQRT_N, SMIRNOV_UPPER_MAX_NX),
         f"[17.6, min({SQRT}n/20, 1500)]",
     ),
     _smirnov_large_n(
-        lambda n: math.sqrt(n) * SMIRNOV_LATTICE_MIN_X_SQRT_N,
+        lambda n: math.sqrt(n) * SMIRNOV_SPLIT_X_SQRT_N,
         lambda _: SMIRNOV_UPPER_MAX_NX,
         f"[{SQRT}n/20, 1500]",
-        round((SMIRNOV_UPPER_MAX_NX / SMIRNOV_LATTICE_MIN_X_SQRT_N) ** 2),
+        round((SMIRNOV_UPPER_MAX_NX / SMIRNOV_SPLIT_X_SQRT_N) ** 2),
         "9\u00b710\u2078",
     ),
 ]
