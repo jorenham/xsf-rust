@@ -4,9 +4,8 @@ use core::iter;
 use num_bigint::BigUint;
 use num_traits::{FromPrimitive, NumAssignRef};
 
-use crate::consts::{SQRT_FRAC_2_PI, UNIT_ROUNDOFF};
+use crate::factorial;
 use crate::xsf::cephes::lgam;
-use crate::{factorial, ndtr};
 
 use super::rank_distribution::{
     RankDistribution, SUBNORMAL_SHIFT, below_subnormal, exact_ratio, rounded_div,
@@ -59,74 +58,25 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
     if k < DIRECT_COUNTS {
         return exact_tail(n, k, complement);
     }
-    let tail = central_tail(n as f64, d, var - 1.0 / 12.0)
-        .unwrap_or_else(|| lower_tail(n, k, degree, var));
-    if complement { 1.0 - tail } else { tail }
-}
-
-/// Keep terms through n^-5 when the next order is small even relative to the Gaussian density.
-fn central_tail(n: f64, d: f64, var: f64) -> Option<f64> {
-    let z = d / var.sqrt();
-    let gaussian = (-0.5 * z * z).exp();
-    if n.powi(6) * UNIT_ROUNDOFF * gaussian < 1.0 {
-        return None;
-    }
-
-    let (mut odd, mut even, mut sum) = (z, 1.0, 0.0);
-    for (j, coeff) in central_coeffs(n, var).into_iter().enumerate() {
-        let i = (2 * j + 1) as f64;
-        even = z * odd - i * even;
-        odd = z * even - (i + 1.0) * odd;
-        sum += coeff * odd;
-    }
-    Some(ndtr(-z) + 0.5 * SQRT_FRAC_2_PI * gaussian * sum)
-}
-
-/// Exponentiate the terms of log(M / sinhc) beyond the quadratic, keeping orders through n^-5.
-fn central_coeffs(n: f64, var: f64) -> [f64; 9] {
-    // Power sums about n+1/2, scaled by the variance.
-    let w = n + 0.5;
-    let h = 1.0 / (w * w);
-    let x = w * w / var;
-    let s4 = w * (0.2 - h / 6.0 + 7.0 * h * h / 240.0) - (n + 1.0) * h * h;
-    let a = -x * x * s4 / 2880.0;
-    let b = x.powi(3) * w * (1.0 / 7.0 - h / 4.0) / 181440.0;
-    let c = -x.powi(4) * w * (1.0 / 9.0 - h / 3.0) / 9676800.0;
-    let d = x.powi(5) * w / (11.0 * 479001600.0);
-    let e = -691.0 * x.powi(6) * w / (13.0 * 15692092416000.0);
-    [
-        a,
-        b,
-        c + a * a / 2.0,
-        d + a * b,
-        e + a * c + b * b / 2.0 + a.powi(3) / 6.0,
-        a * d + b * c + a * a * b / 2.0,
-        a * a * c / 2.0 + a * b * b / 2.0 + a.powi(4) / 24.0,
-        a.powi(3) * b / 6.0,
-        a.powi(5) / 120.0,
-    ]
-}
-
-/// General tail outside the range of the short expansion.
-fn lower_tail(n: u64, k: u64, degree: u64, var: f64) -> f64 {
-    let width = n as f64 + 0.5;
-    // Sums of cosh(i u) - cosh(u) over i = 1, ..., n.
-    let square = 1.0 / (width * width);
-    let odd_sums = iter::successors(
-        Some([-1.5 * n as f64 / width, 0.5 * (n - 1) as f64 / width]),
-        move |[a, b]| Some([a * 2.25 * square, b * 0.25 * square]),
-    )
-    .map(|[a, b]| 1.0 + a + b)
-    .skip(1);
     let dist = RankDistribution {
         offset: 0,
         len: n,
         den: |_| 1,
-        degree,
         var,
-        width,
+        k,
+        d,
     };
-    dist.lower_tail(k, odd_sums).unwrap()
+    // Without an even b, there is no second peak.
+    let tail = dist.lower_tail(odd_sums(n as f64)).unwrap();
+    if complement { 1.0 - tail } else { tail }
+}
+
+/// The sums of y^(2j+1) for j = 1, 2, ... over y = n+1/2, n times -3/2, and n-1 times 1/2, scaled
+/// by the first y.
+fn odd_sums(n: f64) -> impl Iterator<Item = f64> + Clone {
+    let (a, b) = (1.5 / (n + 0.5), 0.5 / (n + 0.5));
+    let next = move |&(p, q): &(f64, f64)| Some((p * (a * a), q * (b * b)));
+    iter::successors(next(&(n * a, (n - 1.0) * b)), next).map(|(p, q)| 1.0 - p + q)
 }
 
 /// Normalize the exact count, taking the complement in integer arithmetic.
