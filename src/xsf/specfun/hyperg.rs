@@ -3123,6 +3123,40 @@ fn chgm_minimal(a: Dd, b: f64, x: f64, x0: f64) -> Option<f64> {
     (err <= SQRT_EPSILON).then_some(hg)
 }
 
+/// Whether rounding `a`, or a recurrence, in binary64 can cost `M(a, b, x)` for `b > 0` more than
+/// `REPLAY_TOL`: for `a` next to (not at) `-n`, and `x` beyond the largest turning point `x1` of
+/// `M(-n, b, x)`.
+///
+/// From there on, the other solutions of Kummer's equation outgrow that polynomial, by up to `e^g`
+/// (Liouville-Green). `M` contains about `dist` of them, and rounding adds about `eps`.
+fn near_minimal_poly(a: Dd, b: f64, x: f64) -> bool {
+    const LIMIT: f64 = REPLAY_TOL / f64::EPSILON;
+    let dist = (a - a.hi.round()).hi.abs();
+    // g = int_x1^x sqrt((t - x1) (t - x2)) / t dt, whose integrand increases
+    let [x1, x2] = [1.0, -1.0].map(|s| ((b - a.hi).sqrt() + s * (-a.hi).sqrt()).powi(2));
+    let g = (x - x1) * ((x - x1) * (x - x2)).sqrt() / x;
+    0.0 < dist && dist * LIMIT < 1.0 && g > LIMIT.ln()
+}
+
+/// Unlike in xsf: `hg` unless it is NaN, or else, if `near_minimal_poly`, `M(a, b, x)` in
+/// double-double with the exact `b - a`
+pub(crate) fn hyp1f1_near_poly(a: f64, b: f64, x: f64, hg: f64) -> f64 {
+    let (ak, xk) = kummer_args(x, a, b);
+    if !(hg.is_nan() && b > 0.0 && near_minimal_poly(ak, b, xk)) {
+        return hg;
+    }
+    // e^-x M(a, b, x), which `chgm_neg_x_series` already tried for x < 0
+    let series = (x > 0.0)
+        .then(|| chgm_sum_dd(ak, Dd::new(b), x, -x))
+        .flatten();
+    let m = |a, b| chgm_sum_dd(a, b, xk, 0.0).map(|(m, _)| m);
+    series
+        .filter(|(m, err)| m.hi.is_normal() && *err <= f64::EPSILON * m.hi.abs())
+        .map(|(m, _)| exp_rounded_times(Dd::new(x), m))
+        .or_else(|| hyp1f1_neg_a_dd(ak, b, xk, x.min(0.0), m))
+        .unwrap_or(hg)
+}
+
 /// Unlike in xsf: `hg` unless it is NaN, or else `M(a, b, x)` for non-integer `b < 0`
 /// - from `chgm_minimal`, with `a` and `x` as in `kummer_args` if both are positive, where the
 ///   series of `M` cancels and DLMF 13.3.2 is unstable in both directions, e.g. for
@@ -3911,6 +3945,10 @@ fn chgm_fallback(
     if sum.lossy(a, b, x) && a != a.trunc() {
         // NOTE: here `a` is in (-1, 2); only the (unused) error bound needs `a >= 1`.
         let m = |a, b| chgm_series(a, b, x, 0.0).map(|(s, _)| s);
+        // Unlike in xsf, leave it to `hyp1f1_near_poly` where they are unstable.
+        if near_minimal_poly(kummer_args(x0, a1, b).0, b, x) {
+            return Some(f64::NAN);
+        }
         if let Some(hg) = hyp1f1_neg_a(a, b, x, x0.min(0.0), m) {
             return Some(hg);
         }
@@ -3986,6 +4024,7 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
 ///    `x0 <= -700` and rounded `b - a`, require an estimated relative error of at most `sqrt(eps)`
 ///    within the Laguerre root bound and try `cchg_fixed` beyond it (`4n + 2b < -x0 < inf`). For
+///    `-700 <= x0 < 0`, NaN if rounding matters, for `hyp1f1_near_poly` (#4774). For
 ///    exact `b - a` beyond the bound, return a signed zero if a bound on `|e^x0 M|` underflows.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` or if `a < -1` is
@@ -4114,6 +4153,13 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         // the Laguerre root bound
         let kappa = 2.0 * b - 4.0 * a;
         let rounding = two_sum(b, -a1).1;
+        // Unlike in xsf, leave it to `hyp1f1_near_poly` if rounding b - a drops a dominant tail.
+        if (GRADUAL_EXP_X0..0.0).contains(&x0)
+            && rounding != 0.0
+            && near_minimal_poly(Dd::new(b) - a1, b, x)
+        {
+            return f64::NAN;
+        }
         if x0 > GRADUAL_EXP_X0 || x <= kappa {
             // Unlike in xsf, sum M(-n, b, x) accurately next to its zeros, unless rounding b - a
             // moves these.
