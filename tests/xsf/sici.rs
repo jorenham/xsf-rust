@@ -87,6 +87,21 @@ fn test_shichi_c64_beyond_expi_overflow() {
 }
 
 #[test]
+fn test_shichi_f64_beyond_exp_overflow() {
+    // Arb. Here, Shi(x) = Chi(x) to double precision.
+    for (x, expected) in [
+        (100.0, 1.357_776_372_426_94e41),
+        (711.0, 4.276_506_660_812_648e305),
+        (717.0, 1.710_808_329_990_549e308),
+        (718.0, f64::INFINITY),
+    ] {
+        let ((shi, chi), (neg_shi, neg_chi)) = (xsf::shichi(x), xsf::shichi(-x));
+        xsref::assert_close(shi, expected, 1e-15, x);
+        assert_eq!((chi, neg_shi, neg_chi), (shi, -shi, chi));
+    }
+}
+
+#[test]
 fn test_sici_c64_subnormal_parts() {
     // Arb at the exact binary64 input.
     let (si, ci) = xsf::sici(c64(1e200, 1e-120));

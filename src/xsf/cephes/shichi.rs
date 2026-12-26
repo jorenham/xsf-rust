@@ -8,6 +8,7 @@
 //! (unused) status code is dropped.
 
 use crate::consts::EGAMMA;
+use crate::utils::mul_exp;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::consts::MACHEP;
 
@@ -254,10 +255,8 @@ pub(crate) fn shichi(mut x: f64) -> (f64, f64) {
         }
 
         // asymp:
-        let (mut si, ci);
-        if x > 1000.0 {
-            si = f64::INFINITY;
-            ci = f64::INFINITY;
+        let y = if x > 1000.0 {
+            f64::INFINITY
         } else {
             /* Asymptotic expansions
              * http://functions.wolfram.com/GammaBetaErf/CoshIntegral/06/02/
@@ -265,13 +264,10 @@ pub(crate) fn shichi(mut x: f64) -> (f64, f64) {
              */
             let a = hyp3f0(0.5, 1.0, 1.0, 4.0 / (x * x));
             let b = hyp3f0(1.0, 1.0, 1.5, 4.0 / (x * x));
-            si = x.cosh() / x * a + x.sinh() / (x * x) * b;
-            ci = x.sinh() / x * a + x.cosh() / (x * x) * b;
-        }
-        if sign != 0 {
-            si = -si;
-        }
-        return (si, ci);
+            // Unlike in xsf, use sinh(x) = cosh(x) = e^x / 2, and avoid its overflow.
+            mul_exp(0.5 / x * (a + b / x), x)
+        };
+        return (if sign != 0 { -y } else { y }, y);
     };
 
     // done:
