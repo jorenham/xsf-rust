@@ -402,8 +402,8 @@ pub(super) fn hyp1f1_neg_a(
     Some(apply_log_scaling(result, log_scaling.saturating_add(scaling as i64)))
 }
 
-/// `e^s M(a, b, z)` for non-integer `b < 0` and `z > 0` by the recurrences of `hyp1f1_neg_a` in
-/// double-double, if `a < -1` and binary64 agrees to half of its digits
+/// `e^s M(a, b, z)` for `z > max(b, 0)` by the recurrences of `hyp1f1_neg_a` in double-double, if
+/// `a < -1`, and for non-integer `b < 0` if binary64 agrees to half of its digits
 ///
 /// The initial values, at `b' > z`, are accurate and in range, unlike many of `hyp1f1_neg_b`. The
 /// run in binary64 detects cancellation, but not an error that both have in common.
@@ -416,11 +416,14 @@ pub(super) fn hyp1f1_neg_a_dd(
 ) -> Option<f64> {
     (a.hi < -1.0 && (z - b).max(-a.hi) <= MAX_NEG_B_STEPS).then_some(())?;
     let m_f64 = |a: f64, b: f64| m(a.into(), b.into()).map(f64::from);
-    let (mut n, mut n_f64) = (0, 0);
+    let mut n = 0;
     let w = backwards_recursion_on_b_for_negative_a(a, b, z, &m, &mut n)?;
-    let w_f64 = backwards_recursion_on_b_for_negative_a(a, b, z, m_f64, &mut n_f64)?;
-    let ratio = scaled_ratio((w_f64, n_f64), (w.hi, n));
-    ((ratio - 1.0).abs() <= SQRT_EPSILON).then(|| exp_rounded_times(Dd::new(s) + n as f64, w))
+    let agrees = || {
+        let mut n_f64 = 0;
+        backwards_recursion_on_b_for_negative_a(a, b, z, m_f64, &mut n_f64)
+            .is_some_and(|w2| (scaled_ratio((w2, n_f64), (w.hi, n)) - 1.0).abs() <= SQRT_EPSILON)
+    };
+    (w.is_finite() && (b > 0.0 || agrees())).then(|| exp_rounded_times(Dd::new(s) + n as f64, w))
 }
 
 /// `w2 e^n2 / (w e^n)`

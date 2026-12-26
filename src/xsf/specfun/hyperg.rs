@@ -1622,7 +1622,7 @@ fn cchg_long_polynomial_retry(a: f64, b: f64, x: f64) -> Option<f64> {
     if !sum.hg.is_finite() && hyp1f1_small_b(a, b, c64(x, 0.0), C64::NAN).is_finite() {
         None
     } else {
-        chgm_fallback(a, a, a, b, x, x, sum.hg, &sum, Tricomi::CheckProjection)
+        chgm_fallback(a, a, a, b, x, x, sum.hg, &sum, Tricomi::CheckProjection, |_, _, _| None)
     }
 }
 
@@ -3123,6 +3123,32 @@ fn chgm_minimal(a: Dd, b: f64, x: f64, x0: f64) -> Option<f64> {
     (err <= SQRT_EPSILON).then_some(hg)
 }
 
+/// Whether rounding `a`, or a recurrence, in binary64 can cost `M(a, b, x)` for `b > 0` more than
+/// `REPLAY_TOL`: for `a` next to (not at) `-n`, and `x` beyond the largest turning point `x1` of
+/// `M(-n, b, x)`.
+///
+/// From there on, the other solutions of Kummer's equation outgrow that polynomial, by up to `e^g`
+/// (Liouville-Green). `M` contains about `dist` of them, and rounding adds about `eps`: a relative
+/// error of about `eps / dist` unless both parts cancel. Below `MIN_DIST`, that also holds for
+/// double-double.
+fn near_minimal_poly(a: Dd, b: f64, x: f64) -> bool {
+    const MAX_DIST: f64 = f64::EPSILON / REPLAY_TOL;
+    const MIN_DIST: f64 = f64::EPSILON * MAX_DIST;
+    let dist = (a - a.hi.round()).hi.abs();
+    // an upper bound of int_x1^x sqrt((t - x1) (t - x2)) / t dt, whose integrand increases
+    let [x1, x2] = [1.0, -1.0].map(|s| ((b - a.hi).sqrt() + s * (-a.hi).sqrt()).powi(2));
+    let g = (x - x1) * ((x - x1) * (x - x2)).sqrt() / x;
+    (MIN_DIST..MAX_DIST).contains(&dist) && g > -MAX_DIST.ln()
+}
+
+/// Unlike in xsf: `M(a, b, x)` for `b > 0` in double-double with the exact `b - a`, if
+/// `near_minimal_poly`
+fn hyp1f1_near_poly(a: f64, b: f64, x: f64) -> Option<f64> {
+    let (ak, xk) = kummer_args(x, a, b);
+    (b > 0.0 && near_minimal_poly(ak, b, xk)).then_some(())?;
+    hyp1f1_neg_a_dd(ak, b, xk, x.min(0.0), |a, b| chgm_sum_dd(a, b, xk, 0.0).map(|(m, _)| m))
+}
+
 /// Unlike in xsf: `hg` unless it is NaN, or else `M(a, b, x)` for non-integer `b < 0`
 /// - from `chgm_minimal`, with `a` and `x` as in `kummer_args` if both are positive, where the
 ///   series of `M` cancels and DLMF 13.3.2 is unstable in both directions, e.g. for
@@ -3136,7 +3162,7 @@ pub(crate) fn hyp1f1_neg_b_fallback(a: f64, b: f64, x: f64, hg: f64) -> f64 {
     // the sums of M2 and M3 need over x terms
     let minimal = ak > 0.0 && 0.0 < xk && xk < f64::from(MAX_TERMS);
     let huge_a = a.abs() > NEG_B_MAX_A && a.is_finite() && x.is_finite();
-    let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
+    let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm_with(x, a, b, |_, _, _| None));
     (minimal.then(|| chgm_minimal(ak, b, xk, x)).flatten())
         .or_else(|| huge_a.then(neg_b).flatten())
         .unwrap_or(hg)
@@ -3448,7 +3474,7 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         }
         ln_max.max(ln_t + t_max.ln())
     });
-    let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
+    let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm_with(x, a, b, |_, _, _| None));
     let neg_a = || {
         hyp1f1_neg_a_dd(ak, b, xk, x.min(0.0), |a, b| chgm_sum_dd(a, b, xk, 0.0).map(|(m, _)| m))
     };
@@ -3839,6 +3865,9 @@ fn chgm_sum(a: f64, b: f64, x: f64, x0: f64, max_terms: i32) -> ControlFlow<f64,
     })
 }
 
+/// `M(a, b, x)`, if available
+type Kummer = fn(f64, f64, f64) -> Option<f64>;
+
 /// What `chgm` tries in turn in place of its series `sum`, which gave `hg = e^min(x0, 0) sum.hg`
 fn chgm_fallback(
     a: f64,
@@ -3850,6 +3879,7 @@ fn chgm_fallback(
     hg: f64,
     sum: &KummerSum,
     tricomi: Tricomi,
+    near_poly: Kummer,
 ) -> Option<f64> {
     // Term roundoff scale of 4 eps and a 1e-13 relative error target.
     const REPLAY_CANCELLATION: f64 = REPLAY_TOL / (4.0 * f64::EPSILON);
@@ -3911,7 +3941,8 @@ fn chgm_fallback(
     if sum.lossy(a, b, x) && a != a.trunc() {
         // NOTE: here `a` is in (-1, 2); only the (unused) error bound needs `a >= 1`.
         let m = |a, b| chgm_series(a, b, x, 0.0).map(|(s, _)| s);
-        if let Some(hg) = hyp1f1_neg_a(a, b, x, x0.min(0.0), m) {
+        let neg_a = || hyp1f1_neg_a(a, b, x, x0.min(0.0), m);
+        if let Some(hg) = near_poly(a1, b, x0).or_else(neg_a) {
             return Some(hg);
         }
     }
@@ -3986,7 +4017,8 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 5. `a = -n >= -10^6`, `b > 0`, `n x > b`: `chgm_poly`, if finite (scipy/xsf#365). For
 ///    `x0 <= -700` and rounded `b - a`, require an estimated relative error of at most `sqrt(eps)`
 ///    within the Laguerre root bound and try `cchg_fixed` beyond it (`4n + 2b < -x0 < inf`). For
-///    exact `b - a` beyond the bound, return a signed zero if a bound on `|e^x0 M|` underflows.
+///    `-700 <= x0 < 0` and rounded `b - a`, try `hyp1f1_near_poly` first. For exact `b - a` beyond
+///    the bound, return a signed zero if a bound on `|e^x0 M|` underflows.
 /// 6. For `MAXLOG/2 < x0` and `0 < b < x0`, try the scaled double-double series if
 ///    `2 <= a <= b` and `x0 <= MAXLOG` or if `a < -1` is
 ///    non-integer and `x0 > 2(b - 2a)`, past `MAXLOG` only if the log of the leading term of DLMF
@@ -4001,11 +4033,18 @@ pub(crate) fn chgm_terminating(a: f64, b: f64, x: f64) -> Option<f64> {
 /// 9. Non-integer `b < 0`: up to 100000 terms, until the rest is negligible (scipy/xsf#365).
 /// 10. An unconverged sum is scaled by `e^x0` (DLMF 13.2.39) too, and past 500 terms with
 ///     `mul_exp` for `x0 <= -700` (scipy/xsf#365).
-/// 11. A sum that cancels or doesn't converge: see `chgm_fallback` (scipy/xsf#365).
+/// 11. A sum that cancels or doesn't converge: see `chgm_fallback` (scipy/xsf#365), which tries
+///     `hyp1f1_near_poly` before the recurrences in binary64.
 /// 12. NaN if a sum is wrong or lossy (see `KummerSum`), for finite `a`, `x0` and non-pole `b`
 ///     (scipy/xsf#365).
+pub(crate) fn chgm(x: f64, a: f64, b: f64) -> f64 {
+    chgm_with(x, a, b, hyp1f1_near_poly)
+}
+
+/// `chgm` with a given `hyp1f1_near_poly`: none for the initial values of `hyp1f1_neg_b`, whose
+/// error estimate misses what these share, e.g. if `b + n` is rounded
 #[allow(clippy::needless_late_init)]
-pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
+fn chgm_with(mut x: f64, mut a: f64, b: f64, near_poly: Kummer) -> f64 {
     // ===================================================
     // Purpose: Compute confluent hypergeometric function
     //          M(a,b,x)
@@ -4114,6 +4153,13 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
         // the Laguerre root bound
         let kappa = 2.0 * b - 4.0 * a;
         let rounding = two_sum(b, -a1).1;
+        // Unlike in xsf, keep the exact b - a if rounding it to -n drops a dominant tail.
+        if (GRADUAL_EXP_X0..0.0).contains(&x0)
+            && rounding != 0.0
+            && let Some(hg) = near_poly(a1, b, x0)
+        {
+            return hg;
+        }
         if x0 > GRADUAL_EXP_X0 || x <= kappa {
             // Unlike in xsf, sum M(-n, b, x) accurately next to its zeros, unless rounding b - a
             // moves these.
@@ -4229,7 +4275,9 @@ pub(crate) fn chgm(mut x: f64, mut a: f64, b: f64) -> f64 {
             }
             // Unlike in xsf (scipy/xsf#365), a sum that cancels or doesn't converge is replaced
             // if another method applies
-            if let Some(hg) = chgm_fallback(a, a0, a1, b, x, x0, hg, &sum, Tricomi::Standard) {
+            if let Some(hg) =
+                chgm_fallback(a, a0, a1, b, x, x0, hg, &sum, Tricomi::Standard, near_poly)
+            {
                 return hg;
             }
         } else {

@@ -4412,6 +4412,30 @@ fn test_hyp1f1_large_b_or_neg_x() {
 }
 
 #[test]
+fn test_hyp1f1_near_poly() {
+    const EPS: f64 = f64::EPSILON;
+    // Arb, with b - a (or a for x > 0) next to a negative integer
+    xsref::assert_cases(
+        hyp1f1,
+        1e-13,
+        &[
+            ((140.0, 13_f64.next_down(), -679.3), 1.106_110_230_101_212_4e-174),
+            ((111.5, 26.5_f64.next_up(), -504.0), -2.847_067_234_914_047_2e-151),
+            ((201.0, 94_f64.next_up(), -746.2), -6.832_712_804_345_151e-259),
+            (((-139_f64).next_up(), 3.28, 691.9), -1.046_826_595_567_419_4e139),
+            (((-1_f64).next_down(), 1022.0, 1355.0), 5.700_370_763_916_38),
+            // where these also amplify the roundoff of double-double
+            ((100.0, 1e-90, -680.0), 2.441_350_583_114_135_2e-86),
+            // from initial values at b + n > 0, where their errors are hard to estimate
+            ((-129.0 + 256.0 * EPS, -22.0 - 32.0 * EPS, 589.5), 5.819_363_835_365_352e170),
+            ((150.5, -3.5 + 6.0 * EPS, -767.0), 2.455_096_082_239_867_6e-161),
+            // where the double-double recurrences would need too many steps
+            (((-44_f64).next_up(), 18.5, 735_920.0), f64::INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_near_most_negative_x() {
     // Arb
     xsref::assert_cases(
