@@ -99,23 +99,20 @@ const SMIRNOV_DECAY: f64 = f64::MANTISSA_DIGITS as f64 * LN_2;
 // The least n for which they hold down to the median, 2 n x^2 = ln(2). The direct sums also use
 // double-double binary powers from here on.
 const SMIRNOV_LARGE_N: i32 = 927;
-// ln(sf) = sum_k n^(-k/2) L_k(x sqrt(n)), coefficients of L_k in ascending powers, from the upper
-// sum for the cdf expanded in 1/n at fixed n x. Below the median, the omitted n^(-9/2) L_9 is below
-// f64::EPSILON relative to 1 - sf, and below twice that relative to the pdf.
+// ln(sf) = n x sum_k n^(-k) P_k(x), coefficients of P_k in ascending powers, from the upper sum for
+// the cdf expanded in 1/n at fixed n x. Below the median, the omitted terms of order n^(-9/2) at
+// fixed x sqrt(n) are below f64::EPSILON relative to 1 - sf, and below twice that relative to the
+// pdf.
 #[rustfmt::skip]
-const SMIRNOV_LN_SF: [&[f64]; 9] = [
-    &[0.0, 0.0, -2.0],
-    &[0.0, -2.0 / 3.0],
-    &[0.0, 0.0, 4.0 / 9.0, 0.0, -4.0 / 9.0],
-    &[0.0, 4.0 / 45.0, 0.0, -88.0 / 405.0],
-    &[0.0, 0.0, -4.0 / 45.0, 0.0, 128.0 / 405.0, 0.0, -32.0 / 135.0],
-    &[0.0, 16.0 / 2_835.0, 0.0, 256.0 / 2_835.0, 0.0, -416.0 / 2_835.0],
-    &[0.0, 0.0, -848.0 / 42_525.0, 0.0, -3_712.0 / 42_525.0, 0.0, 104_128.0 / 382_725.0,
-      0.0, -7_072.0 / 42_525.0],
-    &[0.0, -16.0 / 1_701.0, 0.0, 3_488.0 / 127_575.0, 0.0, 3_904.0 / 42_525.0,
-      0.0, -15_488.0 / 127_575.0],
-    &[0.0, 0.0, 832.0 / 42_525.0, 0.0, -25_408.0 / 382_725.0, 0.0, -27_968.0 / 382_725.0,
-      0.0, 96_256.0 / 382_725.0, 0.0, -153_088.0 / 1_148_175.0],
+const SMIRNOV_LN_SF: [&[f64]; 5] = [
+    &[0.0, -2.0, 0.0, -4.0 / 9.0, 0.0, -32.0 / 135.0, 0.0, -7_072.0 / 42_525.0,
+      0.0, -153_088.0 / 1_148_175.0],
+    &[-2.0 / 3.0, 4.0 / 9.0, -88.0 / 405.0, 128.0 / 405.0, -416.0 / 2_835.0,
+      104_128.0 / 382_725.0, -15_488.0 / 127_575.0, 96_256.0 / 382_725.0],
+    &[4.0 / 45.0, -4.0 / 45.0, 256.0 / 2_835.0, -3_712.0 / 42_525.0, 3_904.0 / 42_525.0,
+      -27_968.0 / 382_725.0],
+    &[16.0 / 2_835.0, -848.0 / 42_525.0, 3_488.0 / 127_575.0, -25_408.0 / 382_725.0],
+    &[-16.0 / 1_701.0, 832.0 / 42_525.0],
 ];
 
 /*
@@ -807,21 +804,21 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
     // Unlike in xsf, expand ln(sf) through n^-4, not as -(6nx+1)^2/(18n), and get the cdf from
     // expm1, not as 1 - sf.
     if asymptotic && 2.0 * nxx < LN_2 {
-        let r = f64::from(n).sqrt().recip();
-        let y = nxx.sqrt();
-        // (value, slope in y) of sum_k r^k L_k(y), by Horner in r and y.
-        let (logp, dlogp) = SMIRNOV_LN_SF.iter().rev().fold((0.0, 0.0), |(v, d), lk| {
-            let (p, dp) = lk
+        let r = f64::from(n).recip();
+        // (value, slope in x) of sum_k r^k P_k(x), by Horner in r and x.
+        let (p, dp) = SMIRNOV_LN_SF.iter().rev().fold((0.0, 0.0), |(v, d), pk| {
+            let (p, dp) = pk
                 .iter()
                 .rev()
-                .fold((0.0, 0.0), |(p, dp), &c| (p * y + c, dp * y + p));
+                .fold((0.0, 0.0), |(p, dp), &c| (p * x + c, dp * x + p));
             (v * r + p, d * r + dp)
         });
+        let logp = nx * p;
         let sf = logp.exp();
         return ThreeProbs {
             sf,
             cdf: -logp.exp_m1(),
-            pdf: -sf * dlogp / r,
+            pdf: -sf * f64::from(n) * (p + x * dp),
         };
     }
     // For n x^4 <= 1, the log of sf / e^(-2 n x^2) is below 1, so that its rounding is harmless.
