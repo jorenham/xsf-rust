@@ -2261,19 +2261,27 @@ fn take_from_discrete_cdf(cdf: &[f64], k: i64) -> f64 {
 
 // Wilcoxon signed-rank
 
+/// Fill in the upper half of a table with `res[k] = res[max_k - k]`.
+fn mirror_lower_half(res: &mut [f64], max_k: usize) {
+    let (lower, upper) = res.split_at_mut(max_k / 2 + 1);
+    let mirrored = lower[..max_k.div_ceil(2)].iter().rev();
+    for (p, &q) in upper.iter_mut().zip(mirrored) {
+        *p = q;
+    }
+}
+
 /// Shared implementation used by PMF and CDF table generation.
 fn wilcoxon_pmf_all_impl(n: usize, res: &mut [f64]) {
-    let max_k = n * (n + 1) / 2;
+    let max_k = |k: usize| k * (k + 1) / 2;
 
-    for i in 0..=max_k {
-        res[i] = 0.0;
-    }
     res[0] = 1.0;
-
     for k in 1..=n {
-        let curr_max = k * (k + 1) / 2;
+        // Unlike in xsf, only compute the lower half, which needs k/2 values from the upper half of
+        // the previous step.
+        let lower = &mut res[..=max_k(k) / 2];
+        mirror_lower_half(lower, max_k(k - 1));
         // Reverse chunks of length k: each chunk reads only previous-step values.
-        let mut chunks = res[..=curr_max].chunks_mut(k).rev();
+        let mut chunks = lower.chunks_mut(k).rev();
         let mut dest = chunks.next().unwrap();
         for src in chunks {
             for (p, &shifted) in dest.iter_mut().zip(src.iter()) {
@@ -2285,6 +2293,7 @@ fn wilcoxon_pmf_all_impl(n: usize, res: &mut [f64]) {
             *p *= 0.5;
         }
     }
+    mirror_lower_half(res, max_k(n));
 }
 
 /// Full PMF of the Wilcoxon signed-rank statistic
