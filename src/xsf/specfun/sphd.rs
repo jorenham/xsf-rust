@@ -1817,8 +1817,8 @@ fn rmn2_checked(
         Some((y, dy))
     } else {
         let (f, d) = rmn2_continue(m, n, c, x, cv, df)?;
-        // At x = 0, only rmn2so has the digits of the part that is exponentially small for large c.
-        // Keep what agrees within the error of the seed.
+        // At x = 0, usually only rmn2so has the digits of the part that is exponentially small for
+        // large c. Keep what agrees within the error of the seed.
         let keep = |a: f64, b: f64, larger: f64| {
             if x == 0.0 && (a - b).abs() <= rmn2_tolerance(m, n, c) * larger.abs() {
                 a
@@ -2024,8 +2024,8 @@ pub(crate) fn rswfo(
             return Status::NoMemory;
         }
         // Unlike in xsf, use the Y series or its continuation if rmn2so was bypassed or gave up,
-        // and NaN if neither is accurate without angular normalization.
-        let nan = (status == Status::Other).then_some((f64::NAN, f64::NAN));
+        // and NaN if neither is accurate at zero or without angular normalization.
+        let nan = (x == 0.0 || status == Status::Other).then_some((f64::NAN, f64::NAN));
         if roundoff.is_none()
             && let Some(pair) = rmn2_checked(m, n, c, x, cv, &df, id, *r2f, *r2d).or(nan)
         {
