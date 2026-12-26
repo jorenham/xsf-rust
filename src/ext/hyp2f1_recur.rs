@@ -757,6 +757,7 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
             let mut increment = relative + tail * (1.0 + 1.0 / j) / upper.hi.abs();
             // Write the seed errors as h*(y,upper) + (0,v*upper). Estimate |h| and |v|
             // by relative and increment. The next upper value copies the old y.
+            let mut e = 0;
             for j in (1..shift as u32).rev().map(f64::from) {
                 let next_c = c + (j - 1.0);
                 let degree = n - j;
@@ -769,7 +770,12 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
                 increment =
                     (increment * upper_term.hi.abs() + local * (1.0 + relative)) / y.hi.abs();
                 relative += increment;
+                // The values at a middle c can underflow.
+                if let Some(s) = rescale_exp(y.hi) {
+                    (upper, y, e) = (upper.ldexp(-s), y.ldexp(-s), e + s);
+                }
             }
+            let [y, upper] = [y, upper].map(|v| v.ldexp(e));
             // Unlike in xsf, use a Pfaff recurrence and keep both values. Double the estimate for
             // binary64 roundoff.
             return y.hi.is_normal().then_some(([y, upper], 2.0 * relative));
