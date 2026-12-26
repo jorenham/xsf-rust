@@ -2130,7 +2130,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
         return None;
     }
     let order = Dd::new(v);
-    let u = (order - x).div_corrected(order) * (order + x).div_corrected(order);
+    let u = (order - x).quick_div(order) * (order + x).quick_div(order);
     let w = if x == v { u } else { u.abs().quick_sqrt() };
     // The logarithm and arctangent sum their series in binary64 from degrees 7 and 5 on.
     let eta = if w.hi <= ETA_SERIES_MAX_W {
@@ -2138,7 +2138,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
         let tail = u.hi * (0.2 + u.hi * (1.0 / 7.0 + u.hi / 9.0));
         u.abs() * w * (Dd::ONE / 3.0 + tail)
     } else if x <= v {
-        ln_dd_series::<3>(((w + 1.0) * v).div_corrected(Dd::new(x))) - w
+        ln_dd_series::<3>(((w + 1.0) * v).quick_div(Dd::new(x))) - w
     } else {
         w - w.atan2_stirling(Dd::ONE)
     } * v;

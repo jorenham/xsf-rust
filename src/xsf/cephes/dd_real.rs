@@ -548,7 +548,7 @@ impl DoubleDouble {
         const NEG_ONE_THIRD: DoubleDouble = dd(-1.0 / 3.0, -pow2(-54) / 3.0);
         let j = (8.0 * self.hi).round();
         let t0 = j / 8.0;
-        let r = (self - t0).div_corrected(self * Self::new(t0) + 1.0);
+        let r = (self - t0).quick_div(self * Self::new(t0) + 1.0);
         let r2 = r.square();
         // For |r| <= 1/16, the f64 tail starts below 2^-22 and the remainder is below 2^-80.
         let tail = (2..=8)
@@ -566,16 +566,16 @@ impl DoubleDouble {
         (q, (self.hi - p) + (self.lo - err - q * rhs.lo))
     }
 
-    /// Quotient with one residual correction.
+    /// `self / rhs`, with one residual correction in binary64
     #[inline]
-    pub(crate) fn div_corrected(self, rhs: Self) -> Self {
+    pub(crate) fn quick_div(self, rhs: Self) -> Self {
         let (q, rem) = self.quotient_residual(rhs);
         Self::new(q) + rem / rhs.hi
     }
 
     /// `atan2(self, x)` for bounded finite inputs whose larger magnitude is normal.
     pub(crate) fn atan2_stirling(self, x: Self) -> Self {
-        self.atan2_with(x, |n, d| n.div_corrected(d).atan_reduced())
+        self.atan2_with(x, |n, d| n.quick_div(d).atan_reduced())
     }
 
     /// Unlike in xsf, reuse 1/|z|² from the bounded reciprocal Gamma expansion to correct atan2.

@@ -23,7 +23,7 @@ fn log_gamma(x: Dd) -> Option<(Dd, f64)> {
     let r = g.hi.recip();
     // Keep 1/(12g) in double-double. The rest starts below 2^-19.
     let tail = r * r * r * polevl(r * r, &STIRLING_COEFFS[..STIRLING_COEFFS.len() - 1]);
-    let corr = Dd::recip_small(12).div_corrected(g) + tail;
+    let corr = Dd::recip_small(12).quick_div(g) + tail;
     let log = (g - 0.5) * ln_dd_series::<2>(g) - g + Dd::LN_SQRT_TAU + corr;
     if n == 0.0 {
         return Some((log, 1.0));
@@ -60,7 +60,7 @@ fn pfaff_series<const REAL: bool>(
             weighted += n * t.linf_norm();
             ComplexDd(t.re.into(), t.im.into())
         } else {
-            let ratio = (a * b).div_corrected(c * Dd::new(n));
+            let ratio = (a * b).quick_div(c * Dd::new(n));
             if REAL {
                 ComplexDd(term.0 * (ratio * w.0), Dd::ZERO)
             } else {
@@ -104,7 +104,7 @@ pub(super) fn evaluate(params: [f64; 3], z: C64) -> Option<C64> {
     let x = Dd::new(z.re);
     let (w, (lz, tz), (lt, tt)) = if real {
         (
-            ComplexDd((x - 1.0).div_corrected(x), Dd::ZERO),
+            ComplexDd((x - 1.0).quick_div(x), Dd::ZERO),
             (ln_dd_series::<2>(x), Dd::ZERO),
             (ln_dd_series::<2>(x - 1.0), Dd::new(-2.0 * z.im.signum())),
         )

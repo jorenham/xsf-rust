@@ -56,7 +56,7 @@ fn seed(a: f64, b: Dd, t: Dd, z: Z) -> Option<((Z, Z), f64, f64)> {
         let k = j as f64;
         let m = k + 1.0;
         let ab = (Dd::new(a) + k) * (b + k);
-        term = (term * z).scale(ab.div_corrected((t + k) * Dd::new(m)));
+        term = (term * z).scale(ab.quick_div((t + k) * Dd::new(m)));
         f = f + term;
         d = d + term.scale(Dd::new(m));
         if !norm(f).is_finite() || !norm(term).is_normal() {
@@ -104,7 +104,7 @@ fn step(a: f64, b: f64, t: Dd, p: Z, q: Z, (mut f, mut d): (Z, Z)) -> Option<(Z,
         let ab = (Dd::new(a) + k) * (Dd::new(b) + k);
         let vs = s + v.scale(Dd::new(k));
         let next = ((u * prev).scale(ab) + (vs * term).scale(Dd::new(-(k + 1.0))))
-            .scale(Dd::ONE.div_corrected(Dd::new((k + 1.0) * (k + 2.0))));
+            .scale(Dd::ONE.quick_div(Dd::new((k + 1.0) * (k + 2.0))));
         f = f + next;
         d = d + next.scale(Dd::new(k + 2.0));
         if !norm(f).is_finite() {

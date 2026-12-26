@@ -4286,7 +4286,7 @@ fn gengegenbauer_exterior(n: f64, p: f64, d: Dd, t: Dd) -> f64 {
         let k = f64::from(k);
         let a = d * (2.0 * (n + 1.0 - k));
         let b = (p + (k - 2.0)) * (2.0 * n + 2.0 - k);
-        (prev, term) = (term, ((a * term + b * w * prev) * w).div_corrected((s - k) * k));
+        (prev, term) = (term, ((a * term + b * w * prev) * w).quick_div((s - k) * k));
         sum = sum + term;
     }
     let y = exp_rounded_times((log_r - Dd::LN_2 * 2.0) * n, sum);
@@ -4396,7 +4396,7 @@ where
             g
         };
     }
-    let (v, vi, ev) = gengegenbauer_monic(n, p, q, t, y, Dd::div_corrected);
+    let (v, vi, ev) = gengegenbauer_monic(n, p, q, t, y, Dd::quick_div);
     if y != 0.0 {
         // For equal shapes one component vanishes by parity at Re z = 1/2 (DLMF Table 18.6.1).
         let sym = t == 0.5 && eq;
@@ -5269,7 +5269,7 @@ fn gegenbauer_short(n: i64, alpha: f64, x: f64) -> Option<f64> {
     for j in 1..n {
         let k = j as f64;
         let next = ((a + k) * (2.0 * x) * cur - (Dd::new(2.0 * alpha) + (k - 1.0)) * prev)
-            .div_corrected(Dd::new(k + 1.0));
+            .quick_div(Dd::new(k + 1.0));
         (prev, cur) = (cur, next);
         peak = peak.max(cur.hi.abs());
     }
@@ -6257,7 +6257,7 @@ fn laguerre_fractional(n: f64, alpha: f64, x: f64, scale: f64) -> f64 {
     } else {
         sum
     };
-    (sum * Dd::new(scale)).div_corrected(den).hi
+    (sum * Dd::new(scale)).quick_div(den).hi
 }
 
 /// `M(a, c, x)` and `x M'(a, c, x)` from the same series (DLMF 13.2.2).

@@ -193,19 +193,19 @@ fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
     let diff = b - a;
     let diagonal_numerator = diff * ab;
     let mut coeff = Vec::with_capacity(n + 1);
-    coeff.push((diff.div_corrected(ab + 2.0), Dd::ZERO));
+    coeff.push((diff.quick_div(ab + 2.0), Dd::ZERO));
     for j in 1..=n {
         let k = j as f64;
         let t = ab + 2.0 * k;
-        let d = diagonal_numerator.div_corrected(t * (t + 2.0));
+        let d = diagonal_numerator.quick_div(t * (t + 2.0));
         let r = if j == 1 {
             Dd::ONE
         } else {
-            ((ab + k) * k).div_corrected(t - 1.0)
+            ((ab + k) * k).quick_div(t - 1.0)
         };
         let s = ((a + k) * (b + k) * r)
             .mul_pwr2(4.0)
-            .div_corrected(t * t * (t + 1.0));
+            .quick_div(t * t * (t + 1.0));
         coeff.push((d, s));
     }
     coeff
@@ -273,7 +273,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
             });
         let sigma = Dd::ONE - z * z;
         let slope = (h - z * k) * f + c * prev;
-        let dx = (-sigma * f).div_corrected(slope);
+        let dx = (-sigma * f).quick_div(slope);
         let root = z + dx;
         if !(dx.hi.abs() * (k + p.hi + q.hi) < SQRT_EPSILON * sigma.hi) {
             return Err(root);
@@ -281,7 +281,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         // Unlike in xsf, correct the reciprocal of sigma f'^2 at z + dx before summing. At a root,
         // (sigma f'^2)' = (sigma' - 2 tau) f'^2 (DLMF Table 18.8.1).
         let tau = q.hi - p.hi - (p.hi + q.hi) * z.hi;
-        let w = (sigma + dx * (2.0 * (z.hi + tau))).div_corrected(slope * slope);
+        let w = (sigma + dx * (2.0 * (z.hi + tau))).quick_div(slope * slope);
         Ok((root, w, e))
     };
     // weights as `w 2^e`
@@ -716,7 +716,7 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
         dp = dp * t + p;
         p = p * t + ck;
     }
-    (t, -p.div_corrected(dp), dp)
+    (t, -p.quick_div(dp), dp)
 }
 
 /// The `m` free nodes of a Legendre rule, from the zeros of `P_m^(a,b)`.
@@ -762,7 +762,7 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
             c[0] = Dd::ZERO;
             c[1] = slope * h;
             // Split (tau + 2k x) / (k + 2) into 2x + (tau - 4x) / (k + 2).
-            let r = -h.div_corrected(y * (2.0 - y));
+            let r = -h.quick_div(y * (2.0 - y));
             let u = r * (1.0 - y).mul_pwr2(2.0);
             let v = r * tau(y) - u.mul_pwr2(2.0);
             let rh = r * h;
@@ -776,10 +776,10 @@ fn legendre_rule(m: usize, rule: Legendre) -> (Vec<f64>, Vec<f64>) {
         y = y + h * t + dy;
         // Correct the slope for the last Newton step, as in gen_roots_and_weights.
         let s = y * (2.0 - y);
-        slope = dp.div_corrected(h) * (1.0 - (tau(y) * dy).div_corrected(s));
+        slope = dp.quick_div(h) * (1.0 - (tau(y) * dy).quick_div(s));
         let (i, j) = (index - 1, m - index);
         let factor = rule.weight_factor(s, y);
-        w[j] = scale.div_corrected(factor * slope * slope).hi;
+        w[j] = scale.quick_div(factor * slope * slope).hi;
         if a == b {
             w[i] = w[j];
         }

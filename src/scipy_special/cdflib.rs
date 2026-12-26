@@ -1234,8 +1234,8 @@ fn chn_refine<const X: bool>(x: f64, df: f64, nc: f64, p: f64) -> Option<f64> {
             diag = Dd::new(diag.hi * ratio * b / k);
             term = Dd::new(term.hi * ratio + diag.hi);
         } else {
-            let ratio = Dd::new(t).div_corrected(Dd::new(a) + k);
-            diag = (diag * ratio * b).div_corrected(Dd::new(k));
+            let ratio = Dd::new(t).quick_div(Dd::new(a) + k);
+            diag = (diag * ratio * b).quick_div(Dd::new(k));
             term = term * ratio + diag;
         }
         sum = sum + term;
@@ -1945,7 +1945,7 @@ fn nct_half_beta(df: f64, x: Dd, y: Dd, scale: Dd) -> Option<(Dd, Dd)> {
     let mut sum = Dd::ONE;
     for j in 1..=MAX_TERMS {
         let j = f64::from(j);
-        term = (term * z * (a + (j - 0.5))).div_corrected(b + j);
+        term = (term * z * (a + (j - 0.5))).quick_div(b + j);
         sum = sum + term;
         if term.hi <= tol {
             break;
@@ -2001,7 +2001,7 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
         (Dd::new(df), Dd::new(t) * t)
     };
     let den = nu + t2;
-    let x = nu.div_corrected(den);
+    let x = nu.quick_div(den);
     // Unlike in SciPy, use forward recurrences and double-double accumulation for Boost's mixtures.
     // For small df the lower series converges slowly. Keep x and y complementary even if the
     // division residuals underflow, since subtracting the upper tail can lose digits.
@@ -2010,7 +2010,7 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
     let y = if heavy && a < DUPLICATION_MIN {
         1.0 - x
     } else {
-        t2.div_corrected(den)
+        t2.quick_div(den)
     };
     let lower = !heavy && t > 0.0 && t <= nc;
     // Unlike in SciPy/cdflib, use the upper series in double-double for the final residual even
@@ -2104,7 +2104,7 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
     let tol = (f64::EPSILON / 16.0) * if heavy { SQRT_EPSILON } else { 1.0 };
     let inv = |k: usize| {
         if POLISH && k >= NCT_INV.len() {
-            Dd::new(2.0).div_corrected(Dd::new(k as f64))
+            Dd::new(2.0).quick_div(Dd::new(k as f64))
         } else {
             NCT_INV[k]
         }
@@ -2369,7 +2369,7 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let t2_dd = Dd::new(tt) * tt;
     let den = t2_dd + df;
     let (x_dd, omx_dd) = if den.hi.is_finite() {
-        (Dd::new(df).div_corrected(den), t2_dd.div_corrected(den))
+        (Dd::new(df).quick_div(den), t2_dd.quick_div(den))
     } else {
         // Unlike in SciPy/cdflib, scale by df if only the sum overflows.
         let r = t2 / df;
@@ -2394,15 +2394,15 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
             factorial *= f64::from(j);
             half *= f64::from(j) + 0.5;
         }
-        let e = (power * FRAC_1_SQRT_PI_DD * lmbda_dd.quick_sqrt()).div_corrected(Dd::new(half));
-        (power.div_corrected(Dd::new(factorial)), e)
+        let e = (power * FRAC_1_SQRT_PI_DD * lmbda_dd.quick_sqrt()).quick_div(Dd::new(half));
+        (power.quick_div(Dd::new(factorial)), e)
     } else {
         // exp(k log1pmx(δ / k) - corr(k)) / sqrt(2 π k) with δ = λ - k, by Stirling's formula (DLMF
         // 5.11.1), where the exponent is small, so that `1 + expm1` keeps its digits
         let poisson_weight = |k: f64| {
             let delta = (lmbda - k) + lmbda_dd.lo;
             let e = k * crate::log1pmx(delta / k) - lgam_stirling_corr(k);
-            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).div_corrected(Dd::new(k).quick_sqrt())
+            ((Dd::ONE + e.exp_m1()) * FRAC_1_SQRT_TAU).quick_div(Dd::new(k).quick_sqrt())
         };
         (poisson_weight(cent), poisson_weight(cent + 0.5))
     };
@@ -2541,8 +2541,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
         if WIDE {
             b = b + s;
             bb = bb + ss;
-            d = (d * lmbda_dd).div_corrected(Dd::new(xi));
-            e = (e * lmbda_dd).div_corrected(Dd::new(xi + 0.5));
+            d = (d * lmbda_dd).quick_div(Dd::new(xi));
+            e = (e * lmbda_dd).quick_div(Dd::new(xi + 0.5));
         } else {
             b.hi += s.hi;
             bb.hi += ss.hi;
@@ -2560,8 +2560,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
             break;
         }
         if WIDE {
-            s = (m * s).div_corrected(Dd::new(2.0 * xi + 1.0));
-            ss = (mm * ss).div_corrected(Dd::new(2.0 * xi + 2.0));
+            s = (m * s).quick_div(Dd::new(2.0 * xi + 1.0));
+            ss = (mm * ss).quick_div(Dd::new(2.0 * xi + 2.0));
         } else {
             s.hi *= (m.hi + m.lo) / (2.0 * xi + 1.0);
             ss.hi *= (mm.hi + mm.lo) / (2.0 * xi + 2.0);
@@ -2592,10 +2592,10 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     let lower_tail = lower && cent - 0.5 * t2 > (cent * (1.0 + cent / a)).sqrt();
     while xi >= 0.5 {
         if WIDE {
-            s = (s * (2.0 * xi + 1.0)).div_corrected(m);
-            ss = (ss * (2.0 * xi + 2.0)).div_corrected(mm);
-            d = (d * xi).div_corrected(lmbda_dd);
-            e = (e * (xi + 0.5)).div_corrected(lmbda_dd);
+            s = (s * (2.0 * xi + 1.0)).quick_div(m);
+            ss = (ss * (2.0 * xi + 2.0)).quick_div(mm);
+            d = (d * xi).quick_div(lmbda_dd);
+            e = (e * (xi + 0.5)).quick_div(lmbda_dd);
             b = b - s;
             bb = bb - ss;
         } else {
@@ -2605,8 +2605,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
                 d.hi *= xi / lmbda;
                 e.hi *= (xi + 0.5) / lmbda;
             } else {
-                s.hi = (s * (2.0 * xi + 1.0)).div_corrected(m).hi;
-                ss.hi = (ss * (2.0 * xi + 2.0)).div_corrected(mm).hi;
+                s.hi = (s * (2.0 * xi + 1.0)).quick_div(m).hi;
+                ss.hi = (ss * (2.0 * xi + 2.0)).quick_div(mm).hi;
                 d.hi = d.hi * xi / lmbda;
                 e.hi = e.hi * (xi + 0.5) / lmbda;
             }
@@ -2719,21 +2719,21 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
         if d.hi.abs() <= INCBET_DEVIANCE_CUTOFF * p {
             incbet_deviance(p, d)
         } else {
-            ln_dd_series::<2>((u * sum).div_corrected(Dd::new(p))) * p - d
+            ln_dd_series::<2>((u * sum).quick_div(Dd::new(p))) * p - d
         }
     };
     let corr = lgam_stirling_corr_fit(sum.hi)
         - corr_a.get_or_init(|| lgam_stirling_corr_fit(a))
         - lgam_stirling_corr_fit(b);
-    let norm = (Dd::new(a).div_corrected(sum) * Dd::new(b)).quick_sqrt() * FRAC_1_SQRT_TAU;
+    let norm = (Dd::new(a).quick_div(sum) * Dd::new(b)).quick_sqrt() * FRAC_1_SQRT_TAU;
     // Use the two powers directly when the low parts enter only to first order. Either power can
     // underflow even if their product is normal. In that case combine the logs first.
     let product = || {
         if a.max(b) * f64::EPSILON > SQRT_EPSILON {
             return None;
         }
-        let u = (x * sum).div_corrected(Dd::new(a));
-        let v = (y * sum).div_corrected(Dd::new(b));
+        let u = (x * sum).quick_div(Dd::new(a));
+        let v = (y * sum).quick_div(Dd::new(b));
         let du = a * (u.lo / u.hi) + b * (v.lo / v.hi);
         let (ua, vb) = (u.hi.powf(a), v.hi.powf(b));
         if !ua.is_normal() || !vb.is_normal() || !(ua * vb).is_normal() {
@@ -2753,8 +2753,8 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     // the mean compute the complement directly to avoid cancellation in `1 - I_x`.
     let series = || {
         let series = incbet_pseries_sum(a, b, x);
-        let ix = (power.div_corrected(Dd::new(a)) * (Dd::ONE + a * series)).hi
-            * (-b * (-x).ln_1p()).exp();
+        let ix =
+            (power.quick_div(Dd::new(a)) * (Dd::ONE + a * series)).hi * (-b * (-x).ln_1p()).exp();
         (ix, 1.0 - ix)
     };
     let fraction = || {
@@ -2764,7 +2764,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
             (b, a, y, x, -lambda.hi)
         };
         let w = bfrac(a, b, x, y, lambda)?;
-        let tail = (power * w).div_corrected(Dd::new(a)).hi;
+        let tail = (power * w).quick_div(Dd::new(a)).hi;
         Some(if below_mean {
             (tail, 1.0 - tail)
         } else {
@@ -2780,7 +2780,7 @@ fn nct_beta_start(a: f64, b: f64, x: Dd, y: Dd, corr_a: &OnceCell<f64>) -> Optio
     (power.hi.is_normal() && ix >= f64::MIN_POSITIVE && cx >= f64::MIN_POSITIVE).then_some((
         ix,
         cx,
-        power.div_corrected(Dd::new(b)).hi,
+        power.quick_div(Dd::new(b)).hi,
     ))
 }
 
@@ -2802,7 +2802,7 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     }
 
     let a = df / 2.0;
-    let r = (Dd::new(t) * t).div_corrected(Dd::new(df));
+    let r = (Dd::new(t) * t).quick_div(Dd::new(df));
     let lambda = (Dd::new(n) * n).mul_pwr2(0.5);
     let y = r.hi / (1.0 + r.hi);
     let q = a * y / lambda.hi;
@@ -2811,8 +2811,8 @@ fn nct_mixed_quad(df: f64, nc: f64, t: f64) -> Option<f64> {
     let beta = lambda * h;
     let den = r + (r + 1.0) * h;
     // The f64 tail of ln starts below 2^-32, before scaling by a <= 50000.
-    let shift = lambda + beta + a * ln_dd_series::<3>(den.div_corrected(Dd::new(h)));
-    let k = r.div_corrected(den).hi;
+    let shift = lambda + beta + a * ln_dd_series::<3>(den.quick_div(Dd::new(h)));
+    let k = r.quick_div(den).hi;
     let integral = nct_mixed_trapezoid(a, y, lambda.hi, h, k, beta.hi);
     let p = nct_exp(-shift) * (integral * Dd::FRAC_2_PI.mul_pwr2(0.5));
     p.hi.is_normal()

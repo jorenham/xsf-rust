@@ -41,7 +41,7 @@ trait Recurrence:
 {
     fn exp(self) -> Self;
     /// `self / rhs`, up to a few roundings
-    fn quotient(self, rhs: Self) -> Self {
+    fn quick_div(self, rhs: Self) -> Self {
         self / rhs
     }
 }
@@ -57,8 +57,8 @@ impl Recurrence for Dd {
         self.exp()
     }
     #[inline]
-    fn quotient(self, rhs: Self) -> Self {
-        self.div_corrected(rhs)
+    fn quick_div(self, rhs: Self) -> Self {
+        self.quick_div(rhs)
     }
 }
 
@@ -135,8 +135,8 @@ fn apply_recurrence_relation_backward<T: Recurrence>(
         f64::MIN_POSITIVE * (2.0 * MARGIN)..=f64::MAX / (2.0 * MARGIN);
     for k in 0..number_of_steps {
         let (a, b, c) = get_coefs(-k);
-        let rb = b.quotient(-a);
-        let rc = c.quotient(-a);
+        let rb = b.quick_div(-a);
+        let rc = c.quick_div(-a);
         let mut left = rb * second;
         let mut right = rc * first;
 

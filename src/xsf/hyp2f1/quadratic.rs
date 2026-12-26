@@ -64,7 +64,7 @@ fn series(params: [Dd; 3], t: ComplexDd) -> Option<(ComplexDd, i32)> {
     let (mut sum, mut last, mut g) = (power, Dd::ZERO, Dd::ONE);
     let r = C64::from(t).norm();
     let bits = recurrence_bits(params, r, 0.0, |_, [p, q, den]| {
-        (last, g) = (g, (p * g + q * last).div_corrected(den));
+        (last, g) = (g, (p * g + q * last).quick_div(den));
         power = power * t;
         let term = power.scale(g);
         sum = sum + term;

@@ -1263,7 +1263,7 @@ fn sph_legendre_order(n: i32, m: i32, theta: f64, start: Option<i32>) -> (f64, i
     let degree = f64::from(n);
     let (angle, q) = reduce_radians_dd(theta);
     let (x, s) = Quadrant::from_index(q as u64).cos_sin_dd(angle);
-    let cot = x.abs().div_corrected(s.abs());
+    let cot = x.abs().quick_div(s.abs());
     // Reflect the angle and restore the order sign (DLMF 14.7.17, 14.9.3).
     let parity = m.max(0) + if x.hi < 0.0 { n - order } else { 0 };
     // Unlike in xsf, carry the rounding errors separately until rescaling or normalization. Split
@@ -1308,9 +1308,9 @@ fn sph_legendre_order(n: i32, m: i32, theta: f64, start: Option<i32>) -> (f64, i
             }
         }
         let norm = Dd::new(nu)
-            .div_corrected(normalize(weight) * s.abs() * w)
+            .quick_div(normalize(weight) * s.abs() * w)
             .sqrt();
-        let y = (normalize(p) * norm).div_corrected(Dd::FRAC_PI_2.mul_pwr2(2.0));
+        let y = (normalize(p) * norm).quick_div(Dd::FRAC_PI_2.mul_pwr2(2.0));
         return (utils::neg_if_odd(parity, y.hi), 0);
     };
 
@@ -1346,7 +1346,7 @@ fn sph_legendre_order(n: i32, m: i32, theta: f64, start: Option<i32>) -> (f64, i
     let (p, sum) = (normalize(p), normalize(sum));
     let value = if m == 0 { p } else { normalize(value) };
     let norm = (p * p + sum.mul_pwr2(2.0)) * Dd::FRAC_PI_2.mul_pwr2(8.0);
-    let y = value * (weight * (2.0 * degree + 1.0)).div_corrected(norm).sqrt();
+    let y = value * (weight * (2.0 * degree + 1.0)).quick_div(norm).sqrt();
     (utils::neg_if_odd(parity, y.hi), sph_exponent(scale))
 }
 

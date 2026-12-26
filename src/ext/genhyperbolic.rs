@@ -123,9 +123,9 @@ impl SharpKernel {
         let h = self.w + self.p.abs();
         // The peak is at 1 / h if p < 0, and at h / k^2 otherwise.
         let (ratio, weight) = if self.p < 0.0 {
-            (d.div_corrected(n * h), (self.k2 * n).div_corrected(d))
+            (d.quick_div(n * h), (self.k2 * n).quick_div(d))
         } else {
-            ((n * self.k2).div_corrected(d * h), d.div_corrected(n))
+            ((n * self.k2).quick_div(d * h), d.quick_div(n))
         };
         let delta = ratio - 1.0;
         weight * delta * delta * 0.5 + (delta - ln_dd(ratio)) * self.p.abs()
@@ -196,7 +196,7 @@ pub(crate) fn genhyperbolic_peak(x: f64, p: f64, a: f64, b: f64) -> Option<PeakD
         let shift = d * x - n * b;
         PeakDensity::new(
             joint.integral() / marginal.integral() * (d.hi / (TAU * n.hi)).sqrt(),
-            marginal.decay(n, d) + (shift * shift).div_corrected(n * d) * 0.5,
+            marginal.decay(n, d) + (shift * shift).quick_div(n * d) * 0.5,
         )
     } else {
         None

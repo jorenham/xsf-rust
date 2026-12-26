@@ -355,7 +355,7 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
         // Integer shifts and their product are exact in binary64 for n(n+1) <= 2^53.
         let factor = |a: f64, d| {
             if n * (n + 1.0) <= 2.0 / f64::EPSILON {
-                Dd::new((a - 1.0 - n) * (n + a)).div_corrected(Dd::new(d))
+                Dd::new((a - 1.0 - n) * (n + a)).quick_div(Dd::new(d))
             } else {
                 lpmv_factor(Dd::new(n), a, d)
             }
@@ -404,7 +404,7 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
     let mut term = Dd::ONE;
     for k in (1..=f64::MANTISSA_DIGITS).map(f64::from) {
         let factor = (k - 0.5).powi(2) - order * order;
-        term = term * Dd::new(factor).div_corrected(s * (2.0 * k * (n + 0.5 + k)));
+        term = term * Dd::new(factor).quick_div(s * (2.0 * k * (n + 0.5 + k)));
         if k >= order && term.hi.abs() < f64::EPSILON * x * sum.hi.abs() / 4.0 {
             // Γ(n+1)/Γ(n+3/2) about r = n+3/4 (DLMF 5.11.8). Here r > 110 and the next relative
             // term 180323/(2^27 r^8) is below 7e-20.
@@ -412,7 +412,7 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
             let u = 1.0 / (r * r);
             let corr = u * (-1.0 / 64.0 + u * (21.0 / 8192.0 - u * (671.0 / 524288.0)));
             let scaled = (1..=m).fold(sum * (Dd::ONE + corr), |p, j| p * Dd::new(n + f64::from(j)));
-            return Some(scaled.div_corrected((Dd::FRAC_PI_2 * s * r).sqrt()).hi);
+            return Some(scaled.quick_div((Dd::FRAC_PI_2 * s * r).sqrt()).hi);
         }
         sum = sum + term * cur;
         (prev, cur) = (cur, (s * cur).mul_pwr2(2.0) - prev);
@@ -422,7 +422,7 @@ fn lpmv_endpoint(x: f64, m: i32, n: f64) -> Option<f64> {
 
 /// Ratio of the degree factors in DLMF 14.3.4 and 15.2.1.
 fn lpmv_factor(v: Dd, a: f64, d: f64) -> Dd {
-    ((a - 1.0 - v) * (v + a)).div_corrected(Dd::new(d))
+    ((a - 1.0 - v) * (v + a)).quick_div(Dd::new(d))
 }
 
 /// Hypergeometric sum in DLMF 14.3.4 and 15.2.1, positive for `-m-1 < v < m`.

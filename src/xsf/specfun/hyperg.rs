@@ -1479,7 +1479,7 @@ fn kummer_ratio_dd(a: impl Into<Dd>, b: f64, n: f64) -> Dd {
 
 /// `kummer_ratio_dd` with a corrected double-double quotient
 fn kummer_ratio_corrected(a: Dd, b: f64, n: f64) -> Dd {
-    (a + n).div_corrected(dd_quotient_product(Dd::new(b) + n, n + 1.0))
+    (a + n).quick_div(dd_quotient_product(Dd::new(b) + n, n + 1.0))
 }
 
 /// `M(a + n - 1, b, z)` from `y0 = M(a - 1, b, z)` and `y1 = M(a, b, z)` by DLMF 13.3.1
