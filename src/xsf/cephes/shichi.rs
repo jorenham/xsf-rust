@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/shichi.h` (scipy/xsf@09c93c7).
+//! Translated into pure Rust from `xsf/cephes/shichi.h` (scipy/xsf@5adb6fe).
 //!
 //! Cephes Math Library Release 2.0:  April, 1987
 //! Copyright 1984, 1987 by Stephen L. Moshier
@@ -264,7 +264,7 @@ pub(crate) fn shichi(mut x: f64) -> (f64, f64) {
              */
             let a = hyp3f0(0.5, 1.0, 1.0, 4.0 / (x * x));
             let b = hyp3f0(1.0, 1.0, 1.5, 4.0 / (x * x));
-            // Unlike in xsf, use sinh(x) = cosh(x) = e^x / 2, and avoid its overflow.
+            // Unlike in xsf, use sinh(x) = cosh(x) = e^x / 2 also where these don't overflow
             mul_exp(0.5 / x * (a + b / x), x)
         };
         return (if sign != 0 { -y } else { y }, y);

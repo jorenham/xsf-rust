@@ -35,6 +35,14 @@ fn test_expi_near_zero() {
 }
 
 #[test]
+fn test_exp1_below_one() {
+    // mpmath, where the power series partly cancels with -gamma - log(x), and for a tiny x
+    let cases =
+        [(0.976_056_815_098_759_7, 0.228_407_326_515_427_03), (1e-154, 354.020_888_656_181_5)];
+    xsref::assert_cases(xsf::exp1, 4.0 * f64::EPSILON, &cases);
+}
+
+#[test]
 fn test_scaled_exp1_cancelling_range() {
     // Arb x e^x E_1(x), where `-γ - ln(x)` nearly cancels with the series
     xsref::assert_cases(

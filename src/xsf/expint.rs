@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/expint.h` (scipy/xsf@69fdcb3).
+//! Translated into pure Rust from `xsf/expint.h` (scipy/xsf@e520fb3).
 //!
 //! The functions exp1, expi below are based on translations of the Fortran code
 //! by Shanjie Zhang and Jianming Jin from the book
@@ -32,20 +32,18 @@ fn exp1_f64(x: f64) -> f64 {
     if x == 0.0 {
         f64::INFINITY
     } else if x <= 1.0 {
-        // Unlike in xsf, add the leading term x of the series to -GA first, which is exact where E1
-        // is smallest, x >= GA / 2
-        let mut tail = 0.0;
+        let mut tail = 0.0; // without the leading term
         let mut r = 1.0;
         for k in 1..26 {
             let k = f64::from(k);
             r = -r * k * x / (k + 1.0).powi(2);
-            // EPSILON / 8 is an ulp of E1(1), the smallest value here; adding such a term would
-            // make `x * tail` a slow subnormal for a tiny x
-            if r.abs() <= f64::EPSILON / 8.0 {
+            // before adding, so that `x * tail` can't underflow
+            if r.abs() <= 1e-17 {
                 break;
             }
             tail += r;
         }
+        // `x - GA` is exact for `x >= GA / 2`, where the terms cancel most
         (x - GA) + x * tail - x.ln()
     } else {
         let m = 20 + (80.0 / x) as i32;
