@@ -123,7 +123,12 @@ fn near(t: f64, n: f64) -> bool {
 /// smaller (not if `a` or `b` is near a non-positive integer, as in `hys2f1_checked`)
 fn hys2f1_min(a: f64, b: f64, c: f64, x: f64) -> (f64, f64) {
     let (y, _, err) = hys2f1(a, b, c, x);
-    if err < HYP2F1_ETHRESH || near_neg_int(a) || near_neg_int(b) {
+    // Unlike in xsf, skip the duplicate sum when neither upper can trigger the recurrence.
+    if err < HYP2F1_ETHRESH
+        || !hys2f1_large_upper(a.abs().max(b.abs()), c)
+        || near_neg_int(a)
+        || near_neg_int(b)
+    {
         return (y, err);
     }
     let (series, loss, _) = hys2f1_series(a, b, c, x);
@@ -271,6 +276,38 @@ fn hys2f1_series(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     sum_2f1::<false>(a, b, c, x, false)
 }
 
+/// The ratio of term k + 1 to term k.
+fn term_ratio(a: f64, b: f64, c: f64, x: f64, k: f64) -> f64 {
+    (a + k) * (b + k) * x / ((c + k) * (k + 1.0))
+}
+
+/// Whether `magnitude / |sum| > MACHEP`, without dividing: scaling by 2^53 is exact (or overflows
+/// past any finite sum), and a quotient above MACHEP cannot round down to it
+fn large_term(magnitude: f64, sum: f64) -> bool {
+    magnitude * (1.0 / MACHEP) > sum.abs()
+}
+
+/// The sum, last term, largest term (without the 1) and index before the first small term or ratio
+fn initial_sum(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64, f64) {
+    let (mut sum, mut term, mut max_term, mut k) = (1.0, 1.0, 0.0, 0.0);
+    while k < (2 * HYP2F1_MAXITER) as f64 {
+        let ratio = term_ratio(a, b, c, x, k);
+        let next = term * ratio;
+        let total = sum + next;
+        if ratio.abs() < f64::MIN_POSITIVE
+            || next.abs() < 1.0 / HYP2F1_SCALE
+            || !large_term(next.abs(), total)
+        {
+            break;
+        }
+        if next.abs() > max_term {
+            max_term = next.abs();
+        }
+        (sum, term, k) = (total, next, k + 1.0);
+    }
+    (sum, term, max_term, k)
+}
+
 /// Sum the defining series. For a `cross_check`, the loss estimate weighs each term by its index
 /// and allows three roundings per term ratio.
 fn sum_2f1<const POLE_AHEAD: bool>(
@@ -280,7 +317,6 @@ fn sum_2f1<const POLE_AHEAD: bool>(
     x: f64,
     cross_check: bool,
 ) -> (f64, f64, f64) {
-    let (mut sum, mut term, mut max_term) = (1.0, 1.0, 0.0);
     // up to `HYP2F1_MAXITER` terms before and after k = -c
     let maxiter = HYP2F1_MAXITER as i32 * if POLE_AHEAD { 2 } else { 1 };
     // the terms are scaled by `HYP2F1_SCALE^n_scaled` so that they don't underflow, and are only
@@ -293,36 +329,17 @@ fn sum_2f1<const POLE_AHEAD: bool>(
     // largest one.
     let weigh = cross_check || near_pole(c);
     let (mut weighted, mut continued) = (0.0, false);
-    let ratio_at = |k: f64, m: f64| (a + k) * (b + k) * x / ((c + k) * m);
     let underflows = |t: f64| t.abs() < f64::MIN_POSITIVE;
-    // Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum), and a
-    // quotient above MACHEP cannot round down to it.
-    let is_large = |magnitude: f64, sum: f64| magnitude * (1.0 / MACHEP) > sum.abs();
 
-    // The series index stays exact at the iteration limit.
-    let mut k = 0.0;
     // Unlike in xsf, defer the pole checks while terms are large and unscaled.
-    if POLE_AHEAD && !weigh {
-        while k < f64::from(maxiter) {
-            let m = k + 1.0;
-            let ratio = ratio_at(k, m);
-            let next = term * ratio;
-            let magnitude = next.abs();
-            let total = sum + next;
-            if underflows(ratio) || magnitude < 1.0 / HYP2F1_SCALE || !is_large(magnitude, total) {
-                break;
-            }
-            if magnitude > max_term {
-                max_term = magnitude;
-            }
-            term = next;
-            sum = total;
-            k = m;
-        }
-    }
+    let (mut sum, mut term, mut max_term, mut k) = if POLE_AHEAD && !weigh {
+        initial_sum(a, b, c, x)
+    } else {
+        (1.0, 1.0, 0.0, 0.0)
+    };
     for i in k as i32..=maxiter {
         let m = k + 1.0;
-        let ratio = ratio_at(k, m);
+        let ratio = term_ratio(a, b, c, x, k);
         term *= ratio;
         // Unlike in xsf, fail if the term ratio underflows, e.g. for tiny a and b or a subnormal
         // c, but not if only by a tiny x, as the later ratios then are tiny too
@@ -357,7 +374,7 @@ fn sum_2f1<const POLE_AHEAD: bool>(
         if magnitude > max_term {
             max_term = magnitude;
         }
-        let large = is_large(magnitude, sum);
+        let large = large_term(magnitude, sum);
         // Unlike in xsf (scipy/xsf#470), a negligible term doesn't end the sum if a later one
         // isn't, e.g. a tiny first term from a tiny `a`, after which the terms can grow again.
         let grows_back = || {
@@ -948,6 +965,11 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         let divergent = || f64::INFINITY * gammasgn(a) * gammasgn(b) * gammasgn(c);
         if let Some(y) = hyp2f1_at_1(a, b, c, divergent, identity) {
             return y;
+        }
+        // Unlike in xsf, go straight to Gauss's sum for a, b, c - a - b > 0, unless c is so large
+        // that `hyp2f1_impl` first checks for overflow.
+        if a > 0.0 && b > 0.0 && c <= I32_MAX && c - a - b > 0.0 {
+            return hyp2f1_gauss(a, b, c);
         }
     }
 
@@ -1638,7 +1660,7 @@ fn cut_euler_poly(a: f64, b: f64, c: f64, x: f64, d: f64, neg_int: bool) -> Opti
 }
 
 /// `F(a, b; c; x)` by its power series or the series of the Pfaff transformations (DLMF 15.8.1)
-fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
     // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
     // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
@@ -1674,8 +1696,21 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     // Unlike in xsf (scipy/xsf#464), if 0 < x < 1, first try the power series (see
     // `hys2f1_min`) for such a c < 0, or for c > 0 if the series of this transformation is
     // estimated to lose precision
-    let lossy = || c > 0.0 && hys2f1(c - a, c - b, c, x).1 >= HYP2F1_ETHRESH;
-    if x > 0.0 && x < 1.0 && (away_from_pole || lossy()) {
+    if !(x > 0.0 && x < 1.0) {
+        return None;
+    }
+    let (u, v) = (c - a, c - b);
+    let trial = (c > 0.0).then(|| hys2f1(u, v, c, x));
+    // Unlike in xsf, keep an accurate trial instead of summing it again in the Euler child, but not
+    // for `regime_recur`, where the child may use `hyp2f1_recur`.
+    if let Some((y, loss, err)) = trial
+        && loss < HYP2F1_ETHRESH
+        && err < HYP2F1_ETHRESH
+        && !call.regime_recur
+    {
+        return Some((1.0 - x).powf(c - a - b) * y).filter(|y| y.is_normal());
+    }
+    if away_from_pole || trial.is_some_and(|(_, loss, _)| loss >= HYP2F1_ETHRESH) {
         let (y, err) = hys2f1_min(a, b, c, x);
         // for c > 0, also keep it if it didn't fail (estimate 1) and its estimate is smaller
         // than that of `hyt2f1` for the Euler child; not compared if c - (c - a) or c - (c - b)
@@ -1683,8 +1718,8 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         let euler_worse = || {
             c > 0.0
                 && err < 1.0
-                && ![c - (c - a), c - (c - b)].into_iter().any(near_neg_int)
-                && err < hyt2f1(c - a, c - b, c, x).1
+                && ![c - u, c - v].into_iter().any(near_neg_int)
+                && err < hyt2f1(u, v, c, x).1
         };
         if err < HYP2F1_ETHRESH || euler_worse() {
             return Some(check_direct(a, b, c, x, y, err).map_or(y, |series| series.0));
@@ -1703,7 +1738,7 @@ fn hyp2f1_euler(
     call: Call,
     saved: Option<(f64, f64)>,
 ) -> f64 {
-    if let Some(y) = euler_series(a, b, c, x) {
+    if let Some(y) = euler_series(a, b, c, x, call) {
         return y;
     }
 
