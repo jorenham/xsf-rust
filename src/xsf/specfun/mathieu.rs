@@ -814,37 +814,37 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
     };
     fcoef(kd, m, q, a, &mut fg);
 
-    (*csf, *csd) = fourier_series(kd, m, km, &fg, xr, 1.0e-14);
-
-    // Unlike in xsf, use a power series before the turning point 2q cos(2x) = a where the Fourier
-    // terms, of order 1, cancel by more than its error. That is about 1 + rate rounding errors, as
-    // it grows like exp(rate |sin(x)|). Scale it to the Fourier series at the turning point.
-    let rate = 2.0 * q.sqrt();
-    if a < 2.0 * q * (2.0 * xr).cos() && (csf.abs() + csd.abs() / rate) * (1.0 + rate) < 0.5 {
+    // Unlike in xsf, use a power series before the turning point 2q cos(2x) = a, where the Fourier
+    // terms, of order 1, cancel. Scale it to the Fourier series at the turning point.
+    (*csf, *csd) = if a < 2.0 * q * (2.0 * xr).cos() {
         let turning_point = (0.5 - a / (4.0 * q)).sqrt().asin();
         let (edge, _) = fourier_series(kd, m, km, &fg, turning_point, f64::EPSILON);
         let scale = edge / sine_series(kd, km, q, a, turning_point).0;
         let (y, dy) = sine_series(kd, km, q, a, xr);
-        (*csf, *csd) = (scale * y, scale * dy);
-    }
+        (scale * y, scale * dy)
+    } else {
+        fourier_series(kd, m, km, &fg, xr, 1.0e-14)
+    };
     Status::Ok
 }
 
 /// The even (`kd <= 2`) or odd solution of `y'' = (2q cos(2x) - a) y` (DLMF 28.2.1) and its
 /// derivative, up to a constant factor
 ///
-/// Sums the power series in `sin(x)` of `y / cos(x)^e`, where `e = 0` for odd `kd`, else 1, with
+/// Sums the series `w = c_p s^p + c_(p+2) s^(p+2) + ...` in `s = sin(x)`, where `p = 0` if `y` is
+/// even, else 1. For `kd` 1 and 3, `y = w`, else `y = cos(x) w`. With `e = 0` or 1, respectively,
 /// `(k + 1) (k + 2) c_(k+2) = ((k + e)^2 + 2q - a) c_k - 4q c_(k-2)`.
 ///
 /// The terms decrease like `q^j / j!^2`, so that the `km` terms of the Fourier series suffice.
 fn sine_series(kd: i32, km: i32, q: f64, a: f64, x: f64) -> (f64, f64) {
     let (sin, cos) = x.sin_cos();
-    let odd = f64::from(kd / 3);
-    let (mut power, mut prev, mut c) = (sin.powf(odd), 0.0, 1.0);
-    let (mut w, mut dw) = (power, odd);
+    let odd = i32::from(kd >= 3);
+    let (mut power, mut prev, mut c) = (sin.powi(odd), 0.0, 1.0);
+    let (mut w, mut dw) = (power, f64::from(odd));
     for j in 0..km {
-        let (k, n) = (f64::from(2 * j) + odd, f64::from(2 * j + kd / 2));
-        let next = ((n * n + 2.0 * q - a) * c - 4.0 * q * prev) / ((k + 1.0) * (k + 2.0));
+        // `degree` is k + e.
+        let (k, degree) = (f64::from(2 * j + odd), f64::from(2 * j + kd / 2));
+        let next = ((degree * degree + 2.0 * q - a) * c - 4.0 * q * prev) / ((k + 1.0) * (k + 2.0));
         (prev, c) = (c, next);
         dw += (k + 2.0) * c * (power * sin);
         power *= sin * sin;
