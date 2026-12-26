@@ -821,6 +821,21 @@ fn test_oblate_radial2_oscillatory_seed() {
     );
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4794
+#[test]
+fn test_oblate_radial2_large_c() {
+    // 50-digit mpmath references from tools/accuracy/specs.py::_sw_rad at the binary64 inputs.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-12,
+        &[
+            ((1, 15, 75.8, 0.7), (-0.010_662_579_993_370_356, 0.315_606_813_452_019_98)),
+            ((5, 12, 79.2, 0.1), (-0.012_600_141_189_432_242, 0.356_109_195_083_134_2)),
+            ((8, 20, 78.2, 0.9), (-0.007_922_434_371_572_064, -0.433_681_836_202_701_45)),
+        ],
+    );
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/2411
 #[test]
 fn test_oblate_radial2_small_c_x_gt_1() {
