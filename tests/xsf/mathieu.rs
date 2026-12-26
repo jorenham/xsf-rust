@@ -137,6 +137,32 @@ fn test_mathieu_cem_large_q() {
 }
 
 #[test]
+fn test_mathieu_cem_sem_below_turning_point() {
+    // The Fourier series cancels; the expected values are from the tridiagonal eigenproblem (DLMF
+    // 28.4.5-8) in mpmath.
+    xsref::assert_cases(
+        mathieu_cem,
+        1e-13,
+        &[
+            ((0, 1000.0, 0.0), (2.562_146_643_311_935_2e-27, 0.0)),
+            ((5, 2000.0, 5.0), (1.041_114_871_076_111_9e-29, 8.697_262_317_873_279e-28)),
+            ((2, -300.0, 80.0), (-1.483_001_315_575_968_4e-10, 4.689_137_125_285_249e-9)),
+            ((3, 500.0, 190.0), (-4.419_737_515_768_972e-13, -1.790_334_339_601_44e-11)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_sem,
+        1e-13,
+        &[
+            ((1, 50.0, 1.0), (8.963_757_720_384_99e-7, 5.232_526_924_062_112e-5)),
+            ((2, 1000.0, -10.0), (-1.308_203_488_920_260_5e-21, 7.959_240_303_672_519e-20)),
+            ((3, -400.0, 85.0), (-7.676_065_500_215_398e-13, 2.776_433_095_198_201e-11)),
+            ((20, 2000.0, 365.0), (3.870_366_327_550_535e-18, 2.642_862_344_216_529e-16)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_characteristic_index() {
     // Indexed Fourier eigenvalues with the omitted tail bounded in Arb.
     xsref::assert_cases(
