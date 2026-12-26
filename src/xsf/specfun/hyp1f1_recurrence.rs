@@ -18,7 +18,12 @@
 //! Boost Software License, Version 1.0. (See accompanying file
 //! LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
 
-use core::ops::RangeInclusive;
+use core::ops::{Add, Div, Mul, Neg, RangeInclusive, Sub};
+
+use super::hyperg::Term;
+use crate::consts::SQRT_EPSILON;
+use crate::ext::exp_rounded_times;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
 pub(crate) const MAX_SERIES_ITERATIONS: f64 = 1e6;
@@ -26,14 +31,53 @@ pub(crate) const MAX_SERIES_ITERATIONS: f64 = 1e6;
 /// `max_scaling` in `hypergeometric_1F1_imp`, i.e. `lltrunc(log_max_value<T>()) - 2`
 const MAX_SCALING: i64 = 707;
 
+/// The recurrences for `b < 0` are too slow above this.
+const MAX_NEG_B_STEPS: f64 = 1e5;
+
+/// Unlike in xsf, the recurrences also run in double-double.
+pub(super) trait Real:
+    Term
+    + From<f64>
+    + From<Dd>
+    + Add<f64, Output = Self>
+    + Add<Output = Self>
+    + Sub<f64, Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + Neg<Output = Self>
+{
+    fn exp(self) -> Self;
+    fn quotient(self, rhs: Self) -> Self;
+}
+
+impl Real for f64 {
+    fn exp(self) -> Self {
+        self.exp()
+    }
+    fn quotient(self, rhs: Self) -> Self {
+        self / rhs
+    }
+}
+
+impl Real for Dd {
+    fn exp(self) -> Self {
+        self.exp()
+    }
+    #[inline]
+    fn quotient(self, rhs: Self) -> Self {
+        self.div_corrected(rhs)
+    }
+}
+
 /// `hypergeometric_1F1_recurrence_a_coefficients`, i.e. DLMF 13.3.1:
 /// `(b - a) M(a - 1, b, z) + (2a - b + z) M(a, b, z) - a M(a + 1, b, z) = 0`
-fn recurrence_a_coefficients(a: f64, b: f64, z: f64) -> impl Fn(i32) -> (f64, f64, f64) {
+fn recurrence_a_coefficients<T: Real>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let ai = a + f64::from(i);
 
         let an = b - ai;
-        let bn = 2.0 * ai - b + z;
+        let bn = ai * 2.0 - b + z;
         let cn = -ai;
 
         (an, bn, cn)
@@ -44,12 +88,7 @@ fn recurrence_a_coefficients(a: f64, b: f64, z: f64) -> impl Fn(i32) -> (f64, f6
 /// `b (b - 1) M(a, b - 1, z) + b (1 - b - z) M(a, b, z) + z (b - a) M(a, b + 1, z) = 0`
 //
 // for use when we're recursing to a small b:
-fn recurrence_small_b_coefficients(
-    a: f64,
-    b: f64,
-    z: f64,
-    n: i32,
-) -> impl Fn(i32) -> (f64, f64, f64) {
+fn recurrence_small_b_coefficients<T: Real>(a: T, b: T, z: T, n: i32) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let bi = b + f64::from(i + n);
         let bi_minus_1 = b + f64::from(i + n - 1);
@@ -64,12 +103,12 @@ fn recurrence_small_b_coefficients(
 
 /// `hypergeometric_1F1_recurrence_a_and_b_coefficients`, i.e.
 /// `b (b - 1) M(a - 1, b - 1, z) + b (z - b + 1) M(a, b, z) - a z M(a + 1, b + 1, z) = 0`
-fn recurrence_a_and_b_coefficients(
-    a: f64,
-    b: f64,
-    z: f64,
+fn recurrence_a_and_b_coefficients<T: Real>(
+    a: T,
+    b: T,
+    z: T,
     offset: i32,
-) -> impl Fn(i32) -> (f64, f64, f64) {
+) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let ai = a + f64::from(offset + i);
         let bi = b + f64::from(offset + i);
@@ -85,13 +124,13 @@ fn recurrence_a_and_b_coefficients(
 /// `tools::apply_recurrence_relation_backward`, which solves the recurrence relation
 /// `a(n) w(n-1) + b(n) w(n) + c(n) w(n+1) = 0` in the backward direction, starting from
 /// `first = w(1)` and `second = w(0)`, and returns `(w(-number_of_steps), w(1-number_of_steps))`.
-fn apply_recurrence_relation_backward(
-    get_coefs: impl Fn(i32) -> (f64, f64, f64),
+fn apply_recurrence_relation_backward<T: Real>(
+    get_coefs: impl Fn(i32) -> (T, T, T),
     number_of_steps: i32,
-    mut first: f64,
-    mut second: f64,
+    mut first: T,
+    mut second: T,
     log_scaling: &mut i64,
-) -> (f64, f64) {
+) -> (T, T) {
     /// The rescaling margin for the two terms in a backward step.
     const MARGIN: f64 = 2048.0;
     /// A factor of two inside the rescaling limits, to allow for rounding in the tests.
@@ -99,29 +138,29 @@ fn apply_recurrence_relation_backward(
         f64::MIN_POSITIVE * (2.0 * MARGIN)..=f64::MAX / (2.0 * MARGIN);
     for k in 0..number_of_steps {
         let (a, b, c) = get_coefs(-k);
-        let rb = b / -a;
-        let rc = c / -a;
+        let rb = b.quotient(-a);
+        let rc = c.quotient(-a);
         let mut left = rb * second;
         let mut right = rc * first;
 
         // Unlike in xsf, skip the scaling tests if both products are safely inside their limits.
-        let safe = SAFE_TERM.contains(&left.abs())
-            && SAFE_TERM.contains(&right.abs())
-            && rb.is_normal()
-            && rc.is_normal();
+        let safe = SAFE_TERM.contains(&left.norm())
+            && SAFE_TERM.contains(&right.norm())
+            && rb.norm().is_normal()
+            && rc.norm().is_normal();
         // NOTE: `MIN_POSITIVE * MARGIN` goes first; a subnormal `MIN_POSITIVE * (a / b)` is slow.
         if !safe
-            && (second != 0.0)
-            && (((f64::MAX * (a / b) / MARGIN).abs() < second.abs())
-                || ((f64::MAX * (a / c) / MARGIN).abs() < first.abs())
-                || ((f64::MIN_POSITIVE * MARGIN * (a / b)).abs() > second.abs())
-                || ((f64::MIN_POSITIVE * MARGIN * (a / c)).abs() > first.abs()))
+            && (second.norm() != 0.0)
+            && ((f64::MAX * (a / b).norm() / MARGIN < second.norm())
+                || (f64::MAX * (a / c).norm() / MARGIN < first.norm())
+                || (f64::MIN_POSITIVE * MARGIN * (a / b).norm() > second.norm())
+                || (f64::MIN_POSITIVE * MARGIN * (a / c).norm() > first.norm()))
         {
             // Rescale everything:
-            let log_scale = second.abs().ln() as i32;
-            let scale = f64::from(-log_scale).exp();
-            second *= scale;
-            first *= scale;
+            let log_scale = second.norm().ln() as i32;
+            let scale = T::from(f64::from(-log_scale)).exp();
+            second = second * scale;
+            first = first * scale;
             *log_scaling += i64::from(log_scale);
             left = rb * second;
             right = rc * first;
@@ -179,13 +218,13 @@ fn backward_recurrence_for_negative_a(
 }
 
 /// `hypergeometric_1F1_backwards_recursion_on_b_for_negative_a`
-fn backwards_recursion_on_b_for_negative_a(
-    a: f64,
+fn backwards_recursion_on_b_for_negative_a<T: Real>(
+    a: Dd,
     b: f64,
     z: f64,
-    m: impl Fn(f64, f64) -> Option<f64>,
+    m: impl Fn(T, T) -> Option<T>,
     log_scaling: &mut i64,
-) -> Option<f64> {
+) -> Option<T> {
     //
     // We compute
     //
@@ -207,12 +246,12 @@ fn backwards_recursion_on_b_for_negative_a(
     // to recurse on a and b together when we can.
     //
 
-    debug_assert!(a < -1.0); // Not tested nor taken for -1 < a < 0
+    debug_assert!(a.hi < -1.0); // Not tested nor taken for -1 < a < 0
 
     let b_shift = (z - b).trunc() + 2.0;
 
-    let mut a_shift = (-a).trunc();
-    if a + a_shift != 0.0 {
+    let mut a_shift = (-a.hi).trunc();
+    if a.hi + a_shift != 0.0 {
         a_shift += 2.0;
     }
     //
@@ -225,8 +264,8 @@ fn backwards_recursion_on_b_for_negative_a(
     }
     let (b_shift, a_shift) = (b_shift as i32, a_shift as i32);
 
-    // NOTE: for `b < 0` Boost uses `itrunc(b + b_shift)` instead of `b_shift`.
-    let mut a_b_shift = b_shift; // The max we can shift on a and b together
+    // The max we can shift on a and b together
+    let mut a_b_shift = (b.min(0.0) + f64::from(b_shift)) as i32;
     let mut leading_a_shift = 3.min(a_shift); // Just enough to make a negative
     if a_b_shift > a_shift - 3 {
         a_b_shift = if a_shift < 3 { 0 } else { a_shift - 3 };
@@ -258,6 +297,7 @@ fn backwards_recursion_on_b_for_negative_a(
         trailing_b_shift += diff;
     }
 
+    let (a, b, z) = (T::from(a), T::from(b), T::from(z));
     let mut first = m(a + f64::from(a_shift), b + f64::from(b_shift))?;
     //
     // It would be good to compute "second" from first and the ratio - unfortunately we are right on the cusp
@@ -289,7 +329,7 @@ fn backwards_recursion_on_b_for_negative_a(
             // local a's and b's:
             let la = a + f64::from(a_shift - leading_a_shift - 1);
             let lb = b + f64::from(b_shift);
-            second = ((1.0 + la - lb) * second - la * first) / (1.0 - lb);
+            second = ((la + 1.0 - lb) * second - la * first) / (-lb + 1.0);
         }
         //
         // Now apply a_b_shift - 1 recursions to get down to
@@ -313,14 +353,14 @@ fn backwards_recursion_on_b_for_negative_a(
         //
         {
             let lb = b + f64::from(trailing_b_shift + 1);
-            first = (second * (lb - 1.0) - a * first) / -(1.0 + a - lb);
+            first = (second * (lb - 1.0) - a * first) / -(a + 1.0 - lb);
         }
     } else {
         //
         // We have M[a+1, b+b_shift, z] and M[a, b+b_shift, z] and need M[a, b+b_shift-1, z] for
         // recursion on b: A&S 13.4.3 gives us what we need.
         //
-        let third = -(second * (1.0 + a - b - f64::from(b_shift)) - first * a)
+        let third = -(second * (a + 1.0 - b - f64::from(b_shift)) - first * a)
             / (b + f64::from(b_shift - 1));
         first = second;
         second = third;
@@ -356,13 +396,33 @@ pub(super) fn hyp1f1_neg_a(
     let mut result = if z < b {
         backward_recurrence_for_negative_a(a, b, z, m, &mut log_scaling)
     } else {
-        backwards_recursion_on_b_for_negative_a(a, b, z, m, &mut log_scaling)
+        backwards_recursion_on_b_for_negative_a(Dd::new(a), b, z, m, &mut log_scaling)
     }?;
 
     // `e^s` is applied like `e^z` for `z < 0` in `hypergeometric_1F1_imp`:
     let scaling = s.trunc();
     result *= (s - scaling).exp();
     Some(apply_log_scaling(result, log_scaling.saturating_add(scaling as i64)))
+}
+
+/// `e^s M(a, b, z)` for non-integer `b < 0` and `z > 0` by the recurrences of `hyp1f1_neg_a` in
+/// double-double, if `a < -1` and binary64 agrees to half of its digits
+///
+/// From `b' > z`, the initial values are accurate and in range, unlike many of `hyp1f1_neg_b`.
+pub(super) fn hyp1f1_neg_a_dd(
+    a: Dd,
+    b: f64,
+    z: f64,
+    s: f64,
+    m: impl Fn(Dd, Dd) -> Option<Dd>,
+) -> Option<f64> {
+    (a.hi < -1.0 && (z - b).max(-a.hi) <= MAX_NEG_B_STEPS).then_some(())?;
+    let m_f64 = |a: f64, b: f64| m(a.into(), b.into()).map(f64::from);
+    let (mut n, mut n_f64) = (0, 0);
+    let w = backwards_recursion_on_b_for_negative_a(a, b, z, &m, &mut n)?;
+    let w_f64 = backwards_recursion_on_b_for_negative_a(a, b, z, m_f64, &mut n_f64)?;
+    let ratio = w_f64 / w.hi * ((n_f64 - n) as f64).exp();
+    ((ratio - 1.0).abs() <= SQRT_EPSILON).then(|| exp_rounded_times(Dd::new(s) + n as f64, w))
 }
 
 /// `result * e^log_scaling`, from `hypergeometric_1F1_imp`
@@ -424,35 +484,35 @@ pub(super) fn hyp1f1_b_recurrence(
     (apply_log_scaling(w, log_scaling), diff.abs() / DELTA)
 }
 
-/// The relative residual of DLMF 13.3.2 for `m = M(a, b + n + (0, 1, 2), z)`, which estimates their
-/// errors; NaN if all are 0
+/// Relative correction to the largest term of DLMF 13.3.2 at `b + n + 1`. This estimates the seed
+/// errors but misses a common factor in all three values.
 fn b_recurrence_residual(a: f64, b: f64, z: f64, n: i32, m: [f64; 3]) -> f64 {
     let (an, bn, cn) = recurrence_small_b_coefficients(a, b, z, n + 1)(0);
     let terms = [an * m[0], bn * m[1], cn * m[2]];
-    terms.iter().sum::<f64>().abs() / terms.map(f64::abs).iter().sum::<f64>()
+    terms.iter().sum::<f64>().abs() / terms.map(f64::abs).into_iter().fold(0.0, f64::max)
 }
 
 /// Unlike in xsf (scipy/xsf#365): `hyp1f1_b_recurrence` for non-integer `b < 0` from `b + n > 0` if
-/// its relative error is at most `TOL`, first trying a farther start (with an error of at most
-/// 1e-12 from rounding) where the series of `M(a, b + n, z)` hardly cancels if `a z < 0`.
+/// its estimated relative error is at most `TOL`, first trying a farther start (with an estimated
+/// rounding error up to 1e-12) where the series of `M(a, b + n, z)` hardly cancels if `a z < 0`.
 ///
-/// `None` for `b < -1e5`, where the recurrence is too slow.
+/// `None` for `b < -MAX_NEG_B_STEPS`.
 pub(super) fn hyp1f1_neg_b(a: f64, b: f64, z: f64, m: impl Fn(f64) -> f64) -> Option<f64> {
-    // A tenth of 1e-10, as the residual only estimates the errors.
-    const TOL: f64 = 1e-11;
+    const TOL: f64 = 1e-10;
     let from = |n: f64, max_rounding| {
         // `m` can be slow, so stop at the first non-finite initial value
         let initial = |k| Some(m(b + (n + k))).filter(|m| m.is_finite());
         let (m0, m1) = (initial(0.0)?, initial(1.0)?);
         let (hg, growth) = hyp1f1_b_recurrence(a, b, z, n as i32, [m0, m1]);
-        let err = |initial_err| growth * initial_err + f64::EPSILON * n;
-        (err(f64::EPSILON) <= max_rounding).then_some(())?;
+        (f64::EPSILON * (growth + n) <= max_rounding).then_some(())?;
         // The initial values can be inaccurate or subnormal.
         let residual = b_recurrence_residual(a, b, z, n as i32, [m0, m1, initial(2.0)?]);
-        (err(residual) <= TOL).then_some(hg)
+        // By linearity, if m1 contributes a fraction g, m0 contributes 1 - g. Estimate |g| by the
+        // perturbed run and use |g| + |1 - g| <= 1 + 2 |g|.
+        ((1.0 + 2.0 * growth) * residual + f64::EPSILON * n <= TOL).then_some(hg)
     };
     let n = -b.floor();
-    if n > 1e5 {
+    if n > MAX_NEG_B_STEPS {
         return None;
     }
     let b_far = if z > 0.0 { -a * z } else { a * -z / (1.0 - z) };

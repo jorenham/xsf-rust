@@ -9,7 +9,7 @@ use num_bigint::BigInt;
 
 use super::hyp1f1_negative_b::hyp1f1_large_neg_b;
 use super::hyp1f1_recurrence::{
-    MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_b,
+    MAX_SERIES_ITERATIONS, hyp1f1_b_recurrence, hyp1f1_neg_a, hyp1f1_neg_a_dd, hyp1f1_neg_b,
 };
 use super::{SPECFUN_INF, cgama, gamma2, psi_spec};
 use crate::consts::{DENORM_MIN, EGAMMA, EPSILON_SQ, LN_EPSILON, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
@@ -738,13 +738,13 @@ fn cchg_neg_b(a: f64, b: f64, z: C64) -> Option<C64> {
 
 /// Retry the reflected series with the exact `b - a`, as in `chgm_neg_b`.
 fn cchg_reflected_retry(a: f64, b: f64, z: C64, chg: C64, uncertain: bool) -> Option<CchgSum> {
+    (z.re < 0.0).then_some(())?;
     let ak = Dd::new(b) - a;
     let r = z.norm();
     // A rounded integer b - a ends the series early. Rounding other b - a = 1 - m + δ, |δ| <= 1/2,
     // with b > 0 moves e^z times the terms k >= m of the reflected series of DLMF 13.2.2 by at most
     // |ak.lo| e^Re z r^m / ((b)_m (1 - q)) if q = r / (b + m) < 1.
-    let applies = z.re < 0.0
-        && !is_nonpos_int(b)
+    let applies = !is_nonpos_int(b)
         && (rounding_ratio(ak) > REPLAY_TOL || uncertain)
         && (b < 0.0 || is_nonpos_int(ak.hi) || {
             let m = 1.0 - ak.hi.round();
@@ -3376,13 +3376,13 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
 }
 
 /// `M(a, b, x)` for non-integer `b < 0` from the series, or else from `hyp1f1_neg_b` (to within
-/// 1e-11), or else from the series in double-double. A series may lose at most half of its digits.
-/// If rounding `b - a` (for `x < 0`) errs by more than a rounding (see `rounding_ratio`), the
-/// series in double-double comes before `hyp1f1_neg_b`, which rounds it too, if its error bound is
-/// below `eps`. So it does, and before the series, if the error bound of the series is over
-/// `REPLAY_TOL` (and at most 1), unless that bound is at most `sqrt(eps)` and the largest term, off
-/// by `4 eps` plus the error of rounding `b - a`, errs by at most `REPLAY_TOL` relative to the
-/// series.
+/// 1e-10) or `hyp1f1_neg_a_dd`, or else from the series in double-double. A series may lose at most
+/// half of its digits. If rounding `b - a` (for `x < 0`) errs by more than a rounding (see
+/// `rounding_ratio`), the series in double-double comes before `hyp1f1_neg_b`, which rounds it too,
+/// if its error bound is below `eps`. So it does, and before the series, if the error bound of the
+/// series is over `REPLAY_TOL` (and at most 1), unless that bound is at most `sqrt(eps)` and the
+/// largest term, off by `4 eps` plus the error of rounding `b - a`, errs by at most `REPLAY_TOL`
+/// relative to the series.
 ///
 /// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
 /// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound
@@ -3454,6 +3454,9 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         ln_max.max(ln_t + t_max.ln())
     });
     let neg_b = || hyp1f1_neg_b(a, b, x, |b| chgm(x, a, b));
+    let neg_a = || {
+        hyp1f1_neg_a_dd(ak, b, xk, x.min(0.0), |a, b| chgm_sum_dd(a, b, xk, 0.0).map(|(m, _)| m))
+    };
     let sum = checked(x, ends, || *ln_max, series);
     let dd = LazyCell::new(|| checked(x, ends, || *ln_max, series_dd));
     let within = |hg: Option<(f64, f64)>, tol| hg.filter(|&(_, err)| err <= tol).map(|(hg, _)| hg);
@@ -3471,6 +3474,7 @@ fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
         .or_else(|| replay.then(|| within(*dd, f64::EPSILON)).flatten())
         .or(half_digits)
         .or_else(|| (a.abs() <= NEG_B_MAX_A).then(neg_b).flatten())
+        .or_else(neg_a)
         .or_else(|| within(*dd, SQRT_EPSILON))
 }
 
@@ -5676,8 +5680,8 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 mod tests {
     use super::{
         C64, ComplexDd, Dd, MAXLOG, c64, cchg_fixed, cchg_im_taylor, cchg_series_dd,
-        chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgu, chguit, chgus, hyp1f1_sum,
-        kummer_ratio_dd, laguerre_large_x, pow2,
+        chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgm_sum_dd, chgu, chguit, chgus,
+        hyp1f1_neg_a_dd, hyp1f1_sum, kummer_ratio_dd, laguerre_large_x, pow2,
     };
 
     #[test]
@@ -5695,6 +5699,20 @@ mod tests {
         assert_eq!(m, Some(c64(9.049_814_115_226_727e140, 1.625_625_634_419_661_7e-110)));
         // The terms decrease by a factor of about 1 - n / b, which takes too many terms.
         assert_eq!(cchg_fixed(1.0, 1e12, c64(1e12, 0.0)), None);
+    }
+
+    #[test]
+    fn test_hyp1f1_neg_a_dd() {
+        let hg = |a, b| {
+            let m = |a, b| chgm_sum_dd(a, b, 500.0, 0.0).map(|(m, _)| m);
+            hyp1f1_neg_a_dd(Dd::new(a), b, 500.0, -500.0, m)
+        };
+        // Next to the pole at b = -1 (Arb).
+        let y = hg(-50.5, (-1.0_f64).next_up()).unwrap();
+        assert!((y / 4.830_906_836_750_966e-51 - 1.0).abs() < 1e-15);
+        // Only for a < -1, and not over too many steps.
+        assert_eq!(hg(-0.5, -0.5), None);
+        assert_eq!(hg(-2e5, -0.5), None);
     }
 
     /// Whether the relative error is within the estimated digits
