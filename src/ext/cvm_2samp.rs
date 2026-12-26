@@ -1,5 +1,4 @@
 mod expansion;
-mod log_terms;
 
 use core::f64::consts::LN_2;
 use core::iter;
