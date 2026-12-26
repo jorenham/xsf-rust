@@ -11898,7 +11898,7 @@ for f, kd in SW_KD:
         ("radial1", _sw_rad1, x_rad, "sw_rad"),
         ("radial2", _sw_rad2, x_rad, "sw_rad"),
     ]:
-        large_c = sw_domain(kd, LU(50, 1000), x, n=300, cpp=False)
+        large_c: Domain = sw_domain(kd, LU(50, 1000), x, n=300, cpp=False)
         for cv in (False, True):
             extra_sw: tuple[Domain, ...] = ()
             if not cv and f == "prolate" and g == "radial2":

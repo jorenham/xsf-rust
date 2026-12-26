@@ -417,6 +417,12 @@ fn test_prolate_radial2_large_c() {
 }
 
 #[test]
+fn test_prolate_radial2_overflow() {
+    // R2 = -4.0e311 (tools/accuracy/specs.py::_sw_rad), not 0.
+    xsref::assert_nan(prolate_radial2_nocv, &[(150, 150, 200.0, 1.000_01)]);
+}
+
+#[test]
 fn test_prolate_radial_c_limit() {
     xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
     xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
