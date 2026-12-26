@@ -114,6 +114,19 @@ fn large_unbalanced_histograms() {
 }
 
 #[test]
+fn small_sample_match() {
+    // Exact counts
+    xsref::assert_cases(
+        |(m, n, u)| sf_cvm_2samp(m, n, u),
+        5e-3,
+        &[
+            ((12, 600, 3.632e7), 0.071_008_355_619_163_65),
+            ((8, 1000, 4.589e7), 0.069_984_612_162_337_34),
+        ],
+    );
+}
+
+#[test]
 fn equal_sample_histograms() {
     // Exact pooled-rank counts, rounded once after division.
     assert_eq!(cdf_cvm_2samp(64, 64, 1.119e7), 6.357_121_749_825_924e-6);
@@ -129,7 +142,37 @@ fn wide_histogram_join() {
 }
 
 #[test]
-fn limiting_tails() {
+fn large_sample_cdf() {
+    // Exact counts, and numerical inversion of the characteristic function
+    xsref::assert_cases(
+        |(m, n, u)| cdf_cvm_2samp(m, n, u),
+        1e-7,
+        &[
+            ((130, 130, 1.906e8), 0.088_659_488_881_293_38),
+            ((300, 40, 9.62e7), 0.116_262_247_988_023_73),
+            ((300, 400, 9.604e9), 0.109_526_682_167_947_13),
+            ((1_000_000, 1_000_000, 6.666_667_7e23), 0.133_907_216_157_528_63),
+        ],
+    );
+}
+
+#[test]
+fn large_sample_sf() {
+    // Exact counts, and numerical inversion of the characteristic function
+    xsref::assert_cases(
+        |(m, n, u)| sf_cvm_2samp(m, n, u),
+        1e-6,
+        &[
+            ((130, 130, 1.957e8), 7.872_249_292_289_927e-4),
+            ((300, 40, 9.8e7), 0.041_788_526_978_765_125),
+            ((300, 400, 9.701e9), 8.185_868_536_387_04e-4),
+            ((20_000, 20_000, 1.066_83e17), 0.002_198_605_656_179_126_4),
+        ],
+    );
+}
+
+#[test]
+fn large_sample_extremes() {
     let n = 20_000;
     let a = f64::from(n);
     for t in [0.2, 8.0] {
@@ -139,11 +182,11 @@ fn limiting_tails() {
         assert_eq!(p + q, 1.0);
         assert!((p - cdf_cvm_inf(t)).abs() < 1e-4);
         if t > 1.0 {
-            // High-precision limiting SF at the finite-sample corrected argument.
-            xsref::assert_close(q, 9.016e-19, 1e-4, (n, n, u));
+            // Powers of a transfer operator in 192-bit arithmetic
+            xsref::assert_close(q, 8.8556e-19, 1e-4, (n, n, u));
         }
     }
-    for u in [109_071_048_003_149_248.0, 109_071_052_643_111_248.0] {
-        assert_eq!(sf_cvm_2samp(n, n, u), f64::from_bits(1));
-    }
+    // Subnormal, then below the smallest subnormal
+    assert!((f64::from_bits(1)..f64::MIN_POSITIVE).contains(&sf_cvm_2samp(n, n, 1.09e17)));
+    assert_eq!(sf_cvm_2samp(n, n, 1.091e17), 0.0);
 }

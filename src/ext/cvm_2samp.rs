@@ -1,18 +1,18 @@
-use core::array;
-use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+mod expansion;
+
+use core::f64::consts::LN_2;
 use core::iter;
 use core::ops::{AddAssign, Mul};
-use std::sync::LazyLock;
 
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 
 use super::rank_distribution::{exact_ratio, rounded_div};
 use crate::consts::SQRT_PI;
-use crate::utils::{gcd, mul_exp};
+use crate::utils::gcd;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::gamma;
-use crate::{binomln, cdf_cvm_inf, comb};
+use crate::{binomln, comb};
 
 /// One narrow-band coefficient budget for the truncated lower histogram.
 const COMPACT_LIMIT: u128 = 1 << 23;
@@ -24,12 +24,6 @@ const RANK_LIMIT: u128 = 1 << 19;
 const SMALL_SAMPLE: u128 = 12;
 /// Cap mn before rounding to a stride-2m reference within the histogram budget.
 const REFERENCE_PRODUCT: u128 = 1024;
-/// At t = 1 the second branch cut is suppressed by exp(-4*pi^2).
-const SF_SWITCH: f64 = 1.0;
-/// Interpolation spacing of at most 2^-32 relative, above Bessel-series roundoff.
-const CDF_GRID: u64 = 1 << (f64::MANTISSA_DIGITS - 1 - 32);
-/// About three midpoint panels across the survival peak at binary64 underflow.
-const PANELS: usize = 128;
 
 /// Cumulative distribution function of the two-sample Cramér-von Mises rank statistic
 ///
@@ -47,7 +41,7 @@ const PANELS: usize = 128;
 ///
 /// # See also
 /// - [`sf_cvm_2samp`]: survival function of $U$
-/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
+/// - [`cdf_cvm_inf`](crate::cdf_cvm_inf): distribution of the normalized limiting statistic
 #[must_use]
 pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, false)
@@ -69,7 +63,7 @@ pub fn cdf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
 ///
 /// # See also
 /// - [`cdf_cvm_2samp`]: cumulative distribution function of $U$
-/// - [`cdf_cvm_inf`]: cumulative distribution function of the normalized limiting statistic
+/// - [`cdf_cvm_inf`](crate::cdf_cvm_inf): distribution of the normalized limiting statistic
 #[must_use]
 pub fn sf_cvm_2samp(m: i32, n: i32, u: f64) -> f64 {
     rank_tail(m, n, u, true)
@@ -144,7 +138,8 @@ fn rank_tail(m: i32, n: i32, u: f64, sf: bool) -> f64 {
     } else if level == 0 {
         (first, 1.0 - first)
     } else {
-        limiting_tails((standardized(p, s, k, stride) + Dd::ONE / 6.0).hi)
+        let step = stride as f64 / (p * s) as f64;
+        expansion::tails(p as f64, s as f64, midpoint(p, s, k, stride), step)
     };
     if sf {
         survival.clamp(last, 1.0 - first)
@@ -280,12 +275,17 @@ fn small_sample_tail(m: u128, n: u128, level: u128, lo: u128, stride: u128, sf: 
     }
 }
 
+/// The statistic T of Anderson (1962), eq. 9, halfway between the scores k and k + stride.
+fn midpoint(p: u128, s: u128, k: u128, stride: u128) -> f64 {
+    // Center the integers before the conversion.
+    (6 * k - p * (4 * p - 1) + 3 * stride) as f64 / (6 * p * s) as f64
+}
+
 /// Center the midpoint-corrected statistic in units of sqrt(45) standard deviations.
 fn standardized(p: u128, s: u128, k: u128, stride: u128) -> Dd {
-    // Anderson (1962), eqs. 9 and 15, with integer centering before conversion.
-    let t = (6 * k - p * (4 * p - 1) + 3 * stride) as f64 / (6 * p * s) as f64;
+    // Anderson (1962), eq. 15
     let (a, scale) = moments(p, s);
-    (Dd::from(t) - Dd::from(a) / 6.0) / scale
+    (Dd::from(midpoint(p, s, k, stride)) - Dd::from(a) / 6.0) / scale
 }
 
 /// Return six times the mean and sqrt(45) times the standard deviation of T.
@@ -492,44 +492,4 @@ fn equal_count(n: usize, k: usize) -> BigUint {
         }
     }
     count
-}
-
-/// Invert the limiting MGF sqrt(y/sin(y)), y = sqrt(2s), on its first cut [pi, 2pi].
-fn limiting_survival(x: f64) -> f64 {
-    /// Exponent offsets and weights of the midpoint panels.
-    static NODES: LazyLock<[(f64, f64); PANELS]> = LazyLock::new(|| {
-        array::from_fn(|i| {
-            let theta = FRAC_PI_2 * (i as f64 + 0.5) / PANELS as f64;
-            let (s, c) = theta.sin_cos();
-            let y = PI * (1.0 + s * s);
-            let w = 2.0 * PI * s * c / (y * (PI * s.min(c).powi(2)).sin()).sqrt();
-            (0.5 * (y - PI) * (y + PI), w)
-        })
-    });
-    // Apply the exponential at the start of the cut after summing the scaled terms.
-    let terms = NODES.iter().map(|&(d, w)| w * (-d * x).exp());
-    let sum = terms.take_while(|&t| t > 0.0).sum::<f64>();
-    mul_exp(sum / PANELS as f64, -0.5 * PI * PI * x)
-}
-
-/// Join the interpolated limiting CDF to the direct survival integral.
-fn limiting_tails(x: f64) -> (f64, f64) {
-    /// Survival probability at the start of the direct integral.
-    static SEAM: LazyLock<f64> = LazyLock::new(|| limiting_survival(SF_SWITCH));
-    if x <= 0.0 {
-        return (0.0, 1.0);
-    }
-    if x < SF_SWITCH {
-        // Direct subtraction magnifies adjacent CDF reversals in the SF.
-        let bits = x.to_bits();
-        let base = bits & !(CDF_GRID - 1);
-        let lo = cdf_cvm_inf(f64::from_bits(base));
-        let hi = cdf_cvm_inf(f64::from_bits(base + CDF_GRID));
-        let t = (bits - base) as f64 / CDF_GRID as f64;
-        let p = (hi - lo).mul_add(t, lo);
-        (p.min(1.0 - *SEAM), (1.0 - p).max(*SEAM))
-    } else {
-        let q = limiting_survival(x);
-        (1.0 - q, q)
-    }
 }
