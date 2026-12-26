@@ -125,7 +125,7 @@ fn test_aswfa_normalization() {
     xsref::assert_close(pro, expected, 1e-13, 0.9);
 
     // The Ferrers sum also cancels at the matching point.
-    let pro = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
+    let pro = xsf::prolate_aswfa(20, 32, 40.0, 1_501.035_897_292_006_4, 0.97);
     let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
     xsref::assert_close(pro, expected, 2e-12, 0.97);
 
@@ -517,6 +517,7 @@ fn test_oblate_radial_zero_normalization() {
     for (input, r1) in [
         ((1, 1, 47.1, 1e-17), (0.021_702_480_178_202_442, -4.412_183_536_203_919e-16)),
         ((19, 19, 10.0, 1e-10), (9.209_726_093_075_883e-6, 1.511_328_655_785_819e-14)),
+        ((8, 8, 6.0, 0.0234), (0.019_220_872_376_825_654, 0.002_658_243_446_500_41)),
     ] {
         xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
     }
@@ -566,6 +567,58 @@ fn test_segv_negative_c() {
     xsref::assert_close(cv, 162.366_878_550_363_08, 1e-14, (1, 10, -10.0));
     assert_eq!(xsf::oblate_segv(1, 10, -10.0), xsf::oblate_segv(1, 10, 10.0));
     assert_eq!(xsf::prolate_segv_seq(1, 10, -10.0), xsf::prolate_segv_seq(1, 10, 10.0));
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4799
+#[test]
+fn test_prolate_segv_rounding() {
+    // the recurrence of DLMF 30.8.3 at 250 bits
+    for ((m, n, c), expected) in [
+        ((0, 0, 1e-11), 3.333_333_333_333_333e-23),
+        ((2, 7, 9.0), 94.733_660_208_782_11),
+        ((3, 9, 200.0), 2_587.370_634_743_888),
+        ((1, 199, 1000.0), 376_175.843_296_127_04),
+    ] {
+        xsref::assert_close(xsf::prolate_segv(m, n, c), expected, 3e-16, (m, n, c));
+    }
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4799
+#[test]
+fn test_oblate_segv_rounding() {
+    // the recurrence of DLMF 30.8.3 at 250 bits
+    for ((m, n, c), expected) in [
+        ((0, 0, 1e-11), -3.333_333_333_333_333e-23),
+        // small next to c^2
+        ((0, 1, 1.6), 0.420_184_924_790_914_2),
+        ((0, 3, 4.7), 1.464_196_729_080_748_7),
+        ((1, 8, 30.0), -454.604_076_867_583_05),
+        ((1, 199, 1000.0), -621_150.629_890_034_6),
+    ] {
+        xsref::assert_close(xsf::oblate_segv(m, n, c), expected, 3e-16, (m, n, c));
+    }
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4799
+#[test]
+fn test_segv_seq_equals_segv() {
+    for (m, n, c) in [(0, 9, 3.0), (2, 40, 77.0)] {
+        let each = |f: fn(u64, u64, f64) -> f64| (m..=n).map(|k| f(m, k, c)).collect::<Vec<_>>();
+        assert_eq!(xsf::prolate_segv_seq(m, n, c), each(xsf::prolate_segv));
+        assert_eq!(xsf::oblate_segv_seq(m, n, c), each(xsf::oblate_segv));
+    }
+}
+
+/// The sum that normalizes at zero cancels completely, for the exactly rounded cv.
+#[test]
+fn test_oblate_aswfa_cancelled_norm() {
+    // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    for ((m, n, c, x), expected) in [
+        ((0, 0, 43.0, 0.99), (7.681_329_283_111_2e17, 3.264_140_953_560_898_4e19)),
+        ((1, 2, 47.9, 0.99), (4.530_806_973_263_306e17, -1.295_454_630_590_313_7e18)),
+    ] {
+        xsref::assert_close(xsf::oblate_aswfa_nocv(m, n, c, x), expected, 1e-13, (m, n, c, x));
+    }
 }
 
 type Case = (u64, u64, f64, &'static [f64], &'static [f64]);
@@ -943,7 +996,7 @@ fn test_oblate_radial2_large_c() {
         &[
             ((0, 0, 9.9, 0.0), (-6.343_934_737_260_166e-8, 0.944_805_478_796_339_1)),
             ((0, 1, 9.9, 0.0), (-0.106_911_005_054_761_47, 5.606_339_349_203_465e-7)),
-            // rmn2so overflows here.
+            // The values are close to overflow.
             ((1, 61, 0.001, 0.0), (-2.734_781_704_954_453_4e305, 1.681_724_007_225_637_6e307)),
         ],
     );
@@ -996,7 +1049,7 @@ fn test_oblate_radial2_origin() {
         ((18, 20, 1.5, 1.1e-8), (-1.058_403_776_826_053_8e22, 1.046_612_855_057_54e23)),
         ((14, 14, 3.287, 1e-6), (-30_878_206.914_857_55, 129_806_173.602_838_46)),
         ((10, 10, 2.5, 2e-8), (-184_566.002_546_713_4, 657_112.356_092_765_5)),
-        // Tiny c triggers qstar overflow rescaling (scale == ck1) at x = 0.
+        // The square of the joining factor overflows for tiny c.
         ((20, 20, 1e-10, 0.0), (-2.582_380_773_330_894_7e234, 1.311_307_045_768_798e235)),
     ] {
         let actual = xsf::oblate_radial2_nocv(m, n, c, x);
@@ -1010,4 +1063,37 @@ fn test_oblate_radial2_origin() {
 #[test]
 fn test_oblate_radial2_slope_overflow() {
     assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4797
+#[test]
+fn test_oblate_radial2_continued() {
+    // 45-digit mpmath references from tools/accuracy/specs.py::_sw_rad at the binary64 inputs.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-12,
+        &[
+            // The power series satisfied the Wronskian by coincidence.
+            ((14, 24, 23.2, 1.21), (-0.017_191_161_022_163_322, -0.412_113_856_065_374_6)),
+            ((23, 29, 38.8, 1.04), (0.020_781_201_862_285_31, 0.173_398_266_313_294_33)),
+            ((3, 43, 62.93, 1e-8), (-0.407_354_441_565_004_4, 5.579_921_085_286_3)),
+            ((30, 32, 12.89, 1.378), (-59.690_572_416_343_68, 723.474_734_712_695_9)),
+            // The continuation needs many Taylor terms for large n, and short steps for large m.
+            ((0, 64, 2.685, 0.0039), (-4.401_537_800_138_503e98, 2.837_910_848_822_337_3e100)),
+            ((98, 100, 25.25, 0.000_44), (-1.271_757_127_711_194_8e49, 2.813_598_742_132_394_6e50)),
+            // The Bessel series loses digits even at large x.
+            ((0, 2, 73.5, 8.9), (7.815_192_425_897_899e-4, -0.095_819_591_583_598_65)),
+            // The power series cancels.
+            ((38, 38, 45.1, 0.0), (-0.018_641_236_876_003_8, 0.310_276_898_507_653_64)),
+            // R2(-c, x) = (-1)^(n + 1) R2(c, x)
+            ((0, 1, -1.0, 0.3), (-2.113_764_897_290_231, 2.712_099_022_046_255_3)),
+            ((1, 2, -1.0, 0.3), (7.932_527_395_265_005, -17.774_642_965_284_97)),
+        ],
+    );
+    // One part is exponentially small at zero.
+    xsref::assert_cases(
+        |case| oblate_radial2_nocv(case).1,
+        1e-12,
+        &[((0, 3, 40.0, 1e-9), 3.551_645_422_008_537e-8)],
+    );
 }

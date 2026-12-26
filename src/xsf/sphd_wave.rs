@@ -5,7 +5,7 @@
 
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::Quadrant;
-use crate::xsf::specfun::{self, Status, try_zeroed};
+use crate::xsf::specfun::{self, Status};
 
 /// Characteristic value of the prolate spheroidal wave functions
 ///
@@ -51,7 +51,7 @@ pub fn prolate_segv(m: u64, n: u64, c: f64) -> f64 {
     if (n < m) || ((n - m) > 198.0) {
         return f64::NAN;
     }
-    segv(m, n, c, 1).unwrap_or(f64::NAN)
+    segv(m, n, c, 1)
 }
 
 /// Characteristic values of the prolate spheroidal wave functions for the degrees `m..=n`
@@ -136,7 +136,7 @@ pub fn oblate_segv(m: u64, n: u64, c: f64) -> f64 {
     if (n < m) || ((n - m) > 198.0) {
         return f64::NAN;
     }
-    segv(m, n, c, -1).unwrap_or(f64::NAN)
+    segv(m, n, c, -1)
 }
 
 /// Characteristic values of the oblate spheroidal wave functions for the degrees `m..=n`
@@ -414,7 +414,7 @@ pub fn prolate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
 /// the spherical Bessel function of the second kind.
 ///
-/// - Returns `NaN` if $x < 0$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or no accurate value is found.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -686,7 +686,7 @@ pub fn prolate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
 /// Bessel function of the second kind.
 ///
-/// - Returns `NaN` if $x < 0$ or $n < m$.
+/// - Returns `NaN` if $x < 0$, $n < m$, or no accurate value is found.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -727,36 +727,27 @@ fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     !(lo < h + c && h + c.max(0.0) < hi) || m >= 1e8
 }
 
-/// `specfun::segv`, returning `eg[..=n-m]`, or `None` if an allocation fails
-fn segv_all(m: f64, n: f64, c: f64, kd: i32) -> Option<Vec<f64>> {
+/// `specfun::segv` for the last `len` degrees up to `n`. Unlike in xsf, it can't return an error.
+fn segv_last(m: f64, n: f64, c: f64, kd: i32, len: usize) -> Vec<f64> {
+    let mut eg = vec![f64::NAN; len];
     // Unlike in xsf, use `|c|`: the characteristic values only depend on `c^2`
     let c = c.abs();
-    let len = (n - m + 1.0) as usize;
-    if out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
-        return Some(vec![f64::NAN; len]);
+    if !out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
+        specfun::segv(m as i32, n as i32, c, kd, &mut eg);
     }
-    let int_m = m as i32;
-    let int_n = n as i32;
-    let mut eg = try_zeroed(len + 1)?;
-    let mut cv = 0.0;
-    let status = specfun::segv(int_m, int_n, c, kd, &mut cv, &mut eg);
-    eg.truncate(len);
-    (status != Status::NoMemory).then_some(eg)
+    eg
 }
 
-/// `specfun::segv`'s `cv`, i.e. the last element of `eg`
-fn segv(m: f64, n: f64, c: f64, kd: i32) -> Option<f64> {
-    segv_all(m, n, c, kd)?.last().copied()
+/// `specfun::segv` for the degree `n`
+fn segv(m: f64, n: f64, c: f64, kd: i32) -> f64 {
+    segv_last(m, n, c, kd, 1)[0]
 }
 
 /// Characteristic values of the spheroidal functions for `n' = m..=n`
 fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
     // a `ValueError` in SciPy
     assert!(n >= m && n - m <= 199, "n - m must be in 0..=199");
-    // NaN if an allocation fails, and the exact length where m, n >= 2^53 round
-    let mut eg = segv_all(m as f64, n as f64, c, kd).unwrap_or_default();
-    eg.resize((n - m) as usize + 1, f64::NAN);
-    eg
+    segv_last(m as f64, n as f64, c, kd, (n - m) as usize + 1)
 }
 
 /// `specfun::aswfa`, i.e. `prolate_aswfa` (`kd = 1`) or `oblate_aswfa` (`kd = -1`)
@@ -766,14 +757,7 @@ fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64)
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
-    let cv = match cv {
-        None if c < 1e-10 => Some(0.0),
-        None => segv(m, n, c, kd),
-        cv => cv,
-    };
-    let Some(cv) = cv else {
-        return (f64::NAN, f64::NAN);
-    };
+    let cv = cv.unwrap_or_else(|| if c < 1e-10 { 0.0 } else { segv(m, n, c, kd) });
     let (mut s1f, mut s1d) = (f64::NAN, f64::NAN);
     if specfun::aswfa(x, m as i32, n as i32, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
         return (f64::NAN, f64::NAN);
@@ -798,6 +782,12 @@ fn aswfa_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32) -> (f64, f64) {
 /// `specfun::rswfp` (`kd = 1`) or `specfun::rswfo` (`kd = -1`), returning `(r1f, r1d)` if `kf = 1`,
 /// or `(r2f, r2d)` if `kf = 2`
 fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> (f64, f64) {
+    // Unlike in xsf, support c < 0 for the oblate R2, which has the parity of y_n (DLMF 30.11.6).
+    if kd == -1 && kf == 2 && c < 0.0 {
+        let (r2f, r2d) = radial(m, n, -c, cv, x, kd, kf);
+        let sign = if n % 2.0 == 0.0 { -1.0 } else { 1.0 };
+        return (sign * r2f, sign * r2d);
+    }
     // as in `aswfa`, and `kmn` requires `nn = 25 + (int)(0.5 (n - m) + c) + m >= m + 2`
     if out_of_bounds(m, n, c, -24.0, MAX_EXPANSION) {
         return (f64::NAN, f64::NAN);
@@ -820,9 +810,7 @@ fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> 
         return (f64::NAN, f64::NAN);
     }
     let try_far = cv.is_none() && kd == 1 && kf == 1 && c > 0.0 && x >= 2.0 && cx >= 32.0;
-    let Some(cv) = cv.or_else(|| segv(m, n, c, kd)) else {
-        return (f64::NAN, f64::NAN);
-    };
+    let cv = cv.unwrap_or_else(|| segv(m, n, c, kd));
     // Unlike in xsf, normalize the far oscillatory solution at infinity.
     if try_far && let Some(result) = prolate_radial1_far(m, n as i32, c, cv, x) {
         return result;
