@@ -5077,7 +5077,7 @@ def _cvm_operator(m: int, n: int, t: flint.arb, step: flint.arb) -> flint.arb:
     The transform E[exp(-sT)] is a power of the transfer operator for one more pooled rank k. Its
     variable i - mk / (m + n) is on a line in the complex plane where the operator decays.
     """
-    size, h, angle = 64, flint.arb(0.12), flint.arb(0.75)
+    size, h, angle = 80, flint.arb(0.09), flint.arb(0.75)
     pool, mean, pi = m + n, flint.arb(m) / (m + n), flint.arb.pi()
     # In the order of the discrete Fourier transform
     grid = [*range(size // 2), *range(-size // 2, 0)]
@@ -5106,7 +5106,7 @@ def _cvm_operator(m: int, n: int, t: flint.arb, step: flint.arb) -> flint.arb:
     dist = ((1 + (1 + 24 * t).sqrt()) / (4 * t)) ** 2 / 2
     scale = dist / (1 - angle.sin())
     total = flint.arb(0)
-    for j in range(60):
+    for j in range(90):
         turn = flint.acb(angle, -h * (j + 0.5))
         s = scale * (1 - turn.sin())
         term = transform(s) * (s * t).exp() / (s * step / 2).sinh() * turn.cos()
@@ -9825,6 +9825,9 @@ def cvm_rank_domain(
     sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
 ) -> Domain:
     def sample(rng: Random) -> tuple[int, int, int]:
+        if not pairs:
+            # The reference takes about half a minute, so draw from few inputs.
+            rng = Random(rng.randrange(16))
         m, n = (
             rng.choice(pairs)
             if pairs
@@ -9879,7 +9882,7 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
             0.015,
             2.0,
         ),
-        cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 2.0),
+        cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
         cpp=False,
         timeout=60,
     )
