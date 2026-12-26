@@ -796,8 +796,6 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
     //      (2) FCOEF for computing the expansion coefficients
     // ===============================================================
 
-    let eps = 1.0e-14;
-
     let kd = kd(kf, m);
     let a = cva2(kd, m, q);
 
@@ -816,17 +814,63 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
     };
     fcoef(kd, m, q, a, &mut fg);
 
+    (*csf, *csd) = fourier_series(kd, m, km, &fg, xr, 1.0e-14);
+
+    // Unlike in xsf, use a power series before the turning point 2q cos(2x) = a where the Fourier
+    // terms, of order 1, cancel by more than its error. That is about 1 + rate rounding errors, as
+    // it grows like exp(rate |sin(x)|). Scale it to the Fourier series at the turning point.
+    let rate = 2.0 * q.sqrt();
+    if a < 2.0 * q * (2.0 * xr).cos() && (csf.abs() + csd.abs() / rate) * (1.0 + rate) < 0.5 {
+        let turning_point = (0.5 - a / (4.0 * q)).sqrt().asin();
+        let (edge, _) = fourier_series(kd, m, km, &fg, turning_point, f64::EPSILON);
+        let scale = edge / sine_series(kd, km, q, a, turning_point).0;
+        let (y, dy) = sine_series(kd, km, q, a, xr);
+        (*csf, *csd) = (scale * y, scale * dy);
+    }
+    Status::Ok
+}
+
+/// The even (`kd <= 2`) or odd solution of `y'' = (2q cos(2x) - a) y` (DLMF 28.2.1) and its
+/// derivative, up to a constant factor
+///
+/// Sums the power series in `sin(x)` of `y / cos(x)^e`, where `e = 0` for odd `kd`, else 1, with
+/// `(k + 1) (k + 2) c_(k+2) = ((k + e)^2 + 2q - a) c_k - 4q c_(k-2)`.
+///
+/// The terms decrease like `q^j / j!^2`, so that the `km` terms of the Fourier series suffice.
+fn sine_series(kd: i32, km: i32, q: f64, a: f64, x: f64) -> (f64, f64) {
+    let (sin, cos) = x.sin_cos();
+    let odd = f64::from(kd / 3);
+    let (mut power, mut prev, mut c) = (sin.powf(odd), 0.0, 1.0);
+    let (mut w, mut dw) = (power, odd);
+    for j in 0..km {
+        let (k, n) = (f64::from(2 * j) + odd, f64::from(2 * j + kd / 2));
+        let next = ((n * n + 2.0 * q - a) * c - 4.0 * q * prev) / ((k + 1.0) * (k + 2.0));
+        (prev, c) = (c, next);
+        dw += (k + 2.0) * c * (power * sin);
+        power *= sin * sin;
+        w += c * power;
+    }
+    if kd % 2 == 0 {
+        (cos * w, cos * cos * dw - sin * w)
+    } else {
+        (w, cos * dw)
+    }
+}
+
+/// The Fourier series of `cem` or `sem` and its derivative (DLMF 28.4.1-4), up to coefficients
+/// below `eps` relative to the sum
+fn fourier_series(kd: i32, m: i32, km: i32, fg: &[f64], xr: f64, eps: f64) -> (f64, f64) {
     let ic = m / 2 + 1;
-    *csf = 0.0;
+    let mut csf = 0.0;
     for k in 1..=km {
         if kd == 1 {
-            *csf += fg[(k - 1) as usize] * (f64::from(2 * k - 2) * xr).cos();
+            csf += fg[(k - 1) as usize] * (f64::from(2 * k - 2) * xr).cos();
         } else if kd == 2 {
-            *csf += fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).cos();
+            csf += fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).cos();
         } else if kd == 3 {
-            *csf += fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).sin();
+            csf += fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).sin();
         } else if kd == 4 {
-            *csf += fg[(k - 1) as usize] * (f64::from(2 * k) * xr).sin();
+            csf += fg[(k - 1) as usize] * (f64::from(2 * k) * xr).sin();
         }
         // NOTE: this reads fg[k] (not fg[k - 1] as in the csd loop below); for k == km == 251 that
         // is fg[251], out of bounds of the 251-element buffer in C++.
@@ -835,22 +879,22 @@ pub(crate) fn mtu0(kf: i32, m: i32, q: f64, xr: f64, csf: &mut f64, csd: &mut f6
         }
     }
 
-    *csd = 0.0;
+    let mut csd = 0.0;
     for k in 1..=km {
         if kd == 1 {
-            *csd -= f64::from(2 * k - 2) * fg[(k - 1) as usize] * (f64::from(2 * k - 2) * xr).sin();
+            csd -= f64::from(2 * k - 2) * fg[(k - 1) as usize] * (f64::from(2 * k - 2) * xr).sin();
         } else if kd == 2 {
-            *csd -= f64::from(2 * k - 1) * fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).sin();
+            csd -= f64::from(2 * k - 1) * fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).sin();
         } else if kd == 3 {
-            *csd += f64::from(2 * k - 1) * fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).cos();
+            csd += f64::from(2 * k - 1) * fg[(k - 1) as usize] * (f64::from(2 * k - 1) * xr).cos();
         } else if kd == 4 {
-            *csd += 2.0 * f64::from(k) * fg[(k - 1) as usize] * (f64::from(2 * k) * xr).cos();
+            csd += 2.0 * f64::from(k) * fg[(k - 1) as usize] * (f64::from(2 * k) * xr).cos();
         }
         if (k >= ic) && (fg[(k - 1) as usize].abs() < csd.abs() * eps) {
             break;
         }
     }
-    Status::Ok
+    (csf, csd)
 }
 
 /// First-kind value and derivative continued from the origin, each with its condition estimate.
