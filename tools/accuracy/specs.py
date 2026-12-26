@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache, reduce
-from itertools import accumulate, count, groupby, islice, product
+from itertools import accumulate, count, cycle, groupby, islice, product
 from random import Random
 from string import digits
 from types import SimpleNamespace
@@ -5071,16 +5071,22 @@ def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
 
 
-def _cvm_operator(m: int, n: int, t: flint.arb, step: flint.arb) -> flint.arb:
+def _cvm_operator(
+    m: int, n: int, t: flint.arb, step: flint.arb, size: int
+) -> flint.arb:
     """P(T <= t) from at least 10,000 observations per sample, for atoms at a distance of `step`.
 
     The transform E[exp(-sT)] is a power of the transfer operator for one more pooled rank k. Its
-    variable i - mk / (m + n) is on a line in the complex plane where the operator decays.
+    variable i - mk / (m + n) is on a line in the complex plane where the operator decays, with
+    `size` points. Its absolute error is about 2e-18 for 80 points and 40 times less per 16 more.
     """
-    size, h, angle = 80, flint.arb(0.09), flint.arb(0.75)
+    h, angle = flint.arb(0.09), flint.arb(0.75)
     pool, mean, pi = m + n, flint.arb(m) / (m + n), flint.arb.pi()
     # In the order of the discrete Fourier transform
     grid = [*range(size // 2), *range(-size // 2, 0)]
+    # Adding and subtracting these rounds the entries to a fixed absolute precision, as products are
+    # slow for entries of very different sizes.
+    ones = flint.acb_mat(size, size, [flint.acb(1, 1)] * size**2)
 
     def transform(s: flint.acb) -> flint.acb:
         w = (2 * s).sqrt()
@@ -5096,7 +5102,7 @@ def _cvm_operator(m: int, n: int, t: flint.arb, step: flint.arb) -> flint.arb:
         power = flint.acb_mat(size, size, entries)
         row = flint.acb_mat(size, 1, [i == 0 for i in grid])
         for bit in reversed(f"{pool:b}"):
-            power = power.mid()
+            power = (power.mid() + ones).mid() - ones
             if bit == "1":
                 row = (power * row).mid()
             power *= power
@@ -5134,7 +5140,9 @@ def r_cvm_2samp(m: SupportsInt, n: SupportsInt, u: mp.mpf, sf: bool = False) -> 
     with flint.ctx.workprec(128):
         # The cutoff is halfway between two atoms.
         t = flint.arb(6 * k + 3 * stride - p * (4 * p - 1)) / (6 * p * pool)
-        cdf = _cvm_operator(m, n, t, flint.arb(stride) / (p * pool))
+        # More points for the small upper tail
+        size = 128 if sf and t > 1 else 80
+        cdf = _cvm_operator(m, n, t, flint.arb(stride) / (p * pool), size)
         return mp.mpf(1 - cdf if sf else cdf)
 
 
@@ -9824,10 +9832,12 @@ CVM_MODERATE = [(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)]
 def cvm_rank_domain(
     sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
 ) -> Domain:
+    # The reference takes up to two minutes, so repeat a few inputs.
+    seeds = cycle(range(16))
+
     def sample(rng: Random) -> tuple[int, int, int]:
         if not pairs:
-            # The reference takes about half a minute, so draw from few inputs.
-            rng = Random(rng.randrange(16))
+            rng = Random(next(seeds))
         m, n = (
             rng.choice(pairs)
             if pairs
@@ -9884,7 +9894,7 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
         ),
         cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
         cpp=False,
-        timeout=60,
+        timeout=240,
     )
 
 
