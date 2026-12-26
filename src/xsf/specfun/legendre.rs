@@ -36,7 +36,7 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but (for |x| != 1) `pm[m]` and
     // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds when
     // m + 1 > n (with an `n + 1`-element buffer). aswfa avoids it. For nonnegative c, rmn2sp passes
-    // n >= m + 50 into 252-element buffers, which overflow if n > 251, e.g. for
+    // n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
     // prolate_radial2_nocv(2, 200, 1, 1.5) (confirmed with ASan).
     for k in 0..=n {
         pm[k as usize] = 0.0;
@@ -927,8 +927,8 @@ pub(crate) fn lqmns(m: i32, n: i32, x: f64, qm: &mut [f64], qd: &mut [f64]) {
 
     // NOTE: only `qm[0..=n]` / `qd[0..=n]` belong to the output, but `qm[1]` is always read (and,
     // for |x| < 1.0001, written), so this indexes out of bounds when n == 0 (with a 1-element
-    // buffer); for 1.0001 <= |x| and n == 0, `qm[1]` is read without having been written. The
-    // only caller, rmn2sp, has the same 252-element overflow as for lpmns (n > 251).
+    // buffer); for 1.0001 <= |x| and n == 0, `qm[1]` is read without having been written. The only
+    // caller, rmn2sp, has the same 252-element overflow in xsf as for lpmns (n > 251).
     let mut val = 0.0;
     if x.abs() == 1.0 {
         val = SPECFUN_INF;

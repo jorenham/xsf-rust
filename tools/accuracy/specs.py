@@ -11830,10 +11830,15 @@ _SW_GMPY: Final = SimpleNamespace(
 
 
 def sw_domain(
-    kd: int, c: Dist, x: Dist | None = None, cv: bool = False, n: int = 2000
+    kd: int,
+    c: Dist,
+    x: Dist | None = None,
+    cv: bool = False,
+    n: int = 2000,
+    cpp: bool = True,
 ) -> Domain:
     """(m, n, c, x) with m <= n <= SW_N: without x if it is None, and with the characteristic
-    value rounded to f64 after c if `cv`."""
+    value rounded to f64 after c if `cv`. xsf crashes for large c, which needs `cpp=False`."""
 
     def sampler(r: Random) -> list[float]:
         deg, m = nm_nonneg(r, SW_N)
@@ -11856,6 +11861,7 @@ def sw_domain(
             for a, d in dists
         ),
         n=n,
+        cpp=cpp,
     )
 
 
@@ -11892,16 +11898,19 @@ for f, kd in SW_KD:
         ("radial1", _sw_rad1, x_rad, "sw_rad"),
         ("radial2", _sw_rad2, x_rad, "sw_rad"),
     ]:
+        large_c = sw_domain(kd, LU(50, 1000), x, n=300, cpp=False)
         for cv in (False, True):
             extra_sw: tuple[Domain, ...] = ()
             if not cv and f == "prolate" and g == "radial2":
                 extra_sw = (
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
+                    large_c,
                 )
             elif not cv and f == "prolate" and g == "radial1":
                 extra_sw = (
                     sw_domain(kd, U(1, 20), LU(100, 1000), False, n=1000),
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
+                    large_c,
                 )
             elif not cv and f == "oblate" and g == "radial2":
                 extra_sw = (

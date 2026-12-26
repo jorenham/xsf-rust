@@ -379,10 +379,47 @@ fn test_prolate_radial1_near_stationary_point() {
     assert!((dr - 1.162_831_941_014_855e-15).abs() <= 2e-13, "{dr}");
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4793
 #[test]
-fn test_prolate_radial1_nocv_out_of_bounds() {
-    // the 252-element buffers of `rmn1` would overflow
-    xsref::assert_nan(prolate_radial1_nocv, &[(15, 174, 30.2, 1.077)]);
+fn test_prolate_radial1_large_c() {
+    // mpmath Bessel series at 130 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        2e-12,
+        &[
+            ((0, 0, 150.0, 1.7), (-0.003_178_825_712_500_198_6, 0.556_133_569_844_84)),
+            ((4, 9, 1000.0, 1.01), (-0.001_196_460_232_773_056_1, -16.719_309_179_525_09)),
+            // The normalization loses all digits.
+            ((17, 191, 12.4, 1.001), (5.077_445_067_108_149e-264, 4.804_653_958_238_752e-260)),
+            // The terms underflow.
+            ((0, 118, 0.3, 20.0), (2.987_236_612_049_724e-140, 1.762_416_213_738_715_3e-139)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_prolate_radial2_large_c() {
+    // mpmath Bessel and Taylor series at 130 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        2e-12,
+        &[
+            ((4, 9, 1000.0, 1.01), (0.002_364_908_977_980_143, -8.534_842_293_205_337)),
+            // The backward recurrence of the coefficients is unstable.
+            ((80, 116, 78.0, 1.001), (-2.995_644_277_696_953e113, 1.199_367_786_443_295e118)),
+            // The Legendre sums cancel.
+            ((41, 189, 16.9, 2.02), (-2.408_762_085_761_013_5e120, 2.590_763_920_121_721_4e122)),
+            // The scale of the coefficients overflows.
+            ((100, 190, 200.0, 1.4), (-0.006_170_216_647_914_001, 0.052_615_935_391_003_41)),
+        ],
+    );
+}
+
+#[test]
+fn test_prolate_radial_c_limit() {
+    xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+    xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }
 
 /// https://github.com/jorenham/xsf-rust/issues/4094

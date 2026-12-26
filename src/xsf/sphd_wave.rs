@@ -279,7 +279,7 @@ pub fn oblate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
 /// the spherical Bessel function of the first kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -368,7 +368,7 @@ pub fn oblate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
 /// the spherical Bessel function of the second kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -547,7 +547,7 @@ pub fn oblate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
 /// Bessel function of the first kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$ or $n < m$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -639,7 +639,7 @@ pub fn oblate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
 /// Bessel function of the second kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$ or $n < m$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -713,10 +713,15 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
     radial_cv(m as f64, n as f64, c, cv, x, -1, 2)
 }
 
-/// Unlike in xsf, the functions return NaN instead of indexing out of bounds of the fixed-size
-/// buffers in `specfun` (or of overflowing `int`), which happens if `0.5 (n - m) + c` is not
-/// within `(lo, hi)`, or for the radial functions, if `m + n + 2 c` is roughly larger than 200 or
-/// `|c x| >= 2^31 / 1.1`. `segv_all` also uses the bound to cap its cost.
+/// The bound on `0.5 (n - m) + c` that caps the cost of the characteristic values and prolate
+/// radial functions, while admitting `c = 1000` through `n - m = 199`
+const MAX_EXPANSION: f64 = 1100.0;
+
+/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`, to limit
+/// their cost, or for the angular and oblate ones, instead of indexing out of bounds of the
+/// fixed-size buffers in `specfun`. The latter also happens for the oblate radial functions if `m +
+/// n + 2 c` is roughly larger than 200, and `int` overflows in all radial functions if `|c x| >=
+/// 2^31 / 1.1`.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
@@ -728,8 +733,7 @@ fn segv_all(m: f64, n: f64, c: f64, kd: i32) -> Option<Vec<f64>> {
     // Unlike in xsf, use `|c|`: the characteristic values only depend on `c^2`
     let c = c.abs();
     let len = (n - m + 1.0) as usize;
-    // Limit workspace and bisection cost while admitting c = 1000 through n - m = 199.
-    if out_of_bounds(m, n, c, -1e9, 1100.0) {
+    if out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
         return Some(vec![f64::NAN; len]);
     }
     let int_m = m as i32;
@@ -796,24 +800,24 @@ fn aswfa_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32) -> (f64, f64) {
 /// or `(r2f, r2d)` if `kf = 2`
 fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> (f64, f64) {
     // as in `aswfa`, and `kmn` requires `nn = 25 + (int)(0.5 (n - m) + c) + m >= m + 2`
-    if out_of_bounds(m, n, c, -24.0, 175.0) {
+    if out_of_bounds(m, n, c, -24.0, MAX_EXPANSION) {
         return (f64::NAN, f64::NAN);
     }
-    // `sphj` (`rmn1`) and `sphy` (`rmn2l`) write up to index `2 nm + m` in buffers of size 252,
-    // with `nm = 25 + (n - m) / 2 + (int)c`, and `msta1(c x, ..)` (`rmn1`) converts `1.1 |c x|` to
-    // `int`
-    let nm = 25.0 + ((n - m) / 2.0).floor() + c.trunc();
     let cx = c * x;
-    if 2.0 * nm + m > 251.0 || !(cx.abs() < 1e9) {
-        return (f64::NAN, f64::NAN);
-    }
-    // `kmn` (`rmn2so`, `rmn2sp`) writes up to index `25 + (int)(0.5 (n - m) + c) + m` in buffers
-    // of size 200 or 201, and `lpmns` and `lqmns` (`rmn2sp`) up to `(int)(2 (nm + c) + m) + 1`
-    // in buffers of size 252
-    if kf == 2
-        && (25.0 + (0.5 * (n - m) + c).trunc() + m > 199.0
-            || (2.0 * (nm - c.trunc() + c) + m).trunc() > 250.0)
-    {
+    let too_large = if kd == 1 {
+        // `rmn2sp` takes `O(m^2)` steps
+        0.5 * (n + m) + c >= MAX_EXPANSION
+    } else {
+        // Keep the limits of the buffers of size 200 and 252 in xsf, since the oblate functions
+        // lose their digits for larger c
+        let nm = 25.0 + ((n - m) / 2.0).floor() + c.trunc();
+        2.0 * nm + m > 251.0
+            || kf == 2
+                && (25.0 + (0.5 * (n - m) + c).trunc() + m > 199.0
+                    || (2.0 * (nm - c.trunc() + c) + m).trunc() > 250.0)
+    };
+    // `msta1(c x, ..)` (`rmn1`) converts `1.1 |c x|` to `int`
+    if too_large || !(cx.abs() < 1e9) {
         return (f64::NAN, f64::NAN);
     }
     let try_far = cv.is_none() && kd == 1 && kf == 1 && c > 0.0 && x >= 2.0 && cx >= 32.0;
