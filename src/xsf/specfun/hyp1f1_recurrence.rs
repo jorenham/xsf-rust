@@ -18,12 +18,13 @@
 //! Boost Software License, Version 1.0. (See accompanying file
 //! LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
 
-use core::ops::{Add, Div, Mul, Neg, RangeInclusive, Sub};
+use core::ops::{Add, RangeInclusive, Sub};
 
 use super::hyperg::Term;
 use crate::consts::SQRT_EPSILON;
 use crate::ext::exp_rounded_times;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::tools::Real;
 
 /// `policies::get_max_series_iterations<Policy>()` (the Boost default, also used by SciPy)
 pub(crate) const MAX_SERIES_ITERATIONS: f64 = 1e6;
@@ -35,33 +36,23 @@ const MAX_SCALING: i64 = 707;
 const MAX_NEG_B_STEPS: f64 = 1e5;
 
 /// Unlike in xsf, the recurrences also run in double-double.
-pub(super) trait RecurrenceReal:
-    Term
-    + From<f64>
-    + From<Dd>
-    + Add<f64, Output = Self>
-    + Add<Output = Self>
-    + Sub<f64, Output = Self>
-    + Sub<Output = Self>
-    + Mul<Output = Self>
-    + Div<Output = Self>
-    + Neg<Output = Self>
+trait Recurrence:
+    Real + Term + From<f64> + From<Dd> + Add<f64, Output = Self> + Sub<f64, Output = Self>
 {
     fn exp(self) -> Self;
     /// `self / rhs`, up to a few roundings
-    fn quotient(self, rhs: Self) -> Self;
-}
-
-impl RecurrenceReal for f64 {
-    fn exp(self) -> Self {
-        self.exp()
-    }
     fn quotient(self, rhs: Self) -> Self {
         self / rhs
     }
 }
 
-impl RecurrenceReal for Dd {
+impl Recurrence for f64 {
+    fn exp(self) -> Self {
+        self.exp()
+    }
+}
+
+impl Recurrence for Dd {
     fn exp(self) -> Self {
         self.exp()
     }
@@ -73,7 +64,7 @@ impl RecurrenceReal for Dd {
 
 /// `hypergeometric_1F1_recurrence_a_coefficients`, i.e. DLMF 13.3.1:
 /// `(b - a) M(a - 1, b, z) + (2a - b + z) M(a, b, z) - a M(a + 1, b, z) = 0`
-fn recurrence_a_coefficients<T: RecurrenceReal>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T, T) {
+fn recurrence_a_coefficients<T: Recurrence>(a: T, b: T, z: T) -> impl Fn(i32) -> (T, T, T) {
     move |i| {
         let ai = a + f64::from(i);
 
@@ -89,7 +80,7 @@ fn recurrence_a_coefficients<T: RecurrenceReal>(a: T, b: T, z: T) -> impl Fn(i32
 /// `b (b - 1) M(a, b - 1, z) + b (1 - b - z) M(a, b, z) + z (b - a) M(a, b + 1, z) = 0`
 //
 // for use when we're recursing to a small b:
-fn recurrence_small_b_coefficients<T: RecurrenceReal>(
+fn recurrence_small_b_coefficients<T: Recurrence>(
     a: T,
     b: T,
     z: T,
@@ -109,7 +100,7 @@ fn recurrence_small_b_coefficients<T: RecurrenceReal>(
 
 /// `hypergeometric_1F1_recurrence_a_and_b_coefficients`, i.e.
 /// `b (b - 1) M(a - 1, b - 1, z) + b (z - b + 1) M(a, b, z) - a z M(a + 1, b + 1, z) = 0`
-fn recurrence_a_and_b_coefficients<T: RecurrenceReal>(
+fn recurrence_a_and_b_coefficients<T: Recurrence>(
     a: T,
     b: T,
     z: T,
@@ -130,7 +121,7 @@ fn recurrence_a_and_b_coefficients<T: RecurrenceReal>(
 /// `tools::apply_recurrence_relation_backward`, which solves the recurrence relation
 /// `a(n) w(n-1) + b(n) w(n) + c(n) w(n+1) = 0` in the backward direction, starting from
 /// `first = w(1)` and `second = w(0)`, and returns `(w(-number_of_steps), w(1-number_of_steps))`.
-fn apply_recurrence_relation_backward<T: RecurrenceReal>(
+fn apply_recurrence_relation_backward<T: Recurrence>(
     get_coefs: impl Fn(i32) -> (T, T, T),
     number_of_steps: i32,
     mut first: T,
@@ -224,7 +215,7 @@ fn backward_recurrence_for_negative_a(
 }
 
 /// `hypergeometric_1F1_backwards_recursion_on_b_for_negative_a`
-fn backwards_recursion_on_b_for_negative_a<T: RecurrenceReal>(
+fn backwards_recursion_on_b_for_negative_a<T: Recurrence>(
     a: Dd,
     b: f64,
     z: f64,
@@ -291,7 +282,7 @@ fn backwards_recursion_on_b_for_negative_a<T: RecurrenceReal>(
         leading_a_shift -= 1;
     }
 
-    debug_assert!(leading_a_shift > 1);
+    debug_assert!(leading_a_shift > 0); // 1 only for a = -2
     debug_assert_eq!(a_b_shift + leading_a_shift + i32::from(a_b_shift == 0), a_shift);
     debug_assert_eq!(a_b_shift + trailing_b_shift, b_shift);
 
@@ -415,7 +406,7 @@ pub(super) fn hyp1f1_neg_a(
 /// double-double, if `a < -1` and binary64 agrees to half of its digits
 ///
 /// The initial values, at `b' > z`, are accurate and in range, unlike many of `hyp1f1_neg_b`. The
-/// run in binary64 detects cancellation.
+/// run in binary64 detects cancellation, but not an error that both have in common.
 pub(super) fn hyp1f1_neg_a_dd(
     a: Dd,
     b: f64,

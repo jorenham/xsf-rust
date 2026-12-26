@@ -1880,6 +1880,8 @@ fn test_hyp1f1_real_cancelling_negative_b() {
             // the terms of the series are subnormal at first
             ((-1269.4, (-1269.4_f64).next_down(), -698.7), -4.008_887_081_045_794_5e207),
             ((-1200.4, (-1200.4_f64).next_down(), -698.0), 1.480_657_319_507_671_3e224),
+            // one step in a after the second initial value
+            ((-2.0, -0.75, 0.75), 0.0),
             // the recurrences cancel too
             ((224.5, (-1508.0_f64).next_down(), -605.3), 2.001_997_459_325_299_3e54),
         ],
