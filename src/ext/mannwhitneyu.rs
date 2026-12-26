@@ -6,8 +6,14 @@ use num_traits::{FromPrimitive, NumAssignRef};
 use crate::comb;
 
 use super::rank_distribution::{
-    RankDistribution, below_subnormal, binomial_bit_bound, count_directly, exact_ratio, rounded_div,
+    RankDistribution, below_subnormal, binomial_bit_bound, exact_ratio, rounded_div,
 };
+
+/// Coefficient budget for direct counting before trying the other methods.
+const DIRECT_COUNTS: u64 = 1024;
+
+/// Scratch space for two copies of the denominator degree in `partitions`.
+const PARTITION_SLOTS: usize = 128;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
 fn inclusive_tail(m: i32, n: i32, u: f64, upper: bool) -> f64 {
@@ -43,8 +49,12 @@ fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
     if below_subnormal((degree - 2 * k - 1) as f64 / 2.0, var) {
         return f64::from(u8::from(complement));
     }
-    if m <= 3 || count_directly(m, k) {
+    if m <= 3 || k < DIRECT_COUNTS {
         return exact_tail(m, n, k, complement);
+    }
+    let requested = |p| if complement { 1.0 - p } else { p };
+    if m * (m + 1) + 2 <= PARTITION_SLOTS as u64 {
+        return requested(sparse_tail(m, n, k));
     }
     let width = (m + n) as f64 + 0.5;
     RankDistribution {
@@ -56,7 +66,45 @@ fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
         width,
     }
     .lower_tail(k, odd_sums(m as f64, n as f64))
-    .map_or_else(|| exact_tail(m, n, k, complement), |p| if complement { 1.0 - p } else { p })
+    .map_or_else(|| exact_tail(m, n, k, complement), requested)
+}
+
+/// Expand the numerator by subset size j (DLMF 17.2.35). The q-binomial coefficient leaves
+/// denominator factors 1..=j and 1..=m-j.
+fn sparse_tail(m: u64, n: u64, k: u64) -> f64 {
+    let count = (0..=m)
+        .map_while(|j| {
+            let index = k.checked_sub(j * n + j * (j + 1) / 2)?;
+            let term = partitions(j, m - j, index);
+            Some(if j % 2 == 0 { term } else { -term })
+        })
+        .sum::<f64>();
+    (1..=m).fold(count, |p, i| p * i as f64 / (n + i) as f64)
+}
+
+/// Extract coefficient k of 1 / ((1-q) (q;q)_a (q;q)_b). Multiply by 1+q^i for each denominator
+/// factor so the denominator is unchanged in q^2, then keep the parity of k.
+fn partitions(a: u64, b: u64, mut k: u64) -> f64 {
+    let factors = iter::once(1).chain(1..=a).chain(1..=b);
+    let mut c = [0.0; PARTITION_SLOTS];
+    c[0] = 1.0;
+    let mut len = 1;
+    while k > 0 {
+        for i in factors.clone() {
+            for j in (0..len).rev() {
+                c[j + i as usize] += c[j];
+            }
+            len += i as usize;
+        }
+        let parity = k as usize % 2;
+        len = (len - parity).div_ceil(2);
+        for j in 0..len {
+            c[j] = c[2 * j + parity];
+        }
+        c[len..].fill(0.0);
+        k /= 2;
+    }
+    c[0]
 }
 
 /// Sums of y^(2j+1) over y = m+n+1/2, -n-1/2, -m-1/2, 1/2 for j = 1, 2, ..., scaled by the first y.

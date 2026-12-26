@@ -1,5 +1,4 @@
 use core::f64::consts::{LN_2, PI, TAU};
-use core::ops::{Add, Div, Mul};
 use core::{array, iter};
 
 use std::sync::LazyLock;
@@ -55,39 +54,12 @@ pub(super) fn rounded_div(num: BigUint, denom: &BigUint) -> f64 {
     ldexp_f64(quot as f64, -(shift as i32))
 }
 
-/// Fewest nodes, including the setup, for the integral in `RankDistribution::lower_tail`.
-const MIN_NODES: f64 = 20.0;
-
-/// The number of nodes that take about as long as counting through k for `len` factors.
-fn count_cost(len: u64, k: u64) -> f64 {
-    // A node costs 16 counts for each factor, and 16 factors more.
-    k as f64 / 16.0 * len as f64 / (len + 16) as f64
-}
-
-/// Whether to count through k for `len` factors without trying the integral.
-pub(super) fn count_directly(len: u64, k: u64) -> bool {
-    count_cost(len, k) <= MIN_NODES
-}
-
 /// Whether exp(-d^2 / (2 var)) rounds to zero.
 pub(super) fn below_subnormal(d: f64, var: f64) -> bool {
     d * d / (2.0 * var) > (SUBNORMAL_SHIFT + 1) as f64 * LN_2
 }
 
-/// A real or complex number.
-trait Scalar:
-    Copy
-    + From<f64>
-    + Add<Output = Self>
-    + Mul<Output = Self>
-    + Mul<f64, Output = Self>
-    + Div<Output = Self>
-{
-}
-impl Scalar for f64 {}
-impl Scalar for C64 {}
-
-/// Terms in the power series of log M.
+/// Terms in the power series of log M, with one more for the Edgeworth stopping test.
 const SERIES_TERMS: usize = 28;
 
 /// The symmetric distribution on 0, ..., degree whose probability generating function is
@@ -106,7 +78,7 @@ pub(super) struct RankDistribution {
 }
 
 impl RankDistribution {
-    /// P(X <= k) for k below the mean, or `None` if counting takes less work.
+    /// P(X <= k) for k below the mean, or `None` if a secondary peak requires counting.
     ///
     /// `odd_sums` has the sums of (y / width)^(2j+1) for j = 1, 2, ... over signed numbers y such
     /// that the sum of cosh(a u) - cosh(b u) is that of sinh(y u) / (2 sinh(u/2)).
@@ -121,17 +93,10 @@ impl RankDistribution {
             // log M(w) has the coefficients of log(sinhc(w/2)) times these sums.
             let mut coeffs: Vec<_> = iter::once(0.0)
                 .chain(even_sums)
-                .zip(LOG_SINHC.iter())
+                .zip(&LOG_SINHC[..SERIES_TERMS])
                 .map(|(sum, c)| sum * c)
                 .collect();
             coeffs.reverse();
-            // The integrand falls monotonically if all b are 1, so that a few nodes are enough.
-            let monotone = (self.den)(self.len) == 1;
-            let limit = if monotone {
-                u64::MAX
-            } else {
-                count_cost(self.len, k) as u64
-            };
             let (scale, cutoff) = (self.width / TAU, k as f64 + 0.5);
             Contour {
                 dist: self,
@@ -139,7 +104,6 @@ impl RankDistribution {
                 coeffs,
                 cutoff,
                 d,
-                limit,
             }
             .lower_tail()
         })
@@ -160,12 +124,13 @@ impl RankDistribution {
         let ratio = unit * self.width * self.width;
         let (mut unit_power, mut power) = (unit, ratio);
         let log_sinhc = &*LOG_SINHC;
-        let mut logs = [0.0; SERIES_TERMS];
-        let mut terms = [0.0; SERIES_TERMS];
+        let mut logs = [0.0; SERIES_TERMS + 1];
+        let mut terms = [0.0; SERIES_TERMS + 1];
         terms[0] = 1.0;
         let (mut hermite, mut factorial) = ([z, 1.0], 1.0);
         let mut sum = 0.0;
-        for (j, sum_2j) in (2..SERIES_TERMS).zip(even_sums.skip(1)) {
+        let mut previous_small = false;
+        for (j, sum_2j) in (2..=SERIES_TERMS).zip(even_sums.skip(1)) {
             let n = (2 * j - 1) as f64;
             let even = z * hermite[0] - (n - 2.0) * hermite[1];
             hermite = [z * even - (n - 1.0) * hermite[0], even];
@@ -176,23 +141,32 @@ impl RankDistribution {
             logs[j] = j as f64 * log_sinhc[j] * (sum_2j * power - unit_power);
             terms[j] = (2..=j).map(|i| logs[i] * terms[j - i]).sum::<f64>() / j as f64;
             sum += terms[j] * hermite[0];
-            if terms[j] * terms[j] * factorial <= target {
+            // A single coefficient can be tiny by cancellation in the convolution.
+            let small = terms[j] * terms[j] * factorial <= target;
+            if small && previous_small {
                 return Some(tail + density * sum);
             }
+            previous_small = small;
         }
         None
     }
 
     /// The numbers (1 - q^a) / (1 - q) and (1 - q^b) / (1 - q) for each i, after q - 1.
-    fn factors<T: Scalar>(&self, log_q: T, expm1: fn(T) -> T) -> (T, impl Iterator<Item = (T, T)>) {
-        let diff = expm1(log_q);
-        let first = expm1(log_q * self.offset as f64) / diff;
-        let power = T::from(1.0) + diff * first;
+    fn factors(&self, log_q: C64) -> (C64, impl Iterator<Item = (C64, C64)>) {
+        let diff = cexpm1(log_q);
+        let first = cexpm1(log_q * self.offset as f64) / diff;
+        let power = C64::ONE + diff * first;
         let sums = power_sums(diff, self.len);
         let den = self.den;
         let factors =
             (1..=self.len).map(move |i| (first + power * sums[i as usize], sums[den(i) as usize]));
         (diff, factors)
+    }
+
+    /// Factors at the real point on the integration line.
+    fn real_factors(&self, t: f64) -> (f64, impl Iterator<Item = (f64, f64)>) {
+        let (diff, factors) = self.factors((-t).into());
+        (diff.re, factors.map(|(a, b)| (a.re, b.re)))
     }
 }
 
@@ -205,12 +179,10 @@ struct Contour {
     /// k + 1/2 and its distance to the mean.
     cutoff: f64,
     d: f64,
-    /// Number of nodes at which to give up.
-    limit: u64,
 }
 
 impl Contour {
-    /// Trapezoidal rule on a vertical line, `None` if counting takes less work.
+    /// Trapezoidal rule on a vertical line.
     fn lower_tail(&self) -> Option<f64> {
         let (t, (log_peak, slope, curvature)) = self.minimum();
         if log_peak.hi < -((SUBNORMAL_SHIFT + 1) as f64) * LN_2 {
@@ -223,7 +195,8 @@ impl Contour {
         let shift = (2.0 * log_eps / curvature).sqrt();
         let below = t - shift;
         let gain = self.log_integrand(below.abs(), below.signum() * self.d).0 - log_peak;
-        let upper = (log_eps + gain.hi) / shift;
+        // The trivial bound P <= 1 can be much tighter for k far below the mean.
+        let upper = ((log_eps + gain.hi) / shift).min((log_eps - log_peak.hi) / t);
         let lower = (shift * curvature + slope).min(self.cutoff + 0.5);
         let half = (upper.max(lower) / 2.0).ceil();
         // For t < shift, Chernoff's inequality holds for 1 - P(X <= k + 2Hl). Add the rest.
@@ -234,9 +207,9 @@ impl Contour {
         };
 
         let sum = match self.series(t.hypot(shift)) {
-            Some(coeffs) => line_sum(t, half as u64, self.limit, self.series_ratio(coeffs, t)),
-            None => line_sum(t, half as u64, self.limit, self.product_ratio(t)?),
-        }?;
+            Some(coeffs) => line_sum(t, half as u64, self.series_ratio(coeffs, t)),
+            None => line_sum(t, half as u64, self.product_ratio(t)?),
+        };
         Some(mul_exp_dd(sum / (2.0 * half * (t / 2.0).sinh()), log_peak) + rest)
     }
 
@@ -282,7 +255,7 @@ impl Contour {
         }
 
         let cutoff = self.dist.degree as f64 / 2.0 - d;
-        let (diff, factors) = self.dist.factors(-t, f64::exp_m1);
+        let (diff, factors) = self.dist.real_factors(t);
         // a |q|^a / (1 - |q|^a) and its derivative
         let mean = |a: f64, num: f64| {
             let x = -diff * num;
@@ -315,12 +288,12 @@ impl Contour {
     /// The ratio for `line_sum` from the product, `None` if it grows again near θ = π.
     fn product_ratio(&self, t: f64) -> Option<impl Fn(f64) -> (C64, f64)> {
         // Normalize the factors at θ = 0, and bound |1 - q^a| by 1 + |q|^a.
-        let (diff, factors) = self.dist.factors(-t, f64::exp_m1);
+        let (diff, factors) = self.dist.real_factors(t);
         let norms: Vec<_> = factors
             .map(|(num, den)| (den / num, 2.0 + diff * num))
             .collect();
         let ratio = move |theta: f64| {
-            let (diff, factors) = self.dist.factors(c64(-t, -theta), cexpm1);
+            let (diff, factors) = self.dist.factors(c64(-t, -theta));
             let unit = 1.0 / diff.norm_sqr();
             let mut ratio = C64::cis(theta * self.cutoff);
             let mut bound = 1.0;
@@ -329,38 +302,34 @@ impl Contour {
                 let scale = norm / den.norm_sqr();
                 ratio *= num * den.conj() * scale;
                 let rising = a as f64 * theta < PI;
-                bound *= norm
-                    * scale
-                    * if rising {
-                        num.norm_sqr()
-                    } else {
-                        unit * top * top
-                    };
+                let envelope = if rising {
+                    num.norm_sqr()
+                } else {
+                    unit * top * top
+                };
+                bound *= norm * scale * envelope;
             }
             (ratio, bound.sqrt())
         };
-        // Past θ = π / b, |1 - q^b| can decrease. The highest peak there is at q = -|q|, where half
-        // of these factors are small.
+        // Past θ = π / b, |1 - q^b| can decrease. Check the peak at π from even b.
         let widest = (self.dist.den)(self.dist.len) as f64;
         if widest > 1.0 && ratio(PI).0.norm() * (t / 2.0).tanh() > UNIT_ROUNDOFF {
             return None;
         }
         Some(move |theta| {
             let (ratio, bound) = ratio(theta);
-            (
-                ratio,
-                if widest * theta < PI {
-                    bound
-                } else {
-                    ratio.norm()
-                },
-            )
+            let estimate = if widest * theta < PI {
+                bound
+            } else {
+                ratio.norm()
+            };
+            (ratio, estimate)
         })
     }
 }
 
 /// Coefficients of log(sinhc(w/2)) in powers of (w/2π)^2 (DLMF 4.36.1 and 25.2.1).
-static LOG_SINHC: LazyLock<[f64; SERIES_TERMS]> = LazyLock::new(|| {
+static LOG_SINHC: LazyLock<[f64; SERIES_TERMS + 1]> = LazyLock::new(|| {
     array::from_fn(|j| match j {
         0 => 0.0,
         _ => (if j % 2 == 1 { 1.0 } else { -1.0 }) * ZETA[2 * j - 2] / j as f64,
@@ -388,8 +357,9 @@ fn even_sums(
 }
 
 /// The sums 1 + q + ... + q^(i-1) for i = 0, ..., len, where diff = q - 1.
-fn power_sums<T: Scalar>(diff: T, len: u64) -> Vec<T> {
-    let mut sums = vec![T::from(0.0), T::from(1.0)];
+fn power_sums(diff: C64, len: u64) -> Vec<C64> {
+    let mut sums = Vec::with_capacity(len as usize + 1);
+    sums.extend([C64::ZERO, C64::ONE]);
     for i in 2..=len as usize {
         // Halving i keeps the rounding errors from adding up.
         let (x, y) = (sums[i / 2], sums[i - i / 2]);
@@ -399,23 +369,22 @@ fn power_sums<T: Scalar>(diff: T, len: u64) -> Vec<T> {
 }
 
 /// Sum the real parts of ratio(θ) sinh(t/2) / sinh((t + iθ)/2) over θ = (j + 1/2) π / nodes until
-/// they are negligible, or return `None` after `limit` nodes. `ratio` also returns a bound on its
-/// modulus from θ to π.
-fn line_sum(t: f64, nodes: u64, limit: u64, ratio: impl Fn(f64) -> (C64, f64)) -> Option<f64> {
+/// they are negligible. The second output estimates the envelope of the remaining terms.
+fn line_sum(t: f64, nodes: u64, ratio: impl Fn(f64) -> (C64, f64)) -> f64 {
     let coth = 1.0 / (t / 2.0).tanh();
     let mut sum = 0.0;
-    for j in 0..nodes.min(limit) {
+    for j in 0..nodes {
         let theta = (j as f64 + 0.5) * (PI / nodes as f64);
         let (sin, cos) = (theta / 2.0).sin_cos();
         let pole = 1.0 / c64(cos, coth * sin);
         let (value, bound) = ratio(theta);
         sum += (value * pole).re;
-        // The bound falls at least like 1/θ^2, and the remaining terms add up to that.
+        // Estimate the remainder by a 1/θ^2 tail.
         if bound * pole.norm() * (j + 1) as f64 <= UNIT_ROUNDOFF {
-            return Some(sum);
+            break;
         }
     }
-    (nodes <= limit).then_some(sum)
+    sum
 }
 
 #[cfg(test)]

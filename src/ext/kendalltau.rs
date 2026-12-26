@@ -4,15 +4,19 @@ use core::iter;
 use num_bigint::BigUint;
 use num_traits::{FromPrimitive, NumAssignRef};
 
-use crate::factorial;
+use crate::consts::{SQRT_FRAC_2_PI, UNIT_ROUNDOFF};
 use crate::xsf::cephes::lgam;
+use crate::{factorial, ndtr};
 
 use super::rank_distribution::{
-    RankDistribution, SUBNORMAL_SHIFT, below_subnormal, count_directly, exact_ratio, rounded_div,
+    RankDistribution, SUBNORMAL_SHIFT, below_subnormal, exact_ratio, rounded_div,
 };
 
 /// Largest n for which n! fits in a u128.
 const FIXED_FACTORIAL_LIMIT: u64 = 34;
+
+/// Coefficient budget for direct counting before trying the integral.
+const DIRECT_COUNTS: u64 = 512;
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
 fn inclusive_tail(n: i32, d: f64, upper: bool) -> f64 {
@@ -44,16 +48,67 @@ fn inclusive_tail(n: i32, d: f64, upper: bool) -> f64 {
 /// Evaluate the requested tail using a cutoff on the lower half of the support.
 fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
     let var = variance(n);
+    let d = (degree - 2 * k - 1) as f64 / 2.0;
     // Centered discrete uniforms are sub-Gaussian with their exact variance (DLMF 4.36.3). For
     // small k, use that at most C(n+k,k) <= 2^(n+k) inversion vectors sum to k or less.
-    let negligible = below_subnormal((degree - 2 * k - 1) as f64 / 2.0, var)
+    let negligible = below_subnormal(d, var)
         || (k <= n && lgam((n + 1) as f64) > (n + k + SUBNORMAL_SHIFT + 1) as f64 * LN_2);
     if negligible {
         return f64::from(u8::from(complement));
     }
-    if count_directly(n, k) {
+    if k < DIRECT_COUNTS {
         return exact_tail(n, k, complement);
     }
+    let tail = central_tail(n as f64, d, var - 1.0 / 12.0)
+        .unwrap_or_else(|| lower_tail(n, k, degree, var));
+    if complement { 1.0 - tail } else { tail }
+}
+
+/// Keep terms through n^-5 when the next order is small even relative to the Gaussian density.
+fn central_tail(n: f64, d: f64, var: f64) -> Option<f64> {
+    let z = d / var.sqrt();
+    let gaussian = (-0.5 * z * z).exp();
+    if n.powi(6) * UNIT_ROUNDOFF * gaussian < 1.0 {
+        return None;
+    }
+
+    let (mut odd, mut even, mut sum) = (z, 1.0, 0.0);
+    for (j, coeff) in central_coeffs(n, var).into_iter().enumerate() {
+        let i = (2 * j + 1) as f64;
+        even = z * odd - i * even;
+        odd = z * even - (i + 1.0) * odd;
+        sum += coeff * odd;
+    }
+    Some(ndtr(-z) + 0.5 * SQRT_FRAC_2_PI * gaussian * sum)
+}
+
+/// Exponentiate the terms of log(M / sinhc) beyond the quadratic, keeping orders through n^-5.
+fn central_coeffs(n: f64, var: f64) -> [f64; 9] {
+    // Power sums about n+1/2, scaled by the variance.
+    let w = n + 0.5;
+    let h = 1.0 / (w * w);
+    let x = w * w / var;
+    let s4 = w * (0.2 - h / 6.0 + 7.0 * h * h / 240.0) - (n + 1.0) * h * h;
+    let a = -x * x * s4 / 2880.0;
+    let b = x.powi(3) * w * (1.0 / 7.0 - h / 4.0) / 181440.0;
+    let c = -x.powi(4) * w * (1.0 / 9.0 - h / 3.0) / 9676800.0;
+    let d = x.powi(5) * w / (11.0 * 479001600.0);
+    let e = -691.0 * x.powi(6) * w / (13.0 * 15692092416000.0);
+    [
+        a,
+        b,
+        c + a * a / 2.0,
+        d + a * b,
+        e + a * c + b * b / 2.0 + a.powi(3) / 6.0,
+        a * d + b * c + a * a * b / 2.0,
+        a * a * c / 2.0 + a * b * b / 2.0 + a.powi(4) / 24.0,
+        a.powi(3) * b / 6.0,
+        a.powi(5) / 120.0,
+    ]
+}
+
+/// General tail outside the range of the short expansion.
+fn lower_tail(n: u64, k: u64, degree: u64, var: f64) -> f64 {
     let width = n as f64 + 0.5;
     // Sums of cosh(i u) - cosh(u) over i = 1, ..., n.
     let square = 1.0 / (width * width);
@@ -71,8 +126,7 @@ fn short_tail(n: u64, k: u64, complement: bool, degree: u64) -> f64 {
         var,
         width,
     };
-    let tail = dist.lower_tail(k, odd_sums).unwrap();
-    if complement { 1.0 - tail } else { tail }
+    dist.lower_tail(k, odd_sums).unwrap()
 }
 
 /// Normalize the exact count, taking the complement in integer arithmetic.
