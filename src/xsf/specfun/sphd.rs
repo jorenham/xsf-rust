@@ -1315,16 +1315,17 @@ fn rmn2so(
         }
     }
     let r1 = if scale == 1.0 { origin / ck1 } else { origin };
+    // R2 at zero with the parity of n - m, and with the opposite parity.
     let same = -FRAC_PI_2 * qs * r1;
     let opp = neg_one_pow(ip) * ck1 / (c * origin);
-    if x == 0.0 {
-        *roundoff = Some(0.0);
-        (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
-    } else if !(f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs()) {
-        // Unlike in xsf, give up if the power series loses more than the continuation tolerance, or
-        // if a factor overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the
+    if !(f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs()) {
+        // Unlike in xsf, give up if the power series loses at least the continuation tolerance, or
+        // if `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the
         // size of `opp`. For large c, `same` is exponentially small.
         (*r2f, *r2d) = (f64::NAN, f64::NAN);
+    } else if x == 0.0 {
+        *roundoff = Some(0.0);
+        (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
     } else {
         if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
             return Status::NoMemory;
@@ -1793,11 +1794,6 @@ fn rmn2_residual(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy
     }
 }
 
-/// The largest residual of a good Y series: both kinds may be off by the series tolerance per term.
-fn rmn2_tolerance(m: i32, n: i32, c: f64) -> f64 {
-    R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c)
-}
-
 /// The oblate R2 and its derivative without rmn2so: the `rmn2l` result `(y, dy)` if it is accurate,
 /// or else continued inward if possible.
 fn rmn2_checked(
@@ -1811,12 +1807,11 @@ fn rmn2_checked(
     y: f64,
     dy: f64,
 ) -> Option<(f64, f64)> {
-    let residual = rmn2_residual(m, n, c, x, df, id, y, dy);
-    if residual <= R2_CONTINUE_TOL {
-        return Some((y, dy));
+    if rmn2_residual(m, n, c, x, df, id, y, dy) <= R2_CONTINUE_TOL {
+        Some((y, dy))
+    } else {
+        rmn2_continue(m, n, c, x, cv, df)
     }
-    rmn2_continue(m, n, c, x, cv, df)
-        .or_else(|| (residual <= rmn2_tolerance(m, n, c)).then_some((y, dy)))
 }
 
 /// R2 and its derivative continued inward from the `rmn2l` seed with the smallest residual.
@@ -1842,10 +1837,9 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         }
         at *= 2.0;
     }
-    let (residual, at, y, dy) = best;
-    if residual > rmn2_tolerance(m, n, c) {
-        return None;
-    }
+    // Allow one series tolerance per term.
+    let tolerance = R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c);
+    let (_, at, y, dy) = Some(best).filter(|seed| seed.0 <= tolerance)?;
     rmn2_taylor(m, c, cv, x, at, y, dy, |at| {
         let p = 1.0 + at * at;
         // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
@@ -1982,9 +1976,7 @@ pub(crate) fn rswfo(
         return Status::NoMemory;
     }
 
-    // Unlike in xsf, also compute R1 for the Wronskian check at 0 < x <= 1e-8.
-    let small_x = x <= 1e-8;
-    let r1 = if kf != 2 || (small_x && x > 0.0) {
+    let r1 = if kf != 2 {
         rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, &df, r1f, r1d)
     } else {
         Status::Ok
@@ -1994,7 +1986,7 @@ pub(crate) fn rswfo(
     }
     if kf > 1 {
         id = 10;
-        if x > 1e-8
+        if x > 0.0
             && rmn2l(m, n, c, x, kd, NormLoss::Half, &df, r2f, r2d, &mut id, &mut false)
                 == Status::NoMemory
         {
@@ -2009,7 +2001,7 @@ pub(crate) fn rswfo(
         // cancels for x > 1. Without angular normalization, bypass rmn2so.
         let r2 = if status == Status::Other {
             Status::Ok
-        } else if small_x {
+        } else if x == 0.0 {
             small(r2f, r2d)
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
@@ -2017,15 +2009,13 @@ pub(crate) fn rswfo(
         if r2 == Status::NoMemory {
             return Status::NoMemory;
         }
-        // Unlike in xsf, use the Y series or its continuation if rmn2so was bypassed or gave up.
+        // Unlike in xsf, use the Y series or its continuation if rmn2so was bypassed or gave up,
+        // and NaN if neither is accurate without angular normalization.
+        let nan = (status == Status::Other).then_some((f64::NAN, f64::NAN));
         if roundoff.is_none()
-            && let Some(pair) = rmn2_checked(m, n, c, x, cv, &df, id, *r2f, *r2d)
+            && let Some(pair) = rmn2_checked(m, n, c, x, cv, &df, id, *r2f, *r2d).or(nan)
         {
             (*r2f, *r2d) = pair;
-            return Status::Ok;
-        }
-        if status == Status::Other {
-            (*r2f, *r2d) = (f64::NAN, f64::NAN);
             return Status::Ok;
         }
         // Unlike in xsf, for x > 1, where the power series of rmn2so diverges and rmn2l can
@@ -2041,31 +2031,20 @@ pub(crate) fn rswfo(
             // The Legendre pair is normalized by the Wronskian, so the continuation must also be
             // within one digit of series accuracy to replace it.
             let mut bound = err;
-            let mut legendre = false;
             if x > 1.0 && (err > eps || err.is_nan()) {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
                     (err, bound) = (est, est.min(R2_CONTINUE_TOL));
-                    legendre = true;
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
             if err > eps
                 && err.max(roundoff.unwrap_or(0.0)) > R2_CONTINUE_TOL
                 && let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df)
+                && residual(f, d) < bound
             {
-                // Retain each component that agrees within tolerance, then check the pair.
-                let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
-                let f = if agrees(*r2f, f) { *r2f } else { f };
-                let d = if agrees(*r2d, d) { *r2d } else { d };
-                // Keep the Legendre pair if the continuation, normalized by the Wronskian as
-                // that pair is, agrees with it.
-                let w = (c * x * x + c) * (*r1f * d - *r1d * f);
-                let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
-                if !same && residual(f, d) < bound {
-                    (*r2f, *r2d) = (f, d);
-                }
+                (*r2f, *r2d) = (f, d);
             }
         }
     }
