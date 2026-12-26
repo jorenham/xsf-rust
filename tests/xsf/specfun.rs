@@ -4423,6 +4423,8 @@ fn test_hyp1f1_near_poly() {
             ((201.0, 94_f64.next_up(), -746.2), -6.832_712_804_345_151e-259),
             (((-139_f64).next_up(), 3.28, 691.9), -1.046_826_595_567_419_4e139),
             (((-1_f64).next_down(), 1022.0, 1355.0), 5.700_370_763_916_38),
+            // where the double-double recurrences would need too many steps
+            (((-44_f64).next_up(), 18.5, 735_920.0), f64::INFINITY),
         ],
     );
 }
