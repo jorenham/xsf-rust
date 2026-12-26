@@ -1,5 +1,8 @@
+use core::f64::consts::LN_2;
+
 use num_complex::Complex;
 
+use crate::consts::MIN_SUBNORMAL_EXP;
 use crate::ext::pfq::gamma_series;
 use crate::ext::{Scaled, add_exp_in, ln_dd, ln_gamma};
 use crate::utils::{is_neg_int, is_nonpos_int, pow2};
@@ -8,8 +11,8 @@ use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{
-    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hypu_estimate, laguerre_poly,
-    reflection_cos_sin, scaled_pow, whittaker_w_c64,
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hyp1f1_fixed, hypu_estimate,
+    laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_w_c64,
 };
 use crate::{gammaln, gammasgn, rgamma};
 
@@ -131,10 +134,14 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         if is_normal(m) {
             y
         } else {
-            // An infinity or 0 is right if e^t z^p does not reverse it.
+            // Scaling can reverse underflow or overflow. Complex infinities can also lose signs.
             let l = t.real() + p * z.abs().ln();
-            let unknown = m == T::from(0.0) && l > 0.0 || !m.is_finite() && l < 0.0;
-            laguerre(q, b, p, z).unwrap_or(if unknown { T::NAN } else { y })
+            let zero = m == T::from(0.0);
+            let unknown = is_nan(m) || zero && l > 0.0 || !m.is_finite() && l < 0.0;
+            let retry = b < 0.0 && (unknown || !zero && (m.is_finite() || T::COMPLEX));
+            laguerre(q, b, p, z)
+                .or_else(|| if retry { from_fixed(q, b, p, z) } else { None })
+                .unwrap_or(if unknown { T::NAN } else { y })
         }
     };
     // With defined arguments, NaN means that the evaluation failed.
@@ -148,6 +155,15 @@ fn laguerre<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
     (b > 0.0 && poly).then_some(())?;
     let (m, _, e) = laguerre_poly(-q.hi as i32, b, x);
     is_normal(m).then(|| scale(m, -e, x * -0.5, p, z))
+}
+
+/// $M_{\kappa,\mu}(z)$ from a scaled M(q, b, z), which can be out of range
+fn from_fixed<T: Scalar>(q: Dd, b: f64, p: f64, z: T) -> Option<T> {
+    let l = z.real() * -0.5 + p * z.abs().ln();
+    // Below about 2^min_exp the product with the prefactor underflows.
+    let min_exp = MIN_SUBNORMAL_EXP.saturating_sub((l / LN_2) as i32);
+    let (m, e) = hyp1f1_fixed(q, b, c64(z.real(), z.imag()), min_exp)?;
+    Some(scale(T::from_c64(m), e, z * -0.5, p, z))
 }
 
 /// Whittaker function $W_{\kappa,\mu}(z)$ for real parameters and real or complex argument
@@ -441,7 +457,7 @@ fn is_normal<T: Num>(z: T) -> bool {
 /// $2^e e^t z^p f$, also where some factors are out of range
 fn scale<T: Scalar>(f: T, e: i32, t: T, p: f64, z: T) -> T {
     let (u, v) = (t.exp(), z.powf(p));
-    if e == 0 && [u, v, u * v].into_iter().all(is_normal) {
+    if e == 0 && [u, v, u * v, u * v * f].into_iter().all(is_normal) {
         u * v * f
     } else {
         let [mantissa, t, z] = [f, t, z].map(|x| c64(x.real(), x.imag()));
