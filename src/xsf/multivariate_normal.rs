@@ -537,7 +537,7 @@ fn laguerre_tail(w: Dd, f: impl Fn(f64) -> f64) -> Dd {
         let t = x * inv;
         (-0.5 * t * t).exp() * f(t)
     };
-    quadrature(&LAG_16, g).div_corrected(w)
+    quadrature(&LAG_16, g).quick_div(w)
 }
 
 /// `erfc(u)` for the unscaled transition, where the tails only need absolute accuracy.
@@ -625,7 +625,7 @@ fn conditional_tail(h: f64, k: f64, r: f64) -> Option<f64> {
                 let t = x * inv;
                 kahan_step(&mut sum, &mut comp, wt * (-0.5 * t * t).exp() * f(t));
             }
-            dd(sum, -comp).div_corrected(Dd::new(h))
+            dd(sum, -comp).quick_div(Dd::new(h))
         } else if slope.abs() <= 0.5 {
             quadrature(&TILT_18, |t| ((2.5 - h) * t).exp() * f(t))
         } else {

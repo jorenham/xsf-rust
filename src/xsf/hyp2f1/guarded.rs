@@ -27,7 +27,7 @@ pub(super) fn inverse(params: [f64; 3], z: C64) -> Option<C64> {
     let [a, b, c] = params.map(Dd::new);
     let solution = |p: Dd, q: Dd| ([p, p - c + 1.0, p - q + 1.0], [c, q - p], [q, c - p], -p);
     let (x, y) = (Dd::new(z.re), Dd::new(z.im));
-    let w = ComplexDd(x, -y).scale(Dd::ONE.div_corrected(x * x + y * y));
+    let w = ComplexDd(x, -y).scale(Dd::ONE.quick_div(x * x + y * y));
     // Where both connections converge, a part of the sum can cancel in this one only.
     let by_part = (1.0 - z).norm() < 1.0;
     let solutions = [solution(a, b), solution(b, a)];
@@ -84,7 +84,7 @@ fn weight([u, v]: [Dd; 2], [x, y]: [Dd; 2], log: Dd, angle: Dd) -> Option<[Dd; 2
     let (log, e) = split_exp(log, 0);
     let half_turns = (0.5 * angle.hi / Dd::FRAC_PI_2.hi).round();
     let angle = angle - Dd::FRAC_PI_2 * (2.0 * half_turns);
-    let size = (p * s).div_corrected(q * r).ldexp(e) * neg_one_pow(half_turns as i64);
+    let size = (p * s).quick_div(q * r).ldexp(e) * neg_one_pow(half_turns as i64);
     HALF_EXPONENT_RANGE.contains(&size.hi.abs()).then_some(())?;
     let exp = Split::power_series(log, |k| [INV_FACT[k]; 2]);
     let cos_sinc = Split::power_series(-angle * angle, |k| [INV_FACT[2 * k], INV_FACT[2 * k + 1]]);

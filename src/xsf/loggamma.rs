@@ -421,9 +421,9 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     }
     // Γ(x) = π / (sin(πx) Γ(1 - x)) (DLMF 5.5.3)
     let (l, m) = if reciprocal {
-        (log_abs, Dd::new(sin).div_corrected(pi))
+        (log_abs, Dd::new(sin).quick_div(pi))
     } else {
-        (-log_abs, pi.div_corrected(Dd::new(sin)))
+        (-log_abs, pi.quick_div(Dd::new(sin)))
     };
     // Unlike in xsf, use a mixed-precision exponential.
     let (r, e) = split_exp(l, 0);

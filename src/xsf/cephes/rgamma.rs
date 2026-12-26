@@ -151,7 +151,7 @@ fn rgamma_compensated(x: f64) -> f64 {
     if n <= 0.0 {
         (product * c).hi
     } else {
-        c.div_corrected(product).hi
+        c.quick_div(product).hi
     }
 }
 

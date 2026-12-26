@@ -2126,13 +2126,13 @@ fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
     if start >= HYP2F1_MAXITER as f64 {
         return None;
     }
-    let w = Dd::new(-x).div_corrected(s);
+    let w = Dd::new(-x).quick_div(s);
     let r = Dd::new(c) - v;
     let (mut t, mut sum) = (Dd::ONE, Dd::ONE);
     let mut indices = (0..HYP2F1_MAXITER as u32).map(f64::from);
     for k in &mut indices {
         let num = t * w * ((Dd::new(u) + k) * (r + k));
-        t = num.div_corrected((Dd::new(c) + k) * Dd::new(k + 1.0));
+        t = num.quick_div((Dd::new(c) + k) * Dd::new(k + 1.0));
         sum = sum + t;
         if u > 0.0 && !sum.is_finite() {
             return None;

@@ -596,7 +596,7 @@ pub(crate) fn lgam_stirling_corr_fit(x: f64) -> f64 {
         -0.002013992421906762, 0.0826813919108186,
     ];
     if x < 0.5 {
-        let l = ln_dd_series::<1>((Dd::ONE + x).div_corrected(Dd::new(x)));
+        let l = ln_dd_series::<1>((Dd::ONE + x).quick_div(Dd::new(x)));
         (l * (Dd::new(x) + 0.5) - 1.0 + lgam_stirling_corr_fit(x + 1.0)).hi
     } else if x < LGAM_STIRLING_MIN {
         let u = 3.0 / (x + 1.0) - 1.0;
