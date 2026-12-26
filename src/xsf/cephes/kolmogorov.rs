@@ -96,11 +96,12 @@ const KOLMOG_CUTOVER: f64 = 0.82;
 // Relative to sf ~ e^(-2 n x^2), these are below 2^-53 if n x (SMIRNOV_POLE - 2x) >= SMIRNOV_DECAY.
 const SMIRNOV_POLE: f64 = 2.088_8;
 const SMIRNOV_DECAY: f64 = f64::MANTISSA_DIGITS as f64 * LN_2;
-// The least n for which they hold down to the median, 2 n x^2 = ln(2).
+// The least n for which they hold down to the median, 2 n x^2 = ln(2). The direct sums also use
+// double-double binary powers from here on.
 const SMIRNOV_LARGE_N: i32 = 927;
 // ln(sf) = sum_k n^(-k/2) L_k(x sqrt(n)), coefficients of L_k in ascending powers, from the upper
 // sum for the cdf expanded in 1/n at fixed n x. Below the median, the omitted n^(-9/2) L_9 is below
-// f64::EPSILON relative to 1 - sf.
+// f64::EPSILON relative to 1 - sf, and below twice that relative to the pdf.
 #[rustfmt::skip]
 const SMIRNOV_LN_SF: [&[f64]; 9] = [
     &[0.0, 0.0, -2.0],
@@ -689,10 +690,10 @@ where
     ans.ldexp(ans_e)
 }
 
-/// `(sf, pdf)` where the asymptotic expansions hold, by a contour integral
+/// `(sf, pdf)` by a contour integral, for `n x (SMIRNOV_POLE - 2x) >= SMIRNOV_DECAY`
 // Unlike in xsf, don't sum n (1 - x) terms. At fixed t = n x, the series sum_n sf n^n/n! z^n is
-// e^(-t w) / (T + w - 1), up to the omitted terms, where T e^(-T) = z has the solutions T < 1 and T
-// + w > 1. Cauchy's integral for sf, over w, is
+// e^(-t w) / (T + w - 1), up to the omitted terms, where T < 1 < T + w are the two solutions of T
+// e^(-T) = z. Cauchy's integral for sf, over w, is
 //
 //   sf = n!/n^n 1/(2 pi i) int exp(n (T - ln T) - t w) (1/w - 1/(e^w - 1)) dw.
 //
@@ -801,7 +802,6 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         pdf = (mantissa * f64::from(n)).ldexp_rounded(exponent);
         return ThreeProbs { sf, cdf, pdf };
     }
-    /* Special case:  n is so big, take too long to compute */
     let nxx = nx * x;
     let asymptotic = nx * (SMIRNOV_POLE - 2.0 * x) >= SMIRNOV_DECAY;
     // Unlike in xsf, expand ln(sf) through n^-4, not as -(6nx+1)^2/(18n), and get the cdf from
@@ -840,7 +840,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
          * Otherwise it just drops accuracy, about 1.6bits * nUpperTerms
          */
         let n_upper_terms = n - n1mxceil + 1;
-        // Unlike in xsf, large n below the expansions get here only for n x < 18.
+        // Unlike in xsf, use the upper sum for large n below the expansions, where n x < 18.
         use_upper_sum = (n_upper_terms <= 1 && x < 0.5) || (n >= SMIRNOV_LARGE_N && !asymptotic);
         use_upper_sum = use_upper_sum
             || ((n >= SM_UPPERSUM_MIN_N)
@@ -856,7 +856,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         let (mut aj, mut daj_coeff);
         let one_over_x = Dd::ONE / x;
         let nx_d = f64::from(n) * Dd::new(x);
-        // Unlike in xsf, use double-double binary powers for the initial terms at large n.
+        // Unlike in xsf, use double-double binary powers at large n.
         let large_n = n >= SMIRNOV_LARGE_N;
         // Unlike in xsf, scale the lower-sum terms by 2^scale.
         let scale = if use_upper_sum { 0 } else { SM_LOWER_SCALE };

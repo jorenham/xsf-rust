@@ -5155,8 +5155,8 @@ def _smirnovc(n: SupportsInt, x: mp.mpf) -> mp.mpf:
         return x * mp.fsum(_smirnov_terms(n, x, range(_smirnov_jmax(n, x) + 1, n + 1)))
 
 
-# Up to this n, xsf uses its exact sums, which cost O(n) per call, and so does the Birnbaum-Tingey
-# sum here.
+# Up to this n, the references are the Birnbaum-Tingey sum, which costs O(n) per call, like the
+# exact sums of xsf.
 SMIRNOV_MAX_COMPUTE_N: Final = 10**6
 
 
@@ -9572,7 +9572,7 @@ section("Kolmogorov-Smirnov", 3)
 SMIRNOV_LN_SF_MIN_NX: Final = 53 * math.log(2) / 2.0888
 # Keeps the precision of `_smirnov_upper`, about 2 n x bits, below 4000.
 SMIRNOV_UPPER_MAX_NX: Final = 1500
-# Splits the domains above it; smirnov switches from that expansion at x sqrt(n) = 0.59
+# Splits the domains from SMIRNOV_LN_SF_MIN_NX on; smirnov leaves the expansion at x sqrt(n) = 0.59
 SMIRNOV_SPLIT_X_SQRT_N: Final = 1 / 20
 
 

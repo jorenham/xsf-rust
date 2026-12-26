@@ -979,8 +979,7 @@ fn test_smirnov() {
 #[test]
 fn test_smirnov_huge_n() {
     // Alternating upper Abel sum in Arb for n x < 600, otherwise 40-digit mpmath quadrature of the
-    // Birnbaum-Tingey summand. The last rows are a lattice endpoint at n x = 64 and inputs where
-    // coarse lattice sums agree by chance.
+    // Birnbaum-Tingey summand.
     for (n, x, sf, dsf) in [
         (1_000_001, 2.898e-4, 0.845_217_393_958_897_8, -980.340_279_930_348_1),
         (1_000_001, 1e-3, 0.135_244_819_274_944_92, -541.070_101_585_947_6),

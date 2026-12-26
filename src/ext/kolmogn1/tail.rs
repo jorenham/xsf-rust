@@ -20,7 +20,8 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
     }
 }
 
-/// Twice the one-sided Smirnov survival probability.
+/// Twice the one-sided Smirnov survival probability for 0 < x < 1, by trapezoidal sums of the
+/// Birnbaum-Tingey terms on the integer lattice.
 fn smirnov_twice(n: i32, x: f64, s: f64) -> f64 {
     /// At this point the DKW bound is less than half the smallest subnormal.
     const ZERO_S: f64 = 0.5 * (f64::MANTISSA_DIGITS as f64 + 2.0 - f64::MIN_EXP as f64) * LN_2;
