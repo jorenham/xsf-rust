@@ -1370,7 +1370,7 @@ fn r2_equator_start(n: i32, c: f64) -> f64 {
 fn rmn2_equator(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     rmn2_equator_scaled(m, n, c, x, cv, df)
         .map(|(f, d)| (f / R2_SCALE, d / R2_SCALE))
-        .filter(|(f, d)| f.is_finite() && d.is_finite())
+        .filter(|(f, _)| f.is_finite())
 }
 
 // Scale of both factors of R2 in the continuation, since they can overflow before R1 underflows.
