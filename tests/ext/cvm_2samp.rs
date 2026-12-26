@@ -114,6 +114,19 @@ fn large_unbalanced_histograms() {
 }
 
 #[test]
+fn small_sample_match() {
+    // Exact counts
+    xsref::assert_cases(
+        |(m, n, u)| sf_cvm_2samp(m, n, u),
+        5e-3,
+        &[
+            ((12, 600, 3.632e7), 0.071_008_355_619_163_65),
+            ((8, 1000, 4.589e7), 0.069_984_612_162_337_34),
+        ],
+    );
+}
+
+#[test]
 fn equal_sample_histograms() {
     // Exact pooled-rank counts, rounded once after division.
     assert_eq!(cdf_cvm_2samp(64, 64, 1.119e7), 6.357_121_749_825_924e-6);
