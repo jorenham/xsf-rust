@@ -5,12 +5,15 @@ use std::collections::BTreeMap;
 use num_bigint::{BigInt, BigUint};
 use num_traits::NumAssignRef;
 
-use super::rank_distribution::{EXACT_WORK_LIMIT, binomial_bit_bound, exact_ratio, rounded_div};
+use super::rank_distribution::{binomial_bit_bound, exact_ratio, rounded_div};
 use crate::consts::LN_EPSILON;
 use crate::utils::{gcd, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::kahan_step;
 use crate::{cexpm1, comb, ndtr};
+
+/// Cap the number of coefficient slots weighted by integer word count.
+const EXACT_WORK_LIMIT: u64 = 600_000;
 
 /// Largest sample size whose partition table, m + 1 periods for each of m parts, fits the exact
 /// work budget (checked in the tests).
