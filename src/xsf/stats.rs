@@ -2261,12 +2261,10 @@ fn take_from_discrete_cdf(cdf: &[f64], k: i64) -> f64 {
 
 // Wilcoxon signed-rank
 
-/// Fill in the upper half of a table with `res[k] = res[max_k - k]`.
+/// Fill `res[max_k / 2 + 1..]` from the lower half of a table symmetric about `max_k / 2`.
 fn mirror_lower_half(res: &mut [f64], max_k: usize) {
-    let (lower, upper) = res.split_at_mut(max_k / 2 + 1);
-    let mirrored = lower[..max_k.div_ceil(2)].iter().rev();
-    for (p, &q) in upper.iter_mut().zip(mirrored) {
-        *p = q;
+    for k in max_k / 2 + 1..res.len() {
+        res[k] = res[max_k - k];
     }
 }
 
