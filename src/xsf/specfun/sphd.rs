@@ -1393,18 +1393,37 @@ fn rmn2_tolerance(m: i32, n: i32, c: f64) -> f64 {
     R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c)
 }
 
+/// The residual that an accurate oblate Y series may have, from rounding its Bessel argument `z`.
+fn rmn2o_tolerance(z: f64) -> f64 {
+    R2_CONTINUE_TOL.max(z * f64::EPSILON)
+}
+
 /// Oblate R2 and its derivative, from the Y series if it is accurate, or else continued from where
 /// they are known.
-fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64], angular: bool) -> Option<(f64, f64)> {
+fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &mut [f64]) -> Option<(f64, f64)> {
     // R2 is the same as at zero, but a Taylor step can underflow.
     let x = if x * x == 0.0 { 0.0 } else { x };
     let (residual, y, dy) = rmn2_series(m, n, c, x, df);
+    if residual <= rmn2o_tolerance(c * x) {
+        Some((y, dy))
+    } else if cv.is_finite() {
+        rmn2o_continued(m, n, c, x, df)
+    } else {
+        None
+    }
+}
+
+/// Oblate R2 and its derivative, continued from where they are known.
+fn rmn2o_continued(m: i32, n: i32, c: f64, x: f64, df: &mut [f64]) -> Option<(f64, f64)> {
+    // The error of a supplied cv would grow, and would need a seed far away.
+    let mut cv = [0.0];
+    segv(m, n, c, -1, &mut cv);
+    let [cv] = cv;
+    let angular = sdmn(m, n, c, cv, -1, df, true) == Status::Ok;
     // R'' = -k^2 R at zero (DLMF 30.14.7). If R oscillates there, R or R' can be exponentially
     // small and lose its digits when continued inward, so continue outward from zero.
     let k2 = f64::from(m * m) - cv;
-    if residual <= R2_CONTINUE_TOL {
-        Some((y, dy))
-    } else if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
+    if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
         let (y, dy) = rmn2o_origin(m, n, c, cv, df, angular)?;
         rmn2o_taylor(m, c, cv, x, 0.0, y, dy)
     } else {
@@ -1460,9 +1479,12 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         }
         at *= 2.0;
     }
-    // The residual is about the relative error of the supplied cv, so accept the error of that.
-    let (_, at, y, dy) = Some(best).filter(|seed| seed.0 <= HALF_PRECISION)?;
-    rmn2o_taylor(m, c, cv, x, at, y, dy)
+    let (residual, at, y, dy) = best;
+    if residual <= rmn2o_tolerance(c * at) {
+        rmn2o_taylor(m, c, cv, x, at, y, dy)
+    } else {
+        None
+    }
 }
 
 /// Continue the oblate R2 and its derivative from `at` to `x`.
@@ -1639,10 +1661,9 @@ pub(crate) fn rswfo(
         // Unlike in xsf, try rmn2l at every x and check it with the Wronskian, use rmn2so only for
         // the values at zero, since elsewhere its cancellation can go unnoticed, and return NaN if
         // nothing is accurate.
-        let angular = status == Status::Ok;
-        (*r2f, *r2d) = rmn2o(m, n, c, x, cv, &df, angular).unwrap_or((f64::NAN, f64::NAN));
+        (*r2f, *r2d) = rmn2o(m, n, c, x, cv, &mut df).unwrap_or((f64::NAN, f64::NAN));
         // |R2| decreases with x where it overflows.
-        if r2f.is_infinite() {
+        if r2f.is_infinite() && !r2d.is_finite() {
             *r2d = -*r2f;
         }
     }

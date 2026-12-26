@@ -1065,6 +1065,28 @@ fn test_oblate_radial2_slope_overflow() {
     assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
 }
 
+/// Only the value overflows.
+#[test]
+fn test_oblate_radial2_value_overflow() {
+    let (value, slope) = oblate_radial2_nocv((0, 4, 8.6e-64, 60.0));
+    assert_eq!(value, f64::NEG_INFINITY);
+    // 45-digit mpmath reference from tools/accuracy/specs.py::_sw_rad at the binary64 inputs.
+    xsref::assert_close(slope, 2.390_723_027_585_722e307, 1e-13, ());
+}
+
+/// A rounded `cv` gives the value for the exact one, without a slow search for a far seed.
+#[test]
+fn test_oblate_radial2_rounded_cv() {
+    for (m, n, c, x) in [(2, 8, 40.0, 0.1), (5, 20, 30.0, 1.2), (4, 11, 85.0, 30.0)] {
+        let cv = xsf::oblate_segv(m, n, c);
+        for error in [1e-9, 1e-6, 1e-3] {
+            let rounded = xsf::oblate_radial2(m, n, c, cv * (1.0 + error), x);
+            let input = (m, n, c, x, error);
+            xsref::assert_close(rounded, xsf::oblate_radial2(m, n, c, cv, x), 1e-12, input);
+        }
+    }
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4797
 #[test]
 fn test_oblate_radial2_continued() {
