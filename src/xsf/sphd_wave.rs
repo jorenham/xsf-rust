@@ -714,14 +714,13 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 }
 
 /// The bound on `0.5 (n - m) + c` that caps the cost of the characteristic values and prolate
-/// radial functions, while admitting `c = 1000` through `n - m = 199`
+/// radial functions, while admitting `c = 1000` through `n - m = 199`.
 const MAX_EXPANSION: f64 = 1100.0;
 
-/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`, to limit
-/// their cost, or for the angular and oblate ones, instead of indexing out of bounds of the
-/// fixed-size buffers in `specfun`. The latter also happens for the oblate radial functions if `m +
-/// n + 2 c` is roughly larger than 200, and `int` overflows in all radial functions if `|c x| >=
-/// 2^31 / 1.1`.
+/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`. This caps
+/// their cost, and keeps the angular and oblate functions within the fixed-size buffers in
+/// `specfun`. The oblate radial functions also need `m + n + 2 c` roughly at most 200, and all
+/// radial functions `|c x| < 2^31 / 1.1`.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);

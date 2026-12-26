@@ -949,3 +949,9 @@ fn test_oblate_radial2_origin() {
         xsref::assert_close(actual, expected, 1e-12, (m, n, c, x));
     }
 }
+
+/// The slope at 0 is about 1e840.
+#[test]
+fn test_oblate_radial2_slope_overflow() {
+    assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
+}

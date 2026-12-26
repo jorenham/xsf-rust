@@ -203,11 +203,6 @@ pub(crate) fn aswfa(
     Status::Ok
 }
 
-/// Number of expansion coefficients from `sdmn` and `sckb`.
-fn coefficient_count(m: i32, n: i32, c: f64) -> usize {
-    26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize
-}
-
 /// g = S / (1 - x^2)^(m/2) and its derivative from the prolate power series in 1 - x^2 with
 /// constant term 1.
 fn prolate_endpoint_series(m: i32, n: i32, c: f64, cv: f64, x: f64) -> (f64, f64) {
@@ -216,8 +211,9 @@ fn prolate_endpoint_series(m: i32, n: i32, c: f64, cv: f64, x: f64) -> (f64, f64
     let lambda = cv - c * c;
     let (mut prev, mut term) = (0.0_f64, 1.0_f64);
     let (mut sum, mut deriv) = (1.0, 0.0);
-    // Equate powers in S = (1-x^2)^(m/2) x^p sum a_k z^k (DLMF 30.2.1).
-    for k in 1..=40 + (n - m) / 2 + c as i32 {
+    // Equate powers in S = (1-x^2)^(m/2) x^p sum a_k z^k (DLMF 30.2.1). The callers have |z| <=
+    // 1/2, so the late terms at least halve.
+    for k in 1..=f64::MANTISSA_DIGITS.cast_signed() + (n - m) / 2 + c as i32 {
         let l = f64::from(m + p + 2 * k - 2);
         let next = (l * (l + 1.0) - lambda) * z * term - (c * z).powi(2) * prev;
         (prev, term) = (term, next / (4.0 * f64::from(k) * f64::from(k + m)));
@@ -1056,24 +1052,14 @@ fn rmn1(
         sw = sud;
     }
     let kept = (sum.abs() + sud.abs()) / magnitude;
+    // Unlike in xsf, report a prolate sum that loses digits.
     let accurate = norm_kept >= R_LEAST_KEPT && kept >= R_LEAST_KEPT && a0.is_normal();
     let status = if kd == 1 && !accurate {
         Status::Other
     } else {
         status
     };
-    let scale = a0 * c;
-    let mut slope = scale * sud;
-    // Unlike in xsf, combine the smaller factor with the sum if a0*c rounds to zero.
-    if kd == 1 && scale == 0.0 && sud.abs() > 1.0 {
-        let (small, large) = if a0.abs() < c.abs() { (a0, c) } else { (c, a0) };
-        let weighted = small * sud;
-        let recovered = weighted * large;
-        if weighted.is_normal() && recovered.is_normal() {
-            slope = recovered;
-        }
-    }
-    *r1d = b0 + slope;
+    *r1d = b0 + a0 * c * sud;
     status
 }
 
@@ -1391,12 +1377,12 @@ fn rmn2_equator_scaled(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> O
 
 /// x, x^2 - 1 and the step limit of `spheroidal_taylor` at the offset `t = x - 1`.
 fn offset_geometry(t: f64, n: i32, c: f64) -> (f64, f64, f64) {
-    // Step at most |x - 1|/8 and one radian at the local wavenumber (DLMF 30.13.9). Without
+    // Step at most (x - 1)/8 and one radian at the local wavenumber (DLMF 30.13.9). Without
     // oscillation, step at most four decay lengths, since cv <= n(n + 1) + c^2 (DLMF 30.3.3-4).
     let p = t * (2.0 + t);
     let x = 1.0 + t;
-    let step = p.abs().sqrt() * (1.0 / (c * x)).min(4.0 / c.hypot(f64::from(n) + 1.0));
-    (x, p, (t.abs() / 8.0).min(step))
+    let step = p.sqrt() * (1.0 / (c * x)).min(4.0 / c.hypot(f64::from(n) + 1.0));
+    (x, p, (t / 8.0).min(step))
 }
 
 fn rmn2sp(
@@ -1657,21 +1643,18 @@ pub(crate) fn rswfp(
     // negative c, by rmn1/rmn2l/rmn2sp.
     //
     // Unlike in xsf, size it by what sdmn writes.
-    let Some(mut df) = try_zeroed(coefficient_count(m, n, c)) else {
+    let Some(mut df) = try_zeroed(26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize) else {
         return Status::NoMemory;
     };
-    // NOTE: `id` is uninitialized in the C++, but always written by rmn2l before it's read.
-    let mut id = 0;
-    let kd = 1;
-
     // Unlike in xsf, allow unit amplitude, since the scale drops out.
-    if sdmn(m, n, c, cv, kd, &mut df, true) == Status::NoMemory {
+    if sdmn(m, n, c, cv, 1, &mut df, true) == Status::NoMemory {
         return Status::NoMemory;
     }
 
     if kf != 2 {
         match prolate_r1(m, n, c, x, &df, r1f, r1d) {
             Status::NoMemory => return Status::NoMemory,
+            // Unlike in xsf, use the Wronskian where the sums lose digits.
             Status::Other => {
                 if let Some(pair) = rmn1_by_wronskian(m, n, c, x, cv, &df) {
                     (*r1f, *r1d) = pair;
@@ -1681,48 +1664,62 @@ pub(crate) fn rswfp(
         }
     }
     if kf > 1 {
-        let mut cancels = false;
-        if rmn2l(m, n, c, x, kd, &df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
-            return Status::NoMemory;
-        }
-        // Unlike in xsf, try the equator even for a converged series if its normalization cancels.
-        if cancels && let Some(pair) = rmn2_equator(m, n, c, x, cv, &df) {
-            (*r2f, *r2d) = pair;
-            return Status::Ok;
-        }
-        let unconverged = id > -8;
-        let can_retry = !cancels;
-        // Unlike in xsf, retry a cancelling Legendre sum if the Y series misses the accuracy of
-        // inward continuation.
-        let y_inaccurate = f64::from(id) > R2_CONTINUE_TOL.log10();
-        let small =
-            |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, y_inaccurate, &df, f, d);
-        let r1 = if kf == 2 {
-            prolate_r1(m, n, c, x, &df, r1f, r1d)
-        } else {
-            Status::Ok
-        };
-        if r1 == Status::NoMemory {
-            return Status::NoMemory;
-        }
-        let status = if unconverged {
-            small(r2f, r2d)
-        } else {
-            r2_by_wronskian(m, n, c, x, kd, &df, 3, r1f, r1d, r2f, r2d, small)
-        };
-        if status == Status::NoMemory {
-            return Status::NoMemory;
-        }
-        // Unlike in xsf, check the result by the Wronskian, and else continue R2 inward.
-        let w = c * (x - 1.0) * (x + 1.0);
-        let err = |f: f64, d: f64| wronskian_residual(w, *r1f, *r1d, f, d);
-        let err_sums = err(*r2f, *r2d);
-        if !(err_sums <= R2_CONTINUE_TOL)
-            && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, &df)
-            && (r1 == Status::Other || !(err_sums <= err(f, d)))
-        {
-            (*r2f, *r2d) = (f, d);
-        }
+        return prolate_r2(m, n, c, x, cv, &df, r2f, r2d);
+    }
+    Status::Ok
+}
+
+/// Prolate R2 and its derivative.
+fn prolate_r2(
+    m: i32,
+    n: i32,
+    c: f64,
+    x: f64,
+    cv: f64,
+    df: &[f64],
+    r2f: &mut f64,
+    r2d: &mut f64,
+) -> Status {
+    // NOTE: `id` is uninitialized in the C++, but always written by rmn2l before it's read.
+    let mut id = 0;
+    let mut cancels = false;
+    if rmn2l(m, n, c, x, 1, df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
+        return Status::NoMemory;
+    }
+    // Unlike in xsf, try the equator even for a converged series if its normalization cancels.
+    if cancels && let Some(pair) = rmn2_equator(m, n, c, x, cv, df) {
+        (*r2f, *r2d) = pair;
+        return Status::Ok;
+    }
+    let (mut r1f, mut r1d) = (0.0, 0.0);
+    let r1 = prolate_r1(m, n, c, x, df, &mut r1f, &mut r1d);
+    if r1 == Status::NoMemory {
+        return Status::NoMemory;
+    }
+    let can_retry = !cancels;
+    // Unlike in xsf, retry a cancelling Legendre sum if the Y series misses the accuracy of inward
+    // continuation.
+    let y_inaccurate = f64::from(id) > R2_CONTINUE_TOL.log10();
+    let small =
+        |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, y_inaccurate, df, f, d);
+    let unconverged = id > -8;
+    let status = if unconverged {
+        small(r2f, r2d)
+    } else {
+        r2_by_wronskian(m, n, c, x, 1, df, false, &mut r1f, &mut r1d, r2f, r2d, small)
+    };
+    if status == Status::NoMemory {
+        return Status::NoMemory;
+    }
+    // Unlike in xsf, check the result by the Wronskian, and else continue R2 inward.
+    let w = c * (x - 1.0) * (x + 1.0);
+    let err = |f: f64, d: f64| wronskian_residual(w, r1f, r1d, f, d);
+    let err_sums = err(*r2f, *r2d);
+    if !(err_sums <= rmn2_tolerance(m, n, c))
+        && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
+        && (r1 == Status::Other || !(err_sums <= err(f, d)))
+    {
+        (*r2f, *r2d) = (f, d);
     }
     Status::Ok
 }
@@ -1732,6 +1729,7 @@ pub(crate) fn rswfp(
 fn prolate_r1(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: &mut f64, r1d: &mut f64) -> Status {
     let status = rmn1(m, n, c, x, 1, true, df, r1f, r1d);
     let nm = 25 + (n - m) / 2 + c as i32;
+    // Unlike in xsf, expand at the equator then.
     if status == Status::Other
         && let Some(pair) = rmn_equator(m, n, c, x, false, R_LEAST_KEPT, &df[..nm as usize])
     {
@@ -1754,18 +1752,19 @@ fn rmn1_by_wronskian(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Opt
     // radius of convergence (1, for a rounded cv).
     let near = ((s + 1.0) / (c * c - cv).abs()).min(0.5);
     let start = x.min((1.0 + near).sqrt());
-    let (g, dg) = prolate_endpoint_series(m, n, c, cv, start);
-    let (g, dg) =
-        spheroidal_taylor(s, c, cv, x - 1.0, start - 1.0, g, dg, 1, |t| offset_geometry(t, n, c))?;
+    let at_start = prolate_endpoint_series(m, n, c, cv, start);
+    let (g, dg) = spheroidal_taylor(s, c, cv, x - 1.0, start - 1.0, at_start, 1, |t| {
+        offset_geometry(t, n, c)
+    })?;
     let slope = dg / g + s * x / p;
     let r1 = R2_SCALE / (c * p * (dy - slope * y));
     r1.is_finite().then_some((r1, slope * r1))
 }
 
 /// Replaces the rmn2l result `(r2f, r2d)` with that of `small` (rmn2sp or rmn2so) if the latter
-/// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely,
-/// or if only that of rmn2l is NaN.
-/// Computes `(r1f, r1d)` with rmn1 if `kf == 2`, and returns its status.
+/// satisfies the Wronskian `R1 R2' - R1' R2 = 1 / (c (x^2 - kd))` (DLMF 30.11.7) more closely, or
+/// if only that of rmn2l is NaN. Computes `(r1f, r1d)` with rmn1 if `compute_r1`, and returns its
+/// status.
 //
 // Unlike in xsf, rmn2l is not simply accepted when `id` is small enough: `id` only estimates the
 // convergence of its series, not the cancellation for small `c x`, so it can be far less accurate
@@ -1777,7 +1776,7 @@ fn r2_by_wronskian(
     x: f64,
     kd: i32,
     df: &[f64],
-    kf: i32,
+    compute_r1: bool,
     r1f: &mut f64,
     r1d: &mut f64,
     r2f: &mut f64,
@@ -1785,7 +1784,7 @@ fn r2_by_wronskian(
     small: impl FnOnce(&mut f64, &mut f64) -> Status,
 ) -> Status {
     let (mut f, mut d) = (0.0, 0.0);
-    let r1 = if kf == 2 {
+    let r1 = if compute_r1 {
         rmn1(m, n, c, x, kd, false, df, r1f, r1d)
     } else {
         Status::Ok
@@ -1957,17 +1956,17 @@ fn rmn2_taylor(
     let (at, p0, _) = geometry(start);
     let slope = dy / y - s * at / p0;
     let unit = if kd == 1 { R2_UNIT } else { 1.0 };
-    let (g, dg) = spheroidal_taylor(s, c, cv, target, start, unit, unit * slope, kd, &geometry)?;
+    let (g, dg) = spheroidal_taylor(s, c, cv, target, start, (unit, unit * slope), kd, &geometry)?;
     let (x, p, _) = geometry(target);
     let ratio = p / p0;
     let power = ratio.powf(s / 2.0);
-    let (scale, g, dg) = if power.is_infinite() {
+    let dg = dg + s * x / p * g;
+    Some(if power.is_infinite() {
         let half = ratio.powf(s / 4.0);
-        (y * half, half * g, half * dg)
+        (y * half * g * half, y * half * dg * half)
     } else {
-        (y * power, g, dg)
-    };
-    Some((scale * g, scale * (dg + s * x / p * g)))
+        (y * power * g, y * power * dg)
+    })
 }
 
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
@@ -1983,8 +1982,7 @@ fn spheroidal_taylor(
     cv: f64,
     target: f64,
     mut start: f64,
-    mut g: f64,
-    mut dg: f64,
+    (mut g, mut dg): (f64, f64),
     kd: i32,
     geometry: impl Fn(f64) -> (f64, f64, f64),
 ) -> Option<(f64, f64)> {
@@ -2114,7 +2112,7 @@ pub(crate) fn rswfo(
         } else if x == 0.0 {
             small(r2f, r2d)
         } else {
-            r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
+            r2_by_wronskian(m, n, c, x, kd, &df, kf == 2, r1f, r1d, r2f, r2d, small)
         };
         if r2 == Status::NoMemory {
             return Status::NoMemory;
