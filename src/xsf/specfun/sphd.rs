@@ -1045,7 +1045,7 @@ fn rmn1(
     }
     // Unlike in xsf, also switch when the two sums together lose more than their tolerance and the
     // equator keeps as much. Unless λ < 0, a loss within a factor of 2 of that in the normalization
-    // cancels in the ratio.
+    // usually cancels in the ratio.
     let kept = (sum.abs() + sud.abs()) / magnitude;
     if prolate_first_kind_only
         && f64::EPSILON > eps * kept
