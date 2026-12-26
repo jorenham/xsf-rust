@@ -45,7 +45,9 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
 
     // Unlike in xsf, omit the endpoints and the Ferrers phase. aswfa needs phase-free values for
     // |x| < 1 and rmn2sp only passes x > 1.
-    let x0 = (1.0 - x * x).abs();
+    // Also unlike in xsf, keep the digits of x - 1 next to x = 1.
+    let xs = (x - 1.0) * (x + 1.0);
+    let x0 = xs.abs();
     let mut pm0 = 1.0;
     let mut pmk = pm0;
     for k in 1..=m {
@@ -63,11 +65,10 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
         pm1 = pm2;
     }
 
-    pd[0] = ((1.0 - f64::from(m)) * pm[1] - x * pm[0]) / (x * x - 1.0);
+    pd[0] = ((1.0 - f64::from(m)) * pm[1] - x * pm[0]) / xs;
     for k in 1..=n {
-        pd[k as usize] = (f64::from(k) * x * pm[k as usize]
-            - f64::from(k + m) * pm[(k - 1) as usize])
-            / (x * x - 1.0);
+        pd[k as usize] =
+            (f64::from(k) * x * pm[k as usize] - f64::from(k + m) * pm[(k - 1) as usize]) / xs;
     }
 }
 
@@ -942,12 +943,14 @@ pub(crate) fn lqmns(m: i32, n: i32, x: f64, qm: &mut [f64], qd: &mut [f64]) {
     }
     let ls: i32 = if x.abs() > 1.0 { -1 } else { 1 };
 
-    let xq = (f64::from(ls) * (1.0 - x * x)).sqrt();
+    // Unlike in xsf, keep the digits of x - 1 next to x = 1.
+    let xs = (x - 1.0) * (x + 1.0);
+    let xq = xs.abs().sqrt();
     let q0 = 0.5 * ((x + 1.0) / (x - 1.0)).abs().ln();
     let q00 = q0;
     let q10 = -1.0 / xq;
     let q01 = x * q0 - 1.0;
-    let q11 = f64::from(-ls) * xq * (q0 + x / (1.0 - x * x));
+    let q11 = f64::from(-ls) * xq * (q0 - x / xs);
     let mut qf0 = q00;
     let mut qf1 = q10;
     let mut qm0 = 0.0;
@@ -1071,10 +1074,9 @@ pub(crate) fn lqmns(m: i32, n: i32, x: f64, qm: &mut [f64], qd: &mut [f64]) {
         }
     }
 
-    qd[0] = ((1.0 - f64::from(m)) * qm[1] - x * qm[0]) / (x * x - 1.0);
+    qd[0] = ((1.0 - f64::from(m)) * qm[1] - x * qm[0]) / xs;
     for k in 1..=n {
-        qd[k as usize] = (f64::from(k) * x * qm[k as usize]
-            - f64::from(k + m) * qm[(k - 1) as usize])
-            / (x * x - 1.0);
+        qd[k as usize] =
+            (f64::from(k) * x * qm[k as usize] - f64::from(k + m) * qm[(k - 1) as usize]) / xs;
     }
 }
