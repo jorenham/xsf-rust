@@ -470,15 +470,10 @@ fn add_product(digits: &mut [u128; 4], x: u128, y: u128) {
 fn equal_pairs(row: &[u128], limit: usize) -> BigUint {
     // Both levels are at most limit/2 or exactly one is larger. Count the latter case twice.
     let mid = row.len().min(limit / 2 + 1);
-    let low = row[..mid].iter().sum::<u128>();
-    let square = BigUint::from(low) * low;
-    if mid == row.len() {
-        return square;
-    }
-
-    let start = limit + 1 - row.len();
+    // The first partner of the reversed suffix. It is capped if that suffix is empty.
+    let start = mid.min(limit + 1 - row.len());
     let mut prefix = row[..start].iter().sum::<u128>();
-    // Each digit receives at most four 64-bit terms per level, on at most (n^3 - n)/6 + 1 levels.
+    // Each digit receives at most three 64-bit terms per level, on at most (n^3 - n)/6 + 1 levels.
     let mut digits = [0_u128; 4];
     for (&x, &y) in row[mid..].iter().rev().zip(&row[start..]) {
         prefix += y;
@@ -488,7 +483,8 @@ fn equal_pairs(row: &[u128], limit: usize) -> BigUint {
         .into_iter()
         .rev()
         .fold(BigUint::zero(), |sum, d| (sum << 64) + d);
-    square + (cross << 1)
+    let low = BigUint::from(row[..mid].iter().sum::<u128>());
+    &low * &low + (cross << 1)
 }
 
 /// Count equal-sample walks by absolute rank gap d (Xiao et al., 2006, eq. 9).
