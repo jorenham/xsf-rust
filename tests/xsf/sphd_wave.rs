@@ -236,6 +236,51 @@ fn test_prolate_radial1_near_endpoint() {
     }
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4789
+#[test]
+fn test_prolate_radial_next_to_one() {
+    // mpmath Bessel and Taylor series at the binary64 inputs.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        1e-13,
+        &[
+            ((4, 12, 5.3, 1.000_001), (3.766_516_550_276_624e-17, 7.533_082_289_113_54e-11)),
+            ((9, 14, 6.0, 1.00001), (5.103_478_399_234_11e-27, 2.296_600_986_887_455_8e-21)),
+            // The Bessel series cancels, but its normalization does not.
+            ((0, 20, 0.63, 1.0005), (6.233_620_802_893_279e-35, 1.243_960_771_431_660_3e-32)),
+            ((0, 5, 19.7, 1.16), (0.014_587_807_190_101_745, -2.106_215_311_864_721_2)),
+        ],
+    );
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-13,
+        &[
+            ((2, 2, 8.35, 1.000_026_6), (-169.820_913_047_634_03, 6_379_221.823_883_171)),
+            ((3, 5, 2.0, 1.00001), (-356_635_678.911_957_9, 53_497_526_560_172.51)),
+            ((12, 14, 3.5, 1.000_001_2), (-9.963_413_900_166_204e39, 4.981_713_002_723_902e46)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4789
+#[test]
+fn test_aswfa_next_to_one() {
+    // mpmath Legendre series at the binary64 inputs.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[
+            ((2, 3, 2.0, 0.999_999), (2.405_960_310_245_46e-5, -24.059_577_846_153_163)),
+            ((5, 8, 4.0, 0.999_999_99), (1.119_569_994_624_859_6e-14, -2.798_924_929_434_513e-6)),
+        ],
+    );
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[((3, 5, 2.0, 0.999_999), (1.291_106_731_324_202_9e-6, -1.936_655_805_440_365_7))],
+    );
+}
+
 #[test]
 fn test_prolate_radial1_normalization() {
     // 105-digit mpmath Bessel series at the binary64 inputs.
