@@ -25,6 +25,12 @@ fn test_complex_gamma_family_at_positive_real_infinity() {
 }
 
 #[test]
+fn test_rgamma_f64_negative_infinity() {
+    // it oscillates between 0 and unbounded values
+    xsref::assert_nan(xsf::rgamma, &[f64::NEG_INFINITY]);
+}
+
+#[test]
 fn test_rgamma_c64_negative_real_infinity() {
     for im in [0.0, -0.0] {
         assert!(xsf::rgamma(c64(f64::NEG_INFINITY, im)).is_nan());
