@@ -2,7 +2,7 @@ mod expansion;
 
 use core::f64::consts::LN_2;
 use core::iter;
-use core::ops::{AddAssign, Mul};
+use core::ops::AddAssign;
 
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
@@ -433,26 +433,62 @@ where
     let left = left.as_ref().unwrap_or(&row);
     left.iter()
         .zip(row.iter().rev())
-        .map(|(a, b)| join_count::<_, u128>(a, b, k))
+        .map(|(a, b)| join_count(a, b, k))
         .sum()
 }
 
 /// Count pairs of histogram entries whose levels sum to at most the limit.
-fn join_count<T, U>(left: &[T], right: &[T], limit: usize) -> U
+fn join_count<T>(left: &[T], right: &[T], limit: usize) -> u128
 where
     T: Copy + Zero + Into<u128>,
-    U: Zero + From<u128> + AddAssign + Mul<u128, Output = U>,
 {
     let a = left.len().min(limit + 1);
     let b = right.len().min(limit + 1 - a);
     let mut sum: u128 = right[..b].iter().map(|&v| v.into()).sum();
     let tail = right[b..].iter().copied().chain(iter::repeat(T::zero()));
-    let mut count = U::zero();
+    let mut count = 0;
     for (&v, w) in left[..a].iter().rev().zip(tail) {
         sum += w.into();
-        count += U::from(sum) * v.into();
+        count += sum * v.into();
     }
     count
+}
+
+/// Accumulate a 128-by-128-bit product in base 2^64, deferring carries until the end of the sum.
+fn add_product(digits: &mut [u128; 4], x: u128, y: u128) {
+    let mask = u128::from(u64::MAX);
+    for (i, a) in [x & mask, x >> 64].into_iter().enumerate() {
+        for (j, b) in [y & mask, y >> 64].into_iter().enumerate() {
+            let product = a * b;
+            digits[i + j] += product & mask;
+            digits[i + j + 1] += product >> 64;
+        }
+    }
+}
+
+/// Join identical histograms when the number of pairs can exceed u128.
+fn equal_pairs(row: &[u128], limit: usize) -> BigUint {
+    // Both levels are at most limit/2 or exactly one is larger. Count the latter case twice.
+    let mid = row.len().min(limit / 2 + 1);
+    let low = row[..mid].iter().sum::<u128>();
+    let square = BigUint::from(low) * low;
+    if mid == row.len() {
+        return square;
+    }
+
+    let start = limit + 1 - row.len();
+    let mut prefix = row[..start].iter().sum::<u128>();
+    // Each digit receives at most four 64-bit terms per level, on at most (n^3 - n)/6 + 1 levels.
+    let mut digits = [0_u128; 4];
+    for (&x, &y) in row[mid..].iter().rev().zip(&row[start..]) {
+        prefix += y;
+        add_product(&mut digits, x, prefix);
+    }
+    let cross = digits
+        .into_iter()
+        .rev()
+        .fold(BigUint::zero(), |sum, d| (sum << 64) + d);
+    square + (cross << 1)
 }
 
 /// Count equal-sample walks by absolute rank gap d (Xiao et al., 2006, eq. 9).
@@ -483,9 +519,9 @@ fn equal_count(n: usize, k: usize) -> BigUint {
             }
             if 2 * down + d == n {
                 let pairs = if 2 * n <= u128::BITS as usize {
-                    join_count::<_, u128>(to, to, limit).into()
+                    join_count(to, to, limit).into()
                 } else {
-                    join_count::<_, BigUint>(to, to, limit)
+                    equal_pairs(to, limit)
                 };
                 count += pairs << usize::from(d != 0);
             }
