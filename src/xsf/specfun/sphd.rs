@@ -58,7 +58,8 @@ pub(crate) fn aswfa(
     if sdmn(m, n, c, cv, kd, &mut df, false) == Status::NoMemory {
         return Status::NoMemory;
     }
-    let x1 = 1.0 - x * x;
+    // Unlike in xsf, keep the digits of 1 - x next to x = 1.
+    let x1 = (1.0 - x) * (1.0 + x);
     // Unlike in xsf, expand directly up to cv = kd c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn
     // ignores cv.
     let can_expand = m < N && c >= 1e-10;
@@ -757,7 +758,7 @@ enum NormLoss {
 }
 
 impl NormLoss {
-    /// Least fraction of its `nm` terms that the sum must keep.
+    /// Least `|sum| / sum |term|` of an `nm`-term normalization.
     fn least_kept(self, nm: i32) -> f64 {
         // The tighter cutoff eps^(1/4) allows a loss of a quarter of the mantissa.
         match self {
@@ -767,7 +768,7 @@ impl NormLoss {
     }
 }
 
-/// Bessel series normalization, saved partial sum and the fraction of its terms that the sum keeps.
+/// Bessel series normalization, saved partial sum and `|sum| / sum |term|`.
 fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64, f64) {
     let nm1 = (n - m) / 2;
     let ip = (n - m) % 2;
@@ -829,7 +830,6 @@ fn rmn1(
     kd: i32,
     first_kind_only: bool,
     budget: NormLoss,
-    agree: bool,
     df: &[f64],
     r1f: &mut f64,
     r1d: &mut f64,
@@ -945,7 +945,7 @@ fn rmn1(
     let even_oblate = kd == -1 && ip == 0 && m > 0 && cx > 0.0;
     let tiny = even_oblate && 1.0 + x * x == 1.0;
     // The difference m/x - m/(x*(1+x^2)) loses half the mantissa when x^2 < sqrt(EPSILON).
-    let r2_cancels = even_oblate && !first_kind_only && x * x < f64::EPSILON.sqrt();
+    let r2_cancels = even_oblate && !first_kind_only && x * x < HALF_PRECISION;
     // Unlike in xsf, recover missing orders for the termwise derivative in the R2 check.
     let needed = if r2_cancels { n + 3 } else { n };
     if tiny || (last < needed && cx > 0.0) {
@@ -1043,13 +1043,13 @@ fn rmn1(
         }
         sw = sud;
     }
-    // Unlike in xsf, also switch when both sums lose more than their tolerance and the equator
-    // keeps as much. A loss within a factor of 2 of that in the normalization cancels in the ratio.
+    // Unlike in xsf, also switch when the two sums together lose more than their tolerance and the
+    // equator keeps as much. Unless λ < 0, a loss within a factor of 2 of that in the normalization
+    // cancels in the ratio.
     let kept = (sum.abs() + sud.abs()) / magnitude;
-    if first_kind_only
-        && agree
+    if prolate_first_kind_only
         && f64::EPSILON > eps * kept
-        && 2.0 * kept < norm_kept
+        && (matches!(budget, NormLoss::Quarter) || 2.0 * kept < norm_kept)
         && let Some(pair) = rmn_equator(m, n, c, x, false, kept, &df[..nm as usize])
     {
         (*r1f, *r1d) = pair;
@@ -1326,9 +1326,7 @@ fn rmn2so(
     } else {
         let (mut r1f, mut r1d, mut gf, mut gd) = (0.0, 0.0, 0.0, 0.0);
         gmn(m, n, c, x, &bk, &mut gf, &mut gd);
-        if rmn1(m, n, c, x, kd, false, NormLoss::Half, false, df, &mut r1f, &mut r1d)
-            == Status::NoMemory
-        {
+        if rmn1(m, n, c, x, kd, false, NormLoss::Half, df, &mut r1f, &mut r1d) == Status::NoMemory {
             return Status::NoMemory;
         }
         let (r1f, r1d) = (scale * r1f, scale * r1d);
@@ -1565,10 +1563,9 @@ fn rmn2sp(
     let joining_factor_cancels = status == Status::Other && x <= R2_EQUATOR_MIN_X;
     if can_retry
         && (joining_factor_cancels || y_inaccurate && cancels && x < R2_EQUATOR_MIN_X)
-        && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
-        && !((f - *r2f).abs() + (d - *r2d).abs() <= R2_CONTINUE_TOL * (f.abs() + d.abs()))
+        && let Some(pair) = rmn2_equator(m, n, c, x, cv, df)
     {
-        (*r2f, *r2d) = (f, d);
+        (*r2f, *r2d) = pair;
     }
     Status::Ok
 }
@@ -1651,13 +1648,12 @@ pub(crate) fn rswfp(
     // Unlike in xsf, switch early only for λ = cv - c^2 < 0 (DLMF 30.2.1, 30.9.1) and consistent
     // leading coefficients.
     let cs = c * c;
-    let agree = leading_coefficients_agree(m, n, cs, cv, &df);
-    let budget = if cv < cs && agree {
+    let budget = if cv < cs && leading_coefficients_agree(m, n, cs, cv, &df) {
         NormLoss::Quarter
     } else {
         NormLoss::Half
     };
-    if kf != 2 && rmn1(m, n, c, x, kd, kf == 1, budget, agree, &df, r1f, r1d) == Status::NoMemory {
+    if kf != 2 && rmn1(m, n, c, x, kd, kf == 1, budget, &df, r1f, r1d) == Status::NoMemory {
         return Status::NoMemory;
     }
     if kf > 1 {
@@ -1713,14 +1709,19 @@ fn r2_by_wronskian(
 ) -> Status {
     let (mut f, mut d) = (0.0, 0.0);
     let r1 = if kf == 2 {
-        rmn1(m, n, c, x, kd, false, NormLoss::Half, false, df, r1f, r1d)
+        rmn1(m, n, c, x, kd, false, NormLoss::Half, df, r1f, r1d)
     } else {
         Status::Ok
     };
     if r1 == Status::NoMemory || small(&mut f, &mut d) == Status::NoMemory {
         return Status::NoMemory;
     }
-    let w = c * (x * x * one_minus_inv_square(kd, x));
+    let w = if kd == 1 {
+        // Keep the digits of x - 1 next to x = 1.
+        c * (x - 1.0) * (x + 1.0)
+    } else {
+        c * (x * x + 1.0)
+    };
     let err = |f: f64, d: f64| wronskian_residual(w, *r1f, *r1d, f, d);
     let (err_large, err_small) = (err(*r2f, *r2d), err(f, d));
     if err_small < err_large || err_large.is_nan() && !err_small.is_nan() {
@@ -1777,7 +1778,7 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
 fn rmn2_valid(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy: f64) -> bool {
     let (mut f, mut d) = (0.0, 0.0);
     f64::from(id) <= R2_CONTINUE_TOL.log10()
-        && rmn1(m, n, c, x, -1, false, NormLoss::Half, false, df, &mut f, &mut d) == Status::Ok
+        && rmn1(m, n, c, x, -1, false, NormLoss::Half, df, &mut f, &mut d) == Status::Ok
         && wronskian_residual(c * (1.0 + x * x), f, d, y, dy) <= R2_SERIES_EPS
 }
 
@@ -1942,7 +1943,7 @@ pub(crate) fn rswfo(
     // Unlike in xsf, also compute R1 for the Wronskian check at 0 < x <= 1e-8.
     let small_x = x <= 1e-8;
     let r1 = if kf != 2 || (small_x && x > 0.0) {
-        rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, false, &df, r1f, r1d)
+        rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, &df, r1f, r1d)
     } else {
         Status::Ok
     };
@@ -2454,7 +2455,7 @@ mod tests {
         sdmn(11, 15, c, crate::oblate_segv(11, 15, c), -1, &mut df, true);
         let derivative = |x, first_kind_only| {
             let mut d = 0.0;
-            rmn1(11, 15, c, x, -1, first_kind_only, NormLoss::Half, false, &df, &mut 0.0, &mut d);
+            rmn1(11, 15, c, x, -1, first_kind_only, NormLoss::Half, &df, &mut 0.0, &mut d);
             d
         };
         // Sensitivity to cv rules out the termwise derivative at x. Only R1 switches at the R2
