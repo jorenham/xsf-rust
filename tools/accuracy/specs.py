@@ -5066,17 +5066,161 @@ def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
 
 
+def _cvm_transform(m: int, n: int, s: complex, ds: complex) -> tuple[np.ndarray, float]:
+    """E[exp(-sT)] * binom(m + n, m) (m / (m + n))^m (n / (m + n))^n and the logarithm of its scale,
+    at 256 points with the spacing ds.
+
+    A recursion over the pooled ranks up to the middle, as the rest is the same in reverse.
+    """
+    pool, mean = m + n, m / (m + n)
+    coarse, fine = s + 16 * ds * np.arange(16), ds * np.arange(16)
+    # Row i + 1 is for i observations of the first sample.
+    row, scale = np.zeros((m + 2, 256), complex), 0.0
+    row[1] = 1
+
+    def advance(k: int) -> slice:
+        """Move to the next rank, and return the rows within 12 standard deviations."""
+        width = 12 * math.sqrt(m * n * k * (pool - k) / pool**3) + 2
+        a = max(0, k - n, math.floor(mean * k - width))
+        b = min(m, k, math.ceil(mean * k + width)) + 1
+        row[a + 1 : b + 1] = (1 - mean) * row[a + 1 : b + 1] + mean * row[a:b]
+        row[: a + 1] = 0
+        return slice(a + 1, b + 1)
+
+    def weigh(band: slice, k: int) -> None:
+        gaps = (np.arange(band.start, band.stop) - 1 - mean * k) ** 2 / (m * n)
+        x, y = (np.exp(np.multiply.outer(gaps, -z)) for z in (coarse, fine))
+        row[band] *= (x[:, :, None] * y[:, None, :]).reshape(len(gaps), 256)
+
+    half = (pool + 1) // 2
+    for k in range(1, half):
+        weigh(advance(k), k)
+        size = float(abs(row[:, 0]).max())
+        row /= size
+        scale += 2 * math.log(size)
+    other = row.copy()
+    band = advance(half)
+    if pool % 2 == 0:
+        other = row.copy()
+        weigh(band, half)
+    return (row[1:] * other[:0:-1]).sum(0), scale
+
+
+def _cvm_inversion(m: int, n: int, t: float, step: float, sf: bool) -> mp.mpf:
+    """P(T <= t) or P(T > t) from Fourier's inversion formula, with a relative error of 1e-13.
+
+    For atoms at a distance of `step`, this leaves out the peaks of the integrand away from 0. They
+    add about exp(-0.07 (m + n)).
+    """
+    # The abscissa and the spacing keep the aliases below the rounding errors.
+    re = -2.5 if sf else 0.5 / t**1.5
+    h = 0.4 if sf else 0.15 * re
+    total, offset = 0.0, 0.0
+    for j in count(0, 256):
+        s = re + 1j * h * (np.arange(j, j + 256) + 0.5)
+        z, scale = _cvm_transform(m, n, s[0], 1j * h)
+        offset = offset or scale
+        terms = z * np.exp(1j * s.imag * t + scale - offset) / np.sinh(s * step / 2)
+        total += float(terms.real.sum())
+        if abs(terms).max() < 1e-16 * abs(total):
+            break
+    p = mp.mpf(m) / (m + n)
+    norm = mp.binomial(m + n, m) * p**m * (1 - p) ** n
+    return abs(total) * h * step / (2 * mp.pi) * mp.exp(mp.mpf(offset) + re * t) / norm
+
+
+def _cvm_operator(m: int, n: int, t: flint.arb, step: flint.arb) -> flint.arb:
+    """P(T <= t) for large m and n, by repeated squaring of the transfer operator on a grid.
+
+    The gap i - mk / (m + n) after k ranks is a continuous variable on a line in the complex plane,
+    on which the integrand decays for each s on Talbot's contour.
+    """
+    size, h, angle = 64, flint.arb(0.08), flint.arb(0.6)
+    pool = m + n
+    mean, var = flint.arb(m) / pool, flint.arb(m * n) / pool
+    turns = [flint.acb(2 * j / flint.arb(size)).exp_pi_i() for j in range(size)]
+    center = size // 2
+    unit = [flint.acb(j == center) for j in range(size)]
+
+    def step_mgf(p: flint.acb) -> flint.acb:
+        return mean * (p * (1 - mean)).exp() + (1 - mean) * (-p * mean).exp()
+
+    def transform(s: flint.acb) -> flint.acb:
+        w = (2 * s).sqrt()
+        curvature = w / (w / 2).tanh()
+        # Both the kernel and the weights decay on this line.
+        turn = (w / abs(w)).sqrt()
+        dx = (2 * flint.arb.pi() * var / (size * abs(curvature))).sqrt()
+        dp = 2 * flint.arb.pi() / (size * dx)
+        mgf = [step_mgf(flint.acb(0, dp) * turn * (q - center)) for q in range(size)]
+        kernel = [
+            sum(
+                (c * turns[(q - center) * j % size] for q, c in enumerate(mgf)),
+                flint.acb(0),
+            )
+            / size
+            for j in range(size)
+        ]
+        weights = [
+            (-s * ((j - center) * dx / turn) ** 2 / (m * n)).exp() for j in range(size)
+        ]
+        power = flint.acb_mat(
+            size,
+            size,
+            [
+                weights[i] * kernel[(i - j) % size]
+                for i in range(size)
+                for j in range(size)
+            ],
+        ).mid()
+        row = flint.acb_mat(size, 1, unit)
+        for bit in reversed(f"{pool:b}"):
+            if bit == "1":
+                row = (power * row).mid()
+            power = (power * power).mid()
+        # The density at 0 of a sum of steps without weights
+        dp = 1 / (10 * var.sqrt())
+        density = sum(
+            (step_mgf(flint.acb(0, dp * q)) ** pool for q in range(-100, 101)),
+            flint.acb(0),
+        )
+        return row[center, 0] / (density * dp / (2 * flint.arb.pi()) * dx / turn)
+
+    dist = ((1 + (1 + 24 * t).sqrt()) / (4 * t)) ** 2 / 2
+    scale = dist / (1 - angle.sin())
+    total = flint.arb(0)
+    for j in range(60):
+        turn = flint.acb(angle, -h * (j + 0.5))
+        s = scale * (1 - turn.sin())
+        term = transform(s) * (s * t).exp() / (s * step / 2).sinh() * turn.cos()
+        total += term.real
+        if abs(term) < 1e-28 * abs(total):
+            break
+    return total * scale * h * step / (2 * flint.arb.pi())
+
+
 def r_cvm_2samp(m: SupportsInt, n: SupportsInt, u: mp.mpf, sf: bool = False) -> mp.mpf:
     m, n = int(m), int(n)
-    if m >= 10_000:
-        p = m * n
-        t = (6 * u - p * (4 * p - 1)) / (6 * p * (m + n))
-        cdf = r_cdf_cvm_inf(t)
-        return 1 - cdf if sf else cdf
-    lo, stride, counts = _cvm_rank_counts(m, n)
-    k = (math.floor(u) - lo) // stride + 1
-    count = counts[min(max(k, 0), len(counts) - 1)]
-    return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
+    if min(m, n) < 150:
+        lo, stride, counts = _cvm_rank_counts(m, n)
+        k = (math.floor(u) - lo) // stride + 1
+        count = counts[min(max(k, 0), len(counts) - 1)]
+        return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
+    p, pool, g = m * n, m + n, math.gcd(m, n)
+    stride = g if (pool // g) % 2 else 2 * g
+    k = int(u) - (int(u) - p**2) % stride
+    # The cutoff is halfway between two atoms.
+    t = Fraction(6 * k + 3 * stride - p * (4 * p - 1), 6 * p * pool)
+    step = Fraction(stride, p * pool)
+    upper = 6 * t > 1
+    if m < 10_000:
+        tail = _cvm_inversion(m, n, float(t), float(step), upper)
+    else:
+        with flint.ctx.workprec(128):
+            t, step = (flint.arb(x.numerator) / x.denominator for x in (t, step))
+            cdf = _cvm_operator(m, n, t, step)
+            tail = mp.mpf(1 - cdf if upper else cdf)
+    return tail if sf == upper else 1 - tail
 
 
 def _cvm_psi1_mod(x: mp.mpf) -> mp.mpf:
@@ -9763,13 +9907,17 @@ CVM_MODERATE = [(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)]
 
 
 def cvm_rank_domain(
-    sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
+    sizes: str,
+    pairs: list[tuple[int, int]] | range,
+    lo: float,
+    hi: float,
+    size: int = 128,
 ) -> Domain:
     def sample(rng: Random) -> tuple[int, int, int]:
         m, n = (
-            rng.choice(pairs)
-            if pairs
-            else (rng.randint(10_000, 1_000_000), rng.randint(10_000, 1_000_000))
+            (rng.choice(pairs), rng.choice(pairs))
+            if isinstance(pairs, range)
+            else rng.choice(pairs)
         )
         p = m * n
         return (
@@ -9782,10 +9930,10 @@ def cvm_rank_domain(
         sampler=sample,
         label=f"{sizes}, T in [{lo}, {hi}] (log)",
         pretty=f"{sizes}, T {IN} [{lo}, {hi}] (log)",
-        n=128,
+        n=size,
         # Four SciPy exact tables fit repeated runs in the timing budget.
         bench_n=4 if pairs == CVM_MODERATE else None,
-        note="cvm_rank" if pairs else "cvm_limit",
+        note="cvm_large" if isinstance(pairs, range) else "cvm_rank",
     )
 
 
@@ -9814,8 +9962,12 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
             1.1,
         ),
         cvm_rank_domain(f"m = n {IN} {{64, 96}}", [(64, 64), (96, 96)], 0.015, 2.0),
-        cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
+        cvm_rank_domain("150 to 600 per sample", range(150, 601), 0.015, 2.0, 16),
+        cvm_rank_domain(
+            "10,000 to 1,000,000 per sample", range(10_000, 1_000_001), 0.015, 2.0, 12
+        ),
         cpp=False,
+        timeout=120,
     )
 
 
@@ -12979,7 +13131,12 @@ NOTES |= {
         "The SciPy comparison uses the exact distribution for the small and moderate sizes "
         "and the asymptotic approximation for the remaining sizes."
     ),
-    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic. SciPy uses its asymptotic approximation.",
+    "cvm_large": (
+        "Up to 600 per sample, the reference inverts the characteristic function of the "
+        "statistic, computed by a recursion over the pooled ranks, with a relative error of about "
+        "$`10^{-13}`$. For the larger sizes it uses powers of the transfer operator of that "
+        "recursion in 128-bit arithmetic. SciPy uses its asymptotic approximation."
+    ),
     "cvm": (
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
