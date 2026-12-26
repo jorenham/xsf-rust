@@ -1,14 +1,12 @@
-use core::f64::consts::LN_2;
-use core::iter::Sum;
+use core::iter::{self, Sum};
 
 use num_bigint::BigUint;
-use num_traits::NumAssignRef;
+use num_traits::{FromPrimitive, NumAssignRef};
 
-use crate::{comb, ndtr};
+use crate::comb;
 
 use super::rank_distribution::{
-    EXACT_WORK_LIMIT, SUBNORMAL_SHIFT, binomial_bit_bound, exact_ratio, lattice_saddlepoint_tail,
-    log_sinhc, rounded_div,
+    RankDistribution, below_subnormal, binomial_bit_bound, count_directly, exact_ratio, rounded_div,
 };
 
 /// Reduce either inclusive tail to the shorter integer tail by symmetry.
@@ -40,47 +38,37 @@ fn inclusive_tail(m: i32, n: i32, u: f64, upper: bool) -> f64 {
 
 /// Evaluate the requested tail using a cutoff on the lower half of the support.
 fn short_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
-    // At most 2^k compositions through k (DLMF 26.11.3), among at least 2^m rank orders.
-    if m.saturating_sub(k) > SUBNORMAL_SHIFT + 1 {
+    let (degree, var) = (m * n, (m * n) as f64 * (m + n + 1) as f64 / 12.0);
+    // Chernoff bound from coth(x) - 1/x <= x/3 (DLMF 4.36.3).
+    if below_subnormal((degree - 2 * k - 1) as f64 / 2.0, var) {
         return f64::from(u8::from(complement));
     }
-
-    let bits = binomial_bit_bound(m + n, m);
-    let fixed = bits <= u64::from(u128::BITS);
-    let exact = |k| exact_tail(m, n, k, fixed, complement);
-    if m <= 3 {
-        return exact(k);
+    if m <= 3 || count_directly(m, k) {
+        return exact_tail(m, n, k, complement);
     }
-
-    let words = if fixed { 1 } else { bits.div_ceil(64) };
-    let limit = (EXACT_WORK_LIMIT / words).checked_sub(m).map(|work| {
-        // Largest k with min(m, k) * (k + 1) <= work.
-        if work >= m * (m + 1) {
-            work / m - 1
-        } else {
-            ((4 * work + 1).isqrt() - 1) / 2
-        }
-    });
-    if limit.is_some_and(|last| k <= last) {
-        return exact(k);
+    let width = (m + n) as f64 + 0.5;
+    RankDistribution {
+        offset: n,
+        len: m,
+        den: |i| i,
+        degree,
+        var,
+        width,
     }
+    .lower_tail(k, odd_sums(m as f64, n as f64))
+    .map_or_else(|| exact_tail(m, n, k, complement), |p| if complement { 1.0 - p } else { p })
+}
 
-    let var12 = (m * n) as f64 * (m + n + 1) as f64;
-    let tail = approx_tail(m, n, k, var12);
-    let p = if complement { 1.0 - tail } else { tail };
-    if let Some(last) = limit {
-        // Chernoff bound from coth(x) - 1/x <= x/3 (DLMF 4.36.3).
-        let d = (m * n - 2 * last) as f64 / 2.0;
-        if tail < (-6.0 * d * d / var12).exp() {
-            let anchor = exact(last);
-            return if complement {
-                p.min(anchor)
-            } else {
-                p.max(anchor)
-            };
-        }
-    }
-    p
+/// Sums of y^(2j+1) over y = m+n+1/2, -n-1/2, -m-1/2, 1/2 for j = 1, 2, ..., scaled by the first y.
+fn odd_sums(m: f64, n: f64) -> impl Iterator<Item = f64> + Clone {
+    // As the four numbers add up to 0, Newton's identities give the sums without cancellation.
+    let w = m + n + 0.5;
+    let y = [1.0, -(n + 0.5) / w, -(m + 0.5) / w, 0.5 / w];
+    let p2 = y.iter().map(|y| y * y).sum::<f64>();
+    let e3 = (m / w) * (n / w) * ((m + n + 1.0) / w);
+    let e4 = y.iter().product::<f64>();
+    let next = move |p: [f64; 4]| [p[1], p[2], p[3], 0.5 * p2 * p[2] + e3 * p[1] - e4 * p[0]];
+    iter::successors(Some([4.0, 0.0, p2, 3.0 * e3]), move |&p| Some(next(next(p)))).map(|p| p[3])
 }
 
 /// Count the partitions of 0 through k into at most three parts (<https://dlmf.nist.gov/26.9.E3>).
@@ -90,7 +78,8 @@ fn three_part_partitions(k: u64) -> u128 {
 }
 
 /// Normalize the exact count, taking the complement in integer arithmetic.
-fn exact_tail(m: u64, n: u64, k: u64, fixed: bool, complement: bool) -> f64 {
+fn exact_tail(m: u64, n: u64, k: u64, complement: bool) -> f64 {
+    let fixed = binomial_bit_bound(m + n, m) <= u64::from(u128::BITS);
     if fixed {
         let count = match m {
             1 => u128::from(k + 1),
@@ -102,89 +91,11 @@ fn exact_tail(m: u64, n: u64, k: u64, fixed: bool, complement: bool) -> f64 {
             _ => tail_count(m, n, k),
         };
         let denom = comb(u128::from(m + n), u128::from(m));
-        let num = if complement { denom - count } else { count };
-        return exact_ratio(num, denom);
+        return exact_ratio(if complement { denom - count } else { count }, denom);
     }
-    let count = tail_count::<BigUint>(m, n, k);
+    let count = BigUint::from_f64(tail_count(m, n, k)).unwrap();
     let denom = comb(BigUint::from(m + n), BigUint::from(m));
     rounded_div(if complement { &denom - count } else { count }, &denom)
-}
-
-/// Blend the central Edgeworth approximation into the saddlepoint tail.
-fn approx_tail(m: u64, n: u64, k: u64, var12: f64) -> f64 {
-    let s = (m + n) as f64;
-    let mn = (m * n) as f64;
-    let d = (m * n - 2 * k - 1) as f64 / 2.0;
-    let var = var12 / 12.0;
-    let z = -d / var.sqrt();
-    // Round the Chernoff underflow cutoff up to a whole standard deviation (DLMF 4.36.3).
-    let z_limit = (2.0 * (SUBNORMAL_SHIFT + 1) as f64 * LN_2).sqrt().ceil();
-    if z < -z_limit {
-        return 0.0;
-    }
-    let s2 = s * s;
-    let mid = k as f64 + 0.5;
-    let tilt = || tilted_tail(m, n, mid, d / s, var / s2);
-    // Blend over 3 to 4 standard deviations or the outer quarter to eighth of the support.
-    let weight = (-3.0 - z).max(2.0 - 8.0 * (mid / mn));
-    if weight >= 1.0 {
-        return tilt();
-    }
-    let z2 = z * z;
-
-    // Standardized cumulants over 4! and 6! (Fix-Hodges, https://doi.org/10.1214/aoms/1177728547).
-    let a = -(s2 + s - mn) / (20.0 * var12);
-    let b =
-        (2.0 * (s2 - mn).powi(2) + s * (4.0 * s2 - 5.0 * mn + s - 1.0)) / (210.0 * var12 * var12);
-
-    // Midpoint variance correction in the normal quantile (https://doi.org/10.1214/aos/1176347637).
-    let z_adj = z
-        * (1.0 - a * (z2 - 3.0) - b * ((z2 - 10.0) * z2 + 15.0)
-            + 0.5 * a * a * ((15.0 * z2 - 96.0) * z2 + 105.0)
-            + 0.5 / var12);
-    let tail = ndtr(z_adj);
-    if weight > 0.0 {
-        (1.0 - weight) * tail + weight * tilt()
-    } else {
-        tail
-    }
-}
-
-/// Fit the saddlepoint of the centered rank sum scaled by m+n.
-fn tilted_tail(m: u64, n: u64, mid: f64, target: f64, var0: f64) -> f64 {
-    /// Relative tolerance on the tilted mean.
-    const RTOL: f64 = 1e-12;
-    let scale = (m + n) as f64;
-    let hi = m as f64 * scale / mid;
-    let span = 2.0 * scale;
-    lattice_saddlepoint_tail(target, span, target / var0, hi, RTOL, |t| {
-        tilted_cumulants(m, n, t, span)
-    })
-}
-
-/// Log-sinhc sum and derivatives from the centered q-binomial product (DLMF 26.9.4).
-fn tilted_cumulants(m: u64, n: u64, t: f64, span: f64) -> (f64, f64, f64) {
-    /// Cap the quadrature cost using two nodes per block with the same mean and variance.
-    const MAX_BLOCKS: u64 = 256;
-    let mut sums = (0.0, 0.0, 0.0);
-    let block = m.div_ceil(MAX_BLOCKS) as usize;
-    for first in (1..=m).step_by(block) {
-        let size = (block as u64).min(m - first + 1) as f64;
-        let center = first as f64 + (size - 1.0) / 2.0;
-        let spread = ((size * size - 1.0) / 12.0).sqrt();
-        let count = if size == 1.0 { 1 } else { 2 };
-        let weight = size / count as f64;
-        for i in [center - spread, center + spread].into_iter().take(count) {
-            let a = (n as f64 + i) / span;
-            let b = i / span;
-            let (fa, da, dda) = log_sinhc(a * t);
-            let (fb, db, ddb) = log_sinhc(b * t);
-            sums.0 += weight * (fa - fb);
-            sums.1 += weight * (a * da - b * db);
-            sums.2 += weight * (a * a * dda - b * b * ddb);
-        }
-    }
-    sums
 }
 
 /// Sum coefficients through k in the q-binomial product (<https://dlmf.nist.gov/26.9.E4>).
@@ -232,7 +143,6 @@ where
 ///
 /// - Support: integers $0 \le U \le mn$
 /// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
-/// - Approximate for some large $m$ and $n$
 ///
 /// [^DB]: Di Bucchianico, [Combinatorics, computer algebra and the Wilcoxon-Mann-Whitney
 ///     test](https://doi.org/10.1016/S0378-3758(98)00261-4), 1999.
@@ -255,7 +165,6 @@ pub fn mannwhitneyu(m: i32, n: i32, u: f64) -> f64 {
 ///
 /// - Support: integers $0 \le U \le mn$
 /// - NaN if $m < 1$, $n < 1$, or $u$ is NaN
-/// - Approximate for some large $m$ and $n$
 ///
 /// [^DB]: Di Bucchianico, [Combinatorics, computer algebra and the Wilcoxon-Mann-Whitney
 ///     test](https://doi.org/10.1016/S0378-3758(98)00261-4), 1999.
