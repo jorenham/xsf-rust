@@ -647,7 +647,8 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
     mul_scaled(f.m, f.e, scaled_binom(n, a)?.mul_exp(f.l))
 }
 
-/// `y`, or where it is NaN, `jacobi_rescaled` if that succeeds
+/// `y`, or where it is NaN, or an infinite monic value of fractional degree, `jacobi_rescaled` if
+/// that succeeds
 #[inline]
 fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     y: Z,
@@ -658,7 +659,10 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
 ) -> Z {
     // (the NaN on the real cut stays, and returns at once)
     let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
-    retry_nan(y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
+    // Unlike in xsf. The monic value is a quotient, which is also infinite where only the Jacobi
+    // polynomial overflows.
+    let failed = y.is_nan() || MONIC && n.fract() != 0.0 && !y.is_finite();
+    retry_if(failed, y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
 }
 
 /// `jacobi_rescued` at `x + lo = 2t - 1`
@@ -672,7 +676,7 @@ where
 }
 
 /// `P_n^(α, β)(x + lo)`, divided by `binom(2n + α + β, n)` if `MONIC`, at a separate scale: by
-/// `scaled_coeff` for integer degrees, and where that fails for real x by `jacobi_scaled_2f1`
+/// `scaled_coeff` for integer degrees, and where that fails on the real axis by `jacobi_scaled_2f1`
 #[cold]
 fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     n: f64,
@@ -694,8 +698,9 @@ fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
             Z::from_parts(re, im)
         })
         .or_else(|| {
-            // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires; this also skips the cut)
-            let x = x.as_f64().filter(|&x| x > -1.0)?;
+            // (w = (1 - x - lo) / 2 < 1, as `jacobi_hyp2f1_scaled` requires, also where x rounds to
+            // -1; this also skips the cut)
+            let x = x.as_real().filter(|&x| (x, lo) > (-1.0, 0.0))?;
             jacobi_scaled_2f1::<MONIC>(n, a, b, x, lo).map(Z::from)
         })
 }
@@ -720,12 +725,12 @@ fn accurate_value(y: Option<Scaled>) -> Option<f64> {
         .map(|y| y.to_f64().0)
 }
 
-/// `y`, or where it is NaN, the value of `retry` if that isn't
+/// `y`, or if it `failed`, the value of `retry` if that isn't NaN
 // Unlike in xsf, which is NaN where a factor or a term overflows.
 #[inline]
-fn retry_nan<Z: sealed::OrthoPolyArg>(y: Z, retry: impl FnOnce() -> Option<Z>) -> Z {
+fn retry_if<Z: sealed::OrthoPolyArg>(failed: bool, y: Z, retry: impl FnOnce() -> Option<Z>) -> Z {
     // (a retry can end in NaN, which must not replace an infinite part of y)
-    if y.is_nan() {
+    if failed {
         retry().filter(|r| !r.is_nan()).unwrap_or(y)
     } else {
         y
@@ -2217,7 +2222,8 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
 
     #[inline]
     fn eval_gegenbauer(self, n: f64, alpha: f64) -> Self {
-        retry_nan(gegenbauer(n, alpha, self), || gegenbauer_rescaled(n, alpha, self))
+        let y = gegenbauer(n, alpha, self);
+        retry_if(y.is_nan(), y, || gegenbauer_rescaled(n, alpha, self))
     }
 
     #[inline]
@@ -2234,7 +2240,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
     fn eval_genlaguerre(self, n: f64, alpha: f64) -> Z {
         let y = genlaguerre(n, alpha, self);
         // (the NaN for an α that isn't above -1 is by definition, and returns at once)
-        retry_nan(y, || (alpha > -1.0).then(|| laguerre_rescaled(n, alpha, self))?)
+        retry_if(y.is_nan(), y, || (alpha > -1.0).then(|| laguerre_rescaled(n, alpha, self))?)
     }
 }
 
@@ -3927,7 +3933,7 @@ impl PolyArg<i32> for f64 {
     #[inline]
     fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self {
         let y = eval_gegenbauer_l::<true>(i64::from(n), alpha, self);
-        retry_nan(y, || gegenbauer_rescaled(n.into(), alpha, self))
+        retry_if(y.is_nan(), y, || gegenbauer_rescaled(n.into(), alpha, self))
     }
 
     #[inline]

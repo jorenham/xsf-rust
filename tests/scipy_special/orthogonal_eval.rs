@@ -4920,6 +4920,29 @@ fn test_eval_fractional_degree_overflow_near_minus_one() {
 }
 
 #[test]
+fn test_eval_gengegenbauer_fractional_degree_jacobi_overflow() {
+    // Arb: -2.0e341 and 2.9e122, where the Jacobi polynomial overflows
+    assert_eq!(eval_gengegenbauer(600.5, 46.5, 46.0, 1e-290), f64::NEG_INFINITY);
+    let y = eval_gengegenbauer(280.5, 68.0, 1.1, 3.2);
+    assert_close(y, 2.935_240_678_590_943_5e122, 1e-12, 3.2);
+}
+
+#[test]
+fn test_eval_sh_jacobi_left_argument_rounds_to_minus_one() {
+    // Arb, where 2x - 1 rounds to -1
+    let y = eval_sh_jacobi(500.5, 1000.0, -0.5, 1e-200);
+    assert_close(y, 4.371_286_164_590_305e-99, 1e-12, 1e-200);
+}
+
+#[test]
+fn test_eval_jacobi_complex_overflow_on_real_axis() {
+    // Arb
+    let z = c64(-0.999, 0.0);
+    let y = eval_jacobi(0.5, 0.5, 7000.0, z);
+    assert_eq!(y, c64(f64::NEG_INFINITY, 0.0), "{z}");
+}
+
+#[test]
 fn test_nan_and_domain() {
     let nan = f64::NAN;
     assert_nan(|(n, x)| eval_legendre(n, x), &[(0_i32, nan)]);
