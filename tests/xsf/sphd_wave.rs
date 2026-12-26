@@ -843,6 +843,15 @@ fn test_oblate_radial2_large_c() {
             ((18, 20, 56.2, 1.5e-11), 0.782_866_256_179_525),
         ],
     );
+    // Both parts keep their digits at zero, also the one that is exponentially small for large c.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-10,
+        &[
+            ((0, 0, 9.9, 0.0), (-6.343_934_737_260_166e-8, 0.944_805_478_796_339_1)),
+            ((0, 1, 9.9, 0.0), (-0.106_911_005_054_761_47, 5.606_339_349_203_465e-7)),
+        ],
+    );
 }
 
 /// https://github.com/jorenham/xsf-rust/issues/2411

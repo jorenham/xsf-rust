@@ -1318,14 +1318,15 @@ fn rmn2so(
     // R2 at zero with the parity of n - m, and with the opposite parity.
     let same = -FRAC_PI_2 * qs * r1;
     let opp = neg_one_pow(ip) * ck1 / (c * origin);
-    if !(f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs()) {
-        // Unlike in xsf, give up if the power series loses at least the continuation tolerance, or
-        // if `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the
-        // size of `opp`. For large c, `same` is exponentially small.
-        (*r2f, *r2d) = (f64::NAN, f64::NAN);
-    } else if x == 0.0 {
-        *roundoff = Some(0.0);
+    // Unlike in xsf, give up if the power series loses at least the continuation tolerance, or if
+    // `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the size of
+    // `opp`. For large c, `same` is exponentially small.
+    let accurate = f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs();
+    if x == 0.0 {
+        *roundoff = accurate.then_some(0.0);
         (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
+    } else if !accurate {
+        (*r2f, *r2d) = (f64::NAN, f64::NAN);
     } else {
         if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
             return Status::NoMemory;
@@ -1794,8 +1795,13 @@ fn rmn2_residual(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy
     }
 }
 
-/// The oblate R2 and its derivative without rmn2so: the `rmn2l` result `(y, dy)` if it is accurate,
-/// or else continued inward if possible.
+/// The error that a Y series may have as a seed: one series tolerance per term.
+fn rmn2_tolerance(m: i32, n: i32, c: f64) -> f64 {
+    R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c)
+}
+
+/// The oblate R2 and its derivative from the `rmn2l` result `(y, dy)` if it is accurate, or else
+/// continued inward if possible. For x = 0, `(y, dy)` is the `rmn2so` result.
 fn rmn2_checked(
     m: i32,
     n: i32,
@@ -1810,7 +1816,17 @@ fn rmn2_checked(
     if rmn2_residual(m, n, c, x, df, id, y, dy) <= R2_CONTINUE_TOL {
         Some((y, dy))
     } else {
-        rmn2_continue(m, n, c, x, cv, df)
+        let (f, d) = rmn2_continue(m, n, c, x, cv, df)?;
+        // At x = 0, only rmn2so has the digits of the part that is exponentially small for large c.
+        // Keep what agrees within the error of the seed.
+        let keep = |a: f64, b: f64, larger: f64| {
+            if x == 0.0 && (a - b).abs() <= rmn2_tolerance(m, n, c) * larger.abs() {
+                a
+            } else {
+                b
+            }
+        };
+        Some((keep(y, f, d / c), keep(dy, d, c * f)))
     }
 }
 
@@ -1837,9 +1853,7 @@ fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<
         }
         at *= 2.0;
     }
-    // Allow one series tolerance per term.
-    let tolerance = R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c);
-    let (_, at, y, dy) = Some(best).filter(|seed| seed.0 <= tolerance)?;
+    let (_, at, y, dy) = Some(best).filter(|seed| seed.0 <= rmn2_tolerance(m, n, c))?;
     rmn2_taylor(m, c, cv, x, at, y, dy, |at| {
         let p = 1.0 + at * at;
         // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
