@@ -34,9 +34,9 @@ use crate::xsf::cephes::hyp2f1::{
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
     ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
-    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_x,
-    laguerre_poly, laguerre_poly_from, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi,
-    sinpi_sub, xsf_binom,
+    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_n,
+    laguerre_large_x, laguerre_poly, laguerre_poly_from, nonnegative_degree, offset_terms,
+    reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -6123,6 +6123,10 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
             return Z::from(laguerre_fractional(-n - 1.0, 0.0, -x, x.exp()));
         }
     }
+    // Unlike in xsf, large real degrees need no recurrence.
+    if let Some(l) = z.as_f64().and_then(|x| laguerre_large_n(n, alpha, x)) {
+        return Z::from(l);
+    }
     // Unlike in xsf, use the large-x expansion for real fractional degrees.
     if fractional
         && n > 0.0
@@ -6291,7 +6295,9 @@ fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
         // as in xsf, unlike `eval_genlaguerre_l`
         -x + alpha + 1.0
     } else {
-        eval_genlaguerre_l(n, alpha, x).0
+        // Unlike in xsf, large degrees need no recurrence.
+        laguerre_large_n(f64::from(n), alpha, x)
+            .unwrap_or_else(|| eval_genlaguerre_l(n, alpha, x).0)
     }
 }
 
@@ -6400,10 +6406,13 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
     }
     let scale = binom_alpha(f64::from(n), alpha);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
-        let eligible = scale.is_finite() && x.iter().all(|x| x.is_finite());
+        let large_n = x.map(|x| laguerre_large_n(f64::from(n), alpha, x));
+        let eligible = scale.is_finite()
+            && x.iter().all(|x| x.is_finite())
+            && large_n.iter().any(Option::is_none);
         eligible.then(|| {
             let (p, _, e) = laguerre_normalized(n, alpha, x);
-            array::from_fn(|i| ldexp_f64(p[i] * scale, e[i]))
+            array::from_fn(|i| large_n[i].unwrap_or_else(|| ldexp_f64(p[i] * scale, e[i])))
         })
     };
     eval_point_blocks(points.as_mut(), block, scalar);

@@ -12,7 +12,7 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{
     Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hyp1f1_fixed, hypu_estimate,
-    laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_w_c64,
+    laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_m_large_kappa, whittaker_w_c64,
 };
 use crate::{gammaln, gammasgn, rgamma};
 
@@ -114,6 +114,10 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         } else {
             f64::INFINITY.copysign(s)
         })
+    } else if !T::COMPLEX
+        && let Some(y) = whittaker_m_large_kappa(kappa.into(), mu.into(), z.real(), || Dd::ZERO)
+    {
+        T::from(y)
     } else {
         // As b = 1 + 2μ rounds, keep exact the parameter at whose poles of Γ the dominant term of M
         // vanishes (DLMF 13.7.2): a for Re z >= 0, else b - a.

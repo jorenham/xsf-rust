@@ -3912,6 +3912,26 @@ fn test_hyp1f1_double_double_before_tricomi() {
 }
 
 #[test]
+fn test_hyp1f1_large_neg_a_oscillating() {
+    // Arb; the last value is -5e537
+    xsref::assert_cases(
+        hyp1f1,
+        2e-14,
+        &[
+            ((-1500.5, 5.0, 900.0), -4.142_425_349_012_904e182),
+            ((-2e4, 60.0, 300.0), 2.309_557_708_681_809_2e-57),
+            ((-1e6, 2.5, 20.0), 8.159_783_719_889_67e-4),
+            // past the 10^6 steps of a recurrence
+            ((-1.001e6, 2.5, 500.0), -5.441_389_705_596_444e99),
+            ((-3e6, -3.5, 40.0), 8.887_529_725_120_336e23),
+            ((-1e8, 30.0, 0.25), 1.797_017_695_935_260_6e-79),
+            ((1e9, 0.5, -1.5), 0.400_605_236_278_646_7),
+            ((-2e6, 1.5, 2500.0), f64::NEG_INFINITY),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_huge_neg_a_tricomi() {
     // Arb; the series cancels, and the recurrences in a lose digits or take over 10^6 steps
     // (condition numbers 1e3, 1e2, 4e2, 1e2, 2e5, and 3e3)
