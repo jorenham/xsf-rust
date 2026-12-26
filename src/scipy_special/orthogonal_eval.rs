@@ -624,8 +624,8 @@ fn is_decided(u: f64, v: f64) -> bool {
 
 /// `2F1(-n, c + n + b; c; w)` at a separate scale
 fn jacobi_hyp2f1_scaled(n: f64, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
-    // Use Pfaff if rounding w perturbs (1 - w)^(-b).
-    if (b.hi * w.lo).abs() <= HYP2F1_RECUR_TOL * (1.0 - w.hi) {
+    // Use Pfaff if rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0.
+    if b.hi.abs().max(1.0) * w.lo.abs() <= HYP2F1_RECUR_TOL * (1.0 - w.hi) {
         hyp2f1_recur(-n, c + n + b, c, w.hi)
     } else {
         hyp2f1_left_pfaff_scaled(-n, -b - n, c, (Dd::ONE - w).hi)
@@ -660,8 +660,9 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     // (the NaN on the real cut stays, and returns at once)
     let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
     // Unlike in xsf. The monic value is a quotient, which is also infinite where only the Jacobi
-    // polynomial overflows.
-    let failed = y.is_nan() || MONIC && n.fract() != 0.0 && !y.is_finite();
+    // polynomial overflows. (For a tiny n, `jacobi_rescaled` can lose n next to c.)
+    let quotient = MONIC && n.fract() != 0.0 && n.abs() > f64::EPSILON;
+    let failed = y.is_nan() || quotient && !y.is_finite();
     retry_if(failed, y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
 }
 
