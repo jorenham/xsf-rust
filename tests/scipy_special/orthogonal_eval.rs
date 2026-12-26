@@ -3030,6 +3030,32 @@ fn test_eval_laguerre_noninteger_degree() {
 }
 
 #[test]
+fn test_eval_genlaguerre_large_degree() {
+    // Arb at the exact f64 inputs; the last value is -1e345
+    let cases = [
+        ((1500, 20.0, 400.0), -8.151_077_775_869_464e90),
+        ((5000, 0.5, 30.0), 336_280.120_917_786_2),
+        ((200_000, -0.5, 7.0), -0.028_785_080_858_548_744),
+        ((3_000_000, 2.5, 12.0), 12_683_301.129_970_197),
+        ((100_000_000, 0.0, 0.5), -0.004_348_345_886_785_008),
+        ((100_000, 0.0, 1600.0), f64::NEG_INFINITY),
+    ];
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
+    let cases = cases.map(|((n, a, x), y)| ((f64::from(n), a, x), y));
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
+    let cases = [
+        ((2_000_000.5, 1.5, 100.0), 3.695_581_733_360_646_7e22),
+        // next to a zero
+        ((900.0, 1.0, 1241.0), -2.026_267_729_026_248e264),
+    ];
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
+
+    // batches that need the recurrence for some or none of the points
+    let x = [-1.0, 0.5, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 2e4];
+    assert_eq!(eval_genlaguerre(3000, 0.5, x), x.map(|x| eval_genlaguerre(3000, 0.5, x)));
+}
+
+#[test]
 fn test_eval_genlaguerre_overflow() {
     // Arb at the exact f64 inputs, near and past the overflow threshold.
     let cases =

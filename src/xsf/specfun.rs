@@ -17,6 +17,7 @@ mod mathieu;
 mod numbers;
 mod par_cyl;
 mod sphd;
+mod whittaker_large_kappa;
 
 pub(crate) use bessel::{
     JYNB_TINY, SPHJ_TINY, cyzo, jdzo, jynb, jyzo, lamn, lamv, msta2, sphj, sphy,
@@ -35,6 +36,9 @@ pub(crate) use mathieu::{MathieuEstimate, cva2, fcoef, mtu0, mtu12, past_turning
 pub(crate) use numbers::{bernob, eulerb};
 pub(crate) use par_cyl::cpbdn;
 pub(crate) use sphd::{aswfa, rswfo, rswfp, segv};
+pub(crate) use whittaker_large_kappa::{
+    hyp1f1_large_neg_a, laguerre_large_n, laguerre_tol, whittaker_m_large_kappa,
+};
 
 // Newton step for g = f / prod(z - zi): g / g' = f / (df - s * f), where
 // s = sum(1 / (z - zi)) is the logarithmic derivative of the product (no overflow).
@@ -104,10 +108,13 @@ pub trait Hyp1F1Arg: crate::sealed::Sealed + Sized {
 impl Hyp1F1Arg for f64 {
     #[inline]
     fn hyp1f1(self, a: f64, b: f64) -> Self {
-        // `xsf::hyp1f1`
-        let hg = hyperg::chgm_terminating(a, b, self).unwrap_or_else(|| chgm(self, a, b));
-        let hg = hyp1f1_neg_b_fallback(a, b, self, hg);
-        hyp1f1_small_b(a, b, c64(self, 0.0), c64(hg, 0.0)).re
+        // Unlike in xsf, large negative `a` (or `b - a` for `x < 0`) needs no recurrence.
+        hyp1f1_large_neg_a(a, b, self).unwrap_or_else(|| {
+            // `xsf::hyp1f1`
+            let hg = hyperg::chgm_terminating(a, b, self).unwrap_or_else(|| chgm(self, a, b));
+            let hg = hyp1f1_neg_b_fallback(a, b, self, hg);
+            hyp1f1_small_b(a, b, c64(self, 0.0), c64(hg, 0.0)).re
+        })
     }
 
     #[inline]

@@ -10823,7 +10823,15 @@ poly(
     ),
 )
 poly("eval_sh_legendre", "n x", r_sh_legendre, [U(0, 1)], 100)
-poly("eval_genlaguerre", "n alpha x", r_genlaguerre, [U(-1, 10), U(0, 50)])
+poly(
+    "eval_genlaguerre",
+    "n alpha x",
+    r_genlaguerre,
+    [U(-1, 10), U(0, 50)],
+    extra=(
+        D(ILU(1000, 10**5), U(-1, 10), U(0, 100), n=1000, call="eval_genlaguerre_l"),
+    ),
+)
 poly(
     "eval_laguerre",
     "n x",
@@ -11316,6 +11324,7 @@ add(
     hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=False),
     hyp1f1_terminating("x", U(-50, 50), 2000, adjacent=True),
     D(U(1, 50), U(-20, -0.5), U(20, 200), n=2000),
+    D(LU(1e3, 1e5, -1), U(0.5, 10), U(0, 100), n=1000),
     timeout=60,
     note="zeros_c",
 )
