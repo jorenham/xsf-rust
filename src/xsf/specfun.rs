@@ -37,7 +37,7 @@ pub(crate) use numbers::{bernob, eulerb};
 pub(crate) use par_cyl::cpbdn;
 pub(crate) use sphd::{aswfa, rswfo, rswfp, segv};
 pub(crate) use whittaker_large_kappa::{
-    hyp1f1_large_neg_a, laguerre_large_n, whittaker_m_large_kappa,
+    hyp1f1_large_neg_a, laguerre_large_n, laguerre_tol, whittaker_m_large_kappa,
 };
 
 // Newton step for g = f / prod(z - zi): g / g' = f / (df - s * f), where

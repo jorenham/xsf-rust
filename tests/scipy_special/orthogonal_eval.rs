@@ -3043,8 +3043,12 @@ fn test_eval_genlaguerre_large_degree() {
     xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
     let cases = cases.map(|((n, a, x), y)| ((f64::from(n), a, x), y));
     xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
-    let fractional = [((2_000_000.5, 1.5, 100.0), 3.695_581_733_360_646_7e22)];
-    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &fractional);
+    let cases = [
+        ((2_000_000.5, 1.5, 100.0), 3.695_581_733_360_646_7e22),
+        // next to a zero
+        ((900.0, 1.0, 1241.0), -2.026_267_729_026_248e264),
+    ];
+    xsref::assert_cases(|(n, a, x)| eval_genlaguerre(n, a, x), 1e-14, &cases);
 
     // batches that need the recurrence for some or none of the points
     let x = [-1.0, 0.5, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 2e4];
