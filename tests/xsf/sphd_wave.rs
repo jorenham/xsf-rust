@@ -821,6 +821,41 @@ fn test_oblate_radial2_oscillatory_seed() {
     );
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4794
+#[test]
+fn test_oblate_radial2_large_c() {
+    // 50-digit mpmath references from tools/accuracy/specs.py::_sw_rad at the binary64 inputs.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-12,
+        &[
+            ((1, 15, 75.8, 0.7), (-0.010_662_579_993_370_356, 0.315_606_813_452_019_98)),
+            ((5, 12, 79.2, 0.1), (-0.012_600_141_189_432_242, 0.356_109_195_083_134_2)),
+            ((8, 20, 78.2, 0.9), (-0.007_922_434_371_572_064, -0.433_681_836_202_701_45)),
+        ],
+    );
+    // The value is tiny next to x = 0, so check only the derivative.
+    xsref::assert_cases(
+        |case| oblate_radial2_nocv(case).1,
+        1e-12,
+        &[
+            ((20, 20, 69.7, 0.0), 0.834_159_928_793_270_7),
+            ((18, 20, 56.2, 1.5e-11), 0.782_866_256_179_525),
+        ],
+    );
+    // Both parts keep their digits at zero, also the one that is exponentially small for large c.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-10,
+        &[
+            ((0, 0, 9.9, 0.0), (-6.343_934_737_260_166e-8, 0.944_805_478_796_339_1)),
+            ((0, 1, 9.9, 0.0), (-0.106_911_005_054_761_47, 5.606_339_349_203_465e-7)),
+            // rmn2so overflows here.
+            ((1, 61, 0.001, 0.0), (-2.734_781_704_954_453_4e305, 1.681_724_007_225_637_6e307)),
+        ],
+    );
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/2411
 #[test]
 fn test_oblate_radial2_small_c_x_gt_1() {

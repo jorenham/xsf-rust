@@ -1175,7 +1175,7 @@ fn rmn2l(
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
     // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
     // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
-    // for x > 1e-8 with angular normalization.
+    // for x > 0 with angular normalization.
     let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
     *r2f *= a0;
 
@@ -1247,7 +1247,7 @@ fn rmn2so(
     df: &[f64],
     r2f: &mut f64,
     r2d: &mut f64,
-    roundoff: &mut f64,
+    roundoff: &mut Option<f64>,
 ) -> Status {
     // =============================================================
     // Purpose: Compute oblate radial functions of the second kind
@@ -1303,27 +1303,35 @@ fn rmn2so(
     if qstar(m, n, c, ck1, &ck, &mut qs, &mut qt, &mut scale) == Status::NoMemory {
         return Status::NoMemory;
     }
-    if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
-        return Status::NoMemory;
-    }
 
-    // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
-    if x == 0.0 {
-        // Unlike in xsf, use the sdmn normalization and the Wronskian at zero. sdmn fixes the value
-        // or slope to the phase-free Ferrers value (DLMF 14.5.1-2). The opposite parity follows
-        // from R1 R2' - R1' R2 = 1 / c (DLMF 30.11.7).
-        let mut origin = neg_one_pow((n - m) / 2);
-        for k in 1..=(n + m + ip) / 2 {
-            origin *= f64::from(2 * k - 1);
-            if 2 * k <= n - m {
-                origin /= f64::from(2 * k);
-            }
+    // Unlike in xsf, use the sdmn normalization and the Wronskian at zero. sdmn fixes the value or
+    // slope to the phase-free Ferrers value (DLMF 14.5.1-2). The opposite parity follows from R1
+    // R2' - R1' R2 = 1 / c (DLMF 30.11.7).
+    let mut origin = neg_one_pow((n - m) / 2);
+    for k in 1..=(n + m + ip) / 2 {
+        origin *= f64::from(2 * k - 1);
+        if 2 * k <= n - m {
+            origin /= f64::from(2 * k);
         }
-        let r1 = if scale == 1.0 { origin / ck1 } else { origin };
-        let same = -FRAC_PI_2 * qs * r1;
-        let opp = neg_one_pow(ip) * ck1 / (c * origin);
+    }
+    let r1 = if scale == 1.0 { origin / ck1 } else { origin };
+    // R2 at zero with the parity of n - m, and with the opposite parity.
+    let same = -FRAC_PI_2 * qs * r1;
+    let opp = neg_one_pow(ip) * ck1 / (c * origin);
+    // Unlike in xsf, give up if the power series loses at least the continuation tolerance, or if
+    // only `opp` overflows: cbk amplifies the rounding of qt, a multiple of `same`, up to the size
+    // of `opp`. For large c, `same` is exponentially small.
+    let accurate = f64::EPSILON * opp.abs() <= R2_CONTINUE_TOL * same.abs();
+    if x == 0.0 {
+        *roundoff = accurate.then_some(0.0);
         (*r2f, *r2d) = if ip == 0 { (same, opp) } else { (opp, same) };
+    } else if !accurate {
+        (*r2f, *r2d) = (f64::NAN, f64::NAN);
     } else {
+        if cbk(m, n, c, cv, qt, &ck, &mut bk) == Status::NoMemory {
+            return Status::NoMemory;
+        }
+        // Unlike in xsf, r1f and r1d are multiplied by the scale of qs (see qstar).
         let (mut r1f, mut r1d, mut gf, mut gd) = (0.0, 0.0, 0.0, 0.0);
         gmn(m, n, c, x, &bk, &mut gf, &mut gd);
         if rmn1(m, n, c, x, kd, false, NormLoss::Half, df, &mut r1f, &mut r1d) == Status::NoMemory {
@@ -1335,8 +1343,8 @@ fn rmn2so(
         let d = qs * (r1d * h0 + r1f / (1.0 + x * x));
         *r2f = f + gf;
         *r2d = d + gd;
-        *roundoff =
-            f64::EPSILON * ((f.abs() + gf.abs()) / r2f.abs()).max((d.abs() + gd.abs()) / r2d.abs());
+        let lost = ((f.abs() + gf.abs()) / r2f.abs()).max((d.abs() + gd.abs()) / r2d.abs());
+        *roundoff = Some(f64::EPSILON * lost);
     }
     Status::Ok
 }
@@ -1774,36 +1782,82 @@ fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64)
     [r2.re, (ratio * r2).re, est]
 }
 
-/// Check the oblate Y series by the Wronskian (DLMF 30.11.7). One small term can fool `id`.
-fn rmn2_valid(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy: f64) -> bool {
+/// Wronskian residual (DLMF 30.11.7) of the oblate Y series, since one small term can fool `id`.
+/// Infinite if the series does not converge or R1 is missing.
+fn rmn2_residual(m: i32, n: i32, c: f64, x: f64, df: &[f64], id: i32, y: f64, dy: f64) -> f64 {
     let (mut f, mut d) = (0.0, 0.0);
-    f64::from(id) <= R2_CONTINUE_TOL.log10()
+    if f64::from(id) <= R2_CONTINUE_TOL.log10()
         && rmn1(m, n, c, x, -1, false, NormLoss::Half, df, &mut f, &mut d) == Status::Ok
-        && wronskian_residual(c * (1.0 + x * x), f, d, y, dy) <= R2_SERIES_EPS
+    {
+        wronskian_residual(c * (1.0 + x * x), f, d, y, dy)
+    } else {
+        f64::INFINITY
+    }
 }
 
-/// R2 and its derivative continued inward from a checked `rmn2l` seed.
+/// The error that a Y series may have as a seed: one series tolerance per term.
+fn rmn2_tolerance(m: i32, n: i32, c: f64) -> f64 {
+    R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c)
+}
+
+/// The oblate R2 and its derivative from the `rmn2l` result `(y, dy)` if it is accurate, or else
+/// continued inward if possible. For x = 0, `(y, dy)` is the `rmn2so` result.
+fn rmn2_checked(
+    m: i32,
+    n: i32,
+    c: f64,
+    x: f64,
+    cv: f64,
+    df: &[f64],
+    id: i32,
+    y: f64,
+    dy: f64,
+) -> Option<(f64, f64)> {
+    if rmn2_residual(m, n, c, x, df, id, y, dy) <= R2_CONTINUE_TOL {
+        Some((y, dy))
+    } else {
+        let (f, d) = rmn2_continue(m, n, c, x, cv, df)?;
+        // At x = 0, usually only rmn2so has the digits of the part that is exponentially small for
+        // large c. Keep what agrees within the error of the seed, unless its scale overflows (d / c
+        // for small c).
+        let keep = |a: f64, b: f64, larger: f64| {
+            if x == 0.0
+                && larger.is_finite()
+                && (a - b).abs() <= rmn2_tolerance(m, n, c) * larger.abs()
+            {
+                a
+            } else {
+                b
+            }
+        };
+        Some((keep(y, f, d / c), keep(dy, d, c * f)))
+    }
+}
+
+/// R2 and its derivative continued inward from the `rmn2l` seed with the smallest residual.
 fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
+    let seed = |at: f64| {
+        let (mut y, mut dy, mut id) = (0.0, 0.0, 10);
+        rmn2l(m, n, c, at, -1, NormLoss::Half, df, &mut y, &mut dy, &mut id, &mut false);
+        (rmn2_residual(m, n, c, at, df, id, y, dy), at, y, dy)
+    };
+    // Oscillatory seeds are fine while the phase error from rounding the Bessel argument stays
+    // within the continuation tolerance (DLMF 30.11.6). The Y series diverges for x <= 1, so always
+    // try the first seed there.
+    let allowed =
+        |at: f64| (at * at).is_finite() && (at <= 2.0 || c * at * f64::EPSILON <= R2_CONTINUE_TOL);
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
     let mut at = 2.0 * x.max(1.0);
-    let (mut y, mut dy, mut id) = (0.0, 0.0, 10);
-    loop {
-        let p = 1.0 + at * at;
-        let z = c * at;
-        // Oscillatory seeds are fine while the phase error from rounding the Bessel argument z
-        // stays within the continuation tolerance (DLMF 30.11.6).
-        if !(c > 0.0 && p.is_finite() && z * f64::EPSILON <= R2_CONTINUE_TOL) {
-            return None;
-        }
-        if rmn2l(m, n, c, at, -1, NormLoss::Half, df, &mut y, &mut dy, &mut id, &mut false)
-            == Status::Ok
-            && rmn2_valid(m, n, c, at, df, id, y, dy)
-        {
-            break;
+    let mut best = (f64::INFINITY, at, 0.0, 0.0);
+    while c > 0.0 && best.0 > R2_SERIES_EPS && allowed(at) {
+        let next = seed(at);
+        if next.0 < best.0 {
+            best = next;
         }
         at *= 2.0;
     }
+    let (_, at, y, dy) = Some(best).filter(|seed| seed.0 <= rmn2_tolerance(m, n, c))?;
     rmn2_taylor(m, c, cv, x, at, y, dy, |at| {
         let p = 1.0 + at * at;
         // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
@@ -1940,9 +1994,7 @@ pub(crate) fn rswfo(
         return Status::NoMemory;
     }
 
-    // Unlike in xsf, also compute R1 for the Wronskian check at 0 < x <= 1e-8.
-    let small_x = x <= 1e-8;
-    let r1 = if kf != 2 || (small_x && x > 0.0) {
+    let r1 = if kf != 2 {
         rmn1(m, n, c, x, kd, kf == 1, NormLoss::Half, &df, r1f, r1d)
     } else {
         Status::Ok
@@ -1952,34 +2004,38 @@ pub(crate) fn rswfo(
     }
     if kf > 1 {
         id = 10;
-        if x > 1e-8
+        // Unlike in xsf, also try the Y series at 0 < x <= 1e-8.
+        if x > 0.0
             && rmn2l(m, n, c, x, kd, NormLoss::Half, &df, r2f, r2d, &mut id, &mut false)
                 == Status::NoMemory
         {
             return Status::NoMemory;
         }
-        // Unlike in xsf, bypass rmn2so without angular normalization. Continue inward if the Y
-        // series diverges (DLMF 30.11.3) or fails the seed check.
-        if status == Status::Other {
-            if x <= 1.0 || !rmn2_valid(m, n, c, x, &df, id, *r2f, *r2d) {
-                (*r2f, *r2d) = rmn2_continue(m, n, c, x, cv, &df).unwrap_or((f64::NAN, f64::NAN));
-            }
-            return Status::Ok;
-        }
-        let mut roundoff = 0.0;
+        let mut roundoff = None;
         let mut small =
             |f: &mut f64, d: &mut f64| rmn2so(m, n, c, x, cv, kd, &df, f, d, &mut roundoff);
         // Unlike in xsf, rmn2so replaces rmn2l only if it satisfies the Wronskian more closely
         // or only the residual of rmn2l is NaN, also if id > -1 (e.g. for a series truncated
         // where sphy overflows at small c): rmn2l can still be more accurate than rmn2so, which
-        // cancels for x > 1.
-        let status = if small_x {
+        // cancels for x > 1. Without angular normalization, bypass rmn2so.
+        let r2 = if status == Status::Other {
+            Status::Ok
+        } else if x == 0.0 {
             small(r2f, r2d)
         } else {
             r2_by_wronskian(m, n, c, x, kd, &df, kf, r1f, r1d, r2f, r2d, small)
         };
-        if status == Status::NoMemory {
+        if r2 == Status::NoMemory {
             return Status::NoMemory;
+        }
+        // Unlike in xsf, use the Y series or its continuation if rmn2so was bypassed or gave up,
+        // and NaN if neither is accurate at zero or without angular normalization.
+        let nan = (x == 0.0 || status == Status::Other).then_some((f64::NAN, f64::NAN));
+        if roundoff.is_none()
+            && let Some(pair) = rmn2_checked(m, n, c, x, cv, &df, id, *r2f, *r2d).or(nan)
+        {
+            (*r2f, *r2d) = pair;
+            return Status::Ok;
         }
         // Unlike in xsf, for x > 1, where the power series of rmn2so diverges and rmn2l can
         // converge slowly or stop where sphy overflows, the expansion in Legendre functions
@@ -1987,38 +2043,28 @@ pub(crate) fn rswfo(
         // their series and the estimated error of the expansion, unless R1 lacks its leading
         // term, or the expansion underflows or is not finite. If the check is NaN, the estimated
         // error of the expansion must be within that tolerance.
-        if r1 != Status::Other && status != Status::Other {
+        if r1 != Status::Other && r2 != Status::Other {
             let eps = R2_SERIES_EPS;
             let residual = |f, d| wronskian_residual(c * x * x + c, *r1f, *r1d, f, d);
             let mut err = residual(*r2f, *r2d);
             // The Legendre pair is normalized by the Wronskian, so the continuation must also be
             // within one digit of series accuracy to replace it.
             let mut bound = err;
-            let mut legendre = false;
             if x > 1.0 && (err > eps || err.is_nan()) {
                 let [f, d, est] = rmn2_legendre(m, n, c, x, &df, *r1f, *r1d);
                 if (est <= eps || est < err) && f.is_finite() && d.is_finite() {
                     (*r2f, *r2d) = (f, d);
                     (err, bound) = (est, est.min(R2_CONTINUE_TOL));
-                    legendre = true;
                 }
             }
             // Unlike in xsf, continue inward when the expansions lose a digit of series accuracy.
+            // With no roundoff estimate, rmn2_checked already tried the same continuation.
             if err > eps
-                && err.max(roundoff) > R2_CONTINUE_TOL
+                && roundoff.is_some_and(|loss| err.max(loss) > R2_CONTINUE_TOL)
                 && let Some((f, d)) = rmn2_continue(m, n, c, x, cv, &df)
+                && residual(f, d) < bound
             {
-                // Retain each component that agrees within tolerance, then check the pair.
-                let agrees = |a: f64, b: f64| (a - b).abs() < R2_CONTINUE_TOL * b.abs();
-                let f = if agrees(*r2f, f) { *r2f } else { f };
-                let d = if agrees(*r2d, d) { *r2d } else { d };
-                // Keep the Legendre pair if the continuation, normalized by the Wronskian as
-                // that pair is, agrees with it.
-                let w = (c * x * x + c) * (*r1f * d - *r1d * f);
-                let same = legendre && agrees(*r2f, f / w) && agrees(*r2d, d / w);
-                if !same && residual(f, d) < bound {
-                    (*r2f, *r2d) = (f, d);
-                }
+                (*r2f, *r2d) = (f, d);
             }
         }
     }
