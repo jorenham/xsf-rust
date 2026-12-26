@@ -281,8 +281,8 @@ fn term_ratio(a: f64, b: f64, c: f64, x: f64, k: f64) -> f64 {
     (a + k) * (b + k) * x / ((c + k) * (k + 1.0))
 }
 
-/// Compare without dividing. Scaling by 2^53 is exact (or overflows past any finite sum), and a
-/// quotient above MACHEP cannot round down to it.
+/// Whether `magnitude / |sum| > MACHEP`, without dividing: scaling by 2^53 is exact (or overflows
+/// past any finite sum), and a quotient above MACHEP cannot round down to it
 fn large_term(magnitude: f64, sum: f64) -> bool {
     magnitude * (1.0 / MACHEP) > sum.abs()
 }
@@ -966,8 +966,8 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
         if let Some(y) = hyp2f1_at_1(a, b, c, divergent, identity) {
             return y;
         }
-        // Unlike in xsf, go straight to Gauss's sum for positive parameters and excess, below the
-        // range of the Jensen overflow check.
+        // Unlike in xsf, go straight to Gauss's sum for a, b, c - a - b > 0, unless c is so large
+        // that `hyp2f1_impl` first checks for overflow.
         if a > 0.0 && b > 0.0 && c <= I32_MAX && c - a - b > 0.0 {
             return hyp2f1_gauss(a, b, c);
         }
@@ -1701,7 +1701,8 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     }
     let (u, v) = (c - a, c - b);
     let trial = (c > 0.0).then(|| hys2f1(u, v, c, x));
-    // Unlike in xsf, keep an accurate trial instead of summing it again in the Euler child.
+    // Unlike in xsf, keep an accurate trial instead of summing it again in the Euler child, but not
+    // for `regime_recur`, where the child may use `hyp2f1_recur`.
     if let Some((y, loss, err)) = trial
         && loss < HYP2F1_ETHRESH
         && err < HYP2F1_ETHRESH
