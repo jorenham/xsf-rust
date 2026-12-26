@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cache, reduce
-from itertools import accumulate, count, groupby, islice, product
+from itertools import accumulate, count, cycle, groupby, islice, product
 from random import Random
 from string import digits
 from types import SimpleNamespace
@@ -5040,11 +5040,16 @@ def r_cdf_cvm_inf(x: mp.mpf) -> mp.mpf:
             k += 1
 
 
+def _cvm_stride(m: int, n: int) -> int:
+    """The distance between two atoms of U"""
+    g = math.gcd(m, n)
+    return g if ((m + n) // g) % 2 else 2 * g
+
+
 @cache
 def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     """Count pooled paths by squared CDF gap, packing one exact count per digit."""
-    s, g = m + n, math.gcd(m, n)
-    stride = g if (s // g) % 2 else 2 * g
+    s, stride = m + n, _cvm_stride(m, n)
     total = math.comb(s, m)
     size = (total.bit_length() + 7) // 8
     row = [1] + [0] * m
@@ -5066,17 +5071,79 @@ def _cvm_rank_counts(m: int, n: int) -> tuple[int, int, list[int]]:
     return (m * n) ** 2 - (len(counts) - 2) * stride, stride, counts
 
 
+def _cvm_operator(
+    m: int, n: int, t: flint.arb, step: flint.arb, size: int
+) -> flint.arb:
+    """P(T <= t) from at least 10,000 observations per sample, for atoms at a distance of `step`.
+
+    The transform E[exp(-sT)] is a power of the transfer operator for one more pooled rank k. Its
+    variable i - mk / (m + n) is on a line in the complex plane where the operator decays, with
+    `size` points. Its absolute error is about 2e-18 for 80 points and 40 times less per 16 more.
+    """
+    h, angle = flint.arb(0.09), flint.arb(0.75)
+    pool, mean, pi = m + n, flint.arb(m) / (m + n), flint.arb.pi()
+    # In the order of the discrete Fourier transform
+    grid = [*range(size // 2), *range(-size // 2, 0)]
+    # Adding and subtracting these rounds the entries to a fixed absolute precision, as products are
+    # slow for entries of very different sizes.
+    ones = flint.acb_mat(size, size, [flint.acb(1, 1)] * size**2)
+
+    def transform(s: flint.acb) -> flint.acb:
+        w = (2 * s).sqrt()
+        turn = (w / abs(w)).sqrt()
+        dx = (2 * pi * n * mean * abs((w / 2).tanh() / w) / size).sqrt() / turn
+        steps = [flint.acb(0, 2) * pi * q / (size * dx) for q in grid]
+        mgf = [
+            mean * (p - p * mean).exp() + (1 - mean) * (-p * mean).exp() for p in steps
+        ]
+        kernel = flint.acb.dft(mgf, inverse=True)
+        weights = [(-s * (i * dx) ** 2 / (m * n)).exp() for i in grid]
+        entries = [weights[i] * kernel[i - j] for i in range(size) for j in range(size)]
+        power = flint.acb_mat(size, size, entries)
+        row = flint.acb_mat(size, 1, [i == 0 for i in grid])
+        for bit in reversed(f"{pool:b}"):
+            power = (power.mid() + ones).mid() - ones
+            if bit == "1":
+                row = (power * row).mid()
+            power *= power
+        return row[0, 0] / dx
+
+    # Talbot's contour, without its constant factors
+    dist = ((1 + (1 + 24 * t).sqrt()) / (4 * t)) ** 2 / 2
+    scale = dist / (1 - angle.sin())
+    total = flint.arb(0)
+    for j in range(90):
+        turn = flint.acb(angle, -h * (j + 0.5))
+        s = scale * (1 - turn.sin())
+        term = transform(s) * (s * t).exp() / (s * step / 2).sinh() * turn.cos()
+        total += term.real
+        if abs(term) < 1e-24 * abs(total):
+            break
+    # The probability of the end point without the weights
+    ln_pmf = (
+        _arb_binomln(flint.arb(pool), flint.arb(m))
+        + m * mean.log()
+        + n * (1 - mean).log()
+    )
+    return total * scale * h * step / (2 * pi * ln_pmf.exp())
+
+
 def r_cvm_2samp(m: SupportsInt, n: SupportsInt, u: mp.mpf, sf: bool = False) -> mp.mpf:
     m, n = int(m), int(n)
-    if m >= 10_000:
-        p = m * n
-        t = (6 * u - p * (4 * p - 1)) / (6 * p * (m + n))
-        cdf = r_cdf_cvm_inf(t)
-        return 1 - cdf if sf else cdf
-    lo, stride, counts = _cvm_rank_counts(m, n)
-    k = (math.floor(u) - lo) // stride + 1
-    count = counts[min(max(k, 0), len(counts) - 1)]
-    return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
+    if m < 10_000:
+        lo, stride, counts = _cvm_rank_counts(m, n)
+        k = (math.floor(u) - lo) // stride + 1
+        count = counts[min(max(k, 0), len(counts) - 1)]
+        return mp.mpf(counts[-1] - count if sf else count) / counts[-1]
+    p, pool, stride = m * n, m + n, _cvm_stride(m, n)
+    k = int(u) - (int(u) - p**2) % stride
+    with flint.ctx.workprec(128):
+        # The cutoff is halfway between two atoms.
+        t = flint.arb(6 * k + 3 * stride - p * (4 * p - 1)) / (6 * p * pool)
+        # More points for the small upper tail
+        size = 128 if sf and t > 1 else 80
+        cdf = _cvm_operator(m, n, t, flint.arb(stride) / (p * pool), size)
+        return mp.mpf(1 - cdf if sf else cdf)
 
 
 def _cvm_psi1_mod(x: mp.mpf) -> mp.mpf:
@@ -9765,7 +9832,12 @@ CVM_MODERATE = [(2, 200), (4, 200), (16, 19), (20, 20), (25, 26), (32, 32)]
 def cvm_rank_domain(
     sizes: str, pairs: list[tuple[int, int]], lo: float, hi: float
 ) -> Domain:
+    # The reference takes up to two minutes, so repeat a few inputs.
+    seeds = cycle(range(16))
+
     def sample(rng: Random) -> tuple[int, int, int]:
+        if not pairs:
+            rng = Random(next(seeds))
         m, n = (
             rng.choice(pairs)
             if pairs
@@ -9782,10 +9854,10 @@ def cvm_rank_domain(
         sampler=sample,
         label=f"{sizes}, T in [{lo}, {hi}] (log)",
         pretty=f"{sizes}, T {IN} [{lo}, {hi}] (log)",
-        n=128,
+        n=128 if pairs else 16,
         # Four SciPy exact tables fit repeated runs in the timing budget.
         bench_n=4 if pairs == CVM_MODERATE else None,
-        note="cvm_rank" if pairs else "cvm_limit",
+        note="cvm_rank" if pairs else "cvm_large",
     )
 
 
@@ -9814,8 +9886,15 @@ for f, sf in [("cdf_cvm_2samp", False), ("sf_cvm_2samp", True)]:
             1.1,
         ),
         cvm_rank_domain(f"m = n {IN} {{64, 96}}", [(64, 64), (96, 96)], 0.015, 2.0),
+        cvm_rank_domain(
+            f"m {IN} {{15, 20, 24}}, n = 240 - m",
+            [(m, 240 - m) for m in (15, 20, 24)],
+            0.015,
+            2.0,
+        ),
         cvm_rank_domain("10,000 to 1,000,000 per sample", [], 0.015, 4.0),
         cpp=False,
+        timeout=240,
     )
 
 
@@ -12979,7 +13058,11 @@ NOTES |= {
         "The SciPy comparison uses the exact distribution for the small and moderate sizes "
         "and the asymptotic approximation for the remaining sizes."
     ),
-    "cvm_limit": "The large-sample reference evaluates the limiting Bessel series at the uncorrected statistic in 50-decimal arithmetic. SciPy uses its asymptotic approximation.",
+    "cvm_large": (
+        "The large-sample reference inverts the moment generating function of the statistic, a "
+        "power of the transfer operator for one pooled rank, in 128-bit arithmetic. SciPy uses "
+        "its asymptotic approximation."
+    ),
     "cvm": (
         "Reference: the approximation for finite $`n`$ that it computes, eq. 1.8 of Cs\u00f6rg\u0151 and "
         "Faraway (1996), so this is the error of its evaluation, not of the approximation."
