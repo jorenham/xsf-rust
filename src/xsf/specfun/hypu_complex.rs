@@ -50,8 +50,9 @@ pub(super) fn recheck(u: f64, a: f64, b: f64, x: f64) -> f64 {
     let (v, error) = hypu_scaled(a, b, x.into());
     let v = v.to_c64().re;
     // With estimated error E in v, |u - v| > 3E would put u more than 2E from the true value.
-    // Include rounding of the parameters, and require the target relative accuracy of 1e-10.
-    let tol = error + TOL + f64::EPSILON * (a.abs() + b.abs());
+    // Include rounding of the parameters (times a for small a, where U is 1 + O(a)), and require
+    // the target relative accuracy of 1e-10.
+    let tol = error + TOL + f64::EPSILON * a.abs().min(1.0) * (a.abs() + b.abs());
     let better = if !u.is_finite() {
         error <= MAX_ERROR
     } else {
