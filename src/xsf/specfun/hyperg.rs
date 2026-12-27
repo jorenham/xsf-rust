@@ -2,7 +2,7 @@
 //! (scipy/xsf@da3630b).
 
 use core::cell::{LazyCell, OnceCell};
-use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
+use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul, RangeInclusive, Sub};
 
 use num_bigint::BigInt;
@@ -224,16 +224,18 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         let degree = -a as i32;
         let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
             .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm());
-        match series {
-            // Unlike in xsf, retry in double-double where the error estimate exceeds
+        let accurate =
+            |&(sum, err): &(C64, f64)| err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm();
+        // For b <= a, |t_k| <= |z|^k / k! <= (e |z| / k)^k, which is at most 2^-k for k >= 2e |z|.
+        let terms = f64::from(degree).min(2.0 * E * z.norm() + 107.0) as i32;
+        if terms <= CCHG_TRIAL_TERMS && !series.as_ref().is_some_and(accurate) {
+            // Unlike in xsf, also retry in double-double where the error estimate exceeds
             // `SKIP_RECURRENCE_TOL` per step.
-            Some((sum, err)) if err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm() => sum,
-            _ => (degree <= CCHG_TRIAL_TERMS)
-                .then(|| cchg_pole_poly_dd(a, b, z, degree))
-                .flatten()
-                .or(series)
-                .map_or(C64::NAN, |(sum, _)| sum),
+            cchg_pole_poly_dd(a, b, z, terms).or(series)
+        } else {
+            series
         }
+        .map_or(C64::NAN, |(sum, _)| sum)
     })
 }
 
