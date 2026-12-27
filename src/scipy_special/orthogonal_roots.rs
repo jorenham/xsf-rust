@@ -1336,9 +1336,9 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// The number of terms of the Taylor series in [`hermite_step`], and how many of them are computed
-/// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 from
-/// the 43rd on (worst for n = 3), and below 1e-3 from the 17th, so that the f64 rounding errors of
-/// the latter ones don't matter.
+/// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
+/// its value at the zero before from the 43rd on (worst for n = 3), and below 1e-3 of it from the
+/// 17th, so that the f64 rounding errors of the latter ones don't matter.
 const HERMITE_TERMS: usize = 44;
 const HERMITE_DD_TERMS: usize = 16;
 
@@ -1422,7 +1422,7 @@ fn hermite_rule(n: usize, scale: Dd) -> (Vec<f64>, Vec<f64>) {
         (x, du) = hermite_step(mu2, x, [Dd::ZERO, du], h);
         zeros.push((x, du));
     }
-    // the square root of the weights up to a factor, as exp(-x^2) underflows before the weight
+    // the square roots of the weights up to a factor, as exp(-x^2) can underflow
     let sqrt_w = |&(x, du): &(Dd, Dd)| {
         let x2 = x * x;
         let e = (-0.5 * x2.hi).exp();
