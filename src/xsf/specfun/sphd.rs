@@ -765,7 +765,32 @@ fn one_minus_inv_square(kd: i32, x: f64) -> f64 {
     }
 }
 
-fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool) {
+/// Oblate R1 and its derivative at zero, times `scale`. `None` if the normalization loses digits.
+fn rmn1_origin(m: i32, n: i32, c: f64, df: &[f64], scale: f64) -> Option<(f64, f64)> {
+    let ip = (n - m) % 2;
+    let nm = term_count(m, n, c);
+    let r0 = bessel_weight(m, ip, nm, df, -1);
+    let (suc, kept) = rmn_norm(m, n, nm, df, r0);
+    // Unlike in xsf, take the limit of the Bessel sum, where only j_(m+ip) contributes (DLMF
+    // 10.52.1), instead of its ratio to S(0), which cancels for large c.
+    let first = (0..m + ip)
+        .rev()
+        .fold(neg_one_pow((n - m) / 2) * scale * (r0 / suc) * df[0], |v, j| {
+            v * (c / f64::from(2 * j + 3))
+        });
+    (kept >= CONTINUE_LEAST_KEPT).then_some(if ip == 0 { (first, 0.0) } else { (0.0, first) })
+}
+
+fn rmn1(
+    m: i32,
+    n: i32,
+    c: f64,
+    x: f64,
+    kd: i32,
+    df: &[f64],
+    r1f: &mut f64,
+    r1d: &mut f64,
+) -> Status {
     // =======================================================
     // Purpose: Compute prolate and oblate spheroidal radial
     //          functions of the first kind for given m, n,
@@ -785,6 +810,13 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     //          functions of the first kind
     // =======================================================
 
+    if x == 0.0 {
+        let Some(pair) = rmn1_origin(m, n, c, df, 1.0) else {
+            return Status::Other;
+        };
+        (*r1f, *r1d) = pair;
+        return Status::Ok;
+    }
     let ip = (n - m) % 2;
     let nm = term_count(m, n, c);
     let nm2 = 2 * nm + m;
@@ -802,19 +834,6 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     // underflow before R1 does.
     let unit = scale_to_one(suc);
     r0 *= unit;
-    if x == 0.0 {
-        // Unlike in xsf, take the limit of the Bessel sum, where only j_(m+ip) contributes (DLMF
-        // 10.52.1), instead of its ratio to S(0), which cancels for large c.
-        let first = (0..m + ip)
-            .fold(neg_one_pow((n - m) / 2) * r0 * df[0], |v, j| v * (c / f64::from(2 * j + 3)))
-            / (suc * unit);
-        (*r1f, *r1d) = if ip == 0 { (first, 0.0) } else { (0.0, first) };
-        return if norm_kept >= CONTINUE_LEAST_KEPT {
-            Status::Ok
-        } else {
-            Status::Other
-        };
-    }
 
     let cx = c * x;
     let mut last = nm2;
@@ -880,6 +899,10 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
         && kept >= least_kept
         && ((f64::EPSILON * magnitude).is_normal() && a0.is_normal() || underflows)
         && r1d.is_finite();
+    // Unlike in xsf, don't return an oblate sum without digits.
+    if kd == -1 && norm_kept.min(kept) < least_kept {
+        (*r1f, *r1d) = (f64::NAN, f64::NAN);
+    }
     if accurate { Status::Ok } else { Status::Other }
 }
 
@@ -1558,26 +1581,23 @@ fn rmn1o(
         cv = oblate_cv(m, n, c);
         sdmn(m, n, c, cv, -1, df, true);
     }
-    let sums = |x| {
-        let (mut f, mut d) = (0.0, 0.0);
-        let status = rmn1(m, n, c, x, -1, df, &mut f, &mut d);
-        (status == Status::Ok).then_some((f, d))
-    };
     // As for R2, the sums at x may only fail for the supplied cv, and continuing takes O(c x)
     // steps.
-    if !exact
-        && x > 1.0
-        && let Some(pair) = sums(x)
-    {
-        return Some(pair);
+    let (mut f, mut d) = (0.0, 0.0);
+    if !exact && x > 1.0 && rmn1(m, n, c, x, -1, df, &mut f, &mut d) == Status::Ok {
+        return Some((f, d));
     }
-    // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows.
+    // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows. R1
+    // can grow by many orders of magnitude, so scale it up at zero.
+    let scale = pow2(1000);
     let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
-    let (f, d) = sums(0.0)?;
+    let (f, d) = rmn1_origin(m, n, c, df, scale)?;
     if !((f + d) * power).is_normal() {
         return None;
     }
     rmno_taylor(m, c, cv, x, 0.0, f, d)
+        .filter(|(f, d)| f.is_finite() && d.is_finite())
+        .map(|(f, d)| (f / scale, d / scale))
 }
 
 /// Continue a radial function with `spheroidal_taylor` for `s = -m`, and multiply it by `R2_UNIT`
