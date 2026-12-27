@@ -59,13 +59,14 @@ pub(crate) fn aswfa(
     // cv.
     let can_expand = m < N && c >= 1e-10;
     let oblate_expand = can_expand && kd == -1 && cv < 0.0;
-    let status = sdmn(m, n, c, cv, kd, &mut df, oblate_expand);
+    let status = sdmn(m, n, c, cv, kd, &mut df, kd == 1 || oblate_expand);
     if status == Status::NoMemory {
         return Status::NoMemory;
     }
     if kd == 1 {
         // Unlike in xsf, don't sum the coefficients of sckb, which cancel for large c.
-        let (f, d) = aswfa_prolate(m, n, c, cv, &df, x);
+        let df = (status == Status::Ok).then_some(&*df);
+        let (f, d) = aswfa_prolate(m, n, c, cv, df, x);
         let sign: f64 = if x0 < 0.0 { -1.0 } else { 1.0 };
         (*s1f, *s1d) = (sign.powi(ip) * f, sign.powi(1 - ip) * d);
         return Status::Ok;
@@ -205,23 +206,38 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
         })
 }
 
-/// Prolate S and its derivative for `0 <= x < 1`, from the expansion coefficients of `sdmn`.
-fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: &[f64], x: f64) -> (f64, f64) {
+/// Prolate S and its derivative for `0 <= x < 1`, from the expansion coefficients of `sdmn`, if it
+/// could normalize them.
+fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) -> (f64, f64) {
     // sdmn ignores cv for c < 1e-10.
     let (c, cv) = if c < 1e-10 {
         (0.0, f64::from(n) * f64::from(n + 1))
     } else {
         (c, cv)
     };
+    let odd = (n - m) % 2;
+    let sum = |x| {
+        let (f, d, af, _) = ferrers_sum(m, odd, df?, x);
+        (f.is_finite() && d.is_finite()).then_some((f, d, af))
+    };
     let t = prolate_decay_start(m, c, cv);
-    let sum = |x| ferrers_sum(m, (n - m) % 2, df, x);
-    let (f, d, af, ad) = sum(x);
-    // The sums cancel where S decays, and that for the derivative also loses 1 / (1 - x^2) (DLMF
-    // 14.10.5).
-    if x <= t || keeps(f, af) && keeps((1.0 - x) * (1.0 + x) * d, ad) {
+    // The sums cancel where S decays. The terms of (1 - x^2) S' are up to l times as large as those
+    // of S (DLMF 14.10.5), with l up to about n + c.
+    let l = f64::from(n + 1) + c;
+    if let Some((f, d, af)) = sum(x)
+        && (x <= t || keeps(f, af) && keeps((1.0 - x) * (1.0 + x) * d, l * af))
+    {
         return (f, d);
     }
-    prolate_aswfa_decaying(m, n, c, cv, x, t, sum(t).0).unwrap_or((f64::NAN, f64::NAN))
+    // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
+    let (t, at_t) = sum(t).map_or_else(
+        || {
+            let origin = ferrers_origin(m, n);
+            (0.0, [(origin, 0.0), (0.0, origin)][odd as usize])
+        },
+        |(f, d, ..)| (t, (f, d)),
+    );
+    prolate_aswfa_continued(m, n, c, cv, x, t, at_t).unwrap_or((f64::NAN, f64::NAN))
 }
 
 /// The point after which the prolate S decays towards x = 1: the root t of (cv - c^2 t^2) (1 - t^2)
@@ -239,26 +255,26 @@ fn prolate_decay_start(m: i32, c: f64, cv: f64) -> f64 {
     }
 }
 
-/// Prolate S and its derivative at `t <= x < 1`, given S(t).
-fn prolate_aswfa_decaying(
+/// Prolate S and its derivative at `t <= x < 1`, given those at t.
+fn prolate_aswfa_continued(
     m: i32,
     n: i32,
     c: f64,
     cv: f64,
     x: f64,
     t: f64,
-    s_t: f64,
+    (f_t, d_t): (f64, f64),
 ) -> Option<(f64, f64)> {
     let s = f64::from(m);
     let series = |x| prolate_endpoint_series(m, n, c, cv, x);
     let (.., reaches_t) = series(t);
-    // If the series cancels at t, use it up to where the ratio of its first terms is about 1/4 for
-    // either coefficient of its recurrence, and continue it from there, since it grows towards t.
-    let near = ((s + 1.0) / (c * c - cv).abs()).min((s + 1.0).sqrt() / c);
+    // If the series cancels at t, use it up to 1 - x^2 = 1/4, or where the ratio of its first terms
+    // is about 1/4 if they alternate, and continue it from there, since it grows towards t.
+    let near = ((s + 1.0) / (cv - c * c).max(0.0)).min(0.25);
     let join = if reaches_t {
         t
     } else {
-        t.max((1.0 - near.min(1.0)).sqrt())
+        t.max((1.0 - near).sqrt())
     };
     // g grows by at most e^c, which can overflow.
     let scale = (-0.5 * c).exp();
@@ -272,12 +288,13 @@ fn prolate_aswfa_decaying(
     // Pass x on the way to t if it is inside.
     let inner = x.min(join);
     let at_inner = inward(join, inner, start(join))?;
-    let (g_t, _) = inward(inner, t, at_inner)?;
+    let (g_t, dg_t) = inward(inner, t, at_inner)?;
     let (g, dg) = if x > join { start(x) } else { at_inner };
     let z = (1.0 - x) * (1.0 + x);
     let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
-    let norm = s_t / g_t;
-    let (f, d) = (norm * g * half * half, norm * (dg - s * x / z * g) * half * half);
+    let (s_t, g_t) = if f_t == 0.0 { (d_t, dg_t) } else { (f_t, g_t) };
+    let scaled = |g: f64| half * s_t * (g / g_t) * half;
+    let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
     (f.is_finite() && d.is_finite()).then_some((f, d))
 }
 
@@ -332,6 +349,18 @@ fn aswfa_series(m: i32, n: i32, c: f64, cv: f64, x: f64, nm: i32) -> Option<(f64
     let f = scale * v * sum;
     let d = scale * (f64::from(ip) * sum - x * v * (f64::from(m) / x1 * sum - 2.0 * deriv));
     (f.is_finite() && d.is_finite()).then_some((f, d))
+}
+
+/// The value (n - m even) or slope at zero of the Ferrers function without phase (DLMF 14.5.1-2).
+fn ferrers_origin(m: i32, n: i32) -> f64 {
+    let mut origin = neg_one_pow((n - m) / 2);
+    for k in 1..=(n + m + (n - m) % 2) / 2 {
+        origin *= f64::from(2 * k - 1);
+        if 2 * k <= n - m {
+            origin /= f64::from(2 * k);
+        }
+    }
+    origin
 }
 
 fn kmn(
@@ -961,13 +990,7 @@ fn rmn2so(m: i32, n: i32, c: f64, cv: f64, df: &[f64]) -> Option<(f64, f64, f64)
     // Unlike in xsf, use the sdmn normalization and the Wronskian at zero. sdmn fixes the angular
     // value or slope to the phase-free Ferrers value (DLMF 14.5.1-2). The part of R2 with the
     // parity opposite to n - m follows from R1 R2' - R1' R2 = 1 / c (DLMF 30.11.7).
-    let mut origin = neg_one_pow((n - m) / 2);
-    for k in 1..=(n + m + (n - m) % 2) / 2 {
-        origin *= f64::from(2 * k - 1);
-        if 2 * k <= n - m {
-            origin /= f64::from(2 * k);
-        }
-    }
+    let origin = ferrers_origin(m, n);
     let other = neg_one_pow(n - m) * ck1 / (c * origin);
     Some((other, -FRAC_PI_2 * origin * qs0 * origin, amplification))
 }
@@ -1639,8 +1662,8 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
     let reg = if (m + nm) > 80 { 1.0e-200 } else { 1.0 };
     let mut fac = -(0.5_f64.powf(f64::from(m)));
 
-    // NOTE: rswfo has a 200-element df, so df[i] (i <= nm, only if the inner loop doesn't break before) is
-    // out of bounds (UB in C++) if nm >= 200, i.e. for 0.5 * (n - m) + c >= 175.
+    // NOTE: rswfo has a 200-element df, so df[i] (i <= nm, only if the inner loop doesn't break
+    // before) is out of bounds (UB in C++) if nm >= 200, i.e. for 0.5 * (n - m) + c >= 175.
     //
     // Unlike in xsf, only compute the coefficients that fit in ck.
     for k in (0..nm).take(ck.len()) {

@@ -136,9 +136,26 @@ fn test_aswfa_normalization() {
 }
 
 #[test]
-fn test_prolate_aswfa_zero_coefficients() {
-    // Overflow in sdmn leaves every coefficient zero.
-    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.1]);
+fn test_prolate_aswfa_overflow() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            // Overflow in sdmn leaves every coefficient zero.
+            ((116, 118, 21.1, 0.1), (1.318_193_095_553_016e226, 2.968_486_461_342_082_5e227)),
+            // The Ferrers functions overflow.
+            ((100, 100, 170.0, 0.97), (2.426_429_484_083_492e102, -4.305_265_656_220_674e105)),
+        ],
+    );
+}
+
+#[test]
+fn test_prolate_aswfa_rounded_cv() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::prolate_aswfa(10, 10, 0.001, 110.0, 0.9999);
+    let expected = (2.094_609_263_588_675_8e-10, -1.047_252_263_945_381_7e-5);
+    xsref::assert_close(actual, expected, 1e-14, 0.9999);
 }
 
 #[test]
