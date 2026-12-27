@@ -1621,13 +1621,16 @@ fn rmn_taylor(
     let slope = dy / size - s * at / p0 * g;
     let unit = if kd == 1 { R2_UNIT } else { 1.0 };
     let (x, p, _) = geometry(target);
-    // The factor (p / p0)^(s/2) can overflow, or underflow where g overflows, so split it.
+    // The factor (p / p0)^(s/2) can under- or overflow, and g the other way, so include its root,
+    // unless the result overflows too.
     let half = (p / p0).powf(s / 4.0);
-    let (small, large) = (half.min(1.0), half.max(1.0));
-    let at_start = (unit * small * g, unit * small * slope);
-    let (g, dg) = spheroidal_taylor(s, c, cv, target, start, at_start, kd, &geometry)?;
-    let scaled = |g: f64| size * half * g * large;
-    Some((scaled(g), scaled(dg + s * x / p * g)))
+    let continued = |inner: f64, outer: f64| {
+        let at_start = (unit * inner * g, unit * inner * slope);
+        let (g, dg) = spheroidal_taylor(s, c, cv, target, start, at_start, kd, &geometry)?;
+        let scaled = |g: f64| size * half * g * outer;
+        Some((scaled(g), scaled(dg + s * x / p * g)))
+    };
+    continued(half, 1.0).or_else(|| continued(1.0, half))
 }
 
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
