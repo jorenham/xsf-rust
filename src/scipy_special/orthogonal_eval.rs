@@ -6082,6 +6082,10 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
 // loses digits of `alpha` that matter for a large `n`.
 fn laguerre_binom(n: f64, alpha: f64) -> f64 {
     let rounds = n >= 1.0 && (n + alpha) - n != alpha;
+    if rounds && n < 20.0 && n.fract() == 0.0 {
+        // the product of `xsf_binom`, without rounding `n + alpha`
+        return (1..=n as i32).map(|k| 1.0 + alpha / f64::from(k)).product();
+    }
     match rounds.then(|| crate::beta(alpha + 1.0, n)) {
         Some(beta) if beta.is_normal() => 1.0 / n / beta,
         _ => binom_alpha(n, alpha),
