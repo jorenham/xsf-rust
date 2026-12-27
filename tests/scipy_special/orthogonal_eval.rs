@@ -904,7 +904,7 @@ fn test_eval_jacobi_fractional_degree_at_negative_integer_alpha() {
     let near = (-2.0_f64).next_up();
     assert_close(
         [eval_jacobi(1.7, -4.0, 4.58, 0.4), eval_jacobi(-1.3, near, 0.3, 0.2)],
-        [0.541_980_496_769_884_8, 0.159_999_999_999_999_92],
+        [0.541_980_496_769_884_8, 0.159_999_999_999_999_96],
         1e-14,
         "real",
     );
@@ -915,7 +915,7 @@ fn test_eval_jacobi_fractional_degree_at_negative_integer_alpha() {
         ],
         [
             c64(-0.789_458_580_789_371_9, 0.911_328_442_406_959_8),
-            c64(0.037_499_999_999_999_69, 0.280_000_000_000_000_2),
+            c64(0.037_499_999_999_999_86, 0.280_000_000_000_000_1),
         ],
         1e-14,
         "complex",

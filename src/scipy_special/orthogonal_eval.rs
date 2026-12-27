@@ -651,8 +651,8 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
     mul_scaled(f.m, f.e, scaled_binom(n, a)?.mul_exp(f.l))
 }
 
-/// `y`, or where it is NaN, or an infinite monic value of fractional degree, `jacobi_rescaled` if
-/// that succeeds
+/// `y`, or `jacobi_rescaled` where that succeeds and `y` is NaN, is an infinite monic value of
+/// fractional degree, or differs from it after rounding lost the distance to a pole
 #[inline]
 fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     y: Z,
@@ -668,6 +668,7 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     let resolved =
         n.fract() != 0.0 && n.abs() * HYP2F1_RECUR_TOL > EPSILON_SQ * (1.0 + shapes[0].hi.abs());
     let failed = y.is_nan() || MONIC && resolved && !y.is_finite();
+    // Unlike in xsf, check values whose rounded parameters lose the distance to a pole.
     let lost = resolved && loses_parameters::<MONIC>(n, shapes);
     // (the retry is only sure to be this accurate, so it doesn't replace a value that agrees)
     let differs = |r: &Z| failed || (y - *r).norm() > HYP2F1_RECUR_TOL * r.norm();
