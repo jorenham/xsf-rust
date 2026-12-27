@@ -1022,6 +1022,12 @@ fn extend_j(t: f64, nm: i32, n: i32, b: &mut [f64], db: &mut [f64]) {
     }
 }
 
+/// The values and condition estimates of `w(x + step)` and `w'(x + step)` to first order from those
+/// at `x`, where `w'' = gap w` (DLMF 28.20.1)
+fn step_x([(w, cond), (dw, d_cond)]: [(f64, f64); 2], step: f64, gap: f64) -> [(f64, f64); 2] {
+    [(w + step * dw, cond), (dw + step * gap * w, d_cond)]
+}
+
 /// `Y_k(t)` and `Y_k'(t)` times `scale`, but at most 2^1000 to keep their sums finite
 fn scaled_y(t: f64, scale: f64, y: &mut [f64], dy: &mut [f64]) {
     let limit = |v: f64| v.clamp(-pow2(1000), pow2(1000));
@@ -1298,7 +1304,7 @@ pub(crate) fn mtu12(
     // number before the turning point. Past it, they only do so next to the zeros of the function.
     //
     // The products with the coefficients up to the largest one, which mostly share a sign, then add
-    // up, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
+    // up: the factors of the dominant ones are positive, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
     let cancels = |cond: f64| cond > f64::from(km);
     if kc == 1
         && gap > 0.0
@@ -1310,12 +1316,11 @@ pub(crate) fn mtu12(
         extend_j(u1, nm1, n + further, &mut bj1, &mut dj1);
         extend_j(u2, nm2, n + further, &mut bj2, &mut dj2);
         let later = shift + further as usize;
-        let [(y, cond), (dy, d_cond)] = sum(later, &bj1, &dj1, &bj2, &dj2);
         // The rounding of u1 and u2 is a small step in x, which matters for the output that is zero
-        // at x = 0. Undo it to first order: DLMF 28.20.1 gives w'' = gap w.
+        // at x = 0.
         let step = 0.5 * (rounding(u2, x) / u2 - rounding(u1, -x) / u1);
-        let corrected = [(y + step * dy, cond), (dy + step * gap * y, d_cond)];
-        for (out, new) in first.iter_mut().zip(corrected) {
+        let later = step_x(sum(later, &bj1, &dj1, &bj2, &dj2), step, gap);
+        for (out, new) in first.iter_mut().zip(later) {
             if cancels(out.1) && new.1 < out.1 {
                 *out = new;
             }
@@ -1329,17 +1334,14 @@ pub(crate) fn mtu12(
         // Leave room for Y_k'(u2) ~ k Y_k(u2) / u2 and for the orders above m.
         let scale = pow2(-200) * u2.min(1.0);
         scaled_y(u2, scale, &mut by[..=n as usize], dby);
-        let [(y, cond), (dy, d_cond)] = sum(shift, &bj1, &dj1, by, dby);
-        // Rounding u2 is a small step in x, amplified by about m. Undo it to first order: DLMF
-        // 28.20.1 gives w'' = gap w.
+        // Rounding u2 is a small step in x, amplified by about m.
         let step = rounding(u2, x) / u2;
-        let value = (y + step * dy) / scale;
-        let derivative = (dy + step * gap * y) / scale;
+        let [(y, cond), (dy, d_cond)] = step_x(sum(shift, &bj1, &dj1, by, dby), step, gap);
         // The clamped orders can lose the sign of an overflowing derivative.
-        if value.is_infinite() {
+        if (y / scale).is_infinite() {
             [(f64::NEG_INFINITY, cond), (f64::INFINITY, d_cond)]
         } else {
-            [(value, cond), (derivative, d_cond)]
+            [(y / scale, cond), (dy / scale, d_cond)]
         }
     };
     // Unlike in xsf, drop the shift for the first kind well below the turning point if the zeroed
