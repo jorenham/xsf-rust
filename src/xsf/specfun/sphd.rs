@@ -268,16 +268,20 @@ fn prolate_aswfa_continued(
     let s = f64::from(m);
     let series = |x| prolate_endpoint_series(m, n, c, cv, x);
     let (.., reaches_t) = series(t);
-    // If the series cancels at t, use it up to 1 - x^2 = 1/4, or where the ratio of its first terms
-    // is about 1/4 if they alternate, and continue it from there, since it grows towards t.
-    let near = ((s + 1.0) / (cv - c * c).max(0.0)).min(0.25);
+    // If the series cancels at t, use it up to where the ratio of its first terms is about 1/4 for
+    // either coefficient of its recurrence, and continue it from there, since it grows towards t.
+    // For cv < c^2 the terms keep their sign up to k = (c^2 - cv) / (4 c), which covers the largest
+    // ones at k = c z / 2 up to twice the z used here.
+    let near = ((s + 1.0).sqrt() / c)
+        .max((1.0 - cv / (c * c)) / 4.0)
+        .min((s + 1.0) / (cv - c * c).max(0.0));
     let join = if reaches_t {
         t
     } else {
-        t.max((1.0 - near).sqrt())
+        t.max((1.0 - near.min(1.0)).sqrt())
     };
-    // g grows by at most e^c, which can overflow.
-    let scale = (-0.5 * c).exp();
+    // g grows by at most e^c, which overflows for c > 709.
+    let scale = (600.0 - c).min(0.0).exp();
     let start = |x| {
         let (g, dg, _) = series(x);
         (scale * g, scale * dg)
@@ -292,8 +296,8 @@ fn prolate_aswfa_continued(
     let (g, dg) = if x > join { start(x) } else { at_inner };
     let z = (1.0 - x) * (1.0 + x);
     let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
-    let (s_t, g_t) = if f_t == 0.0 { (d_t, dg_t) } else { (f_t, g_t) };
-    let scaled = |g: f64| half * s_t * (g / g_t) * half;
+    let norm = if f_t == 0.0 { d_t / dg_t } else { f_t / g_t };
+    let scaled = |g: f64| norm * (g * half) * half;
     let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
     (f.is_finite() && d.is_finite()).then_some((f, d))
 }
