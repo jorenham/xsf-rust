@@ -244,12 +244,10 @@ fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)
     let half = ((1.0 - x) * (1.0 + x)).powf(0.25 * s);
     let start = ferrers_origin(m, n) * half * half;
     let at_zero = [(start, 0.0), (0.0, start)][((n - m) % 2) as usize];
-    let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
-        // Step at most 1/8 of the radius of convergence, and one radian where S oscillates, since
-        // |cv| <= n(n + 1) + c^2 (DLMF 30.3.2-4), but always move next to 1.
-        let p = (x - 1.0) * (x + 1.0);
-        let step = ((1.0 - x) / 8.0).min((-p).sqrt() / c.hypot(f64::from(n) + 1.0));
-        (x, p, step.max(f64::EPSILON))
+    let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, 1.0, |x| {
+        // Step at most one radian where S oscillates.
+        let (_, p, step) = offset_geometry(x - 1.0, n, c);
+        (x, p, (step / 4.0).max(f64::EPSILON))
     })?;
     angular_pair(m, x, x, 1.0, g)
 }
