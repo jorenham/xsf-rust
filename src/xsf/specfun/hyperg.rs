@@ -2765,9 +2765,9 @@ where
     for i in 0..steps {
         let k = k0 + f64::from(i);
         let s = b + k;
-        // Unlike in xsf, write `d k` as `d s - d b` if `s` is rounded and `|x| < k`, as its error
-        // then cancels in `d s / s`. It shifts `b` by up to `ulp(k)`, the same way for all `k` of a
-        // binade, so it would add up. For larger `|x|`, this only adds rounding noise.
+        // Unlike in xsf, write `d k` as `d s - d b` if `s` is rounded and `|x| < k`: the error of
+        // `s` then cancels in `d s / s`. Otherwise that error shifts `b` by up to `ulp(k)`, the same
+        // way for all `k` of a binade, so it adds up. For larger `|x|`, the new form only adds noise.
         d = if s - k != b && x_norm < k {
             (d * s - (d * b + p * x)) / s
         } else {
