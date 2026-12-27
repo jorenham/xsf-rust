@@ -180,9 +180,14 @@ fn test_oblate_aswfa_adjacent_inputs() {
 #[test]
 fn test_oblate_aswfa_overflow() {
     // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    let actual = xsf::oblate_aswfa_nocv(108, 109, 29.0, 0.99);
-    let expected = (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120);
-    xsref::assert_close(actual, expected, 1e-14, 0.99);
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        3e-14,
+        &[
+            ((108, 109, 29.0, 0.99), (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120)),
+            ((131, 132, 0.0009, 0.9), (1.541_090_056_790_873_4e215, -9.545_746_129_507_007e217)),
+        ],
+    );
 }
 
 #[test]
@@ -555,6 +560,10 @@ fn test_oblate_radial_zero_normalization() {
     // S(0) is exponentially small.
     let expected = (0.018_020_259_804_063_536, 0.0);
     xsref::assert_close(xsf::oblate_radial1_nocv(0, 0, 56.0, 0.0), expected, 1e-13, 56.0);
+
+    // The factors in the normalization overflow after its sum converges.
+    let expected = (1.443_573_494_590_001e-117, 0.0);
+    xsref::assert_close(oblate_radial1_nocv((117, 133, 17.0, 0.0)), expected, 1e-13, 17.0);
 
     // R2 can continue to zero.
     let input = (0, 0, 48.0, 0.0);
