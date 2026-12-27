@@ -820,21 +820,15 @@ fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> 
     if try_far && let Some(result) = prolate_radial1_far(m, n as i32, c, cv, x) {
         return result;
     }
-    let (mut r1f, mut r1d, mut r2f, mut r2d) = (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
-    let status = if kd == 1 {
-        specfun::rswfp(m as i32, n as i32, c, x, cv, kf, &mut r1f, &mut r1d, &mut r2f, &mut r2d)
+    let (m, n) = (m as i32, n as i32);
+    let pair = if kd == 1 {
+        specfun::rswfp(m, n, c, x, cv, kf)
     } else {
-        specfun::rswfo(
-            m as i32, n as i32, c, x, cv, exact, kf, &mut r1f, &mut r1d, &mut r2f, &mut r2d,
-        )
+        specfun::rswfo(m, n, c, x, cv, exact, kf)
     };
-    if status == Status::NoMemory {
-        return (f64::NAN, f64::NAN);
-    }
-    if kf == 1 { (r1f, r1d) } else { (r2f, r2d) }
+    pair.unwrap_or((f64::NAN, f64::NAN))
 }
 
-/// The domain of `x`: `x > 1` for the prolate (`kd = 1`), and `x >= 0` for the oblate functions
 fn radial_x_invalid(x: f64, kd: i32) -> bool {
     if kd == 1 { x <= 1.0 } else { x < 0.0 }
 }
