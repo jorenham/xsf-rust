@@ -222,15 +222,17 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         }
     } else {
         let degree = -a as i32;
-        if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-            && sum.is_finite()
-            && err <= (sum * SQRT_EPSILON).norm()
-        {
-            sum
-        } else if degree <= CCHG_TRIAL_TERMS {
-            cchg_pole_poly_dd(a, b, z, degree).map_or(C64::NAN, |(sum, _)| sum)
-        } else {
-            C64::NAN
+        let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm());
+        match series {
+            // Unlike in xsf, retry in double-double where the error estimate exceeds
+            // `SKIP_RECURRENCE_TOL` per step.
+            Some((sum, err)) if err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm() => sum,
+            _ => (degree <= CCHG_TRIAL_TERMS)
+                .then(|| cchg_pole_poly_dd(a, b, z, degree))
+                .flatten()
+                .or(series)
+                .map_or(C64::NAN, |(sum, _)| sum),
         }
     })
 }
