@@ -765,8 +765,11 @@ fn one_minus_inv_square(kd: i32, x: f64) -> f64 {
     }
 }
 
-/// Oblate R1 and its derivative at zero, times `scale`. `None` if the normalization loses digits.
-fn rmn1_origin(m: i32, n: i32, c: f64, df: &[f64], scale: f64) -> Option<(f64, f64)> {
+// Scale of the oblate R1 at zero, since it can grow by many orders of magnitude.
+const R1_SCALE: f64 = pow2(1000);
+
+/// Oblate R1 and R1' at zero, times `R1_SCALE`. `None` if the normalization loses digits.
+fn rmn1_origin(m: i32, n: i32, c: f64, df: &[f64]) -> Option<(f64, f64)> {
     let ip = (n - m) % 2;
     let nm = term_count(m, n, c);
     let r0 = bessel_weight(m, ip, nm, df, -1);
@@ -775,7 +778,7 @@ fn rmn1_origin(m: i32, n: i32, c: f64, df: &[f64], scale: f64) -> Option<(f64, f
     // 10.52.1), instead of its ratio to S(0), which cancels for large c.
     let first = (0..m + ip)
         .rev()
-        .fold(neg_one_pow((n - m) / 2) * scale * (r0 / suc) * df[0], |v, j| {
+        .fold(neg_one_pow((n - m) / 2) * R1_SCALE * (r0 / suc) * df[0], |v, j| {
             v * (c / f64::from(2 * j + 3))
         });
     (kept >= CONTINUE_LEAST_KEPT).then_some(if ip == 0 { (first, 0.0) } else { (0.0, first) })
@@ -811,10 +814,10 @@ fn rmn1(
     // =======================================================
 
     if x == 0.0 {
-        let Some(pair) = rmn1_origin(m, n, c, df, 1.0) else {
+        let Some((f, d)) = rmn1_origin(m, n, c, df) else {
             return Status::Other;
         };
-        (*r1f, *r1d) = pair;
+        (*r1f, *r1d) = (f / R1_SCALE, d / R1_SCALE);
         return Status::Ok;
     }
     let ip = (n - m) % 2;
@@ -851,9 +854,13 @@ fn rmn1(
             .rfind(|&l| end <= HALF_PRECISION * sj[l as usize].abs())
             .unwrap_or(-1);
     }
+    // |j_l(c x)| decreases with l after l = c x, so the orders after n underflow if j_n does.
+    let vanishes = last < n && crate::sph_bessel_j(i64::from(n), cx) == 0.0;
     let bessel = |l: i32| {
         if l <= last {
             sj[l as usize]
+        } else if vanishes && l >= n {
+            0.0
         } else {
             crate::sph_bessel_j(i64::from(l), cx)
         }
@@ -866,6 +873,8 @@ fn rmn1(
             f64::from(l - m) * bessel(l) / cx - bessel(l + 1)
         } else if l <= last {
             dj[l as usize]
+        } else if vanishes && l > n {
+            0.0
         } else {
             crate::sph_bessel_j_prime(i64::from(l), cx)
         }
@@ -894,7 +903,7 @@ fn rmn1(
     // The prolate R1 and its slope have at most the size of (1 - 1/x^2)^(m/2 - 1) times the terms.
     let power = one_minus_inv_square(kd, x).powf(0.5 * f64::from(m) - 1.0);
     let underflows = kd == 1 && power * magnitude == 0.0;
-    let accurate = (last >= n || bessel(n) != 0.0)
+    let accurate = !vanishes
         && norm_kept >= least_kept
         && kept >= least_kept
         && ((f64::EPSILON * magnitude).is_normal() && a0.is_normal() || underflows)
@@ -1585,21 +1594,22 @@ fn rmn1o(
     // As for R2, the sums at x may only fail for the supplied cv, and continuing takes O(c x)
     // steps.
     let (mut f, mut d) = (0.0, 0.0);
-    if !exact && x > 1.0 && rmn1(m, n, c, x, -1, df, &mut f, &mut d) == Status::Ok {
+    if !exact
+        && x > 1.0
+        && crate::sph_bessel_j(i64::from(n), c * x) != 0.0
+        && rmn1(m, n, c, x, -1, df, &mut f, &mut d) == Status::Ok
+    {
         return Some((f, d));
     }
     // Continue R1 from zero, unless the sums lose digits there too or its factors underflow.
-    //
-    // R1 can grow by many orders of magnitude, so scale it up at zero.
-    let scale = pow2(1000);
     let half = (1.0 + x * x).powf(-0.25 * f64::from(m));
-    let (f, d) = rmn1_origin(m, n, c, df, scale)?;
+    let (f, d) = rmn1_origin(m, n, c, df)?;
     if !(df[0].is_normal() && ((f + d) * half).is_normal()) {
         return None;
     }
     rmno_taylor(m, c, cv, x, 0.0, f, d)
         .filter(|(f, d)| f.is_finite() && d.is_finite())
-        .map(|(f, d)| (f / scale, d / scale))
+        .map(|(f, d)| (f / R1_SCALE, d / R1_SCALE))
 }
 
 /// Continue a radial function with `spheroidal_taylor` for `s = -m`, and multiply it by `R2_UNIT`
