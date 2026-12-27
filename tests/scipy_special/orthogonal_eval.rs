@@ -3057,13 +3057,14 @@ fn test_eval_genlaguerre_large_degree() {
 
 #[test]
 fn test_eval_genlaguerre_large_degree_alpha_digits() {
-    // Arb at the exact f64 inputs, where rounding k + alpha or n + alpha drops digits of alpha
+    // Arb at the exact f64 inputs, where rounding errors add up over the degrees
     xsref::assert_cases(
         |(n, a, x)| eval_genlaguerre(n, a, x),
         1e-13,
         &[
             ((72_900, 8.54, 0.312), 4.597_052_200_836_083e20),
             ((46_000, -0.13, 0.96), 0.009_319_199_777_663_644),
+            ((500_000, -0.9, 2e-7), 3.493_575_334_949_57e-8),
         ],
     );
     xsref::assert_cases(

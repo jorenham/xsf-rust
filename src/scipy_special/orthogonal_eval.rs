@@ -35,8 +35,9 @@ use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
     BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
     hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
-    laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_tol,
-    nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
+    laguerre_tol, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -6333,7 +6334,7 @@ fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
 // Integer-degree L_n^(alpha)(x) by forward recurrence on the normalized values
 // p_k = L_k^(alpha)(x) / binom(k + alpha, k) and their differences d_k = p_k - p_{k-1}:
 //   d_{k+1} = (k d_k - x p_k) / (k + alpha + 1),  p_{k+1} = p_k + d_{k+1},
-// starting from p_0 = 1, d_0 = 0.
+// starting from p_0 = 1, d_0 = 0 (see `laguerre_step`).
 #[inline]
 fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, i32) {
     if n < 0 {
@@ -6365,70 +6366,74 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
     // Amortize the overflow checks while bounding the number of steps to redo.
     const CHUNK: i32 = 16;
 
-    let mut d = x.map(|x| -x / (alpha + 1.0));
-    let mut p = d.map(|d| d + 1.0);
+    let b = alpha + 1.0;
+    let d = x.map(|x| -x / b);
+    let p = d.map(|d| d + 1.0);
+    let mut state = [p, d, array::from_fn(|i| (p[i] - 1.0) - d[i]), [Z::ZERO; N]];
     let (mut e, mut k) = ([0; N], 1);
     while k < n {
-        let (start, end) = (k, n.min(k.saturating_add(CHUNK)));
-        let (p0, d0) = (p, d);
-        while k < end {
-            d = array::from_fn(|i| laguerre_next_diff(k, alpha, x[i], p[i], d[i]));
-            p = array::from_fn(|i| p[i] + d[i]);
-            k += 1;
+        let (ks, start) = (k..n.min(k.saturating_add(CHUNK)), state);
+        k = ks.end;
+        state = laguerre_steps(ks.clone(), b, x, start);
+        // (LLVM vectorizes the steps only with a single check here)
+        if state[0].iter().all(Z::is_finite) {
+            continue;
         }
         // Unlike in xsf, a chunk that overflows is redone with rescaling.
         for i in 0..N {
-            if !p[i].is_finite() && p0[i].is_finite() {
-                (p[i], d[i]) =
-                    laguerre_steps_rescaled(start..end, (p0[i], d0[i]), &mut e[i], alpha, x[i]);
+            if !state[0][i].is_finite() {
+                let one = start.map(|v| v[i]);
+                let one = laguerre_steps_rescaled(ks.clone(), b, x[i], one, &mut e[i]);
+                (0..4).for_each(|j| state[j][i] = one[j]);
             }
         }
     }
-    (p, d, e)
+    (state[0], state[1], e)
 }
 
-/// The steps `ks` from `(p, d)`, where a step that overflows is redone with `p` and `d` scaled down
-/// by a power of two, whose exponent is added to `e`
+/// `laguerre_step` for each of `ks` and each point `x`
+#[inline]
+fn laguerre_steps<Z: sealed::OrthoPolyArg, const N: usize>(
+    ks: Range<i32>,
+    b: f64,
+    x: [Z; N],
+    [mut p, mut d, mut dp, mut dd]: [[Z; N]; 4],
+) -> [[Z; N]; 4] {
+    let large_k = f64::from(ks.start) > b;
+    for k in ks {
+        for i in 0..N {
+            [p[i], d[i], dp[i], dd[i]] =
+                laguerre_step(k.into(), large_k, b, x[i], [p[i], d[i], dp[i], dd[i]]);
+        }
+    }
+    [p, d, dp, dd]
+}
+
+/// The steps `ks` from `state`, where a step that overflows is redone with `state` scaled down by a
+/// power of two, whose exponent is added to `e`
 #[cold]
 fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     ks: Range<i32>,
-    pd: (Z, Z),
-    e: &mut i32,
-    alpha: f64,
+    b: f64,
     x: Z,
-) -> (Z, Z) {
-    ks.fold(pd, |(p, d), k| {
-        let step = |p: Z, d: Z| {
-            let d = laguerre_next_diff(k, alpha, x, p, d);
-            (p + d, d)
-        };
-        let next = step(p, d);
-        if next.0.is_finite() || !p.is_finite() {
+    state: [Z; 4],
+    e: &mut i32,
+) -> [Z; 4] {
+    ks.fold(state, |state, k| {
+        let (k, [p, d, ..]) = (f64::from(k), state);
+        let next = laguerre_step(k, k > b, b, x, state);
+        if next[0].is_finite() {
             next
-        } else {
+        } else if p.is_finite() {
             // (a complex norm can overflow with finite parts)
             let s = frexp_f64(p.norm().max(d.norm()).min(f64::MAX)).1;
             *e = s.saturating_add(*e);
-            step(p.ldexp(-s), d.ldexp(-s))
+            laguerre_step(k, k > b, b, x, state.map(|v| v.ldexp(-s)))
+        } else {
+            // keeps an infinite `p` for `x < 0`, where the compensations are NaN
+            laguerre_step(k, false, b, x, [p, d, Z::ZERO, Z::ZERO])
         }
     })
-}
-
-/// `d_{k+1}` of `eval_genlaguerre_l` from `p = p_k` and `d = d_k`
-// Unlike in xsf, compute `r = k / (k + b)` as `1 - b / (k + b)`, and `1 / (k + b)` as `r / k`, if
-// `b = alpha + 1 < k` is no integer. Dividing by the rounded `k + b` instead changes `alpha` by up
-// to `ulp(k)`, the same for all `k` of a binade. An integer `b` makes `k + b` exact.
-#[inline]
-fn laguerre_next_diff<Z: sealed::OrthoPolyArg>(k: i32, alpha: f64, x: Z, p: Z, d: Z) -> Z {
-    let (k, b) = (f64::from(k), alpha + 1.0);
-    let denom = k + b;
-    let (div, mul, r) = if b < k && b.fract() != 0.0 {
-        let r = 1.0 - b / denom;
-        (k, r, r)
-    } else {
-        (denom, 1.0, k / denom)
-    };
-    -x / div * mul * p + d * r
 }
 
 #[inline]
