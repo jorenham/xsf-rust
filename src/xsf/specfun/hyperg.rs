@@ -2,7 +2,7 @@
 //! (scipy/xsf@da3630b).
 
 use core::cell::{LazyCell, OnceCell};
-use core::f64::consts::{E, FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, ControlFlow, Div, Mul, RangeInclusive, Sub};
 
 use num_bigint::BigInt;
@@ -224,19 +224,31 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
         let degree = -a as i32;
         let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
             .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm());
-        let accurate =
-            |&(sum, err): &(C64, f64)| err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm();
-        // For b <= a, |t_k| <= |z|^k / k! <= (e |z| / k)^k, which is at most 2^-k for k >= 2e |z|.
-        let terms = f64::from(degree).min(2.0 * E * z.norm() + 107.0) as i32;
-        if terms <= CCHG_TRIAL_TERMS && !series.as_ref().is_some_and(accurate) {
+        let is_accurate =
+            |(sum, err): (C64, f64)| err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm();
+        if series.is_some_and(is_accurate) {
+            series
+        } else {
             // Unlike in xsf, also retry in double-double where the error estimate exceeds
             // `SKIP_RECURRENCE_TOL` per step.
-            cchg_pole_poly_dd(a, b, z, terms).or(series)
-        } else {
-            series
+            cchg_pole_poly_dd(a, b, z, pole_poly_terms(a, b, z.norm(), degree)).or(series)
         }
         .map_or(C64::NAN, |(sum, _)| sum)
     })
+}
+
+/// The number of terms of `hyp1f1_pole_poly` after the first until the rest sum to at most 2ε²
+fn pole_poly_terms(a: f64, b: f64, radius: f64, degree: i32) -> i32 {
+    let mut size = 1.0;
+    // For b <= a the ratios |t_(n+1) / t_n| decrease with n.
+    (0..degree)
+        .find(|&n| {
+            let n = f64::from(n);
+            let ratio = radius * ((a + n) / (b + n)) / (n + 1.0);
+            size *= ratio;
+            ratio <= 0.5 && size <= EPSILON_SQ
+        })
+        .unwrap_or(degree)
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
