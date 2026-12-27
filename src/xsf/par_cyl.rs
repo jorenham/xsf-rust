@@ -1640,6 +1640,11 @@ fn pbvv_elementary(v: f64, x: f64) -> (f64, f64) {
     (mul_exp(SQRT_FRAC_2_PI * w, lv), mul_exp(SQRT_FRAC_2_PI * wp, lv))
 }
 
+/// Half of `ln(D_v(-x) / D_v(x)) ~ 2 x √(x^2 / 4 - v)`, or NaN where `D_v` oscillates
+fn ln_growth(v: f64, x: f64) -> f64 {
+    x * (0.25 * x * x - v).sqrt()
+}
+
 /// `V_v(0)`, `V_v'(0)` for `|v| < 20` (DLMF 12.2.8 and 12.2.9)
 fn pbvv_zero(v: f64) -> (f64, f64) {
     // Use the original order to preserve the parity zeros and their nearby values. Avoid losing
@@ -1819,7 +1824,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         let (cancels, hi) = if v < 0.0 {
             // `dvsa` cancels by about D_v(-x) / D_v(x) ~ e^(2 x √(x^2 / 4 - v)), and the recurrence
             // is more accurate where that is over two digits
-            (x * (0.25 * x * x - v).sqrt() > LN_10, 36.5)
+            (ln_growth(v, x) > LN_10, 36.5)
         } else {
             (x > D_X_SMALL, D_X_MIN)
         };
@@ -1924,11 +1929,12 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         //
         // If |c| < 1, retry an overflowing value or derivative term with c before the exponential.
         //
-        // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 at a half-integer v (c = 0)
-        // if s is normal (-172 < v < 170): `vvsa` and `vvla` round c to about 1e-16, so that the
-        // growing V_v(-x) ~ e^(x^2 / 4) swamps V_v(x) ~ e^(-x^2 / 4).
+        // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 near a half-integer v, if s is
+        // normal (-172 < v < 170): `vvsa`, `vvla` and the Maclaurin series lose about 1 / |c|, as
+        // the terms of the growing V_v(-x) cancel to c V_v(-x).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
-        if (c == 0.0 && s.is_normal()) || recur {
+        let cancels = c == 0.0 || (c.abs() < 0.1 && ln_growth(v, -x) > LN_10);
+        if (cancels && s.is_normal()) || recur {
             return pbvv_reflect(v, -x, (c, s), |c| {
                 let (y, ub, eb) = pbvv_ubar(v, -x);
                 pbvv_weighted_from_ubar(v, y, (ub[0], ub[1]), eb, c)
