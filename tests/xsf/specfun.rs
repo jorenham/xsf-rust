@@ -3182,6 +3182,29 @@ fn test_hyp1f1_pole_polynomial() {
 }
 
 #[test]
+fn test_hyp1f1_pole_polynomial_complex() {
+    // Arb; the terms cancel, which left errors of 1e-11
+    xsref::assert_cases(
+        |(a, b, z)| xsf::hyp1f1(a, b, z),
+        1e-15,
+        &[
+            (
+                (-16.0, -27.0, c64(-9.19, 14.45)),
+                c64(-0.006_099_128_810_652_191, -0.002_289_731_692_233_098),
+            ),
+            (
+                (-11.0, -27.0, c64(-17.7, 3.4)),
+                c64(-6.144_958_715_253_898e-5, 0.000_159_333_735_237_168_77),
+            ),
+            (
+                (-510.0, -640.0, c64(50.9, 44.1)),
+                c64(-3.852_423_182_140_555e17, 1_662_271_942_892_066.2),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_pole_polynomial_large_b() {
     // Arb sums at the binary64 inputs
     xsref::assert_cases(

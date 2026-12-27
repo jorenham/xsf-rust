@@ -47,8 +47,7 @@ pub(super) const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
-// Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
-// series trial.
+// Cap work on the Taylor and Laguerre trials, and the entry to the double-double series trial.
 pub(super) const CCHG_TRIAL_TERMS: i32 = 500;
 // Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
 const CCHG_DD_SERIES_TERMS: i32 = 4096;
@@ -221,18 +220,34 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        let degree = -a as i32;
-        if let Some((sum, err)) = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
-            && sum.is_finite()
-            && err <= (sum * SQRT_EPSILON).norm()
-        {
-            sum
-        } else if degree <= CCHG_TRIAL_TERMS {
-            cchg_pole_poly_dd(a, b, z, degree).map_or(C64::NAN, |(sum, _)| sum)
+        let (degree, abs_z) = (-a as i32, z.norm());
+        let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
+            .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm());
+        // Without cancellation, `err` is about 4ε times the index of the largest terms (<= |z|).
+        let peak = abs_z.clamp(1.0, f64::from(degree));
+        if series.is_some_and(|(sum, err)| err <= SKIP_RECURRENCE_TOL * peak * sum.norm()) {
+            series
         } else {
-            C64::NAN
+            pole_poly_terms(a, b, abs_z, degree)
+                .and_then(|terms| cchg_pole_poly_dd(a, b, z, terms))
+                .or(series)
         }
+        .map_or(C64::NAN, |(sum, _)| sum)
     })
+}
+
+/// The number of terms of `hyp1f1_pole_poly` after the first until the rest sum to at most 2ε², or
+/// `None` if a term overflows
+fn pole_poly_terms(a: f64, b: f64, abs_z: f64, degree: i32) -> Option<i32> {
+    let mut size = 1.0;
+    // For b <= a the ratios |t_(n+1) / t_n| decrease with n.
+    let terms = (0..degree).map(f64::from).find(|&n| {
+        let ratio = abs_z * ((a + n) / (b + n)) / (n + 1.0);
+        size *= ratio;
+        !size.is_finite() || (ratio <= 0.5 && size <= EPSILON_SQ)
+    });
+    size.is_finite()
+        .then_some(terms.map_or(degree, |n| n as i32))
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
@@ -1718,7 +1733,7 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> 
     // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
     // At these integer poles both denominator factors and their product are exact.
-    let exact_den = b >= -MAX_SERIES_ITERATIONS && is_nonpos_int(b);
+    let exact_den = -b * f64::from(degree) <= 2.0 / f64::EPSILON && is_nonpos_int(b);
     for n in (0..degree).rev().map(f64::from) {
         let den = if exact_den {
             Dd::new((b + n) * (n + 1.0))
