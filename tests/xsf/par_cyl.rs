@@ -270,8 +270,8 @@ fn test_pbdv_large_v() {
 }
 
 #[test]
-fn test_pbdv_pbvv_series_switches() {
-    // Arb references where the asymptotic series stopped early, or the convergent ones cancelled
+fn test_pbdv_series_switches() {
+    // Arb references where the asymptotic series stopped early, or the convergent one cancelled
     xsref::assert_cases(
         pbdv,
         1e-13,
@@ -281,6 +281,11 @@ fn test_pbdv_pbvv_series_switches() {
             ((-19.0, 0.99), (9.416_808_861_720_153e-11, -4.083_964_373_643_271_4e-10)),
         ],
     );
+}
+
+#[test]
+fn test_pbvv_series_switches() {
+    // Arb references where the asymptotic series stopped early, or the convergent ones cancelled
     xsref::assert_cases(
         pbvv,
         2e-14,

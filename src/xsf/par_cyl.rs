@@ -139,8 +139,6 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
 
     // Unlike in xsf, sum up to epsilon instead of 1e-12, with at most the VVLA_X^2 / 2 terms that
     // decrease at any x beyond VVLA_X, instead of 18.
-    let eps = f64::EPSILON;
-
     let a0 = x.abs().powf(-va - 1.0) * SQRT_FRAC_2_PI * qe;
     let mut r = 1.0;
     let mut pv = 1.0;
@@ -148,7 +146,7 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
         let kf = f64::from(k);
         r = 0.5 * r * (2.0 * kf + va - 1.0) * (2.0 * kf + va) / (kf * x * x);
         pv += r;
-        if (r / pv).abs() < eps {
+        if (r / pv).abs() < f64::EPSILON {
             break;
         }
     }
@@ -247,8 +245,8 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
         // Unlike in xsf, compute the weights 1 -+ cos(π v) without cancellation, as Γ(-v / 2) or
         // Γ((1 - v) / 2) is large where they are small.
         let gw = [2.0 * sinpi(0.5 * va).powi(2), 2.0 * cospi(0.5 * va).powi(2)];
-        // Unlike in xsf, 2 sin(π v / 2)^2 Γ(-v / 2) = -2π sin(π v / 2) / Γ(v / 2 + 1), which is also
-        // finite where Γ(-v / 2) overflows (DLMF 5.5.3).
+        // Unlike in xsf, 2 sin(π v / 2)^2 Γ(-v / 2) = -2π sin(π v / 2) / Γ(v / 2 + 1), which is
+        // also finite where Γ(-v / 2) overflows (DLMF 5.5.3).
         pv = -TAU * sinpi(0.5 * va) * rgamma(va0);
         let mut r = 1.0;
 
@@ -268,13 +266,6 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
     pv
 }
 
-/// Whether `pbvv_impl` uses its backward series branch, for the positive shifted order
-/// `v = w + 1`.
-#[inline]
-fn pbvv_impl_uses_series(x: f64, v: f64) -> bool {
-    (0.0..=7.5).contains(&x) || (x.abs() <= 10.0 && v <= 0.5 * x * x)
-}
-
 /// Heuristic for losing over nine bits in `pbvv_impl` for `0 <= v < UNIFORM_V` and `|x| <= 10`.
 ///
 /// For `vvsa(x, v + 1)`, Stirling's formula at the saddle point estimates the largest Kummer series
@@ -285,7 +276,7 @@ fn pbvv_impl_loses_accuracy(v: f64, x: f64) -> bool {
     // 2^9 times machine epsilon is about 1e-13, above the typical error of either fallback.
     const LOG_LIMIT: f64 = 9.0 * LN_2;
     let z = 0.5 * x * x;
-    if x < 0.0 && !pbvv_impl_uses_series(x, v + 1.0) {
+    if x < 0.0 && v + 1.0 > z {
         // Forward recurrence can amplify seed errors by the ratio of the growing and decaying
         // exponentials at low orders, exp(z / 2) / exp(-z / 2) = exp(z).
         return z > LOG_LIMIT;
@@ -454,102 +445,59 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     let vv = |k: i32| k as usize;
     let vp = |k: i32| num + k as usize;
 
-    let mut f0 = 0.0;
-    let mut f1 = 0.0;
+    let mut f0;
+    let mut f1;
 
-    let xa = x.abs();
     // Unlike in xsf, split the order before `v +- 1` can round it.
     let (order, v0) = (v, v.fract());
     let shift = if v < 0.0 { -1 } else { 1 };
     let nv = v as i32 + shift;
     v += f64::from(shift);
     let na = nv.abs();
-    let qe = (0.25 * x * x).exp();
-    let q2p = SQRT_FRAC_2_PI;
-    let mut ja = 0;
-    if na >= 1 {
-        ja = 1;
-    }
-    let mut f = 0.0;
+    // Unlike in xsf, `pbvv` calls this only with -20 < v < 20 (the given order), where |x| > VVLA_X
+    // if v < 0, and |x| <= 10 if v >= 0, so that xsf's `vvsa` branch for v < 0, and its backward
+    // recurrence from x = 7.5 and `vvla` seeds for v >= 0, are left out.
     if v <= 0.0 {
-        // Unlike in xsf, `pbvv` uses the Maclaurin series up to |x| = VVLA_X instead of `vvsa` up to
-        // 7.5 here.
         if v0 == 0.0 {
-            let pv0 = vvla(x, v0);
-            f0 = q2p * qe;
+            f0 = SQRT_FRAC_2_PI * (0.25 * x * x).exp();
             f1 = x * f0;
-            buf[vv(0)] = pv0;
+            buf[vv(0)] = vvla(x, v0);
             buf[vv(1)] = f0;
             buf[vv(2)] = f1;
         } else {
-            for l in 0..=ja {
-                let v1 = v0 - f64::from(l);
-                f1 = vvla(x, v1);
-                if l == 0 {
-                    f0 = f1;
-                }
-            }
+            f0 = vvla(x, v0);
+            f1 = vvla(x, v0 - 1.0);
             buf[vv(0)] = f0;
             buf[vv(1)] = f1;
         }
-        let mut kv = 2;
-        if v0 == 0.0 {
-            kv = 3;
-        }
+        let kv = if v0 == 0.0 { 3 } else { 2 };
         for k in kv..=na {
-            f = x * f1 + (f64::from(k) - v0 - 2.0) * f0;
+            let f = x * f1 + (f64::from(k) - v0 - 2.0) * f0;
             buf[vv(k)] = f;
             f0 = f1;
             f1 = f;
         }
-    } else if pbvv_impl_uses_series(x, v) {
-        // Unlike in xsf (scipy/xsf#374 for 7.5 < |x| <= 10), this branch is also used for
-        // -10 <= x < 0 and 7.5 < x <= 10 if v <= x^2 / 2 (here v is the order + 1), where the
-        // recurrences below are unstable or have not converged.
+    } else if x >= 0.0 || v <= 0.5 * x * x {
+        // Unlike in xsf (scipy/xsf#374 for 7.5 < |x| <= 10), this branch is also used for 7.5 < x
+        // <= 10, and for -10 <= x < 0 if v <= x^2 / 2 (here v is the order + 1), where xsf's
+        // recurrences are unstable or have not converged.
         f1 = vvsa(x, v);
         f0 = vvsa(x, order);
         buf[vv(nv)] = f1;
         buf[vv(nv - 1)] = f0;
         for k in (0..=nv - 2).rev() {
-            f = x * f0 - (f64::from(k) + v0 + 2.0) * f1;
-            if k <= na {
-                buf[vv(k)] = f;
-            }
+            let f = x * f0 - (f64::from(k) + v0 + 2.0) * f1;
+            buf[vv(k)] = f;
             f1 = f0;
             f0 = f;
-        }
-    } else if x > 7.5 {
-        let pv0 = vvla(x, v0);
-        let m = 100 + na.abs();
-        buf[vv(1)] = pv0;
-        f1 = 0.0;
-        f0 = 1.0e-40;
-        for k in (0..=m).rev() {
-            f = x * f0 - (f64::from(k) + v0 + 2.0) * f1;
-            if k <= na {
-                buf[vv(k)] = f;
-            }
-            f1 = f0;
-            f0 = f;
-        }
-        let s0 = pv0 / f;
-        for k in 0..=na {
-            buf[vv(k)] *= s0;
         }
     } else {
-        if xa <= 7.5 {
-            f0 = vvsa(x, v0);
-            let v1 = v0 + 1.0;
-            f1 = vvsa(x, v1);
-        } else {
-            f0 = vvla(x, v0);
-            let v1 = v0 + 1.0;
-            f1 = vvla(x, v1);
-        }
+        f0 = vvsa(x, v0);
+        f1 = vvsa(x, v0 + 1.0);
         buf[vv(0)] = f0;
         buf[vv(1)] = f1;
         for k in 2..=na {
-            f = (x * f1 - f0) / (f64::from(k) + v0);
+            let f = (x * f1 - f0) / (f64::from(k) + v0);
             buf[vv(k)] = f;
             f0 = f1;
             f1 = f;
@@ -1021,7 +969,7 @@ fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
 
 /// The two scalar V values used to start the sequence, sharing the small-argument series work.
 fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
-    if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) {
+    if x > 0.0 && x <= 10.0 && next < UNIFORM_V {
         if next - 1.0 != w {
             // Unlike in xsf, call `vvsa` directly for the two seeds on an inexact gap.
             return pb_seeds(w, next, |v| vvsa(x, v));
@@ -1392,7 +1340,7 @@ fn pb_maclaurin(a: f64, x: f64, c0: f64, c1: f64, e: f64) -> (f64, f64) {
     (mul_exp(w, e), mul_exp(wp, e))
 }
 
-/// The term limit of `pb_maclaurin_sum`, which needs about 100 terms for `-20 < v < 0`, `x = VVLA_X`
+/// The term limit of `pb_maclaurin_sum`, which needs about 100 terms at `x = VVLA_X`
 const PB_MACLAURIN_TERMS: usize = 250;
 
 /// `1 / (n (n + 1))` for `n >= 1`, tabulated as these divisions dominate `pb_maclaurin_sum`
@@ -1415,8 +1363,8 @@ fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
     if (a.abs() + 1.0) * x * x < f64::EPSILON {
         return (c0 + c1 * x, c1 + a * c0 * x);
     }
-    // w = c0 + x sum s_n with s_n = c_n x^(n-1) and c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n + 2)),
-    // in pairs (s_n, s_{n+1}), after (t0, t1) and (s0, s1)
+    // w = c0 + x sum s_n with s_n = c_n x^(n-1) and c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n
+    // + 2)), in pairs (s_n, s_{n+1}), after (t0, t1) and (s0, s1)
     let (p, q) = (a * x * x, 0.25 * x.powi(4));
     let (mut t0, mut t1, mut s0, mut s1) = (0.0, 0.0, c0 / x, c1);
     let (mut sum, mut wp) = (c1, c1);
@@ -1430,7 +1378,7 @@ fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
         sum += s0 + s1;
         let (d0, d1) = (n * s0, (n + 1.0) * s1);
         wp += d0 + d1;
-        // two pairs, since the even or odd terms vanish for integer v, and every other pair if a = 0
+        // two pairs, as the even or odd terms vanish for integer v, and every other pair if a = 0
         let size = d0.abs() + d1.abs();
         let converged = |y: f64| size + prev <= 1e-17 * y.abs();
         if converged(wp) && converged(c0 / x + sum) {
@@ -1662,12 +1610,13 @@ fn pbvv_zero(v: f64) -> (f64, f64) {
     // Use the original order to preserve the parity zeros and their nearby values. Avoid losing
     // bits to subnormal rounding in v / 2.
     if v.abs() < 2.0 * f64::MIN_POSITIVE {
-        return (0.0 - FRAC_PI_2 * v, SQRT_FRAC_2_PI);
+        (0.0 - FRAC_PI_2 * v, SQRT_FRAC_2_PI)
+    } else {
+        let h = 0.5 * v;
+        let w = -(-h).exp2() * sinpi(h) * rgamma(1.0 + h);
+        let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
+        (w, wp)
     }
-    let h = 0.5 * v;
-    let w = -(-h).exp2() * sinpi(h) * rgamma(1.0 + h);
-    let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
-    (w, wp)
 }
 
 /// `V_v(x)`, `V_v'(x)` for `|v| >= 20` and `|x| sqrt|v| < 1`, by `pb_maclaurin` with the values
@@ -1911,7 +1860,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     // recurrence from an order w >= 20 if x > 10 or `vvsa` cancels. `pbvv_impl` is inaccurate
     //
     //   - for v >= 20,
-    //   - for x > 10 if v > x^2 / 4 - 25 or so, where its backward recurrence has not converged,
+    //   - for x > 10,
     //   - for 0 <= v < 20 where the series or forward recurrence loses accuracy,
     //   - for v <= -20 if x < 0 and v is near a half-integer, or |x| is tiny and v is near an
     //     integer,
