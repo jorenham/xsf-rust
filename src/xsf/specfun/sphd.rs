@@ -217,15 +217,15 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
     };
     let odd = (n - m) % 2;
     let sum = |x| {
-        let (f, d, af, _) = ferrers_sum(m, odd, df?, x);
-        (f.is_finite() && d.is_finite()).then_some((f, d, af))
+        let (f, d, af, ad) = ferrers_sum(m, odd, df?, x);
+        (f.is_finite() && d.is_finite()).then_some((f, d, af, ad))
     };
     let t = prolate_decay_start(m, c, cv);
     // The sums cancel where S decays. The terms of (1 - x^2) S' are up to l times as large as those
-    // of S (DLMF 14.10.5), with l up to about n + c.
+    // of S (DLMF 14.10.5), with l up to about n + c, and usually at most as large as those of S'.
     let l = f64::from(n + 1) + c;
-    if let Some((f, d, af)) = sum(x)
-        && (x <= t || keeps(f, af) && keeps((1.0 - x) * (1.0 + x) * d, l * af))
+    if let Some((f, d, af, ad)) = sum(x)
+        && (x <= t || keeps(f, af) && keeps((1.0 - x) * (1.0 + x) * d, ad.min(l * af)))
     {
         return (f, d);
     }
