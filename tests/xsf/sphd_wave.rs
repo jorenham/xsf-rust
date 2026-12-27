@@ -191,6 +191,14 @@ fn test_prolate_aswfa_slope() {
     xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), -3.580_501_709, 1e-7, x);
 }
 
+/// The recurrence for the expansion coefficients grew on past the largest one.
+#[test]
+fn test_oblate_aswfa_rounded_cv() {
+    // mpmath Ferrers series, tools/accuracy/specs.py::_sw_ang.
+    let expected = (-0.125_023_437_302_069_32, 1.499_930_356_821_485_3);
+    xsref::assert_close(xsf::oblate_aswfa(0, 2, 0.03, 6.0, 0.5), expected, 1e-4, 0.5);
+}
+
 #[test]
 fn test_prolate_aswfa_endpoint_slope() {
     // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang. The value doesn't cancel.
