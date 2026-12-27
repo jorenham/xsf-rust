@@ -11940,7 +11940,7 @@ for f, kd in SW_KD:
                     sw_domain(kd, U(50, 85), x, False, n=1000),
                     sw_domain(kd, U(0.5, 5), U(0, 0), False, n=1000),
                 )
-            if not cv and (kd == 1 or g == "aswfa"):
+            if not cv:
                 extra_sw += (large_c,)
             for i in range(2):
                 add(

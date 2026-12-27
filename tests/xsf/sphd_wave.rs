@@ -685,6 +685,51 @@ fn test_oblate_aswfa_c_limit() {
     xsref::assert_nan(|x| xsf::oblate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_radial1_large_c() {
+    // mpmath Bessel series at 530 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        2e-13,
+        &[
+            ((0, 0, 300.0, 1.5), (-0.001_800_677_315_668_992, -0.126_271_758_117_578_88)),
+            // The weights of the Bessel functions overflow.
+            ((125, 200, 900.0, 0.5), (8.705_906_063_256_376e-4, -0.493_939_663_571_592_6)),
+            // The Bessel sums cancel.
+            ((20, 20, 83.5, 0.0085), (0.011_958_745_158_820_335, -0.436_867_685_921_307_4)),
+            // The Bessel sequence ends shortly after the leading term.
+            ((67, 67, 62.0, 0.002), (0.003_224_952_673_796_899_5, 1.851_224_604_933_435_6e-4)),
+            // The limit for x -> 0
+            ((0, 0, 300.0, 0.0), (0.003_338_912_176_986_844_4, 0.0)),
+            ((0, 1, 300.0, 0.0), (0.0, 0.998_329_143_338_371_5)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_radial2_c_above_100() {
+    // mpmath Bessel and Taylor series at 530 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        2e-13,
+        &[
+            ((0, 0, 170.0, 0.5), (0.001_497_109_613_062_487_2, -0.856_208_650_636_129_4)),
+            ((0, 0, 300.0, 2.0), (0.001_362_345_182_199_639_8, -0.182_343_610_947_839_77)),
+            ((125, 200, 900.0, 0.5), (6.701_080_729_212_009e-4, 0.640_824_664_015_391_5)),
+            // R2 grows by about e^40 per Taylor step.
+            ((162, 350, 100.0, 0.02), (-3.894_556_610_305_270_7e228, 1.185_446_190_552_963_6e231)),
+        ],
+    );
+}
+
+#[test]
+fn test_oblate_radial_c_limit() {
+    xsref::assert_nan(oblate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+    xsref::assert_nan(oblate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4094
 #[test]
 fn test_oblate_radial_zero_normalization() {

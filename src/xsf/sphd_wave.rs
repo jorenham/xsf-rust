@@ -325,7 +325,7 @@ pub fn prolate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
 /// the spherical Bessel function of the first kind.
 ///
-/// - Returns `NaN` if $x < 0$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -416,7 +416,8 @@ pub fn prolate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// the spherical Bessel function of the second kind.
 ///
 /// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
-/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or no accurate value is found.
+/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, $|c| + (n + m) / 2 \ge 1100$, or no accurate
+///   value is found.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -596,7 +597,7 @@ pub fn prolate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
 /// Bessel function of the first kind.
 ///
-/// - Returns `NaN` if $x < 0$ or $n < m$.
+/// - Returns `NaN` if $x < 0$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -689,7 +690,8 @@ pub fn prolate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// Bessel function of the second kind.
 ///
 /// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
-/// - Returns `NaN` if $x < 0$, $n < m$, or no accurate value is found.
+/// - Returns `NaN` if $x < 0$, $n < m$, $|c| + (n + m) / 2 \ge 1100$, or no accurate value is
+///   found.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -716,29 +718,16 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
     radial_cv(m as f64, n as f64, c, cv, x, -1, 2)
 }
 
-/// The bound on `0.5 (n - m) + c` that caps the cost of all but the oblate radial functions, while
-/// admitting `c = 1000` through `n - m = 199`.
+/// The bound on `0.5 (n - m) + c`, and on `0.5 (n + m) + c` for the radial functions, that caps the
+/// cost, while admitting `c = 1000` through `n - m = 199`.
 const MAX_EXPANSION: f64 = 1100.0;
 
-/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`. This caps
-/// their cost, and keeps the oblate radial functions within the fixed-size buffers in `specfun`.
-/// The oblate radial functions also need `m + n + 2 c` roughly at most 200, and all radial
-/// functions `|c x| < 2^31 / 1.1`.
+/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`, which
+/// caps their cost. The radial functions also need `|c x| < 1e9`.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
     !(lo < h + c && h + c.max(0.0) < hi) || m >= 1e8
-}
-
-/// The upper bound on `0.5 (n - m) + c` of the prolate (`kd = 1`) or oblate (`kd = -1`) radial
-/// functions
-fn max_expansion(kd: i32) -> f64 {
-    if kd == 1 {
-        MAX_EXPANSION
-    } else {
-        // `nm = 25 + (int)(0.5 (n - m) + c)` indexes buffers of size 200 in `sckb` and `rswfo`
-        175.0
-    }
 }
 
 /// `specfun::segv` for the last `len` degrees up to `n`. Unlike in xsf, it can't return an error.
@@ -812,22 +801,12 @@ fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> 
         return (sign * r2f, sign * r2d);
     }
     // as in `aswfa`, and `kmn` requires `nn = 25 + (int)(0.5 (n - m) + c) + m >= m + 2`
-    if out_of_bounds(m, n, c, -24.0, max_expansion(kd)) {
+    if out_of_bounds(m, n, c, -24.0, MAX_EXPANSION) {
         return (f64::NAN, f64::NAN);
     }
     let cx = c * x;
-    let too_large = if kd == 1 {
-        // `rmn2sp` takes `O(m^2)` steps
-        0.5 * (n + m) + c >= MAX_EXPANSION
-    } else {
-        // Keep the limits of the buffers of size 200 and 252 in xsf, since the oblate functions
-        // lose their digits for larger c
-        let nm = 25.0 + ((n - m) / 2.0).floor() + c.trunc();
-        2.0 * nm + m > 251.0
-            || kf == 2
-                && (25.0 + (0.5 * (n - m) + c).trunc() + m > 199.0
-                    || (2.0 * (nm - c.trunc() + c) + m).trunc() > 250.0)
-    };
+    // `rmn2sp` takes `O(m^2)` steps
+    let too_large = 0.5 * (n + m) + c >= MAX_EXPANSION;
     // `msta1(c x, ..)` (`rmn1`) converts `1.1 |c x|` to `int`
     if too_large || !(cx.abs() < 1e9) {
         return (f64::NAN, f64::NAN);
