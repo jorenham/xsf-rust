@@ -1434,12 +1434,17 @@ fn rmn2o_origin(m: i32, n: i32, c: f64, cv: f64, df: &[f64], angular: bool) -> O
 fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
-    let mut at = 2.0 * x.max(1.0);
+    let start = 2.0 * x.max(1.0);
+    // The Y series has settled where c x is well past its largest Bessel order, and continuing from
+    // farther out takes O(c x) steps.
+    let limit = 4.0 * f64::from(m + 2 * term_count(m, n, c));
+    let mut at = start;
     let mut best = (f64::INFINITY, at, 0.0, 0.0);
     // Rounding the Bessel argument c x gives a phase error that the residual does not show.
-    while c > 0.0 && best.0 > R2_SERIES_EPS.max(c * at * f64::EPSILON) && (at * at).is_finite() {
+    while c > 0.0 && best.0 > R2_SERIES_EPS.max(c * at * f64::EPSILON) && c * (at - start) <= limit
+    {
         let (residual, y, dy) = rmn2o_checked(m, n, c, at, df);
-        // The residuals can have a floor, and continuing from `at` takes O(c at) steps.
+        // The residuals can have a floor.
         if residual < 0.5 * best.0 {
             best = (residual, at, y, dy);
         }
@@ -1624,6 +1629,8 @@ pub(crate) fn rswfo(
     if status == Status::NoMemory {
         return None;
     }
+    // Unlike in xsf, try rmn2l at every x and check it with the Wronskian, and use rmn2so only at
+    // zero, since elsewhere its cancellation can go unnoticed.
     let sums = |df: &[f64]| {
         if kf == 1 {
             rmn1(m, n, c, x, -1, df)
@@ -1653,12 +1660,11 @@ pub(crate) fn rswfo(
         rmn2o(m, n, c, x, cv, &df, status == Status::Ok)
     };
     // Unlike in xsf, |R2| decreases with x where it overflows, so R2' has the other sign.
-    continued.or(Some((f, d))).map(|(f, d)| {
-        if kf == 2 && f.is_infinite() && !d.is_finite() {
-            (f, -f)
-        } else {
-            (f, d)
-        }
+    let (f, d) = continued.unwrap_or((f, d));
+    Some(if kf == 2 && f.is_infinite() && !d.is_finite() {
+        (f, -f)
+    } else {
+        (f, d)
     })
 }
 

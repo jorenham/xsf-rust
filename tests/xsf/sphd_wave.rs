@@ -1411,6 +1411,8 @@ fn test_oblate_radial2_slope_overflow() {
 #[test]
 fn test_oblate_radial2_nan() {
     xsref::assert_nan(|cv| xsf::oblate_radial2(2, 8, 40.0, cv, 0.1), &[f64::NAN]);
+    // The search for a convergent series must end.
+    xsref::assert_nan(oblate_radial2_nocv, &[(105, 110, 3e-115, 0.0)]);
 }
 
 /// The normalization of the unscaled series overflows.
