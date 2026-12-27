@@ -1317,7 +1317,7 @@ fn prolate_r2(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f6
     }
     // Unlike in xsf, check the result by the Wronskian, and else continue R2 inward.
     let err_sums = err(*r2f, *r2d);
-    if !(err_sums <= rmn2_tolerance(m, n, c))
+    if !(err_sums <= rmn2p_tolerance(m, n, c))
         && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
         && (!r1_accurate || !(err_sums <= err(f, d)))
     {
@@ -1373,7 +1373,7 @@ fn wronskian_residual(w: f64, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
 
 /// The Wronskian residual (DLMF 30.11.7) of the oblate Y series, since one small term can fool
 /// `id`, and the series. The residual is infinite if the series does not converge or R1 is missing.
-fn rmn2_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, f64) {
+fn rmn2o_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, f64) {
     let (mut y, mut dy, mut id) = (0.0, 0.0, 10);
     rmn2l(m, n, c, x, -1, df, &mut y, &mut dy, &mut id, &mut false);
     let (mut f, mut d) = (0.0, 0.0);
@@ -1389,7 +1389,7 @@ fn rmn2_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, f64) {
 }
 
 /// The error that a Y series may have: one series tolerance per term.
-fn rmn2_tolerance(m: i32, n: i32, c: f64) -> f64 {
+fn rmn2p_tolerance(m: i32, n: i32, c: f64) -> f64 {
     R2_SERIES_EPS * (f64::from(25 + (n - m) / 2) + c)
 }
 
@@ -1403,7 +1403,7 @@ fn rmn2o_tolerance(z: f64) -> f64 {
 fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &mut [f64]) -> Option<(f64, f64)> {
     // R2 is the same as at zero, but a Taylor step can underflow.
     let x = if x * x == 0.0 { 0.0 } else { x };
-    let (residual, y, dy) = rmn2_series(m, n, c, x, df);
+    let (residual, y, dy) = rmn2o_series(m, n, c, x, df);
     if residual <= rmn2o_tolerance(c * x) {
         Some((y, dy))
     } else if cv.is_finite() {
@@ -1415,7 +1415,8 @@ fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &mut [f64]) -> Option<(f64
 
 /// Oblate R2 and its derivative, continued from where they are known.
 fn rmn2o_continued(m: i32, n: i32, c: f64, x: f64, df: &mut [f64]) -> Option<(f64, f64)> {
-    // The error of a supplied cv would grow, and would need a seed far away.
+    // Unlike in xsf, use the exact cv, since the error of a supplied one would grow, and would need
+    // a seed far away.
     let mut cv = [0.0];
     segv(m, n, c, -1, &mut cv);
     let [cv] = cv;
@@ -1427,7 +1428,7 @@ fn rmn2o_continued(m: i32, n: i32, c: f64, x: f64, df: &mut [f64]) -> Option<(f6
         let (y, dy) = rmn2o_origin(m, n, c, cv, df, angular)?;
         rmn2o_taylor(m, c, cv, x, 0.0, y, dy)
     } else {
-        rmn2_continue(m, n, c, x, cv, df)
+        rmn2o_continue(m, n, c, x, cv, df)
     }
 }
 
@@ -1439,7 +1440,7 @@ fn rmn2o_origin(m: i32, n: i32, c: f64, cv: f64, df: &[f64], angular: bool) -> O
         None
     };
     let Some((other, ratio, amplification)) = origin else {
-        return rmn2_continue(m, n, c, 0.0, cv, df);
+        return rmn2o_continue(m, n, c, 0.0, cv, df);
     };
     let even = (n - m) % 2 == 0;
     let pair = |other: f64| {
@@ -1457,7 +1458,7 @@ fn rmn2o_origin(m: i32, n: i32, c: f64, cv: f64, df: &[f64], angular: bool) -> O
         return Some(pair(other));
     }
     // Both continued parts have the error of the larger one, which is about that of the seed.
-    let (y, dy) = rmn2_continue(m, n, c, 0.0, cv, df)?;
+    let (y, dy) = rmn2o_continue(m, n, c, 0.0, cv, df)?;
     Some(if f64::EPSILON * amplification * size <= R2_SERIES_EPS {
         pair(if even { dy } else { y })
     } else {
@@ -1466,14 +1467,14 @@ fn rmn2o_origin(m: i32, n: i32, c: f64, cv: f64, df: &[f64], angular: bool) -> O
 }
 
 /// R2 and its derivative continued inward from the `rmn2l` seed with the smallest residual.
-fn rmn2_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
+fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
     // The Y series converges for x > 1 (DLMF 30.11.3). Doubling cuts its asymptotic
     // term ratio by four and makes more Bessel orders representable.
     let mut at = 2.0 * x.max(1.0);
     let mut best = (f64::INFINITY, at, 0.0, 0.0);
     // Rounding the Bessel argument c x gives a phase error that the residual does not show.
     while c > 0.0 && best.0 > R2_SERIES_EPS.max(c * at * f64::EPSILON) && (at * at).is_finite() {
-        let (residual, y, dy) = rmn2_series(m, n, c, at, df);
+        let (residual, y, dy) = rmn2o_series(m, n, c, at, df);
         if residual < best.0 {
             best = (residual, at, y, dy);
         }
@@ -1492,11 +1493,9 @@ fn rmn2o_taylor(m: i32, c: f64, cv: f64, x: f64, at: f64, y: f64, dy: f64) -> Op
     rmn2_taylor(m, c, cv, x, at, y, dy, -1, |at| {
         let p = 1.0 + at * at;
         // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
-        // (DLMF 30.14.7). A valid cv >= m^2 - c^2 (DLMF 30.3.3-4) gives wave <= z^2 + c^2; the min
-        // keeps that for any supplied cv. At an eighth of the radius to +/-i the geometric tail
-        // loses three bits per term.
-        let z2 = (c * at).powi(2);
-        let wave = (z2 + f64::from(m).powi(2) / p - cv).min(z2 + c * c);
+        // (DLMF 30.14.7). At an eighth of the radius to +/-i the geometric tail loses three bits
+        // per term.
+        let wave = (c * at).powi(2) + f64::from(m).powi(2) / p - cv;
         // The Taylor terms of the factor p^(m/2) cancel, so let it change by at most e^4.
         let step = (p / wave.max(8.0 * 8.0))
             .sqrt()
@@ -1649,8 +1648,7 @@ pub(crate) fn rswfo(
 
     // Unlike in xsf, match at unit amplitude if the equatorial sum cancels. The common scale drops
     // out of both Bessel expansions (DLMF 30.11.3-4), but R1 at zero needs the angular scale.
-    let status = sdmn(m, n, c, cv, kd, &mut df, kf == 2 || x > 0.0);
-    if status == Status::NoMemory {
+    if sdmn(m, n, c, cv, kd, &mut df, kf == 2 || x > 0.0) == Status::NoMemory {
         return Status::NoMemory;
     }
 
@@ -1662,7 +1660,7 @@ pub(crate) fn rswfo(
         // the values at zero, since elsewhere its cancellation can go unnoticed, and return NaN if
         // nothing is accurate.
         (*r2f, *r2d) = rmn2o(m, n, c, x, cv, &mut df).unwrap_or((f64::NAN, f64::NAN));
-        // |R2| decreases with x where it overflows.
+        // Unlike in xsf, |R2| decreases with x where it overflows, so R2' has the other sign.
         if r2f.is_infinite() && !r2d.is_finite() {
             *r2d = -*r2f;
         }

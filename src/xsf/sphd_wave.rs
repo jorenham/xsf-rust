@@ -414,6 +414,7 @@ pub fn prolate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
 /// the spherical Bessel function of the second kind.
 ///
+/// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
 /// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or no accurate value is found.
 ///
 /// # Arguments
@@ -686,6 +687,7 @@ pub fn prolate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
 /// Bessel function of the second kind.
 ///
+/// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
 /// - Returns `NaN` if $x < 0$, $n < m$, or no accurate value is found.
 ///
 /// # Arguments
