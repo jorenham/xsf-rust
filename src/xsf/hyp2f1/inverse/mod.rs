@@ -906,8 +906,9 @@ fn retry_connection(args @ [a, b, c]: [Dd; 3], z: C64) -> Option<(ScaledC64, Dd)
     if z.re >= 0.5 && w.norm() < 1.0 && z.norm() < 1.1 {
         let (f, error) = hyp2f1_at_offset([a, c - b, c], w)?;
         (error <= CONTINUED_ROUNDOFF).then_some((f.into(), Dd::ZERO))
-    } else if z.norm() > 1.0 {
-        // The terms of both 1/z series decay faster for c-a-b >= 0 (DLMF 15.8.1).
+    } else {
+        // The terms of both 1/z series decay faster for c-a-b >= 0 (DLMF 15.8.1). Their tail bound
+        // is infinite for |z| <= 1.
         let d = c - a - b;
         let (args, p) = if d < 0.0 {
             ([c - a, c - b, c], d)
@@ -918,8 +919,6 @@ fn retry_connection(args @ [a, b, c]: [Dd; 3], z: C64) -> Option<(ScaledC64, Dd)
             scaled_gamma_ratio_dd([c, q - p], [q, c - p])
         })?;
         Some((f.into(), p))
-    } else {
-        None
     }
 }
 
