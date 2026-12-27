@@ -220,6 +220,14 @@ fn oblate_radial2_nocv((m, n, c, x): (u64, u64, f64, f64)) -> (f64, f64) {
     xsf::oblate_radial2_nocv(m, n, c, x)
 }
 
+/// The recurrence for the expansion coefficients grew on past the largest one.
+#[test]
+fn test_prolate_radial1_rounded_cv() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    let expected = (1.149_880_296_904_482_8e-4, 1.799_572_984_773_175_6e-4);
+    xsref::assert_close(xsf::prolate_radial1(0, 2, 0.03, 6.0, 1.5), expected, 2e-5, 1.5);
+}
+
 #[test]
 fn test_prolate_radial1_near_endpoint() {
     // High-precision spherical Bessel expansions with characteristic values
@@ -960,12 +968,4 @@ fn test_oblate_radial2_origin() {
 #[test]
 fn test_oblate_radial2_slope_overflow() {
     assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
-}
-
-/// The recurrence for the expansion coefficients grew on past the largest one.
-#[test]
-fn test_prolate_radial1_rounded_cv() {
-    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
-    let expected = (1.149_880_296_904_482_8e-4, 1.799_572_984_773_175_6e-4);
-    xsref::assert_close(xsf::prolate_radial1(0, 2, 0.03, 6.0, 1.5), expected, 2e-5, 1.5);
 }
