@@ -181,7 +181,7 @@ const D_X_MAX: f64 = 60.0;
 const PB_GAUSSIAN_SCALE: f64 = 1.0 / 16.0;
 
 /// `Gamma(z)` for term `m` of the small-argument series of order `va`, with `z = (m - va) / 2`.
-/// Pass `m = 0, 1, 2, ...` in order to reuse the previous term of the same parity.
+/// Pass increasing `m` in order to reuse the previous term of the same parity.
 fn series_gamma(va: f64) -> impl FnMut(usize, f64) -> f64 {
     // Unlike in xsf, reuse the gamma2 series for each parity of m.
     let mut memo = [(f64::NAN, 0.0); 2];
@@ -215,8 +215,8 @@ fn vvsa(x: f64, va: f64) -> f64 {
     vvsa_with_gamma(x, va, series_gamma(va))
 }
 
-/// `vvsa` with `gamma(m, z)` for `gamma2(z)` in term `m` of the series for nonzero `x`, where
-/// `m = 0` is the constant term.
+/// `vvsa` with `gamma(m, z)` for `gamma2(z)` in the terms `m = 1, 2, ...` of the series for nonzero
+/// `x`, after the constant term.
 fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) -> f64 {
     // ===================================================
     // Purpose: Compute parabolic cylinder function Vv(x)
@@ -247,9 +247,9 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
         // Unlike in xsf, compute the weights 1 -+ cos(π v) without cancellation, as Γ(-v / 2) or
         // Γ((1 - v) / 2) is large where they are small.
         let gw = [2.0 * sinpi(0.5 * va).powi(2), 2.0 * cospi(0.5 * va).powi(2)];
-        let v1 = -0.5 * va;
-        let g1 = gamma(0, v1);
-        pv = gw[0] * g1;
+        // Unlike in xsf, 2 sin(π v / 2)^2 Γ(-v / 2) = -2π sin(π v / 2) / Γ(v / 2 + 1), which is also
+        // finite where Γ(-v / 2) overflows (DLMF 5.5.3).
+        pv = -TAU * sinpi(0.5 * va) * rgamma(va0);
         let mut r = 1.0;
 
         for m in 1..=VVSA_TERMS {
@@ -472,13 +472,10 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     }
     let mut f = 0.0;
     if v <= 0.0 {
-        // Unlike in xsf, `vvla` is only used beyond VVLA_X instead of 7.5.
+        // Unlike in xsf, `pbvv` uses the Maclaurin series up to |x| = VVLA_X instead of `vvsa` up to
+        // 7.5 here.
         if v0 == 0.0 {
-            let pv0 = if xa <= VVLA_X {
-                vvsa(x, v0)
-            } else {
-                vvla(x, v0)
-            };
+            let pv0 = vvla(x, v0);
             f0 = q2p * qe;
             f1 = x * f0;
             buf[vv(0)] = pv0;
@@ -487,11 +484,7 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
         } else {
             for l in 0..=ja {
                 let v1 = v0 - f64::from(l);
-                if xa <= VVLA_X {
-                    f1 = vvsa(x, v1);
-                } else {
-                    f1 = vvla(x, v1);
-                }
+                f1 = vvla(x, v1);
                 if l == 0 {
                     f0 = f1;
                 }
@@ -1389,31 +1382,51 @@ fn pbdv_maclaurin(v: f64, x: f64) -> (f64, f64) {
 /// `w(x)`, `w'(x)` for `|x| sqrt|a| < 1`, by the Maclaurin series of `w'' = (x^2 / 4 + a) w`
 /// (12.2.2), with `w(0)` and `w'(0)` as the mantissas `c0` and `c1` with exponent `e`
 fn pb_maclaurin(a: f64, x: f64, c0: f64, c1: f64, e: f64) -> (f64, f64) {
-    if x.abs() < 1e-150 {
-        // Only the linear terms matter; scale by 2^600 to keep x out of the subnormals
-        let (k, ex) = (const { pow2(600) }, e - 600.0 * LN_2);
-        return (mul_exp(c0 * k + c1 * (x * k), ex), mul_exp(c1 * k + a * c0 * (x * k), ex));
+    // Scale by 2^600 at a tiny x to keep it out of the subnormals
+    let (k, e) = if x.abs() < PB_TINY_X {
+        (const { pow2(600) }, e - 600.0 * LN_2)
+    } else {
+        (1.0, e)
+    };
+    let (w, wp) = pb_maclaurin_sum(a, x, c0 * k, c1 * k);
+    (mul_exp(w, e), mul_exp(wp, e))
+}
+
+/// The term limit of `pb_maclaurin_sum`, which needs about 100 terms for `-20 < v < 0`, `x = VVLA_X`
+const PB_MACLAURIN_TERMS: i32 = 250;
+
+/// The argument below which only the linear terms of `pb_maclaurin_sum` matter
+const PB_TINY_X: f64 = 1e-150;
+
+/// `pb_maclaurin` with `w(0) = c0` and `w'(0) = c1`, for any `x` where the series does not cancel
+fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
+    if x.abs() < PB_TINY_X {
+        return (c0 + c1 * x, c1 + a * c0 * x);
     }
-    // w = sum c_n x^n with c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n + 2))
-    let mut c = [0.0, 0.0, c0, c1]; // c_{n-2}, c_{n-1}, c_n, c_{n+1}
-    let (mut d, mut dp, mut xn) = (c0 + c1 * x, c1, x); // xn = x^(n+1)
+    // w = c0 + x sum s_n with s_n = c_n x^(n-1) and c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n + 2)),
+    // in pairs (s_n, s_{n+1}), after (t0, t1) and (s0, s1)
+    let (p, q) = (a * x * x, 0.25 * x.powi(4));
+    let (mut t0, mut t1, mut s0, mut s1) = (0.0, 0.0, c0 / x, c1);
+    let (mut sum, mut wp) = (c1, c1);
     let mut prev = f64::INFINITY;
-    for n in 0..60 {
-        let nf = f64::from(n);
-        let cn2 = (a * c[2] + 0.25 * c[0]) / ((nf + 1.0) * (nf + 2.0));
-        c = [c[1], c[2], c[3], cn2];
-        let term = (nf + 2.0) * cn2 * xn; // of dp
-        dp += term;
-        xn *= x;
-        d += cn2 * xn;
-        // the odd or even terms vanish for integer v
-        let size = term.abs().max(prev);
-        if size <= 1e-17 * dp.abs().min(d.abs() / x.abs()) {
+    for n in (2..PB_MACLAURIN_TERMS).step_by(2) {
+        let n = f64::from(n);
+        let (r0, r1) = (1.0 / ((n - 1.0) * n), 1.0 / (n * (n + 1.0)));
+        let next = (p * r0 * s0 + q * r0 * t0, p * r1 * s1 + q * r1 * t1);
+        (t0, t1) = (s0, s1);
+        (s0, s1) = next;
+        sum += s0 + s1;
+        let (d0, d1) = (n * s0, (n + 1.0) * s1);
+        wp += d0 + d1;
+        // two pairs, since the even or odd terms vanish for integer v, and every other pair if a = 0
+        let size = d0.abs() + d1.abs();
+        let converged = |y: f64| size + prev <= 1e-17 * y.abs();
+        if converged(wp) && converged(c0 / x + sum) {
             break;
         }
-        prev = term.abs();
+        prev = size;
     }
-    (mul_exp(d, e), mul_exp(dp, e))
+    (c0 + x * sum, wp)
 }
 
 /// Whether `v` is within `1e-3` of an integer `n >= 0`, where `dvsa` and `dvla` lose more than
@@ -1625,6 +1638,19 @@ fn pbvv_elementary(v: f64, x: f64) -> (f64, f64) {
         (d * q - c * e, -dp * q - c * ep)
     };
     (mul_exp(SQRT_FRAC_2_PI * w, lv), mul_exp(SQRT_FRAC_2_PI * wp, lv))
+}
+
+/// `V_v(0)`, `V_v'(0)` for `|v| < 20` (DLMF 12.2.8 and 12.2.9)
+fn pbvv_zero(v: f64) -> (f64, f64) {
+    // Use the original order to preserve the parity zeros and their nearby values. Avoid losing
+    // bits to subnormal rounding in v / 2.
+    if v.abs() < 2.0 * f64::MIN_POSITIVE {
+        return (0.0 - FRAC_PI_2 * v, SQRT_FRAC_2_PI);
+    }
+    let h = 0.5 * v;
+    let w = -(-h).exp2() * sinpi(h) * rgamma(1.0 + h);
+    let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
+    (w, wp)
 }
 
 /// `V_v(x)`, `V_v'(x)` for `|v| >= 20` and `|x| sqrt|v| < 1`, by `pb_maclaurin` with the values
@@ -1883,16 +1909,8 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
             pbvv_elementary(v, x)
         };
     }
-    if x == 0.0 && v.abs() < 20.0 {
-        // DLMF 12.2.8 and 12.2.9, using the original order to preserve the parity zeros and
-        // their nearby values. Avoid losing bits to subnormal rounding in v / 2.
-        if v.abs() < 2.0 * f64::MIN_POSITIVE {
-            return (0.0 - FRAC_PI_2 * v, SQRT_FRAC_2_PI);
-        }
-        let h = 0.5 * v;
-        let w = -(-h).exp2() * sinpi(h) * rgamma(1.0 + h);
-        let wp = (0.5 - h).exp2() * cospi(h) * rgamma(0.5 + h);
-        return (w, wp);
+    if x == 0.0 && v.abs() < UNIFORM_V {
+        return pbvv_zero(v);
     }
     let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || pbvv_impl_loses_accuracy(v, x));
     if recur && x > 0.0 {
@@ -1916,6 +1934,11 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
                 pbvv_weighted_from_ubar(v, y, (ub[0], ub[1]), eb, c)
             });
         }
+    }
+    if (-UNIFORM_V..0.0).contains(&v) && x.abs() <= VVLA_X {
+        // Unlike in xsf, the Maclaurin series is used here, whose terms do not cancel for x > 0.
+        let (w, wp) = pbvv_zero(v);
+        return pb_maclaurin_sum(-v - 0.5, x, w, wp);
     }
     let Some((mut buf, num)) = alloc_buf(v) else {
         return (f64::NAN, f64::NAN);
