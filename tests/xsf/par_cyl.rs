@@ -279,6 +279,7 @@ fn test_pbdv_series_switches() {
             ((23.1, 5.83), (-80_451_383_499.727_52, -114_023_189_814.758_13)),
             ((57.3, 5.85), (-1.111_377_876_363_287_8e38, 3.952_314_816_773_001e38)),
             ((-19.0, 0.99), (9.416_808_861_720_153e-11, -4.083_964_373_643_271_4e-10)),
+            ((-0.49, 1e5), (0.0, -0.0)),
         ],
     );
 }
@@ -304,7 +305,7 @@ fn test_pbvv_series_switches() {
     );
 
     // overflow, e.g. V_v(-1e4) = -2.6e10857358 for v = -0.49
-    assert_eq!(xsf::pbvv(-0.49, -1e4).0, f64::NEG_INFINITY);
+    assert_eq!(xsf::pbvv(-0.49, -1e4), (f64::NEG_INFINITY, f64::INFINITY));
     assert_eq!(xsf::pbvv(-0.999_999_999_999_999_9, f64::INFINITY).0, f64::INFINITY);
     assert_eq!(xsf::pbvv(-0.999_999_999_999_999_9, f64::NEG_INFINITY).0, f64::INFINITY);
 }

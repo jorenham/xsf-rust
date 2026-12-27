@@ -1747,6 +1747,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     //   |v| < 20 and (1 < x < 12, or 0 < x <= 1 and           `pbdv_elementary` at an order near
     //     x √(x^2 / 4 - v) > ln(10), or 36.5 <= x < 60;       -20, then `pbdv_up`
     //     for v >= 0: 4.5 < x < 12 or 53 <= x < 60)
+    //   |v| < 20 and x >= 60                                  (0, -0)
     //   |v| < 20 and finite x < -50                           `pbdv_large_neg_x`
     //   v < 300 near an integer n != v, and |x| <= 5.8        `dvsa` at orders near 0 and -1,
     //                                                         then `pbdv_up`
@@ -1781,7 +1782,10 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         } else {
             (x > D_X_SMALL, D_X_MIN)
         };
-        if (cancels && x < D_X_LARGE) || (hi..D_X_MAX).contains(&x) {
+        // Both underflow for x >= 60, where the recurrence can overflow.
+        if x >= D_X_MAX {
+            return (0.0, -0.0);
+        } else if (cancels && x < D_X_LARGE) || x >= hi {
             let n = (v + 20.0).ceil();
             let w = v - n;
             let ([d, dp], l) = pbdv_elementary(w, x);
@@ -1904,7 +1908,9 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     let Some((mut buf, num)) = alloc_buf(v) else {
         return (f64::NAN, f64::NAN);
     };
-    pbvv_impl(x, v, &mut buf, num)
+    // Unlike in xsf, V' has the sign of x V where both overflow, instead of inf - inf.
+    let (w, wp) = pbvv_impl(x, v, &mut buf, num);
+    (w, if x.abs() >= D_X_MAX { x * w } else { wp })
 }
 
 fn pb_scaled_outer(w: f64, y: f64) -> bool {
