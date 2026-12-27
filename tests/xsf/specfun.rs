@@ -180,6 +180,21 @@ fn test_hypu_moderate_x() {
 }
 
 #[test]
+fn test_hypu_asymptotic_rest() {
+    // Arb; the last two with fewer digits from the series for small x
+    xsref::assert_cases(
+        hypu,
+        1e-14,
+        &[
+            ((-0.5, -0.2, 23.0), 4.867_535_184_365_178),
+            ((1.7, 4.1, 24.0), 0.004_960_893_578_866_342),
+            ((-1.47, 8.55, 29.7), 85.260_245_956_481_5),
+            ((-9.112, -6.114, 35.32), 69_321_500_777_749.29),
+        ],
+    );
+}
+
+#[test]
 fn test_hypu_x0_b_above_one() {
     let inf = f64::INFINITY;
     for (a, b, expected) in [
