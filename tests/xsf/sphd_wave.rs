@@ -178,6 +178,14 @@ fn test_oblate_aswfa_adjacent_inputs() {
 }
 
 #[test]
+fn test_oblate_aswfa_overflow() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::oblate_aswfa_nocv(108, 109, 29.0, 0.99);
+    let expected = (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120);
+    xsref::assert_close(actual, expected, 1e-14, 0.99);
+}
+
+#[test]
 fn test_oblate_aswfa_slope() {
     // Straddle cv + c^2 x^2 = 0. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let h = 2.0_f64.powi(-26);
