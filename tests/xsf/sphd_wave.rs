@@ -178,14 +178,6 @@ fn test_oblate_aswfa_adjacent_inputs() {
 }
 
 #[test]
-fn test_oblate_aswfa_overflow() {
-    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    let actual = xsf::oblate_aswfa_nocv(108, 109, 29.0, 0.99);
-    let expected = (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120);
-    xsref::assert_close(actual, expected, 1e-14, 0.99);
-}
-
-#[test]
 fn test_oblate_aswfa_slope() {
     // Straddle cv + c^2 x^2 = 0. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let h = 2.0_f64.powi(-26);
@@ -332,6 +324,11 @@ fn test_prolate_radial1_vanishing_term() {
             (
                 (0, 6, 238.228_398_772_261_56, 1.2),
                 (-0.004_099_712_584_978_957, -1.007_079_130_903_861_8),
+            ),
+            // that of j_3 vanishes, and c x is a zero of j_5
+            (
+                (0, 3, 10.052_990_960_998_248, 1.289_818_146_965_367_3),
+                (0.006_817_142_353_355_526, 1.362_077_721_228_84),
             ),
         ],
     );

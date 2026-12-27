@@ -55,16 +55,14 @@ pub(crate) fn aswfa(
     let ip = i32::from((n - m) % 2 != 0);
     let nm = 40 + (f64::from((n - m) / 2) + c) as i32;
     let nm2 = nm / 2 - 2;
-    // Unlike in xsf, expand directly up to cv = kd c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn
-    // ignores cv.
-    let can_expand = m < N && c >= 1e-10;
-    let oblate_expand = can_expand && kd == -1 && cv < 0.0;
-    let status = sdmn(m, n, c, cv, kd, &mut df, oblate_expand);
-    if status == Status::NoMemory {
+    if sdmn(m, n, c, cv, kd, &mut df, false) == Status::NoMemory {
         return Status::NoMemory;
     }
     // Unlike in xsf, keep the digits of 1 - x next to x = 1.
     let x1 = (1.0 - x) * (1.0 + x);
+    // Unlike in xsf, expand directly up to cv = kd c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn
+    // ignores cv.
+    let can_expand = m < N && c >= 1e-10;
     // Unlike in xsf, sum phase-free Ferrers functions (DLMF 30.8.1). For m < N the degree is < 3N.
     let last = (0..N).rfind(|&k| df[k as usize] != 0.0).unwrap_or(0);
     let sum = |df: &[f64], t| {
@@ -78,23 +76,21 @@ pub(crate) fn aswfa(
             (f + v, d + dv, af + v.abs(), ad + dv.abs())
         })
     };
-    if oblate_expand {
+    if can_expand && kd == -1 && cv < 0.0 {
         let t = x.min((-cv).sqrt() / c).copysign(x0);
-        let series = aswfa_series(m, n, c, cv, kd, t, nm, eps, None);
-        if let Some((f, d)) = series
-            && t == x0
-        {
-            // Keep the parity zero positive at the origin.
-            *s1f = f + 0.0;
-            *s1d = d + 0.0;
-            return Status::Ok;
-        }
-        // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin.
-        let scale = series.map_or(f64::NAN, |(f, _)| f / sum(&df, t).0);
-        // If the sum at zero cancelled completely, `df` has no other normalization.
-        if scale.is_normal() || status == Status::Other {
-            for a in &mut df[..=last as usize] {
-                *a *= scale;
+        if let Some((f, d)) = aswfa_series(m, n, c, cv, kd, t, nm, eps, None) {
+            if t == x0 {
+                // Keep the parity zero positive at the origin.
+                *s1f = f + 0.0;
+                *s1d = d + 0.0;
+                return Status::Ok;
+            }
+            // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin.
+            let scale = f / sum(&df, t).0;
+            if scale.is_normal() {
+                for a in &mut df[..=last as usize] {
+                    *a *= scale;
+                }
             }
         }
     }
@@ -497,8 +493,6 @@ fn kmn(
         return Status::NoMemory;
     };
 
-    let eps = 1.0e-14;
-
     let cs = c * c * f64::from(kd);
     *ck1 = 0.0;
     *ck2 = 0.0;
@@ -569,23 +563,7 @@ fn kmn(
     for j in 1..=2 * m + ip {
         r *= f64::from(j);
     }
-    let mut su0 = r * df[0];
-    let mut sw = [0.0; 2];
-
-    for k in 2..=nm {
-        r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-            / (f64::from(k) - 1.0)
-            / (f64::from(k + ip) - 1.5);
-        let term = r * df[(k - 1) as usize];
-        if overflows_late(term, su0, sw) {
-            break;
-        }
-        su0 += term;
-        if k > (n - m) / 2 && last_terms(su0, sw) < su0.abs() * eps {
-            break;
-        }
-        sw = [sw[1], su0];
-    }
+    let (su0, _) = rmn_norm(m, n, nm, df, r, kd);
 
     if kd != 1 {
         let mut r2 = 1.0;
@@ -796,19 +774,14 @@ fn term_count(m: i32, n: i32, c: f64) -> i32 {
 }
 
 /// Size of the last two terms of a sum, from the partial sums before them.
-// Unlike in xsf, a sum doesn't end at one negligible term, since its Bessel function or expansion
-// coefficient can be next to a zero. The next term isn't then (DLMF 10.51.1, 30.8.4).
+// Unlike in xsf, a sum doesn't end at one negligible term, since its expansion coefficient can be
+// next to a zero. The next one isn't then (DLMF 30.8.4).
 fn last_terms(sum: f64, before: [f64; 2]) -> f64 {
     (sum - before[0]).abs().max((sum - before[1]).abs())
 }
 
-/// Whether the factor of an expansion coefficient overflows after the last term that matters.
-fn overflows_late(term: f64, sum: f64, before: [f64; 2]) -> bool {
-    !term.is_finite() && (sum - before[0]).abs() < sum.abs() * 1.0e-14
-}
-
 /// Bessel series normalization and `|sum| / sum |term|`.
-fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64) {
+fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64, kd: i32) -> (f64, f64) {
     let nm1 = (n - m) / 2;
     let ip = (n - m) % 2;
     let mut suc = r * df[0];
@@ -821,12 +794,72 @@ fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64) {
         let term = r * df[(k - 1) as usize];
         suc += term;
         abs_sum += term.abs();
-        if k > nm1 && last_terms(suc, sw) < suc.abs() * R2_SERIES_EPS {
+        // As in xsf, one term suffices for the oblate functions.
+        let size = if kd == 1 {
+            last_terms(suc, sw)
+        } else {
+            term.abs()
+        };
+        if k > nm1 && size < suc.abs() * R2_SERIES_EPS {
             break;
         }
         sw = [sw[1], suc];
     }
     (suc, suc.abs() / abs_sum)
+}
+
+/// Sum of `df` times Bessel functions or their derivatives `bessel(l)` up to order `last`, for the
+/// first weight `r`; the sum of its absolute terms; and a bound on its last term.
+fn bessel_sum(
+    m: i32,
+    n: i32,
+    df: &[f64],
+    mut r: f64,
+    last: i32,
+    kd: i32,
+    bessel: impl Fn(i32) -> f64,
+) -> (f64, f64, f64) {
+    let nm1 = (n - m) / 2;
+    let ip = (n - m) % 2;
+    r *= neg_one_pow(nm1);
+    let (mut sum, mut abs_sum, mut bound) = (0.0, 0.0, 0.0);
+    let (mut d0, mut f0) = (0.0_f64, 0.0_f64);
+    for (k, &d) in (1..).zip(df) {
+        let l = m + 2 * k - 2 + ip;
+        if l > last {
+            break;
+        }
+        if k > 1 {
+            r = -r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
+                / (f64::from(k) - 1.0)
+                / (f64::from(k + ip) - 1.5);
+        }
+        // `r * d` can underflow where a function of the second kind is large.
+        let product = |d: f64, f: f64| {
+            if f.abs() > 1.0 {
+                r * (d * f)
+            } else {
+                r * d * f
+            }
+        };
+        let f = bessel(l);
+        let term = product(d, f);
+        sum += term;
+        abs_sum += term.abs();
+        // Unlike in xsf, don't stop at a negligible prolate term, since each of its factors can be
+        // next to a zero. The factor before it isn't then (DLMF 30.8.4, 10.51.1). The oblate sums
+        // can diverge after a negligible term.
+        bound = if kd == 1 {
+            product(d0.max(d.abs()), f0.max(f.abs())).abs()
+        } else {
+            term.abs()
+        };
+        if k > nm1 && bound < sum.abs() * R2_SERIES_EPS {
+            break;
+        }
+        (d0, f0) = (d.abs(), f.abs());
+    }
+    (sum, abs_sum, bound)
 }
 
 /// Sensitivity to cv of the backward recurrence at the estimated sdmn match for even modes.
@@ -894,8 +927,7 @@ fn rmn1(
 
     let eps = 1.0e-14;
 
-    let nm1 = (n - m) / 2;
-    let ip = i32::from(n - m != 2 * nm1);
+    let ip = (n - m) % 2;
     let nm = term_count(m, n, c);
     let nm2 = 2 * nm + m;
     // Unlike in xsf, size the buffers by what sckb and sphj write.
@@ -906,25 +938,24 @@ fn rmn1(
     };
     let reg = if m + nm > 80 { 1.0e-200 } else { 1.0 };
     let mut r0 = bessel_weight(m, ip, reg, kd);
-    let mut r = r0;
     // NOTE: here and below, `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in
     // rswfo) and the sum hasn't converged yet; from rswfo, sdmn already indexes out of bounds
     // (df[nm] with an nm that is >= this nm) in that case.
-    let (suc, norm_kept) = rmn_norm(m, n, nm, df, r);
+    let (suc, norm_kept) = rmn_norm(m, n, nm, df, r0, kd);
 
     if x == 0.0 {
         sckb(m, n, c, df, &mut ck, None);
 
         let mut sum = 0.0;
-        let mut sw1 = [0.0; 2];
+        let mut sw1 = 0.0;
         // NOTE: `ck[j - 1]` is out of bounds if nm > ck.len() (sckb, which writes ck[0..nm'] with
         // nm' >= nm for c >= 0, already does that first).
         for j in 1..=nm {
             sum += ck[(j - 1) as usize];
-            if last_terms(sum, sw1) < sum.abs() * eps {
+            if (sum - sw1).abs() < sum.abs() * eps {
                 break;
             }
-            sw1 = [sw1[1], sum];
+            sw1 = sum;
         }
 
         let mut r1 = 1.0;
@@ -999,38 +1030,9 @@ fn rmn1(
     };
     r0 *= unit;
     let a0 = one_minus_inv_square(kd, x).powf(0.5 * f64::from(m)) / (suc * unit);
-    let mut magnitude = 0.0;
-    let mut term = |v: f64| {
-        magnitude += v.abs();
-        v
-    };
-    *r1f = 0.0;
-    let mut sw = [0.0; 2];
-    // lg = 0;  (dead store in the C++)
-
-    for k in 1..=nm {
-        let l = 2 * k + m - n - 2 + ip;
-        let lg = neg_one_pow(l / 2);
-
-        if k == 1 {
-            r = r0;
-        } else {
-            r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-                / (f64::from(k) - 1.0)
-                / (f64::from(k + ip) - 1.5);
-        }
-
-        let np = m + 2 * k - 2 + ip;
-        *r1f += term(lg * r * df[(k - 1) as usize] * sj[np as usize]);
-
-        if (k > nm1) && (last_terms(*r1f, sw) < r1f.abs() * eps) {
-            break;
-        }
-        sw = [sw[1], *r1f];
-    }
-
-    let sum = *r1f;
-    *r1f *= a0;
+    let df = &df[..nm as usize];
+    let (sum, abs_sum, _) = bessel_sum(m, n, df, r0, nm2, kd, |l| sj[l as usize]);
+    *r1f = sum * a0;
     // R1'/R1 = (cv - m^2)x + O(x^3) for even oblate modes (DLMF 30.14.7). Bound |cv - m^2| and |cv|
     // (DLMF 30.3.3-4) and require roundoff in m/x to exceed both the series tolerance and the
     // amplified segv tolerance.
@@ -1041,7 +1043,7 @@ fn rmn1(
         && (first_kind_only || r2_cancels)
         && last >= n + 3
         && x * x * slope_bound * f64::from(nm) * eps < roundoff
-        && x * x * cv_bound * rmn_cv_sensitivity(f64::from(m), &df[..nm as usize]) * eps < roundoff;
+        && x * x * cv_bound * rmn_cv_sensitivity(f64::from(m), df) * eps < roundoff;
     // Unlike in xsf, cancel -m/x termwise and retain m*x/(1 + x^2) (DLMF 30.11.3, 10.51.2). Outside
     // the tiny-x limit, require j_(n+3) for the derivative of j_(n+2).
     let b0 = if tiny || termwise {
@@ -1053,29 +1055,8 @@ fn rmn1(
         f64::from(kd * m) / x.powf(3.0) / one_minus_inv_square(kd, x) * (*r1f)
     };
 
-    let mut sud = 0.0;
-    sw = [0.0; 2];
-
-    for k in 1..=nm {
-        let l = 2 * k + m - n - 2 + ip;
-        let lg = neg_one_pow(l / 2);
-
-        if k == 1 {
-            r = r0;
-        } else {
-            r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-                / (f64::from(k) - 1.0)
-                / (f64::from(k + ip) - 1.5);
-        }
-
-        let np = m + 2 * k - 2 + ip;
-        sud += term(lg * r * df[(k - 1) as usize] * dj[np as usize]);
-
-        if (k > nm1) && (last_terms(sud, sw) < sud.abs() * eps) {
-            break;
-        }
-        sw = [sw[1], sud];
-    }
+    let (sud, abs_sud, _) = bessel_sum(m, n, df, r0, nm2, kd, |l| dj[l as usize]);
+    let magnitude = abs_sum + abs_sud;
     let kept = (sum.abs() + sud.abs()) / magnitude;
     // Unlike in xsf, report a prolate sum that loses digits, unless R1 and its slope underflow.
     // They have at most the size of (1 - 1/x^2)^(m/2 - 1) times the terms.
@@ -1131,28 +1112,24 @@ fn rmn2l(
 
     let eps = R2_SERIES_EPS;
 
-    let mut ip = 1;
-    let nm1 = (n - m) / 2;
-    if n - m == 2 * nm1 {
-        ip = 0;
-    }
+    let ip = (n - m) % 2;
     let nm = term_count(m, n, c);
     let mut reg = 1.0;
     if m + nm > 80 {
         reg = 1.0e-200;
     }
-    let mut nm2 = 2 * nm + m;
+    let order = 2 * nm + m;
+    let mut nm2 = order;
     // Unlike in xsf, size the buffers by what sphy writes.
     let (Some(mut sy), Some(mut dy)) = (try_zeroed(nm2 as usize + 1), try_zeroed(nm2 as usize + 1))
     else {
         return Status::NoMemory;
     };
-    sphy(Dd::from(c) * x, nm2, &mut nm2, &mut sy, &mut dy);
+    sphy(Dd::from(c) * x, order, &mut nm2, &mut sy, &mut dy);
     let r0 = bessel_weight(m, ip, reg, kd);
-    let mut r = r0;
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
-    let (suc, kept) = rmn_norm(m, n, nm, df, r);
+    let (suc, kept) = rmn_norm(m, n, nm, df, r0, kd);
     // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
     *cancels = kept < f64::EPSILON / R2_CONTINUE_TOL;
 
@@ -1163,43 +1140,17 @@ fn rmn2l(
     } else {
         a0
     };
-    *r2f = 0.0;
-    let mut eps1 = 0.0;
-    let mut np = 0;
-    let mut sw = [0.0; 2];
-
-    for k in 1..=nm {
-        let l = 2 * k + m - n - 2 + ip;
-        let lg = neg_one_pow(l / 2);
-
-        if k == 1 {
-            r = r0;
-        } else {
-            r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-                / (f64::from(k) - 1.0)
-                / (f64::from(k + ip) - 1.5);
-        }
-
-        np = m + 2 * k - 2 + ip;
-        // Unlike in xsf, stop at the highest order nm2 that sphy computed without overflow,
-        // instead of summing higher orders.
-        if np > nm2 {
-            break;
-        }
-        *r2f += lg * r * (df[(k - 1) as usize] * sy[np as usize]);
-        eps1 = last_terms(*r2f, sw);
-        if k > nm1 && eps1 < r2f.abs() * eps {
-            break;
-        }
-        sw = [sw[1], *r2f];
-    }
+    let df = &df[..nm as usize];
+    // Unlike in xsf, stop at the highest order nm2 that sphy computed without overflow, instead of
+    // summing higher orders.
+    let (sum, _, eps1) = bessel_sum(m, n, df, r0, nm2, kd, |l| sy[l as usize]);
 
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
     // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
     // otherwise return NaN or 1e300. Here, rswfp compares their Wronskians instead, as rswfo does
     // for x > 0 with angular normalization.
-    let id1 = int_x86((eps1 / r2f.abs() + eps).log10());
-    *r2f *= a0;
+    let id1 = int_x86((eps1 / sum.abs() + eps).log10());
+    *r2f = sum * a0;
 
     // On page 584 of "Computation of Special functions" by Shanjie Zhang
     // and Jian-Ming Jin, there is a comment next to this code that says
@@ -1211,38 +1162,12 @@ fn rmn2l(
     //
     // Unlike in xsf, r2d is also computed in this case. With angular normalization, rswfo compares
     // the truncated series with rmn2so by the Wronskian.
-    let truncated = np >= nm2;
+    let truncated = nm2 < order && !(eps1 < sum.abs() * eps);
 
     let b0 = f64::from(kd * m) / x.powf(3.0) / one_minus_inv_square(kd, x) * (*r2f);
-    let mut sud = 0.0;
-    let mut eps2 = 0.0;
-    sw = [0.0; 2];
-
-    for k in 1..=nm {
-        let l = 2 * k + m - n - 2 + ip;
-        let lg = neg_one_pow(l / 2);
-
-        if k == 1 {
-            r = r0;
-        } else {
-            r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
-                / (f64::from(k) - 1.0)
-                / (f64::from(k + ip) - 1.5);
-        }
-
-        np = m + 2 * k - 2 + ip;
-        // Unlike in xsf, likewise stop the truncated series, but below nm2, since dy[nm2] can
-        // overflow.
-        if truncated && np >= nm2 {
-            break;
-        }
-        sud += lg * r * (df[(k - 1) as usize] * dy[np as usize]);
-        eps2 = last_terms(sud, sw);
-        if (k > nm1) && (eps2 < sud.abs() * eps) {
-            break;
-        }
-        sw = [sw[1], sud];
-    }
+    // Unlike in xsf, likewise stop below nm2 then, since dy[nm2] can overflow.
+    let last = if nm2 < order { nm2 - 1 } else { nm2 };
+    let (sud, _, eps2) = bessel_sum(m, n, df, r0, last, kd, |l| dy[l as usize]);
 
     *r2d = b0 + a0 * c * sud;
     if truncated {
@@ -2203,6 +2128,7 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
     let ip = (n - m) % 2;
     let reg = if (m + nm) > 80 { 1.0e-200 } else { 1.0 };
     let mut fac = -(0.5_f64.powf(f64::from(m)));
+    let mut sw = 0.0;
 
     // NOTE: df and ck have 200 elements in all callers but rmn1, so ck[k] (k <= nm - 1) is out of
     // bounds (UB in C++) if nm > 200, and df[i] (i <= nm, only if the inner loop doesn't break
@@ -2222,7 +2148,6 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
         let mut sum = r * df[k as usize];
         // Unlike in xsf, track the absolute terms for the roundoff estimate in aswfa.
         let mut abs_sum = sum.abs();
-        let mut sw = [0.0; 2];
         for i in k + 1..=nm {
             let d1 = 2.0 * f64::from(i) + f64::from(ip);
             let d2 = 2.0 * f64::from(m) + d1;
@@ -2230,15 +2155,12 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
             r = r * d2 * (d2 - 1.0) * f64::from(i) * (d3 + f64::from(k))
                 / (d1 * (d1 - 1.0) * f64::from(i - k) * d3);
             let term = r * df[i as usize];
-            if overflows_late(term, sum, sw) {
-                break;
-            }
             sum += term;
             abs_sum += term.abs();
-            if last_terms(sum, sw) < sum.abs() * 1.0e-14 {
+            if (sw - sum).abs() < sum.abs() * 1.0e-14 {
                 break;
             }
-            sw = [sw[1], sum];
+            sw = sum;
         }
         let mut r1 = reg;
         for i in 2..=m + k {
@@ -2404,22 +2326,18 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     }
 
     let mut su2 = 0.0;
-    let mut sw = [0.0; 2];
+    let mut sw = 0.0;
 
     for k in kb + 1..=nm {
         if k != 1 {
             r1 = -r1 * (f64::from(k + m + ip) - 1.5) / (f64::from(k) - 1.0);
         }
-        let term = r1 * df[(k - 1) as usize];
-        if overflows_late(term, su2, sw) {
-            break;
-        }
-        su2 += term;
+        su2 += r1 * df[(k - 1) as usize];
 
-        if last_terms(su2, sw) < su2.abs() * 1.0e-14 {
+        if (sw - su2).abs() < su2.abs() * 1.0e-14 {
             break;
         }
-        sw = [sw[1], su2];
+        sw = su2;
     }
     let mut r3 = 1.0;
 
