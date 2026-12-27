@@ -178,6 +178,14 @@ fn test_oblate_aswfa_adjacent_inputs() {
 }
 
 #[test]
+fn test_oblate_aswfa_overflow() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::oblate_aswfa_nocv(108, 109, 29.0, 0.99);
+    let expected = (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120);
+    xsref::assert_close(actual, expected, 1e-14, 0.99);
+}
+
+#[test]
 fn test_oblate_aswfa_slope() {
     // Straddle cv + c^2 x^2 = 0. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let h = 2.0_f64.powi(-26);
@@ -337,10 +345,23 @@ fn test_prolate_radial1_vanishing_term() {
 /// The sums ended at a term that is next to zero.
 #[test]
 fn test_oblate_radial1_vanishing_term() {
-    // tools/accuracy/specs.py::_sw_rad. The expansion coefficient of j_21 vanishes.
-    let expected = (-0.009_355_965_232_101_257, 0.564_878_260_005_763_1);
-    let input = (11, 13, 40.287_904_679_048_2, 1.01);
-    xsref::assert_close(oblate_radial1_nocv(input), expected, 1e-12, input);
+    // tools/accuracy/specs.py::_sw_rad
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        1e-12,
+        &[
+            // the expansion coefficient of j_21 vanishes
+            (
+                (11, 13, 40.287_904_679_048_2, 1.01),
+                (-0.009_355_965_232_101_257, 0.564_878_260_005_763_1),
+            ),
+            // that of j_2 vanishes, and c x is a zero of j_4
+            (
+                (0, 2, 7.911_534_093_637_72, 1.479_473_767_797_223_8),
+                (-0.050_437_628_001_151_466, -0.364_587_082_087_971_8),
+            ),
+        ],
+    );
 }
 
 /// `25 + (n - m) / 2 + c` rounds up to an integer.
@@ -1070,6 +1091,9 @@ fn test_oblate_radial2_origin() {
         assert_eq!(actual, xsf::oblate_radial2(m, n, c, cv, x));
         xsref::assert_close(actual, expected, 1e-12, (m, n, c, x));
     }
+    // The angular normalization cancels completely.
+    let (value, _) = xsf::oblate_radial2_nocv(1, 6, 90.0, 0.0);
+    xsref::assert_close(value, -0.011_508_341_921_246_492, 1e-13, 90.0);
 }
 
 /// The slope at 0 is about 1e840.
