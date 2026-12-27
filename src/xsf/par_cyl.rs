@@ -10,7 +10,7 @@
 //! return NaN if the allocation of their work buffer fails.
 
 use core::array;
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI, SQRT_2, TAU};
+use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, LN_10, PI, SQRT_2, TAU};
 use core::ops::{Add, Mul, Sub};
 
 use num_complex::Complex64;
@@ -93,7 +93,7 @@ fn dvla(x: f64, va: f64) -> f64 {
 
     let ep = (-0.25 * x * x).exp();
     let a0 = x.abs().powf(va) * ep;
-    let mut pd = dvla_series(x, va, 1.0e-12) * a0;
+    let mut pd = dvla_series(x, va) * a0;
     if x < 0.0 {
         let x1 = -x;
         let vl = vvla(x1, va);
@@ -105,14 +105,15 @@ fn dvla(x: f64, va: f64) -> f64 {
 
 const DVLA_TERMS: i32 = 16;
 
-fn dvla_series(x: f64, va: f64, eps: f64) -> f64 {
+// Unlike in xsf, sum up to epsilon instead of 1e-12.
+fn dvla_series(x: f64, va: f64) -> f64 {
     let mut r = 1.0;
     let mut pd = 1.0;
     for k in 1..=DVLA_TERMS {
         let kf = f64::from(k);
         r = -0.5 * r * (2.0 * kf - va - 1.0) * (2.0 * kf - va - 2.0) / (kf * x * x);
         pd += r;
-        if (r / pd).abs() < eps {
+        if (r / pd).abs() < f64::EPSILON {
             break;
         }
     }
@@ -136,12 +137,14 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
     //       (2) GAMMA2 for computing Г(x)
     // ===================================================
 
-    let eps = 1e-12;
+    // Unlike in xsf, sum up to epsilon instead of 1e-12, with at most the VVLA_X^2 / 2 terms that
+    // decrease at any x beyond VVLA_X, instead of 18.
+    let eps = f64::EPSILON;
 
     let a0 = x.abs().powf(-va - 1.0) * SQRT_FRAC_2_PI * qe;
     let mut r = 1.0;
     let mut pv = 1.0;
-    for k in 1..=18 {
+    for k in 1..=36 {
         let kf = f64::from(k);
         r = 0.5 * r * (2.0 * kf + va - 1.0) * (2.0 * kf + va) / (kf * x * x);
         pv += r;
@@ -153,13 +156,14 @@ fn vvla_qe(x: f64, va: f64, qe: f64) -> f64 {
     if x < 0.0 {
         let x1 = -x;
         let pdl = dvla(x1, va);
-        let gl = gamma2(-va);
-        let (s, c) = (PI * va).sin_cos();
-        let dsl = s * s;
-        pv = dsl * gl / PI * pdl - c * pv;
+        // Unlike in xsf, sin(π v)^2 Γ(-v) / π = -sin(π v) / Γ(v + 1), which is finite (DLMF 5.5.3).
+        pv = -sinpi(va) * rgamma(va + 1.0) * pdl - cospi(va) * pv;
     }
     pv
 }
+
+/// `sqrt(2 ln(1 / eps))`, beyond which the smallest term `~ e^(-x^2 / 2)` of `vvla` is below `eps`
+const VVLA_X: f64 = 8.49;
 
 /// The term limit of the small-argument series for V, excluding the constant term.
 const VVSA_TERMS: usize = 250;
@@ -169,6 +173,8 @@ const UNIFORM_V: f64 = 20.0;
 
 /// For `v >= 0`, the lower cutoff of the small-order recurrence in `pbdv`.
 const D_X_SMALL: f64 = 4.5;
+/// The argument from which `dvla` is accurate
+const D_X_LARGE: f64 = 12.0;
 const D_X_MIN: f64 = 53.0;
 const D_X_MAX: f64 = 60.0;
 // One quarter of the Gaussian exponent coefficient in exp(-x^2 / 4).
@@ -238,20 +244,19 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
     } else {
         let sq2 = SQRT_2;
         let a0 = (-0.5 * va).exp2() * ep / TAU;
-        let sv = (-(va + 0.5) * PI).sin();
+        // Unlike in xsf, compute the weights 1 -+ cos(π v) without cancellation, as Γ(-v / 2) or
+        // Γ((1 - v) / 2) is large where they are small.
+        let gw = [2.0 * sinpi(0.5 * va).powi(2), 2.0 * cospi(0.5 * va).powi(2)];
         let v1 = -0.5 * va;
         let g1 = gamma(0, v1);
-        pv = (sv + 1.0) * g1;
+        pv = gw[0] * g1;
         let mut r = 1.0;
-        let mut fac = 1.0;
 
         for m in 1..=VVSA_TERMS {
             let vm = 0.5 * (m as f64 - va);
             let gm = gamma(m, vm);
             r = r * sq2 * x / m as f64;
-            fac = -fac;
-            let gw = fac * sv + 1.0;
-            let r1 = gw * r * gm;
+            let r1 = gw[m % 2] * r * gm;
             pv += r1;
             // Unlike in xsf (scipy/xsf#374), the convergence test ignores the weight `gw`.
             if (r * gm / pv).abs() < eps {
@@ -331,6 +336,10 @@ fn pbdv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
         if v0 == 0.0 {
             pd0 = ep;
             pd1 = x * ep;
+        } else if x > D_X_SMALL && x < D_X_LARGE {
+            // Unlike in xsf, avoid `dvsa` and `dvla` here, as in `pbdv`.
+            let (d, dp) = pbdv(v0, x);
+            (pd0, pd1) = (d, 0.5 * x * d - dp);
         } else {
             for l in 0..=ja {
                 let v1 = v0 + f64::from(l);
@@ -449,9 +458,11 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     let mut f1 = 0.0;
 
     let xa = x.abs();
-    v += if v < 0.0 { -1.0 } else { 1.0 };
-    let nv = v as i32;
-    let v0 = v - f64::from(nv);
+    // Unlike in xsf, split the order before `v +- 1` can round it.
+    let (order, v0) = (v, v.fract());
+    let shift = if v < 0.0 { -1 } else { 1 };
+    let nv = v as i32 + shift;
+    v += f64::from(shift);
     let na = nv.abs();
     let qe = (0.25 * x * x).exp();
     let q2p = SQRT_FRAC_2_PI;
@@ -461,8 +472,13 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     }
     let mut f = 0.0;
     if v <= 0.0 {
+        // Unlike in xsf, `vvla` is only used beyond VVLA_X instead of 7.5.
         if v0 == 0.0 {
-            let pv0 = if xa <= 7.5 { vvsa(x, v0) } else { vvla(x, v0) };
+            let pv0 = if xa <= VVLA_X {
+                vvsa(x, v0)
+            } else {
+                vvla(x, v0)
+            };
             f0 = q2p * qe;
             f1 = x * f0;
             buf[vv(0)] = pv0;
@@ -471,7 +487,7 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
         } else {
             for l in 0..=ja {
                 let v1 = v0 - f64::from(l);
-                if xa <= 7.5 {
+                if xa <= VVLA_X {
                     f1 = vvsa(x, v1);
                 } else {
                     f1 = vvla(x, v1);
@@ -497,17 +513,11 @@ fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
         // Unlike in xsf (scipy/xsf#374 for 7.5 < |x| <= 10), this branch is also used for
         // -10 <= x < 0 and 7.5 < x <= 10 if v <= x^2 / 2 (here v is the order + 1), where the
         // recurrences below are unstable or have not converged.
-        let mut v2 = v;
-        if v2 < 1.0 {
-            v2 += 1.0;
-        }
-        f1 = vvsa(x, v2);
-        let v1 = v2 - 1.0;
-        let kv = v2 as i32;
-        f0 = vvsa(x, v1);
-        buf[vv(kv)] = f1;
-        buf[vv(kv - 1)] = f0;
-        for k in (0..=kv - 2).rev() {
+        f1 = vvsa(x, v);
+        f0 = vvsa(x, order);
+        buf[vv(nv)] = f1;
+        buf[vv(nv - 1)] = f0;
+        for k in (0..=nv - 2).rev() {
             f = x * f0 - (f64::from(k) + v0 + 2.0) * f1;
             if k <= na {
                 buf[vv(k)] = f;
@@ -1018,25 +1028,23 @@ fn pb_seeds(w: f64, next: f64, f: impl Fn(f64) -> f64) -> (f64, f64) {
 
 /// The two scalar V values used to start the sequence, sharing the small-argument series work.
 fn pbvv_seeds(w: f64, next: f64, x: f64) -> (f64, f64) {
-    // The series branch returns the value at (v + 1) - 1 for the scalar order v.
-    let (lo, hi) = ((w + 1.0) - 1.0, (next + 1.0) - 1.0);
     if x > 0.0 && next < UNIFORM_V && pbvv_impl_uses_series(x, next + 1.0) {
-        if hi - 1.0 != lo {
+        if next - 1.0 != w {
             // Unlike in xsf, call `vvsa` directly for the two seeds on an inexact gap.
-            return pb_seeds(lo, hi, |v| vvsa(x, v));
+            return pb_seeds(w, next, |v| vvsa(x, v));
         }
         // Unlike in xsf, evaluate just the two needed series and reuse their common gamma factors
         // when the gap is exact.
         // An exact gap of 1 shifts the gamma factor by one term.
         let mut gs = [0.0; VVSA_TERMS + 1];
         let mut last_term = 0;
-        let mut gamma = series_gamma(hi);
-        let high = vvsa_with_gamma(x, hi, |m, z| {
+        let mut gamma = series_gamma(next);
+        let high = vvsa_with_gamma(x, next, |m, z| {
             last_term = m;
             gs[m] = gamma(m, z);
             gs[m]
         });
-        let low = vvsa_with_gamma(x, lo, |m, z| if m < last_term { gs[m + 1] } else { gamma2(z) });
+        let low = vvsa_with_gamma(x, w, |m, z| if m < last_term { gs[m + 1] } else { gamma2(z) });
         return (low, high);
     }
     pb_seeds(w, next, |v| pbvv(v, x).0)
@@ -1752,8 +1760,9 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     //     x >= 0 and (v >= 300, or v >= 20 and x >= 53)       `pbdv_airy`
     //     x < 0 and (v >= 300, or x < -4 and (v >= 2 or       `pbdv_reflect`
     //       near an integer))
-    //   |v| < 20 and (1 < x < 12 or 36.5 <= x < 60; for       `pbdv_elementary` at an order near
-    //     v >= 0: 4.5 < x < 12 or 53 <= x < 60)               -20, then `pbdv_up`
+    //   |v| < 20 and (x √(x^2 / 4 - v) > ln(10) and x < 12, or  `pbdv_elementary` at an order near
+    //     36.5 <= x < 60; for v >= 0: 4.5 < x < 12 or           -20, then `pbdv_up`
+    //     53 <= x < 60)
     //   |v| < 20 and finite x < -50                           `pbdv_large_neg_x`
     //   v < 300 near an integer n != v, and |x| <= 5.8        `dvsa` at orders near 0 and -1,
     //                                                         then `pbdv_up`
@@ -1778,15 +1787,17 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         return r;
     }
     if v.abs() < 20.0 {
-        // Unlike in xsf, for 1 < x < 12 (4.5 < x for v >= 0), where `dvsa` and `dvla` lose up to
-        // 2e-8, and for 36.5 <= x < 60 (53 <= x for v >= 0), where xsf underflows prematurely,
+        // Unlike in xsf, for x < 12 where `dvsa` cancels (4.5 < x for v >= 0) and `dvla` loses up
+        // to 2e-8, and for 36.5 <= x < 60 (53 <= x for v >= 0), where xsf underflows prematurely,
         // D_v(x) is computed by recurrence from D_{v-n}(x) with v - n <= -20.
-        let (lo, hi) = if v < 0.0 {
-            (1.0, 36.5)
+        let (cancels, hi) = if v < 0.0 {
+            // `dvsa` cancels by about D_v(-x) / D_v(x) ~ e^(2 x √(x^2 / 4 - v)), and the recurrence
+            // is more accurate where that is over two digits
+            (x * (0.25 * x * x - v).sqrt() > LN_10, 36.5)
         } else {
-            (D_X_SMALL, D_X_MIN)
+            (x > D_X_SMALL, D_X_MIN)
         };
-        if (x > lo && x < 12.0) || (hi..D_X_MAX).contains(&x) {
+        if (cancels && x < D_X_LARGE) || (hi..D_X_MAX).contains(&x) {
             let n = (v + 20.0).ceil();
             let w = v - n;
             let ([d, dp], l) = pbdv_elementary(w, x);
@@ -1940,7 +1951,7 @@ fn pb_scaled_d(orders @ (v0, n): (f64, usize), x: f64) -> Option<(Vec<f64>, Vec<
     // Unlike in xsf, split the Gaussian and truncate the seed series at epsilon.
     let h = mul_exp_sq(1.0, -0.5 * PB_GAUSSIAN_SCALE, y);
     let q = h * h;
-    let f = |v| (y.powf(v) * dvla_series(y, v, f64::EPSILON)) * (q * q * q);
+    let f = |v| (y.powf(v) * dvla_series(y, v)) * (q * q * q);
     let ca = |w| (1.0, w);
     let ys = pb_recur(orders, y, |a, b| (f(a), f(b)), ca, 0.0)?;
     pb_scaled_finish(orders, x, ys, (h, 1.0), ca, f64::from(DVLA_TERMS) * f64::EPSILON, |v| {
