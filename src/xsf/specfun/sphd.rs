@@ -70,18 +70,13 @@ pub(crate) fn aswfa(
     let x1 = (1.0 - x) * (1.0 + x);
     // Unlike in xsf, sum phase-free Ferrers functions.
     let sum = |df: &[f64], t| ferrers_sum(m, ip, df, t);
-    // Unlike in xsf, expand the oblate S at zero up to where it stops growing, and match the
-    // Ferrers sum there, if S grows from zero and cv < 0, or if the sum that normalizes df at zero
-    // cancels or overflows.
-    let cancels_at_zero = || {
-        let (f, d, af, ad) = sum(&df, 0.0);
-        !(if ip == 0 { keeps(f, af) } else { keeps(d, ad) })
-    };
+    // Unlike in xsf, if S grows from zero, expand it there up to where it stops growing, and match
+    // the Ferrers sum there, since the sum that normalizes df at zero can cancel or overflow.
     let grows = can_expand && cv < f64::from(m * m);
-    let unit = if status == Status::Other || grows && (cv < 0.0 || cancels_at_zero()) {
+    let unit = if status == Status::Other || grows {
         let t = x.min(oblate_growth_end(m, c, cv));
         let unit = growth_unit(x);
-        let grown = aswfa_growing(m, n, c, cv, t, unit);
+        let grown = aswfa_from_zero(m, n, -c, cv, t, unit);
         if let Some((f, d)) = grown
             && t == x
         {
@@ -225,7 +220,7 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         return (f, d);
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
-    let from_zero = |x| aswfa_from_zero(m, n, c, cv, x);
+    let from_zero = |x| aswfa_from_zero(m, n, c, cv, x, 1.0);
     let pair = if x <= t {
         from_zero(x)
     } else {
@@ -237,17 +232,20 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
     pair.unwrap_or((f64::NAN, f64::NAN))
 }
 
-/// Prolate S and its derivative at `0 <= x < 1`, continued from zero.
-fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
+/// S and its derivative times `unit` at `0 <= x < 1`, continued from zero. The oblate one has a
+/// negative `c`.
+fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64, unit: f64) -> Option<(f64, f64)> {
     let s = f64::from(m);
     // Both S(0) and g(x) / g(0) can be close to overflow, so include the factor (1 - x^2)^(m/2).
     let half = ((1.0 - x) * (1.0 + x)).powf(0.25 * s);
-    let start = ferrers_origin(m, n) * half * half;
+    let start = unit * ferrers_origin(m, n) * half * half;
     let at_zero = [(start, 0.0), (0.0, start)][((n - m) % 2) as usize];
-    let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, 1.0, |x| {
-        // Step at most one radian where S oscillates.
-        let (_, p, step) = offset_geometry(x - 1.0, n, c);
-        (x, p, (step / 4.0).max(f64::EPSILON))
+    let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
+        // Step at most 1/8 of the radius of convergence, and one radian where S oscillates, since
+        // |cv| <= n(n + 1) + c^2 (DLMF 30.3.2-4), but always move next to 1.
+        let p = (x - 1.0) * (x + 1.0);
+        let step = ((1.0 - x) / 8.0).min((-p).sqrt() / c.hypot(f64::from(n) + 1.0));
+        (x, p, step.max(f64::EPSILON))
     })?;
     angular_pair(m, x, x, 1.0, g)
 }
@@ -310,7 +308,7 @@ fn prolate_aswfa_continued(
         (scale * g, scale * dg)
     };
     let inward = |from, to, at| {
-        spheroidal_taylor(s, c, cv, to - 1.0, from - 1.0, at, 1, 1.0, |u| offset_geometry(u, n, c))
+        spheroidal_taylor(s, c, cv, to - 1.0, from - 1.0, at, 1, |u| offset_geometry(u, n, c))
     };
     // Pass x on the way to t if it is inside.
     let inner = x.min(join);
@@ -373,49 +371,6 @@ fn match_ferrers(
         *a *= scale;
     }
     unit
-}
-
-/// Oblate S and its derivative times `unit`, from the power series at zero, or continued from there
-/// if that cancels.
-fn aswfa_growing(m: i32, n: i32, c: f64, cv: f64, x: f64, unit: f64) -> Option<(f64, f64)> {
-    let ip = (n - m) % 2;
-    let x1 = (1.0 - x) * (1.0 + x);
-    let z = x * x;
-    // Equate powers in S = (1-x^2)^(m/2) x^ip sum a_k z^k (DLMF 30.2.1).
-    let c2z = c * c * z;
-    let nm = 40 + (n - m) / 2 + c as i32;
-    let (mut prev, mut term) = (0.0_f64, unit);
-    let (mut sum, mut deriv, mut abs) = (term, 0.0, term);
-    for k in 1..=nm {
-        let j = 2 * k + ip;
-        let l = f64::from(m + j - 2);
-        // a_k z^(k - 1)
-        let next = ((l * (l + 1.0) - cv) * term - c2z * prev) / f64::from(j * (j - 1));
-        deriv += f64::from(k) * next;
-        (prev, term) = (term, next * z);
-        sum += term;
-        abs += term.abs();
-        if f64::from(k) * prev.abs().max(term.abs()) <= f64::EPSILON * sum.abs() {
-            break;
-        }
-    }
-    let v = x.powi(ip);
-    let (mut g, mut dg) = (v * sum, f64::from(ip) * sum + 2.0 * x * v * deriv);
-    // An eigenvalue is at least m (m + 1) - c^2 (DLMF 30.3.2), and for smaller cv the steps have no
-    // lower limit.
-    if !keeps(sum, abs) && cv >= -c * c {
-        // Step at most 1/8 of the radius of convergence and one radian at the local wavenumber.
-        let start = if ip == 0 { (unit, 0.0) } else { (0.0, unit) };
-        let m = f64::from(m);
-        (g, dg) = spheroidal_taylor(m, c, cv, x, 0.0, start, 1, -1.0, |at| {
-            let p = (at - 1.0) * (at + 1.0);
-            let wave = cv + (c * at).powi(2) + m * m / p;
-            (at, p, ((1.0 - at) / 8.0).min((-p / wave.abs()).sqrt()))
-        })?;
-    }
-    let scale = ferrers_origin(m, n) * x1.powf(0.5 * f64::from(m));
-    let (f, d) = (scale * g, scale * (dg - f64::from(m) * x / x1 * g));
-    (f.is_finite() && d.is_finite()).then_some((f, d))
 }
 
 /// The value (n - m even) or slope at zero of the Ferrers function without phase (DLMF 14.5.1-2).
@@ -1437,7 +1392,7 @@ fn rmn1_by_wronskian(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Opt
     let near = ((s + 1.0) / (c * c - cv).abs()).min(0.5);
     let start = x.min((1.0 + near).sqrt());
     let (g, dg, _) = prolate_endpoint_series(m, n, c, cv, start);
-    let (g, dg) = spheroidal_taylor(s, c, cv, x - 1.0, start - 1.0, (g, dg), 1, 1.0, |t| {
+    let (g, dg) = spheroidal_taylor(s, c, cv, x - 1.0, start - 1.0, (g, dg), 1, |t| {
         offset_geometry(t, n, c)
     })?;
     let slope = dg / g + s * x / p;
@@ -1584,8 +1539,7 @@ fn rmn2_taylor(
     let (at, p0, _) = geometry(start);
     let slope = dy / y - s * at / p0;
     let unit = if kd == 1 { R2_UNIT } else { 1.0 };
-    let (g, dg) =
-        spheroidal_taylor(s, c, cv, target, start, (unit, unit * slope), kd, 1.0, &geometry)?;
+    let (g, dg) = spheroidal_taylor(s, c, cv, target, start, (unit, unit * slope), kd, &geometry)?;
     let (x, p, _) = geometry(target);
     let ratio = p / p0;
     let power = ratio.powf(s / 2.0);
@@ -1601,9 +1555,9 @@ fn rmn2_taylor(
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
 /// where p is x^2 - kd and s is m or -m (DLMF 30.2.1, 30.13.9, 30.14.7):
 ///
-/// `p g'' + 2(s+1)x g' + (sign c^2 x^2 + s(s+1) - cv) g = 0`.
+/// `p g'' + 2(s+1)x g' + (sign(c) c^2 x^2 + s(s+1) - cv) g = 0`.
 ///
-/// `sign` is -1 for the oblate S (with `kd = 1`), and otherwise 1.
+/// Pass a negative `c` only for the oblate S (with `kd = 1`).
 ///
 /// `geometry` maps the integration coordinate, which differs from x by a constant, to x, p and the
 /// step limit.
@@ -1615,7 +1569,6 @@ fn spheroidal_taylor(
     mut start: f64,
     (mut g, mut dg): (f64, f64),
     kd: i32,
-    sign: f64,
     geometry: impl Fn(f64) -> (f64, f64, f64),
 ) -> Option<(f64, f64)> {
     // The roundoff in v excites the other solution |p|^-s, whose terms grow up to order |s|. The
@@ -1632,7 +1585,7 @@ fn spheroidal_taylor(
         let h = end - start;
         let p1 = 2.0 * at / p;
         let p2 = h / p;
-        let q = sign * (c * at).powi(2) + s * (s + 1.0) - cv;
+        let q = (c * at).powi(2).copysign(c) + s * (s + 1.0) - cv;
         // Four consecutive Taylor terms, including their powers of h.
         let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
         g += v;
@@ -1642,7 +1595,7 @@ fn spheroidal_taylor(
             // Divide the next term by h, since h^2 can underflow.
             let t = -((k + 1.0) * (k + s + 1.0) * p1 * v
                 + (k * (k + 2.0 * s + 1.0) + q) * p2 * u
-                + sign * (c * h).powi(2) * (p1 * b + p2 * a))
+                + (c * h).powi(2).copysign(c) * (p1 * b + p2 * a))
                 / ((k + 2.0) * (k + 1.0));
             (a, b, u, v) = (b, u, v, h * t);
             g += v;
