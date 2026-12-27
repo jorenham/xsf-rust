@@ -740,10 +740,11 @@ fn test_oblate_radial1_extreme() {
             ((193, 194, 3.2, 0.99), (7.820_311_526_972_76e-295, 7.623_184_679_707_972e-293)),
             // It grows by more than the f64 range.
             ((313, 318, 9.36, 2.95), (1.061_552_309_749_207_3e-291, 1.023_915_873_761_030_2e-289)),
+            ((697, 707, 397.0, 1.99), (-0.000_525_196_981_654_794, 0.309_417_590_172_093_86)),
         ],
     );
-    // The Bessel sum loses 10 digits, and R1 can't be continued from zero.
-    xsref::assert_nan(oblate_radial1_nocv, &[(361, 396, 141.2, 3.0)]);
+    // The Bessel sum loses all digits, and R1 can't be continued from zero.
+    xsref::assert_nan(oblate_radial1_nocv, &[(798, 809, 295.0, 2.8)]);
 }
 
 #[test]
@@ -1414,7 +1415,10 @@ fn test_oblate_radial2_normalization_overflow() {
     xsref::assert_cases(
         oblate_radial2_nocv,
         1e-13,
-        &[((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274))],
+        &[
+            ((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274)),
+            ((340, 340, 38.0, 0.0), (-6.492_958_340_928_67e278, 1.347_212_372_065_025_1e280)),
+        ],
     );
 }
 

@@ -1591,9 +1591,9 @@ fn rmn1o(
     //
     // R1 can grow by many orders of magnitude, so scale it up at zero.
     let scale = pow2(1000);
-    let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
+    let half = (1.0 + x * x).powf(-0.25 * f64::from(m));
     let (f, d) = rmn1_origin(m, n, c, df, scale)?;
-    if !(df[0].is_normal() && ((f + d) * power).is_normal()) {
+    if !(df[0].is_normal() && ((f + d) * half).is_normal()) {
         return None;
     }
     rmno_taylor(m, c, cv, x, 0.0, f, d)
@@ -1619,18 +1619,13 @@ fn rmn_taylor(
     let (size, g) = if y == 0.0 { (dy, 0.0) } else { (y, 1.0) };
     let slope = dy / size - s * at / p0 * g;
     let unit = if kd == 1 { R2_UNIT } else { 1.0 };
-    let (g, dg) =
-        spheroidal_taylor(s, c, cv, target, start, (unit * g, unit * slope), kd, &geometry)?;
     let (x, p, _) = geometry(target);
-    let ratio = p / p0;
-    let power = ratio.powf(s / 2.0);
-    let dg = dg + s * x / p * g;
-    Some(if power.is_infinite() {
-        let half = ratio.powf(s / 4.0);
-        (size * half * g * half, size * half * dg * half)
-    } else {
-        (size * power * g, size * power * dg)
-    })
+    // The factor (p / p0)^(s/2) can under- or overflow, and g the other way, so include its root.
+    let half = (p / p0).powf(s / 4.0);
+    let at_start = (unit * half * g, unit * half * slope);
+    let (g, dg) = spheroidal_taylor(s, c, cv, target, start, at_start, kd, &geometry)?;
+    let scale = size * half;
+    Some((scale * g, scale * (dg + s * x / p * g)))
 }
 
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
