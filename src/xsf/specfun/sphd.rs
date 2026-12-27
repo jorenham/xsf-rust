@@ -119,7 +119,7 @@ pub(crate) fn aswfa(
     sckb(m, n, c, &df, &mut ck, Some(&mut abs_ck));
     // Unlike in xsf, multiply by each half of (1 - x^2)^(m/2), since it can underflow before S.
     let half = x1.powf(0.25 * f64::from(m));
-    let scaled = |factor: f64, sum: f64| half * factor * sum * half;
+    let scaled = |factor: f64, sum: f64| half * factor * sum;
     let v = x.powf(f64::from(ip));
     let mut su1 = ck[0];
     let mut b = abs_ck[0];
@@ -132,7 +132,7 @@ pub(crate) fn aswfa(
             break;
         }
     }
-    *s1f = scaled(v, su1);
+    *s1f = scaled(v, su1) * (half / unit);
     if x == 1.0 {
         if m == 0 {
             *s1d = f64::from(ip) * ck[0] - 2.0 * ck[1];
@@ -157,11 +157,11 @@ pub(crate) fn aswfa(
                 break;
             }
         }
-        *s1d = scaled(d0, su1) + scaled(d1, su2);
+        *s1d = (scaled(d0, su1) + scaled(d1, su2)) * (half / unit);
         if let Some((f, d, ..)) = ferrers.filter(|&s| {
             !s1f.is_finite()
                 || !s1d.is_finite()
-                || fits(s, scaled(v, b), scaled(d0.abs(), b) + scaled(d1.abs(), db))
+                || fits(s, scaled(v, b) * half, (scaled(d0.abs(), b) + scaled(d1.abs(), db)) * half)
         }) {
             (*s1f, *s1d) = (f / unit, d / unit);
             return Status::Ok;
@@ -174,8 +174,6 @@ pub(crate) fn aswfa(
         *s1f = -*s1f;
     }
     // x = x0;  (dead store in C++)
-    *s1f /= unit;
-    *s1d /= unit;
     Status::Ok
 }
 

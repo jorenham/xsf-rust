@@ -627,6 +627,14 @@ fn test_oblate_aswfa_prefactor_underflow() {
     let actual = xsf::oblate_aswfa_nocv(85, 253, 17.6, 0.999_999_999_999_7);
     let expected = (6.617_500_569_716_146_5e-267, -9.375_346_830_070_26e-253);
     xsref::assert_close(actual, expected, 1e-13, 253);
+    // S is scaled by 2^-699 until it is multiplied by the prefactor.
+    let actual = xsf::oblate_aswfa_nocv(75, 75, 800.0, 1.0 - f64::EPSILON / 2.0);
+    xsref::assert_close(
+        actual,
+        (1.051_554_110_272_124_1e-132, -3.551_834_024_386_080_3e-115),
+        1e-13,
+        800,
+    );
 }
 
 #[test]
