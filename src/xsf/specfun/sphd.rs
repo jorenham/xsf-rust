@@ -1539,18 +1539,7 @@ fn rmn2sp(
     Status::Ok
 }
 
-pub(crate) fn rswfp(
-    m: i32,
-    n: i32,
-    c: f64,
-    x: f64,
-    cv: f64,
-    kf: i32,
-    r1f: &mut f64,
-    r1d: &mut f64,
-    r2f: &mut f64,
-    r2d: &mut f64,
-) -> Status {
+pub(crate) fn rswfp(m: i32, n: i32, c: f64, x: f64, cv: f64, kf: i32) -> Option<(f64, f64)> {
     // ==============================================================
     // Purpose: Compute prolate spheriodal radial functions of the
     //          first and second kinds, and their derivatives
@@ -1562,18 +1551,9 @@ pub(crate) fn rswfp(
     //          KF --- Function code
     //                 KF=1 for the first kind
     //                 KF=2 for the second kind
-    //                 KF=3 for both the first and second kinds
-    // Output:  R1F --- Radial function of the first kind
-    //          R1D --- Derivative of the radial function of
-    //                  the first kind
-    //          R2F --- Radial function of the second kind
-    //          R2D --- Derivative of the radial function of
-    //                  the second kind
-    // Return value:
-    //          Status::OK
-    //              Normal return.
-    //          Status::NoMemory
-    //              An internal memory allocation failed.
+    // Return value (unlike in xsf):
+    //          The radial function and its derivative, or None if an
+    //          internal memory allocation failed.
     //
     // Routines called:
     //      (1) SDMN for computing expansion coefficients dk
@@ -1591,100 +1571,72 @@ pub(crate) fn rswfp(
     // negative c, by rmn1/rmn2l/rmn2sp.
     //
     // Unlike in xsf, size it by what sdmn writes.
-    let Some(mut df) = try_zeroed(26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize) else {
-        return Status::NoMemory;
-    };
+    let mut df = try_zeroed(26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize)?;
     // Unlike in xsf, allow unit amplitude, since the scale drops out.
     if sdmn(m, n, c, cv, 1, &mut df, true) == Status::NoMemory {
-        return Status::NoMemory;
+        return None;
     }
-
-    if kf != 2 {
-        match prolate_r1(m, n, c, x, &df, r1f, r1d) {
-            Status::NoMemory => return Status::NoMemory,
-            // Unlike in xsf, use the Wronskian where the sums lose digits.
-            Status::Other => {
-                if let Some(pair) = rmn1_by_wronskian(m, n, c, x, cv, &df) {
-                    (*r1f, *r1d) = pair;
-                }
-            },
-            Status::Ok => {},
-        }
+    if kf == 2 {
+        return prolate_r2(m, n, c, x, cv, &df);
     }
-    if kf > 1 {
-        return prolate_r2(m, n, c, x, cv, &df, r2f, r2d);
+    let (f, d, accurate) = prolate_r1(m, n, c, x, &df);
+    // Unlike in xsf, use the Wronskian where the sums lose digits.
+    if !accurate && let Some(pair) = rmn1_by_wronskian(m, n, c, x, cv, &df) {
+        return Some(pair);
     }
-    Status::Ok
+    Some((f, d))
 }
 
-/// Prolate R2 and its derivative.
-fn prolate_r2(
-    m: i32,
-    n: i32,
-    c: f64,
-    x: f64,
-    cv: f64,
-    df: &[f64],
-    r2f: &mut f64,
-    r2d: &mut f64,
-) -> Status {
+/// Prolate R2 and its derivative. `None` if an allocation fails.
+fn prolate_r2(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
+    let (mut r2f, mut r2d) = (f64::NAN, f64::NAN);
     // NOTE: `id` is uninitialized in the C++, but always written by rmn2l before it's read.
     let mut id = 0;
     let mut cancels = false;
-    if rmn2l(m, n, c, x, 1, df, r2f, r2d, &mut id, &mut cancels) == Status::NoMemory {
-        return Status::NoMemory;
+    if rmn2l(m, n, c, x, 1, df, &mut r2f, &mut r2d, &mut id, &mut cancels) == Status::NoMemory {
+        return None;
     }
     // Unlike in xsf, try the equator even for a converged series if its normalization cancels.
     if cancels && let Some(pair) = rmn2_equator(m, n, c, x, cv, df) {
-        (*r2f, *r2d) = pair;
-        return Status::Ok;
+        return Some(pair);
     }
-    let (mut r1f, mut r1d) = (0.0, 0.0);
-    let r1 = prolate_r1(m, n, c, x, df, &mut r1f, &mut r1d);
-    if r1 == Status::NoMemory {
-        return Status::NoMemory;
-    }
-    let can_retry = !cancels;
+    let (mut r1f, mut r1d, r1_accurate) = prolate_r1(m, n, c, x, df);
     // Unlike in xsf, retry a cancelling Legendre sum if the Y series misses the accuracy of inward
     // continuation.
     let y_inaccurate = f64::from(id) > R2_CONTINUE_TOL.log10();
-    let small =
-        |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, can_retry, y_inaccurate, df, f, d);
+    let small = |f: &mut f64, d: &mut f64| rmn2sp(m, n, c, x, cv, !cancels, y_inaccurate, df, f, d);
     let unconverged = id > -8;
     let status = if unconverged {
-        small(r2f, r2d)
+        small(&mut r2f, &mut r2d)
     } else {
-        r2_by_wronskian(m, n, c, x, 1, df, false, &mut r1f, &mut r1d, r2f, r2d, small)
+        r2_by_wronskian(m, n, c, x, 1, df, false, &mut r1f, &mut r1d, &mut r2f, &mut r2d, small)
     };
     if status == Status::NoMemory {
-        return Status::NoMemory;
+        return None;
     }
     // Unlike in xsf, check the result by the Wronskian, and else continue R2 inward.
     let w = c * (x - 1.0) * (x + 1.0);
     let err = |f: f64, d: f64| wronskian_residual(w, r1f, r1d, f, d);
-    let err_sums = err(*r2f, *r2d);
+    let err_sums = err(r2f, r2d);
     if !(err_sums <= rmn2_tolerance(m, n, c))
         && let Some((f, d)) = rmn2_equator(m, n, c, x, cv, df)
-        && (r1 == Status::Other || !(err_sums <= err(f, d)))
+        && (!r1_accurate || !(err_sums <= err(f, d)))
     {
-        (*r2f, *r2d) = (f, d);
+        return Some((f, d));
     }
-    Status::Ok
+    Some((r2f, r2d))
 }
 
-/// Prolate R1 and its derivative from the Bessel sums of `rmn1` or at the equator. `Status::Other`
-/// if both lose digits.
-fn prolate_r1(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: &mut f64, r1d: &mut f64) -> Status {
-    let status = rmn1(m, n, c, x, 1, true, df, r1f, r1d);
-    let nm = term_count(m, n, c);
-    // Unlike in xsf, expand at the equator then.
-    if status == Status::Other
-        && let Some(pair) = rmn_equator(m, n, c, x, false, R_LEAST_KEPT, &df[..nm as usize])
-    {
-        (*r1f, *r1d) = pair;
-        return Status::Ok;
+/// Prolate R1 and its derivative from the Bessel sums of `rmn1` or at the equator, and whether they
+/// are accurate.
+fn prolate_r1(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, bool) {
+    let (mut f, mut d) = (f64::NAN, f64::NAN);
+    if rmn1(m, n, c, x, 1, true, df, &mut f, &mut d) == Status::Ok {
+        return (f, d, true);
     }
-    status
+    // Unlike in xsf, expand at the equator if the sums lose digits.
+    let df = &df[..term_count(m, n, c) as usize];
+    rmn_equator(m, n, c, x, false, R_LEAST_KEPT, df).map_or((f, d, false), |(f, d)| (f, d, true))
 }
 
 /// Prolate R1 and its derivative from R2, the logarithmic derivative of the expansion at x = 1 and
