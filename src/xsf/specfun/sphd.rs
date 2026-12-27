@@ -252,7 +252,7 @@ fn prolate_aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f
     let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
         // Step at most one radian where S oscillates.
         let (_, p, step) = offset_geometry(x - 1.0, n, c);
-        (x, p, step / 4.0)
+        (x, p, (step / 4.0).max(f64::EPSILON))
     })?;
     angular_pair(m, x, x, 1.0, g)
 }

@@ -236,6 +236,9 @@ fn test_aswfa_nonfinite() {
     // Preserve NaN propagation for nonfinite inputs.
     xsref::assert_nan(|m| xsf::prolate_aswfa(m, m, 1.0, f64::NAN, 0.1), &[0, 199, 200, 600]);
     xsref::assert_nan(|x| xsf::prolate_aswfa(0, 0, 40.0, f64::NEG_INFINITY, x), &[0.99]);
+    // The steps from zero must reach x.
+    let x = 1.0 - f64::EPSILON / 2.0;
+    assert_eq!(xsf::prolate_aswfa(99, 99, 1.25, 1e300, x), (0.0, 0.0));
     xsref::assert_nan(
         |(cv, x)| xsf::oblate_aswfa(0, 0, 40.0, cv, x),
         &[(f64::NEG_INFINITY, 0.1), (-1_521.006_412_129_28, f64::NAN)],
