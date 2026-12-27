@@ -1587,12 +1587,13 @@ fn rmn1o(
     if !exact && x > 1.0 && rmn1(m, n, c, x, -1, df, &mut f, &mut d) == Status::Ok {
         return Some((f, d));
     }
-    // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows. R1
-    // can grow by many orders of magnitude, so scale it up at zero.
+    // Continue R1 from zero, unless the sums lose digits there too or its factors underflow.
+    //
+    // R1 can grow by many orders of magnitude, so scale it up at zero.
     let scale = pow2(1000);
     let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
     let (f, d) = rmn1_origin(m, n, c, df, scale)?;
-    if !((f + d) * power).is_normal() {
+    if !(df[0].is_normal() && ((f + d) * power).is_normal()) {
         return None;
     }
     rmno_taylor(m, c, cv, x, 0.0, f, d)
