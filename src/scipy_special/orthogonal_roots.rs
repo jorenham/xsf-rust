@@ -5,14 +5,15 @@
 //! The nodes are in ascending order, and the weights sum to the integral of the weight function.
 //! Most weight functions are in [DLMF Table 18.3.1](https://dlmf.nist.gov/18.3.T1).
 
-use core::f64::consts::{LN_2, PI, SQRT_2};
+use core::array::from_fn;
+use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+use core::ops::{Add, Mul};
 
 use super::orthogonal_eval::{
-    eval_gegenbauer_l, eval_genlaguerre, eval_hermite_h, eval_hermite_he, eval_jacobi_l_real,
-    gegenbauer_normalized,
+    eval_gegenbauer_l, eval_genlaguerre, eval_jacobi_l_real, gegenbauer_normalized,
 };
 use crate::binom;
-use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_PI, SQRT_TAU_DOWN};
+use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::tridiag::eigvals;
 use crate::ext::{Scaled, ln_abs_gamma_ratio_dd, ln_gamma, scaled_gamma_ratio_dd};
 use crate::utils::pow2;
@@ -698,11 +699,7 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
     const MAX_STEPS: usize = 6;
     let mut t = 1.0;
     for _ in 0..MAX_STEPS {
-        let (mut p, mut dp) = (0.0, 0.0);
-        for ck in c.iter().rev() {
-            dp = dp * t + p;
-            p = p * t + ck.hi;
-        }
+        let [p, dp] = horner_with_derivative(c, [0.0; 2], t);
         let step = p / dp;
         t -= step;
         // Near a simple root the remaining error is O(step^2), so finish in double-double.
@@ -710,13 +707,8 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
             break;
         }
     }
-    let t = Dd::new(t);
-    let (mut p, mut dp) = (Dd::ZERO, Dd::ZERO);
-    for &ck in c.iter().rev() {
-        dp = dp * t + p;
-        p = p * t + ck;
-    }
-    (t, -p.quick_div(dp), dp)
+    let [p, dp] = horner_with_derivative(c, [Dd::ZERO; 2], t.into());
+    (Dd::new(t), -p.quick_div(dp), dp)
 }
 
 /// The `m` free nodes of a Legendre rule, from the zeros of `P_m^(a,b)`.
@@ -1273,10 +1265,6 @@ pub fn roots_laguerre(n: usize) -> (Vec<f64>, Vec<f64>) {
     roots_genlaguerre(n, 0.0)
 }
 
-/// The largest `n` for which the Hermite rules use [`gen_roots_and_weights`] instead of
-/// [`roots_hermite_asy`], like in SciPy
-const HERMITE_GW_MAX: usize = 150;
-
 /// Gauss-Hermite (physicists') quadrature
 ///
 /// Corresponds to [`scipy.special.roots_hermite`][docs].
@@ -1300,6 +1288,8 @@ const HERMITE_GW_MAX: usize = 150;
 /// # See also
 /// - [`eval_hermite_h`]: Physicists' Hermite polynomial $H_n$
 ///
+/// [`eval_hermite_h`]: crate::eval_hermite_h
+///
 /// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
 ///
 /// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
@@ -1307,18 +1297,7 @@ const HERMITE_GW_MAX: usize = 150;
 #[must_use]
 pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
-    // For n > 150, compute nodes and weights by the asymptotic method of Townsend, Trogdon, and
-    // Olver, "Fast computation of Gauss quadrature nodes and weights on the whole real line", IMA
-    // J. Numer. Anal. 36 (2016), <https://arxiv.org/abs/1410.5286>.
-    if n > HERMITE_GW_MAX {
-        return roots_hermite_asy(n);
-    }
-    let an = |_| 0.0;
-    let bn = |k: f64| (k / 2.0).sqrt();
-    let f = |n: i32, x| eval_hermite_h(n as u32, x);
-    let df = |n: i32, x| 2.0 * f64::from(n) * f(n - 1, x);
-    let tau = |x: f64| -2.0 * x;
-    gen_roots_and_weights(n, SQRT_PI, an, bn, f, df, |_, _| 1.0, tau, Symmetric)
+    hermite_rule(n, Dd::ONE)
 }
 
 /// Gauss-Hermite (probabilists') quadrature
@@ -1344,6 +1323,8 @@ pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// # See also
 /// - [`eval_hermite_he`]: Probabilists' (normalized) Hermite polynomial $He_n$
 ///
+/// [`eval_hermite_he`]: crate::eval_hermite_he
+///
 /// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
 ///
 /// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
@@ -1351,233 +1332,108 @@ pub fn roots_hermite_h(n: usize) -> (Vec<f64>, Vec<f64>) {
 #[must_use]
 pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
     check_n(n);
-    if n > HERMITE_GW_MAX {
-        return scale(roots_hermite_asy(n), SQRT_2);
+    hermite_rule(n, Dd::SQRT_2)
+}
+
+/// The number of terms of the Taylor series in [`hermite_step`], and how many of them are computed
+/// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
+/// its value at the zero before from the 43rd on (worst for n = 3), and below 1e-3 of it from the
+/// 17th, so that the f64 rounding errors of the latter ones don't matter.
+const HERMITE_TERMS: usize = 44;
+const HERMITE_DD_TERMS: usize = 16;
+
+/// The Taylor coefficients about `x` of the solution of `u'' = (x^2 - mu2) u` with the given `u(x)`
+/// and `u'(x)`
+fn hermite_taylor(mu2: f64, x: Dd, [u, du]: [Dd; 2]) -> [Dd; HERMITE_TERMS] {
+    // u'' = (q + r h + h^2) u at x + h
+    let (q, r) = (x * x - mu2, x.mul_pwr2(2.0));
+    // the coefficients, after two zeros
+    let mut c = [Dd::ZERO; HERMITE_TERMS + 2];
+    (c[2], c[3]) = (u, du);
+    for degree in 2..HERMITE_TERMS {
+        let [c4, c3, c2] = [c[degree - 2], c[degree - 1], c[degree]];
+        let divisor = degree * (degree - 1);
+        c[degree + 2] = if degree < HERMITE_DD_TERMS {
+            Dd::dot([(q, c2), (r, c3), (Dd::ONE, c4)]) * Dd::recip_small(divisor as u32)
+        } else {
+            Dd::new((q.hi * c2.hi + r.hi * c3.hi + c4.hi) / divisor as f64)
+        };
     }
-    let an = |_| 0.0;
-    let bn = |k: f64| k.sqrt();
-    let f = |n: i32, x| eval_hermite_he(n as u32, x);
-    let df = |n: i32, x| f64::from(n) * f(n - 1, x);
-    gen_roots_and_weights(n, SQRT_TAU_DOWN, an, bn, f, df, |_, _| 1.0, |x| -x, Symmetric)
+    from_fn(|k| c[k + 2])
 }
 
-/// Corresponds to `_compute_tauk`: the root of `tau - sin(tau) = c` of Lemma 3.1 in [^TTO], by
-/// 5 Newton steps
-///
-/// [^TTO]: see [`roots_hermite_h`]
-fn compute_tauk(n: usize, k: f64) -> f64 {
-    let a = (n % 2) as f64 - 0.5;
-    let h = (n / 2) as f64;
-    let c = (4.0 * h - 4.0 * k + 3.0) * PI / (4.0 * h + 2.0 * a + 2.0);
-    let mut xi = 0.5 * PI;
-    for _ in 0..5 {
-        xi -= (xi - xi.sin() - c) / (1.0 - xi.cos());
-    }
-    xi
+/// `[p(h), p'(h)]` for the polynomial `p` with the coefficients `c`, by Horner's method from the
+/// `init` of the higher-order terms
+fn horner_with_derivative<T>(c: &[Dd], init: [T; 2], h: T) -> [T; 2]
+where
+    T: Copy + From<Dd> + Add<Output = T> + Mul<Output = T>,
+{
+    c.iter()
+        .rfold(init, |[p, dp], &ck| [p * h + ck.into(), dp * h + p])
 }
 
-/// Corresponds to `_initial_nodes_a`: Tricomi's approximation of the square of the `k`-th
-/// positive root of `H_n` (Lemma 3.1 in [^TTO]), except near `sqrt(2n + 1)`
-///
-/// [^TTO]: see [`roots_hermite_h`]
-fn initial_nodes_a(n: usize, k: f64) -> f64 {
-    let tauk = compute_tauk(n, k);
-    let sigk = (0.5 * tauk).cos().powi(2);
-    let a = (n % 2) as f64 - 0.5;
-    let nu = 4.0 * (n / 2) as f64 + 2.0 * a + 2.0;
-    // Initial approximation of Hermite roots (square)
-    nu * sigk - 1.0 / (3.0 * nu) * (5.0 / (4.0 * (1.0 - sigk).powi(2)) - 1.0 / (1.0 - sigk) - 0.25)
-}
-
-/// Corresponds to `_initial_nodes_b`: Gatteschi's approximation of the square of the `k`-th
-/// positive root of `H_n` from the top (Lemma 3.2 in [^TTO]), given the `k`-th zero `ak` of Ai
-///
-/// [^TTO]: see [`roots_hermite_h`]
-fn initial_nodes_b(n: usize, ak: f64) -> f64 {
-    let a = (n % 2) as f64 - 0.5;
-    let nu = 4.0 * (n / 2) as f64 + 2.0 * a + 2.0;
-    // Initial approximation of Hermite roots (square)
-    nu + 2.0_f64.powf(2.0 / 3.0) * ak * nu.powf(1.0 / 3.0)
-        + 1.0 / 5.0 * 2.0_f64.powf(4.0 / 3.0) * ak.powi(2) * nu.powf(-1.0 / 3.0)
-        + (9.0 / 140.0 - 12.0 / 175.0 * ak.powi(3)) * nu.powi(-1)
-        + (16.0 / 1575.0 * ak + 92.0 / 7875.0 * ak.powi(4))
-            * 2.0_f64.powf(2.0 / 3.0)
-            * nu.powf(-5.0 / 3.0)
-        - (15152.0 / 3031875.0 * ak.powi(5) + 1088.0 / 121275.0 * ak.powi(2))
-            * 2.0_f64.powf(1.0 / 3.0)
-            * nu.powf(-7.0 / 3.0)
-}
-
-/// Corresponds to `_initial_nodes`: approximations of the non-negative roots of `H_n`, by
-/// [`initial_nodes_a`] up to the turnover point, and [`initial_nodes_b`] above it
-fn initial_nodes(n: usize) -> Vec<f64> {
-    // Turnover point
-    // linear polynomial fit to error of 10, 25, 40, ..., 1000 point rules
-    let fit = 0.49082003 * n as f64 - 4.37859653;
-    let turnover = fit.round_ties_even() as usize;
-    let h = n / 2;
-    // the indices `k` of `initial_nodes_b`, from `kmax` down to 1
-    let kmax = h.saturating_sub(turnover + 1);
-    let ak = crate::xsf::airy_ai_zeros_vec(kmax);
-
-    // Central node is always zero
-    let zero = (n % 2 == 1).then_some(0.0);
-    let xa = (1..=h.min(turnover + 1)).map(|k| initial_nodes_a(n, k as f64));
-    let xb = ak.into_iter().rev().map(|ak| initial_nodes_b(n, ak));
-    zero.into_iter()
-        .chain(xa.chain(xb).map(f64::sqrt))
-        .collect()
-}
-
-/// Corresponds to `_pbcf`: the parabolic cylinder function `U(a, x)` (DLMF 12.10.35) and its
-/// derivative (DLMF 12.10.36), with `a = -n - 1/2` and `x = sqrt(2n + 1) cos(theta)`, by its
-/// asymptotic expansion in Airy functions (Sections 3.2 and 3.3 of [^TTO], with one more term)
-///
-/// [^TTO]: see [`roots_hermite_h`]
-#[rustfmt::skip]
-fn pbcf(n: usize, theta: f64) -> (f64, f64) {
-    let (st, ct) = theta.sin_cos();
-    // https://dlmf.nist.gov/12.10#vii
-    let mu = 2.0 * n as f64 + 1.0;
-    // https://dlmf.nist.gov/12.10#E23
-    let eta = 0.5 * theta - 0.5 * st * ct;
-    // https://dlmf.nist.gov/12.10#E39
-    let zeta = -(3.0 * eta / 2.0).powf(2.0 / 3.0);
-    // https://dlmf.nist.gov/12.10#E40
-    let phi = (-zeta / st.powi(2)).powf(0.25);
-    // Coefficients
-    // https://dlmf.nist.gov/12.10#E43
-    let a0 = 1.0;
-    let a1 = 0.10416666666666666667;
-    let a2 = 0.08355034722222222222;
-    let a3 = 0.12822657455632716049;
-    let a4 = 0.29184902646414046425;
-    let a5 = 0.88162726744375765242;
-    let b0 = 1.0;
-    let b1 = -0.14583333333333333333;
-    let b2 = -0.09874131944444444444;
-    let b3 = -0.14331205391589506173;
-    let b4 = -0.31722720267841354810;
-    let b5 = -0.94242914795712024914;
-    // Polynomials
-    // https://dlmf.nist.gov/12.10#E9
-    // https://dlmf.nist.gov/12.10#E10
-    let ctp = |k: i32| ct.powi(k);
-    let u0 = 1.0;
-    let u1 = (1.0 * ctp(3) - 6.0 * ct) / 24.0;
-    let u2 = (-9.0 * ctp(4) + 249.0 * ctp(2) + 145.0) / 1152.0;
-    let u3 = (-4042.0 * ctp(9) + 18189.0 * ctp(7) - 28287.0 * ctp(5)
-        - 151995.0 * ctp(3) - 259290.0 * ct) / 414720.0;
-    let u4 = (72756.0 * ctp(10) - 321339.0 * ctp(8) - 154982.0 * ctp(6)
-        + 50938215.0 * ctp(4) + 122602962.0 * ctp(2) + 12773113.0) / 39813120.0;
-    let u5 = (82393456.0 * ctp(15) - 617950920.0 * ctp(13) + 1994971575.0 * ctp(11)
-        - 3630137104.0 * ctp(9) + 4433574213.0 * ctp(7) - 37370295816.0 * ctp(5)
-        - 119582875013.0 * ctp(3) - 34009066266.0 * ct) / 6688604160.0;
-    let v0 = 1.0;
-    let v1 = (1.0 * ctp(3) + 6.0 * ct) / 24.0;
-    let v2 = (15.0 * ctp(4) - 327.0 * ctp(2) - 143.0) / 1152.0;
-    let v3 = (-4042.0 * ctp(9) + 18189.0 * ctp(7) - 36387.0 * ctp(5)
-        + 238425.0 * ctp(3) + 259290.0 * ct) / 414720.0;
-    let v4 = (-121260.0 * ctp(10) + 551733.0 * ctp(8) - 151958.0 * ctp(6)
-        - 57484425.0 * ctp(4) - 132752238.0 * ctp(2) - 12118727.0) / 39813120.0;
-    let v5 = (82393456.0 * ctp(15) - 617950920.0 * ctp(13) + 2025529095.0 * ctp(11)
-        - 3750839308.0 * ctp(9) + 3832454253.0 * ctp(7) + 35213253348.0 * ctp(5)
-        + 130919230435.0 * ctp(3) + 34009066266.0 * ct) / 6688604160.0;
-    // Airy Evaluation (Bi and Bip unused)
-    let [ai, aip, _, _] = crate::airy(mu.powf(4.0 / 6.0) * zeta);
-    // Prefactor for U
-    let p = 2.0 * SQRT_PI * mu.powf(1.0 / 6.0) * phi;
-    // Terms for U
-    // https://dlmf.nist.gov/12.10#E42
-    let phip = |k: i32| phi.powi(6 * k);
-    let a_0 = b0 * u0;
-    let a_1 = (b2 * u0 + phip(1) * b1 * u1 + phip(2) * b0 * u2) / zeta.powi(3);
-    let a_2 = (b4 * u0 + phip(1) * b3 * u1 + phip(2) * b2 * u2 + phip(3) * b1 * u3
-        + phip(4) * b0 * u4) / zeta.powi(6);
-    let b_0 = -(a1 * u0 + phip(1) * a0 * u1) / zeta.powi(2);
-    let b_1 = -(a3 * u0 + phip(1) * a2 * u1 + phip(2) * a1 * u2 + phip(3) * a0 * u3)
-        / zeta.powi(5);
-    let b_2 = -(a5 * u0 + phip(1) * a4 * u1 + phip(2) * a3 * u2 + phip(3) * a2 * u3
-        + phip(4) * a1 * u4 + phip(5) * a0 * u5) / zeta.powi(8);
-    // U
-    // https://dlmf.nist.gov/12.10#E35
-    let u = p * (ai * (a_0 + a_1 / mu.powi(2) + a_2 / mu.powi(4))
-        + aip * (b_0 + b_1 / mu.powi(2) + b_2 / mu.powi(4)) / mu.powf(8.0 / 6.0));
-    // Prefactor for derivative of U
-    let pd = SQRT_TAU_DOWN * mu.powf(2.0 / 6.0) / phi;
-    // Terms for derivative of U
-    // https://dlmf.nist.gov/12.10#E46
-    let c_0 = -(b1 * v0 + phip(1) * b0 * v1) / zeta;
-    let c_1 = -(b3 * v0 + phip(1) * b2 * v1 + phip(2) * b1 * v2 + phip(3) * b0 * v3)
-        / zeta.powi(4);
-    let c_2 = -(b5 * v0 + phip(1) * b4 * v1 + phip(2) * b3 * v2 + phip(3) * b2 * v3
-        + phip(4) * b1 * v4 + phip(5) * b0 * v5) / zeta.powi(7);
-    let d_0 = a0 * v0;
-    let d_1 = (a2 * v0 + phip(1) * a1 * v1 + phip(2) * a0 * v2) / zeta.powi(3);
-    let d_2 = (a4 * v0 + phip(1) * a3 * v1 + phip(2) * a2 * v2 + phip(3) * a1 * v3
-        + phip(4) * a0 * v4) / zeta.powi(6);
-    // Derivative of U
-    // https://dlmf.nist.gov/12.10#E36
-    let ud = pd * (ai * (c_0 + c_1 / mu.powi(2) + c_2 / mu.powi(4)) / mu.powf(4.0 / 6.0)
-        + aip * (d_0 + d_1 / mu.powi(2) + d_2 / mu.powi(4)));
-    (u, ud)
-}
-
-/// Corresponds to `_newton`: at most 5 Newton steps in `theta` (see [`pbcf`]) from the
-/// approximate non-negative roots `x` of `H_n`, and the weights of those roots
-fn newton(n: usize, x: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    // Variable transformation
-    let mu = (2.0 * n as f64 + 1.0).sqrt();
-    let mut theta: Vec<f64> = x.iter().map(|xi| (xi / mu).acos()).collect();
-    let mut ud = Vec::new();
-    // Newton iteration
-    for _ in 0..5 {
-        let (u, d): (Vec<f64>, Vec<f64>) = theta.iter().map(|&t| pbcf(n, t)).unzip();
-        let mut max = 0.0_f64;
-        for ((t, ui), udi) in theta.iter_mut().zip(u).zip(&d) {
-            let dtheta = ui / (SQRT_2 * mu * t.sin() * udi);
-            *t += dtheta;
-            max = max.max(dtheta.abs());
-        }
-        ud = d;
-        if max < 1e-14 {
+/// The next zero after `x` of the solution `u` of [`hermite_taylor`], and `u'` there, by Newton's
+/// method from `x + h`
+fn hermite_step(mu2: f64, x: Dd, u: [Dd; 2], mut h: f64) -> (Dd, Dd) {
+    let c = hermite_taylor(mu2, x, u);
+    // As u'' = 0 at a zero, the convergence is cubic: a step below h / 1024 leaves an error of
+    // about 1e-9 h, for the last step below.
+    for _ in 0..8 {
+        let [u, du] = horner_with_derivative(&c, [0.0; 2], h);
+        let step = u / du;
+        h -= step;
+        if step.abs() <= h / 1024.0 {
             break;
         }
     }
-    // Undo variable transformation
-    let mut x: Vec<f64> = theta.iter().map(|t| mu * t.cos()).collect();
-    // Central node is always zero
-    if n % 2 == 1 {
-        x[0] = 0.0;
-    }
-    // Compute weights
-    let w: Vec<f64> = x
-        .iter()
-        .zip(ud)
-        .map(|(xi, udi)| (-xi * xi).exp() / (2.0 * udi * udi))
-        .collect();
-    (x, w)
+    // the last step, in double-double
+    let (head, tail) = c.split_at(HERMITE_DD_TERMS);
+    let init = horner_with_derivative(tail, [0.0; 2], h).map(Dd::new);
+    let [u, du] = horner_with_derivative(head, init, h.into());
+    let step = u.hi / du.hi;
+    let zero = x + h - step;
+    // u'(zero) = u'(zero + step) (1 - (zero^2 - mu2) step^2 / 2), as u'' = 0 at the zero
+    let curvature = zero.hi * zero.hi - mu2;
+    (zero, du - 0.5 * curvature * step * step * du.hi)
 }
 
-/// Corresponds to `_roots_hermite_asy`: [`roots_hermite_h`] for large `n`, in linear time
-fn roots_hermite_asy(n: usize) -> (Vec<f64>, Vec<f64>) {
-    let (nodes, weights) = newton(n, &initial_nodes(n));
-    // Combine with negative parts (without the central zero of odd n)
-    let skip = n % 2;
-    let x = nodes
-        .iter()
-        .skip(skip)
-        .rev()
-        .map(|x| -x)
-        .chain(nodes.iter().copied());
-    let w: Vec<f64> = weights
-        .iter()
-        .skip(skip)
-        .rev()
-        .chain(&weights)
-        .copied()
-        .collect();
-    // Scale weights
-    let scale = SQRT_PI / w.iter().sum::<f64>();
-    (x.collect(), w.into_iter().map(|wi| wi * scale).collect())
+/// The Gauss-Hermite rule for `exp(-x^2)`, with the nodes and weights multiplied by `scale`
+///
+/// The nodes are the zeros of `u = exp(-x^2 / 2) H_n(x)`, which satisfies `u'' = (x^2 - 2 n - 1) u`
+/// (DLMF Table 18.8.1), and the weights are proportional to `exp(-x^2) / u'^2` there.
+fn hermite_rule(n: usize, scale: Dd) -> (Vec<f64>, Vec<f64>) {
+    // Unlike in SciPy, which uses Golub-Welsch for n <= 150 and asymptotic expansions above, each
+    // zero is found from the previous one (Glaser, Liu and Rokhlin, "A fast algorithm for the
+    // calculation of the roots of special functions", SIAM J. Sci. Comput. 29 (2007),
+    // <https://doi.org/10.1137/06067016X>), in double-double, as the relative error of a weight is
+    // about 2 x^2 times that of its node.
+    let mu2 = 2.0 * n as f64 + 1.0;
+    // the first non-negative zero and u' there: 0 for odd n, else a quarter period after the
+    // extremum at 0
+    let (mut x, mut du) = if n % 2 == 1 {
+        (Dd::ZERO, Dd::ONE)
+    } else {
+        hermite_step(mu2, Dd::ZERO, [Dd::ONE, Dd::ZERO], FRAC_PI_2 / mu2.sqrt())
+    };
+    let mut zeros = vec![(x, du)];
+    for _ in 1..n.div_ceil(2) {
+        // half a period at x, which is less than the distance to the next zero
+        let h = PI / (mu2 - x.hi * x.hi).sqrt();
+        (x, du) = hermite_step(mu2, x, [Dd::ZERO, du], h);
+        zeros.push((x, du));
+    }
+    // the square roots of the weights up to a factor, as exp(-x^2) can underflow
+    let sqrt_w = |&(x, du): &(Dd, Dd)| {
+        let x2 = x * x;
+        let e = (-0.5 * x2.hi).exp();
+        (Dd::new(e) - 0.5 * e * x2.lo).quick_div(du)
+    };
+    let sqrt_w: Vec<Dd> = zeros.iter().map(sqrt_w).collect();
+    // over all zeros: twice each, but once the 1 at x = 0
+    let sum = Dd::dot(sqrt_w.iter().map(|&r| (r, r))).mul_pwr2(2.0) - (n % 2) as f64;
+    let factor = scale * Dd::FRAC_PI_2.mul_pwr2(2.0).sqrt() / sum;
+    let node_weight = |(&(x, _), r): (&(Dd, Dd), Dd)| ((x * scale).hi, (r * (r * factor)).hi);
+    let half: Vec<(f64, f64)> = zeros.iter().zip(sqrt_w).map(node_weight).collect();
+    let negative = half.iter().skip(n % 2).rev().map(|&(x, w)| (-x, w));
+    negative.chain(half.iter().copied()).unzip()
 }

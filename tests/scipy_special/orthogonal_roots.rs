@@ -544,6 +544,18 @@ fn test_roots_hermite() {
     assert_gauss(xsf::roots_hermite_he(25), p, (2.0 * PI).sqrt(), 1e-12);
 }
 
+#[test]
+fn test_roots_hermite_weights() {
+    // the outermost weight and one next to 0 (Arb)
+    let (x, w) = xsf::roots_hermite_h(200);
+    xsref::assert_close(
+        [x[99], w[99], w[0]],
+        [-0.078_441_903_917_420_8, 0.155_922_242_330_101_55, 2.229_093_496_280_628e-163],
+        4.0 * f64::EPSILON,
+        200,
+    );
+}
+
 /// test_roots_hermite_asy
 #[test]
 fn test_roots_hermite_asy() {
