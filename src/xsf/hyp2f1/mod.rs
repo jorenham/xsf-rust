@@ -73,7 +73,7 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
-use estimate::{CONFIRM_BAND, Cancelled, Estimate, Recheck};
+use estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Cancelled, Estimate, Recheck, Retry};
 pub(crate) use fixed_series::hyp2f1_fixed_c64;
 use gamma_ratio::four_gammas;
 pub(crate) use gamma_ratio::gamma_ratio;
@@ -209,6 +209,16 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
     let split = !seed && !z.is_real() && p.abs() < 1.0;
     let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut recheck);
+    // Unlike in xsf, sum a lossy form again in double-double. If it agrees, run the later checks.
+    let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
+    if let Some(form) = recheck.retry.or(connection)
+        && !(seed || z.is_real())
+        && z.is_finite()
+        && let Some(dd) = inverse::retry(params, z, form)
+        && (dd - value).norm() > 2.0 * CONTINUED_ROUNDOFF * dd.norm()
+    {
+        return dd;
+    }
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
@@ -386,17 +396,19 @@ fn hyp2f1_nonterminating(
         if split && let Some(value) = maclaurin::maclaurin_minus_one(params, z, z_abs) {
             return value;
         }
-        return maclaurin::hyp2f1_maclaurin(params, z, z_abs, &mut recheck.lost);
+        return maclaurin::hyp2f1_maclaurin(params, z, z_abs, recheck);
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        return check_forms((value, error > HYP2F1_ETHRESH), &mut recheck.lost);
+        let lossy = error > HYP2F1_ETHRESH;
+        recheck.retry = (c < 0.0 && lossy).then_some(Retry::Connection);
+        return check_forms((value, lossy), recheck);
     }
     if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
-        return check_forms(pfaff::hyp2f1_pfaff(params, z, &mut recheck.lost), &mut recheck.lost);
+        return check_forms(pfaff::hyp2f1_pfaff(params, z, recheck), recheck);
     }
     if in_annulus {
         return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);

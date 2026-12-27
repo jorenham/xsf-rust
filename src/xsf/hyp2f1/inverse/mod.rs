@@ -9,10 +9,10 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter;
 use core::ops::{Add, Sub};
 
-use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, keep_close_component};
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Recheck, Retry, keep_close_component};
 use super::gamma_ratio::{difference_rounding, four_gammas, four_gammas_estimate, pole_rounding};
 use super::near_one::{self, SeriesForm, offset_connection, offset_series, on_cut_lip};
-use super::power::{self, ldexp_sat, rounding_loss};
+use super::power::{self, ScaledC64, ldexp_sat, rounding_loss};
 use super::series::{
     HALF_EXPONENT_RANGE, SumEnd, confluent, connection_terms, growth_bounds,
     hypergeometric_series_generator, past_growth, scaled_series_generator, series_eval_pairs,
@@ -682,6 +682,9 @@ pub(super) fn hyp2f1_inverse(
         && regrowth_error == 0.0
         && let Some(value) = lopez_temme::retry(params, z, series.cancellation)
     {
+        // Unlike in xsf, also sum a lossier connection again in double-double.
+        let lossy = series.exceeds_endpoint_tolerance();
+        recheck.retry = lossy.then_some(Retry::Connection);
         return value;
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
@@ -861,6 +864,65 @@ pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
     (log_r, y.atan2(x) / Dd::FRAC_PI_2)
 }
 
+/// F(a, b; c; z) by the `form` in double-double, if its error estimate is small
+#[cold]
+pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<C64> {
+    // The relative error estimate needs room for the low words of the parameters.
+    let tiny = f64::MIN_POSITIVE / EPSILON_SQ;
+    if params.into_iter().any(|p| p.abs() < tiny) {
+        return None;
+    }
+    let args @ [a, b, c] = params.map(Dd::new);
+    let x = ComplexDd(z.re.into(), z.im.into());
+    let pfaff = || {
+        let (inv, e) = scaled::inverse_argument(x.0 - 1.0, z.im);
+        (x * inv).ldexp(e)
+    };
+    let (sum, p) = match form {
+        Retry::Gauss => (gauss_series(args, x)?, Dd::ZERO),
+        Retry::Euler => (gauss_series([c - a, c - b, c], x)?, c - a - b),
+        Retry::PfaffA => (gauss_series([a, c - b, c], pfaff())?, -a),
+        Retry::PfaffB => (gauss_series([b, c - a, c], pfaff())?, -b),
+        Retry::Connection => retry_connection(args, z)?,
+    };
+    let power = power::one_minus_z_pow(z, p.hi) * power::one_minus_z_pow(z, p.lo);
+    let value = (power * sum.normalized()).to_c64();
+    let accurate = power::error(z, p.hi) < CONTINUED_ROUNDOFF;
+    (accurate && value.norm().is_normal()).then_some(value)
+}
+
+/// The Gauss series to output precision, as no second solution can cancel it
+fn gauss_series(args: [Dd; 3], w: ComplexDd) -> Option<ScaledC64> {
+    let w = power::frexp_dd(w);
+    let ([sum, _], [error, _], exponent) =
+        scaled::inverse_series_theta::<false, true>(args, w, ScaledC64::ONE, 0.0, f64::EPSILON)?;
+    let mantissa = C64::from(sum);
+    (error < CONTINUED_ROUNDOFF * mantissa.norm()).then_some(ScaledC64 { mantissa, exponent })
+}
+
+/// F(a, b; c; z) / (1 - z)^p by the connection at one or infinity, and p
+fn retry_connection(args @ [a, b, c]: [Dd; 3], z: C64) -> Option<(ScaledC64, Dd)> {
+    let w = 1.0 - z;
+    if z.re >= 0.5 && w.norm() < 1.0 && z.norm() < 1.1 {
+        let (f, error) = hyp2f1_at_offset([a, c - b, c], w)?;
+        (error <= CONTINUED_ROUNDOFF).then_some((f.into(), Dd::ZERO))
+    } else if z.norm() > 1.0 {
+        // The terms of both 1/z series decay faster for c-a-b >= 0 (DLMF 15.8.1).
+        let d = c - a - b;
+        let (args, p) = if d < 0.0 {
+            ([c - a, c - b, c], d)
+        } else {
+            (args, Dd::ZERO)
+        };
+        let f = direct_sum(args, z, CONTINUED_ROUNDOFF, |p, q| {
+            scaled_gamma_ratio_dd([c, q - p], [q, c - p])
+        })?;
+        Some((f.into(), p))
+    } else {
+        None
+    }
+}
+
 /// Try both scaled 1/z series with the coefficients and final addition in double-double.
 #[cold]
 pub(super) fn direct_dd(params: [f64; 3], z: C64) -> Option<C64> {
@@ -961,7 +1023,7 @@ fn connection_part_theta<const THETA: bool, const LEAN: bool>(
     let loss = 1.0 + g.l.hi.abs() + p.hi.abs() * (log_r.hi.abs() + PI);
     let rounding = g.err + EPSILON_SQ * loss;
     let ([sum, theta], [error, theta_error], shift) =
-        scaled::inverse_series_theta::<THETA, LEAN>(args, w, power::ScaledC64::ONE, rounding)?;
+        scaled::inverse_series_theta::<THETA, LEAN>(args, w, ScaledC64::ONE, rounding, EPSILON_SQ)?;
     let (factor, scale, e) = power_factor(g, p, (log_r, turns));
     let exponent = shift + f64::from(e);
     let part = |sum: ComplexDd, error: f64| Estimate {
