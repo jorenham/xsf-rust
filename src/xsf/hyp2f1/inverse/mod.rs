@@ -867,11 +867,6 @@ pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
 /// F(a, b; c; z) by the `form` in double-double, if its error estimate is small
 #[cold]
 pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<Estimate> {
-    // The relative error estimate needs room for the low words of the parameters.
-    let tiny = f64::MIN_POSITIVE / EPSILON_SQ;
-    if params.into_iter().any(|p| p.abs() < tiny) {
-        return None;
-    }
     let args @ [a, b, c] = params.map(Dd::new);
     let x = ComplexDd(z.re.into(), z.im.into());
     let pfaff = || {
@@ -887,7 +882,8 @@ pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<Estimate> {
     };
     let power = power::one_minus_z_pow(z, p.hi) * power::one_minus_z_pow(z, p.lo);
     let value = (power * sum.normalized()).to_c64();
-    let accurate = power::error(z, p.hi) < CONTINUED_ROUNDOFF;
+    // (the double-double quotients by a subnormal c lose digits)
+    let accurate = c.hi.is_normal() && power::error(z, p.hi) < CONTINUED_ROUNDOFF;
     let error = CONTINUED_ROUNDOFF * value.norm();
     (accurate && value.norm().is_normal()).then_some(Estimate { value, error })
 }
