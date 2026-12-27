@@ -262,10 +262,10 @@ fn prolate_endpoint_series(m: i32, n: i32, c: f64, cv: f64, x: f64) -> (f64, f64
     (v * sum, dg, keeps(sum, abs))
 }
 
-/// Scale of the oblate functions continued from zero to `x >= 0`, since S grows by up to e^(c x)
-/// for c up to 1100, and the radial functions can grow by more than the f64 range.
+/// Scale of the oblate functions continued from zero to `0 <= x <= 1`, where they grow by up to
+/// e^(c x) for c up to 1100.
 fn growth_unit(x: f64) -> f64 {
-    pow2((-700.0 * x.min(1.0)) as i32)
+    pow2((-700.0 * x) as i32)
 }
 
 /// Scale df such that the Ferrers sum at t matches `grown`, which is `unit` times S and its
@@ -879,7 +879,8 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     let accurate = (last >= n || bessel(n) != 0.0)
         && norm_kept >= least_kept
         && kept >= least_kept
-        && ((f64::EPSILON * magnitude).is_normal() && a0.is_normal() || underflows);
+        && ((f64::EPSILON * magnitude).is_normal() && a0.is_normal() || underflows)
+        && r1d.is_finite();
     if accurate { Status::Ok } else { Status::Other }
 }
 
@@ -1287,7 +1288,7 @@ pub(crate) fn rswfp(m: i32, n: i32, c: f64, x: f64, cv: f64, kf: i32) -> Option<
     if kf != 2 {
         match prolate_r1(m, n, c, x, &df, r1f, r1d) {
             Status::NoMemory => return Status::NoMemory,
-            // Unlike in xsf, continue R1 from zero where the sums lose digits.
+            // Unlike in xsf, use the Wronskian where the sums lose digits.
             Status::Other => {
                 if let Some(pair) = rmn1_by_wronskian(m, n, c, x, cv, &df) {
                     (*r1f, *r1d) = pair;
@@ -1449,24 +1450,12 @@ fn rmn2o_continued(m: i32, n: i32, c: f64, x: f64, df: &mut [f64]) -> Option<(f6
     } else {
         None
     };
-    series.or_else(|| rmn2o_exact(m, n, c, x, cv, df, angular))
-}
-
-/// Oblate R2 and its derivative for the exact cv and its df, continued from zero or from the Y
-/// series farther out. `angular` is whether df is normalized at zero.
-fn rmn2o_exact(
-    m: i32,
-    n: i32,
-    c: f64,
-    x: f64,
-    cv: f64,
-    df: &[f64],
-    angular: bool,
-) -> Option<(f64, f64)> {
     // R'' = -k^2 R at zero (DLMF 30.14.7). If R oscillates there, R or R' can be exponentially
     // small and lose its digits when continued inward, so continue outward from zero.
     let k2 = f64::from(m * m) - cv;
-    if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
+    if series.is_some() {
+        series
+    } else if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
         let (y, dy) = rmn2o_origin(m, n, c, cv, df, angular)?;
         rmno_taylor(m, c, cv, x, 0.0, y, dy)
     } else {
@@ -1533,21 +1522,18 @@ fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option
 
 /// Continue an oblate radial function and its derivative from `at` to `x`.
 fn rmno_taylor(m: i32, c: f64, cv: f64, x: f64, at: f64, y: f64, dy: f64) -> Option<(f64, f64)> {
-    rmn_taylor(m, c, cv, x, at, y, dy, -1, |at| oblate_geometry(at, m, c, cv))
-}
-
-/// x, x^2 + 1 and the step limit of `spheroidal_taylor` at `x = at`.
-fn oblate_geometry(at: f64, m: i32, c: f64, cv: f64) -> (f64, f64, f64) {
-    let p = 1.0 + at * at;
-    // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
-    // (DLMF 30.14.7). At an eighth of the radius to +/-i the geometric tail loses three bits per
-    // term.
-    let wave = (c * at).powi(2) + f64::from(m).powi(2) / p - cv;
-    // The Taylor terms of the factor p^(m/2) cancel, so let it change by at most e^4.
-    let step = (p / wave.max(8.0 * 8.0))
-        .sqrt()
-        .min(4.0 * p / (f64::from(m) * at));
-    (at, p, step)
+    rmn_taylor(m, c, cv, x, at, y, dy, -1, |at| {
+        let p = 1.0 + at * at;
+        // Step at most one radian at the local wavenumber sqrt(wave/p) to avoid Taylor cancellation
+        // (DLMF 30.14.7). At an eighth of the radius to +/-i the geometric tail loses three bits
+        // per term.
+        let wave = (c * at).powi(2) + f64::from(m).powi(2) / p - cv;
+        // The Taylor terms of the factor p^(m/2) cancel, so let it change by at most e^4.
+        let step = (p / wave.max(8.0 * 8.0))
+            .sqrt()
+            .min(4.0 * p / (f64::from(m) * at));
+        (at, p, step)
+    })
 }
 
 fn oblate_cv(m: i32, n: i32, c: f64) -> f64 {
@@ -1569,53 +1555,28 @@ fn rmn1o(
     if !cv.is_finite() {
         return None;
     }
+    let cv = if exact { cv } else { oblate_cv(m, n, c) };
+    sdmn(m, n, c, cv, -1, df, true);
+    let sums = |x| {
+        let (mut f, mut d) = (0.0, 0.0);
+        let status = rmn1(m, n, c, x, -1, df, &mut f, &mut d);
+        (status == Status::Ok).then_some((f, d))
+    };
     // As for R2, the sums at x may only fail for the supplied cv, and continuing takes O(c x)
     // steps.
-    let cv = if exact { cv } else { oblate_cv(m, n, c) };
-    let angular = sdmn(m, n, c, cv, -1, df, true) == Status::Ok;
-    let (mut f, mut d) = (0.0, 0.0);
-    if x > 1.0 && rmn1(m, n, c, x, -1, df, &mut f, &mut d) == Status::Ok {
-        return Some((f, d));
-    }
-    // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows.
-    let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
-    if rmn1(m, n, c, 0.0, -1, df, &mut f, &mut d) == Status::Ok
-        && ((f + d) * power).is_normal()
-        && let Some(pair) = rmno_taylor(m, c, cv, x, 0.0, f, d)
+    if x > 1.0
+        && let Some(pair) = sums(x)
     {
         return Some(pair);
     }
-    let r2 = rmn2o_exact(m, n, c, x, cv, df, angular)?;
-    rmn1o_by_wronskian(m, n, c, x, cv, r2)
-}
-
-/// Oblate R1 and its derivative from R2, the solution with the parity of n - m at zero, and the
-/// Wronskian (DLMF 30.11.7).
-fn rmn1o_by_wronskian(
-    m: i32,
-    n: i32,
-    c: f64,
-    x: f64,
-    cv: f64,
-    (y, dy): (f64, f64),
-) -> Option<(f64, f64)> {
-    let s = -f64::from(m);
-    let unit = growth_unit(x);
-    let start = if (n - m) % 2 == 0 {
-        (unit, 0.0)
+    // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows.
+    let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
+    let (f, d) = sums(0.0)?;
+    if ((f + d) * power).is_normal() {
+        rmno_taylor(m, c, cv, x, 0.0, f, d)
     } else {
-        (0.0, unit)
-    };
-    let geometry = |at| oblate_geometry(at, m, c, cv);
-    let (g, dg) = spheroidal_taylor(s, c, cv, x, 0.0, start, -1, geometry)?;
-    let p = 1.0 + x * x;
-    let dg = dg + s * x / p * g;
-    let size = g.abs().max(dg.abs());
-    let (g, dg) = (g / size, dg / size);
-    let scale = c * p * (g * dy - dg * y);
-    // If only R2' overflows, R1' can be normal.
-    let known = scale.abs() > 0.0 && (dy.is_finite() || y.is_infinite());
-    known.then_some((g / scale, dg / scale))
+        None
+    }
 }
 
 /// Continue a radial function with `spheroidal_taylor` for `s = -m`, and multiply it by `R2_UNIT`

@@ -759,6 +759,11 @@ fn test_oblate_radial_c_limit() {
     xsref::assert_nan(oblate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }
 
+#[test]
+fn test_oblate_radial1_infinite_cv() {
+    xsref::assert_nan(oblate_radial1, &[(0, 0, 3.0, f64::INFINITY, 0.5)]);
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4094
 #[test]
 fn test_oblate_radial_zero_normalization() {
