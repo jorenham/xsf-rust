@@ -188,14 +188,14 @@ fn coefficient_count(m: i32, n: i32, c: f64) -> usize {
 /// Sums of the Ferrers functions without phase (DLMF 30.8.1): S, its derivative, and the sums of
 /// their absolute terms. NaN if all coefficients underflow or an allocation fails.
 fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
-    let nan = (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     let terms = (m + ip..).step_by(2).zip(df);
-    let Some((last, _)) = terms.clone().filter(|(_, a)| **a != 0.0).last() else {
-        return nan;
-    };
-    let len = last as usize + 2;
-    let (Some(mut pm), Some(mut pd)) = (try_zeroed(len), try_zeroed(len)) else {
-        return nan;
+    let last = terms.clone().filter(|(_, a)| **a != 0.0).last();
+    let buffers = last.and_then(|(l, _)| {
+        let len = l as usize + 2;
+        Some((l, try_zeroed(len)?, try_zeroed(len)?))
+    });
+    let Some((last, mut pm, mut pd)) = buffers else {
+        return (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     };
     lpmns(m, last, x, &mut pm, &mut pd);
     terms
@@ -230,18 +230,42 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         return (f, d);
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
-    let (t, at_t) = sum(t).map_or_else(
-        || {
-            let origin = ferrers_origin(m, n);
-            (0.0, [(origin, 0.0), (0.0, origin)][odd as usize])
-        },
-        |(f, d, ..)| (t, (f, d)),
-    );
-    prolate_aswfa_continued(m, n, c, cv, x, t, at_t).unwrap_or((f64::NAN, f64::NAN))
+    let from_zero = |x| prolate_aswfa_from_zero(m, n, c, cv, x);
+    let pair = if x <= t {
+        from_zero(x)
+    } else {
+        sum(t)
+            .map(|(f, ..)| f)
+            .or_else(|| from_zero(t).map(|(f, _)| f))
+            .and_then(|f_t| prolate_aswfa_continued(m, n, c, cv, x, t, f_t))
+    };
+    pair.unwrap_or((f64::NAN, f64::NAN))
+}
+
+/// Prolate S and its derivative at `0 <= x < 1`, continued from zero.
+fn prolate_aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
+    let s = f64::from(m);
+    let at_zero = [(1.0, 0.0), (0.0, 1.0)][((n - m) % 2) as usize];
+    let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
+        // Step at most one radian where S oscillates.
+        let (_, p, step) = offset_geometry(x - 1.0, n, c);
+        (x, p, step / 4.0)
+    })?;
+    angular_pair(m, x, 0.0, ferrers_origin(m, n), g)
+}
+
+/// S = norm ((1 - x^2) / (1 - t^2))^(m/2) g and its derivative, from g and its derivative.
+fn angular_pair(m: i32, x: f64, t: f64, norm: f64, (g, dg): (f64, f64)) -> Option<(f64, f64)> {
+    let s = f64::from(m);
+    let z = (1.0 - x) * (1.0 + x);
+    let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
+    let scaled = |g: f64| norm * (g * half) * half;
+    let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
+    (f.is_finite() && d.is_finite()).then_some((f, d))
 }
 
 /// The point after which the prolate S decays towards x = 1: the root t of (cv - c^2 t^2) (1 - t^2)
-/// = (m + 1)^2, or 0.
+/// = (m + 1)^2, or a point up to which it only decays by a small factor.
 fn prolate_decay_start(m: i32, c: f64, cv: f64) -> f64 {
     // With m^2 it is the turning point of DLMF 30.2.1. For m = 0, S next to 1 is like J0, whose
     // argument is 1 here.
@@ -251,11 +275,12 @@ fn prolate_decay_start(m: i32, c: f64, cv: f64) -> f64 {
     if q > 0.0 {
         (2.0 * q / (c2 + cv + (c2 - cv).hypot(2.0 * c * m1))).sqrt()
     } else {
-        0.0
+        // S is about exp(-(m^2 + c^2)^(1/2) x^2 / 2) there.
+        (m1 + c).sqrt().recip()
     }
 }
 
-/// Prolate S and its derivative at `t <= x < 1`, given those at t.
+/// Prolate S and its derivative at `t <= x < 1`, given S at t.
 fn prolate_aswfa_continued(
     m: i32,
     n: i32,
@@ -263,7 +288,7 @@ fn prolate_aswfa_continued(
     cv: f64,
     x: f64,
     t: f64,
-    (f_t, d_t): (f64, f64),
+    f_t: f64,
 ) -> Option<(f64, f64)> {
     let s = f64::from(m);
     let series = |x| prolate_endpoint_series(m, n, c, cv, x);
@@ -292,14 +317,9 @@ fn prolate_aswfa_continued(
     // Pass x on the way to t if it is inside.
     let inner = x.min(join);
     let at_inner = inward(join, inner, start(join))?;
-    let (g_t, dg_t) = inward(inner, t, at_inner)?;
+    let (g_t, _) = inward(inner, t, at_inner)?;
     let (g, dg) = if x > join { start(x) } else { at_inner };
-    let z = (1.0 - x) * (1.0 + x);
-    let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
-    let norm = if f_t == 0.0 { d_t / dg_t } else { f_t / g_t };
-    let scaled = |g: f64| norm * (g * half) * half;
-    let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
-    (f.is_finite() && d.is_finite()).then_some((f, d))
+    angular_pair(m, x, t, f_t / g_t, (g, dg))
 }
 
 /// g = S / (1 - x^2)^(m/2) and its derivative from the prolate power series in 1 - x^2 with
