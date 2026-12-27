@@ -423,7 +423,6 @@ fn pbdv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
     (pdf, pdd)
 }
 
-/// `pbvv` with `vv` and `vp` as `buf[..num]` and `buf[num..]`, like the C++ `malloc` block
 fn pbvv_impl(x: f64, v: f64) -> (f64, f64) {
     // ===================================================
     // Purpose: Compute parabolic cylinder functions Vv(x)
