@@ -779,7 +779,8 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     //          Status::NoMemory
     //              An internal memory allocation failed.
     //          Status::Other (unlike in xsf)
-    //              j_n(c x) underflows, or a sum loses digits.
+    //              j_n(c x) underflows, a sum loses digits, or
+    //              the slope is not finite.
     //
     // Routine called:
     //          SPHJ for computing the spherical Bessel
@@ -866,8 +867,8 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     let magnitude = abs_sum + abs_sud;
     let kept = (sum.abs() + sud.abs()) / magnitude;
     *r1d = b0 + a0 * c * sud;
-    // Unlike in xsf, report a sum that loses digits, also by underflow. The oblate one may lose one
-    // more digit, since continuing R1 takes longer.
+    // Unlike in xsf, report a sum that loses digits, also by under- or overflow. The oblate one may
+    // lose one more digit, since continuing R1 takes longer.
     let least_kept = if kd == 1 {
         SERIES_LEAST_KEPT
     } else {
@@ -1548,15 +1549,17 @@ fn rmn1o(
     n: i32,
     c: f64,
     x: f64,
-    cv: f64,
+    mut cv: f64,
     exact: bool,
     df: &mut [f64],
 ) -> Option<(f64, f64)> {
     if !cv.is_finite() {
         return None;
     }
-    let cv = if exact { cv } else { oblate_cv(m, n, c) };
-    sdmn(m, n, c, cv, -1, df, true);
+    if !exact {
+        cv = oblate_cv(m, n, c);
+        sdmn(m, n, c, cv, -1, df, true);
+    }
     let sums = |x| {
         let (mut f, mut d) = (0.0, 0.0);
         let status = rmn1(m, n, c, x, -1, df, &mut f, &mut d);
@@ -1564,7 +1567,8 @@ fn rmn1o(
     };
     // As for R2, the sums at x may only fail for the supplied cv, and continuing takes O(c x)
     // steps.
-    if x > 1.0
+    if !exact
+        && x > 1.0
         && let Some(pair) = sums(x)
     {
         return Some(pair);
@@ -1572,11 +1576,10 @@ fn rmn1o(
     // Continue R1 from zero, unless the sums lose digits there too or `rmn_taylor` underflows.
     let power = (1.0 + x * x).powf(-0.5 * f64::from(m));
     let (f, d) = sums(0.0)?;
-    if ((f + d) * power).is_normal() {
-        rmno_taylor(m, c, cv, x, 0.0, f, d)
-    } else {
-        None
+    if !((f + d) * power).is_normal() {
+        return None;
     }
+    rmno_taylor(m, c, cv, x, 0.0, f, d)
 }
 
 /// Continue a radial function with `spheroidal_taylor` for `s = -m`, and multiply it by `R2_UNIT`

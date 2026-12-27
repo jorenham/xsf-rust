@@ -725,7 +725,7 @@ fn test_oblate_radial2_c_above_100() {
     );
 }
 
-/// R1 almost underflows at zero, or only R2' overflows.
+/// R1 almost underflows, at zero or at x.
 #[test]
 fn test_oblate_radial1_extreme() {
     // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
