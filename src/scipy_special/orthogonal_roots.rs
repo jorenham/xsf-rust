@@ -707,7 +707,7 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
             break;
         }
     }
-    let [p, dp] = horner_with_derivative(c, [Dd::ZERO; 2], t);
+    let [p, dp] = horner_with_derivative(c, [Dd::ZERO; 2], t.into());
     (Dd::new(t), -p.quick_div(dp), dp)
 }
 
@@ -1364,9 +1364,9 @@ fn hermite_taylor(mu2: f64, x: Dd, [u, du]: [Dd; 2]) -> [Dd; HERMITE_TERMS] {
 
 /// `[p(h), p'(h)]` for the polynomial `p` with the coefficients `c`, by Horner's method from the
 /// `init` of the higher-order terms
-fn horner_with_derivative<T>(c: &[Dd], init: [T; 2], h: f64) -> [T; 2]
+fn horner_with_derivative<T>(c: &[Dd], init: [T; 2], h: T) -> [T; 2]
 where
-    T: Copy + From<Dd> + Add<Output = T> + Mul<f64, Output = T>,
+    T: Copy + From<Dd> + Add<Output = T> + Mul<Output = T>,
 {
     c.iter()
         .rfold(init, |[p, dp], &ck| [p * h + ck.into(), dp * h + p])
@@ -1389,7 +1389,7 @@ fn hermite_step(mu2: f64, x: Dd, u: [Dd; 2], mut h: f64) -> (Dd, Dd) {
     // the last step, in double-double
     let (head, tail) = c.split_at(HERMITE_DD_TERMS);
     let init = horner_with_derivative(tail, [0.0; 2], h).map(Dd::new);
-    let [u, du] = horner_with_derivative(head, init, h);
+    let [u, du] = horner_with_derivative(head, init, h.into());
     let step = u.hi / du.hi;
     let zero = x + h - step;
     // u'(zero) = u'(zero + step) (1 - (zero^2 - mu2) step^2 / 2), as u'' = 0 at the zero
@@ -1422,19 +1422,18 @@ fn hermite_rule(n: usize, scale: Dd) -> (Vec<f64>, Vec<f64>) {
         (x, du) = hermite_step(mu2, x, [Dd::ZERO, du], h);
         zeros.push((x, du));
     }
-    let negative = zeros.iter().skip(n % 2).rev().map(|&(x, du)| (-x, du));
     // the square root of the weights up to a factor, as exp(-x^2) underflows before the weight
-    let (x, sqrt_w): (Vec<Dd>, Vec<Dd>) = negative
-        .chain(zeros.iter().copied())
-        .map(|(x, du)| {
-            let x2 = x * x;
-            let e = (-0.5 * x2.hi).exp();
-            (x, (Dd::new(e) - 0.5 * e * x2.lo) / du)
-        })
-        .unzip();
-    let sum = Dd::dot(sqrt_w.iter().map(|&r| (r, r)));
+    let sqrt_w = |&(x, du): &(Dd, Dd)| {
+        let x2 = x * x;
+        let e = (-0.5 * x2.hi).exp();
+        (Dd::new(e) - 0.5 * e * x2.lo).quick_div(du)
+    };
+    let sqrt_w: Vec<Dd> = zeros.iter().map(sqrt_w).collect();
+    // over all zeros: twice each, but once the 1 at x = 0
+    let sum = Dd::dot(sqrt_w.iter().map(|&r| (r, r))).mul_pwr2(2.0) - (n % 2) as f64;
     let factor = scale * Dd::FRAC_PI_2.mul_pwr2(2.0).sqrt() / sum;
-    let x = x.into_iter().map(|x| (x * scale).hi).collect();
-    let w = sqrt_w.into_iter().map(|r| (r * (r * factor)).hi).collect();
-    (x, w)
+    let node_weight = |(&(x, _), r): (&(Dd, Dd), Dd)| ((x * scale).hi, (r * (r * factor)).hi);
+    let half: Vec<(f64, f64)> = zeros.iter().zip(sqrt_w).map(node_weight).collect();
+    let negative = half.iter().skip(n % 2).rev().map(|&(x, w)| (-x, w));
+    negative.chain(half.iter().copied()).unzip()
 }
