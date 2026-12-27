@@ -561,6 +561,10 @@ fn test_oblate_radial_zero_normalization() {
     let expected = (0.018_020_259_804_063_536, 0.0);
     xsref::assert_close(xsf::oblate_radial1_nocv(0, 0, 56.0, 0.0), expected, 1e-13, 56.0);
 
+    // n - m is odd.
+    let expected = (0.0, 0.737_008_337_319_577_1);
+    xsref::assert_close(oblate_radial1_nocv((0, 1, 3.0, 0.0)), expected, 1e-13, 3.0);
+
     // The factors in the normalization overflow after its sum converges.
     let expected = (1.443_573_494_590_001e-117, 0.0);
     xsref::assert_close(oblate_radial1_nocv((117, 133, 17.0, 0.0)), expected, 1e-13, 17.0);
