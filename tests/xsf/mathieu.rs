@@ -917,6 +917,29 @@ fn test_mathieu_mod1_large_order_before_turning_point() {
 }
 
 #[test]
+fn test_mathieu_mod1_later_pivot() {
+    // Around the largest Fourier coefficient, the products of Bessel functions cancel here. The
+    // values are to 60 digits, from `_mathieu_radial` in tools/accuracy/specs.py.
+    xsref::assert_cases(
+        mathieu_modcem1,
+        1e-13,
+        &[
+            ((92, 900.0, 0.1), (4.259_870_891_493_181e-31, 3.481_662_843_843_73e-29)),
+            ((150, 1500.0, -0.4), (2.305_358_662_279_500_4e-46, -3.140_462_137_268_951e-44)),
+        ],
+    );
+    xsref::assert_cases(
+        mathieu_modsem1,
+        1e-13,
+        &[
+            ((92, 900.0, 0.1), (4.259_870_229_483_157e-31, 3.481_663_384_556_044_7e-29)),
+            // The rounding errors of the arguments matter for the value near x = 0.
+            ((140, 1600.0, 3e-4), (7.408_715_357_694_965e-61, 2.470_791_543_425_99e-57)),
+        ],
+    );
+}
+
+#[test]
 fn test_mathieu_modcem1_truncated_orders() {
     // 50 digits from `_mathieu_radial` in tools/accuracy/specs.py.
     xsref::assert_cases(
@@ -925,12 +948,8 @@ fn test_mathieu_modcem1_truncated_orders() {
         &[
             ((60, 1.01e-7, 1.0), (1.604_484_541_226_678_8e-284, 9.626_907_246_359_996e-283)),
             ((80, 1.01e-7, -3.0), (2.926_84e-319, -2.341_494_7e-317)),
+            ((175, 550.0, 0.0), (2.251_463_304_715_216_6e-131, 0.0)),
         ],
-    );
-    xsref::assert_cases(
-        mathieu_modcem1,
-        1e-11,
-        &[((175, 550.0, 0.0), (2.251_463_304_715_216_6e-131, 0.0))],
     );
 }
 

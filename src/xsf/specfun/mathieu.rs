@@ -1002,6 +1002,26 @@ fn largest(fg: &[f64]) -> i32 {
         .map_or(0, |(_, k)| k)
 }
 
+/// Extends `J_k(t)` and `J_k'(t)` from the orders up to `nm` to those up to `n`. Matches halfway
+/// between `t` and `nm` to avoid the inaccurate last orders of the backward recurrence.
+fn extend_j(t: f64, nm: i32, n: i32, b: &mut [f64], db: &mut [f64]) {
+    if nm < n {
+        // J_k / J_(k-1) by continued fraction, then J_k and J_k' (DLMF 10.10.1, 10.6.2).
+        let start = (nm + t as i32) / 2 + 1;
+        let mut r = 0.0;
+        for k in (start..=msta2(t, n, 15)).rev() {
+            r = t / (2.0 * f64::from(k) - t * r);
+            if k <= n {
+                b[k as usize] = r;
+            }
+        }
+        for k in start as usize..=n as usize {
+            db[k] = b[k - 1] * (1.0 - k as f64 * b[k] / t);
+            b[k] *= b[k - 1];
+        }
+    }
+}
+
 /// `Y_k(t)` and `Y_k'(t)` times `scale`, but at most 2^1000 to keep their sums finite
 fn scaled_y(t: f64, scale: f64, y: &mut [f64], dy: &mut [f64]) {
     let limit = |v: f64| v.clamp(-pow2(1000), pow2(1000));
@@ -1266,29 +1286,40 @@ pub(crate) fn mtu12(
         bound <= f64::EPSILON * y.abs() && (u1 + u2) * bound <= f64::EPSILON * dy.abs()
     });
 
-    // Unlike in xsf, recover truncated J orders when continuation is unavailable. Match halfway
-    // between t and the cutoff to avoid the inaccurate last orders of the backward recurrence.
+    // Unlike in xsf, recover truncated J orders when continuation is unavailable.
     if kc == 1 && shift != 0 && !first_kept && (tiny || !try_origin) {
-        for (t, nm, b, db) in [(u1, nm1, &mut bj1, &mut dj1), (u2, nm2, &mut bj2, &mut dj2)] {
-            if nm >= n {
-                continue;
-            }
-            // J_k / J_(k-1) by continued fraction, then J_k and J_k' (DLMF 10.10.1, 10.6.2).
-            let start = (nm + t as i32) / 2 + 1;
-            let mut r = 0.0;
-            for k in (start..=msta2(t, n, 15)).rev() {
-                r = t / (2.0 * f64::from(k) - t * r);
-                if k <= n {
-                    b[k as usize] = r;
-                }
-            }
-            for k in start as usize..=n as usize {
-                db[k] = b[k - 1] * (1.0 - k as f64 * b[k] / t);
-                b[k] *= b[k - 1];
-            }
-        }
+        extend_j(u1, nm1, n, &mut bj1, &mut dj1);
+        extend_j(u2, nm2, n, &mut bj2, &mut dj2);
         first = Some(sum(shift, &bj1, &dj1, &bj2, &dj2));
         first_kept = true;
+    }
+
+    // Unlike in xsf, divide by a later coefficient where the products cancel by more than their
+    // number before the turning point. Past it, they only do so next to the zeros of the function.
+    //
+    // The products with the coefficients up to the largest one, which mostly share a sign, then add
+    // up, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
+    let cancels = |cond: f64| cond > f64::from(km);
+    if kc == 1
+        && gap > 0.0
+        && !try_origin
+        && let Some(first) = &mut first
+        && first.iter().any(|&(_, cond)| cancels(cond))
+    {
+        let further = u1.min(u2).ceil() as i32;
+        extend_j(u1, nm1, n + further, &mut bj1, &mut dj1);
+        extend_j(u2, nm2, n + further, &mut bj2, &mut dj2);
+        let later = shift + further as usize;
+        let [(y, cond), (dy, d_cond)] = sum(later, &bj1, &dj1, &bj2, &dj2);
+        // The rounding of u1 and u2 is a small step in x, which matters for the output that is zero
+        // at x = 0. Undo it to first order: DLMF 28.20.1 gives w'' = gap w.
+        let step = 0.5 * (rounding(u2, x) / u2 - rounding(u1, -x) / u1);
+        let corrected = [(y + step * dy, cond), (dy + step * gap * y, d_cond)];
+        for (out, new) in first.iter_mut().zip(corrected) {
+            if cancels(out.1) && new.1 < out.1 {
+                *out = new;
+            }
+        }
     }
 
     // Unlike in xsf, continue the orders of Y that `jynb` leaves out: where J_n(u2) < 10^-200, Y_m
