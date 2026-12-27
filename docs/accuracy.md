@@ -1,7 +1,7 @@
 # Accuracy
 
 Relative error versus mpmath of xsf-rust 0.9.0-dev, the C++ [xsf](https://github.com/scipy/xsf)
-it is translated from (commit [`5adb6fe`](https://github.com/scipy/xsf/tree/5adb6feb95ce17acb6be1276ff31fca4f7187e32)), and
+it is translated from (commit [`1419e1f`](https://github.com/scipy/xsf/tree/1419e1f6e6d72c648bc19e7ec821f4b214b2f770)), and
 the Rust standard library where it has the function. Where xsf lacks a function, SciPy 1.18.1
 or NumPy 2.5.5 takes its place.
 

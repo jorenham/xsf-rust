@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cephes/scipy_iv.h` (scipy/xsf@f7b8ef8).
+//! Translated into pure Rust from `xsf/cephes/scipy_iv.h` (scipy/xsf@1419e1f).
 //!
 //! ```text
 //! Parts of the code are copyright:
@@ -298,7 +298,8 @@ fn temme_ik_series(v: f64, x: f64) -> (f64, f64) {
         coef *= x * x / (4 * k) as f64;
         sum += coef * f;
         sum1 += coef * h;
-        // Unlike in xsf, also check p + q for the next f update, as f can cancel early.
+        // f can nearly cancel near integer orders (e.g. f_2 for v = 2^-52 and x = 2), so also wait
+        // until p + q, which feeds the next f, is negligible
         if coef * f.abs().max(p + q) < sum.abs() * tolerance {
             break;
         }
