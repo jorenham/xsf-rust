@@ -156,6 +156,16 @@ impl Estimate<C64> {
     }
 }
 
+/// A form of F to sum again in double-double
+#[derive(Clone, Copy)]
+pub(super) enum Retry {
+    Gauss,
+    Euler,
+    PfaffA,
+    PfaffB,
+    Connection,
+}
+
 /// What an evaluation leaves for its caller to check or retry
 #[derive(Default)]
 pub(super) struct Recheck {
@@ -165,6 +175,8 @@ pub(super) struct Recheck {
     pub(super) lost: bool,
     /// The relative error of the result of a connection
     pub(super) error: f64,
+    /// Unlike in xsf, the form whose sum lost digits, if known
+    pub(super) retry: Option<Retry>,
     /// Whether the 1/z connection resolves F in double-double
     pub(super) inverse_dd: bool,
 }

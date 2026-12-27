@@ -112,7 +112,7 @@ pub(super) fn inverse_series<T: From<ComplexDd>>(
     seed_error: f64,
 ) -> Option<(T, f64, f64)> {
     let ([sum, _], [error, _], exponent) =
-        inverse_series_theta::<false, false>(params, w, seed, seed_error)?;
+        inverse_series_theta::<false, false>(params, w, seed, seed_error, EPSILON_SQ)?;
     Some((sum.into(), error, exponent))
 }
 
@@ -124,6 +124,7 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
     (w, we): (ComplexDd, i32),
     seed: ScaledC64,
     seed_error: f64,
+    tolerance: f64,
 ) -> Option<([ComplexDd; 2], [f64; 2], f64)> {
     let radius = ldexp_sat(C64::from(w).norm(), f64::from(we));
     let args = params.map(f64::from);
@@ -180,11 +181,11 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
         } else {
             f64::INFINITY
         };
-        // Truncate at double-double precision, or at output precision at the iteration limit.
+        // Truncate at `tolerance`, or at output precision at the iteration limit.
         let tolerance = if k + 1 == HYP2F1_MAXITER {
             f64::EPSILON
         } else {
-            EPSILON_SQ
+            tolerance
         };
         if tail <= tolerance * v.linf_norm() {
             let error = seed_error * v.norm() + SERIES_ROUNDOFF * EPSILON_SQ * mass + tail;

@@ -2,7 +2,7 @@
 
 use core::f64::consts::PI;
 
-use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Retry};
 use super::gamma_ratio::{difference_rounding, scaled_gamma_ratio};
 use super::inverse::polar_dd;
 use super::power::{ScaledC64, pfaff_power};
@@ -11,8 +11,9 @@ use super::series::{
     truncated_series,
 };
 use super::{
-    C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, UNIT_ROUNDOFF, c64,
-    centered, continuation, fixed_series, lopez_temme, mod_upper, negative_c_dd,
+    C64, CERT_FLOOR, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, Recheck,
+    UNIT_ROUNDOFF, c64, centered, continuation, fixed_series, lopez_temme, mod_upper,
+    negative_c_dd,
 };
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{HYP2F1_RECUR_TOL, cispi, ln_dd_series};
@@ -419,33 +420,32 @@ pub(super) fn check_forms(
     z: C64,
     (value, lossy): (C64, bool),
     unusable_direct: bool,
-    lost: &mut bool,
+    recheck: &mut Recheck,
 ) -> C64 {
     if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
         return value;
     }
     let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);
-    let gauss = || (a, b, z, 0.0, 0.0);
-    let euler = || (c - a, c - b, z, a + b - c, ra.max(rb));
-    let pfaff_a = || (a, c - b, w, a, rb);
-    let pfaff_b = || (b, c - a, w, b, ra);
+    let gauss = (Retry::Gauss, a, b, z, 0.0, 0.0);
+    let euler = (Retry::Euler, c - a, c - b, z, a + b - c, ra.max(rb));
+    let pfaff_a = (Retry::PfaffA, a, c - b, w, a, rb);
+    let pfaff_b = (Retry::PfaffB, b, c - a, w, b, ra);
     // Try the faster converging argument first.
-    let forms: [&dyn Fn() -> (f64, f64, C64, f64, f64); 4] = if w.norm_sqr() < z.norm_sqr() {
-        [&pfaff_a, &pfaff_b, &gauss, &euler]
+    let forms = if w.norm_sqr() < z.norm_sqr() {
+        [pfaff_a, pfaff_b, gauss, euler]
     } else {
-        [&gauss, &euler, &pfaff_a, &pfaff_b]
+        [gauss, euler, pfaff_a, pfaff_b]
     };
     // The first form within `CONTINUED_ROUNDOFF`, else the least lossy one
-    let mut best: Option<Estimate> = None;
-    for args in forms {
-        let (p, q, x, e, rounding) = args();
+    let mut best: Option<(Estimate, Retry)> = None;
+    for (kind, p, q, x, e, rounding) in forms {
         let Some(form) = gauss_form([p, q, c], z, x, e, rounding) else {
             continue;
         };
         let relative = form.relative_error();
-        if best.is_none_or(|least| relative < least.relative_error()) {
-            best = Some(form);
+        if best.is_none_or(|(least, _)| relative < least.relative_error()) {
+            best = Some((form, kind));
         }
         if relative <= CONTINUED_ROUNDOFF {
             break;
@@ -454,23 +454,26 @@ pub(super) fn check_forms(
     // Unlike in xsf, retry in DD if even the best form misses the recurrence tolerance.
     if a > 0.0
         && b > 0.0
-        && best.is_none_or(|form| form.relative_error() > HYP2F1_RECUR_TOL)
+        && best.is_none_or(|(form, _)| form.relative_error() > HYP2F1_RECUR_TOL)
         && let Some(f) = retry_lowering(params, z)
     {
         return f;
     }
     // Unlike in xsf, try centered beta moments if no form resolves the direct sum.
     let result = match best {
-        Some(form) => {
-            *lost &= !form.accurate();
-            return form.keep_if_close(value);
+        Some((form, kind)) => {
+            recheck.lost &= !form.accurate();
+            let kept = form.with_close_value(value);
+            // Unlike in xsf, retry this form in double-double if the error is still large.
+            recheck.retry = kept.exceeds(1.0).then_some(kind);
+            return kept.value;
         },
-        None if unusable_direct => centered::retry_centered(params, z, value, lost),
+        None if unusable_direct => centered::retry_centered(params, z, value, &mut recheck.lost),
         // Unlike in xsf, check unresolved Maclaurin sums from the positive real axis.
         None if z.re > 0.0 => continuation::from_real(params, z, value).unwrap_or(value),
         None => value,
     };
-    *lost &= result == value || !result.is_finite();
+    recheck.lost &= result == value || !result.is_finite();
     result
 }
 
@@ -484,7 +487,12 @@ fn retry_lowering([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     }
 }
 
-pub(super) fn euler_series(params @ [a, b, c]: [f64; 3], z: C64, prefactor: C64) -> C64 {
+pub(super) fn euler_series(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    prefactor: C64,
+    recheck: &mut Recheck,
+) -> C64 {
     let mut stats = TermMass::default();
     let sum = series_eval(stats.measure(hypergeometric_series_generator([c - a, c - b, c], z)));
     // Unlike in xsf, also lower c in DD when the Euler sum cancels.
@@ -494,7 +502,10 @@ pub(super) fn euler_series(params @ [a, b, c]: [f64; 3], z: C64, prefactor: C64)
         return f;
     }
     let value = prefactor * sum;
-    if 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass <= HYP2F1_RECUR_TOL * sum.l1_norm() {
+    let error = 8.0 * UNIT_ROUNDOFF * stats.count * stats.mass;
+    // Unlike in xsf, retry a lossy Euler sum in double-double.
+    recheck.retry = (error > HYP2F1_ETHRESH * sum.l1_norm()).then_some(Retry::Euler);
+    if error <= HYP2F1_RECUR_TOL * sum.l1_norm() {
         return value;
     }
     // Unlike in xsf, try Taylor continuation when cancellation alone exceeds the tolerance.
