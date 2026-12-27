@@ -761,7 +761,8 @@ fn test_oblate_radial_c_limit() {
 
 #[test]
 fn test_oblate_radial1_infinite_cv() {
-    xsref::assert_nan(oblate_radial1, &[(0, 0, 3.0, f64::INFINITY, 0.5)]);
+    let actual = xsf::oblate_radial1(0, 0, 3.0, f64::INFINITY, 0.5);
+    assert!(actual.0.is_nan() && actual.1.is_nan(), "{actual:?}");
 }
 
 /// https://github.com/jorenham/xsf-rust/issues/4094
