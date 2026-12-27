@@ -2737,8 +2737,9 @@ where
 /// `M = p 2^-e` and `n d 2^-e = x M'(x)`.
 pub(crate) fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
 where
-    B: Copy + Add<f64, Output = B>,
-    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
+    B: Copy + PartialEq + Add<f64, Output = B> + Sub<f64, Output = B>,
+    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    T: Mul<B, Output = T> + Div<B, Output = T>,
 {
     laguerre_poly_from(0.0, n, b, x, T::default(), T::from(1.0))
 }
@@ -2754,14 +2755,24 @@ pub(crate) fn laguerre_poly_from<T, B>(
     mut p: T,
 ) -> (T, T, i32)
 where
-    B: Copy + Add<f64, Output = B>,
-    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
+    B: Copy + PartialEq + Add<f64, Output = B> + Sub<f64, Output = B>,
+    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    T: Mul<B, Output = T> + Div<B, Output = T>,
 {
     // `M = p 2^-e`
     let mut e = 0_i32;
+    let x_norm = x.rough_norm();
     for i in 0..steps {
         let k = k0 + f64::from(i);
-        d = (d * k - p * x) / (b + k);
+        let s = b + k;
+        // Unlike in xsf, write `d k` as `d s - d b` if `s` is rounded and `|x| < k`, as its error
+        // then cancels in `d s / s`. It shifts `b` by up to `ulp(k)`, the same way for all `k` of a
+        // binade, so it would add up. For larger `|x|`, this only adds rounding noise.
+        d = if s - k != b && x_norm < k {
+            (d * s - (d * b + p * x)) / s
+        } else {
+            (d * k - p * x) / s
+        };
         p = p + d;
         chgm_poly_rescale(&mut p, &mut d, &mut e);
     }
