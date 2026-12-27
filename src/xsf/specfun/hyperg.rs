@@ -4386,8 +4386,8 @@ const ID_ACCEPT: i32 = 6;
 ///
 /// 1. `chgus` (non-integer `b`, or 1), then `chgul` (any of `il1` to `il4`, where `il3` and `il4`
 ///    exclude `b > 1` with `x <= |b - 2a|`). The first with `ID_MIN` digits is returned (`chgus` not
-///    if `chgus_deferred`, and with just `ID_MIN` only if `chgul` has fewer); otherwise the better
-///    of the two is kept as `(hu0, id0)`.
+///    if `chgus_deferred`, and with just `ID_MIN` only if `chgul` has fewer or terminates);
+///    otherwise the better of the two is kept as `(hu0, id0)`.
 /// 2. Try `hypu_miller` for `d == 0`. Below `ID_MIN` digits or on failure, choose by region:
 ///    - `a >= 1`: `chgubi` (nonzero integer `b < 1001`, any of `bl1` to `bl3`); `chguit`
 ///      otherwise, or if `chgubi` has fewer than `ID_MIN` digits and both are finite
@@ -4493,7 +4493,9 @@ pub(crate) fn chgu(
     // rounds to 0 in chgul)
     let il4 = a < 1.0 && b > a && !bn && a + 1.0 != 1.0 && !unbounded;
     // Unlike in xsf, also if chgus has just `ID_MIN` digits, as chgul is more accurate for as many
-    if (il1 || il2 || il3 || il4) && !(chgus_accepted && id1 > ID_MIN) {
+    // (but not its terminating sum, which can cancel)
+    let keep_chgus = chgus_accepted && (id1 > ID_MIN || il1 || il2);
+    if (il1 || il2 || il3 || il4) && !keep_chgus {
         hu = chgul(x, a, b, d, &mut id);
         // Unlike in xsf, retry with the exact degree when the alternate
         // terminating parameter is integral only after rounding.
@@ -5417,7 +5419,8 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
         // DLMF 13.7.3
         hu = 1.0;
         r = 1.0;
-        let (mut rmax, mut n): (f64, u32) = (1.0, 0);
+        let mut rmax: f64 = 1.0;
+        let mut n = 0;
         for k in 1..=25 {
             n = k;
             // Unlike in xsf, with aa + d (as in `chgus`), as a - b + k can round to 0, which
@@ -5431,6 +5434,12 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
             hu += r;
             rmax = rmax.max(ra);
         }
+        // Unlike in xsf, the terms from t_n on are summed as a geometric series, for about two more
+        // digits if they alternate. For a ratio q > 1/2, those after t_n exceed it, so that t_n
+        // doesn't bound the error.
+        let k = f64::from(n);
+        let q = -(a + k) * (a - b + 1.0 + k) / ((k + 1.0) * x);
+        let ra = if q <= 0.5 { ra } else { f64::INFINITY };
         // Unlike in xsf (scipy/xsf#380), the error estimate is relative to min(|sum|, 1), and
         // includes the rounding of the largest term, so a last term of 0 needs no special case
         // (unlike the one of scipy/xsf#430)
@@ -5439,12 +5448,7 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
         // saturates (0 for NaN).
         *id = (-(ra.max(rmax * 1e-15) / hu.abs().min(1.0)).log10()) as i32;
         if *id >= ID_MIN {
-            // Unlike in xsf, sum in double-double, with the terms from t_n on as a geometric
-            // series, for about two more digits if they alternate (else as at most 2 t_n, as their
-            // ratio q can be near or above 1)
-            let k = f64::from(n);
-            let q = -(a + k) * (a - b + 1.0 + k) / ((k + 1.0) * x);
-            let rest = 1.0 / (1.0 - q.min(0.5));
+            let rest = 1.0 / (1.0 - q);
             let sum = chgm_asymptotic_sum(Dd::new(a), Dd::new(b) - a, -x, n + 1, rest);
             // (NaN if 1/x or a term is out of its range)
             hu = if sum.is_finite() { sum.hi } else { hu };
@@ -5563,7 +5567,9 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     let mut converged = false;
     // the terms r1 and r2 as scaled k1 and k2 times
     let (mut t1, mut t2, mut k1, mut k2) = (r1, r2, 0, 0);
-    let r2_next = |r2: f64, j: f64| r2 * (a - b + j + d) / (j * (1.0 - b + j)) * x;
+    // Unlike in xsf, with the rounding error of a - b, as a - b + j can cancel
+    let ab_lo = if rounded { d } else { two_sum(a, -b).1 };
+    let r2_next = |r2: f64, j: f64| r2 * (a - b + j + ab_lo) / (j * (1.0 - b + j)) * x;
     for j in 1..151 {
         let n = f64::from(j);
         (t1, r1, _) = rescale_term(kummer_term(t1, a, b, j) * x, f64::abs, &mut k1);
