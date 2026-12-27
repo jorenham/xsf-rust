@@ -6077,6 +6077,17 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
     xsf_binom(n + alpha, n)
 }
 
+/// `binom(n + alpha, n)` for `alpha > -1`
+// Unlike in xsf, `1 / (n B(alpha + 1, n))` (DLMF 5.12.1) for `n >= 1` if `n + alpha` rounds, which
+// loses digits of `alpha` that matter for a large `n`.
+fn laguerre_binom(n: f64, alpha: f64) -> f64 {
+    let rounds = n >= 1.0 && (n + alpha) - n != alpha;
+    match rounds.then(|| crate::beta(alpha + 1.0, n)) {
+        Some(beta) if beta.is_normal() => 1.0 / n / beta,
+        _ => binom_alpha(n, alpha),
+    }
+}
+
 /// Corresponds to `xsf::detail::eval_genlaguerre` in `xsf/cpu/orthogonal_eval.h`
 #[inline]
 fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
@@ -6097,7 +6108,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         // subtraction and can accumulate less roundoff. Scaling down here can also underflow a
         // small imaginary part.
         if e != 0 || !l.is_finite() {
-            let y = z.hyp1f1(-n, alpha + 1.0) * binom_alpha(n, alpha);
+            let y = z.hyp1f1(-n, alpha + 1.0) * laguerre_binom(n, alpha);
             let finite_parts = |v: Z| {
                 let v = v.into();
                 u8::from(v.re.is_finite()) + u8::from(v.im.is_finite())
@@ -6146,7 +6157,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()
     } else {
-        binom_alpha(n, alpha)
+        laguerre_binom(n, alpha)
     };
     let m = z.hyp1f1(-n, b);
     let y = m * d;
@@ -6328,7 +6339,7 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, 
     }
 
     let ([p], [d], [e]) = laguerre_normalized(n, alpha, [x]);
-    let binom = binom_alpha(f64::from(n), alpha);
+    let binom = laguerre_binom(f64::from(n), alpha);
     let l = (p * binom).ldexp(e);
     if binom.is_infinite() {
         (laguerre_large_binom(n, alpha, x, (p, d, e)).unwrap_or(l), e)
@@ -6354,8 +6365,8 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
         let (start, end) = (k, n.min(k.saturating_add(CHUNK)));
         let (p0, d0) = (p, d);
         while k < end {
-            let (denom, ratio) = laguerre_coefficients(k, alpha);
-            d = array::from_fn(|i| -x[i] / denom * p[i] + d[i] * ratio);
+            let (div, mul, ratio) = laguerre_coefficients(k, alpha);
+            d = array::from_fn(|i| -x[i] / div * mul * p[i] + d[i] * ratio);
             p = array::from_fn(|i| p[i] + d[i]);
             k += 1;
         }
@@ -6381,9 +6392,9 @@ fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     x: Z,
 ) -> (Z, Z) {
     ks.fold(pd, |(p, d), k| {
-        let (denom, ratio) = laguerre_coefficients(k, alpha);
+        let (div, mul, ratio) = laguerre_coefficients(k, alpha);
         let step = |p: Z, d: Z| {
-            let d = -x / denom * p + d * ratio;
+            let d = -x / div * mul * p + d * ratio;
             (p + d, d)
         };
         let next = step(p, d);
@@ -6398,11 +6409,20 @@ fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     })
 }
 
+/// `(div, mul, k / (k + b))` with `mul / div = 1 / (k + b)`, for `b = alpha + 1`
+// Unlike in xsf, for a non-integer `b < k`, compute the ratio as `1 - b / (k + b)` and multiply
+// `d_k - x p_k / k` by it. Dividing the step by the rounded `k + b` instead changes `alpha` by up
+// to `ulp(k)`, the same for all `k` of a binade. An integer `b` makes `k + b` exact.
 #[inline]
-fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64) {
-    let k = f64::from(k);
-    let denom = k + alpha + 1.0;
-    (denom, k / denom)
+fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64, f64) {
+    let (k, b) = (f64::from(k), alpha + 1.0);
+    let denom = k + b;
+    if b < k && b.fract() != 0.0 {
+        let ratio = 1.0 - b / denom;
+        (k, ratio, ratio)
+    } else {
+        (denom, 1.0, k / denom)
+    }
 }
 
 #[inline]
@@ -6412,7 +6432,7 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
         map_points(points.as_mut(), scalar);
         return;
     }
-    let scale = binom_alpha(f64::from(n), alpha);
+    let scale = laguerre_binom(f64::from(n), alpha);
     let large_n = laguerre_large_n(f64::from(n), alpha, f64::INFINITY);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let large_n = x.map(&large_n);

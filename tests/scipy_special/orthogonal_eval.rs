@@ -3056,6 +3056,24 @@ fn test_eval_genlaguerre_large_degree() {
 }
 
 #[test]
+fn test_eval_genlaguerre_large_degree_alpha_digits() {
+    // Arb at the exact f64 inputs, where rounding k + alpha or n + alpha drops digits of alpha
+    xsref::assert_cases(
+        |(n, a, x)| eval_genlaguerre(n, a, x),
+        1e-13,
+        &[
+            ((72_900, 8.54, 0.312), 4.597_052_200_836_083e20),
+            ((46_000, -0.13, 0.96), 0.009_319_199_777_663_644),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, x)| eval_genlaguerre(n, a, x),
+        1e-13,
+        &[((20_000.5, -0.3, 1.0), 0.017_319_656_035_727_094)],
+    );
+}
+
+#[test]
 fn test_eval_genlaguerre_overflow() {
     // Arb at the exact f64 inputs, near and past the overflow threshold.
     let cases =
