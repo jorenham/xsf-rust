@@ -245,9 +245,11 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         check => check,
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, sum a lossy form again in double-double.
+    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F.
     let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
-    if let Some(form) = recheck.retry.or(connection)
+    let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
+    if !resolved
+        && let Some(form) = recheck.retry.or(connection)
         && !z.is_real()
         && z.is_finite()
         && let Some(f) = inverse::retry(params, z, form)
