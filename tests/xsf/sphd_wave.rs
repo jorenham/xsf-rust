@@ -334,6 +334,15 @@ fn test_prolate_radial1_vanishing_term() {
     );
 }
 
+/// The sums ended at a term that is next to zero.
+#[test]
+fn test_oblate_radial1_vanishing_term() {
+    // tools/accuracy/specs.py::_sw_rad. The expansion coefficient of j_21 vanishes.
+    let expected = (-0.009_355_965_232_101_257, 0.564_878_260_005_763_1);
+    let input = (11, 13, 40.287_904_679_048_2, 1.01);
+    xsref::assert_close(oblate_radial1_nocv(input), expected, 1e-12, input);
+}
+
 /// `25 + (n - m) / 2 + c` rounds up to an integer.
 #[test]
 fn test_prolate_radial2_c_below_integer() {
@@ -522,7 +531,11 @@ fn test_oblate_radial_zero_normalization() {
         xsref::assert_close(oblate_radial1_nocv(input), r1, 1e-13, input);
     }
 
-    // At zero the angular expansion of R1 cannot use an arbitrary scale. R2 can continue to zero.
+    // S(0) is exponentially small.
+    let expected = (0.018_020_259_804_063_536, 0.0);
+    xsref::assert_close(xsf::oblate_radial1_nocv(0, 0, 56.0, 0.0), expected, 1e-13, 56.0);
+
+    // R2 can continue to zero.
     let input = (0, 0, 48.0, 0.0);
     let r2 = (-5.105_132_586_215_192e-41, 0.989_414_631_865_916_7);
     xsref::assert_close_atol(oblate_radial2_nocv(input), r2, 1e-13, 1e-16, input);

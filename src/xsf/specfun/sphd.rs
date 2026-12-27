@@ -314,12 +314,9 @@ fn kmn(
     //              Estimated loss of precision in the prolate joining factor.
     // ===================================================
 
-    // NOTE: out-of-bounds indexing (C++ UB; panics in Rust), where
-    // nm = 25 + (int)(0.5 * (n - m) + c) and nn = nm + m:
-    // - `dn[0..nn]` is written, but rmn2so allocates `dn` with 200 elements, e.g.
-    //   oblate_radial2_nocv(180, 180, 0.5, 0.1) (nn = 205, confirmed with ASan).
-    // - `df[k - 1]` is read for k up to nm (unless the sum converges earlier), which overflows the
-    //   200-element `df` of rswfo if nm > 200; sdmn has already overflowed `df` in that case.
+    // NOTE: `df[k - 1]` is read for k up to nm = 25 + (int)(0.5 * (n - m) + c) (unless the sum
+    // converges earlier), which overflows the 200-element `df` of rswfo (UB in C++) if nm > 200;
+    // sdmn has already overflowed `df` in that case.
     //
     // NOTE: `rk[nn - 1]` is never written (the second loop only writes rk[m + 1..=nn - 2]) but is
     // read in the `dn` loop, so `dn[nn - 1]` is computed from uninitialized memory in C++ (here it
@@ -458,36 +455,31 @@ fn kmn(
 
 // Unlike in xsf, return only the sum qs0, and the factor by which it amplifies rounding errors.
 fn qstar(m: i32, n: i32, ck: &[f64]) -> Option<(f64, f64)> {
-    let (mut ap, mut magnitude) = (try_zeroed(200)?, try_zeroed(200)?);
+    let len = m as usize + 1;
+    let (mut ap, mut magnitude) = (try_zeroed(len)?, try_zeroed(len)?);
     let ip = i32::from((n - m) != 2 * ((n - m) / 2));
     let mut r = 1.0 / (ck[0] * ck[0]);
     ap[0] = r;
 
-    // NOTE: ap and ck (in the caller rmn2so) have 200 elements, so ap[i] and ck[k] (k <= m) are
-    // out of bounds (UB in C++) if m >= 200.
-    for i in 1..=m {
+    // Unlike in xsf, square the series of ck once.
+    let square = |l: usize| (0..=l).fold(0.0, |sk, k| sk + ck[k] * ck[l - k]);
+    let squares: Vec<f64> = (0..len).map(square).collect();
+    for i in 1..len {
         let mut s = 0.0;
         for l in 1..=i {
-            let mut sk = 0.0;
-            for k in 0..=l {
-                sk += ck[k as usize] * ck[(l - k) as usize];
-            }
-            let term = sk * ap[(i - l) as usize];
+            let term = squares[l] * ap[i - l];
             s += term;
-            magnitude[i as usize] += term.abs();
+            magnitude[i] += term.abs();
         }
-        ap[i as usize] = -r * s;
+        ap[i] = -r * s;
     }
     let mut qs0 = ap[m as usize];
 
+    // Unlike in xsf, update the product r for each l.
+    r = 1.0;
     for l in 1..=m {
-        r = 1.0;
-        for k in 1..=l {
-            r = r
-                * (2.0 * f64::from(k) + f64::from(ip))
-                * (2.0 * f64::from(k) - 1.0 + f64::from(ip))
-                / ((2.0 * f64::from(k)) * (2.0 * f64::from(k)));
-        }
+        r = r * (2.0 * f64::from(l) + f64::from(ip)) * (2.0 * f64::from(l) - 1.0 + f64::from(ip))
+            / ((2.0 * f64::from(l)) * (2.0 * f64::from(l)));
         qs0 += ap[(m - l) as usize] * r;
     }
     // ap has the coefficients of 1 / (sum_k ck x^k)^2, so rounding errors in s add their
@@ -719,20 +711,16 @@ fn rmn1(
     //              The Bessel sequence ends below order n, or a
     //              prolate sum loses digits.
     //
-    // Routines called:
-    //      (1) SCKB for computing expansion coefficients c2k
-    //      (2) SPHJ for computing the spherical Bessel
+    // Routine called:
+    //          SPHJ for computing the spherical Bessel
     //          functions of the first kind
     // =======================================================
-
-    let eps = 1.0e-14;
 
     let ip = (n - m) % 2;
     let nm = term_count(m, n, c);
     let nm2 = 2 * nm + m;
-    // Unlike in xsf, size the buffers by what sckb and sphj write.
-    let (Some(mut ck), Some(mut dj), Some(mut sj)) =
-        (try_zeroed(df.len()), try_zeroed(nm2 as usize + 1), try_zeroed(nm2 as usize + 1))
+    // Unlike in xsf, size the buffers by what sphj writes.
+    let (Some(mut dj), Some(mut sj)) = (try_zeroed(nm2 as usize + 1), try_zeroed(nm2 as usize + 1))
     else {
         return Status::NoMemory;
     };
@@ -744,44 +732,12 @@ fn rmn1(
     let (suc, norm_kept) = rmn_norm(m, n, nm, df, r0, kd);
 
     if x == 0.0 {
-        sckb(m, n, c, df, &mut ck, None);
-
-        let mut sum = 0.0;
-        let mut sw1 = 0.0;
-        // NOTE: `ck[j - 1]` is out of bounds if nm > ck.len() (sckb, which writes ck[0..nm'] with
-        // nm' >= nm for c >= 0, already does that first).
-        for j in 1..=nm {
-            sum += ck[(j - 1) as usize];
-            if (sum - sw1).abs() < sum.abs() * eps {
-                break;
-            }
-            sw1 = sum;
-        }
-
-        let mut r1 = 1.0;
-        for j in 1..=(n + m + ip) / 2 {
-            r1 *= f64::from(j) + 0.5 * f64::from(n + m + ip);
-        }
-
-        let mut r2 = 1.0;
-        for j in 1..=m {
-            r2 *= 2.0 * c * f64::from(j);
-        }
-
-        let mut r3 = 1.0;
-        for j in 1..=(n - m - ip) / 2 {
-            r3 *= f64::from(j);
-        }
-        let sa0 = (2.0 * f64::from(m + ip) + 1.0) * r1
-            / (f64::from(n).exp2() * c.powf(f64::from(ip)) * r2 * r3);
-
-        if ip == 0 {
-            *r1f = sum / (sa0 * suc) * df[0] * reg;
-            *r1d = 0.0;
-        } else if ip == 1 {
-            *r1f = 0.0;
-            *r1d = sum / (sa0 * suc) * df[0] * reg;
-        }
+        // Unlike in xsf, take the limit of the Bessel sum, where only j_(m+ip) contributes (DLMF
+        // 10.52.1), instead of its ratio to S(0), which cancels for large c.
+        let limit = (0..m + ip).fold(neg_one_pow((n - m) / 2) * (r0 * df[0] / suc), |v, j| {
+            v * c / f64::from(2 * j + 3)
+        });
+        (*r1f, *r1d) = if ip == 0 { (limit, 0.0) } else { (0.0, limit) };
         return Status::Ok;
     }
 
@@ -965,11 +921,8 @@ fn rmn2l(
 /// factor by which that ratio amplifies rounding errors.
 fn rmn2so(m: i32, n: i32, c: f64, cv: f64, df: &[f64]) -> Option<(f64, f64, f64)> {
     let mut ck1 = 0.0;
-    let (mut ck, mut dn) = (try_zeroed(200)?, try_zeroed(200)?);
-    // NOTE: out of bounds (C++ UB, panics here) for the 200-element buffers: sckb writes ck[0..nm']
-    // with nm' = 25 + (int)(0.5 * (n - m) + max(c, 1e-10)) (OOB if nm' > 200); kmn writes dn[0..nn]
-    // with nn = 25 + (int)(0.5 * (n - m) + c) + m (OOB if nn > 200, e.g. n = m >= 176 and c < 1);
-    // qstar reads ck[0..=m] (OOB if m >= 200; ck[nm'..] read as 0).
+    // Unlike in xsf, size the buffers by what qstar reads and kmn writes.
+    let (mut ck, mut dn) = (try_zeroed(m as usize + 1)?, try_zeroed(df.len() + m as usize)?);
     sckb(m, n, c, df, &mut ck, None);
     let status = kmn(m, n, c, cv, -1, df, &mut dn, &mut ck1, &mut 0.0);
     (status == Status::Ok).then_some(())?;
@@ -1409,7 +1362,8 @@ fn rmn2o_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> Option<(f64, f64)
 fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &mut [f64]) -> Option<(f64, f64)> {
     // R2 is the same as at zero, but a Taylor step can underflow.
     let x = if x * x == 0.0 { 0.0 } else { x };
-    let series = rmn2o_series(m, n, c, x, df);
+    // The Y series has no limit at zero.
+    let series = (x > 0.0).then(|| rmn2o_series(m, n, c, x, df)).flatten();
     if series.is_some() {
         series
     } else if cv.is_finite() {
@@ -1662,8 +1616,8 @@ pub(crate) fn rswfo(
     let kd = -1;
 
     // Unlike in xsf, match at unit amplitude if the equatorial sum cancels. The common scale drops
-    // out of both Bessel expansions (DLMF 30.11.3-4), but R1 at zero needs the angular scale.
-    if sdmn(m, n, c, cv, kd, &mut df, kf == 2 || x > 0.0) == Status::NoMemory {
+    // out of both Bessel expansions (DLMF 30.11.3-4).
+    if sdmn(m, n, c, cv, kd, &mut df, true) == Status::NoMemory {
         return Status::NoMemory;
     }
 
@@ -1705,10 +1659,11 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
     let mut fac = -(0.5_f64.powf(f64::from(m)));
     let mut sw = 0.0;
 
-    // NOTE: df and ck have 200 elements in all callers but rmn1, so ck[k] (k <= nm - 1) is out of
-    // bounds (UB in C++) if nm > 200, and df[i] (i <= nm, only if the inner loop doesn't break
-    // before) if nm >= 200, i.e. for 0.5 * (n - m) + c >= 175.
-    for k in 0..nm {
+    // NOTE: df has 200 elements, so df[i] (i <= nm, only if the inner loop doesn't break before) is
+    // out of bounds (UB in C++) if nm >= 200, i.e. for 0.5 * (n - m) + c >= 175.
+    //
+    // Unlike in xsf, only compute the coefficients that fit in ck.
+    for k in (0..nm).take(ck.len()) {
         fac = -fac;
         let i1 = 2 * k + ip + 1;
         let mut r = reg;
@@ -1970,7 +1925,7 @@ fn segv_rows(m: i32, p: i32, cs: Dd, nm: i32) -> Vec<Row> {
 /// The next pivot of the elimination of `rows - x`, from the previous one and the entry `e` between
 /// them.
 fn segv_pivot(d: Dd, e: Dd, x: f64, previous: f64) -> f64 {
-    // Unlike in xsf, always add 1e-30, which only changes a zero pivot, the next divisor.
+    // Unlike in xsf, always add 1e-30, not only to a zero pivot, which would be the next divisor.
     d.hi - x - e.hi * e.hi / previous + 1e-30
 }
 
@@ -2038,8 +1993,9 @@ fn segv_correction(rows: &[Row], x: f64) -> f64 {
 
 /// Characteristic values of the prolate (`kd = 1`) or oblate (`kd = -1`) spheroidal wave functions
 /// for the last `eg.len()` degrees up to `n`.
-// Unlike in xsf, correct the bisected values to double precision with double-double entries, and
-// don't compute those of lower degrees that aren't needed.
+// Unlike in xsf, correct the bisected values with double-double entries, and don't compute those of
+// lower degrees that aren't needed. This leaves an error of about 1 ulp, or of up to about 2^-102
+// (c^2 + n(n + 1)) if that is larger, next to where the eigenvalue is zero.
 pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, eg: &mut [f64]) {
     // Unlike in xsf, size the expansion by the required term count.
     let nm = 10 + (0.5 * f64::from(n - m) + c) as i32;
