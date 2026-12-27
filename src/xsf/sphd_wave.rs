@@ -280,7 +280,8 @@ pub fn oblate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
 /// the spherical Bessel function of the first kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^n$ times the function at $-c$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -325,7 +326,8 @@ pub fn prolate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// first kind is the solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is
 /// the spherical Bessel function of the first kind.
 ///
-/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^n$ times the function at $-c$.
+/// - Returns `NaN` if $x < 0$, $n < m$, $n - m > 198$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -369,7 +371,8 @@ pub fn oblate_radial1_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// second kind is the solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is
 /// the spherical Bessel function of the second kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, $n - m > 198$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -550,7 +553,8 @@ pub fn oblate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
 /// Bessel function of the first kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^n$ times the function at $-c$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -597,7 +601,8 @@ pub fn prolate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = j_n(c x) + O(x^{-2})$ as $x \to \infty$, where $j_n$ is the spherical
 /// Bessel function of the first kind.
 ///
-/// - Returns `NaN` if $x < 0$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^n$ times the function at $-c$.
+/// - Returns `NaN` if $x < 0$, $n < m$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -642,7 +647,8 @@ pub fn oblate_radial1(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// solution with $w(x) = y_n(c x) + O(x^{-2})$ as $x \to \infty$, where $y_n$ is the spherical
 /// Bessel function of the second kind [^DLMF-radial].
 ///
-/// - Returns `NaN` if $x \le 1$, $n < m$, or $c + (n + m) / 2 \ge 1100$.
+/// - For $c < 0$, this is $(-1)^{n+1}$ times the function at $-c$.
+/// - Returns `NaN` if $x \le 1$, $n < m$, or $|c| + (n + m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -718,16 +724,13 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
     radial_cv(m as f64, n as f64, c, cv, x, -1, 2)
 }
 
-/// The bound on `0.5 (n - m) + c`, and on `0.5 (n + m) + c` for the radial functions, that caps the
-/// cost, while admitting `c = 1000` through `n - m = 199`.
+/// The bound on `0.5 (n - m) + c`, or on `0.5 (n + m) + c` for the radial functions, that caps the
+/// cost, while admitting `c = 1000` through `n - m = 199` (for the radial functions if `m = 0`).
 const MAX_EXPANSION: f64 = 1100.0;
 
-/// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`, which
-/// caps their cost. The radial functions also need `|c x| < 1e9`.
-fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
-    // `sckb` uses `max(c, 1e-10)`
-    let h = 0.5 * (n - m);
-    !(lo < h + c && h + c.max(0.0) < hi) || m >= 1e8
+/// Whether the characteristic value or angular function is NaN for `c >= 0`, unlike in xsf.
+fn out_of_bounds(m: f64, n: f64, c: f64) -> bool {
+    !(0.5 * (n - m) + c < MAX_EXPANSION) || m >= 1e8
 }
 
 /// `specfun::segv` for the last `len` degrees up to `n`. Unlike in xsf, it can't return an error.
@@ -735,7 +738,7 @@ fn segv_last(m: f64, n: f64, c: f64, kd: i32, len: usize) -> Vec<f64> {
     let mut eg = vec![f64::NAN; len];
     // Unlike in xsf, use `|c|`: the characteristic values only depend on `c^2`
     let c = c.abs();
-    if !out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
+    if !out_of_bounds(m, n, c) {
         specfun::segv(m as i32, n as i32, c, kd, &mut eg);
     }
     eg
@@ -757,7 +760,7 @@ fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
 fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64) {
     // Unlike in xsf, use `|c|`: the angular functions only depend on `c^2`.
     let c = c.abs();
-    if out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
+    if out_of_bounds(m, n, c) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
@@ -794,35 +797,41 @@ fn aswfa_nocv(m: f64, n: f64, c: f64, x: f64, kd: i32) -> (f64, f64) {
 /// `specfun::rswfp` (`kd = 1`) or `specfun::rswfo` (`kd = -1`), returning `(r1f, r1d)` if `kf = 1`,
 /// or `(r2f, r2d)` if `kf = 2`
 fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> (f64, f64) {
-    // Unlike in xsf, support c < 0 for the oblate R2, which has the parity of y_n (DLMF 30.11.6).
-    if kd == -1 && kf == 2 && c < 0.0 {
-        let (r2f, r2d) = radial(m, n, -c, cv, x, kd, kf);
-        let sign = if n % 2.0 == 0.0 { -1.0 } else { 1.0 };
-        return (sign * r2f, sign * r2d);
-    }
-    // as in `aswfa`, and `kmn` requires `nn = 25 + (int)(0.5 (n - m) + c) + m >= m + 2`
-    if out_of_bounds(m, n, c, -24.0, MAX_EXPANSION) {
-        return (f64::NAN, f64::NAN);
+    // Unlike in xsf, support c < 0: R1 and R2 have the parity of j_n and y_n (DLMF 30.11.6).
+    if c < 0.0 {
+        let (f, d) = radial(m, n, -c, cv, x, kd, kf);
+        let sign = if (n + f64::from(kf)) % 2.0 == 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        return (sign * f, sign * d);
     }
     let cx = c * x;
-    // `rmn2sp` takes `O(m^2)` steps
-    let too_large = 0.5 * (n + m) + c >= MAX_EXPANSION;
-    // `msta1(c x, ..)` (`rmn1`) converts `1.1 |c x|` to `int`
-    if too_large || !(cx.abs() < 1e9) {
+    // Unlike in xsf, cap the cost: `rmn2sp` and `qstar` take `O(m^2)` steps. Also, `msta1(c x, ..)`
+    // (`rmn1`) converts `1.1 c x` to `int`.
+    if !(0.5 * (n + m) + c < MAX_EXPANSION && cx < 1e9) {
         return (f64::NAN, f64::NAN);
     }
-    let try_far = cv.is_none() && kd == 1 && kf == 1 && c > 0.0 && x >= 2.0 && cx >= 32.0;
+    let exact = cv.is_none();
+    let try_far = exact && kd == 1 && kf == 1 && c > 0.0 && x >= 2.0 && cx >= 32.0;
     let cv = cv.unwrap_or_else(|| segv(m, n, c, kd));
     // Unlike in xsf, normalize the far oscillatory solution at infinity.
     if try_far && let Some(result) = prolate_radial1_far(m, n as i32, c, cv, x) {
         return result;
     }
-    let rswf = if kd == 1 {
-        specfun::rswfp
+    let (mut r1f, mut r1d, mut r2f, mut r2d) = (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
+    let status = if kd == 1 {
+        specfun::rswfp(m as i32, n as i32, c, x, cv, kf, &mut r1f, &mut r1d, &mut r2f, &mut r2d)
     } else {
-        specfun::rswfo
+        specfun::rswfo(
+            m as i32, n as i32, c, x, cv, exact, kf, &mut r1f, &mut r1d, &mut r2f, &mut r2d,
+        )
     };
-    rswf(m as i32, n as i32, c, x, cv, kf).unwrap_or((f64::NAN, f64::NAN))
+    if status == Status::NoMemory {
+        return (f64::NAN, f64::NAN);
+    }
+    if kf == 1 { (r1f, r1d) } else { (r2f, r2d) }
 }
 
 /// The domain of `x`: `x > 1` for the prolate (`kd = 1`), and `x >= 0` for the oblate functions

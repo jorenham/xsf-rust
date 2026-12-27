@@ -698,6 +698,7 @@ fn test_oblate_radial1_large_c() {
             ((125, 200, 900.0, 0.5), (8.705_906_063_256_376e-4, -0.493_939_663_571_592_6)),
             // The Bessel sums cancel.
             ((20, 20, 83.5, 0.0085), (0.011_958_745_158_820_335, -0.436_867_685_921_307_4)),
+            ((19, 20, 74.6, 0.111), (-0.003_584_130_341_765_577_3, 0.828_566_056_347_750_9)),
             // The Bessel sequence ends shortly after the leading term.
             ((67, 67, 62.0, 0.002), (0.003_224_952_673_796_899_5, 1.851_224_604_933_435_6e-4)),
             // The limit for x -> 0
@@ -722,6 +723,34 @@ fn test_oblate_radial2_c_above_100() {
             ((162, 350, 100.0, 0.02), (-3.894_556_610_305_270_7e228, 1.185_446_190_552_963_6e231)),
         ],
     );
+}
+
+/// R1 almost underflows at zero, or only R2' overflows.
+#[test]
+fn test_oblate_radial1_extreme() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        2e-13,
+        &[
+            ((126, 127, 0.44, 1.01), (1.398_227_928_432_634e-279, 8.946_731_915_020_377e-278)),
+            ((80, 99, 0.0133, 4.32), (1.893_144_285_143_173e-309, 4.156_114_387_622_009_4e-308)),
+        ],
+    );
+}
+
+#[test]
+fn test_radial_negative_c() {
+    // j_n(-z) = (-1)^n j_n(z) and y_n(-z) = (-1)^(n+1) y_n(z) (DLMF 30.11.6).
+    let r1 = (-0.006_791_704_779_821_126, -0.027_534_775_250_443_864);
+    let r2 = (-4.771_526_422_256_782, 19.918_969_303_585_46);
+    xsref::assert_close(xsf::oblate_radial1_nocv(2, 5, -3.0, 0.5), r1, 1e-13, -3.0);
+    xsref::assert_close(xsf::oblate_radial2_nocv(2, 5, -3.0, 0.5), r2, 1e-13, -3.0);
+    let r1 = (-0.046_514_198_558_392_25, -0.161_593_271_833_797_13);
+    let r2 = (-0.803_619_938_966_433_8, 2.941_189_908_850_339_5);
+    xsref::assert_close(xsf::prolate_radial1_nocv(2, 5, -3.0, 1.5), r1, 1e-13, -3.0);
+    xsref::assert_close(xsf::prolate_radial2_nocv(2, 5, -3.0, 1.5), r2, 1e-13, -3.0);
+    assert_eq!(xsf::oblate_radial1_nocv(2, 4, -3.0, 0.5), xsf::oblate_radial1_nocv(2, 4, 3.0, 0.5));
 }
 
 #[test]
