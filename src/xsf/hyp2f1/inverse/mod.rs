@@ -682,7 +682,7 @@ pub(super) fn hyp2f1_inverse(
         && regrowth_error == 0.0
         && let Some(value) = lopez_temme::retry(params, z, series.cancellation)
     {
-        // Unlike in xsf, also sum a lossier connection again in double-double.
+        // Unlike in xsf, also sum a lossy connection again in double-double.
         let lossy = series.exceeds_endpoint_tolerance();
         recheck.retry = lossy.then_some(Retry::Connection);
         return value;
@@ -900,7 +900,8 @@ fn gauss_series(args: [Dd; 3], w: ComplexDd) -> Option<ScaledC64> {
 /// F(a, b; c; z) / (1 - z)^p by the connection at one or infinity, and p
 fn retry_connection(args @ [a, b, c]: [Dd; 3], z: C64) -> Option<(ScaledC64, Dd)> {
     let w = 1.0 - z;
-    if z.re >= 0.5 && w.norm() < 1.0 && z.norm() < 1.1 {
+    // the connection with the smaller argument
+    if z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0) {
         let (f, error) = hyp2f1_at_offset([a, c - b, c], w)?;
         (error <= CONTINUED_ROUNDOFF).then_some((f.into(), Dd::ZERO))
     } else {

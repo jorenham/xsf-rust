@@ -406,6 +406,7 @@ fn hyp2f1_nonterminating(
         let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
         let lossy = error > HYP2F1_ETHRESH;
+        // Unlike in xsf, also sum a lossy value for c < 0 again by a connection.
         recheck.retry = (c < 0.0 && lossy).then_some(Retry::Connection);
         return check_forms((value, lossy), recheck);
     }

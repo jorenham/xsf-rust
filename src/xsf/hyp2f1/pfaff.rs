@@ -180,6 +180,7 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, recheck: &mut Recheck) -
     let used_negative = negative.is_some() && !unresolved;
     // A direct stop before the pole can warrant checking the alternate transform.
     let before_pole = last <= m;
+    let early = before_pole && !used_negative;
     // Unlike in xsf, check Pfaff stops before a pole or with a rounded upper parameter.
     let pole_retry = m > 0.0
         && (before_pole || {
@@ -192,7 +193,7 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, recheck: &mut Recheck) -
                 }
         });
     let retried = if pole_retry || lossy_negative {
-        let direct_stop = (before_pole && !used_negative && continued.is_none()).then_some(last);
+        let direct_stop = (early && continued.is_none()).then_some(last);
         centered::retry_pfaff_pole([a, b, c], z, z_pfaff, value, direct_stop, !pole_retry)
     } else {
         value
@@ -209,7 +210,6 @@ pub(super) fn hyp2f1_pfaff([a, b, c]: [f64; 3], z: C64, recheck: &mut Recheck) -
     // Unlike in xsf, also retry if the later terms can grow again.
     recheck.lost = (unresolved || regrown) && (value == pfaff.value || !value.is_finite());
     // Unlike in xsf, retry a lossy sum, or a stop before the lower pole, in double-double.
-    let early = before_pole && !used_negative;
     if c < 0.0 && value == best.value && (early || best.exceeds_endpoint_tolerance()) {
         // (`best` is the transform in b if it is the negative one for b < 0)
         let in_b = used_negative && b < 0.0;
