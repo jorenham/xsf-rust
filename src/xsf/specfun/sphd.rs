@@ -230,7 +230,7 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         return (f, d);
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
-    let from_zero = |x| prolate_aswfa_from_zero(m, n, c, cv, x);
+    let from_zero = |x| aswfa_from_zero(m, n, c, cv, x);
     let pair = if x <= t {
         from_zero(x)
     } else {
@@ -243,16 +243,18 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
 }
 
 /// Prolate S and its derivative at `0 <= x < 1`, continued from zero.
-fn prolate_aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
+fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
     let s = f64::from(m);
     // Both S(0) and g(x) / g(0) can be close to overflow, so include the factor (1 - x^2)^(m/2).
     let half = ((1.0 - x) * (1.0 + x)).powf(0.25 * s);
     let start = ferrers_origin(m, n) * half * half;
     let at_zero = [(start, 0.0), (0.0, start)][((n - m) % 2) as usize];
     let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
-        // Step at most one radian where S oscillates.
-        let (_, p, step) = offset_geometry(x - 1.0, n, c);
-        (x, p, (step / 4.0).max(f64::EPSILON))
+        // Step at most 1/8 of the radius of convergence, and one radian where S oscillates, since
+        // |cv| <= n(n + 1) + c^2 (DLMF 30.3.2-4), but always move next to 1.
+        let p = (x - 1.0) * (x + 1.0);
+        let step = ((1.0 - x) / 8.0).min((-p).sqrt() / c.hypot(f64::from(n) + 1.0));
+        (x, p, step.max(f64::EPSILON))
     })?;
     angular_pair(m, x, x, 1.0, g)
 }
@@ -1296,9 +1298,7 @@ pub(crate) fn rswfp(m: i32, n: i32, c: f64, x: f64, cv: f64, kf: i32) -> Option<
     // negative c, by rmn1/rmn2l/rmn2sp.
     //
     // Unlike in xsf, size it by what sdmn writes.
-    let Some(mut df) = try_zeroed(coefficient_count(m, n, c)) else {
-        return Status::NoMemory;
-    };
+    let mut df = try_zeroed(coefficient_count(m, n, c))?;
     // Unlike in xsf, allow unit amplitude, since the scale drops out.
     if sdmn(m, n, c, cv, 1, &mut df, true) == Status::NoMemory {
         return None;
