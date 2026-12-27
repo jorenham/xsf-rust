@@ -1528,7 +1528,8 @@ fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option
     // Rounding the Bessel argument c x gives a phase error that the residual does not show.
     while c > 0.0 && best.0 > R2_SERIES_EPS.max(c * at * f64::EPSILON) && (at * at).is_finite() {
         let (residual, y, dy) = rmn2o_checked(m, n, c, at, df);
-        if residual < best.0 {
+        // The residuals can have a floor, and continuing from `at` takes O(c at) steps.
+        if residual < 0.5 * best.0 {
             best = (residual, at, y, dy);
         }
         at *= 2.0;
@@ -1620,12 +1621,13 @@ fn rmn_taylor(
     let slope = dy / size - s * at / p0 * g;
     let unit = if kd == 1 { R2_UNIT } else { 1.0 };
     let (x, p, _) = geometry(target);
-    // The factor (p / p0)^(s/2) can under- or overflow, and g the other way, so include its root.
+    // The factor (p / p0)^(s/2) can overflow, or underflow where g overflows, so split it.
     let half = (p / p0).powf(s / 4.0);
-    let at_start = (unit * half * g, unit * half * slope);
+    let (small, large) = (half.min(1.0), half.max(1.0));
+    let at_start = (unit * small * g, unit * small * slope);
     let (g, dg) = spheroidal_taylor(s, c, cv, target, start, at_start, kd, &geometry)?;
-    let scale = size * half;
-    Some((scale * g, scale * (dg + s * x / p * g)))
+    let scaled = |g: f64| size * half * g * large;
+    Some((scaled(g), scaled(dg + s * x / p * g)))
 }
 
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
