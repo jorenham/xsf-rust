@@ -1065,6 +1065,14 @@ fn test_oblate_radial2_slope_overflow() {
     assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
 }
 
+#[test]
+fn test_oblate_radial2_nan() {
+    let is_nan = |(value, slope): (f64, f64)| value.is_nan() && slope.is_nan();
+    assert!(is_nan(xsf::oblate_radial2(2, 8, 40.0, f64::NAN, 0.1)));
+    // The normalization of the series overflows.
+    assert!(is_nan(xsf::oblate_radial2_nocv(105, 107, 0.24, 0.0)));
+}
+
 /// Only the value overflows.
 #[test]
 fn test_oblate_radial2_value_overflow() {
