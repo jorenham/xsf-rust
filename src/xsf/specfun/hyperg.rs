@@ -47,8 +47,7 @@ pub(super) const CCHG_ROTATION_ROUNDOFF: f64 = 8.0 * f64::EPSILON;
 const CCHG_SEED_TERMS: i32 = 500;
 /// Below this radius, division by b + n can make the series ratio subnormal.
 const CCHG_TINY_Z: f64 = f64::MIN_POSITIVE * MAX_TERMS as f64;
-// Cap work on the Taylor, Laguerre and pole-polynomial trials, and the entry to the double-double
-// series trial.
+// Cap work on the Taylor and Laguerre trials, and the entry to the double-double series trial.
 pub(super) const CCHG_TRIAL_TERMS: i32 = 500;
 // Cap the terms of the double-double series in `cchg`; the cap keeps every sampled fix.
 const CCHG_DD_SERIES_TERMS: i32 = 4096;
@@ -221,34 +220,34 @@ pub(super) fn hyp1f1_pole_poly(a: f64, b: f64, z: C64) -> Option<C64> {
             1.0 - z / b
         }
     } else {
-        let degree = -a as i32;
+        let (degree, abs_z) = (-a as i32, z.norm());
         let series = hyp1f1_series::<false>(a, b, z, C64::ONE, 0.0, Some(degree))
             .filter(|&(sum, err)| sum.is_finite() && err <= (sum * SQRT_EPSILON).norm());
-        let is_accurate =
-            |(sum, err): (C64, f64)| err <= SKIP_RECURRENCE_TOL * f64::from(degree) * sum.norm();
-        if series.is_some_and(is_accurate) {
+        // Without cancellation, `err` is about 4ε times the index of the largest terms (<= |z|).
+        let peak = abs_z.clamp(1.0, f64::from(degree));
+        if series.is_some_and(|(sum, err)| err <= SKIP_RECURRENCE_TOL * peak * sum.norm()) {
             series
         } else {
-            // Unlike in xsf, also retry in double-double where the error estimate exceeds
-            // `SKIP_RECURRENCE_TOL` per step.
-            cchg_pole_poly_dd(a, b, z, pole_poly_terms(a, b, z.norm(), degree)).or(series)
+            pole_poly_terms(a, b, abs_z, degree)
+                .and_then(|terms| cchg_pole_poly_dd(a, b, z, terms))
+                .or(series)
         }
         .map_or(C64::NAN, |(sum, _)| sum)
     })
 }
 
-/// The number of terms of `hyp1f1_pole_poly` after the first until the rest sum to at most 2ε²
-fn pole_poly_terms(a: f64, b: f64, radius: f64, degree: i32) -> i32 {
+/// The number of terms of `hyp1f1_pole_poly` after the first until the rest sum to at most 2ε², or
+/// `None` if a term overflows
+fn pole_poly_terms(a: f64, b: f64, abs_z: f64, degree: i32) -> Option<i32> {
     let mut size = 1.0;
     // For b <= a the ratios |t_(n+1) / t_n| decrease with n.
-    (0..degree)
-        .find(|&n| {
-            let n = f64::from(n);
-            let ratio = radius * ((a + n) / (b + n)) / (n + 1.0);
-            size *= ratio;
-            ratio <= 0.5 && size <= EPSILON_SQ
-        })
-        .unwrap_or(degree)
+    let terms = (0..degree).map(f64::from).find(|&n| {
+        let ratio = abs_z * ((a + n) / (b + n)) / (n + 1.0);
+        size *= ratio;
+        !size.is_finite() || (ratio <= 0.5 && size <= EPSILON_SQ)
+    });
+    size.is_finite()
+        .then_some(terms.map_or(degree, |n| n as i32))
 }
 
 /// The polynomial `P = M(-m, -n, x)` for `0 < m <= n` (cf. `hyp1f1_pole_poly`): its terms if they
