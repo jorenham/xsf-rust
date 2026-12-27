@@ -33,10 +33,10 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
-    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_n,
-    laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_tol, nonnegative_degree,
-    offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
+    hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
+    laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_tol,
+    nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -6078,17 +6078,20 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
 }
 
 /// `binom(n + alpha, n)` for `alpha > -1`
-// Unlike in xsf, `1 / (n B(alpha + 1, n))` (DLMF 5.12.1) for `n >= 1` if `n + alpha` rounds, which
-// loses digits of `alpha` that matter for a large `n`.
+// Unlike in xsf, without rounding `n + alpha` for `n >= 1`, which loses digits of `alpha` that
+// matter for a large `n`
 fn laguerre_binom(n: f64, alpha: f64) -> f64 {
     let rounds = n >= 1.0 && (n + alpha) - n != alpha;
-    if rounds && n < 20.0 && n.fract() == 0.0 {
-        // the product of `xsf_binom`, without rounding `n + alpha`
-        return (1..=n as i32).map(|k| 1.0 + alpha / f64::from(k)).product();
-    }
-    match rounds.then(|| crate::beta(alpha + 1.0, n)) {
-        Some(beta) if beta.is_normal() => 1.0 / n / beta,
-        _ => binom_alpha(n, alpha),
+    if rounds && n < BINOM_PRODUCT_MAX && n.fract() == 0.0 {
+        // the product of `xsf_binom`
+        (1..=n as i32).map(|k| 1.0 + alpha / f64::from(k)).product()
+    } else if rounds
+        && let beta = crate::beta(alpha + 1.0, n)
+        && beta.is_normal()
+    {
+        1.0 / n / beta // (DLMF 5.12.1)
+    } else {
+        binom_alpha(n, alpha)
     }
 }
 
@@ -6369,8 +6372,7 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
         let (start, end) = (k, n.min(k.saturating_add(CHUNK)));
         let (p0, d0) = (p, d);
         while k < end {
-            let (div, mul, ratio) = laguerre_coefficients(k, alpha);
-            d = array::from_fn(|i| -x[i] / div * mul * p[i] + d[i] * ratio);
+            d = array::from_fn(|i| laguerre_next_diff(k, alpha, x[i], p[i], d[i]));
             p = array::from_fn(|i| p[i] + d[i]);
             k += 1;
         }
@@ -6396,9 +6398,8 @@ fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     x: Z,
 ) -> (Z, Z) {
     ks.fold(pd, |(p, d), k| {
-        let (div, mul, ratio) = laguerre_coefficients(k, alpha);
         let step = |p: Z, d: Z| {
-            let d = -x / div * mul * p + d * ratio;
+            let d = laguerre_next_diff(k, alpha, x, p, d);
             (p + d, d)
         };
         let next = step(p, d);
@@ -6413,20 +6414,21 @@ fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     })
 }
 
-/// `(div, mul, k / (k + b))` with `mul / div = 1 / (k + b)`, for `b = alpha + 1`
-// Unlike in xsf, for a non-integer `b < k`, compute the ratio as `1 - b / (k + b)` and multiply
-// `d_k - x p_k / k` by it. Dividing the step by the rounded `k + b` instead changes `alpha` by up
+/// `d_{k+1}` of `eval_genlaguerre_l` from `p = p_k` and `d = d_k`
+// Unlike in xsf, compute `r = k / (k + b)` as `1 - b / (k + b)`, and `1 / (k + b)` as `r / k`, if
+// `b = alpha + 1 < k` is no integer. Dividing by the rounded `k + b` instead changes `alpha` by up
 // to `ulp(k)`, the same for all `k` of a binade. An integer `b` makes `k + b` exact.
 #[inline]
-fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64, f64) {
+fn laguerre_next_diff<Z: sealed::OrthoPolyArg>(k: i32, alpha: f64, x: Z, p: Z, d: Z) -> Z {
     let (k, b) = (f64::from(k), alpha + 1.0);
     let denom = k + b;
-    if b < k && b.fract() != 0.0 {
-        let ratio = 1.0 - b / denom;
-        (k, ratio, ratio)
+    let (div, mul, r) = if b < k && b.fract() != 0.0 {
+        let r = 1.0 - b / denom;
+        (k, r, r)
     } else {
         (denom, 1.0, k / denom)
-    }
+    };
+    -x / div * mul * p + d * r
 }
 
 #[inline]

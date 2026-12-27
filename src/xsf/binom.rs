@@ -22,6 +22,9 @@ const BINOM_ASYMP_MIN: f64 = 100.0;
 /// overflow
 const BINOM_ASYMP_MAX: f64 = f64::MAX * (1.0 - 16.0 * f64::EPSILON);
 
+/// `xsf_binom` multiplies fewer than this many factors for an integer `k`
+pub(crate) const BINOM_PRODUCT_MAX: f64 = 20.0;
+
 /// Binomial coefficient considered as a function of two real variables
 ///
 /// Corresponds to [`scipy.special.binom`][binom], which is NaN for every negative integer $n$.
@@ -282,7 +285,7 @@ pub(crate) fn xsf_binom(n: f64, k: f64) -> f64 {
             return 0.0;
         }
 
-        if (0.0..20.0).contains(&kx) {
+        if (0.0..BINOM_PRODUCT_MAX).contains(&kx) {
             num = 1.0;
             den = 1.0;
             for i in 1..=kx as i32 {
