@@ -888,21 +888,77 @@ fn test_jacobi_fractional_degree_near_negative_integer_alpha() {
     // Rounding the second upper parameter to zero would give 1.18e-18 instead of 1.75e-187.
     let a = -2.999_999_999_999_999;
     assert!(eval_jacobi(12.5, a, -10.5, (-1.0_f64).next_up()).abs() < 1e-100);
-    // One step lower in beta the parameter doubles, making the correction worse than zero.
-    assert_eq!(eval_jacobi(12.5, a, (-10.5_f64).next_down(), 2.0), 0.0);
+    // Arb, one step lower in beta, where the parameter doubles
+    let y = eval_jacobi(12.5, a, (-10.5_f64).next_down(), 2.0);
+    assert_close(y, -8.989_491_521_573_67e-16, 1e-14, "tiny upper parameter");
     // Rounding the upper parameter to one perturbs c - upper away from its exact value -3.
     assert!(eval_jacobi(12.5, a, -9.5, (-1.0_f64).next_up()).abs() < 1e-100);
-    // Here c - upper rounds back to -9, but Pfaff retains the spurious offset (Arb -1.72e-55).
-    assert_eq!(eval_jacobi(12.5, a, -3.5, (-1.0_f64).next_up()), 0.0);
+    // Arb, where c - upper rounds back to -9, but Pfaff would retain the spurious offset
+    let y = eval_jacobi(12.5, a, -3.5, (-1.0_f64).next_up());
+    assert_close(y, -1.724_609_116_014_768_3e-55, 1e-14, "integral n + beta");
+}
+
+#[test]
+fn test_eval_jacobi_fractional_degree_at_negative_integer_alpha() {
+    // Arb at the exact inputs, with the limit at an integer alpha
+    let near = (-2.0_f64).next_up();
+    assert_close(
+        [eval_jacobi(1.7, -4.0, 4.58, 0.4), eval_jacobi(-1.3, near, 0.3, 0.2)],
+        [0.541_980_496_769_884_8, 0.159_999_999_999_999_92],
+        1e-14,
+        "real",
+    );
+    assert_close(
+        [
+            eval_jacobi(1.7, -4.0, 4.58, c64(0.4, 0.5)),
+            eval_jacobi(-1.3, near, 0.3, c64(0.2, -0.7)),
+        ],
+        [
+            c64(-0.789_458_580_789_371_9, 0.911_328_442_406_959_8),
+            c64(0.037_499_999_999_999_69, 0.280_000_000_000_000_2),
+        ],
+        1e-14,
+        "complex",
+    );
+}
+
+#[test]
+fn test_eval_sh_jacobi_fractional_degree_at_negative_integer_alpha() {
+    // Arb at the exact inputs, with the limit at an integer alpha
+    assert_close(
+        [
+            eval_sh_jacobi(2.7, -3.0, 1.2, 0.4),
+            eval_sh_jacobi(-2.2, (-2.0_f64).next_down(), 1.4, 0.7),
+        ],
+        [-1.119_773_301_176_778_3, 0.072_006_635_334_212_95],
+        1e-14,
+        "x in [0, 1]",
+    );
+}
+
+#[test]
+fn test_eval_gengegenbauer_fractional_degree_at_negative_integer_alpha() {
+    // Arb at the exact inputs. In the last one, p - q rounds to -19.
+    assert_close(
+        [eval_gengegenbauer(4.31, 0.8, 2.8, 0.02), eval_gengegenbauer(-2.7, 1.1, 4.1, 0.1)],
+        [-0.371_054_780_338_997_25, 845.033_374_549_748_5],
+        1e-14,
+        "real",
+    );
+    assert_close(
+        eval_gengegenbauer(1.2, 0.7, 19.7, c64(0.4, 1.3)),
+        c64(-5.442_525_153_249_189, 19.763_466_139_185_17),
+        5e-14,
+        "complex",
+    );
 }
 
 #[test]
 fn test_gengegenbauer_inexact_alpha_near_pole() {
-    // Both p - q and 2t - 1 round. Check the existing path for inexact alpha against its
-    // previous result, since the pole correction assumes an exact shape.
+    // Arb at the exact inputs. Both p - q and 2t - 1 round.
     assert_close(
         eval_gengegenbauer(42.5, -3.0 - 1e-12, 1.000_000_000_000_000_2, 0.1),
-        2.801_784_591_660_860_4e-25,
+        2.796_816_888_484_224_3e-25,
         5e-14,
         "inexact p - q",
     );
