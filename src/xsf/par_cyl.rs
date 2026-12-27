@@ -4,10 +4,9 @@
 //!
 //! `pow(2.0, y)` is written as `y.exp2()`, which is what LLVM optimizes it to anyway.
 //!
-//! Unlike in xsf (scipy/xsf#382), `pbdv` and `pbvv` return NaN for `|v| >= LARGE_V` where they
-//! would recur over their work buffer of `|v|` values (in xsf e.g. 4 GiB and 20 s for
-//! `pbvv(2.7e8, 0.0)`), and the `double` -> `int` conversions saturate. Like in xsf, they also
-//! return NaN if the allocation of their work buffer fails.
+//! Unlike in xsf (scipy/xsf#382), `pbdv` returns NaN for `|v| >= LARGE_V` where it would recur over
+//! its work buffer of `|v|` values, and the `double` -> `int` conversions saturate. Like in xsf, it
+//! also returns NaN if the allocation of that buffer fails. `pbvv` needs no buffer.
 
 use core::array;
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, LN_10, PI, SQRT_2, TAU};
@@ -425,93 +424,46 @@ fn pbdv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
 }
 
 /// `pbvv` with `vv` and `vp` as `buf[..num]` and `buf[num..]`, like the C++ `malloc` block
-fn pbvv_impl(x: f64, mut v: f64, buf: &mut [f64], num: usize) -> (f64, f64) {
+fn pbvv_impl(x: f64, v: f64) -> (f64, f64) {
     // ===================================================
     // Purpose: Compute parabolic cylinder functions Vv(x)
     //          and their derivatives
     // Input:   x --- Argument of Vv(x)
     //          v --- Order of Vv(x)
-    // Output:  VV(na) --- Vv(x)
-    //          VP(na) --- Vv'(x)
-    //          ( na = |n|, v = n+v0, |v0| < 1
-    //            n = 0,±1,±2,… )
-    //          PVF --- Vv(x)
+    // Output:  PVF --- Vv(x)
     //          PVD --- Vv'(x)
     // Routines called:
     //       (1) VVSA for computing Vv(x) for small |x|
     //       (2) VVLA for computing Vv(x) for large |x|
     // ===================================================
 
-    let vv = |k: i32| k as usize;
-    let vp = |k: i32| num + k as usize;
-
-    let mut f0;
-    let mut f1;
-
-    // Unlike in xsf, split the order before `v +- 1` can round it.
-    let (order, v0) = (v, v.fract());
-    let shift = if v < 0.0 { -1 } else { 1 };
-    let nv = v as i32 + shift;
-    v += f64::from(shift);
-    let na = nv.abs();
-    // Unlike in xsf, `pbvv` calls this only with -20 < v < 20 (the given order), where |x| > VVLA_X
-    // if v < 0, and |x| <= 10 if v >= 0, so that xsf's `vvsa` branch for v < 0, and its backward
-    // recurrence from x = 7.5 and `vvla` seeds for v >= 0, are left out.
-    if v <= 0.0 {
-        if v0 == 0.0 {
-            f0 = SQRT_FRAC_2_PI * (0.25 * x * x).exp();
-            f1 = x * f0;
-            buf[vv(0)] = vvla(x, v0);
-            buf[vv(1)] = f0;
-            buf[vv(2)] = f1;
+    // Unlike in xsf, `pbvv` calls this only with -20 < v < 20, where |x| > VVLA_X if v < 0, and
+    // |x| <= 10 if v >= 0, so that xsf's `vvsa` branch for v < 0, and its backward recurrence from
+    // x = 7.5 and `vvla` seeds for v >= 0, are left out. Only the last two orders are kept, as f0
+    // and f1.
+    let (n, v0) = (v.trunc().abs() as i32, v.fract());
+    if v < 0.0 {
+        let (first, f0, f1) = if v0 == 0.0 {
+            let f = SQRT_FRAC_2_PI * (0.25 * x * x).exp();
+            (1, f, x * f)
         } else {
-            f0 = vvla(x, v0);
-            f1 = vvla(x, v0 - 1.0);
-            buf[vv(0)] = f0;
-            buf[vv(1)] = f1;
-        }
-        let kv = if v0 == 0.0 { 3 } else { 2 };
-        for k in kv..=na {
-            let f = x * f1 + (f64::from(k) - v0 - 2.0) * f0;
-            buf[vv(k)] = f;
-            f0 = f1;
-            f1 = f;
-        }
-    } else if x >= 0.0 || v <= 0.5 * x * x {
+            (0, vvla(x, v0), vvla(x, v0 - 1.0))
+        };
+        let (f0, f1) =
+            (first..n).fold((f0, f1), |(f0, f1), k| (f1, x * f1 + (f64::from(k) - v0) * f0));
+        return (f0, -0.5 * x * f0 + f1);
+    }
+    let (f0, f1) = if x >= 0.0 || v + 1.0 <= 0.5 * x * x {
         // Unlike in xsf (scipy/xsf#374 for 7.5 < |x| <= 10), this branch is also used for 7.5 < x
-        // <= 10, and for -10 <= x < 0 if v <= x^2 / 2 (here v is the order + 1), where xsf's
-        // recurrences are unstable or have not converged.
-        f1 = vvsa(x, v);
-        f0 = vvsa(x, order);
-        buf[vv(nv)] = f1;
-        buf[vv(nv - 1)] = f0;
-        for k in (0..=nv - 2).rev() {
-            let f = x * f0 - (f64::from(k) + v0 + 2.0) * f1;
-            buf[vv(k)] = f;
-            f1 = f0;
-            f0 = f;
-        }
+        // <= 10, and for -10 <= x < 0 if v + 1 <= x^2 / 2, where xsf's recurrences are unstable or
+        // have not converged.
+        (vvsa(x, v), vvsa(x, v + 1.0))
     } else {
-        f0 = vvsa(x, v0);
-        f1 = vvsa(x, v0 + 1.0);
-        buf[vv(0)] = f0;
-        buf[vv(1)] = f1;
-        for k in 2..=na {
-            let f = (x * f1 - f0) / (f64::from(k) + v0);
-            buf[vv(k)] = f;
-            f0 = f1;
-            f1 = f;
-        }
-    }
-    for k in 0..na {
-        let v1 = v0 + f64::from(k);
-        if v >= 0.0 {
-            buf[vp(k)] = 0.5 * x * buf[vv(k)] - (v1 + 1.0) * buf[vv(k + 1)];
-        } else {
-            buf[vp(k)] = -0.5 * x * buf[vv(k)] + buf[vv(k + 1)];
-        }
-    }
-    (buf[vv(na - 1)], buf[vp(na - 1)])
+        (0..n).fold((vvsa(x, v0), vvsa(x, v0 + 1.0)), |(f0, f1), k| {
+            (f1, (x * f1 - f0) / (f64::from(k + 2) + v0))
+        })
+    };
+    (f0, 0.5 * x * f0 - (v + 1.0) * f1)
 }
 
 /// `(2^(-3/4) sqrt(r), 2^(-1/4) / sqrt(r))` for `r = |Γ(1/4 + iy) / Γ(3/4 + iy)|`, from the shifted
@@ -904,8 +856,9 @@ fn pbwa_elementary(a: f64, x: f64, root: Dd, t: Dd, inv: f64, l: f64) -> (f64, f
 /// `|v|` from which `pbdv` uses only its uniform asymptotic expansions (for finite `x`)
 const LARGE_V: f64 = 1000.0;
 
-/// The `dv`/`dp` (or `vv`/`vp`) buffer of length `2 * num` with `num = std::abs((int) v) + 3`,
-/// or `None` for `|v| >= LARGE_V`, or if the allocation fails (like the C++ `malloc`)
+/// The `dv`/`dp` buffer of length `2 * num` with `num = std::abs((int) v) + 3`
+///
+/// It's `None` for `|v| >= LARGE_V`, or if the allocation fails (like the C++ `malloc`).
 fn alloc_buf(v: f64) -> Option<(Vec<f64>, usize)> {
     if v.abs() >= LARGE_V {
         return None;
@@ -1848,7 +1801,7 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
 #[must_use]
 #[inline]
 pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
-    if v.is_nan() || x.is_nan() {
+    if v.is_nan() || x.is_nan() || v.abs() >= INT_OVERFLOW {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, V_v(x) for |v| >= 20 is computed from the uniform asymptotic expansions of
@@ -1862,7 +1815,7 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     //     integer,
     //
     // and its V_v'(x) is NaN where it overflows.
-    if (UNIFORM_V..INT_OVERFLOW).contains(&v.abs()) {
+    if v.abs() >= UNIFORM_V {
         return if x.abs() * (v + 0.5).abs().sqrt() < 1.0 {
             pbvv_maclaurin(v, x)
         } else if v > 0.0 {
@@ -1871,12 +1824,12 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
             pbvv_elementary(v, x)
         };
     }
-    if x == 0.0 && v.abs() < UNIFORM_V {
+    if x == 0.0 {
         return pbvv_zero(v);
     }
     // V_v(100) overflows for |v| < 20, and so does V_v(-100), or underflows at half-integers
     let x = x.clamp(-100.0, 100.0);
-    let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || pbvv_impl_loses_accuracy(v, x));
+    let recur = v >= 0.0 && (x.abs() > 10.0 || pbvv_impl_loses_accuracy(v, x));
     if recur && x > 0.0 {
         return pbvv_recur(v, x);
     }
@@ -1900,16 +1853,13 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
             });
         }
     }
-    if (-UNIFORM_V..0.0).contains(&v) && x.abs() <= VVLA_X {
+    if v < 0.0 && x.abs() <= VVLA_X {
         // Unlike in xsf, the Maclaurin series is used here, whose terms do not cancel for x > 0.
         let (w, wp) = pbvv_zero(v);
         return pb_maclaurin_sum(-v - 0.5, x, w, wp);
     }
-    let Some((mut buf, num)) = alloc_buf(v) else {
-        return (f64::NAN, f64::NAN);
-    };
     // Unlike in xsf, V' has the sign of x V where both overflow, instead of inf - inf.
-    let (w, wp) = pbvv_impl(x, v, &mut buf, num);
+    let (w, wp) = pbvv_impl(x, v);
     (w, if x.abs() >= D_X_MAX { x * w } else { wp })
 }
 
