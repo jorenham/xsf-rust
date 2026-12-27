@@ -2304,14 +2304,16 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     for k in (1..=nm).rev() {
         let mut f = -((d[k as usize] - cv) * f0 + a[k as usize] * f1) / g[k as usize];
         // Unlike in xsf, compare the radial coefficients scaled such that the recurrence is
-        // symmetric. For large m, the unscaled ones can grow on where it is unstable.
-        let ratio = if kd == 1 && allow_unit {
-            (a[(k - 1) as usize] / g[k as usize]).sqrt()
+        // symmetric. For large m, the unscaled ones can grow on where it is unstable. The scaled
+        // ones change sign (n - m)/2 times, apart from an alternating factor, and always below the
+        // largest one, so for a rounded cv they may not grow on past that index.
+        let (least, ratio) = if kd == 1 && allow_unit {
+            ((n - m) / 2, (a[(k - 1) as usize] / g[k as usize]).sqrt())
         } else {
-            1.0
+            (0, 1.0)
         };
 
-        if f.abs() > ratio * df[k as usize].abs() {
+        if k > least && f.abs() > ratio * df[k as usize].abs() {
             df[(k - 1) as usize] = f;
             f1 = f0;
             f0 = f;
