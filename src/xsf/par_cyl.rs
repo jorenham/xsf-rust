@@ -1527,16 +1527,8 @@ fn pbvv_airy(v: f64, x: f64) -> (f64, f64) {
 /// `V_v(x)`, `V_v'(x)` for `0 <= v < 20`, `x >= 0`, by `V_v = Ubar_v / Gamma(v + 1)` (see
 /// `pbdv_ubar`) and `V_v' = x / 2 V_v - (v + 1) V_{v+1}`
 fn pbvv_recur(v: f64, x: f64) -> (f64, f64) {
-    let (x, ub, eb) = pbvv_ubar(v, x);
-    pbvv_from_ubar(v, x, (ub[0], ub[1]), eb)
-}
-
-/// `min(x, 100)`, `Ubar_v`, `Ubar_{v+1}` there and their exponent, for `pbvv_recur`
-#[inline]
-fn pbvv_ubar(v: f64, x: f64) -> (f64, Vec<f64>, f64) {
-    let x = x.min(100.0); // V_v(x) overflows for x > 57 anyway
     let (ub, _, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, x);
-    (x, ub, eb)
+    pbvv_from_ubar(v, x, (ub[0], ub[1]), eb)
 }
 
 /// `pbvv_recur` from `Ubar_v(x)`, `Ubar_{v+1}(x)` and their exponent `eb`
@@ -1752,9 +1744,9 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     //     x >= 0 and (v >= 300, or v >= 20 and x >= 53)       `pbdv_airy`
     //     x < 0 and (v >= 300, or x < -4 and (v >= 2 or       `pbdv_reflect`
     //       near an integer))
-    //   |v| < 20 and (x √(x^2 / 4 - v) > ln(10) and x < 12, or  `pbdv_elementary` at an order near
-    //     36.5 <= x < 60; for v >= 0: 4.5 < x < 12 or           -20, then `pbdv_up`
-    //     53 <= x < 60)
+    //   |v| < 20 and (1 < x < 12, or 0 < x <= 1 and           `pbdv_elementary` at an order near
+    //     x √(x^2 / 4 - v) > ln(10), or 36.5 <= x < 60;       -20, then `pbdv_up`
+    //     for v >= 0: 4.5 < x < 12 or 53 <= x < 60)
     //   |v| < 20 and finite x < -50                           `pbdv_large_neg_x`
     //   v < 300 near an integer n != v, and |x| <= 5.8        `dvsa` at orders near 0 and -1,
     //                                                         then `pbdv_up`
@@ -1784,8 +1776,8 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
         // D_v(x) is computed by recurrence from D_{v-n}(x) with v - n <= -20.
         let (cancels, hi) = if v < 0.0 {
             // `dvsa` cancels by about D_v(-x) / D_v(x) ~ e^(2 x √(x^2 / 4 - v)), and the recurrence
-            // is more accurate where that is over two digits
-            (ln_growth(v, x) > LN_10, 36.5)
+            // is more accurate where that is over two digits, and faster for x > 1
+            (x > 1.0 || ln_growth(v, x) > LN_10, 36.5)
         } else {
             (x > D_X_SMALL, D_X_MIN)
         };
@@ -1878,6 +1870,8 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     if x == 0.0 && v.abs() < UNIFORM_V {
         return pbvv_zero(v);
     }
+    // V_v(100) overflows for |v| < 20, and so does V_v(-100), or underflows at half-integers
+    let x = x.clamp(-100.0, 100.0);
     let recur = (0.0..UNIFORM_V).contains(&v) && (x.abs() > 10.0 || pbvv_impl_loses_accuracy(v, x));
     if recur && x > 0.0 {
         return pbvv_recur(v, x);
@@ -1890,15 +1884,15 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
         //
         // If |c| < 1, retry an overflowing value or derivative term with c before the exponential.
         //
-        // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 near a half-integer v, if s is
-        // normal (-172 < v < 170): `vvsa`, `vvla` and the Maclaurin series lose about 1 / |c|, as
-        // the terms of the growing V_v(-x) cancel to c V_v(-x).
+        // Unlike in xsf (scipy/xsf#520), so is V_v(x) for any x < 0 at a half-integer v, if s is
+        // normal (-172 < v < 170), and near one where the direct methods lose over two digits, as
+        // their terms are as large as V_v(-x), and V_v(x) ~ (e^(-2 ln_growth) - c) V_v(-x).
         let (c, s) = (cospi(v), sinpi(v) * rgamma(v + 1.0));
-        let cancels = c == 0.0 || (c.abs() < 0.1 && ln_growth(v, -x) > LN_10);
+        let cancels = c == 0.0 || (c.abs() < 0.01 && ln_growth(v, -x) > LN_10);
         if (cancels && s.is_normal()) || recur {
             return pbvv_reflect(v, -x, (c, s), |c| {
-                let (y, ub, eb) = pbvv_ubar(v, -x);
-                pbvv_weighted_from_ubar(v, y, (ub[0], ub[1]), eb, c)
+                let (ub, _, eb) = pbdv_ubar(v, (20.0 - v).ceil() as usize, -x);
+                pbvv_weighted_from_ubar(v, -x, (ub[0], ub[1]), eb, c)
             });
         }
     }
