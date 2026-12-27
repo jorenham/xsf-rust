@@ -1085,7 +1085,9 @@ fn test_oblate_radial2_value_overflow() {
 /// A rounded `cv` gives the value for the exact one, without a slow search for a far seed.
 #[test]
 fn test_oblate_radial2_rounded_cv() {
-    for (m, n, c, x) in [(2, 8, 40.0, 0.1), (5, 20, 30.0, 1.2), (4, 11, 85.0, 30.0)] {
+    for (m, n, c, x) in
+        [(2, 8, 40.0, 0.1), (5, 20, 30.0, 1.2), (4, 11, 85.0, 30.0), (4, 7, 84.1, 2.59)]
+    {
         let cv = xsf::oblate_segv(m, n, c);
         for error in [1e-9, 1e-6, 1e-3] {
             let rounded = xsf::oblate_radial2(m, n, c, cv * (1.0 + error), x);

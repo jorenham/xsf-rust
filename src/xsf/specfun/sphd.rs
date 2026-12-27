@@ -1373,7 +1373,7 @@ fn wronskian_residual(w: f64, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
 
 /// The Wronskian residual (DLMF 30.11.7) of the oblate Y series, since one small term can fool
 /// `id`, and the series. The residual is infinite if the series does not converge or R1 is missing.
-fn rmn2o_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, f64) {
+fn rmn2o_checked(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> (f64, f64, f64) {
     let (mut y, mut dy, mut id) = (0.0, 0.0, 10);
     rmn2l(m, n, c, x, -1, df, &mut y, &mut dy, &mut id, &mut false);
     let (mut f, mut d) = (0.0, 0.0);
@@ -1398,14 +1398,20 @@ fn rmn2o_tolerance(z: f64) -> f64 {
     R2_CONTINUE_TOL.max(z * f64::EPSILON)
 }
 
+/// Oblate R2 and its derivative from the Y series, if it is accurate.
+fn rmn2o_series(m: i32, n: i32, c: f64, x: f64, df: &[f64]) -> Option<(f64, f64)> {
+    let (residual, y, dy) = rmn2o_checked(m, n, c, x, df);
+    (residual <= rmn2o_tolerance(c * x)).then_some((y, dy))
+}
+
 /// Oblate R2 and its derivative, from the Y series if it is accurate, or else continued from where
 /// they are known.
 fn rmn2o(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &mut [f64]) -> Option<(f64, f64)> {
     // R2 is the same as at zero, but a Taylor step can underflow.
     let x = if x * x == 0.0 { 0.0 } else { x };
-    let (residual, y, dy) = rmn2o_series(m, n, c, x, df);
-    if residual <= rmn2o_tolerance(c * x) {
-        Some((y, dy))
+    let series = rmn2o_series(m, n, c, x, df);
+    if series.is_some() {
+        series
     } else if cv.is_finite() {
         rmn2o_continued(m, n, c, x, df)
     } else {
@@ -1421,10 +1427,18 @@ fn rmn2o_continued(m: i32, n: i32, c: f64, x: f64, df: &mut [f64]) -> Option<(f6
     segv(m, n, c, -1, &mut cv);
     let [cv] = cv;
     let angular = sdmn(m, n, c, cv, -1, df, true) == Status::Ok;
+    // The series at x may only fail for the supplied cv, and continuing takes O(c x) steps.
+    let series = if x > 1.0 {
+        rmn2o_series(m, n, c, x, df)
+    } else {
+        None
+    };
     // R'' = -k^2 R at zero (DLMF 30.14.7). If R oscillates there, R or R' can be exponentially
     // small and lose its digits when continued inward, so continue outward from zero.
     let k2 = f64::from(m * m) - cv;
-    if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
+    if series.is_some() {
+        series
+    } else if x == 0.0 || k2 >= 0.0 && k2.max(1.0) * x * x <= 1.0 {
         let (y, dy) = rmn2o_origin(m, n, c, cv, df, angular)?;
         rmn2o_taylor(m, c, cv, x, 0.0, y, dy)
     } else {
@@ -1474,7 +1488,7 @@ fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option
     let mut best = (f64::INFINITY, at, 0.0, 0.0);
     // Rounding the Bessel argument c x gives a phase error that the residual does not show.
     while c > 0.0 && best.0 > R2_SERIES_EPS.max(c * at * f64::EPSILON) && (at * at).is_finite() {
-        let (residual, y, dy) = rmn2o_series(m, n, c, at, df);
+        let (residual, y, dy) = rmn2o_checked(m, n, c, at, df);
         if residual < best.0 {
             best = (residual, at, y, dy);
         }
