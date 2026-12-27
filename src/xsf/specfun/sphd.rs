@@ -259,8 +259,9 @@ fn angular_pair(m: i32, x: f64, t: f64, norm: f64, (g, dg): (f64, f64)) -> Optio
     let s = f64::from(m);
     let z = (1.0 - x) * (1.0 + x);
     let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
-    let scaled = |g: f64| norm * (g * half) * half;
-    let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
+    // The norm can be close to overflow, and g as large as half^(-2).
+    let scale = norm * half * half;
+    let (f, d) = (scale * g, scale * (dg - s * x / z * g));
     (f.is_finite() && d.is_finite()).then_some((f, d))
 }
 
@@ -319,7 +320,7 @@ fn prolate_aswfa_continued(
     let at_inner = inward(join, inner, start(join))?;
     let (g_t, _) = inward(inner, t, at_inner)?;
     let (g, dg) = if x > join { start(x) } else { at_inner };
-    angular_pair(m, x, t, f_t / g_t, (g, dg))
+    angular_pair(m, x, t, f_t, (g / g_t, dg / g_t))
 }
 
 /// g = S / (1 - x^2)^(m/2) and its derivative from the prolate power series in 1 - x^2 with
@@ -1570,29 +1571,29 @@ fn spheroidal_taylor(
         let (at, p, step) = geometry(start);
         let end = target.max(start - step).min(start + step);
         let h = end - start;
-        let h1 = 2.0 * at * h / p;
-        let h2 = h * h / p;
+        let p1 = 2.0 * at / p;
+        let p2 = h / p;
         let q = (c * at).powi(2) + s * (s + 1.0) - cv;
         // Four consecutive Taylor terms, including their powers of h.
         let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
-        (g, dg) = (u + v, v);
+        g += v;
         let mut orders = (0..orders).map(f64::from);
         loop {
             let k = orders.next()?;
-            let t = -((k + 1.0) * (k + s + 1.0) * h1 * v
-                + (k * (k + 2.0 * s + 1.0) + q) * h2 * u
-                + (c * h).powi(2) * (h1 * b + h2 * a))
+            // Divide the next term by h, since h^2 can underflow.
+            let t = -((k + 1.0) * (k + s + 1.0) * p1 * v
+                + (k * (k + 2.0 * s + 1.0) + q) * p2 * u
+                + (c * h).powi(2) * (p1 * b + p2 * a))
                 / ((k + 2.0) * (k + 1.0));
-            (a, b, u, v) = (b, u, v, t);
-            g += t;
+            (a, b, u, v) = (b, u, v, h * t);
+            g += v;
             dg += (k + 2.0) * t;
             if a.abs().max(b.abs()).max(u.abs()).max(v.abs()) * (k + 2.0)
-                <= f64::EPSILON * g.abs().min(dg.abs())
+                <= f64::EPSILON * g.abs().min((h * dg).abs())
             {
                 break;
             }
         }
-        dg /= h;
         start = end;
     }
     Some((g, dg))
