@@ -1495,7 +1495,8 @@ fn rmn2o_continue(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option
         at *= 2.0;
     }
     let (residual, at, y, dy) = best;
-    if residual <= rmn2o_tolerance(c * at) {
+    // The search ends at the rounding level of its seeds, unless none of them converged.
+    if residual <= HALF_PRECISION {
         rmn2o_taylor(m, c, cv, x, at, y, dy)
     } else {
         None
