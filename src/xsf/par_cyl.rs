@@ -1393,14 +1393,26 @@ fn pb_maclaurin(a: f64, x: f64, c0: f64, c1: f64, e: f64) -> (f64, f64) {
 }
 
 /// The term limit of `pb_maclaurin_sum`, which needs about 100 terms for `-20 < v < 0`, `x = VVLA_X`
-const PB_MACLAURIN_TERMS: i32 = 250;
+const PB_MACLAURIN_TERMS: usize = 250;
 
-/// The argument below which only the linear terms of `pb_maclaurin_sum` matter
+/// `1 / (n (n + 1))` for `n >= 1`, tabulated as these divisions dominate `pb_maclaurin_sum`
+const PB_MACLAURIN_RECIPS: [f64; PB_MACLAURIN_TERMS] = {
+    let mut r = [f64::INFINITY; PB_MACLAURIN_TERMS];
+    let mut n = 1;
+    while n < r.len() {
+        r[n] = 1.0 / (n * (n + 1)) as f64;
+        n += 1;
+    }
+    r
+};
+
+/// The argument below which `pb_maclaurin` rescales, to avoid subnormals
 const PB_TINY_X: f64 = 1e-150;
 
 /// `pb_maclaurin` with `w(0) = c0` and `w'(0) = c1`, for any `x` where the series does not cancel
 fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
-    if x.abs() < PB_TINY_X {
+    // only the linear terms matter at a tiny x, where the others would also be slow subnormals
+    if (a.abs() + 1.0) * x * x < f64::EPSILON {
         return (c0 + c1 * x, c1 + a * c0 * x);
     }
     // w = c0 + x sum s_n with s_n = c_n x^(n-1) and c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n + 2)),
@@ -1410,8 +1422,8 @@ fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
     let (mut sum, mut wp) = (c1, c1);
     let mut prev = f64::INFINITY;
     for n in (2..PB_MACLAURIN_TERMS).step_by(2) {
-        let n = f64::from(n);
-        let (r0, r1) = (1.0 / ((n - 1.0) * n), 1.0 / (n * (n + 1.0)));
+        let (r0, r1) = (PB_MACLAURIN_RECIPS[n - 1], PB_MACLAURIN_RECIPS[n]);
+        let n = n as f64;
         let next = (p * r0 * s0 + q * r0 * t0, p * r1 * s1 + q * r1 * t1);
         (t0, t1) = (s0, s1);
         (s0, s1) = next;
