@@ -594,6 +594,33 @@ fn test_prolate_c_limit() {
     xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_aswfa_large_c() {
+    // mpmath Legendre series at 530 digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            ((0, 0, 200.0, 0.3), (4.389_782_614_288_522_5e25, 8.745_732_272_062_192e27)),
+            // The power series cancels.
+            ((2, 116, 700.0, 0.999), (1.726_000_773_549_437_2e185, 5.386_913_684_239_259e189)),
+            // The function grows from zero for a positive cv.
+            ((106, 106, 163.0, -0.127), (2.702_697_048_141_946_6e203, -1.455_361_181_074_051e205)),
+            // The backward recurrence of the coefficients is unstable.
+            ((40, 41, 80.8, -0.983), (-4.886_676_162_758_066e51, -5.406_379_095_873_544e54)),
+        ],
+    );
+    // The true values are 7.6e346 and 7.6e349.
+    let overflow = xsf::oblate_aswfa_nocv(0, 0, 1000.0, 0.8);
+    assert_eq!(overflow, (f64::INFINITY, f64::INFINITY));
+}
+
+#[test]
+fn test_oblate_aswfa_c_limit() {
+    xsref::assert_nan(|x| xsf::oblate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4094
 #[test]
 fn test_oblate_radial_zero_normalization() {
@@ -1199,10 +1226,17 @@ fn test_oblate_radial2_slope_overflow() {
 
 #[test]
 fn test_oblate_radial2_nan() {
-    let is_nan = |(value, slope): (f64, f64)| value.is_nan() && slope.is_nan();
-    assert!(is_nan(xsf::oblate_radial2(2, 8, 40.0, f64::NAN, 0.1)));
-    // The normalization of the series overflows.
-    assert!(is_nan(xsf::oblate_radial2_nocv(105, 107, 0.24, 0.0)));
+    xsref::assert_nan(|cv| xsf::oblate_radial2(2, 8, 40.0, cv, 0.1), &[f64::NAN]);
+}
+
+/// The normalization of the unscaled series overflows.
+#[test]
+fn test_oblate_radial2_normalization_overflow() {
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-13,
+        &[((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274))],
+    );
 }
 
 /// Only the value overflows.

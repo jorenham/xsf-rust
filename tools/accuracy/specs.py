@@ -11904,21 +11904,19 @@ for f, kd in SW_KD:
             if not cv and f == "prolate" and g == "radial2":
                 extra_sw = (
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
-                    large_c,
                 )
-            elif not cv and f == "prolate" and g == "aswfa":
-                extra_sw = (large_c,)
             elif not cv and f == "prolate" and g == "radial1":
                 extra_sw = (
                     sw_domain(kd, U(1, 20), LU(100, 1000), False, n=1000),
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
-                    large_c,
                 )
             elif not cv and f == "oblate" and g == "radial2":
                 extra_sw = (
                     sw_domain(kd, U(50, 85), x, False, n=1000),
                     sw_domain(kd, U(0.5, 5), U(0, 0), False, n=1000),
                 )
+            if not cv and (kd == 1 or g == "aswfa"):
+                extra_sw += (large_c,)
             for i in range(2):
                 add(
                     f"{f}_{g}{'' if cv else '_nocv'}.{i}",
