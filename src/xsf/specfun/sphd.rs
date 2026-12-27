@@ -1767,8 +1767,6 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         let mut f = -((d[k as usize] - cv) * f0 + a[k as usize] * f1) / g[k as usize];
         // Unlike in xsf, compare the prolate coefficients scaled such that the recurrence is
         // symmetric. For large m, the unscaled ones can grow on where it is unstable. The scaled
-        // Unlike in xsf, compare the prolate coefficients scaled such that the recurrence is
-        // symmetric. For large m, the unscaled ones can grow on where it is unstable. The scaled
         // ones change sign (n - m)/2 times, apart from an alternating factor, and hardly ever above
         // the largest one, so for a rounded cv they may not grow on past that index.
         let (least, ratio) = if kd == 1 {
