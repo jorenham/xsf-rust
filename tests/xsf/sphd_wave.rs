@@ -759,6 +759,23 @@ fn test_oblate_radial_c_limit() {
     xsref::assert_nan(oblate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }
 
+/// The Bessel sums only keep their digits for a more accurate eigenvalue.
+#[test]
+fn test_oblate_radial1_rounded_cv() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        |(m, n, c, cv, x)| xsf::oblate_radial1(m, n, c, cv, x),
+        1e-13,
+        &[
+            ((4, 4, 183.9, -31_985.2, 0.1), (0.003_149_154_600_829_073, 0.803_323_867_536_469_7)),
+            (
+                (24, 28, 187.0, -24_261.6, 1.1),
+                (0.002_432_704_284_711_746_6, 0.490_450_791_655_255_7),
+            ),
+        ],
+    );
+}
+
 #[test]
 fn test_oblate_radial1_infinite_cv() {
     let actual = xsf::oblate_radial1(0, 0, 3.0, f64::INFINITY, 0.5);
