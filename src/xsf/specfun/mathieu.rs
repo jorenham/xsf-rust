@@ -1305,12 +1305,12 @@ pub(crate) fn mtu12(
     //
     // The products with the coefficients up to the largest one, which mostly share a sign, then add
     // up: the factors of the dominant ones are positive, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
-    let cancels = |cond: f64| cond > f64::from(km);
+    let terms = f64::from(km);
     if kc == 1
         && gap > 0.0
         && !try_origin
         && let Some(first) = &mut first
-        && first.iter().any(|&(_, cond)| cancels(cond))
+        && first.iter().any(|&(_, cond)| cond > terms)
     {
         let further = u1.min(u2).ceil() as i32;
         extend_j(u1, nm1, n + further, &mut bj1, &mut dj1);
@@ -1321,7 +1321,8 @@ pub(crate) fn mtu12(
         let step = 0.5 * (rounding(u2, x) / u2 - rounding(u1, -x) / u1);
         let later = step_x(sum(later, &bj1, &dj1, &bj2, &dj2), step, gap);
         for (out, new) in first.iter_mut().zip(later) {
-            if cancels(out.1) && new.1 < out.1 {
+            // The later sum cancels as well where the output is close to a zero.
+            if terms * new.1 < out.1 {
                 *out = new;
             }
         }
