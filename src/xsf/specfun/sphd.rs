@@ -566,17 +566,17 @@ fn kmn(
         r *= f64::from(j);
     }
     let mut su0 = r * df[0];
-    let mut sw = 0.0;
+    let mut sw = [0.0; 2];
 
     for k in 2..=nm {
         r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
             / (f64::from(k) - 1.0)
             / (f64::from(k + ip) - 1.5);
         su0 += r * df[(k - 1) as usize];
-        if k > (n - m) / 2 && ((su0 - sw) / su0).abs() < eps {
+        if k > (n - m) / 2 && last_terms(su0, sw) < su0.abs() * eps {
             break;
         }
-        sw = su0;
+        sw = [sw[1], su0];
     }
 
     if kd != 1 {
@@ -779,13 +779,28 @@ fn bessel_weight(m: i32, ip: i32, reg: f64, kd: i32) -> f64 {
     (1..=last).fold(reg, |r, j| r * f64::from(j))
 }
 
-/// Bessel series normalization, saved partial sum and `|sum| / sum |term|`.
-fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64, f64) {
+/// Number of terms of the Bessel and Legendre sums, less than the length of `df`.
+fn term_count(m: i32, n: i32, c: f64) -> i32 {
+    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31 (g++ on x86-64 gives INT_MIN, so the count
+    // is negative and all sums are empty); `as i32` saturates (NaN -> 0, +inf -> i32::MAX, after
+    // which the addition overflows).
+    25 + (n - m) / 2 + c as i32
+}
+
+/// Size of the last two terms of a sum, from the partial sums before them.
+// Unlike in xsf, a sum doesn't end at one negligible term, since its Bessel function or expansion
+// coefficient can be next to a zero. The next term isn't then (DLMF 10.51.1, 30.8.4).
+fn last_terms(sum: f64, before: [f64; 2]) -> f64 {
+    (sum - before[0]).abs().max((sum - before[1]).abs())
+}
+
+/// Bessel series normalization and `|sum| / sum |term|`.
+fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64) {
     let nm1 = (n - m) / 2;
     let ip = (n - m) % 2;
     let mut suc = r * df[0];
     let mut abs_sum = suc.abs();
-    let mut sw = 0.0;
+    let mut sw = [0.0; 2];
     for k in 2..=nm {
         r = r * (f64::from(m + k) - 1.0) * (f64::from(m + k + ip) - 1.5)
             / (f64::from(k) - 1.0)
@@ -793,12 +808,12 @@ fn rmn_norm(m: i32, n: i32, nm: i32, df: &[f64], mut r: f64) -> (f64, f64, f64) 
         let term = r * df[(k - 1) as usize];
         suc += term;
         abs_sum += term.abs();
-        if k > nm1 && (suc - sw).abs() < suc.abs() * R2_SERIES_EPS {
+        if k > nm1 && last_terms(suc, sw) < suc.abs() * R2_SERIES_EPS {
             break;
         }
-        sw = suc;
+        sw = [sw[1], suc];
     }
-    (suc, sw, suc.abs() / abs_sum)
+    (suc, suc.abs() / abs_sum)
 }
 
 /// Sensitivity to cv of the backward recurrence at the estimated sdmn match for even modes.
@@ -868,10 +883,7 @@ fn rmn1(
 
     let nm1 = (n - m) / 2;
     let ip = i32::from(n - m != 2 * nm1);
-    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31 (g++ on x86-64 gives INT_MIN, so nm < 0
-    // and all sums below are empty); `as i32` saturates (NaN -> 0, +inf -> i32::MAX, after which
-    // the addition overflows).
-    let nm = 25 + nm1 + c as i32;
+    let nm = term_count(m, n, c);
     let nm2 = 2 * nm + m;
     // Unlike in xsf, size the buffers by what sckb and sphj write.
     let (Some(mut ck), Some(mut dj), Some(mut sj)) =
@@ -885,21 +897,21 @@ fn rmn1(
     // NOTE: here and below, `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in
     // rswfo) and the sum hasn't converged yet; from rswfo, sdmn already indexes out of bounds
     // (df[nm] with an nm that is >= this nm) in that case.
-    let (suc, _, norm_kept) = rmn_norm(m, n, nm, df, r);
+    let (suc, norm_kept) = rmn_norm(m, n, nm, df, r);
 
     if x == 0.0 {
         sckb(m, n, c, df, &mut ck, None);
 
         let mut sum = 0.0;
-        let mut sw1 = 0.0;
+        let mut sw1 = [0.0; 2];
         // NOTE: `ck[j - 1]` is out of bounds if nm > ck.len() (sckb, which writes ck[0..nm'] with
         // nm' >= nm for c >= 0, already does that first).
         for j in 1..=nm {
             sum += ck[(j - 1) as usize];
-            if (sum - sw1).abs() < sum.abs() * eps {
+            if last_terms(sum, sw1) < sum.abs() * eps {
                 break;
             }
-            sw1 = sum;
+            sw1 = [sw1[1], sum];
         }
 
         let mut r1 = 1.0;
@@ -980,7 +992,7 @@ fn rmn1(
         v
     };
     *r1f = 0.0;
-    let mut sw = 0.0;
+    let mut sw = [0.0; 2];
     // lg = 0;  (dead store in the C++)
 
     for k in 1..=nm {
@@ -998,10 +1010,10 @@ fn rmn1(
         let np = m + 2 * k - 2 + ip;
         *r1f += term(lg * r * df[(k - 1) as usize] * sj[np as usize]);
 
-        if (k > nm1) && ((*r1f - sw).abs() < r1f.abs() * eps) {
+        if (k > nm1) && (last_terms(*r1f, sw) < r1f.abs() * eps) {
             break;
         }
-        sw = *r1f;
+        sw = [sw[1], *r1f];
     }
 
     let sum = *r1f;
@@ -1029,7 +1041,7 @@ fn rmn1(
     };
 
     let mut sud = 0.0;
-    sw = 0.0;
+    sw = [0.0; 2];
 
     for k in 1..=nm {
         let l = 2 * k + m - n - 2 + ip;
@@ -1046,14 +1058,18 @@ fn rmn1(
         let np = m + 2 * k - 2 + ip;
         sud += term(lg * r * df[(k - 1) as usize] * dj[np as usize]);
 
-        if (k > nm1) && ((sud - sw).abs() < sud.abs() * eps) {
+        if (k > nm1) && (last_terms(sud, sw) < sud.abs() * eps) {
             break;
         }
-        sw = sud;
+        sw = [sw[1], sud];
     }
     let kept = (sum.abs() + sud.abs()) / magnitude;
-    // Unlike in xsf, report a prolate sum that loses digits.
-    let accurate = norm_kept >= R_LEAST_KEPT && kept >= R_LEAST_KEPT && a0.is_normal();
+    // Unlike in xsf, report a prolate sum that loses digits, unless R1 and its slope underflow.
+    // They have at most the size of (1 - 1/x^2)^(m/2 - 1) times the terms.
+    let power = one_minus_inv_square(kd, x).powf(0.5 * f64::from(m) - 1.0);
+    let underflows = power * magnitude == 0.0;
+    let accurate =
+        norm_kept >= R_LEAST_KEPT && kept >= R_LEAST_KEPT && (a0.is_normal() || underflows);
     let status = if kd == 1 && !accurate {
         Status::Other
     } else {
@@ -1107,7 +1123,7 @@ fn rmn2l(
     if n - m == 2 * nm1 {
         ip = 0;
     }
-    let nm = 25 + nm1 + c as i32;
+    let nm = term_count(m, n, c);
     let mut reg = 1.0;
     if m + nm > 80 {
         reg = 1.0e-200;
@@ -1123,7 +1139,7 @@ fn rmn2l(
     let mut r = r0;
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
-    let (suc, mut sw, kept) = rmn_norm(m, n, nm, df, r);
+    let (suc, kept) = rmn_norm(m, n, nm, df, r);
     // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
     *cancels = kept < f64::EPSILON / R2_CONTINUE_TOL;
 
@@ -1137,8 +1153,8 @@ fn rmn2l(
     *r2f = 0.0;
     let mut eps1 = 0.0;
     let mut np = 0;
+    let mut sw = [0.0; 2];
 
-    // NOTE: `sw` is not reset here (nor before the `sud` loop below), unlike in rmn1.
     for k in 1..=nm {
         let l = 2 * k + m - n - 2 + ip;
         let lg = neg_one_pow(l / 2);
@@ -1158,11 +1174,11 @@ fn rmn2l(
             break;
         }
         *r2f += lg * r * (df[(k - 1) as usize] * sy[np as usize]);
-        eps1 = (*r2f - sw).abs();
+        eps1 = last_terms(*r2f, sw);
         if k > nm1 && eps1 < r2f.abs() * eps {
             break;
         }
-        sw = *r2f;
+        sw = [sw[1], *r2f];
     }
 
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
@@ -1187,6 +1203,7 @@ fn rmn2l(
     let b0 = f64::from(kd * m) / x.powf(3.0) / one_minus_inv_square(kd, x) * (*r2f);
     let mut sud = 0.0;
     let mut eps2 = 0.0;
+    sw = [0.0; 2];
 
     for k in 1..=nm {
         let l = 2 * k + m - n - 2 + ip;
@@ -1207,11 +1224,11 @@ fn rmn2l(
             break;
         }
         sud += lg * r * (df[(k - 1) as usize] * dy[np as usize]);
-        eps2 = (sud - sw).abs();
+        eps2 = last_terms(sud, sw);
         if (k > nm1) && (eps2 < sud.abs() * eps) {
             break;
         }
-        sw = sud;
+        sw = [sw[1], sud];
     }
 
     *r2d = b0 + a0 * c * sud;
@@ -1365,7 +1382,7 @@ const R2_SCALE: f64 = R2_UNIT * R2_UNIT;
 
 /// `rmn2_equator` multiplied by `R2_SCALE`, without a check for overflow.
 fn rmn2_equator_scaled(m: i32, n: i32, c: f64, x: f64, cv: f64, df: &[f64]) -> Option<(f64, f64)> {
-    let nm = 25.0 + f64::from((n - m) / 2) + c;
+    let nm = term_count(m, n, c);
     let start = r2_equator_start(n, c);
     let (y, dy) = rmn_equator(m, n, c, x.max(start), true, HALF_PRECISION, &df[..nm as usize])?;
     if x >= start {
@@ -1416,7 +1433,6 @@ fn rmn2sp(
     //          and joining factors
     // ======================================================
 
-    // NOTE: in the C++, `ip`, `nm1`, `nm` and `nm2` are `T` (double), not `int`.
     let mut ck1 = 0.0;
     let mut ck2 = 0.0;
     // NOTE: `gb` is uninitialized in the C++, but always assigned before it's read.
@@ -1424,9 +1440,11 @@ fn rmn2sp(
 
     let eps = 1.0e-14;
 
-    let nm1 = f64::from((n - m) / 2);
-    let nm = 25.0 + nm1 + c;
-    let nm2 = 2.0 * nm + f64::from(m);
+    // Unlike in xsf, these are integers, since rounding 25 + nm1 + c up to one adds a term that the
+    // coefficients don't have.
+    let nm1 = (n - m) / 2;
+    let nm = term_count(m, n, c);
+    let nm2 = 2 * nm + m;
     // NOTE: these buffers are uninitialized in the C++ (`new T[n]` without `()`); see the NOTEs
     // at the `su2` loop below for the elements that can be read before being written.
     //
@@ -1444,17 +1462,14 @@ fn rmn2sp(
     ) else {
         return Status::NoMemory;
     };
-    let ip = f64::from((n - m) % 2);
+    let ip = (n - m) % 2;
 
     let status = kmn(m, n, c, cv, 1, df, &mut dn, &mut ck1, &mut ck2);
     if status == Status::NoMemory {
         return Status::NoMemory;
     }
-    // NOTE: implicit double -> int conversion of nm2 (UB in C++ if NaN/out of range; g++ on x86-64
-    // gives INT_MIN, `as i32` gives 0 for NaN). lpmns/lqmns write pm/pd/qm/qd[0..=nm2i] with nm2i =
-    // (int)nm2 = 50 + 2 * ((n - m) / 2) + (int)(2c) + m (c >= 0).
-    lpmns(m, nm2 as i32, x, &mut pm, &mut pd);
-    lqmns(m, nm2 as i32, x, &mut qm, &mut qd);
+    lpmns(m, nm2, x, &mut pm, &mut pd);
+    lqmns(m, nm2, x, &mut qm, &mut qd);
 
     // Unlike in xsf, estimate cancellation across all three Legendre sums.
     let mut magnitude = 0.0;
@@ -1463,35 +1478,31 @@ fn rmn2sp(
         v
     };
     let mut su0 = 0.0;
-    let mut sw = 0.0;
-    let mut k = 1;
-    while f64::from(k) <= nm {
-        let j = (f64::from(2 * k - 2 + m) + ip) as i32;
+    let mut sw = [0.0; 2];
+    for k in 1..=nm {
+        let j = 2 * k - 2 + m + ip;
         su0 += term(df[(k - 1) as usize] * qm[j as usize]);
-        if (f64::from(k) > nm1) && ((su0 - sw).abs() < su0.abs() * eps) {
+        if k > nm1 && last_terms(su0, sw) < su0.abs() * eps {
             break;
         }
-        sw = su0;
-        k += 1;
+        sw = [sw[1], su0];
     }
 
-    // NOTE: `sw` is not reset here (nor before the su2/sd2 loops below).
     let mut sd0 = 0.0;
-    k = 1;
-    while f64::from(k) <= nm {
-        let j = (f64::from(2 * k - 2 + m) + ip) as i32;
+    sw = [0.0; 2];
+    for k in 1..=nm {
+        let j = 2 * k - 2 + m + ip;
         sd0 += term(df[(k - 1) as usize] * qd[j as usize]);
-        if f64::from(k) > nm1 && (sd0 - sw).abs() < sd0.abs() * eps {
+        if k > nm1 && last_terms(sd0, sw) < sd0.abs() * eps {
             break;
         }
-        sw = sd0;
-        k += 1;
+        sw = [sw[1], sd0];
     }
 
     let mut su1 = 0.0;
     let mut sd1 = 0.0;
     for k in 1..=m {
-        let mut j = (f64::from(m - 2 * k) + ip) as i32;
+        let mut j = m - 2 * k + ip;
         if j < 0 {
             j = -j - 1;
         }
@@ -1501,7 +1512,7 @@ fn rmn2sp(
 
     let ga = ((x - 1.0) / (x + 1.0)).powf(0.5 * f64::from(m));
     for k in 1..=m {
-        let mut j = (f64::from(m - 2 * k) + ip) as i32;
+        let mut j = m - 2 * k + ip;
         if j >= 0 {
             continue;
         }
@@ -1549,31 +1560,30 @@ fn rmn2sp(
         sd1 += term(neg_one_pow(j + m) * dn[(k - 1) as usize] * (spd1 + spd2));
     }
     let mut su2 = 0.0;
-    let mut ki = ((f64::from(2 * m + 1) + ip) / 2.0) as i32;
-    ki = ki.max(1);
-    assert!((ki - 1) >= 0);
-    // NOTE: implicit double -> int conversion (same NaN/out-of-range UB as for nm2 above).
-    let nm3 = (nm + f64::from(ki)) as i32;
+    let ki = (m + ip).max(1);
+    let nm3 = nm + ki;
     // NOTE: if this loop doesn't break early (e.g. when all terms vanish, as for c == 0), it reads
     // dn[nm3 - 1] == dn[nn] (kmn writes only dn[0..nn]) for (ip == 0, m == 0) and for (ip == 1,
-    // frac(c) < 0.5), and pm[nm2i + 1] (lpmns writes only pm[0..=nm2i]) for (ip == 0, m == 0,
-    // frac(c) < 0.5). These are uninitialized reads in the C++ (here they read 0).
+    // frac(c) < 0.5), and pm[nm2 + 1] (lpmns writes only pm[0..=nm2]) for (ip == 0, m == 0). These
+    // are uninitialized reads in the C++ (here they read 0).
+    sw = [0.0; 2];
     for k in ki..=nm3 {
-        let j = (f64::from(2 * k - 1 - m) - ip) as i32;
+        let j = 2 * k - 1 - m - ip;
         su2 += term(dn[(k - 1) as usize] * pm[j as usize]);
-        if (j > m) && ((su2 - sw).abs() < su2.abs() * eps) {
+        if (j > m) && (last_terms(su2, sw) < su2.abs() * eps) {
             break;
         }
-        sw = su2;
+        sw = [sw[1], su2];
     }
     let mut sd2 = 0.0;
+    sw = [0.0; 2];
     for k in ki..nm3 {
-        let j = (f64::from(2 * k - 1 - m) - ip) as i32;
+        let j = 2 * k - 1 - m - ip;
         sd2 += term(dn[(k - 1) as usize] * pd[j as usize]);
-        if j > m && (sd2 - sw).abs() < sd2.abs() * eps {
+        if j > m && last_terms(sd2, sw) < sd2.abs() * eps {
             break;
         }
-        sw = sd2;
+        sw = [sw[1], sd2];
     }
     let sum = su0 + su1 + su2;
     let sdm = sd0 + sd1 + sd2;
@@ -1728,7 +1738,7 @@ fn prolate_r2(
 /// if both lose digits.
 fn prolate_r1(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: &mut f64, r1d: &mut f64) -> Status {
     let status = rmn1(m, n, c, x, 1, true, df, r1f, r1d);
-    let nm = 25 + (n - m) / 2 + c as i32;
+    let nm = term_count(m, n, c);
     // Unlike in xsf, expand at the equator then.
     if status == Status::Other
         && let Some(pair) = rmn_equator(m, n, c, x, false, R_LEAST_KEPT, &df[..nm as usize])
@@ -1819,7 +1829,7 @@ fn wronskian_residual(w: f64, r1f: f64, r1d: f64, r2f: f64, r2d: f64) -> f64 {
 fn rmn2_legendre(m: i32, n: i32, c: f64, x: f64, df: &[f64], r1f: f64, r1d: f64) -> [f64; 3] {
     let ip = (n - m) % 2;
     let nm1 = (n - m) / 2;
-    let nm = 25 + nm1 + c as i32;
+    let nm = term_count(m, n, c);
     let degree = |k: i32| (m + 2 * k + ip) as usize;
     let (q, qd) = crate::assoc_legendre_q_all(degree(nm - 1), m as usize, Complex64::new(0.0, x));
     let order = m as isize;
@@ -2180,7 +2190,7 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
     let ip = (n - m) % 2;
     let reg = if (m + nm) > 80 { 1.0e-200 } else { 1.0 };
     let mut fac = -(0.5_f64.powf(f64::from(m)));
-    let mut sw = 0.0;
+    let mut sw = [0.0; 2];
 
     // NOTE: df and ck have 200 elements in all callers but rmn1, so ck[k] (k <= nm - 1) is out of
     // bounds (UB in C++) if nm > 200, and df[i] (i <= nm, only if the inner loop doesn't break
@@ -2209,10 +2219,10 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
             let term = r * df[i as usize];
             sum += term;
             abs_sum += term.abs();
-            if (sw - sum).abs() < sum.abs() * 1.0e-14 {
+            if last_terms(sum, sw) < sum.abs() * 1.0e-14 {
                 break;
             }
-            sw = sum;
+            sw = [sw[1], sum];
         }
         let mut r1 = reg;
         for i in 2..=m + k {
@@ -2378,7 +2388,7 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     }
 
     let mut su2 = 0.0;
-    let mut sw = 0.0;
+    let mut sw = [0.0; 2];
 
     for k in kb + 1..=nm {
         if k != 1 {
@@ -2386,10 +2396,10 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         }
         su2 += r1 * df[(k - 1) as usize];
 
-        if (sw - su2).abs() < su2.abs() * 1.0e-14 {
+        if last_terms(su2, sw) < su2.abs() * 1.0e-14 {
             break;
         }
-        sw = su2;
+        sw = [sw[1], su2];
     }
     let mut r3 = 1.0;
 

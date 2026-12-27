@@ -307,6 +307,42 @@ fn test_prolate_radial1_normalization() {
     );
 }
 
+/// The sums ended at a term that is next to zero.
+#[test]
+fn test_prolate_radial1_vanishing_term() {
+    // tools/accuracy/specs.py::_sw_rad
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        2e-13,
+        &[
+            // c x is a zero of j_122
+            (
+                (0, 120, 45.0, 2.931_654_981_281_638_6),
+                (0.008_464_464_551_448_642, -0.182_660_111_055_853_86),
+            ),
+            // the expansion coefficient of j_20 vanishes
+            (
+                (0, 6, 238.228_398_772_261_56, 1.2),
+                (-0.004_099_712_584_978_957, -1.007_079_130_903_861_8),
+            ),
+        ],
+    );
+}
+
+/// `25 + (n - m) / 2 + c` rounds up to an integer.
+#[test]
+fn test_prolate_radial2_c_below_integer() {
+    // tools/accuracy/specs.py::_sw_rad
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-13,
+        &[(
+            (0, 198, 5.0 - f64::exp2(-46.0), 50.0),
+            (0.002_560_247_192_670_804_5, -0.013_611_969_637_194_733),
+        )],
+    );
+}
+
 #[test]
 fn test_radial1_matching_coefficient_rescale() {
     // Angular eigenvector and spherical Bessel expansions at 90 decimal digits.
