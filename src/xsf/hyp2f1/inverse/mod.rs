@@ -866,7 +866,7 @@ pub(super) fn polar_dd(x: Dd, y: impl Into<Dd>) -> (Dd, Dd) {
 
 /// F(a, b; c; z) by the `form` in double-double, if its error estimate is small
 #[cold]
-pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<C64> {
+pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<Estimate> {
     // The relative error estimate needs room for the low words of the parameters.
     let tiny = f64::MIN_POSITIVE / EPSILON_SQ;
     if params.into_iter().any(|p| p.abs() < tiny) {
@@ -888,7 +888,8 @@ pub(super) fn retry(params: [f64; 3], z: C64, form: Retry) -> Option<C64> {
     let power = power::one_minus_z_pow(z, p.hi) * power::one_minus_z_pow(z, p.lo);
     let value = (power * sum.normalized()).to_c64();
     let accurate = power::error(z, p.hi) < CONTINUED_ROUNDOFF;
-    (accurate && value.norm().is_normal()).then_some(value)
+    let error = CONTINUED_ROUNDOFF * value.norm();
+    (accurate && value.norm().is_normal()).then_some(Estimate { value, error })
 }
 
 /// The Gauss series to output precision, as no second solution can cancel it

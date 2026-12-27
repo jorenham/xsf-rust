@@ -73,7 +73,7 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
-use estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Cancelled, Estimate, Recheck, Retry};
+use estimate::{CONFIRM_BAND, Cancelled, Estimate, Recheck, Retry};
 pub(crate) use fixed_series::hyp2f1_fixed_c64;
 use gamma_ratio::four_gammas;
 pub(crate) use gamma_ratio::gamma_ratio;
@@ -209,16 +209,6 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     // For |p| < 1 and k >= 1, |(p)_k / k!| <= |p| (DLMF 15.2.1).
     let split = !seed && !z.is_real() && p.abs() < 1.0;
     let value = hyp2f1_nonterminating(params, z, z_abs, split, &mut recheck);
-    // Unlike in xsf, sum a lossy form again in double-double. If it agrees, run the later checks.
-    let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
-    if let Some(form) = recheck.retry.or(connection)
-        && !(seed || z.is_real())
-        && z.is_finite()
-        && let Some(dd) = inverse::retry(params, z, form)
-        && (dd - value).norm() > 2.0 * CONTINUED_ROUNDOFF * dd.norm()
-    {
-        return dd;
-    }
     let check = polynomial::upper_recurrence(params, z, z_abs, value);
     let result = check.map_or(value, |f| f.keep_if_close(value));
     let gap = check.map(|f| (f.value - result).norm() / result.norm());
@@ -254,7 +244,18 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         None if unresolved => negative_c::large_c_fixed(params, z),
         check => check,
     };
-    check.map_or(result, |f| f.keep_if_close(result))
+    let result = check.map_or(result, |f| f.keep_if_close(result));
+    // Unlike in xsf, sum a lossy form again in double-double.
+    let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
+    if let Some(form) = recheck.retry.or(connection)
+        && !z.is_real()
+        && z.is_finite()
+        && let Some(f) = inverse::retry(params, z, form)
+    {
+        f.keep_if_close(result)
+    } else {
+        result
+    }
 }
 
 /// The connection at one (DLMF 15.8.4) in double-double, if accurate or confirming the `result`
