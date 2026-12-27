@@ -5,13 +5,15 @@
 //! The nodes are in ascending order, and the weights sum to the integral of the weight function.
 //! Most weight functions are in [DLMF Table 18.3.1](https://dlmf.nist.gov/18.3.T1).
 
+use core::array::from_fn;
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
+use core::ops::{Add, Mul};
 
 use super::orthogonal_eval::{
     eval_gegenbauer_l, eval_genlaguerre, eval_jacobi_l_real, gegenbauer_normalized,
 };
 use crate::binom;
-use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_PI};
+use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
 use crate::ext::tridiag::eigvals;
 use crate::ext::{Scaled, ln_abs_gamma_ratio_dd, ln_gamma, scaled_gamma_ratio_dd};
 use crate::utils::pow2;
@@ -697,11 +699,7 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
     const MAX_STEPS: usize = 6;
     let mut t = 1.0;
     for _ in 0..MAX_STEPS {
-        let (mut p, mut dp) = (0.0, 0.0);
-        for ck in c.iter().rev() {
-            dp = dp * t + p;
-            p = p * t + ck.hi;
-        }
+        let [p, dp] = horner_with_derivative(c, [0.0; 2], t);
         let step = p / dp;
         t -= step;
         // Near a simple root the remaining error is O(step^2), so finish in double-double.
@@ -709,13 +707,8 @@ fn legendre_step(c: &[Dd]) -> (Dd, Dd, Dd) {
             break;
         }
     }
-    let t = Dd::new(t);
-    let (mut p, mut dp) = (Dd::ZERO, Dd::ZERO);
-    for &ck in c.iter().rev() {
-        dp = dp * t + p;
-        p = p * t + ck;
-    }
-    (t, -p.quick_div(dp), dp)
+    let [p, dp] = horner_with_derivative(c, [Dd::ZERO; 2], t);
+    (Dd::new(t), -p.quick_div(dp), dp)
 }
 
 /// The `m` free nodes of a Legendre rule, from the zeros of `P_m^(a,b)`.
@@ -1349,88 +1342,99 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 const HERMITE_TERMS: usize = 44;
 const HERMITE_DD_TERMS: usize = 16;
 
-/// The next zero after `x` of the solution of `u'' = (t^2 - mu2) u` with `u(x) = u` and `u'(x) =
-/// du`, and `u'` there, by Newton's method on its Taylor series about `x`, from `x + h`
-fn hermite_step(mu2: f64, x: Dd, [u, du]: [f64; 2], mut h: f64) -> (Dd, Dd) {
+/// The Taylor coefficients about `x` of the solution of `u'' = (x^2 - mu2) u` with the given `u(x)`
+/// and `u'(x)`
+fn hermite_taylor(mu2: f64, x: Dd, [u, du]: [Dd; 2]) -> [Dd; HERMITE_TERMS] {
     // u'' = (q + r h + h^2) u at x + h
     let (q, r) = (x * x - mu2, x.mul_pwr2(2.0));
     // the coefficients, after two zeros
     let mut c = [Dd::ZERO; HERMITE_TERMS + 2];
-    (c[2], c[3]) = (Dd::new(u), Dd::new(du));
-    for k in 4..c.len() {
-        // j (j - 1) for the term of degree j = k - 2
-        let jj = (k - 2) * (k - 3);
-        c[k] = if k < HERMITE_DD_TERMS + 2 {
-            let sum = Dd::dot([(q, c[k - 2]), (r, c[k - 3]), (Dd::ONE, c[k - 4])]);
-            sum * Dd::recip_small(jj as u32)
+    (c[2], c[3]) = (u, du);
+    for degree in 2..HERMITE_TERMS {
+        let [c4, c3, c2] = [c[degree - 2], c[degree - 1], c[degree]];
+        let divisor = degree * (degree - 1);
+        c[degree + 2] = if degree < HERMITE_DD_TERMS {
+            Dd::dot([(q, c2), (r, c3), (Dd::ONE, c4)]) * Dd::recip_small(divisor as u32)
         } else {
-            Dd::new((q.hi * c[k - 2].hi + r.hi * c[k - 3].hi + c[k - 4].hi) / jj as f64)
+            Dd::new((q.hi * c2.hi + r.hi * c3.hi + c4.hi) / divisor as f64)
         };
     }
-    // Newton's method in f64. It converges cubically, as u'' = 0 at a zero, so that after a step
-    // below h / 1024, u' at x + h is right to double precision.
+    from_fn(|k| c[k + 2])
+}
+
+/// `[p(h), p'(h)]` for the polynomial `p` with the coefficients `c`, by Horner's method from the
+/// `init` of the higher-order terms
+fn horner_with_derivative<T>(c: &[Dd], init: [T; 2], h: f64) -> [T; 2]
+where
+    T: Copy + From<Dd> + Add<Output = T> + Mul<f64, Output = T>,
+{
+    c.iter()
+        .rfold(init, |[p, dp], &ck| [p * h + ck.into(), dp * h + p])
+}
+
+/// The next zero after `x` of the solution `u` of [`hermite_taylor`], and `u'` there, by Newton's
+/// method from `x + h`
+fn hermite_step(mu2: f64, x: Dd, u: [Dd; 2], mut h: f64) -> (Dd, Dd) {
+    let c = hermite_taylor(mu2, x, u);
+    // As u'' = 0 at a zero, the convergence is cubic: a step below h / 1024 leaves an error of
+    // about 1e-9 h, for the last step below.
     for _ in 0..8 {
-        let (v, d) = c[2..]
-            .iter()
-            .rfold((0.0, 0.0), |(v, d), ck| (v * h + ck.hi, d * h + v));
-        let step = v / d;
+        let [u, du] = horner_with_derivative(&c, [0.0; 2], h);
+        let step = u / du;
         h -= step;
         if step.abs() <= h / 1024.0 {
             break;
         }
     }
-    // and a last step with the value in double-double; u' is stationary at the zero
-    let (head, tail) = c[2..].split_at(HERMITE_DD_TERMS);
-    let (v, d) = tail
-        .iter()
-        .rfold((0.0, 0.0), |(v, d), ck| (v * h + ck.hi, d * h + v));
-    let (v, d) = head
-        .iter()
-        .rfold((Dd::new(v), Dd::new(d)), |(v, d), &ck| (v * h + ck, d * h + v));
-    let t = v.hi / d.hi;
-    let next = x + h - t;
-    // u'(h - t) = u'(h) (1 - (next^2 - mu2) t^2 / 2), as u'' = 0 at the zero
-    (next, d - 0.5 * (next.hi * next.hi - mu2) * t * t * d.hi)
+    // the last step, in double-double
+    let (head, tail) = c.split_at(HERMITE_DD_TERMS);
+    let init = horner_with_derivative(tail, [0.0; 2], h).map(Dd::new);
+    let [u, du] = horner_with_derivative(head, init, h);
+    let step = u.hi / du.hi;
+    let zero = x + h - step;
+    // u'(zero) = u'(zero + step) (1 - (zero^2 - mu2) step^2 / 2), as u'' = 0 at the zero
+    let curvature = zero.hi * zero.hi - mu2;
+    (zero, du - 0.5 * curvature * step * step * du.hi)
 }
 
-/// The Gauss-Hermite rule for `exp(-x^2)`, with the nodes and weights multiplied by `s`
+/// The Gauss-Hermite rule for `exp(-x^2)`, with the nodes and weights multiplied by `scale`
 ///
 /// The nodes are the zeros of `u = exp(-x^2 / 2) H_n(x)`, which satisfies `u'' = (x^2 - 2 n - 1) u`
 /// (DLMF Table 18.8.1), and the weights are proportional to `exp(-x^2) / u'^2` there.
-fn hermite_rule(n: usize, s: Dd) -> (Vec<f64>, Vec<f64>) {
+fn hermite_rule(n: usize, scale: Dd) -> (Vec<f64>, Vec<f64>) {
     // Unlike in SciPy, which uses Golub-Welsch for n <= 150 and asymptotic expansions above, each
     // zero is found from the previous one (Glaser, Liu and Rokhlin, "A fast algorithm for the
     // calculation of the roots of special functions", SIAM J. Sci. Comput. 29 (2007),
     // <https://doi.org/10.1137/06067016X>), in double-double, as the relative error of a weight is
     // about 2 x^2 times that of its node.
     let mu2 = 2.0 * n as f64 + 1.0;
-    // the non-negative zeros with u' there: 0 for odd n, else the first after an extremum at 0
-    let mut zeros = Vec::with_capacity(n.div_ceil(2));
-    zeros.push(if n % 2 == 1 {
+    // the first non-negative zero and u' there: 0 for odd n, else a quarter period after the
+    // extremum at 0
+    let (mut x, mut du) = if n % 2 == 1 {
         (Dd::ZERO, Dd::ONE)
     } else {
-        hermite_step(mu2, Dd::ZERO, [1.0, 0.0], FRAC_PI_2 / mu2.sqrt())
-    });
-    while zeros.len() < n.div_ceil(2) {
-        let (x, du) = zeros[zeros.len() - 1];
+        hermite_step(mu2, Dd::ZERO, [Dd::ONE, Dd::ZERO], FRAC_PI_2 / mu2.sqrt())
+    };
+    let mut zeros = vec![(x, du)];
+    for _ in 1..n.div_ceil(2) {
         // half a period at x, which is less than the distance to the next zero
         let h = PI / (mu2 - x.hi * x.hi).sqrt();
-        let (next, ratio) = hermite_step(mu2, x, [0.0, 1.0], h);
-        zeros.push((next, du * ratio));
+        (x, du) = hermite_step(mu2, x, [Dd::ZERO, du], h);
+        zeros.push((x, du));
     }
-    // t = exp(-x^2 / 2) / u'(x), whose square doesn't underflow before the weight does
-    let positive: Vec<(Dd, Dd)> = zeros
-        .into_iter()
+    let negative = zeros.iter().skip(n % 2).rev().map(|&(x, du)| (-x, du));
+    // the square root of the weights up to a factor, as exp(-x^2) underflows before the weight
+    let (x, sqrt_w): (Vec<Dd>, Vec<Dd>) = negative
+        .chain(zeros.iter().copied())
         .map(|(x, du)| {
             let x2 = x * x;
             let e = (-0.5 * x2.hi).exp();
             (x, (Dd::new(e) - 0.5 * e * x2.lo) / du)
         })
-        .collect();
-    let negative = positive.iter().skip(n % 2).rev().map(|&(x, t)| (-x, t));
-    let (x, t): (Vec<Dd>, Vec<Dd>) = negative.chain(positive.iter().copied()).unzip();
-    let scale = s * SQRT_PI / t.iter().fold(Dd::ZERO, |sum, &t| sum + t * t);
-    let x = x.into_iter().map(|x| (x * s).hi).collect();
-    let w = t.into_iter().map(|t| (t * (t * scale)).hi).collect();
+        .unzip();
+    let sum = Dd::dot(sqrt_w.iter().map(|&r| (r, r)));
+    let factor = scale * Dd::FRAC_PI_2.mul_pwr2(2.0).sqrt() / sum;
+    let x = x.into_iter().map(|x| (x * scale).hi).collect();
+    let w = sqrt_w.into_iter().map(|r| (r * (r * factor)).hi).collect();
     (x, w)
 }
