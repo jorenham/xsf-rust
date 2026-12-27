@@ -94,6 +94,14 @@ def displayed(cell: str) -> tuple[str, str, bool]:
     return left, number, False
 
 
+def changes(base: str, head: str) -> str:
+    """The displayed numbers that differ between two renderings of a row."""
+    cells = zip(base.split("</td>"), head.split("</td>"))
+    return ", ".join(
+        f"{displayed(a)[1]} to {displayed(b)[1]}" for a, b in cells if a != b
+    )
+
+
 def one_step(a: str, b: str) -> bool:
     """Whether the displayed numbers `a` and `b` differ by one unit in the last digit of the
     smaller, e.g. 9.9e-16 and 1.0e-15."""
@@ -346,11 +354,12 @@ def main() -> None:
                     f"{PAGE}:{no}: {warning}, check locally with `just accuracy --only {name}`"
                 )
             else:
-                stale.append((no, name))
+                stale.append((no, name, changes(base, head)))
 
-    for no, name in sorted(stale):
+    for no, name, change in sorted(stale):
         print(
-            f"{PAGE}:{no}: stale row, paste the row that `just accuracy --only {name}` prints"
+            f"{PAGE}:{no}: stale row ({change}), paste the row that "
+            f"`just accuracy --only {name}` prints"
         )
     if stale:
         sys.exit(1)
