@@ -1733,7 +1733,7 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> 
     // Horner with real coefficients u + v*z, reducing z^2 to 2*Re(z)*z - |z|^2.
     let (mut u, mut v) = (Dd::ONE, Dd::ZERO);
     // At these integer poles both denominator factors and their product are exact.
-    let exact_den = b >= -MAX_SERIES_ITERATIONS && is_nonpos_int(b);
+    let exact_den = -b * f64::from(degree) <= 2.0 / f64::EPSILON && is_nonpos_int(b);
     for n in (0..degree).rev().map(f64::from) {
         let den = if exact_den {
             Dd::new((b + n) * (n + 1.0))
