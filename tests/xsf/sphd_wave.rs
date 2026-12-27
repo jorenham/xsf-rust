@@ -441,6 +441,12 @@ fn test_oblate_radial1_vanishing_term() {
     );
 }
 
+#[test]
+fn test_oblate_radial1_overflow() {
+    // The normalization of the Bessel sum overflows, but R1 = 1.1e-32 doesn't underflow.
+    assert_ne!(xsf::oblate_radial1_nocv(118, 120, 33.9, 1.2).0, 0.0);
+}
+
 /// `25 + (n - m) / 2 + c` rounds up to an integer.
 #[test]
 fn test_prolate_radial2_c_below_integer() {

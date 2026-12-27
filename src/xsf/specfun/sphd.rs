@@ -869,6 +869,8 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     // rswfo) and the sum hasn't converged yet; from rswfo, sdmn already indexes out of bounds
     // (df[nm] with an nm that is >= this nm) in that case.
     let (suc, norm_kept) = rmn_norm(m, n, nm, df, r0);
+    // Unlike in xsf, don't return zero if the normalization overflows.
+    let suc = if suc.is_finite() { suc } else { f64::NAN };
 
     if x == 0.0 {
         // Unlike in xsf, take the limit of the Bessel sum, where only j_(m+ip) contributes (DLMF
