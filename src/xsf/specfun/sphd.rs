@@ -245,13 +245,16 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
 /// Prolate S and its derivative at `0 <= x < 1`, continued from zero.
 fn prolate_aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
     let s = f64::from(m);
-    let at_zero = [(1.0, 0.0), (0.0, 1.0)][((n - m) % 2) as usize];
+    // Both S(0) and g(x) / g(0) can be close to overflow, so include the factor (1 - x^2)^(m/2).
+    let half = ((1.0 - x) * (1.0 + x)).powf(0.25 * s);
+    let start = ferrers_origin(m, n) * half * half;
+    let at_zero = [(start, 0.0), (0.0, start)][((n - m) % 2) as usize];
     let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
         // Step at most one radian where S oscillates.
         let (_, p, step) = offset_geometry(x - 1.0, n, c);
         (x, p, step / 4.0)
     })?;
-    angular_pair(m, x, 0.0, ferrers_origin(m, n), g)
+    angular_pair(m, x, x, 1.0, g)
 }
 
 /// S = norm ((1 - x^2) / (1 - t^2))^(m/2) g and its derivative, from g and its derivative.
@@ -259,9 +262,8 @@ fn angular_pair(m: i32, x: f64, t: f64, norm: f64, (g, dg): (f64, f64)) -> Optio
     let s = f64::from(m);
     let z = (1.0 - x) * (1.0 + x);
     let half = (z / ((1.0 - t) * (1.0 + t))).powf(0.25 * s);
-    // The norm can be close to overflow, and g as large as half^(-2).
-    let scale = norm * half * half;
-    let (f, d) = (scale * g, scale * (dg - s * x / z * g));
+    let scaled = |g: f64| norm * (g * half) * half;
+    let (f, d) = (scaled(g), scaled(dg - s * x / z * g));
     (f.is_finite() && d.is_finite()).then_some((f, d))
 }
 
@@ -306,8 +308,8 @@ fn prolate_aswfa_continued(
     } else {
         t.max((1.0 - near.min(1.0)).sqrt())
     };
-    // g grows by at most e^c, which overflows for c > 709.
-    let scale = (600.0 - c).min(0.0).exp();
+    // g grows by at most e^c, which overflows for c > 709. S(t) / g(t) can overflow for smaller c.
+    let scale = (600.0 - c).exp();
     let start = |x| {
         let (g, dg, _) = series(x);
         (scale * g, scale * dg)
@@ -320,7 +322,7 @@ fn prolate_aswfa_continued(
     let at_inner = inward(join, inner, start(join))?;
     let (g_t, _) = inward(inner, t, at_inner)?;
     let (g, dg) = if x > join { start(x) } else { at_inner };
-    angular_pair(m, x, t, f_t, (g / g_t, dg / g_t))
+    angular_pair(m, x, t, f_t / g_t, (g, dg))
 }
 
 /// g = S / (1 - x^2)^(m/2) and its derivative from the prolate power series in 1 - x^2 with
