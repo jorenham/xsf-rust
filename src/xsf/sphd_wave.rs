@@ -196,7 +196,7 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 /// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
 /// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -238,7 +238,7 @@ pub fn prolate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
 /// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -462,7 +462,7 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
 /// [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -506,7 +506,7 @@ pub fn prolate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
 /// [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -766,6 +766,8 @@ fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
 
 /// `specfun::aswfa`, i.e. `prolate_aswfa` (`kd = 1`) or `oblate_aswfa` (`kd = -1`)
 fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64) {
+    // Unlike in xsf, use `|c|`: the angular functions only depend on `c^2`.
+    let c = c.abs();
     if out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
         return (f64::NAN, f64::NAN);
     }

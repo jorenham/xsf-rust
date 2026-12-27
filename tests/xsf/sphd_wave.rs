@@ -609,11 +609,34 @@ fn test_oblate_aswfa_large_c() {
             ((106, 106, 163.0, -0.127), (2.702_697_048_141_946_6e203, -1.455_361_181_074_051e205)),
             // The backward recurrence of the coefficients is unstable.
             ((40, 41, 80.8, -0.983), (-4.886_676_162_758_066e51, -5.406_379_095_873_544e54)),
+            // The power series of an odd function cancels.
+            ((1, 22, 200.0, 0.9), (1.057_841_494_055_117_5e62, 8.740_170_705_660_706e62)),
+            // The scale against overflow must not make the even slope or odd value underflow.
+            ((0, 0, 200.0, 1e-120), (1.0, 3.960_100_125_629_532_3e-116)),
+            ((0, 1, 200.0, 1e-120), (1e-120, 1.0)),
         ],
     );
     // The true values are 7.6e346 and 7.6e349.
     let overflow = xsf::oblate_aswfa_nocv(0, 0, 1000.0, 0.8);
     assert_eq!(overflow, (f64::INFINITY, f64::INFINITY));
+}
+
+#[test]
+fn test_oblate_aswfa_prefactor_underflow() {
+    // (1 - x^2)^(m/2) is about 1e-520; mpmath Legendre series, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::oblate_aswfa_nocv(85, 253, 17.6, 0.999_999_999_999_7);
+    let expected = (6.617_500_569_716_146_5e-267, -9.375_346_830_070_26e-253);
+    xsref::assert_close(actual, expected, 1e-13, 253);
+}
+
+#[test]
+fn test_aswfa_negative_c() {
+    // The angular functions only depend on c^2 (DLMF 30.2.1).
+    for f in [xsf::prolate_aswfa_nocv, xsf::oblate_aswfa_nocv] {
+        assert_eq!(f(2, 5, -20.0, 0.3), f(2, 5, 20.0, 0.3));
+    }
+    let actual = xsf::oblate_aswfa_nocv(2, 5, -20.0, 0.3);
+    xsref::assert_close(actual, (-146.122_295_257_588, -2_119.353_926_367_55), 1e-13, -20.0);
 }
 
 #[test]
