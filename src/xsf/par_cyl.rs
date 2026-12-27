@@ -1363,8 +1363,8 @@ fn pb_maclaurin_sum(a: f64, x: f64, c0: f64, c1: f64) -> (f64, f64) {
     if (a.abs() + 1.0) * x * x < f64::EPSILON {
         return (c0 + c1 * x, c1 + a * c0 * x);
     }
-    // w = c0 + x sum s_n with s_n = c_n x^(n-1) and c_{n+2} = (a c_n + c_{n-2} / 4) / ((n + 1) (n
-    // + 2)), in pairs (s_n, s_{n+1}), after (t0, t1) and (s0, s1)
+    // w = c0 + x sum s_n with s_n = c_n x^(n-1) and (n + 1) (n + 2) c_{n+2} = a c_n + c_{n-2} / 4,
+    // in pairs (s_n, s_{n+1}), after (t0, t1) and (s0, s1)
     let (p, q) = (a * x * x, 0.25 * x.powi(4));
     let (mut t0, mut t1, mut s0, mut s1) = (0.0, 0.0, c0 / x, c1);
     let (mut sum, mut wp) = (c1, c1);
