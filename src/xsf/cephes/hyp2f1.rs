@@ -40,7 +40,7 @@ pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
 const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
-/// estimate (empirical)
+/// estimate (empirical), and with which the power series replaces the Euler transformation
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
 const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
@@ -1700,6 +1700,16 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         return None;
     }
     let (u, v) = (c - a, c - b);
+    // Unlike in xsf, first sum the power series if min(a, b) < 0 < c, as the series of this
+    // transformation then alternates for more terms, which cancel. Not if that series (nearly)
+    // ends, or near x = 1, where the power series is long.
+    let ends = near_neg_int(c - a.max(b));
+    if c > 0.0 && a.min(b) < 0.0 && !ends && x <= HYP2F1_RECUR_NEAR1 {
+        let (y, loss, _) = sum_2f1::<false>(a, b, c, x, true);
+        if loss < HYP2F1_RECIP_MAX_ERR {
+            return Some(y);
+        }
+    }
     let trial = (c > 0.0).then(|| hys2f1(u, v, c, x));
     // Unlike in xsf, keep an accurate trial instead of summing it again in the Euler child, but not
     // for `regime_recur`, where the child may use `hyp2f1_recur`.
