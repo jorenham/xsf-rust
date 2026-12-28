@@ -161,8 +161,8 @@ pub(crate) struct Lame {
 }
 
 impl Lame {
-    /// `lame_coefficients`, or `None` if `p` is invalid, or if there are roots while `h2` and `k2`
-    /// are not positive and ascending
+    /// `lame_coefficients`, or `None` if `p` is invalid, or if the roots can't be found, as `h2`
+    /// and `k2` are not positive and ascending, or `k2 / h2` overflows
     ///
     /// Unlike in SciPy, these are the roots of the polynomial instead of its coefficients, whose
     /// terms cancel for large `n`.
