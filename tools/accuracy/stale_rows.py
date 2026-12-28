@@ -107,7 +107,7 @@ def one_step(a: str, b: str) -> bool:
     smaller, e.g. 9.9e-16 and 1.0e-15."""
     try:
         x, y = Decimal(a.removesuffix("%")), Decimal(b.removesuffix("%"))
-        if not x or not y:
+        if not (x and y) and not a.endswith("%"):  # e.g. an error of 0
             return False
         exponent = int(min(x, y).as_tuple().exponent)  # of the last displayed digit
         return abs(x - y) == Decimal(1).scaleb(exponent)

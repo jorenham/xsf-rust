@@ -186,6 +186,13 @@ class TestStaleRows(unittest.TestCase):
         self.assertIsNone(stale_rows.step_warning(base, two))
         self.assertIsNone(stale_rows.step_warning(base, base.replace("1e", "2e")))
         self.assertIsNone(stale_rows.step_warning(base, one.replace("1e", "2e")))
+        self.assertEqual(
+            stale_rows.step_warning(
+                base.replace("100%", "0.1%"), base.replace("100%", "0.0%")
+            ),
+            "warning: same changed from 0.1% to 0.0%",
+        )
+        self.assertEqual(stale_rows.changes(base, one), f"100% to {100 - unit}%")
 
     def test_gmean_warning(self) -> None:
         def row(peak: float, gmean: float, same: str = "100%") -> str:
