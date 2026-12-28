@@ -9651,6 +9651,14 @@ fn test_hyp2f1_c64_large_c_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_c64_large_c_tiny_imag() {
+    // Im F is proportional to a b. Arb at the binary64 inputs, compared componentwise.
+    let input = (-0.000_24, -7.4e-5, 200.0, c64(2.71, 0.1));
+    let expected = [1.000_000_000_242_297_3, 9.003_032_952_868_141e-12];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+}
+
+#[test]
 fn test_hyp2f1_c64_very_large_c() {
     // Arb
     let cases = [

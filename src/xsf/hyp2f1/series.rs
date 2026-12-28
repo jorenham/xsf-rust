@@ -104,9 +104,9 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64)
 pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let (p, q) = (a.min(b), a.max(b));
     let w = z / (z - 1.0);
-    // (c - q is exact where the series is accepted, as c and q then differ by less than a factor 2)
-    // (Im F is proportional to a small p, so the tail must be too)
+    // Im F is proportional to a small p, so the tail must be too.
     let tol = f64::EPSILON * p.abs().min(1.0);
+    // (c - q is exact where the series is accepted, as c and q then differ by less than a factor 2)
     let sum = large_c_bounded([p, c - q, c], w, w.norm(), tol)?;
     Some((power::one_minus_z_pow_sqrt(z, -p) * sum).to_c64())
 }
