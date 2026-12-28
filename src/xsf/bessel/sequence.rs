@@ -80,9 +80,9 @@ impl Kind {
             Self::Y => keep_small_part_y(w, v, z, kode),
             Self::I => keep_small_part_i(w, v, z, kode),
             Self::K => keep_small_part_k(w, v, z, kode),
-            Self::H1 if kode == 1 => keep_small_part_h(w, v, z, 1),
-            Self::H2 if kode == 1 => keep_small_part_h(w, v, z, 2),
-            Self::H1 | Self::H2 => w,
+            Self::H1 | Self::H2 if kode == 2 => w,
+            Self::H1 => keep_small_part_h(w, v, z, 1),
+            Self::H2 => keep_small_part_h(w, v, z, 2),
         }
     }
 
@@ -403,6 +403,7 @@ fn fill_batch<T: BesselArg>(
         let real_underflow =
             T::REAL && matches!(kind, Kind::J | Kind::JViaHankel | Kind::I) && value.re == 0.0;
         let v = order(v, start + i);
+        let keep_small_part = |w| T::from_amos(kind.keep_small_part(w, v, z, kode).into());
         let hankel_correction =
             real_hankel && hankel_corrects_real_part(v, z, kode) && hankel_small_real_part(value);
         *out = if !matches!(ierr, 0 | 3)
@@ -426,10 +427,9 @@ fn fill_batch<T: BesselArg>(
                 j_above = [j, j1];
                 j
             };
-            let value = hankel_small_part_from_j(v, z, kode, value, h, j);
-            T::from_amos(kind.keep_small_part(value, v, z, kode).into())
+            keep_small_part(hankel_small_part_from_j(v, z, kode, value, h, j))
         } else {
-            T::from_amos(kind.keep_small_part(value, v, z, kode).into())
+            keep_small_part(value)
         };
     }
 }
