@@ -9125,6 +9125,31 @@ fn test_hyp2f1_c64_near_one_inaccurate_check() {
 }
 
 #[test]
+fn test_hyp2f1_c64_unresolved_continuation() {
+    // Arb at the exact binary64 inputs
+    let cases = [
+        // 1 - z connection
+        (
+            (-13.7, -2160.7, -2175.4, c64(0.943, 0.023)),
+            c64(5.245_509_541_329_722e-18, 8.555_626_259_732_15e-17),
+        ),
+        (
+            (-19.6, 3609.6, 3582.1, c64(0.879, -0.33)),
+            c64(8.559_627_090_360_062e-10, -9.393_661_775_868_809e-10),
+        ),
+        // 1 / z connection
+        (
+            (-2107.4, -93.1, -2196.5, c64(1.26, 0.38)),
+            c64(1.215_651_306_743_06e-35, 6.205_124_894_386_645e-36),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-14, &cases);
+        xsref::assert_cases(swapped(f), 1e-14, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_fixed_point_series() {
     // Arb at the exact binary64 inputs (jorenham/xsf-rust#4450, #4462)
     let cases = [

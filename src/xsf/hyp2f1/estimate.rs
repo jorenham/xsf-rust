@@ -181,6 +181,14 @@ pub(super) struct Recheck {
     pub(super) inverse_dd: bool,
 }
 
+impl Recheck {
+    /// The value of a connection, with its relative error left for the caller
+    pub(super) fn with_error(&mut self, connection: Estimate) -> C64 {
+        self.error = connection.relative_error();
+        connection.value
+    }
+}
+
 /// A `Cancelled` sum with its estimated absolute error
 pub(super) struct Bounded {
     pub(super) series: Cancelled,
