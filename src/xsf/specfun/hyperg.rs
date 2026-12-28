@@ -5247,8 +5247,9 @@ fn chgul_exact_polynomial(x: f64, a: f64, b: f64, old_is_normal: bool) -> Option
     certify(sum * scale, absolute_sum / sum.abs())
 }
 
-/// The terms of DLMF 13.7.3 that `chgul` sums, enough for `x` up to about 1e6: where `x` is about
-/// `b`, they decrease like `exp(-k^2 / (2 x))`. It only goes on (to `MAX_TERMS`) if they are small.
+/// The terms of DLMF 13.7.3 that `chgul` sums, usually enough for `x` up to about 1e6: where `x` is
+/// about `b`, they are proportional to `k^(a - 1) exp(-k^2 / (2 x))`. It only goes on (to
+/// `MAX_TERMS`) if they are small.
 const CHGUL_TERMS: u32 = 10_000;
 
 /// Bound on `|t_k + t_(k+1) + ...| / |t_k|` for the terms of DLMF 13.7.3, with `c = a - b + 1` and
