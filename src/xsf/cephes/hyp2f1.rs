@@ -459,15 +459,23 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
         // (the power of xsf, which transforms x < -1 before it gets here)
         let a_first = if x < -1.0 { a.abs() < b.abs() } else { a < b };
         let (u, v) = if a_first { (a, b) } else { (b, a) };
-        let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
-        let y = s.powf(-u) * y;
+        let single = || {
+            let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
+            (s.powf(-u) * y, loss, full)
+        };
+        // Unlike in xsf, sum a Pfaff series in double-double instead of by the recurrence in `a`,
+        // which takes longer, or if the sum is estimated to lose digits.
+        let recurs = recurrence_eligible(u.abs().max((c - v).abs()), c, false);
+        let first = if recurs { None } else { Some(single()) };
         // (as in `less_accurate`, the error can be twice its estimate)
-        if 2.0 * full < HYP2F1_RECIP_MAX_ERR {
-            return (y, loss, full);
+        if let Some(sum) = first
+            && 2.0 * sum.2 < HYP2F1_RECIP_MAX_ERR
+        {
+            return sum;
         }
-        // Unlike in xsf, if it is estimated to lose digits, sum a Pfaff series in double-double.
-        let sum = pfaff_dd(a, b, c, x).filter(|y| y.is_normal());
-        return sum.map_or((y, loss, full), |y| (y, MACHEP, MACHEP));
+        let double = pfaff_dd(a, b, c, x).filter(|y| y.is_normal());
+        let double = double.map(|y| (y, MACHEP, MACHEP));
+        return double.or(first).unwrap_or_else(single);
     }
 
     let d = c - a - b;
@@ -2194,8 +2202,8 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (mut t, mut sum, mut lost) = (Dd::ONE, Dd::ONE, 0.0);
     let mut indices = (0..HYP2F1_MAXITER as u32).map(f64::from);
     for k in &mut indices {
-        let num = t * w * ((Dd::new(u) + k) * (r + k));
-        t = num.quick_div((Dd::new(c) + k) * Dd::new(k + 1.0));
+        let num = w * ((Dd::new(u) + k) * (r + k));
+        t = t * num.quick_div((Dd::new(c) + k) * (k + 1.0));
         sum = sum + t;
         if u > 0.0 && !sum.is_finite() {
             return None;
@@ -2221,12 +2229,12 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     if !(settled && lost <= HYP2F1_SERIES_MAX_LOSS * y.hi.abs()) {
         return None;
     }
-    if u > 0.0 {
-        y.is_finite().then(|| exp_rounded_times(ln_dd(s) * -u, y))
-    } else {
-        // Correct the power for rounding in 1 - x.
-        Some(((y - u * (s.lo / s.hi) * y.hi) * Dd::new(s.hi.powf(-u))).hi)
+    let power = s.hi.powf(-u);
+    if y.is_finite() && !power.is_normal() {
+        return Some(exp_rounded_times(ln_dd(s) * -u, y));
     }
+    // Correct the power for rounding in 1 - x.
+    Some(((y - u * (s.lo / s.hi) * y.hi) * power).hi)
 }
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
