@@ -120,3 +120,4 @@ pub use weierstrass::{
 pub use whittaker::{whittaker_m, whittaker_w};
 
 pub(crate) use hyp2f1_recur::*;
+pub(crate) use whittaker::hyp1f1_dd;

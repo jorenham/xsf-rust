@@ -17,7 +17,7 @@ use crate::consts::{DENORM_MIN, EPSILON_SQ, LN_EPSILON, LN_PI, SQRT_EPSILON, SQR
 use crate::ext::fixed;
 use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
-    exp_rounded, exp_rounded_times, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
+    exp_rounded, exp_rounded_times, hyp1f1_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
     jacobi_pfaff_pair, jacobi_powers, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd,
     legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
     scaled_gamma_ratio_dd,
@@ -6223,6 +6223,15 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     {
         return Z::from(l);
     }
+    // Unlike in xsf, keep the distance of n + α + 1 to a pole of its Γ if rounding can lose it,
+    // which it doesn't for α = 0.
+    if fractional
+        && alpha != 0.0
+        && loses_pole_offset(n + b, sum_error(n, alpha))
+        && let Some(l) = laguerre_near_pole(n, alpha, z)
+    {
+        return l;
+    }
     let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()
     } else {
@@ -6241,6 +6250,25 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         },
         _ => y,
     }
+}
+
+/// `L_n^(alpha)(z)` from the exact `q = n + alpha + 1 < 1/2`, for `q` next to a pole of `Γ(q)`
+fn laguerre_near_pole<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
+    let b = alpha + 1.0;
+    // binom(n + α, n) = sin(π n) / (n sin(π q) B(b, 1 - q)) (DLMF 5.5.3 and 5.12.1)
+    let d = -sinpi(n) / (n * sinpi_sub(n, -alpha) * crate::beta(b, -n - alpha));
+    d.is_normal().then_some(())?;
+    // For Re z < 0, the part (-z)^n of L has a factor 1 / Γ(q) in M (DLMF 13.7.2), so there take -n
+    // from the exact q and the rounded b.
+    let a = if z.re() < 0.0 {
+        -(Dd::new(alpha) + 1.0 + n) + b
+    } else {
+        Dd::new(-n)
+    };
+    let m = hyp1f1_dd(a, b, |a| C64::from(z.hyp1f1(a, b).into()));
+    // (a subnormal or zero m has lost its digits, and for |d| < 1, m d can be finite if m isn't)
+    let r = m.norm();
+    (r.is_normal() || r.is_infinite() && d.abs() >= 1.0).then(|| Z::from_parts(m.re, m.im) * d)
 }
 
 /// `binom(n + alpha, n) = (alpha + 1)_n / n!` (DLMF 5.2.5) at a separate scale
