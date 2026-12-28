@@ -1257,19 +1257,22 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if better {
         return Some((rec, false));
     }
-    // Unlike in xsf, correct the rounding of w to first order, unless that overflows.
-    if x.as_f64().is_some() || shift == 0.0 || !trusted {
+    // Unlike in xsf, correct the rounding of w to first order, unless that overflows or the
+    // derivative is lost in the error of the recurrence, as it is next to x = -1.
+    let slope = jacobi_derivative(x, [n, lam, c], [prev, rec]);
+    if x.as_f64().is_some() || shift == 0.0 || !(slope.norm() > estimate) {
         return None;
     }
-    let y = series + jacobi_derivative(x, [n, lam, c], [prev, rec]) * shift;
+    let y = series + slope * (2.0 * n * shift) / ((-x + 1.0) * (x + 1.0));
     y.is_finite().then_some((y, false))
 }
 
-/// `dG_n / dw` for `w = (1 - x) / 2` from `[G_{n-1}, G_n]`, given `[n, lam, c]` (DLMF 18.9.17)
+/// `(1 - x^2) / 2n` times `dG_n / dw` for `w = (1 - x) / 2` (DLMF 18.9.17), given `[n, lam, c]` and
+/// `[G_{n-1}, G_n]`
 fn jacobi_derivative<Z: sealed::OrthoPolyArg>(x: Z, [n, lam, c]: [f64; 3], [prev, g]: [Z; 2]) -> Z {
     // (α - β) / (2n + α + β)
     let d = (2.0 * c - lam - 1.0) / (2.0 * n + lam - 1.0);
-    ((x - d) * g - prev * (1.0 - d)) * (2.0 * n) / ((-x + 1.0) * (x + 1.0))
+    (x - d) * g - prev * (1.0 - d)
 }
 
 /// Estimate the roundoff in `G_n` by `sqrt(n)` roundings of the first peak term (DLMF 15.2.1).
