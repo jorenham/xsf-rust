@@ -43,10 +43,10 @@ fn distance(a: Charge, b: Charge, h2: f64) -> f64 {
     }
 }
 
-/// The fixed charges `q0`, `qh`, and `qk` at `0`, `h2`, and `k2`, with `inner` and `outer` unit
-/// charges in between, at the roots of Chebyshev polynomials
+/// The fixed charges `q0`, `qh`, and `qk` at `0`, `h2`, and `k2`, with `inner` unit charges between
+/// the first two and `outer` between the last two, at the roots of Chebyshev polynomials
 fn charges(h2: f64, k2: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize) -> Vec<Charge> {
-    // the squares of the sine and cosine
+    // the roots `sin^2` of a shifted Chebyshev polynomial, and `cos^2 = 1 - sin^2`
     let roots = |len: usize| {
         (0..len).map(move |i| {
             let (sin, cos) = (FRAC_PI_2 * (i as f64 + 0.5) / len as f64).sin_cos();
@@ -55,7 +55,7 @@ fn charges(h2: f64, k2: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize)
     };
     let charge = |q, x, from_h| Charge { q, x, from_h };
     let inner = roots(inner).map(|(sin2, cos2)| {
-        // relative to the closest of `0` and `h2`
+        // relative to the closer of `0` and `h2`
         if sin2 < cos2 {
             charge(1.0, h2 * sin2, false)
         } else {
@@ -72,7 +72,7 @@ fn charges(h2: f64, k2: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize)
 }
 
 /// The step of Newton's method for the minimum of the energy, relative to the positions `x`, and
-/// its squared length in the norm of the Hessian matrix, which is relative to the distances
+/// its squared length in the norm of the Hessian matrix
 fn newton_step(charges: &[Charge], h2: f64) -> (Vec<f64>, f64) {
     let n = charges.len();
     let movable_x = |charge: Charge| if charge.q < 1.0 { 0.0 } else { charge.x };
@@ -114,7 +114,7 @@ fn relax(charges: &mut [Charge], h2: f64) {
         for (charge, dx) in charges.iter_mut().zip(step) {
             charge.x += charge.x * dx / (1.0 + shrink);
         }
-        // the convergence is quadratic, so the next step would be negligible (or this is NaN)
+        // the convergence is quadratic, so the next step would be negligible (or `length2` is NaN)
         if !(length2 > f64::EPSILON) {
             return;
         }
@@ -160,35 +160,37 @@ pub(crate) struct Lame {
 }
 
 impl Lame {
-    /// `lame_coefficients`, or `None` for an invalid `p` or unordered `0`, `h2`, and `k2`
+    /// `lame_coefficients`, or `None` if `p` is invalid, or if there are roots while `h2` and `k2`
+    /// are not positive and ascending
     ///
-    /// Unlike in SciPy, these are the roots of the polynomial instead of its coefficients, which
-    /// cancel for large `n`.
+    /// Unlike in SciPy, these are the roots of the polynomial instead of its coefficients, whose
+    /// terms cancel for large `n`.
     pub(crate) fn new(h2: f64, k2: f64, n: u32, p: u32) -> Option<Self> {
-        let (n, p) = (n as usize, p as usize);
+        let n = n as usize;
         let r = n / 2;
+        let i = (p as usize).checked_sub(1)?;
 
         // the factors `sqrt(|s^2 - h2|)` and `sqrt(|s^2 - k2|)` of the types K, L, M, and N, the
         // number of roots, and that of the `inner` ones, which is the order within the type
-        let (has_h, has_k, roots, inner) = if p == 0 {
-            return None;
-        } else if p - 1 < r + 1 {
-            (false, false, r, p - 1)
-        } else if p - 1 < (n - r) + (r + 1) {
-            (true, false, n - r - 1, p - 1 - (r + 1))
-        } else if p - 1 < (n - r) + (n - r) + (r + 1) {
-            (false, true, n - r - 1, p - 1 - (n - r) - (r + 1))
-        } else if p - 1 < 2 * n + 1 {
-            (true, true, r - 1, p - 1 - (n - r) - (n - r) - (r + 1))
+        let (has_h, has_k, roots, inner) = if i <= r {
+            (false, false, r, i)
+        } else if i <= n {
+            (true, false, n - r - 1, i - r - 1)
+        } else if i <= 2 * n - r {
+            (false, true, n - r - 1, i - n - 1)
+        } else if i <= 2 * n {
+            (true, true, r - 1, i + r - 2 * n - 1)
         } else {
             return None;
         };
+        // Unlike in SciPy, also `None` for `k2 < h2 < 0`, as the roots need this order
         let ordered = 0.0 < h2 && h2 < k2;
         if !(k2 - h2).is_finite() || (roots > 0 && !ordered) {
             return None;
         }
 
         let psi = [(n % 2 == 1) == (has_h == has_k), has_h, has_k];
+        // DLMF 29.12(iii)
         let q = psi.map(|has| if has { 0.75 } else { 0.25 });
         let mut roots = charges(h2, k2, q, inner, roots - inner);
         relax(&mut roots, h2);

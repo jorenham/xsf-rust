@@ -17,11 +17,6 @@ fn max_abs(d: &[f64], e: &[f64]) -> f64 {
     d.iter().chain(e).fold(0.0, |m, x| x.abs().max(m))
 }
 
-/// The diagonal and off-diagonal of the block `b` of `T`
-fn block<'a>(d: &'a [f64], e: &'a [f64], b: &Range<usize>) -> (&'a [f64], &'a [f64]) {
-    (&d[b.clone()], &e[b.start..b.end - 1])
-}
-
 /// The ranges of the unreduced blocks of `T`
 ///
 /// Like in LAPACK's `dsteqr`, it is split where `|e_i| <= eps sqrt(|d_i| |d_{i + 1}|)`, which is
@@ -131,8 +126,7 @@ pub(crate) fn eigvals(d: &[f64], e: &[f64]) -> Vec<f64> {
     }
     let mut w = Vec::with_capacity(n);
     for b in blocks(d, e) {
-        let (db, eb) = block(d, e, &b);
-        let Some((wb, k)) = ql(db, eb) else {
+        let Some((wb, k)) = ql(&d[b.clone()], &e[b.start..b.end - 1]) else {
             return vec![f64::NAN; n];
         };
         w.extend(wb.into_iter().map(|x| ldexp_f64(x, k)));

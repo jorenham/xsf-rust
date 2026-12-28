@@ -6995,15 +6995,21 @@ def lame_signs(r: Random) -> tuple[int, int]:
     return r.choice((-1, 1)), r.choice((-1, 1))
 
 
-LAME = (
-    f"{nobreak(H2, IN, LAME_HK.pretty())} (log), "
-    + f"{nobreak(f'{K2} {MINUS} {H2}', IN, LAME_HK.pretty())} (log), "
-    + f"{nobreak('n', IN, Int(0, 10).pretty())}, "
-    + nobreak("p", IN, f"{{1, {ELLIPSIS}, 2n + 1}}")
-)
-LAME_LABEL = (
-    "h2, k2 - h2 in [0.01, 100] (log), n in {0, ..., 10}, p in {1, ..., 2n + 1}"
-)
+def lame_pretty(n: Int) -> str:
+    return (
+        f"{nobreak(H2, IN, LAME_HK.pretty())} (log), "
+        f"{nobreak(f'{K2} {MINUS} {H2}', IN, LAME_HK.pretty())} (log), "
+        f"{nobreak('n', IN, n.pretty())}, "
+        + nobreak("p", IN, f"{{1, {ELLIPSIS}, 2n + 1}}")
+    )
+
+
+def lame_label(n: Int) -> str:
+    return f"h2, k2 - h2 in [0.01, 100] (log), n in {n.desc()}, p in {{1, ..., 2n + 1}}"
+
+
+LAME = lame_pretty(Int(0, 10))
+LAME_LABEL = lame_label(Int(0, 10))
 LAME_S_PRETTY = f"{nobreak('s', IN, f'k (1 + {LAME_S.pretty()})')} (log)"
 LAME_SIGNS: Final = nobreak("signm, signn", IN, f"{{{PM}1}}")
 add(
@@ -7034,10 +7040,8 @@ add(
             r.uniform(0, 2 * math.sqrt(a[1])),
             *lame_signs(r),
         ),
-        label=f"{LAME_LABEL.replace('{0, ..., 10}', '{11, ..., 30}')}, s in [0, 2k], "
-        "signm, signn in +-1",
-        pretty=f"{LAME.replace(Int(0, 10).pretty(), Int(11, 30).pretty())}, "
-        f"{nobreak('s', IN, '[0, 2k]')}, {LAME_SIGNS}",
+        label=f"{lame_label(Int(11, 30))}, s in [0, 2k], signm, signn in +-1",
+        pretty=f"{lame_pretty(Int(11, 30))}, {nobreak('s', IN, '[0, 2k]')}, {LAME_SIGNS}",
         n=500,
     ),
     cpp=False,
