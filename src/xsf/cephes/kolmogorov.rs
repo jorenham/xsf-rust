@@ -69,7 +69,7 @@ use core::f64::consts::{E, LN_2, PI, SQRT_2};
 
 use crate::consts::{FRAC_PI_SQ_4, LN_EPSILON, LN_SQRT_TAU, SQRT_FRAC_2_PI, SQRT_TAU_DOWN};
 use crate::utils::mul_exp_dd;
-use crate::xsf::c64::c64;
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MINLOG;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::lgam_stirling_corr;
@@ -687,7 +687,18 @@ where
     ans.ldexp(ans_e)
 }
 
-/// `(sf, pdf)` by a contour integral, for `n x (SMIRNOV_POLE - 2x) >= SMIRNOV_DECAY`
+/// Whether the terms that the asymptotic expansions omit are negligible
+fn smirnov_is_asymptotic(nx: f64, x: f64) -> bool {
+    nx * (SMIRNOV_POLE - 2.0 * x) >= SMIRNOV_DECAY
+}
+
+/// Whether `smirnov_contour` holds to double precision
+pub(crate) fn smirnov_contour_applies(nx: f64, x: f64) -> bool {
+    // For n x^4 <= 1, the log of sf / e^(-2 n x^2) is below 1, so that its rounding is harmless.
+    smirnov_is_asymptotic(nx, x) && nx * x * x * x <= 1.0
+}
+
+/// `(sf, pdf)` by a contour integral, where `smirnov_contour_applies`, with `weight(g) = g`
 // Unlike in xsf, don't sum n (1 - x) terms. At fixed t = n x, the series sum_n sf n^n/n! z^n is
 // e^(-t w) / (T + w - 1), up to the omitted terms, where T < 1 < T + w are the two solutions of T
 // e^(-T) = z. Cauchy's integral for sf, over w, is
@@ -695,8 +706,9 @@ where
 //   sf = n!/n^n 1/(2 pi i) int exp(n (T - ln T) - t w) (1/w - 1/(e^w - 1)) dw.
 //
 // With b_k = B_2k / (2k)!, T - ln T = 1 + sum_k (1 + 1/(2k)) b_k w^(2k) = 1 + w^2/8 + O(w^4), so on
-// w = 4x + 2i u / sqrt(n) the integrand is e^(-2 n x^2 - u^2/2) times a smooth factor.
-fn smirnov_contour(n: f64, x: f64) -> (f64, f64) {
+// w = 4x + 2i u / sqrt(n) the integrand is e^(-2 n x^2 - u^2/2) times a smooth factor. The last
+// factor of the integrand is g = (1 - T) / w.
+pub(crate) fn smirnov_contour(n: f64, x: f64, weight: impl Fn(C64) -> C64) -> (f64, f64) {
     // The midpoint rule for e^(-u^2/2) errs by 2 e^(-2 (pi/STEP)^2) < 2^-56, and so does the cut at
     // STEP * NODES.
     const STEP: f64 = 0.7;
@@ -712,7 +724,7 @@ fn smirnov_contour(n: f64, x: f64) -> (f64, f64) {
             let w = c64(4.0 * x, 2.0 * u / n.sqrt());
             let w2 = w * w;
             let log = n * w2 * w2 * w2.evalpoly(&a) - 0.5 * u * u;
-            let value = log.exp() * (0.5 - w * w2.evalpoly(&b));
+            let value = log.exp() * weight(0.5 - w * w2.evalpoly(&b));
             (value.re, (value * w).re)
         })
         .fold((0.0, 0.0), |(s, d), (v, dv)| (s + v, d + dv));
@@ -800,7 +812,7 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
         return ThreeProbs { sf, cdf, pdf };
     }
     let nxx = nx * x;
-    let asymptotic = nx * (SMIRNOV_POLE - 2.0 * x) >= SMIRNOV_DECAY;
+    let asymptotic = smirnov_is_asymptotic(nx, x);
     // Unlike in xsf, expand ln(sf) through n^-4, not as -(6nx+1)^2/(18n), and get the cdf from
     // expm1, not as 1 - sf.
     if asymptotic && 2.0 * nxx < LN_2 {
@@ -821,9 +833,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
             pdf: -sf * f64::from(n) * (p + x * dp),
         };
     }
-    // For n x^4 <= 1, the log of sf / e^(-2 n x^2) is below 1, so that its rounding is harmless.
-    if asymptotic && nxx * x * x <= 1.0 {
-        let (sf, pdf) = smirnov_contour(f64::from(n), x);
+    if smirnov_contour_applies(nx, x) {
+        let (sf, pdf) = smirnov_contour(f64::from(n), x, |g| g);
         return ThreeProbs {
             sf,
             cdf: 1.0 - sf,
