@@ -769,7 +769,7 @@ fn jacobi_scaled_2f1<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     };
     let (y, err) = accurate_value(y)?;
     // (there z is real, and a complex product would make NaN of an infinite y)
-    let real = x.as_real().is_some_and(|x| x >= -1.0);
+    let real = x.as_real().is_some_and(|x| (x, lo) >= (-1.0, 0.0));
     let y = if real { Z::from(z.re() * y) } else { z * y };
     (real || y.is_finite()).then_some((y, err))
 }
