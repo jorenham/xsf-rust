@@ -22,13 +22,15 @@ const LPMV0_SERIES_X: f64 = -0.35;
 // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
 const LPMV0_NEAR_X: f64 = -1.0 + f64::EPSILON / LPMV0_EPS;
 
-pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
+pub(crate) fn lpmns(m: i32, n: i32, x: f64, root: f64, pm: &mut [f64], pd: &mut [f64]) {
     // ========================================================
     // Purpose: Compute associated Legendre functions Pmn(x)
     //          and Pmn'(x) for a given order
     // Input :  x --- Argument of Pmn(x)
     //          m --- Order of Pmn(x),  m = 0,1,2,...,n
     //          n --- Degree of Pmn(x), n = 0,1,2,...,N
+    //          root --- |1 - x^2|^(1/2) (unlike in xsf), or a
+    //                   factor to use in its place
     // Output:  PM(n) --- Pmn(x)
     //          PD(n) --- Pmn'(x)
     // ========================================================
@@ -47,11 +49,10 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     // |x| < 1 and rmn2sp only passes x > 1.
     // Also unlike in xsf, keep the digits of x - 1 next to x = 1.
     let xs = (x - 1.0) * (x + 1.0);
-    let x0 = xs.abs();
     let mut pm0 = 1.0;
     let mut pmk = pm0;
     for k in 1..=m {
-        pmk = (2.0 * f64::from(k) - 1.0) * x0.sqrt() * pm0;
+        pmk = (2.0 * f64::from(k) - 1.0) * root * pm0;
         pm0 = pmk;
     }
     pm[m as usize] = pmk;
