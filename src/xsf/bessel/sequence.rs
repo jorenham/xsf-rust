@@ -8,9 +8,9 @@ use super::{
     cyl_bessel_j_f64, cyl_bessel_k_overflows, debye_is_accurate, hankel_1, hankel_1e, hankel_2,
     hankel_2e, hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy,
     hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel,
-    jy_beyond_amos_range, keep_small_part_i, keep_small_part_j, keep_small_part_k,
-    keep_small_part_y, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
-    scaled_hankel_axis,
+    jy_beyond_amos_range, keep_small_part_h, keep_small_part_i, keep_small_part_j,
+    keep_small_part_k, keep_small_part_y, real_bessel_j_override, real_bessel_y_override,
+    real_k_underflows, scaled_hankel_axis,
 };
 use crate::utils::mul_exp;
 
@@ -73,14 +73,16 @@ impl Kind {
     }
 
     /// `w` of this kind, unlike in xsf with both parts accurate next to the real axis, except for
-    /// the Hankel functions
+    /// the scaled Hankel functions
     fn keep_small_part(self, w: C64, v: f64, z: C64, kode: i32) -> C64 {
         match self {
             Self::J | Self::JViaHankel => keep_small_part_j(w, v, z, kode),
             Self::Y => keep_small_part_y(w, v, z, kode),
             Self::I => keep_small_part_i(w, v, z, kode),
             Self::K => keep_small_part_k(w, v, z, kode),
-            Self::H1 | Self::H2 => w,
+            Self::H1 | Self::H2 if kode == 2 => w,
+            Self::H1 => keep_small_part_h(w, v, z, 1),
+            Self::H2 => keep_small_part_h(w, v, z, 2),
         }
     }
 
@@ -401,6 +403,7 @@ fn fill_batch<T: BesselArg>(
         let real_underflow =
             T::REAL && matches!(kind, Kind::J | Kind::JViaHankel | Kind::I) && value.re == 0.0;
         let v = order(v, start + i);
+        let keep_small_part = |w| T::from_amos(kind.keep_small_part(w, v, z, kode).into());
         let hankel_correction =
             real_hankel && hankel_corrects_real_part(v, z, kode) && hankel_small_real_part(value);
         *out = if !matches!(ierr, 0 | 3)
@@ -424,9 +427,9 @@ fn fill_batch<T: BesselArg>(
                 j_above = [j, j1];
                 j
             };
-            T::from_amos(hankel_small_part_from_j(v, z, kode, value, h, j).into())
+            keep_small_part(hankel_small_part_from_j(v, z, kode, value, h, j))
         } else {
-            T::from_amos(kind.keep_small_part(value, v, z, kode).into())
+            keep_small_part(value)
         };
     }
 }

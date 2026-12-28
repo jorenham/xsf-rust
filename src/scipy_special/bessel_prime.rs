@@ -6,8 +6,8 @@ use num_complex::Complex;
 use crate::utils::{integer_distance, neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
     BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Y_FROM_H, bessel_j_cut, bessel_y_cut, cyl_hankel_c64,
-    hankel, hankel_from_jy, hankel_with_j, keep_small_part, oscillatory_cutoff, recover_bessel,
-    recover_bessel_ik, rotate,
+    hankel, hankel_from_jy, hankel_with_j, keep_small_part, keep_small_part_h, oscillatory_cutoff,
+    recover_bessel, recover_bessel_ik, rotate,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
@@ -539,7 +539,8 @@ fn hankel_prime_from_jy(
     m: i32,
 ) -> num_complex::Complex<f64> {
     let max_order = v.abs() + f64::from(n);
-    let h = |u| z.via(|z| cyl_hankel_c64(u, z, 1, m, max_order));
+    // Unlike in scipy, keep both parts accurate next to the real axis.
+    let h = |u| z.via(|z| keep_small_part_h(cyl_hankel_c64(u, z, 1, m, max_order), u, z, m));
     let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);
     if n == 0 || derivative.is_finite() || z.im != 0.0 {
         return derivative;
