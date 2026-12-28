@@ -125,7 +125,7 @@ fn test_aswfa_normalization() {
     xsref::assert_close(pro, expected, 1e-13, 0.9);
 
     // The Ferrers sum also cancels at the matching point.
-    let pro = xsf::prolate_aswfa(20, 32, 40.0, 1_501.035_897_292_006_4, 0.97);
+    let pro = xsf::prolate_aswfa_nocv(20, 32, 40.0, 0.97);
     let expected = (1.793_522_499_867_439_7e19, -6.073_120_786_994_394e21);
     xsref::assert_close(pro, expected, 2e-12, 0.97);
 
@@ -136,9 +136,41 @@ fn test_aswfa_normalization() {
 }
 
 #[test]
-fn test_prolate_aswfa_zero_coefficients() {
-    // Overflow in sdmn leaves every coefficient zero.
-    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(116, 118, 21.1, x), &[0.4]);
+fn test_prolate_aswfa_overflow() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            // Overflow in sdmn leaves every coefficient zero.
+            ((116, 118, 21.1, 0.1), (1.318_193_095_553_016e226, 2.968_486_461_342_082_5e227)),
+            // The Ferrers functions overflow.
+            ((100, 100, 170.0, 0.97), (2.426_429_484_083_492e102, -4.305_265_656_220_674e105)),
+            ((78, 262, 373.6, 0.9), (2.163_479_953_816_255_5e185, -5.626_294_892_112_475e187)),
+            // S(0) times (1 - x^2)^(-m/2) overflows.
+            ((134, 200, 350.0, 0.7), (1.036_300_621_908_852_6e294, -2.473_074_263_945_98e296)),
+            // x^2 underflows.
+            ((112, 134, 79.4, 1e-170), (-8.029_326_329_333_738e229, 5.189_851_301_865_509e63)),
+            // S is odd, also where the coefficients overflow.
+            ((110, 135, 0.7, 0.0), (0.0, 3.345_552_637_222_391e228)),
+            ((111, 198, 0.0084, 5.3e-17), (-9.877_692_151_325_45e236, -1.863_715_500_250_085e253)),
+        ],
+    );
+}
+
+#[test]
+fn test_prolate_aswfa_rounded_cv() {
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, cv)| xsf::prolate_aswfa(m, n, c, cv, 0.9999),
+        2e-14,
+        &[
+            ((10, 10, 0.001, 110.0), (2.094_609_263_588_675_8e-10, -1.047_252_263_945_381_7e-5)),
+            ((0, 1, 0.001, 2.0), (0.999_899_900_030_001_7, 0.999_999_700_060_018_3)),
+            // A single coefficient
+            ((3, 3, 0.0, 12.0), (4.242_322_493_044_559e-5, -0.636_316_554_947_105_6)),
+        ],
+    );
 }
 
 #[test]
@@ -157,6 +189,35 @@ fn test_prolate_aswfa_slope() {
     let x = 0.730_645_259_889_193_8;
     let h = 2.0_f64.powi(-26);
     xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), -3.580_501_709, 1e-7, x);
+}
+
+#[test]
+fn test_prolate_aswfa_endpoint_slope() {
+    // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang. The value doesn't cancel.
+    let slope = |(n, c)| xsf::prolate_aswfa_nocv(0, n, c, 1.0_f64.next_down()).1;
+    let cases = [((4, 7.0), -0.040_384_120_547_753_43), ((3, 5.39), 0.003_812_009_760_796_261_5)];
+    xsref::assert_cases(slope, 1e-13, &cases);
+}
+
+#[test]
+fn test_aswfa_endpoint_large_n() {
+    // mpmath at 50 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[
+            ((1, 147, 0.0005, 0.9999), (84.033_571_129_978_09, 151_563.714_822_728_8)),
+            ((0, 115, 0.0008, -0.9999), (-0.436_301_846_414_742_85, 4_679.747_117_069_494)),
+        ],
+    );
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[
+            ((1, 147, 0.0005, 0.9999), (84.033_571_129_562_58, 151_563.714_830_382_26)),
+            ((0, 115, 0.0008, -0.9999), (-0.436_301_846_397_527_7, 4_679.747_117_265_214)),
+        ],
+    );
 }
 
 #[test]
@@ -211,6 +272,9 @@ fn test_aswfa_nonfinite() {
     // Preserve NaN propagation for nonfinite inputs.
     xsref::assert_nan(|m| xsf::prolate_aswfa(m, m, 1.0, f64::NAN, 0.1), &[0, 199, 200, 600]);
     xsref::assert_nan(|x| xsf::prolate_aswfa(0, 0, 40.0, f64::NEG_INFINITY, x), &[0.99]);
+    // The steps from zero must reach x.
+    let x = 1.0 - f64::EPSILON / 2.0;
+    assert_eq!(xsf::prolate_aswfa(99, 99, 1.25, 1e300, x), (0.0, 0.0));
     xsref::assert_nan(
         |(cv, x)| xsf::oblate_aswfa(0, 0, 40.0, cv, x),
         &[(f64::NEG_INFINITY, 0.1), (-1_521.006_412_129_28, f64::NAN)],
@@ -465,6 +529,23 @@ fn test_prolate_radial1_near_stationary_point() {
 
 /// https://github.com/jorenham/xsf-rust/issues/4793
 #[test]
+fn test_prolate_aswfa_large_c() {
+    // mpmath Legendre series at 60 digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            ((2, 7, 200.0, 0.3), (0.258_840_505_635_846_45, -11.094_026_591_200_426)),
+            ((3, 20, 300.0, -0.995), (-5.787_079_655_691_839e-94, -1.606_837_165_729_212_6e-90)),
+            ((0, 20, 1000.0, 0.3), (4.668_018_976_927_248e-8, -1.098_644_360_896_474_9e-5)),
+            // The value underflows.
+            ((0, 0, 1000.0, 0.999), (0.0, -0.0)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
 fn test_prolate_radial1_large_c() {
     // mpmath Bessel series at 130 digits, tools/accuracy/specs.py::_sw_rad.
     xsref::assert_cases(
@@ -507,7 +588,8 @@ fn test_prolate_radial2_overflow() {
 }
 
 #[test]
-fn test_prolate_radial_c_limit() {
+fn test_prolate_c_limit() {
+    xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
     xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
     xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }

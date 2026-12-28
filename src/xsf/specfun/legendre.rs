@@ -35,8 +35,8 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
 
     // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but (for |x| != 1) `pm[m]` and
     // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds when
-    // m + 1 > n (with an `n + 1`-element buffer). aswfa avoids it. For nonnegative c, rmn2sp passes
-    // n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
+    // m + 1 > n (with an `n + 1`-element buffer). ferrers_sum avoids it. For nonnegative c, rmn2sp
+    // passes n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
     // prolate_radial2_nocv(2, 200, 1, 1.5) (confirmed with ASan).
     for k in 0..=n {
         pm[k as usize] = 0.0;
@@ -54,8 +54,13 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
         pmk = (2.0 * f64::from(k) - 1.0) * x0.sqrt() * pm0;
         pm0 = pmk;
     }
-    let mut pm1 = (2.0 * f64::from(m) + 1.0) * x * pm0;
     pm[m as usize] = pmk;
+    // Unlike in xsf, keep the digits next to x = 1 for large n.
+    if x >= 0.5 {
+        lpmns_by_differences(m, n, x, pm, pd);
+        return;
+    }
+    let mut pm1 = (2.0 * f64::from(m) + 1.0) * x * pm0;
     pm[(m + 1) as usize] = pm1;
     for k in m + 2..=n {
         let pm2 = ((2.0 * f64::from(k) - 1.0) * x * pm1 - (f64::from(k + m) - 1.0) * pmk)
@@ -69,6 +74,24 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
     for k in 1..=n {
         pd[k as usize] =
             (f64::from(k) * x * pm[k as usize] - f64::from(k + m) * pm[(k - 1) as usize]) / xs;
+    }
+}
+
+/// The rest of `lpmns` from `pm[m]`, for x >= 1/2. The recurrence in degree (DLMF 14.10.3) has the
+/// solution (k + m)! / (k - m)! at x = 1. Take it out of `pm[k]`, and sum the differences of what
+/// remains, which are proportional to 1 - x.
+fn lpmns_by_differences(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) {
+    let u = 1.0 - x;
+    let xs = (x - 1.0) * (x + 1.0);
+    let mut diff = 0.0;
+    for k in m..=n {
+        let p = pm[k as usize];
+        let lower = f64::from(k - m);
+        pd[k as usize] = ((f64::from(m) - f64::from(k) * u) * p + lower * diff) / xs;
+        if k < n {
+            diff = (lower * diff - f64::from(2 * k + 1) * u * p) / (lower + 1.0);
+            pm[(k + 1) as usize] = f64::from(k + m + 1) / (lower + 1.0) * p + diff;
+        }
     }
 }
 

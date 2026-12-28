@@ -3,6 +3,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun::{self, Status};
@@ -195,7 +196,7 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 /// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
 /// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $c + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -461,7 +462,7 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
 /// [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$ or $n < m$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $c + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -716,17 +717,27 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 }
 
 /// The bound on `0.5 (n - m) + c` that caps the cost of the characteristic values and prolate
-/// radial functions, while admitting `c = 1000` through `n - m = 199`.
+/// functions, while admitting `c = 1000` through `n - m = 199`.
 const MAX_EXPANSION: f64 = 1100.0;
 
 /// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`. This caps
-/// their cost, and keeps the angular and oblate functions within the fixed-size buffers in
-/// `specfun`. The oblate radial functions also need `m + n + 2 c` roughly at most 200, and all
-/// radial functions `|c x| < 2^31 / 1.1`.
+/// their cost, and keeps the oblate functions within the fixed-size buffers in `specfun`. The
+/// oblate radial functions also need `m + n + 2 c` roughly at most 200, and all radial functions
+/// `|c x| < 2^31 / 1.1`.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
     !(lo < h + c && h + c.max(0.0) < hi) || m >= 1e8
+}
+
+/// The upper bound on `0.5 (n - m) + c` of the prolate (`kd = 1`) or oblate (`kd = -1`) functions
+fn max_expansion(kd: i32) -> f64 {
+    if kd == 1 {
+        MAX_EXPANSION
+    } else {
+        // `nm = 25 + (int)(0.5 (n - m) + c)` indexes buffers of size 200 in `sckb` and `rswfo`
+        175.0
+    }
 }
 
 /// `specfun::segv` for the last `len` degrees up to `n`. Unlike in xsf, it can't return an error.
@@ -754,17 +765,24 @@ fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
 
 /// `specfun::aswfa`, i.e. `prolate_aswfa` (`kd = 1`) or `oblate_aswfa` (`kd = -1`)
 fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64) {
-    // `nm = 25 + (int)(0.5 (n - m) + c)` indexes buffers of size 200 in `sdmn` and `sckb`
-    if out_of_bounds(m, n, c, -1e9, 175.0) {
+    if out_of_bounds(m, n, c, -1e9, max_expansion(kd)) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
     let cv = cv.unwrap_or_else(|| if c < 1e-10 { 0.0 } else { segv(m, n, c, kd) });
+    let (m, n) = (m as i32, n as i32);
     let (mut s1f, mut s1d) = (f64::NAN, f64::NAN);
-    if specfun::aswfa(x, m as i32, n as i32, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
+    if specfun::aswfa(x.abs(), m, n, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
         return (f64::NAN, f64::NAN);
     }
-    (s1f, s1d)
+    // Unlike in xsf, reflect a negative x here (DLMF 30.4.2), so that S keeps the digits next to -1
+    // too.
+    if x < 0.0 {
+        let sign = neg_one_pow(n - m);
+        (sign * s1f, -sign * s1d)
+    } else {
+        (s1f, s1d)
+    }
 }
 
 fn aswfa_cv(m: f64, n: f64, c: f64, cv: f64, x: f64, kd: i32) -> (f64, f64) {
@@ -791,7 +809,7 @@ fn radial(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32, kf: i32) -> 
         return (sign * r2f, sign * r2d);
     }
     // as in `aswfa`, and `kmn` requires `nn = 25 + (int)(0.5 (n - m) + c) + m >= m + 2`
-    if out_of_bounds(m, n, c, -24.0, MAX_EXPANSION) {
+    if out_of_bounds(m, n, c, -24.0, max_expansion(kd)) {
         return (f64::NAN, f64::NAN);
     }
     let cx = c * x;
