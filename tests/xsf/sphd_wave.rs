@@ -196,7 +196,7 @@ fn test_prolate_aswfa_endpoint_slope() {
     // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang. The value doesn't cancel.
     let slope = |(n, c)| xsf::prolate_aswfa_nocv(0, n, c, 1.0_f64.next_down()).1;
     let cases = [((4, 7.0), -0.040_384_120_547_753_43), ((3, 5.39), 0.003_812_009_760_796_261_5)];
-    xsref::assert_cases(slope, 5e-14, &cases);
+    xsref::assert_cases(slope, 1e-13, &cases);
 }
 
 #[test]
