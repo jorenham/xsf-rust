@@ -19,7 +19,7 @@ fn is_next_to_real_axis(v: f64, z: C64) -> bool {
 
 /// `w = f_v(z)`, with its small part from `better` where it can lose digits next to the real axis
 pub(crate) fn keep_small_part(w: C64, v: f64, z: C64, better: impl FnOnce() -> C64) -> C64 {
-    // For `x < 0`, both parts can be large.
+    // For `x < 0`, the rotation can leave both parts large, and then neither is lost.
     let can_be_lost = z.re > 0.0 || w.min_component_abs() < SMALL_PART * w.linf_norm();
     if !can_be_lost || !w.is_finite() || !is_next_to_real_axis(v, z) {
         return w;
@@ -135,10 +135,13 @@ pub(super) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 
 /// [`keep_small_part_j`] for `K_v(z)`, or `e^z K_v(z)` for `kode = 2`
 pub(super) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+    if z.re > 0.0 {
+        return w;
+    }
     keep_small_part(w, v, z, || {
         let is_lost = is_lost_in_large_argument(v, z)
             || is_lost_in_rotation(v) && is_hidden_by_k(v, z, f64::EPSILON);
-        if z.re > 0.0 || !is_lost {
+        if !is_lost {
             return w;
         }
         // DLMF 10.34.2, times `e^-x`

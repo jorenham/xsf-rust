@@ -1161,20 +1161,14 @@ fn test_bessel_k_next_to_real_axis() {
             ((1.0, c64(-30.0, -1e-40)), [-2.028_481_877_119_025_3e-27, 0.225_931_815_881_846_02]),
         ],
     );
-}
-
-#[test]
-fn test_bessel_ke_large_order_cut() {
-    // Arb, where `exp(-800)` underflows but both parts are normal
-    for v in [-620.5, 620.5] {
-        let w = xsf::bessel_ke(v, c64(-400.0, 2e-6));
-        xsref::assert_close(
-            [w.re, w.im],
-            [4.142_506_762_983_972e-172, -7.277_758_776_350_008e-167],
-            1e-12,
-            v,
-        );
-    }
+    // `exp(-800)` underflows, but both parts are normal.
+    let expected = [4.142_506_762_983_972e-172, -7.277_758_776_350_008e-167];
+    let z = c64(-400.0, 2e-6);
+    xsref::assert_cases(
+        |v| re_im(xsf::bessel_ke(v, z)),
+        1e-12,
+        &[(-620.5, expected), (620.5, expected)],
+    );
 }
 
 #[test]
