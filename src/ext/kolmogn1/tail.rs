@@ -28,7 +28,7 @@ pub(super) fn sf(n: i32, x: f64) -> f64 {
     } else if n <= SUM_MAX_N {
         2.0 * smirnov_sum(n, x) - overlap(n, t)
     } else {
-        // The integrand of `overlap` is that of P(D+ > x) times e^(-t w) / (1 - g).
+        // The integrand of P(D+ > x, D- > x) is that of P(D+ > x) times e^(-t w) / (1 - g).
         smirnov_contour(nf, x, |g, w| g * (2.0 - (-t * w).exp() / (1.0 - g))).0
     }
 }
@@ -58,8 +58,8 @@ fn overlap(n: i32, t: f64) -> f64 {
     sum / power_term(nf, n)
 }
 
-/// P(D+ > x) by the Birnbaum-Tingey sum, 10 times faster than the double-double `smirnov`, which
-/// only saves a few ulps
+/// P(D+ > x) by the Birnbaum-Tingey sum, 10 times faster than the double-double `smirnov`, which is
+/// only a few ulps more accurate
 fn smirnov_sum(n: i32, x: f64) -> f64 {
     let nf = f64::from(n);
     // Round t = n x to a multiple of the ulp of n, so that t + j and n - t - j are exact, and
@@ -75,7 +75,7 @@ fn smirnov_sum(n: i32, x: f64) -> f64 {
     correction * sum / power_term(nf, n)
 }
 
-/// a^k / k! for k <= `SUM_MAX_N`, or 0 for a < 0
+/// a^k / k! for k <= `SUM_MAX_N`, or 0 for a < 0 < k
 fn power_term(a: f64, k: i32) -> f64 {
     static INV_FACTORIAL: [f64; SUM_MAX_N as usize + 1] = {
         let mut table = [1.0; SUM_MAX_N as usize + 1];
