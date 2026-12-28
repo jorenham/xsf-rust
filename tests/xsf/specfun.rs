@@ -194,6 +194,8 @@ fn test_hypu_asymptotic_rest() {
             ((-34.7, -31.7, 6.5), 2.906_614_935_283_133_3e29),
             // The terms have the same sign, and are only small as a is.
             ((2e-15, 1_000_000.5, 1_000_001.0), 0.999_999_999_999_987_4),
+            // x^-a overflows, but not its product with the series.
+            ((-133.8, -130.7, 202.3), 3.467_691_476_627_037_5e307),
         ],
     );
 }

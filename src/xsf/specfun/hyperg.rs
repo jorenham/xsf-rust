@@ -4384,10 +4384,9 @@ const ID_ACCEPT: i32 = 6;
 /// Unlike in xsf (scipy/xsf#380), which returns the first of `chgus` and `chgul` with 9 digits,
 /// and else its step 2:
 ///
-/// 1. `chgus` (non-integer `b`, or 1), then `chgul` (any of `il1` to `il4`). The first with
-///    `ID_MIN` digits is returned (`chgus` not if `chgus_deferred`, and with just `ID_MIN` not if
-///    `chgul` has more, unless that terminates); otherwise the better of the two is kept as
-///    `(hu0, id0)`.
+/// 1. `chgus` (non-integer `b`, or 1), then `chgul`. The first with `ID_MIN` digits is returned
+///    (`chgus` not if `chgus_deferred`, and with just `ID_MIN` not if `chgul` has more, unless that
+///    terminates); otherwise the better of the two is kept as `(hu0, id0)`.
 /// 2. Try `hypu_miller` for `d == 0`. Below `ID_MIN` digits or on failure, choose by region:
 ///    - `a >= 1`: `chgubi` (nonzero integer `b < 1001`, any of `bl1` to `bl3`); `chguit`
 ///      otherwise, or if `chgubi` has fewer than `ID_MIN` digits and both are finite
@@ -4470,7 +4469,6 @@ pub(crate) fn chgu(
     let bl2 = (x > 5.0) && (x <= 12.5) && ((a >= 1.0) && (b >= a + 4.0));
     let bl3 = (x > 12.5) && (a >= 5.0) && (b >= a + 5.0);
     let bn = b.fract() == 0.0 && b != 0.0;
-    let il3 = (a * (a - b + 1.0)).abs() / x <= 2.0;
 
     let mut id = -100;
     // Unlike in xsf (scipy/xsf#380), also not for the integers |b| >= 2^31, but for b = 1 (by
@@ -4481,13 +4479,11 @@ pub(crate) fn chgu(
     }
     let hu1 = hu;
     let chgus_accepted = id1 >= ID_MIN && !chgus_deferred(a, b, x, id1);
-    // Unlike in xsf (scipy/xsf#380), chgul is also tried for a < 1 and b > a, with b zero or
-    // non-integer, before the recurrence in a below
-    let il4 = a < 1.0 && b > a && !bn;
-    // Unlike in xsf, also if chgus has just `ID_MIN` digits, and then used if it has more (but not
-    // its terminating sum, which can cancel)
+    // Unlike in xsf, chgul is tried for all a, b and x, as its error estimate is a bound, also if
+    // chgus has just `ID_MIN` digits, and then used if it has more (but not its terminating sum,
+    // which can cancel)
     let keep_chgus = chgus_accepted && (id1 > ID_MIN || il1 || il2);
-    if (il1 || il2 || il3 || il4) && !keep_chgus {
+    if !keep_chgus {
         hu = chgul(x, a, b, d, &mut id);
         // Unlike in xsf, retry with the exact degree when the alternate
         // terminating parameter is integral only after rounding.
@@ -5251,9 +5247,37 @@ fn chgul_exact_polynomial(x: f64, a: f64, b: f64, old_is_normal: bool) -> Option
     certify(sum * scale, absolute_sum / sum.abs())
 }
 
-/// The most terms of DLMF 13.7.3 that `chgul` sums: where `x` is about `b`, they decrease like
-/// `exp(-k^2 / (2 x))`, so that this reaches 1e-15 for `x` up to about 1e6
+/// The most terms of DLMF 13.7.3 that `chgul` sums, enough for `x` up to about 1e6: where `x` is
+/// about `b`, they decrease like `exp(-k^2 / (2 x))`
 const CHGUL_MAX_TERMS: u32 = 10_000;
+
+/// Bound on `|t_k + t_(k+1) + ...| / |t_k|` for the terms of DLMF 13.7.3, with `c = a - b + 1` and
+/// `q = |t_(k+1) / t_k|`
+fn chgul_rest(a: f64, c: f64, x: f64, k: f64, q: f64) -> f64 {
+    let w = -(a + k).min(c + k);
+    if w <= 0.0 {
+        // The sum is between 0 and t_k, like that of the binomial series of (1 + t / x)^-c in DLMF
+        // 13.4.4.
+        return 1.0;
+    }
+    // Until a + k and c + k are both positive, the next ratios are at most q, or where one is
+    // positive, (sqrt(1 - a) - sqrt(1 - c))^2 / x, reached at k + 1 = sqrt((1 - a) (1 - c)).
+    let (p, s) = (1.0 - a, 1.0 - c);
+    let peak = (p.sqrt() - s.sqrt()).powi(2) / x;
+    let q_max = if (k + 1.0).powi(2) < p * s {
+        q.max(peak)
+    } else {
+        q
+    };
+    let geometric = 1.0 / (1.0 - q_max).max(0.0);
+    // If q <= w / x, the ratio after j more terms is at most (w - j) / x <= exp((w - j) / x - 1).
+    let growth = match w - x + 1.0 {
+        _ if q > w / x => f64::INFINITY,
+        d if d > 0.0 => (d * d / (2.0 * x)).exp(),
+        _ => 1.0,
+    };
+    geometric.min(growth * (1.0 + (2.0 * PI * x).sqrt()))
+}
 
 fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
     // =======================================================
@@ -5268,8 +5292,6 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
 
     let mut hu;
     let mut r;
-    let mut r0 = 0.0;
-    let mut ra: f64;
 
     *id = -100;
     let aa = a - b + 1.0;
@@ -5286,6 +5308,16 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
     if il2 {
         nm = -aa as i32;
     }
+    // m 2^e x^p, for finite m and x in log space if x^p, or its product with m, over- or underflows
+    let pow_scaled = |m: f64, e: i32, p: f64| {
+        let xp = x.powf(p);
+        if xp.is_normal() && (m * xp).is_normal() || !(m.is_finite() && x.is_finite()) {
+            ldexp_f64(m * xp, e)
+        } else {
+            let l = ln_dd(x) * p;
+            Scaled::new(m, e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0)
+        }
+    };
     // IL1: DLMF 13.2.7 with k=-s-a
     // IL2: DLMF 13.2.8
     if il1 || il2 {
@@ -5373,17 +5405,6 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
                 }
             }
         }
-        // m 2^e x^p, for finite m and x in log space if x^p, or its product with m, over- or
-        // underflows
-        let pow_scaled = |m: f64, e: i32, p: f64| {
-            let xp = x.powf(p);
-            if xp.is_normal() && (m * xp).is_normal() || !(m.is_finite() && x.is_finite()) {
-                ldexp_f64(m * xp, e)
-            } else {
-                let l = ln_dd(x) * p;
-                Scaled::new(m, e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0)
-            }
-        };
         if u.is_finite() {
             hu = pow_scaled(u, e, if kummer { 1.0 - b } else { 0.0 });
             // the recurrence is stable here, so this has (nearly) all digits
@@ -5399,56 +5420,58 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
             }
         }
     } else {
-        // DLMF 13.7.3
-        hu = 1.0;
+        // DLMF 13.7.3, i.e. 1 + s
+        hu = f64::NAN;
         r = 1.0;
-        let mut rmax: f64 = 1.0;
+        // (each step for r has up to 8 roundings, so that s has an error of 4 epsilon rounding)
+        let (mut s, mut rounding) = (0.0, 0.0);
         for n in 1..=CHGUL_MAX_TERMS {
             let k = f64::from(n);
             // Unlike in xsf, with aa + d (as in `chgus`), as a - b + k can round to 0, which would
             // end the series as if it terminated, and with a + 0 instead of a + 1 - 1
             r = -r * (a + (k - 1.0)) * (a - b + k + d) / (k * x);
-            ra = r.abs();
-            // Unlike in xsf, the series only ends at a term t_k that bounds the rest, which is then
-            // estimated by a geometric series:
-            // - If a + k > 0 and aa + k > 0, the rest is between 0 and t_k, like that of the
-            //   binomial series of (1 + t / x)^-aa in DLMF 13.4.4.
-            // - Otherwise, larger terms can follow a small one, unless the ratios stay below 1
-            //   until both are positive: |a + k| and |aa + k| decrease to 0 from below x, and
-            //   (a + j) / (j + 1) and (aa + j) / (j + 1) go to 1.
-            let (ak, ck) = (a + k, aa + k);
-            let q = -ak * ck / ((k + 1.0) * x);
-            let rest = 1.0 / (1.0 - q);
-            let bound = ra * rest.max(1.0);
-            let enveloped = ak > 0.0 && ck > 0.0;
-            let shrinking = q.abs() < 1.0 && ak.abs().max(ck.abs()) < x;
-            let last = bound < 1e-15 || n == CHGUL_MAX_TERMS;
-            if enveloped && k > 5.0 && ra >= r0 || (enveloped || shrinking) && last {
-                hu += r * rest;
+            rounding += k * r.abs();
+            let q = -(a + k) * (aa + k) / ((k + 1.0) * x);
+            // (for a <= 1 or aa <= 1, the ratios only increase; after 5 terms as in xsf)
+            let smallest = a + k > 0.0 && q <= -1.0 && (k > 5.0 || a.min(aa) <= 1.0);
+            // (or fewer than `ID_MIN` digits are left, or NaN)
+            let last = smallest || n == CHGUL_MAX_TERMS || !(rounding * CCHG_DD_ROUNDOFF < 1e-12);
+            // (from 1e-15 for 100 terms to 1e-13 for 1000, to limit the cost)
+            let tol = 1e-15 * (k / 100.0).powi(2).clamp(1.0, 100.0) * (1.0 + s).abs().min(1.0);
+            // Unlike in xsf, the series only ends at a term with a bound on the rest
+            let max_rest = chgul_rest(a, aa, x, k, q.abs());
+            let bound = r.abs() * max_rest;
+            if bound < tol || last && bound < 1e-10 {
+                // Unlike in xsf, the rest is estimated by a geometric series, and the sum is in
+                // double-double unless the rounding of s is negligible
+                let rest = if q < 1.0 {
+                    (1.0 / (1.0 - q)).min(max_rest)
+                } else {
+                    1.0
+                };
+                hu = if 4.0 * rounding < 1.0 {
+                    1.0 + (s + r * rest)
+                } else {
+                    chgm_asymptotic_sum(Dd::new(a), Dd::new(b) - a, -x, n + 1, rest).hi
+                };
                 // Unlike in xsf (scipy/xsf#380), the error estimate is relative to min(|sum|, 1),
-                // and includes the rounding of the largest term, so a last term of 0 needs no
-                // special case (unlike the one of scipy/xsf#430)
+                // and includes the rounding, so a last term of 0 needs no special case (unlike the
+                // one of scipy/xsf#430); below 10 digits, it is too rough
                 //
                 // NOTE: the `int` conversion is UB in C++ if the estimate is not finite; here it
                 // saturates (0 for NaN).
-                *id = (-(bound.max(rmax * 1e-15) / hu.abs().min(1.0)).log10()) as i32;
-                if *id >= ID_MIN {
-                    let c = Dd::new(b) - a;
-                    let sum = chgm_asymptotic_sum(Dd::new(a), c, -x, n + 1, rest);
-                    // (NaN if 1/x or a term is out of its range)
-                    hu = if sum.is_finite() { sum.hi } else { hu };
+                let err = bound.max(rounding * CCHG_DD_ROUNDOFF) / hu.abs().min(1.0);
+                if err < 1e-10 {
+                    *id = -err.max(1e-15).log10() as i32;
                 }
                 break;
             }
-            // fewer than `ID_ACCEPT` digits are left (or NaN)
-            if !(ra * 1e-15 < 1e-6) {
+            if last {
                 break;
             }
-            r0 = ra;
-            hu += r;
-            rmax = rmax.max(ra);
+            s += r;
         }
-        hu *= x.powf(-a);
+        hu = pow_scaled(hu, 0, -a);
     }
     hu
 }
@@ -5484,13 +5507,16 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     *id = 100;
     let ga = gamma2(a);
     // Unlike in xsf, for d != 0 (where a - b + 1 = aa + d is rounded to an integer aa, see
-    // `aa_rounding`), with 1 / Γ(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3),
-    // and with aa + d in the terms of r2
-    let (rounded, aa) = (d != 0.0, a - b + 1.0);
+    // `aa_rounding`), with 1 / Γ(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3), and
+    // with aa + d in the terms of r2; else with aa = a - b + 1 rounded once in both, as it can
+    // cancel
+    let (ab, ab_lo) = two_sum(a, -b);
+    let rounded = d != 0.0;
+    let aa = if rounded { ab + 1.0 } else { ab + 1.0 + ab_lo };
     let gab = if rounded {
         neg_if_odd(aa, 1.0 / (gamma(1.0 - aa) * d))
     } else {
-        gamma2(1.0 + a - b)
+        gamma2(aa)
     };
     // Unlike in xsf, with sinpi, as sin(π b) loses about ε / |b - n| near an integer n, and
     // reflected (DLMF 5.5.3) where gamma2(b) (b < -1) or gamma2(2 - b) (b > 3) loses as much
@@ -5562,9 +5588,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     let mut converged = false;
     // the terms r1 and r2 as scaled k1 and k2 times
     let (mut t1, mut t2, mut k1, mut k2) = (r1, r2, 0, 0);
-    // Unlike in xsf, with the rounding error of a - b, as a - b + j can cancel
-    let (ab, ab_lo) = two_sum(a, -b);
-    let r2_next = |r2: f64, j: f64| r2 * (ab + j + ab_lo) / (j * (1.0 - b + j)) * x;
+    let r2_next = |r2: f64, j: f64| r2 * (aa + (j - 1.0) + d) / (j * (1.0 - b + j)) * x;
     for j in 1..151 {
         let n = f64::from(j);
         (t1, r1, _) = rescale_term(kummer_term(t1, a, b, j) * x, f64::abs, &mut k1);
