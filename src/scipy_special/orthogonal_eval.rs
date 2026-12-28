@@ -1258,9 +1258,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return Some((rec, false));
     }
     // Unlike in xsf, correct the rounding of w to first order, unless that overflows.
-    (x.as_f64().is_none() && shift != 0.0 && trusted)
-        .then(|| (series + jacobi_derivative(x, [n, lam, c], [prev, rec]) * shift, false))
-        .filter(|(y, _)| y.is_finite())
+    if x.as_f64().is_some() || shift == 0.0 || !trusted {
+        return None;
+    }
+    let y = series + jacobi_derivative(x, [n, lam, c], [prev, rec]) * shift;
+    y.is_finite().then_some((y, false))
 }
 
 /// `dG_n / dw` for `w = (1 - x) / 2` from `[G_{n-1}, G_n]`, given `[n, lam, c]` (DLMF 18.9.17)
