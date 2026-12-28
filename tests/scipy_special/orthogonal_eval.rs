@@ -346,6 +346,11 @@ fn test_eval_legendre_complex_ulps_from_minus_one() {
     let z = c64(-1.0 - 3.0 * f64::EPSILON, 0.0);
     let expected = c64(-1.498_067_516_528_347, 0.309_016_994_376_427_4);
     assert_close(eval_legendre(120.1, z), expected, 2e-13, z);
+
+    // Arb where the rounded shift costs more than 1e-12.
+    let z = c64(-1.0001, 2e-5);
+    let expected = c64(5.710_033_145_127_618, 14.357_104_026_310_576);
+    assert_close(eval_legendre(306.5, z), expected, 1e-13, z);
 }
 
 #[test]
@@ -381,6 +386,11 @@ fn test_eval_jacobi_complex_ulps_from_minus_one() {
     // Pfaff fails only at the residual check.
     let expected = c64(1.912_759_452_706_384e281, 0.0);
     assert_close(eval_jacobi(2.25, 0.25, 19.0, exact), expected, 4e-13, exact);
+
+    // Arb where the rounded shift costs more than 1e-12.
+    let z = c64(-0.99988, -3e-5);
+    let expected = c64(0.030_092_314_808_760_37, 0.144_361_287_130_095_9);
+    assert_close(eval_jacobi(129.9, -0.7, 0.0, z), expected, 1e-13, z);
 }
 
 #[test]
@@ -394,6 +404,11 @@ fn test_eval_gegenbauer_complex_ulps_from_minus_one() {
             ((0.5, 1.5, c64(-1.000_000_000_000_000_4, 0.0)), c64(716_770_142_402_811.6, 1.875)),
         ],
     );
+
+    // Arb where the rounded shift costs more than 1e-12.
+    let z = c64(-1.00016, -2e-5);
+    let expected = c64(-14.997_109_367_418_76, 12.333_779_495_876_09);
+    assert_close(eval_gegenbauer(257.3, 0.5, z), expected, 1e-13, z);
 }
 
 #[test]
