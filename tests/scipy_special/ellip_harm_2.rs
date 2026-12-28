@@ -166,6 +166,12 @@ fn test_ellip_normal_h_near_k() {
 }
 
 #[test]
+fn test_ellip_normal_large_n() {
+    // the polynomial cancels in powers of `s^2 - h2`; Arb
+    xsref::assert_cases(ellip_normal, 1e-14, &[((1.0, 1.25, 30, 40), 9.991_601_098_768_361e-31)]);
+}
+
+#[test]
 fn test_ellip_harm_2_invalid() {
     xsref::assert_nan(ellip_harm_2, &[(5.0, 8.0, 2, 6, 10.0)]);
     xsref::assert_nan(ellip_normal, &[(5.0, 8.0, 2, 0)]);

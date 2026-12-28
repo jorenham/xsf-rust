@@ -1,8 +1,9 @@
 //! Translated from scipy/special/_ellip_harm.pxd
 
-use crate::ext::tridiag;
+use core::f64::consts::FRAC_PI_2;
+use core::iter::once;
+
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 
 /// `x^2 - c`, without the rounding error of `x^2`, which matters if `x^2 ~ c`
 pub(super) fn sq_sub(x: f64, c: f64) -> f64 {
@@ -20,145 +21,192 @@ pub(super) fn sq_sub(x: f64, c: f64) -> f64 {
     ((hi * hi - c) + 2.0 * hi * lo) + lo * lo
 }
 
-/// The type of a Lamé function, i.e. its factor `psi` in front of the polynomial (DLMF 29.12.1)
+/// A charge on the line of `s^2`, with the energy `-q_i q_j ln|x_i - x_j|` between two of them
+///
+/// In equilibrium, unit charges between fixed ones at `0`, `h2`, and `k2` are at the roots of a
+/// Lamé polynomial, see <https://dlmf.nist.gov/29.12.iii>.
 #[derive(Clone, Copy)]
-enum Kind {
-    K,
-    L,
-    M,
-    N,
+struct Charge {
+    /// `1` if it can move, and less if it is fixed
+    q: f64,
+    /// `s^2`, or `s^2 - h2` if `from_h`
+    x: f64,
+    from_h: bool,
 }
 
-/// Lamé function of the first kind `E_n^p`, as `psi(s)` times a polynomial in `s^2 - h2`
+/// The distance between the charges `a < b`, without cancellation, for `h2 = 1`
+fn distance(a: Charge, b: Charge) -> f64 {
+    if a.from_h == b.from_h {
+        b.x - a.x
+    } else {
+        (1.0 - a.x) + b.x
+    }
+}
+
+/// The fixed charges `q0`, `qh`, and `qk` at `0`, `1`, and `1 + gap`, with `inner` unit charges
+/// between the first two and `outer` between the last two, at the roots of Chebyshev polynomials
+fn charges(gap: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize) -> Vec<Charge> {
+    // the roots `sin^2` of a shifted Chebyshev polynomial, and `cos^2 = 1 - sin^2`
+    let roots = |len: usize| {
+        (0..len).map(move |i| {
+            let (sin, cos) = (FRAC_PI_2 * (i as f64 + 0.5) / len as f64).sin_cos();
+            (sin * sin, cos * cos)
+        })
+    };
+    let charge = |q, x, from_h| Charge { q, x, from_h };
+    let inner = roots(inner).map(|(sin2, cos2)| {
+        // relative to the closer of `0` and `1`
+        if sin2 < cos2 {
+            charge(1.0, sin2, false)
+        } else {
+            charge(1.0, -cos2, true)
+        }
+    });
+    let outer = roots(outer).map(|(sin2, _)| charge(1.0, gap * sin2, true));
+    once(charge(q0, 0.0, false))
+        .chain(inner)
+        .chain([charge(qh, 0.0, true)])
+        .chain(outer)
+        .chain([charge(qk, gap, true)])
+        .collect()
+}
+
+/// The step of Newton's method for the minimum of the energy, relative to the positions `x`, and
+/// its squared length in the norm of the Hessian matrix
+fn newton_step(charges: &[Charge]) -> (Vec<f64>, f64) {
+    let n = charges.len();
+    let movable_x = |charge: Charge| if charge.q < 1.0 { 0.0 } else { charge.x };
+    let mut force = vec![0.0; n];
+    // the upper triangle of the Hessian matrix
+    let mut hess = vec![0.0; n * n];
+    for (i, &b) in charges.iter().enumerate() {
+        for (j, &a) in charges[..i].iter().enumerate() {
+            let d = distance(a, b);
+            let q = a.q * b.q;
+            // the derivatives of `ln(d)`
+            let (d_a, d_b) = (-movable_x(a) / d, movable_x(b) / d);
+            force[i] += q * d_b;
+            force[j] += q * d_a;
+            hess[i * n + i] += q * d_b * d_b;
+            hess[j * n + j] += q * d_a * d_a;
+            hess[j * n + i] = q * d_a * d_b;
+        }
+    }
+    for i in (0..n).filter(|&i| charges[i].q < 1.0) {
+        // instead of `0`, so that its step is `0`
+        hess[i * n + i] = 1.0;
+    }
+    solve(hess, force)
+}
+
+/// Move the unit charges to their equilibrium, or `None` if that takes over 100 steps
+fn relax(mut charges: Vec<Charge>) -> Option<Vec<Charge>> {
+    for _ in 0..100 {
+        let (step, length2) = newton_step(&charges);
+        // The largest relative decrease of a distance. Divided by `1 + shrink`, the step keeps the
+        // order of the charges, and always decreases the (convex) energy.
+        let shrink = (1..step.len())
+            .map(|i| {
+                let (a, b) = (charges[i - 1], charges[i]);
+                (step[i - 1] * a.x - step[i] * b.x) / distance(a, b)
+            })
+            .fold(0.0, f64::max);
+        for (charge, dx) in charges.iter_mut().zip(step) {
+            charge.x += charge.x * dx / (1.0 + shrink);
+        }
+        // the convergence is quadratic, so the next step would be negligible
+        if length2 <= f64::EPSILON {
+            return Some(charges);
+        }
+    }
+    None
+}
+
+/// The solution `x` of `A x = b`, and `b^T x`, for the upper triangle of a symmetric positive
+/// definite row-major matrix `A`, by Gaussian elimination
+fn solve(mut a: Vec<f64>, mut b: Vec<f64>) -> (Vec<f64>, f64) {
+    let n = b.len();
+    let mut b_x = 0.0;
+    for j in 0..n {
+        let (above, below) = a.split_at_mut((j + 1) * n);
+        let row = &above[j * n..];
+        b_x += b[j] * b[j] / row[j];
+        for (i, row_i) in (j + 1..n).zip(below.chunks_exact_mut(n)) {
+            let l = row[i] / row[j];
+            for (x, y) in row_i[i..].iter_mut().zip(&row[i..]) {
+                *x -= l * y;
+            }
+            b[i] -= l * b[j];
+        }
+    }
+    for (j, row) in a.chunks_exact(n).enumerate().rev() {
+        let sum: f64 = row[j + 1..]
+            .iter()
+            .zip(&b[j + 1..])
+            .map(|(x, y)| x * y)
+            .sum();
+        b[j] = (b[j] - sum) / row[j];
+    }
+    (b, b_x)
+}
+
+/// Lamé function of the first kind `E_n^p`, as `psi(s)` times a monic polynomial in `s^2`
 pub(crate) struct Lame {
     h2: f64,
     k2: f64,
-    odd: bool,
-    kind: Kind,
-    /// of ascending powers of `s^2 - h2`
-    coefs: Vec<f64>,
+    /// whether `psi` (DLMF 29.12.1) has the factors `s`, `sqrt(|s^2 - h2|)`, and `sqrt(|s^2 - k2|)`
+    psi: [bool; 3],
+    /// the roots of the polynomial
+    roots: Vec<Charge>,
 }
 
 impl Lame {
-    /// `lame_coefficients`, or `None` for an invalid `p`
+    /// `lame_coefficients`, or `None` if `p` is invalid, or if the roots can't be found, as `h2`
+    /// and `k2` are not positive and ascending, or `k2 / h2` overflows
     ///
-    /// Unlike in SciPy, the eigenpair of the symmetric tridiagonal matrix is computed without
-    /// LAPACK's `dstevr`, see [`tridiag`].
+    /// Unlike in SciPy, these are the roots of the polynomial instead of its coefficients, whose
+    /// terms cancel for large `n`.
     pub(crate) fn new(h2: f64, k2: f64, n: u32, p: u32) -> Option<Self> {
-        let (n, p) = (n as usize, p as usize);
-        let odd = n % 2 == 1;
-
+        let n = n as usize;
         let r = n / 2;
-        let alpha = h2;
-        let beta = k2 - h2;
-        let gamma = alpha - beta;
+        let i = (p as usize).checked_sub(1)?;
 
-        // the type, the order `tp` within that type, and the number of coefficients
-        let (kind, tp, size) = if p == 0 {
-            return None;
-        } else if p - 1 < r + 1 {
-            (Kind::K, p, r + 1)
-        } else if p - 1 < (n - r) + (r + 1) {
-            (Kind::L, p - (r + 1), n - r)
-        } else if p - 1 < (n - r) + (n - r) + (r + 1) {
-            (Kind::M, p - (n - r) - (r + 1), n - r)
-        } else if p - 1 < 2 * n + 1 {
-            (Kind::N, p - (n - r) - (n - r) - (r + 1), r)
+        // the factors `sqrt(|s^2 - h2|)` and `sqrt(|s^2 - k2|)` of the types K, L, M, and N, the
+        // number of roots, and that of the `inner` ones, which is the order within the type
+        let (has_h, has_k, len, inner) = if i <= r {
+            (false, false, r, i)
+        } else if i <= n {
+            (true, false, n - r - 1, i - r - 1)
+        } else if i <= 2 * n - r {
+            (false, true, n - r - 1, i - n - 1)
+        } else if i <= 2 * n {
+            (true, true, r - 1, i + r - 2 * n - 1)
         } else {
             return None;
         };
-
-        // the tridiagonal matrix with diagonal `d`, and `g` above and `f` below it
-        let mut g = vec![0.0; size];
-        let mut f = vec![0.0; size];
-        let mut d = vec![0.0; size];
-        let r = r as f64;
-        for i in 0..size {
-            let j = i as f64;
-            (g[i], f[i], d[i]) = match (kind, odd) {
-                (Kind::K, true) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 1.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0)) + 2.0) * (2.0 * ((j + 1.0) + r) + 1.0),
-                    ((2.0 * r + 1.0) * (2.0 * r + 2.0) - 4.0 * j * j) * alpha
-                        + (2.0 * j + 1.0) * (2.0 * j + 1.0) * beta,
-                ),
-                (Kind::K, false) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 1.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0)) + 2.0) * (2.0 * (r + (j + 1.0)) - 1.0),
-                    2.0 * r * (2.0 * r + 1.0) * alpha - 4.0 * j * j * gamma,
-                ),
-                (Kind::L, true) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 3.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0)) + 2.0) * (2.0 * ((j + 1.0) + r) + 1.0),
-                    (2.0 * r + 1.0) * (2.0 * r + 2.0) * alpha
-                        - (2.0 * j + 1.0) * (2.0 * j + 1.0) * gamma,
-                ),
-                (Kind::L, false) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 3.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0))) * (2.0 * (r + (j + 1.0)) + 1.0),
-                    (2.0 * r * (2.0 * r + 1.0) - (2.0 * j + 1.0) * (2.0 * j + 1.0)) * alpha
-                        + (2.0 * j + 2.0) * (2.0 * j + 2.0) * beta,
-                ),
-                (Kind::M, true) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 1.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0)) + 2.0) * (2.0 * ((j + 1.0) + r) + 1.0),
-                    ((2.0 * r + 1.0) * (2.0 * r + 2.0) - (2.0 * j + 1.0) * (2.0 * j + 1.0)) * alpha
-                        + 4.0 * j * j * beta,
-                ),
-                (Kind::M, false) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 1.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0))) * (2.0 * (r + (j + 1.0)) + 1.0),
-                    2.0 * r * (2.0 * r + 1.0) * alpha - (2.0 * j + 1.0) * (2.0 * j + 1.0) * gamma,
-                ),
-                (Kind::N, true) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 3.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0))) * (2.0 * ((j + 1.0) + r) + 3.0),
-                    (2.0 * r + 1.0) * (2.0 * r + 2.0) * alpha
-                        - (2.0 * j + 2.0) * (2.0 * j + 2.0) * gamma,
-                ),
-                (Kind::N, false) => (
-                    -(2.0 * j + 2.0) * (2.0 * j + 3.0) * beta,
-                    -alpha * (2.0 * (r - (j + 1.0))) * (2.0 * (r + (j + 1.0)) + 1.0),
-                    2.0 * r * (2.0 * r + 1.0) * alpha - (2.0 * j + 2.0) * (2.0 * j + 2.0) * alpha
-                        + (2.0 * j + 1.0) * (2.0 * j + 1.0) * beta,
-                ),
-            };
+        // Unlike in SciPy, also `None` for `k2 < h2 < 0`, as the roots need this order
+        let ordered = 0.0 < h2 && h2 < k2;
+        if !(k2 - h2).is_finite() || (len > 0 && !ordered) {
+            return None;
         }
 
-        // the diagonal similarity transform `ss` that makes it symmetric
-        let mut ss = vec![1.0; size];
-        for i in 1..size {
-            ss[i] = (g[i - 1] / f[i - 1]).sqrt() * ss[i - 1];
-        }
-        let dd: Vec<f64> = (0..size - 1).map(|i| g[i] * ss[i] / ss[i + 1]).collect();
-
-        // the eigenvector of the `tp`-th smallest eigenvalue
-        let eigv = tridiag::eigvec(&d, &dd, tridiag::eigvals(&d, &dd)[tp - 1]);
-        let eigv: Vec<f64> = eigv.iter().zip(&ss).map(|(v, s)| v / s).collect();
-
-        // the coefficients of the polynomial in `s^2 - h2`, monic in `s^2`, so
-        // `v_j (-h2)^(size - 1 - j) / v_last`, with the exponents kept apart
-        //
-        // Unlike in SciPy, not of the one in `1 - s^2 / h2`, whose normalization by
-        // `(-h2)^(size - 1)` underflows for small `h2` and large `n`.
-        let (m_h, e_h) = frexp_f64(-h2);
-        let (m_last, e_last) = frexp_f64(eigv[size - 1]);
-        // `(-h2)^(size - 1 - j) / v_last = m 2^e`
-        let (mut m, mut e) = (1.0 / m_last, -e_last);
-        let mut coefs = vec![0.0; size];
-        for (c, &v) in coefs.iter_mut().zip(&eigv).rev() {
-            let (m_v, e_v) = frexp_f64(v);
-            *c = ldexp_f64(m_v * m, e_v + e);
-            let (m_next, e_next) = frexp_f64(m * m_h);
-            (m, e) = (m_next, e + e_next + e_h);
-        }
-        Some(Self {
-            h2,
-            k2,
-            odd,
-            kind,
-            coefs,
-        })
+        let psi = [(n % 2 == 1) == (has_h == has_k), has_h, has_k];
+        let roots = if len > 0 {
+            // DLMF 29.12(iii)
+            let q = psi.map(|has| if has { 0.75 } else { 0.25 });
+            // in units of `h2`, so that the steps can't underflow
+            relax(charges((k2 - h2) / h2, q, inner, len - inner))?
+                .into_iter()
+                .filter(|root| root.q == 1.0)
+                .map(|root| Charge {
+                    x: root.x * h2,
+                    ..root
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(Self { h2, k2, psi, roots })
     }
 
     /// `ellip_harm_eval`
@@ -182,18 +230,21 @@ impl Lame {
                 s.abs() * (1.0 - c / s / s).abs().sqrt()
             }
         };
-        // `pow(s, n - 2 r)` and `pow(s, 1 - n + 2 r)`
-        let (s_odd, s_even) = if self.odd { (s, 1.0) } else { (1.0, s) };
-        let psi = match self.kind {
-            Kind::K => s_odd,
-            Kind::L => s_even * signm * root(s2_h2, h2),
-            Kind::M => s_even * signn * root(s2_k2, k2),
-            Kind::N => s_odd * signm * signn * root(s2_h2, h2) * root(s2_k2, k2),
-        };
+        let [has_s, has_h, has_k] = self.psi;
+        let mut psi = if has_s { s } else { 1.0 };
+        if has_h {
+            psi *= signm * root(s2_h2, h2);
+        }
+        if has_k {
+            psi *= signn * root(s2_k2, k2);
+        }
 
-        let (&last, rest) = self.coefs.split_last().unwrap();
-        let pp = rest.iter().rev().fold(last, |pp, &c| pp * s2_h2 + c);
-        pp * psi
+        let factors = self.roots.iter().map(|root| {
+            let s2 = if root.from_h { s2_h2 } else { s * s };
+            s2 - root.x
+        });
+        // `psi` last, as it can be tiny
+        factors.product::<f64>() * psi
     }
 }
 
@@ -212,7 +263,7 @@ impl Lame {
 /// where $E^p_n(s)$, also known as the Lamé function of the first kind, is the solution of this
 /// Lamé equation of degree $n$ and order $p$ for an eigenvalue $a$.
 ///
-/// - Returns `NaN` if `p` or a sign is invalid.
+/// - Returns `NaN` if `p` or a sign is invalid, and usually if not `0 < h2 < k2`.
 ///
 /// # Arguments
 /// - `h2`: $h^2$

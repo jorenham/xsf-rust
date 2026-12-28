@@ -65,13 +65,22 @@ fn test_ellip_harm_signs() {
 }
 
 #[test]
-fn test_ellip_harm_invalid_p() {
-    xsref::assert_nan(ellip_harm, &[(0.5, 2.0, 4, 10, 0.2), (0.5, 2.0, 4, 0, 0.2)]);
+fn test_ellip_harm_invalid() {
+    xsref::assert_nan(
+        ellip_harm,
+        &[
+            (0.5, 2.0, 4, 10, 0.2),
+            (0.5, 2.0, 4, 0, 0.2),
+            // `h2 > k2`, and `k2 / h2` overflows
+            (2.0, 0.5, 4, 1, 0.2),
+            (1e-300, 1e300, 4, 1, 0.2),
+        ],
+    );
 }
 
 #[test]
 fn test_ellip_harm_graded() {
-    // the eigenvector of the coefficients is graded, with `|v_0 / v_1| ~ 1e20`
+    // `h2 / k2` is tiny
     xsref::assert_cases(ellip_harm, 1e-15, &[((1e-40, 1.0, 2, 1, 2.0), 10.0 / 3.0)]);
 }
 
@@ -93,10 +102,28 @@ fn test_ellip_harm_s_near_k() {
 
 #[test]
 fn test_ellip_harm_extreme() {
-    // `(-h2)^10` underflows, and `s^2` overflows
+    // `(-h2)^10` underflows, `s^2` overflows, and `k2 - h2` is subnormal
     xsref::assert_cases(
         ellip_harm,
         1e-15,
-        &[((1e-40, 2e-40, 20, 1, 1.0), 1.0), ((1e20, 4e20, 1, 2, 1e160), 1e160)],
+        &[
+            ((1e-40, 2e-40, 20, 1, 1.0), 1.0),
+            ((1e20, 4e20, 1, 2, 1e160), 1e160),
+            ((5e-324, 1e-323, 4, 1, 1.0), 1.0),
+        ],
+    );
+}
+
+#[test]
+fn test_ellip_harm_large_n() {
+    // the polynomial cancels in powers of `s^2 - h2`; Arb
+    xsref::assert_cases(
+        ellip_harm,
+        1e-14,
+        &[
+            ((12.03, 14.08, 15, 22, 0.455), 6_801.170_297_060_021),
+            ((22.89, 31.07, 30, 15, 1.231), -294_585_110_615.937_2),
+            ((3.3, 3.45, 40, 61, 0.469), 0.036_034_156_111_906_72),
+        ],
     );
 }

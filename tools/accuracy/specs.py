@@ -7019,11 +7019,13 @@ LAME_HK = LU(1e-2, 1e2)
 LAME_S = LU(1e-12, 1e3)
 
 
-def lame_args(r: Random) -> tuple[float, float, int, int]:
-    """(h2, k2, n, p) with h2 and k2 - h2 sampled from `LAME_HK`, n in {0, ..., 10}, and p in
+def lame_args(
+    r: Random, n_lo: int = 0, n_hi: int = 10
+) -> tuple[float, float, int, int]:
+    """(h2, k2, n, p) with h2 and k2 - h2 sampled from `LAME_HK`, n in {n_lo, ..., n_hi}, and p in
     {1, ..., 2n + 1}."""
     h2 = LAME_HK.sample(r)
-    n = r.randint(0, 10)
+    n = r.randint(n_lo, n_hi)
     return h2, h2 + LAME_HK.sample(r), n, r.randint(1, 2 * n + 1)
 
 
@@ -7036,15 +7038,21 @@ def lame_signs(r: Random) -> tuple[int, int]:
     return r.choice((-1, 1)), r.choice((-1, 1))
 
 
-LAME = (
-    f"{nobreak(H2, IN, LAME_HK.pretty())} (log), "
-    + f"{nobreak(f'{K2} {MINUS} {H2}', IN, LAME_HK.pretty())} (log), "
-    + f"{nobreak('n', IN, Int(0, 10).pretty())}, "
-    + nobreak("p", IN, f"{{1, {ELLIPSIS}, 2n + 1}}")
-)
-LAME_LABEL = (
-    "h2, k2 - h2 in [0.01, 100] (log), n in {0, ..., 10}, p in {1, ..., 2n + 1}"
-)
+def lame_pretty(n: Int) -> str:
+    return (
+        f"{nobreak(H2, IN, LAME_HK.pretty())} (log), "
+        f"{nobreak(f'{K2} {MINUS} {H2}', IN, LAME_HK.pretty())} (log), "
+        f"{nobreak('n', IN, n.pretty())}, "
+        + nobreak("p", IN, f"{{1, {ELLIPSIS}, 2n + 1}}")
+    )
+
+
+def lame_label(n: Int) -> str:
+    return f"h2, k2 - h2 in [0.01, 100] (log), n in {n.desc()}, p in {{1, ..., 2n + 1}}"
+
+
+LAME: Final = lame_pretty(Int(0, 10))
+LAME_LABEL: Final = lame_label(Int(0, 10))
 LAME_S_PRETTY = f"{nobreak('s', IN, f'k (1 + {LAME_S.pretty()})')} (log)"
 LAME_SIGNS: Final = nobreak("signm, signn", IN, f"{{{PM}1}}")
 add(
@@ -7068,6 +7076,16 @@ add(
         ),
         label=f"{LAME_LABEL}, s in k (1 + [1e-12, 1e3]) (log), signm, signn in +-1",
         pretty=f"{LAME}, {LAME_S_PRETTY}, {LAME_SIGNS}",
+    ),
+    D(
+        sampler=lambda r: (
+            *(a := lame_args(r, 11, 30)),
+            r.uniform(0, 2 * math.sqrt(a[1])),
+            *lame_signs(r),
+        ),
+        label=f"{lame_label(Int(11, 30))}, s in [0, 2k], signm, signn in +-1",
+        pretty=f"{lame_pretty(Int(11, 30))}, {nobreak('s', IN, '[0, 2k]')}, {LAME_SIGNS}",
+        n=500,
     ),
     cpp=False,
     note="zeros_c lame",
