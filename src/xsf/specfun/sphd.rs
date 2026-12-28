@@ -1788,8 +1788,10 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         }
     }
 
+    // Unlike in xsf, take a power of two out of r1 and r3, which overflow for large m.
+    let unit = pow2(-(4 * m).min(1000));
     // su1 = 0.0;  (dead store in C++)
-    let mut r1 = 1.0;
+    let mut r1 = unit;
 
     for j in m + ip + 1..=2 * (m + ip) {
         r1 *= f64::from(j);
@@ -1819,7 +1821,7 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         }
         sw = [sw[1], su2];
     }
-    let mut r3 = 1.0;
+    let mut r3 = unit;
 
     for j in 1..=(m + n + ip) / 2 {
         r3 *= f64::from(j) + 0.5 * f64::from(n + m + ip);
