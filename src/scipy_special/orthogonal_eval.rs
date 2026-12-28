@@ -1908,9 +1908,8 @@ trait Jacobi: sealed::OrthoPolyArg {
             if a < 0.0 && is_nonpos_int(a) {
                 return Self::from(0.0_f64.copysign(d));
             }
-            let decided = Some(d).filter(|d| d.is_normal());
             let retry = || jacobi_fractional_endpoint(n, a);
-            return Self::from(decided.or_else(retry).unwrap_or(d));
+            return Self::from(retry_if(!d.is_normal(), d, retry));
         }
         // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
         // one needs an exact `lam = 2a + 1`
