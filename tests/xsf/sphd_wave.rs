@@ -161,9 +161,16 @@ fn test_prolate_aswfa_overflow() {
 #[test]
 fn test_prolate_aswfa_rounded_cv() {
     // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    let actual = xsf::prolate_aswfa(10, 10, 0.001, 110.0, 0.9999);
-    let expected = (2.094_609_263_588_675_8e-10, -1.047_252_263_945_381_7e-5);
-    xsref::assert_close(actual, expected, 1e-14, 0.9999);
+    xsref::assert_cases(
+        |(m, n, c, cv)| xsf::prolate_aswfa(m, n, c, cv, 0.9999),
+        2e-14,
+        &[
+            ((10, 10, 0.001, 110.0), (2.094_609_263_588_675_8e-10, -1.047_252_263_945_381_7e-5)),
+            ((0, 1, 0.001, 2.0), (0.999_899_900_030_001_7, 0.999_999_700_060_018_3)),
+            // A single coefficient
+            ((3, 3, 0.0, 12.0), (4.242_322_493_044_559e-5, -0.636_316_554_947_105_6)),
+        ],
+    );
 }
 
 #[test]

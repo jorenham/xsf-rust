@@ -191,7 +191,7 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
     let terms = (m + ip..).step_by(2).zip(df);
     let last = terms.clone().filter(|(_, a)| **a != 0.0).last();
     let buffers = last.and_then(|(l, _)| {
-        let len = l as usize + 2;
+        let len = l.max(m) as usize + 2;
         Some((l, try_zeroed(len)?, try_zeroed(len)?))
     });
     let Some((last, mut pm, mut pd)) = buffers else {
@@ -221,13 +221,20 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         (f.is_finite() && d.is_finite()).then_some((f, d, af, ad))
     };
     let t = prolate_decay_start(m, c, cv);
-    // The sums cancel where S decays. The terms of (1 - x^2) S' are up to l times as large as those
-    // of S (DLMF 14.10.5), with l up to about n + c, and usually at most as large as those of S'.
-    let l = f64::from(n + 1) + c;
-    if let Some((f, d, af, ad)) = sum(x)
-        && (x <= t || keeps(f, af) && keeps((1.0 - x) * (1.0 + x) * d, ad.min(l * af)))
-    {
-        return (f, d);
+    if let (Some(df), Some((f, d, af, _))) = (df, sum(x)) {
+        if x <= t {
+            return (f, d);
+        }
+        // The sums cancel where S decays. Unlike `d`, this slope keeps its digits next to x = 1
+        // (DLMF 14.6.1).
+        let z = (1.0 - x) * (1.0 + x);
+        let slope = || ferrers_sum(m + 1, odd - 1, df, x).0 / z.sqrt() - f64::from(m) * x / z * f;
+        if keeps(f, af)
+            && let d = slope()
+            && d.is_finite()
+        {
+            return (f, d);
+        }
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
     let from_zero = |x| aswfa_from_zero(m, n, c, cv, x);
