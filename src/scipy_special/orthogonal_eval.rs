@@ -579,7 +579,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
         return value;
     }
     let (y, normalized) = recur(false).unwrap_or_else(|| {
-        let y = series().unwrap_or_else(|| crate::hyp2f1(-n, b, c, w));
+        let y = series().map_or_else(|| crate::hyp2f1(-n, b, c, w), |(y, _)| y);
         (y, false)
     });
     // Unlike in xsf, check a lossy recurrence and its alternatives against one at a reduced beta.
@@ -873,8 +873,14 @@ fn retry_if<Z: sealed::OrthoPolyArg>(failed: bool, y: Z, retry: impl FnOnce() ->
     }
 }
 
-/// `2F1(a, b; c; (1 - x) / 2)`, or `None` to defer the series at `w` to the degree recurrence.
-fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: bool) -> Option<Z> {
+/// `2F1(a, b; c; (1 - x) / 2)` and the rounding error of `w = (1 - x) / 2` that it leaves out, or
+/// `None` to defer the series at `w` to the degree recurrence.
+fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(
+    params: [f64; 3],
+    x: Z,
+    w: Z,
+    seed: bool,
+) -> Option<(Z, f64)> {
     let [a, b, c] = params;
     let pfaff = || {
         x.as_real()
@@ -891,12 +897,13 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
             .is_some_and(|r| r != 1.0 && hyp2f1_near_divergence(a, b, c, r))
         && ![a, b, c, c - a, c - b].into_iter().any(is_nonpos_int)
     {
-        return pfaff();
+        return pfaff().map(|y| (y, 0.0));
     }
     // Unlike in xsf, when `(1 - x) / 2` rounds, use Pfaff (DLMF 15.8.1) in the exact
     // `t = (1 + x) / 2`, as the 2F1's part `t^(c - a - b)` (DLMF 15.8.4) amplifies that rounding
     // for non-integer `a`.
-    let pfaff_first = two_sum(0.5, -0.5 * x.re()).1 != 0.0 && a.fract() != 0.0;
+    let shift = two_sum(0.5, -0.5 * x.re()).1;
+    let pfaff_first = shift != 0.0 && a.fract() != 0.0;
     if pfaff_first && let Some(y) = pfaff() {
         // Unlike in xsf, past -1 when -(c - b) > |1 - 1/t|, prefer the connection at 1 - t (DLMF
         // 15.8.4) to nonterminating Pfaff, which rounds 1 - 1/t, if its relative error estimate e,
@@ -915,17 +922,17 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
             && let Some((f, e)) = hyp2f1_at_offset([a, cb, c].map(Dd::new), t)
             && e < HYP2F1_ETHRESH
         {
-            return Some(Z::from_parts(f.re, f.im));
+            return Some((Z::from_parts(f.re, f.im), 0.0));
         }
-        return Some(y);
+        return Some((y, 0.0));
     }
     // Skip the resummation of polynomials: the callers have their own checks for some of them.
     let y = w.hyp2f1(a, b, c, seed || is_neg_int(a));
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
-        Some(y)
+        Some((y, shift))
     } else {
-        pfaff().or(Some(y))
+        Some((pfaff().unwrap_or(y), 0.0))
     }
 }
 
@@ -965,7 +972,8 @@ const HIDDEN_START_ERROR: f64 = 8.0 * f64::EPSILON;
 
 /// `G_n = 2F1(-n, n + lam; c; (1 - x) / 2)` by forward recurrence in `n` from `n - m`, or
 /// `None` if that isn't estimated to be more accurate than `series` (`G_n` itself), which
-/// `continued` may give by another method, with an estimated error.
+/// `continued` may give by another method, with an estimated error. For complex `x`, a stable
+/// recurrence then instead corrects `series` for the rounding error of `(1 - x) / 2` next to it.
 ///
 /// - With `alpha = c - 1` and `beta = lam - c`, this is the Jacobi recurrence (DLMF 18.9.2) of
 ///   `binom(n + alpha, n) G_n`, also for non-integer `n` (as a contiguous relation of 2F1).
@@ -1020,7 +1028,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     [lam, c]: [f64; 2],
     shapes: [Dd; 3],
     lo: f64,
-    mut series: impl FnMut() -> Option<Z>,
+    mut series: impl FnMut() -> Option<(Z, f64)>,
     continued: impl FnOnce() -> Option<(num_complex::Complex64, f64)>,
     shared_only: bool,
     lossy: &mut bool,
@@ -1050,7 +1058,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
             && (x + 1.0).norm() > 0.0
             && (shared_only
                 || series_loss(x, n) > ln_tol
-                || series().is_none_or(|y| !y.is_finite()))
+                || series().is_none_or(|(y, _)| !y.is_finite()))
     };
     if !eligible {
         return None;
@@ -1085,7 +1093,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         if !near_left_endpoint && accurate && series_loss(x, n) > ln_tol {
             return Some((Z::from(rec), false));
         }
-        let series = series()?;
+        let (series, _) = series()?;
         let better = !series.is_finite() || (Z::from(rec) - series).norm() > error;
         return better.then(|| (Z::from(rec), false));
     }
@@ -1106,7 +1114,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // difference of their truncation errors.
     //
     // `lam` is passed separately, so that `c - a - b` is the same as in the caller's 2F1
-    let g = |v: f64| hyp2f1_shifted([-v, v + lam, c], x, w, true);
+    let g = |v: f64| Some(hyp2f1_shifted([-v, v + lam, c], x, w, true)?.0);
     // `n - j` is exact for integer `0 <= j <= n`
     let v = n - m;
     // Unlike in xsf, try a shared series for the two complex seeds.
@@ -1137,7 +1145,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     // each step's `(p, q, r)` and term magnitudes, for the roundoff estimate below
     // Keep the products so the backward pass can bound or compute their norms.
     let mut steps = Vec::with_capacity(if segment { 0 } else { m as usize - 1 });
-    let [(_, rec), (_, rec10), (_, rec01)] = (0..m as u32 - 1).rev().fold(start, |sols, j| {
+    let [(prev, rec), (_, rec10), (_, rec01)] = (0..m as u32 - 1).rev().fold(start, |sols, j| {
         let (p, q, r) = pqr(n - f64::from(j));
         let terms = sols.map(|(a, b)| (b, p * b, a * q));
         if !segment {
@@ -1169,7 +1177,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     {
         let p = Z::from_parts(y.re, y.im);
         let close = |s: Z| (s - p).norm() <= 2.0 * HYP2F1_ETHRESH * y.norm();
-        if !series().is_some_and(close) {
+        if !series().is_some_and(|(y, _)| close(y)) {
             return Some((if close(rec) { rec } else { p }, false));
         }
     }
@@ -1233,7 +1241,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     if shared_only {
         return None;
     }
-    let Some(series) = series().filter(sealed::OrthoPolyArg::is_finite) else {
+    let Some((series, shift)) = series().filter(|(y, _)| y.is_finite()) else {
         return Some((rec, false));
     };
     let gap = (rec - series).norm();
@@ -1246,7 +1254,29 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         },
         None => disagrees,
     };
-    better.then_some((rec, false))
+    if better {
+        return Some((rec, false));
+    }
+    // Unlike in xsf, correct the rounding of w to first order, unless that overflows or the
+    // derivative is lost in the error of the recurrence, as it is next to x = -1.
+    let slope = scaled_jacobi_derivative(x, [n, lam, c], [prev, rec]);
+    if x.as_f64().is_some() || shift == 0.0 || !(slope.norm() > estimate) {
+        return None;
+    }
+    let y = series + slope * (2.0 * n * shift) / ((-x + 1.0) * (x + 1.0));
+    y.is_finite().then_some((y, false))
+}
+
+/// `(1 - x^2) / 2n` times `dG_n / dw` for `w = (1 - x) / 2` (DLMF 18.9.17), given `[n, lam, c]` and
+/// `[G_{n-1}, G_n]`
+fn scaled_jacobi_derivative<Z: sealed::OrthoPolyArg>(
+    x: Z,
+    [n, lam, c]: [f64; 3],
+    [prev, g]: [Z; 2],
+) -> Z {
+    // (α - β) / (2n + α + β)
+    let d = (2.0 * c - lam - 1.0) / (2.0 * n + lam - 1.0);
+    (x - d) * g - prev * (1.0 - d)
 }
 
 /// Estimate the roundoff in `G_n` by `sqrt(n)` roundings of the first peak term (DLMF 15.2.1).
