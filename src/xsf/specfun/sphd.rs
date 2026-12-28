@@ -7,7 +7,7 @@ use core::slice::from_mut;
 
 use super::{SPHJ_TINY, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::{neg_one_pow, pow2};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::tools::int_x86;
 
 pub(crate) fn aswfa(
@@ -89,8 +89,9 @@ fn coefficient_count(m: i32, n: i32, c: f64) -> usize {
     26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize
 }
 
-/// Sums of the Ferrers functions without phase (DLMF 30.8.1) times `scale`: S, its derivative, and
-/// the sums of their absolute terms. NaN if all coefficients underflow or an allocation fails.
+/// Sums of the Ferrers functions without phase (DLMF 30.8.1) times the power of two `scale`: S, its
+/// derivative, and the sums of their absolute terms. NaN if all coefficients underflow or an
+/// allocation fails.
 fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64, scale: f64) -> (f64, f64, f64, f64) {
     let terms = (m + ip..).step_by(2).zip(df);
     let last = terms.clone().filter(|(_, a)| **a != 0.0).last();
@@ -101,19 +102,7 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64, scale: f64) -> (f64, f64, f6
     let Some((last, mut pm, mut pd)) = buffers else {
         return (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     };
-    let z = (1.0 - x) * (1.0 + x);
-    // The least of the products (2k - 1)!! (1 - x^2)^(k/2) for k <= m in `lpmns`
-    let least: f64 = (1..=m)
-        .map(|k| f64::from(2 * k - 1) * z.sqrt())
-        .take_while(|&factor| factor < 1.0)
-        .product();
-    // If it underflows, multiply the sums by the root of (1 - x^2)^(m/2) instead.
-    let (root, scale) = if least.is_normal() {
-        (z.sqrt(), scale)
-    } else {
-        (z.sqrt().sqrt(), scale * z.powf(0.25 * f64::from(m)))
-    };
-    lpmns(m, last, x, root, &mut pm, &mut pd);
+    let exponent = lpmns(m, last, x, &mut pm, &mut pd);
     let (f, d, af, ad) = terms.take_while(|&(l, _)| l <= last).fold(
         (0.0, 0.0, 0.0, 0.0),
         |(f, d, af, ad), (l, a)| {
@@ -121,7 +110,10 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64, scale: f64) -> (f64, f64, f6
             (f + v, d + dv, af + v.abs(), ad + dv.abs())
         },
     );
-    (scale * f, scale * d, scale * af, scale * ad)
+    // Combine the powers of two, since each could overflow or underflow.
+    let exponent = exponent + scale.log2() as i32;
+    let rescale = |v| ldexp_f64(v, exponent);
+    (rescale(f), rescale(d), rescale(af), rescale(ad))
 }
 
 /// Prolate S and its derivative for `0 <= x < 1`, from the expansion coefficients of `sdmn`, if it
@@ -1067,7 +1059,7 @@ fn rmn2sp(
     if status == Status::NoMemory {
         return Status::NoMemory;
     }
-    lpmns(m, nm2, x, ((x - 1.0) * (x + 1.0)).sqrt(), &mut pm, &mut pd);
+    lpmns(m, nm2, x, &mut pm, &mut pd);
     lqmns(m, nm2, x, &mut qm, &mut qd);
 
     // Unlike in xsf, estimate cancellation across all three Legendre sums.

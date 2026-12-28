@@ -230,7 +230,7 @@ fn test_aswfa_endpoint_large_n() {
 
 #[test]
 fn test_oblate_aswfa_endpoint_slope() {
-    // Straddle the Ferrers tolerance. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
+    // Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let f = |x| xsf::oblate_aswfa_nocv(0, 150, 20.0, x).0;
     let x = (1.0 - f64::EPSILON / 1e-14).sqrt();
     let h = 2.0_f64.powi(-26);
@@ -249,8 +249,17 @@ fn test_oblate_aswfa_adjacent_inputs() {
 #[test]
 fn test_prolate_aswfa_large_m() {
     // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang.
-    let expected = (8.731_138_254_279_16e53, -6.570_112_323_993_277e60);
-    xsref::assert_close(xsf::prolate_aswfa_nocv(301, 305, 0.0, 0.99998), expected, 1e-13, 0.99998);
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        1e-13,
+        &[
+            ((301, 305, 0.0, 0.99998), (8.731_138_254_279_16e53, -6.570_112_323_993_277e60)),
+            (
+                (120, 300, 0.0, 0.99999999999),
+                (7.614_781_731_637_2e-286, -4.568_868_660_691_139e-273),
+            ),
+        ],
+    );
 }
 
 #[test]
@@ -262,6 +271,7 @@ fn test_oblate_aswfa_overflow() {
         &[
             ((108, 109, 29.0, 0.99), (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120)),
             ((131, 132, 0.0009, 0.9), (1.541_090_056_790_873_4e215, -9.545_746_129_507_007e217)),
+            ((134, 179, 20.0, 0.0), (0.0, 2.045_004_797_240_628e296)),
         ],
     );
 }
@@ -276,7 +286,7 @@ fn test_oblate_aswfa_slope() {
         xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), expected, 1e-7, (n, c));
     }
 
-    // The endpoint series uses the same normalization.
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
     let actual = xsf::oblate_aswfa_nocv(0, 0, 50.0, 0.9999);
     let expected = (1.283_159_944_572_369_6e21, 6.351_311_087_473_804_5e22);
     xsref::assert_close(actual, expected, 1e-13, 0.9999);

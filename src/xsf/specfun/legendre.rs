@@ -22,23 +22,22 @@ const LPMV0_SERIES_X: f64 = -0.35;
 // Near -1, where the relative roundoff bound EPSILON / (1 + x) of 1 - x*x exceeds LPMV0_EPS
 const LPMV0_NEAR_X: f64 = -1.0 + f64::EPSILON / LPMV0_EPS;
 
-pub(crate) fn lpmns(m: i32, n: i32, x: f64, root: f64, pm: &mut [f64], pd: &mut [f64]) {
+pub(crate) fn lpmns(m: i32, n: i32, x: f64, pm: &mut [f64], pd: &mut [f64]) -> i32 {
     // ========================================================
     // Purpose: Compute associated Legendre functions Pmn(x)
     //          and Pmn'(x) for a given order
     // Input :  x --- Argument of Pmn(x)
     //          m --- Order of Pmn(x),  m = 0,1,2,...,n
     //          n --- Degree of Pmn(x), n = 0,1,2,...,N
-    //          root --- |1 - x^2|^(1/2) (unlike in xsf), or a
-    //                   factor to use in its place
     // Output:  PM(n) --- Pmn(x)
     //          PD(n) --- Pmn'(x)
+    // Unlike in xsf, multiply both by 2^k for the returned k, which is 0 for x > 1.
     // ========================================================
 
-    // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but (for |x| != 1) `pm[m]` and
-    // `pm[m + 1]` are always written and `pm[1]` is always read, so this indexes out of bounds when
-    // m + 1 > n (with an `n + 1`-element buffer). ferrers_sum avoids it. For nonnegative c, rmn2sp
-    // passes n >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
+    // NOTE: only `pm[0..=n]` / `pd[0..=n]` belong to the output, but `pm[m]` is always written, and
+    // for x < 1/2 `pm[m + 1]` too, and `pm[1]` is read, so this indexes out of bounds when m + 1 >
+    // n (with an `n + 1`-element buffer). ferrers_sum avoids it. For nonnegative c, rmn2sp passes n
+    // >= m + 50, in xsf into 252-element buffers, which overflow if n > 251, e.g. for
     // prolate_radial2_nocv(2, 200, 1, 1.5) (confirmed with ASan).
     for k in 0..=n {
         pm[k as usize] = 0.0;
@@ -49,17 +48,25 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, root: f64, pm: &mut [f64], pd: &mut 
     // |x| < 1 and rmn2sp only passes x > 1.
     // Also unlike in xsf, keep the digits of x - 1 next to x = 1.
     let xs = (x - 1.0) * (x + 1.0);
+    let root = xs.abs().sqrt();
+    let mut exponent = 0;
     let mut pm0 = 1.0;
     let mut pmk = pm0;
     for k in 1..=m {
         pmk = (2.0 * f64::from(k) - 1.0) * root * pm0;
+        // Unlike in xsf, keep the product in range for the Ferrers functions.
+        if x < 1.0 && !(pow2(-960)..pow2(512)).contains(&pmk) {
+            let shift = if pmk < 1.0 { 128 } else { -128 };
+            pmk *= pow2(shift);
+            exponent -= shift;
+        }
         pm0 = pmk;
     }
     pm[m as usize] = pmk;
     // Unlike in xsf, keep the digits next to x = 1 for large n. (1 - x is exact from x = 1/2)
     if x >= 0.5 {
         lpmns_by_differences(m, n, x, pm, pd);
-        return;
+        return exponent;
     }
     let mut pm1 = (2.0 * f64::from(m) + 1.0) * x * pm0;
     pm[(m + 1) as usize] = pm1;
@@ -76,6 +83,7 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, root: f64, pm: &mut [f64], pd: &mut 
         pd[k as usize] =
             (f64::from(k) * x * pm[k as usize] - f64::from(k + m) * pm[(k - 1) as usize]) / xs;
     }
+    exponent
 }
 
 /// The rest of `lpmns` from `pm[m]`, for x >= 1/2. The recurrence in degree (DLMF 14.10.3) has the
