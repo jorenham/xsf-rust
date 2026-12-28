@@ -903,8 +903,19 @@ fn test_eval_jacobi_fractional_degree_at_negative_integer_alpha() {
     // Arb at the exact inputs, with the limit at an integer alpha
     let near = (-2.0_f64).next_up();
     assert_close(
-        [eval_jacobi(1.7, -4.0, 4.58, 0.4), eval_jacobi(-1.3, near, 0.3, 0.2)],
-        [0.541_980_496_769_884_8, 0.159_999_999_999_999_96],
+        [
+            eval_jacobi(1.7, -4.0, 4.58, 0.4),
+            eval_jacobi(-1.3, near, 0.3, 0.2),
+            // n + β <= -1, and at the left endpoint
+            eval_jacobi(1.7, -4.0, -4.58, 0.4),
+            eval_jacobi(1.7, -4.0, -0.5, -1.0),
+        ],
+        [
+            0.541_980_496_769_884_8,
+            0.159_999_999_999_999_96,
+            0.082_195_365_022_406_66,
+            0.236_541_491_954_446_76,
+        ],
         1e-14,
         "real",
     );
@@ -932,10 +943,17 @@ fn test_eval_sh_jacobi_fractional_degree_at_negative_integer_alpha() {
         [
             eval_sh_jacobi(2.7, -3.0, 1.2, 0.4),
             eval_sh_jacobi(-2.2, (-2.0_f64).next_down(), 1.4, 0.7),
-            // Both factors overflow where 2t - 1 rounds to -1.
+            // 2t - 1 rounds to -1.
             eval_sh_jacobi(3.3, (-2.0_f64).next_up(), -1.5, 1e-20),
+            // Rounding 1 - t would lose five digits.
+            eval_sh_jacobi(300.5, -3.0, 0.0, 1e-6),
         ],
-        [-1.119_773_301_176_778_3, 0.072_006_635_334_212_95, 0.031_391_315_748_307_724],
+        [
+            -1.119_773_301_176_778_3,
+            0.072_006_635_334_212_95,
+            0.031_391_315_748_307_724,
+            -0.309_779_802_084_482,
+        ],
         1e-14,
         "x in [0, 1]",
     );
@@ -945,22 +963,28 @@ fn test_eval_sh_jacobi_fractional_degree_at_negative_integer_alpha() {
 fn test_eval_gengegenbauer_fractional_degree_at_negative_integer_alpha() {
     // Arb at the exact inputs
     assert_close(
-        [eval_gengegenbauer(4.31, 0.8, 2.8, 0.02), eval_gengegenbauer(-2.7, 1.1, 4.1, 0.1)],
-        [-0.371_054_780_338_997_25, 845.033_374_549_748_5],
+        [
+            eval_gengegenbauer(4.31, 0.8, 2.8, 0.02),
+            eval_gengegenbauer(-2.7, 1.1, 4.1, 0.1),
+            eval_gengegenbauer(2.5, 1.0, 4.0, 0.2),
+        ],
+        [-0.371_054_780_338_997_25, 845.033_374_549_748_5, -5.533_536_168_271_353],
         1e-14,
         "real",
     );
-    // The rounded parameters lose the distance to a pole, in the last one two of them.
+    // The rounded parameters lose the distance to a pole, in the third one two of them.
     assert_close(
         [
             eval_gengegenbauer(1.2, 0.7, 19.7, c64(0.4, 1.3)),
             eval_gengegenbauer(-2.1, 0.1, 7.1_f64.next_down(), c64(0.001, 0.001)),
             eval_gengegenbauer(0.2, -5.2, 9.8, c64(0.001, 0.001)),
+            eval_gengegenbauer(-8.3, -3.999_999_999_999_998, 3.0, c64(0.0, 0.01)),
         ],
         [
             c64(-5.442_525_153_249_189, 19.763_466_139_185_17),
             c64(1.544_463_120_815_772e15, 1.814_780_160_380_814_8e16),
             c64(7.093_631_399_673_502e19, -5.328_588_483_716_927_5e19),
+            c64(-203_008_501.511_481_8, -142_571_830.963_723_1),
         ],
         5e-14,
         "complex",
