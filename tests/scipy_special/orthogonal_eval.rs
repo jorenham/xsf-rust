@@ -731,6 +731,9 @@ fn test_eval_jacobi_fractional_real_interior() {
         eval_gegenbauer(6.15, 0.72, -0.946),
         eval_gegenbauer(8.37, -0.48, -0.726),
         eval_gegenbauer(44.89, 3.5, -0.683),
+        eval_jacobi(1.6, 2.4, 2.8, -0.78),
+        eval_sh_jacobi(4e-5, 0.14, 6.82, 0.2775),
+        eval_gegenbauer(1.95, 3.26, -0.43),
     ];
     let expected = [
         2.008_108_903_164_181_7,
@@ -739,6 +742,9 @@ fn test_eval_jacobi_fractional_real_interior() {
         1.010_041_128_933_082_2,
         -0.024_522_479_506_912_83,
         2_601.267_891_269_378_7,
+        6.861_068_722_382_966,
+        0.958_866_592_406_462_2,
+        1.392_038_214_728_164_5,
     ];
     assert_close(actual, expected, 1e-13, "Jacobi and Gegenbauer interior points");
 }
