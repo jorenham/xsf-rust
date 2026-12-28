@@ -456,14 +456,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     let s = 1.0 - x;
     if x < -0.5 && !(neg_int_a || neg_int_b) {
-        // For x < -1, first take the power of the smaller upper parameter, as `hyp2f1_impl` in xsf.
-        // Unlike in xsf, else first take the Pfaff series with the smaller uppers.
-        let size = |u: f64, v: f64| (u.abs().max((c - v).abs()), u.abs());
-        let a_first = if x < -1.0 {
-            a.abs() < b.abs()
-        } else {
-            size(a, b) < size(b, a)
-        };
+        // (in xsf, `hyp2f1_impl` sums the series for x < -1, with this choice of the power)
+        let a_first = if x < -1.0 { a.abs() < b.abs() } else { a < b };
         let (u, v) = if a_first { (a, b) } else { (b, a) };
         let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
         let y = s.powf(-u) * y;
@@ -2606,7 +2600,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     } else if x < -2.0 && gap > HYP2F1_EPS {
         return hyp2f1_reciprocal(a, b, c, x, call, saved);
     } else if (-2.0..-1.0).contains(&x) && !call.regime_recur {
-        // Unlike in xsf, let `hyt2f1` choose the Pfaff series.
+        // Unlike in xsf, let `hyt2f1` sum the Pfaff series, and check its error.
         return hypok(a, b, c, x, outer, saved, neg);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
