@@ -65,13 +65,22 @@ fn test_ellip_harm_signs() {
 }
 
 #[test]
-fn test_ellip_harm_invalid_p() {
-    xsref::assert_nan(ellip_harm, &[(0.5, 2.0, 4, 10, 0.2), (0.5, 2.0, 4, 0, 0.2)]);
+fn test_ellip_harm_invalid() {
+    xsref::assert_nan(
+        ellip_harm,
+        &[
+            (0.5, 2.0, 4, 10, 0.2),
+            (0.5, 2.0, 4, 0, 0.2),
+            // `h2 > k2`, and `k2 / h2` overflows
+            (2.0, 0.5, 4, 1, 0.2),
+            (1e-300, 1e300, 4, 1, 0.2),
+        ],
+    );
 }
 
 #[test]
 fn test_ellip_harm_graded() {
-    // the eigenvector of the coefficients is graded, with `|v_0 / v_1| ~ 1e20`
+    // `h2 / k2` is tiny
     xsref::assert_cases(ellip_harm, 1e-15, &[((1e-40, 1.0, 2, 1, 2.0), 10.0 / 3.0)]);
 }
 

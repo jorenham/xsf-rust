@@ -7008,8 +7008,8 @@ def lame_label(n: Int) -> str:
     return f"h2, k2 - h2 in [0.01, 100] (log), n in {n.desc()}, p in {{1, ..., 2n + 1}}"
 
 
-LAME = lame_pretty(Int(0, 10))
-LAME_LABEL = lame_label(Int(0, 10))
+LAME: Final = lame_pretty(Int(0, 10))
+LAME_LABEL: Final = lame_label(Int(0, 10))
 LAME_S_PRETTY = f"{nobreak('s', IN, f'k (1 + {LAME_S.pretty()})')} (log)"
 LAME_SIGNS: Final = nobreak("signm, signn", IN, f"{{{PM}1}}")
 add(
