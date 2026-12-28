@@ -7690,6 +7690,7 @@ add(
         "a p nc x",
         NCF | {"x": LU(1, 1e3)},
         where=("x >= 1 + nc/a", lambda a, b, nc, x: x >= 1 + nc / a),
+        unique=True,
     ),
     cpp=False,
     timeout=300,
