@@ -623,13 +623,23 @@ fn is_decided(u: f64, v: f64) -> bool {
     in_range(u) && in_range(v) || u >= 1.0 && v >= 1.0 || u < 1.0 && v < 1.0
 }
 
-/// `2F1(-n, c + n + b; c; w)` at a separate scale
-fn jacobi_hyp2f1_scaled(n: f64, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
-    // Use Pfaff if rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0.
-    if b.hi.abs().max(1.0) * w.lo.abs() <= HYP2F1_RECUR_TOL * (1.0 - w.hi) {
-        hyp2f1_recur(-n, c + n + b, c, w.hi)
+/// `2F1(-n, c + n + b; c; w)` for `w < 1` at a separate scale
+fn jacobi_hyp2f1_scaled(n: Dd, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
+    let direct = || hyp2f1_recur(-n, c + n + b, c, w.hi);
+    if w.hi == 0.0 {
+        Some(Scaled::ONE)
+    } else if w.hi <= 0.5 {
+        direct()
     } else {
+        // Rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0, so prefer Pfaff in 1 - w.
+        let loss = b.hi.abs().max(1.0) * w.lo.abs() / (1.0 - w.hi);
         hyp2f1_left_pfaff_scaled(-n, -b - n, c, (Dd::ONE - w).hi)
+            .filter(|f| f.err <= HYP2F1_RECUR_TOL)
+            .or_else(|| {
+                let f = direct()?;
+                let err = f.err.max(loss);
+                Some(Scaled { err, ..f })
+            })
     }
 }
 
@@ -644,12 +654,13 @@ fn jacobi_scaled_product(g: f64, [n, a, b, c]: [Dd; 4], x: f64, lo: f64) -> Opti
         return None;
     }
     let w = (Dd::ONE - x - lo) * 0.5;
-    let f = jacobi_hyp2f1_scaled(n.hi, b, c, w).filter(|f| f.err <= HYP2F1_RECUR_TOL)?;
+    let f = jacobi_hyp2f1_scaled(n, b, c, w).filter(|f| f.err <= SQRT_EPSILON)?;
     mul_scaled(f.m, f.e, scaled_binom(n, a)?.mul_exp(f.l))
 }
 
-/// `y`, or where it is NaN, or an infinite monic value of fractional degree, `jacobi_rescaled` if
-/// that succeeds
+/// `y`, or `jacobi_rescaled` where that succeeds, if `y` is NaN or an infinite value of fractional
+/// degree, or if `y` is out of range or lost digits of `lo` or of the distance to a pole, and lies
+/// outside of the error bounds of `jacobi_rescaled`
 #[inline]
 fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     y: Z,
@@ -658,13 +669,43 @@ fn jacobi_rescued<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     x: Z,
     lo: f64,
 ) -> Z {
-    // (the NaN on the real cut stays, and returns at once)
-    let cut = || n.fract() != 0.0 && x.as_f64().is_some_and(|x| x < -1.0);
-    // Unlike in xsf. The monic value is a quotient, which is also infinite where only the Jacobi
-    // polynomial overflows. (For a tiny n, `jacobi_rescaled` can lose n next to c.)
-    let quotient = MONIC && n.fract() != 0.0 && n.abs() > f64::EPSILON;
-    let failed = y.is_nan() || quotient && !y.is_finite();
-    retry_if(failed, y, || (!cut()).then(|| jacobi_rescaled::<MONIC, _>(n, shapes, x, lo))?)
+    // Unlike in xsf, also check values whose rounded parameters lose the distance to a pole, or
+    // whose part (1 + x)^(-β) loses `lo` for α <= -1. (For a tiny n, `jacobi_rescaled` can lose n
+    // next to c.)
+    let [a, b] = shapes.map(|v| v.hi);
+    let resolved = n.fract() != 0.0 && n.abs() * HYP2F1_RECUR_TOL > EPSILON_SQ * (1.0 + a.abs());
+    let failed = y.is_nan() || resolved && !y.is_finite();
+    let lost_lo = || a <= -1.0 && b * lo.abs() > HYP2F1_RECUR_TOL * (x + 1.0).norm();
+    let lost_parameters = || loses_parameters::<MONIC>(n, shapes, keeps_alpha(n, a, &x));
+    let lost = resolved && (!in_range(y.norm()) || lost_lo() || lost_parameters());
+    // (the NaN on the real cut stays)
+    retry_if((failed || lost) && !x.on_cut(n, -1.0), y, || {
+        let (r, err) = jacobi_rescaled::<MONIC, _>(n, shapes, x, lo)?;
+        // (then the error of y is larger than that of r)
+        (failed || (y - r).norm() > 2.0 * err * r.norm()).then_some(r)
+    })
+}
+
+/// Whether rounding the parameters `(-n, q; c)` of DLMF 18.5.7 to f64 loses the distance to a pole
+/// of `Γ(c)`, `Γ(c + n)`, `Γ(q)`, or `Γ(c - q)` (DLMF 15.4.20), or of the normalization if `MONIC`
+fn loses_parameters<const MONIC: bool>(n: f64, [a, b]: [Dd; 2], kept: bool) -> bool {
+    let c = a + 1.0;
+    let (v, q) = (c + n, c + b + n);
+    let v_error = sum_error(n, a.hi);
+    let q_error = if MONIC {
+        // (the normalization takes q from q + n)
+        sum_error(2.0 * n, a.hi + b.hi)
+    } else {
+        (q - (n + a.hi + b.hi + 1.0)).hi
+    };
+    let lost = |x: Dd, err: f64| loses_pole_offset(x.hi, err.abs() + a.lo.abs());
+    // (unless `binom_alpha` kept it, the binomial takes α back from the rounded n + α)
+    lost(c, if kept { 0.0 } else { v_error })
+        || lost(v, v_error)
+        || lost(q, q_error)
+        // (for β >= 0, a larger term at x = -1 has no such factor (DLMF 15.8.4))
+        || b.hi < 0.0 && lost(-b - n, q_error)
+        || MONIC && lost(q + n, q_error)
 }
 
 /// `jacobi_rescued` at `x + lo = 2t - 1`
@@ -678,53 +719,146 @@ where
 }
 
 /// `P_n^(α, β)(x + lo)`, divided by `binom(2n + α + β, n)` if `MONIC`, at a separate scale: by
-/// `scaled_coeff` for integer degrees, and where that fails on the real axis by `jacobi_scaled_2f1`
+/// `scaled_coeff` for integer degrees, and where that fails by `jacobi_scaled_2f1`; with its
+/// relative error estimate
 #[cold]
 fn jacobi_rescaled<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     n: f64,
     [a, b]: [Dd; 2],
     x: Z,
     lo: f64,
-) -> Option<Z> {
+) -> Option<(Z, f64)> {
     let z = x.into();
     // (G is undefined at a negative integer degree and where its normalization vanishes)
     let undefined =
         || MONIC && n.fract() == 0.0 && (n < 0.0 || vanishing_binom(n, (a + b + 1.0).hi));
-    if ![a.hi, b.hi, z.re, z.im].iter().all(|v| v.is_finite()) || undefined() {
+    if ![n, a.hi, b.hi, z.re, z.im].iter().all(|v| v.is_finite()) || undefined() {
         return None;
     }
     int_degree(n, 0.0, 0.0)
         .and_then(|_| jacobi_scaled_parts::<MONIC>(n, a, b, [z.re, lo, z.im]))
         .map(|parts| {
             let [re, im] = parts.map(|(v, e)| v.ldexp_rounded(e));
-            Z::from_parts(re, im)
+            (Z::from_parts(re, im), f64::EPSILON)
         })
-        .or_else(|| {
-            // (w = (1 - x - lo) / 2 < 1, as `jacobi_hyp2f1_scaled` requires, also where x rounds to
-            // -1; this also skips the cut)
-            let x = x.as_real().filter(|&x| (x, lo) > (-1.0, 0.0))?;
-            jacobi_scaled_2f1::<MONIC>(n, a, b, x, lo).map(Z::from)
-        })
+        .or_else(|| jacobi_scaled_2f1::<MONIC, _>(n, [a, b], x, lo))
 }
 
-/// `jacobi_rescaled` by DLMF 18.5.7, with the 2F1 and the Gamma functions at a separate scale
-fn jacobi_scaled_2f1<const MONIC: bool>(n: f64, a: Dd, b: Dd, x: f64, lo: f64) -> Option<f64> {
+/// `jacobi_rescaled` by DLMF 18.5.7 in double-double parameters, with the 2F1 and the Gamma
+/// functions at a separate scale
+fn jacobi_scaled_2f1<const MONIC: bool, Z: sealed::OrthoPolyArg>(
+    n: f64,
+    [a, b]: [Dd; 2],
+    x: Z,
+    lo: f64,
+) -> Option<(Z, f64)> {
     let c = a + 1.0;
-    let f = || jacobi_hyp2f1_scaled(n, b, c, (Dd::ONE - x - lo) * 0.5);
-    let y = if MONIC {
-        // binom(n + α, n) / binom(2n + α + β, n)
-        let s = c + b + n;
-        mul_gamma_ratio([c + n, s], [c, s + n], f)
+    let q = c + b + n;
+    // (the limit at an integer n depends on the path)
+    let limit = n.fract() != 0.0 && is_neg_int(a.hi) && a.lo == 0.0;
+    let (z, y) = if limit && -a.hi <= MAX_RECURRENCE_DEGREE {
+        jacobi_neg_int_alpha::<MONIC, _>(n, -a.hi, b, q, x, lo)?
     } else {
-        mul_gamma_ratio([c + n], [Dd::ONE + n, c], f)
+        let (z, f) = jacobi_hyp2f1([n.into(), b, c], x, lo)?;
+        let y = if MONIC {
+            // binom(n + α, n) / binom(2n + α + β, n)
+            mul_gamma_ratio([c + n, q], [c, q + n], || Some(f))
+        } else {
+            mul_gamma_ratio([c + n], [Dd::ONE + n, c], || Some(f))
+        };
+        (z, y)
     };
-    accurate_value(y)
+    let (y, err) = accurate_value(y)?;
+    // (there z is real, and a complex product would make NaN of an infinite y)
+    let real = x.as_real().is_some_and(|x| (x, lo) >= (-1.0, 0.0));
+    let y = if real { Z::from(z.re() * y) } else { z * y };
+    (real || y.is_finite()).then_some((y, err))
 }
 
-/// The value of `y`, if its error estimate is small enough
-fn accurate_value(y: Option<Scaled>) -> Option<f64> {
-    y.filter(|y| y.err <= HYP2F1_RECUR_TOL)
-        .map(|y| y.to_f64().0)
+/// `jacobi_scaled_2f1` as a product in the limit `α -> -l` for an integer `l >= 1` (DLMF 15.2.5):
+/// `(q)_l / l! (-w)^l 2F1(l - n, q + l; l + 1; w)` for `w = (1 - x) / 2`, `q = n + β + 1 - l`
+fn jacobi_neg_int_alpha<const MONIC: bool, Z: sealed::OrthoPolyArg>(
+    n: f64,
+    l: f64,
+    b: Dd,
+    q: Dd,
+    x: Z,
+    lo: f64,
+) -> Option<(Z, Option<Scaled>)> {
+    let (top, m) = (q + l, Dd::new(l) + 1.0);
+    let v = (x - 1.0) * 0.5;
+    let r = v.norm();
+    if r == 0.0 || !MONIC && q.is_integer() && q <= 0.0 && top > 0.0 {
+        return Some((x * 0.0, Some(Scaled::ONE)));
+    }
+    let (z, f) = jacobi_hyp2f1([Dd::new(n) - l, b, m], x, lo)?;
+    let f = || Some(f.mul_exp(ln_dd(r) * l));
+    let y = if MONIC {
+        mul_gamma_ratio([top, Dd::ONE + n], [m, q + n], f)
+    } else if top > 0.0 {
+        mul_gamma_ratio([top], [q, m], f)
+    } else {
+        mul_gamma_ratio([1.0 - q], [1.0 - top, m], f)
+    };
+    // (q)_l = (-1)^l (1 - q - l)_l
+    let sign = if MONIC || top > 0.0 { 1.0 } else { -1.0 };
+    let u = C64::from((v * (sign / r)).into()).powi(l as i32);
+    Some((z * Z::from_parts(u.re, u.im), y))
+}
+
+/// `2F1(-n, c + n + b; c; (1 - x - lo) / 2)` as its phase and a real scaled value, or `None` if it
+/// fails, and for an integer or tiny `n` or on the cut unless `x` is real and `x + lo > -1`
+fn jacobi_hyp2f1<Z: sealed::OrthoPolyArg>(params: [Dd; 3], x: Z, lo: f64) -> Option<(Z, Scaled)> {
+    let [n, b, c] = params;
+    let t = C64::from(((x + 1.0 + lo) * 0.5).into());
+    let fractional = !n.is_integer() && n.hi.abs() >= EPSILON_SQ;
+    if fractional && t.norm() < f64::MIN_POSITIVE && b < 0.0 {
+        // DLMF 15.4.20, up to terms in t and t^(-b)
+        let f = || Scaled::new(1.0, 0, t.norm().powf((-b.hi).min(1.0)));
+        Some((Z::one(), mul_gamma_ratio([c, -b], [c + n, -b - n], f)?))
+    } else if let Some(x) = x.as_real().filter(|&x| (x, lo) > (-1.0, 0.0)) {
+        // (w = (1 - x - lo) / 2 < 1, as `jacobi_hyp2f1_scaled` requires, also where x rounds to -1)
+        Some((Z::one(), jacobi_hyp2f1_scaled(n, b, c, half_1mx(x, lo))?))
+    } else {
+        (fractional && x.as_f64().is_none()).then_some(())?;
+        let w = C64::from(((-x + 1.0 - lo) * 0.5).into());
+        let (f, err) = jacobi_hyp2f1_c64(params, w, t)?;
+        let r = f.norm();
+        Some((Z::from_parts(f.re / r, f.im / r), Scaled::new(r, 0, err)?))
+    }
+}
+
+/// `2F1(-n, c + n + b; c; w)` for `w = 1 - t` and its error estimate, unless that is too large
+fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<(C64, f64)> {
+    let (q, c_minus_q, z) = (c + n + b, -b - n, 1.0 - 1.0 / t);
+    let power = Some(t.powf(n.hi)).filter(|p| p.norm().is_normal());
+    // Use Pfaff (DLMF 15.8.1) if rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0.
+    let fixed = if b.hi.abs().max(1.0) * f64::EPSILON <= HYP2F1_ETHRESH * t.norm() {
+        hyp2f1_fixed_c64([-n, q, c], w.into()).map(C64::from)
+    } else {
+        power.and_then(|p| Some(C64::from(hyp2f1_fixed_c64([-n, c_minus_q, c], z.into())?) * p))
+    };
+    // Where that fails, use rounded parameters if they keep the poles and both forms agree.
+    let rounded = || {
+        // (c - x is c, c + n, c - q or q)
+        let lost = |x: Dd| loses_pole_offset((c - x).hi, (c - x - (c.hi - x.hi)).hi);
+        if [Dd::ZERO, -n, q, c_minus_q].into_iter().any(lost) {
+            return None;
+        }
+        let f = |b: Dd, z: C64| C64::from(crate::hyp2f1(-n.hi, b.hi, c.hi, Complex::from(z)));
+        let (v, u) = (power? * f(c_minus_q, z), f(q, w));
+        let err = 0.5 * HYP2F1_RECUR_TOL;
+        ((u - v).norm() <= err * v.norm()).then_some((v, err))
+    };
+    let y = fixed.map(|f| (f, HYP2F1_ETHRESH)).or_else(rounded);
+    y.filter(|(f, _)| f.norm().is_normal())
+}
+
+/// The value of `y` and its error estimate, if that is small enough
+fn accurate_value(y: Option<Scaled>) -> Option<(f64, f64)> {
+    // (an underflow to 0 needs no accurate digits)
+    y.map(Scaled::to_f64)
+        .filter(|y| y.1 <= HYP2F1_RECUR_TOL || y.0 == 0.0 && y.1 < 1.0)
 }
 
 /// `y`, or if it `failed`, the value of `retry` if that isn't NaN
@@ -797,13 +931,13 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(params: [f64; 3], x: Z, w: Z, seed: b
 
 /// `2F1(a, b; c; 1 - t)` by Pfaff's transformation (DLMF 15.8.1) in `t`, given `c - b`
 fn hyp2f1_left_pfaff_real(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<f64> {
-    let (y, err) = hyp2f1_left_pfaff_scaled(a, c_minus_b, c, t)?.to_f64();
+    let (y, err) = hyp2f1_left_pfaff_scaled(a.into(), c_minus_b, c, t)?.to_f64();
     // the 2F1 can overflow where the Jacobi function doesn't
     (y.is_finite() && err <= HYP2F1_RECUR_TOL).then_some(y)
 }
 
 /// Keep the scale of the Pfaff result for multiplication by the Jacobi binomial.
-fn hyp2f1_left_pfaff_scaled(a: f64, c_minus_b: Dd, c: Dd, t: f64) -> Option<Scaled> {
+fn hyp2f1_left_pfaff_scaled(a: Dd, c_minus_b: Dd, c: Dd, t: f64) -> Option<Scaled> {
     let z = 1.0 - 1.0 / t;
     let y = hyp2f1_recur(a, c_minus_b, c, z)?;
     // Use the same rounded Pfaff argument for the recurrence and its scale.
@@ -1597,40 +1731,25 @@ fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
     }
 }
 
-/// Does rounding n + a lose the offset from a pole of Γ(a + 1) beyond the 2F1 tolerance?
-#[inline]
-fn loses_alpha_offset(n: f64, a: Dd, b: Dd, x: Option<f64>, lo: f64, monic: bool) -> bool {
-    // Require an exact alpha and a resolved complement 2t = 1 + x + lo.
-    if !(a.hi < -2.0 && a.lo == 0.0 && x.is_some_and(|x| lo.abs() < HYP2F1_RECUR_TOL * (1.0 + x))) {
-        return false;
-    }
-    // Unlike in xsf, use B(a + 1, n) even when Gamma(n) overflows. Beta can use log Gamma.
-    if !(n >= 1.0 && a.hi > -MAXGAM && n.fract() != 0.0 && !is_neg_int(a.hi)) {
-        return false;
-    }
-    let (top, err) = two_sum(n, a.hi);
-    let (sum, rem) = two_sum(top, b.hi);
-    let (upper, tail) = two_sum(sum, 1.0);
-    let upper_err = err + rem + b.lo + tail;
-    let c = a.hi + 1.0;
-    let (c_minus_upper, low) = two_sum(c, -upper);
-    // Competing poles of Γ(n + a + 1) and Γ(2n + p) can cancel the rounding error.
-    // The upper parameter sum + 1 must also resolve its distance to termination.
-    // The first upper -n is exact and c + n is covered by the top check.
-    // Pfaff can retain the low word of c - upper, while Euler and connection formulas can drop it.
-    let loses = |x: f64, e: f64| x < 0.5 && e.abs() > HYP2F1_RECUR_TOL * integer_distance(x);
-    loses(c, err)
-        && !loses(top + 1.0, err)
-        && !loses(upper, upper_err)
-        // For beta >= 0 and top > 0 the leading power (log for beta = 0) as x -> -1 has no
-        // 1/Gamma(c - upper) factor (DLMF 15.8.4, 15.8.10 after Euler's transformation).
-        && (b.hi >= 0.0 && top > 0.0
-            || !loses(c_minus_upper, upper_err.abs().max((low - upper_err).abs())))
-        && (!monic || {
-            let p = (a + b + 1.0).hi;
-            let u = 2.0 * n + p - 1.0;
-            !loses(u + 1.0, (Dd::new(2.0 * n) + p - 1.0 - u).hi)
-        })
+/// Whether to use `binom_alpha`, which keeps the distance of `a + 1` to a pole, for a fractional
+/// `n`. For real `x`, that's where rounding `n + a` loses it (unless Γ overflows or `n <= -1`).
+// Unlike in xsf, which takes the binomial at the rounded n + a.
+fn keeps_alpha<Z: sealed::OrthoPolyArg>(n: f64, a: f64, x: &Z) -> bool {
+    let needed = match x.as_f64() {
+        Some(_) => n > -1.0 && a > -MAXGAM && loses_pole_offset(a + 1.0, sum_error(n, a)),
+        None => n > -a,
+    };
+    needed && n.fract() != 0.0 && a < -1.0 && !is_neg_int(a)
+}
+
+/// A bound for the rounding error of `(n + a) - n`, and for that of `n + a + 1` where it is < 1/2
+fn sum_error(n: f64, a: f64) -> f64 {
+    f64::EPSILON * (n.abs() + a.abs())
+}
+
+/// Whether an error `err` of `x` is too large next to its distance to a pole of `Γ(x)`
+fn loses_pole_offset(x: f64, err: f64) -> bool {
+    x < 0.5 && err.abs() > HYP2F1_ETHRESH * integer_distance(x)
 }
 
 trait Jacobi: sealed::OrthoPolyArg {
@@ -1696,11 +1815,10 @@ trait Jacobi: sealed::OrthoPolyArg {
         {
             return y;
         }
-        let negative_c =
-            a < -1.0 && n > -a && !is_neg_int(a) && n.fract() != 0.0 && self.as_f64().is_none();
         // Unlike in xsf (scipy/xsf#457), shift alpha up (DLMF 18.5.7) near -1, and for complex
         // z where |(1 + z) / 2|^(-beta) amplifies seed errors (DLMF 15.8.4).
-        let shift = negative_c
+        let shift = self.as_f64().is_none()
+            && keeps_alpha(n, a, &self)
             && a > -2.0
             && n > 2.0
             && z.im != 0.0
@@ -1790,18 +1908,15 @@ trait Jacobi: sealed::OrthoPolyArg {
         ) {
             return p;
         }
-        let lost_offset = loses_alpha_offset(n, alpha, beta, self.as_f64(), lo, monic);
         // Unlike in xsf, use the binomial at the negative integer top.
         let d = if is_int_alpha_below_n(n, a) {
             jacobi_int_binom(n, a)
-        } else if negative_c || lost_offset {
-            // Unlike in xsf, keep the distance to poles of Gamma(alpha + 1) for complex x.
-            // Also do so below the real Pfaff region when rounding n + alpha loses it.
+        } else if keeps_alpha(n, a, &self) {
             binom_alpha(n, a)
         } else {
             jacobi_binom(n, a)
         };
-        // Unlike in xsf, use the real endpoint binomial directly and recover its pole offsets.
+        // Unlike in xsf, use the real endpoint binomial directly.
         if endpoint && z.re == 1.0 && self.as_f64().is_some() {
             if !n.is_finite() || n.fract() == 0.0 {
                 return Self::from(d);
@@ -1809,39 +1924,8 @@ trait Jacobi: sealed::OrthoPolyArg {
             if a < 0.0 && is_nonpos_int(a) {
                 return Self::from(0.0_f64.copysign(d));
             }
-            // Mirror binom_alpha's -0.5 cutoff for 1 / (n B(α + 1, n)).
-            let uses_direct_beta = n.abs() < 1.0 && a < -0.5;
-            // Near a pole, error / distance > √ε loses half the precision.
-            let loses_digits =
-                |x: f64, err: f64| x <= -0.5 && SQRT_EPSILON * integer_distance(x) < err.abs();
-            let retry = !d.is_finite()
-                || d == 0.0
-                || !uses_direct_beta && (a <= -0.5 || n + a <= -0.5) && {
-                    let (top, lo) = two_sum(n, a);
-                    let shift = if a < 0.0 && n >= 1.0 { 1.0 } else { 0.0 };
-                    let k = n - shift;
-                    let shape = 1.0 + top - k;
-                    // Reflection via sinpi_sub uses the unshifted top.
-                    let reflected = shape < 0.0 && top.fract() != 0.0;
-                    let err = if reflected {
-                        lo
-                    } else {
-                        shape - (a + (1.0 + shift))
-                    };
-                    loses_digits(top, lo)
-                        || loses_digits(a, err)
-                        || !reflected && {
-                            // The beta sum reconstructs top + 2, with its first pole at top = -2.
-                            // That pole is of the Gamma factor in 1/B.
-                            let (sum, rem) = two_sum(shape, 1.0 + k);
-                            loses_digits(top + 1.0, (sum - (top + 2.0)) + (rem - lo))
-                        }
-                };
-            return Self::from(if retry {
-                jacobi_fractional_endpoint(n, a).unwrap_or(d)
-            } else {
-                d
-            });
+            let retry = || jacobi_fractional_endpoint(n, a);
+            return Self::from(retry_if(!d.is_normal(), d, retry));
         }
         // the Legendre case of `hyp2f1_sh` is the recurrence that failed above, and the real
         // one needs an exact `lam = 2a + 1`
@@ -1870,27 +1954,8 @@ trait Jacobi: sealed::OrthoPolyArg {
         {
             return Self::from(y);
         }
-        let nonfinite = !d.is_finite() || !g.is_finite();
-        // Unlike in xsf, retry near a pole with the unrounded upper parameter and combined scales.
-        // B(alpha + 1, n) can overflow even when the binomial is representable.
-        if lost_offset && (nonfinite || d == 0.0) {
-            let w = (Dd::ONE - z.re - lo) * 0.5;
-            let c = alpha + 1.0;
-            let f = jacobi_hyp2f1_scaled(n, beta, c, w);
-            let direct = f
-                .map(Scaled::to_f64)
-                .filter(|&(v, err)| err <= SQRT_EPSILON && v.is_normal() && d.is_normal())
-                .map(|(v, _)| v * d);
-            let combined = || {
-                mul_gamma_ratio([c + n], [Dd::ONE + n, c], || f)
-                    .filter(|p| p.m.is_normal() && p.err <= SQRT_EPSILON)
-                    .map(|p| p.to_f64().0)
-            };
-            return direct
-                .or_else(combined)
-                .map_or_else(|| g * jacobi_binom(n, a), Self::from);
-        }
         // Unlike in xsf, retry with separate scales for noninteger n if either factor is nonfinite.
+        let nonfinite = !d.is_finite() || !g.is_finite();
         if let Some(x) = self.as_f64()
             && nonfinite
             && n.fract() != 0.0
@@ -2652,17 +2717,13 @@ fn jacobi_left_connection<const EXTEND: bool>(
         .then_some((y, 16.0 * f64::EPSILON * (u.abs() + w.abs())))
 }
 
+/// `binom(n + α, n)`, if its error before rounding is estimated as at most one unit roundoff
 #[cold]
 #[inline(never)]
 fn jacobi_fractional_endpoint(n: f64, a: f64) -> Option<f64> {
-    let top = Dd::new(n) + a + 1.0;
-    let den = [Dd::new(n) + 1.0, Dd::new(a) + 1.0];
-    let p = abs_gamma_ratio_dd([top], den)?;
-    let sign = |g: Dd| {
-        let k = if g.hi < 0.0 { g.floor() } else { Dd::ZERO };
-        neg_one_pow(k.hi) * neg_one_pow(k.lo)
-    };
-    Some(p.copysign(sign(top) * sign(den[0]) * sign(den[1])))
+    let d = scaled_binom(n.into(), a.into())?;
+    (d.err <= 0.5 * f64::EPSILON)
+        .then(|| exp_rounded_times(d.l + Dd::LN_2 * f64::from(d.e), d.m.into()))
 }
 
 /// Whether `n >= 1` and `α < -n` are integers
@@ -2715,7 +2776,7 @@ fn jacobi_retry<const MONIC: bool>(n: f64, [a, b]: [Dd; 2], x: f64, lo: f64) -> 
         Scaled::ONE
     };
     jacobi_bounded(n, [a, b, half_1mx(x, lo)], factor)
-        .or_else(|| jacobi_rescaled::<MONIC, _>(n, [a, b], x, lo))
+        .or_else(|| jacobi_rescaled::<MONIC, _>(n, [a, b], x, lo).map(|y| y.0))
 }
 
 /// `factor P_n^(α, β)(1 - 2w)` for an integer `n`, if accurate or certain to overflow or underflow
@@ -5093,8 +5154,8 @@ fn gegenbauer_scaled_2f1(n: f64, a: Dd, x: f64) -> Option<f64> {
     // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires)
     (x > -1.0).then_some(())?;
     let two_a = a.mul_pwr2(2.0);
-    let f = || jacobi_hyp2f1_scaled(n, a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
-    accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f))
+    let f = || jacobi_hyp2f1_scaled(n.into(), a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
+    accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f)).map(|y| y.0)
 }
 
 /// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`
