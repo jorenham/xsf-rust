@@ -226,12 +226,15 @@ impl Lame {
         }
 
         let psi = [(n % 2 == 1) == (has_h == has_k), has_h, has_k];
-        let mut roots = Vec::new();
-        if len > 0 {
+        let roots = if len > 0 {
             // in units of `h2`, so that the steps can't underflow
-            roots = relax(charges((k2 - h2) / h2, psi.map(fixed_q), inner, len - inner))?;
-            roots.retain(|root| root.q == 1.0);
-        }
+            relax(charges((k2 - h2) / h2, psi.map(fixed_q), inner, len - inner))?
+                .into_iter()
+                .filter(|root| root.q == 1.0)
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Self { h2, k2, psi, roots })
     }
 
@@ -298,7 +301,7 @@ impl Lame {
                 .sum()
         };
 
-        // divided by the factors of `(2 n + 1)!!` along the way
+        // runs over `3, 5, ..., 2 n + 1`, to divide by `(2 n + 1)!!` without overflow
         let mut odd = 1.0;
         let mut norm = 4.0 * PI;
         let factors = [h2 * k2, h2 * (k2 - h2), k2 * (k2 - h2)];
