@@ -1699,9 +1699,11 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let cent_term = (ln_cent - f64::from(scale) * LN_2).exp();
     let mut dnterm = cent_term;
 
-    // Unlike in cdflib, also evaluate the first term separately if its power series applies, which
-    // avoids the `~icent |ln x| eps` of the central beta term that the recurrence carries down
-    let i_min = i_min.max(f64::from(incbet_use_pseries(b, xx)));
+    // Unlike in cdflib, also evaluate the first term separately if the recurrence would carry an
+    // error of `icent |ln x| > 1` ulp from the central beta term down to it, and its power series
+    // applies
+    let first_apart = icent * -lnxx > 1.0 && incbet_use_pseries(b, xx);
+    let i_min = i_min.max(f64::from(first_apart));
 
     // Unlike in cdflib, test the size of a term only after a step, as the central one underflows
     // for a tiny `nc` while the next need not, with `>` instead of `>=`, which goes on to the end
