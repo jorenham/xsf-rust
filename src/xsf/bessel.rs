@@ -33,7 +33,10 @@ use crate::xsf::specfun::SPECFUN_BIG;
 use crate::xsf::tools::kahan_step;
 use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
+mod real_axis;
 mod sequence;
+pub(crate) use real_axis::keep_small_part;
+use real_axis::{keep_small_part_i, keep_small_part_j, keep_small_part_k, keep_small_part_y};
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
     bessel_y_seq, bessel_ye_seq, hankel_1_seq, hankel_1e_seq, hankel_2_seq, hankel_2e_seq,
@@ -110,6 +113,7 @@ impl BesselArg for f64 {
     }
 }
 
+// Unlike in xsf, `keep_small_part_*` recovers what AMOS loses next to the real axis.
 impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
@@ -118,7 +122,7 @@ impl BesselArg for Complex<f64> {
         } else {
             self.via(|z| {
                 let j = recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1);
-                recover_overflow(j, v, z, J_FROM_H, C64::ZERO)
+                keep_small_part_j(recover_overflow(j, v, z, J_FROM_H, C64::ZERO), v, z, 1)
             })
         }
     }
@@ -127,7 +131,10 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_je(v), self.im)
         } else {
-            self.via(|z| recover_underflow::<true>(cyl_bessel_je_c64(v, z), v, z, 2))
+            self.via(|z| {
+                let je = recover_underflow::<true>(cyl_bessel_je_c64(v, z), v, z, 2);
+                keep_small_part_j(je, v, z, 2)
+            })
         }
     }
     #[inline]
@@ -143,7 +150,7 @@ impl BesselArg for Complex<f64> {
                 {
                     -k
                 } else {
-                    recover_overflow(y, v, z, Y_FROM_H, C64::ZERO)
+                    keep_small_part_y(recover_overflow(y, v, z, Y_FROM_H, C64::ZERO), v, z, 1)
                 }
             })
         }
@@ -153,34 +160,37 @@ impl BesselArg for Complex<f64> {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_ye(v), self.im)
         } else {
-            self.via(|z| bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z)))
+            self.via(|z| {
+                let ye = bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z));
+                keep_small_part_y(ye, v, z, 2)
+            })
         }
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
         self.via(|z| {
             let i = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_i_amos(v, z, true));
-            recover_underflow::<false>(i, v, z, 1)
+            keep_small_part_i(recover_underflow::<false>(i, v, z, 1), v, z, 1)
         })
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_i_c64(v, z))
+        self.via(|z| keep_small_part_i(cyl_bessel_i_c64(v, z), v, z, 1))
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
         self.via(|z| {
             let ie = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true));
-            recover_underflow::<false>(ie, v, z, 2)
+            keep_small_part_i(recover_underflow::<false>(ie, v, z, 2), v, z, 2)
         })
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_k_kode::<true>(v, z, 1))
+        self.via(|z| keep_small_part_k(cyl_bessel_k_kode::<true>(v, z, 1), v, z, 1))
     }
     #[inline]
     fn bessel_ke(self, v: f64) -> Self {
-        self.via(|z| cyl_bessel_ke_c64(v, z))
+        self.via(|z| keep_small_part_k(cyl_bessel_ke_c64(v, z), v, z, 2))
     }
 }
 

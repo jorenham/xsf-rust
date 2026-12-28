@@ -6,7 +6,8 @@ use num_complex::Complex;
 use crate::utils::{integer_distance, neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
     BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Y_FROM_H, bessel_j_cut, bessel_y_cut, cyl_hankel_c64,
-    hankel, hankel_from_jy, hankel_with_j, oscillatory_cutoff, recover_bessel, recover_bessel_ik,
+    hankel, hankel_from_jy, hankel_with_j, keep_small_part, oscillatory_cutoff, recover_bessel,
+    recover_bessel_ik, rotate,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
@@ -69,7 +70,22 @@ fn bessel_ji_prime<T: BesselArg>(
     let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
     if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
         let out = bessel_diff_formula(v, z, n, phase, &f);
-        return bessel_prime_overflow(out, v, z, n, phase, f, recover);
+        let out = bessel_prime_overflow(out, v, z, n, phase, f, recover);
+        if z.re > 0.0 || v == v.trunc() {
+            return out;
+        }
+        // Unlike in scipy, also shift the order before the rotation to the cut (DLMF 10.11.1,
+        // 10.34.1), as `v - n` can round where its phase is almost 0.
+        let prime = if phase < 0.0 {
+            bessel_j_prime
+        } else {
+            bessel_i_prime
+        };
+        let out = keep_small_part(out.into().into(), v, z, || {
+            let f = prime(v, Complex::from(-z), n).into();
+            rotate(neg_if_odd(n, f), z.im.signum() * v)
+        });
+        return T::from_amos(out.into());
     }
     // Both imaginary zeros give the upper lip of the cut.
     let log = c64(z.re, z.im + 0.0).ln();
