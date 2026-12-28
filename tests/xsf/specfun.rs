@@ -181,7 +181,7 @@ fn test_hypu_moderate_x() {
 
 #[test]
 fn test_hypu_asymptotic_rest() {
-    // Arb; in the last two, the series for small x has only 12 digits
+    // Arb
     xsref::assert_cases(
         hypu,
         1e-14,
@@ -192,6 +192,8 @@ fn test_hypu_asymptotic_rest() {
             ((-9.112, -6.114, 35.32), 69_321_500_777_749.29),
             // The terms of the asymptotic series grow again, so that it can't be used.
             ((-34.7, -31.7, 6.5), 2.906_614_935_283_133_3e29),
+            // The terms still grow where all of them are negligible.
+            ((1e-17, 1095.5, 1000.0), 1.0),
             // The terms have the same sign, and are only small as a is.
             ((2e-15, 1_000_000.5, 1_000_001.0), 0.999_999_999_999_987_4),
             // x^-a overflows, but not its product with the series.
