@@ -33,10 +33,11 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset, hyp2f1_continued_c64,
-    hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step, laguerre_large_n,
-    laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_tol, nonnegative_degree,
-    offset_terms, reflection_cos_sin, sinpi, sinpi_sub, xsf_binom,
+    BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
+    hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
+    laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
+    laguerre_tol, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
+    xsf_binom,
 };
 
 /// The degrees `n` with an exact `n - 1`
@@ -6077,6 +6078,24 @@ fn binom_alpha(n: f64, alpha: f64) -> f64 {
     xsf_binom(n + alpha, n)
 }
 
+/// `binom(n + alpha, n)` for `alpha > -1`
+// Unlike in xsf, without rounding `n + alpha` for `n >= 1`, which loses digits of `alpha` that
+// matter for a large `n`
+fn laguerre_binom(n: f64, alpha: f64) -> f64 {
+    let rounds = n >= 1.0 && (n + alpha) - n != alpha;
+    if rounds && n < BINOM_PRODUCT_MAX && n.fract() == 0.0 {
+        // the product of `xsf_binom`
+        (1..=n as i32).map(|k| 1.0 + alpha / f64::from(k)).product()
+    } else if rounds
+        && let beta = crate::beta(alpha + 1.0, n)
+        && beta.is_normal()
+    {
+        1.0 / n / beta // (DLMF 5.12.1)
+    } else {
+        binom_alpha(n, alpha)
+    }
+}
+
 /// Corresponds to `xsf::detail::eval_genlaguerre` in `xsf/cpu/orthogonal_eval.h`
 #[inline]
 fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
@@ -6097,7 +6116,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         // subtraction and can accumulate less roundoff. Scaling down here can also underflow a
         // small imaginary part.
         if e != 0 || !l.is_finite() {
-            let y = z.hyp1f1(-n, alpha + 1.0) * binom_alpha(n, alpha);
+            let y = z.hyp1f1(-n, alpha + 1.0) * laguerre_binom(n, alpha);
             let finite_parts = |v: Z| {
                 let v = v.into();
                 u8::from(v.re.is_finite()) + u8::from(v.im.is_finite())
@@ -6146,7 +6165,7 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
     let d = if n >= 1.0 && fractional && b > 1.0 && n + b < MAXGAM {
         prefactor()
     } else {
-        binom_alpha(n, alpha)
+        laguerre_binom(n, alpha)
     };
     let m = z.hyp1f1(-n, b);
     let y = m * d;
@@ -6315,7 +6334,7 @@ fn genlaguerre_real(n: i32, alpha: f64, x: f64) -> f64 {
 // Integer-degree L_n^(alpha)(x) by forward recurrence on the normalized values
 // p_k = L_k^(alpha)(x) / binom(k + alpha, k) and their differences d_k = p_k - p_{k-1}:
 //   d_{k+1} = (k d_k - x p_k) / (k + alpha + 1),  p_{k+1} = p_k + d_{k+1},
-// starting from p_0 = 1, d_0 = 0.
+// starting from p_0 = 1, d_0 = 0 (see `laguerre_step`).
 #[inline]
 fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, i32) {
     if n < 0 {
@@ -6328,7 +6347,7 @@ fn eval_genlaguerre_l<Z: sealed::OrthoPolyArg>(n: i32, alpha: f64, x: Z) -> (Z, 
     }
 
     let ([p], [d], [e]) = laguerre_normalized(n, alpha, [x]);
-    let binom = binom_alpha(f64::from(n), alpha);
+    let binom = laguerre_binom(f64::from(n), alpha);
     let l = (p * binom).ldexp(e);
     if binom.is_infinite() {
         (laguerre_large_binom(n, alpha, x, (p, d, e)).unwrap_or(l), e)
@@ -6347,62 +6366,63 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
     // Amortize the overflow checks while bounding the number of steps to redo.
     const CHUNK: i32 = 16;
 
-    let mut d = x.map(|x| -x / (alpha + 1.0));
-    let mut p = d.map(|d| d + 1.0);
+    let b = alpha + 1.0;
+    let d = x.map(|x| -x / b);
+    let p = d.map(|d| d + 1.0);
+    let mut state = [p, d, array::from_fn(|i| (p[i] - 1.0) - d[i]), [Z::ZERO; N]];
     let (mut e, mut k) = ([0; N], 1);
     while k < n {
-        let (start, end) = (k, n.min(k.saturating_add(CHUNK)));
-        let (p0, d0) = (p, d);
-        while k < end {
-            let (denom, ratio) = laguerre_coefficients(k, alpha);
-            d = array::from_fn(|i| -x[i] / denom * p[i] + d[i] * ratio);
-            p = array::from_fn(|i| p[i] + d[i]);
-            k += 1;
+        let (ks, start) = (k..n.min(k.saturating_add(CHUNK)), state);
+        k = ks.end;
+        let large_k = f64::from(ks.start) > b;
+        let [p, d, dp, dd] = &mut state;
+        for k in ks.clone() {
+            for i in 0..N {
+                [p[i], d[i], dp[i], dd[i]] =
+                    laguerre_step(k.into(), large_k, b, x[i], [p[i], d[i], dp[i], dd[i]]);
+            }
+        }
+        // (LLVM vectorizes the steps only with a single check here)
+        if state[0].iter().all(Z::is_finite) {
+            continue;
         }
         // Unlike in xsf, a chunk that overflows is redone with rescaling.
         for i in 0..N {
-            if !p[i].is_finite() && p0[i].is_finite() {
-                (p[i], d[i]) =
-                    laguerre_steps_rescaled(start..end, (p0[i], d0[i]), &mut e[i], alpha, x[i]);
+            if !state[0][i].is_finite() {
+                let one = start.map(|v| v[i]);
+                let one = laguerre_steps_rescaled(ks.clone(), b, x[i], one, &mut e[i]);
+                (0..4).for_each(|j| state[j][i] = one[j]);
             }
         }
     }
-    (p, d, e)
+    (state[0], state[1], e)
 }
 
-/// The steps `ks` from `(p, d)`, where a step that overflows is redone with `p` and `d` scaled down
-/// by a power of two, whose exponent is added to `e`
+/// The steps `ks` from `state`, where a step that overflows is redone with `state` scaled down by a
+/// power of two, whose exponent is added to `e`
 #[cold]
 fn laguerre_steps_rescaled<Z: sealed::OrthoPolyArg>(
     ks: Range<i32>,
-    pd: (Z, Z),
-    e: &mut i32,
-    alpha: f64,
+    b: f64,
     x: Z,
-) -> (Z, Z) {
-    ks.fold(pd, |(p, d), k| {
-        let (denom, ratio) = laguerre_coefficients(k, alpha);
-        let step = |p: Z, d: Z| {
-            let d = -x / denom * p + d * ratio;
-            (p + d, d)
-        };
-        let next = step(p, d);
-        if next.0.is_finite() || !p.is_finite() {
+    state: [Z; 4],
+    e: &mut i32,
+) -> [Z; 4] {
+    ks.fold(state, |state, k| {
+        let (k, [p, d, ..]) = (f64::from(k), state);
+        let next = laguerre_step(k, k > b, b, x, state);
+        if next[0].is_finite() {
             next
-        } else {
+        } else if p.is_finite() {
             // (a complex norm can overflow with finite parts)
             let s = frexp_f64(p.norm().max(d.norm()).min(f64::MAX)).1;
             *e = s.saturating_add(*e);
-            step(p.ldexp(-s), d.ldexp(-s))
+            laguerre_step(k, k > b, b, x, state.map(|v| v.ldexp(-s)))
+        } else {
+            // keeps an infinite `p` for `x < 0`, where the compensations are NaN
+            laguerre_step(k, false, b, x, [p, d, Z::ZERO, Z::ZERO])
         }
     })
-}
-
-#[inline]
-fn laguerre_coefficients(k: i32, alpha: f64) -> (f64, f64) {
-    let k = f64::from(k);
-    let denom = k + alpha + 1.0;
-    (denom, k / denom)
 }
 
 #[inline]
@@ -6412,7 +6432,7 @@ fn genlaguerre_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
         map_points(points.as_mut(), scalar);
         return;
     }
-    let scale = binom_alpha(f64::from(n), alpha);
+    let scale = laguerre_binom(f64::from(n), alpha);
     let large_n = laguerre_large_n(f64::from(n), alpha, f64::INFINITY);
     let block = |x: [f64; POINT_BLOCK_LEN]| {
         let large_n = x.map(&large_n);

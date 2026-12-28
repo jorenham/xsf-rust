@@ -2697,6 +2697,36 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
     scale
 }
 
+/// `[p, d, dp, dd]` for `p = M(-k - 1, b, x)` and `d = p - M(-k, b, x)`, from those for `k`, as in
+/// `xsf::detail::eval_genlaguerre_l`: `d = (k d - x p) / (k + b)` and `p += d`
+// Unlike in xsf, add with the Kahan compensations `dp` and `dd`, since the rounding errors can have
+// the same sign for many `k`. If `large_k` (for `k > b`), use `k d / (k + b) = d - b d / (k + b)`:
+// the error of `k + b` then only affects the smaller second term.
+#[inline]
+pub(crate) fn laguerre_step<T>(
+    k: f64,
+    large_k: bool,
+    b: f64,
+    x: T,
+    [mut p, d, mut dp, dd]: [T; 4],
+) -> [T; 4]
+where
+    T: Copy + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    T: Mul<f64, Output = T> + Div<f64, Output = T>,
+{
+    let s = k + b;
+    let (d, dd) = if large_k {
+        let change = (d * (b / s) + dd) + p * (x / s);
+        let next = d - change;
+        (next, (next - d) + change)
+    } else {
+        // (`dd` is still zero)
+        (d * (k / s) - p * (x / s), T::from(0.0))
+    };
+    kahan_step(&mut p, &mut dp, d);
+    [p, d, dp, dd]
+}
+
 /// The polynomial `M(-n, b, x)` for `n >= 0` and `b + k != 0` for `0 <= k < n`, using the
 /// recurrence of `xsf::detail::eval_genlaguerre_l`, since
 /// `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF 13.6.19).

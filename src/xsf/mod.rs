@@ -161,7 +161,7 @@ pub use trigamma::trigamma;
 pub use wright_bessel::{log_wright_bessel, wright_bessel};
 pub use zeta::{dirichlet_beta, dirichlet_eta, riemann_zeta, zeta, zetac};
 
-pub(crate) use binom::xsf_binom;
+pub(crate) use binom::{BINOM_PRODUCT_MAX, xsf_binom};
 pub(crate) use cdflib::{find_positive_root, find_positive_root_from};
 pub(crate) use exp::cexpm1;
 pub(crate) use hyp2f1::{
@@ -173,7 +173,8 @@ pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{
     ComplexDd, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic, chgm_sum_dd,
     hyp1f1_fixed, hypu_estimate, laguerre_large_n, laguerre_large_x, laguerre_poly,
-    laguerre_poly_from, laguerre_tol, whittaker_m_large_kappa, whittaker_w_c64, xsf_hypu_digits,
+    laguerre_poly_from, laguerre_step, laguerre_tol, whittaker_m_large_kappa, whittaker_w_c64,
+    xsf_hypu_digits,
 };
 pub(crate) use stirling2::stirling2 as stirling2_float;
 pub(crate) use tools::{Real, bracket_root_for_cdf_inversion, find_root_chandrupatla, kahan_step};
