@@ -2699,10 +2699,9 @@ fn chgm_poly_rescale<T: Term>(p: &mut T, d: &mut T, e: &mut i32) -> f64 {
 
 /// `[p, d, dp, dd]` for `p = M(-k - 1, b, x)` and `d = p - M(-k, b, x)`, from those for `k`, as in
 /// `xsf::detail::eval_genlaguerre_l`: `d = (k d - x p) / (k + b)` and `p += d`
-// Unlike in xsf, add with the Kahan compensations `dp` and `dd`, and, if `large_k` (for `k > b`),
-// write `k d / (k + b)` as `d - b d / (k + b)`. The errors of a step, also of `k + b`, are then a
-// few ulp of the changes of `p` and `d`, so in total a few ulp of the variation of both. Errors of
-// an ulp of `p` or `d` itself can have the same sign for many `k`, and add up to `n` ulp.
+// Unlike in xsf, add with the Kahan compensations `dp` and `dd`, since the rounding errors can have
+// the same sign for many `k`. If `large_k` (for `k > b`), use `k d / (k + b) = d - b d / (k + b)`:
+// the error of `k + b` then only affects the smaller second term.
 #[inline]
 pub(crate) fn laguerre_step<T>(
     k: f64,
@@ -2716,16 +2715,16 @@ where
     T: Mul<f64, Output = T> + Div<f64, Output = T>,
 {
     let s = k + b;
-    let (sum, r) = if large_k {
-        (d, b / s)
+    let (d, dd) = if large_k {
+        let change = (d * (b / s) + dd) + p * (x / s);
+        let next = d - change;
+        (next, (next - d) + change)
     } else {
-        (T::from(0.0), -k / s)
+        // (`dd` is still zero)
+        (d * (k / s) - p * (x / s), T::from(0.0))
     };
-    // (`p` is ready last)
-    let change = (d * r + dd) + p * (x / s);
-    let d = sum - change;
     kahan_step(&mut p, &mut dp, d);
-    [p, d, dp, (d - sum) + change]
+    [p, d, dp, dd]
 }
 
 /// The polynomial `M(-n, b, x)` for `n >= 0` and `b + k != 0` for `0 <= k < n`, using the

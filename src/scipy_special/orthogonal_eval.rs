@@ -6374,7 +6374,14 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
     while k < n {
         let (ks, start) = (k..n.min(k.saturating_add(CHUNK)), state);
         k = ks.end;
-        state = laguerre_steps(ks.clone(), b, x, start);
+        let large_k = f64::from(ks.start) > b;
+        let [p, d, dp, dd] = &mut state;
+        for k in ks.clone() {
+            for i in 0..N {
+                [p[i], d[i], dp[i], dd[i]] =
+                    laguerre_step(k.into(), large_k, b, x[i], [p[i], d[i], dp[i], dd[i]]);
+            }
+        }
         // (LLVM vectorizes the steps only with a single check here)
         if state[0].iter().all(Z::is_finite) {
             continue;
@@ -6389,24 +6396,6 @@ fn laguerre_normalized<Z: sealed::OrthoPolyArg, const N: usize>(
         }
     }
     (state[0], state[1], e)
-}
-
-/// `laguerre_step` for each of `ks` and each point `x`
-#[inline]
-fn laguerre_steps<Z: sealed::OrthoPolyArg, const N: usize>(
-    ks: Range<i32>,
-    b: f64,
-    x: [Z; N],
-    [mut p, mut d, mut dp, mut dd]: [[Z; N]; 4],
-) -> [[Z; N]; 4] {
-    let large_k = f64::from(ks.start) > b;
-    for k in ks {
-        for i in 0..N {
-            [p[i], d[i], dp[i], dd[i]] =
-                laguerre_step(k.into(), large_k, b, x[i], [p[i], d[i], dp[i], dd[i]]);
-        }
-    }
-    [p, d, dp, dd]
 }
 
 /// The steps `ks` from `state`, where a step that overflows is redone with `state` scaled down by a
