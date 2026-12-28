@@ -1,22 +1,16 @@
 //! Translated from scipy/special/_ellip_harm_2.pyx
 //!
-//! Unlike in SciPy, the integrals are computed after a change of variables that removes the
-//! (weighted) endpoint singularities, so that [`quad`] is enough, instead of QUADPACK's `dqags`
-//! and `dqaws`.
-
-use core::f64::consts::{FRAC_PI_2, PI};
+//! Unlike in SciPy, the integral is computed after a change of variables that removes the endpoint
+//! singularities, so that [`quad`] is enough, instead of QUADPACK's `dqags`.
 
 use super::ellip_harm::{Lame, sq_sub};
 use crate::ext::quadpack::quad;
 
-/// The relative tolerance of the integrals
+/// The relative tolerance of the integral
 ///
 /// Unlike in SciPy, not `1e-15`, which [`quad`] can't reach. Its error estimate is so pessimistic
 /// that `1e-13` already gives full accuracy.
 const EPSREL: f64 = 1e-13;
-
-/// `(t, t^2 - h^2, t^2 - k^2)`, with the differences computed without cancellation
-type Point = (f64, f64, f64);
 
 /// Ellipsoidal harmonic function $F^p_n(s)$
 ///
@@ -113,7 +107,7 @@ pub fn ellip_harm_2(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
 ///
 /// where $E^p_n$ is the [ellipsoidal harmonic function](crate::ellip_harm) of the first kind.
 ///
-/// - Returns `NaN` if `p` is invalid, or if the integrals don't converge.
+/// - Returns `NaN` if `p` is invalid, and usually if not `0 < h2 < k2`.
 ///
 /// # Arguments
 /// - `h2`: $h^2$
@@ -126,61 +120,9 @@ pub fn ellip_harm_2(h2: f64, k2: f64, n: u32, p: u32, s: f64) -> f64 {
 /// - [`ellip_harm_2`]: ellipsoidal harmonic function $F^p_n(s)$
 #[must_use]
 pub fn ellip_normal(h2: f64, k2: f64, n: u32, p: u32) -> f64 {
-    let Some(lame) = Lame::new(h2, k2, n, p) else {
-        return f64::NAN;
-    };
-    let (h, k) = (h2.sqrt(), k2.sqrt());
-    let e2 = |(t, t2_h2, t2_k2): Point| {
-        let i = lame.eval_with(t, t2_h2, t2_k2, 1.0, 1.0);
-        i * i
-    };
-
-    // the integrals of `f(t(x))` and `t(x)^2 f(t(x))` over `[0, b]`
-    let moments = |f: &dyn Fn(Point) -> f64, t: &dyn Fn(f64) -> Point, b: f64| {
-        let m0 = quad(|x| f(t(x)), 0.0, b, 0.0, EPSREL);
-        let m2 = quad(
-            |x| {
-                let t = t(x);
-                t.0 * t.0 * f(t)
-            },
-            0.0,
-            b,
-            0.0,
-            EPSREL,
-        );
-        (m0, m2)
-    };
-
-    // `_F_integrand1` and `_F_integrand2` over `[h, k]` with the weight `1 / sqrt((t - h)(k - t))`,
-    // so with `t = h + (k - h) sin^2(theta / 2)` over `[0, pi]`
-    let k_h = (k2 - h2) / (k + h);
-    let ((res, err), (res1, err1)) = moments(
-        &|p| e2(p) / ((p.0 + h) * (p.0 + k)).sqrt(),
-        &|theta| {
-            let (sin, cos) = (0.5 * theta).sin_cos();
-            let (t_h, k_t) = (k_h * sin * sin, k_h * cos * cos);
-            let t = h + t_h;
-            (t, t_h * (t + h), -k_t * (k + t))
-        },
-        PI,
-    );
-
-    // `_F_integrand3` and `_F_integrand4` over `[0, h]` with the weight `1 / sqrt(h - t)`, so with
-    // `t = h sin(phi)` over `[0, pi/2]`, which leaves `E^2(t) / sqrt(k^2 - t^2)`
-    let ((res2, err2), (res3, err3)) = moments(
-        &|p| e2(p) / (-p.2).sqrt(),
-        &|phi| {
-            let (sin, cos) = phi.sin_cos();
-            let h2_t2 = h2 * cos * cos;
-            (h * sin, -h2_t2, -((k2 - h2) + h2_t2))
-        },
-        FRAC_PI_2,
-    );
-
-    let error = 8.0 * (res2 * err1 + err2 * res1 + res * err3 + res3 * err);
-    let result = 8.0 * (res1 * res2 - res * res3);
-    if error > 10e-8 * result.abs() {
-        return f64::NAN;
+    if 0.0 <= h2 && h2 <= k2 {
+        Lame::new(h2, k2, n, p).map_or(f64::NAN, |lame| lame.norm())
+    } else {
+        f64::NAN
     }
-    result
 }
