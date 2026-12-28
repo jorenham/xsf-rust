@@ -4154,8 +4154,26 @@ def _jacobi_wave(
     return _wave(f, x, frequency, lambda k: k / (1 - x * x))
 
 
+def _arb_jacobi(n: flint.arb, a: flint.arb, b: flint.arb, x: flint.arb) -> flint.arb:
+    if n.is_integer():
+        return x.jacobi_p(n, a, b)
+    # DLMF 18.5.7 with the regularized 2F1, which is finite for every alpha
+    y = ((1 - x) / 2).hypgeom_2f1(-n, n + a + b + 1, a + 1, regularized=True)
+    return y * (n + a + 1).gamma() / (n + 1).gamma()
+
+
+def _jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> mp.mpf:
+    # For a negative integer alpha, mpmath's jacobi perturbs the parameters without taking the
+    # limit (wrong for a fractional n, NaN for some integer n). Arb has no value for a negative
+    # integer n, so those stay with mpmath.
+    if not _has_nonpos_int(a + 1) or _has_nonpos_int(n + 1):
+        return _poly(mp.jacobi, n, a, b, x)
+    with wdps(xd(n, a, b) + 20):
+        return mp.mpf(_arb_ball(_arb_jacobi, (n, a, b, x), mp.mp.prec))
+
+
 def r_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
-    return _jacobi_wave(lambda z: _poly(mp.jacobi, n, a, b, z), n, a, b, x)
+    return _jacobi_wave(lambda z: _jacobi(n, a, b, z), n, a, b, x)
 
 
 def r_sh_jacobi(n: mp.mpf, a: mp.mpf, b: mp.mpf, x: mp.mpf) -> RealRef:
