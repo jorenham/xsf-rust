@@ -34,18 +34,18 @@ struct Charge {
     from_h: bool,
 }
 
-/// The distance between the charges `a < b`, without cancellation
-fn distance(a: Charge, b: Charge, h2: f64) -> f64 {
+/// The distance between the charges `a < b`, without cancellation, for `h2 = 1`
+fn distance(a: Charge, b: Charge) -> f64 {
     if a.from_h == b.from_h {
         b.x - a.x
     } else {
-        (h2 - a.x) + b.x
+        (1.0 - a.x) + b.x
     }
 }
 
-/// The fixed charges `q0`, `qh`, and `qk` at `0`, `h2`, and `k2`, with `inner` unit charges between
-/// the first two and `outer` between the last two, at the roots of Chebyshev polynomials
-fn charges(h2: f64, k2: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize) -> Vec<Charge> {
+/// The fixed charges `q0`, `qh`, and `qk` at `0`, `1`, and `1 + gap`, with `inner` unit charges
+/// between the first two and `outer` between the last two, at the roots of Chebyshev polynomials
+fn charges(gap: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize) -> Vec<Charge> {
     // the roots `sin^2` of a shifted Chebyshev polynomial, and `cos^2 = 1 - sin^2`
     let roots = |len: usize| {
         (0..len).map(move |i| {
@@ -55,25 +55,25 @@ fn charges(h2: f64, k2: f64, [q0, qh, qk]: [f64; 3], inner: usize, outer: usize)
     };
     let charge = |q, x, from_h| Charge { q, x, from_h };
     let inner = roots(inner).map(|(sin2, cos2)| {
-        // relative to the closer of `0` and `h2`
+        // relative to the closer of `0` and `1`
         if sin2 < cos2 {
-            charge(1.0, h2 * sin2, false)
+            charge(1.0, sin2, false)
         } else {
-            charge(1.0, -h2 * cos2, true)
+            charge(1.0, -cos2, true)
         }
     });
-    let outer = roots(outer).map(|(sin2, _)| charge(1.0, (k2 - h2) * sin2, true));
+    let outer = roots(outer).map(|(sin2, _)| charge(1.0, gap * sin2, true));
     once(charge(q0, 0.0, false))
         .chain(inner)
         .chain([charge(qh, 0.0, true)])
         .chain(outer)
-        .chain([charge(qk, k2 - h2, true)])
+        .chain([charge(qk, gap, true)])
         .collect()
 }
 
 /// The step of Newton's method for the minimum of the energy, relative to the positions `x`, and
 /// its squared length in the norm of the Hessian matrix
-fn newton_step(charges: &[Charge], h2: f64) -> (Vec<f64>, f64) {
+fn newton_step(charges: &[Charge]) -> (Vec<f64>, f64) {
     let n = charges.len();
     let movable_x = |charge: Charge| if charge.q < 1.0 { 0.0 } else { charge.x };
     let mut force = vec![0.0; n];
@@ -81,7 +81,7 @@ fn newton_step(charges: &[Charge], h2: f64) -> (Vec<f64>, f64) {
     let mut hess = vec![0.0; n * n];
     for (i, &b) in charges.iter().enumerate() {
         for (j, &a) in charges[..i].iter().enumerate() {
-            let d = distance(a, b, h2);
+            let d = distance(a, b);
             let q = a.q * b.q;
             // the derivatives of `ln(d)`
             let (d_a, d_b) = (-movable_x(a) / d, movable_x(b) / d);
@@ -99,26 +99,27 @@ fn newton_step(charges: &[Charge], h2: f64) -> (Vec<f64>, f64) {
     solve(hess, force)
 }
 
-/// Move the unit charges to their equilibrium
-fn relax(charges: &mut [Charge], h2: f64) {
-    loop {
-        let (step, length2) = newton_step(charges, h2);
+/// Move the unit charges to their equilibrium, or `None` if that takes over 100 steps
+fn relax(mut charges: Vec<Charge>) -> Option<Vec<Charge>> {
+    for _ in 0..100 {
+        let (step, length2) = newton_step(&charges);
         // The largest relative decrease of a distance. Divided by `1 + shrink`, the step keeps the
         // order of the charges, and always decreases the (convex) energy.
         let shrink = (1..step.len())
             .map(|i| {
                 let (a, b) = (charges[i - 1], charges[i]);
-                (step[i - 1] * a.x - step[i] * b.x) / distance(a, b, h2)
+                (step[i - 1] * a.x - step[i] * b.x) / distance(a, b)
             })
             .fold(0.0, f64::max);
         for (charge, dx) in charges.iter_mut().zip(step) {
             charge.x += charge.x * dx / (1.0 + shrink);
         }
-        // the convergence is quadratic, so the next step would be negligible (or `length2` is NaN)
-        if !(length2 > f64::EPSILON) {
-            return;
+        // the convergence is quadratic, so the next step would be negligible
+        if length2 <= f64::EPSILON {
+            return Some(charges);
         }
     }
+    None
 }
 
 /// The solution `x` of `A x = b`, and `b^T x`, for the upper triangle of a symmetric positive
@@ -172,7 +173,7 @@ impl Lame {
 
         // the factors `sqrt(|s^2 - h2|)` and `sqrt(|s^2 - k2|)` of the types K, L, M, and N, the
         // number of roots, and that of the `inner` ones, which is the order within the type
-        let (has_h, has_k, roots, inner) = if i <= r {
+        let (has_h, has_k, len, inner) = if i <= r {
             (false, false, r, i)
         } else if i <= n {
             (true, false, n - r - 1, i - r - 1)
@@ -185,16 +186,26 @@ impl Lame {
         };
         // Unlike in SciPy, also `None` for `k2 < h2 < 0`, as the roots need this order
         let ordered = 0.0 < h2 && h2 < k2;
-        if !(k2 - h2).is_finite() || (roots > 0 && !ordered) {
+        if !(k2 - h2).is_finite() || (len > 0 && !ordered) {
             return None;
         }
 
         let psi = [(n % 2 == 1) == (has_h == has_k), has_h, has_k];
-        // DLMF 29.12(iii)
-        let q = psi.map(|has| if has { 0.75 } else { 0.25 });
-        let mut roots = charges(h2, k2, q, inner, roots - inner);
-        relax(&mut roots, h2);
-        roots.retain(|root| root.q == 1.0);
+        let roots = if len > 0 {
+            // DLMF 29.12(iii)
+            let q = psi.map(|has| if has { 0.75 } else { 0.25 });
+            // in units of `h2`, so that the steps can't underflow
+            relax(charges((k2 - h2) / h2, q, inner, len - inner))?
+                .into_iter()
+                .filter(|root| root.q == 1.0)
+                .map(|root| Charge {
+                    x: root.x * h2,
+                    ..root
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Self { h2, k2, psi, roots })
     }
 
@@ -228,10 +239,12 @@ impl Lame {
             psi *= signn * root(s2_k2, k2);
         }
 
-        self.roots.iter().fold(psi, |e, root| {
+        let factors = self.roots.iter().map(|root| {
             let s2 = if root.from_h { s2_h2 } else { s * s };
-            e * (s2 - root.x)
-        })
+            s2 - root.x
+        });
+        // `psi` last, as it can be tiny
+        factors.product::<f64>() * psi
     }
 }
 
