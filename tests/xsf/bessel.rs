@@ -1169,6 +1169,18 @@ fn test_bessel_k_next_to_real_axis() {
         1e-12,
         &[(-620.5, expected), (620.5, expected)],
     );
+    // The small part of `exp(-500) I_v` underflows.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-12,
+        &[((620.5, c64(-500.0, 1e-200)), [-1.394_085_214_712_54e-136, -8.749_288_991_474_324e63])],
+    );
+    // `I_v'(x) - I_v(x)` is almost 0 at `x = v^2`.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ke(v, z)),
+        1e-11,
+        &[((14.0, c64(-196.0, 1e-20)), [-3.550_150_702_389_215_5e-27, -0.054_274_886_535_800_47])],
+    );
 }
 
 #[test]

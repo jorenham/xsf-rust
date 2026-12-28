@@ -46,16 +46,13 @@ fn taylor(f: f64, next: f64, s: f64, v: f64, z: C64) -> C64 {
     c64(f - y2_d2 / 2.0, y * (d1 - y2_d3 / 6.0))
 }
 
-/// J, Y or I at `z` from `w`, whose large part is right, and from `next(x)` as in [`taylor`]
+/// J, Y or I at `z` from `w`, whose large part is right, and from `next` as in [`taylor`]
 ///
 /// For `Re z < 0`, J and I are `e^(+-iπv) f_v(-z)` (DLMF 10.11.1, 10.34.1).
-fn from_large_part(w: C64, v: f64, z: C64, s: f64, next: impl FnOnce(f64) -> f64) -> C64 {
-    let (phase, u) = if z.re > 0.0 {
-        (0.0, z)
-    } else {
-        (z.im.signum() * v, -z)
-    };
-    let (re, next) = (rotate(w, -phase).re, next(u.re));
+fn from_large_part(w: C64, v: f64, z: C64, s: f64, next: f64) -> C64 {
+    let u = if z.re > 0.0 { z } else { -z };
+    let phase = if z.re > 0.0 { 0.0 } else { z.im.signum() * v };
+    let re = rotate(w, -phase).re;
     let f = re + (re - taylor(re, next, s, v, u).re);
     rotate(taylor(f, next, s, v, u), phase)
 }
@@ -68,15 +65,21 @@ fn damping(z: C64, kode: i32) -> f64 {
 /// `w = J_v(z)`, or `e^-|Im z| J_v(z)` for `kode = 2`, with both parts accurate next to the real
 /// axis
 pub(super) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
-    let next = |x: f64| -cyl_bessel_j_c64(v + 1.0, x.into()).re * damping(z, kode);
-    keep_small_part(w, v, z, || from_large_part(w, v, z, -1.0, next))
+    keep_small_part(w, v, z, || {
+        // For integers, `J_(v - 1)` also works, as `J_v' = -v / x J_v + J_(v - 1)` (DLMF 10.6.2)
+        // and J_-v has the same phase. For `v < x`, it is as accurate and can be much faster.
+        let is_lower = v == v.trunc() && (0.0..z.re.abs()).contains(&v);
+        let step = if is_lower { -1.0 } else { 1.0 };
+        let next = -step * cyl_bessel_j_c64(v + step, z.re.abs().into()).re * damping(z, kode);
+        from_large_part(w, step * v, z, -1.0, next)
+    })
 }
 
 /// [`keep_small_part_j`] for `Y_v(z)`
 pub(super) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
-    let next = |x: f64| -bessel_y(v + 1.0, x) * damping(z, kode);
     keep_small_part(w, v, z, || {
         if z.re > 0.0 {
+            let next = -bessel_y(v + 1.0, z.re) * damping(z, kode);
             return from_large_part(w, v, z, -1.0, next);
         }
         // DLMF 10.11.2
@@ -89,12 +92,11 @@ pub(super) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 
 /// Whether `error * K_v(x)` hides a quarter of the digits of `y (I_v' - I_v)(x)` for `x = |Re z|`
 ///
-/// `I_v' / I_v - 1` is about `(v^2 / x - 1) / (2x)` (DLMF 10.40.1, 10.40.3), and `K_v / (π I_v)` is
-/// from DLMF 10.41.3 and 10.41.4.
+/// `I_v' / I_v` and `K_v / (π I_v)` are from the leading terms of DLMF 10.41.3 and 10.41.4.
 fn is_hidden_by_k(v: f64, z: C64, error: f64) -> bool {
-    let (v, x) = (v.abs(), z.re.abs());
-    let small = z.im * (v * v / x - 1.0) / (2.0 * x);
-    let exponent = v.hypot(x) - v * (v / x).asinh();
+    let (v, x, r) = (v.abs(), z.re.abs(), v.hypot(z.re));
+    let small = z.im * (r / x - 1.0 - x / (2.0 * r * r));
+    let exponent = r - v * (v / x).asinh();
     small.abs() * SMALL_PART.powi(3) < error * (-2.0 * exponent).exp()
 }
 
@@ -118,42 +120,39 @@ fn is_lost_in_rotation(v: f64) -> bool {
     v.abs().fract() > SMALL_PART && integer_distance(2.0 * v) < SMALL_PART
 }
 
+/// `I_v(x)`, or `e^-x I_v(x)` for `kode = 2`
+fn i_at(v: f64, x: f64, kode: i32) -> f64 {
+    mul_exp(bessel_ie(v, x), if kode == 1 { x } else { 0.0 })
+}
+
 /// [`keep_small_part_j`] for `I_v(z)`, or `e^-|Re z| I_v(z)` for `kode = 2`
 pub(super) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
-    let next = |x: f64| mul_exp(bessel_ie(v + 1.0, x), if kode == 1 { x } else { 0.0 });
     keep_small_part(w, v, z, || {
         let is_lost = is_lost_in_large_argument(v, z)
             || is_lost_in_miller(v, z)
             || z.re < 0.0 && is_lost_in_rotation(v);
-        if is_lost {
-            from_large_part(w, v, z, 1.0, next)
-        } else {
-            w
+        if !is_lost {
+            return w;
         }
+        from_large_part(w, v, z, 1.0, i_at(v + 1.0, z.re.abs(), kode))
     })
 }
 
 /// [`keep_small_part_j`] for `K_v(z)`, or `e^z K_v(z)` for `kode = 2`
 pub(super) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
-    if z.re > 0.0 {
-        return w;
-    }
     keep_small_part(w, v, z, || {
-        let is_lost = is_lost_in_large_argument(v, z)
-            || is_lost_in_rotation(v) && is_hidden_by_k(v, z, f64::EPSILON);
+        let is_lost = z.re < 0.0
+            && (is_lost_in_large_argument(v, z)
+                || is_lost_in_rotation(v) && is_hidden_by_k(v, z, f64::EPSILON));
         if !is_lost {
             return w;
         }
-        // DLMF 10.34.2, times `e^-x`
+        // DLMF 10.34.2, times `e^z` for `kode = 2`
         let (v, x, s) = (v.abs(), -z.re, z.im.signum());
-        let i = taylor(bessel_ie(v, x), bessel_ie(v + 1.0, x), 1.0, v, -z);
-        let k = taylor(bessel_ke(v, x), -bessel_ke(v + 1.0, x), 1.0, v, -z);
-        // `e^-2x` can underflow where the product is normal.
-        let k = rotate(k, -s * v) * (-x).exp() * (-x).exp() - C64::I * (i * (s * PI));
-        if kode == 1 {
-            k.mul_exp(x)
-        } else {
-            k * C64::cis(z.im)
-        }
+        let i = taylor(i_at(v, x, kode), i_at(v + 1.0, x, kode), 1.0, v, -z);
+        let k = |v| mul_exp(bessel_ke(v, x), if kode == 1 { -x } else { -2.0 * x });
+        let k = taylor(k(v), -k(v + 1.0), 1.0, v, -z);
+        let k = rotate(k, -s * v) - C64::I * (i * (s * PI));
+        if kode == 1 { k } else { k * C64::cis(z.im) }
     })
 }
