@@ -6253,13 +6253,17 @@ fn genlaguerre<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
 }
 
 /// `L_n^(alpha)(z)` from the exact `q = n + alpha + 1 < 1/2`, for `q` next to a pole of `Γ(q)`, or
-/// `None` if the binomial or `M` is out of range
+/// `None` on failure
 fn laguerre_near_pole<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
     let (b, err) = two_sum(alpha, 1.0);
     // binom(n + α, n) = sin(π n) / (n sin(π q) B(b, 1 - q)) (DLMF 5.5.3 and 5.12.1)
     let beta = crate::beta(b, -n - alpha);
-    let d = -sinpi(n) / (n * sinpi_sub(n, -alpha) * beta);
-    (beta.is_normal() && d.is_normal()).then_some(())?;
+    let d = if beta.is_normal() {
+        -sinpi(n) / (n * sinpi_sub(n, -alpha)) / beta
+    } else {
+        scaled_binom(n.into(), alpha.into())?.to_f64().0
+    };
+    d.is_normal().then_some(())?;
     // For Re z < 0, the part (-z)^n of L has a factor 1 / Γ(q) in M (DLMF 13.7.2), so there take
     // `a` from the exact q and the rounded b.
     let a = Dd::new(-n) - if z.re() < 0.0 { err } else { 0.0 };
