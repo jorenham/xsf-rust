@@ -6976,11 +6976,13 @@ LAME_HK = LU(1e-2, 1e2)
 LAME_S = LU(1e-12, 1e3)
 
 
-def lame_args(r: Random) -> tuple[float, float, int, int]:
-    """(h2, k2, n, p) with h2 and k2 - h2 sampled from `LAME_HK`, n in {0, ..., 10}, and p in
+def lame_args(
+    r: Random, n_lo: int = 0, n_hi: int = 10
+) -> tuple[float, float, int, int]:
+    """(h2, k2, n, p) with h2 and k2 - h2 sampled from `LAME_HK`, n in {n_lo, ..., n_hi}, and p in
     {1, ..., 2n + 1}."""
     h2 = LAME_HK.sample(r)
-    n = r.randint(0, 10)
+    n = r.randint(n_lo, n_hi)
     return h2, h2 + LAME_HK.sample(r), n, r.randint(1, 2 * n + 1)
 
 
@@ -7025,6 +7027,18 @@ add(
         ),
         label=f"{LAME_LABEL}, s in k (1 + [1e-12, 1e3]) (log), signm, signn in +-1",
         pretty=f"{LAME}, {LAME_S_PRETTY}, {LAME_SIGNS}",
+    ),
+    D(
+        sampler=lambda r: (
+            *(a := lame_args(r, 11, 30)),
+            r.uniform(0, 2 * math.sqrt(a[1])),
+            *lame_signs(r),
+        ),
+        label=f"{LAME_LABEL.replace('{0, ..., 10}', '{11, ..., 30}')}, s in [0, 2k], "
+        "signm, signn in +-1",
+        pretty=f"{LAME.replace(Int(0, 10).pretty(), Int(11, 30).pretty())}, "
+        f"{nobreak('s', IN, '[0, 2k]')}, {LAME_SIGNS}",
+        n=500,
     ),
     cpp=False,
     note="zeros_c lame",
