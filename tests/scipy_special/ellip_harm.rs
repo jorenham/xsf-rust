@@ -93,11 +93,15 @@ fn test_ellip_harm_s_near_k() {
 
 #[test]
 fn test_ellip_harm_extreme() {
-    // `(-h2)^10` underflows, and `s^2` overflows
+    // `(-h2)^10` underflows, `s^2` overflows, and `k2 - h2` is subnormal
     xsref::assert_cases(
         ellip_harm,
         1e-15,
-        &[((1e-40, 2e-40, 20, 1, 1.0), 1.0), ((1e20, 4e20, 1, 2, 1e160), 1e160)],
+        &[
+            ((1e-40, 2e-40, 20, 1, 1.0), 1.0),
+            ((1e20, 4e20, 1, 2, 1e160), 1e160),
+            ((5e-324, 1e-323, 4, 1, 1.0), 1.0),
+        ],
     );
 }
 
