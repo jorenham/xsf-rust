@@ -465,8 +465,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
         };
         // Unlike in xsf, sum a Pfaff series in double-double instead of by the recurrence in `a`,
         // which takes longer, or if the sum is estimated to lose digits.
-        let recurs = recurrence_eligible(u.abs().max((c - v).abs()), c, false);
-        let first = if recurs { None } else { Some(single()) };
+        let upper = if u.abs() > (c - v).abs() { u } else { c - v };
+        let first = (!recurrence_eligible(upper, c, false)).then(single);
         // (as in `less_accurate`, the error can be twice its estimate)
         if let Some(sum) = first
             && 2.0 * sum.2 < HYP2F1_RECIP_MAX_ERR
@@ -2185,13 +2185,19 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (low, high) = (a.min(b), a.max(b));
     let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
     let s = Dd::ONE - x;
-    // In both cases let k + c >= v. For u < 0, (k + u) (k + c - v) <= (k + 1) (k + c) once k >= -u
-    // and, if v < 0, k + c >= v (c - v). For u > 0, the ratio is at most w (1 + (u - 1)/(k + 1)),
-    // hence at most 1 - 1/(2s) once k + 1 >= -2x (u - 1).
+    // In both cases let k + c >= v. For u > 0, (k + u) / (k + c) >= min(1, u/c) if c > 0, and >= 1
+    // otherwise, so the ratio is at most w (k + p) / (k + 1), hence at most 1 - 1/(2s) once k + 1
+    // >= -2x (p - 1). For u <= 0 and k >= -u, it is at most w if v >= 0 or (1 + v - u) (k + c) >= v
+    // (c - u).
     let (start, bound) = if u > 0.0 {
-        ((-2.0 * x * (u - 1.0)).max(v - c), 2.0 * s.hi)
+        let p = if c > u { u * ((c - v) / c) } else { u - v };
+        ((-2.0 * x * (p - 1.0)).max(v - c), 2.0 * s.hi)
     } else {
-        let floor = if v < 0.0 { v * (c - v) } else { v };
+        let floor = if v < 0.0 {
+            v * (c - u) / (1.0 + (v - u))
+        } else {
+            v
+        };
         ((-u).max(floor - c), s.hi)
     };
     if start >= HYP2F1_MAXITER as f64 {
