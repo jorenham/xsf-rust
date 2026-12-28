@@ -1876,6 +1876,25 @@ fn test_hyp1f1_real_large_degree() {
 }
 
 #[test]
+fn test_hyp1f1_complex_large_degree() {
+    // Arb at the exact binary64 inputs.
+    xsref::assert_cases(
+        hyp1f1_complex,
+        2e-14,
+        &[
+            (
+                (-120_000.0, -51.9, c64(0.006, 0.001)),
+                c64(-2.214_459_518_950_764_6e8, 1.630_811_006_638_513e8),
+            ),
+            (
+                (-70000.0, -51.14, c64(0.023, 0.001)),
+                c64(-8.561_923_380_585_543e16, -2.148_712_031_030_594_3e17),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_real_cancelling_negative_b() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(

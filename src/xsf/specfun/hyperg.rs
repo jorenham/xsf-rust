@@ -1686,9 +1686,10 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         if k >= f64::from(n) {
             return None;
         }
-        let seed = |k: f64| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
-        let (p, p1) = seed(k).zip(seed(k - 1.0))?;
-        Some(laguerre_poly_from(k, n - k as i32, b, z, p - p1, p))
+        let seed = |k: f64, b| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
+        let (p, m) = seed(k, b).zip(seed(k - 1.0, b + 1.0))?;
+        // M(-k, b, z) - M(1 - k, b, z) (DLMF 13.3.4), which can be far below `p`
+        Some(laguerre_poly_from(k, n - k as i32, b, z, -z / b * m, p))
     };
     let usable = (mass.is_finite() || !sum.is_finite())
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
