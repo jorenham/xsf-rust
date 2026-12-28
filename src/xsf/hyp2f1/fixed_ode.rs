@@ -359,17 +359,17 @@ fn connection(params: [f64; 3], z: C64) -> Option<ScaledC64> {
     (check.relative_error() < 2.0 * f64::EPSILON).then(|| check.value.into())
 }
 
-/// The estimate's value, but for finite parameters with 0 < |1 - z| < 1, if its relative error may
-/// exceed HYP2F1_ETHRESH, a `connection` or the fixed-point continuation in each part that differs
-/// by more than twice the estimated error. A part that overflows becomes infinite only if it
-/// exceeds that error.
-pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> C64 {
+/// The estimate, but for finite parameters with 0 < |1 - z| < 1, if its relative error may exceed
+/// HYP2F1_ETHRESH, a `connection` or the fixed-point continuation in each part that differs by more
+/// than twice the estimated error. A part that overflows becomes infinite only if it exceeds that
+/// error.
+pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -> Estimate {
     let value = estimate.value;
     let r = (1.0 - z).norm();
     // Unlike in xsf, check by a connection before continuing in fixed point.
     if r > 0.0 && r < 1.0 && params.iter().all(|x| x.is_finite()) && estimate.exceeds(1.0) {
         let check = connection(params, z).or_else(|| evaluate(params, z, estimate));
-        check.map_or(value, |f| {
+        check.map_or(estimate, |f| {
             let error = f64::EPSILON * f.mantissa.norm();
             // Compare at the scale of f, as its parts and their error can overflow.
             let part = |old: f64, m: f64| {
@@ -381,10 +381,11 @@ pub(super) fn replace_inaccurate(params: [f64; 3], z: C64, estimate: Estimate) -
                     old
                 }
             };
-            c64(part(value.re, f.mantissa.re), part(value.im, f.mantissa.im))
+            let value = c64(part(value.re, f.mantissa.re), part(value.im, f.mantissa.im));
+            Estimate::within_epsilon(value)
         })
     } else {
-        value
+        estimate
     }
 }
 
@@ -448,7 +449,7 @@ mod tests {
             // An accurate estimate needs no replacement.
             ([-1.0, -1.0, -0.5], c64(0.25, 0.0), accurate, [accurate.value.re, 0.0]),
         ] {
-            let value = replace_inaccurate(params, z, estimate);
+            let value = replace_inaccurate(params, z, estimate).value;
             xsref::assert_close([value.re, value.im], expected, 1e-15, (params, z));
         }
     }

@@ -67,8 +67,8 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     let recurrence = (c > 0.0 && sum.error > tol).then(|| polynomial_recurrence(n, other, c, z));
     match recurrence.flatten() {
         Some(f) if n > 1 && (f.value - sum.value).norm() <= tol => sum.value,
-        Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)),
-        None => fixed_ode::replace_inaccurate([a, b, c], z, sum),
+        Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)).value,
+        None => fixed_ode::replace_inaccurate([a, b, c], z, sum).value,
     }
 }
 

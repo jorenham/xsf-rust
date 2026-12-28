@@ -466,10 +466,7 @@ pub(super) fn hyp2f1_inverse(
         // Unlike in xsf, replace an inaccurate limit by fixed-point continuation where |1 - z| < 1,
         // or else leave that to the caller.
         let limit = inverse_limit(params, z, euler);
-        if (1.0 - z).norm() >= 1.0 {
-            recheck.error = limit.relative_error();
-        }
-        return fixed_ode::replace_inaccurate(params, z, limit);
+        return recheck.with_error(fixed_ode::replace_inaccurate(params, z, limit));
     }
     // Unlike in xsf, keep the rounding errors that a cancellation of the two solutions magnifies.
     if let Some(value) = guarded::inverse(params, z) {
@@ -574,14 +571,11 @@ pub(super) fn hyp2f1_inverse(
         if estimate.value == unpaired.value {
             estimate.error += coefficient_error();
         }
-        if (1.0 - z).norm() < 1.0 {
-            fixed_ode::replace_inaccurate(params, z, estimate)
-        } else {
-            recheck.error = estimate.relative_error();
-            let mass = unpaired.cancellation / rounding * unpaired.value.norm();
-            recheck.inverse_dd = SERIES_ROUNDOFF * f64::EPSILON * mass < estimate.value.norm();
-            estimate.value
-        }
+        let estimate = fixed_ode::replace_inaccurate(params, z, estimate);
+        let mass = unpaired.cancellation / rounding * unpaired.value.norm();
+        recheck.inverse_dd = SERIES_ROUNDOFF * f64::EPSILON * mass < estimate.value.norm();
+        recheck.error = estimate.relative_error();
+        estimate.value
     };
     // Unlike in xsf, try pole pairing when an unpaired sum is lossy.
     let pair = |x, y, a_minus_b| hyp2f1_transform2_near_integer(x, y, a_minus_b, c, z, complements);

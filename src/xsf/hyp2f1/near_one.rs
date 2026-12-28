@@ -1226,7 +1226,7 @@ pub(super) fn hyp2f1_near_one_checked(
             estimate = s.with_close_components(estimate.value);
             // Unlike in xsf, retry an inaccurate check in fixed point.
             if c > 0.0 && estimate.value.is_finite() && estimate.value != selected.value {
-                return fixed_ode::replace_inaccurate(params, z, estimate);
+                return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
             }
         } else if (a < 0.0 && b < 0.0) || (c > 0.0 && (c - a - b).round() != 0.0) {
             // The series cancellation can underestimate the loss at or near an integer balance. For
@@ -1234,7 +1234,7 @@ pub(super) fn hyp2f1_near_one_checked(
             // (DLMF 15.8.10).
             estimate.error = f64::INFINITY;
             // Unlike in xsf, check the unresolved connection in fixed point.
-            return fixed_ode::replace_inaccurate(params, z, estimate);
+            return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
         }
     }
     // Unlike in xsf, retry a lossy sum in fixed point if continuation declined it or may be
@@ -1250,7 +1250,7 @@ pub(super) fn hyp2f1_near_one_checked(
         && !(confirmable && continuation::confirms(params, z, estimate.value))
     {
         estimate.error = relative_error * estimate.value.norm();
-        return fixed_ode::replace_inaccurate(params, z, estimate);
+        return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
     }
     // A check that keeps the value does not raise its error.
     let kept = (estimate.value == selected.value).then_some(relative_error);
