@@ -211,8 +211,8 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
     };
     let t = prolate_decay_start(m, c, cv);
     // The sums cancel where S decays.
-    if let Some((f, d, af, _)) = sum(x)
-        && (x <= t || keeps(f, af))
+    if let Some((f, d, af, ad)) = sum(x)
+        && (x <= t || keeps(f, af) && keeps(d, ad))
     {
         return (f, d);
     }
