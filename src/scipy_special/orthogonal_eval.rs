@@ -845,13 +845,15 @@ fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<(C64, f64)> {
     };
     // Where that fails, use rounded parameters if they keep the poles and both forms agree.
     let rounded = || {
+        // (c - x is c, c + n, c - q or q)
+        let lost = |x: Dd| loses_pole_offset((c - x).hi, (c - x - (c.hi - x.hi)).hi);
+        if [Dd::ZERO, -n, q, c_minus_q].into_iter().any(lost) {
+            return None;
+        }
         let f = |b: Dd, z: C64| C64::from(crate::hyp2f1(-n.hi, b.hi, c.hi, Complex::from(z)));
         let (u, v) = (f(q, w), f(c_minus_q, z) * power?);
         let err = 0.5 * HYP2F1_RECUR_TOL;
-        // (c - x is c, c + n, c - q or q)
-        let lost = |x: Dd| loses_pole_offset((c - x).hi, (c - x - (c.hi - x.hi)).hi);
-        let lost = [Dd::ZERO, -n, q, c_minus_q].into_iter().any(lost);
-        (!lost && (u - v).norm() <= err * v.norm()).then_some((v, err))
+        ((u - v).norm() <= err * v.norm()).then_some((v, err))
     };
     let y = fixed.map(|f| (f, HYP2F1_ETHRESH)).or_else(rounded);
     y.filter(|(f, _)| f.norm().is_normal())
