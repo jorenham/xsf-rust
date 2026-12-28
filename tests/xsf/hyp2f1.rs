@@ -9630,11 +9630,32 @@ fn test_hyp2f1_c64_large_c_cancellation() {
             (-0.999_999_999_999_999_9, -5.999_999_999_999_998, 6e11, c64(-1e11, 6e3)),
             c64(3.474_015_770_986_639e-16, 5.999_999_999_999_998e-8),
         ),
+        // z near 1 for b close to c, also on the cut
+        (
+            (4.9, 35000.0, 35004.0, c64(0.989, 0.013)),
+            c64(-210_723_084.581_446_3, -403_395_019.287_862_6),
+        ),
+        (
+            (2.7, 20000.0, 20004.2, c64(1.06, 0.0)),
+            c64(-1_181.884_365_248_479_5, 1_626.724_272_415_554_4),
+        ),
+        (
+            (0.5, 90000.0, 89997.5, c64(0.9993, -0.0015)),
+            c64(20.702_972_607_421_223, -13.407_936_889_369_335),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-13, &cases);
         xsref::assert_cases(swapped(f), 1e-13, &cases);
     }
+}
+
+#[test]
+fn test_hyp2f1_c64_large_c_tiny_imag() {
+    // Im F is proportional to a b. Arb at the binary64 inputs, compared componentwise.
+    let input = (-0.000_24, -7.4e-5, 200.0, c64(2.71, 0.1));
+    let expected = [1.000_000_000_242_297_3, 9.003_032_952_868_141e-12];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
 
 #[test]

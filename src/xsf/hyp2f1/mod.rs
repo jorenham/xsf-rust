@@ -415,17 +415,25 @@ fn hyp2f1_nonterminating(
         return check_forms(pfaff::hyp2f1_pfaff(params, z, recheck), recheck);
     }
     if in_annulus {
-        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
+        // Unlike in xsf, first try the large-c series of the Pfaff transform with a tail bound, as
+        // the two solutions at 1 - z can grow like exp(c |1 - z|) and then cancel.
+        return series::large_c_pfaff(params, z).unwrap_or_else(|| {
+            near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck)
+        });
     }
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
     }
-    // Unlike in xsf, first try the large-c series with a tail bound, even on the cut. If its shifts
-    // c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
+    // Unlike in xsf, first try the large-c series with a tail bound, even on the cut, preferably
+    // with a tail that is also small next to Im F, which is proportional to a small a and b. If its
+    // shifts c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
+    let small = a.abs().min(1.0) * b.abs().min(1.0);
+    let mut tols = [f64::EPSILON * small, f64::EPSILON].into_iter();
     if c > 0.0
         && z.is_finite()
-        && let Some(value) =
-            series::large_c_bounded(params, z, z_abs).or_else(|| inverse::split_shifts(params, z))
+        && let Some(value) = tols
+            .find_map(|tol| series::large_c_bounded(params, z, z_abs, tol))
+            .or_else(|| inverse::split_shifts(params, z))
     {
         return value;
     }
