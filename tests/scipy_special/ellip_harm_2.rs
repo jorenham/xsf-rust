@@ -161,7 +161,7 @@ fn test_ellip_normal_h_near_k() {
             ((h2, k2, 2, 5), expected),
             // `1 - t^2 / h2` cancels; mpmath
             ((1.0, 1.000_000_02, 2, 1), 3.351_032_264_526_018e-16),
-            // the integrals cancel; Arb
+            // an integrand has a narrow peak at `h`; Arb
             ((58.2, 58.27, 4, 6), 4_582.303_922_104_93),
         ],
     );
@@ -171,6 +171,9 @@ fn test_ellip_normal_h_near_k() {
 fn test_ellip_normal_large_n() {
     // the polynomial cancels in powers of `s^2 - h2`; Arb
     xsref::assert_cases(ellip_normal, 1e-14, &[((1.0, 1.25, 30, 40), 9.991_601_098_768_361e-31)]);
+    // partial products underflow; Arb
+    let expected = 2.416_063_535_621_078e-185;
+    xsref::assert_cases(ellip_normal, 5e-14, &[((1e-8, 100.0, 100, 26), expected)]);
 }
 
 #[test]

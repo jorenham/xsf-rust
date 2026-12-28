@@ -4,6 +4,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter::once;
 
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 
 /// `x^2 - c`, without the rounding error of `x^2`, which matters if `x^2 ~ c`
 pub(super) fn sq_sub(x: f64, c: f64) -> f64 {
@@ -159,14 +160,14 @@ fn solve(mut a: Vec<f64>, mut b: Vec<f64>) -> (Vec<f64>, f64) {
 ///
 /// Its off-diagonal elements are `-1 / d^2`, and its rows sum to `fixed`. By eliminating with these
 /// sums instead of the diagonal (as in the GTH algorithm), nothing is subtracted.
-fn pivots(roots: &[Charge], fixed: impl Fn(Charge) -> f64) -> Vec<f64> {
+fn pivots(roots: &[Charge], h2: f64, fixed: impl Fn(Charge) -> f64) -> Vec<f64> {
     let n = roots.len();
     let mut sums: Vec<f64> = roots.iter().map(|&root| fixed(root)).collect();
     // the negated upper triangle
     let mut a = vec![0.0; n * n];
     for (j, &root) in roots.iter().enumerate() {
         for (i, &below) in roots[..j].iter().enumerate() {
-            a[i * n + j] = distance(below, root).powi(-2);
+            a[i * n + j] = (h2 * distance(below, root)).powi(-2);
         }
     }
     for j in 0..n {
@@ -175,7 +176,8 @@ fn pivots(roots: &[Charge], fixed: impl Fn(Charge) -> f64) -> Vec<f64> {
         let pivot = sums[j] + row[j + 1..].iter().sum::<f64>();
         for (i, row_i) in (j + 1..n).zip(below.chunks_exact_mut(n)) {
             let l = row[i] / pivot;
-            sums[i] += l * sums[j];
+            // `l` can underflow
+            sums[i] += row[i] * (sums[j] / pivot);
             for (x, y) in row_i[i + 1..].iter_mut().zip(&row[i + 1..]) {
                 *x += l * y;
             }
@@ -278,10 +280,10 @@ impl Lame {
 
     /// `_ellipsoid_norm`
     ///
-    /// Unlike in SciPy, without integrals, which cancel if `h2 ~ k2`. In Cartesian coordinates, the
-    /// integrand is the square of a harmonic polynomial, which is an eigenstate of Gaudin's spin
-    /// model. Its norm is the determinant of the Hessian matrix of the energy of the charges, times
-    /// simple factors, see <https://arxiv.org/abs/math/0402349>.
+    /// Unlike in SciPy, without integrals. In Cartesian coordinates, the integrand is the square of
+    /// a harmonic polynomial, which is an eigenstate of Gaudin's spin model. Its norm is the
+    /// determinant of the Hessian matrix of the energy of the charges, times simple factors, see
+    /// Theorem 5.2 of <https://arxiv.org/abs/math/0408001>.
     pub(super) fn norm(&self) -> f64 {
         let (h2, k2) = (self.h2, self.k2);
         let gap = (k2 - h2) / h2;
@@ -293,6 +295,7 @@ impl Lame {
             } else {
                 [root.x, 1.0 - root.x, gap + (1.0 - root.x)]
             }
+            .map(|d| h2 * d)
         };
         let fixed = |root| {
             q.iter()
@@ -301,20 +304,28 @@ impl Lame {
                 .sum()
         };
 
-        // runs over `3, 5, ..., 2 n + 1`, to divide by `(2 n + 1)!!` without overflow
-        let mut odd = 1.0;
         let mut norm = 4.0 * PI;
-        let factors = [h2 * k2, h2 * (k2 - h2), k2 * (k2 - h2)];
-        for (factor, _) in factors.iter().zip(self.psi).filter(|(_, has)| *has) {
+        // apart, as the partial products can overflow
+        let mut exp = 0;
+        // runs over `3, 5, ..., 2 n + 1`
+        let mut odd = 1.0;
+        let mut multiply = |x: f64| {
             odd += 2.0;
-            norm *= factor / odd;
+            let (m, e) = frexp_f64(norm * x / odd);
+            norm = m;
+            exp += e;
+        };
+        let factors = [h2 * k2, h2 * (k2 - h2), k2 * (k2 - h2)];
+        for (factor, _) in factors.into_iter().zip(self.psi).filter(|(_, has)| *has) {
+            multiply(factor);
         }
-        for (&root, pivot) in self.roots.iter().zip(pivots(&self.roots, fixed)) {
-            let x = h2 * h2 * distances(root).iter().product::<f64>() * pivot.sqrt();
-            norm *= 8.0 * x * x / ((odd + 2.0) * (odd + 4.0));
-            odd += 4.0;
+        for (&root, pivot) in self.roots.iter().zip(pivots(&self.roots, h2, fixed)) {
+            let [a, b, c] = distances(root);
+            let x = a * b * (c * pivot.sqrt());
+            multiply(8.0 * x);
+            multiply(x);
         }
-        norm
+        ldexp_f64(norm, exp)
     }
 }
 
