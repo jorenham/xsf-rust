@@ -1130,8 +1130,8 @@ fn rmn2l(
     // NOTE: `df[k - 1]` for k <= nm is out of bounds if nm > df.len() (200 in rswfo) before
     // convergence (sdmn already indexes out of bounds in that case).
     let (suc, kept) = rmn_norm(m, n, nm, df, r0, kd);
-    // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
-    *cancels = kept < f64::EPSILON / R2_CONTINUE_TOL;
+    // Unlike in xsf, report cancellation in the normalization shared with kmn.
+    *cancels = kept < R_LEAST_KEPT;
 
     let a0 = one_minus_inv_square(kd, x).powf(0.5 * f64::from(m)) / suc;
     // Unlike in xsf, don't return zero if the factor underflows, since R2 can overflow then.
