@@ -9,7 +9,7 @@ use super::{
     polynomial_estimate, series, sort_descending,
 };
 use crate::consts::EPSILON_SQ;
-use crate::ext::{Scaled, hyp2f1_poly_dd, mul_gamma_ratio};
+use crate::ext::{HYP2F1_RECUR_TOL, Scaled, hyp2f1_poly_dd, hyp2f1_recur, mul_gamma_ratio};
 use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::{dd, frexp_f64, two_sum};
 
@@ -86,10 +86,24 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
             .or_else(|| euler::columns(&a, &b, z, prefix?))
             .or_else(|| fixed_endpoint::taylor(&descending(a), &descending(b), z))
     });
-    // The slow accelerated sum last, and only where the result would be NaN.
+    // The slow accelerated sum, only where the result would be NaN.
     let last = || alternating::pfq_alternating(&descending(a), &descending(b), z);
     let y = y.filter(|v| v.trusted().is_some()).or_else(last);
-    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a1, a2, a3], &[b1, b2], z)))
+    let y = y.or_better(|| polynomial_estimate(&[a1, a2, a3], &[b1, b2], z));
+    Estimate::or_nan(y.or_better(|| {
+        // The recurrence of a 2F1 can be accurate for large parameters where the series cancel.
+        y.is_none_or(|y| y.err > HYP2F1_RECUR_TOL).then_some(())?;
+        let ([a1, a2], [b]) = cancelled([a1, a2, a3], [b1, b2])?;
+        let v = hyp2f1_recur(a1, a2, b, z).filter(|v| v.err <= HYP2F1_RECUR_TOL)?;
+        Estimate::scaled_certain(v)
+    }))
+}
+
+/// The parameters of the 2F1 that is left if a common parameter cancels
+fn cancelled(a: [f64; 3], b: [f64; 2]) -> Option<([f64; 2], [f64; 1])> {
+    let mut pairs = (0..3).flat_map(|i| (0..2).map(move |j| (i, j)));
+    let (i, j) = pairs.find(|&(i, j)| a[i] == b[j])?;
+    Some(([a[(i + 1) % 3], a[(i + 2) % 3]], [b[1 - j]]))
 }
 
 /// `hyp3f2` and an estimate of its relative error
@@ -105,12 +119,10 @@ pub(super) fn estimate(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> O
         return Some(Estimate::new(y, 8.0 * f64::EPSILON));
     }
     // a common parameter cancels: 2F1, or 1F0 if that has one as well
-    let mut pairs = (0..3).flat_map(|i| (0..2).map(move |j| (i, j)));
-    let Some((i, j)) = pairs.find(|&(i, j)| a[i] == b[j]) else {
+    let Some((mut a, mut b)) = cancelled(a, b) else {
         return clausen(a, b, z)
             .or_else(|| pfq_real(&mut a, &mut b, z).or_better(|| recurrence_paired(a, b, z)));
     };
-    let (mut a, mut b) = ([a[(i + 1) % 3], a[(i + 2) % 3]], [b[1 - j]]);
     let sum = match a.iter().position(|&v| v == b[0]) {
         // the closed form of `pfq_estimate` is also real for z > 1 if `a` is an integer
         Some(i) => return pfq_estimate(&[a[1 - i]], &[], z),
