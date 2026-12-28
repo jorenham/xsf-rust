@@ -56,7 +56,7 @@ pub(crate) fn lpmns(m: i32, n: i32, x: f64, root: f64, pm: &mut [f64], pd: &mut 
         pm0 = pmk;
     }
     pm[m as usize] = pmk;
-    // Unlike in xsf, keep the digits next to x = 1 for large n.
+    // Unlike in xsf, keep the digits next to x = 1 for large n. (1 - x is exact from x = 1/2)
     if x >= 0.5 {
         lpmns_by_differences(m, n, x, pm, pd);
         return;

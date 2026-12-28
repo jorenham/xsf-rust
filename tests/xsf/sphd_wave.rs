@@ -247,6 +247,13 @@ fn test_oblate_aswfa_adjacent_inputs() {
 }
 
 #[test]
+fn test_prolate_aswfa_large_m() {
+    // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    let expected = (8.731_138_254_279_16e53, -6.570_112_323_993_277e60);
+    xsref::assert_close(xsf::prolate_aswfa_nocv(301, 305, 0.0, 0.99998), expected, 1e-13, 0.99998);
+}
+
+#[test]
 fn test_oblate_aswfa_overflow() {
     // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
     xsref::assert_cases(

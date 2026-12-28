@@ -101,13 +101,17 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64, scale: f64) -> (f64, f64, f6
     let Some((last, mut pm, mut pd)) = buffers else {
         return (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     };
-    // The factor (1 - x^2)^(m/2) can underflow before the sums. Then multiply them by its root.
     let z = (1.0 - x) * (1.0 + x);
-    let half = z.powf(0.25 * f64::from(m));
-    let (root, scale) = if (half * half).is_normal() {
+    // The least of the products (2k - 1)!! (1 - x^2)^(k/2) for k <= m in `lpmns`
+    let least: f64 = (1..=m)
+        .map(|k| f64::from(2 * k - 1) * z.sqrt())
+        .take_while(|&factor| factor < 1.0)
+        .product();
+    // If it underflows, multiply the sums by the root of (1 - x^2)^(m/2) instead.
+    let (root, scale) = if least.is_normal() {
         (z.sqrt(), scale)
     } else {
-        (z.sqrt().sqrt(), scale * half)
+        (z.sqrt().sqrt(), scale * z.powf(0.25 * f64::from(m)))
     };
     lpmns(m, last, x, root, &mut pm, &mut pd);
     let (f, d, af, ad) = terms.take_while(|&(l, _)| l <= last).fold(
