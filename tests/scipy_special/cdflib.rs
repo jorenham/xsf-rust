@@ -744,7 +744,11 @@ fn test_ncfdtr_huge_dfd() {
     );
     // d ln(p) / d ln(f) ~ dfn / 2 here, so the inverse has 2 / dfn times the error of `ncfdtr`
     xsref::assert_cases(ncfdtri, 7e-11, &[((0.001, 1e200, 0.01, 0.9), 7.559_458_169_039_486e-85)]);
-    // the same for moderate parameters and tiny `x`, from Arb
+}
+
+#[test]
+fn test_ncfdtr_small_dfn() {
+    // tiny `x`, where the inverse has 2 / dfn times the error of `ncfdtr`; from Arb
     xsref::assert_cases(ncfdtr, 1e-14, &[((0.01, 3.0, 0.02, 1e-200), 0.096_516_208_488_123_17)]);
     xsref::assert_cases(
         ncfdtri,

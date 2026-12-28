@@ -1581,6 +1581,7 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
 /// - the central Poisson weight is computed with `igam_fac`, since `exp` loses `~nc ln(nc) eps`,
 /// - the first terms of the recurrences are computed with `lbeta`, also if `a < 2`, where the
 ///   `lgam` differences lose `~b ln(b) eps`,
+/// - the first term is evaluated separately where the backward sum could miss it or lose digits,
 /// - `ln(1 - x)` is computed with `ln_1p`,
 /// - subnormal `x` is handled separately, since it rounds,
 /// - the beta terms are rescaled by powers of 2 if the central one underflows,
@@ -1698,15 +1699,14 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let cent_term = (ln_cent - f64::from(scale) * LN_2).exp();
     let mut dnterm = cent_term;
 
-    // Unlike in cdflib, also evaluate the first term separately if `dfn < 2` and `x < 1/2`, as the
-    // recurrence carries the `~icent |ln x| eps` rounding of the central beta term down to it, and
-    // inversion for `f` amplifies that by up to `2 / dfn`.
-    let i_min = if dfn < 2.0 && yy > 0.5 { 1.0 } else { i_min };
+    // Unlike in cdflib, also evaluate the first term separately if its power series applies, which
+    // avoids the `~icent |ln x| eps` of the central beta term that the recurrence carries down
+    let i_min = i_min.max(f64::from(incbet_use_pseries(b, xx)));
 
-    // Unlike in cdflib, without a test before the first step, as the central term underflows for a
-    // tiny `nc` while the next need not, with `>` instead of `>=`, which never ends if `eps * ssum`
-    // underflows, and not past the underflow of the Poisson weight, which gets stuck at a subnormal
-    // while the scaled `betdn` grows
+    // Unlike in cdflib, test the size of a term only after a step, as the central one underflows
+    // for a tiny `nc` while the next need not, with `>` instead of `>=`, which goes on to the end
+    // if `eps * ssum` underflows, and stop at a subnormal Poisson weight, which gets stuck while
+    // the scaled `betdn` grows
     while i > i_min {
         xmult *= i / xnonc;
         i -= 1.0;
@@ -1725,8 +1725,8 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     }
     let norm = last_term_norm(scale_up, scale, dnterm, || {
         // without the `~icent eps` of rounding that `adn` carries down from `icent`
-        let a = dfn / 2.0 + i;
-        ln_beta_term(a, b, xx, yy, lnxx, lnyy, ln_beta_norm(a, b), stirling).0
+        let a_last = dfn / 2.0 + i;
+        ln_beta_term(a_last, b, xx, yy, lnxx, lnyy, ln_beta_norm(a_last, b), stirling).0
     });
 
     i = icent + 1.0;
