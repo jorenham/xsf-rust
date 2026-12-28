@@ -6261,7 +6261,7 @@ fn laguerre_near_pole<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Opti
     let d = if beta.is_normal() {
         -sinpi(n) / (n * sinpi_sub(n, -alpha)) / beta
     } else {
-        scaled_binom(n.into(), alpha.into())?.to_f64().0
+        scaled_binom(n.into(), alpha.into()).and_then(|d| mul_scaled(1.0, 0, d))?
     };
     d.is_normal().then_some(())?;
     // For Re z < 0, the part (-z)^n of L has a factor 1 / Γ(q) in M (DLMF 13.7.2), so there take
