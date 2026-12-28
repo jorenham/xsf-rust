@@ -415,7 +415,11 @@ fn hyp2f1_nonterminating(
         return check_forms(pfaff::hyp2f1_pfaff(params, z, recheck), recheck);
     }
     if in_annulus {
-        return near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
+        // Unlike in xsf, first try the large-c series of the Pfaff transform with a tail bound, as
+        // the two solutions at 1 - z can grow like exp(c |1 - z|) and then cancel.
+        return series::large_c_pfaff(params, z).unwrap_or_else(|| {
+            near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck)
+        });
     }
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
@@ -424,8 +428,8 @@ fn hyp2f1_nonterminating(
     // c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
     if c > 0.0
         && z.is_finite()
-        && let Some(value) =
-            series::large_c_bounded(params, z, z_abs).or_else(|| inverse::split_shifts(params, z))
+        && let Some(value) = series::large_c_bounded(params, z, z_abs, f64::EPSILON)
+            .or_else(|| inverse::split_shifts(params, z))
     {
         return value;
     }
