@@ -192,6 +192,27 @@ fn test_prolate_aswfa_slope() {
 }
 
 #[test]
+fn test_aswfa_endpoint_large_n() {
+    // mpmath at 50 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[
+            ((1, 147, 0.0005, 0.9999), (84.033_571_129_978_09, 151_563.714_822_728_8)),
+            ((0, 115, 0.0008, -0.9999), (-0.436_301_846_414_742_85, 4_679.747_117_069_494)),
+        ],
+    );
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        1e-14,
+        &[
+            ((1, 147, 0.0005, 0.9999), (84.033_571_129_562_58, 151_563.714_830_382_26)),
+            ((0, 115, 0.0008, -0.9999), (-0.436_301_846_397_527_7, 4_679.747_117_265_214)),
+        ],
+    );
+}
+
+#[test]
 fn test_oblate_aswfa_endpoint_slope() {
     // Straddle the Ferrers tolerance. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let f = |x| xsf::oblate_aswfa_nocv(0, 150, 20.0, x).0;

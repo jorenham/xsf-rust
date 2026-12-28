@@ -3,6 +3,7 @@
 //!
 //! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
+use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::phase::Quadrant;
 use crate::xsf::specfun::{self, Status};
@@ -769,11 +770,19 @@ fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64)
     }
     // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.
     let cv = cv.unwrap_or_else(|| if c < 1e-10 { 0.0 } else { segv(m, n, c, kd) });
+    let (m, n) = (m as i32, n as i32);
     let (mut s1f, mut s1d) = (f64::NAN, f64::NAN);
-    if specfun::aswfa(x, m as i32, n as i32, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
+    if specfun::aswfa(x.abs(), m, n, c, kd, cv, &mut s1f, &mut s1d) == Status::NoMemory {
         return (f64::NAN, f64::NAN);
     }
-    (s1f, s1d)
+    // Unlike in xsf, reflect a negative x here (DLMF 30.4.2), so that S keeps the digits next to -1
+    // too.
+    if x < 0.0 {
+        let sign = neg_one_pow(n - m);
+        (sign * s1f, -sign * s1d)
+    } else {
+        (s1f, s1d)
+    }
 }
 
 fn aswfa_cv(m: f64, n: f64, c: f64, cv: f64, x: f64, kd: i32) -> (f64, f64) {

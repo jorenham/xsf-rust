@@ -26,7 +26,7 @@ pub(crate) fn aswfa(
     // Input :  m  --- Mode parameter,  m = 0,1,2,...
     //          n  --- Mode parameter,  n = m,m+1,...
     //          c  --- Spheroidal parameter
-    //          x  --- Argument of angular function, |x| < 1.0
+    //          x  --- Argument of angular function, 0 <= x < 1.0
     //          KD --- Function code
     //                 KD=1 for prolate;  KD=-1 for oblate
     //          cv --- Characteristic value
@@ -50,9 +50,7 @@ pub(crate) fn aswfa(
         return Status::NoMemory;
     };
     let eps = 1e-14;
-    let x0 = x;
-    let x = x.abs();
-    let ip = i32::from((n - m) % 2 != 0);
+    let ip = (n - m) % 2;
     let nm = 40 + (f64::from((n - m) / 2) + c) as i32;
     let nm2 = nm / 2 - 2;
     // Unlike in xsf, expand directly up to cv = -c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn ignores
@@ -66,9 +64,7 @@ pub(crate) fn aswfa(
     if kd == 1 {
         // Unlike in xsf, don't sum the coefficients of sckb, which cancel for large c.
         let df = (status == Status::Ok).then_some(&*df);
-        let (f, d) = aswfa_prolate(m, n, c, cv, df, x);
-        let sign: f64 = if x0 < 0.0 { -1.0 } else { 1.0 };
-        (*s1f, *s1d) = (sign.powi(ip) * f, sign.powi(1 - ip) * d);
+        (*s1f, *s1d) = aswfa_prolate(m, n, c, cv, df, x);
         return Status::Ok;
     }
     // Unlike in xsf, keep the digits of 1 - x next to x = 1.
@@ -76,10 +72,10 @@ pub(crate) fn aswfa(
     // Unlike in xsf, sum phase-free Ferrers functions.
     let sum = |df: &[f64], t| ferrers_sum(m, ip, df, t);
     if oblate_expand {
-        let t = x.min((-cv).sqrt() / c).copysign(x0);
+        let t = x.min((-cv).sqrt() / c);
         let series = aswfa_series(m, n, c, cv, t, nm);
         if let Some((f, d)) = series
-            && t == x0
+            && t == x
         {
             // Keep the parity zero positive at the origin.
             *s1f = f + 0.0;
@@ -101,7 +97,7 @@ pub(crate) fn aswfa(
     let l = f64::from(m) + f64::from(ip);
     let cancels = (cv + c * c - l * (l + 1.0)) * x1 >= 4.0 * (f64::from(m) + 1.0);
     let ferrers = (m < N && (x1 >= f64::EPSILON / eps || cancels))
-        .then(|| sum(&df, x0))
+        .then(|| sum(&df, x))
         .filter(|&(_, _, af, ad)| af.is_finite() && ad.is_finite() && af + ad > 0.0);
     let fits = |(f, d, af, ad): (f64, f64, f64, f64), b, db| {
         let tol = eps * x1 / f64::EPSILON;
@@ -170,13 +166,6 @@ pub(crate) fn aswfa(
             return Status::Ok;
         }
     }
-    if (x0 < 0.0) && (ip == 0) {
-        *s1d = -*s1d;
-    }
-    if (x0 < 0.0) && (ip == 1) {
-        *s1f = -*s1f;
-    }
-    // x = x0;  (dead store in C++)
     Status::Ok
 }
 
@@ -191,7 +180,7 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
     let terms = (m + ip..).step_by(2).zip(df);
     let last = terms.clone().filter(|(_, a)| **a != 0.0).last();
     let buffers = last.and_then(|(l, _)| {
-        let len = l.max(m) as usize + 2;
+        let len = l as usize + 2;
         Some((l, try_zeroed(len)?, try_zeroed(len)?))
     });
     let Some((last, mut pm, mut pd)) = buffers else {
@@ -221,20 +210,11 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         (f.is_finite() && d.is_finite()).then_some((f, d, af, ad))
     };
     let t = prolate_decay_start(m, c, cv);
-    if let (Some(df), Some((f, d, af, _))) = (df, sum(x)) {
-        if x <= t {
-            return (f, d);
-        }
-        // The sums cancel where S decays. Unlike `d`, this slope keeps its digits next to x = 1
-        // (DLMF 14.6.1).
-        let z = (1.0 - x) * (1.0 + x);
-        let slope = || ferrers_sum(m + 1, odd - 1, df, x).0 / z.sqrt() - f64::from(m) * x / z * f;
-        if keeps(f, af)
-            && let d = slope()
-            && d.is_finite()
-        {
-            return (f, d);
-        }
+    // The sums cancel where S decays.
+    if let Some((f, d, af, _)) = sum(x)
+        && (x <= t || keeps(f, af))
+    {
+        return (f, d);
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
     let from_zero = |x| aswfa_from_zero(m, n, c, cv, x);
