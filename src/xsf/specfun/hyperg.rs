@@ -1686,9 +1686,11 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         if k >= f64::from(n) {
             return None;
         }
-        let seed = |k: f64| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
+        let seed = |k: f64| cchg_pole_poly_sum(-k, b, z, k as i32).map(|(s, _)| s);
         let (p, p1) = seed(k).zip(seed(k - 1.0))?;
-        Some(laguerre_poly_from(k, n - k as i32, b, z, p - p1, p))
+        // (the two sums can be nearly equal)
+        let d = c64((p.0 - p1.0).hi, (p.1 - p1.1).hi);
+        Some(laguerre_poly_from(k, n - k as i32, b, z, d, p.to_c64()))
     };
     let usable = (mass.is_finite() || !sum.is_finite())
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
@@ -1716,6 +1718,11 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
 
 #[cold]
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> {
+    cchg_pole_poly_sum(a, b, z, degree).map(|(s, err)| (s.to_c64(), err))
+}
+
+#[cold]
+fn cchg_pole_poly_sum(a: f64, b: f64, z: C64, degree: i32) -> Option<(ComplexDd, f64)> {
     // Leave room for the low part of the squared radius.
     const MIN_Z: f64 = pow2(MIN_SUBNORMAL_EXP / 2 + f64::MANTISSA_DIGITS.cast_signed() - 1);
     if z.linf_norm() < MIN_Z {
@@ -1747,11 +1754,11 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> 
         }
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
     }
-    let sum = c64((u + v * re).hi, (v * im).hi);
+    let sum = ComplexDd(u + v * re, v * im);
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
-    let size = sum.linf_norm();
+    let size = sum.to_c64().linf_norm();
     let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound + MACHEP * size + DENORM_MIN;
-    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
+    (sum.to_c64().is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
 }
 
 /// The coefficients of `n t_n` and `t_(n-1)` in the numerator of `centered_step`
@@ -2727,6 +2734,48 @@ where
     [p, d, dp, dd]
 }
 
+/// An argument `x` of `laguerre_poly` for parameters `b` of type `B`
+pub(crate) trait LaguerreArg<B>: Term + From<f64> {
+    /// `laguerre_step`, or `plain_laguerre_step` where rounding errors don't add up to much
+    fn laguerre_step(k: f64, b: B, x: Self, state: [Self; 4]) -> [Self; 4];
+}
+
+impl<T> LaguerreArg<f64> for T
+where
+    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    T: Div<f64, Output = T>,
+{
+    #[inline]
+    fn laguerre_step(k: f64, b: f64, x: T, state: [T; 4]) -> [T; 4] {
+        // The errors of the first `|x|` steps add up to at most about that of rounding `x`. There,
+        // `d` can exceed `p`, and the compensations only add noise.
+        if k > x.rough_norm() {
+            laguerre_step(k, k > b, b, x, state)
+        } else {
+            plain_laguerre_step(k, b, x, state)
+        }
+    }
+}
+
+impl LaguerreArg<Self> for Dd {
+    #[inline]
+    fn laguerre_step(k: f64, b: Self, x: Self, state: [Self; 4]) -> [Self; 4] {
+        plain_laguerre_step(k, b, x, state)
+    }
+}
+
+/// `laguerre_step` without the compensations
+#[inline]
+fn plain_laguerre_step<T, B>(k: f64, b: B, x: T, [p, d, dp, dd]: [T; 4]) -> [T; 4]
+where
+    B: Add<f64, Output = B>,
+    T: Copy + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    T: Mul<f64, Output = T> + Div<B, Output = T>,
+{
+    let d = (d * k - p * x) / (b + k);
+    [p + d, d, dp, dd]
+}
+
 /// The polynomial `M(-n, b, x)` for `n >= 0` and `b + k != 0` for `0 <= k < n`, using the
 /// recurrence of `xsf::detail::eval_genlaguerre_l`, since
 /// `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF 13.6.19).
@@ -2735,37 +2784,29 @@ where
 /// are below `2^-512`, far from the subnormals, where the arithmetic is inexact and slow, and down
 /// whenever one is above `2^512` (e.g. `~ 1/b` for tiny `b`). Returns `(p, d, e)`, where
 /// `M = p 2^-e` and `n d 2^-e = x M'(x)`.
-pub(crate) fn laguerre_poly<T, B>(n: i32, b: B, x: T) -> (T, T, i32)
-where
-    B: Copy + Add<f64, Output = B>,
-    T: Term + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
-{
+pub(crate) fn laguerre_poly<B: Copy, T: LaguerreArg<B>>(n: i32, b: B, x: T) -> (T, T, i32) {
     laguerre_poly_from(0.0, n, b, x, T::default(), T::from(1.0))
 }
 
 /// `laguerre_poly` continued by `steps` degrees from any real degree `k0`, `p = M(-k0, b, x)` and
 /// `d = M(-k0, b, x) - M(1 - k0, b, x)`
-pub(crate) fn laguerre_poly_from<T, B>(
+pub(crate) fn laguerre_poly_from<B: Copy, T: LaguerreArg<B>>(
     k0: f64,
     steps: i32,
     b: B,
     x: T,
-    mut d: T,
-    mut p: T,
-) -> (T, T, i32)
-where
-    B: Copy + Add<f64, Output = B>,
-    T: Term + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<B, Output = T>,
-{
+    d: T,
+    p: T,
+) -> (T, T, i32) {
     // `M = p 2^-e`
-    let mut e = 0_i32;
+    let (mut state, mut e) = ([p, d, T::default(), T::default()], 0_i32);
     for i in 0..steps {
-        let k = k0 + f64::from(i);
-        d = (d * k - p * x) / (b + k);
-        p = p + d;
-        chgm_poly_rescale(&mut p, &mut d, &mut e);
+        state = T::laguerre_step(k0 + f64::from(i), b, x, state);
+        let [p, d, dp, dd] = &mut state;
+        let scale = chgm_poly_rescale(p, d, &mut e);
+        (*dp, *dd) = (*dp * scale, *dd * scale);
     }
-    (p, d, e)
+    (state[0], state[1], e)
 }
 
 /// `laguerre_poly`, but accurate next to the zeros in `x`
