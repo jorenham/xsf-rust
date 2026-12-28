@@ -1686,10 +1686,11 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         if k >= f64::from(n) {
             return None;
         }
-        let seed = |k: f64, b| cchg_pole_poly_dd(-k, b, z, k as i32).map(|(s, _)| s);
-        let (p, m) = seed(k, b).zip(seed(k - 1.0, b + 1.0))?;
-        // M(-k, b, z) - M(1 - k, b, z) (DLMF 13.3.4), which can be far below `p`
-        Some(laguerre_poly_from(k, n - k as i32, b, z, -z / b * m, p))
+        let seed = |k: f64| cchg_pole_poly_sum(-k, b, z, k as i32).map(|(s, _)| s);
+        let (p, p1) = seed(k).zip(seed(k - 1.0))?;
+        // (the two sums can be nearly equal)
+        let d = c64((p.0 - p1.0).hi, (p.1 - p1.1).hi);
+        Some(laguerre_poly_from(k, n - k as i32, b, z, d, p.to_c64()))
     };
     let usable = (mass.is_finite() || !sum.is_finite())
         // keeps the scale exponent of `laguerre_poly`, at most 512 n, in range
@@ -1717,6 +1718,11 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
 
 #[cold]
 fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> {
+    cchg_pole_poly_sum(a, b, z, degree).map(|(s, err)| (s.to_c64(), err))
+}
+
+#[cold]
+fn cchg_pole_poly_sum(a: f64, b: f64, z: C64, degree: i32) -> Option<(ComplexDd, f64)> {
     // Leave room for the low part of the squared radius.
     const MIN_Z: f64 = pow2(MIN_SUBNORMAL_EXP / 2 + f64::MANTISSA_DIGITS.cast_signed() - 1);
     if z.linf_norm() < MIN_Z {
@@ -1748,11 +1754,11 @@ fn cchg_pole_poly_dd(a: f64, b: f64, z: C64, degree: i32) -> Option<(C64, f64)> 
         }
         (u, v) = (1.0 - (r2 * v) * ratio, (u + twice_re * v) * ratio);
     }
-    let sum = c64((u + v * re).hi, (v * im).hi);
+    let sum = ComplexDd(u + v * re, v * im);
     // The padded sum bounds absolute terms, with up to k-fold amplification from reducing z^k.
-    let size = sum.linf_norm();
+    let size = sum.to_c64().linf_norm();
     let err = CCHG_DD_ROUNDOFF * f64::from(degree).powi(2) * bound + MACHEP * size + DENORM_MIN;
-    (sum.is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
+    (sum.to_c64().is_finite() && err <= SQRT_EPSILON * size).then_some((sum, err))
 }
 
 /// The coefficients of `n t_n` and `t_(n-1)` in the numerator of `centered_step`
