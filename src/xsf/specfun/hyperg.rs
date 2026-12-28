@@ -3018,10 +3018,11 @@ fn series_term_dd(t: Dd, a: Dd, b: Dd, x: f64, n: f64) -> Dd {
     t * dd(q, lo)
 }
 
-/// Horner sum of 2F0(d, 1 - a; ; 1/x) truncated to `terms` terms (DLMF 13.7.2).
-fn chgm_asymptotic_sum(d: Dd, a: Dd, x: f64, terms: u32) -> Dd {
+/// Horner sum of 2F0(d, 1 - a; ; 1/x) truncated to `terms` terms, with the last times `rest` (DLMF
+/// 13.7.2).
+fn chgm_asymptotic_sum(d: Dd, a: Dd, x: f64, terms: u32, rest: f64) -> Dd {
     let inv_x = Dd::ONE / x;
-    (1..terms).rev().fold(Dd::ONE, |s, k| {
+    (1..terms).rev().fold(Dd::new(rest), |s, k| {
         let k = f64::from(k);
         let inv_kx = div_dd_one_correction::<true>(inv_x, Dd::new(k));
         Dd::ONE + (d + (k - 1.0)) * (k - a) * inv_kx * s
@@ -3059,7 +3060,7 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
         return None;
     }
     let lg = ln_abs_gamma_ratio_dd([b], [a])?;
-    let sum = chgm_asymptotic_sum(d, a, x, 32);
+    let sum = chgm_asymptotic_sum(d, a, x, 32, 1.0);
     // Include 2^-512 in the prefactor before exponentiating near MAXLOG.
     let l = lg - d * ln_dd(x) + x - Dd::LN_2 * f64::from(LOG2_SCALE);
     let value = l.exp() * sum;
@@ -3325,7 +3326,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
     let (hg, err_y) = if growing {
         // Unlike in xsf, replay the sum by Horner in double-double to avoid amplifying
         // roundoff in the first terms. The binary64 roundoff bound covers this replay too.
-        let sum = chgm_asymptotic_sum(Dd::new(a), q, z, terms);
+        let sum = chgm_asymptotic_sum(Dd::new(a), q, z, terms, 1.0);
         (exp_rounded_times(l, sum), err_l + U)
     } else {
         Scaled::new(sign_b * sign_q * s, 0, err_l)?
@@ -3438,7 +3439,7 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
         }
         if err <= TOL {
             let l = ln_abs_gamma_ratio_dd([d], [])? - Dd::LN_PI - ln_dd(x) * d + x;
-            let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms);
+            let sum = chgm_asymptotic_sum(d, Dd::new(-n), x, terms, 1.0);
             return Some(exp_rounded_times(l, sum * sin));
         }
         t *= (d.hi + k) * (n + 1.0 + k) / ((k + 1.0) * x);
@@ -4413,9 +4414,9 @@ const ID_ACCEPT: i32 = 6;
 /// Unlike in xsf (scipy/xsf#380), which returns the first of `chgus` and `chgul` with 9 digits,
 /// and else its step 2:
 ///
-/// 1. `chgus` (non-integer `b`, or 1), then `chgul` (any of `il1` to `il4`, where `il3` and `il4`
-///    exclude `b > 1` with `x <= |b - 2a|`). The first with `ID_MIN` digits is returned (`chgus` not
-///    if `chgus_deferred`); otherwise the better of the two is kept as `(hu0, id0)`.
+/// 1. `chgus` (non-integer `b`, or 1), then `chgul`. The first with `ID_MIN` digits is returned
+///    (`chgus` not if `chgus_deferred`, and with just `ID_MIN` not if `chgul` has more, unless that
+///    terminates); otherwise the better of the two is kept as `(hu0, id0)`.
 /// 2. Try `hypu_miller` for `d == 0`. Below `ID_MIN` digits or on failure, choose by region:
 ///    - `a >= 1`: `chgubi` (nonzero integer `b < 1001`, any of `bl1` to `bl3`); `chguit`
 ///      otherwise, or if `chgubi` has fewer than `ID_MIN` digits and both are finite
@@ -4431,9 +4432,7 @@ const ID_ACCEPT: i32 = 6;
 ///      the recurrence (by the cancellation of its two starting values)
 /// 3. If `hu0` has 9 to 11 digits, or more than step 2 (and isn't NaN), the result of step 2 only
 ///    replaces it if the two agree within 10 times its error estimate (step 2 can be far off, e.g.
-///    for small `x`). A NaN of step 2 doesn't replace a finite `hu0`. If neither has `ID_ACCEPT`
-///    digits, `chgul` is tried if step 1 skipped it for `x <= |b - 2a|` and step 2 had no recurrence
-///    in `b`, and kept if it has more.
+///    for small `x`). A NaN of step 2 doesn't replace a finite `hu0`.
 ///
 /// `ID_MIN` and the factor 10 are empirical.
 pub(crate) fn chgu(
@@ -4500,30 +4499,21 @@ pub(crate) fn chgu(
     let bl2 = (x > 5.0) && (x <= 12.5) && ((a >= 1.0) && (b >= a + 4.0));
     let bl3 = (x > 12.5) && (a >= 5.0) && (b >= a + 5.0);
     let bn = b.fract() == 0.0 && b != 0.0;
-    // Unlike in xsf (scipy/xsf#380), conservatively not for b > 1 and x <= |b - 2a|: the error
-    // bound of the series in chgul (DLMF 13.7.5) is only usable for x > |b - 2a|, and for tiny a
-    // the series overestimates its digits (e.g. it is 1 for U(1e-15, 35 + 1e-14, 4) = 1830)
-    let unbounded = b > 1.0 && x <= (b - 2.0 * a).abs();
-    let il3 = (a * (a - b + 1.0)).abs() / x <= 2.0 && !unbounded;
 
     let mut id = -100;
-    let mut hu1 = 0.0;
     // Unlike in xsf (scipy/xsf#380), also not for the integers |b| >= 2^31, but for b = 1 (by
     // `chgus_near_1`, which also holds there)
     if b != b.trunc() || b == 1.0 {
         hu = chgus(x, a, b, d, false, &mut id1);
         *md = 1;
-        if id1 >= ID_MIN && !chgus_deferred(a, b, x, id1) {
-            *digits = super::subnormal_digits(hu, id1.into()) as i32;
-            return hu;
-        }
-        hu1 = hu;
     }
-    // Unlike in xsf (scipy/xsf#380), chgul is also tried for a < 1 and b > a, with b zero or
-    // non-integer, before the recurrence in a below (not for |a| < 1.1e-16, where `a + 1 - 1`
-    // rounds to 0 in chgul)
-    let il4 = a < 1.0 && b > a && !bn && a + 1.0 != 1.0 && !unbounded;
-    if il1 || il2 || il3 || il4 {
+    let hu1 = hu;
+    let chgus_accepted = id1 >= ID_MIN && !chgus_deferred(a, b, x, id1);
+    // Unlike in xsf, chgul is tried for all a, b and x, as its error estimate is a bound, also if
+    // chgus has just `ID_MIN` digits, and then used if it has more (but not its terminating sum,
+    // which can cancel)
+    let keep_chgus = chgus_accepted && (id1 > ID_MIN || il1 || il2);
+    if !keep_chgus {
         hu = chgul(x, a, b, d, &mut id);
         // Unlike in xsf, retry with the exact degree when the alternate
         // terminating parameter is integral only after rounding.
@@ -4537,7 +4527,7 @@ pub(crate) fn chgu(
             }
         }
         *md = 2;
-        if id >= ID_MIN {
+        if id >= ID_MIN && (id > id1 || !chgus_accepted) {
             *digits = super::subnormal_digits(hu, id.into()) as i32;
             return hu;
         }
@@ -4546,6 +4536,11 @@ pub(crate) fn chgu(
             id = id1;
             hu = hu1;
         }
+    }
+    if chgus_accepted {
+        *md = 1;
+        *digits = super::subnormal_digits(hu1, id1.into()) as i32;
+        return hu1;
     }
     // step 1's best
     let (hu0, id0) = (hu, id.max(id1));
@@ -4661,20 +4656,6 @@ pub(crate) fn chgu(
     // subnormal x, where 1/x overflows
     if hu.is_nan() && hu0.is_finite() {
         (hu, id, id_rec_result) = (hu0, id0, None);
-    }
-    // Unlike in xsf, chgul is the last resort where it was skipped as `unbounded`, e.g. for
-    // U(172, 173 + 3e-14, 50), where chgus and chguit overflow, and U(171, 172 + 3e-14, 50), where
-    // chgus has too few digits. Not where step 2 has the recurrence in b (a < 1 and 3 <= b < 1000),
-    // as where it fails (near a negative integer a) the smallest term underestimates the error,
-    // e.g. it gives -9.8e7 for U(-3 - 5.6e-12, 904 + 1.2e-9, 442.7) = 1.8e69
-    let rec_b = a < 1.0 && (3.0..1000.0).contains(&b);
-    if unbounded && !rec_b && (hu.is_nan() || id < ID_ACCEPT) {
-        let mut id_l = 0;
-        let u = chgul(x, a, b, d, &mut id_l);
-        if hu.is_nan() || id_l > id {
-            (hu, id, id_rec_result) = (u, id_l, None);
-            *md = 2;
-        }
     }
     // Step 3. Unlike in xsf, also if step 1 has more digits than step 2, e.g. if chguit doesn't
     // converge
@@ -5296,6 +5277,38 @@ fn chgul_exact_polynomial(x: f64, a: f64, b: f64, old_is_normal: bool) -> Option
     certify(sum * scale, absolute_sum / sum.abs())
 }
 
+/// The terms of DLMF 13.7.3 that `chgul` sums, usually enough for `x` up to about 1e6: where `x` is
+/// about `b`, they are proportional to `k^(a - 1) exp(-k^2 / (2 x))`. It only goes on (to
+/// `MAX_TERMS`) if they are small.
+const CHGUL_TERMS: u32 = 10_000;
+
+/// Bound on `|t_k + t_(k+1) + ...| / |t_k|` for the terms of DLMF 13.7.3, with `c = a - b + 1` and
+/// `q = |t_(k+1) / t_k|`
+fn chgul_rest(a: f64, c: f64, x: f64, k: f64, q: f64) -> f64 {
+    let w = -(a + k).min(c + k);
+    if w <= 0.0 {
+        // The sum is between 0 and t_k, like that of the binomial series of (1 + t / x)^-c in DLMF
+        // 13.4.4.
+        return 1.0;
+    }
+    // Until a + k and c + k are both positive, the next ratios are at most q, or where one is
+    // positive, (sqrt(1 - a) - sqrt(1 - c))^2 / x, reached at k + 1 = sqrt((1 - a) (1 - c)).
+    let (p, s) = (1.0 - a, 1.0 - c);
+    let q_max = if (k + 1.0).powi(2) < p * s {
+        q.max((p.sqrt() - s.sqrt()).powi(2) / x)
+    } else {
+        q
+    };
+    let geometric = 1.0 / (1.0 - q_max).max(0.0);
+    // If q <= w / x, the ratio after j more terms is at most (w - j) / x <= exp((w - j) / x - 1).
+    let growth = match w - x + 1.0 {
+        _ if q > w / x => f64::INFINITY,
+        d if d > 0.0 => (d * d / (2.0 * x)).exp(),
+        _ => 1.0,
+    };
+    geometric.min(growth * (1.0 + (2.0 * PI * x).sqrt()))
+}
+
 fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
     // =======================================================
     // Purpose: Compute the confluent hypergeometric function
@@ -5309,8 +5322,6 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
 
     let mut hu;
     let mut r;
-    let mut r0 = 0.0;
-    let mut ra: f64 = 0.0;
 
     *id = -100;
     let aa = a - b + 1.0;
@@ -5327,6 +5338,16 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
     if il2 {
         nm = -aa as i32;
     }
+    // m 2^e x^p, for finite m and x in log space if x^p, or its product with m, over- or underflows
+    let pow_scaled = |m: f64, e: i32, p: f64| {
+        let xp = x.powf(p);
+        if xp.is_normal() && (m * xp).is_normal() || !(m.is_finite() && x.is_finite()) {
+            ldexp_f64(m * xp, e)
+        } else {
+            let l = ln_dd(x) * p;
+            Scaled::new(m, e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0)
+        }
+    };
     // IL1: DLMF 13.2.7 with k=-s-a
     // IL2: DLMF 13.2.8
     if il1 || il2 {
@@ -5414,17 +5435,6 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
                 }
             }
         }
-        // m 2^e x^p, for finite m and x in log space if x^p, or its product with m, over- or
-        // underflows
-        let pow_scaled = |m: f64, e: i32, p: f64| {
-            let xp = x.powf(p);
-            if xp.is_normal() && (m * xp).is_normal() || !(m.is_finite() && x.is_finite()) {
-                ldexp_f64(m * xp, e)
-            } else {
-                let l = ln_dd(x) * p;
-                Scaled::new(m, e, 0.0).map_or(0.0, |y| y.with_l(l).to_f64().0)
-            }
-        };
         if u.is_finite() {
             hu = pow_scaled(u, e, if kummer { 1.0 - b } else { 0.0 });
             // the recurrence is stable here, so this has (nearly) all digits
@@ -5440,30 +5450,61 @@ fn chgul(x: f64, a: f64, b: f64, d: f64, id: &mut i32) -> f64 {
             }
         }
     } else {
-        // DLMF 13.7.3
-        hu = 1.0;
+        // DLMF 13.7.3, i.e. 1 + s
+        hu = f64::NAN;
         r = 1.0;
-        let mut rmax: f64 = 1.0;
-        for k in 1..=25 {
-            // Unlike in xsf, with aa + d (as in `chgus`), as a - b + k can round to 0, which
-            // would end the series as if it terminated
-            r = -r * (a + f64::from(k) - 1.0) * (a - b + f64::from(k) + d) / (f64::from(k) * x);
-            ra = r.abs();
-            if ((k > 5) && (ra >= r0)) || (ra < 1e-15) {
+        // (each step for r has up to 8 roundings, so that s has an error of 4 epsilon rounding)
+        let (mut s, mut rounding) = (0.0, 0.0);
+        for n in 1..=MAX_TERMS as u32 {
+            let k = f64::from(n);
+            // Unlike in xsf, with aa + d (as in `chgus`), as a - b + k can round to 0, which would
+            // end the series as if it terminated, and with a + 0 instead of a + 1 - 1
+            r = -r * (a + (k - 1.0)) * (a - b + k + d) / (k * x);
+            rounding += k * r.abs();
+            let q = -(a + k) * (aa + k) / ((k + 1.0) * x);
+            // (for a <= 1 or aa <= 1, the ratios only increase; after 5 terms as in xsf)
+            let smallest = a + k > 0.0 && q <= -1.0 && (k > 5.0 || a.min(aa) <= 1.0);
+            let dd_error = rounding * CCHG_DD_ROUNDOFF;
+            // (or fewer than `ID_MIN` digits are left, or NaN)
+            let last = smallest || n >= CHGUL_TERMS || !(dd_error < 1e-12);
+            let tol = (1e-15 * (1.0 + s).abs().min(1.0)).max(dd_error);
+            // Unlike in xsf, the series only ends at a term with a bound on the rest
+            let max_rest = chgul_rest(a, aa, x, k, q.abs());
+            let bound = r.abs() * max_rest;
+            if bound < tol || last && bound < 1e-10 {
+                // Unlike in xsf, the rest is estimated by a geometric series, and the sum is in
+                // double-double unless the rounding of s is negligible
+                let rest = if q < 1.0 {
+                    (1.0 / (1.0 - q)).min(max_rest)
+                } else {
+                    1.0
+                };
+                hu = 1.0 + (s + r * rest);
+                if 4.0 * f64::EPSILON * rounding > 1e-15 * hu.abs() {
+                    hu = chgm_asymptotic_sum(Dd::new(a), Dd::new(b) - a, -x, n + 1, rest).hi;
+                }
+                // Unlike in xsf (scipy/xsf#380), the error estimate is relative to min(|sum|, 1),
+                // and includes the rounding, so a last term of 0 needs no special case (unlike the
+                // one of scipy/xsf#430); below 10 digits, it is too rough
+                //
+                // NOTE: the `int` conversion is UB in C++ if the estimate is not finite; here it
+                // saturates (0 for NaN).
+                let err = bound.max(dd_error) / hu.abs().min(1.0);
+                if err < 1e-10 {
+                    *id = -err.max(1e-15).log10() as i32;
+                }
                 break;
             }
-            r0 = ra;
-            hu += r;
-            rmax = rmax.max(ra);
+            if last && (n < CHGUL_TERMS || !(k * r.abs() < 1.0)) {
+                break;
+            }
+            s += r;
         }
-        // Unlike in xsf (scipy/xsf#380), the error estimate is relative to min(|sum|, 1), and
-        // includes the rounding of the largest term, so a last term of 0 needs no special case
-        // (unlike the one of scipy/xsf#430)
-        //
-        // NOTE: the `int` conversion is UB in C++ if the estimate is not finite; here it
-        // saturates (0 for NaN).
-        *id = (-(ra.max(rmax * 1e-15) / hu.abs().min(1.0)).log10()) as i32;
-        hu *= x.powf(-a);
+        // Unlike in xsf, infinite if x^-a <= U is (by DLMF 13.4.4 for x^(1 - b) U(aa, 2 - b, x))
+        if hu.is_nan() && a < 0.0 && aa > 0.0 && x.powf(-a) == f64::INFINITY {
+            (hu, *id) = (1.0, 15);
+        }
+        hu = pow_scaled(hu, 0, -a);
     }
     hu
 }
@@ -5499,13 +5540,16 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     *id = 100;
     let ga = gamma2(a);
     // Unlike in xsf, for d != 0 (where a - b + 1 = aa + d is rounded to an integer aa, see
-    // `aa_rounding`), with 1 / Γ(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3),
-    // and with aa + d in the terms of r2
-    let (rounded, aa) = (d != 0.0, a - b + 1.0);
+    // `aa_rounding`), with 1 / Γ(aa + d) = (-1)^aa (-aa)! d to first order in d (DLMF 5.5.3), and
+    // with aa + d in the terms of r2; else with the rounding error of a - b in aa, as a - b + 1 can
+    // cancel
+    let (ab, ab_lo) = two_sum(a, -b);
+    let rounded = d != 0.0;
+    let aa = if rounded { ab + 1.0 } else { ab + 1.0 + ab_lo };
     let gab = if rounded {
         neg_if_odd(aa, 1.0 / (gamma(1.0 - aa) * d))
     } else {
-        gamma2(1.0 + a - b)
+        gamma2(aa)
     };
     // Unlike in xsf, with sinpi, as sin(π b) loses about ε / |b - n| near an integer n, and
     // reflected (DLMF 5.5.3) where gamma2(b) (b < -1) or gamma2(2 - b) (b > 3) loses as much
@@ -5577,7 +5621,7 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
     let mut converged = false;
     // the terms r1 and r2 as scaled k1 and k2 times
     let (mut t1, mut t2, mut k1, mut k2) = (r1, r2, 0, 0);
-    let r2_next = |r2: f64, j: f64| r2 * (a - b + j + d) / (j * (1.0 - b + j)) * x;
+    let r2_next = |r2: f64, j: f64| r2 * (aa + (j - 1.0) + d) / (j * (1.0 - b + j)) * x;
     for j in 1..151 {
         let n = f64::from(j);
         (t1, r1, _) = rescale_term(kummer_term(t1, a, b, j) * x, f64::abs, &mut k1);

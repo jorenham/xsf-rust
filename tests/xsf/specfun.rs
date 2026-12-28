@@ -180,6 +180,29 @@ fn test_hypu_moderate_x() {
 }
 
 #[test]
+fn test_hypu_asymptotic_rest() {
+    // Arb
+    xsref::assert_cases(
+        hypu,
+        1e-14,
+        &[
+            ((-0.5, -0.2, 23.0), 4.867_535_184_365_178),
+            ((1.7, 4.1, 24.0), 0.004_960_893_578_866_342),
+            ((-1.47, 8.55, 29.7), 85.260_245_956_481_5),
+            ((-9.112, -6.114, 35.32), 69_321_500_777_749.29),
+            // The terms of the asymptotic series grow again, so that it can't be used.
+            ((-34.7, -31.7, 6.5), 2.906_614_935_283_133_3e29),
+            // The terms still grow where all of them are negligible.
+            ((1e-17, 1095.5, 1000.0), 1.000_000_000_000_000_7),
+            // The terms have the same sign, and are only small as a is.
+            ((2e-15, 1_000_000.5, 1_000_001.0), 0.999_999_999_999_987_4),
+            // x^-a overflows, but not its product with the series.
+            ((-133.8, -130.7, 202.3), 3.467_691_476_627_037_5e307),
+        ],
+    );
+}
+
+#[test]
 fn test_hypu_x0_b_above_one() {
     let inf = f64::INFINITY;
     for (a, b, expected) in [
@@ -742,6 +765,9 @@ fn test_hypu_chgus() {
     // Arb; the terms of the two series in `chgus` cancel here, so that their sum barely changes
     // long before it converges
     xsref::assert_cases(hypu, 1e-13, &[((10.0, 1e-17, 0.5), 1.141_388_465_789_265_9e-8)]);
+
+    // Arb; a - b + 1 is about 0, so that the rounding error of a - b matters
+    xsref::assert_cases(hypu, 1e-13, &[((-1.015, -0.015, 37.2), 39.273_633_589_830_38)]);
 
     // mpmath: -4.41e397 and 3.70e388; NaN in xsf
     assert_eq!(xsf::hypu(-14.2, 95.7, 0.0028), f64::NEG_INFINITY);
