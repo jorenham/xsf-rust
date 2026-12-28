@@ -424,8 +424,8 @@ fn hyp2f1_nonterminating(
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;
     }
-    // Unlike in xsf, first try the large-c series with a tail bound, even on the cut, and if it can
-    // with the relative accuracy of a small Im F. If its shifts c-a and c-b lose digits, replace
+    // Unlike in xsf, first try the large-c series with a tail bound, even on the cut, preferably
+    // with a tail that is also small next to Im F. If its shifts c-a and c-b lose digits, replace
     // the 1/z connection by `split_shifts`.
     let mut tols = [series::small_upper_tol(a.abs().min(b.abs())), f64::EPSILON].into_iter();
     if c > 0.0
