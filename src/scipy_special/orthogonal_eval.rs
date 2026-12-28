@@ -687,16 +687,22 @@ fn loses_parameters<const MONIC: bool, Z>(n: f64, [a, b]: [Dd; 2], x: &Z) -> boo
 where
     Z: sealed::OrthoPolyArg,
 {
-    let (c, rounded_q) = (a + 1.0, n + a.hi + b.hi + 1.0);
+    let c = a + 1.0;
     let (v, q) = (c + n, c + b + n);
-    let (v_error, q_error) = (sum_error(n, a.hi), (q - rounded_q).hi);
+    let v_error = sum_error(n, a.hi);
+    let q_error = if MONIC {
+        // (the normalization takes q from q + n)
+        sum_error(2.0 * n, a.hi + b.hi)
+    } else {
+        (q - (n + a.hi + b.hi + 1.0)).hi
+    };
     let lost = |x: Dd, err: f64| loses_pole_offset(x.hi, err.abs() + a.lo.abs());
     lost(c, if keeps_alpha(n, a.hi, x) { 0.0 } else { v_error })
         || lost(v, v_error)
         || lost(q, q_error)
         // (for β >= 0, a larger term at x = -1 has no such factor (DLMF 15.8.4))
         || b.hi < 0.0 && lost(-b - n, q_error)
-        || MONIC && lost(q + n, (q + n - (rounded_q + n)).hi)
+        || MONIC && lost(q + n, q_error)
 }
 
 /// `jacobi_rescued` at `x + lo = 2t - 1`
@@ -809,35 +815,46 @@ fn jacobi_hyp2f1<Z: sealed::OrthoPolyArg>(
     lo: f64,
 ) -> Option<(Z, Scaled)> {
     let t = C64::from(((x + 1.0 + lo) * 0.5).into());
-    if let Some(x) = x.as_real().filter(|&x| (x, lo) > (-1.0, 0.0)) {
+    let fractional = !n.is_integer() && n.hi.abs() >= EPSILON_SQ;
+    if fractional && t.norm() < f64::MIN_POSITIVE && b < 0.0 {
+        // DLMF 15.4.20, up to terms in t and t^(-b)
+        let f = || Scaled::new(1.0, 0, t.norm().powf((-b.hi).min(1.0)));
+        Some((Z::one(), mul_gamma_ratio([c, -b], [c + n, -b - n], f)?))
+    } else if let Some(x) = x.as_real().filter(|&x| (x, lo) > (-1.0, 0.0)) {
         // (w = (1 - x - lo) / 2 < 1, as `jacobi_hyp2f1_scaled` requires, also where x rounds to -1)
         Some((Z::one(), jacobi_hyp2f1_scaled(n, b, c, half_1mx(x, lo))?))
-    } else if n.is_integer() || n.hi.abs() < EPSILON_SQ {
-        None
-    } else if t == C64::ZERO && b < 0.0 {
-        // DLMF 15.4.20
-        let f = || Some(Scaled::ONE);
-        Some((Z::one(), mul_gamma_ratio([c, -b], [c + n, -b - n], f)?))
-    } else if x.as_real().is_none() {
+    } else if fractional && x.as_f64().is_none() {
         let w = C64::from(((-x + 1.0 - lo) * 0.5).into());
-        let f = jacobi_hyp2f1_c64([n, b, c], w, t)?;
+        let (f, err) = jacobi_hyp2f1_c64([n, b, c], w, t)?;
         let r = f.norm();
-        Some((Z::from_parts(f.re / r, f.im / r), Scaled::new(r, 0, HYP2F1_ETHRESH)?))
+        Some((Z::from_parts(f.re / r, f.im / r), Scaled::new(r, 0, err)?))
     } else {
         None
     }
 }
 
-/// `2F1(-n, c + n + b; c; w)` for `w = 1 - t`, if its relative error is below `HYP2F1_ETHRESH`
-fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<C64> {
+/// `2F1(-n, c + n + b; c; w)` for `w = 1 - t` and its error estimate, unless that is too large
+fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<(C64, f64)> {
+    let (q, c_minus_q, z) = (c + n + b, -b - n, 1.0 - 1.0 / t);
+    let power = Some(t.powf(n.hi)).filter(|p| p.norm().is_normal());
     // Use Pfaff (DLMF 15.8.1) if rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0.
-    let f = if b.hi.abs().max(1.0) * f64::EPSILON <= HYP2F1_ETHRESH * t.norm() {
-        hyp2f1_fixed_c64([-n, c + n + b, c], w.into())?.into()
+    let fixed = if b.hi.abs().max(1.0) * f64::EPSILON <= HYP2F1_ETHRESH * t.norm() {
+        hyp2f1_fixed_c64([-n, q, c], w.into()).map(C64::from)
     } else {
-        let power = Some(t.powf(n.hi)).filter(|p| p.norm().is_normal())?;
-        C64::from(hyp2f1_fixed_c64([-n, -b - n, c], (1.0 - 1.0 / t).into())?) * power
+        power.and_then(|p| Some(C64::from(hyp2f1_fixed_c64([-n, c_minus_q, c], z.into())?) * p))
     };
-    f.norm().is_normal().then_some(f)
+    // Where that fails, use rounded parameters if they keep the poles and both forms agree.
+    let rounded = || {
+        let f = |b: Dd, z: C64| C64::from(crate::hyp2f1(-n.hi, b.hi, c.hi, Complex::from(z)));
+        let (u, v) = (f(q, w), f(c_minus_q, z) * power?);
+        let err = 0.5 * HYP2F1_RECUR_TOL;
+        // (c - x is c, c + n, c - q or q)
+        let lost = |x: Dd| loses_pole_offset((c - x).hi, (c - x - (c.hi - x.hi)).hi);
+        let lost = [Dd::ZERO, -n, q, c_minus_q].into_iter().any(lost);
+        (!lost && (u - v).norm() <= err * v.norm()).then_some((v, err))
+    };
+    let y = fixed.map(|f| (f, HYP2F1_ETHRESH)).or_else(rounded);
+    y.filter(|(f, _)| f.norm().is_normal())
 }
 
 /// The value of `y` and its error estimate, if that is small enough
