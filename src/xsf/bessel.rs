@@ -35,7 +35,7 @@ use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 mod real_axis;
 mod sequence;
-pub(crate) use real_axis::keep_small_part;
+pub(crate) use real_axis::{keep_small_part, keep_small_part_h};
 use real_axis::{keep_small_part_i, keep_small_part_j, keep_small_part_k, keep_small_part_y};
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
@@ -1542,7 +1542,8 @@ fn amos_error(v: f64, z_norm: f64) -> f64 {
 
 fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
     let h = cyl_hankel_c64(v, z, 1, m, v.abs());
-    recover_overflow(h, v, z, hankel(m), C64::ZERO)
+    // Unlike in xsf, recover what AMOS loses next to the real axis.
+    keep_small_part_h(recover_overflow(h, v, z, hankel(m), C64::ZERO), v, z, m)
 }
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {

@@ -1,9 +1,9 @@
-//! Unlike in xsf, the small part of J, Y, I and K next to the real axis, which AMOS loses as it
-//! rounds relative to the large one
+//! Unlike in xsf, the small part of the Bessel functions next to the real axis, which AMOS loses as
+//! it rounds relative to the large one
 
 use super::{
-    C64, EPSILON_SQ, PI, amos, bessel_ie, bessel_j, bessel_ke, bessel_y, c64, cephes_cospi,
-    cyl_bessel_j_c64, integer_distance, mul_exp, pow2, rotate,
+    C64, EPSILON_SQ, FRAC_2_PI, PI, amos, bessel_ie, bessel_j, bessel_j_ratio, bessel_ke, bessel_y,
+    c64, cephes_cospi, cyl_bessel_j_c64, hankel_from_jy, integer_distance, mul_exp, pow2, rotate,
 };
 
 /// `ε^(1/4)`: a part this much below the other one has lost a quarter of its digits
@@ -155,5 +155,38 @@ pub(super) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
         let k = taylor(k(v), -k(v + 1.0), 1.0, v, -z);
         let k = rotate(k, -s * v) - C64::I * (i * (s * PI));
         if kode == 1 { k } else { k * C64::cis(z.im) }
+    })
+}
+
+/// `w = H_v(z)` of the kind `m`, with an accurate part from J_|v| next to the much larger one from
+/// Y_|v| for `|Re z| < |v|`
+///
+/// For larger `|Re z|`, a part of H is only small next to a zero of J or Y.
+pub(crate) fn keep_small_part_h(w: C64, v: f64, z: C64, m: i32) -> C64 {
+    let (n, cut) = (v.abs(), z.re < 0.0);
+    if z.re.abs() >= n || w.min_component_abs() >= SMALL_PART * w.linf_norm() {
+        return w;
+    }
+    if cut && z.im < 0.0 {
+        // DLMF 10.11.9
+        return keep_small_part_h(w.conj(), v, z.conj(), 3 - m).conj();
+    }
+    keep_small_part(w, v, z, || {
+        let u = if cut { -z } else { z };
+        let j = bessel_j(n, u.re);
+        // AMOS only loses J next to a much larger Y.
+        if j.abs() > SMALL_PART * w.linf_norm() {
+            return w;
+        }
+        // `H_v(z) = a J_n(u) + b Y_n(u)` with `|b| = 1`, also for complex J and Y
+        let [a, b] = [(1.0, 0.0), (0.0, 1.0)].map(|jy| hankel_from_jy(n, m, cut, v < 0.0, jy));
+        // J_n has no zeros up to its order, so that J_(n + 1) / J_n and the Wronskian (DLMF 10.5.2)
+        // give both next orders.
+        let ratio = bessel_j_ratio(n, 2.0 / u.re);
+        let from_j = a * taylor(j, -ratio * j, -1.0, n, u);
+        let from_y = |y| taylor(y, FRAC_2_PI / (u.re * j) - ratio * y, -1.0, n, u);
+        // Y_n(u.re) from the large part of w
+        let y = ((w - from_j) * b.conj()).re;
+        from_j + b * from_y(2.0 * y - from_y(y).re)
     })
 }

@@ -1184,6 +1184,33 @@ fn test_bessel_k_next_to_real_axis() {
 }
 
 #[test]
+fn test_hankel_next_to_real_axis() {
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_1(v, z)),
+        1e-14,
+        &[
+            ((3.0, c64(0.1, 1e-20)), [2.082_031_575_322_774e-5, -5_099.332_378_612_904]),
+            ((2.5, c64(-0.1, 1e-20)), [-758.204_471_528_374_3, 0.000_168_088_719_003_152]),
+            ((-2.3, c64(-0.1, 1e-20)), [-0.000_378_974_950_181_373_5, -365.611_854_288_351_4]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_2(v, z)),
+        1e-14,
+        &[
+            ((3.0, c64(0.1, 1e-20)), [2.082_031_575_628_478_7e-5, 5_099.332_378_612_904]),
+            ((-2.3, c64(-0.1, -1e-20)), [-0.000_378_974_950_181_373_5, 365.611_854_288_351_4]),
+        ],
+    );
+    // J and Y cancel in the small part.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_1(v, z)),
+        1e-11,
+        &[((-0.94, c64(0.497, 1e-20)), [0.000_109_329_467_120_580_51, 1.431_070_274_387_659_5])],
+    );
+}
+
+#[test]
 fn test_bessel_i_c64_below_amos_underflow() {
     // Arb, in the power series and both sectors of the uniform expansion.
     xsref::assert_cases(

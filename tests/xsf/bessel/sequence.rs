@@ -490,4 +490,6 @@ fn bessel_sequences_next_to_real_axis() {
     check(bessel_ie_seq, bessel_ie, 0.5, c64(-3.0, 1e-20));
     check(bessel_k_seq, bessel_k, 0.5, c64(-3.0, 1e-20));
     check(bessel_ke_seq, bessel_ke, 0.5, c64(-3.0, 1e-20));
+    check(hankel_1_seq, hankel_1, 5.0, c64(0.1, 1e-20));
+    check(hankel_2_seq, hankel_2, 5.0, c64(0.1, 1e-20));
 }
