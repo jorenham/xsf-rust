@@ -53,14 +53,20 @@ fn upper_tail() {
 }
 
 #[test]
-fn miller_switch() {
-    for (n, x, sf) in
-        [(256, 0.125_f64, 6.042_239_542_027_796e-4), (1024, 0.0625, 6.401_643_809_063_172e-4)]
-    {
+fn overlapping_tails() {
+    // Arb references
+    for (n, x, sf) in [
+        (19, 0.4478, 5.399_699_955_315_01e-4),
+        (111, 0.144, 0.017_972_747_933_256_726),
+        (112, 0.1432, 0.018_166_422_299_223_727),
+        (256, 0.0948, 0.018_745_753_158_617_432),
+        (256, 0.125_f64, 6.042_239_542_027_796e-4),
+        (1024, 0.0625, 6.401_643_809_063_172e-4),
+    ] {
         let below = x.next_down();
         assert!(kolmogn1(n, below) <= kolmogn1(n, x));
         assert!(kolmogn1c(n, below) >= kolmogn1c(n, x));
-        xsref::assert_close(kolmogn1c(n, x), sf, 2e-12, (n, x));
+        xsref::assert_close(kolmogn1c(n, x), sf, 1e-14, (n, x));
     }
 }
 

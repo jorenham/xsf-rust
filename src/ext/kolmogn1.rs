@@ -60,9 +60,6 @@ pub fn kolmogn1c(n: i32, x: f64) -> f64 {
 /// At n*x = 16, omitted poles changed the CDF by at most 4.1e-17 relative in high-precision overlap
 /// checks.
 const SPECTRAL_MIN_NX: f64 = 16.0;
-/// The overlap correction keeps the SF error near the switch below 2e-12 in Arb probes. At larger
-/// n*x^2 it decays faster than the SF.
-const MILLER_NX2: f64 = 4.0;
 
 fn distribution(n: i32, x: f64, sf: bool) -> f64 {
     /// The DKW bound is less than half an ulp below 1.
@@ -70,7 +67,7 @@ fn distribution(n: i32, x: f64, sf: bool) -> f64 {
 
     let nf = f64::from(n);
     let t = nf * x;
-    let tail_start = (MILLER_NX2 / nf).sqrt().min(0.5);
+    let tail_start = (tail::MIN_NX2 / nf).sqrt().min(0.5);
     let lower_join =
         || join(x, 1.0 / nf, LOWER_JOIN_REL_WIDTH, |a| ruben_lower(n, a), |b| durbin(n, b));
     let tail_join =

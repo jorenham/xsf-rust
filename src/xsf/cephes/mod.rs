@@ -88,8 +88,8 @@ pub(crate) use jv::{jv, jv_hankel_sums};
 pub(crate) use k0::{k0, k0e};
 pub(crate) use k1::{k1, k1e};
 pub(crate) use kolmogorov::{
-    kolmogc, kolmogci, kolmogi, kolmogorov, kolmogp, smirnov, smirnovc, smirnovci, smirnovi,
-    smirnovp,
+    kolmogc, kolmogci, kolmogi, kolmogorov, kolmogp, smirnov, smirnov_contour, smirnovc, smirnovci,
+    smirnovi, smirnovp,
 };
 pub use lanczos::lanczos_sum_expg_scaled;
 pub(crate) use lanczos::lgam_ratio;
