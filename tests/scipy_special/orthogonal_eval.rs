@@ -3114,6 +3114,25 @@ fn test_eval_genlaguerre_noninteger_degree() {
 }
 
 #[test]
+fn test_eval_genlaguerre_near_poles() {
+    // Next to the poles at n + alpha = -1, -2, ... (Arb at the exact f64 inputs)
+    xsref::assert_cases(
+        |(n, a, x)| eval_genlaguerre(n, a, x),
+        1e-14,
+        &[
+            ((-2.2, 1.2, -80.0), 1.379_263_404_880_339_2e-5),
+            ((-3.7, 1.7, 2.5), -7.346_950_178_780_131e16),
+            ((-1_021.000_000_001, 490.0, 0.0), 1.281_600_324_279_098_3e305),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, a, z)| eval_genlaguerre(n, a, z),
+        1e-14,
+        &[((-2.2, 1.2, c64(-80.0, 30.0)), c64(8.294_614_231_832_663e-6, 8.519_623_609_107_437e-6))],
+    );
+}
+
+#[test]
 fn test_eval_laguerre_noninteger_degree() {
     // Arb near zeros on both sides of the origin.
     xsref::assert_cases(

@@ -1925,6 +1925,19 @@ fn test_hyp1f1_complex_large_degree() {
 }
 
 #[test]
+fn test_hyp1f1_real_small_b() {
+    // Arb at the exact f64 inputs
+    xsref::assert_cases(
+        |(a, b, x)| xsf::hyp1f1(a, b, x),
+        1e-14,
+        &[
+            ((2.000_000_01, 1e-20, -1.5e5), -88.892_434_272_109_94),
+            ((0.5, 1e-30, -1.5e5), -7.283_692_622_683_45e26),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_real_cancelling_negative_b() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(

@@ -3308,7 +3308,14 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
         return None;
     }
     let q = Dd::new(b) - a;
-    let (ln_gb, sign_b, err_gb) = ln_gamma(b)?;
+    // Unlike in xsf, take Γ(b) = Γ(1 + b) / b (DLMF 5.5.1) next to b = 0, as the error of ln Γ(b)
+    // grows with its size.
+    let (ln_gb, sign_b, err_gb) = if 0.0 < b && b < 0.5 {
+        let (ln_g, sign, err) = ln_gamma(Dd::ONE + b)?;
+        (ln_g - ln_dd(b), sign, err + U)
+    } else {
+        ln_gamma(b)?
+    };
     let (ln_gq, sign_q, err_gq) = ln_gamma(q)?;
     let (ln_ga, _, err_ga) = ln_gamma(a)?;
     let ln_z = ln_dd(z);

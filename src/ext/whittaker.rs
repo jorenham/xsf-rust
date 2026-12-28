@@ -126,13 +126,13 @@ fn whittaker_m_impl<T: Scalar>(kappa: f64, mu: f64, z: T) -> Option<T> {
         } else {
             a
         };
-        let f = hyp1f1_dd(q, b, z);
+        let f = hyp1f1_dd(q, b, |a| z.hyp1f1(a, b));
         // DLMF 13.2.39 moves the exponential factor of M out of the overflowing or underflowing
         // function.
         let (m, t) = if is_normal(f) || is_nan(f) {
             (f, z * -0.5)
         } else {
-            (hyp1f1_dd(b - q, b, -z), z * 0.5)
+            (hyp1f1_dd(b - q, b, |a| (-z).hyp1f1(a, b)), z * 0.5)
         };
         let y = scale(m, 0, t, p, z);
         if is_normal(m) {
@@ -372,11 +372,12 @@ fn rgamma_sign(a: Dd) -> f64 {
     }
 }
 
-/// M(a, b, z), interpolated between the floats around `a` where its rounding moves `a` or `b - a`
-/// by more than ε times its distance to a pole of Γ, near which M is linear in `a` (DLMF 13.7.2)
-fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
+/// `f(a) = M(a, b, z)`, interpolated between the floats around `a` where its rounding moves `a` or
+/// `b - a` by more than ε times its distance to a pole of Γ, near which M is linear in `a` (DLMF
+/// 13.7.2)
+pub(crate) fn hyp1f1_dd<T: Num>(a: Dd, b: f64, f: impl Fn(f64) -> T) -> T {
     let Dd { hi, lo } = a;
-    let m = z.hyp1f1(hi, b);
+    let m = f(hi);
     let pole_distance = |x: f64| (x - x.round().min(0.0)).abs();
     if !m.is_finite() || lo.abs() <= f64::EPSILON * pole_distance(hi).min(pole_distance(b - hi)) {
         m
@@ -386,7 +387,7 @@ fn hyp1f1_dd<T: Scalar>(a: Dd, b: f64, z: T) -> T {
         } else {
             hi.next_down()
         };
-        m + (z.hyp1f1(next, b) - m) * (lo / (next - hi))
+        m + (f(next) - m) * (lo / (next - hi))
     }
 }
 
