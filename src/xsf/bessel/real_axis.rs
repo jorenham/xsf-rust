@@ -37,13 +37,14 @@ pub(crate) fn keep_small_part(w: C64, v: f64, z: C64, better: impl FnOnce() -> C
 /// - `f_v'' = (s + v^2 / x^2) f_v - f_v' / x` (DLMF 10.2.1, 10.25.1), with `s = -1` for J and Y,
 ///   and `s = 1` for I and K
 fn taylor(f: f64, next: f64, s: f64, v: f64, z: C64) -> C64 {
-    let (x, y, t) = (z.re, z.im, z.im / z.re);
-    let vt_sq = (v * t).powi(2);
-    let q = s * y * y + vt_sq;
-    let d1 = v / x * f + next;
-    let y2_d2 = q * f - y * t * d1;
-    let y2_d3 = (q + 2.0 * t * t) * d1 - (s * y * t + 3.0 * vt_sq / x) * f;
-    c64(f - y2_d2 / 2.0, y * (d1 - y2_d3 / 6.0))
+    let (x, y, h) = (z.re, z.im, z.im / z.re);
+    let vh_sq = (v * h).powi(2);
+    let q = s * y * y + vh_sq;
+    // the terms `y^n f^(n)(x)`
+    let d1 = y * (v / x * f + next);
+    let d2 = q * f - h * d1;
+    let d3 = q * d1 - h * (2.0 * vh_sq * f + d2 - h * d1);
+    c64(f - d2 / 2.0, d1 - d3 / 6.0)
 }
 
 /// J, Y or I at `z` from `w`, whose large part is right, and from `next` as in [`taylor`]
