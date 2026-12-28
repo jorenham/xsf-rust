@@ -4786,7 +4786,7 @@ fn test_hyp2f1_f64_c_minus_a_minus_b_le_minus_1() {
             // the Euler transformation cancels here (mpmath)
             ((-0.5, 125.0, 62.5, 0.4), 0.453_216_679_866_897_07),
             ((-0.8, 19.7, 9.4, 0.9), -487.198_231_355_781_05),
-            // also for a small or tiny degree (Arb)
+            // also for a small or tiny negative a (Arb)
             ((-1.6, 7.8, 3.4, 0.89), 1.218_413_147_147_316),
             ((-1e-5, 8.2, 1.9, 0.88), 0.781_742_862_832_515_3),
             // but the recurrence of the power series is inaccurate here (mpmath)
