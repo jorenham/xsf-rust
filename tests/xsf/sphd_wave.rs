@@ -191,6 +191,14 @@ fn test_prolate_aswfa_slope() {
     xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), -3.580_501_709, 1e-7, x);
 }
 
+/// The recurrence for the expansion coefficients grew on past the largest one.
+#[test]
+fn test_oblate_aswfa_rounded_cv() {
+    // mpmath Ferrers series, tools/accuracy/specs.py::_sw_ang.
+    let expected = (-0.125_023_437_302_069_32, 1.499_930_356_821_485_3);
+    xsref::assert_close(xsf::oblate_aswfa(0, 2, 0.03, 6.0, 0.5), expected, 1e-4, 0.5);
+}
+
 #[test]
 fn test_prolate_aswfa_endpoint_slope() {
     // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang. The value doesn't cancel.
@@ -222,7 +230,7 @@ fn test_aswfa_endpoint_large_n() {
 
 #[test]
 fn test_oblate_aswfa_endpoint_slope() {
-    // Straddle the Ferrers tolerance. Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
+    // Reference from tools/accuracy/specs.py::_sw_ang at 75 digits.
     let f = |x| xsf::oblate_aswfa_nocv(0, 150, 20.0, x).0;
     let x = (1.0 - f64::EPSILON / 1e-14).sqrt();
     let h = 2.0_f64.powi(-26);
@@ -239,6 +247,23 @@ fn test_oblate_aswfa_adjacent_inputs() {
 }
 
 #[test]
+fn test_prolate_aswfa_large_m() {
+    // mpmath at 60 decimal digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::prolate_aswfa_nocv(m, n, c, x),
+        1e-13,
+        &[
+            ((301, 305, 0.0, 0.99998), (8.731_138_254_279_16e53, -6.570_112_323_993_277e60)),
+            ((149, 153, 0.0093, -0.99981), (6.612_479_850_107_652e57, 2.592_515_093_880_18e63)),
+            (
+                (120, 300, 0.0, 0.999_999_999_99),
+                (7.614_781_731_637_2e-286, -4.568_868_660_691_139e-273),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_oblate_aswfa_overflow() {
     // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
     xsref::assert_cases(
@@ -247,6 +272,8 @@ fn test_oblate_aswfa_overflow() {
         &[
             ((108, 109, 29.0, 0.99), (4.514_555_487_036_651e116, -2.423_452_422_203_654_4e120)),
             ((131, 132, 0.0009, 0.9), (1.541_090_056_790_873_4e215, -9.545_746_129_507_007e217)),
+            ((141, 217, 0.386, 0.926), (3.451_697_718_679_204_5e300, -2.781_697_576_128_622_6e303)),
+            ((134, 179, 20.0, 0.0), (0.0, 2.045_004_797_240_628e296)),
         ],
     );
 }
@@ -261,7 +288,7 @@ fn test_oblate_aswfa_slope() {
         xsref::assert_close((f(x + h) - f(x - h)) / (2.0 * h), expected, 1e-7, (n, c));
     }
 
-    // The endpoint series uses the same normalization.
+    // mpmath at 65 decimal digits, tools/accuracy/specs.py::_sw_ang.
     let actual = xsf::oblate_aswfa_nocv(0, 0, 50.0, 0.9999);
     let expected = (1.283_159_944_572_369_6e21, 6.351_311_087_473_804_5e22);
     xsref::assert_close(actual, expected, 1e-13, 0.9999);
@@ -433,6 +460,12 @@ fn test_oblate_radial1_vanishing_term() {
     );
 }
 
+#[test]
+fn test_oblate_radial1_overflow() {
+    // The normalization of the Bessel sum overflows, but R1 = 1.1e-32 doesn't underflow.
+    assert_ne!(xsf::oblate_radial1_nocv(118, 120, 33.9, 1.2).0, 0.0);
+}
+
 /// `25 + (n - m) / 2 + c` rounds up to an integer.
 #[test]
 fn test_prolate_radial2_c_below_integer() {
@@ -592,6 +625,64 @@ fn test_prolate_c_limit() {
     xsref::assert_nan(|x| xsf::prolate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
     xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
     xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_aswfa_large_c() {
+    // mpmath Legendre series at 530 digits, tools/accuracy/specs.py::_sw_ang.
+    xsref::assert_cases(
+        |(m, n, c, x)| xsf::oblate_aswfa_nocv(m, n, c, x),
+        2e-13,
+        &[
+            ((0, 0, 200.0, 0.3), (4.389_782_614_288_522_5e25, 8.745_732_272_062_192e27)),
+            // The power series cancels.
+            ((2, 116, 700.0, 0.999), (1.726_000_773_549_437_2e185, 5.386_913_684_239_259e189)),
+            // The function grows from zero for a positive cv.
+            ((106, 106, 163.0, -0.127), (2.702_697_048_141_946_6e203, -1.455_361_181_074_051e205)),
+            // The backward recurrence of the coefficients is unstable.
+            ((40, 41, 80.8, -0.983), (-4.886_676_162_758_066e51, -5.406_379_095_873_544e54)),
+            // The power series of an odd function cancels.
+            ((1, 22, 200.0, 0.9), (1.057_841_494_055_117_5e62, 8.740_170_705_660_706e62)),
+            // The scale against overflow must not make the even slope or odd value underflow.
+            ((0, 0, 200.0, 1e-120), (1.0, 3.960_100_125_629_532_3e-116)),
+            ((0, 1, 200.0, 1e-120), (1e-120, 1.0)),
+        ],
+    );
+    // The true values are 7.6e346 and 7.6e349.
+    let overflow = xsf::oblate_aswfa_nocv(0, 0, 1000.0, 0.8);
+    assert_eq!(overflow, (f64::INFINITY, f64::INFINITY));
+}
+
+#[test]
+fn test_oblate_aswfa_prefactor_underflow() {
+    // (1 - x^2)^(m/2) is about 1e-520; mpmath Legendre series, tools/accuracy/specs.py::_sw_ang.
+    let actual = xsf::oblate_aswfa_nocv(85, 253, 17.6, 0.999_999_999_999_7);
+    let expected = (6.617_500_569_716_146_5e-267, -9.375_346_830_070_26e-253);
+    xsref::assert_close(actual, expected, 1e-13, 253);
+    // S is scaled by 2^-699 until it is multiplied by the prefactor.
+    let actual = xsf::oblate_aswfa_nocv(75, 75, 800.0, 1.0 - f64::EPSILON / 2.0);
+    xsref::assert_close(
+        actual,
+        (1.051_554_110_272_124_1e-132, -3.551_834_024_386_080_3e-115),
+        1e-13,
+        800,
+    );
+}
+
+#[test]
+fn test_aswfa_negative_c() {
+    // The angular functions only depend on c^2 (DLMF 30.2.1).
+    for f in [xsf::prolate_aswfa_nocv, xsf::oblate_aswfa_nocv] {
+        assert_eq!(f(2, 5, -20.0, 0.3), f(2, 5, 20.0, 0.3));
+    }
+    let actual = xsf::oblate_aswfa_nocv(2, 5, -20.0, 0.3);
+    xsref::assert_close(actual, (-146.122_295_257_588, -2_119.353_926_367_55), 1e-13, -20.0);
+}
+
+#[test]
+fn test_oblate_aswfa_c_limit() {
+    xsref::assert_nan(|x| xsf::oblate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
 }
 
 /// https://github.com/jorenham/xsf-rust/issues/4094
@@ -1199,10 +1290,17 @@ fn test_oblate_radial2_slope_overflow() {
 
 #[test]
 fn test_oblate_radial2_nan() {
-    let is_nan = |(value, slope): (f64, f64)| value.is_nan() && slope.is_nan();
-    assert!(is_nan(xsf::oblate_radial2(2, 8, 40.0, f64::NAN, 0.1)));
-    // The normalization of the series overflows.
-    assert!(is_nan(xsf::oblate_radial2_nocv(105, 107, 0.24, 0.0)));
+    xsref::assert_nan(|cv| xsf::oblate_radial2(2, 8, 40.0, cv, 0.1), &[f64::NAN]);
+}
+
+/// The normalization of the unscaled series overflows.
+#[test]
+fn test_oblate_radial2_normalization_overflow() {
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        1e-13,
+        &[((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274))],
+    );
 }
 
 /// Only the value overflows.

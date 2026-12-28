@@ -3183,17 +3183,41 @@ def _sw_rows[RealT: _Real](
     return rows
 
 
+def _sw_pivots[RealT: _Real](
+    rows: Iterable[tuple[RealT, RealT, RealT]], x: RealT
+) -> Iterator[RealT | float]:
+    """The pivots of the elimination of `rows` minus x from its first row on, which are its Sturm
+    sequence."""
+    q, c0 = 1, 0
+    for a, b, c in rows:
+        q = b - x - a * c0 / q or 1e-300
+        yield q
+        c0 = c
+
+
 def _sw_count[RealT: _Real](
     rows: Iterable[tuple[RealT, RealT, RealT]], x: RealT
 ) -> int:
     """The number of eigenvalues below x of the tridiagonal matrix `rows`: the negative terms of
     its Sturm sequence."""
-    count, q, c0 = 0, 1, 0
-    for a, b, c in rows:
-        q = b - x - a * c0 / q or 1e-300
-        count += q < 0
-        c0 = c
-    return count
+    return sum(q < 0 for q in _sw_pivots(rows, x))
+
+
+def _sw_center(
+    rows: Iterable[tuple[SupportsFloat, SupportsFloat, SupportsFloat]],
+    cv: SupportsFloat,
+) -> int:
+    """The row where the eliminations from both ends leave the smallest residual, in f64. The
+    coefficients for the eigenvalue near cv are largest around it, and Newton's method on that
+    residual converges."""
+    x = float(cv)
+    f64_rows = [(float(a), float(b), float(c)) for a, b, c in rows]
+    down = list(_sw_pivots(f64_rows, x))
+    up = list(_sw_pivots([(c, b, a) for a, b, c in reversed(f64_rows)], x))[::-1]
+    residuals = [
+        abs(p + q - (b - x)) for p, q, (_, b, _) in zip(down, up, f64_rows, strict=True)
+    ]
+    return residuals.index(min(residuals))
 
 
 def _sw_guess(
@@ -3219,9 +3243,10 @@ def _sw_coef[RealT: _Real](
     cv: RealT,
     ctx: _Context[RealT],
 ) -> tuple[list[RealT], RealT]:
-    """The coefficients e_l of `_sw_rows` with e_n = 1 (row i), from the ratios e_l / e_(l+2)
-    below n (upward) and e_l / e_(l-2) above n (downward), which are the stable directions; and
-    the Newton step f / f' of the residual f(cv) of row i, which is zero at an eigenvalue."""
+    """The coefficients e_l of `_sw_rows` with a 1 in row i, from the ratios e_l / e_(l+2) before
+    it (upward) and e_l / e_(l-2) after it (downward), which are the stable directions if i is the
+    `_sw_center`; and the Newton step f / f' of the residual f(cv) of row i, which is zero at an
+    eigenvalue."""
     e = [ctx.mpf(1)] * len(rows)
     r = dr = 0  # the ratio, and its derivative w.r.t. cv
     for j in range(i):
@@ -3271,8 +3296,9 @@ def _sw_cv[RealT: _Real](
         rows = _sw_rows(m, n, g2, L, ctx)
         if cv is None:
             cv = ctx.mpf(_sw_guess(rows, i))
+        center = _sw_center(rows, cv)
         for _ in range(30):
-            e, step = _sw_coef(rows, i, cv, ctx)
+            e, step = _sw_coef(rows, center, cv, ctx)
             cv -= step
             if ctx.fabs(step) <= 1000 * ctx.eps * max(1, ctx.fabs(cv)):
                 break
@@ -3431,9 +3457,8 @@ def _sw_rad(
         k = max(L - n, int((mp.mp.dps + 8) / require_mpf(mp.log10(x0)))) // 2
         while True:
             L = n + 2 * k
-            e, _ = _sw_coef(
-                _sw_rows(m, n, kd * c * c, L, mp.mp), (n - m) // 2, cv, mp.mp
-            )
+            rows = _sw_rows(m, n, kd * c * c, L, mp.mp)
+            e, _ = _sw_coef(rows, _sw_center(rows, cv), cv, mp.mp)
             y, dy, last = _sw_series(2, m, n, c, x0, kd, e, L)
             if last <= tol:
                 break
@@ -11983,21 +12008,19 @@ for f, kd in SW_KD:
             if not cv and f == "prolate" and g == "radial2":
                 extra_sw = (
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
-                    large_c,
                 )
-            elif not cv and f == "prolate" and g == "aswfa":
-                extra_sw = (large_c,)
             elif not cv and f == "prolate" and g == "radial1":
                 extra_sw = (
                     sw_domain(kd, U(1, 20), LU(100, 1000), False, n=1000),
                     sw_domain(kd, U(0.5, 10), Offset(1, LU(1e-6, 1e-4)), False, n=1000),
-                    large_c,
                 )
             elif not cv and f == "oblate" and g == "radial2":
                 extra_sw = (
                     sw_domain(kd, U(50, 85), x, False, n=1000),
                     sw_domain(kd, U(0.5, 5), U(0, 0), False, n=1000),
                 )
+            if not cv and (kd == 1 or g == "aswfa"):
+                extra_sw += (large_c,)
             for i in range(2):
                 add(
                     f"{f}_{g}{'' if cv else '_nocv'}.{i}",

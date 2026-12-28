@@ -196,7 +196,7 @@ pub fn oblate_segv_seq(m: u64, n: u64, c: f64) -> Vec<f64> {
 /// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
 /// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -238,7 +238,7 @@ pub fn prolate_aswfa_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// S_{mn}(c, 0) = (-1)^m {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the
 /// Ferrers function [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $n - m > 198$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, $n - m > 198$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -462,7 +462,7 @@ pub fn oblate_radial2_nocv(m: u64, n: u64, c: f64, x: f64) -> (f64, f64) {
 /// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
 /// [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $c + (n - m) / 2 \ge 1100$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -506,7 +506,7 @@ pub fn prolate_aswfa(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
 /// {\mathsf{P}^m_n}\'(0)$ if $n - m$ is odd, with $\mathsf{P}^m_n$ the Ferrers function
 /// [`assoc_legendre_p`](crate::assoc_legendre_p).
 ///
-/// - Returns `NaN` if $|x| \ge 1$ or $n < m$.
+/// - Returns `NaN` if $|x| \ge 1$, $n < m$, or $|c| + (n - m) / 2 \ge 1100$.
 ///
 /// # Arguments
 /// - `m`: Mode parameter ($m \ge 0$)
@@ -716,21 +716,22 @@ pub fn oblate_radial2(m: u64, n: u64, c: f64, cv: f64, x: f64) -> (f64, f64) {
     radial_cv(m as f64, n as f64, c, cv, x, -1, 2)
 }
 
-/// The bound on `0.5 (n - m) + c` that caps the cost of the characteristic values and prolate
-/// functions, while admitting `c = 1000` through `n - m = 199`.
+/// The bound on `0.5 (n - m) + c` that caps the cost of all but the oblate radial functions, while
+/// admitting `c = 1000` through `n - m = 199`.
 const MAX_EXPANSION: f64 = 1100.0;
 
 /// Unlike in xsf, the functions return NaN if `0.5 (n - m) + c` is not within `(lo, hi)`. This caps
-/// their cost, and keeps the oblate functions within the fixed-size buffers in `specfun`. The
-/// oblate radial functions also need `m + n + 2 c` roughly at most 200, and all radial functions
-/// `|c x| < 2^31 / 1.1`.
+/// their cost, and keeps the oblate radial functions within the fixed-size buffers in `specfun`.
+/// The oblate radial functions also need `m + n + 2 c` roughly at most 200, and all radial
+/// functions `|c x| < 2^31 / 1.1`.
 fn out_of_bounds(m: f64, n: f64, c: f64, lo: f64, hi: f64) -> bool {
     // `sckb` uses `max(c, 1e-10)`
     let h = 0.5 * (n - m);
     !(lo < h + c && h + c.max(0.0) < hi) || m >= 1e8
 }
 
-/// The upper bound on `0.5 (n - m) + c` of the prolate (`kd = 1`) or oblate (`kd = -1`) functions
+/// The upper bound on `0.5 (n - m) + c` of the prolate (`kd = 1`) or oblate (`kd = -1`) radial
+/// functions
 fn max_expansion(kd: i32) -> f64 {
     if kd == 1 {
         MAX_EXPANSION
@@ -765,7 +766,9 @@ fn segv_seq(m: u64, n: u64, c: f64, kd: i32) -> Vec<f64> {
 
 /// `specfun::aswfa`, i.e. `prolate_aswfa` (`kd = 1`) or `oblate_aswfa` (`kd = -1`)
 fn aswfa(m: f64, n: f64, c: f64, cv: Option<f64>, x: f64, kd: i32) -> (f64, f64) {
-    if out_of_bounds(m, n, c, -1e9, max_expansion(kd)) {
+    // Unlike in xsf, use `|c|`: the angular functions only depend on `c^2`.
+    let c = c.abs();
+    if out_of_bounds(m, n, c, -1e9, MAX_EXPANSION) {
         return (f64::NAN, f64::NAN);
     }
     // Unlike in xsf, skip `segv` where `sdmn` ignores `cv`, i.e. for c < 1e-10.

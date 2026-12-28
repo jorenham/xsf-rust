@@ -7,7 +7,7 @@ use core::slice::from_mut;
 
 use super::{SPHJ_TINY, Status, lpmns, lqmns, sphj, sphy, try_zeroed};
 use crate::utils::{neg_one_pow, pow2};
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 use crate::xsf::tools::int_x86;
 
 pub(crate) fn aswfa(
@@ -41,7 +41,6 @@ pub(crate) fn aswfa(
     //
     // Routine called:
     //          SDMN for computing expansion coefficients df
-    //          SCKB for computing expansion coefficients ck
     // ===========================================================
 
     const N: i32 = 200;
@@ -49,123 +48,39 @@ pub(crate) fn aswfa(
     let Some(mut df) = try_zeroed(coefficient_count(m, n, c)) else {
         return Status::NoMemory;
     };
-    let eps = 1e-14;
     let ip = (n - m) % 2;
-    let nm = 40 + (f64::from((n - m) / 2) + c) as i32;
-    let nm2 = nm / 2 - 2;
-    // Unlike in xsf, expand directly up to cv = -c^2 x^2 (DLMF 30.2.1). For c < 1e-10, sdmn ignores
-    // cv.
-    let can_expand = m < N && c >= 1e-10;
-    let oblate_expand = can_expand && kd == -1 && cv < 0.0;
-    let status = sdmn(m, n, c, cv, kd, &mut df, kd == 1 || oblate_expand);
+    // For c < 1e-10, sdmn ignores cv.
+    let can_expand = m < N && c >= 1e-10 && kd == -1;
+    let status = sdmn(m, n, c, cv, kd, &mut df, kd == 1 || can_expand);
     if status == Status::NoMemory {
         return Status::NoMemory;
     }
+    // Unlike in xsf, don't sum the coefficients of sckb next to x = 1. They cancel for large c.
     if kd == 1 {
-        // Unlike in xsf, don't sum the coefficients of sckb, which cancel for large c.
         let df = (status == Status::Ok).then_some(&*df);
         (*s1f, *s1d) = aswfa_prolate(m, n, c, cv, df, x);
         return Status::Ok;
     }
-    // Unlike in xsf, keep the digits of 1 - x next to x = 1.
-    let x1 = (1.0 - x) * (1.0 + x);
-    // Unlike in xsf, sum phase-free Ferrers functions.
-    let sum = |df: &[f64], t| ferrers_sum(m, ip, df, t);
-    if oblate_expand {
-        let t = x.min((-cv).sqrt() / c);
-        let series = aswfa_series(m, n, c, cv, t, nm);
-        if let Some((f, d)) = series
+    // Unlike in xsf, if S grows from zero, expand it there up to where it stops growing, and match
+    // the Ferrers sum there, since the sum that normalizes df at zero can cancel or overflow.
+    let grows = can_expand && cv < f64::from(m * m);
+    let unit = if status == Status::Other || grows {
+        let t = x.min(oblate_growth_end(m, c, cv));
+        let unit = growth_unit(x);
+        let grown = aswfa_from_zero(m, n, -c, cv, t, unit);
+        if let Some((f, d)) = grown
             && t == x
         {
             // Keep the parity zero positive at the origin.
-            *s1f = f + 0.0;
-            *s1d = d + 0.0;
+            (*s1f, *s1d) = (f / unit + 0.0, d / unit + 0.0);
             return Status::Ok;
         }
-        // Unlike in xsf, match at cv + c^2 t^2 = 0 to avoid cancellation at the origin.
-        let scale = series.map_or(f64::NAN, |(f, _)| f / sum(&df, t).0);
-        // If the sum at zero cancelled completely, `df` has no other normalization.
-        if scale.is_normal() || status == Status::Other {
-            for a in &mut df {
-                *a *= scale;
-            }
-        }
-    }
-    // DLMF 14.10.5 divides by x1. Compare EPSILON / x1 per term with the series tolerance, then
-    // with its estimated roundoff if larger. Also compare near the endpoint if the linear term
-    // cancels the constant (DLMF 30.2.1).
-    let l = f64::from(m) + f64::from(ip);
-    let cancels = (cv + c * c - l * (l + 1.0)) * x1 >= 4.0 * (f64::from(m) + 1.0);
-    let ferrers = (m < N && (x1 >= f64::EPSILON / eps || cancels))
-        .then(|| sum(&df, x))
-        .filter(|&(_, _, af, ad)| af.is_finite() && ad.is_finite() && af + ad > 0.0);
-    let fits = |(f, d, af, ad): (f64, f64, f64, f64), b, db| {
-        let tol = eps * x1 / f64::EPSILON;
-        af <= (tol * f.abs()).max(x1 * b) && ad <= (tol * d.abs()).max(x1 * db)
-    };
-    if let Some((f, d, ..)) = ferrers.filter(|&s| fits(s, 0.0, 0.0)) {
-        (*s1f, *s1d) = (f, d);
-        return Status::Ok;
-    }
-    // Unlike in xsf, keep ck on the stack.
-    let mut ck = [0.0; N as usize];
-    let mut abs_ck = [0.0; N as usize];
-    sckb(m, n, c, &df, &mut ck, Some(&mut abs_ck));
-    let a0 = if (m == 0) && (x1 == 0.0) {
+        match_ferrers(m, ip, &mut df, t, grown, unit)
+    } else {
         1.0
-    } else {
-        x1.powf(0.5 * f64::from(m))
     };
-    let scale = a0 * x.powf(f64::from(ip));
-    let mut su1 = ck[0];
-    let mut b = abs_ck[0];
-    // NOTE: ck has 200 elements, so ck[k] (here and in the su2 loop below) is out of bounds (UB in
-    // C++) if nm2 >= 200, i.e. if (n - m) / 2 + c >= 364 (only if the loop doesn't break before
-    // that); but sdmn and sckb already go out of bounds for much smaller c (see there).
-    for k in 1..=nm2 {
-        let power = x1.powf(f64::from(k));
-        let r = ck[k as usize] * power;
-        b += abs_ck[k as usize] * power;
-        su1 += r;
-        if (k >= 10) && ((r / su1).abs() < eps) {
-            break;
-        }
-    }
-    *s1f = scale * su1;
-    if x == 1.0 {
-        if m == 0 {
-            *s1d = f64::from(ip) * ck[0] - 2.0 * ck[1];
-        } else if m == 1 {
-            *s1d = -1e100;
-        } else if m == 2 {
-            *s1d = -2.0 * ck[0];
-        } else if m >= 3 {
-            *s1d = 0.0;
-        }
-    } else {
-        let d0 = f64::from(ip) - f64::from(m) / x1 * x.powf(f64::from(ip) + 1.0);
-        let d1 = -2.0 * a0 * x.powf(f64::from(ip) + 1.0);
-        let mut su2 = ck[1];
-        let mut db = abs_ck[1];
-        for k in 2..=nm2 {
-            let power = x1.powf(f64::from(k) - 1.0);
-            let r = f64::from(k) * ck[k as usize] * power;
-            db += f64::from(k) * abs_ck[k as usize] * power;
-            su2 += r;
-            if (k >= 10) && ((r / su2).abs() < eps) {
-                break;
-            }
-        }
-        *s1d = d0 * a0 * su1 + d1 * su2;
-        if let Some((f, d, ..)) = ferrers.filter(|&s| {
-            !s1f.is_finite()
-                || !s1d.is_finite()
-                || fits(s, scale * b, d0.abs() * a0 * b + d1.abs() * db)
-        }) {
-            (*s1f, *s1d) = (f, d);
-            return Status::Ok;
-        }
-    }
+    // Unlike in xsf, sum phase-free Ferrers functions.
+    (*s1f, *s1d, ..) = ferrers_sum(m, ip, &df, x, 1.0 / unit);
     Status::Ok
 }
 
@@ -174,9 +89,10 @@ fn coefficient_count(m: i32, n: i32, c: f64) -> usize {
     26 + (0.5 * f64::from(n - m) + c.max(0.0)) as usize
 }
 
-/// Sums of the Ferrers functions without phase (DLMF 30.8.1): S, its derivative, and the sums of
-/// their absolute terms. NaN if all coefficients underflow or an allocation fails.
-fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
+/// Sums of the Ferrers functions without phase (DLMF 30.8.1) times the power of two `scale`: S, its
+/// derivative, and the sums of their absolute terms. NaN if all coefficients underflow or an
+/// allocation fails.
+fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64, scale: f64) -> (f64, f64, f64, f64) {
     let terms = (m + ip..).step_by(2).zip(df);
     let last = terms.clone().filter(|(_, a)| **a != 0.0).last();
     let buffers = last.and_then(|(l, _)| {
@@ -186,13 +102,18 @@ fn ferrers_sum(m: i32, ip: i32, df: &[f64], x: f64) -> (f64, f64, f64, f64) {
     let Some((last, mut pm, mut pd)) = buffers else {
         return (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
     };
-    lpmns(m, last, x, &mut pm, &mut pd);
-    terms
-        .take_while(|&(l, _)| l <= last)
-        .fold((0.0, 0.0, 0.0, 0.0), |(f, d, af, ad), (l, a)| {
+    let exponent = lpmns(m, last, x, &mut pm, &mut pd);
+    let (f, d, af, ad) = terms.take_while(|&(l, _)| l <= last).fold(
+        (0.0, 0.0, 0.0, 0.0),
+        |(f, d, af, ad), (l, a)| {
             let (v, dv) = (a * pm[l as usize], a * pd[l as usize]);
             (f + v, d + dv, af + v.abs(), ad + dv.abs())
-        })
+        },
+    );
+    // Combine the powers of two, since each could overflow or underflow.
+    let exponent = exponent + scale.log2() as i32;
+    let rescale = |v| ldexp_f64(v, exponent);
+    (rescale(f), rescale(d), rescale(af), rescale(ad))
 }
 
 /// Prolate S and its derivative for `0 <= x < 1`, from the expansion coefficients of `sdmn`, if it
@@ -206,7 +127,7 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
     };
     let odd = (n - m) % 2;
     let sum = |x| {
-        let (f, d, af, ad) = ferrers_sum(m, odd, df?, x);
+        let (f, d, af, ad) = ferrers_sum(m, odd, df?, x, 1.0);
         (f.is_finite() && d.is_finite()).then_some((f, d, af, ad))
     };
     let t = prolate_decay_start(m, c, cv);
@@ -217,7 +138,7 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
         return (f, d);
     }
     // The Ferrers functions or their coefficients can overflow for large m, unlike S at zero.
-    let from_zero = |x| aswfa_from_zero(m, n, c, cv, x);
+    let from_zero = |x| aswfa_from_zero(m, n, c, cv, x, 1.0);
     let pair = if x <= t {
         from_zero(x)
     } else {
@@ -229,12 +150,13 @@ fn aswfa_prolate(m: i32, n: i32, c: f64, cv: f64, df: Option<&[f64]>, x: f64) ->
     pair.unwrap_or((f64::NAN, f64::NAN))
 }
 
-/// Prolate S and its derivative at `0 <= x < 1`, continued from zero.
-fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64) -> Option<(f64, f64)> {
+/// S and its derivative times `unit` at `0 <= x < 1`, continued from zero. The oblate one has a
+/// negative `c`.
+fn aswfa_from_zero(m: i32, n: i32, c: f64, cv: f64, x: f64, unit: f64) -> Option<(f64, f64)> {
     let s = f64::from(m);
     // Both S(0) and g(x) / g(0) can be close to overflow, so include the factor (1 - x^2)^(m/2).
     let half = ((1.0 - x) * (1.0 + x)).powf(0.25 * s);
-    let start = ferrers_origin(m, n) * half * half;
+    let start = unit * ferrers_origin(m, n) * half * half;
     let at_zero = [(start, 0.0), (0.0, start)][((n - m) % 2) as usize];
     let g = spheroidal_taylor(s, c, cv, x, 0.0, at_zero, 1, |x| {
         // Step at most 1/8 of the radius of convergence, and one radian where S oscillates, since
@@ -340,31 +262,33 @@ fn prolate_endpoint_series(m: i32, n: i32, c: f64, cv: f64, x: f64) -> (f64, f64
     (v * sum, dg, keeps(sum, abs))
 }
 
-/// Oblate power series from the origin.
-fn aswfa_series(m: i32, n: i32, c: f64, cv: f64, x: f64, nm: i32) -> Option<(f64, f64)> {
-    let ip = (n - m) % 2;
-    let x1 = (1.0 - x) * (1.0 + x);
-    let z = x * x;
-    // Equate powers in S = (1-x^2)^(m/2) x^ip sum a_k z^k (DLMF 30.2.1).
-    let c2 = c * c;
-    let (mut prev, mut a) = (0.0, 1.0);
-    let (mut sum, mut deriv, mut power) = (1.0, 0.0, 1.0);
-    for k in 1..=nm {
-        let j = 2 * k + ip;
-        let l = f64::from(m + j - 2);
-        (prev, a) = (a, ((l * (l + 1.0) - cv) * a - c2 * prev) / f64::from(j * (j - 1)));
-        deriv += f64::from(k) * a * power;
-        power *= z;
-        sum += a * power;
+/// Scale of the oblate functions continued from zero to `0 <= x <= 1`, where they grow by up to
+/// e^(c x) for c up to 1100.
+fn growth_unit(x: f64) -> f64 {
+    pow2((-700.0 * x) as i32)
+}
+
+/// Scale df such that the Ferrers sum at t matches `grown`, which is `unit` times S and its
+/// derivative there. Returns the resulting scale of S: 1, or `unit` if S(t) is too large.
+fn match_ferrers(
+    m: i32,
+    ip: i32,
+    df: &mut [f64],
+    t: f64,
+    grown: Option<(f64, f64)>,
+    unit: f64,
+) -> f64 {
+    let (g, dg, ..) = ferrers_sum(m, ip, df, t, 1.0);
+    let ratio = grown.map_or(f64::NAN, |(f, d)| if f == 0.0 { d / dg } else { f / g });
+    let (scale, unit) = if ratio.abs() < 1.0 {
+        (ratio / unit, 1.0)
+    } else {
+        (ratio, unit)
+    };
+    for a in df {
+        *a *= scale;
     }
-    // The value or slope at zero is that of the phase-free Ferrers function (DLMF 14.5.1-2).
-    let origin = (1..n + m + ip).step_by(2).map(f64::from).product::<f64>()
-        / (2..=n - m).step_by(2).map(f64::from).product::<f64>();
-    let scale = neg_one_pow((n - m) / 2) * origin * x1.powf(0.5 * f64::from(m));
-    let v = x.powi(ip);
-    let f = scale * v * sum;
-    let d = scale * (f64::from(ip) * sum - x * v * (f64::from(m) / x1 * sum - 2.0 * deriv));
-    (f.is_finite() && d.is_finite()).then_some((f, d))
+    unit
 }
 
 /// The value (n - m even) or slope at zero of the Ferrers function without phase (DLMF 14.5.1-2).
@@ -377,6 +301,19 @@ fn ferrers_origin(m: i32, n: i32) -> f64 {
         }
     }
     origin
+}
+
+/// Where the oblate S stops growing from zero: the first root t of (cv + c^2 t^2) (1 - t^2) = m^2
+/// (DLMF 30.2.1), or the maximum of the left side.
+fn oblate_growth_end(m: i32, c: f64, cv: f64) -> f64 {
+    let c2 = c * c;
+    let gap = f64::from(m * m) - cv;
+    let sum = c2 - cv;
+    let root = (sum * sum - 4.0 * c2 * gap).max(0.0).sqrt();
+    (2.0 * gap / (sum + root))
+        .min(0.5 * sum / c2)
+        .max(0.0)
+        .sqrt()
 }
 
 fn kmn(
@@ -803,6 +740,8 @@ fn rmn1(m: i32, n: i32, c: f64, x: f64, kd: i32, df: &[f64]) -> (f64, f64, bool)
     // rswfo) and the sum hasn't converged yet; from rswfo, sdmn already indexes out of bounds
     // (df[nm] with an nm that is >= this nm) in that case.
     let (suc, norm_kept) = rmn_norm(m, n, nm, df, r0);
+    // Unlike in xsf, don't return zero if the normalization overflows.
+    let suc = if suc.is_finite() { suc } else { f64::NAN };
 
     if x == 0.0 {
         // Unlike in xsf, take the limit of the Bessel sum, where only j_(m+ip) contributes (DLMF
@@ -998,7 +937,7 @@ fn rmn2so(m: i32, n: i32, c: f64, cv: f64, df: &[f64]) -> Option<(f64, f64, f64)
     let mut ck1 = 0.0;
     // Unlike in xsf, size the buffers by what qstar reads and kmn writes.
     let (mut ck, mut dn) = (try_zeroed(m as usize + 1)?, try_zeroed(df.len() + m as usize)?);
-    sckb(m, n, c, df, &mut ck, None);
+    sckb(m, n, c, df, &mut ck);
     let status = kmn(m, n, c, cv, -1, df, &mut dn, &mut ck1, &mut 0.0);
     (status == Status::Ok).then_some(())?;
     let (qs0, amplification) = qstar(m, n, &ck)?;
@@ -1534,7 +1473,9 @@ fn rmn2_taylor(
 /// Continue g = w / |p|^(s/2) and its derivative, for a solution w of the spheroidal equation,
 /// where p is x^2 - kd and s is m or -m (DLMF 30.2.1, 30.13.9, 30.14.7):
 ///
-/// `p g'' + 2(s+1)x g' + (c^2 x^2 + s(s+1) - cv) g = 0`.
+/// `p g'' + 2(s+1)x g' + (sign(c) c^2 x^2 + s(s+1) - cv) g = 0`.
+///
+/// Pass a negative `c` only for the oblate S (with `kd = 1`).
 ///
 /// `geometry` maps the integration coordinate, which differs from x by a constant, to x, p and the
 /// step limit.
@@ -1562,7 +1503,7 @@ fn spheroidal_taylor(
         let h = end - start;
         let p1 = 2.0 * at / p;
         let p2 = h / p;
-        let q = (c * at).powi(2) + s * (s + 1.0) - cv;
+        let q = (c * at).powi(2).copysign(c) + s * (s + 1.0) - cv;
         // Four consecutive Taylor terms, including their powers of h.
         let (mut a, mut b, mut u, mut v) = (0.0, 0.0, g, h * dg);
         g += v;
@@ -1572,7 +1513,7 @@ fn spheroidal_taylor(
             // Divide the next term by h, since h^2 can underflow.
             let t = -((k + 1.0) * (k + s + 1.0) * p1 * v
                 + (k * (k + 2.0 * s + 1.0) + q) * p2 * u
-                + (c * h).powi(2) * (p1 * b + p2 * a))
+                + (c * h).powi(2).copysign(c) * (p1 * b + p2 * a))
                 / ((k + 2.0) * (k + 1.0));
             (a, b, u, v) = (b, u, v, h * t);
             g += v;
@@ -1655,7 +1596,7 @@ pub(crate) fn rswfo(m: i32, n: i32, c: f64, x: f64, mut cv: f64, kf: i32) -> Opt
     })
 }
 
-fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Option<&mut [f64]>) {
+fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64]) {
     // ======================================================
     // Purpose: Compute the expansion coefficients of the
     //          prolate and oblate spheroidal functions
@@ -1676,9 +1617,6 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
     let reg = if (m + nm) > 80 { 1.0e-200 } else { 1.0 };
     let mut fac = -(0.5_f64.powf(f64::from(m)));
 
-    // NOTE: rswfo has a 200-element df, so df[i] (i <= nm, only if the inner loop doesn't break
-    // before) is out of bounds (UB in C++) if nm >= 200, i.e. for 0.5 * (n - m) + c >= 175.
-    //
     // Unlike in xsf, only compute the coefficients that fit in ck.
     for k in (0..nm).take(ck.len()) {
         fac = -fac;
@@ -1693,8 +1631,6 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
             r *= f64::from(i) + 0.5;
         }
         let mut sum = r * df[k as usize];
-        // Unlike in xsf, track the absolute terms for the roundoff estimate in aswfa.
-        let mut abs_sum = sum.abs();
         let mut sw = [0.0; 2];
         for i in k + 1..=nm {
             let d1 = 2.0 * f64::from(i) + f64::from(ip);
@@ -1707,7 +1643,6 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
                 break;
             }
             sum += term;
-            abs_sum += term.abs();
             if last_terms(sum, sw) < sum.abs() * 1.0e-14 {
                 break;
             }
@@ -1718,9 +1653,6 @@ fn sckb(m: i32, n: i32, mut c: f64, df: &[f64], ck: &mut [f64], mut abs_ck: Opti
             r1 *= f64::from(i);
         }
         ck[k as usize] = fac * sum / r1;
-        if let Some(ref mut terms) = abs_ck {
-            terms[k as usize] = fac.abs() * abs_sum / r1;
-        }
     }
 }
 
@@ -1794,25 +1726,18 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     let mut f1 = 0.0;
     let mut f0 = 1.0e-100;
     let mut kb = 0;
-    // NOTE: df has 200 elements in rswfo, so df[nm] is out of bounds (UB in C++) if nm >= 200, i.e.
-    // for 0.5 * (n - m) + c >= 175. (Can't happen for c < 1e-10 above, as long as n - m <= 198; but
-    // the `*_cv` public functions don't check n - m.)
     df[nm as usize] = 0.0;
     let mut fl = 0.0;
 
     for k in (1..=nm).rev() {
         let mut f = -((d[k as usize] - cv) * f0 + a[k as usize] * f1) / g[k as usize];
-        // Unlike in xsf, compare the prolate coefficients scaled such that the recurrence is
-        // symmetric. For large m, the unscaled ones can grow on where it is unstable. The scaled
-        // ones change sign (n - m)/2 times, apart from an alternating factor, and hardly ever above
-        // the largest one, so for a rounded cv they may not grow on past that index.
-        let (least, ratio) = if kd == 1 {
-            ((n - m) / 2, (a[(k - 1) as usize] / g[k as usize]).sqrt())
-        } else {
-            (0, 1.0)
-        };
+        // Unlike in xsf, compare the coefficients scaled such that the recurrence is symmetric. For
+        // large m, the unscaled ones can grow on where it is unstable. The scaled ones change sign
+        // (n - m)/2 times, apart from an alternating factor, and hardly ever above the largest one,
+        // so for a rounded cv they may not grow on past that index.
+        let ratio = (a[(k - 1) as usize] / g[k as usize]).sqrt();
 
-        if k > least && f.abs() > ratio * df[k as usize].abs() {
+        if k > (n - m) / 2 && f.abs() > ratio * df[k as usize].abs() {
             df[(k - 1) as usize] = f;
             f1 = f0;
             f0 = f;
@@ -1863,8 +1788,10 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         }
     }
 
+    // Unlike in xsf, take a power of two out of r1 and r3, which overflow for large m.
+    let unit = pow2(-(4 * m).min(1000));
     // su1 = 0.0;  (dead store in C++)
-    let mut r1 = 1.0;
+    let mut r1 = unit;
 
     for j in m + ip + 1..=2 * (m + ip) {
         r1 *= f64::from(j);
@@ -1894,7 +1821,7 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
         }
         sw = [sw[1], su2];
     }
-    let mut r3 = 1.0;
+    let mut r3 = unit;
 
     for j in 1..=(m + n + ip) / 2 {
         r3 *= f64::from(j) + 0.5 * f64::from(n + m + ip);
@@ -1907,7 +1834,7 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     // Unlike in xsf, allow unit amplitude (Status::Other) if angular normalization fails.
     let den = fl * (su1 / fs) + su2;
     let scale = r3 / den / r4;
-    let (s0, status) = if allow_unit && (den == 0.0 || kd == 1 && !scale.is_normal()) {
+    let (s0, status) = if allow_unit && (den == 0.0 || !(scale * df[kb as usize]).is_normal()) {
         (df[kb as usize].recip(), Status::Other)
     } else {
         (scale, Status::Ok)
