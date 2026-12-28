@@ -99,18 +99,15 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64)
     (ratio <= 0.5 && stop.sum.value.is_finite()).then_some(stop.sum.value)
 }
 
-/// The tolerance for F with a small upper parameter p: F - 1 and Im F are proportional to it
-pub(super) fn small_upper_tol(p: f64) -> f64 {
-    f64::EPSILON * p.abs().min(1.0)
-}
-
 /// `large_c_bounded` of the Pfaff transform (1 - z)^(-p) F(p, c - q; c; z / (z - 1)) (DLMF 15.8.1),
 /// p = min(a, b), q = max(a, b), for c close to q
 pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let (p, q) = (a.min(b), a.max(b));
     let w = z / (z - 1.0);
     // (c - q is exact where the series is accepted, as c and q then differ by less than a factor 2)
-    let sum = large_c_bounded([p, c - q, c], w, w.norm(), small_upper_tol(p))?;
+    // (Im F is proportional to a small p, so the tail must be too)
+    let tol = f64::EPSILON * p.abs().min(1.0);
+    let sum = large_c_bounded([p, c - q, c], w, w.norm(), tol)?;
     Some((power::one_minus_z_pow_sqrt(z, -p) * sum).to_c64())
 }
 

@@ -425,9 +425,10 @@ fn hyp2f1_nonterminating(
         return value;
     }
     // Unlike in xsf, first try the large-c series with a tail bound, even on the cut, preferably
-    // with a tail that is also small next to Im F. If its shifts c-a and c-b lose digits, replace
-    // the 1/z connection by `split_shifts`.
-    let mut tols = [series::small_upper_tol(a.abs().min(b.abs())), f64::EPSILON].into_iter();
+    // with a tail that is also small next to Im F, which is proportional to a small a and b. If its
+    // shifts c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
+    let small = a.abs().min(1.0) * b.abs().min(1.0);
+    let mut tols = [f64::EPSILON * small, f64::EPSILON].into_iter();
     if c > 0.0
         && z.is_finite()
         && let Some(value) = tols
