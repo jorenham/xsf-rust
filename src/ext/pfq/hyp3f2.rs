@@ -86,7 +86,7 @@ pub fn hyp3f2(a1: f64, a2: f64, a3: f64, b1: f64, b2: f64, z: f64) -> f64 {
             .or_else(|| euler::columns(&a, &b, z, prefix?))
             .or_else(|| fixed_endpoint::taylor(&descending(a), &descending(b), z))
     });
-    // The slow accelerated sum last, and only where the result would be NaN.
+    // The slow accelerated sum, only where the result would be NaN.
     let last = || alternating::pfq_alternating(&descending(a), &descending(b), z);
     let y = y.filter(|v| v.trusted().is_some()).or_else(last);
     let y = y.or_better(|| polynomial_estimate(&[a1, a2, a3], &[b1, b2], z));
