@@ -49,7 +49,15 @@ fn overlap(n: i32, t: f64) -> f64 {
     let sum: f64 = (0..=last)
         .map(|j| {
             let r = &r[..=(last - j) as usize];
-            let r_squared: f64 = r.iter().zip(r.iter().rev()).map(|(a, b)| a * b).sum();
+            // The sum of r[i] r[len - 1 - i], which is symmetric
+            let half = r.len() / 2;
+            let pairs: f64 = r[..half]
+                .iter()
+                .zip(r.iter().rev())
+                .map(|(a, b)| a * b)
+                .sum();
+            let middle = if r.len() % 2 == 1 { r[half] } else { 0.0 };
+            let r_squared = 2.0 * pairs + middle * middle;
             let jf = f64::from(j);
             let a = u + jf;
             power_term(a, j) / a * (u * power_term(nf - a, n - j) + (u * u - jf) / a * r_squared)
