@@ -456,7 +456,7 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     let s = 1.0 - x;
     if x < -0.5 && !(neg_int_a || neg_int_b) {
-        // (in xsf, `hyp2f1_impl` sums the series for x < -1, with this choice of the power)
+        // (the power of xsf, which transforms x < -1 before it gets here)
         let a_first = if x < -1.0 { a.abs() < b.abs() } else { a < b };
         let (u, v) = if a_first { (a, b) } else { (b, a) };
         let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
@@ -1687,7 +1687,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
                 && !positive_uppers
                 && !hys2f1_large_upper(upper, c)
                 && !hys2f1_large_upper(complement, c)
-                && !near_neg_int(complement)
+                && (is_nonpos_int(complement) || !near_neg_int(complement))
             {
                 let (y, loss, _) = hys2f1_series(upper, complement, c, x / (x - 1.0));
                 if loss < HYP2F1_SERIES_MAX_LOSS {
