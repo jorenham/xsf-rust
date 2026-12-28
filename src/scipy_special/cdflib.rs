@@ -1698,11 +1698,16 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let cent_term = (ln_cent - f64::from(scale) * LN_2).exp();
     let mut dnterm = cent_term;
 
-    // Unlike in cdflib, at least once, as the central term underflows for a tiny `nc` while the
-    // next need not, with `>` instead of `>=`, which never ends if `eps * ssum` underflows, and not
-    // past the underflow of the Poisson weight, which gets stuck at a subnormal while the scaled
-    // `betdn` grows
-    loop {
+    // Unlike in cdflib, also evaluate the first term separately if `dfn < 2` and `x < 1/2`, as the
+    // recurrence carries the `~icent |ln x| eps` rounding of the central beta term down to it, and
+    // inversion for `f` amplifies that by up to `2 / dfn`.
+    let i_min = if dfn < 2.0 && yy > 0.5 { 1.0 } else { i_min };
+
+    // Unlike in cdflib, without a test before the first step, as the central term underflows for a
+    // tiny `nc` while the next need not, with `>` instead of `>=`, which never ends if `eps * ssum`
+    // underflows, and not past the underflow of the Poisson weight, which gets stuck at a subnormal
+    // while the scaled `betdn` grows
+    while i > i_min {
         xmult *= i / xnonc;
         i -= 1.0;
         // Unlike in cdflib, `dfn / 2` last, not `adn - 1`, which loses up to `~icent eps` of it
@@ -1714,12 +1719,14 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
         dnterm = dnterm * num / ((adn + b) * ldexp_f64(xx, shift));
         betdn += dnterm;
         ssum += xmult * betdn;
-        if !(xmult * betdn > eps * ssum && i > i_min && xmult >= f64::MIN_POSITIVE) {
+        if !(xmult * betdn > eps * ssum && xmult >= f64::MIN_POSITIVE) {
             break;
         }
     }
     let norm = last_term_norm(scale_up, scale, dnterm, || {
-        ln_beta_term(adn, b, xx, yy, lnxx, lnyy, ln_beta_norm(adn, b), stirling).0
+        // without the `~icent eps` of rounding that `adn` carries down from `icent`
+        let a = dfn / 2.0 + i;
+        ln_beta_term(a, b, xx, yy, lnxx, lnyy, ln_beta_norm(a, b), stirling).0
     });
 
     i = icent + 1.0;

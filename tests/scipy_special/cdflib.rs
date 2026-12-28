@@ -744,6 +744,16 @@ fn test_ncfdtr_huge_dfd() {
     );
     // d ln(p) / d ln(f) ~ dfn / 2 here, so the inverse has 2 / dfn times the error of `ncfdtr`
     xsref::assert_cases(ncfdtri, 7e-11, &[((0.001, 1e200, 0.01, 0.9), 7.559_458_169_039_486e-85)]);
+    // the same for moderate parameters and tiny `x`, from Arb
+    xsref::assert_cases(ncfdtr, 1e-14, &[((0.01, 3.0, 0.02, 1e-200), 0.096_516_208_488_123_17)]);
+    xsref::assert_cases(
+        ncfdtri,
+        1e-13,
+        &[
+            ((0.01, 2.0, 0.004, 0.04), 7.704_528_287_222_554e-278),
+            ((0.01, 10.0, 10.0, 0.004), 6.356_841_995_503_829e-44),
+        ],
+    );
 }
 
 #[test]
@@ -828,6 +838,12 @@ fn test_ncfdtridfd_ncfdtridfn() {
         ncfdtridfd,
         1e-13,
         &[((f64::INFINITY, 0.99999, 0.0, 2.0), 96.413_666_194_245_58)],
+    );
+    // a small `p` and tiny `x`, from Arb
+    xsref::assert_cases(
+        ncfdtridfd,
+        1e-14,
+        &[((1.4, 1e-45, 0.01, 1e-64), 0.462_786_275_455_311_87)],
     );
     // `dfn f` overflows, and the subnormal `1 - x` limits the accuracy; the root is from mpmath
     xsref::assert_cases(ncfdtridfd, 1e-9, &[((1e6, 0.5, 1.0, 1e308), 0.001_937_357_577_091_185_3)]);
