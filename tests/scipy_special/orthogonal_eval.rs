@@ -959,7 +959,7 @@ fn test_eval_sh_jacobi_fractional_degree_at_negative_integer_alpha() {
     );
     // on the cut, next to its end
     let y = eval_sh_jacobi(-8.7, -3.0, 5.72, c64(-2e-20, 0.0));
-    let expected = c64(2.740_903_512_144_290_6e107, 3.313_183_198_690_854_9e107);
+    let expected = c64(2.740_903_512_144_290_6e107, 3.313_183_198_690_855e107);
     assert_close(y, expected, 1e-13, "cut");
 }
 

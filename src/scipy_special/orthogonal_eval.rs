@@ -805,7 +805,7 @@ fn jacobi_neg_int_alpha<const MONIC: bool, Z: sealed::OrthoPolyArg>(
     Some((z * Z::from_parts(u.re, u.im), y))
 }
 
-/// `2F1(-n, c + n + b; c; (1 - x - lo) / 2)` as its phase and its scaled magnitude, or `None` if it
+/// `2F1(-n, c + n + b; c; (1 - x - lo) / 2)` as its phase and a real scaled value, or `None` if it
 /// fails, and for an integer or tiny `n` or on the cut unless `x` is real and `x + lo > -1`
 fn jacobi_hyp2f1<Z: sealed::OrthoPolyArg>(params: [Dd; 3], x: Z, lo: f64) -> Option<(Z, Scaled)> {
     let [n, b, c] = params;
@@ -1731,7 +1731,7 @@ fn jacobi_cut(n: f64, a: f64, b: f64) -> Option<f64> {
 }
 
 /// Whether to use `binom_alpha`, which keeps the distance of `a + 1` to a pole, for a fractional
-/// `n`: for real `x` where rounding `n + a` loses it (unless Γ overflows), else where `n > -a`
+/// `n`. For real `x`, that's where rounding `n + a` loses it (unless Γ overflows or `n <= -1`).
 // Unlike in xsf, which takes the binomial at the rounded n + a.
 fn keeps_alpha<Z: sealed::OrthoPolyArg>(n: f64, a: f64, x: &Z) -> bool {
     let needed = match x.as_f64() {
