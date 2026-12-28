@@ -65,8 +65,7 @@ pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C6
     })
 }
 
-/// The large-c expansion (DLMF 15.12.2) with a tail proven to be below `tol` times the sum, also on
-/// the cut.
+/// The large-c expansion (DLMF 15.12.2) with a proven tail bound, also on the cut.
 //
 // Let p <= q, P = max(1,p), N = n+q, M = c-q. For n+p > 0, matching coefficients gives the tail
 // from n divided by term n as the beta(N,M) mean of F(1,n+p;n+1;zt). Bend t to s ± i s(1-s)/√(N+1)
@@ -76,15 +75,17 @@ pub(super) fn very_large_c([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C6
 // ψ(x+N)-ψ(x) <= N/(x-1) gives B(N,M-D)/B(N,M) <= exp(ND/(M-1-D)) <= exp(3/4) for 4(N+1)P <= M-1.
 // Removing the included term n costs one more unit, so (1 + exp(5/4)) (N+2)^(P/2) < 5 (N+2)^(P/2)
 // bounds the rest in units of term n.
-pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64) -> Option<C64> {
+pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64) -> Option<C64> {
     // Lose at most one leading bit in the first addition, since |1 + abz/c| >= 1 - |abz/c| > 1/2.
     (c > 0.0 && (z_abs / c) * (a * b).abs() < 0.5).then_some(())?;
     let (p, q) = (a.min(b), a.max(b));
     let power = p.max(1.0);
-    // The largest N that the condition on M and the series budget allow has to admit an n + p > 0.
+    // N = n + q must meet the series budget and the condition on M, also for the first n + p > 0.
     let largest = (HYP2F1_MAXITER as f64 + q).min((c - q - 1.0) / (4.0 * power) - 1.0);
     ((1.0 - p).max(0.0).floor() + q <= largest).then_some(())?;
-    let tol = (tol / 5.0) * (2.0 + largest).powf(-0.5 * power);
+    // F - 1 and Im F are proportional to a small p or q, so the tail must be too.
+    let small = p.abs().min(q.abs()).min(1.0);
+    let tol = small * (f64::EPSILON / 5.0) * (2.0 + largest).powf(-0.5 * power);
     // Form z/(c+k) first, as (k+1)(c+k) can overflow and term/(c+k) can underflow.
     let terms =
         recurrence(C64::ONE, 0, |term, k| term * (z / (c + k)) * ((p + k) * (q + k) / (k + 1.0)));
@@ -99,15 +100,13 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64)
     (ratio <= 0.5 && stop.sum.value.is_finite()).then_some(stop.sum.value)
 }
 
-/// `large_c_bounded` of the Pfaff transform (1 - z)^(-p) F(p, c - q; c; z / (z - 1)) (DLMF 15.8.1)
-/// for p <= q, for c close to q
+/// `large_c_bounded` of the Pfaff transform (1 - z)^(-p) F(p, c - q; c; z / (z - 1)) (DLMF 15.8.1),
+/// p = min(a, b), q = max(a, b), for c close to q
 pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let (p, q) = (a.min(b), a.max(b));
     let w = z / (z - 1.0);
     // (c - q is exact where the series is accepted, as c and q then differ by less than a factor 2)
-    // For a small p, F - 1 is proportional to it, and so is Im F.
-    let tol = f64::EPSILON * p.abs().min(1.0);
-    let sum = large_c_bounded([p, c - q, c], w, w.norm(), tol)?;
+    let sum = large_c_bounded([p, c - q, c], w, w.norm())?;
     Some((power::one_minus_z_pow_sqrt(z, -p) * sum).to_c64())
 }
 

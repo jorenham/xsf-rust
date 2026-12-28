@@ -428,8 +428,8 @@ fn hyp2f1_nonterminating(
     // c-a and c-b lose digits, replace the 1/z connection by `split_shifts`.
     if c > 0.0
         && z.is_finite()
-        && let Some(value) = series::large_c_bounded(params, z, z_abs, f64::EPSILON)
-            .or_else(|| inverse::split_shifts(params, z))
+        && let Some(value) =
+            series::large_c_bounded(params, z, z_abs).or_else(|| inverse::split_shifts(params, z))
     {
         return value;
     }
