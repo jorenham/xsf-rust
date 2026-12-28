@@ -220,6 +220,14 @@ fn oblate_radial2_nocv((m, n, c, x): (u64, u64, f64, f64)) -> (f64, f64) {
     xsf::oblate_radial2_nocv(m, n, c, x)
 }
 
+/// The recurrence for the expansion coefficients grew on past the largest one.
+#[test]
+fn test_prolate_radial1_rounded_cv() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    let expected = (1.149_880_296_904_482_8e-4, 1.799_572_984_773_175_6e-4);
+    xsref::assert_close(xsf::prolate_radial1(0, 2, 0.03, 6.0, 1.5), expected, 2e-5, 1.5);
+}
+
 #[test]
 fn test_prolate_radial1_near_endpoint() {
     // High-precision spherical Bessel expansions with characteristic values
@@ -296,6 +304,47 @@ fn test_prolate_radial1_normalization() {
             ((35, 55, 42.0, 1.005), (1.058_313_566_669_028_9e-38, 3.721_355_469_928_16e-35)),
             ((10, 20, 30.0, 1.003), (2.771_291_963_086_156_6e-9, 4.590_002_402_794_004e-6)),
         ],
+    );
+}
+
+/// The sums ended at a term that is next to zero.
+#[test]
+fn test_prolate_radial1_vanishing_term() {
+    // tools/accuracy/specs.py::_sw_rad
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        2e-13,
+        &[
+            // c x is a zero of j_122
+            (
+                (0, 120, 45.0, 2.931_654_981_281_638_6),
+                (0.008_464_464_551_448_642, -0.182_660_111_055_853_86),
+            ),
+            // the expansion coefficient of j_20 vanishes
+            (
+                (0, 6, 238.228_398_772_261_56, 1.2),
+                (-0.004_099_712_584_978_957, -1.007_079_130_903_861_8),
+            ),
+            // that of j_3 vanishes, and c x is a zero of j_5
+            (
+                (0, 3, 10.052_990_960_998_248, 1.289_818_146_965_367_3),
+                (0.006_817_142_353_355_526, 1.362_077_721_228_84),
+            ),
+        ],
+    );
+}
+
+/// `25 + (n - m) / 2 + c` rounds up to an integer.
+#[test]
+fn test_prolate_radial2_c_below_integer() {
+    // tools/accuracy/specs.py::_sw_rad
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        1e-13,
+        &[(
+            (0, 198, 5.0 - f64::exp2(-46.0), 50.0),
+            (0.002_560_247_192_670_804_5, -0.013_611_969_637_194_733),
+        )],
     );
 }
 
@@ -379,10 +428,53 @@ fn test_prolate_radial1_near_stationary_point() {
     assert!((dr - 1.162_831_941_014_855e-15).abs() <= 2e-13, "{dr}");
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4793
 #[test]
-fn test_prolate_radial1_nocv_out_of_bounds() {
-    // the 252-element buffers of `rmn1` would overflow
-    xsref::assert_nan(prolate_radial1_nocv, &[(15, 174, 30.2, 1.077)]);
+fn test_prolate_radial1_large_c() {
+    // mpmath Bessel series at 130 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        prolate_radial1_nocv,
+        2e-12,
+        &[
+            ((0, 0, 150.0, 1.7), (-0.003_178_825_712_500_198_6, 0.556_133_569_844_84)),
+            ((4, 9, 1000.0, 1.01), (-0.001_196_460_232_773_056_1, -16.719_309_179_525_09)),
+            // The normalization loses all digits.
+            ((17, 191, 12.4, 1.001), (5.077_445_067_108_149e-264, 4.804_653_958_238_752e-260)),
+            // The terms underflow.
+            ((0, 118, 0.3, 20.0), (2.987_236_612_049_724e-140, 1.762_416_213_738_715_3e-139)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_prolate_radial2_large_c() {
+    // mpmath Bessel and Taylor series at 130 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        prolate_radial2_nocv,
+        2e-12,
+        &[
+            ((4, 9, 1000.0, 1.01), (0.002_364_908_977_980_143, -8.534_842_293_205_337)),
+            // The backward recurrence of the coefficients is unstable.
+            ((80, 116, 78.0, 1.001), (-2.995_644_277_696_953e113, 1.199_367_786_443_295e118)),
+            // The Legendre sums cancel.
+            ((41, 189, 16.9, 2.02), (-2.408_762_085_761_013_5e120, 2.590_763_920_121_721_4e122)),
+            // The scale of the coefficients overflows.
+            ((100, 190, 200.0, 1.4), (-0.006_170_216_647_914_001, 0.052_615_935_391_003_41)),
+        ],
+    );
+}
+
+#[test]
+fn test_prolate_radial2_overflow() {
+    // R2 = -4.0e311 (tools/accuracy/specs.py::_sw_rad), not 0.
+    xsref::assert_nan(prolate_radial2_nocv, &[(150, 150, 200.0, 1.000_01)]);
+}
+
+#[test]
+fn test_prolate_radial_c_limit() {
+    xsref::assert_nan(prolate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+    xsref::assert_nan(prolate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
 }
 
 /// https://github.com/jorenham/xsf-rust/issues/4094
@@ -652,6 +744,7 @@ fn test_prolate_radial2_normalization() {
             ((1, 4, 43.0, 1.9), (0.008_581_984_014_605_963, 0.504_901_704_176_600_5)),
             ((1, 7, 28.0, 3.5), (0.010_431_932_507_144_033, 0.035_495_704_039_904_68)),
             ((1, 5, 22.5, 1.27), (-0.018_560_565_370_227_607, 1.429_317_445_864_791_7)),
+            ((37, 77, 39.7, 147.0), (0.000_116_514_660_149_025_76, -0.004_989_021_506_203_978)),
         ],
     );
 
@@ -911,4 +1004,10 @@ fn test_oblate_radial2_origin() {
         assert_eq!(actual, xsf::oblate_radial2(m, n, c, cv, x));
         xsref::assert_close(actual, expected, 1e-12, (m, n, c, x));
     }
+}
+
+/// The slope at 0 is about 1e840.
+#[test]
+fn test_oblate_radial2_slope_overflow() {
+    assert_eq!(oblate_radial2_nocv((59, 69, 1.1e-12, 0.0)), (f64::NEG_INFINITY, f64::INFINITY));
 }
