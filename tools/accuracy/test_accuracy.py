@@ -253,6 +253,19 @@ class TestAmplitude(unittest.TestCase):
                 self.assertIsNone(ref[1])
                 self.assertAlmostEqual(float(ref[0]), expected)
 
+    def test_jacobi_negative_integer_alpha(self) -> None:
+        # The regularized 2F1 of DLMF 18.5.7 in Arb; 0 at x = 1.
+        cases: list[tuple[str, accuracy.Args, float]] = [
+            ("eval_jacobi", (0.5, -1, 1.3, 0.2), -1.04987377272283),
+            ("eval_sh_jacobi", (1.7, -4, 4.58, 0.7), 0.541980496769885),
+            ("eval_jacobi", (2.5, -2, 1, 1), 0),
+        ]
+        for name, args, expected in cases:
+            with self.subTest(name=name, args=args), mp.workdps(specs.DPS):
+                ref = accuracy.ref_task((name, args))
+                assert isinstance(ref, list) and isinstance(ref[0], str), ref
+                self.assertAlmostEqual(float(ref[0]), expected)
+
     def test_defects_remain_flagged(self) -> None:
         # Rust outputs at the reproducers of #4369 and #4366.
         cases: list[tuple[str, accuracy.Args, float]] = [
