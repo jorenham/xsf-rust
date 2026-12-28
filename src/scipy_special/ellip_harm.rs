@@ -1,9 +1,10 @@
 //! Translated from scipy/special/_ellip_harm.pxd
 
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, PI};
 use core::iter::once;
 
 use crate::utils::pow2;
+use crate::xsf::cephes::dd_real::{frexp_f64, ldexp_f64};
 
 /// `x^2 - c`, without the rounding error of `x^2`, which matters if `x^2 ~ c`
 pub(super) fn sq_sub(x: f64, c: f64) -> f64 {
@@ -32,6 +33,11 @@ struct Charge {
     /// `s^2`, or `s^2 - h2` if `from_h`
     x: f64,
     from_h: bool,
+}
+
+/// The charge at `0`, `h2`, or `k2` if `psi` has or lacks its factor, see DLMF 29.12(iii)
+fn fixed_q(has: bool) -> f64 {
+    if has { 0.75 } else { 0.25 }
 }
 
 /// The distance between the charges `a < b`, without cancellation, for `h2 = 1`
@@ -150,13 +156,44 @@ fn solve(mut a: Vec<f64>, mut b: Vec<f64>) -> (Vec<f64>, f64) {
     (b, b_x)
 }
 
+/// The pivots of the Hessian matrix of the energy, with the terms of the fixed charges in `fixed`
+///
+/// Its off-diagonal elements are `-1 / d^2`, and its rows sum to `fixed`. By eliminating with these
+/// sums instead of the diagonal (as in the GTH algorithm), nothing is subtracted.
+fn pivots(roots: &[Charge], h2: f64, fixed: impl Fn(Charge) -> f64) -> Vec<f64> {
+    let n = roots.len();
+    let mut sums: Vec<f64> = roots.iter().map(|&root| fixed(root)).collect();
+    // the negated upper triangle
+    let mut a = vec![0.0; n * n];
+    for (j, &root) in roots.iter().enumerate() {
+        for (i, &below) in roots[..j].iter().enumerate() {
+            a[i * n + j] = (h2 * distance(below, root)).powi(-2);
+        }
+    }
+    for j in 0..n {
+        let (above, below) = a.split_at_mut((j + 1) * n);
+        let row = &above[j * n..];
+        let pivot = sums[j] + row[j + 1..].iter().sum::<f64>();
+        for (i, row_i) in (j + 1..n).zip(below.chunks_exact_mut(n)) {
+            let l = row[i] / pivot;
+            // `l` can underflow
+            sums[i] += row[i] * (sums[j] / pivot);
+            for (x, y) in row_i[i + 1..].iter_mut().zip(&row[i + 1..]) {
+                *x += l * y;
+            }
+        }
+        sums[j] = pivot;
+    }
+    sums
+}
+
 /// Lamé function of the first kind `E_n^p`, as `psi(s)` times a monic polynomial in `s^2`
 pub(crate) struct Lame {
     h2: f64,
     k2: f64,
     /// whether `psi` (DLMF 29.12.1) has the factors `s`, `sqrt(|s^2 - h2|)`, and `sqrt(|s^2 - k2|)`
     psi: [bool; 3],
-    /// the roots of the polynomial
+    /// the ascending roots of the polynomial, in units of `h2`
     roots: Vec<Charge>,
 }
 
@@ -192,16 +229,10 @@ impl Lame {
 
         let psi = [(n % 2 == 1) == (has_h == has_k), has_h, has_k];
         let roots = if len > 0 {
-            // DLMF 29.12(iii)
-            let q = psi.map(|has| if has { 0.75 } else { 0.25 });
             // in units of `h2`, so that the steps can't underflow
-            relax(charges((k2 - h2) / h2, q, inner, len - inner))?
+            relax(charges((k2 - h2) / h2, psi.map(fixed_q), inner, len - inner))?
                 .into_iter()
                 .filter(|root| root.q == 1.0)
-                .map(|root| Charge {
-                    x: root.x * h2,
-                    ..root
-                })
                 .collect()
         } else {
             Vec::new()
@@ -241,10 +272,60 @@ impl Lame {
 
         let factors = self.roots.iter().map(|root| {
             let s2 = if root.from_h { s2_h2 } else { s * s };
-            s2 - root.x
+            s2 - root.x * h2
         });
         // `psi` last, as it can be tiny
         factors.product::<f64>() * psi
+    }
+
+    /// `_ellipsoid_norm`
+    ///
+    /// Unlike in SciPy, without integrals. In Cartesian coordinates, the integrand is the square of
+    /// a harmonic polynomial, which is an eigenstate of Gaudin's spin model. Its norm is the
+    /// determinant of the Hessian matrix of the energy of the charges, times simple factors, see
+    /// Theorem 5.2 of <https://arxiv.org/abs/math/0408001>.
+    pub(super) fn norm(&self) -> f64 {
+        let (h2, k2) = (self.h2, self.k2);
+        let gap = (k2 - h2) / h2;
+        let q = self.psi.map(fixed_q);
+        // from a root to the fixed charges, up to the sign
+        let distances = |root: Charge| {
+            if root.from_h {
+                [1.0 + root.x, root.x, gap - root.x]
+            } else {
+                [root.x, 1.0 - root.x, gap + (1.0 - root.x)]
+            }
+            .map(|d| h2 * d)
+        };
+        let fixed = |root| {
+            q.iter()
+                .zip(distances(root))
+                .map(|(q, d)| q / (d * d))
+                .sum()
+        };
+
+        let mut norm = 4.0 * PI;
+        // apart, as the partial products can overflow
+        let mut exp = 0;
+        // runs over `3, 5, ..., 2 n + 1`
+        let mut odd = 1.0;
+        let mut multiply = |x: f64| {
+            odd += 2.0;
+            let (m, e) = frexp_f64(norm * x / odd);
+            norm = m;
+            exp += e;
+        };
+        let factors = [h2 * k2, h2 * (k2 - h2), k2 * (k2 - h2)];
+        for (factor, _) in factors.into_iter().zip(self.psi).filter(|(_, has)| *has) {
+            multiply(factor);
+        }
+        for (&root, pivot) in self.roots.iter().zip(pivots(&self.roots, h2, fixed)) {
+            let [a, b, c] = distances(root);
+            let x = a * b * (c * pivot.sqrt());
+            multiply(8.0 * x);
+            multiply(x);
+        }
+        ldexp_f64(norm, exp)
     }
 }
 
