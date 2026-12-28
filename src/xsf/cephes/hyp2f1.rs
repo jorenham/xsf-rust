@@ -1676,11 +1676,11 @@ fn cut_euler_poly(a: f64, b: f64, c: f64, x: f64, d: f64, neg_int: bool) -> Opti
 
 /// `F(a, b; c; x)` by its power series or the series of the Pfaff transformations (DLMF 15.8.1)
 fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
-    // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
-    // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
-    // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
+    // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer, where this
+    // transformation tends to overflow or cancel, and -2 <= x < 0, first try the series of the
+    // Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
     let away_from_pole = c < 0.0 && integer_distance(c) > HYP2F1_EPS;
-    if away_from_pole && x < 0.0 && x > -1.0 {
+    if away_from_pole && (-2.0..0.0).contains(&x) {
         // Unlike in xsf, try one direct Pfaff sum for modest parameters.
         // An exact complement avoids subtraction error in the terms.
         if !is_large(a, b, c) {
@@ -1703,7 +1703,12 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
                 }
             }
         }
-        let (y, err) = hys2f1_pfaff(a, b, c, x);
+        let (y, err) = if x < -0.5 {
+            let (y, _, err) = hyt2f1(a, b, c, x);
+            (y, err)
+        } else {
+            hys2f1_pfaff(a, b, c, x)
+        };
         if err < HYP2F1_ETHRESH {
             return Some(y);
         }
