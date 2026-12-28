@@ -40,7 +40,8 @@ pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
 const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
-/// estimate (empirical), and with which the power series replaces the Euler transformation
+/// estimate (empirical), and with which the power series replaces the Euler transformation. Twice
+/// the estimate has to stay below it for `hyt2f1` to keep a Pfaff series.
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
 const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
@@ -455,12 +456,14 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     let s = 1.0 - x;
     if x < -0.5 && !(neg_int_a || neg_int_b) {
-        // Unlike in xsf, first try the Pfaff series with the smaller upper parameters. If x < -1
-        // and a, b < 0, take the one of `hyp2f1_impl` in xsf.
+        // For x < -1, first take the power of the smaller upper parameter, as `hyp2f1_impl` in xsf.
+        // Unlike in xsf, else first take the Pfaff series with the smaller uppers.
         let size = |u: f64, v: f64| (u.abs().max((c - v).abs()), u.abs());
-        let as_xsf = x < -1.0 && a.max(b) < 0.0;
-        let smaller = size(a, b) < size(b, a);
-        let a_first = if as_xsf { a > b } else { smaller };
+        let a_first = if x < -1.0 {
+            a.abs() < b.abs()
+        } else {
+            size(a, b) < size(b, a)
+        };
         let (u, v) = if a_first { (a, b) } else { (b, a) };
         let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
         let y = s.powf(-u) * y;
@@ -468,10 +471,8 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
         if 2.0 * full < HYP2F1_RECIP_MAX_ERR {
             return (y, loss, full);
         }
-        // Unlike in xsf, if it is estimated to lose digits, sum it in double-double
-        let (low, high) = (a.min(b), a.max(b));
-        let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
-        let sum = pfaff_dd(u, v, c, x).filter(|y| y.is_normal());
+        // Unlike in xsf, if it is estimated to lose digits, sum a Pfaff series in double-double.
+        let sum = pfaff_dd(a, b, c, x).filter(|y| y.is_normal());
         return sum.map_or((y, loss, full), |y| (y, MACHEP, MACHEP));
     }
 
@@ -2175,10 +2176,12 @@ fn centered_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     Some(exp_rounded_times(-a * ln_dd(Dd::ONE - Dd::new(b) * x / c), sum))
 }
 
-/// Pfaff's series (DLMF 15.8.1) for x < 0 with power parameter u, or `None` if it loses digits. The
-/// uppers satisfy u >= v > 0, or u < 0 and u <= v.
+/// `F(a, b; c; x)` for x < 0 by a Pfaff series (DLMF 15.8.1), or `None` if it loses digits
 #[cold]
-fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
+fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    // The power parameter u and the other upper v satisfy u >= v > 0, or u <= 0 and u <= v.
+    let (low, high) = (a.min(b), a.max(b));
+    let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
     let s = Dd::ONE - x;
     // In both cases let k + c >= v. For u < 0, (k + u) (k + c - v) <= (k + 1) (k + c) once k >= -u
     // and, if v < 0, k + c >= v (c - v). For u > 0, the ratio is at most w (1 + (u - 1)/(k + 1)),
@@ -2186,7 +2189,8 @@ fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
     let (start, bound) = if u > 0.0 {
         ((-2.0 * x * (u - 1.0)).max(v - c), 2.0 * s.hi)
     } else {
-        ((-u).max(v.max(v.min(0.0) * (c - v)) - c), s.hi)
+        let floor = if v < 0.0 { v * (c - v) } else { v };
+        ((-u).max(floor - c), s.hi)
     };
     if start >= HYP2F1_MAXITER as f64 {
         return None;
@@ -2218,13 +2222,13 @@ fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
         }
     }
     let y = sum + tail;
-    if !(lost <= HYP2F1_SERIES_MAX_LOSS * y.hi.abs()) {
+    // At the iteration limit the geometric remainder need only be small relative to y.
+    let settled = term.abs() * bound <= MACHEP * y.hi.abs();
+    if !(settled && lost <= HYP2F1_SERIES_MAX_LOSS * y.hi.abs()) {
         return None;
     }
     if u > 0.0 {
-        // At the iteration limit the geometric remainder need only be small relative to y.
-        (y.is_finite() && term.abs() * bound <= MACHEP * y.hi.abs())
-            .then(|| exp_rounded_times(ln_dd(s) * -u, y))
+        y.is_finite().then(|| exp_rounded_times(ln_dd(s) * -u, y))
     } else {
         // Correct the power for rounding in 1 - x.
         Some(((y - u * (s.lo / s.hi) * y.hi) * Dd::new(s.hi.powf(-u))).hi)
@@ -2298,7 +2302,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         && near_int(b - a)
         && s * -MACHEP.ln() < HYP2F1_MAXITER as f64
         && (1.0 / HYP2F1_SCALE..=HYP2F1_SCALE).contains(&c)
-        && let Some(y) = pfaff_dd(a.max(b), v, c, x)
+        && let Some(y) = pfaff_dd(a, b, c, x)
     {
         return y;
     }
@@ -2596,7 +2600,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         && outer
         && !call.regime_recur
         && c >= 1.0 / HYP2F1_SCALE
-        && let Some(y) = pfaff_dd(a.min(b), a.max(b), c, x)
+        && let Some(y) = pfaff_dd(a, b, c, x)
     {
         return y;
     } else if x < -2.0 && gap > HYP2F1_EPS {
