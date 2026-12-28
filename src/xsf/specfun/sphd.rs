@@ -914,8 +914,8 @@ fn rmn2l(
     sphy(Dd::from(c) * x, order, &mut nm2, &mut sy, &mut dy);
     let r0 = bessel_weight(m, ip, nm, df, kd);
     let (suc, kept) = rmn_norm(m, n, nm, df, r0);
-    // Unlike in xsf, report severe cancellation in the normalization shared with kmn.
-    *cancels = kept < CONTINUE_LEAST_KEPT;
+    // Unlike in xsf, report cancellation in the normalization shared with kmn.
+    *cancels = kept < SERIES_LEAST_KEPT;
 
     let a0 = one_minus_inv_square(kd, x).powf(0.5 * f64::from(m)) / suc;
     // Unlike in xsf, don't return zero if the factor underflows, since R2 can overflow then.
