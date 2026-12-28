@@ -173,17 +173,20 @@ pub(crate) fn keep_small_part_h(w: C64, v: f64, z: C64, m: i32) -> C64 {
     }
     keep_small_part(w, v, z, || {
         let u = if cut { -z } else { z };
+        let j = bessel_j(n, u.re);
+        // AMOS only loses J next to a much larger Y.
+        if j.abs() > SMALL_PART * w.linf_norm() {
+            return w;
+        }
         // `H_v(z) = a J_n(u) + b Y_n(u)` with `|b| = 1`, also for complex J and Y
-        let h = |j, y| hankel_from_jy(n, m, cut, v < 0.0, (j, y));
-        let (a, b) = (h(1.0, 0.0), h(0.0, 1.0));
+        let [a, b] = [(1.0, 0.0), (0.0, 1.0)].map(|jy| hankel_from_jy(n, m, cut, v < 0.0, jy));
         // J_n has no zeros up to its order, so that J_(n + 1) / J_n and the Wronskian (DLMF 10.5.2)
         // give both next orders.
-        let (j, ratio) = (bessel_j(n, u.re), bessel_j_ratio(n, 2.0 / u.re));
+        let ratio = bessel_j_ratio(n, 2.0 / u.re);
         let from_j = a * taylor(j, -ratio * j, -1.0, n, u);
-        let next = |y| FRAC_2_PI / (u.re * j) - ratio * y;
+        let from_y = |y| taylor(y, FRAC_2_PI / (u.re * j) - ratio * y, -1.0, n, u);
         // Y_n(u.re) from the large part of w
         let y = ((w - from_j) * b.conj()).re;
-        let y = y + (y - taylor(y, next(y), -1.0, n, u).re);
-        from_j + b * taylor(y, next(y), -1.0, n, u)
+        from_j + b * from_y(2.0 * y - from_y(y).re)
     })
 }
