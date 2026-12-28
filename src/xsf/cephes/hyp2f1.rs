@@ -1701,8 +1701,8 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     }
     let (u, v) = (c - a, c - b);
     // Unlike in xsf, first sum the power series if min(a, b) < 0 < c, as the series of this
-    // transformation then alternates for more terms, which cancel. Not if that series ends, or near
-    // x = 1, where the power series is long.
+    // transformation then alternates for more terms, which cancel. Not if that series (nearly)
+    // ends, or near x = 1, where the power series is long.
     let ends = near_neg_int(c - a.max(b));
     if c > 0.0 && a.min(b) < 0.0 && !ends && x <= HYP2F1_RECUR_NEAR1 {
         let (y, loss, _) = sum_2f1::<false>(a, b, c, x, true);
