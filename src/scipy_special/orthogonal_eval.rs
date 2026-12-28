@@ -1259,7 +1259,7 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
     }
     // Unlike in xsf, correct the rounding of w to first order, unless that overflows or the
     // derivative is lost in the error of the recurrence, as it is next to x = -1.
-    let slope = jacobi_derivative(x, [n, lam, c], [prev, rec]);
+    let slope = scaled_jacobi_derivative(x, [n, lam, c], [prev, rec]);
     if x.as_f64().is_some() || shift == 0.0 || !(slope.norm() > estimate) {
         return None;
     }
@@ -1269,7 +1269,11 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
 
 /// `(1 - x^2) / 2n` times `dG_n / dw` for `w = (1 - x) / 2` (DLMF 18.9.17), given `[n, lam, c]` and
 /// `[G_{n-1}, G_n]`
-fn jacobi_derivative<Z: sealed::OrthoPolyArg>(x: Z, [n, lam, c]: [f64; 3], [prev, g]: [Z; 2]) -> Z {
+fn scaled_jacobi_derivative<Z: sealed::OrthoPolyArg>(
+    x: Z,
+    [n, lam, c]: [f64; 3],
+    [prev, g]: [Z; 2],
+) -> Z {
     // (α - β) / (2n + α + β)
     let d = (2.0 * c - lam - 1.0) / (2.0 * n + lam - 1.0);
     (x - d) * g - prev * (1.0 - d)
