@@ -685,6 +685,122 @@ fn test_oblate_aswfa_c_limit() {
     xsref::assert_nan(|x| xsf::oblate_aswfa_nocv(0, 0, 1100.0, x), &[0.5]);
 }
 
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_radial1_large_c() {
+    // mpmath Bessel series at 530 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        2e-13,
+        &[
+            ((0, 0, 300.0, 1.5), (-0.001_800_677_315_668_992, -0.126_271_758_117_578_88)),
+            // The weights of the Bessel functions overflow.
+            ((125, 200, 900.0, 0.5), (8.705_906_063_256_376e-4, -0.493_939_663_571_592_6)),
+            // The Bessel sums cancel.
+            ((20, 20, 83.5, 0.0085), (0.011_958_745_158_820_335, -0.436_867_685_921_307_4)),
+            ((19, 20, 74.6, 0.111), (-0.003_584_130_341_765_577_3, 0.828_566_056_347_750_9)),
+            // The Bessel sequence ends shortly after the leading term.
+            ((67, 67, 62.0, 0.002), (0.003_224_952_673_796_899_5, 1.851_224_604_933_435_6e-4)),
+            // The limit for x -> 0
+            ((0, 0, 300.0, 0.0), (0.003_338_912_176_986_844_4, 0.0)),
+            ((0, 1, 300.0, 0.0), (0.0, 0.998_329_143_338_371_5)),
+        ],
+    );
+}
+
+/// https://github.com/jorenham/xsf-rust/issues/4793
+#[test]
+fn test_oblate_radial2_c_above_100() {
+    // mpmath Bessel and Taylor series at 530 digits, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial2_nocv,
+        2e-13,
+        &[
+            ((0, 0, 170.0, 0.5), (0.001_497_109_613_062_487_2, -0.856_208_650_636_129_4)),
+            ((0, 0, 300.0, 2.0), (0.001_362_345_182_199_639_8, -0.182_343_610_947_839_77)),
+            ((125, 200, 900.0, 0.5), (6.701_080_729_212_009e-4, 0.640_824_664_015_391_5)),
+            // R2 grows by about e^40 per Taylor step.
+            ((162, 350, 100.0, 0.02), (-3.894_556_610_305_270_7e228, 1.185_446_190_552_963_6e231)),
+        ],
+    );
+}
+
+/// R1 almost underflows, at zero or at x.
+#[test]
+fn test_oblate_radial1_extreme() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        oblate_radial1_nocv,
+        2e-13,
+        &[
+            ((126, 127, 0.44, 1.01), (1.398_227_928_432_634e-279, 8.946_731_915_020_377e-278)),
+            ((80, 99, 0.0133, 4.32), (1.893_144_285_143_173e-309, 4.156_114_387_622_009_4e-308)),
+            // R1 underflows at zero, but not at x.
+            ((193, 193, 3.0, 1.0), (9.842_697_173_904_784e-298, 9.495_925_272_896_09e-296)),
+            ((193, 194, 3.2, 0.99), (7.820_311_526_972_76e-295, 7.623_184_679_707_972e-293)),
+            // The factors of its limit at zero underflow.
+            ((811, 818, 284.0, 0.0), (0.0, 3.513_851_335_249_731e-289)),
+            // It grows by more than the f64 range.
+            ((313, 318, 9.36, 2.95), (1.061_552_309_749_207_3e-291, 1.023_915_873_761_030_2e-289)),
+            ((697, 707, 397.0, 1.99), (-0.000_525_196_981_654_794, 0.309_417_590_172_093_86)),
+        ],
+    );
+    // The Bessel sum loses all digits, and R1 can't be continued from zero.
+    xsref::assert_nan(oblate_radial1_nocv, &[(798, 809, 295.0, 2.8)]);
+}
+
+#[test]
+fn test_radial_negative_c() {
+    // j_n(-z) = (-1)^n j_n(z) and y_n(-z) = (-1)^(n+1) y_n(z) (DLMF 30.11.6).
+    let r1 = (-0.006_791_704_779_821_126, -0.027_534_775_250_443_864);
+    let r2 = (-4.771_526_422_256_782, 19.918_969_303_585_46);
+    xsref::assert_close(xsf::oblate_radial1_nocv(2, 5, -3.0, 0.5), r1, 1e-13, -3.0);
+    xsref::assert_close(xsf::oblate_radial2_nocv(2, 5, -3.0, 0.5), r2, 1e-13, -3.0);
+    let r1 = (-0.046_514_198_558_392_25, -0.161_593_271_833_797_13);
+    let r2 = (-0.803_619_938_966_433_8, 2.941_189_908_850_339_5);
+    xsref::assert_close(xsf::prolate_radial1_nocv(2, 5, -3.0, 1.5), r1, 1e-13, -3.0);
+    xsref::assert_close(xsf::prolate_radial2_nocv(2, 5, -3.0, 1.5), r2, 1e-13, -3.0);
+    assert_eq!(xsf::oblate_radial1_nocv(2, 4, -3.0, 0.5), xsf::oblate_radial1_nocv(2, 4, 3.0, 0.5));
+}
+
+#[test]
+fn test_oblate_radial_c_limit() {
+    xsref::assert_nan(oblate_radial1_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+    xsref::assert_nan(oblate_radial2_nocv, &[(0, 0, 1100.0, 1.5), (1100, 1100, 1.0, 1.5)]);
+}
+
+/// The Bessel sums only keep their digits for a more accurate eigenvalue.
+#[test]
+fn test_oblate_radial1_rounded_cv() {
+    // mpmath Bessel series, tools/accuracy/specs.py::_sw_rad.
+    xsref::assert_cases(
+        |(m, n, c, cv, x)| xsf::oblate_radial1(m, n, c, cv, x),
+        1e-13,
+        &[
+            ((4, 4, 183.9, -31_985.2, 0.1), (0.003_149_154_600_829_073, 0.803_323_867_536_469_7)),
+            (
+                (24, 28, 187.0, -24_261.6, 1.1),
+                (0.002_432_704_284_711_746_6, 0.490_450_791_655_255_7),
+            ),
+            // A meaningless eigenvalue is replaced.
+            ((0, 9, 2.6, 1e300, 47.0), (0.008_179_483_345_235_734, -0.001_450_637_982_205_505_1)),
+            ((51, 154, 59.0, 1e300, 0.0), (0.0, 1.363_386_674_601_048e-87)),
+        ],
+    );
+}
+
+#[test]
+fn test_prolate_radial1_underflow() {
+    // About (c x)^134 / 269!! (DLMF 10.52.1).
+    assert_eq!(prolate_radial1_nocv((2, 134, 0.005, 23.5)), (0.0, 0.0));
+}
+
+#[test]
+fn test_oblate_radial1_infinite_cv() {
+    let actual = xsf::oblate_radial1(0, 0, 3.0, f64::INFINITY, 0.5);
+    assert!(actual.0.is_nan() && actual.1.is_nan(), "{actual:?}");
+}
+
 /// https://github.com/jorenham/xsf-rust/issues/4094
 #[test]
 fn test_oblate_radial_zero_normalization() {
@@ -1100,6 +1216,8 @@ fn test_oblate_radial1_small_x_derivative() {
             ((1, 1, 1.0, 0.001), 0.000_244_650_521_499_281_2),
             ((3, 5, 8.25, 0.0014), 0.000_109_824_749_680_363_11),
             ((20, 20, 21.7, 0.001), 0.000_329_747_791_782_499_94),
+            // x^2 underflows.
+            ((38, 38, 59.5, 1e-190), -1.145_924_935_127_871_5e-189),
         ],
     );
 }
@@ -1198,6 +1316,8 @@ fn test_oblate_radial2_large_c() {
             ((1, 15, 75.8, 0.7), (-0.010_662_579_993_370_356, 0.315_606_813_452_019_98)),
             ((5, 12, 79.2, 0.1), (-0.012_600_141_189_432_242, 0.356_109_195_083_134_2)),
             ((8, 20, 78.2, 0.9), (-0.007_922_434_371_572_064, -0.433_681_836_202_701_45)),
+            ((385, 464, 674.5, 1.78), (0.000_710_543_978_899_976_3, 0.196_849_201_350_617_87)),
+            ((863, 888, 223.5, 3.92), (0.002_173_990_662_534_819, 0.050_615_697_556_512_53)),
         ],
     );
     // The value is tiny next to x = 0, so check only the derivative.
@@ -1291,6 +1411,8 @@ fn test_oblate_radial2_slope_overflow() {
 #[test]
 fn test_oblate_radial2_nan() {
     xsref::assert_nan(|cv| xsf::oblate_radial2(2, 8, 40.0, cv, 0.1), &[f64::NAN]);
+    // The search for a convergent series must end.
+    xsref::assert_nan(oblate_radial2_nocv, &[(105, 110, 3e-115, 0.0)]);
 }
 
 /// The normalization of the unscaled series overflows.
@@ -1299,7 +1421,10 @@ fn test_oblate_radial2_normalization_overflow() {
     xsref::assert_cases(
         oblate_radial2_nocv,
         1e-13,
-        &[((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274))],
+        &[
+            ((105, 107, 0.24, 0.0), (-1.847_224_493_673_820_5e273, 4.297_038_677_675_491e274)),
+            ((340, 340, 38.0, 0.0), (-6.492_958_340_928_67e278, 1.347_212_372_065_025_1e280)),
+        ],
     );
 }
 
