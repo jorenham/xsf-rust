@@ -8,7 +8,8 @@ use super::{
     cyl_bessel_j_f64, cyl_bessel_k_overflows, debye_is_accurate, hankel_1, hankel_1e, hankel_2,
     hankel_2e, hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy,
     hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel,
-    jy_beyond_amos_range, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
+    jy_beyond_amos_range, keep_small_part_i, keep_small_part_j, keep_small_part_k,
+    keep_small_part_y, real_bessel_j_override, real_bessel_y_override, real_k_underflows,
     scaled_hankel_axis,
 };
 use crate::utils::mul_exp;
@@ -68,6 +69,18 @@ impl Kind {
             Self::K => amos::besk,
             Self::H1 | Self::JViaHankel => amos_hankel::<1>,
             Self::H2 => amos_hankel::<2>,
+        }
+    }
+
+    /// `w` of this kind, unlike in xsf with both parts accurate next to the real axis, except for
+    /// the Hankel functions
+    fn keep_small_part(self, w: C64, v: f64, z: C64, kode: i32) -> C64 {
+        match self {
+            Self::J | Self::JViaHankel => keep_small_part_j(w, v, z, kode),
+            Self::Y => keep_small_part_y(w, v, z, kode),
+            Self::I => keep_small_part_i(w, v, z, kode),
+            Self::K => keep_small_part_k(w, v, z, kode),
+            Self::H1 | Self::H2 => w,
         }
     }
 
@@ -364,6 +377,7 @@ fn fill_batch<T: BesselArg>(
                 } else {
                     c64(mul_exp(value.re, exponent), mul_exp(value.im, exponent))
                 };
+                let scaled = kind.keep_small_part(scaled, order(v, start + i), z, kode);
                 *out = if scaled == C64::ZERO {
                     scalar(start + i)
                 } else {
@@ -412,7 +426,7 @@ fn fill_batch<T: BesselArg>(
             };
             T::from_amos(hankel_small_part_from_j(v, z, kode, value, h, j).into())
         } else {
-            T::from_amos(value.into())
+            T::from_amos(kind.keep_small_part(value, v, z, kode).into())
         };
     }
 }

@@ -359,3 +359,44 @@ fn test_bessel_prime_near_integer_order() {
     let h = xsf::hankel_1_prime(3.0_f64.next_up(), c64(4e-27, 0.0), 17);
     assert_eq!([h.re, h.im], [-f64::INFINITY, f64::INFINITY]);
 }
+
+/// Arb
+#[test]
+fn test_bessel_prime_next_to_real_axis() {
+    let check = |actual: Complex64, arb: Complex64| {
+        xsref::assert_close([actual.re, actual.im], [arb.re, arb.im], 1e-14, arb);
+    };
+    check(
+        xsf::bessel_j_prime(1.0, c64(2.0, 1e-20), 1),
+        c64(-0.064_471_624_737_201_03, -4.003_077_934_490_545e-21),
+    );
+    check(
+        xsf::bessel_j_prime(2.5, c64(-3.0, 1e-20), 1),
+        c64(1.707_035_725_904_116e-21, -0.133_793_188_245_661_78),
+    );
+    // `v - 1` rounds.
+    check(
+        xsf::bessel_j_prime(1e-10, c64(-3.0, 1e-20), 1),
+        c64(0.339_058_958_576_936_2, 1.065_185_133_436_416e-10),
+    );
+    check(
+        xsf::bessel_y_prime(1.0, c64(2.0, 1e-20), 1),
+        c64(0.563_891_888_420_213_9, -2.016_716_205_544_037_6e-21),
+    );
+    check(
+        xsf::bessel_y_prime(2.5, c64(-3.0, 1e-20), 1),
+        c64(-1.875_156_551_600_626_3e-22, 0.394_542_032_449_000_2),
+    );
+    check(
+        xsf::bessel_i_prime(1.5, c64(5.0, 1e-100), 1),
+        c64(20.122_214_818_120_824, 1.906_659_910_500_144_4e-99),
+    );
+    check(
+        xsf::bessel_i_prime(2.5, c64(-3.0, 1e-20), 1),
+        c64(-1.955_424_978_714_219e-20, -1.836_700_584_490_664_8),
+    );
+    check(
+        xsf::bessel_k_prime(2.5, c64(-3.0, 1e-20), 1),
+        c64(6.324_946_543_115_418e-20, 5.652_079_889_592_501_5),
+    );
+}

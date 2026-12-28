@@ -471,3 +471,23 @@ fn bessel_sequence_range_errors() {
         assert_close(value, expected, 1.8e-13, (0.5 + i as f64, z));
     }
 }
+
+#[test]
+fn bessel_sequences_next_to_real_axis() {
+    let parts = |w: Complex64| [w.re, w.im];
+    let check = |seq: Seq<4>, scalar: Scalar, v: f64, z: Complex64| {
+        for (i, value) in seq(v, z).into_iter().enumerate() {
+            let expected = scalar(v + i as f64, z);
+            assert_close(parts(value), parts(expected), 1e-14, (v + i as f64, z));
+        }
+    };
+    // a complex step off the positive real axis, and on the cut
+    check(bessel_j_seq, bessel_j, 0.5, c64(3.0, 1e-20));
+    check(bessel_je_seq, bessel_je, 0.5, c64(3.0, 1e-20));
+    check(bessel_y_seq, bessel_y, 0.5, c64(3.0, 1e-20));
+    check(bessel_ye_seq, bessel_ye, 0.5, c64(3.0, 1e-20));
+    check(bessel_i_seq, bessel_i, 0.5, c64(-3.0, 1e-20));
+    check(bessel_ie_seq, bessel_ie, 0.5, c64(-3.0, 1e-20));
+    check(bessel_k_seq, bessel_k, 0.5, c64(-3.0, 1e-20));
+    check(bessel_ke_seq, bessel_ke, 0.5, c64(-3.0, 1e-20));
+}

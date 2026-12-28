@@ -1090,6 +1090,99 @@ fn test_bessel_jy_negative_order_overflow() {
     );
 }
 
+// Both parts of Arb next to the real axis, where the small one is `y f'(x)`: at a complex step, in
+// Miller's algorithm and the expansion for large arguments (I), and next to the cut
+
+#[test]
+fn test_bessel_j_next_to_real_axis() {
+    let cases = [
+        ((1.0, c64(2.0, 1e-20)), [0.576_724_807_756_873_4, -6.447_162_473_720_102e-22]),
+        ((0.3, c64(5.0, -1e-200)), [-0.296_829_110_125_760_74, -2.271_664_848_462_000_5e-201]),
+        ((3.0, c64(-4.0, 1e-5)), [-0.430_171_473_885_550_66, 4.149_954_044_680_476e-7]),
+        ((2.5, c64(-3.0, 1e-20)), [1.337_931_882_456_617_6e-21, 0.412_710_032_209_715_97]),
+    ];
+    xsref::assert_cases(|(v, z)| re_im(xsf::bessel_j(v, z)), 1e-14, &cases);
+    let unscaled = |v, z: Complex64| xsf::bessel_je(v, z) * z.im.abs().exp();
+    xsref::assert_cases(|(v, z)| re_im(unscaled(v, z)), 1e-14, &cases);
+}
+
+#[test]
+fn test_bessel_y_next_to_real_axis() {
+    let cases = [
+        ((1.0, c64(2.0, 1e-20)), [-0.107_032_431_540_937_54, 5.638_918_884_202_139e-21]),
+        ((0.3, c64(5.0, -1e-200)), [-0.197_056_879_116_144_95, 2.781_372_618_573_707e-201]),
+        ((3.0, c64(-0.1, 1e-20)), [5_099.332_378_612_904, -4.164_063_150_798_401e-5]),
+        ((2.5, c64(-3.0, -1e-20)), [-3.945_420_324_490_001_4e-21, -0.369_040_730_073_797_9]),
+    ];
+    xsref::assert_cases(|(v, z)| re_im(xsf::bessel_y(v, z)), 1e-14, &cases);
+    xsref::assert_cases(|(v, z)| re_im(xsf::bessel_ye(v, z)), 1e-14, &cases);
+}
+
+#[test]
+fn test_bessel_i_next_to_real_axis() {
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_i(v, z)),
+        1e-14,
+        &[
+            ((1.5, c64(5.0, 1e-100)), [21.184_442_264_794_14, 2.012_221_481_812_082_6e-99]),
+            ((0.3, c64(30.0, 1e-20)), [780_480_421_399.833_5, 7.674_005_982_044_534e-9]),
+            ((2.5, c64(-3.0, 1e-20)), [1.836_700_584_490_665e-20, 1.515_339_446_681_965_2]),
+            (
+                (1.0_f64.next_down(), c64(-3.0, 1e-20)),
+                [-3.953_370_217_402_609_7, 1.378_919_174_249_543_9e-15],
+            ),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ie(v, z)),
+        1e-14,
+        &[
+            ((1.0, c64(-30.0, 1e-40)), [-0.071_916_330_598_647_55, 7.074_873_546_228_237e-42]),
+            ((2.5, c64(-3.0, 1e-20)), [9.144_393_757_133_24e-22, 0.075_444_308_632_476_11]),
+        ],
+    );
+}
+
+#[test]
+fn test_bessel_k_next_to_real_axis() {
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-14,
+        &[
+            ((2.5, c64(-3.0, 1e-20)), [-5.652_079_889_592_501e-20, -4.844_639_905_365_001_6]),
+            ((1.0, c64(-30.0, -1e-40)), [-2.167_732_001_891_573e-14, 2_414_414_607_579.012]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ke(v, z)),
+        1e-14,
+        &[
+            ((2.5, c64(-3.0, 1e-20)), [-4.020_006_969_768_153_5e-22, -0.241_200_418_186_089_23]),
+            ((1.0, c64(-30.0, -1e-40)), [-2.028_481_877_119_025_3e-27, 0.225_931_815_881_846_02]),
+        ],
+    );
+    // `exp(-800)` underflows, but both parts are normal.
+    let expected = [4.142_506_762_983_972e-172, -7.277_758_776_350_008e-167];
+    let z = c64(-400.0, 2e-6);
+    xsref::assert_cases(
+        |v| re_im(xsf::bessel_ke(v, z)),
+        1e-12,
+        &[(-620.5, expected), (620.5, expected)],
+    );
+    // The small part of `exp(-500) I_v` underflows.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_k(v, z)),
+        1e-12,
+        &[((620.5, c64(-500.0, 1e-200)), [-1.394_085_214_712_54e-136, -8.749_288_991_474_324e63])],
+    );
+    // `I_v'(x) - I_v(x)` is almost 0 at `x = v^2`.
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_ke(v, z)),
+        1e-11,
+        &[((14.0, c64(-196.0, 1e-20)), [-3.550_150_702_389_215_5e-27, -0.054_274_886_535_800_47])],
+    );
+}
+
 #[test]
 fn test_bessel_i_c64_below_amos_underflow() {
     // Arb, in the power series and both sectors of the uniform expansion.
