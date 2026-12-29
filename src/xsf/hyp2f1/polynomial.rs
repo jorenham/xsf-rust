@@ -486,22 +486,24 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
 }
 
 /// `(1-z)^(c-a-b) F(c-a, c-b; c; z)` when the rounded `c - a` or `c - b` is a negative integer.
-pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
-    let mut lost = false;
-    let value = euler_polynomial(a, b, c, z, z_abs, &mut lost);
+pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool) -> C64 {
+    let value = euler_polynomial(a, b, c, z, z_abs, lost);
     // Unlike in xsf, retry with the reversed polynomial.
     if !value.is_finite()
         && z.is_finite()
         && z != C64::ONE
         && let Some(reversed) = euler_reversed(a, b, c, z)
     {
+        *lost = false;
         return reversed;
     }
     // Unlike in xsf, sum a cancelled polynomial again. A rounded degree drops the tail of the
     // series, which can dominate, so it refines a finite value, but never replaces NaN or infinity.
     let retried = lost
-        .then(|| euler_pfaff(a, b, c, z, value.is_finite()))
+        .then(|| euler_dd(a, b, c, z, value.is_finite()))
         .flatten();
+    // Unlike in xsf, let the caller resolve a sum that also cancels in double-double.
+    *lost &= retried.is_none_or(|f| f.exceeds(1.0));
     retried.map_or(value, |f| f.keep_if_close(value))
 }
 
@@ -629,13 +631,21 @@ fn euler_degree(a: f64, b: f64, c: f64, rounded: bool) -> Option<(f64, f64, f64)
     })
 }
 
-/// (1 - z)^(-b) F(-n, b; c; z / (z - 1)) (DLMF 15.8.1) in double-double, if accurate
+/// (1 - z)^(-b) F(-n, b; c; z / (z - 1)) or (1 - z)^(-n - b) F(-n, c - b; c; z) (DLMF 15.8.1) in
+/// double-double, if accurate
 #[cold]
-fn euler_pfaff(a: f64, b: f64, c: f64, z: C64, rounded: bool) -> Option<Estimate> {
+fn euler_dd(a: f64, b: f64, c: f64, z: C64, rounded: bool) -> Option<Estimate> {
     let (n, _, b) = euler_degree(a, b, c, rounded)?;
     // The ratio at k = 0, -n b / c, needs both words of its double-double.
     ((b / c).abs() >= f64::MIN_POSITIVE / f64::EPSILON).then_some(())?;
-    pfaff_dd(n, b.into(), c, z, -b, HYP2F1_RECUR_TOL)
+    let pfaff = pfaff_dd(n, b.into(), c, z, -b, HYP2F1_RECUR_TOL);
+    let tol = pfaff.map_or(HYP2F1_RECUR_TOL, Estimate::relative_error);
+    if tol <= HYP2F1_ETHRESH {
+        return pfaff;
+    }
+    let sum = horner_dd(n, Dd::new(c) - b, c, ComplexDd(z.re.into(), z.im.into()));
+    let power = one_minus_z_pow_sqrt(z, -n) * one_minus_z_pow_sqrt(z, -b);
+    scaled_dd(sum, power, tol).or(pfaff)
 }
 
 /// (1 - z)^p F(-n, b; c; z / (z - 1)) with the sum in double-double, if its relative error is at
@@ -644,9 +654,14 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let sum = horner_dd(n, b, c, ComplexDd((v * v - u * z.re) / norm, -v / norm));
+    scaled_dd(sum, one_minus_z_pow_sqrt(z, p), tol)
+}
+
+/// The `power` times a sum in double-double, if its relative error is at most `tol`
+fn scaled_dd(sum: Estimate, power: ScaledC64, tol: f64) -> Option<Estimate> {
     let error = sum.relative_error() + f64::EPSILON;
     (error <= tol).then(|| {
-        let value = (one_minus_z_pow_sqrt(z, p) * sum.value).to_c64();
+        let value = (power * sum.value).to_c64();
         let error = error * value.norm();
         Estimate { value, error }
     })
