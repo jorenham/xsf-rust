@@ -5,7 +5,7 @@ use core::iter;
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
-use super::estimate::CONTINUED_ROUNDOFF;
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
 use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator, large_c_pfaff};
@@ -262,32 +262,43 @@ fn from_large_c(params: [f64; 3], z: C64, terms: u64, step_scale: f64) -> Option
     let w = 1.0 - z;
     let (r, angle) = (w.norm(), w.im.atan2(w.re));
     let start = large_c_seed(params, r)?;
-    let (end, mut turned) = (1.0 - r, 0.0);
-    let path = |p: C64, _| {
-        // F first follows the smaller local exponent κ. Limit |κ h| by the geometric mean of both,
-        // whose product is -a b / (p (1 - p)).
-        let mean = ((a * b).abs() / (p * (1.0 - p)).norm()).sqrt();
-        let h = step_length(params, p, p.norm().min((1.0 - p).norm()));
-        let h = step_scale * h.min(TAYLOR_STEP_CANCEL / mean);
-        if p.re < end {
-            return c64((p.re + h).min(end), 0.0);
-        }
-        turned += h / r;
-        arc_point(z, r, angle, turned)
+    let end = 1.0 - r;
+    let continued = |step_scale: f64| {
+        let mut turned = 0.0;
+        let path = |p: C64, _| {
+            // F first follows the smaller local exponent κ. Limit |κ h| by the geometric mean of
+            // both, whose product is -a b / (p (1 - p)).
+            let mean = ((a * b).abs() / (p * (1.0 - p)).norm()).sqrt();
+            let h = step_length(params, p, p.norm().min((1.0 - p).norm()));
+            let h = step_scale * h.min(TAYLOR_STEP_CANCEL / mean);
+            if p.re < end {
+                return c64((p.re + h).min(end), 0.0);
+            }
+            turned += h / r;
+            arc_point(z, r, angle, turned)
+        };
+        // (shorter steps need more terms)
+        let terms = (terms as f64 / step_scale) as u64;
+        taylor_path(params, z, None, start, f64::NEG_INFINITY, 1.0, path, None, terms)
     };
-    taylor_path(params, z, None, start, f64::NEG_INFINITY, 1.0, path, None, terms)
-        .map(|(f, _)| f)
-        // Reject a large error estimate, as where the other solutions grew relative to F. Compare
-        // with the smaller part for Re z > 1: next to the cut, Im F can be that of a small solution
-        // at 1 - z, which the connection computes separately (DLMF 15.8.4).
-        .filter(|f| {
-            let size = if z.re > 1.0 {
-                f.value.min_component_abs()
-            } else {
-                f.value.norm()
-            };
-            f.error <= HYP2F1_ETHRESH * size
-        })
+    let (f, _) = continued(step_scale)?;
+    // Compare with the smaller part for Re z > 1: next to the cut, Im F can be that of a small
+    // solution at 1 - z, which the connection computes separately (DLMF 15.8.4).
+    let size = if z.re > 1.0 {
+        f.value.min_component_abs()
+    } else {
+        f.value.norm()
+    };
+    let tol = HYP2F1_ETHRESH * size;
+    // Reject a large error estimate, as where the other solutions grew relative to F. Between the
+    // tolerance and CONFIRM_BAND, require half steps to agree, as in `confirms`.
+    let agrees = |(g, _): (Estimate, bool)| (g.value - f.value).norm() <= CONFIRM_SHARE * tol;
+    let accurate = f.error <= tol
+        || f.error <= CONFIRM_BAND * tol && continued(0.5 * step_scale).is_some_and(agrees);
+    accurate.then_some(Estimate {
+        value: f.value,
+        error: f.error.min(tol),
+    })
 }
 
 // Unlike in xsf, use Taylor steps from a large-c or Maclaurin seed. After any Pfaff transform,
@@ -310,11 +321,9 @@ fn hyp2f1_continued(
     if !((negative_uppers || a.max(b) > 0.0) && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
     }
-    // First try the large-c series, unless a Pfaff transform has rounded 1 - z. Its steps get half
-    // the term limit, divided by step_scale, as shorter steps need more terms.
-    let share = (0.5 * terms as f64 / step_scale) as u64;
+    // First try the large-c series with half the terms, unless a Pfaff transform has rounded 1 - z.
     if power.is_none()
-        && let Some(f) = from_large_c(params, z, share, step_scale)
+        && let Some(f) = from_large_c(params, z, terms / 2, step_scale)
     {
         return Some((f, false));
     }
