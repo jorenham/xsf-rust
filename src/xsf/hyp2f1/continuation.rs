@@ -236,7 +236,7 @@ fn large_c_seed(params @ [a, b, c]: [f64; 3], r: f64) -> Option<(C64, [C64; 2], 
         let normal = errors.iter().all(|e| e.is_normal());
         normal.then_some((start, x, errors, false))
     };
-    // (the Maclaurin seed at 1/2 is nearly as close to a start below 3/4)
+    // (a start below 3/4 is hardly better than the Maclaurin seed at 1/2)
     iter::successors(Some((c * r).max(-LN_EPSILON)), |v| Some(2.0 * v))
         .take_while(|v| *v < 0.25 * c)
         .find_map(seed)
@@ -277,8 +277,9 @@ fn from_large_c(params: [f64; 3], z: C64, terms: u64, step_scale: f64) -> Option
     };
     taylor_path(params, z, None, start, f64::NEG_INFINITY, 1.0, path, None, terms)
         .map(|(f, _)| f)
-        // Reject such a loss. For Re z > 1, compare with the smaller part: next to the cut, Im F
-        // can be that of a small solution at 1 - z, which the connection sums apart (DLMF 15.8.4).
+        // Reject a large error estimate, as where the other solutions grew relative to F. Compare
+        // with the smaller part for Re z > 1: next to the cut, Im F can be that of a small solution
+        // at 1 - z, which the connection computes separately (DLMF 15.8.4).
         .filter(|f| {
             let size = if z.re > 1.0 {
                 f.value.min_component_abs()
@@ -309,8 +310,8 @@ fn hyp2f1_continued(
     if !((negative_uppers || a.max(b) > 0.0) && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
     }
-    // First try the large-c series, unless a Pfaff transform has rounded 1 - z. A failed attempt
-    // adds at most terms / 2 Taylor terms, or terms for the up to twice as many half steps.
+    // First try the large-c series, unless a Pfaff transform has rounded 1 - z. Its steps get half
+    // the term limit, divided by step_scale, as shorter steps need more terms.
     let share = (0.5 * terms as f64 / step_scale) as u64;
     if power.is_none()
         && let Some(f) = from_large_c(params, z, share, step_scale)
@@ -660,16 +661,19 @@ pub(crate) fn hyp2f1_continued_c64(
         .map(|(f, _)| (f.value.into(), f.error))
 }
 
-/// Whether `hyp2f1_continued` with half the step size agrees with `value` to `CONFIRM_SHARE` of
-/// `HYP2F1_ETHRESH`
+/// `f` if `hyp2f1_continued` with half the step size agrees to `CONFIRM_SHARE` of `HYP2F1_ETHRESH`,
+/// or that continuation if it is within its tolerance and agrees with `f` within `CONFIRM_BAND`
 //
 // The half steps round at other points but share the seed, so they cannot detect a seed error. The
-// error estimate of the second run is not used: it is of the same order as that of the first and
-// would reject every value.
-pub(super) fn confirms(params: [f64; 3], z: C64, value: C64) -> bool {
-    hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5).is_some_and(|(f, _)| {
-        (f.value - value).norm() <= CONFIRM_SHARE * HYP2F1_ETHRESH * value.norm()
-    })
+// first check ignores their error estimate, as it is mostly of the same order as that of `f`.
+pub(super) fn confirm(params: [f64; 3], z: C64, f: Estimate) -> Option<Estimate> {
+    let (half, _) = hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5)?;
+    let agrees = |share| (half.value - f.value).norm() <= share * HYP2F1_ETHRESH * f.value.norm();
+    if agrees(CONFIRM_SHARE) {
+        Some(f)
+    } else {
+        (agrees(CONFIRM_BAND) && !half.exceeds(1.0)).then_some(half)
+    }
 }
 
 /// `hyp2f1_continued` for a small upper parameter p, unless its estimated relative error exceeds

@@ -37,27 +37,36 @@ use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
 use crate::{cospi, sinpi};
 
+/// Whether `four_gammas` corrects c - a and c - b for their low parts, up to a factor exp(-t)
+//
+// With d = c - a - b rounded once, c + d exceeds the sum of the rounded c - a and c - b by t, the
+// sum of their low parts minus that of d. The Lanczos formula takes these sums as equal, and so
+// divides by (x / e)^t for the largest argument x. The low parts need x^t, as Γ(x + δ) ~ x^δ Γ(x),
+// if they are those of large positive arguments. The direct products don't use the sums.
+fn corrects_low_parts([a, b, c]: [f64; 3]) -> bool {
+    let [ca, cb] = [a, b].map(|x| Dd::new(c) - x);
+    let positive = |x: &Dd| x.hi > 0.0 || x.lo == 0.0;
+    c > 0.0 && [ca, cb].iter().all(positive) && !in_direct_gamma_range([c, c - a - b, ca.hi, cb.hi])
+}
+
 fn hyp2f1_transform1_generator(
     [a, b, c]: [f64; 3],
     z: C64,
-    near_integer: bool,
+    corrected: bool,
 ) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
-    // Unlike in xsf, round d = c - a - b only once. As `four_gammas` relies on u + v = w + x, it
-    // then also corrects c - a and c - b for their low parts, up to a factor exp(t) for their sum.
-    // Near an integer, the later checks notice a loss of digits by the different roundings.
-    let [p, q] = [a, b].map(|x| Dd::new(c) - x);
-    let (d, minus_d, t) = if near_integer {
-        (c - a - b, a + b - c, 0.0)
+    let [ca, cb] = [a, b].map(|x| Dd::new(c) - x);
+    let (d, minus_d, t) = if corrected {
+        let d = ca - b;
+        (d.hi, -d.hi, ca.lo + cb.lo - d.lo)
     } else {
-        let d = f64::from(p - b);
-        (d, -d, p.lo + q.lo)
+        (c - a - b, a + b - c, 0.0)
     };
     let factors = [
-        c64(four_gammas(c, d, p.hi, q.hi) * (1.0 - t), 0.0),
+        c64(four_gammas(c, d, ca.hi, cb.hi) * (1.0 - t), 0.0),
         w.powf(d) * four_gammas(c, minus_d, a, b),
     ];
-    connection_terms([[a, b, minus_d + 1.0], [p.hi, q.hi, d + 1.0]], w, factors, |_, _| {})
+    connection_terms([[a, b, minus_d + 1.0], [ca.hi, cb.hi, d + 1.0]], w, factors, |_, _| {})
 }
 
 // Unlike in xsf, each term comes with its factor and digammas, for the roundoff bound.
@@ -1036,8 +1045,8 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         // Unlike in xsf, count both norms near an integer balance; for a small upper parameter,
         // converge relative to the sum after the first pair unless lossy, and then continue from
         // the real axis instead.
-        let sum = |minus_first| {
-            let mut terms = hyp2f1_transform1_generator(params, z, near_integer);
+        let sum = |minus_first, corrected| {
+            let mut terms = hyp2f1_transform1_generator(params, z, corrected);
             let first = terms();
             let mut head = Some(first);
             let terms = || head.take().unwrap_or_else(&mut terms);
@@ -1047,6 +1056,13 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
                 _ => HYP2F1_MAXITER,
             };
             (sum, (terms as f64, first))
+        };
+        // Unlike in xsf, round c - a - b only once if that helps. Keep the roundings of a lossy sum
+        // or near an integer, as the later checks then notice a loss of digits.
+        let corrected = !near_integer && corrects_low_parts(params);
+        let sum = |minus_first| match sum(minus_first, corrected) {
+            (s, _) if corrected && s.is_lossy() => sum(minus_first, false),
+            sum => sum,
         };
         let split_sum = split.then(|| sum(true)).filter(|(s, _)| !s.is_lossy());
         if split
@@ -1253,13 +1269,13 @@ pub(super) fn hyp2f1_near_one_checked(
     let relative_error = selected.relative_error;
     let inaccurate = selected.check_offset || relative_error > HYP2F1_ETHRESH;
     let confirmable = !selected.check_offset && relative_error <= CONFIRM_BAND * HYP2F1_ETHRESH;
-    if c > 0.0
-        && inaccurate
-        && estimate.value == selected.value
-        && !(confirmable && continuation::confirms(params, z, estimate.value))
-    {
-        estimate.error = relative_error * estimate.value.norm();
-        return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
+    if c > 0.0 && inaccurate && estimate.value == selected.value {
+        let confirm = || continuation::confirm(params, z, estimate);
+        let Some(confirmed) = confirmable.then(confirm).flatten() else {
+            estimate.error = relative_error * estimate.value.norm();
+            return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
+        };
+        estimate = confirmed;
     }
     // A check that keeps the value does not raise its error.
     let kept = (estimate.value == selected.value).then_some(relative_error);

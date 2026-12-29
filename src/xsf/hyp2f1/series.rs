@@ -100,7 +100,8 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64)
 }
 
 /// F(a + k, b + k; c + k; z) for c close to max(a, b), as `large_c_bounded` of its Pfaff transform
-/// (1 - z)^(-p) F(p, c - q; c + k; z / (z - 1)) (DLMF 15.8.1), p = min(a, b) + k, q = max(a, b)
+/// (1 - z)^(-p) F(p, c - q; c + k; z / (z - 1)) (DLMF 15.8.1), p = min(a, b) + k, q = max(a, b),
+/// with a separate k so that c - q is not rounded
 pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], k: f64, z: C64) -> Option<C64> {
     let (p, q) = (a.min(b) + k, a.max(b));
     let w = z / (z - 1.0);

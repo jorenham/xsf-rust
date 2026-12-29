@@ -9683,9 +9683,9 @@ fn test_hyp2f1_c64_large_c_tiny_imag() {
     let expected = [1.000_000_000_242_297_3, 9.003_032_952_868_141e-12];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
     // Next to the cut, Im F is that of a small solution at 1 - z.
-    let input = (-6.6, 400.0, 406.6, c64(1.005, 1e-30));
-    let expected = [4.312_003_232_779_287e-12, -5.402_794_389_613_828e-21];
-    xsref::assert_close(hyp2f1_parts(input), expected, 1e-12, input);
+    let input = (-5.5, 2980.4, 2981.9, c64(1.006, 1e-20));
+    let expected = [2.234_259_259_567_823e-24, 3.939_057_141_019_418e-13];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
 
 #[test]
@@ -9738,4 +9738,13 @@ fn test_hyp2f1_c64_near_one_rounded_balance() {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
+    // Correct c - a and c - b for the rounding of c - a - b only if all are large.
+    let cases = [
+        ((3.3, 6.9, 37022.5, c64(1.0, 7e-6)), [1.000_615_313_673_15, 4.309_172_464_797_599e-9]),
+        (
+            (-47.82, -17.3, -76.99, c64(0.848, -0.392)),
+            [-2.708_745_481_655_411e-5, 4.246_739_157_202_569e-7],
+        ),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
 }
