@@ -45,7 +45,8 @@ fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> i
 // nearest denominator ahead, since the terms of one parity can be small and a small denominator can
 // grow them again. A retry can replace a NaN, so it waits until all denominators ahead are positive
 // and the last pair plus its geometric tail is small. Without a `retry`, a sum for c < 0 goes on as
-// one, to see whether the later terms stay small. They can cancel, so keep the first sum.
+// one, to see whether the later terms stay small. The longer sum can cancel or overflow, so the
+// value stays that of the first stop.
 fn series_eval_lopez_temme(
     mut g: impl FnMut() -> C64,
     c: f64,

@@ -413,7 +413,7 @@ fn hyp2f1_nonterminating(
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, error, cut) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = cut || c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error to the caller, unknown for a truncated sum.
+        // Unlike in xsf, leave the error to the caller, infinite for a truncated sum.
         recheck.error = if cut { f64::INFINITY } else { error };
         return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
