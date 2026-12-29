@@ -5,7 +5,7 @@ use core::iter;
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
-use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
+use super::estimate::CONTINUED_ROUNDOFF;
 use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
 use super::series::{TermMass, hypergeometric_series_generator, large_c_pfaff};
@@ -286,7 +286,7 @@ fn from_large_c(params: [f64; 3], z: C64, terms: u64, step_scale: f64) -> Option
             } else {
                 f.value.norm()
             };
-            f.error <= CONFIRM_BAND * HYP2F1_ETHRESH * size
+            f.error <= HYP2F1_ETHRESH * size
         })
 }
 
