@@ -201,7 +201,8 @@ pub(super) fn truncated(params @ [p, q, r]: [Dd; 3], z: C64, size: f64) -> Optio
 }
 
 /// F(a, b; c; z), if accurate, from the Gauss series at z or z / (z - 1) (DLMF 15.8.1), or from the
-/// connection at 1 - z (DLMF 15.8.4) or 1 / z, trying the smallest argument first
+/// connection at 1 - z (DLMF 15.8.4) or 1 / z, trying the smallest argument first, after the Euler
+/// polynomial in z for a negative integer c - a or c - b
 #[cold]
 pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> {
     let (a, b) = if a.hi <= b.hi { (a, b) } else { (b, a) };
@@ -232,6 +233,12 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
         rounded(part(a, b, d, Dd::ZERO)? + part(c - a, c - b, -d, -d)?)
     };
     let inverse = || inverse(params, z, None);
+    let euler = || rounded(Argument::new(z).part([c - a, c - b, c], unit, a + b - c, polar())?);
+    if [c - a, c - b].iter().any(|v| v.hi < 0.0 && v.is_integer())
+        && let Some(f) = euler()
+    {
+        return Some(f);
+    }
     let mut forms: [(f64, &dyn Fn() -> Option<Estimate>); 4] =
         [(r, &gauss), (r / r1, &pfaff), (r1, &offset), (r.recip(), &inverse)];
     forms.sort_by(|x, y| x.0.total_cmp(&y.0));
