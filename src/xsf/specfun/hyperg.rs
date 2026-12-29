@@ -725,10 +725,9 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
         return None;
     }
     let ak = Dd::new(b) - a;
-    let next = |t: ComplexDd, n| {
-        t.scale(kummer_ratio_corrected(ak, b, n))
-            .mul_components(-z.re, -z.im)
-    };
+    // (Dd * Dd takes one two_prod, Dd * f64 two)
+    let w = ComplexDd(Dd::new(-z.re), Dd::new(-z.im));
+    let next = |t: ComplexDd, n| t.scale(kummer_ratio_corrected(ak, b, n)) * w;
     let phase = ComplexDd::cis(z.im);
     let (sum, err) =
         hyp1f1_sum_impl::<_, false>(ak.hi, b, r, next, phase, z.re.min(0.0), None, limit)?;
@@ -1137,6 +1136,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                     // forward recurrence in a above if they differ by more than twice the series'
                     // error bound.
                     if let Some((s, err)) = series {
+                        // Count a gap between the two, up to the series' bound, as lost digits.
                         let diff = (chg - s).norm();
                         error = error.max(diff.min(err));
                         if !chg.is_finite() || diff > 2.0 * err {
@@ -1208,15 +1208,15 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
         {
             (chg, estimate) = (s, err);
         }
-        // Unlike in xsf, for Re z < 0, sum DLMF 13.2.39 in double-double if digits were lost, or if
-        // the bounded expansion failed for a, b > 0, where the retries below are slower. Uncertain
-        // seeds are refined with the recurrence instead.
+        // Unlike in xsf, for Re z < 0, sum DLMF 13.2.39 in double-double if digits were lost, and
+        // use it if both components are accurate (one is O(a) for tiny a). Uncertain seeds are
+        // refined with the recurrence instead.
         if !is_seed
             && original_z.re < 0.0
             && y > 0.0
-            && (!(error <= REPLAY_TOL * chg.norm()) || original_a.min(b) > 0.0 && !small)
+            && !(error <= REPLAY_TOL * chg.norm())
             && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
-            && err <= REPLAY_TOL * s.norm()
+            && err <= REPLAY_TOL * s.min_component_abs()
         {
             return (s, err);
         }
