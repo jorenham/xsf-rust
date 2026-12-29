@@ -56,15 +56,14 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
         return sum.value;
     }
     // Unlike in xsf, sum a cancelled polynomial again in double-double, or else recur in the
-    // degree. Sum it in fixed point if neither resolves both parts, unless one is (nearly) zero
-    // without a tiny argument that would explain it.
+    // degree. Sum it in fixed point if neither resolves both parts, unless one is zero: F(1 - z) =
+    // (-1)^n F(z) for 2 c = 1 - n + b, up to rounding of the parameters.
     let retry = resum(n, other, c, z).or_else(|| polynomial_recurrence(n, other, c, z));
-    let tiny = [z.im, other, other / c]
-        .iter()
-        .any(|x| x.abs() <= f64::EPSILON);
+    let asymmetry = f64::from(Dd::new(other) + (1.0 - n as f64) - 2.0 * c);
+    let symmetric = z.re == 0.5 && asymmetry.abs() <= f64::EPSILON * other.abs().max(c.abs());
     if let Some(f) = retry {
         let part = f.value.min_component_abs();
-        let zero = !tiny && part <= CONTINUED_ROUNDOFF * f.value.norm();
+        let zero = symmetric && part <= CONTINUED_ROUNDOFF * f.value.norm();
         if z.is_real() || zero || f.error <= HYP2F1_ETHRESH * part {
             return f.value;
         }

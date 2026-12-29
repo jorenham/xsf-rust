@@ -101,7 +101,8 @@ impl Argument {
             }
             goal = needed(least) + 1;
         }
-        None
+        // The last term may leave too few iterations to reach the precision limit.
+        resolved
     }
 
     /// `sum` times a gamma ratio and the power -p of the number with the given polar form

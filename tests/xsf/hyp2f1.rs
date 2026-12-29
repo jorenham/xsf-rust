@@ -4459,8 +4459,19 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
 #[test]
 fn test_hyp2f1_c64_polynomial_zero_part() {
     // Arb. Im F = 0, as F(-n, b; c; 1 - z) = (-1)^n F(-n, b; c; z) for 2 c = 1 - n + b.
-    let cases = [((-90.0, -350.0, -219.5, c64(0.5, 0.01)), c64(-5.284_858_844_025_41e-49, 0.0))];
+    let cases = [
+        ((-90.0, -350.0, -219.5, c64(0.5, 0.01)), c64(-5.284_858_844_025_41e-49, 0.0)),
+        // The iteration limit is reached before the precision limit.
+        ((-2992.0, -300.25, -1645.625, c64(0.5, 0.1)), c64(-6.855_100_270_570_241e-205, 0.0)),
+    ];
     xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
+}
+
+#[test]
+fn test_hyp2f1_c64_polynomial_small_part() {
+    // Arb. Both b/c and Im z exceed epsilon, but their product is much smaller.
+    let input = (-150.0, 9e-15, -25.5, c64(0.65, 1e-10));
+    xsref::assert_close(hyp2f1_complex(input).im, -1.904_996_027_741_876_5e-24, 1e-13, input);
 }
 
 #[test]
