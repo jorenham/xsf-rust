@@ -643,6 +643,7 @@ fn euler_dd(a: f64, b: f64, c: f64, z: C64, rounded: bool) -> Option<Estimate> {
     if tol <= HYP2F1_ETHRESH {
         return pfaff;
     }
+    // The sum at z only has to be more accurate than the one at z / (z - 1).
     let sum = horner_dd(n, Dd::new(c) - b, c, ComplexDd(z.re.into(), z.im.into()));
     let power = one_minus_z_pow_sqrt(z, -n) * one_minus_z_pow_sqrt(z, -b);
     scaled_dd(sum, power, tol).or(pfaff)

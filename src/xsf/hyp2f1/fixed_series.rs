@@ -234,14 +234,13 @@ pub(super) fn evaluate(params @ [a, b, c]: [Dd; 3], z: C64) -> Option<Estimate> 
     };
     let inverse = || inverse(params, z, None);
     let euler = || rounded(Argument::new(z).part([c - a, c - b, c], unit, a + b - c, polar())?);
-    let terminates = [c - a, c - b].iter().any(|v| v.hi < 0.0 && v.is_integer());
-    let mut forms: [(f64, &dyn Fn() -> Option<Estimate>); 5] = [
-        (if terminates { 0.0 } else { 1.0 }, &euler),
-        (r, &gauss),
-        (r / r1, &pfaff),
-        (r1, &offset),
-        (r.recip(), &inverse),
-    ];
+    if [c - a, c - b].iter().any(|v| v.hi < 0.0 && v.is_integer())
+        && let Some(f) = euler()
+    {
+        return Some(f);
+    }
+    let mut forms: [(f64, &dyn Fn() -> Option<Estimate>); 4] =
+        [(r, &gauss), (r / r1, &pfaff), (r1, &offset), (r.recip(), &inverse)];
     forms.sort_by(|x, y| x.0.total_cmp(&y.0));
     let mut convergent = forms.into_iter().filter(|form| form.0 < 1.0);
     convergent.find_map(|(_, form)| form())
