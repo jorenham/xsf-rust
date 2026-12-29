@@ -4457,6 +4457,13 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
 }
 
 #[test]
+fn test_hyp2f1_c64_polynomial_zero_part() {
+    // Arb. Im F = 0, as F(-n, b; c; 1 - z) = (-1)^n F(-n, b; c; z) for 2 c = 1 - n + b.
+    let cases = [((-90.0, -350.0, -219.5, c64(0.5, 0.01)), c64(-5.284_858_844_025_41e-49, 0.0))];
+    xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_cancelling_polynomial() {
     // Arb at the exact inputs, where neither the sums nor the recurrence resolve the polynomial.
     let cases = [

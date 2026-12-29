@@ -57,6 +57,7 @@ impl Argument {
             .into_iter()
             .filter(|v| v.hi <= 0.0 && v.is_integer())
             .fold(HYP2F1_MAXITER as f64, |n, v| n.min(-v.hi)) as i32;
+        let mut resolved = None;
         // The binary logarithms of bounds of the last term and of the sum of the moduli
         let (mut term, mut mass) = (0.0_f64, 0.0_f64);
         // Past the degree of a polynomial no terms remain, so only the goal of its sum can rise.
@@ -78,19 +79,27 @@ impl Argument {
             // Each Horner step rounds by at most sqrt(2) grid units times its prefix.
             let prec = goal + mass.ceil() as i32 + 2;
             let affordable = self.budget.is_none_or(|bits| n * prec <= bits);
-            (prec <= MAX_PREC && affordable).then_some(())?;
+            if prec > MAX_PREC || !affordable {
+                return resolved;
+            }
             let (re, im) = self.terms(params, n, prec)?;
-            // For a completed polynomial at complex z, resolve both components to two words.
-            let bits = if n > degree && self.w.1.bits() != 0 {
+            // The goal that resolves a part of this size to two words
+            let needed = |bits: u64| prec - bits as i32 + 2 * DIGITS + 1;
+            if goal >= needed(re.bits().max(im.bits())) {
+                resolved = Some(ComplexDd(fixed::to_dd(&re, prec)?, fixed::to_dd(&im, prec)?));
+            }
+            // For a completed polynomial at complex z, resolve both parts, unless that takes too
+            // many bits, as one can be exactly zero.
+            let both = n > degree && self.w.1.bits() != 0;
+            let least = if both {
                 re.bits().min(im.bits())
             } else {
                 re.bits().max(im.bits())
             };
-            let needed = prec - bits as i32 + 2 * DIGITS + 1;
-            if goal >= needed {
-                return Some(ComplexDd(fixed::to_dd(&re, prec)?, fixed::to_dd(&im, prec)?));
+            if goal >= needed(least) {
+                return resolved;
             }
-            goal = needed + 1;
+            goal = needed(least) + 1;
         }
         None
     }

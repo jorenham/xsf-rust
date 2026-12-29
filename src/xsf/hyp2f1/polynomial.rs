@@ -55,13 +55,19 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     if !sum.exceeds(1.0) {
         return sum.value;
     }
-    // Unlike in xsf, sum a cancelled polynomial again in double-double, or else recur in the degree
-    // or sum it in fixed point.
+    // Unlike in xsf, sum a cancelled polynomial again in double-double, or else recur in the
+    // degree. Sum it in fixed point if neither resolves both parts, unless one is (nearly) zero
+    // without a tiny argument that would explain it.
     let retry = resum(n, other, c, z).or_else(|| polynomial_recurrence(n, other, c, z));
-    if let Some(f) = retry
-        && (z.is_real() || f.error <= HYP2F1_ETHRESH * f.value.min_component_abs())
-    {
-        return f.value;
+    let tiny = [z.im, other, other / c]
+        .iter()
+        .any(|x| x.abs() <= f64::EPSILON);
+    if let Some(f) = retry {
+        let part = f.value.min_component_abs();
+        let zero = !tiny && part <= CONTINUED_ROUNDOFF * f.value.norm();
+        if z.is_real() || zero || f.error <= HYP2F1_ETHRESH * part {
+            return f.value;
+        }
     }
     if !seed
         && sum.value.is_finite()
