@@ -725,10 +725,9 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
         return None;
     }
     let ak = Dd::new(b) - a;
-    let next = |t: ComplexDd, n| {
-        t.scale(kummer_ratio_corrected(ak, b, n))
-            .mul_components(-z.re, -z.im)
-    };
+    // (Dd * Dd takes one two_prod, Dd * f64 two)
+    let w = ComplexDd(Dd::new(-z.re), Dd::new(-z.im));
+    let next = |t: ComplexDd, n| t.scale(kummer_ratio_corrected(ak, b, n)) * w;
     let phase = ComplexDd::cis(z.im);
     let (sum, err) =
         hyp1f1_sum_impl::<_, false>(ak.hi, b, r, next, phase, z.re.min(0.0), None, limit)?;
@@ -1115,6 +1114,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
             }
             *initial = (chg, estimate);
         }
+        let mut error = f64::EPSILON * rs;
         let recurrence_tight = if a0 >= 2.0 {
             let series = (b > 0.0)
                 .then(|| hyp1f1_series::<false>(a0, b, z, C64::ONE, 0.0, None))
@@ -1135,10 +1135,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                     // Unlike in xsf (scipy/scipy#5349), the series (DLMF 13.2.2) replaces the
                     // forward recurrence in a above if they differ by more than twice the series'
                     // error bound.
-                    if let Some((s, err)) = series
-                        && (!chg.is_finite() || (chg - s).norm() > 2.0 * err)
-                    {
-                        (chg, estimate) = (s, err);
+                    if let Some((s, err)) = series {
+                        // Count a gap between the two, up to the series' bound, as lost digits.
+                        let diff = (chg - s).norm();
+                        error = error.max(diff.min(err));
+                        if !chg.is_finite() || diff > 2.0 * err {
+                            (chg, estimate) = (s, err);
+                        }
                     }
                 },
             }
@@ -1150,7 +1153,6 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
         } else {
             false
         };
-        let mut error = f64::EPSILON * rs;
         let mut cancellation = rs / chg.l1_norm();
         if reflected {
             // Unlike in xsf, retry an unsettled or cancelling reflected polynomial with the
@@ -1205,6 +1207,18 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 .filter(|&series| cchg_series_replaces(chg, series))
         {
             (chg, estimate) = (s, err);
+        }
+        // Unlike in xsf, for Re z < 0, sum DLMF 13.2.39 in double-double if digits were lost, or if
+        // the trials above failed for a, b > 0. Use it if both components are accurate (one is O(a)
+        // for tiny a). Uncertain seeds are refined with the recurrence instead.
+        if !is_seed
+            && original_z.re < 0.0
+            && y > 0.0
+            && (!(error <= REPLAY_TOL * chg.norm()) || original_a.min(b) > 0.0 && !small)
+            && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
+            && err <= REPLAY_TOL * s.min_component_abs()
+        {
+            return (s, err);
         }
         let cancels = a < 0.0 && !(ended && cancellation <= CCHG_CANCELLATION_LIMIT);
         let real_fallback = cancels && y == 0.0;
