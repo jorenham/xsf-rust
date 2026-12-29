@@ -25,7 +25,7 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
     SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, guarded, negative_c,
 };
-use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
+use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -1010,6 +1010,26 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         && let Some(value) = guarded::offset(params, z)
     {
         return retry(value, 0.0, 1.0);
+    }
+    // Unlike in xsf, retain the rounding errors of c - a and c - b where the gamma ratios magnify
+    // them by ln(c) or w^(c - a - b) by ln|w|. This costs too much where the series need over
+    // -ln(ε) = 36 terms to pass their zeros and poles, and up to ε / |p| of Im F for a tiny upper
+    // parameter p.
+    let [ca, cb] = [a, b].map(|x| Dd::new(c) - x);
+    let loss = ca.lo.abs().max(cb.lo.abs()) * c.ln().max(-w.norm().ln());
+    let crossings = [-balance.abs(), a, b, ca.hi, cb.hi];
+    if loss > HYP2F1_ETHRESH.max(f64::EPSILON / a.abs().min(b.abs()))
+        && crossings.iter().all(|x| *x > LN_EPSILON)
+        && let Some((check, _)) = offset_connection::<false>(params, w, false)
+        && check.relative_error() <= HYP2F1_ETHRESH
+        && (z.is_real() || check.error <= loss * check.value.min_component_abs())
+    {
+        let scale = check.value.norm();
+        return NearOne {
+            // Pairing the tails takes far longer than this sum.
+            pair: check.error > CONTINUED_ROUNDOFF * scale,
+            ..retry(check.value, check.error, scale)
+        };
     }
     // The series, its pole loss, and the number of terms summed and first pair of terms if direct
     let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));

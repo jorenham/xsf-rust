@@ -9734,3 +9734,39 @@ fn test_hyp2f1_c64_near_one_rounded_balance() {
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_near_one_rounded_differences() {
+    // Arb. The rounding errors of c - a and c - b are magnified by about ln(c).
+    let cases = [
+        (
+            (-0.2, 1e4, 9_997.6, c64(1.0, 1e-5)),
+            c64(4.817_994_678_906_023_5, 0.459_110_085_168_688_45),
+        ),
+        (
+            (0.1, 1e5, 99_998.7, c64(1.000_009, 5e-6)),
+            c64(2.682_995_290_557_899, 0.851_347_767_719_491_7),
+        ),
+        (
+            (0.61, 1e4, 9_998.65, c64(0.999_97, -4e-5)),
+            c64(269.313_779_708_361_84, -1_123.416_131_582_936_7),
+        ),
+        // c - b is exact, and |ln(1 - z)| = 69 magnifies the error of c - a.
+        (
+            (0.1, 3_001.2, 3_000.0, c64(1.0, 1e-30)),
+            c64(-2.878_481_827_119_480_8e33, 5.649_338_673_814_344e33),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 3e-15, &cases);
+        xsref::assert_cases(swapped(f), 3e-15, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_near_one_tiny_upper() {
+    // Arb at the binary64 inputs. Im F is proportional to a.
+    let input = (-1.5e-5, 51_390.8, 51_397.0, c64(0.999_857, 1.05e-5));
+    let expected = [0.999_876_163_604_693_7, -6.161_892_364_910_337e-7];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+}
