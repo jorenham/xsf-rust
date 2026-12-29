@@ -1058,10 +1058,11 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
             (sum, (terms as f64, first))
         };
         // Unlike in xsf, round c - a - b only once if that helps. Keep the roundings of a lossy sum
-        // or near an integer, as the later checks then notice a loss of digits.
+        // or near an integer, as the later checks then notice a loss of digits (a sum that did not
+        // converge is NaN with both).
         let corrected = !near_integer && corrects_low_parts(params);
         let sum = |minus_first| match sum(minus_first, corrected) {
-            (s, _) if corrected && s.is_lossy() => sum(minus_first, false),
+            (s, _) if corrected && s.is_lossy() && s.value.is_finite() => sum(minus_first, false),
             sum => sum,
         };
         let split_sum = split.then(|| sum(true)).filter(|(s, _)| !s.is_lossy());
