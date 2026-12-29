@@ -61,10 +61,23 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
         (!seed && sum.value.is_finite()).then_some(())?;
         fixed_series::gauss([-(n as f64), other, c].map(Dd::new), z)
     };
-    resum(n, other, c, z)
-        .or_else(|| polynomial_recurrence(n, other, c, z))
-        .or_else(fixed)
-        .map_or(sum.value, |f| f.value)
+    match resum(n, other, c, z) {
+        Some(f) if loses_part(f) => fixed().unwrap_or(f).value,
+        Some(f) => f.value,
+        // (keeping the binary64 sum where it agrees and its error estimate is nearly as small)
+        None => polynomial_recurrence(n, other, c, z)
+            .or_else(fixed)
+            .map_or(sum.value, |f| {
+                let tight = sum.error <= 2.0 * f.error;
+                f.keep_if_close(if tight { sum.value } else { f.value })
+            }),
+    }
+}
+
+/// Whether cancellation loses a part of `f` above the rounding of the other (and not zero)
+fn loses_part(f: Estimate) -> bool {
+    let part = f.value.min_component_abs();
+    f.error > CONTINUED_ROUNDOFF * part && part > f64::EPSILON * f.value.norm()
 }
 
 /// F(-n, b; c; z), if accurate, from the double-double polynomial at z or at z / (z - 1) (DLMF
@@ -73,11 +86,11 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
 fn resum(n: u64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let n = n as f64;
     let sum = horner_dd(n, b.into(), c, ComplexDd(z.re.into(), z.im.into()));
-    let error = sum.relative_error();
+    let error = sum.relative_error() + f64::EPSILON;
     if error <= CONTINUED_ROUNDOFF {
         return Some(sum);
     }
-    // (an infinite sum has no relative error)
+    // (an infinite sum has a NaN relative error, which `min` ignores)
     pfaff_dd(n, Dd::new(c) - b, c, z, n, error.min(HYP2F1_ETHRESH))
         .or_else(|| (error <= HYP2F1_ETHRESH).then_some(sum))
 }
@@ -487,7 +500,8 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     {
         return reversed;
     }
-    // Unlike in xsf, sum a cancelled polynomial again.
+    // Unlike in xsf, sum a cancelled polynomial again. A rounded degree drops the tail of the
+    // series, which can dominate, so it refines a finite value, but never replaces NaN or infinity.
     let retried = lost
         .then(|| euler_pfaff(a, b, c, z, value.is_finite()))
         .flatten();
@@ -567,7 +581,7 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool)
     let estimate = degree_and_other(c - a, c - b).map_or(Estimate::from(C64::NAN), |(n, other)| {
         evaluate(c - a, c - b, c, z, n, other, false)
     });
-    // The roundings mostly average out, so that the error is about eps times the terms.
+    // Measured: exceeds(1.0) here doubles the slow retries of accurate sums and gains nothing.
     *lost = !(estimate.relative_error() <= rounding_steps(max_degree) * CONTINUED_ROUNDOFF);
     // Unlike in xsf, keep a small other parameter that c - other loses.
     let estimate = complement(other, c, max_degree as u64, z, estimate);
@@ -633,7 +647,7 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let sum = horner_dd(n, b, c, ComplexDd((v * v - u * z.re) / norm, -v / norm));
-    let error = sum.relative_error();
+    let error = sum.relative_error() + f64::EPSILON;
     (error <= tol).then(|| {
         let value = (one_minus_z_pow_sqrt(z, p) * sum.value).to_c64();
         let error = error * value.norm();
@@ -641,21 +655,26 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     })
 }
 
-/// F(-n, b; c; w) in double-double
+/// F(-n, b; c; w) in double-double, with the error from cancellation, but not from rounding it
 fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
     let radius = C64::from(w).norm();
     // The sum as a quotient, since a double-double division takes as long as the rest of a step
     let (mut num, mut den, mut mass) = (ComplexDd(Dd::ONE, Dd::ZERO), Dd::ONE, 1.0);
+    // Scale p and q at k = 0 by 1/c, as a tiny c would underflow den q, and a tiny b lose digits.
+    let inverse_c = pow2(-frexp_f64(c).1.clamp(-1022, 0));
     // Horner's rule overflows where terms would underflow and grow again. With f = w p / q, the
     // rounding error of s' = f s + 1 is at most |f| times that of s, plus EPSILON_SQ times a small
     // multiple of 1 + |s'|.
     for k in (0..n as u32).rev().map(f64::from) {
-        let (p, q) = ((b + k) * (k - n), (Dd::new(c) + k) * (k + 1.0));
+        let scale = if k == 0.0 { inverse_c } else { 1.0 };
+        let p = (b * scale + k) * (k - n);
+        let q = (Dd::new(c) * scale + k) * (k + 1.0);
         num = w.scale(p) * num;
         den = den * q;
         num.0 = num.0 + den;
         let size = C64::from(num).l1_norm() / den.hi.abs();
         mass = 1.0 + radius * (p.hi / q.hi).abs() * mass + size;
+        // Rescale both parts of the quotient, as the product of the q over- or underflows.
         let peak = C64::from(num).linf_norm().max(den.hi.abs());
         if !(pow2(-128)..=pow2(128)).contains(&peak) {
             let (_, e) = frexp_f64(peak);
@@ -663,7 +682,7 @@ fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
         }
     }
     let value = C64::from(num.scale(Dd::ONE / den));
-    let error = f64::EPSILON * value.norm() + mass * EPSILON_SQ;
+    let error = mass * EPSILON_SQ;
     Estimate { value, error }
 }
 
