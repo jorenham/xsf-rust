@@ -4128,6 +4128,19 @@ fn test_hyp2f1_c64_euler_polynomial_cancellation() {
                 (144.0, 2.500_000_000_000_000_4, 5.0, c64(0.53, 0.8875)),
                 c64(7.398_391_777_232_239e-5, -6.000_132_525_033_908e-5),
             ),
+            // (here c - a or c - b is a negative integer after rounding)
+            (
+                (22.1, 28.2, -13.9, c64(-0.66, -0.03)),
+                c64(1_545.448_054_882_907_9, 366.155_510_088_256_56),
+            ),
+            (
+                (-5.6, 26.9, -44.6, c64(0.06, -0.68)),
+                c64(-5.950_980_127_640_168, -3.334_751_293_994_761_7),
+            ),
+            (
+                (-6.38, 19.86, -38.38, c64(0.32, -0.26)),
+                c64(2.339_199_309_507_127, -2.462_890_469_896_333),
+            ),
         ],
     );
 }
@@ -4444,6 +4457,24 @@ fn test_hyp2f1_c64_terminating_degree_recurrence() {
 }
 
 #[test]
+fn test_hyp2f1_c64_polynomial_zero_part() {
+    // Arb. Im F = 0, as F(-n, b; c; 1 - z) = (-1)^n F(-n, b; c; z) for 2 c = 1 - n + b.
+    let cases = [
+        ((-90.0, -350.0, -219.5, c64(0.5, 0.01)), c64(-5.284_858_844_025_41e-49, 0.0)),
+        // The iteration limit is reached before the precision limit.
+        ((-2992.0, -300.25, -1645.625, c64(0.5, 0.1)), c64(-6.855_100_270_570_241e-205, 0.0)),
+    ];
+    xsref::assert_cases(hyp2f1_complex, 1e-15, &cases);
+}
+
+#[test]
+fn test_hyp2f1_c64_polynomial_small_part() {
+    // Arb. Both b/c and Im z exceed epsilon, but their product is much smaller.
+    let input = (-150.0, 9e-15, -25.5, c64(0.65, 1e-10));
+    xsref::assert_close(hyp2f1_complex(input).im, -1.904_996_027_741_876_5e-24, 1e-13, input);
+}
+
+#[test]
 fn test_hyp2f1_c64_cancelling_polynomial() {
     // Arb at the exact inputs, where neither the sums nor the recurrence resolve the polynomial.
     let cases = [
@@ -4458,6 +4489,23 @@ fn test_hyp2f1_c64_cancelling_polynomial() {
         (
             (45.0, -349.0, 176.3, c64(1.535, -1.673)),
             [3.279_673_183_872_205e-13, 2.774_117_455_987_125_4e-13],
+        ),
+        (
+            (28.1, -16.0, 57.4, c64(0.81, -1.35)),
+            [-0.019_583_462_129_182_5, 0.037_660_285_556_275_715],
+        ),
+        (
+            (-46.0, 0.01, -6.1, c64(0.99, 0.1)),
+            [1.076_837_405_316_629, -0.001_282_837_680_641_995_5],
+        ),
+        (
+            (-68.0, 18.0, 95.0, c64(3.6, 0.01)),
+            [8.508_226_307_566_428e-11, 2.576_605_981_016_402e-11],
+        ),
+        ((-127.0, 7.34e-34, -2.827, c64(0.73, 0.28)), [1.0, -2.793_568_645_347_484e-34]),
+        (
+            (-100.0, 1.1e-307, 2e-307, c64(-0.3, 0.3)),
+            [-1_409_315_211_774.928_7, 1_160_167_581_316.459],
         ),
     ];
     xsref::assert_cases(hyp2f1_parts, 4e-15, &cases);

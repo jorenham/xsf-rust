@@ -1,5 +1,6 @@
 //! Terminating Gauss series, Euler polynomials, and the recurrence in an upper parameter.
 
+use super::estimate::CONTINUED_ROUNDOFF;
 use super::gamma_ratio::difference_rounding;
 use super::inverse::{TRANSFORM2_POLE_OFFSET, pfaff_check};
 use super::power::{self, ScaledC64, below_tilt, ldexp_sat, one_minus_z_pow, one_minus_z_pow_sqrt};
@@ -8,8 +9,7 @@ use super::series::{
     series_eval_settled,
 };
 use super::{
-    C64, Estimate, HYP2F1_MAXITER, c64, fixed_ode, fixed_series, integer_distance, near_one,
-    negative_c,
+    C64, Estimate, HYP2F1_MAXITER, c64, fixed_series, integer_distance, near_one, negative_c,
 };
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP};
 use crate::ext::{
@@ -52,39 +52,44 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
         return C64::NAN;
     };
     let sum = evaluate(a, b, c, z, n, other, true);
-    // Unlike in xsf, recur in the degree when the polynomial estimate is inaccurate, and otherwise
-    // continue in fixed point if its error may exceed HYP2F1_ETHRESH (for c > 0, unless the
-    // recurrence past degree one agrees with it to that tolerance or resolves it).
-    if !sum.accurate() {
-        // Unlike in xsf, sum it again in double-double or fixed point if neither resolves it.
-        let retry = match polynomial_recurrence(n, other, c, z) {
-            None if !seed && sum.value.is_finite() => resum(n, other, c, z),
-            retry => retry,
-        };
-        return retry.map_or(sum.value, |f| f.keep_if_close(sum.value));
+    if !sum.exceeds(1.0) {
+        return sum.value;
     }
-    let tol = HYP2F1_ETHRESH * sum.value.norm();
-    let recurrence = (c > 0.0 && sum.error > tol).then(|| polynomial_recurrence(n, other, c, z));
-    match recurrence.flatten() {
-        Some(f) if n > 1 && (f.value - sum.value).norm() <= tol => sum.value,
-        Some(f) => fixed_ode::replace_inaccurate([a, b, c], z, f.with_close_value(sum.value)).value,
-        None => fixed_ode::replace_inaccurate([a, b, c], z, sum).value,
+    // Unlike in xsf, sum a cancelled polynomial again in double-double, or else recur in the
+    // degree. Sum it in fixed point if neither resolves both parts, unless one is zero: F(1 - z) =
+    // (-1)^n F(z) for 2 c = 1 - n + b, up to rounding of the parameters.
+    let retry = resum(n, other, c, z).or_else(|| polynomial_recurrence(n, other, c, z));
+    let asymmetry = f64::from(Dd::new(other) + (1.0 - n as f64) - 2.0 * c);
+    let symmetric = z.re == 0.5 && asymmetry.abs() <= f64::EPSILON * other.abs().max(c.abs());
+    if let Some(f) = retry {
+        let part = f.value.min_component_abs();
+        let zero = symmetric && part <= CONTINUED_ROUNDOFF * f.value.norm();
+        if z.is_real() || zero || f.error <= HYP2F1_ETHRESH * part {
+            return f.value;
+        }
     }
+    if !seed
+        && sum.value.is_finite()
+        && let Some(f) = fixed_series::gauss([-(n as f64), other, c].map(Dd::new), z)
+    {
+        return f.value;
+    }
+    retry.map_or(sum.value, |f| f.value)
 }
 
 /// F(-n, b; c; z), if accurate, from the double-double polynomial at z or at z / (z - 1) (DLMF
-/// 15.8.1), or else from the Gauss series in fixed point
+/// 15.8.1)
 #[cold]
 fn resum(n: u64, b: f64, c: f64, z: C64) -> Option<Estimate> {
     let n = n as f64;
     let sum = horner_dd(n, b.into(), c, ComplexDd(z.re.into(), z.im.into()));
-    // An infinite sum has no relative error.
-    if sum.relative_error() <= HYP2F1_ETHRESH {
-        Some(sum)
-    } else {
-        pfaff_dd(n, Dd::new(c) - b, c, z, n, HYP2F1_ETHRESH)
-            .or_else(|| fixed_series::gauss([-n, b, c].map(Dd::new), z))
+    let error = sum.relative_error() + f64::EPSILON;
+    if error <= CONTINUED_ROUNDOFF {
+        return Some(sum);
     }
+    // (an infinite sum has a NaN relative error, which `min` ignores)
+    pfaff_dd(n, Dd::new(c) - b, c, z, n, error.min(HYP2F1_ETHRESH))
+        .or_else(|| (error <= HYP2F1_ETHRESH).then_some(sum))
 }
 
 // F(-k,b;c;z) from degrees zero and one by DLMF 15.5.11, if accurate.
@@ -319,13 +324,7 @@ fn series(a: f64, b: f64, c: f64, z: C64, n: u64, other: f64, accept_zero: bool)
         && z.linf_norm() <= pow2(256);
     let origin = estimated_sum(a, b, c, n, z, 0.0);
     let estimate = if (finite_population || positive_beta) && centerable {
-        let sum = population(origin, other, c, n, z, accept_zero);
-        // Only the Euler polynomial has a fast retry for an accurate sum.
-        if accept_zero && sum.accurate() {
-            sum.value.into()
-        } else {
-            sum
-        }
+        population(origin, other, c, n, z, accept_zero)
     } else if n == 1 || one_sign(other, c, n, z) || origin.accurate() {
         // A linear sum preserves exact roots. Terms of one sign cannot cancel.
         origin
@@ -465,6 +464,11 @@ fn one_sign(b: f64, c: f64, n: u64, z: C64) -> bool {
     z.is_real() && fixed(b) && fixed(c) && ((b < 0.0) == (c < 0.0)) == (z.re < 0.0)
 }
 
+/// The roundings that `estimated_sum` allows per unit of the terms of a polynomial of degree n
+fn rounding_steps(n: f64) -> f64 {
+    6.0 * n + 8.0
+}
+
 // The sum of the terms up to z^n, and its estimated absolute error, for terms with an extra
 // relative uncertainty. The estimate is infinite where a coefficient denominator can overflow
 // and silently drop a term.
@@ -474,7 +478,7 @@ fn estimated_sum(a: f64, b: f64, c: f64, n: u64, z: C64, relative: f64) -> Estim
     let value = series_eval_fixed_length(terms, C64::ZERO, n + 1);
     let n = n as f64;
     let error = if (n * (c.abs() + n)).is_finite() {
-        ((6.0 * n + 8.0) * f64::EPSILON + relative) * stats.mass
+        (rounding_steps(n) * f64::EPSILON + relative) * stats.mass
     } else {
         f64::INFINITY
     };
@@ -493,8 +497,11 @@ pub(super) fn euler(a: f64, b: f64, c: f64, z: C64, z_abs: f64) -> C64 {
     {
         return reversed;
     }
-    // Unlike in xsf, retry a sum that has lost half the significand.
-    let retried = lost.then(|| euler_pfaff(a, b, c, z)).flatten();
+    // Unlike in xsf, sum a cancelled polynomial again. A rounded degree drops the tail of the
+    // series, which can dominate, so it refines a finite value, but never replaces NaN or infinity.
+    let retried = lost
+        .then(|| euler_pfaff(a, b, c, z, value.is_finite()))
+        .flatten();
     retried.map_or(value, |f| f.keep_if_close(value))
 }
 
@@ -571,7 +578,8 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool)
     let estimate = degree_and_other(c - a, c - b).map_or(Estimate::from(C64::NAN), |(n, other)| {
         evaluate(c - a, c - b, c, z, n, other, false)
     });
-    *lost = !estimate.accurate();
+    // Measured: exceeds(1.0) here doubles the slow retries of accurate sums and gains nothing.
+    *lost = !(estimate.relative_error() <= rounding_steps(max_degree) * CONTINUED_ROUNDOFF);
     // Unlike in xsf, keep a small other parameter that c - other loses.
     let estimate = complement(other, c, max_degree as u64, z, estimate);
     let polynomial = estimate.value;
@@ -610,20 +618,21 @@ fn euler_polynomial(a: f64, b: f64, c: f64, z: C64, z_abs: f64, lost: &mut bool)
     value
 }
 
-/// (n, a, b) with the smallest exact integer n = a - c > 0 for either order of a and b, if at most
-/// `HYP2F1_RECUR_MAXITER`
-fn euler_degree(a: f64, b: f64, c: f64) -> Option<(f64, f64, f64)> {
+/// (n, a, b) with the smallest integer n = a - c > 0 for either order of a and b, if at most
+/// `HYP2F1_RECUR_MAXITER`, and exact unless `rounded`
+fn euler_degree(a: f64, b: f64, c: f64, rounded: bool) -> Option<(f64, f64, f64)> {
     let (a, b) = (a.min(b), a.max(b)); // Avoid a zero Chu-Vandermonde factor.
     [(a, b), (b, a)].into_iter().find_map(|(a, b)| {
         let (p, tail) = two_sum(c, -a);
-        (is_neg_int(p) && tail == 0.0 && -p <= HYP2F1_RECUR_MAXITER).then_some((-p, a, b))
+        (is_neg_int(p) && (rounded || tail == 0.0) && -p <= HYP2F1_RECUR_MAXITER)
+            .then_some((-p, a, b))
     })
 }
 
 /// (1 - z)^(-b) F(-n, b; c; z / (z - 1)) (DLMF 15.8.1) in double-double, if accurate
 #[cold]
-fn euler_pfaff(a: f64, b: f64, c: f64, z: C64) -> Option<Estimate> {
-    let (n, _, b) = euler_degree(a, b, c)?;
+fn euler_pfaff(a: f64, b: f64, c: f64, z: C64, rounded: bool) -> Option<Estimate> {
+    let (n, _, b) = euler_degree(a, b, c, rounded)?;
     // The ratio at k = 0, -n b / c, needs both words of its double-double.
     ((b / c).abs() >= f64::MIN_POSITIVE / f64::EPSILON).then_some(())?;
     pfaff_dd(n, b.into(), c, z, -b, HYP2F1_RECUR_TOL)
@@ -635,7 +644,7 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     let (u, v) = (Dd::ONE - z.re, Dd::new(z.im));
     let norm = u * u + v * v;
     let sum = horner_dd(n, b, c, ComplexDd((v * v - u * z.re) / norm, -v / norm));
-    let error = sum.relative_error();
+    let error = sum.relative_error() + f64::EPSILON;
     (error <= tol).then(|| {
         let value = (one_minus_z_pow_sqrt(z, p) * sum.value).to_c64();
         let error = error * value.norm();
@@ -643,28 +652,43 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     })
 }
 
-/// F(-n, b; c; w) in double-double
+/// F(-n, b; c; w) in double-double, with the error of its cancellation, not of its rounding
 fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
-    let one = ComplexDd(Dd::ONE, Dd::ZERO);
-    let (mut sum, mut mass) = (one, 1.0);
-    // Horner's rule overflows where terms would underflow and grow again. With f = w ratio, the
+    let radius = C64::from(w).norm();
+    // The sum as a quotient, since a double-double division takes as long as the rest of a step
+    let (mut num, mut den, mut mass) = (ComplexDd(Dd::ONE, Dd::ZERO), Dd::ONE, 1.0);
+    // Scale both factors at k = 0 by a power of two to keep a tiny c from underflowing den * q.
+    let inverse_c = pow2(-frexp_f64(c).1.clamp(-1022, 0));
+    // Horner's rule overflows where terms would underflow and grow again. With f = w p / q, the
     // rounding error of s' = f s + 1 is at most |f| times that of s, plus EPSILON_SQ times a small
     // multiple of 1 + |s'|.
     for k in (0..n as u32).rev().map(f64::from) {
-        let ratio = (b + k) * (k - n) / ((Dd::new(c) + k) * (k + 1.0));
-        let factor = w.scale(ratio);
-        sum = factor * sum + one;
-        mass = 1.0 + C64::from(factor).norm() * mass + C64::from(sum).norm();
+        let (p, q) = if k == 0.0 {
+            (b * inverse_c * -n, Dd::new(c * inverse_c))
+        } else {
+            ((b + k) * (k - n), (Dd::new(c) + k) * (k + 1.0))
+        };
+        num = w.scale(p) * num;
+        den = den * q;
+        num.0 = num.0 + den;
+        let size = C64::from(num).l1_norm() / den.hi.abs();
+        mass = 1.0 + radius * (p.hi / q.hi).abs() * mass + size;
+        // Rescale both parts of the quotient, as the product of the q over- or underflows.
+        let peak = C64::from(num).linf_norm().max(den.hi.abs());
+        if !(pow2(-128)..=pow2(128)).contains(&peak) {
+            let (_, e) = frexp_f64(peak);
+            (num, den) = (num.ldexp(-e), den.ldexp(-e));
+        }
     }
-    let value = C64::from(sum);
-    let error = f64::EPSILON * value.norm() + mass * EPSILON_SQ;
+    let value = C64::from(num.scale(Dd::ONE / den));
+    let error = mass * EPSILON_SQ;
     Estimate { value, error }
 }
 
 // Pfaff and reversal about 1 give (1-z)^(-b) F(-n,b;c;1) F(-n,b;1+b-a;1/(1-z)).
 #[cold]
 fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
-    let (n, a, b) = euler_degree(a, b, c)?;
+    let (n, a, b) = euler_degree(a, b, c, false)?;
     let w = 1.0 - z;
     let small = w.min_component_abs();
     if power::error(z, b) > HYP2F1_RECUR_TOL || small != 0.0 && below_tilt(b, small, w.linf_norm())
@@ -685,7 +709,7 @@ fn euler_reversed(a: f64, b: f64, c: f64, z: C64) -> Option<C64> {
         value += addend;
         mass += addend.l1_norm();
     }
-    let error = (6.0 * n + 8.0) * f64::EPSILON * mass; // As in estimated_sum.
+    let error = rounding_steps(n) * f64::EPSILON * mass;
     let half = b.round() + ((b - b.round()) * 2.0).round() * 0.5; // Preserve the cut component.
     let power = one_minus_z_pow_sqrt(z, -half) * one_minus_z_pow(z, half - b);
     let mut product = power * c64(lead.m, 0.0) * value;
@@ -785,7 +809,7 @@ fn rounding_change(p: f64, rounding: f64, n: u64) -> f64 {
 #[cold]
 fn population(origin: Estimate, other: f64, c: f64, n: u64, z: C64, accept_zero: bool) -> Estimate {
     if origin.accurate() {
-        return origin.value.into();
+        return origin;
     }
     let estimate = centered(n, other, c, z);
     let centered = estimate.value;
