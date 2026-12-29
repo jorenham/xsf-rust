@@ -222,13 +222,12 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     let checks = [check, recheck.estimate].into_iter().flatten();
     let error = checks.map(Estimate::relative_error).fold(own, f64::min);
     let overflow = result.norm().is_infinite() && !recheck.lost;
-    let inaccurate = !(overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH);
     let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
     let form = recheck
         .retry
         .or(connection)
         .filter(|_| !z.is_real() && z.is_finite());
-    if inaccurate && !seed {
+    if !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
         let estimate = Estimate {
             value: result,
             error: error * result.norm(),
@@ -251,9 +250,10 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         check => check,
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F.
+    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F, preferably the
+    // faster series of the quadratic argument.
     let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
-    if !(resolved || inaccurate)
+    if !resolved
         && let Some(form) = form
         && let Some(f) = quadratic::evaluate(params, z, false)
             .map(Estimate::within_epsilon)
@@ -313,7 +313,7 @@ fn resolve(
             (c.hi > 0.0).then_some(())?;
             series::confluent(params, z)
         })
-        // Unlike in xsf, sum the lossy form in double-double before any other in fixed point.
+        // Unlike in xsf, sum the lossy form in double-double before any form in fixed point.
         .or_else(|| inverse::retry(params, z, form?))
         .or_else(|| fixed_series::evaluate([a, b, c], z))
         .or_else(|| {
@@ -412,7 +412,7 @@ fn hyp2f1_nonterminating(
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error of a lossy value to the caller.
+        // Unlike in xsf, leave the error to the caller.
         recheck.error = error;
         return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
