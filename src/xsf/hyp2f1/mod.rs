@@ -417,7 +417,7 @@ fn hyp2f1_nonterminating(
     if in_annulus {
         // Unlike in xsf, first try the large-c series of the Pfaff transform with a tail bound, as
         // the two solutions at 1 - z can grow like exp(c |1 - z|) and then cancel.
-        return series::large_c_pfaff(params, z).unwrap_or_else(|| {
+        return series::large_c_pfaff(params, 0.0, z).unwrap_or_else(|| {
             near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck)
         });
     }

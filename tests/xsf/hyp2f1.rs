@@ -9659,6 +9659,11 @@ fn test_hyp2f1_c64_large_c_cancellation() {
             (-0.3, 20000.0, 20009.4, c64(0.9988, 0.0006)),
             c64(0.148_612_328_976_200_9, -0.015_505_600_448_903_896),
         ),
+        // b + 1 is rounded
+        (
+            (-7.3, 524_287.8, 524_288.4, c64(1.0, 3e-5)),
+            c64(1.830_099_565_010_009_4e-34, 8.963_886_701_339_99e-34),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-13, &cases);
@@ -9672,6 +9677,10 @@ fn test_hyp2f1_c64_large_c_tiny_imag() {
     let input = (-0.000_24, -7.4e-5, 200.0, c64(2.71, 0.1));
     let expected = [1.000_000_000_242_297_3, 9.003_032_952_868_141e-12];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+    // Next to the cut, Im F is that of a small solution at 1 - z.
+    let input = (-6.6, 400.0, 406.6, c64(1.005, 1e-30));
+    let expected = [4.312_003_232_779_287e-12, -5.402_794_389_613_828e-21];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-12, input);
 }
 
 #[test]
