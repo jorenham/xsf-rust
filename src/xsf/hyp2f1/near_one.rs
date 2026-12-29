@@ -658,22 +658,20 @@ pub(super) fn offset_series<const DD: bool>(
     } else {
         let terms = || scaled_series_generator::<false, _, _>([p, q, 1.0 - d], w, 1.0);
         let mut rest = terms();
-        // Unlike in xsf, resolve the terms past the first also for a tiny upper parameter, as they
-        // carry the imaginary part.
-        let tol = f64::EPSILON * p.hi.abs().min(q.hi.abs()).clamp(f64::EPSILON, 1.0);
-        let (sum, stop) = series_eval_conditioned(&mut rest, tol, k);
+        let (sum, stop) = series_eval_conditioned(&mut rest, f64::EPSILON, k);
         // Unlike in xsf, sum past regrowing terms unless negligible or `bound_tail` holds.
         let [zero, root] = growth_bounds(([[p.hi, q.hi, (1.0 - d).hi]], w.norm()));
         let growth = k.max(zero).max(root + 1.0);
         let pending = (growth.ceil() - stop).max(0.0);
+        let tol = f64::EPSILON * sum.value.norm();
         let regrows = !bound_tail
             && pending > 0.0
             && (growth.ceil() > HYP2F1_MAXITER as f64
                 || iter::repeat_with(rest)
                     .take(pending as usize)
-                    .any(|t| t.norm() >= tol * sum.value.norm()));
+                    .any(|t| t.norm() >= tol));
         let sum = if regrows {
-            series_eval_conditioned(terms(), tol, growth).0
+            series_eval_conditioned(terms(), f64::EPSILON, growth).0
         } else {
             sum
         };
@@ -1014,21 +1012,19 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         return retry(value, 0.0, 1.0);
     }
     // Unlike in xsf, retain the rounding errors of c - a and c - b where the gamma ratios magnify
-    // them by ln(c) or w^(c - a - b) by ln|w|, unless the series need many terms to pass their
-    // zeros and poles.
+    // them by ln(c) or w^(c - a - b) by ln|w|. This costs too much where the series need over
+    // -ln(ε) = 36 terms to pass their zeros and poles, and up to ε / |p| of Im F for a tiny upper
+    // parameter p.
     let [ca, cb] = [a, b].map(|x| Dd::new(c) - x);
-    let loss = ca.lo.abs().max(cb.lo.abs()) * c.max(1.0 / w.norm()).ln();
+    let loss = ca.lo.abs().max(cb.lo.abs()) * c.ln().max(-w.norm().ln());
     let crossings = [-balance.abs(), a, b, ca.hi, cb.hi];
-    if loss > HYP2F1_ETHRESH
+    if loss > HYP2F1_ETHRESH.max(f64::EPSILON / a.abs().min(b.abs()))
         && crossings.iter().all(|x| *x > LN_EPSILON)
         && let Some((check, _)) = offset_connection::<false>(params, w, false)
         && check.relative_error() <= HYP2F1_ETHRESH
+        && (z.is_real() || check.error <= loss * check.value.min_component_abs())
     {
-        let result = retry(check.value, check.error, check.value.norm());
-        return NearOne {
-            pair: false,
-            ..result
-        };
+        return retry(check.value, check.error, check.value.norm());
     }
     // The series, its pole loss, and the number of terms summed and first pair of terms if direct
     let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));
