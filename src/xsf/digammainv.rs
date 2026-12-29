@@ -26,9 +26,10 @@ fn digammainv_newton_raphson(x: f64, y: f64) -> f64 {
     let (res, status) =
         find_root_newton(|x| (psi(x) - y, zeta(2.0, x)), x, 4.0 * f64::EPSILON, 0.0, 100);
     match status {
-        NewtonRootFinderStatus::MaxIterationsExceeded
-        | NewtonRootFinderStatus::DerivativeZero
-        | NewtonRootFinderStatus::ObjectiveReturnedNan => f64::NAN,
+        NewtonRootFinderStatus::DerivativeZero | NewtonRootFinderStatus::ObjectiveReturnedNan => {
+            f64::NAN
+        },
+        // Unlike in xsf, also accept iterates that keep cycling next to the root due to rounding.
         _ => res,
     }
 }
