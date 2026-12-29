@@ -766,7 +766,7 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 /// Where its internal error estimate says that none of its digits are correct:
 ///
 /// - for about half of $z < -10^{40}$;
-/// - for some large parameters, e.g. `hyp1f2(25.5, -80.25, 80.05, -4000.0)`;
+/// - for some large parameters, e.g. `hyp1f2(25.5, -1000.25, 1000.05, -9e6)`;
 /// - near a zero, or if the result underflows, unless it is a polynomial of moderate degree;
 /// - for some infinite arguments, as for [`hyppfq`].
 ///
@@ -780,8 +780,14 @@ fn root_dd(v: impl Into<Dd>, k: usize) -> Dd {
 ///   $\hyp 2 2 {a_1\enspace a_2} {b_1\enspace b_2} z$
 #[must_use]
 pub fn hyp1f2(a: f64, b1: f64, b2: f64, z: f64) -> f64 {
-    let y = hyp1f2_estimate(a, b1, b2, z);
-    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a], &[b1, b2], z)))
+    let b = [b1, b2];
+    let y = hyp1f2_estimate(a, b1, b2, z).or_better(|| polynomial_estimate(&[a], &b, z));
+    // The series (DLMF 16.2.1) can cancel before the expansion (DLMF 16.11) is accurate.
+    Estimate::or_nan(y.or_better(|| {
+        let finite = [a, b1, b2, z].into_iter().all(f64::is_finite);
+        (finite && first_zero(&b).is_infinite()).then_some(())?;
+        fixed_endpoint::estimate(&[a], &descending(b), z)
+    }))
 }
 
 /// `hyp1f2` and an estimate of its relative error
