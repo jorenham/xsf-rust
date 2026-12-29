@@ -37,18 +37,27 @@ use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
 use crate::{cospi, sinpi};
 
-fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
+fn hyp2f1_transform1_generator(
+    [a, b, c]: [f64; 3],
+    z: C64,
+    near_integer: bool,
+) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
+    // Unlike in xsf, round d = c - a - b only once. As `four_gammas` relies on u + v = w + x, it
+    // then also corrects c - a and c - b for their low parts, up to a factor exp(t) for their sum.
+    // Near an integer, the later checks notice a loss of digits by the different roundings.
+    let [p, q] = [a, b].map(|x| Dd::new(c) - x);
+    let (d, minus_d, t) = if near_integer {
+        (c - a - b, a + b - c, 0.0)
+    } else {
+        let d = f64::from(p - b);
+        (d, -d, p.lo + q.lo)
+    };
     let factors = [
-        c64(four_gammas(c, c - a - b, c - a, c - b), 0.0),
-        w.powf(c - a - b) * four_gammas(c, a + b - c, a, b),
+        c64(four_gammas(c, d, p.hi, q.hi) * (1.0 - t), 0.0),
+        w.powf(d) * four_gammas(c, minus_d, a, b),
     ];
-    connection_terms(
-        [[a, b, a + b - c + 1.0], [c - a, c - b, c - a - b + 1.0]],
-        w,
-        factors,
-        |_, _| {},
-    )
+    connection_terms([[a, b, minus_d + 1.0], [p.hi, q.hi, d + 1.0]], w, factors, |_, _| {})
 }
 
 // Unlike in xsf, each term comes with its factor and digammas, for the roundoff bound.
@@ -1028,7 +1037,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         // converge relative to the sum after the first pair unless lossy, and then continue from
         // the real axis instead.
         let sum = |minus_first| {
-            let mut terms = hyp2f1_transform1_generator(a, b, c, z);
+            let mut terms = hyp2f1_transform1_generator(params, z, near_integer);
             let first = terms();
             let mut head = Some(first);
             let terms = || head.take().unwrap_or_else(&mut terms);
