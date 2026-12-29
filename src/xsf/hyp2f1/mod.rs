@@ -250,14 +250,13 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         check => check,
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F, preferably the
-    // faster series of the quadratic argument.
+    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
+    // argument comes second, as it resolves F only by the norm.
     let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
     if !resolved
         && let Some(form) = form
-        && let Some(f) = quadratic::evaluate(params, z, false)
-            .map(Estimate::within_epsilon)
-            .or_else(|| inverse::retry(params, z, form))
+        && let Some(f) = inverse::retry(params, z, form)
+            .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
     {
         f.keep_if_close(result)
     } else {
@@ -295,8 +294,8 @@ fn resolve(
     let balance = c - a - b;
     let m = balance.hi.round();
     let lost = !(result.relative_error() <= SQRT_EPSILON);
-    quadratic::evaluate(params, z, lost)
-        .map(Estimate::within_epsilon)
+    let quadratic = |fixed| quadratic::evaluate(params, z, fixed).map(Estimate::within_epsilon);
+    quadratic(lost)
         .or_else(|| {
             near_one
                 .then(|| connection_at_one([a, b, c], w, result.value))
@@ -313,8 +312,10 @@ fn resolve(
             (c.hi > 0.0).then_some(())?;
             series::confluent(params, z)
         })
-        // Unlike in xsf, sum the lossy form in double-double before any form in fixed point.
+        // Unlike in xsf, sum the lossy form in double-double before the other fixed-point sums.
         .or_else(|| inverse::retry(params, z, form?))
+        // Try the faster quadratic argument first, but do not replace a small error by its NaN.
+        .or_else(|| quadratic(!lost).filter(|f| f.value.is_finite()))
         .or_else(|| fixed_series::evaluate([a, b, c], z))
         .or_else(|| {
             near_one

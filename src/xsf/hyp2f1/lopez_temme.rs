@@ -42,8 +42,8 @@ fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> i
 //
 // Unlike in xsf, stop only after two successive terms are small relative to the sum and the
 // nearest denominator ahead, since the terms of one parity can be small and a small denominator can
-// grow them again, so wait until all denominators ahead are positive, if the term limit allows it.
-// A retry can replace a NaN, so it also waits until the last pair plus its geometric tail is small.
+// grow them again. A retry can replace a NaN, so it waits until all denominators ahead are positive
+// and the last pair plus its geometric tail is small.
 fn series_eval_lopez_temme(mut g: impl FnMut() -> C64, c: f64, retry: Option<f64>) -> Cancelled {
     let (mut sum, mut abs_sum) = (C64::ZERO, 0.0);
     // The previous term magnitude, and the magnitudes of the pairs of terms ending 2 and 1 before
@@ -59,8 +59,8 @@ fn series_eval_lopez_temme(mut g: impl FnMut() -> C64, c: f64, retry: Option<f64
         let ahead = c + n as f64;
         let nearest = match retry {
             _ if ahead > 0.0 => ahead,
-            None if c < -(HYP2F1_MAXITER as f64) => super::integer_distance(c),
-            _ => 0.0,
+            None => super::integer_distance(c),
+            Some(_) => 0.0,
         };
         let tol = sum.norm() * HYP2F1_EPS * nearest.min(1.0);
         // Skip pairs with the first term, since the terms after it can be tiny and still grow.

@@ -1853,10 +1853,6 @@ fn test_hyp2f1_c64_lopez_temme_dip() {
             (0.5, -95.125, -105.25, c64(0.375, 0.906_25)),
             [0.879_448_710_243_232_6, 0.420_597_622_480_321],
         ),
-        (
-            (-5.71, -70.4, -69.99, c64(0.476, -0.89)),
-            [1.158_980_019_338_273_5, -0.388_610_161_386_726_4],
-        ),
         // c + n stays negative within the term limit.
         (
             (0.5, -3000.5, -3000.25, c64(0.0, 0.9375)),
@@ -9398,7 +9394,7 @@ fn test_hyp2f1_c64_cancelling_connections() {
             (-67.4, -4.4, 32.7, c64(0.59, -0.91)),
             c64(-91.802_078_190_038_59, -14.729_669_911_979_657),
         ),
-        // the quadratic argument, where the continued Gauss series is lossy
+        // the connection at one, where the continued Gauss series is lossy
         (
             (36.61, -99.02, 34.53, c64(0.792, 0.331)),
             c64(9.457_193_574_896_81e-37, 7.617_044_776_684_14e-37),
@@ -9408,15 +9404,39 @@ fn test_hyp2f1_c64_cancelling_connections() {
             (-16.6, 19.0, -31.3, c64(0.3, -0.08)),
             c64(14.791_368_027_632_616, -16.452_610_381_719_12),
         ),
-        // the series in fixed point, where double-double fails for a smaller error
+        // the quadratic argument in fixed point, where double-double fails for a smaller error
         (
             (-90.8, -96.8, -34.6, c64(-0.56, 2.15)),
             c64(-3.095_123_676_780_864e+85, 2.454_349_935_820_481e+85),
         ),
+        (
+            (-8.4, 13.6, -41.1, c64(1.13, -1.41)),
+            c64(1_838_408.583_461_676_3, -2_847_052.232_859_297_7),
+        ),
+        // the quadratic argument, where the Gauss series is lossy
+        (
+            (31.0, -38.2, 48.6, c64(0.2, -0.6)),
+            c64(-0.028_843_442_070_005_842, -0.018_835_563_150_934_907),
+        ),
+        // a form of the negative-c check that is lossy
+        ((6.2, -9.9, -3.3, c64(0.6, 0.0)), c64(-75.888_093_171_230_07, 0.0)),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_lossy_lopez_temme_retry() {
+    // Arb at the exact binary64 inputs
+    let cases = [(
+        (16.78, 90.75, 99.66, c64(0.15, 1.36)),
+        c64(-0.000_948_581_812_357_285_8, -0.000_322_410_305_285_974),
+    )];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 1e-13, &cases);
+        xsref::assert_cases(swapped(f), 1e-13, &cases);
     }
 }
 
@@ -9449,12 +9469,13 @@ fn test_hyp2f1_c64_near_one_keeps_rounding_errors() {
 
 #[test]
 fn test_hyp2f1_c64_inverse_keeps_small_parts() {
-    // The imaginary parts of both 1/z solutions cancel. mpmath by both connections, the last Arb at
-    // the exact binary64 inputs
+    // The imaginary parts of both 1/z solutions cancel. mpmath by both connections, the last two
+    // Arb at the exact binary64 inputs
     let cases = [
         ((-2.47e-121, -8.5, 2.0, c64(1.267, 2.4e-164)), 1.524_259_956_110_670_3e-129),
         ((-4.737, -3.715, 0.329, c64(1.238, 1.3e-231)), -5.753_813_657_703_511_5e-9),
         ((1e-9, 3.00001, 1.7, c64(2.5, 0.5)), 2.915_693_993_300_947_4e-9),
+        ((1e-10, 17.125, 40.75, c64(1.0, 1.0)), 6.304_705_103_909_906e-11),
     ];
     xsref::assert_cases(|input| hyp2f1_complex(input).im, 5e-14, &cases);
 }

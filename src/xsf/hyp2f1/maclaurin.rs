@@ -2,7 +2,7 @@
 
 use core::f64::consts::TAU;
 
-use super::estimate::{CONTINUED_ROUNDOFF, Recheck};
+use super::estimate::{CONTINUED_ROUNDOFF, Estimate, Recheck};
 use super::gamma_ratio::pole_rounding;
 use super::series::{
     gauss_term_underflows, growth_bounds, hypergeometric_series_generator, regrows,
@@ -166,14 +166,16 @@ fn direct_maclaurin(params @ [.., c]: [f64; 3], z: C64, recheck: &mut Recheck) -
         recheck.error = series.relative_roundoff();
     }
     // Unlike in xsf, also try the paired 1 - z series if the Maclaurin series cancels.
-    let value = near_one::retry_near_balance(
-        params,
-        1.0 - z,
-        series.value.into(),
-        series.cancellation,
-        true,
-    )
-    .value;
+    let old = Estimate {
+        error: recheck.error * series.value.norm(),
+        ..series.value.into()
+    };
+    let checked = near_one::retry_near_balance(params, 1.0 - z, old, series.cancellation, true);
+    if checked.error != old.error {
+        recheck.lost = !checked.accurate();
+        recheck.with_error(checked);
+    }
+    let value = checked.value;
     // Unlike in xsf, retry only if the unusable direct sum survives the 1 - z check.
     let unusable_direct = !series.is_usable() && value == series.value;
     negative_c::check_forms(params, z, (value, series.is_continued()), unusable_direct, recheck)
@@ -212,7 +214,7 @@ fn euler_maclaurin(
             value = check.keep_if_close(value);
             recheck.lost &= !check.accurate();
             if value == check.value && check.error <= CONTINUED_ROUNDOFF * check.value.linf_norm() {
-                return (value, false);
+                return (recheck.with_error(check), false);
             }
         }
         // Unlike in xsf, retry a cancelled Euler series with centered beta moments.
