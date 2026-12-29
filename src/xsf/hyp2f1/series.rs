@@ -99,15 +99,16 @@ pub(super) fn large_c_bounded([a, b, c]: [f64; 3], z: C64, z_abs: f64, tol: f64)
     (ratio <= 0.5 && stop.sum.value.is_finite()).then_some(stop.sum.value)
 }
 
-/// `large_c_bounded` of the Pfaff transform (1 - z)^(-p) F(p, c - q; c; z / (z - 1)) (DLMF 15.8.1),
-/// p = min(a, b), q = max(a, b), for c close to q
-pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
-    let (p, q) = (a.min(b), a.max(b));
+/// F(a + k, b + k; c + k; z) for c close to max(a, b), as `large_c_bounded` of its Pfaff transform
+/// (1 - z)^(-p) F(p, c - q; c + k; z / (z - 1)) (DLMF 15.8.1), p = min(a, b) + k, q = max(a, b),
+/// with a separate k so that c - q is not rounded
+pub(super) fn large_c_pfaff([a, b, c]: [f64; 3], k: f64, z: C64) -> Option<C64> {
+    let (p, q) = (a.min(b) + k, a.max(b));
     let w = z / (z - 1.0);
     // Im F is proportional to a small p, so the tail must be too.
     let tol = f64::EPSILON * p.abs().min(1.0);
     // (c - q is exact where the series is accepted, as c and q then differ by less than a factor 2)
-    let sum = large_c_bounded([p, c - q, c], w, w.norm(), tol)?;
+    let sum = large_c_bounded([p, c - q, c + k], w, w.norm(), tol)?;
     Some((power::one_minus_z_pow_sqrt(z, -p) * sum).to_c64())
 }
 

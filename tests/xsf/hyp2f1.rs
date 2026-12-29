@@ -9646,6 +9646,24 @@ fn test_hyp2f1_c64_large_c_cancellation() {
             (0.5, 90000.0, 89997.5, c64(0.9993, -0.0015)),
             c64(20.702_972_607_421_223, -13.407_936_889_369_335),
         ),
+        // also for a small c |1 - z|, where that series has no small term
+        (
+            (4.6, 10000.0, 10008.0, c64(0.995, 0.005)),
+            c64(-5_385_166_904.798_861, -800_525_272.085_146_2),
+        ),
+        (
+            (0.5, 30000.0, 30007.5, c64(1.0005, 0.0005)),
+            c64(22.339_609_447_108_327, 35.576_272_818_690_46),
+        ),
+        (
+            (-0.3, 20000.0, 20009.4, c64(0.9988, 0.0006)),
+            c64(0.148_612_328_976_200_9, -0.015_505_600_448_903_896),
+        ),
+        // b + 1 is rounded
+        (
+            (-7.3, 524_287.8, 524_288.4, c64(1.0, 3e-5)),
+            c64(1.830_099_565_010_009_4e-34, 8.963_886_701_339_99e-34),
+        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-13, &cases);
@@ -9658,6 +9676,10 @@ fn test_hyp2f1_c64_large_c_tiny_imag() {
     // Im F is proportional to a b. Arb at the binary64 inputs, compared componentwise.
     let input = (-0.000_24, -7.4e-5, 200.0, c64(2.71, 0.1));
     let expected = [1.000_000_000_242_297_3, 9.003_032_952_868_141e-12];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+    // Next to the cut, Im F is that of a small solution at 1 - z.
+    let input = (-5.5, 2980.4, 2981.9, c64(1.006, 1e-20));
+    let expected = [2.234_259_259_567_823e-24, 3.939_057_141_019_418e-13];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
 
