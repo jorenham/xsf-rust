@@ -40,7 +40,8 @@ pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
 const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
 /// an accurate series of the Pfaff transformations, as that is often more accurate than its own
-/// estimate (empirical), and with which the power series replaces the Euler transformation
+/// estimate (empirical), and with which the power series replaces the Euler transformation. Twice
+/// the estimate has to stay below it for `hyt2f1` to keep a Pfaff series.
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
 const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
@@ -455,9 +456,26 @@ fn hyt2f1(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 
     let s = 1.0 - x;
     if x < -0.5 && !(neg_int_a || neg_int_b) {
-        let (u, v, upper) = if b > a { (a, c - b, a) } else { (c - a, b, b) };
-        let (y, loss, full) = hys2f1(u, v, c, -x / s);
-        return (s.powf(-upper) * y, loss, full);
+        // (the power of xsf, which transforms x < -1 before it gets here)
+        let a_first = if x < -1.0 { a.abs() < b.abs() } else { a < b };
+        let (u, v) = if a_first { (a, b) } else { (b, a) };
+        let single = || {
+            let (y, loss, full) = hys2f1(u, c - v, c, -x / s);
+            (s.powf(-u) * y, loss, full)
+        };
+        // Unlike in xsf, sum a Pfaff series in double-double instead of by the recurrence in `a`,
+        // which takes longer, or if the sum is estimated to lose digits.
+        let upper = if u.abs() > (c - v).abs() { u } else { c - v };
+        let first = (!recurrence_eligible(upper, c, false)).then(single);
+        // (as in `less_accurate`, the error can be twice its estimate)
+        if let Some(sum) = first
+            && 2.0 * sum.2 < HYP2F1_RECIP_MAX_ERR
+        {
+            return sum;
+        }
+        let double = pfaff_dd(a, b, c, x).filter(|y| y.is_normal());
+        let double = double.map(|y| (y, MACHEP, MACHEP));
+        return double.or(first).unwrap_or_else(single);
     }
 
     let d = c - a - b;
@@ -1661,11 +1679,11 @@ fn cut_euler_poly(a: f64, b: f64, c: f64, x: f64, d: f64, neg_int: bool) -> Opti
 
 /// `F(a, b; c; x)` by its power series or the series of the Pfaff transformations (DLMF 15.8.1)
 fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
-    // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer,
-    // where this transformation tends to overflow or cancel, and -1 < x < 0, first try the
-    // series of the Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
+    // Unlike in xsf (scipy/xsf#464), if c < 0 is more than `HYP2F1_EPS` from an integer, where this
+    // transformation tends to overflow or cancel, and -2 <= x < 0, first try the series of the
+    // Pfaff transformations (as for x < -2 in `hyp2f1_impl`)
     let away_from_pole = c < 0.0 && integer_distance(c) > HYP2F1_EPS;
-    if away_from_pole && x < 0.0 && x > -1.0 {
+    if away_from_pole && (-2.0..0.0).contains(&x) {
         // Unlike in xsf, try one direct Pfaff sum for modest parameters.
         // An exact complement avoids subtraction error in the terms.
         if !is_large(a, b, c) {
@@ -1677,7 +1695,7 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
                 && !positive_uppers
                 && !hys2f1_large_upper(upper, c)
                 && !hys2f1_large_upper(complement, c)
-                && !near_neg_int(complement)
+                && (is_nonpos_int(complement) || !near_neg_int(complement))
             {
                 let (y, loss, _) = hys2f1_series(upper, complement, c, x / (x - 1.0));
                 if loss < HYP2F1_SERIES_MAX_LOSS {
@@ -1688,7 +1706,12 @@ fn euler_series(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
                 }
             }
         }
-        let (y, err) = hys2f1_pfaff(a, b, c, x);
+        let (y, err) = if x < -0.5 {
+            let (y, _, err) = hyt2f1(a, b, c, x);
+            (y, err)
+        } else {
+            hys2f1_pfaff(a, b, c, x)
+        };
         if err < HYP2F1_ETHRESH {
             return Some(y);
         }
@@ -2155,33 +2178,44 @@ fn centered_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     Some(exp_rounded_times(-a * ln_dd(Dd::ONE - Dd::new(b) * x / c), sum))
 }
 
-/// Pfaff's series (DLMF 15.8.1) with power parameter u, positive c and x < 0.
-/// The uppers satisfy u >= v > 0 with c > v, or u <= v < 0.
+/// `F(a, b; c; x)` for x < 0 by a Pfaff series (DLMF 15.8.1), or `None` if it loses digits
 #[cold]
-fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
+fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
+    // The power parameter u and the other upper v satisfy u >= v > 0, or u <= 0 and u <= v.
+    let (low, high) = (a.min(b), a.max(b));
+    let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
     let s = Dd::ONE - x;
-    // For negative uppers and k >= -u, (k + u) (k + c - v) <= (k + 1) (k + c).
-    // For positive uppers the ratio is at most w (1 + (u - 1)/(k + 1)), hence
-    // at most 1 - 1/(2s) once k + 1 >= -2x (u - 1).
+    // In both cases let k + c >= v. For u > 0, (k + u) / (k + c) >= min(1, u/c) if c > 0, and >= 1
+    // otherwise, so the ratio is at most w (k + p) / (k + 1), hence at most 1 - 1/(2s) once k + 1
+    // >= -2x (p - 1). For u <= 0 and k >= -u, it is at most w if v >= 0 or (1 + v - u) (k + c) >= v
+    // (c - u).
     let (start, bound) = if u > 0.0 {
-        (-2.0 * x * (u - 1.0), 2.0 * s.hi)
+        let p = if c > u { u * ((c - v) / c) } else { u - v };
+        ((-2.0 * x * (p - 1.0)).max(v - c), 2.0 * s.hi)
     } else {
-        (-u, s.hi)
+        let floor = if v < 0.0 {
+            v * (c - u) / (1.0 + (v - u))
+        } else {
+            v
+        };
+        ((-u).max(floor - c), s.hi)
     };
     if start >= HYP2F1_MAXITER as f64 {
         return None;
     }
     let w = Dd::new(-x).quick_div(s);
     let r = Dd::new(c) - v;
-    let (mut t, mut sum) = (Dd::ONE, Dd::ONE);
+    let (mut t, mut sum, mut lost) = (Dd::ONE, Dd::ONE, 0.0);
     let mut indices = (0..HYP2F1_MAXITER as u32).map(f64::from);
     for k in &mut indices {
-        let num = t * w * ((Dd::new(u) + k) * (r + k));
-        t = num.quick_div((Dd::new(c) + k) * Dd::new(k + 1.0));
+        let num = w * ((Dd::new(u) + k) * (r + k));
+        t = t * num.quick_div((Dd::new(c) + k) * (k + 1.0));
         sum = sum + t;
         if u > 0.0 && !sum.is_finite() {
             return None;
         }
+        // (NaN if a term overflows)
+        lost += 16.0 * DD_ROUNDING * (k + 1.0) * t.hi.abs();
         // Heuristic margin of 16 roundings per term, weighted by sum j q^j <= 1/(1 - q)^2.
         if k + 1.0 >= start && t.hi.abs() * (16.0 * bound * bound) < sum.hi.abs() {
             break;
@@ -2196,14 +2230,17 @@ fn pfaff_dd(u: f64, v: f64, c: f64, x: f64) -> Option<f64> {
         }
     }
     let y = sum + tail;
-    if u > 0.0 {
-        // At the iteration limit the geometric remainder need only be small relative to y.
-        (y.is_finite() && term * bound <= MACHEP * y.hi)
-            .then(|| exp_rounded_times(ln_dd(s) * -u, y))
-    } else {
-        // Correct the power for rounding in 1 - x.
-        Some(((y - u * (s.lo / s.hi) * y.hi) * Dd::new(s.hi.powf(-u))).hi)
+    // At the iteration limit the geometric remainder need only be small relative to y.
+    let settled = term.abs() * bound <= MACHEP * y.hi.abs();
+    if !(settled && lost <= HYP2F1_SERIES_MAX_LOSS * y.hi.abs()) {
+        return None;
     }
+    let power = s.hi.powf(-u);
+    if y.is_finite() && !power.is_normal() {
+        return Some(exp_rounded_times(ln_dd(s) * -u, y));
+    }
+    // Correct the power for rounding in 1 - x.
+    Some(((y - u * (s.lo / s.hi) * y.hi) * power).hi)
 }
 
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
@@ -2273,7 +2310,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         && near_int(b - a)
         && s * -MACHEP.ln() < HYP2F1_MAXITER as f64
         && (1.0 / HYP2F1_SCALE..=HYP2F1_SCALE).contains(&c)
-        && let Some(y) = pfaff_dd(a.max(b), v, c, x)
+        && let Some(y) = pfaff_dd(a, b, c, x)
     {
         return y;
     }
@@ -2571,11 +2608,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         && outer
         && !call.regime_recur
         && c >= 1.0 / HYP2F1_SCALE
-        && let Some(y) = pfaff_dd(a.min(b), a.max(b), c, x)
+        && let Some(y) = pfaff_dd(a, b, c, x)
     {
         return y;
     } else if x < -2.0 && gap > HYP2F1_EPS {
         return hyp2f1_reciprocal(a, b, c, x, call, saved);
+    } else if (-2.0..-1.0).contains(&x) && !call.regime_recur {
+        // Unlike in xsf, let `hyt2f1` sum the Pfaff series, and check its error.
+        return hypok(a, b, c, x, outer, saved, neg);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
         // above), as the power series diverges there if c - a - b <= -1.
