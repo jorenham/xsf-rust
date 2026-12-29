@@ -661,19 +661,16 @@ pub(crate) fn hyp2f1_continued_c64(
         .map(|(f, _)| (f.value.into(), f.error))
 }
 
-/// `f` if `hyp2f1_continued` with half the step size agrees to `CONFIRM_SHARE` of `HYP2F1_ETHRESH`,
-/// or that continuation if it is within its tolerance and agrees with `f` within `CONFIRM_BAND`
+/// Whether `hyp2f1_continued` with half the step size agrees with `value` to `CONFIRM_SHARE` of
+/// `HYP2F1_ETHRESH`
 //
 // The half steps round at other points but share the seed, so they cannot detect a seed error. The
-// first check ignores their error estimate, as it is mostly of the same order as that of `f`.
-pub(super) fn confirm(params: [f64; 3], z: C64, f: Estimate) -> Option<Estimate> {
-    let (half, _) = hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5)?;
-    let agrees = |share| (half.value - f.value).norm() <= share * HYP2F1_ETHRESH * f.value.norm();
-    if agrees(CONFIRM_SHARE) {
-        Some(f)
-    } else {
-        (agrees(CONFIRM_BAND) && !half.exceeds(1.0)).then_some(half)
-    }
+// error estimate of the second run is not used: it is of the same order as that of the first and
+// would reject every value.
+pub(super) fn confirms(params: [f64; 3], z: C64, value: C64) -> bool {
+    hyp2f1_continued(params, z, None, TAYLOR_MAX_TERMS, false, 0.5).is_some_and(|(f, _)| {
+        (f.value - value).norm() <= CONFIRM_SHARE * HYP2F1_ETHRESH * value.norm()
+    })
 }
 
 /// `hyp2f1_continued` for a small upper parameter p, unless its estimated relative error exceeds

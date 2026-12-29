@@ -1244,13 +1244,13 @@ pub(super) fn hyp2f1_near_one_checked(
     let relative_error = selected.relative_error;
     let inaccurate = selected.check_offset || relative_error > HYP2F1_ETHRESH;
     let confirmable = !selected.check_offset && relative_error <= CONFIRM_BAND * HYP2F1_ETHRESH;
-    if c > 0.0 && inaccurate && estimate.value == selected.value {
-        let confirm = || continuation::confirm(params, z, estimate);
-        let Some(confirmed) = confirmable.then(confirm).flatten() else {
-            estimate.error = relative_error * estimate.value.norm();
-            return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
-        };
-        estimate = confirmed;
+    if c > 0.0
+        && inaccurate
+        && estimate.value == selected.value
+        && !(confirmable && continuation::confirms(params, z, estimate.value))
+    {
+        estimate.error = relative_error * estimate.value.norm();
+        return recheck.with_error(fixed_ode::replace_inaccurate(params, z, estimate));
     }
     // A check that keeps the value does not raise its error.
     let kept = (estimate.value == selected.value).then_some(relative_error);
