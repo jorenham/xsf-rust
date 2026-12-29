@@ -2,6 +2,7 @@
 
 use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, USABLE_ERROR};
 use super::gamma_ratio::pole_rounding;
+use super::power::pfaff_power;
 use super::series::{hypergeometric_series_generator, series_eval};
 use super::{
     C64, Cancelled, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, c64, continuation, near_one,
@@ -275,6 +276,17 @@ fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C6
     (a, b, (1.0 - z * 0.5).powf(-a), None)
 }
 
+/// Whether `value` agrees with the Pfaff transform of `negative_c::large_c`
+//
+// (c - b is exact for c <= b <= c / 2)
+fn matches_large_c([a, b, c]: [f64; 3], z: C64, value: C64) -> bool {
+    c <= b
+        && b <= 0.5 * c
+        && negative_c::large_c([a, c - b, c], z / (z - 1.0), true).is_some_and(|f| {
+            (pfaff_power(a, z) * f.value - value).norm() <= HYP2F1_EPS * value.norm()
+        })
+}
+
 /// López-Temme's series in z / (z - 2) \[5\] and its estimated relative error.
 pub(super) fn hyp2f1_lopez_temme(
     params @ [a, b, c]: [f64; 3],
@@ -305,6 +317,11 @@ pub(super) fn hyp2f1_lopez_temme(
         series.times(prefactor)
     };
     let value = euler.map_or(selected.value, |euler| euler * selected.value);
+    // (a selected swapped sum went past all poles)
+    let accurate =
+        selected.relative_roundoff() * value.norm() < HYP2F1_ETHRESH * value.min_component_abs();
+    let whole = selected.cancellation < series.cancellation;
+    let cut = cut && !(accurate && (whole || matches_large_c(params, z, value)));
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
     // The original sum still decides whether to continue after reordering.
     let (value, error) = if series.is_continued()
