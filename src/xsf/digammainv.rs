@@ -5,7 +5,7 @@
 use crate::consts::EGAMMA;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{psi, zeta};
-use crate::xsf::tools::{NewtonRootFinderStatus, find_root_newton};
+use crate::xsf::tools::find_root_newton;
 
 /// Initial guess for `digammainv`, from T. Minka, "Estimating a Dirichlet distribution" (2000),
 /// Appendix C, <https://tminka.github.io/papers/dirichlet/minka-dirichlet.pdf>:
@@ -23,15 +23,8 @@ fn digammainv_initial_guess(y: f64) -> f64 {
 ///   x_new = x_old - (psi(x_old) - y) / psi'(x_old)
 /// where psi'(x) = zeta(2, x) (the trigamma function).
 fn digammainv_newton_raphson(x: f64, y: f64) -> f64 {
-    let (res, status) =
-        find_root_newton(|x| (psi(x) - y, zeta(2.0, x)), x, 4.0 * f64::EPSILON, 0.0, 100);
-    match status {
-        NewtonRootFinderStatus::DerivativeZero | NewtonRootFinderStatus::ObjectiveReturnedNan => {
-            f64::NAN
-        },
-        // Unlike in xsf, also accept iterates that keep cycling next to the root due to rounding.
-        _ => res,
-    }
+    // Unlike in xsf, ignore the status, as rounding can keep the iterates moving around the root.
+    find_root_newton(|x| (psi(x) - y, zeta(2.0, x)), x, 4.0 * f64::EPSILON, 0.0, 100).0
 }
 
 /// Inverse of the digamma function, $\psi^{-1}(y)$
