@@ -1024,7 +1024,12 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         && check.relative_error() <= HYP2F1_ETHRESH
         && (z.is_real() || check.error <= loss * check.value.min_component_abs())
     {
-        return retry(check.value, check.error, check.value.norm());
+        let scale = check.value.norm();
+        return NearOne {
+            // Pairing the tails takes far longer than this sum.
+            pair: check.error > CONTINUED_ROUNDOFF * scale,
+            ..retry(check.value, check.error, scale)
+        };
     }
     // The series, its pole loss, and the number of terms summed and first pair of terms if direct
     let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));
