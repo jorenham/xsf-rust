@@ -74,7 +74,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     }
 }
 
-/// Whether cancellation loses a part of `f` above the rounding of the other (and not zero)
+/// Whether cancellation may lose the smaller part of `f`, if fixed point can resolve it (not zero)
 fn loses_part(f: Estimate) -> bool {
     let part = f.value.min_component_abs();
     f.error > CONTINUED_ROUNDOFF * part && part > f64::EPSILON * f.value.norm()
@@ -655,7 +655,7 @@ fn pfaff_dd(n: f64, b: Dd, c: f64, z: C64, p: f64, tol: f64) -> Option<Estimate>
     })
 }
 
-/// F(-n, b; c; w) in double-double, with the error from cancellation, but not from rounding it
+/// F(-n, b; c; w) in double-double, with the error of its cancellation, not of its rounding
 fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
     let radius = C64::from(w).norm();
     // The sum as a quotient, since a double-double division takes as long as the rest of a step
