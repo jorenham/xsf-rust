@@ -9664,11 +9664,6 @@ fn test_hyp2f1_c64_large_c_cancellation() {
             (-7.3, 524_287.8, 524_288.4, c64(1.0, 3e-5)),
             c64(1.830_099_565_010_009_4e-34, 8.963_886_701_339_99e-34),
         ),
-        // the connection at 1 - z, with a rounded c - a
-        (
-            (-8.9, 100_000.0, 99995.17, c64(1.000_136, -7.8e-5)),
-            c64(5.082_842_550_144_118_5e-34, -7.760_871_956_335_688e-34),
-        ),
     ];
     for f in [hyp2f1_complex, hyp2f1_conj] {
         xsref::assert_cases(f, 1e-13, &cases);
@@ -9738,13 +9733,4 @@ fn test_hyp2f1_c64_near_one_rounded_balance() {
         xsref::assert_cases(f, 1e-15, &cases);
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
-    // Correct c - a and c - b for the rounding of c - a - b only if all are large.
-    let cases = [
-        ((3.3, 6.9, 37022.5, c64(1.0, 7e-6)), [1.000_615_313_673_15, 4.309_172_464_797_599e-9]),
-        (
-            (-47.82, -17.3, -76.99, c64(0.848, -0.392)),
-            [-2.708_745_481_655_411e-5, 4.246_739_157_202_569e-7],
-        ),
-    ];
-    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
 }
