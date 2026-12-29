@@ -466,6 +466,7 @@ pub(super) fn check_forms(
             let kept = form.with_close_value(value);
             // Unlike in xsf, retry this form in double-double if the error is still large.
             recheck.retry = kept.exceeds(1.0).then_some(kind);
+            recheck.error = kept.relative_error();
             return kept.value;
         },
         None if unusable_direct => centered::retry_centered(params, z, value, &mut recheck.lost),

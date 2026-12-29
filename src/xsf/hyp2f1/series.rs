@@ -3,12 +3,14 @@
 use core::mem;
 use core::ops::{Add, Div, Mul, Range};
 
-use super::estimate::CONTINUED_ROUNDOFF;
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
 use super::power::{self, ScaledC64};
 use super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64};
 use crate::consts::{DENORM_MIN, LN_EPSILON, SQRT_EPSILON};
 use crate::utils::pow2;
-use crate::xsf::cephes::{dd_real::DoubleDouble as Dd, hyp2f1::max_term_root, lgam};
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, max_term_root};
+use crate::xsf::cephes::lgam;
 use crate::xsf::specfun::hypu_pair;
 use crate::xsf::tools::{self, series_eval_fixed_length};
 
@@ -535,8 +537,8 @@ pub(super) fn gauss_before_pole(params @ [p, q, r]: [f64; 3], z: C64) -> Option<
 }
 
 /// Whether the terms of F(p, q; r; w) (DLMF 15.2.1) after a small term `last`, `HYP2F1_EPS` times
-/// the sum, can grow until the sum has lost half the significand, unless they seem to cancel to at
-/// most that small term
+/// the sum, can grow past the error estimates that a retry ignores (`CONFIRM_BAND`), unless they
+/// seem to cancel to at most that small term
 //
 // Multiply the ratios, as `ln_max_growth` needs positive ones, and the gamma functions of
 // `ln_regrown_term` can take longer than the sum. Each step is a small part of a term of the sum.
@@ -552,7 +554,7 @@ pub(super) fn regrows(params @ [p, q, r]: [f64; 3], w: C64, last: f64) -> bool {
     let m = ((-r).floor() + 1.0).max(last).min(end);
     let grown = || {
         // Start where that growth overflows, which also leaves the most room for a decay before it.
-        let start = f64::MAX * (HYP2F1_EPS / SQRT_EPSILON);
+        let start = f64::MAX * (HYP2F1_EPS / (CONFIRM_BAND * HYP2F1_ETHRESH));
         let term = grow(start, last, m);
         // The later terms can cancel. If the pole is still ahead and no factor changes sign after
         // it, their sum is usually about as large as term m / (r + m), which drives its equation

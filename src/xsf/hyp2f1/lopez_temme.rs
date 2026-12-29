@@ -313,7 +313,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z
 /// series lost to `cancellation` (the estimates use different norms) and its estimated summation
 /// roundoff is below sqrt(EPSILON)
-pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<C64> {
+pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<Cancelled> {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     // (not if a prefactor component is subnormal or zero, as the result would lose it)
     let normal = |f: C64| f.re.is_normal() && (f.im.is_normal() || z.is_real());
@@ -324,5 +324,5 @@ pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<C6
     let result = prefactor * paired.value;
     let value = euler.map_or(result, |euler| euler * result);
     let accurate = 2.0 * paired.cancellation < cancellation && paired.is_accurate();
-    (accurate && value.norm().is_normal()).then_some(value)
+    (accurate && value.norm().is_normal()).then_some(Cancelled { value, ..paired })
 }

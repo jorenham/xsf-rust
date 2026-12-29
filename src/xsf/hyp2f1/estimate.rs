@@ -173,7 +173,7 @@ pub(super) struct Recheck {
     pub(super) estimate: Option<Estimate>,
     /// Whether the result has lost half the significand
     pub(super) lost: bool,
-    /// The relative error of the result of a connection
+    /// The estimated relative error of the result, or zero if unknown
     pub(super) error: f64,
     /// Unlike in xsf, the form whose sum lost digits, if known
     pub(super) retry: Option<Retry>,
@@ -182,10 +182,10 @@ pub(super) struct Recheck {
 }
 
 impl Recheck {
-    /// The value of a connection, with its relative error left for the caller
-    pub(super) fn with_error(&mut self, connection: Estimate) -> C64 {
-        self.error = connection.relative_error();
-        connection.value
+    /// The value of an estimate, with its relative error left for the caller
+    pub(super) fn with_error(&mut self, estimate: Estimate) -> C64 {
+        self.error = estimate.relative_error();
+        estimate.value
     }
 }
 

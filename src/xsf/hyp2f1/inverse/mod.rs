@@ -674,12 +674,9 @@ pub(super) fn hyp2f1_inverse(
     if z.re < 1.0
         && series.is_lossy()
         && regrowth_error == 0.0
-        && let Some(value) = lopez_temme::retry(params, z, series.cancellation)
+        && let Some(sum) = lopez_temme::retry(params, z, series.cancellation)
     {
-        // Unlike in xsf, also sum a lossy connection again in double-double.
-        let lossy = series.exceeds_endpoint_tolerance();
-        recheck.retry = lossy.then_some(Retry::Connection);
-        return value;
+        return recheck.with_error(sum.into());
     }
     // Unlike in xsf, continue the Maclaurin series analytically if the 1/z series cancel.
     let continued = series
@@ -828,10 +825,12 @@ pub(super) fn hyp2f1_inverse(
     };
     // Unlike in xsf, check a lossy mixed-sign sum on the cut with the double-double Pfaff forms.
     let mixed = lip && small < 0.0 && 0.0 < c && c < large;
-    if mixed && value == unpaired.value && kept.exceeds_endpoint_tolerance() {
-        return pfaff_check(params, z)
-            .filter(|s| !s.exceeds_endpoint_tolerance())
-            .map_or(value, |s| s.keep_if_close(value));
+    if mixed
+        && value == unpaired.value
+        && kept.exceeds_endpoint_tolerance()
+        && let Some(s) = pfaff_check(params, z).filter(|s| !s.exceeds_endpoint_tolerance())
+    {
+        return s.keep_if_close(value);
     }
     // Unlike in xsf, retry a cancelled 1/z sum from the real axis if it survives the checks.
     let unresolved =
@@ -901,6 +900,7 @@ fn retry_connection(args @ [a, b, c]: [Dd; 3], z: C64) -> Option<(ScaledC64, Dd)
     } else {
         // The terms of both 1/z series decay faster for c-a-b >= 0 (DLMF 15.8.1). Their tail bound
         // is infinite for |z| <= 1.
+        (z.norm() > 1.0).then_some(())?;
         let d = c - a - b;
         let (args, p) = if d < 0.0 {
             ([c - a, c - b, c], d)
