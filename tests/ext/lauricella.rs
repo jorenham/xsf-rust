@@ -52,12 +52,13 @@ fn test_lauricella_fd() {
             // The bound of the accumulated rounding errors rejects 256 bits.
             ((-1.43, &[-17.1, -0.658], -88.6, &[0.465, -4.4]), 0.918_731_245_415_549_6),
             ((-51.0, &[-34.0, -86.0], 96.0, &[-11130.0, -3.3]), 8.781_313_868_771_346e116),
-            // The tail must be below the larger of EPSILON and the rounding errors.
-            ((55.0, &[30.0], 20.0, &[-40.0]), 1.066_158_691_393_894_7e-88),
-            // This also needs over 256 bits.
             ((70.5, &[90.0, -60.0, -80.0], -95.5, &[0.5, -0.5, -1.25]), 4.705_007_263_764_72e215),
-            // b_0 = c - sum b_i and its product with 1 - x_i are inexact in double-double.
-            ((-1.0, &[1.0, -0.5], 1e-40, &[0.125, 0.25]), 1.0),
+            // A terminating series has no later terms, also for k <= -c.
+            ((-3.0, &[4.1], -66.9, &[0.99]), 1.196_395_985_883_683_5),
+            // Rounding errors below EPSILON do not require an equally small tail.
+            ((-5.1, &[90.0], 20.0, &[0.99]), 7.186_104_432_173_975e100),
+            // b_0 = c - sum b_i does not fit in a double-double.
+            ((-1.0, &[1.0, -0.5, 1e-20, -5e-21], 1e-40, &[0.125, 0.25, 0.125, 0.25]), 1.0),
             // 1 - x_1 rounds to 1.
             ((1e17, &[1e-20], 1e-20, &[-5e-17]), 0.006_737_946_999_085_469),
         ],

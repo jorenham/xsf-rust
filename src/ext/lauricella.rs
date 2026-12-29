@@ -15,7 +15,8 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
 /// Largest bound on the relative error of a result
 const TOLERANCE: f64 = 1e-11;
-/// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them
+/// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them,
+/// which cost one per 64 bits in fixed point
 const MAX_WORK: f64 = 262_144.0;
 
 /// `[b, z]` of a factor (q + z)^-b
@@ -318,8 +319,9 @@ fn bounded_sum([a, c]: [f64; 2], w: &Weights, bits: i32, work: &Cell<f64>) -> Op
     let growth = |k: f64| radius + slope / k;
     // Bounds on the errors of sum_i |h_i| and of the sum, in units of 2^-bits
     let (mut h_err, mut sum_err) = (0.0, 0.0);
-    for (k, [sum, size]) in zip(0_u32.., partial_sums([a, c], w, bits)) {
-        spend(work, count * f64::from(bits) / 64.0)?;
+    let sums = partial_sums([a, c], w, bits)
+        .take_while(|_| spend(work, count * f64::from(bits) / 64.0).is_some());
+    for (k, [sum, size]) in zip(0_u32.., sums) {
         let (k, n) = (f64::from(k), f64::from(k + 1));
         let ratio = ((a + k) / (c + k)).abs();
         h_err = ratio * (growth(k.max(1.0)) * h_err + slope) + count;
@@ -328,11 +330,11 @@ fn bounded_sum([a, c]: [f64; 2], w: &Weights, bits: i32, work: &Cell<f64>) -> Op
         sum_err.is_finite().then_some(())?;
         // Relative to |sum| >= 2^(top - 1)
         let top = sum.bits() as i32;
-        let [err, h_err] = [sum_err, h_err].map(|v| ldexp_f64(v, 1 - top));
+        let [err, h_bound] = [sum_err, h_err].map(|v| ldexp_f64(v, 1 - top));
         // Bounds the later ratios if k > -c, as these tend to 1 monotonically
         let later = if a + k == 0.0 { 0.0 } else { ratio.max(1.0) };
         let decay = later * growth(n);
-        let tail = (to_f64(&size, top - 1)? + h_err) * decay / ((1.0 - decay).max(0.0) * n);
+        let tail = (to_f64(&size, top - 1)? + h_bound) * decay / ((1.0 - decay).max(0.0) * n);
         if (k > -c || later == 0.0) && tail <= err.max(f64::EPSILON) {
             return Scaled::new(to_f64(&sum, top)?, top - bits, err + tail + f64::EPSILON);
         }
