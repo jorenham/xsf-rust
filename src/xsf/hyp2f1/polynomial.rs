@@ -57,27 +57,19 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     }
     // Unlike in xsf, sum a cancelled polynomial again in double-double, or else recur in the degree
     // or sum it in fixed point.
-    let fixed = || {
-        (!seed && sum.value.is_finite()).then_some(())?;
-        fixed_series::gauss([-(n as f64), other, c].map(Dd::new), z)
-    };
-    match resum(n, other, c, z) {
-        Some(f) if loses_part(f) => fixed().unwrap_or(f).value,
-        Some(f) => f.value,
-        // (keeping the binary64 sum where it agrees and its error estimate is nearly as small)
-        None => polynomial_recurrence(n, other, c, z)
-            .or_else(fixed)
-            .map_or(sum.value, |f| {
-                let tight = sum.error <= 2.0 * f.error;
-                f.keep_if_close(if tight { sum.value } else { f.value })
-            }),
+    let retry = resum(n, other, c, z).or_else(|| polynomial_recurrence(n, other, c, z));
+    if let Some(f) = retry
+        && (z.is_real() || f.error <= CONTINUED_ROUNDOFF * f.value.min_component_abs())
+    {
+        return f.value;
     }
-}
-
-/// Whether cancellation may lose the smaller part of `f`, if fixed point can resolve it (not zero)
-fn loses_part(f: Estimate) -> bool {
-    let part = f.value.min_component_abs();
-    f.error > CONTINUED_ROUNDOFF * part && part > f64::EPSILON * f.value.norm()
+    if !seed
+        && sum.value.is_finite()
+        && let Some(f) = fixed_series::gauss([-(n as f64), other, c].map(Dd::new), z)
+    {
+        return f.value;
+    }
+    retry.map_or(sum.value, |f| f.value)
 }
 
 /// F(-n, b; c; z), if accurate, from the double-double polynomial at z or at z / (z - 1) (DLMF
@@ -660,15 +652,17 @@ fn horner_dd(n: f64, b: Dd, c: f64, w: ComplexDd) -> Estimate {
     let radius = C64::from(w).norm();
     // The sum as a quotient, since a double-double division takes as long as the rest of a step
     let (mut num, mut den, mut mass) = (ComplexDd(Dd::ONE, Dd::ZERO), Dd::ONE, 1.0);
-    // Scale p and q at k = 0 by 1/c, as a tiny c would underflow den q, and a tiny b lose digits.
+    // Scale both factors at k = 0 by a power of two to keep a tiny c from underflowing den * q.
     let inverse_c = pow2(-frexp_f64(c).1.clamp(-1022, 0));
     // Horner's rule overflows where terms would underflow and grow again. With f = w p / q, the
     // rounding error of s' = f s + 1 is at most |f| times that of s, plus EPSILON_SQ times a small
     // multiple of 1 + |s'|.
     for k in (0..n as u32).rev().map(f64::from) {
-        let scale = if k == 0.0 { inverse_c } else { 1.0 };
-        let p = (b * scale + k) * (k - n);
-        let q = (Dd::new(c) * scale + k) * (k + 1.0);
+        let (p, q) = if k == 0.0 {
+            (b * inverse_c * -n, Dd::new(c * inverse_c))
+        } else {
+            ((b + k) * (k - n), (Dd::new(c) + k) * (k + 1.0))
+        };
         num = w.scale(p) * num;
         den = den * q;
         num.0 = num.0 + den;

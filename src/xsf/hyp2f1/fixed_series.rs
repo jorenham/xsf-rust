@@ -80,8 +80,13 @@ impl Argument {
             let affordable = self.budget.is_none_or(|bits| n * prec <= bits);
             (prec <= MAX_PREC && affordable).then_some(())?;
             let (re, im) = self.terms(params, n, prec)?;
-            // The goal that resolves a sum of this size to two words
-            let needed = prec - re.bits().max(im.bits()) as i32 + 2 * DIGITS + 1;
+            // For a completed polynomial at complex z, resolve both components to two words.
+            let bits = if n > degree && self.w.1.bits() != 0 {
+                re.bits().min(im.bits())
+            } else {
+                re.bits().max(im.bits())
+            };
+            let needed = prec - bits as i32 + 2 * DIGITS + 1;
             if goal >= needed {
                 return Some(ComplexDd(fixed::to_dd(&re, prec)?, fixed::to_dd(&im, prec)?));
             }
