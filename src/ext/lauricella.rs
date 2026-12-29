@@ -1,7 +1,7 @@
 //! Lauricella hypergeometric function F_D, as Carlson's function R_{-a}(b; z)
 
 use core::cell::Cell;
-use core::iter::{successors, zip};
+use core::iter::zip;
 
 use num_bigint::BigInt;
 use num_traits::Signed;
@@ -279,7 +279,7 @@ struct MidpointSeries {
 impl MidpointSeries {
     /// For z_i = 1 - x_i, with z_0 = 1 and b_0 = c - sum b_i
     fn new(a: f64, b: &[f64], c: f64, x: &[f64], mid: f64) -> Self {
-        // All values are multiples of 2^-shift.
+        // Multiplying by 2^shift makes all values integers.
         let values = b.iter().chain(x).chain([&c, &mid]);
         let shift = values.map(|&v| pair(v, 0.0).2).fold(0, i32::max);
         let scaled = |&v: &f64| pair(v, ldexp_f64(1.0, -shift)).0;
@@ -287,14 +287,16 @@ impl MidpointSeries {
         let b0 = scaled(&c) - b.iter().map(scaled).sum::<BigInt>();
         let b = b.iter().map(scaled).chain([b0]);
         let x = x.iter().map(scaled).chain([BigInt::ZERO]);
+        // w_i = (mid - 1 + x_i) / mid
         let mid = scaled(&mid);
-        let w0 = &mid - scaled(&1.0);
-        let w: Vec<_> = x.map(|x| &w0 + x).collect();
+        let mid_m1 = &mid - scaled(&1.0);
+        let w_mid: Vec<_> = x.map(|x| &mid_m1 + x).collect();
         Self {
             a,
             c,
-            bw: zip(b, &w).map(|(b, w)| b * w).collect(),
-            w: w.into_iter().map(|w| w << shift).collect(),
+            // b_i adds a factor 2^shift, so that w_i and `den` need that too.
+            bw: zip(b, &w_mid).map(|(b, w)| b * w).collect(),
+            w: w_mid.iter().map(|w| w << shift).collect(),
             den: mid << shift,
         }
     }
@@ -319,43 +321,57 @@ impl MidpointSeries {
         })
     }
 
+    /// max |w_i| and sum_i |b_i w_i|
+    fn norms(&self) -> Option<[f64; 2]> {
+        let bits = self.den.bits() as i32;
+        let den = to_f64(&self.den, bits)?;
+        let max_w = self.w.iter().map(Signed::abs).max()?;
+        let sum_bw = self.bw.iter().map(Signed::abs).sum::<BigInt>();
+        Some([to_f64(&max_w, bits)? / den, to_f64(&sum_bw, bits)? / den])
+    }
+
     /// The first partial sum with a negligible rest, and a bound on its relative error
     fn sum(&self, bits: i32, work: &Cell<f64>) -> Option<Scaled> {
-        let den_bits = self.den.bits() as i32;
-        let den = to_f64(&self.den, den_bits)?;
-        let fraction = |num: BigInt| Some(to_f64(&num, den_bits)? / den);
-        let max_w = fraction(self.w.iter().map(Signed::abs).max()?)?;
-        let sum_bw = fraction(self.bw.iter().map(Signed::abs).sum())?;
-        // Without the ratio (a + n) / (c + n), the step after n multiplies sum_i |h_i| by at most
-        // this, as |T_n| <= sum_i |h_i| / n.
+        let [max_w, sum_bw] = self.norms()?;
+        // As |T_n| <= sum_i |h_i| / n, the step from n to n + 1 multiplies sum_i |h_i| by at most
+        // this times |(a + n) / (c + n)|.
         let growth = |n: f64| max_w + sum_bw / n;
 
         let count = self.w.len() as f64;
         let step_work = count * f64::from(bits) / 64.0;
-        let sums = self.partial_sums(bits);
-        let sums = sums.take_while(|_| spend(work, step_work).is_some());
         // Bounds on the errors of sum_i |h_i| and of the partial sum, in units of 2^-bits
         let (mut h_err, mut sum_err) = (0.0, 0.0);
-        for (k, (sum, h_sum)) in zip(0_u32.., sums) {
-            let (k, n) = (f64::from(k), f64::from(k + 1));
+        for (n, (sum, h_sum)) in zip(1_u32.., self.partial_sums(bits)) {
+            spend(work, step_work)?;
+            // The step from k to n = k + 1
+            let (k, n) = (f64::from(n - 1), f64::from(n));
             let ratio = ((self.a + k) / (self.c + k)).abs();
+            // The term k is off by at most h_err / k + 1, and each new h_i is rounded.
             h_err = ratio * (growth(k.max(1.0)) * h_err + sum_bw) + count;
             sum_err += h_err / n + 1.0;
-            // (this also limits the size of h_i)
+            // The h_i / 2^bits stay below h_err, so that this stops an overflow of both.
             sum_err.is_finite().then_some(())?;
 
-            // From here on, errors are relative to 2^(top - 1) <= |sum|.
+            let ends = self.a + k == 0.0;
+            if !ends && k <= -self.c {
+                continue;
+            }
+            // For k > -c, (a + k) / (c + k) tends to 1 monotonically, so that all later ratios are
+            // at most max(ratio, 1) in size. For a + k = 0 all later terms are 0.
+            let decay = if ends {
+                0.0
+            } else {
+                ratio.max(1.0) * growth(n)
+            };
+
+            // Relative to 2^(top - 1), which is at most |sum| if that is nonzero
             let top = sum.bits() as i32;
             let relative = |units: f64| ldexp_f64(units, 1 - top);
             let rounding = relative(sum_err);
-            // The later terms are zero if a + k = 0. The ratio tends to 1 monotonically for k > -c.
-            let ends = self.a + k == 0.0;
-            let max_ratio = if ends { 0.0 } else { ratio.max(1.0) };
-            let decay = max_ratio * growth(n);
-            // The geometric series that bounds the later terms
             let h_bound = to_f64(&h_sum, top - 1)? + relative(h_err);
+            // The later terms are at most h_bound / n (decay + decay^2 + ..).
             let tail = h_bound * decay / ((1.0 - decay).max(0.0) * n);
-            if (ends || k > -self.c) && tail <= rounding.max(f64::EPSILON) {
+            if tail <= rounding.max(f64::EPSILON) {
                 let err = rounding + tail + f64::EPSILON;
                 return Scaled::new(to_f64(&sum, top)?, top - bits, err);
             }
@@ -373,10 +389,12 @@ fn midpoint_series(a: f64, b: &[f64], c: f64, x: &[f64]) -> Option<Scaled> {
     let mid = 1.0 - 0.5 * (lo + hi);
     let series = MidpointSeries::new(a, b, c, x, mid);
     let work = Cell::new(MAX_WORK);
-    // Double the precision until the sum is accurate, or the work is used up.
-    let sum = successors(Some(256), |bits| Some(2 * bits))
-        .map(|bits| series.sum(bits, &work))
-        .find(|sum| sum.is_none_or(|sum| sum.err <= TOLERANCE))??;
+    let mut bits = 256;
+    let mut sum = series.sum(bits, &work)?;
+    while sum.err > TOLERANCE {
+        bits *= 2;
+        sum = series.sum(bits, &work)?;
+    }
     Some(mul_exp_sum(sum, [-a * ln_dd(mid)]))
 }
 
