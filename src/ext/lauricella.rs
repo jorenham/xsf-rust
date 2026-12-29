@@ -1,18 +1,23 @@
 //! Lauricella hypergeometric function F_D, as Carlson's function R_{-a}(b; z)
 
 use core::cell::Cell;
-use core::iter::zip;
+use core::iter::{successors, zip};
 
+use num_bigint::BigInt;
+
+use super::fixed::{pair, to_f64};
 use super::multivariate_t_cdf::log_radius_step;
 use super::{DD_ROUNDING, Scaled, ln_dd, scaled_gamma_ratio_dd};
 use crate::consts::LN_EPSILON;
 use crate::utils::is_nonpos_int;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
 /// Largest bound on the relative error of a result
 const TOLERANCE: f64 = 1e-11;
 /// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them
 const MAX_WORK: f64 = 262_144.0;
+/// How much a factor of a term in `midpoint_series` counts for that limit
+const FIXED_POINT_WORK: f64 = 8.0;
 
 /// `[b, z]` of a factor (q + z)^-b
 type Factor = [Dd; 2];
@@ -146,6 +151,12 @@ fn mul_exp_sum(y: Scaled, terms: impl IntoIterator<Item = Dd>) -> Scaled {
     })
 }
 
+/// The smallest and the largest z_i
+fn z_range(factors: &[Factor]) -> (f64, f64) {
+    let z = factors.iter().map(|[_, z]| z.hi);
+    (z.clone().fold(f64::INFINITY, f64::min), z.fold(0.0, f64::max))
+}
+
 /// R_{-a}(b; z) for sum b = a + d and d > 0
 ///
 /// For w_i = z_i / (q + z_i), m partial integrations of DLMF 19.16.9 give
@@ -163,8 +174,7 @@ fn integral(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<Scaled
     let powers = [a + m, d];
     // T_m can underflow at large q if b_i = 0 for the largest z_i.
     let factors: Vec<_> = factors.iter().copied().filter(|[b, _]| *b != 0.0).collect();
-    let z = factors.iter().map(|[_, z]| z.hi);
-    let (z_min, z_max) = (z.clone().fold(f64::INFINITY, f64::min), z.fold(0.0, f64::max));
+    let (z_min, z_max) = z_range(&factors);
     let all = [&factors[..], &[[m, z_max].map(Dd::new)]].concat();
     // Bounds the growth, as T_m is at most (q + z_min)^-m times a constant for q -> 0.
     let bound = all.iter().copied().filter(|[b, _]| *b > 0.0);
@@ -259,6 +269,87 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
     Some((y, err / y.abs()))
 }
 
+/// R_{-a}(b; z) for sum b = c, summed on a grid of spacing 2^-bits
+///
+/// By DLMF 19.16.11 and 19.19.2 this is mid^-a times the sum of (a)_k / (c)_k T_k(b, w) over k, for
+/// w_i = 1 - z_i / mid. The midpoint of the z_i minimizes max |w_i|.
+fn midpoint_series(
+    a: f64,
+    c: f64,
+    factors: &[Factor],
+    bits: i32,
+    work: &Cell<f64>,
+) -> Option<Scaled> {
+    let (z_min, z_max) = z_range(factors);
+    let mid = 0.5 * z_min + 0.5 * z_max;
+    let pairs = factors.iter().map(|&[b, z]| [b, 1.0 - z / mid]);
+    let count = factors.len() as f64;
+    // Bounds sum_i |w_i (h_i + b_i T_k)|, relative to sum_i |h_i| >= k |T_k|
+    let radius = (z_max - mid) / mid;
+    let slope = pairs.clone().map(|[b, w]| (b * w).hi.abs()).sum::<f64>();
+    let growth = |k: f64| radius + slope / k;
+
+    // n / 2^shift
+    let exact = |v: Dd| {
+        let (hi, lo, shift) = pair(v.hi, v.lo);
+        (hi + lo, shift)
+    };
+    let mul = |(n, shift): &(BigInt, i32), v: &BigInt| (n * v) >> shift;
+    let mut terms: Vec<_> = pairs
+        .map(|[b, w]| (exact(b), exact(w), BigInt::ZERO))
+        .collect();
+    let (num, den, shift) = pair(a, c);
+    let mut t = BigInt::ONE << bits;
+    let mut sum = t.clone();
+    // Bounds on the errors of sum_i |h_i| and `sum`, in units of the grid
+    let (mut h_err, mut sum_err) = (0.0, 0.0);
+    for k in 0_u32.. {
+        spend(work, FIXED_POINT_WORK * count)?;
+        // As in `taylor_coefficient`, with (a)_k / (c)_k in h_i and T_k
+        let [u, v] = [&num, &den].map(|n| n + (BigInt::from(k) << shift));
+        for (b, w, h) in &mut terms {
+            *h = mul(w, &(&*h + mul(b, &t))) * &u / &v;
+        }
+        t = terms.iter().map(|(_, _, h)| h).sum::<BigInt>() / (k + 1);
+        sum += &t;
+
+        let (k, n) = (f64::from(k), f64::from(k + 1));
+        let ratio = ((a + k) / (c + k)).abs();
+        let rounding = ratio * (slope + 2.0 * count) + count;
+        h_err = ratio * growth(k.max(1.0)) * h_err + rounding;
+        sum_err += h_err / n + 1.0;
+        // This also limits the size of h_i.
+        sum_err.is_finite().then_some(())?;
+        // Later steps multiply sum_i |h_i| by at most `decay`.
+        let decay = ratio.max(1.0) * growth(n);
+        let rest = if ratio == 0.0 {
+            0.0
+        } else if k > (-a).max(-c) && decay < 1.0 {
+            count * decay / ((1.0 - decay) * n)
+        } else {
+            f64::INFINITY
+        };
+        let h_bits = terms.iter().map(|(_, _, h)| h.bits()).max()? as i32;
+        // Relative to |sum| >= 2^(top - 1)
+        let top = sum.bits() as i32;
+        let err = ldexp_f64(sum_err, 1 - top);
+        let tail = ldexp_f64(rest, 1 + h_bits - top);
+        if tail <= err.max(f64::EPSILON) {
+            let y = Scaled::new(to_f64(&sum, top)?, top - bits, err + tail + f64::EPSILON)?;
+            return Some(mul_exp_sum(y, [-a * ln_dd(Dd::new(mid))]));
+        }
+    }
+    None
+}
+
+/// `midpoint_series` with as many bits as it needs
+fn fixed_point(a: f64, c: f64, factors: &[Factor]) -> Option<Scaled> {
+    let work = Cell::new(MAX_WORK);
+    successors(Some(256), |bits| Some(2 * bits))
+        .map(|bits| midpoint_series(a, c, factors, bits, &work))
+        .find(|y| y.is_none_or(|y| y.err <= TOLERANCE))?
+}
+
 /// Lauricella hypergeometric function $F_D(a;b_1,\ldots,b_n;c;x_1,\ldots,x_n)$
 ///
 /// # Definition
@@ -312,6 +403,8 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
     } else {
         raised
     };
-    let (y, err) = method(a, d, &factors, &Cell::new(MAX_WORK))?;
-    (err <= TOLERANCE).then_some(y)
+    method(a, d, &factors, &Cell::new(MAX_WORK))
+        .filter(|&(_, err)| err <= TOLERANCE)
+        .or_else(|| fixed_point(a.hi, c, &factors).map(Scaled::to_f64))
+        .map(|(y, _)| y)
 }
