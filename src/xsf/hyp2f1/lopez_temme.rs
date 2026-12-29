@@ -42,8 +42,8 @@ fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> i
 //
 // Unlike in xsf, stop only after two successive terms are small relative to the sum and the
 // nearest denominator ahead, since the terms of one parity can be small and a small denominator can
-// grow them again. A retry can replace a NaN, so it waits until all denominators ahead are positive
-// and the last pair plus its geometric tail is small.
+// grow them again, so wait until all denominators ahead are positive, if the term limit allows it.
+// A retry can replace a NaN, so it also waits until the last pair plus its geometric tail is small.
 fn series_eval_lopez_temme(mut g: impl FnMut() -> C64, c: f64, retry: Option<f64>) -> Cancelled {
     let (mut sum, mut abs_sum) = (C64::ZERO, 0.0);
     // The previous term magnitude, and the magnitudes of the pairs of terms ending 2 and 1 before
@@ -59,8 +59,8 @@ fn series_eval_lopez_temme(mut g: impl FnMut() -> C64, c: f64, retry: Option<f64
         let ahead = c + n as f64;
         let nearest = match retry {
             _ if ahead > 0.0 => ahead,
-            None => super::integer_distance(c),
-            Some(_) => 0.0,
+            None if c < -(HYP2F1_MAXITER as f64) => super::integer_distance(c),
+            _ => 0.0,
         };
         let tol = sum.norm() * HYP2F1_EPS * nearest.min(1.0);
         // Skip pairs with the first term, since the terms after it can be tiny and still grow.
@@ -313,7 +313,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z
 /// series lost to `cancellation` (the estimates use different norms) and its estimated summation
 /// roundoff is below sqrt(EPSILON)
-pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<C64> {
+pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<Cancelled> {
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     // (not if a prefactor component is subnormal or zero, as the result would lose it)
     let normal = |f: C64| f.re.is_normal() && (f.im.is_normal() || z.is_real());
@@ -324,5 +324,5 @@ pub(super) fn retry([a, b, c]: [f64; 3], z: C64, cancellation: f64) -> Option<C6
     let result = prefactor * paired.value;
     let value = euler.map_or(result, |euler| euler * result);
     let accurate = 2.0 * paired.cancellation < cancellation && paired.is_accurate();
-    (accurate && value.norm().is_normal()).then_some(value)
+    (accurate && value.norm().is_normal()).then_some(Cancelled { value, ..paired })
 }

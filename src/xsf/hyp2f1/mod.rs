@@ -222,12 +222,18 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     let checks = [check, recheck.estimate].into_iter().flatten();
     let error = checks.map(Estimate::relative_error).fold(own, f64::min);
     let overflow = result.norm().is_infinite() && !recheck.lost;
-    if !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
+    let inaccurate = !(overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH);
+    let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
+    let form = recheck
+        .retry
+        .or(connection)
+        .filter(|_| !z.is_real() && z.is_finite());
+    if inaccurate && !seed {
         let estimate = Estimate {
             value: result,
             error: error * result.norm(),
         };
-        recheck.estimate = resolve(params, z, recheck.inverse_dd, estimate)
+        recheck.estimate = resolve(params, z, recheck.inverse_dd, form, estimate)
             .or_else(|| fixed_ode::continued(params, z, estimate))
             .or(recheck.estimate);
     }
@@ -246,13 +252,12 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
     // Unlike in xsf, sum a lossy form again in double-double if no check resolved F.
-    let connection = (recheck.error > HYP2F1_ETHRESH).then_some(Retry::Connection);
     let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
-    if !resolved
-        && let Some(form) = recheck.retry.or(connection)
-        && !z.is_real()
-        && z.is_finite()
-        && let Some(f) = inverse::retry(params, z, form)
+    if !(resolved || inaccurate)
+        && let Some(form) = form
+        && let Some(f) = quadratic::evaluate(params, z, false)
+            .map(Estimate::within_epsilon)
+            .or_else(|| inverse::retry(params, z, form))
     {
         f.keep_if_close(result)
     } else {
@@ -276,18 +281,20 @@ fn connection_at_one([a, b, c]: [Dd; 3], w: C64, result: C64) -> Option<Estimate
 
 /// F(a, b; c; z), if accurate, by the first series that resolves it or confirms the `result`
 #[cold]
-fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Option<Estimate> {
+fn resolve(
+    params: [f64; 3],
+    z: C64,
+    inverse_dd: bool,
+    form: Option<Retry>,
+    result: Estimate,
+) -> Option<Estimate> {
     let w = 1.0 - z;
     let [a, b, c] = params.map(Dd::new);
     // (1 - z is exact for 1/2 <= Re z <= 2)
     let near_one = z.re >= 0.5 && w.norm() < z.norm().recip().min(1.0);
     let balance = c - a - b;
     let m = balance.hi.round();
-    let offset = f64::from(balance - m).abs();
-    // Smaller error estimates are often overstated, and not worth a sum in fixed point, unless the
-    // gamma functions of the connection at one are next to their poles.
     let lost = !(result.relative_error() <= SQRT_EPSILON);
-    let fixed = lost || near_one && 0.0 < offset && offset < SQRT_EPSILON;
     quadratic::evaluate(params, z, lost)
         .map(Estimate::within_epsilon)
         .or_else(|| {
@@ -306,11 +313,9 @@ fn resolve(params: [f64; 3], z: C64, inverse_dd: bool, result: Estimate) -> Opti
             (c.hi > 0.0).then_some(())?;
             series::confluent(params, z)
         })
-        .or_else(|| {
-            fixed
-                .then(|| fixed_series::evaluate([a, b, c], z))
-                .flatten()
-        })
+        // Unlike in xsf, sum the lossy form in double-double before any other in fixed point.
+        .or_else(|| inverse::retry(params, z, form?))
+        .or_else(|| fixed_series::evaluate([a, b, c], z))
         .or_else(|| {
             near_one
                 .then(|| near_one::hyp2f1_transform1_limit_dd(params, m, z))
@@ -407,10 +412,9 @@ fn hyp2f1_nonterminating(
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        let lossy = error > HYP2F1_ETHRESH;
-        // Unlike in xsf, also sum a lossy value for c < 0 again by a connection.
-        recheck.retry = (c < 0.0 && lossy).then_some(Retry::Connection);
-        return check_forms((value, lossy), recheck);
+        // Unlike in xsf, leave the error of a lossy value to the caller.
+        recheck.error = error;
+        return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
     if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
