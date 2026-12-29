@@ -1,14 +1,15 @@
 //! Rust-only analytic continuation of the Gauss hypergeometric function by Taylor series.
 
 use core::cell::Cell;
+use core::iter;
 use core::ops::AddAssign;
 use num_complex::Complex64;
 
-use super::estimate::CONTINUED_ROUNDOFF;
+use super::estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF};
 use super::near_one::{hyp2f1_transform1_limit_dd, offset_connection};
 use super::power::{pfaff_power, pow_1mz};
-use super::series::{TermMass, hypergeometric_series_generator};
-use super::{C64, Estimate, HYP2F1_MAXITER, c64};
+use super::series::{TermMass, hypergeometric_series_generator, large_c_pfaff};
+use super::{C64, Estimate, HYP2F1_MAXITER, SERIES_ROUNDOFF, c64};
 use crate::consts::{LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{hyp2f1_recur, ln_dd, mul_gamma_ratio};
 use crate::xsf::c64::DIV_SCALE_BELOW;
@@ -222,6 +223,53 @@ fn maclaurin_seed(
     }
 }
 
+/// F(z) by Taylor steps from the large-c series on the real axis, at 1 - v/c for the least v of the
+/// form 2^k max(c |1 - z|, -ln(ε)) where it resolves F and F'
+//
+// Near z = 1, DLMF 15.10.1 becomes Kummer's equation in v = c (1 - z). F is its solution U ~ v^(-a)
+// (DLMF 13.7.3), while the others grow like exp(v). So their share falls on the way to a smaller v,
+// and from there around v = 0.
+fn from_large_c(params: [f64; 3], z: C64, terms: u64, step_scale: f64) -> Option<Estimate> {
+    let [a, b, c] = params;
+    let w = 1.0 - z;
+    let (r, angle) = (w.norm(), w.im.atan2(w.re));
+    let seed = |v: f64| {
+        let start = c64(1.0 - v / c, 0.0);
+        // F' = (a b / c) F(a + 1, b + 1; c + 1) (DLMF 15.5.1)
+        let g = large_c_pfaff(params.map(|p| p + 1.0), start)?;
+        let x = [large_c_pfaff(params, start)?, g * (a * b / c)];
+        // (the terms fall from the first on, so allow for the roundoff of two)
+        let errors = x.map(|v| 2.0 * SERIES_ROUNDOFF * v.norm());
+        let normal = errors.iter().all(|e| e.is_normal());
+        normal.then_some((start, x, errors, false))
+    };
+    // (the Maclaurin seed at 1/2 is nearly as close to a start below 3/4)
+    let start = iter::successors(Some((c * r).max(-LN_EPSILON)), |v| Some(2.0 * v))
+        .take_while(|v| *v < 0.25 * c)
+        .find_map(seed)?;
+    let (end, mut turned) = (1.0 - r, 0.0);
+    let path = |p: C64, _| {
+        // F first follows the smaller local exponent κ. Limit |κ h| by the geometric mean of both,
+        // whose product is -a b / (p (1 - p)).
+        let mean = ((a * b).abs() / (p * (1.0 - p)).norm()).sqrt();
+        let h = step_length(params, p, p.norm().min((1.0 - p).norm()));
+        let h = step_scale * h.min(TAYLOR_STEP_CANCEL / mean);
+        if p.re < end {
+            return c64((p.re + h).min(end), 0.0);
+        }
+        turned += h / r;
+        if turned < angle.abs() {
+            1.0 - r * C64::cis(turned.copysign(angle))
+        } else {
+            z
+        }
+    };
+    taylor_path(params, z, None, start, f64::NEG_INFINITY, 1.0, path, None, terms)
+        .map(|(f, _)| f)
+        // (a turning point near the arc can magnify the rounding errors)
+        .filter(|f| !f.exceeds(CONFIRM_BAND))
+}
+
 // Unlike in xsf, use Taylor steps from a Maclaurin seed. After any Pfaff transform, require c > 0,
 // a positive upper parameter unless `negative_uppers`, and r = |1 - z| < 1. Continue along the real
 // axis, then around 1, with the steps scaled by `step_scale`. The result flags overflow recovery.
@@ -240,6 +288,13 @@ fn hyp2f1_continued(
     let ab = a * b;
     if !((negative_uppers || a.max(b) > 0.0) && c > 0.0 && r < 1.0 && end < 1.0 && ab.is_normal()) {
         return None;
+    }
+    // First try the large-c series, unless a Pfaff transform has rounded 1 - z. If that fails, it
+    // adds up to half the terms of the Maclaurin seed.
+    if power.is_none()
+        && let Some(f) = from_large_c(params, z, terms / 2, step_scale)
+    {
+        return Some((f, false));
     }
     let start = maclaurin_seed(params, end, ab)?;
     let shortened = Cell::new(false);
