@@ -273,12 +273,13 @@ fn exact_weights(b: &[f64], c: f64, x: &[f64], mid: f64) -> Weights {
     // v 2^shift
     let grid = |v: f64| pair(v, ldexp_f64(1.0, -shift)).0;
     let b0 = b.iter().fold(grid(c), |b0, &b| b0 - grid(b));
+    let (mid, one) = (grid(mid), grid(1.0));
     let factors = zip(b, x).map(|(&b, &x)| (grid(b), grid(x)));
     let weights = factors.chain([(b0, BigInt::ZERO)]).map(|(b, x)| {
-        let w = grid(mid) - grid(1.0) + x;
+        let w = &mid - &one + x;
         [&w << shift, b * w]
     });
-    (weights.collect(), grid(mid) << shift)
+    (weights.collect(), mid << shift)
 }
 
 /// The sum of (a)_j / (c)_j T_j(b, w) over j <= n, and sum_i |h_i| of `taylor_coefficient` with
@@ -309,7 +310,8 @@ fn bounded_sum([a, c]: [f64; 2], w: &Weights, bits: i32, work: &Cell<f64>) -> Op
     let (weights, den) = w;
     let count = weights.len() as f64;
     let scale = den.bits() as i32;
-    let quotient = |n: BigInt| Some(to_f64(&n, scale)? / to_f64(den, scale)?);
+    let den = to_f64(den, scale)?;
+    let quotient = |n: BigInt| Some(to_f64(&n, scale)? / den);
     let radius = quotient(weights.iter().map(|[w, _]| w.abs()).max()?)?;
     let slope = quotient(weights.iter().map(|[_, bw]| bw.abs()).sum())?;
     // Bounds sum_i |w_i (h_i + b_i T_k)|, relative to sum_i |h_i| >= k |T_k|
