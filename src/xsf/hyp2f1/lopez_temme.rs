@@ -304,13 +304,6 @@ pub(super) fn hyp2f1_lopez_temme(
     {
         return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()), false);
     }
-    // Unlike in xsf, try bounded Pfaff before reordering a severely lossy sum.
-    if can_try_pfaff(params, z_abs)
-        && !series.is_accurate()
-        && let Some(pfaff) = negative_c::bounded_pfaff(params, z)
-    {
-        return (pfaff, 0.0, false);
-    }
     let selected = if series.is_lossy() {
         lopez_temme_reordered([p, q, c], z, prefactor, series)
     } else {
