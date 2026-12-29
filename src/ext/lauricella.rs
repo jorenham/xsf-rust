@@ -394,12 +394,12 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
     }
     let used = zip(b, x).filter(|&(&b, &x)| b != 0.0 && x != 0.0);
     let (b, x): (Vec<_>, Vec<_>) = used.unzip();
+    if a == 0.0 || b.is_empty() {
+        return Some(1.0);
+    }
     let b0 = b.iter().fold(Dd::new(c), |s, &b| s - b);
     let factors = zip(&b, &x).map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)]);
     let factors: Vec<_> = factors.chain([[b0, Dd::ONE]]).collect();
-    if a == 0.0 || factors.len() == 1 {
-        return Some(1.0);
-    }
 
     let (a, d) = (Dd::new(a), Dd::new(c) - a);
     let method = if a > 0.0 || d > 0.0 {
