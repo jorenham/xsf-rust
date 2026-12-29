@@ -9734,3 +9734,26 @@ fn test_hyp2f1_c64_near_one_rounded_balance() {
         xsref::assert_cases(swapped(f), 1e-15, &cases);
     }
 }
+
+#[test]
+fn test_hyp2f1_c64_near_one_rounded_differences() {
+    // Arb. The rounding errors of c - a and c - b are magnified by about ln(c).
+    let cases = [
+        (
+            (-0.2, 1e4, 9_997.6, c64(1.0, 1e-5)),
+            c64(4.817_994_678_906_023, 0.459_110_085_168_688_45),
+        ),
+        (
+            (0.1, 1e5, 99_998.7, c64(1.000_009, 5e-6)),
+            c64(2.682_995_290_557_899, 0.851_347_767_719_491_7),
+        ),
+        (
+            (0.61, 1e4, 9_998.65, c64(0.999_97, -4e-5)),
+            c64(269.313_779_708_361_84, -1_123.416_131_582_936_7),
+        ),
+    ];
+    for f in [hyp2f1_complex, hyp2f1_conj] {
+        xsref::assert_cases(f, 2e-15, &cases);
+        xsref::assert_cases(swapped(f), 2e-15, &cases);
+    }
+}

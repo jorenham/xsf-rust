@@ -25,7 +25,7 @@ use super::{
     C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD, SERIES_RETRY_MAXITER,
     SERIES_ROUNDOFF, beta_endpoints, c64, continuation, fixed_ode, guarded, negative_c,
 };
-use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
+use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio, scaled_gamma_ratio_dd};
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
@@ -1010,6 +1010,20 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         && let Some(value) = guarded::offset(params, z)
     {
         return retry(value, 0.0, 1.0);
+    }
+    // Unlike in xsf, retain the rounding errors of c - a, c - b, and c - a - b where the gamma
+    // ratio Γ(c - a - b) / (Γ(c - a) Γ(c - b)) magnifies them by their logarithms, unless the
+    // series need many terms to pass their zeros and poles.
+    let magnified = |exact: Dd, x: f64| f64::from(exact - x) * x.abs().ln_1p();
+    let [ca, cb] = [a, b].map(|x| Dd::new(c) - x);
+    let rounding = magnified(ca - b, balance) - magnified(ca, c - a) - magnified(cb, c - b);
+    let pole_or_zeros = [-balance.abs(), a, b, ca.hi, cb.hi];
+    if rounding.abs() > HYP2F1_ETHRESH
+        && pole_or_zeros.iter().all(|x| *x > LN_EPSILON)
+        && let Some((check, _)) = offset_connection::<false>(params, w, false)
+        && check.relative_error() <= HYP2F1_ETHRESH
+    {
+        return retry(check.value, check.error, check.value.norm());
     }
     // The series, its pole loss, and the number of terms summed and first pair of terms if direct
     let unvisited = (f64::INFINITY, (C64::ZERO, C64::ZERO));
