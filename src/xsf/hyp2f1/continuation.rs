@@ -289,13 +289,12 @@ fn from_large_c(params: [f64; 3], z: C64, terms: u64, step_scale: f64) -> Option
     } else {
         f.value.norm()
     };
-    let tol = HYP2F1_ETHRESH * size;
-    // Reject a large error estimate, as where the other solutions grew relative to F. Between the
-    // tolerance and CONFIRM_BAND, require half steps to agree, as in `confirms`.
-    let agrees = |(g, _): (Estimate, bool)| (g.value - f.value).norm() <= CONFIRM_SHARE * tol;
-    let accurate = f.error <= tol
-        || f.error <= CONFIRM_BAND * tol && continued(0.5 * step_scale).is_some_and(agrees);
-    accurate.then_some(Estimate {
+    // Reject a large error estimate, as where the other solutions grew relative to F.
+    (f.error <= CONFIRM_BAND * HYP2F1_ETHRESH * size).then_some(())?;
+    // Between the tolerance and CONFIRM_BAND, require half steps to agree.
+    let tol = HYP2F1_ETHRESH * f.value.norm();
+    let agrees = |(g, _): (Estimate, bool)| (g.value - f.value).norm() <= tol;
+    (f.error <= tol || continued(0.5 * step_scale).is_some_and(agrees)).then_some(Estimate {
         value: f.value,
         error: f.error.min(tol),
     })
