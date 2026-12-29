@@ -375,6 +375,8 @@ fn hyp2f1_nonterminating(
     }
     // Terminating Euler transform (DLMF 15.8.1).
     if euler() {
+        // Unlike in xsf, also try the 1 / z connection in double-double for a lost sum.
+        recheck.inverse_dd = z_abs > 1.0;
         return polynomial::euler(a, b, c, z, z_abs, &mut recheck.lost);
     }
     // Unlike in xsf, try the 1 - z connection off z = 1. Keep infinity if it fails.
