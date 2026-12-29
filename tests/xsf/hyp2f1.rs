@@ -9741,7 +9741,7 @@ fn test_hyp2f1_c64_near_one_rounded_differences() {
     let cases = [
         (
             (-0.2, 1e4, 9_997.6, c64(1.0, 1e-5)),
-            c64(4.817_994_678_906_023, 0.459_110_085_168_688_45),
+            c64(4.817_994_678_906_023_5, 0.459_110_085_168_688_45),
         ),
         (
             (0.1, 1e5, 99_998.7, c64(1.000_009, 5e-6)),
@@ -9756,4 +9756,12 @@ fn test_hyp2f1_c64_near_one_rounded_differences() {
         xsref::assert_cases(f, 2e-15, &cases);
         xsref::assert_cases(swapped(f), 2e-15, &cases);
     }
+}
+
+#[test]
+fn test_hyp2f1_c64_near_one_tiny_upper() {
+    // Arb at the binary64 inputs. Im F is proportional to a.
+    let input = (1.5e-13, 4998.8, 5000.0, c64(1.0, 0.000_14));
+    let expected = [1.000_000_000_001_241_2, 1.100_079_987_442_740_7e-13];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
