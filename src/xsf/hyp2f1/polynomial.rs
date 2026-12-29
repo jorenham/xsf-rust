@@ -59,7 +59,7 @@ pub(super) fn terminating_direct(a: f64, b: f64, c: f64, z: C64, seed: bool) -> 
     // or sum it in fixed point.
     let retry = resum(n, other, c, z).or_else(|| polynomial_recurrence(n, other, c, z));
     if let Some(f) = retry
-        && (z.is_real() || f.error <= CONTINUED_ROUNDOFF * f.value.min_component_abs())
+        && (z.is_real() || f.error <= HYP2F1_ETHRESH * f.value.min_component_abs())
     {
         return f.value;
     }
