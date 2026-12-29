@@ -2403,6 +2403,8 @@ fn test_hyp1f1_complex_cancelling_series() {
             ((-13.4, 16.0, -45.2, -34.8), [36_029_515.391_984_32, -3_762_883.692_116_423]),
             // Im M = O(a), where the original series is more accurate.
             ((1e-8, 5.0, -5.0, 35.0), [0.999_999_979_201_382_6, 1.318_406_047_258_702_3e-8]),
+            // Im M is small next to the real axis.
+            ((0.05, 25.0, -44.0, 0.1), [0.950_097_739_792_111_5, 6.952_528_154_125_01e-5]),
         ],
     );
     // DLMF 13.2.39 is less accurate than the direct series here (condition number about 300).

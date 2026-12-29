@@ -1208,13 +1208,13 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
         {
             (chg, estimate) = (s, err);
         }
-        // Unlike in xsf, for Re z < 0, sum DLMF 13.2.39 in double-double if digits were lost, and
-        // use it if both components are accurate (one is O(a) for tiny a). Uncertain seeds are
-        // refined with the recurrence instead.
+        // Unlike in xsf, for Re z < 0, sum DLMF 13.2.39 in double-double if digits were lost, or if
+        // the trials above failed for a, b > 0. Use it if both components are accurate (one is O(a)
+        // for tiny a). Uncertain seeds are refined with the recurrence instead.
         if !is_seed
             && original_z.re < 0.0
             && y > 0.0
-            && !(error <= REPLAY_TOL * chg.norm())
+            && (!(error <= REPLAY_TOL * chg.norm()) || original_a.min(b) > 0.0 && !small)
             && let Some((s, err)) = cchg_reflected_dd(original_a, b, original_z, r)
             && err <= REPLAY_TOL * s.min_component_abs()
         {
