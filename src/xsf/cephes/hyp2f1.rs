@@ -2582,9 +2582,9 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return hypok(a, b, c, x, outer, saved, neg);
     } else if x < -1.0 || lost && near(x, -1.0) {
         // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see above), as the
-        // power series diverges there if c - a - b <= -1. Not by `hyp2f1_recur` where x / (x - 1)
-        // rounds to >= 0.9, since its 1 - x transformation and combinations there are those that it
-        // tried for x.
+        // power series diverges there if c - a - b <= -1. The child call skips `hyp2f1_recur` where
+        // x / (x - 1) rounds to >= 0.9, since its 1 - x transformation and combinations there are
+        // those that it tried for x.
         let w = x / (x - 1.0);
         let child = Call {
             regime_recur: call.regime_recur && w < HYP2F1_RECUR_NEAR1,

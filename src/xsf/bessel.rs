@@ -3886,7 +3886,7 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
         return if negate { -s } else { s };
     }
 
-    // Use the Neumann series where the power series cancels badly, and where it is accurate itself:
+    // Use the Neumann series where the power series cancels badly, if the former is accurate:
     // - a >= 1.5 and n < a^2 - 1: otherwise the power series terms grow to at most ~e^3, or
     //   decrease from the start.
     // - n > -1: all orders n + 2k + 1 are positive, where Miller's backward recurrence gives J.

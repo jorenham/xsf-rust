@@ -5666,8 +5666,8 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
 /// The prefactors `Gamma(1 - b) / Gamma(1 + a - b)` and `-Gamma(b - 1) / Gamma(a) x^(1-b)` of
 /// `chgus`, as `exp(l)` times `r1` and `r2`, with `l` the larger of their logarithms, and the error
 /// bounds of these logarithms; `None` at a pole, or if the smaller isn't normal (as the terms of
-/// either series can grow by about e^x). By `ln_gamma` of the exact arguments, so reflected with
-/// sinpi near the poles.
+/// either series can grow by about e^x). The logarithms are from `ln_gamma` of the exact arguments,
+/// so reflected with sinpi near the poles.
 fn chgus_ln_prefactors(x: f64, a: f64, b: f64) -> Option<(f64, f64, Dd, (f64, f64))> {
     let ln_ratio = |num, den| {
         let ((n, n_sign, n_err), (d, d_sign, d_err)) = (ln_gamma(num)?, ln_gamma(den)?);

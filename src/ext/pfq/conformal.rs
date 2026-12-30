@@ -272,7 +272,7 @@ fn conformal_sum<const M: usize>(alpha: &[f64], beta: &[f64], z: f64) -> (Dd, f6
 /// error, or `None` if the series converge too slowly or the rounding errors are too large
 ///
 /// Unlike in HypergeometricFunctions.jl, which has no estimate of the error, the absolute error is
-/// estimated as `CONFORMAL_SAFETY` times the difference to the sum for `m = 3`.
+/// estimated as `CONFORMAL_SAFETY` times the difference to the sum for `m = 3`, then made relative.
 pub(super) fn pfq_conformal(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     // the terms decrease at most about like `w^n`, the slowest for `m = 3`
     let decay = -conformal_map(z, 3).hi.abs().ln() * f64::from(PFQ_DD_MAXITER);
