@@ -589,6 +589,18 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     }
 }
 
+/// `Γ(v + m + 1) / Γ(v - m + 1)` for `m > 0`
+///
+/// Unlike in xsf, factor `v² - j²`, which cancels next to integers `v`.
+#[inline]
+fn lpmv_gamma_ratio(v: f64, m: i32) -> f64 {
+    let mut ratio = v * (v + f64::from(m));
+    for j in 1..m {
+        ratio *= (v - f64::from(j)) * (v + f64::from(j));
+    }
+    ratio
+}
+
 #[inline]
 fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
     if (neg_m != 0) && pmv.is_finite() {
@@ -597,9 +609,7 @@ fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
         // scaled paths of lpmv cover it.
         pmv = if vx < f64::from(mx) {
             // Unlike in xsf, divide by the factors of g2 / g1, as g1 can be next to a pole.
-            (1..=mx)
-                .map(f64::from)
-                .fold(pmv, |p, j| p / ((vx + j) * (vx - (j - 1.0))))
+            pmv / lpmv_gamma_ratio(vx, mx)
         } else {
             let g1 = gamma2(vx - f64::from(mx) + 1.0);
             let g2 = gamma2(vx + f64::from(mx) + 1.0);
@@ -793,11 +803,6 @@ fn lpmv0<const ENDPOINT: bool>(
 
     let mut c0 = 1.0;
     if m != 0 {
-        let mut rg = v * (v + f64::from(m));
-        // Unlike in xsf, factor v² - j², which cancels next to integers v.
-        for j in 1..m {
-            rg *= (v - f64::from(j)) * (v + f64::from(j));
-        }
         // Unlike in xsf, factor 1 - x*x near either endpoint.
         let xq = if ENDPOINT || (-LPMV0_NEAR_X..1.0).contains(&x.abs()) {
             ((1.0 - x) * (1.0 + x)).sqrt()
@@ -813,9 +818,9 @@ fn lpmv0<const ENDPOINT: bool>(
         if recover_diagonal && r0 < f64::MIN_POSITIVE && v == f64::from(m) && x.abs() < 1.0 {
             return (lpmv_scaled_integer(x, m, 0), r0);
         }
-        // Unlike in xsf (scipy/xsf#662), r0 and rg are not rescaled here, as lpmv has its own
-        // scaled paths for large orders.
-        c0 = r0 * rg;
+        // Unlike in xsf (scipy/xsf#662), don't rescale either factor, as lpmv has its own scaled
+        // paths for large orders.
+        c0 = r0 * lpmv_gamma_ratio(v, m);
     }
 
     if v0 == 0.0 {
@@ -876,11 +881,13 @@ fn lpmv0<const ENDPOINT: bool>(
         }
 
         // Unlike in xsf, factor j² - v², which cancels next to integers v.
-        let order_sum = |k: f64| -> f64 {
-            (1..=m)
-                .map(|j| k + f64::from(j))
-                .map(|j| (j * j + v * v) / (j * (j - v) * (j + v)))
-                .sum()
+        let order_sum = |k: f64| {
+            let mut sum = 0.0;
+            for j in 1..=m {
+                let kj = k + f64::from(j);
+                sum += (kj * kj + v * v) / (kj * (kj - v) * (kj + v));
+            }
+            sum
         };
 
         let pa = 2.0 * (psi_spec(v) + el) + cot + 1.0 / v;
@@ -929,12 +936,12 @@ fn lpmv0<const ENDPOINT: bool>(
                 * (v + f64::from(m) + f64::from(k))
                 / (f64::from(k) * (f64::from(k) + f64::from(m)))
                 * (1.0 + x);
-            // Unlike in xsf, keep this sum, and factor k² - v² as it cancels next to integers v.
             let kf = f64::from(k);
+            let s = order_sum(kf);
+            // Unlike in xsf, keep this sum, and factor k² - v² as it cancels next to integers v.
             s2 += 1.0 / (kf * (kf - v) * (kf + v));
 
-            let pss = pa + order_sum(kf) + 2.0 * v * v * s2
-                - 1.0 / (f64::from(m) + f64::from(k) - v)
+            let pss = pa + s + 2.0 * v * v * s2 - 1.0 / (f64::from(m) + f64::from(k) - v)
                 + (0.5 * (1.0 + x)).ln();
             let r2 = pss * r;
             pmv += r2;
