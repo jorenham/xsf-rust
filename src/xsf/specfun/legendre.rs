@@ -786,14 +786,7 @@ fn lpmv0<const ENDPOINT: bool>(
     let nv = v as i32;
     let v0 = v - f64::from(nv);
 
-    if x == -1.0 && v != f64::from(nv) {
-        if m == 0 {
-            return (-SPECFUN_INF, 1.0);
-        }
-        if m != 0 {
-            return (SPECFUN_INF, 1.0);
-        }
-    }
+    // Unlike in xsf, leave fractional degrees at x = -1 to lpmv.
 
     let mut c0 = 1.0;
     if m != 0 {

@@ -751,6 +751,12 @@ fn test_assoc_legendre_p_near_roots() {
         1e-14,
         &[((12.9999, 0, -0.7), 0.222_993_117_344_213_23)],
     );
+    // from the endpoint series in double-double
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        1e-14,
+        &[((3.4, 0, -0.9), -0.567_129_492_997_242_1), ((8.9, 6, -0.9), -240_436.827_679_683_08)],
+    );
     xsref::assert_cases(
         assoc_legendre_p_norm,
         1e-15,
