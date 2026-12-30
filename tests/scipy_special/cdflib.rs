@@ -862,6 +862,38 @@ fn test_ncfdtridfd_ncfdtridfn() {
 }
 
 #[test]
+fn test_noncentral_inverses_upper_tail() {
+    // from Arb
+    xsref::assert_cases(
+        chndtri,
+        1e-14,
+        &[
+            ((0.99999, 3.0, 0.0), 25.901_749_745_671_49),
+            ((0.99999, 2.0, 200.0), 339.956_852_208_134_6),
+        ],
+    );
+    xsref::assert_cases(
+        |(dfn, dfd, nc, p)| xsf::ncfdtri(dfn, dfd, nc, p),
+        1e-14,
+        &[
+            ((0.5, 10.0, 2.0, 0.99999), 255.039_911_291_914_86),
+            ((2.0, 10.0, 200.0, 0.99999), 1_919.403_949_427_226_2),
+        ],
+    );
+    xsref::assert_cases(
+        ncfdtrinc,
+        1e-14,
+        &[((3.0, f64::INFINITY, 0.99999, 12.0), 2.005_858_677_061_999)],
+    );
+    // from the leading term of the CDF
+    xsref::assert_cases(
+        |(p, dfd, nc, f)| xsf::ncfdtridfn(p, dfd, nc, f),
+        1e-13,
+        &[((0.99995, 10.0, 1e-5, 1e-310), 1.233_030_460_367_364e-7)],
+    );
+}
+
+#[test]
 fn test_nctdtr() {
     // `test_gh19896` in scipy/special/tests/test_cdflib.py
     for ((df, nc, t), expected) in [
