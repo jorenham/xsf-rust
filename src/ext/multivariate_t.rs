@@ -135,9 +135,11 @@ pub fn bivariate_t_cdf(h: f64, k: f64, r: f64, nu: f64) -> f64 {
     // Average the normal correlation derivative over the chi scale.
     // With r = -cos(t), the Jacobian cancels the density's singular factor.
     let (a, b, m) = scaled_axes(h, k);
-    let interval = |lo, hi| student_interval(lo, hi, hi - lo, nu, student_tail_factor(nu));
+    let norm = student_tail_factor(nu);
+    let interval = |lo, hi| student_interval(lo, hi, hi - lo, nu, norm);
     // For h ≈ -k the integrand has a boundary layer that is too thin for the quadrature. There, use
-    // the value at a = 0 and its first derivative, half the marginal density.
+    // the value at a = 0 and its first derivative, half the marginal density. The next term is
+    // quadratic in a min(ν + 1, m²), which bounds the change of that density.
     let (base, a) = if a.abs() * (nu + 1.0).min(m * m) < SQRT_EPSILON * end * b.abs() {
         (0.5 * (interval(-h, k) - interval(k, -h)), 0.0)
     } else {
@@ -156,42 +158,35 @@ pub fn bivariate_t_cdf(h: f64, k: f64, r: f64, nu: f64) -> f64 {
     base + integral / TAU
 }
 
-/// Probability of the strip between two half-planes that cross at `x`, up to `h` and on one side of
-/// `x`, as a difference of bivariate CDFs. `None` if they cancel too much relative to the result,
-/// to which the caller adds `rest`.
+/// Probability of the strip `lo < X < hi` between the lines `[k, a]` and `[l, b]`, which cross at
+/// one of its ends, as a difference of bivariate CDFs. `None` if they cancel too much relative to
+/// the result, to which the caller adds `rest >= 0`.
 fn strip_probability(
-    h: f64,
-    x: f64,
-    left_of_x: bool,
-    [k, l]: [f64; 2],
-    [a, b]: [f64; 2],
+    [lo, hi]: [f64; 2],
+    [[k, a], [l, b]]: [[f64; 2]; 2],
     nu: f64,
     rest: f64,
     min_fraction: f64,
 ) -> Option<f64> {
-    if !left_of_x && x >= h {
+    if lo >= hi {
         return Some(0.0);
     }
-    let end = if left_of_x { h.min(x) } else { h };
-    // Reflect to the smaller tails, by the conditional limits at the most likely point.
-    let mode = end.min(0.0);
-    let (y, ry, z, rz) = if k - a * mode <= l - b * mode {
-        (k, a, -l, -b)
+    // Reflect to the smaller tails, by the conditional limits at the most likely `X`.
+    let mode = 0.0_f64.clamp(lo, hi);
+    let [[y, ry], [z, rz]] = if k - a * mode <= l - b * mode {
+        [[k, a], [l, b]]
     } else {
-        (l, b, -k, -a)
+        [[l, b], [k, a]]
     };
-    let half_planes = |x| (bivariate_t_cdf(x, y, ry, nu), bivariate_t_cdf(x, z, rz, nu));
-    let (upper, lower) = half_planes(end);
+    let half_planes = |x| (bivariate_t_cdf(x, y, ry, nu), bivariate_t_cdf(x, -z, -rz, nu));
+    let (upper, lower) = half_planes(hi);
     // The result is at most `upper`.
     if upper <= min_fraction * (upper + lower) {
         return None;
     }
-    let (p, total) = if left_of_x {
-        (upper - lower, upper + lower)
-    } else {
-        let (upper_x, lower_x) = half_planes(x);
-        ((upper - lower) - (upper_x - lower_x), (upper + lower) + (upper_x + lower_x))
-    };
+    let (upper_lo, lower_lo) = half_planes(lo);
+    let p = (upper - lower) - (upper_lo - lower_lo);
+    let total = (upper + lower) + (upper_lo + lower_lo);
     // `min_fraction` limits the cancellation in `p`, and MIN_TAIL_FRACTION that in the result.
     (p > min_fraction * total || p + rest > MIN_TAIL_FRACTION * total).then_some(p)
 }
@@ -213,9 +208,13 @@ fn singular_probability(
     let (lo, hi) = if slope != 0.0 {
         let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
         let x = q * m;
+        let strip = if slope > 0.0 {
+            [f64::NEG_INFINITY, h.min(x)]
+        } else {
+            [x, h]
+        };
         if x.is_finite()
-            && let Some(p) =
-                strip_probability(h, x, slope > 0.0, [k, l], [a, b], nu, rest, min_fraction)
+            && let Some(p) = strip_probability(strip, [[k, a], [l, b]], nu, rest, min_fraction)
         {
             return p;
         }
