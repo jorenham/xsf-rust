@@ -123,7 +123,18 @@ fn in_pfaff_region(z: C64, r: f64) -> bool {
     z.re < 0.0 && r < 1.1
 }
 
-fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
+/// How hard to try to resolve a complex 2F1 that its first sum doesn't
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effort {
+    /// For recurrence seeds, which the caller checks
+    Seed,
+    /// Without the slow fixed-point continuation near one, for callers with an alternative
+    Quick,
+    Full,
+}
+
+fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, effort: Effort) -> C64 {
+    let seed = effort == Effort::Seed;
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
     }
@@ -227,13 +238,17 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         .retry
         .or(connection)
         .filter(|_| !z.is_real() && z.is_finite());
-    if !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
-        let estimate = Estimate {
-            value: result,
-            error: error * result.norm(),
-        };
+    let estimate = Estimate {
+        value: result,
+        error: error * result.norm(),
+    };
+    let inaccurate = !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH);
+    let near_one = (1.0 - z).norm() < 1.0;
+    let continued = |estimate| fixed_ode::continued(params, z, estimate);
+    if inaccurate {
+        let continued = || if near_one { None } else { continued(estimate) };
         recheck.estimate = resolve(params, z, recheck.inverse_dd, form, estimate)
-            .or_else(|| fixed_ode::continued(params, z, estimate))
+            .or_else(continued)
             .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
@@ -250,18 +265,26 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         check => check,
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
-    // argument comes second, as it resolves F only by the norm.
-    let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
-    if !resolved
-        && let Some(form) = form
-        && let Some(f) = inverse::retry(params, z, form)
-            .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
-    {
-        f.keep_if_close(result)
-    } else {
-        result
+    let best = check.or(recheck.estimate);
+    if best.is_some_and(|f| !f.exceeds(1.0)) {
+        return result;
     }
+    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
+    // argument comes second, as it resolves F only by the norm, and the fixed-point continuation
+    // last, as it is the slowest near one.
+    let last = || {
+        if inaccurate && near_one && effort == Effort::Full {
+            continued(best.unwrap_or(estimate))
+        } else {
+            None
+        }
+    };
+    form.and_then(|form| {
+        inverse::retry(params, z, form)
+            .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
+    })
+    .or_else(last)
+    .map_or(result, |f| f.keep_if_close(result))
 }
 
 /// The connection at one (DLMF 15.8.4) in double-double, if accurate or confirming the `result`
@@ -431,7 +454,10 @@ fn hyp2f1_nonterminating(
         // Unlike in xsf, first try the large-c series of the Pfaff transform with a tail bound, as
         // the two solutions at 1 - z can grow like exp(c |1 - z|) and then cancel.
         return series::large_c_pfaff(params, 0.0, z).unwrap_or_else(|| {
-            near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck)
+            let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
+            // Unlike in xsf, check an infinity, as the gamma ratio of an integer limit can overflow
+            recheck.lost = value.norm().is_infinite() && !fixed_ode::leading_overflows(params, z);
+            value
         });
     }
     if let Some(value) = series::very_large_c(params, z, z_abs) {
@@ -465,7 +491,7 @@ fn hyp2f1_nonterminating(
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {
-    fn hyp2f1(self, a: f64, b: f64, c: f64, seed: bool) -> Self;
+    fn hyp2f1(self, a: f64, b: f64, c: f64, effort: Effort) -> Self;
 }
 
 // Unlike in xsf, use the symmetric quadratic transform (DLMF 15.8.21)
@@ -491,7 +517,7 @@ fn hyp2f1_symmetric_real(h: f64, b: f64, c: f64, z: f64) -> Option<f64> {
 
 impl Hyp2F1Arg for f64 {
     #[inline]
-    fn hyp2f1(self, a: f64, b: f64, c: f64, _seed: bool) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, _effort: Effort) -> Self {
         // Unlike in xsf, try the symmetric real fast path before Cephes.
         hyp2f1_symmetric_real(a, b, c, self)
             .unwrap_or_else(|| crate::xsf::cephes::hyp2f1(a, b, c, self))
@@ -500,14 +526,14 @@ impl Hyp2F1Arg for f64 {
 
 impl Hyp2F1Arg for num_complex::Complex<f64> {
     #[inline]
-    fn hyp2f1(self, a: f64, b: f64, c: f64, seed: bool) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, effort: Effort) -> Self {
         // Unlike in xsf, exactly real arguments can use the symmetric real fast path.
         if self.im == 0.0
             && let Some(value) = hyp2f1_symmetric_real(a, b, c, self.re)
         {
             return Self::new(value, 0.0);
         }
-        self.via(|z| hyp2f1_c64(a, b, c, z, seed))
+        self.via(|z| hyp2f1_c64(a, b, c, z, effort))
     }
 }
 
@@ -559,5 +585,5 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hyp2f1<T: Hyp2F1Arg>(a: f64, b: f64, c: f64, z: T) -> T {
-    z.hyp2f1(a, b, c, false)
+    z.hyp2f1(a, b, c, Effort::Full)
 }

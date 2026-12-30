@@ -144,7 +144,8 @@ pub(super) fn inverse_series_theta<const THETA: bool, const LEAN: bool>(
             let (mantissa, shift) = power::frexp_dd(term);
             (term, term_e) = (mantissa, term_e + f64::from(shift));
         }
-        if term_e > exponent {
+        // (past an upper zero, the terms are zero, but their exponent can still grow)
+        if term_e > exponent && C64::from(term) != C64::ZERO {
             let shift = exponent - term_e;
             value = value.ldexp(shift as i32);
             theta = theta.ldexp(shift as i32);

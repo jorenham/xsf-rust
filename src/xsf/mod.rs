@@ -166,7 +166,7 @@ pub(crate) use binom::{BINOM_PRODUCT_MAX, xsf_binom};
 pub(crate) use cdflib::{find_positive_root, find_positive_root_from};
 pub(crate) use exp::cexpm1;
 pub(crate) use hyp2f1::{
-    Hyp2F1Arg, ScaledC64, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_cut_limit,
+    Effort, Hyp2F1Arg, ScaledC64, hyp2f1_at_offset, hyp2f1_continued_c64, hyp2f1_cut_limit,
     hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, offset_terms, scaled_pow,
 };
 pub(crate) use loggamma::{STIRLING_COEFFS, cloggamma};

@@ -33,7 +33,7 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
+    BINOM_PRODUCT_MAX, ComplexDd, Effort, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
     hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
     laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
     laguerre_tol, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
@@ -579,7 +579,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
         return value;
     }
     let (y, normalized) = recur(false).unwrap_or_else(|| {
-        let y = series().map_or_else(|| crate::hyp2f1(-n, b, c, w), |(y, _)| y);
+        let y = series().map_or_else(|| w.hyp2f1(-n, b, c, Effort::Quick), |(y, _)| y);
         (y, false)
     });
     // Unlike in xsf, check a lossy recurrence and its alternatives against one at a reduced beta.
@@ -927,7 +927,12 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(
         return Some((y, 0.0));
     }
     // Skip the resummation of polynomials: the callers have their own checks for some of them.
-    let y = w.hyp2f1(a, b, c, seed || is_neg_int(a));
+    let effort = if seed || is_neg_int(a) {
+        Effort::Seed
+    } else {
+        Effort::Quick
+    };
+    let y = w.hyp2f1(a, b, c, effort);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
         Some((y, shift))
@@ -1242,7 +1247,8 @@ fn jacobi_hyp2f1_recurrence<Z: sealed::OrthoPolyArg>(
         return None;
     }
     let Some((series, shift)) = series().filter(|(y, _)| y.is_finite()) else {
-        return Some((rec, false));
+        // (an untrusted one is left to the retries of the callers)
+        return trusted.then_some((rec, false));
     };
     let gap = (rec - series).norm();
     let disagrees = gap > estimate.min(tol * growth);

@@ -3640,6 +3640,53 @@ fn test_hyp2f1_c64_integer_balance_right_of_one() {
 }
 
 #[test]
+fn test_hyp2f1_c64_large_integer_balance() {
+    // Arb at the exact binary64 inputs, with a large c - a - b at or next to an integer, where the
+    // logarithmic limit at z = 1 overflows or cancels, and in the last case, the 1/z series cancel
+    xsref::assert_cases(
+        hyp2f1_complex,
+        1e-14,
+        &[
+            (
+                (-19.5, 214.0, 24.5, c64(1.05, 0.17)),
+                c64(2.339_792_796_519_799_6e66, -1.213_567_936_060_414_8e65),
+            ),
+            (
+                (154.6, -218.2, -203.6, c64(0.5, 0.84)),
+                c64(4.837_048_063_177_594e128, 1.160_145_819_870_788_9e129),
+            ),
+            (
+                (237.1, -247.5, -107.4, c64(0.88, -0.07)),
+                c64(3.341_867_190_688_072e139, -1.019_963_510_411_376_7e139),
+            ),
+            (
+                (-22.3, -16.7, 356.0, c64(1.34, -0.65)),
+                c64(3.123_641_864_556_540_7, -2.112_331_191_226_401),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_terminating_second_upper() {
+    // Arb at the exact binary64 inputs, where the 1/z series with the integer a - c + 1 terminates
+    xsref::assert_cases(
+        hyp2f1_complex,
+        1e-14,
+        &[
+            (
+                (-10.5, 250.0, 16.5, c64(-0.9, -0.9)),
+                c64(800_767_989_203.928_8, 5_263_730_228_425.674),
+            ),
+            (
+                (-38.5, 261.0, 12.5, c64(1.8, 0.94)),
+                c64(2.500_131_623_649_533e48, -5.609_990_966_003_741_4e47),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_c64_large_balanced_disk() {
     // Arb at the exact binary64 inputs. Large a and b with c near a + b, inside the unit circle,
     // where the Maclaurin, Pfaff and Lopez-Temme series cancel
