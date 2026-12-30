@@ -129,15 +129,11 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Whether `sum` loses more than the tolerance of lpmv0 to a term of size `term`.
     let cancels = |sum: f64, term: f64| sum.abs() * (LPMV0_EPS / f64::EPSILON) < term.abs();
 
-    let mut pmv;
-    if (x == -1.0) && (v != f64::from(v as i32)) {
-        if m == 0 {
-            let vs = (v * PI).sin() / (v * PI);
-            pmv = if vs > 0.0 { -SPECFUN_INF } else { SPECFUN_INF };
-        } else {
-            pmv = SPECFUN_INF;
-        }
-        return specfun_convinf(pmv);
+    // Unlike in xsf, the infinity at x = -1 has the sign (-1)^k for the k zeros of `P_v^m` when
+    // m <= 0. Positive orders have the sign of order zero.
+    if x == -1.0 && v.is_finite() && v.fract() != 0.0 {
+        let zeros = (v.max(-v - 1.0).ceil() + f64::from(m.min(0))).max(0.0);
+        return neg_if_odd(zeros as i64, f64::INFINITY);
     }
     let mut vx = v;
     let mut mx = m;
@@ -286,6 +282,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     // Unlike in xsf, repeat fractional degrees in double-double next to their roots.
     let can_repeat = v0 != 0.0 && excess > 0.0 && vx <= HYP2F1_RECUR_MAXITER && x.abs() < 1.0;
+    let mut pmv;
     if (nv > 2) && (nv > mx) {
         // Reserve half the term budget to lose two significands, plus two small terms.
         const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);

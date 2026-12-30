@@ -1707,6 +1707,20 @@ fn test_pmv_noninteger_degree_large_order_near_series_cutoff() {
 }
 
 #[test]
+fn test_pmv_sign_at_minus_one() {
+    // The sign of -sin(πv) ∞ for m >= 0, and of (-1)^(m+1) Γ(v+m+1) sin(πv) / Γ(v-m+1) ∞ for m < 0.
+    let positive = [(-2.5, 1), (-0.5, 0), (-0.5, 1), (1.5, 0), (0.5, -1), (2.5, -1), (1.5, -3)];
+    let negative = [(-2.5, -1), (-1.5, 0), (0.5, 0), (0.5, 1), (2.5, 2), (1.5, -1), (2.5, -2)];
+    for (v, m) in positive {
+        assert_eq!(xsf::assoc_legendre_p(v, m, -1.0), f64::INFINITY, "v = {v}, m = {m}");
+    }
+    for (v, m) in negative {
+        assert_eq!(xsf::assoc_legendre_p(v, m, -1.0), f64::NEG_INFINITY, "v = {v}, m = {m}");
+    }
+    xsref::assert_nan(|v| xsf::assoc_legendre_p(v, 0, -1.0), &[f64::NAN]);
+}
+
+#[test]
 fn test_pmv_integer_degree_near_parity_zero() {
     // Arb at the exact binary64 arguments.
     let cases = [
