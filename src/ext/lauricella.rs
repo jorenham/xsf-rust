@@ -341,8 +341,9 @@ impl MidpointSeries {
         let step_work = count * f64::from(bits) / 64.0;
         // Bounds on the errors of sum_i |h_i| and of the partial sum, in units of 2^-bits
         let (mut h_err, mut sum_err) = (0.0, 0.0);
-        for (n, (sum, h_sum)) in zip(1_u32.., self.partial_sums(bits)) {
-            spend(work, step_work)?;
+        let sums = self.partial_sums(bits);
+        let affordable = sums.take_while(|_| spend(work, step_work).is_some());
+        for (n, (sum, h_sum)) in zip(1_u32.., affordable) {
             // The step from k to n = k + 1
             let (k, n) = (f64::from(n - 1), f64::from(n));
             let ratio = ((self.a + k) / (self.c + k)).abs();
