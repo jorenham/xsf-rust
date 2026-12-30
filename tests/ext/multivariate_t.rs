@@ -21,6 +21,8 @@ fn multivariate_t_values() {
             // Independent Arb integrals, including interchange of the first two coordinates.
             ((-0.625, 1.25, 0.0, 0.5), 0.234_485_077_198_292_43),
             ((1.25, -0.625, 0.0, 0.5), 0.234_485_077_198_292_43),
+            // A thin boundary layer (Arb).
+            ((1.5, 3e-12 - 1.5, 0.5, 4.0), 0.099_948_894_001_590_24),
         ],
     );
     xsref::assert_cases(

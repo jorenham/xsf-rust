@@ -602,7 +602,7 @@ fn low_dimensional_box_probability(
             [a, b, c],
             [r12, r13, r23],
             df,
-            Some(CORNER_CANCELLATION_THRESHOLD.sqrt()),
+            CORNER_CANCELLATION_THRESHOLD.sqrt(),
         ),
         (2, false) => bivariate_normal_cdf_impl(a, b, r12, residual).0,
         (_, false) => trivariate_normal_cdf(a, b, c, r12, r13, r23, TRIVARIATE_ABSOLUTE_TOLERANCE),
