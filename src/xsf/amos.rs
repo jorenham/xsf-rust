@@ -128,6 +128,7 @@ use crate::utils::neg_if_odd;
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::{gamma, lgam, poch, rgamma};
+use crate::xsf::complex::Num;
 
 #[rustfmt::skip]
 const D1MACH: [f64; 5] = [
@@ -2572,6 +2573,15 @@ pub(crate) fn besy(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     if (*ierr != 0) && (*ierr != 3) {
         return 0;
     }
+    // Unlike in xsf, Y = Im(H1) for z > 0, as H2 = conj(H1) (DLMF 10.11.9). H1 lacks the factor
+    // e^iz for kode 2.
+    if z.is_real() && xx > 0.0 {
+        let phase = if kode == 2 { C64::cis(xx) } else { C64::ONE };
+        for h in &mut cy[..n as usize] {
+            *h = c64((*h * phase).im, 0.0);
+        }
+        return nz1;
+    }
 
     // NOTE: if this allocation fails, the C++ sets `*ierr = 6` ("Memory allocation failed.") and
     // returns 0, whereas Rust aborts.
@@ -4921,8 +4931,6 @@ pub(crate) fn unhj(
     //***END PROLOGUE  ZUNHJ
 
     let cfnu: C64;
-    let mut przth: C64;
-    let mut ptfn: C64;
     let rtzta: C64;
     let rzth: C64;
     let mut suma: C64;
@@ -4948,31 +4956,18 @@ pub(crate) fn unhj(
     let zetar: f64;
     let zthi: f64;
     let zthr: f64;
-    let mut asumr: f64;
-    let mut asumi: f64;
-    let mut bsumr: f64;
-    let mut bsumi: f64;
-    let mut test: f64;
     let ex2 = 2. / 3.;
     let hpi = 1.57079632679489662;
     let pi = 3.14159265358979324;
     let thpi = 4.71238898038468986;
     let mut ias: i32;
     let mut ibs: i32;
-    let mut ju: i32;
     let mut k: i32;
     let kmax: i32;
-    let mut kp1: i32;
-    let mut ks: i32;
-    let mut l: i32;
-    let mut lrp1: i32;
     let mut l1: i32;
     let mut l2: i32;
     let mut m: i32;
     /* array vars */
-    let mut cr = [C64::ZERO; 14];
-    let mut dr = [C64::ZERO; 14];
-    let mut up = [C64::ZERO; 14];
     let mut p = [C64::ZERO; 30];
     let mut ap = [0.0_f64; 30];
 
@@ -4980,7 +4975,7 @@ pub(crate) fn unhj(
     //
     // OVERFLOW TEST (Z/FNU TOO SMALL)
     //
-    test = D1MACH[0] * 1e3;
+    let test = D1MACH[0] * 1e3;
     let ac: f64 = fnu * test;
     if (z.re.abs() <= ac) && (z.im.abs() <= ac) {
         *zeta1 = c64(2.0 * test.ln().abs() + fnu, 0.0);
@@ -5165,90 +5160,59 @@ pub(crate) fn unhj(
         }
         tfn = rfnu / w;
         rzth = rfnu / zth;
-        zc = rzth * ZUNHJ_AR[1];
         t2 = 1.0 / w2;
-        up[1] = (t2 * ZUNHJ_C[1] + ZUNHJ_C[2]) * tfn;
-        *bsum = up[1] + zc;
-        *asum = C64::ZERO;
-
-        if rfnu < tol {
-            *asum += 1.;
-            *bsum *= -rfn13 / rtzta;
-            return;
-        }
-
-        przth = rzth;
-        ptfn = tfn;
-        up[0] = C64::ONE;
-        pp = 1.0;
-        bsumr = bsum.re;
-        bsumi = bsum.im;
-        btol = tol * (bsumr.abs() + bsumi.abs());
-        ks = 0;
-        kp1 = 2;
-        l = 3;
-        ias = 0;
-        ibs = 0;
-
-        for lr in (2_i32..13).step_by(2) {
-            lrp1 = lr + 1;
-            //
-            // COMPUTE TWO ADDITIONAL CR, DR, AND UP FOR TWO MORE TERMS IN
-            // NEXT SUMA AND SUMB
-            //
-            for _k in lr..=lrp1 {
-                ks += 1;
-                kp1 += 1;
-                l += 1;
-                za = c64(ZUNHJ_C[(l - 1) as usize], 0.0);
-                for _j in 2..=kp1 {
-                    l += 1;
-                    za = za * t2 + ZUNHJ_C[(l - 1) as usize];
-                }
-                ptfn *= tfn;
-                up[(kp1 - 1) as usize] = ptfn * za;
-                cr[(ks - 1) as usize] = przth * ZUNHJ_BR[ks as usize];
-                przth *= rzth;
-                dr[(ks - 1) as usize] = przth * ZUNHJ_AR[(ks + 1) as usize];
-            }
-            pp *= rfnu2;
-            if ias != 1 {
-                suma = up[lr as usize];
-                ju = lrp1;
-                for jr in 1..lrp1 {
-                    ju -= 1;
-                    suma += cr[(jr - 1) as usize] * up[(ju - 1) as usize];
-                }
-                *asum += suma;
-                asumr = asum.re;
-                asumi = asum.im;
-                test = asumr.abs() + asumi.abs();
-                if (pp < tol) && (test < tol) {
-                    ias = 1;
-                }
-            }
-            if ibs != 1 {
-                sumb = up[(lr + 1) as usize] + up[lr as usize] * zc;
-                ju = lrp1;
-                for jr in 1..lrp1 {
-                    ju -= 1;
-                    sumb += dr[(jr - 1) as usize] * up[(ju - 1) as usize];
-                }
-                *bsum += sumb;
-                bsumr = bsum.re;
-                bsumi = bsum.im;
-                test = bsumr.abs() + bsumi.abs();
-                if (pp < tol) && (test < tol) {
-                    ibs = 1;
-                }
-            }
-            if (ias == 1) && (ibs == 1) {
-                break;
-            }
-        }
+        (*asum, *bsum) = unhj_sums(t2, tfn, rzth, 1.0);
         *asum += 1.;
         *bsum *= -rfn13 / rtzta;
     }
+}
+
+/// `asum - 1` and `-bsum rtzta / rfn13` of `unhj` beyond its power series.
+///
+/// Unlike in xsf, this is a separate function that can also use real arithmetic. For `w^2 < 0`,
+/// `tfn` and `rzth` are imaginary: pass them divided by `-i`, with `unit_square = (-i)^2`. The
+/// second result is then also divided by `-i`. Otherwise, `unit_square` is 1.
+pub(super) fn unhj_sums<T: Num>(t2: T, tfn: T, rzth: T, unit_square: f64) -> (T, T) {
+    let tol = MACH.0;
+    let zero = T::from(0.0);
+    let zc = rzth * ZUNHJ_AR[1];
+    let (mut cr, mut dr, mut up) = ([zero; 14], [zero; 14], [zero; 14]);
+    up[0] = T::from(1.0);
+    up[1] = (t2 * ZUNHJ_C[1] + ZUNHJ_C[2]) * tfn;
+    let (mut asum, mut bsum) = (zero, up[1] + zc);
+    let (mut przth, mut ptfn) = (rzth, tfn);
+    let mut sign = 1.0;
+    let mut l = 3;
+    for lr in (2..13).step_by(2) {
+        //
+        // COMPUTE TWO ADDITIONAL CR, DR, AND UP FOR TWO MORE TERMS IN NEXT SUMA AND SUMB
+        //
+        for k in lr..=lr + 1 {
+            let c = &ZUNHJ_C[l..=l + k];
+            l += k + 1;
+            let za = c[1..].iter().fold(T::from(c[0]), |za, &c| za * t2 + c);
+            ptfn = ptfn * tfn;
+            up[k] = ptfn * za;
+            cr[k - 2] = przth * ZUNHJ_BR[k - 1];
+            przth = przth * rzth;
+            dr[k - 2] = przth * ZUNHJ_AR[k];
+        }
+        let mut suma = up[lr];
+        let mut sumb = up[lr + 1] + up[lr] * zc;
+        for jr in 0..lr {
+            suma = suma + cr[jr] * up[lr - 1 - jr];
+            sumb = sumb + dr[jr] * up[lr - 1 - jr];
+        }
+        sign *= unit_square;
+        asum = asum + suma * sign;
+        bsum = bsum + sumb * sign;
+        // Unlike in xsf, stop both sums at once, when their last terms are below tol. xsf tests the
+        // sums themselves, which are rarely that small, and rfnu^lr. This also covers rfnu < tol.
+        if suma.abs().max(sumb.abs()) < tol {
+            break;
+        }
+    }
+    (asum, bsum)
 }
 
 fn uni1(
@@ -5583,7 +5547,8 @@ fn uni2(
     // CHECK FOR UNDERFLOW AND OVERFLOW ON FIRST MEMBER
     //
     fn_ = fnu.max(1.0);
-    unhj(zn, fn_, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
+    // Unlike in xsf, skip asum and bsum, which aren't used here.
+    unhj(zn, fn_, 1, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
     if kode != 1 {
         cfn = c64(fnu, 0.0);
         s1 = -zeta1 + cfn * (cfn / (zb + zeta2));
@@ -7004,6 +6969,13 @@ fn uoik(
     //
     //***ROUTINES CALLED  ZUCHK,ZUNHJ,ZUNIK,D1MACH,AZABS,AZLOG
     //***END PROLOGUE  ZUOIK
+
+    // Unlike in xsf, skip the estimate where no order v can be off scale: the exponent is at most
+    // `v asinh(v / |z|) + hypot(v, |z|) < 529` in size for v <= fnul = 85.9, and alim = 665.
+    let (.., fnul) = MACH;
+    if (1.0..=fnul).contains(&z.norm()) && fnu + f64::from(n - 1) <= fnul {
+        return 0;
+    }
 
     let mut arg = C64::ZERO;
     let mut asum = C64::ZERO;

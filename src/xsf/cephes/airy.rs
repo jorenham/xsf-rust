@@ -325,9 +325,12 @@ fn airy_negative_pair(
     (f * uf - g * ug, g * uf + f * ug)
 }
 
-// Oscillatory value and derivative expansions (DLMF 9.7.9–12).
+/// Oscillatory value and derivative expansions (DLMF 9.7.9-12) at `-t^2`, given `z = 1 / zeta` and
+/// `(f, g) = (sin, cos)(zeta + pi/4)` for `zeta = 2/3 t^3 > 2/3 (2.09)^(3/2)`
+///
+/// `t` itself is only used in the amplitudes.
 #[inline]
-fn airy_negative_asymptotic(t: f64, f: f64, g: f64, z: f64) -> [f64; 4] {
+pub(in crate::xsf) fn airy_negative_asymptotic(t: f64, f: f64, g: f64, z: f64) -> [f64; 4] {
     let t = t.sqrt();
     let (ai, bi) = airy_negative_pair(z, (f, g), (&AFN, &AFD), (&AGN, &AGD));
     let (bip, aip) = airy_negative_pair(z, (f, g), (&APFN, &APFD), (&APGN, &APGD));

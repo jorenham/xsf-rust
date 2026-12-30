@@ -22,8 +22,9 @@ use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_prod, two_sum,
 };
 use crate::xsf::cephes::{
-    LGAM_STIRLING_MIN, gamma, gammasgn, ikv_asymptotic_uniform_dd, ikv_asymptotic_uniform_sums,
-    ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr, lgam1p,
+    LGAM_STIRLING_MIN, airy_negative_asymptotic, gamma, gammasgn, ikv_asymptotic_uniform_dd,
+    ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr,
+    lgam1p,
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
@@ -2161,20 +2162,54 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     if !(eta.hi < 2.0 * MAXLOG && (w.hi <= UNHJ_SERIES_MAX_W || eta.hi >= min_eta)) {
         return None;
     }
-    let [mut phi, mut arg, mut zeta1, mut zeta2, mut asum, mut bsum] = [C64::ZERO; 6];
-    let (z, (tol, ..)) = (c64(x, 0.0), amos::MACH);
-    #[rustfmt::skip]
-    amos::unhj(z, v, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
-    let (phi, asum, bsum) = (phi.re, asum.re, bsum.re);
+    Some(if x > v && w.hi > UNHJ_SERIES_MAX_W {
+        bessel_jy_airy_phase(u.hi, (w * v).hi, eta)
+    } else {
+        bessel_jy_airy_sums(v, x, u.hi, w, eta)
+    })
+}
+
+/// `bessel_jy_airy` for `x > v` and `w > UNHJ_SERIES_MAX_W`, given `wv = w v`
+///
+/// The powers of `t` in the amplitudes of the Airy functions cancel those of `phi` and `bsum`, and
+/// `eta` is their phase, so this doesn't round `t`.
+// Unlike in xsf, this is in real arithmetic from the known w and η.
+#[inline]
+fn bessel_jy_airy_phase(u: f64, wv: f64, eta: Dd) -> (f64, f64) {
+    let (asum, bsum) = amos::unhj_sums(1.0 / u, 1.0 / wv, -1.0 / (1.5 * eta.hi), -1.0);
+    let (sin, cos) = (eta + Dd::FRAC_PI_2.mul_pwr2(0.5)).sin_cos();
+    // UNHJ_MIN_ETA_OSC is in the range of this expansion.
+    let [ai, aip, bi, bip] = airy_negative_asymptotic(1.0, sin, cos, 1.0 / eta.hi);
+    let amp = (2.0 / wv).sqrt();
+    let sum = |f: f64, fp: f64| amp * (f * (1.0 + asum) + fp * bsum);
+    (sum(ai, aip), -sum(bi, bip))
+}
+
+/// `bessel_jy_airy` for `x <= v` or `w <= UNHJ_SERIES_MAX_W`
+#[inline]
+fn bessel_jy_airy_sums(v: f64, x: f64, u: f64, w: Dd, eta: Dd) -> (f64, f64) {
+    let sqrt_t = (1.5 * eta.hi).cbrt();
+    let (phi, asum, bsum) = if w.hi <= UNHJ_SERIES_MAX_W {
+        let [mut phi, mut arg, mut zeta1, mut zeta2, mut asum, mut bsum] = [C64::ZERO; 6];
+        let (z, (tol, ..)) = (c64(x, 0.0), amos::MACH);
+        #[rustfmt::skip]
+        amos::unhj(z, v, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
+        (phi.re, asum.re, bsum.re)
+    } else {
+        // Unlike in xsf, the same in real arithmetic from the known w and η.
+        let wv = (w * v).hi;
+        let (asum, bsum) = amos::unhj_sums(1.0 / u, 1.0 / wv, 1.0 / (1.5 * eta.hi), 1.0);
+        ((2.0 * sqrt_t / wv).sqrt(), 1.0 + asum, -bsum / sqrt_t)
+    };
     // J (Y) from Ai (-Bi) and its derivative
     let sum = |f: f64, fp: f64| phi * (f * asum + fp * bsum);
-    let t = (1.5 * eta.hi).cbrt().powi(2);
+    let t = sqrt_t * sqrt_t;
     if x <= v {
         // Ai(t) e^η and Bi(t) e^-η
         let [ai, aip, bi, bip] = airy_scaled(t);
         let j = sum(ai, aip) * (1.0 - eta.lo);
         let y = -sum(bi, bip) * (1.0 + eta.lo);
-        return Some((j * (-eta.hi).exp(), mul_exp(y, eta.hi)));
+        return (j * (-eta.hi).exp(), mul_exp(y, eta.hi));
     }
     // The Airy functions at dt - t, to first order in the rounding error dt of -t, as
     // f''(-t) = -t f(-t) for f = Ai, Bi.
@@ -2182,7 +2217,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     let dt = (s * t - eta * 1.5).hi / (1.5 * s.hi);
     let sum_shifted = |f: f64, fp: f64| sum(f + fp * dt, fp - t * f * dt);
     let [ai, aip, bi, bip] = airy(-t);
-    Some((sum_shifted(ai, aip), -sum_shifted(bi, bip)))
+    (sum_shifted(ai, aip), -sum_shifted(bi, bip))
 }
 
 /// `bessel_jy_airy`, recurred up in the order (DLMF 10.6.1) where its sums cancel
