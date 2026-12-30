@@ -378,7 +378,8 @@ const STDTR_GAMMA_RATIO: [f64; 4] = [-21.0 / 2048.0, 5.0 / 128.0, 1.0 / 32.0, -1
 
 /// The lower tail of `stdtr(nu, x)` for `nu > STDTR_TAIL_NU` and `x < -STDTR_TAIL_X`
 ///
-/// Unlike `incbet` of `w = nu / (nu + x^2)`, this forms the exponent from the exact `x`: with
+/// Unlike `incbet` of `w = nu / (nu + x^2)`, where the rounding of the exponent
+/// `nu / 2 ln(w) ~ -x^2 / 2` costs ~`x^2 / 4` eps, this forms the exponent from the exact `x`: with
 /// `a = nu / 2` and `cf` from `incbet_cf_factor`,
 /// `I_w(a, 1/2) = cf w^a sqrt(1 - w) / (a B(a, 1/2))`, where
 /// `w^a = exp(-x^2 / 2 - a log1pmx(x^2 / nu))`.

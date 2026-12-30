@@ -595,7 +595,8 @@ fn find_df_root(func: impl Fn(f64) -> f64, increasing: bool) -> f64 {
 
 /// The number of search points below 1 over which [`scan_same_sign`] needs `func` to stay constant
 /// to assume that it reached its limit, since the CDFs can also round to a constant before a peak
-/// at small `df`, e.g. at `df ~ 1 / nc^2` for the noncentral t CDF with `t > 0`.
+/// at small `df`, e.g. the noncentral t CDF with `t > 0` between `df = 1` and its peak at
+/// `df ~ 1 / nc^2`, which `8^14 > 1e12` spans for `|nc| <= 1e6`.
 const PLATEAU_K: i32 = 14;
 
 /// `(k, func(8^k))` at the search points `8^k` of [`find_df_root`] from 1 outwards, until `func`
@@ -1582,6 +1583,7 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
 /// - `ln(1 - x)` is computed with `ln_1p`,
 /// - subnormal `x` is handled separately, since it rounds,
 /// - the beta terms are rescaled by powers of 2 if the central one underflows,
+/// - `cumf` and `bratio` are replaced by [`fdtr`](crate::fdtr) and `betainc_xy`.
 fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let Ncf {
         dfn,
@@ -2325,12 +2327,15 @@ fn nct_long_tail(t: f64, nc: f64) -> bool {
 /// Unlike in SciPy, and as in [`cumfnc`],
 /// - the series is summed to machine precision, instead of to a relative tolerance of `1e-7`,
 /// - `t` and `nc` are treated as 0 below `eps` and `1e-102` instead of `1e-10`, and the shortcuts
-///   for `B(2 cent)` and `B(2 cent + 1)` near 0 or 1 are dropped,
+///   for `B(2 cent)` and `B(2 cent + 1)` near 0 or 1 are dropped, since they cut off the sum at
+///   `1e-10`, or lose the terms below `cent`,
 /// - the Poisson weights are computed from `λ` with its low part, as products if `cent < 13`, and
 ///   else by Stirling's formula, and `ln(1 - x)` with `ln_1p`,
 /// - each beta term shares its power `x^a y^b / B(a, b)` with its increment in [`nct_beta_start`],
 ///   since their rounding is amplified where the recurrences cancel,
 /// - the beta terms are rescaled by powers of 2 if the central ones underflow,
+/// - `cumt`, `cumnor` and `bratio` are replaced by [`stdtr`](crate::stdtr), [`ndtr`](crate::ndtr)
+///   and `betainc_xy`.
 ///
 /// Unlike in SciPy, the lower tail for `t > 0` and `nc > 0` is summed from the complements of
 /// `B(j)` if it is the smaller tail, instead of as 1 minus the upper tail. As in SciPy, the series
@@ -2580,8 +2585,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     s = Dd::new(ldexp_f64(scent, shift));
     ss = Dd::new(ldexp_f64(sscent, shift));
     // Unlike in SciPy/cdflib, use corrected division for s and ss and multiply before dividing d
-    // and e when the lower tail is dominated by indices below the Poisson peak, by one standard
-    // deviation of the difference of the Poisson and the chi-square factor.
+    // and e when the lower tail is dominated by indices more than one standard deviation (of the
+    // difference of the Poisson and chi-square factors) below the Poisson peak.
     let lower_tail = lower && cent - 0.5 * t2 > (cent * (1.0 + cent / a)).sqrt();
     while xi >= 0.5 {
         if WIDE {
@@ -2864,7 +2869,9 @@ fn nct_mixed_trapezoid(a: f64, rho: f64, lambda: f64, h: f64, k: f64, beta: f64)
 
 // A step with a trapezoidal error of at most ε/4 of the integral: for d < π/4, the error is at most
 // 2/expm1(2πd/step) times the largest L1 norm of F on x + iy, |y| < d (Trefethen and Weideman 2014,
-// Theorem 5.1).
+// Theorem 5.1). Both bounds of that norm, relative to the integral, use
+// |1+v*e^(2iy)| >= (1+v)*cos(y), |exp(-λ*u^2)| = exp(-λ*v) * exp(λ*(1 - cos(2y))*v), and
+// 2(λ-c) E[v] <= 1 + 2a E[ζ/(1+ζ)] under F*exp(c*v), from integrating by parts.
 fn nct_mixed_step(a: f64, rho: f64, lambda: f64, h: f64, beta: f64) -> f64 {
     const TOLERANCE: f64 = f64::EPSILON / 4.0;
     // ln(2/TOLERANCE)
@@ -2885,8 +2892,9 @@ fn nct_mixed_step(a: f64, rho: f64, lambda: f64, h: f64, beta: f64) -> f64 {
     let (d, cos_2d, cos_d) = strip(2.5 * a + 1.5);
     let global = step(d, -(a + 1.0) * cos_d.ln() - (a + 0.5) * cos_2d.ln());
 
-    // Split at x0 < 0, where ζ0 = K/a <= 1. Left of x0, the bounds decay geometrically from F(x0),
-    // which log-concavity bounds by the integral (see `left_peak`).
+    // Split at x0 < 0, where ζ0 = K/a <= 1. Right of x0, |1+ζ*e^(-2iy)|^-a <= (1+ζ)^-a * exp(2Kτ),
+    // τ = tan(d)^2, and a E[ζ/(1+ζ)] <= K + left_mean. Left of x0, the bounds decay geometrically
+    // from F(x0), which log-concavity bounds by the integral (see `left_peak`).
     let zeta_h = rho / h;
     let big_k = 2.0 * beta + SPLIT_OFFSET;
     let zeta0 = big_k / a;

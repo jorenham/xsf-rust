@@ -39,9 +39,9 @@ pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
 // Require 100 times less estimated loss for a single Pfaff sum or a recurrence cross-check.
 const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 /// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces an
-/// accurate series of the Pfaff transformations (empirical), and with which the power series
-/// replaces the Euler transformation. Twice the estimate has to stay below it for `hyt2f1` to keep
-/// a Pfaff series.
+/// accurate series of the Pfaff transformations, as that is often more accurate than its own
+/// estimate (empirical), and with which the power series replaces the Euler transformation. Twice
+/// the estimate has to stay below it for `hyt2f1` to keep a Pfaff series.
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
 const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
@@ -1200,7 +1200,8 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
 /// - in the outermost call, when the Pfaff argument rounds to one and neither `a` nor `b` is a
 ///   nonpositive integer
 /// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5), as the
-///   other paths lose all digits when the terms of that polynomial cancel
+///   other paths lose all digits when the terms of that polynomial cancel. Not in the
+///   transformations, where c - a can round to one.
 fn recur_first(
     a: f64,
     b: f64,
@@ -1517,8 +1518,9 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
 
     // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
     // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1, where
-    // later paths can lose digits or diverge. Not for a nonpositive integer c (see above), nor for
-    // a nonfinite c with -1 <= x < 1. On the cut, the power for an integral exponent, inf at a
+    // later paths can lose digits or diverge. Below the cut by `pow_1mx`, where Cephes and the
+    // recurrence for large parameters round 1 - x. Not for a nonpositive integer c (see above), nor
+    // for a nonfinite c with -1 <= x < 1. On the cut, the power for an integral exponent, inf at a
     // distance of at least `HYP2F1_EPS` from an integer, and else resume dispatch.
     if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
         let e = if a == c { b } else { a };
@@ -1783,9 +1785,10 @@ fn hyp2f1_euler(
     }
     // Unlike in xsf, if the saved recurrence was inaccurate, also try `s^d y` by `hyp2f1_recur`
     // with `c - a` and `c - b` in double-double for x < -1 and `c` within `HYP2F1_EULER_NEAR_POLE`
-    // of a pole of `1 / (c)_k`, if the rounding of these can dominate the error of `y`, or if `y`
-    // isn't finite. Its steps aren't symmetric under this transformation, so they can be accurate
-    // where those for `F(a, b; c; x)` aren't.
+    // of a pole of `1 / (c)_k`, so close that the rounding of `c` over its distance to it exceeds
+    // `HYP2F1_ETHRESH`, if the rounding of these can dominate the error of `y`, or if `y` isn't
+    // finite. Its steps aren't symmetric under this transformation, so they can be accurate where
+    // those for `F(a, b; c; x)` aren't.
     let sensitive =
         c < 0.0 && integer_distance(c) <= HYP2F1_EULER_NEAR_POLE && roundoff_near_int(c);
     let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
@@ -1988,10 +1991,13 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     let q = q * (-x).powf(-b);
     let (u, v) = weight_reciprocal_terms(a, b, c, e, p, q, |t| rgamma(c - t));
 
-    // Unlike in xsf, keep the series if its error estimate is smaller than the
-    // cancellation of `u + v`, or if it is accurate, unless a heuristic error
-    // estimate of `u + v` is smaller and below `HYP2F1_RECIP_MAX_ERR`, and `p`,
-    // `q` and the sum are normal (the estimate misses the rounding of a subnormal).
+    // Unlike in xsf, keep the series if its error estimate is smaller than the cancellation of
+    // `u + v`, or if it is accurate, unless a heuristic error estimate of `u + v` is smaller and
+    // below `HYP2F1_RECIP_MAX_ERR`, and `p`, `q` and the sum are normal (the estimate misses the
+    // rounding of a subnormal).
+    //
+    // That adds, for `p` and `q` by their share of the sum, their error estimates and the rounding
+    // of `b - a` and of `c - a` or `c - b`, each as in `pole`.
     let sum = u + v;
     let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
@@ -2158,7 +2164,7 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (low, high) = (a.min(b), a.max(b));
     let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
     let s = Dd::ONE - x;
-    // The bound of the term ratios for k >= start (with k + c >= v)
+    // For k >= start (with k + c >= v), the term ratios are at most `1 - 1 / bound`.
     let (start, bound) = if u > 0.0 {
         let p = if c > u { u * ((c - v) / c) } else { u - v };
         ((-2.0 * x * (p - 1.0)).max(v - c), 2.0 * s.hi)

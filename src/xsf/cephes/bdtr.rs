@@ -5,7 +5,7 @@
 //!
 //! The Cephes `expm1` from `cephes/unity.h` is replaced by `f64::exp_m1` from the Rust standard
 //! library, like in `xsf/exp.rs`. In `bdtri`, `log1p(y - 1)` is replaced by `ln(y)`, which is more
-//! accurate.
+//! accurate, since `y - 1` is exact for `y > 0.8`.
 
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
 use crate::xsf::cephes::incbi::incbi_dist;

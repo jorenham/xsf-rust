@@ -63,8 +63,8 @@ pub(super) fn hyp3f0_near_coincident(a: &[f64], b: &[f64], z: f64) -> Option<Est
     upper.sort_unstable_by(f64::total_cmp);
     let [lo, mid, hi] = upper;
     let delta = mid - lo;
-    // With M = Γ(lo)*Γ(hi)/Γ(mid)^2, the absolute error is at most 1 - 1/M <= ln(M) <= delta²
-    // (1/lo² + 1/lo) (DLMF 5.15.1).
+    // The symmetrized Gamma density ratio is cosh(delta*ln(X/Y))/M, with M = Γ(lo)*Γ(hi)/Γ(mid)^2.
+    // The absolute error is at most 1 - 1/M <= ln(M) <= delta² (1/lo² + 1/lo) (DLMF 5.15.1).
     let ratio = delta / lo;
     let bound = 2.0 * ratio * (ratio + delta); // allow for rounding in the bound
     // The bound forces mid - lo < lo. Equal spacings then give exact subtractions by Sterbenz.
@@ -703,8 +703,11 @@ fn hyp2f0_miller(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
 
 /// Borel sum of `2F0(a1, a2;; z)` for `z < 0` (DLMF 13.6.21)
 ///
-/// For large arguments and nearly terminating series, prefer the residues. The last resort is the
-/// most accurate `U` at `margin = 0.0`.
+/// Tries `x^a1 U(a1, a1 - a2 + 1, x)` with `CHGU_DIGITS_MARGIN`, the truncated asymptotic series,
+/// the swapped `U` orientation (DLMF 13.2.40), double-double Weniger and double-double residues
+/// (`pfq_borel_dd`), Miller's algorithm (`hyp2f0_miller`) where the residues cancel, e.g. for
+/// `a1, a2 < 0`, and finally the cached `U` evaluations at `margin = 0.0`. For large arguments and
+/// nearly terminating series, prefer the residues.
 pub(super) fn hyp2f0_borel(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
     // the smaller |a_i| first, as x^a1 then overflows less often
     let (a1, a2) = if a1.abs() <= a2.abs() {

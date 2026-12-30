@@ -914,8 +914,9 @@ pub(crate) fn lamn(n: i32, x: f64, nm: &mut i32, bl: &mut [f64], dl: &mut [f64])
     //          point for backward recurrence
     // =========================================================
 
-    // NOTE: bl[nm + 1] and dl[nm + 1] can be written, which is out of bounds for n == 0 with
-    // buffers of length n + 2. The caller (jahnke_emden_lambda) passes n >= 1.
+    // NOTE: bl[nm + 1] and dl[nm + 1] can be written (unlike in xsf), which is out of bounds for
+    // n == 0 (where `*nm` is 1) with buffers of length n + 2. The caller (jahnke_emden_lambda)
+    // passes n >= 1.
     *nm = n;
     if x.abs() <= LAM_SERIES_MAX_X {
         let x2 = x * x;
@@ -1143,8 +1144,9 @@ pub(crate) fn msta1(x: f64, mp: i32) -> i32 {
     // ===================================================
 
     // NOTE: the `(int)` casts here and in `msta_secant` are UB in C++ for |x| >= 2^31 / 1.1 or NaN,
-    // and if the secant step is NaN, +-inf or huge. The sums with these can then overflow i32.
-    // jynbh only calls this for x >= 1e-100 with n > 0.9 * x or x <= 300.
+    // and if the secant step is NaN, +-inf or huge. `as i32` saturates (g++ gives INT_MIN), so the
+    // sums with these can overflow i32 (a panic in debug builds). jynbh only calls this for
+    // x >= 1e-100 with n > 0.9 * x or x <= 300.
     let a0 = x.abs();
     msta_secant(a0, (1.1 * a0) as i32 + 1, f64::from(mp))
 }

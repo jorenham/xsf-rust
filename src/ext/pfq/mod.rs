@@ -204,11 +204,12 @@ const PFQ_WENIGER_MAX_Z: f64 = -0.6;
 const PFQ_WENIGER_FIRST_Z: f64 = -1.5;
 
 /// From this `|z|` on, `hyp2f2` tries the asymptotic expansion before the series, as for `z < 0`
-/// the terms of the series then reach about `e^|z| > 10^13`
+/// the terms of the series then reach about `e^|z| > 10^13`, and the expansion is often accurate
+/// and cheaper
 const HYP2F2_ASYMPTOTIC_FIRST: f64 = 30.0;
 
-/// From this `-z` on, `hyp1f2` tries the asymptotic expansion before the series, as for
-/// `HYP2F2_ASYMPTOTIC_FIRST` with terms of about `e^(2 sqrt(-z))`
+/// From this `-z` on, `hyp1f2` tries the asymptotic expansion before the series, as its terms then
+/// reach about `e^(2 sqrt(-z)) > 10^13` (for `z > 0`, the series is more accurate)
 const HYP1F2_ASYMPTOTIC_FIRST: f64 = 225.0;
 
 /// If the terms of the series of pFq for `p <= q` and `z < 0` reach about this power of

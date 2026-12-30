@@ -81,8 +81,8 @@ impl Real for Dd {
 
 // Series evaluators.
 //
-// Since these are only used by the complex `hyp2f1`, they are only implemented for complex `T`. The
-// `func_name` parameter of `set_error` is omitted.
+// Since these are only used by the complex `hyp2f1`, they are only implemented for complex `T`.
+// Their `func_name` parameter, which only `set_error` uses, is omitted.
 
 /// Sum an infinite series to a given precision.
 ///

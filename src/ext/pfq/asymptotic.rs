@@ -663,10 +663,11 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
         });
         asymptotic_sum(terms, settled, z.abs().sqrt(), bound)
     } else {
-        // No term up to `m` is larger than term `n` while `w(n) + w(m) <= 2`, for a bound `w(m)` on
-        // the ratios that is linear in `m`, with `w(n) = above`. From `w(m) >= spread` on, the
-        // terms grow for good. So the sum only ends at an `n` with `above + spread <= 2` (above
-        // their rounding), and not at a term that a later one exceeds.
+        // No term up to `m` is larger than term `n` while `w(n) + w(m) <= 2`, as the ratios are at
+        // most a `w(m)` that is linear in `m`, with `w(n) = above`. They are at least
+        // `w(m) / spread`, so from `w(m) >= spread` on, the terms grow for good. The sum thus only
+        // ends at an `n` with `above + spread <= 2` (above their rounding), and not at a term that
+        // a later one exceeds.
         let ends = |n: f64| {
             let shift = |x: &Dd| (*x + n).hi;
             let unpaired = shift(&up[low.len()]) / z.abs();
@@ -1211,7 +1212,8 @@ pub(super) fn pfq_asymptotic(
     let mut y = Estimate::scaled(larger, smaller);
     // For p = q, also add the value of the smaller part where the bound on its size exceeds eps
     // relative to the result and the estimated relative error of the value is below 1. This is
-    // DLMF 16.11.7 averaged over both signs.
+    // DLMF 16.11.7 averaged over both signs: for z > 0, the real part of the algebraic part, and
+    // for z < 0 of the exponential part, with z^nu = |z|^nu e^(+-pi i nu).
     if kappa == 1
         && y.is_accurate()
         && y.y.is_finite()

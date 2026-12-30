@@ -73,6 +73,8 @@ impl IncbetNorm {
 /// Unlike in xsf, which returns NaN or 0 then, this is `t b / (a + b)`, as the ratio of Gamma
 /// functions is 1 to within eps. If `b / (a + b)` is subnormal, `t` is divided first, so that the
 /// product keeps its digits.
+///
+/// Unlike in xsf, `t` is evaluated only if subnormal beta normalization is needed.
 fn incbet_subnormal_div_a_beta(a: f64, b: f64, t: impl FnOnce() -> f64) -> Option<f64> {
     if a.min(b) >= f64::MIN_POSITIVE {
         return None;
@@ -237,8 +239,10 @@ pub(crate) const INCBET_LN_POW_MIN_GAIN: f64 = 2.0;
 /// `p ln(v) - lbeta(p, q)` (`t`) as `p ln(q v) - ln_pow_beta(q, p)` if `q > BETA_ASYMP_FACTOR
 /// max(p, 1)` and the former rounds `INCBET_LN_POW_MIN_GAIN` times more, else `None`
 ///
-/// Unlike in xsf, which loses the `p ln(q)` of `lbeta` (`lbeta_asymp`) to cancellation. Only if
-/// `q v` is normal, as it rounds otherwise.
+/// Unlike in xsf, which loses the `p ln(q)` of `lbeta` (`lbeta_asymp`) to cancellation. On top of
+/// the `|t| eps` that both lose, the former rounds by up to `(p ln(q) + p |ln(v)|) eps`, the latter
+/// by up to `(p |ln(q v)| + p + |ln_pow_beta|) eps`, with `p eps` from rounding `q v`, so only if
+/// that is normal.
 pub(crate) fn incbet_ln_pow_asymp(p: f64, q: f64, v: f64, t: f64) -> Option<f64> {
     let qv = q * v;
     if q <= BETA_ASYMP_FACTOR * p.max(1.0) || qv < f64::MIN_POSITIVE {

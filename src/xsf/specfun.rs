@@ -512,7 +512,9 @@ fn hypu_poly_params(a: f64, b: f64) -> Option<(f64, f64, bool)> {
 /// digits as `chgu` compares it and for the result; NaN if a (heuristic) check finds that the
 /// recurrence is ill-conditioned; for small `a` by `hypu_sum_b`, unless that cancels
 ///
-/// The `chgu` calls for the starting values come back here at most once.
+/// `chgu` calls this only for `a < 1`, and the starting values have `a >= 1`, so their `chgu` calls
+/// don't come back here (or only once, if `a + m` rounds to just below 1). A start `a + j` in
+/// `(-0.5, 0.5]` comes back here, but doesn't start near 0 again.
 ///
 /// Unlike in xsf, `a + a_lo` (for `b < 1`, `a - b + 1 + a_lo`) is the value before rounding.
 fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {

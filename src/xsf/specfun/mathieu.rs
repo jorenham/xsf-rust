@@ -1300,6 +1300,9 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, divide by a later coefficient where the products cancel by more than their
     // number before the turning point. Past it, they only do so next to the zeros of the function.
+    //
+    // The products with the coefficients up to the largest one, which mostly share a sign, then add
+    // up: the factors of the dominant ones are positive, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
     let terms = f64::from(km);
     if kc == 1
         && gap > 0.0

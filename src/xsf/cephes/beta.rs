@@ -155,6 +155,9 @@ fn stirling_q(a: f64, b: f64) -> f64 {
 /// ```text
 /// B(a, b) = sqrt(2 pi / a) q^(b - 1/2) (1 - q)^a exp(-incbet_corr(a, b)).
 /// ```
+///
+/// The rounding error `d` of `q` contributes only `~d / (2 q)`, as `q^b (1 - q)^a` is stationary at
+/// `q = b / (a + b)`.
 fn beta_stirling(a: f64, b: f64) -> f64 {
     let q = stirling_q(a, b);
     let p = 1.0 - q;

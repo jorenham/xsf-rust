@@ -21,7 +21,9 @@
 //!      `HYP2F1_ETHRESH`, we also recur up in the degree (DLMF 15.5.11), for `F(-n, c - q; c; w)`
 //!      and the form (DLMF 15.8.7)
 //!      `F(-n, q; c; z) = (c - q)_n / (c)_n F(-n, q; q - c - n + 1; 1 - z)`, often more stable if
-//!      `c < 0`. Near a root, where all of these can lose digits, we also sum in double-double.
+//!      `c < 0`. If neither is within `HYP2F1_ETHRESH` either, e.g. near a root, we also sum
+//!      `F(-n, c - q; c; w)` in double-double. The best of these is returned if its error bound is
+//!      at most `HYP2F1_RECUR_TOL`.
 //!
 //! 3. If `c <= max(0, q)` and that loses too much precision, also sum it at `C = c + n` and
 //!    `C = c + n + 1`, with the smallest `n` with `c + n > max(0, q)`, and recur down to `C = c`
@@ -33,7 +35,10 @@
 //! 4. For `x < -1`, first try the 1/x transformation (DLMF 15.8.2), with `w = 1 / (1 - x)`, as for
 //!    large `|x|` the series of step 2 take about `|p| |x|` terms.
 //!    - If the Pfaff series has positive terms and `w <= |1/x|`, while the nonterminating
-//!      reciprocal series is expected to cancel too much, the 4 combinations come first instead.
+//!      reciprocal series is expected to cancel too much, the 4 combinations come first instead,
+//!      and the 1/x transformation follows only if their error bounds exceed `HYP2F1_RECUR_TOL`.
+//!    - Else the 4 combinations follow only if the error bound of the 1/x transformation exceeds
+//!      `HYP2F1_ETHRESH`.
 //!    - If `b - a` is not an integer and `a` or `c - b` is a non-positive integer, the term of `b`
 //!      is 0 (at a pole of its Gamma factors).
 //!    - If `b - a` is near an integer (a pole of its Gamma factors), its two terms combined come
@@ -51,7 +56,8 @@
 //!
 //! 6. If `c < 0` and all error bounds so far exceed `HYP2F1_RECUR_TOL`, also try `F` from two other
 //!    solutions of its differential equation (DLMF 15.10.19): the second solution at 0, and one
-//!    term of the transformation of step 4 (or of step 5 if `0 < x < 1`). See `recip_connect`.
+//!    term of the transformation of step 4 (or of step 5 if `0 < x < 1`). See `recip_connect`. For
+//!    `c > 0`, it rarely had the smallest error bound in our tests.
 //!
 //! 7. If all error bounds still exceed `HYP2F1_RECUR_TOL`, recur down in `c` as in step 3, but from
 //!    other start values, as those of step 3 can lose precision for every `n` (e.g. if `p` is large
@@ -62,9 +68,11 @@
 //!      - `F(a, b + k; c + k; x)` for `(a, c - b, x / (x - 1))`
 //!      - `F(a + k, b; c + k; x)` for `(c - a, b, x / (x - 1))`
 //!    - For each, `y_n` and `y_(n+1)` (with `n` as in step 3, but at least 1) come from steps 1 to
-//!      5, then recur down to `k = 0`.
+//!      5, then recur down to `k = 0`. If `z > 0`, the recurrence need not be stable, but its error
+//!      bound still holds.
 //!    - Those with `c > max(0, q)` (so `n = 1`) are skipped unless steps 1 to 6 got within
-//!      `HYP2F1_RECUR_SHIFT_TOL`, as their start values hardly differ from `F(a, b; c; x)`.
+//!      `HYP2F1_RECUR_SHIFT_TOL`, as their start values hardly differ from `F(a, b; c; x)`, and
+//!      improve the bound only a little.
 //!
 //! 8. If they still do in the log case of steps 4 and 5, interpolate that transformation in `b`,
 //!    between Chebyshev nodes around the integer `b - a` (or `c - a - b`), as the series of
@@ -301,7 +309,8 @@ fn add_hi(v: Dd, k: f64) -> f64 {
 ///
 /// i.e. `d_k = 1/(k + 1) + 1/(c + k) - 1/(p + k) - 1/(r + k)` if `eps = 0`.
 ///
-/// It's inlined, since the weights slow down the unweighted series otherwise.
+/// It sums through at most `t_kmax`. It's inlined, since the weights slow down the unweighted
+/// series otherwise.
 #[allow(clippy::inline_always)]
 #[inline(always)]
 fn series_weighted(
@@ -552,7 +561,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     };
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
     // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
-    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0.
+    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids dividing
+    // by k - 1 - n.
     let series = |z: Dd, log: bool| {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
         let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
@@ -610,7 +620,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
 ///   `d_(k-1) / d_k = C_k / A_k * y_(k+1) / y_(k-1)`, and on the way back up we evaluate
 ///   `u_m = 1 + u_(m-1) d_(m-1) / d_m`.
 /// - The bound is `sum_m |t_m u_m|`, plus the errors of `y_n` and `y_(n+1)` times `|u_n|` and
-///   `|1 - u_n|`.
+///   `|1 - u_n|`. Where `y` oscillates in `k`, the `d_k` change sign, and `|u_m|` can stay small,
+///   while `(|d_0| + ... + |d_m|) / |d_m|` grows like `m`.
 fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -> Option<Scaled> {
     let n = n as u32;
     let finite_nonzero = |v: f64| (v != 0.0 && v.is_finite()).then_some(v);
@@ -834,7 +845,7 @@ fn hyp2f1_poly(
             if err_of(best) <= HYP2F1_ETHRESH {
                 return best;
             }
-            // near a root, but only if accurate, as the rounding of `w` can make it less so than
+            // (e.g. near a root), only if accurate, as the rounding of `w` can make it less so than
             // the paths of the caller
             let y_dd = poly_dd(n, r, c, w, false).filter(|y| y.err <= HYP2F1_ETHRESH);
             min_err(best, y_dd.map(|y| y.with_l(l)))
@@ -1513,9 +1524,9 @@ fn recip_interp(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, shift: f64) -> Option<S
 }
 
 /// `F(a, b; c; x)` for finite `x != 0` and an integer `a` or `b = -n < 0`, with `c` not an integer
-/// in `(-n, 0]`: the polynomial (DLMF 15.2.4, or 15.2.5 for an integer `c <= -n`) in double-double;
-/// if that is inaccurate, its Pfaff transformation (DLMF 15.8.1) for `x < 1`, and its reversal
-/// about 1 (DLMF 15.8.7); at `x = 1`, Chu-Vandermonde
+/// in `(-n, 0]`: the polynomial (DLMF 15.2.4, or 15.2.5 for an integer `c <= -n`) in double-double,
+/// as its terms can cancel by `1 / eps` or more; if that is inaccurate, its Pfaff transformation
+/// (DLMF 15.8.1) for `x < 1`, and its reversal about 1 (DLMF 15.8.7); at `x = 1`, Chu-Vandermonde
 pub(crate) fn hyp2f1_poly_dd(
     a: impl Into<Dd>,
     b: impl Into<Dd>,

@@ -1788,9 +1788,9 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
     // imaginary parts of the seeds of the recurrence can be subnormal
     lq_lift_im(lqn_c64, z, n, &mut cqn, &mut cqd);
 
-    // For a tiny real coordinate, use the first-order terms at z = i*y. The dominant parts already
-    // include them to rounding accuracy. The small part of Q is x times Q', and the associated
-    // Legendre equation (DLMF 14.2.2) gives x times Q''.
+    // For a tiny real coordinate, use the first-order terms at z = i*y. The dominant parts are even
+    // in Re z, so they already include them to rounding accuracy. The small part of Q is x times
+    // Q', and the associated Legendre equation (DLMF 14.2.2) gives x times Q''.
     let (x, y) = (z.re, z.im);
     let d = (y.abs() / f64::from(n + 1)).min(1.0);
     let denom = 1.0 + y * y;

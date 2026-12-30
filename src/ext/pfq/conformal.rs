@@ -282,8 +282,8 @@ pub(super) fn pfq_conformal(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     }
     let (y4, top) = conformal_sum::<6>(a, b, z);
     // The rounding errors of the partial sums, and those of the first terms, which the divisions by
-    // the `b_j + n` near zero amplify alike for both `m`. This saves the other sum if they are too
-    // large.
+    // the `b_j + n` near zero amplify alike for both `m`. If these are too large, the other sum is
+    // skipped.
     let distance = |b: &f64| (b - b.round().min(0.0)).abs().min(1.0);
     let near_pole: f64 = b.iter().map(distance).product();
     let noise = Dd::EPSILON * top.max(1.0 / near_pole);

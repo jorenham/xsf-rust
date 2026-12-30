@@ -1337,7 +1337,7 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// The number of terms of the Taylor series in [`hermite_step`], and how many of them are computed
 /// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
-/// its value from the 43rd on, and below 1e-3 of it from the 17th.
+/// its value from the 43rd on, and below 1e-3 of it from the 17th, so f64 suffices for the latter.
 const HERMITE_TERMS: usize = 44;
 const HERMITE_DD_TERMS: usize = 16;
 

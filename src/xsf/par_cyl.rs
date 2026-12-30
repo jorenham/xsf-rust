@@ -2021,8 +2021,9 @@ fn pb_scaled_backward<const D: bool>(
     let ca = |w| if D { (1.0, w) } else { (w + 1.0, 1.0) };
     let ys = pb_recur(orders, y, seeds, ca, w)?;
     // Use the leading A and B corrections as a margin for the omitted terms (DLMF 12.10.37). Bi'/Bi
-    // is at most √z here, so B starts at μ^-2, and A_1 at μ^-4. Allow eight eps for the rounded
-    // Airy mantissa, normalization and split exponential.
+    // is at most √z here, so B starts at μ^-2, and A_1 at μ^-4. At t >= sqrt(2),
+    // |sqrt(zeta) B_0| < 1 and |A_1| < 2 (12.10.42). Allow eight eps for the rounded Airy mantissa,
+    // normalization and split exponential.
     let inv_mu2 = (2.0 * (w + 0.5)).recip();
     let seed_error = inv_mu2 * (1.0 + 2.0 * inv_mu2) + 8.0 * f64::EPSILON;
     // Unlike in xsf, use the scalar fallback only for cutoff-adjacent components.
