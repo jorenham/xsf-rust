@@ -32,7 +32,7 @@ struct NormalRange {
     /// Relative error to aim for
     tol: f64,
     /// Whether to evaluate the derivative, which is 0 otherwise
-    with_slope: bool,
+    with_derivative: bool,
     step: f64,
     /// About the median of the largest sample
     median: f64,
@@ -56,7 +56,7 @@ impl NormalRange {
     const START: f64 = -9.0;
 
     /// `slope` is that of ln P(W <= w) in ln(w), at the least w that matters.
-    fn new(k: f64, slope: f64, upper: bool, tol: f64, with_slope: bool) -> Self {
+    fn new(k: f64, slope: f64, upper: bool, tol: f64, with_derivative: bool) -> Self {
         // On Im z = y the integrand is at most exp(k y^2 / 2) times that on the real line. By
         // Poisson summation the error is then 2 exp(-2 π^2 / (k step^2)). For large k the largest
         // sample has a Gumbel density of scale b = 1 / √(2 ln k). Its error exp(-π^2 b / step) is
@@ -70,7 +70,7 @@ impl NormalRange {
             k,
             upper,
             tol,
-            with_slope,
+            with_derivative,
             step: PI * (-2.0 / (ln_tol * k_step)).sqrt(),
             median: -ndtri(1.0 / (k + 1.0)),
             nodes: Vec::new(),
@@ -115,26 +115,26 @@ impl NormalRange {
 
     /// Add the terms on either side of `peak` until they are negligible.
     fn integrate(&mut self, w: f64, ln_w: f64, peak: f64, floor: f64) -> Dual {
-        let (upper, with_slope, others) = (self.upper, self.with_slope, self.k - 1.0);
+        let (upper, with_derivative, others) = (self.upper, self.with_derivative, self.k - 1.0);
         let cutoff = 0.5 * self.tol;
         let start = ((peak - Self::START) / self.step) as usize;
-        let (mut sum, mut slope) = (0.0, 0.0);
+        let (mut sum, mut derivative) = (0.0, 0.0);
         let mut add = |i| {
             let node = self.node(i);
             let ln_fraction = node.ln_fraction(w, ln_w);
             let ln_p = others * ln_fraction;
             let term = node.weight * if upper { -ln_p.exp_m1() } else { ln_p.exp() };
             sum += term;
-            if with_slope {
+            if with_derivative {
                 let ln_density = ln_p - ln_fraction - 0.5 * (node.z - w).powi(2) + ln_w;
-                slope += node.weight * others * ln_density.exp() / (SQRT_TAU * node.cdf);
+                derivative += node.weight * others * ln_density.exp() / (SQRT_TAU * node.cdf);
             }
             term > floor.max(cutoff * sum)
         };
         // The first range ends at least `-START` beyond the peak.
         let _ = (start..2 * start).all(&mut add);
         let _ = (0..start).rev().all(&mut add);
-        [sum, if upper { -slope } else { slope }]
+        [sum, if upper { -derivative } else { derivative }]
     }
 }
 
@@ -187,13 +187,18 @@ fn ln_range_at_peak(ln_q: f64, k: f64, df: f64) -> f64 {
 }
 
 /// Either tail of the studentized range distribution
+fn studentized_range_tail(q: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
+    studentized_range(q, k, df, upper, f64::EPSILON, false).map(|[p, _]| p)
+}
+
+/// Either tail to a relative error of about `tol`, and its derivative if `with_derivative`
 fn studentized_range(
     q: f64,
     k: f64,
     df: f64,
     upper: bool,
     tol: f64,
-    with_slope: bool,
+    with_derivative: bool,
 ) -> Option<Dual> {
     if !(k > 1.0 && df > 0.0) || q.is_nan() {
         return Some([f64::NAN; 2]);
@@ -214,7 +219,7 @@ fn studentized_range(
         return Some([0.0, 0.0]);
     }
     let slope = range_log_slope(k, ln_peak);
-    let mut range = NormalRange::new(k, slope, upper, tol, with_slope);
+    let mut range = NormalRange::new(k, slope, upper, tol, with_derivative);
     let p = if df == f64::INFINITY {
         Some(range.probability(q, q.ln(), 0.0))
     } else {
@@ -272,19 +277,21 @@ fn independent_pairs_quantile(p: f64, k: f64, df: f64, upper: bool) -> f64 {
 
 /// Quantile by Newton's method for ln(q), or None if it does not converge
 fn newton_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
-    let solve = |start: f64, tol: f64| {
+    let mut q = independent_pairs_quantile(p, k, df, upper);
+    // The first pass has a less accurate tail, which is about 3 times as fast.
+    for tol in [SQRT_EPSILON, f64::EPSILON] {
         let residual = |ln_ratio: f64| {
-            let q = start * ln_ratio.exp();
-            let tail = studentized_range(q, k, df, upper, tol, true);
-            tail.map_or((f64::NAN, f64::NAN), |[tail, slope]| ((tail / p).ln(), slope / tail))
+            let tail = studentized_range(q * ln_ratio.exp(), k, df, upper, tol, true);
+            tail.map_or((f64::NAN, f64::NAN), |[tail, dp]| ((tail / p).ln(), dp / tail))
         };
         // The error after a step is about the square of that step.
         let (ln_ratio, status) = find_root_newton(residual, 0.0, 0.0, tol.sqrt(), 8);
-        (status == NewtonRootFinderStatus::Success).then(|| start * ln_ratio.exp())
-    };
-    // The less accurate tail is about 3 times as fast.
-    let coarse = solve(independent_pairs_quantile(p, k, df, upper), SQRT_EPSILON)?;
-    solve(coarse, f64::EPSILON)
+        if status != NewtonRootFinderStatus::Success {
+            return None;
+        }
+        q *= ln_ratio.exp();
+    }
+    Some(q)
 }
 
 /// Root in ln(q) of the logarithm of either tail relative to p
@@ -292,9 +299,9 @@ fn ln_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
     let failed = Cell::new(false);
     // 0 ends the search where the tail is `None`.
     let residual = |ln_q: f64| {
-        let tail = studentized_range(ln_q.exp().min(f64::MAX), k, df, upper, f64::EPSILON, false);
+        let tail = studentized_range_tail(ln_q.exp().min(f64::MAX), k, df, upper);
         failed.set(tail.is_none());
-        tail.map_or(0.0, |[tail, _]| (tail / p).ln())
+        tail.map_or(0.0, |tail| (tail / p).ln())
     };
     let (lo, hi) = (DENORM_MIN.ln(), f64::MAX.ln());
     let (a, b, fa, fb, status) =
@@ -351,7 +358,7 @@ fn studentized_range_quantile(p: f64, k: f64, df: f64, upper: bool) -> Option<f6
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
-    studentized_range(q, k, df, false, f64::EPSILON, false).map(|[p, _]| p)
+    studentized_range_tail(q, k, df, false)
 }
 
 /// Survival function of the studentized range distribution
@@ -384,7 +391,7 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> Option<f64> {
 /// - [`stdtr`](crate::stdtr): CDF of the Student t distribution, for $k = 2$
 #[must_use]
 pub fn studentized_range_sf(q: f64, k: f64, df: f64) -> Option<f64> {
-    studentized_range(q, k, df, true, f64::EPSILON, false).map(|[p, _]| p)
+    studentized_range_tail(q, k, df, true)
 }
 
 /// Inverse of [`studentized_range_cdf`] with respect to $q$
