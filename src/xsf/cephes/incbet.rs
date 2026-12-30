@@ -1077,9 +1077,8 @@ pub(crate) fn incbet_tail<const LOG: bool>(
     (t, flag)
 }
 
-/// Log of the continued fraction's prefactor and its compensated lambda, if used.
-/// `powers` is `(a ln(x), b ln(xc))`; without it, use a compensated lambda for the Stirling
-/// prefactor.
+/// Log of the continued fraction's prefactor and its compensated lambda, if used. `powers` is
+/// `(a ln(x), b ln(xc))`; without it, use a compensated lambda for the Stirling prefactor.
 #[inline]
 pub(crate) fn incbet_cf_log(
     a: f64,
@@ -1143,9 +1142,6 @@ pub(crate) fn incbet_cf_factor(a: f64, b: f64, x: f64, y: f64) -> (f64, bool) {
 ///
 /// for $0 \le x \le 1$, with $\B$ the Beta function, and $\B_x$ the (non-regularized)
 /// incomplete Beta function.
-///
-/// # Notes
-/// This can be less accurate than [`scipy.special.betainc`][scipy], especially for small `x`.
 ///
 /// # See also
 /// - [`betaincinv`](crate::betaincinv): Inverse of the regularized incomplete Beta function

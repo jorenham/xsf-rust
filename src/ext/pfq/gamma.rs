@@ -178,9 +178,8 @@ fn mul_gammas_in(
     dd: bool,
     cache: LogGammaCache<'_>,
 ) -> Option<Scaled> {
-    // the product of the `(g)_n^-power`, as a mantissa and an exponent
-    // (`rising_e` is an `f64`, which sums exactly, as many tiny factors can take it out of the
-    // range of `i32`)
+    // the product of the `(g)_n^-power`, as a mantissa and an exponent (`rising_e` is an `f64`,
+    // which sums exactly, as many tiny factors can take it out of the range of `i32`)
     let (mut rising, mut rising_e) = (Dd::ONE, 0.0);
     let gammas = num.into_iter().map(|g| (g, 1.0));
     for (mut g, power) in gammas.chain(den.into_iter().map(|g| (g, -1.0))) {

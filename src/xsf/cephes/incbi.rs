@@ -342,11 +342,6 @@ pub(super) fn incbi(aa: f64, bb: f64, yy0: f64) -> (f64, f64) {
 ///
 /// This function is the quantile function (inverse CDF) of the Beta distribution.
 ///
-/// # Notes
-/// This can be less accurate than [`scipy.special.betaincinv`][scipy]. For example, with
-/// $10^3 < a < 10^5$ and $1/2 < b < 10$, the relative error is up to 5e-14 for
-/// $10^{-300} \le y < 10^{-5}$, but for $a = 10^{10}$ it can be as large as 6e-5.
-///
 /// # See also
 /// - [`betainc`](crate::betainc): Regularized incomplete Beta function $\I_x(a, b)$
 /// - [`betainccinv`]: Inverse of the complement of the regularized incomplete Beta function

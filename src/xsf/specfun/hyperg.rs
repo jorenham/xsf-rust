@@ -307,10 +307,8 @@ fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
 
     // R, with `M(n - m + 1, n + 2, x) = e^x M(alpha, beta, y)`, as `e^(x - x0)` times the sum
     // `e^x0 M(alpha, beta, y)`. That sum stays normal: `x0 = x`, or `-ln_t` if the largest term
-    // would be below `e^GRADUAL_EXP_X0`.
-    //
-    // (`ln_t` estimates the log of the largest term, at the larger root `k` of
-    // `k^2 + (beta + 1 - y) k + beta - alpha y`, where the term ratio is 1)
+    // would be below `e^GRADUAL_EXP_X0`. `ln_t` estimates the log of the largest term, at the
+    // larger root `k` of `k^2 + (beta + 1 - y) k + beta - alpha y`, where the term ratio is 1.
     let (alpha, beta, y) = (1.0 - a, 2.0 - b, -x);
     let x0 = if x > GRADUAL_EXP_X0 {
         x
@@ -3696,9 +3694,8 @@ fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, mode: Tricomi) -> Option<f64> {
             return None;
         }
         if 3.0 * largest * p <= f64::EPSILON * abs_sum {
-            // Unlike in xsf, decline the complex retry if rounding t or summing can cost half
-            // the digits.
-            // Near a zero, t J'_(b-1)(t) is about -t J_b(t) (DLMF 10.6.2).
+            // Unlike in xsf, decline the complex retry if rounding t or summing can cost half the
+            // digits. Near a zero, t J'_(b-1)(t) is about -t J_b(t) (DLMF 10.6.2).
             if matches!(mode, Tricomi::CheckProjection)
                 && sum.abs() < SQRT_EPSILON * abs_sum.max(t * jb.abs())
             {
@@ -5083,8 +5080,7 @@ fn chguit(x: f64, a: f64, b: f64, kummer: bool, id: &mut i32) -> f64 {
     // none if NaN. (relative to U, as d |h| can underflow)
     let err = |d: f64, h: f64| if h == 0.0 { 0.0 } else { d * (h / hu).abs() };
     let rel = err(d_head, hu1) + err(d_tail, hu2);
-    // the rounding error, which grows with the exponents in the integrand and ln Γ(a)
-    // (empirical)
+    // the rounding error, which grows with the exponents in the integrand and ln Γ(a) (empirical)
     let rounding = 2.0 * f64::EPSILON * (1.0 + a.abs() + b.abs() + lg.abs());
     *id = if hu == 0.0 || hu.is_infinite() {
         9
@@ -5198,10 +5194,9 @@ fn chgul_exact_polynomial(x: f64, a: f64, b: f64, old_is_normal: bool) -> Option
     };
     let degree = -a as i32;
     let numerator = |k: f64| -(a + (k - 1.0)) * ((a + k) - b);
-    // Unlike in xsf, evaluate the polynomial by Horner's method for small x.
-    // At x = 1/64, the inverse-power terms are bounded by (128n)^n.
-    // Below it, for 16 <= -round(b) < n, the absolute nonconstant
-    // terms sum to less than 1/5 of the constant term.
+    // Unlike in xsf, evaluate the polynomial by Horner's method for small x. At x = 1/64, the
+    // inverse-power terms are bounded by (128n)^n. Below it, for 16 <= -round(b) < n, the absolute
+    // nonconstant terms sum to less than 1/5 of the constant term.
     if x < 1.0 / 64.0 && degree <= 75 && (a + 1.0..=-16.0).contains(&b.round()) {
         let (_, value) = (1..=degree).fold((1.0, 1.0_f64), |(coef, value), k| {
             let k = f64::from(k);
@@ -5671,9 +5666,8 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
 /// The prefactors `Gamma(1 - b) / Gamma(1 + a - b)` and `-Gamma(b - 1) / Gamma(a) x^(1-b)` of
 /// `chgus`, as `exp(l)` times `r1` and `r2`, with `l` the larger of their logarithms, and the error
 /// bounds of these logarithms; `None` at a pole, or if the smaller isn't normal (as the terms of
-/// either series can grow by about e^x)
-///
-/// (by `ln_gamma` of the exact arguments, so reflected with sinpi near the poles)
+/// either series can grow by about e^x). The logarithms are from `ln_gamma` of the exact arguments,
+/// so reflected with sinpi near the poles.
 fn chgus_ln_prefactors(x: f64, a: f64, b: f64) -> Option<(f64, f64, Dd, (f64, f64))> {
     let ln_ratio = |num, den| {
         let ((n, n_sign, n_err), (d, d_sign, d_err)) = (ln_gamma(num)?, ln_gamma(den)?);

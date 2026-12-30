@@ -1,9 +1,8 @@
 // Positive 3F2 at unity by a telescoping remainder.
 //
-// For the positive series terms t_n, the residual of F(n) is
-// 1 - F(n) + (t_(n+1)/t_n) F(n+1). Multiplying by t_n and summing from N
-// gives the difference between the tail and t_N F(N), since the positive excess
-// implies t_n F(n) tends to zero. If the residual is uniformly bounded by eta,
+// For the positive series terms t_n, the residual of F(n) is 1 - F(n) + (t_(n+1)/t_n) F(n+1).
+// Multiplying by t_n and summing from N gives the difference between the tail and t_N F(N), since
+// the positive excess implies t_n F(n) tends to zero. If the residual is uniformly bounded by eta,
 // the difference is at most eta times the tail.
 use super::{Estimate, PFQ_TOL};
 use crate::consts::UNIT_ROUNDOFF as U;

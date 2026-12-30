@@ -188,13 +188,12 @@ pub(super) fn paired_residues(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
 }
 
 /// The analytic continuation to `z < -1` (DLMF 16.8.8) and an estimate of its relative error (which
-/// may exceed `PFQ_TOL`), or `None` if evaluation fails or the result is neither normal nor a
-/// certain overflow
+/// can exceed `PFQ_TOL`, so callers must check it), or `None` if evaluation fails or the result is
+/// neither normal nor a certain overflow
 ///
 /// This is for `p = q + 1`. It evaluates the algebraic sum via `pfq_alg` (`Alg::Value`), falling
 /// back to `pfq_alg_dd` on failure or inaccuracy when at least one `a_i` is not in an
-/// integer-difference class. It can still return `Some` when neither method meets `PFQ_TOL`, so
-/// callers must check the returned error bound.
+/// integer-difference class.
 pub(super) fn pfq_continuation(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
     pfq_alg(a, b, z, Alg::Value)
         .and_then(add_exp)
@@ -699,11 +698,10 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
 /// Appends the term of `pfq_alg` of the class of `a_m` (the `a_i` that differ from `a_m` by
 /// integers) to `terms`
 ///
-/// The terms of these `a_i` are infinite, unlike the limit of their sum, which is the sum of
-/// the `Residues` at the poles that they share. It pushes one term for the first of the smallest
-/// of them, with the residue `(-1)^k / k!` of the Gamma function in place of each `Gamma(-k)`
-/// of its factor, and leaves `terms` unchanged for the other `a_i` or if the class has no
-/// residues.
+/// The terms of these `a_i` are infinite, unlike the limit of their sum, which is the sum of the
+/// `Residues` at the poles that they share. It pushes one term for the first of the smallest of
+/// them, with the residue `(-1)^k / k!` of the Gamma function in place of each `Gamma(-k)` of its
+/// factor, and leaves `terms` unchanged for the other `a_i` or if the class has no residues.
 ///
 /// The residues are complex for `z > 0`, where it pushes the sum of the bounds on their sizes
 /// with `sizes`, and skips the class for a value.
@@ -1025,8 +1023,7 @@ fn cos_sin_pi_div(k: usize) -> (Dd, Dd) {
 }
 
 /// The sum of the two exponential parts of `pfq_exp` for `z < 0` and `p < q`, which have
-/// `x e^(+-pi i / kappa)` as `x` (DLMF 16.11.8, 16.11.9), relative to
-/// `e^(x cos(pi / kappa))`:
+/// `x e^(+-pi i / kappa)` as `x` (DLMF 16.11.8, 16.11.9), relative to `e^(x cos(pi / kappa))`:
 ///
 /// ```text
 /// 2 sum_k t_k cos(theta - pi k / kappa),
@@ -1131,9 +1128,8 @@ fn pfq_exp_cos(
 /// nu = sum_i a_i - sum_j b_j + (kappa - 1) / 2
 /// ```
 ///
-/// with `kappa = q - p + 1` and `x = kappa z^(1 / kappa)`, which is real for `z > 0` or
-/// `p = q`. Otherwise, it is the sum of the two parts with
-/// `x = kappa |z|^(1 / kappa) e^(+-pi i / kappa)`.
+/// with `kappa = q - p + 1` and `x = kappa z^(1 / kappa)`, which is real for `z > 0` or `p = q`.
+/// Otherwise, it is the sum of the two parts with `x = kappa |z|^(1 / kappa) e^(+-pi i / kappa)`.
 fn pfq_exp(a: &[f64], b: &[f64], z: f64, cache: LogGammaCache<'_>, dd: bool) -> Option<Scaled> {
     let kappa = b.len() + 1 - a.len();
     let x_rel = pfq_exp_x_rel(kappa);
