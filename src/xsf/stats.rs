@@ -411,8 +411,8 @@ fn stdtr_huge_approx(nu: f64, x: f64) -> (f64, f64) {
     // g_1(x) = (x^3 + x) / 4, g_2(x) = (3x^7 - 7x^5 - 5x^3 - 3x) / 96, ...
     //
     // `G` holds g_k(x) / x as polynomials in x^2, and their denominators. The truncation and
-    // rounding errors stay below 0.3 ε. Clamping x at ±40, where φ(x) underflows, keeps x^15
-    // finite.
+    // rounding errors stay below 0.3 ε for |x| < 38.5, where ndtr(x) doesn't underflow. Clamping x
+    // at ±40, where φ(x) underflows, keeps x^15 finite.
     const G: [(&[f64], f64); 4] = [
         (&[1.0, 1.0], 4.0),
         (&[3.0, -7.0, -5.0, -3.0], 96.0),

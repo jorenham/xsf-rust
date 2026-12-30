@@ -621,7 +621,8 @@ fn bessel_weight(m: i32, ip: i32, nm: i32, df: &[f64], kd: i32) -> f64 {
 
 /// Number of terms of the Bessel and Legendre sums, less than the length of `df`.
 fn term_count(m: i32, n: i32, c: f64) -> i32 {
-    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31; `as i32` saturates.
+    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31; `as i32` saturates, so the sum can
+    // overflow.
     25 + (n - m) / 2 + c as i32
 }
 
