@@ -849,10 +849,48 @@ fn test_ncfdtridfd_ncfdtridfn() {
         1e-14,
         &[((1.4, 1e-45, 0.01, 1e-64), 0.462_786_275_455_311_87)],
     );
+    // the upper tail, from Arb
+    xsref::assert_cases(
+        ncfdtridfd,
+        1e-13,
+        &[((240.0, 0.999_999_99, 0.0028, 1.6), 360_689.633_743_665_4)],
+    );
     // `dfn f` overflows, and the subnormal `1 - x` limits the accuracy; the root is from mpmath
     xsref::assert_cases(ncfdtridfd, 1e-9, &[((1e6, 0.5, 1.0, 1e308), 0.001_937_357_577_091_185_3)]);
     xsref::assert_nan(ncfdtridfd, &[(2.0, 0.5, f64::NAN, 15.0)]);
     xsref::assert_nan(|(p, dfd, nc, f)| xsf::ncfdtridfn(p, dfd, nc, f), &[(0.5, 2.0, -1.0, 15.0)]);
+}
+
+#[test]
+fn test_noncentral_inverses_upper_tail() {
+    // from Arb
+    xsref::assert_cases(
+        chndtri,
+        1e-14,
+        &[
+            ((0.99999, 3.0, 0.0), 25.901_749_745_671_49),
+            ((0.99999, 2.0, 200.0), 339.956_852_208_134_6),
+        ],
+    );
+    xsref::assert_cases(
+        |(dfn, dfd, nc, p)| xsf::ncfdtri(dfn, dfd, nc, p),
+        1e-14,
+        &[
+            ((0.5, 10.0, 2.0, 0.99999), 255.039_911_291_914_86),
+            ((2.0, 10.0, 200.0, 0.99999), 1_919.403_949_427_226_2),
+        ],
+    );
+    xsref::assert_cases(
+        ncfdtrinc,
+        1e-14,
+        &[((3.0, f64::INFINITY, 0.99999, 12.0), 2.005_858_677_061_999)],
+    );
+    // from the leading term of the CDF
+    xsref::assert_cases(
+        |(p, dfd, nc, f)| xsf::ncfdtridfn(p, dfd, nc, f),
+        1e-13,
+        &[((0.99995, 10.0, 1e-5, 1e-310), 1.233_030_460_367_364e-7)],
+    );
 }
 
 #[test]
