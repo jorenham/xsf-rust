@@ -2931,8 +2931,8 @@ impl AssocLegendrePDegree<f64> for f64 {
 /// - For $n \ge 0$, an `i32` degree gives `0` for $|m| > n$, whereas an integer `f64` degree gives
 ///   the Ferrers function for $m < -n$ and $-1 \le z \le 1$, with limits $+\infty$ at $z = -1$ and
 ///   `0` at $z = 1$.
-/// - A degree $n < 0$ gives the same result as $-n - 1$, $P_{-n-1}^m(z)$ [^DLMF-neg], except at
-///   $z = -1$ for an `f64` degree.
+/// - A degree $n < 0$ gives the same result as $-n - 1$, $P_{-n-1}^m(z)$ [^DLMF-neg].
+/// - A non-integer degree gives the limit $\pm\infty$ at $z = -1$.
 /// - For real `z` with $|z| > 1$ and $0 < |m| \le n$ (or any `f64` degree with $m \ne 0$), returns
 ///   `NaN`.
 ///

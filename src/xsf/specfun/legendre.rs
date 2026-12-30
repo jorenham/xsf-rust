@@ -131,7 +131,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
 
     // Unlike in xsf, the infinity at x = -1 has the sign (-1)^k for the k zeros of `P_v^m` when
     // m <= 0. Positive orders have the sign of order zero.
-    if x == -1.0 && v.fract().abs() > 0.0 {
+    if x == -1.0 && v.is_finite() && v.fract() != 0.0 {
         let zeros = (v.max(-v - 1.0).ceil() + f64::from(m.min(0))).max(0.0);
         return neg_if_odd(zeros as i64, f64::INFINITY);
     }
