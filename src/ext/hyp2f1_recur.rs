@@ -433,16 +433,9 @@ fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
     series_weighted(p, r, c, w, budget, None, f64::INFINITY)
 }
 
-/// `2F1(-n, n + 1; 1; w)` with `t = 1 - w`, and its relative error bound.
-pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+/// `2F1(-n, n + 1; 1; 1 - t)` for `t < 0.3`, and its relative error bound.
+pub(crate) fn legendre_series(n: f64, t: Dd) -> Option<(f64, f64)> {
     let b = Dd::new(n) + 1.0;
-    // For n < 2 the ratios after k = 2 are at most w, so w^2 <= 1/2 halves the tail every two
-    // terms: two terms per bit, plus the first two.
-    if w.hi * w.hi <= 0.5 {
-        let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
-        let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
-        return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
-    }
     // Pfaff's transformation, with equal upper parameters.
     let lnt = ln_dd(t);
     // Clamp tiny t against underflow, but keep its true log. The first ratio changes by ~eps^2.
@@ -456,7 +449,7 @@ pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
 pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
     if z * z > 0.5 {
-        return legendre_series(n, w, t).map(|(p, err)| (p, err * p.abs()));
+        return legendre_series(n, t).map(|(p, err)| (p, err * p.abs()));
     }
     // Compensated, so the bound does not charge a rounding of the sum per term.
     let tail_factor = z / (1.0 - z);
@@ -536,8 +529,10 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
-    // Start next to an integer degree, as the difference keeps the digits near P_1(0) = 0.
-    let m = n.round();
+    // Next to an integer degree, delta keeps the digits near P_1(0) = 0. That matters where the
+    // linear term, of about (n + 1) x, is at least two bits below 1.
+    let near_origin = (n + 1.0) * x.hi.abs() <= 0.25;
+    let m = if near_origin { n.round() } else { n.floor() }.max(1.0);
     let (mut prev, delta) = legendre_seeds_dd(n - m, w, t);
     let mut p = x * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.

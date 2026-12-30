@@ -2368,29 +2368,16 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
 /// `P_n(x)` for fractional `n > -1`, with `w = (1-x)/2` and `t = (1+x)/2`, or `None` if its error
 /// bound exceeds the hyp2f1 error target.
 fn legendre_fractional_f64(n: f64, x: Dd, w: Dd, t: Dd) -> Option<f64> {
-    // Unlike in xsf, use the direct series only for low degrees or near x = 1.
-    //
-    // The term ratios are at most w*max(1, n(n + 1)). Below 1/4, the tail is under a third of
-    // the last term.
-    let scale = (n * (n + 1.0)).max(1.0);
-    // Rounded up for w.lo and three roundings.
-    let rho = (w.hi * scale) * (1.0 + 3.0 * f64::EPSILON);
-    if rho <= 0.25 {
-        // Stop when the tail is below half a unit roundoff of the sum.
-        let (mut sum, mut term, mut k) = (Dd::ONE, Dd::ONE, 0.0);
-        let nn = Dd::new(n) * (Dd::new(n) + 1.0);
-        loop {
-            term = term * w * (Dd::new(k * (k + 1.0)) - nn) / ((k + 1.0) * (k + 1.0));
-            sum = sum + term;
-            if term.hi.abs() * rho <= sum.hi.abs() * (1.0 - rho) * (f64::EPSILON / 4.0) {
-                return Some(sum.hi);
-            }
-            k += 1.0;
-        }
+    // Unlike in xsf, use the power series only near x = 1 or for low degrees. Its term ratios after
+    // the linear term, w |k(k + 1) - n(n + 1)| / (k + 1)^2 for k >= 1, are at most rho.
+    let nn = n * (n + 1.0);
+    let rho = w.hi * ((nn - 2.0) / 4.0).max(1.0);
+    if rho < HYP2F1_RECUR_NEAR1 {
+        return legendre_direct(n, w, rho);
     }
     // Near x = -1 the logarithmic series ratios are at most (n + 1)^2 * t <= 3/8.
-    if n < 2.0 || t.hi * scale <= 0.25 {
-        return legendre_series(n, w, t)
+    if n < 2.0 || t.hi * nn <= 0.25 {
+        return legendre_series(n, t)
             .filter(|&(_, err)| err <= HYP2F1_ETHRESH)
             .map(|(p, _)| p);
     }
@@ -2413,6 +2400,32 @@ fn legendre_fractional_f64(n: f64, x: Dd, w: Dd, t: Dd) -> Option<f64> {
     let seed_error = e0 + e1;
     let limit = HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt());
     (roundoff + seed_error <= limit).then_some(p)
+}
+
+/// `P_n(x)` for fractional `n > -1` from its power series in `w = (1-x)/2`, whose term ratios after
+/// the linear term are at most `rho < 1`, or `None` if it cancels to below ε, next to a zero.
+fn legendre_direct(n: f64, w: Dd, rho: f64) -> Option<f64> {
+    let nn = Dd::new(n) * (Dd::new(n) + 1.0);
+    let mut term = -(nn * w);
+    let mut sum = term + 1.0;
+    let mut k = 1.0;
+    // Sum in double-double until the rest can be summed in binary64: with a relative error of 4 eps
+    // per step, its error of 4 eps |term| rho / (1 - rho)^2 is then at most eps |sum|.
+    while term.hi.abs() * rho > sum.hi.abs() * (1.0 - rho) * (1.0 - rho) / 4.0 {
+        let next = term * w * (Dd::new(k * (k + 1.0)) - nn);
+        k += 1.0;
+        term = next.quick_div(Dd::new(k * k));
+        sum = sum + term;
+    }
+    // Stop when the remaining tail is below half a unit roundoff of the sum.
+    let (mut term, mut tail) = (term.hi, 0.0);
+    while term.abs() * rho > sum.hi.abs() * (1.0 - rho) * (f64::EPSILON / 4.0) {
+        k += 1.0;
+        term *= (k - 1.0 - n) * (k + n) / (k * k) * w.hi;
+        tail += term;
+    }
+    let p = (sum + tail).hi;
+    (p.abs() >= f64::EPSILON).then_some(p)
 }
 
 /// `P_n^(alpha,-l)(x)` with the zero `((1 + x) / 2)^l` factored out (DLMF Table 18.6.1 and
