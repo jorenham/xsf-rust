@@ -990,11 +990,10 @@ fn cyl_bessel_k_kode<const RECOVER: bool>(mut v: f64, z: C64, kode: i32) -> C64 
         let recover = || recover_bessel_ik(K_FROM_H, v, &[(1.0, 0.0)], z, s);
         return small.flatten().or_else(recover).unwrap_or(cy);
     }
-    // AMOS flushes K to zero near Re(z) = 700, also where K is normal. Scale K exp(z) by
-    // exp(-z) in two steps.
-    // Unlike in xsf, check for a zero AMOS result and a finite scaled value in place of the flags.
-    // Rotate first, use componentwise mul_exp with its log fallback, and use the uniform expansion
-    // for real z if the scaled result overflows.
+    // AMOS flushes K to zero near Re(z) = 700, also where K is normal. Scale K exp(z) by exp(-z) in
+    // two steps. Unlike in xsf, check for a zero AMOS result and a finite scaled value in place of
+    // the flags. Rotate first, use componentwise mul_exp with its log fallback, and use the uniform
+    // expansion for real z if the scaled result overflows.
     if kode == 1 && cy == C64::ZERO {
         let w = cyl_bessel_k_kode::<false>(v, z, 2) * C64::cis(z.im).conj();
         if w.is_finite() {
@@ -1660,8 +1659,7 @@ fn hankel_from_axis_jy((a, b): (f64, f64), (j, y): (f64, f64)) -> Option<C64> {
     (y.is_finite() && j.is_finite() && (j.is_normal() || a.abs() == 1.0)).then(|| c64(a * j, b * y))
 }
 
-/// Unlike in xsf, recover a small real component from J when the norm can exceed
-/// `sqrt(5) * |Re|`.
+/// Unlike in xsf, recover a small real component from J when the norm can exceed `sqrt(5) * |Re|`.
 fn hankel_small_real_part(value: C64) -> bool {
     value.is_finite() && value.re.abs() < 0.5 * value.im.abs()
 }
@@ -2499,13 +2497,11 @@ fn bessel_small_argument_overflow(v: f64, z: C64, weight: f64) -> Option<C64> {
         return None;
     }
     let (im, re) = (-v * z.im.atan2(z.re)).sin_cos();
-    // For half-integers, the relative tails are at most exp(2|z|)-1 (K)
-    // and exp(|z|²/2)-1 (Y). For integers, the Laurent and logarithmic
-    // tails (DLMF 10.8.1 and 10.31.1) are also less than 8m.
-    // At fractional parts in [1/8, 7/8], every |k - v| is at least 1/8.
-    // This and |sin(π*v)| ≥ sin(π/8) bound the series and connection terms
-    // (DLMF 10.2.2–3, 10.25.2 and 10.27.4) by the same relative 8m
-    // when v >= 1 and |z|/2 <= 1/8.
+    // For half-integers, the relative tails are at most exp(2|z|)-1 (K) and exp(|z|²/2)-1 (Y). For
+    // integers, the Laurent and logarithmic tails (DLMF 10.8.1 and 10.31.1) are also less than 8m.
+    // At fractional parts in [1/8, 7/8], every |k - v| is at least 1/8. This and
+    // |sin(π*v)| ≥ sin(π/8) bound the series and connection terms
+    // (DLMF 10.2.2-3, 10.25.2 and 10.27.4) by the same relative 8m when v >= 1 and |z|/2 <= 1/8.
     let clearance = re.abs().min(im.abs()) - 8.0 * m - 16.0 * f64::EPSILON * v;
     if clearance <= 0.0 {
         return None;
@@ -3890,8 +3886,7 @@ pub fn besselpoly(a: f64, lambda: f64, v: f64) -> f64 {
         return if negate { -s } else { s };
     }
 
-    // Use the Neumann series where the power series cancels badly, and where the Neumann series
-    // is accurate:
+    // Use the Neumann series where the power series cancels badly, and where it is accurate itself:
     // - a >= 1.5 and n < a^2 - 1: otherwise the power series terms grow to at most ~e^3, or
     //   decrease from the start.
     // - n > -1: all orders n + 2k + 1 are positive, where Miller's backward recurrence gives J.
@@ -4078,12 +4073,11 @@ fn itika(x: f64, compute_k0: bool) -> (f64, f64) {
 
 /// `h * (f(0) / 2 + sum_j t_j)` for `j = 1, ..., 40` and `t_j = term(j) = f(j h)`, i.e. the
 /// trapezoidal rule for `int_0^inf f(u) du`, stopped once a term drops below `1e-17` of the sum.
-/// The integrands decay like `exp(-x (cosh(u) - 1))` on the real axis and have their nearest
-/// singularities at `u = +-i pi/2`.
 ///
-/// The exponential factor grows to `exp(x)` at the singularities, so a step
-/// `h <= pi^2 / (x + 45)` sets the relative mesh error scale to `exp(x - pi^2 / h) <= exp(-45)`
-/// times an integrand-dependent prefactor.
+/// The integrands decay like `exp(-x (cosh(u) - 1))` on the real axis. At their nearest
+/// singularities, `u = +-i pi/2`, that factor grows to `exp(x)`, so a step `h <= pi^2 / (x + 45)`
+/// sets the relative mesh error scale to `exp(x - pi^2 / h) <= exp(-45)` times an
+/// integrand-dependent prefactor.
 fn trapezoid_cosh(h: f64, f0: f64, mut term: impl FnMut(usize) -> f64) -> f64 {
     let mut s = 0.5 * f0;
     let mut error = 0.0;
@@ -4344,10 +4338,10 @@ fn ittika(x: f64, compute_k0: bool) -> (f64, f64) {
         }
         e0 - 0.125 * x * x * b1
     } else if x < 40.0 {
-        // Unlike in xsf (scipy/xsf#379), apply the trapezoidal rule to int_0^inf u tanh(u)
-        // exp(-x cosh(u)) du, from int_0^inf E1(x cosh(u)) du by parts (DLMF 10.32.9).
-        // Unlike in xsf, cache the nodes and weights. Use the smallest dyadic denominator
-        // satisfying h <= pi^2 / (40 + 45) and cosh(41 h) - 1 > 40, so j h is exact.
+        // Unlike in xsf (scipy/xsf#379), apply the trapezoidal rule, with cached nodes and weights,
+        // to int_0^inf u tanh(u) exp(-x cosh(u)) du, from int_0^inf E1(x cosh(u)) du by parts
+        // (DLMF 10.32.9). Use the smallest dyadic denominator satisfying h <= pi^2 / (40 + 45) and
+        // cosh(41 h) - 1 > 40, so j h is exact.
         const H: f64 = 7.0 / 64.0;
         static NODES: LazyLock<[(f64, f64); 40]> = LazyLock::new(|| {
             array::from_fn(|i| {

@@ -34,8 +34,7 @@ fn pfq_rounding_scale(a: &[f64], b: &[f64]) -> f64 {
 /// Maximum order of `pfq_weniger`
 const PFQ_WENIGER_MAXITER: usize = 40;
 
-/// Number of the last steps of `pfq_weniger` in its estimate where its noise stopped it
-/// (measured)
+/// Number of the last steps of `pfq_weniger` in its estimate where its noise stopped it (measured)
 const PFQ_WENIGER_STEPS: usize = 4;
 /// `b` with the `1` of `n!` inserted in descending order (for a descending `b`)
 fn with_one(b: &[f64]) -> impl Iterator<Item = f64> + Clone + '_ {
@@ -56,8 +55,7 @@ fn with_one(b: &[f64]) -> impl Iterator<Item = f64> + Clone + '_ {
 ///
 /// The factors are multiplied as mantissas and binary exponents so intermediate products cannot
 /// overflow to `inf` and divide the bound down to `0`, and any inexact product or quotient is
-/// rounded up (including subnormal conversion) so the result never falls below the exact bound
-/// for the given `a`, `b`, `z`, and `n`.
+/// rounded up (including subnormal conversion) so the result never falls below the exact bound.
 fn pfq_ratio_bound_iter(
     a: &[f64],
     b: impl Iterator<Item = f64> + Clone,

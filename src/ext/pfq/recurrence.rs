@@ -44,11 +44,10 @@
 //! upper parameters there. Where the series cancel there too, as for a negative other lower
 //! parameter, those starts come from the steps down in that one from where it is positive.
 //!
-//! The steps can make the errors of the series and their own rounding errors larger by many
-//! orders of magnitude, so the error of the result is estimated. An error `e` of the F at `k`
-//! steps from the result adds `g_k e` to it, where the `g_k` follow from the adjoint recurrence,
-//! upwards from `g_0 = 1`. The estimate is not a bound, as the `g_k` are computed in `f64` from
-//! the rounded coefficients.
+//! The steps can make the errors of the series and their own rounding errors larger by many orders
+//! of magnitude. An error `e` of the F at `k` steps from the result adds `g_k e` to it, where the
+//! `g_k` follow from the adjoint recurrence, upwards from `g_0 = 1`. This estimate is not a bound,
+//! as the `g_k` are computed in `f64` from the rounded coefficients.
 
 use core::array::from_fn;
 use core::cell::Cell;
@@ -307,8 +306,7 @@ fn upper_recurrence(
 /// `a[i]` on that is at least `RAISED_MIN`, in at most `m` steps, or by the series if there is
 /// none, where `b` are the lower parameters
 ///
-/// It is `None` if a series is not accurate, or if `work` runs out: what is left of
-/// `RAISED_WORK`.
+/// It is `None` if a series is not accurate, or if `work` runs out: what is left of `RAISED_WORK`.
 fn raised_recurrence(
     a: [f64; 3],
     i: usize,

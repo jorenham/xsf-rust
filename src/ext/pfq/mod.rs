@@ -1,8 +1,7 @@
 //! Generalized hypergeometric functions pFq of real arguments.
 //!
-//! The internal functions take `a` and `b` directly (without a synthetic `1` for `n!`), and
-//! supply the `(1)_n = n!` factor in the denominator where series terms or ratio bounds are
-//! evaluated.
+//! The internal functions take `a` and `b` directly (without a synthetic `1` for `n!`), and supply
+//! the `(1)_n = n!` factor in the denominator where series terms or ratio bounds are evaluated.
 
 use core::cell::OnceCell;
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_2};

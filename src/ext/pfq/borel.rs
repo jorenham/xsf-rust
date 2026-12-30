@@ -751,9 +751,8 @@ pub(super) fn hyp2f0_borel(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
             })
     };
     let settled = (-a1).max(-a2).max(0.0).ceil();
-    // with x capped, as √(2 π x) in the error estimate could overflow; it stays above
-    // 1e8, while past `settled` the terms alternate, so the first omitted one bounds the
-    // remainder
+    // with x capped, as √(2 π x) in the error estimate could overflow; it stays above 1e8, while
+    // past `settled` the terms alternate, so the first omitted one bounds the remainder
     let scale = x.min(f64::EPSILON.recip());
     let series =
         || Some(Estimate::absolute(asymptotic_sum(series_terms(), settled, scale, |_| 0.0)));

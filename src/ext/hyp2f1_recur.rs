@@ -684,10 +684,9 @@ pub(crate) fn jacobi_pfaff(n: f64, alpha: f64, beta: f64, x: f64, old: f64) -> O
     (error <= SQRT_EPSILON).then_some((y.hi, error))
 }
 
-/// Returns `F(-n, p; c; w)` and its estimated relative error by lowering c with
-/// `beta = p - c - n` (DLMF 15.5.18 after 15.8.1).
-/// Requires `1 <= n < HYP2F1_MAXITER`, `c + floor(n) > 0`, `p > -1` and `0 < w < 1`.
-/// Each lowering step requires `c + j != 0` for integer `0 <= j < floor(n)`.
+/// Returns `F(-n, p; c; w)` and its estimated relative error by lowering c with `beta = p - c - n`
+/// (DLMF 15.5.18 after 15.8.1). Requires `1 <= n < HYP2F1_MAXITER`, `c + floor(n) > 0`, `p > -1`
+/// and `0 < w < 1`. Each lowering step requires `c + j != 0` for integer `0 <= j < floor(n)`.
 pub(crate) fn jacobi_pfaff_dd(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<(Dd, f64)> {
     jacobi_pfaff_pair(n, p, c, beta, w).map(|([y, _], error)| (y, error + MACHEP))
 }
@@ -1436,8 +1435,7 @@ fn recip_connect(
 fn hyp2f1_recip(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, connect: bool) -> Option<Scaled> {
     let one = Dd::ONE;
     let ln_x = ln_dd(x.abs());
-    // z = 1/t, w = 1 / (1 - t), 1 - z, ln(-t) and ln(1 - z), from x (e.g. w = 1 - x if
-    // 0 < x < 1)
+    // z = 1/t, w = 1 / (1 - t), 1 - z, ln(-t) and ln(1 - z), from x (e.g. w = 1 - x if 0 < x < 1)
     let (z, w, one_mz, ln_mt, ln_1mz) = if x < 0.0 {
         let one_mz = (Dd::new(x) - 1.0) / x;
         (1.0 / x, one / (one - x), one_mz, ln_x, ln_1mx - ln_x)

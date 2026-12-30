@@ -27,8 +27,7 @@ fn fmax(xs: &[f64]) -> f64 {
 ///
 /// # Notes
 ///
-/// Unlike the SciPy version, this implementation only supports 1-dimensional sequences, and doesn't
-/// support complex numbers at the moment.
+/// Unlike the SciPy version, this only supports 1-dimensional sequences of real numbers.
 ///
 /// # See also
 /// - [`logaddexp`](crate::logaddexp): logarithm of the sum of two exponentials, $\ln(e^x + e^y)$

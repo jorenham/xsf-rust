@@ -529,10 +529,9 @@ fn hyt2f1_connection(
     let (r, r_loss, r_full) = hys2f1_checked(c - a, c - b, d + 1.0, s);
     let (w_r, sign_r) = log_gamma_ratio(-d, [a, b]);
 
-    // Unlike in xsf (scipy/xsf#473), if a factor leaves the normal range, combine
-    // `Gamma(c)` and `s^d` with the logarithms of the others, as the terms can still be
-    // normal (e.g. for a tiny `b`). Not at a pole of `Gamma(+-d)`, nor if an inner
-    // series is inaccurate.
+    // Unlike in xsf (scipy/xsf#473), if a factor leaves the normal range, combine `Gamma(c)` and
+    // `s^d` with the logarithms of the others, as the terms can still be normal (e.g. for a tiny
+    // `b`). Not at a pole of `Gamma(+-d)`, nor if an inner series is inaccurate.
     let (mut exp_q, mut s_d, mut exp_r, mut gamma_c) = (w_q.exp(), s.powf(d), w_r.exp(), gamma(c));
     let in_range = [exp_q, s_d, exp_r, gamma_c].into_iter().all(f64::is_normal);
     let accurate = q_full < HYP2F1_ETHRESH && r_full < HYP2F1_ETHRESH;
@@ -548,9 +547,8 @@ fn hyt2f1_connection(
     let r = r * s_d * (f64::from(sign_r) * exp_r);
     let sum = q + r;
 
-    // the error of `sum` from `q` and `r` (incl. their recurrences in `a`), their sum,
-    // and `Gamma(+-d)`: its poles amplify the rounding of `d` by `|a|+|b|+|c|` to
-    // `|d - id|`
+    // the error of `sum` from `q` and `r` (incl. their recurrences in `a`), their sum, and
+    // `Gamma(+-d)`: its poles amplify the rounding of `d` by `|a|+|b|+|c|` to `|d - id|`
     let near_pole = 1.0 + (a.abs() + b.abs() + c.abs()) / (d - id).abs();
     let (abs_q, abs_r) = (q.abs(), r.abs());
     let full =
@@ -587,9 +585,8 @@ fn hyt2f1_psi(a: f64, b: f64, c: f64, s: f64, d: f64, id: f64) -> (f64, f64, f64
     // Unlike in xsf, estimate the errors of both sums and their cancellation (scaled
     // as the sums), as the `t`-th term is a product of about `t` roundings
     let mut y_err = y.abs();
-    // the relative error of `y` from the absolute error `abs_err`, but no digit
-    // (`HYP2F1_LOST`) if `y` is 0 or either isn't finite, e.g. as the factors below
-    // over- or underflow
+    // the relative error of `y` from the absolute error `abs_err`, but no digit (`HYP2F1_LOST`) if
+    // `y` is 0 or either isn't finite, e.g. as the factors below over- or underflow
     let rel_err = |abs_err: f64, y: f64| {
         let err = MACHEP * abs_err / y.abs();
         if err.is_finite() && y.is_finite() && y != 0.0 {
@@ -962,11 +959,9 @@ fn hyp2f1ra(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
 /// in cases not addressed (such as x < -1).
 pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     if x == 1.0 {
-        // Unlike in xsf, use the double-double Chu-Vandermonde product to avoid cancellation in
-        // the terminating series.
-        //
-        // (also for c = a or c = b, for at most `HYP2F1_MAXITER` factors; not for a nonfinite
-        // parameter, where the product isn't finite)
+        // Unlike in xsf, use the double-double Chu-Vandermonde product to avoid cancellation in the
+        // terminating series, also for c = a or c = b, for at most `HYP2F1_MAXITER` factors. Not
+        // for a nonfinite parameter, where the product isn't finite.
         let short = |v: f64| is_nonpos_int(v) && (-(HYP2F1_MAXITER as f64)..0.0).contains(&v);
         let finite = [a, b, c].into_iter().all(f64::is_finite);
         let eligible = finite && (short(a) || short(b));
@@ -987,9 +982,8 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     }
 
     // Unlike in xsf, try Horner's rule first for terminating series with little cancellation.
-    // Degree one and q = c keep their special values. |q|, c or |x| outside
-    // [EPSILON, 1 / EPSILON] keep the existing paths, so that the unit shifts stay resolved and
-    // the term ratios normal.
+    // Degree one and q = c keep their special values. |q|, c or |x| outside [EPSILON, 1 / EPSILON]
+    // keep the existing paths, so that the unit shifts stay resolved and the term ratios normal.
     if c > 0.0 && x < 1.0 && (a <= -2.0 || b <= -2.0) {
         let (n, q) = polynomial_degree(a, b);
         // Per level, two rounded shifts, four operations in the ratio, a product and a sum.
@@ -1760,16 +1754,13 @@ fn hyp2f1_euler(
     let s = 1.0 - x;
     let p = s.powf(d);
     let y = hyp2f1_impl(c - a, c - b, c, x, call.child());
-    // Unlike in xsf, for a tiny `c` and a non-finite `y`, multiply its scaled value by `s^d`,
-    // as their product can still be finite.
-    //
-    // Only if `|s^d y|` is at least `1 / HYP2F1_ETHRESH`: the rounding of `c - a` and `c - b` (e.g.
-    // to a negative integer, where `y` is a polynomial) loses a part of the result that
-    // isn't proportional to `1 / c`.
+    // Unlike in xsf, for a tiny `c` and a non-finite `y`, multiply its scaled value by `s^d`, as
+    // their product can still be finite. Only if `|s^d y|` is at least `1 / HYP2F1_ETHRESH`: the
+    // rounding of `c - a` and `c - b` (e.g. to a negative integer, where `y` is a polynomial) loses
+    // a part of the result that isn't proportional to `1 / c`.
     let tiny_c = c.abs() < HYP2F1_EPS;
     let c_dd = Dd::new(c);
-    // `s^d y` if accurate (in double-double, as a large `d` amplifies the rounding of `d` and
-    // `s`)
+    // `s^d y` if accurate (in double-double, as a large `d` amplifies the rounding of `d` and `s`)
     let times_p = |y: Scaled| {
         let ln_p = (c_dd - a - b) * ln_dd(Dd::ONE - x);
         Some(y.mul_exp(ln_p).to_f64())
@@ -1931,14 +1922,12 @@ fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
 
 /// The two-term 1/x transformation (DLMF 15.8.2).
 fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(f64, f64)>) -> f64 {
-    // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations
-    // as for x < -1, since the inner functions of the 1/x transformation can be
-    // inaccurate
+    // Unlike in xsf (scipy/xsf#465), also sum the series of the Pfaff transformations as for
+    // x < -1, since the inner functions of the 1/x transformation can be inaccurate
     let (pfaff, pfaff_err) = hys2f1_pfaff(a, b, c, x);
     let pfaff_ok = pfaff_err < HYP2F1_ETHRESH;
-    // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`.
-    // Unlike in xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if
-    // it is accurate.
+    // The rounding of `t` relative to its distance to the nearest pole of `Gamma(t)`. Unlike in
+    // xsf, at a pole of `Gamma(c - a)` or `Gamma(c - b)`, keep the series if it is accurate.
     let distance = |t: f64| (t - t.round().min(0.0)).abs();
     let pole = |t: f64| MACHEP * (t / distance(t)).abs();
     let (pa, pb) = (pole(c - a), pole(c - b));
@@ -2505,9 +2494,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
                 if nx < MACHEP / 4.0 {
                     return 1.0;
                 }
-                // For x < 0, ln(F) >= -other * ln(1 + ax * (1 - 2*HYP2F1_EPS)), which by
-                // concavity is at least -other * (1 - 2*HYP2F1_EPS) * ln(1 + ax).
-                // Allow slack for rounding.
+                // For x < 0, ln(F) >= -other * ln(1 + ax * (1 - 2*HYP2F1_EPS)), which by concavity
+                // is at least -other * (1 - 2*HYP2F1_EPS) * ln(1 + ax). Allow slack for rounding.
                 if y.is_infinite()
                     && x < 0.0
                     && -other * (1.0 - 4.0 * HYP2F1_EPS) * ax.ln_1p()
@@ -2593,11 +2581,10 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         // Unlike in xsf, let `hyt2f1` sum the Pfaff series, and check its error.
         return hypok(a, b, c, x, outer, saved, neg);
     } else if x < -1.0 || lost && near(x, -1.0) {
-        // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see
-        // above), as the power series diverges there if c - a - b <= -1.
-        //
-        // (not `hyp2f1_recur` where x / (x - 1) rounds to >= 0.9, since its 1 - x
-        // transformation and combinations there are those that it tried for x)
+        // Unlike in xsf (scipy/xsf#470), also near x = -1 if `a` or `b` is lost (see above), as the
+        // power series diverges there if c - a - b <= -1. Not by `hyp2f1_recur` where x / (x - 1)
+        // rounds to >= 0.9, since its 1 - x transformation and combinations there are those that it
+        // tried for x.
         let w = x / (x - 1.0);
         let child = Call {
             regime_recur: call.regime_recur && w < HYP2F1_RECUR_NEAR1,
@@ -2684,11 +2671,10 @@ fn hyp2f1_negative_excess(
     let s = 1.0 - x;
     /* Try the power series first */
     let (y, err, err_full) = hyt2f1(a, b, c, x);
-    // Unlike in xsf, a negative integer c - a or c - b uses the polynomial
-    // transformation (as for d >= 0) if its error estimate is smaller than that of `y`
-    // including the recurrence in `a`, and it shows `y` to be less accurate: `err`
-    // misses that error, and the recurrence in `c` below can lose all digits (e.g.
-    // across c = 0).
+    // Unlike in xsf, a negative integer c - a or c - b uses the polynomial transformation (as for
+    // d >= 0) if its error estimate is smaller than that of `y` including the recurrence in `a`,
+    // and it shows `y` to be less accurate: `err` misses that error, and the recurrence in `c`
+    // below can lose all digits (e.g. across c = 0).
     if euler_poly && !(err_full < HYP2F1_ETHRESH) {
         let (f, _, f_full) = hys2f1(c - a, c - b, c, x);
         let z = s.powf(d) * f;
@@ -2702,11 +2688,10 @@ fn hyp2f1_negative_excess(
     /* Apply the recurrence if power series fails */
     let aid = (2.0 - d.round()) as i32;
     let mut e = c + f64::from(aid);
-    // Unlike in xsf (scipy/xsf#466, scipy/xsf#470), use Euler (DLMF 15.8.1), or Pfaff
-    // for x < 0.5 if its error estimate is smaller: for |e| >= 2^53, where the unit
-    // shifts can round and recurse forever, or if `a` or `b` is lost in `c - a` or
-    // `c - b` (see above), as the recurrence can then amplify the rounding of its
-    // starting values
+    // Unlike in xsf (scipy/xsf#466, scipy/xsf#470), use Euler (DLMF 15.8.1), or Pfaff for x < 0.5
+    // if its error estimate is smaller: for |e| >= 2^53, where the unit shifts can round and
+    // recurse forever, or if `a` or `b` is lost in `c - a` or `c - b` (see above), as the
+    // recurrence can then amplify the rounding of its starting values
     if e.abs() * MACHEP >= 1.0 || loses_upper(a, b, c) {
         let (z, err, _) = hyt2f1(c - a, c - b, c, x);
         return match (x < 0.5).then(|| hys2f1_pfaff(a, b, c, x)) {

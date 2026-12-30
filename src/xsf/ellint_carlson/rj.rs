@@ -1060,9 +1060,8 @@ fn rj_nested<T: Num>(
 }
 
 /// Whether all arguments are real (imaginary parts 0 or subnormal), and the smallest argument size
-/// of the rescaling: 2^-511 so
-/// that products of two arguments don't underflow, or 2^-254 if complex (wider spans are
-/// inaccurate there)
+/// of the rescaling: 2^-511 so that products of two arguments don't underflow, or 2^-254 if complex
+/// (wider spans are inaccurate there)
 fn realness<T: Num>(args: [T; 4]) -> (bool, f64) {
     let real = args.iter().all(|a| argcheck::too_small(a.imag()));
     let min = if real {
@@ -1162,10 +1161,9 @@ fn rj_unscaled<T: Num>(
 
     // Unlike in xsf, also for complex input with `p` tiny relative to `x, y, z`, where the loop's
     // `R_C` terms lose accuracy (`1 + delta / s^2` cancels to about `sqrt(p / x)`), as the step
-    // gets `2 beta / d` from `sqrt(p)` directly. Real input takes the "tiny p" form below, which
-    // is the same identity.
-    //
-    // (not if rounding moves the shifted arguments out of the domain, e.g. a real part to below 0)
+    // gets `2 beta / d` from `sqrt(p)` directly. Real input takes the "tiny p" form below, which is
+    // the same identity. The step is discarded if rounding moves the shifted arguments out of the
+    // domain, e.g. a real part to below 0.
     let tiny_p = |a: &T| p.max_norm() <= config::ASYM_ZERO_UL * a.max_norm();
     if !real && [xm, ym, zm].iter().all(tiny_p) {
         let (status, res) = rj_duplicated(xm, ym, zm, p, 0.5, rerr, noasymp, left);
@@ -1392,10 +1390,9 @@ fn rj_unscaled<T: Num>(
     ellint_rj_calc!();
     let mut sm = dm * 0.5;
     // Unlike in xsf, the step also comes first for complex arguments if both `delta` and `s^2`
-    // still underflow in the loop after upscaling: its `R_C` terms need both, the step's neither
-    //
-    // (not if the shifted arguments leave the domain: a subnormal imaginary part counts as 0, but
-    // can make theirs normal)
+    // still underflow in the loop after upscaling: its `R_C` terms need both, the step's neither.
+    // Not if the shifted arguments leave the domain: a subnormal imaginary part counts as 0, but
+    // can make theirs normal.
     if !real && underflows_in_loop(delta) && underflows_in_loop(sm * sm) {
         let (status, res) = rj_duplicated(xm, ym, zm, p, 0.5, rerr, noasymp, left);
         if status != ExitStatus::BadArgs {
@@ -1415,9 +1412,8 @@ fn rj_unscaled<T: Num>(
     // Unlike in xsf, evaluate `R_C` from `u` if `1 + t` cancels, e.g. after a step where `p + lam`
     // cancels, as `R_C(1, u) ~ ln(4 / u) / 2` there, but only where `u` keeps the side of the cut:
     // in the right half-plane, and for real `lam`, where `Im(p + lam) = 4^-m Im p` (see
-    // `MIN_IM_P`). NaN if `u` underflows.
-    //
-    // (elsewhere `p + lam` can lose a tiny `Im p`, and `u` its side of the cut)
+    // `MIN_IM_P`). Elsewhere, `p + lam` can lose a tiny `Im p`, and `u` its side of the cut. NaN if
+    // `u` underflows.
     let rc1 = |t: T, u: T| {
         if !((right || real_lam) && cancels(T::from(1.0), u)) {
             t.safe_atan_sqrt_div()
