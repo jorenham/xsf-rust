@@ -1983,6 +1983,7 @@ fn segv_eigenvalue(rows: &[Row], k: usize) -> f64 {
             }
         }
         lo += width * below.iter().filter(|&&count| count <= k).count() as f64;
+        // Two neighbouring points with k and k + 1 eigenvalues below them
         let alone = below.contains(&k) && below.contains(&(k + 1));
         if alone && let Some(x) = segv_refine(rows, lo, width) {
             return x;
@@ -1992,21 +1993,25 @@ fn segv_eigenvalue(rows: &[Row], k: usize) -> f64 {
 }
 
 /// The only eigenvalue of `rows` between `lo` and `lo + width`, by Rayleigh quotient corrections,
-/// or `None` if one leaves this bracket or isn't less than half the previous one.
+/// or `None` if they don't converge to it.
 fn segv_refine(rows: &[Row], lo: f64, width: f64) -> Option<f64> {
-    let (mut x, mut last) = (lo + width / 2.0, width);
+    let (mut x, mut last_dx) = (lo + width / 2.0, width);
     loop {
         let (z, residual) = segv_vector(rows, x);
         let dx = residual / z.iter().map(|z| z * z).sum::<f64>();
+        // The square of the largest distance from the old x to the nearest eigenvalue
+        let distance2 = dx * residual;
         x += dx;
-        if !(2.0 * dx.abs() < last && lo < x && x < lo + width) {
+        if !(2.0 * dx.abs() < last_dx) {
             return None;
         }
-        // This leaves about dx^2 as the error, and `segv_correction` the square of that.
-        if dx.powi(4) <= f64::EPSILON * x.abs() {
-            return Some(x + segv_correction(rows, x));
+        // That is about the error of the new x, and `segv_correction` leaves the square of it.
+        if distance2 * distance2 <= f64::EPSILON * x.abs() {
+            let x = x + segv_correction(rows, x);
+            // It can be the next eigenvalue, just outside the bracket.
+            return (lo < x && x < lo + width).then_some(x);
         }
-        last = dx.abs();
+        last_dx = dx.abs();
     }
 }
 
@@ -2016,7 +2021,9 @@ fn segv_vector(rows: &[Row], x: f64) -> (Vec<f64>, f64) {
     let nm = rows.len();
     // The pivots of row i: down[i + 1] and up[i]
     let (mut down, mut up) = (vec![1.0; nm + 1], vec![1.0; nm + 1]);
-    for (i, j) in (0..nm).zip((0..nm).rev()) {
+    // Both eliminations in one loop, so that their divisions overlap
+    for i in 0..nm {
+        let j = nm - 1 - i;
         down[i + 1] = segv_pivot(rows[i].0, rows[i].1, x, down[i]);
         up[j] = segv_pivot(rows[j].0, segv_next(rows, j), x, up[j + 1]);
     }
@@ -2038,11 +2045,11 @@ fn segv_vector(rows: &[Row], x: f64) -> (Vec<f64>, f64) {
 /// The Rayleigh quotient of `segv_vector`, minus `x`, with double-double entries
 fn segv_correction(rows: &[Row], x: f64) -> f64 {
     let (z, _) = segv_vector(rows, x);
-    let (mut sum, mut norm, mut last) = (Dd::ZERO, 0.0, 0.0);
+    let (mut sum, mut norm, mut last_z) = (Dd::ZERO, 0.0, 0.0);
     for (&(d, e), &z) in rows.iter().zip(&z) {
-        sum = sum + ((d - x) * Dd::from(z) + e * Dd::from(2.0 * last)) * Dd::from(z);
+        sum = sum + ((d - x) * Dd::from(z) + e * Dd::from(2.0 * last_z)) * Dd::from(z);
         norm += z * z;
-        last = z;
+        last_z = z;
     }
     sum.hi / norm
 }

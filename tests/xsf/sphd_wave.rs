@@ -930,6 +930,10 @@ fn test_oblate_segv_rounding() {
         ((0, 3, 4.7), 1.464_196_729_080_748_7),
         // next to where the bisection splits
         ((0, 2, 7.0), -13.021_451_097_672_678),
+        // a correction leaves the bracket
+        ((3, 9, 12.3), 28.201_078_116_694_88),
+        // the next eigenvalue is at an end of the bracket
+        ((9, 16, 40.196_174_457_096_03), -429.284_730_858_737_93),
         ((1, 8, 30.0), -454.604_076_867_583_05),
         ((1, 199, 1000.0), -621_150.629_890_034_6),
     ] {
