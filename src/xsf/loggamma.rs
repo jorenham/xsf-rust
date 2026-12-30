@@ -21,6 +21,7 @@
 use crate::consts::{LN_PI, LN_SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, pow2};
+use crate::xsf::binom::small_factorial;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
@@ -387,6 +388,9 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // t³ ≤ ε/4 |yψ(x)|, which needs t ≤ √(ε/4) = 2^-27.
     const SQRT_QUARTER_EPS: f64 = pow2(-27);
     let (x, height) = (z.re, z.im.abs());
+    if is_nonpos_int(x) && x > 1.0 - MAXGAM {
+        return gamma_at_pole(z, reciprocal);
+    }
     let pole_term = height * FRAC_PI_2 / integer_distance(x);
     // (with Γ(1 - x) finite)
     if !(x > 1.0 - MAXGAM && pole_term <= SQRT_QUARTER_EPS) {
@@ -425,6 +429,23 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     let (r, e) = split_exp(l, 0);
     let re = (m * r.exp_reduced()).ldexp_rounded(e);
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
+}
+
+/// Unlike in xsf, 1/Γ(-n + iy) ≈ (-1)ⁿ n! iy (1 - iyψ(n + 1)) or its reciprocal, for n ≤ 170
+/// (DLMF 5.5.1, 5.7.1).
+fn gamma_at_pole(z: C64, reciprocal: bool) -> Option<C64> {
+    // The next terms are below 15 y² ≤ ε/4 relative to these.
+    const MAX_HEIGHT: f64 = pow2(-29);
+    (z.im.abs() <= MAX_HEIGHT).then(|| {
+        let factorial = neg_if_odd(z.re, small_factorial(-z.re as usize));
+        let psi = crate::xsf::cephes::psi(1.0 - z.re);
+        let im = factorial * z.im;
+        if reciprocal {
+            c64(im * psi * z.im, im)
+        } else {
+            c64(psi / factorial, -im.recip())
+        }
+    })
 }
 
 /// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
@@ -608,21 +629,6 @@ fn crgamma(z: C64) -> C64 {
     // Unlike in xsf, recover the signs from the reflected phase (DLMF 5.5.3).
     if let Some(w) = rgamma_large_negative(z) {
         return w;
-    }
-    // Unlike in xsf, reflect at a nonpositive integer before forming the complex phase.
-    if (f64::MIN_POSITIVE..=pow2(-27)).contains(&z.im.abs())
-        && z.re >= -170.0
-        && is_nonpos_int(z.re)
-    {
-        let w = 1.0 - z.re;
-        // Through 170!, the real gamma factor is finite. For this |y| the omitted
-        // terms change the leading components by less than 2^-50 relative.
-        let im = crate::xsf::cephes::gamma(w) * neg_if_odd(z.re, z.im);
-        let re = (im * crate::xsf::cephes::psi(w)) * z.im;
-        // Preserve the existing result near the subnormal and zero boundaries.
-        if re.abs() >= 2.0 * f64::MIN_POSITIVE {
-            return c64(re, im);
-        }
     }
     // Unlike in xsf, keep only the magnitude where the computed Im(log Γ) is non-finite, and
     // exp(-log Γ) where Re(log Γ) = +inf.
