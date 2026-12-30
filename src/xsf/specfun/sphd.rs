@@ -1,5 +1,5 @@
-//! Spheroidal wave functions, translated into pure Rust from `xsf/specfun/specfun.h`
-//! (scipy/xsf@370171f).
+//! Spheroidal wave functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
+//! (scipy/xsf@3077117).
 
 use core::array::from_fn;
 use core::f64::consts::{E, FRAC_PI_2};

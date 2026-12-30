@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/cpu/amos/amos.h` (scipy/xsf@b843e26).
+//! Translated into pure Rust from `xsf/cpu/amos/amos.h` (scipy/xsf@e691319).
 //!
 //! ```text
 //!
@@ -5206,8 +5206,8 @@ pub(super) fn unhj_sums<T: Num>(t2: T, tfn: T, rzth: T, unit_square: f64) -> (T,
         sign *= unit_square;
         asum = asum + suma * sign;
         bsum = bsum + sumb * sign;
-        // Unlike in xsf, stop both sums at once, when their last terms are below tol. xsf tests the
-        // sums themselves, which are rarely that small, and rfnu^lr. This also covers rfnu < tol.
+        // Unlike in xsf, stop both sums at once when their last terms are below tol. xsf stops each
+        // on its own once rfnu^lr is small too, with btol for the second. This covers rfnu < tol.
         if suma.abs().max(sumb.abs()) < tol {
             break;
         }
@@ -5547,7 +5547,6 @@ fn uni2(
     // CHECK FOR UNDERFLOW AND OVERFLOW ON FIRST MEMBER
     //
     fn_ = fnu.max(1.0);
-    // Unlike in xsf, skip asum and bsum, which aren't used here.
     unhj(zn, fn_, 1, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
     if kode != 1 {
         cfn = c64(fnu, 0.0);

@@ -1,5 +1,5 @@
 //! Confluent hypergeometric functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
-//! (scipy/xsf@da3630b).
+//! (scipy/xsf@3077117).
 
 use core::cell::{LazyCell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_2, PI};

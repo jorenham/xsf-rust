@@ -1,4 +1,5 @@
-//! Mathieu functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h` (scipy/xsf@0e03761).
+//! Mathieu functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
+//! (scipy/xsf@3077117).
 //!
 //! The `cv0` polynomials in `q` are stored as a coefficient table (highest degree first) and
 //! evaluated with `polevl`, instead of the unrolled `if` branches in the C++ code.

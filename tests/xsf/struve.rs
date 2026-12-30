@@ -15,12 +15,14 @@ fn test_itstruve0_it2struve0_large_x() {
         1e-15,
         &[(43.25, 0.014_760_727_000_063_827), (1000.0, 0.000_661_413_224_079_251_6)],
     );
-    // from x = 40 (Arb `hypgeom`)
+    // These two fail if Euler's constant is truncated to 14 digits.
     xsref::assert_cases(
         xsf::itstruve0,
-        2e-15,
-        &[(40.0, 3.148_417_627_447_186), (50.0, 3.244_522_325_991_606_5)],
+        5e-16,
+        &[(39.0, 3.029_148_118_151_591), (40.0, 3.148_417_627_447_186)],
     );
+    // from x = 40 (Arb `hypgeom`)
+    xsref::assert_cases(xsf::itstruve0, 2e-15, &[(50.0, 3.244_522_325_991_606_5)]);
 }
 
 #[test]

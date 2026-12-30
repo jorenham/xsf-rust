@@ -1,5 +1,5 @@
-//! Bernoulli and Euler numbers, translated into pure Rust from `xsf/specfun/specfun.h`
-//! (scipy/xsf@b20bd87).
+//! Bernoulli and Euler numbers, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
+//! (scipy/xsf@3077117).
 
 /// B_0, B_2, ..., B_258, correctly rounded; |B_m| overflows for even m >= 260
 #[allow(clippy::excessive_precision)]

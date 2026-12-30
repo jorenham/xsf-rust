@@ -64,7 +64,7 @@ import specs
 from binary32 import F32_EPS, F32_MIN, as_f32, nearest_f32
 from mp_utils import REF_DIGITS, require_mpf
 
-XSF_COMMIT: Final = "1419e1f6e6d72c648bc19e7ec821f4b214b2f770"
+XSF_COMMIT: Final = "e691319f429d525c8c78b4f9f5dbde133b9622fd"
 XSF_URL: Final = f"https://codeload.github.com/scipy/xsf/tar.gz/{XSF_COMMIT}"
 
 HERE: Final = Path(__file__).resolve().parent
