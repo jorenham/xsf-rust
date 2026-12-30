@@ -12,7 +12,7 @@ use xsf::{
 };
 use xsref::{assert_close, assert_close_atol, assert_nan};
 
-use crate::DENORM_MIN;
+use crate::{DENORM_MIN, ONE_BELOW};
 
 #[test]
 fn test_eval_zernike_radial_closed_forms() {
@@ -201,6 +201,8 @@ fn test_eval_legendre_fractional_real_near_roots() {
         eval_legendre(1.5, 0.372_342_908_791_565_8),
         eval_legendre(0.58, -0.532),
         eval_sh_legendre(1.93, 0.187),
+        eval_sh_legendre(ONE_BELOW, ONE_BELOW / 2.0),
+        eval_sh_legendre(20.1, 4.7e-8),
     ];
     let expected = [
         0.000_656_882_681_330_271_5,
@@ -211,6 +213,8 @@ fn test_eval_legendre_fractional_real_near_roots() {
         3.782_714_741_463_235e-17,
         6.679_499_084_929_312e-6,
         9.020_662_556_732_82e-6,
+        7.564_506_028_534_414e-33,
+        9.437_203_969_707_176e-5,
     ];
     assert_close(actual, expected, 1e-14, "Legendre and shifted Legendre near roots");
 }

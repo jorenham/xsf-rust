@@ -2356,13 +2356,13 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     }
     let (w, t) = ((Dd::ONE - x).mul_pwr2(0.5), (Dd::ONE + x).mul_pwr2(0.5));
     // Unlike in xsf, repeat in double-double where the error bound is too large, e.g. near a zero.
-    legendre_fractional_f64(n, x, w, t).or_else(|| {
-        Some(if n < 1.0 {
+    Some(legendre_fractional_f64(n, x, w, t).unwrap_or_else(|| {
+        if n < 0.5 || t.hi * n * (n + 1.0) <= 0.25 {
             legendre_seeds_dd(n, w, t).0.hi
         } else {
             legendre_pair_dd(n, x, w, t).1.hi
-        })
-    })
+        }
+    }))
 }
 
 /// `P_n(x)` for fractional `n > -1`, with `w = (1-x)/2` and `t = (1+x)/2`, or `None` if its error
