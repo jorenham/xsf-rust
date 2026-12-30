@@ -924,6 +924,7 @@ fn lpmv0<const ENDPOINT: bool>(
             }
         }
         let mut r = 1.0;
+        let mut s2 = 0.0;
         let mut previous_small = false;
         for k in 1..=LPMV0_MAX_TERMS {
             r = 0.5
@@ -938,12 +939,9 @@ fn lpmv0<const ENDPOINT: bool>(
                 s += (kj * kj + v * v) / (kj * (kj * kj - v * v));
             }
 
-            let mut s2 = 0.0;
-            for j in 1..=k {
-                // Unlike in xsf, factor j² - v², as it cancels for v next to an integer.
-                let j = f64::from(j);
-                s2 += 1.0 / (j * (j - v) * (j + v));
-            }
+            // Unlike in xsf, keep this sum, and factor k² - v² as it cancels next to integers v.
+            let kf = f64::from(k);
+            s2 += 1.0 / (kf * (kf - v) * (kf + v));
 
             let pss = pa + s + 2.0 * v * v * s2 - 1.0 / (f64::from(m) + f64::from(k) - v)
                 + (0.5 * (1.0 + x)).ln();
