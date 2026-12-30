@@ -3,7 +3,6 @@
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1985, 1987, 2000 by Stephen L. Moshier
 
-use crate::consts::SQRT_EPSILON;
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::polevl::polevl;
@@ -20,17 +19,13 @@ const I1_SERIES: [f64; 21] = {
     coef
 };
 
-/// `I_1(x)` for `|x| <= 8`, where the next term of the series is below `ε/4` of the sum
+/// `I_1(x)` for `0 <= x <= 8`, where the next term of the series is below `ε/4` of the sum
 ///
 /// Unlike in xsf, not from a Chebyshev series for `exp(-x) I_1(x) / x`, whose terms cancel up to
 /// `x = 8`.
 fn i1_series(x: f64) -> f64 {
     let h = 0.5 * x;
-    if x.abs() <= SQRT_EPSILON {
-        h
-    } else {
-        polevl(h * h, &I1_SERIES) * h
-    }
+    polevl(h * h, &I1_SERIES) * h
 }
 
 /* Chebyshev coefficients for exp(-x) sqrt(x) I1(x)
@@ -73,9 +68,8 @@ const I1_B: [f64; 25] = [
 ///
 /// The function is defined as i1(x) = -i j1( ix ).
 ///
-/// The range is partitioned into the two intervals \[0,8\] and
-/// (8, infinity).  Chebyshev polynomial expansions are employed
-/// in each interval.
+/// The range is partitioned into the two intervals \[0,8\] and (8, infinity). The power series is
+/// employed in the first, and a Chebyshev polynomial expansion in the second.
 ///
 /// ACCURACY:
 ///

@@ -5,7 +5,7 @@
 
 use crate::consts::SQRT_EPSILON;
 use crate::utils::pow2;
-use crate::xsf::cephes::j0::hankel_rotate;
+use crate::xsf::cephes::j0::{hankel_rotate, y01_series};
 use crate::xsf::cephes::polevl::{p1evl, polevl};
 use core::f64::consts::FRAC_2_PI;
 
@@ -139,6 +139,7 @@ fn j1_non_tiny(x: f64) -> f64 {
 }
 
 /// `[-Y_1(x), J_1(x)]` for `x > 5`
+#[inline]
 fn hankel_asymptotic(x: f64) -> [f64; 2] {
     let w = 5.0 / x;
     let z = w * w;
@@ -152,11 +153,10 @@ fn hankel_asymptotic(x: f64) -> [f64; 2] {
 /// Returns Bessel function of the second kind of order one
 /// of the argument.
 ///
-/// The domain is divided into the intervals \[0, 5\] and
-/// (5, infinity). In the first interval a rational
-/// approximation is used, and a call to j1() is required.
-/// In the second, the asymptotic trigonometric representation
-/// is employed using two rational functions of degree 6/6 and 7/7.
+/// The domain is divided into the intervals \[0, 3), \[3, 5\] and (5, infinity). In the first
+/// interval a rational approximation is used, and a call to j1() is required. In the second, a
+/// Taylor series is used. In the third, the asymptotic trigonometric representation is employed
+/// using two rational functions of degree 6/6 and 7/7.
 ///
 /// ACCURACY:
 ///
@@ -177,6 +177,8 @@ pub(crate) fn y1(x: f64) -> f64 {
             // Unlike in xsf, use the limit (DLMF 10.7.4) where the other terms are below ε/4 of it,
             // as 1/x can overflow before the result.
             return -FRAC_2_PI / x;
+        } else if x >= 3.0 {
+            return y01_series(x)[1];
         }
         let z = x * x;
         let mut w = x * (polevl(z, &J1_YP) / p1evl(z, &J1_YQ));

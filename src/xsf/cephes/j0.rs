@@ -6,10 +6,10 @@
 //! Note: all coefficients satisfy the relative error criterion
 //! except YP, YQ which are designed for absolute error.
 
-use crate::consts::{EGAMMA, FRAC_1_SQRT_PI, SQRT_EPSILON};
+use crate::consts::{SQRT_EPSILON, SQRT_FRAC_2_PI};
 use crate::utils::pow2;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use core::f64::consts::{FRAC_2_PI, LN_2};
+use core::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI};
 
 const J0_PP: [f64; 7] = [
     7.969_367_292_973_471e-4,
@@ -53,18 +53,16 @@ const J0_QQ: [f64; 7] = [
     2.420_057_402_402_914e2,
 ];
 
-// Unlike in xsf, without the two roots below 25 (x = 5), as the terms cancel up to there.
-const J0_YP: [f64; 6] = [
+const J0_YP: [f64; 8] = [
     1.559_243_678_552_357_4e4,
-    -1.430_789_047_049_626_1e7,
-    5.108_406_125_545_521e9,
-    -8.653_517_206_063_539e11,
-    6.778_165_781_717_967e13,
-    -1.910_171_797_320_044_5e15,
+    -1.466_392_959_039_716e7,
+    5.435_264_770_518_765e9,
+    -9.821_360_657_179_115e11,
+    8.759_063_943_953_67e13,
+    -3.466_283_033_847_297e15,
+    4.427_332_685_725_698_4e16,
+    -1.849_508_004_369_866_8e16,
 ];
-
-const J0_YR1: f64 = 0.432_214_556_865_108_35;
-const J0_YR2: f64 = 22.401_876_406_482_863;
 
 const J0_YQ: [f64; 7] = [
     /*  1.00000000000000000000E0, */
@@ -159,6 +157,7 @@ fn j0_non_tiny(mut x: f64) -> f64 {
 }
 
 /// `[J_0(x), Y_0(x)]` for `x > 5`
+#[inline]
 fn hankel_asymptotic(x: f64) -> [f64; 2] {
     let z = 25.0 / (x * x);
     let p = polevl(z, &J0_PP) / polevl(z, &J0_PQ);
@@ -168,22 +167,47 @@ fn hankel_asymptotic(x: f64) -> [f64; 2] {
 
 /// The real and imaginary part of `sqrt(2 / (πx)) (p + iq) e^(i(x - π/4))` (DLMF 10.17.3-4)
 ///
-/// Unlike in xsf, get the smaller one of `cos(x) ± sin(x)` from their product `cos(2x)`. This keeps
-/// its digits next to the zeros of the Bessel functions. Also use this for `x < 10`, where xsf
-/// rounds `x - π/4`.
+/// Unlike in xsf, keep the digits next to zeros by subtracting `π/4 = HI + LO`. As `HI` has 26
+/// bits, `x - HI` is exact below 2^27, and `cos(LO)` rounds to 1.
 #[inline]
 pub(super) fn hankel_rotate(x: f64, p: f64, q: f64) -> [f64; 2] {
-    let (sin, cos) = x.sin_cos();
-    let (sum, diff, product) = (cos + sin, cos - sin, (2.0 * x).cos());
-    let (sum, diff) = if product.is_nan() {
-        (sum, diff) // 2x overflowed
-    } else if sin * cos < 0.0 {
-        (product / diff, diff)
+    const HI: f64 = 52_707_179.0 * pow2(-26);
+    const LO: f64 = -6.954_533_807_083_558e-9;
+    let (sin, cos) = if x < pow2(27) {
+        let (s, c) = (x - HI).sin_cos();
+        (s - LO * c, c + LO * s)
     } else {
-        (sum, product / sum)
+        let (s, c) = x.sin_cos();
+        (FRAC_1_SQRT_2 * (s - c), FRAC_1_SQRT_2 * (c + s))
     };
-    let scale = FRAC_1_SQRT_PI / x.sqrt();
-    [(p * sum + q * diff) * scale, (q * sum - p * diff) * scale]
+    let scale = SQRT_FRAC_2_PI / x.sqrt();
+    [(p * cos - q * sin) * scale, (p * sin + q * cos) * scale]
+}
+
+/// `[Y_0(x), Y_1(x)]` for `x` in `[3, 5]`, from the Taylor series at the zero `r` of `Y_0`
+///
+/// Unlike in xsf, where the terms cancel. By `(x Y_0')' = -x Y_0`, the coefficients satisfy
+/// `n (n + 1) r a[n + 1] = -(n^2 a[n] + r a[n - 1] + a[n - 2])`. The next term is below `ε/2`, as
+/// `|x - r| < 0.27 r`.
+#[inline]
+pub(super) fn y01_series(x: f64) -> [f64; 2] {
+    const N: usize = 28;
+    const R: f64 = 3.957_678_419_314_858; // r = R - 1.08e-16
+    const COEFS: [[f64; N]; 2] = {
+        let mut coefs = [[0.0; N]; 2];
+        let (mut a, mut b, mut c) = (0.0, 0.0, -0.402_542_671_775_024_2); // c = Y_0'(r)
+        let mut k = 1;
+        while k <= N {
+            let n = k as f64;
+            coefs[0][N - k] = c;
+            coefs[1][N - k] = -n * c;
+            (a, b, c) = (b, c, -(n * n * c + R * b + a) / (n * (n + 1.0) * R));
+            k += 1;
+        }
+        coefs
+    };
+    let d = (x - R) + 1.076_434_069_756_270_6e-16;
+    [d * polevl(d, &COEFS[0]), polevl(d, &COEFS[1])]
 }
 
 /* Bessel function of second kind, order zero  */
@@ -199,15 +223,13 @@ pub(super) fn hankel_rotate(x: f64, p: f64, q: f64) -> [f64; 2] {
 /// Returns Bessel function of the second kind, of order
 /// zero, of the argument.
 ///
-/// The domain is divided into the intervals \[0, 5\] and
-/// (5, infinity). In the first interval a rational approximation
-/// R(x) is employed to compute
+/// The domain is divided into the intervals \[0, 3), \[3, 5\] and (5, infinity). In the first
+/// interval a rational approximation R(x) is employed to compute
 ///   y0(x)  = R(x)  +   2 * log(x) * j0(x) / M_PI.
 /// Thus a call to j0() is required.
 ///
-/// In the second interval, the Hankel asymptotic expansion
-/// is employed with two rational functions of degree 6/6
-/// and 7/7.
+/// In the second interval, a Taylor series is employed. In the third, the Hankel asymptotic
+/// expansion is employed with two rational functions of degree 6/6 and 7/7.
 ///
 /// ACCURACY:
 ///
@@ -221,15 +243,16 @@ pub(crate) fn y0(x: f64) -> f64 {
     if x <= 5.0 {
         if x < 0.0 {
             return f64::NAN;
+        } else if x >= 3.0 {
+            return y01_series(x)[0];
         }
         // Unlike in xsf (x < 3e-8), use the limit only where both rational sums round to their
         // last coefficients and j0 to 1.
         return if x <= pow2(-28) {
-            FRAC_2_PI * (EGAMMA - LN_2 + x.ln())
+            J0_YP[7] / J0_YQ[6] + FRAC_2_PI * x.ln()
         } else {
             let z = x * x;
-            let p = (z - J0_YR1) * (z - J0_YR2) * polevl(z, &J0_YP);
-            p / p1evl(z, &J0_YQ) + FRAC_2_PI * x.ln() * j0(x)
+            polevl(z, &J0_YP) / p1evl(z, &J0_YQ) + FRAC_2_PI * x.ln() * j0(x)
         };
     }
 

@@ -361,8 +361,13 @@ fn test_bessel_y01_cancellation() {
     xsref::assert_cases(
         xsf::bessel_y0,
         5e-16,
-        &[(4.7, -0.249_387_647_244_972_06), (4.9, -0.292_054_594_244_014_2)],
+        &[
+            (3.957_678_419_314_858, -4.333_106_464_293_519_4e-17),
+            (4.7, -0.249_387_647_244_972_06),
+            (4.9, -0.292_054_594_244_014_2),
+        ],
     );
+    xsref::assert_close(xsf::bessel_y1(4.7), 0.244_501_296_847_137_23, 5e-16, 4.7);
     let y1 = -1.688_646_611_054_592_5e308;
     xsref::assert_close(xsf::bessel_y1(3.77e-309), y1, 5e-16, 3.77e-309);
 }
@@ -594,7 +599,7 @@ fn test_bessel_i0_small() {
 }
 
 #[test]
-fn test_bessel_i1_below_8() {
+fn test_bessel_i1_i1e() {
     // Arb
     xsref::assert_cases(
         |x| [xsf::bessel_i1(x), xsf::bessel_i1e(x)],
@@ -604,6 +609,7 @@ fn test_bessel_i1_below_8() {
             (7.9, [363.853_944_084_508_4, 0.134_896_499_439_893_76]),
         ],
     );
+    xsref::assert_close(xsf::bessel_i(1.0, 712.0), 2.466_677_013_524_615_3e307, 1e-15, (1, 712));
 }
 
 #[test]
@@ -2041,7 +2047,7 @@ fn test_bessel_jy_large_x() {
     );
     // next to zeros
     xsref::assert_cases(
-        |(v, x)| xsf::bessel_j(v, x),
+        bessel_j_je,
         8e-15,
         &[
             ((0.0, 14.93), 1.895_552_135_875_611_8e-4),
@@ -2059,7 +2065,7 @@ fn test_bessel_jy_large_x() {
         ],
     );
     xsref::assert_cases(
-        |(v, x)| xsf::bessel_y(v, x),
+        bessel_y_ye,
         8e-15,
         &[
             ((0.0, 10.22), 5.856_269_014_423_205e-4),
@@ -2461,6 +2467,8 @@ fn test_bessel_k_near_underflow() {
         1e-14,
         &[((0.0, c64(700.6, 1.0)), [1.382_569_916_659_872e-306, -2.156_607_594_040_158_8e-306])],
     );
+    // Arb
+    xsref::assert_close(xsf::bessel_k(1.0, 672.0), 6.898_038_830_101_02e-294, 2e-15, (1, 672));
     // subnormal, rounded
     xsref::assert_cases(
         |(v, x)| xsf::bessel_k(v, x),
