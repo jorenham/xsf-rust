@@ -33,7 +33,7 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
+    BINOM_PRODUCT_MAX, ComplexDd, Effort, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
     hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
     laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
     laguerre_tol, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
@@ -579,7 +579,7 @@ fn hyp2f1_sh_series<Z: sealed::OrthoPolyArg>(
         return value;
     }
     let (y, normalized) = recur(false).unwrap_or_else(|| {
-        let y = series().map_or_else(|| w.hyp2f1::<false>(-n, b, c, false), |(y, _)| y);
+        let y = series().map_or_else(|| w.hyp2f1(-n, b, c, Effort::Quick), |(y, _)| y);
         (y, false)
     });
     // Unlike in xsf, check a lossy recurrence and its alternatives against one at a reduced beta.
@@ -833,14 +833,12 @@ fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<(C64, f64)> {
     let (q, c_minus_q, z) = (c + n + b, -b - n, 1.0 - 1.0 / t);
     let power = Some(t.powf(n.hi)).filter(|p| p.norm().is_normal());
     // Use Pfaff (DLMF 15.8.1) if rounding w perturbs (1 - w)^(-b), or ln(1 - w) for b near 0.
-    let loss = b.hi.abs().max(1.0) * f64::EPSILON / t.norm();
-    let fixed = if loss <= HYP2F1_ETHRESH {
+    let fixed = if b.hi.abs().max(1.0) * f64::EPSILON <= HYP2F1_ETHRESH * t.norm() {
         hyp2f1_fixed_c64([-n, q, c], w.into()).map(C64::from)
     } else {
         power.and_then(|p| Some(C64::from(hyp2f1_fixed_c64([-n, c_minus_q, c], z.into())?) * p))
     };
-    // Where that fails, use rounded parameters if they keep the poles and both forms agree, or if
-    // Pfaff fails, e.g. where its power underflows.
+    // Where that fails, use rounded parameters if they keep the poles and both forms agree.
     let rounded = || {
         // (c - x is c, c + n, c - q or q)
         let lost = |x: Dd| loses_pole_offset((c - x).hi, (c - x - (c.hi - x.hi)).hi);
@@ -848,11 +846,8 @@ fn jacobi_hyp2f1_c64([n, b, c]: [Dd; 3], w: C64, t: C64) -> Option<(C64, f64)> {
             return None;
         }
         let f = |b: Dd, z: C64| C64::from(crate::hyp2f1(-n.hi, b.hi, c.hi, Complex::from(z)));
-        let (u, err) = (f(q, w), 0.5 * HYP2F1_RECUR_TOL);
-        let pfaff = power.map(|p| p * f(c_minus_q, z));
-        let Some(v) = pfaff.filter(|v| v.norm().is_normal()) else {
-            return Some((u, err.max(loss)));
-        };
+        let (v, u) = (power? * f(c_minus_q, z), f(q, w));
+        let err = 0.5 * HYP2F1_RECUR_TOL;
         ((u - v).norm() <= err * v.norm()).then_some((v, err))
     };
     let y = fixed.map(|f| (f, HYP2F1_ETHRESH)).or_else(rounded);
@@ -932,8 +927,12 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(
         return Some((y, 0.0));
     }
     // Skip the resummation of polynomials: the callers have their own checks for some of them.
-    // Unlike in xsf, leave the slow retries to `jacobi_hyp2f1_c64`, after the degree recurrence.
-    let y = w.hyp2f1::<false>(a, b, c, seed || is_neg_int(a));
+    let effort = if seed || is_neg_int(a) {
+        Effort::Seed
+    } else {
+        Effort::Quick
+    };
+    let y = w.hyp2f1(a, b, c, effort);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
         Some((y, shift))
@@ -5152,7 +5151,7 @@ fn gegenbauer_from_hyp2f1<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z, see
 }
 
 /// `C_n^(alpha)(z)` at a separate scale: for integer degrees by the recurrence of
-/// `jacobi_scaled_parts`, else by DLMF 18.5.9
+/// `jacobi_scaled_parts`, else for real `z > -1` by DLMF 18.5.9
 #[cold]
 fn gegenbauer_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Option<Z> {
     (alpha.is_finite() && z.is_finite()).then_some(())?;
@@ -5161,7 +5160,7 @@ fn gegenbauer_rescaled<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Opt
         // (above its limit, the 2F1 takes up to seconds)
         int_degree(n, 0.0, 0.0).and_then(|_| gegenbauer_scaled_recurrence(n, a, z))
     } else {
-        gegenbauer_scaled_2f1(n, a, z)
+        gegenbauer_scaled_2f1(n, a, z.as_real()?).map(Z::from)
     }
 }
 
@@ -5185,12 +5184,14 @@ fn rising_ratio(a: Dd, n: u32) -> (Dd, i32) {
     })
 }
 
-/// `C_n^(a)(x)` by DLMF 18.5.9, with the 2F1 and the Gamma functions at a separate scale
-fn gegenbauer_scaled_2f1<Z: sealed::OrthoPolyArg>(n: f64, a: Dd, x: Z) -> Option<Z> {
+/// `C_n^(a)(x)` for `x > -1` by DLMF 18.5.9, with the 2F1 and the Gamma functions at a separate
+/// scale
+fn gegenbauer_scaled_2f1(n: f64, a: Dd, x: f64) -> Option<f64> {
+    // (w = (1 - x) / 2 < 1, as `jacobi_hyp2f1_scaled` requires)
+    (x > -1.0).then_some(())?;
     let two_a = a.mul_pwr2(2.0);
-    let (z, f) = jacobi_hyp2f1([n.into(), a - 0.5, a + 0.5], x, 0.0)?;
-    let y = mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], || Some(f));
-    accurate_value(y).map(|y| z * y.0)
+    let f = || jacobi_hyp2f1_scaled(n.into(), a - 0.5, a + 0.5, (Dd::ONE - x) * 0.5);
+    accurate_value(mul_gamma_ratio([two_a + n], [Dd::ONE + n, two_a], f)).map(|y| y.0)
 }
 
 /// `binom(n + 2 alpha - 1, n) = 1 / (n B(2 alpha, n))` (DLMF 5.12.1) for `n >= 1`

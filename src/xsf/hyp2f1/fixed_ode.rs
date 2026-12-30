@@ -308,8 +308,8 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
     None
 }
 
-/// Whether the leading term of F overflows, near z = 1 with c < a + b (DLMF 15.8.4) if |1 - z| < 1,
-/// or else for large z (15.8.2)
+/// Whether a large term of F overflows: that in (1 - z)^(c - a - b) (DLMF 15.8.4) if |1 - z| < 1,
+/// else the leading one for large z (15.8.2)
 pub(super) fn leading_overflows([a, b, c]: [f64; 3], z: C64) -> bool {
     let term = if (1.0 - z).norm() < 1.0 {
         let d = Dd::new(c) - a - b;

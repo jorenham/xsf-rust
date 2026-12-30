@@ -123,7 +123,18 @@ fn in_pfaff_region(z: C64, r: f64) -> bool {
     z.re < 0.0 && r < 1.1
 }
 
-fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool, slow: bool) -> C64 {
+/// How hard to try to resolve a complex 2F1 that its first sum doesn't
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effort {
+    /// For recurrence seeds, which the caller checks
+    Seed,
+    /// Without the slow fixed-point continuation near one, for callers with an alternative
+    Quick,
+    Full,
+}
+
+fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, effort: Effort) -> C64 {
+    let seed = effort == Effort::Seed;
     if a.is_nan() || b.is_nan() || c.is_nan() || z.is_nan() {
         return C64::NAN;
     }
@@ -232,12 +243,12 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool, slow: bool) -> C64 {
         error: error * result.norm(),
     };
     let inaccurate = !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH);
-    // Near one, the fixed-point continuation is slower than all other sums, so it comes last.
     let near_one = (1.0 - z).norm() < 1.0;
     let continued = |estimate| fixed_ode::continued(params, z, estimate);
     if inaccurate {
+        let continued = || if near_one { None } else { continued(estimate) };
         recheck.estimate = resolve(params, z, recheck.inverse_dd, form, estimate)
-            .or_else(|| (!near_one).then(|| continued(estimate))?)
+            .or_else(continued)
             .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
@@ -259,12 +270,20 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool, slow: bool) -> C64 {
         return result;
     }
     // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
-    // argument comes second, as it resolves F only by the norm.
+    // argument comes second, as it resolves F only by the norm, and the fixed-point continuation
+    // last, as it is the slowest near one.
+    let last = || {
+        if inaccurate && near_one && effort == Effort::Full {
+            continued(best.unwrap_or(estimate))
+        } else {
+            None
+        }
+    };
     form.and_then(|form| {
         inverse::retry(params, z, form)
             .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
     })
-    .or_else(|| (inaccurate && near_one && slow).then(|| continued(best.unwrap_or(estimate)))?)
+    .or_else(last)
     .map_or(result, |f| f.keep_if_close(result))
 }
 
@@ -472,9 +491,7 @@ fn hyp2f1_nonterminating(
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {
-    /// 2F1(a, b; c; self) for a recurrence `seed`, which the caller checks, or a result, with the
-    /// slow fixed-point continuation near one only if `SLOW`
-    fn hyp2f1<const SLOW: bool>(self, a: f64, b: f64, c: f64, seed: bool) -> Self;
+    fn hyp2f1(self, a: f64, b: f64, c: f64, effort: Effort) -> Self;
 }
 
 // Unlike in xsf, use the symmetric quadratic transform (DLMF 15.8.21)
@@ -500,7 +517,7 @@ fn hyp2f1_symmetric_real(h: f64, b: f64, c: f64, z: f64) -> Option<f64> {
 
 impl Hyp2F1Arg for f64 {
     #[inline]
-    fn hyp2f1<const SLOW: bool>(self, a: f64, b: f64, c: f64, _seed: bool) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, _effort: Effort) -> Self {
         // Unlike in xsf, try the symmetric real fast path before Cephes.
         hyp2f1_symmetric_real(a, b, c, self)
             .unwrap_or_else(|| crate::xsf::cephes::hyp2f1(a, b, c, self))
@@ -509,14 +526,14 @@ impl Hyp2F1Arg for f64 {
 
 impl Hyp2F1Arg for num_complex::Complex<f64> {
     #[inline]
-    fn hyp2f1<const SLOW: bool>(self, a: f64, b: f64, c: f64, seed: bool) -> Self {
+    fn hyp2f1(self, a: f64, b: f64, c: f64, effort: Effort) -> Self {
         // Unlike in xsf, exactly real arguments can use the symmetric real fast path.
         if self.im == 0.0
             && let Some(value) = hyp2f1_symmetric_real(a, b, c, self.re)
         {
             return Self::new(value, 0.0);
         }
-        self.via(|z| hyp2f1_c64(a, b, c, z, seed, SLOW))
+        self.via(|z| hyp2f1_c64(a, b, c, z, effort))
     }
 }
 
@@ -568,5 +585,5 @@ impl Hyp2F1Arg for num_complex::Complex<f64> {
 #[must_use]
 #[inline]
 pub fn hyp2f1<T: Hyp2F1Arg>(a: f64, b: f64, c: f64, z: T) -> T {
-    z.hyp2f1::<true>(a, b, c, false)
+    z.hyp2f1(a, b, c, Effort::Full)
 }
