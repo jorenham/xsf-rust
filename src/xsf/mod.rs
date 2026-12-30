@@ -177,7 +177,10 @@ pub(crate) use specfun::{
     xsf_hypu_digits,
 };
 pub(crate) use stirling2::stirling2 as stirling2_float;
-pub(crate) use tools::{Real, bracket_root_for_cdf_inversion, find_root_chandrupatla, kahan_step};
+pub(crate) use tools::{
+    NewtonRootFinderStatus, Real, bracket_root_for_cdf_inversion, find_root_chandrupatla,
+    find_root_newton, kahan_step,
+};
 pub(crate) use zeta::{
     ZETA_BORWEIN_COEFF, hurwitz_power, hurwitz_regular, lift_height, reflection_cos_sin,
     reflection_scale_phase, zeta_reflection_scaled,
