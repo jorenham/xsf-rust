@@ -883,8 +883,7 @@ fn lpmv0<const ENDPOINT: bool>(
                 .sum()
         };
 
-        // Unlike in xsf, use ψ(v) = ψ(v + 1) - 1/v, as the reflection of ψ cancels next to v = 0.
-        let pa = 2.0 * (psi_spec(v + 1.0) + el) + cot - 1.0 / v;
+        let pa = 2.0 * (psi_spec(v) + el) + cot + 1.0 / v;
         let mut pmv = pa + order_sum(0.0) - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
         let u = 0.5 * (1.0 + x);
         let order = f64::from(m);
