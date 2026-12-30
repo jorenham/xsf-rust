@@ -11,9 +11,10 @@ Ignore footnote marks and text. For affected functions (see `affected.py`), comp
 unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
 stale if the renderings differ on this machine with the same references and comparisons,
 except for a single rounding step in `same` or the xsf-rust gmean alone, which can depend on
-the C++ build or the platform libm. On Linux with glibc, if only the positive, finite xsf-rust
-peak or gmean changes, replay the row with libm an ulp off. At display precision, the head
-range (including the native run) must cover the checked-in value and fit inside the base
+the C++ build or the platform libm, or a change of `same` alone where neither side renders the
+checked-in one. On Linux with glibc, if only the positive, finite xsf-rust peak or gmean changes,
+replay the row with libm an ulp off. At display precision, the head range (including the native
+run) must cover the checked-in value and fit inside the base
 range for each metric. Keep the row stale if either metric worsens in any mode without
 improving in another.
 
@@ -115,21 +116,26 @@ def one_step(a: str, b: str) -> bool:
         return False
 
 
-def step_warning(base: str, head: str) -> str | None:
+def step_warning(base: str, head: str, page: str) -> str | None:
     """Warn only if the final `same` percentage or the xsf-rust gmean alone moves by one
-    displayed unit."""
+    displayed unit, or if `same` alone moves, and the C++ build of this machine doesn't reproduce
+    the one of `page`."""
     old, new = base.split("</td>"), head.split("</td>")
     diff = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
     if len(old) != len(new) or len(diff) != 1:
         return None
     [i] = diff
     (left, a, samp), (right, b, samp_new) = displayed(old[i]), displayed(new[i])
-    if left != right or not one_step(a, b):
+    if left != right:
         return None
-    if i == GMEAN_CELL and samp and samp_new:
+    step = one_step(a, b)
+    if step and i == GMEAN_CELL and samp and samp_new:
         return f"warning: gmean changed from {a} to {b}"
     if i == len(old) - 2 and a.endswith("%") and b.endswith("%"):  # before "</tr>"
-        return f"warning: same changed from {a} to {b}"
+        # (the page can have more columns)
+        saved = displayed(page.split("</td>")[-2])[1]
+        if step or saved not in (a, b):
+            return f"warning: same changed from {a} to {b}"
     return None
 
 
@@ -346,7 +352,7 @@ def main() -> None:
                 continue
             no, line = new[k]
             name = job.spec.name
-            warning = step_warning(base, head) or wobble_warning(
+            warning = step_warning(base, head, line) or wobble_warning(
                 base, head, line, job, rr, exes, shim, deadline
             )
             if warning:

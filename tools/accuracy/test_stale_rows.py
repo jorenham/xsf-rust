@@ -180,15 +180,19 @@ class TestStaleRows(unittest.TestCase):
         one = base.replace("100%", f"{100 - unit}%")
         two = base.replace("100%", f"{100 - 2 * unit}%")
         self.assertEqual(
-            stale_rows.step_warning(base, one),
+            stale_rows.step_warning(base, one, base),
             f"warning: same changed from 100% to {100 - unit}%",
         )
-        self.assertIsNone(stale_rows.step_warning(base, two))
-        self.assertIsNone(stale_rows.step_warning(base, base.replace("1e", "2e")))
-        self.assertIsNone(stale_rows.step_warning(base, one.replace("1e", "2e")))
+        self.assertIsNone(stale_rows.step_warning(base, two, base))
+        # neither side renders the checked-in share
+        self.assertIsNotNone(
+            stale_rows.step_warning(base, two, base.replace("100%", "8.3%"))
+        )
+        self.assertIsNone(stale_rows.step_warning(base, base.replace("1e", "2e"), base))
+        self.assertIsNone(stale_rows.step_warning(base, one.replace("1e", "2e"), base))
         self.assertEqual(
             stale_rows.step_warning(
-                base.replace("100%", "0.1%"), base.replace("100%", "0.0%")
+                base.replace("100%", "0.1%"), base.replace("100%", "0.0%"), base
             ),
             "warning: same changed from 0.1% to 0.0%",
         )
@@ -208,18 +212,20 @@ class TestStaleRows(unittest.TestCase):
 
         base = row(1.0e-14, 9.4e-16)
         self.assertEqual(
-            stale_rows.step_warning(base, row(1.0e-14, 9.3e-16)),
+            stale_rows.step_warning(base, row(1.0e-14, 9.3e-16), base),
             "warning: gmean changed from 9.4e-16 to 9.3e-16",
         )
         self.assertEqual(
-            stale_rows.step_warning(row(1.0e-14, 9.9e-16), row(1.0e-14, 1.0e-15)),
+            stale_rows.step_warning(row(1.0e-14, 9.9e-16), row(1.0e-14, 1.0e-15), base),
             "warning: gmean changed from 9.9e-16 to 1.0e-15",
         )
-        self.assertIsNone(stale_rows.step_warning(base, row(1.0e-14, 9.2e-16)))
-        self.assertIsNone(stale_rows.step_warning(base, row(1.1e-14, 9.4e-16)))
-        self.assertIsNone(stale_rows.step_warning(row(1.0e-14, 0), row(1.0e-14, 1.0)))
+        self.assertIsNone(stale_rows.step_warning(base, row(1.0e-14, 9.2e-16), base))
+        self.assertIsNone(stale_rows.step_warning(base, row(1.1e-14, 9.4e-16), base))
         self.assertIsNone(
-            stale_rows.step_warning(base, row(1.0e-14, 9.3e-16, same="99.9%"))
+            stale_rows.step_warning(row(1.0e-14, 0), row(1.0e-14, 1.0), base)
+        )
+        self.assertIsNone(
+            stale_rows.step_warning(base, row(1.0e-14, 9.3e-16, same="99.9%"), base)
         )
 
     def test_duplicate_key(self) -> None:
