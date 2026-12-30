@@ -254,7 +254,7 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let (old, lossy) = if usable {
         (value, Cancelled::from_sum(value.re.into(), roundoff).is_continued())
     } else {
-        let (value, error) = hyp2f1_lopez_temme(params, z, z.norm());
+        let (value, error, _) = hyp2f1_lopez_temme(params, z, z.norm());
         (value, error > HYP2F1_ETHRESH)
     };
     let keep = !lossy && old.re.is_finite();
@@ -280,8 +280,13 @@ fn matches_large_c([a, b, c]: [f64; 3], z: C64, value: C64) -> bool {
         .is_some_and(|f| (pfaff_power(a, z) * f.value - value).norm() <= HYP2F1_EPS * value.norm())
 }
 
-/// López-Temme's series in z / (z - 2) \[5\] and its estimated relative error.
-pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, f64) {
+/// López-Temme's series in z / (z - 2) \[5\], its estimated relative error, and whether the terms
+/// that it leaves out may matter
+pub(super) fn hyp2f1_lopez_temme(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    z_abs: f64,
+) -> (C64, f64, bool) {
     let loss = |f: C64, error| if f.is_finite() { error } else { f64::INFINITY };
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let (series, cut) = lopez_temme_series(p, q, c, z, None);
@@ -291,7 +296,7 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
     if c < 0.0
         && let Some(pfaff) = pfaff::retry_negative_upper(params, z, series)
     {
-        return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()));
+        return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()), false);
     }
     let selected = if series.is_lossy() {
         lopez_temme_reordered([p, q, c], z, prefactor, series)
@@ -313,20 +318,18 @@ pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f6
     } else {
         (value, selected.relative_roundoff())
     };
-    // Unlike in xsf, the error is unknown if the terms left out may matter.
-    let error = if cut { f64::INFINITY } else { error };
     // Unlike in xsf, retry a nonfinite Lopez-Temme result, or one past the continuation threshold.
     if selected.is_continued() || !value.is_finite() {
         // Unlike in xsf, check exact zero balance outside the Gauss disk.
         if z_abs >= 1.0
             && let Some(check) = near_one::zero_balance_check(params, z, value)
         {
-            return (check, 0.0);
+            return (check, 0.0, false);
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
-        return (value, loss(value, error));
+        return (value, loss(value, error), cut);
     }
-    (value, error)
+    (value, error, cut)
 }
 
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z

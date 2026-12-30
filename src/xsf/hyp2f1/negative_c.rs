@@ -413,7 +413,8 @@ pub(super) fn bounded_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     None
 }
 
-/// The Gauss series or its Euler or Pfaff transform (DLMF 15.8.1) that loses the fewest digits
+/// The first accurate one of the Gauss series and its Euler and Pfaff transforms (DLMF 15.8.1), or
+/// else the one that loses the fewest digits
 pub(super) fn best_form([a, b, c]: [f64; 3], z: C64) -> Option<(Estimate, Retry)> {
     let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);

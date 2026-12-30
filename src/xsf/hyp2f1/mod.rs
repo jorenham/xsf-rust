@@ -345,7 +345,7 @@ fn hyp2f1_nonterminating(
     // Euler product and stopping relative to the full sum can lose Im F.
     let evaluate_lopez = || {
         if split && let Some(value) = lopez_temme::lopez_temme_minus_one(params, z) {
-            (value, 0.0)
+            (value, 0.0, false)
         } else {
             lopez_temme::hyp2f1_lopez_temme(params, z, z_abs)
         }
@@ -417,12 +417,11 @@ fn hyp2f1_nonterminating(
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
-        let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
-        recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error to the caller, and all checks of a truncated sum.
-        recheck.error = error;
-        let truncated = value.is_finite() && error.is_infinite();
-        return check_forms((value, error > HYP2F1_ETHRESH && !truncated), recheck);
+        let (value, error, truncated) = lopez_sum.unwrap_or_else(evaluate_lopez);
+        // Unlike in xsf, leave the error to the caller, unknown for a truncated sum.
+        recheck.error = if truncated { f64::INFINITY } else { error };
+        recheck.lost = c < 0.0 && !(value.is_finite() && recheck.error <= SQRT_EPSILON);
+        return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
     if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).
