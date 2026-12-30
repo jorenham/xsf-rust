@@ -918,9 +918,6 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     // Estimate double-double roundoff with ε^2 and charge one subnormal per Horner step.
     const UNDERFLOW: f64 = DENORM_MIN / EPSILON_SQ;
     const SCALE_LIMIT: i32 = 384;
-    const SIGNIFICAND_BITS: i32 = f64::MANTISSA_DIGITS.cast_signed();
-    // Leave two binary64 significands of exponent headroom for the quotient correction.
-    const MIN_QUOTIENT: f64 = pow2(f64::MIN_EXP - 1 + 2 * SIGNIFICAND_BITS);
     if c > 0.0
         && z.is_real()
         && (0.0..=1.0).contains(&z.re)
@@ -941,20 +938,6 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     let (mut re, mut im) = (Dd::ONE, Dd::ZERO);
     let mut mass = 1.0;
     let h = Dd::new(c) - b;
-    let excess = -h - n as f64;
-    // Use one quotient correction when the real centered sum cannot cancel.
-    let nonnegative = z.is_real() && z.re <= 1.0 && ((0.0 < b && b < c) || excess >= -1.0);
-    let divide = |numerator: Dd, denominator: Dd| {
-        if nonnegative && denominator.lo == 0.0 {
-            let d = denominator.hi;
-            let q = numerator.hi / d;
-            if q >= MIN_QUOTIENT {
-                let residual = (-q).mul_add(d, numerator.hi) + numerator.lo;
-                return Dd::new(q) + residual / d;
-            }
-        }
-        numerator / denominator
-    };
     let rescale = |re: Dd, im: Dd, mass, shift: i32| {
         (re.ldexp(-shift), im.ldexp(-shift), ldexp_f64(mass, -shift))
     };
@@ -965,7 +948,9 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         scale += exponent;
         let (u, ue) = (h + remaining).frexp();
         let (l, le) = (Dd::new(b) + (j - 1.0)).frexp();
-        let (m, e) = divide(coefficient * u * j, l * (remaining + 1.0)).frexp();
+        let (m, e) = (coefficient * u * j)
+            .quick_div(l * (remaining + 1.0))
+            .frexp();
         coefficient = m;
         coefficient_scale += e + ue - le;
         let delta = coefficient_scale - scale;

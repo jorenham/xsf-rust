@@ -5672,18 +5672,10 @@ fn chebyshev_fractional<const SECOND: bool>(n: f64, x: Dd) -> f64 {
     };
 
     if SECOND {
-        divide_by_sin(numerator, sin_theta)
+        Dd::new(numerator).quick_div(sin_theta).hi
     } else {
         numerator
     }
-}
-
-/// `numerator / sin(θ)` with one residual correction against both words of sin(θ).
-#[inline]
-fn divide_by_sin(numerator: f64, sin_theta: Dd) -> f64 {
-    let quotient = numerator / sin_theta.hi;
-    let residual = (-quotient).mul_add(sin_theta.hi, numerator) - quotient * sin_theta.lo;
-    quotient + residual / sin_theta.hi
 }
 
 /// U_n(±1/2) = sin((n + 1)θ) / sin(θ) = 0 for θ = π/3 or 2π/3 if 3 | n + 1.
@@ -5725,7 +5717,7 @@ fn chebyshev_integer<const SECOND: bool>(n: f64, t: Dd) -> f64 {
             }
         };
         if SECOND {
-            divide_by_sin(numerator, sin_theta)
+            Dd::new(numerator).quick_div(sin_theta).hi
         } else {
             numerator
         }

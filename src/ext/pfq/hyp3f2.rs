@@ -374,8 +374,7 @@ pub(super) fn legendre_square(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> 
         let j = f64::from(k);
         let x_curr = if k % 2 == 0 { curr } else { x2 * curr };
         let d = j + 1.0;
-        let inv = 1.0 / d;
-        let inv = Dd::new(inv) + (-d).mul_add(inv, 1.0) / d;
+        let inv = Dd::ONE.quick_div(Dd::new(d));
         (curr, ((2.0 * j + 1.0) * x_curr - j * prev) * inv)
     });
     let square = curr * curr;

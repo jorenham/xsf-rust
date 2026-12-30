@@ -635,15 +635,11 @@ fn quarter_residual(
         let k_tail = dd(4.220_810_632_962_078_7e-17, 2.957_483_860_555_797_3e-33);
         (1.854_074_677_301_371_9, k_tail, f64::EPSILON * k_tail.lo)
     } else {
-        let sqrt = |a: Dd| {
-            let s = a.hi.sqrt();
-            Dd::new(s) + ((-s).mul_add(s, a.hi) + a.lo) / (2.0 * s)
-        };
-        let (mut a, mut b) = (Dd::ONE, sqrt(mc_scaled).mul_pwr2(1.0 / KC_SCALE));
+        let (mut a, mut b) = (Dd::ONE, mc_scaled.quick_sqrt().mul_pwr2(1.0 / KC_SCALE));
         // The budget counts four initial/final operations and two per AGM step.
         let mut error_ops = 4.0;
         while a.hi - b.hi > f64::EPSILON * a.hi {
-            (a, b) = ((a + b).mul_pwr2(0.5), sqrt(a * b));
+            (a, b) = ((a + b).mul_pwr2(0.5), (a * b).quick_sqrt());
             error_ops += 2.0;
         }
         let period = Dd::FRAC_PI_2 / (a + b).mul_pwr2(0.5);
