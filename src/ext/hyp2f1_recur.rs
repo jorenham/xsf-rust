@@ -580,8 +580,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
             term = term * ratio;
             f = f + term;
             df = df + term * Dd::new(k);
-            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z). The
-            // terms of F are proportional to nn, and so is the slope of a tiny degree.
+            // From k >= 3 the ratio is under max(z, 1/36); the factor k covers z F'(z). The terms
+            // of F are proportional to nn, and so is the slope of a tiny degree.
             let scale = nn.hi.abs().min(1.0);
             if k >= 3.0
                 && k * term.hi.abs() <= EPSILON_SQ * scale
