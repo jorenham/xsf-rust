@@ -387,6 +387,9 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     // t³ ≤ ε/4 |yψ(x)|, which needs t ≤ √(ε/4) = 2^-27.
     const SQRT_QUARTER_EPS: f64 = pow2(-27);
     let (x, height) = (z.re, z.im.abs());
+    if is_nonpos_int(x) && x > 1.0 - MAXGAM {
+        return gamma_at_pole(z, reciprocal);
+    }
     let pole_term = height * FRAC_PI_2 / integer_distance(x);
     // (with Γ(1 - x) finite)
     if !(x > 1.0 - MAXGAM && pole_term <= SQRT_QUARTER_EPS) {
@@ -425,6 +428,24 @@ fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
     let (r, e) = split_exp(l, 0);
     let re = (m * r.exp_reduced()).ldexp_rounded(e);
     (re.is_normal() && phase.is_normal()).then(|| c64(re, re * phase))
+}
+
+/// Unlike in xsf, 1/Γ(-n + iy) ≈ (-1)ⁿ n! iy (1 - iyψ(n + 1)) or its reciprocal, for n ≤ 170
+/// (DLMF 5.5.1, 5.7.1).
+fn gamma_at_pole(z: C64, reciprocal: bool) -> Option<C64> {
+    // The next terms are below 15 y² ≤ ε/4 relative to these.
+    const MAX_HEIGHT: f64 = pow2(-29);
+    (z.im.abs() <= MAX_HEIGHT).then(|| {
+        let n1 = 1.0 - z.re;
+        let psi = crate::xsf::cephes::psi(n1);
+        let inv_factorial = neg_if_odd(z.re, crate::xsf::cephes::rgamma_with_subnormals(n1));
+        if reciprocal {
+            let im = z.im / inv_factorial;
+            c64(im * psi * z.im, im)
+        } else {
+            c64(inv_factorial * psi, -inv_factorial / z.im)
+        }
+    })
 }
 
 /// log Γ(z), or log Γ(z + 1) if `plus_one`. Unlike in xsf, also return ln |z|.
@@ -608,21 +629,6 @@ fn crgamma(z: C64) -> C64 {
     // Unlike in xsf, recover the signs from the reflected phase (DLMF 5.5.3).
     if let Some(w) = rgamma_large_negative(z) {
         return w;
-    }
-    // Unlike in xsf, reflect at a nonpositive integer before forming the complex phase.
-    if (f64::MIN_POSITIVE..=pow2(-27)).contains(&z.im.abs())
-        && z.re >= -170.0
-        && is_nonpos_int(z.re)
-    {
-        let w = 1.0 - z.re;
-        // Through 170!, the real gamma factor is finite. For this |y| the omitted
-        // terms change the leading components by less than 2^-50 relative.
-        let im = crate::xsf::cephes::gamma(w) * neg_if_odd(z.re, z.im);
-        let re = (im * crate::xsf::cephes::psi(w)) * z.im;
-        // Preserve the existing result near the subnormal and zero boundaries.
-        if re.abs() >= 2.0 * f64::MIN_POSITIVE {
-            return c64(re, im);
-        }
     }
     // Unlike in xsf, keep only the magnitude where the computed Im(log Γ) is non-finite, and
     // exp(-log Γ) where Re(log Γ) = +inf.
