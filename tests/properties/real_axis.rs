@@ -243,7 +243,8 @@ real_axis!(
 );
 real_axis!(bessel_i(v in moderate(), x) => |z| [xsf::bessel_i(v, z(x))]);
 real_axis!(
-    bessel_ie(v in moderate(), x) unless known_bessel_ie(xsf::bessel_ie(v, c64(x, 0.0)), v, x)
+    bessel_ie(v in moderate(), x)
+        unless x.abs() > AMOS_MAX || known_bessel_ie(xsf::bessel_ie(v, c64(x, 0.0)), v, x)
         => |z| [xsf::bessel_ie(v, z(x))]
 );
 // For x < 0, the complex reflection with exp(i pi v) at an integer v has a rounding error in the
@@ -253,12 +254,14 @@ real_axis!(
         => |z| xsf::bessel_i_seq::<8, _>(v, z(x))
 );
 // As for `bessel_i_seq`.
-real_axis!(bessel_ie_seq(v in moderate(), x), Rounded if x < 0.0 => |z| {
+real_axis!(bessel_ie_seq(v in moderate(), x) unless x.abs() > AMOS_MAX, Rounded if x < 0.0 => |z| {
     let c = xsf::bessel_ie_seq::<8, _>(v, c64(x, 0.0));
     hide(xsf::bessel_ie_seq::<8, _>(v, z(x)), |i| known_bessel_ie(c[i], v + i as f64, x))
 });
 real_axis!(bessel_k(v in moderate(), x) => |z| [xsf::bessel_k(v, z(x))]);
-real_axis!(bessel_ke(v in moderate(), x) => |z| [xsf::bessel_ke(v, z(x))]);
+real_axis!(
+    bessel_ke(v in moderate(), x) unless x.abs() > AMOS_MAX => |z| [xsf::bessel_ke(v, z(x))]
+);
 // As for `bessel_j` and `bessel_y`, with the orders v - n to v + n.
 real_axis!(
     bessel_j_prime(v in moderate(), x, n in 1..4_u32)
@@ -303,7 +306,10 @@ real_axis!(
         => |z| xsf::bessel_ye_seq::<8, _>(v, z(x))
 );
 real_axis!(bessel_k_seq(v in moderate(), x) => |z| xsf::bessel_k_seq::<8, _>(v, z(x)));
-real_axis!(bessel_ke_seq(v in moderate(), x) => |z| xsf::bessel_ke_seq::<8, _>(v, z(x)));
+real_axis!(
+    bessel_ke_seq(v in moderate(), x) unless x.abs() > AMOS_MAX
+        => |z| xsf::bessel_ke_seq::<8, _>(v, z(x))
+);
 
 real_axis!(sph_bessel_j(n in 0..200_i64, x) => |z| [xsf::sph_bessel_j(n, z(x))]);
 real_axis!(sph_bessel_j_prime(n in 0..200_i64, x) => |z| [xsf::sph_bessel_j_prime(n, z(x))]);

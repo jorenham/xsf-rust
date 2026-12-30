@@ -75,26 +75,46 @@ fn bessel_at_negative_zero(v: f64, x: f64, f: impl FnOnce(f64) -> f64) -> f64 {
     f(x)
 }
 
+/// `f_v(x)` for `v = 0` and `v = ±1`, with `f_-1 = parity f_1` (DLMF 10.4.1, 10.27.1 and 10.27.3)
+///
+/// Unlike in xsf, use the much faster cephes functions at these orders. They lack the limits at 0
+/// and infinity, and digits for subnormal x.
+#[inline]
+fn bessel_order_0_1(v: f64, x: f64, [f0, f1]: [fn(f64) -> f64; 2], parity: f64) -> Option<f64> {
+    match v {
+        _ if !x.is_normal() => None,
+        0.0 => Some(f0(x)),
+        1.0 => Some(f1(x)),
+        -1.0 => Some(parity * f1(x)),
+        _ => None,
+    }
+}
+
 impl BesselArg for f64 {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        bessel_at_negative_zero(v, self, |x| cyl_bessel_j_f64(v, x))
+        bessel_order_0_1(v, self, [bessel_j0, bessel_j1], -1.0)
+            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_j_f64(v, x)))
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        bessel_at_negative_zero(v, self, |x| cyl_bessel_je_f64(v, x))
+        bessel_order_0_1(v, self, [bessel_j0, bessel_j1], -1.0)
+            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_je_f64(v, x)))
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
-        cyl_bessel_y_f64(v, self)
+        bessel_order_0_1(v, self, [bessel_y0, bessel_y1], -1.0)
+            .unwrap_or_else(|| cyl_bessel_y_f64(v, self))
     }
     #[inline]
     fn bessel_ye(self, v: f64) -> Self {
-        cyl_bessel_ye_f64(v, self)
+        bessel_order_0_1(v, self, [bessel_y0, bessel_y1], -1.0)
+            .unwrap_or_else(|| cyl_bessel_ye_f64(v, self))
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        bessel_at_negative_zero(v, self, |x| crate::xsf::cephes::iv(v, x))
+        bessel_order_0_1(v, self, [bessel_i0, bessel_i1], 1.0)
+            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| crate::xsf::cephes::iv(v, x)))
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -102,7 +122,8 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        bessel_at_negative_zero(v, self, |x| cyl_bessel_ie_f64(v, x))
+        bessel_order_0_1(v, self, [bessel_i0e, bessel_i1e], 1.0)
+            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_ie_f64(v, x)))
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
@@ -788,7 +809,8 @@ pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     } else if x == 0.0 {
         f64::INFINITY
     } else {
-        real_k_positive::<true>(v, x)
+        bessel_order_0_1(v, x, [bessel_k0e, bessel_k1e], 1.0)
+            .unwrap_or_else(|| real_k_positive::<true>(v, x))
     }
 }
 
@@ -1479,7 +1501,8 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     } else if real_k_underflows(v, z) {
         0.0
     } else {
-        real_k_positive::<false>(v, z)
+        bessel_order_0_1(v, z, [bessel_k0, bessel_k1], 1.0)
+            .unwrap_or_else(|| real_k_positive::<false>(v, z))
     }
 }
 
