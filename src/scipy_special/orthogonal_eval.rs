@@ -319,12 +319,12 @@ mod sealed {
             lo: f64,
             seed: bool,
         ) -> (Self, bool) {
-            let other = || super::hyp2f1_sh_series(self, n, b, c, lam, shapes, lo, seed);
             let [alpha, beta, _] = shapes.map(|(hi, lo)| super::dd(hi, lo));
             let w = super::half_1mx(self, lo);
             // Unlike in xsf, sum the series of a low degree directly.
-            super::jacobi_low_degree(n, [alpha, beta], w, || Some(other().0))
-                .map_or_else(other, |y| (y, false))
+            super::jacobi_low_degree(n, [alpha, beta], w, || {
+                super::hyp2f1_sh_series(self, n, b, c, lam, shapes, lo, seed)
+            })
         }
 
         #[inline]
@@ -1675,9 +1675,8 @@ fn jacobi_lowered_dd(n: f64, [alpha, beta, s]: [Dd; 3], w: Dd, tol: f64) -> Opti
     let degree = if n > 0.0 { n.into() } else { -(c + n + beta) };
     let (g, err) = jacobi_pfaff_dd(degree, c + degree + beta, c, beta, w)?;
     (err <= tol).then_some(())?;
-    let scale = ln_abs_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
-    let sign = crate::gammasgn(s.hi) * crate::gammasgn((s + n).hi) * crate::gammasgn(1.0 + n);
-    Some(exp_rounded_times(scale, g * sign))
+    let d = scaled_gamma_ratio_dd([s + n], [Dd::ONE + n, s])?;
+    (d.err <= MACHEP).then(|| exp_rounded_times(d.l + Dd::LN_2 * f64::from(d.e), g * d.m))
 }
 
 /// As `jacobi_segment_recurrence` for `beta >= 1`, but recur in the degree at `beta mod 1` and then
@@ -2275,16 +2274,17 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
             {
                 return p;
             }
-            // Unlike in xsf, use Pfaff's transformation in the exact `t` for fractional degrees
-            // where `2t - 1` rounds near -1 (see `hyp2f1_shifted`), and the exact `c - b = -n - b`,
-            // which can vanish.
+            // Unlike in xsf, sum the series of a low degree directly. For other fractional degrees
+            // where `2t - 1` rounds near -1, use Pfaff's transformation in the exact `t` (see
+            // `hyp2f1_shifted`), with the exact `c - b = -n - b`, which can vanish.
             let pfaff = |t| hyp2f1_left_pfaff_real(-n, Dd::new(-n) - b, Dd::ONE + a, t);
             if let Some(t) = t
                 && (0.0..0.25).contains(&t)
                 && n.fract() != 0.0
                 && a > -1.0
-                && let Some(y) = jacobi_low_degree(n, [alpha, beta], Dd::ONE - t, || pfaff(t))
-                    .or_else(|| pfaff(t))
+                && let (y, _) = jacobi_low_degree(n, [alpha, beta], Dd::ONE - t, || {
+                    (pfaff(t).unwrap_or(f64::NAN), false)
+                })
                 && let p = times_jacobi_binom(y, n, alpha)
                 && !p.is_nan()
             {
@@ -2418,7 +2418,8 @@ fn legendre_direct(n: f64, w: Dd, rho: f64) -> Option<f64> {
     let next =
         |term: Dd, k: f64| (term * w * (Dd::new((k - 1.0) * k) - nn)).quick_div(Dd::new(k * k));
     let ratio = |k: f64| (k - 1.0 - n) * (k + n) / (k * k) * w.hi;
-    let p = direct_series(-(nn * w), next, ratio, |_| rho);
+    let first = -(nn * w);
+    let p = direct_series(first, first + 1.0, next, ratio, |_| rho);
     (p.abs() >= f64::EPSILON).then_some(p)
 }
 
@@ -2427,23 +2428,23 @@ fn legendre_direct(n: f64, w: Dd, rho: f64) -> Option<f64> {
 /// `rho(k)` bounds the term ratios after it.
 #[inline]
 fn direct_series(
-    first: Dd,
+    mut term: Dd,
+    mut sum: Dd,
     next: impl Fn(Dd, f64) -> Dd,
     ratio: impl Fn(f64) -> f64,
     rho: impl Fn(f64) -> f64,
 ) -> f64 {
-    let (mut term, mut sum, mut k) = (first, first + 1.0, 1.0);
-    let size = |sum: Dd| sum.hi.abs().max(f64::EPSILON);
+    let mut k = 1.0;
     // Sum in double-double until the rest can be summed in binary64: with a relative error of 4 eps
     // per step, its error of 4 eps |term| rho / (1 - rho)^2 is then at most eps |sum|.
-    while term.hi.abs() * rho(k) > size(sum) * (1.0 - rho(k)).max(0.0).powi(2) / 4.0 {
+    while term.hi.abs() * rho(k) > sum.hi.abs() * (1.0 - rho(k)).max(0.0).powi(2) / 4.0 {
         k += 1.0;
         term = next(term, k);
         sum = sum + term;
     }
     // Stop when the remaining tail is below half a unit roundoff of the sum.
     let (mut term, mut tail) = (term.hi, 0.0);
-    while term.abs() * rho(k) > size(sum) * (1.0 - rho(k)) * (f64::EPSILON / 4.0) {
+    while term.abs() * rho(k) > sum.hi.abs() * (1.0 - rho(k)) * (f64::EPSILON / 4.0) {
         k += 1.0;
         term *= ratio(k);
         tail += term;
@@ -2458,27 +2459,43 @@ fn jacobi_direct(n: f64, [a, b]: [Dd; 2], w: Dd, rho: impl Fn(f64) -> f64) -> f6
     let v = a + b + n;
     let next =
         |term: Dd, k: f64| (term * w * (Dd::new(k - 1.0) - n) * (v + k)).quick_div((a + k) * k);
-    let ratio = |k: f64| (k - 1.0 - n) * (k + v.hi) / (k * (k + a.hi)) * w.hi;
-    direct_series(next(Dd::ONE, 1.0), next, ratio, rho)
+    let ratio = |k: f64| (k - 1.0 - n) * (k + v.hi + v.lo) / (k * (k + a.hi)) * w.hi;
+    let first = next(Dd::ONE, 1.0);
+    // At equal shapes, separate the degree-one sum x to retain small x near n = 1.
+    let sum = if a == b {
+        Dd::ONE - w.mul_pwr2(2.0) - (w * (Dd::new(n) - 1.0) * (v + 2.0)).quick_div(a + 1.0)
+    } else {
+        first + 1.0
+    };
+    direct_series(first, sum, next, ratio, rho)
 }
 
-/// `2F1(-n, n + a + b + 1; a + 1; w)` for `n` or `-n - a - b - 1` in `[0, 2]`: by `f` if the terms
-/// decay slowly and it doesn't cancel, as it does next to a zero, else by `jacobi_direct`
-fn jacobi_low_degree(n: f64, [a, b]: [Dd; 2], w: Dd, f: impl Fn() -> Option<f64>) -> Option<f64> {
-    let nu = n.max((-(a + b + 1.0) - n).hi);
-    let (q, c) = (nu + a.hi + b.hi + 1.0, a.hi + 1.0);
+/// `2F1(-n, n + a + b + 1; a + 1; w)` by `jacobi_direct` if `n` or `-n - a - b - 1` is in `[0, 2]`,
+/// else by `other`, which also says if it is normalized. Where the terms decay slowly, `other` is
+/// tried first, and kept unless it cancels, as it does next to a zero.
+fn jacobi_low_degree(
+    n: f64,
+    [a, b]: [Dd; 2],
+    w: Dd,
+    other: impl FnOnce() -> (f64, bool),
+) -> (f64, bool) {
+    let degree = n.max((-(a + b + 1.0) - n).hi);
+    let (q, c) = (degree + a.hi + b.hi + 1.0, a.hi + 1.0);
     // The terms decay about as w^k, to ε^2 within the term limit of `hyp2f1`.
     let terms = HYP2F1_MAXITER as f64;
-    let converges = 0.0 < w.hi && (1.0 - w.hi) * terms > -EPSILON_SQ.ln();
-    let applies = (0.0..=2.0).contains(&nu) && converges && is_classical(a.hi, b.hi);
-    let rho = applies.then(|| jacobi_tail_ratio(w.hi, q, c, terms as u32))??;
-    // The terms after the linear one have the same sign, so the sum of their sizes, which scales
-    // the roundoff, is at most this plus the size of the 2F1.
-    let size = 2.0 * (nu * q * w.hi / c).max(1.0);
-    let accurate = |y: &f64| f64::EPSILON * size <= HYP2F1_ETHRESH * y.abs();
+    let converges = 0.0 < w.hi && (1.0 - w.hi) * terms > -2.0 * LN_EPSILON;
+    let applies = (0.0..=2.0).contains(&degree) && converges && is_classical(a.hi, b.hi);
+    let rho = applies.then(|| jacobi_tail_ratio(w.hi, q, c, terms as u32));
+    let Some(rho) = rho.flatten() else {
+        return other();
+    };
+    // The terms after the linear one have the same sign, so the sizes of all terms, which scale the
+    // roundoff, add up to at most this plus the size of the 2F1.
+    let size = 2.0 * (degree * q * w.hi / c).max(1.0);
     let slow = rho(1.0) >= HYP2F1_RECUR_NEAR1;
-    let y = slow.then(f).flatten().filter(accurate);
-    Some(y.unwrap_or_else(|| jacobi_direct(n, [a, b], w, rho)))
+    slow.then(other)
+        .filter(|(y, _)| f64::EPSILON * size <= HYP2F1_ETHRESH * y.abs())
+        .unwrap_or_else(|| (jacobi_direct(n, [a, b], w, rho), false))
 }
 
 /// `P_n^(alpha,-l)(x)` with the zero `((1 + x) / 2)^l` factored out (DLMF Table 18.6.1 and
