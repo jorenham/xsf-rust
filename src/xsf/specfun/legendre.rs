@@ -802,11 +802,13 @@ fn lpmv0<const ENDPOINT: bool>(
         }
     }
 
+    // j^2 - v^2. Unlike in xsf, factor it, as it cancels for v next to an integer.
+    let sqr_diff = |j: f64| (j - v) * (j + v);
     let mut c0 = 1.0;
     if m != 0 {
         let mut rg = v * (v + f64::from(m));
         for j in 1..m {
-            rg *= v * v - f64::from(j) * f64::from(j);
+            rg *= -sqr_diff(f64::from(j));
         }
         // Unlike in xsf, factor 1 - x*x near either endpoint.
         let xq = if ENDPOINT || (-LPMV0_NEAR_X..1.0).contains(&x.abs()) {
@@ -892,8 +894,8 @@ fn lpmv0<const ENDPOINT: bool>(
         let pa = 2.0 * (psi_spec(v) + el) + cot + 1.0 / v;
         let mut s1 = 0.0;
         for j in 1..=m {
-            s1 += (f64::from(j) * f64::from(j) + v * v)
-                / (f64::from(j) * (f64::from(j) * f64::from(j) - v * v));
+            let j = f64::from(j);
+            s1 += (j * j + v * v) / (j * sqr_diff(j));
         }
         let mut pmv = pa + s1 - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
         let u = 0.5 * (1.0 + x);
@@ -942,12 +944,13 @@ fn lpmv0<const ENDPOINT: bool>(
             let mut s = 0.0;
             for j in 1..=m {
                 let kj = f64::from(k) + f64::from(j);
-                s += (kj * kj + v * v) / (kj * (kj * kj - v * v));
+                s += (kj * kj + v * v) / (kj * sqr_diff(kj));
             }
 
             let mut s2 = 0.0;
             for j in 1..=k {
-                s2 += 1.0 / (f64::from(j) * (f64::from(j) * f64::from(j) - v * v));
+                let j = f64::from(j);
+                s2 += 1.0 / (j * sqr_diff(j));
             }
 
             let pss = pa + s + 2.0 * v * v * s2 - 1.0 / (f64::from(m) + f64::from(k) - v)
