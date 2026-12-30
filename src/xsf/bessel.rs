@@ -760,8 +760,7 @@ fn real_k_debye(v: f64, x: f64, shift: f64) -> f64 {
     let r2 = Dd::new(v) * v + Dd::new(x) * x;
     let r = r2.hi.sqrt();
     let q = (r + v) / x;
-    let b = x / q;
-    let ratio = Dd::new(b) + (-b).mul_add(q, x) / q;
+    let ratio = Dd::new(x).quick_div(Dd::new(q));
     let h = (Dd::new(x) * q + ratio).mul_pwr2(0.5);
     let (m, j) = frexp_f64(q);
     let (m, j) = if m < FRAC_1_SQRT_2 {

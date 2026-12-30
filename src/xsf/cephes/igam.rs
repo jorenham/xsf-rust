@@ -210,8 +210,7 @@ impl IgamFac {
 fn igam_stirling_exponent(a: f64, x: f64) -> Option<Dd> {
     if a <= IGAM_STIRLING_MAX_A {
         (igam_chernoff_exponent(a, x) > MINLOG).then(|| {
-            let q = x / a;
-            let ln_r = ln_dd(dd(q, (-q).mul_add(a, x) / a));
+            let ln_r = ln_dd(Dd::new(x).quick_div(Dd::new(a)));
             let (d, d_err) = two_sum(x, -a);
             ln_r * a - dd(d, d_err)
         })
@@ -491,8 +490,7 @@ fn igam_asymptotic<const LOWER: bool>(a: f64, x: f64, dx: f64) -> f64 {
     // rounding error of `a η² / 2` grows with it outside the window of the asymptotic series.
     // `a η² / 2 = d u (1/2 + u/3 + u²/4 + ...)` with `d = a - x - dx` and `u = d / a`
     let d = Dd::new(a - x) - dx;
-    let u = d.hi / a;
-    let u = dd(u, ((-u).mul_add(a, d.hi) + d.lo) / a);
+    let u = d.quick_div(Dd::new(a));
     let du = d * u;
     // Below MINLOG, `igam < e^MINLOG / (u √(2π a))` rounds to 0.
     if du.hi > -2.0 * MINLOG {

@@ -566,8 +566,7 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
     for j in (0..n as u32 - 1).rev() {
         let v = n - f64::from(j);
-        let r = (v - 1.0) / v;
-        let r = Dd::new(r) + (-r).mul_add(v, v - 1.0) / v;
+        let r = Dd::new(v - 1.0).quick_div(Dd::new(v));
         let xp = x * p;
         (prev, p) = (p, xp + r * (xp - prev));
     }
@@ -587,11 +586,6 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         (n, 1.0)
     };
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
-    // The denominators are exact doubles, so one residual correction gives the low word.
-    let div = |v: Dd, d: f64| {
-        let q = v.hi / d;
-        Dd::new(q) + ((-q).mul_add(d, v.hi) + v.lo) / d
-    };
     // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
     // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids
     // dividing by k - 1 - n.
@@ -599,9 +593,10 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
         let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
         loop {
-            let ratio = div(z * (Dd::new((k - 1.0) * k) - nn), k * k);
+            let ratio = (z * (Dd::new((k - 1.0) * k) - nn)).quick_div(Dd::new(k * k));
             if log {
-                weight = weight * ratio + div(term * z * (nn.mul_pwr2(2.0) + k), k * k * k);
+                let inner = term * z * (nn.mul_pwr2(2.0) + k);
+                weight = weight * ratio + inner.quick_div(Dd::new(k * k * k));
                 s = s + weight;
                 ds = ds + weight * Dd::new(k);
             }
@@ -734,6 +729,7 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
     let offset_error = ROUND * (1.0 + (w.hi * p.hi / next_c.hi).abs());
     let (mut upper, mut y, mut term, mut mass) = (Dd::ONE, offset, Dd::ONE, offset.hi.abs());
     let tail_ratio = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
+    // `quick_div` would lose digits where the sum cancels.
     let div = |v: Dd, d: Dd| {
         let q = v.hi / d.hi;
         Dd::new(q) + (v - d * q).hi / d.hi
@@ -1005,20 +1001,18 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let d = m - anchor;
     // Correct the quotient using the residual of the rounded division.
     let (den, err) = two_sum(m.hi, anchor);
-    let q = d.hi / den;
-    let rem = (-q).mul_add(den, d.hi) + d.lo - q * (err + m.lo);
+    let r = d.quick_div(dd(den, err + m.lo));
     let log_anchor = LOG_ANCHORS[(k - 6) as usize];
     if N == 1 {
         // Unlike in xsf, use only the linear term in double-double for small Stirling arguments. At
-        // |q| <= 1/25 the first omitted term of 2 atanh(q) is below 2e-22.
-        let square = q * q;
+        // |r| <= 1/25 the first omitted term of 2 atanh(r) is below 2e-22.
+        let square = r.hi * r.hi;
         let tail = (1..=6)
             .rev()
             .fold(0.0, |s, k| s * square + 1.0 / f64::from(2 * k + 1));
         let base = Dd::LN_2 * Dd::new(f64::from(e)) + log_anchor;
-        return base + dd(q, rem / den + q * square * tail).mul_pwr2(2.0);
+        return base + dd(r.hi, r.lo + r.hi * square * tail).mul_pwr2(2.0);
     }
-    let r = Dd::new(q) + rem / den;
     let r2 = r * r;
     // ln(m/anchor) = 2 atanh(r), |r| <= 1/25. Use N = 6 for full precision (DLMF 4.38.5).
     let tail = (N..=11)
