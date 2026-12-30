@@ -731,6 +731,32 @@ fn test_assoc_legendre_p_near_roots() {
             ((12, -3, 0.7048), -5.293_188_317_061_332e-9),
         ],
     );
+    // fractional degrees, from the degree recurrence and each series
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        1e-15,
+        &[
+            ((3.25, 0, -0.6636), -6.114_307_715_356_771e-5),
+            ((1.5, 0, 0.3723), -5.500_111_442_274_877e-5),
+            ((19.5, 0, -0.999), -8.948_291_133_577_088e-4),
+            ((2.51, 1, 0.274), 1.183_302_752_804_488_8e-5),
+            ((8.23, -2, 0.563), -2.718_317_095_487_612_4e-8),
+        ],
+    );
+    // 1.27e-331, where the recurrence in order is unstable
+    xsref::assert_cases(assoc_legendre_p_real_degree, 0.0, &[((80.5, -80, 0.99999), 0.0)]);
+    // next to an integer degree
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        1e-14,
+        &[((12.9999, 0, -0.7), 0.222_993_117_344_213_23)],
+    );
+    // from the endpoint series in double-double
+    xsref::assert_cases(
+        assoc_legendre_p_real_degree,
+        1e-14,
+        &[((3.4, 0, -0.9), -0.567_129_492_997_242_1), ((8.9, 6, -0.9), -240_436.827_679_683_08)],
+    );
     xsref::assert_cases(
         assoc_legendre_p_norm,
         1e-15,
