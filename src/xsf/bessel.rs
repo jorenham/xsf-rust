@@ -2161,14 +2161,25 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     if !(eta.hi < 2.0 * MAXLOG && (w.hi <= UNHJ_SERIES_MAX_W || eta.hi >= min_eta)) {
         return None;
     }
-    let [mut phi, mut arg, mut zeta1, mut zeta2, mut asum, mut bsum] = [C64::ZERO; 6];
-    let (z, (tol, ..)) = (c64(x, 0.0), amos::MACH);
-    #[rustfmt::skip]
-    amos::unhj(z, v, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
-    let (phi, asum, bsum) = (phi.re, asum.re, bsum.re);
+    // cbrt(3/2 η), with the sign of 1 - (x / v)^2
+    let sign = if x <= v { 1.0 } else { -1.0 };
+    let c = sign * 1.5 * eta.hi;
+    let root = c.cbrt();
+    let (phi, asum, bsum) = if w.hi <= UNHJ_SERIES_MAX_W {
+        let [mut phi, mut arg, mut zeta1, mut zeta2, mut asum, mut bsum] = [C64::ZERO; 6];
+        let (z, (tol, ..)) = (c64(x, 0.0), amos::MACH);
+        #[rustfmt::skip]
+        amos::unhj(z, v, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
+        (phi.re, asum.re, bsum.re)
+    } else {
+        // Unlike in xsf, the same in real arithmetic from the known w and η.
+        let wv = w.hi * v;
+        let (asum, bsum) = amos::unhj_sums(1.0 / u.hi, 1.0 / wv, 1.0 / c, sign);
+        ((2.0 * root.abs() / wv).sqrt(), 1.0 + asum, -bsum / root)
+    };
     // J (Y) from Ai (-Bi) and its derivative
     let sum = |f: f64, fp: f64| phi * (f * asum + fp * bsum);
-    let t = (1.5 * eta.hi).cbrt().powi(2);
+    let t = root * root;
     if x <= v {
         // Ai(t) e^η and Bi(t) e^-η
         let [ai, aip, bi, bip] = airy_scaled(t);
