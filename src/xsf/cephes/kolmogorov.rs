@@ -911,8 +911,8 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
 
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
-                // Unlike in xsf, keep n (v - 1) and n x exact, since the upper sum cancels, and
-                // correct each quotient only once.
+                // Unlike in xsf, keep n (v - 1), n (n - v) and n x exact, since the upper sum
+                // cancels, and correct each quotient only once.
                 let (n_d, m) = (Dd::new(f64::from(n)), f64::from(n - v));
                 daj_coeff = (n_d * f64::from(v - 1)).quick_div(nx_d + f64::from(v))
                     - (n_d * m).quick_div(m - nx_d);
