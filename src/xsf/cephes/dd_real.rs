@@ -27,7 +27,7 @@ use core::cmp::Ordering;
 use core::f64::consts::{E as E_HI, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, LN_2, SQRT_2};
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::consts::{DENORM_MIN, LN_PI, LN_SQRT_TAU, MIN_SUBNORMAL_EXP};
+use crate::consts::{DENORM_MIN, EGAMMA, LN_PI, LN_SQRT_TAU, MIN_SUBNORMAL_EXP};
 use crate::utils::pow2;
 
 /*************************************************************************
@@ -632,6 +632,9 @@ impl DoubleDouble {
     // Math constants
 
     pub(crate) const E: Self = dd(E_HI, 1.445_646_891_729_250_2e-16);
+
+    /// Euler's constant in double-double precision
+    pub(crate) const EULER_GAMMA: Self = dd(EGAMMA, -4.942_915_152_430_645e-18);
 
     /// `ln(2)` in double-double precision
     pub(crate) const LN_2: Self = dd(LN_2, 2.319_046_813_846_299_6e-17);

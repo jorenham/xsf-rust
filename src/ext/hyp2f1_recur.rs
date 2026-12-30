@@ -109,13 +109,14 @@ use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
+use crate::ext::digamma_regular;
 use crate::numpy::sinc;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::hyp2f1::{HYP2F1_EPS, HYP2F1_ETHRESH, HYP2F1_MAXITER, HYP2F1_RECUR_NEAR1};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, lgam_sgn, lgam_stirling_corr, psi};
-use crate::xsf::{Real, cospi, sinpi};
+use crate::xsf::{Real, cospi, reflection_cos_sin, sinpi};
 
 /// The largest accepted error bound. These bounds are pessimistic (the actual errors are usually
 /// 10 to 300 times smaller), and the methods of the caller are often far worse if this fails.
@@ -548,8 +549,7 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
 }
 
 /// Double-double `P_n` and `P_(n+1) - x P_n` for `-1 < n < 1`, from the series in w or its
-/// logarithmic continuation near the left endpoint, matched at `t = 1/2`. The difference keeps the
-/// digits of a tiny `n`.
+/// logarithmic continuation near the left endpoint. The difference keeps the digits of a tiny `n`.
 pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     // P_(n+1) - x P_n is linear in n to a relative O(n). Scale it from EPSILON_SQ for smaller n,
     // whose series terms would underflow.
@@ -593,14 +593,17 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         let (f, df, _, _) = series(w, false);
         (f, t * df)
     } else {
-        let (f0, df0, s0, _) = series(Dd::new(0.5), true);
+        // DLMF 15.8.10 gives P_n = c F(t) + d S(t) with d = sin(πn) / π, and c by way of
+        // ψ(-n) = ψ(n + 1) + π cot(πn) (DLMF 5.5.4).
+        let (cos, sin) = reflection_cos_sin(Dd::new(2.0 * n));
+        // (from n + 18 on, where Stirling's series is accurate to double-double precision)
+        let v = Dd::new(n) + 1.0;
+        let (psi, _) = digamma_regular(v + 17.0).expect("n + 1 > 0");
+        let psi = (0..17).fold(psi, |s, k| s - Dd::ONE / (v + f64::from(k)));
+        let d = (sin * Dd::FRAC_2_PI).mul_pwr2(0.5);
+        let c = cos + d * ((psi + Dd::EULER_GAMMA).mul_pwr2(2.0) + ln_dd(t));
         let (f, df, s, ds) = series(t, true);
-        // From W(F, Q) = 1/(t(1-t)) and the symmetry about t = 1/2:
-        // F(1-t) = F(t) + F'(1/2) (Q(1/2) F(t) - F(1/2) Q(t)) / 2.
-        let c = s0 + f0 * (-Dd::LN_2 - ln_dd(t));
-        let p = f + df0 * (c * f - f0 * s);
-        let derivative = df + df0 * (c * df - f0 * (f + ds));
-        (p, -w * derivative)
+        (c * f + d * s, -w * (c * df + d * (f + ds)))
     };
     // DLMF 14.10.4 gives P_(n+1) = x P_n - (1 - x^2) P_n' / (n + 1).
     (p, slope.mul_pwr2(2.0) / (Dd::new(n) + 1.0) * ratio)
