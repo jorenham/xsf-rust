@@ -168,9 +168,6 @@ fn strip_probability(
     rest: f64,
     min_fraction: f64,
 ) -> Option<f64> {
-    if lo >= hi {
-        return Some(0.0);
-    }
     // Reflect to the smaller tails, by the conditional limits at the most likely `X`.
     let mode = 0.0_f64.clamp(lo, hi);
     let [[y, ry], [z, rz]] = if k - a * mode <= l - b * mode {
@@ -204,12 +201,13 @@ fn singular_probability(
     let (lo, hi) = if slope != 0.0 {
         let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
         let x = q * m;
-        let strip = if slope > 0.0 {
+        let strip @ [start, end] = if slope > 0.0 {
             [f64::NEG_INFINITY, h.min(x)]
         } else {
             [x, h]
         };
         if x.is_finite()
+            && start < end
             && let Some(p) = strip_probability(strip, [[k, a], [l, b]], nu, rest, min_fraction)
         {
             return p;
