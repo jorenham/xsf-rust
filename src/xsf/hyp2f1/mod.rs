@@ -227,13 +227,16 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         .retry
         .or(connection)
         .filter(|_| !z.is_real() && z.is_finite());
-    if !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH) {
-        let estimate = Estimate {
-            value: result,
-            error: error * result.norm(),
-        };
+    let estimate = Estimate {
+        value: result,
+        error: error * result.norm(),
+    };
+    let inaccurate = !(seed || overflow || error <= CONFIRM_BAND * HYP2F1_ETHRESH);
+    let near_one = (1.0 - z).norm() < 1.0;
+    let continued = |estimate| fixed_ode::continued(params, z, estimate);
+    if inaccurate {
         recheck.estimate = resolve(params, z, recheck.inverse_dd, form, estimate)
-            .or_else(|| fixed_ode::continued(params, z, estimate))
+            .or_else(|| (!near_one).then(|| continued(estimate))?)
             .or(recheck.estimate);
     }
     // Unlike in xsf, check the result against that sum, a beta contour or a level continuation.
@@ -250,18 +253,20 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, seed: bool) -> C64 {
         check => check,
     };
     let result = check.map_or(result, |f| f.keep_if_close(result));
-    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
-    // argument comes second, as it resolves F only by the norm.
-    let resolved = check.or(recheck.estimate).is_some_and(|f| !f.exceeds(1.0));
-    if !resolved
-        && let Some(form) = form
-        && let Some(f) = inverse::retry(params, z, form)
-            .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
-    {
-        f.keep_if_close(result)
-    } else {
-        result
+    let best = check.or(recheck.estimate);
+    if best.is_some_and(|f| !f.exceeds(1.0)) {
+        return result;
     }
+    // Unlike in xsf, sum a lossy form again in double-double if no check resolved F. The quadratic
+    // argument comes second, as it resolves F only by the norm. Near one, where the other sums are
+    // much faster than the fixed-point continuation, that comes last.
+    let retry = |form| {
+        inverse::retry(params, z, form)
+            .or_else(|| quadratic::evaluate(params, z, false).map(Estimate::within_epsilon))
+    };
+    form.and_then(retry)
+        .or_else(|| (inaccurate && near_one).then(|| continued(best.unwrap_or(estimate)))?)
+        .map_or(result, |f| f.keep_if_close(result))
 }
 
 /// The connection at one (DLMF 15.8.4) in double-double, if accurate or confirming the `result`
@@ -430,9 +435,13 @@ fn hyp2f1_nonterminating(
     if in_annulus {
         // Unlike in xsf, first try the large-c series of the Pfaff transform with a tail bound, as
         // the two solutions at 1 - z can grow like exp(c |1 - z|) and then cancel.
-        return series::large_c_pfaff(params, 0.0, z).unwrap_or_else(|| {
-            near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck)
-        });
+        if let Some(value) = series::large_c_pfaff(params, 0.0, z) {
+            return value;
+        }
+        let value = near_one::hyp2f1_near_one_checked(params, z, z_abs, split, recheck);
+        // Unlike in xsf, check an infinity, as the gamma ratio of an integer limit can overflow.
+        recheck.lost = value.norm().is_infinite() && !fixed_ode::leading_overflows(params, z);
+        return value;
     }
     if let Some(value) = series::very_large_c(params, z, z_abs) {
         return value;

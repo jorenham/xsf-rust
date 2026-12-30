@@ -927,7 +927,13 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(
         return Some((y, 0.0));
     }
     // Skip the resummation of polynomials: the callers have their own checks for some of them.
-    let y = w.hyp2f1(a, b, c, seed || is_neg_int(a));
+    let f = |seed| w.hyp2f1(a, b, c, seed || is_neg_int(a));
+    // Unlike in xsf, also let the recurrence take precedence over a 2F1 that needs a retry at the
+    // rounded w, where the connection to 1 - w fails for c < 0.
+    if pfaff_first && c < 0.0 && !seed && w.as_f64().is_none() && f(true).is_nan() {
+        return None;
+    }
+    let y = f(seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
         Some((y, shift))

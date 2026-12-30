@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 use super::continuation::{self, TAYLOR_MAX_TERMS, TAYLOR_STEP_RATIO};
 use super::estimate::separated;
 use super::gamma_ratio::gamma_ratio;
-use super::power::{ScaledC64, ldexp_sat, neg_z_pow};
+use super::power::{ScaledC64, ldexp_sat, neg_z_pow, one_minus_z_pow};
 use super::{
     C64, Estimate, HYP2F1_MAXITER, SERIES_RETRY_MAXITER, c64, fixed_series, hyp2f1_at_offset,
 };
@@ -308,23 +308,27 @@ fn evaluate(params @ [a, b, _]: [f64; 3], z: C64, estimate: Estimate) -> Option<
     None
 }
 
-/// Whether the leading term of F for large z overflows (DLMF 15.8.2)
-fn leading_overflows([a, b, c]: [f64; 3], z: C64) -> bool {
-    let (lo, hi) = (a.min(b), a.max(b));
-    // (Γ(hi - lo) is at least about 1 for hi - lo < 1, where the two terms can cancel. At hi = lo a
-    // logarithm replaces it, DLMF 15.8.8.)
-    let gammas = gamma_ratio([c, (hi - lo).max(1.0)].map(Dd::new), [hi, c - lo].map(Dd::new));
-    let term = gammas * neg_z_pow(z, -lo);
+/// Whether the leading term of F overflows, near z = 1 with c < a + b (DLMF 15.8.4) if |1 - z| < 1,
+/// or else for large z (15.8.2)
+pub(super) fn leading_overflows([a, b, c]: [f64; 3], z: C64) -> bool {
+    let term = if (1.0 - z).norm() < 1.0 {
+        let d = Dd::new(c) - a - b;
+        gamma_ratio([c.into(), -d], [a, b].map(Dd::new)) * one_minus_z_pow(z, d.hi)
+    } else {
+        let (lo, hi) = (a.min(b), a.max(b));
+        // (Γ(hi - lo) is at least about 1 for hi - lo < 1, where the two terms can cancel. For
+        // equal ones a logarithm replaces it, DLMF 15.8.8.)
+        gamma_ratio([c, (hi - lo).max(1.0)].map(Dd::new), [hi, c - lo].map(Dd::new))
+            * neg_z_pow(z, -lo)
+    };
     term.to_c64().norm().is_infinite()
 }
 
 /// F(a, b; c; z) by fixed-point continuation, given an estimate that has lost half the significand
-/// but does not under- or overflow, for |1 - z| >= 1, where no evaluator of z tries it, and Re z >
-/// 1/2, where `path` keeps its distance to 0
+/// but does not underflow, for Re z >= 1/2, where `path` keeps its distance to 0
 pub(super) fn continued(params: [f64; 3], z: C64, estimate: Estimate) -> Option<Estimate> {
-    let size = estimate.value.norm();
-    let lost = !(estimate.accurate() || size == 0.0 || size.is_infinite());
-    let in_range = (1.0 - z).norm() >= 1.0 && z.re > 0.5;
+    let lost = !(estimate.accurate() || estimate.value == C64::ZERO);
+    let in_range = z != C64::ONE && z.re >= 0.5;
     // Larger parameters need too long a grid.
     let bounded = params.iter().all(|x| x.abs() < HYP2F1_MAXITER as f64);
     let value = (lost && in_range && bounded && !leading_overflows(params, z))

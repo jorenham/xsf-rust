@@ -797,7 +797,7 @@ pub(super) fn hyp2f1_inverse(
     {
         let mixed = refined(mixed);
         check_level(mixed.into());
-        return mixed.value;
+        return recheck.with_error(mixed.into());
     }
     let unscaled = value == unpaired.value;
     let error = retried.error + if unscaled { regrowth_error } else { 0.0 };
