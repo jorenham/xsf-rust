@@ -433,16 +433,9 @@ fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
     series_weighted(p, r, c, w, budget, None, f64::INFINITY)
 }
 
-/// `2F1(-n, n + 1; 1; w)` with `t = 1 - w`, and its relative error bound.
-pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
+/// `2F1(-n, n + 1; 1; 1 - t)` for `t < 0.3`, and its relative error bound.
+pub(crate) fn legendre_series(n: f64, t: Dd) -> Option<(f64, f64)> {
     let b = Dd::new(n) + 1.0;
-    // For n < 2 the ratios after k = 2 are at most w, so w^2 <= 1/2 halves the tail every two
-    // terms: two terms per bit, plus the first two.
-    if w.hi * w.hi <= 0.5 {
-        let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
-        let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
-        return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
-    }
     // Pfaff's transformation, with equal upper parameters.
     let lnt = ln_dd(t);
     // Clamp tiny t against underflow, but keep its true log. The first ratio changes by ~eps^2.
@@ -456,7 +449,7 @@ pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
 pub(crate) fn legendre_seed(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     let z = w.hi;
     if z * z > 0.5 {
-        return legendre_series(n, w, t).map(|(p, err)| (p, err * p.abs()));
+        return legendre_series(n, t).map(|(p, err)| (p, err * p.abs()));
     }
     // Compensated, so the bound does not charge a rounding of the sum per term.
     let tail_factor = z / (1.0 - z);
@@ -532,24 +525,43 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
     None
 }
 
-/// `P_(n-1)(x)` and `P_n(x)` for fractional `n > 1`, with `w = (1-x)/2` and `t = (1+x)/2`.
+/// `x P_n(x) - P_(n-1)(x)` and `P_n(x)` for `n >= 1/2`, with `w = (1-x)/2` and `t = (1+x)/2`.
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
-    let (mut prev, delta) = legendre_seeds_dd(n.fract(), w, t);
-    let mut p = x * prev + delta;
+    // Next to an integer degree, delta keeps the digits near P_1(0) = 0. That matters where the
+    // linear term, of about (n + 1) x, is at least two bits below 1.
+    let near_origin = (n + 1.0) * x.hi.abs() <= 0.25;
+    let m = if near_origin { n.round() } else { n.floor() }.max(1.0);
+    let (prev, delta) = legendre_seeds_dd(n - m, w, t);
+    let p = x * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
-    for j in (0..n as u32 - 1).rev() {
+    let ratios = (0..m as u32 - 1).rev().map(|j| {
         let v = n - f64::from(j);
-        let r = Dd::new(v - 1.0).quick_div(Dd::new(v));
-        let xp = x * p;
-        (prev, p) = (p, xp + r * (xp - prev));
+        Dd::new(v - 1.0).quick_div(Dd::new(v))
+    });
+    // A rounding of p costs up to 1/√(1 - x^2) times its size. Where that is at least 4 near
+    // x = -1, carry sum = p + prev, whose steps multiply p by the small u = 1 + x.
+    if t.hi <= 1.0 / 64.0 {
+        let u = t.mul_pwr2(2.0);
+        let (sum, p) = ratios.fold((u * prev + delta, p), |(sum, p), r| {
+            let up = u * p;
+            let next = up + r * (up - sum);
+            (next, next - p)
+        });
+        (u * p - sum, p)
+    } else {
+        let (prev, p) = ratios.fold((prev, p), |(prev, p), r| {
+            let xp = x * p;
+            (p, xp + r * (xp - prev))
+        });
+        (x * p - prev, p)
     }
-    (prev, p)
 }
 
-/// Double-double `P_n` and `P_(n+1) - x P_n` for `-1 < n < 1`, from the series in w or its
-/// logarithmic continuation near the left endpoint. The difference keeps the digits of a tiny `n`.
+/// Double-double `P_n` and `P_(n+1) - x P_n` for `-1 < n < 1`, or `n (n + 1) t <= 1/4`, from the
+/// series in w or its logarithmic continuation near the left endpoint. The difference keeps the
+/// digits of a tiny `n`.
 pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     // P_(n+1) - x P_n is linear in n to a relative O(n). Scale it from EPSILON_SQ for smaller n,
     // whose series terms would underflow.
@@ -577,8 +589,9 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
             term = term * ratio;
             f = f + term;
             df = df + term * Dd::new(k);
-            // From k >= 3 the ratio is at most z and decreasing; the factor k covers z F'(z). The
-            // terms of F are proportional to nn, and so is the slope of a tiny degree.
+            // From k >= 3 the ratio is under max(z, 1/36), as n (n + 1) z <= 1/4 for n > 1; the
+            // factor k covers z F'(z). The terms of F are proportional to nn, and so is the slope
+            // of a tiny degree.
             let scale = nn.hi.abs().min(1.0);
             if k >= 3.0
                 && k * term.hi.abs() <= EPSILON_SQ * scale
@@ -599,7 +612,7 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         // (from n + 18 on, where Stirling's series is accurate to double-double precision)
         let v = Dd::new(n) + 1.0;
         let (psi, _) = digamma_regular(v + 17.0).expect("n + 1 > 0");
-        let psi = (0..17).fold(psi, |s, k| s - Dd::ONE / (v + f64::from(k)));
+        let psi = (0..17).fold(psi, |s, k| s - Dd::ONE.quick_div(v + f64::from(k)));
         let d = (sin * Dd::FRAC_2_PI).mul_pwr2(0.5);
         let c = cos + d * ((psi + Dd::EULER_GAMMA).mul_pwr2(2.0) + ln_dd(t));
         let (f, df, s, ds) = series(t, true);

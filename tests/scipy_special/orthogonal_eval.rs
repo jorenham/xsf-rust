@@ -12,7 +12,7 @@ use xsf::{
 };
 use xsref::{assert_close, assert_close_atol, assert_nan};
 
-use crate::DENORM_MIN;
+use crate::{DENORM_MIN, ONE_BELOW};
 
 #[test]
 fn test_eval_zernike_radial_closed_forms() {
@@ -198,6 +198,16 @@ fn test_eval_legendre_fractional_real_near_roots() {
         eval_legendre(7.914, -0.5436),
         eval_legendre(3.25, -0.663_574_577_730_707_4),
         xsf::eval_sh_legendre(999.999_999_046_325_7, 0.999_998_555_880_416_1),
+        eval_legendre(1.5, 0.372_342_908_791_565_8),
+        eval_legendre(0.58, -0.532),
+        eval_sh_legendre(1.93, 0.187),
+        eval_sh_legendre(ONE_BELOW, ONE_BELOW / 2.0),
+        eval_sh_legendre(20.1, 4.7e-8),
+        eval_legendre(4.999_999_999_999_999, -2.526_374_171_591_468e-16),
+        eval_legendre(13.911_206_162_037_828, -0.118_327_223_323_109_35),
+        eval_sh_legendre(999.5, 3.915_799_180_188_569e-6),
+        eval_legendre(0.7, -0.358_314_457_470_139_2),
+        eval_legendre(0.45, -0.726_280_043_493_411_5),
     ];
     let expected = [
         0.000_656_882_681_330_271_5,
@@ -205,6 +215,16 @@ fn test_eval_legendre_fractional_real_near_roots() {
         -0.000_678_069_452_669_641_8,
         -1.169_631_270_057_86e-16,
         0.000_100_007_982_269_643_24,
+        3.782_714_741_463_235e-17,
+        6.679_499_084_929_312e-6,
+        9.020_662_556_732_82e-6,
+        7.564_506_028_534_414e-33,
+        9.437_203_969_707_176e-5,
+        -1.614_648_681_955_500_6e-32,
+        -3.968_577_014_293_435e-19,
+        -2.425_731_149_841_034e-17,
+        -2.474_677_180_453_374_6e-17,
+        2.240_214_193_615_657e-16,
     ];
     assert_close(actual, expected, 1e-14, "Legendre and shifted Legendre near roots");
 }
