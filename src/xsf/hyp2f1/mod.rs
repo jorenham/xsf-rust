@@ -339,7 +339,7 @@ fn hyp2f1_nonterminating(
     // Euler product and stopping relative to the full sum can lose Im F.
     let evaluate_lopez = || {
         if split && let Some(value) = lopez_temme::lopez_temme_minus_one(params, z) {
-            (value, 0.0, false)
+            (value, 0.0)
         } else {
             lopez_temme::hyp2f1_lopez_temme(params, z, z_abs)
         }
@@ -411,10 +411,10 @@ fn hyp2f1_nonterminating(
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
-        let (value, error, cut) = lopez_sum.unwrap_or_else(evaluate_lopez);
-        recheck.lost = cut || c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error to the caller, infinite for a truncated sum.
-        recheck.error = if cut { f64::INFINITY } else { error };
+        let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
+        recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
+        // Unlike in xsf, leave the error to the caller.
+        recheck.error = error;
         return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
     if in_pfaff_region(z, z_abs) {

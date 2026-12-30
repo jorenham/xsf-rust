@@ -45,50 +45,53 @@ fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> i
 // Unlike in xsf, stop only after two successive terms are small relative to the sum and the
 // nearest denominator ahead, since the terms of one parity can be small and a small denominator can
 // grow them again. A retry can replace a NaN, so it waits until all denominators ahead are positive
-// and the last pair plus its geometric tail is small. Without a `retry`, a sum for c < 0 goes on as
-// one, to see whether the later terms stay small. The longer sum can cancel or overflow, so the
-// value stays that of the first stop.
+// and the last pair plus its geometric tail is small. The terms after an earlier stop must pass the
+// same test, but aren't added, as they can cancel or overflow.
 fn series_eval_lopez_temme(
     mut g: impl FnMut() -> C64,
     c: f64,
-    mut retry: Option<f64>,
+    retry: Option<f64>,
 ) -> (Cancelled, bool) {
-    let mut early = None;
-    let (mut sum, mut abs_sum) = (C64::ZERO, 0.0);
+    let mut sum = C64::ZERO;
     // The previous term magnitude, and the magnitudes of the pairs of terms ending 2 and 1 before
     let (mut previous, mut older_pair, mut last_pair) = (0.0, 0.0, 0.0);
-    for n in 0..HYP2F1_MAXITER {
-        let term = g();
-        sum += term;
-        let magnitude = term.norm();
-        abs_sum += magnitude;
-        if retry.is_some_and(|limit| !(abs_sum < limit)) {
-            break;
-        }
-        let ahead = c + n as f64;
-        let nearest = match retry {
-            _ if ahead > 0.0 => ahead,
-            None => super::integer_distance(c),
-            Some(_) => 0.0,
-        };
-        let tol = sum.norm() * HYP2F1_EPS * nearest.min(1.0);
-        // Skip pairs with the first term, since the terms after it can be tiny and still grow.
-        let pair = previous + magnitude;
-        let settled = match retry {
-            None => previous < tol && magnitude < tol,
-            Some(_) => n > 3 && 0.0 < pair && pair < tol * (1.0 - pair / older_pair),
-        };
-        if settled {
-            if retry.is_some() || c >= 0.0 {
-                return (early.unwrap_or(Cancelled::from_sum(sum, abs_sum)), false);
+    let mut indices = 0..HYP2F1_MAXITER;
+    let mut settle = |retry: Option<f64>| {
+        let mut abs_sum = 0.0;
+        for n in indices.by_ref() {
+            let term = g();
+            sum += term;
+            let magnitude = term.norm();
+            abs_sum += magnitude;
+            if retry.is_some_and(|limit| !(abs_sum < limit)) {
+                break;
             }
-            early = Some(Cancelled::from_sum(sum, abs_sum));
-            retry = Some(CONFIRM_BAND * HYP2F1_ETHRESH * sum.norm());
-            abs_sum = 0.0;
+            let ahead = c + n as f64;
+            let nearest = match retry {
+                _ if ahead > 0.0 => ahead,
+                None => super::integer_distance(c),
+                Some(_) => 0.0,
+            };
+            let tol = sum.norm() * HYP2F1_EPS * nearest.min(1.0);
+            // Skip pairs with the first term, since the terms after it can be tiny and still grow.
+            let pair = previous + magnitude;
+            let settled = match retry {
+                None => previous < tol && magnitude < tol,
+                Some(_) => n > 3 && 0.0 < pair && pair < tol * (1.0 - pair / older_pair),
+            };
+            (previous, older_pair, last_pair) = (magnitude, last_pair, pair);
+            if settled {
+                return Some(Cancelled::from_sum(sum, abs_sum));
+            }
         }
-        (previous, older_pair, last_pair) = (magnitude, last_pair, pair);
-    }
-    early.map_or((Cancelled::FAILED, false), |series| (series, true))
+        None
+    };
+    let Some(series) = settle(retry) else {
+        return (Cancelled::FAILED, false);
+    };
+    let ignored = CONFIRM_BAND * HYP2F1_ETHRESH * series.value.norm();
+    let cut = retry.is_none() && c < 0.0 && settle(Some(ignored)).is_none();
+    (series, cut)
 }
 
 fn lopez_temme_series(a: f64, b: f64, c: f64, z: C64, retry: Option<f64>) -> (Cancelled, bool) {
@@ -233,12 +236,11 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let sum = unit + t;
     let prefactor = (1.0 - z * 0.5).powf(-p);
     let value = prefactor * sum;
-    // Keep the bounded Pfaff retry (DLMF 15.8.1) and estimate roundoff in Im F after rotation.
-    let retry = tail.is_continued() && can_try_pfaff(params, z.norm());
+    // The roundoff in Im F after rotation
     let mass = tail.cancellation * t.norm();
     let roundoff = mass * prefactor.norm();
     let im = Cancelled::from_sum(value.im.into(), roundoff);
-    let usable = mass <= sum.norm() && im.is_accurate() && !retry;
+    let usable = mass <= sum.norm() && im.is_accurate();
     // Unlike in xsf, continue Im F from the real axis if the tail loses it, and keep Re F from the
     // tail, or else from the full series, unless that is lossy.
     let continued = im
@@ -250,17 +252,11 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let (old, lossy) = if usable {
         (value, Cancelled::from_sum(value.re.into(), roundoff).is_continued())
     } else {
-        let (value, error, _) = hyp2f1_lopez_temme(params, z, z.norm());
+        let (value, error) = hyp2f1_lopez_temme(params, z, z.norm());
         (value, error > HYP2F1_ETHRESH)
     };
     let keep = !lossy && old.re.is_finite();
     Some(if keep { c64(old.re, f.im) } else { f })
-}
-
-/// Whether `negative_c::bounded_pfaff` applies: two negative upper parameters, outside the beta
-/// endpoint retry
-fn can_try_pfaff([a, b, c]: [f64; 3], z_abs: f64) -> bool {
-    a < 0.0 && b < 0.0 && c < a + b && z_abs < 1.0
 }
 
 /// The parameters (p, q) of the Lopez-Temme series F(p, q; c; z) for F(a, b; c; z), its
@@ -277,22 +273,13 @@ fn lopez_temme_form(a: f64, b: f64, c: f64, z: C64) -> (f64, f64, C64, Option<C6
 }
 
 /// Whether `value` agrees with the Pfaff transform of `negative_c::large_c`
-//
-// (c - b is exact for c <= b <= c / 2)
 fn matches_large_c([a, b, c]: [f64; 3], z: C64, value: C64) -> bool {
-    c <= b
-        && b <= 0.5 * c
-        && negative_c::large_c([a, c - b, c], z / (z - 1.0), true).is_some_and(|f| {
-            (pfaff_power(a, z) * f.value - value).norm() <= HYP2F1_EPS * value.norm()
-        })
+    negative_c::large_c([a, c - b, c], z / (z - 1.0), true)
+        .is_some_and(|f| (pfaff_power(a, z) * f.value - value).norm() <= HYP2F1_EPS * value.norm())
 }
 
 /// López-Temme's series in z / (z - 2) \[5\] and its estimated relative error.
-pub(super) fn hyp2f1_lopez_temme(
-    params @ [a, b, c]: [f64; 3],
-    z: C64,
-    z_abs: f64,
-) -> (C64, f64, bool) {
+pub(super) fn hyp2f1_lopez_temme(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64) -> (C64, f64) {
     let loss = |f: C64, error| if f.is_finite() { error } else { f64::INFINITY };
     let (p, q, prefactor, euler) = lopez_temme_form(a, b, c, z);
     let (series, cut) = lopez_temme_series(p, q, c, z, None);
@@ -302,7 +289,7 @@ pub(super) fn hyp2f1_lopez_temme(
     if c < 0.0
         && let Some(pfaff) = pfaff::retry_negative_upper(params, z, series)
     {
-        return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()), false);
+        return (pfaff.value, loss(pfaff.value, pfaff.relative_roundoff()));
     }
     let selected = if series.is_lossy() {
         lopez_temme_reordered([p, q, c], z, prefactor, series)
@@ -310,11 +297,11 @@ pub(super) fn hyp2f1_lopez_temme(
         series.times(prefactor)
     };
     let value = euler.map_or(selected.value, |euler| euler * selected.value);
-    // (a selected swapped sum went past all poles)
+    // Only a swapped sum can cancel less, and it went past all poles.
+    let whole = || selected.cancellation < series.cancellation || matches_large_c(params, z, value);
     let accurate =
         selected.relative_roundoff() * value.norm() < HYP2F1_ETHRESH * value.min_component_abs();
-    let whole = selected.cancellation < series.cancellation;
-    let cut = cut && !(accurate && (whole || matches_large_c(params, z, value)));
+    let cut = cut && !(accurate && whole());
     // Unlike in xsf, continue the Maclaurin series analytically if this series cancels.
     // The original sum still decides whether to continue after reordering.
     let (value, error) = if series.is_continued()
@@ -324,18 +311,20 @@ pub(super) fn hyp2f1_lopez_temme(
     } else {
         (value, selected.relative_roundoff())
     };
+    // Unlike in xsf, the error is unknown if the terms left out may matter.
+    let error = if cut { f64::INFINITY } else { error };
     // Unlike in xsf, retry a nonfinite Lopez-Temme result, or one past the continuation threshold.
     if selected.is_continued() || !value.is_finite() {
         // Unlike in xsf, check exact zero balance outside the Gauss disk.
         if z_abs >= 1.0
             && let Some(check) = near_one::zero_balance_check(params, z, value)
         {
-            return (check, 0.0, false);
+            return (check, 0.0);
         }
         let value = negative_c::retry_connection(params, z, z_abs, value);
-        return (value, loss(value, error), cut);
+        return (value, loss(value, error));
     }
-    (value, error, cut)
+    (value, error)
 }
 
 /// F(a, b; c; z) from the Lopez-Temme series, if it cancels less than half as much as the 1/z

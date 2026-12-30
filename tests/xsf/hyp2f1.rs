@@ -1422,6 +1422,12 @@ fn test_hyp2f1_c64_negative_c_retries() {
                 (-0.4, -0.3, -250.5, c64(0.0, 0.99)),
                 c64(0.999_999_604_832_118_2, -0.000_474_250_069_701_968_2),
             ),
+        ],
+    );
+    xsref::assert_cases(
+        hyp2f1_complex,
+        1e-14,
+        &[
             // Small Lopez-Temme terms that grow again near the pole of c (jorenham/xsf-rust#4848).
             (
                 (12.21, -77.83, -92.97, c64(0.01, 0.97)),
@@ -1434,6 +1440,18 @@ fn test_hyp2f1_c64_negative_c_retries() {
             (
                 (-5.71, -70.4, -69.99, c64(0.476, -0.89)),
                 c64(1.158_980_019_338_273_5, -0.388_610_161_386_726_4),
+            ),
+            (
+                (-6.5, -185.25, -176.75, c64(0.5, 0.86)),
+                c64(-13.700_109_224_995_815, 2.778_525_503_398_25),
+            ),
+            (
+                (1.5, -87.25, -92.75, c64(0.48, -0.91)),
+                c64(0.066_627_276_561_138_63, -0.973_791_025_555_427_6),
+            ),
+            (
+                (-55.56, -173.3, -178.9, c64(0.48, -0.91)),
+                c64(6.419_950_712_099_044, 1.302_983_181_073_832_8),
             ),
         ],
     );
@@ -9915,9 +9933,12 @@ fn test_hyp2f1_c64_near_one_rounded_differences() {
 }
 
 #[test]
-fn test_hyp2f1_c64_near_one_tiny_upper() {
-    // Arb at the binary64 inputs. Im F is proportional to a.
+fn test_hyp2f1_c64_tiny_upper() {
+    // Arb at the binary64 inputs. Im F is about proportional to a b.
     let input = (-1.5e-5, 51_390.8, 51_397.0, c64(0.999_857, 1.05e-5));
     let expected = [0.999_876_163_604_693_7, -6.161_892_364_910_337e-7];
+    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
+    let input = (-3.6e-12, -0.41, -21.94, c64(0.1, 0.9));
+    let expected = [0.999_999_999_999_992_7, -6.032_088_834_528_788e-14];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
