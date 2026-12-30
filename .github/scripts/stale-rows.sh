@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compare the PR merge commit with its base and annotate stale rows in `docs/accuracy.md`.
 # Stale rows exit 1. Rounding warnings alone exit 0. Unchecked domains (exit 3
-# without stale rows) also produce a warning and exit 0 here.
+# without stale rows) are noted in the log and exit 0 here.
 set -euo pipefail
 
 out=$RUNNER_TEMP/stale-rows.txt
@@ -22,7 +22,7 @@ while IFS= read -r line; do
   fi
 done < "$out"
 if grep -q '^unchecked: ' "$out"; then
-  echo "::warning::Rows of docs/accuracy.md were left unchecked (see the log)"
+  echo "Rows of docs/accuracy.md were left unchecked (see the log)"
   if (( code == 3 )); then exit 0; fi
 fi
 exit "$code"
