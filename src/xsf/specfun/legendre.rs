@@ -141,8 +141,8 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     }
     let mut vx = v;
     let mut mx = m;
-    // DLMF 14.9.5
-    if v < 0.0 {
+    // DLMF 14.9.5. Unlike in xsf, keep -1/2 <= v < 0, where -v-1 can round.
+    if v < -0.5 {
         vx = -vx - 1.0;
     }
     let mut neg_m = 0;
@@ -176,9 +176,8 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         return value;
     }
     // Unlike in xsf, return the exact zero for an integer degree below a positive order (DLMF
-    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1). Test v
-    // itself, as vx = -v-1 rounds to -1 for tiny v < 0.
-    if v.fract() == 0.0 && vx < f64::from(m) && x.abs() <= 1.0 {
+    // 14.7.10), where the normalization in lpmv0 can overflow. Its sign is (-1)^(m-1).
+    if v0 == 0.0 && vx < f64::from(m) && x.abs() <= 1.0 {
         return neg_if_odd(m, -0.0);
     }
     let order = f64::from(mx);
@@ -188,7 +187,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, step up in order when singular degree seeds can swamp the regular part. At the
     // endpoint series cutoff x = -7/8 their power ratio ((1-x)/(1+x))^m is 15^m. Budget four bits
     // per order and allow for cancellation near integral degree.
-    if (1..f64::MAX_EXP - 1).contains(&m) && v.fract() != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
+    if (1..f64::MAX_EXP - 1).contains(&m) && v0 != 0.0 && vx <= HYP2F1_RECUR_MAXITER {
         let distance = (vx - vx.round()).abs();
         let near_integer = distance <= vx * f64::EPSILON.sqrt();
         let amplified = distance <= LPMV0_EPS * pow2(ORDER_BITS * m.min(SHORT_ORDER));
@@ -200,8 +199,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         let near_one = 1.0 - x <= order * f64::EPSILON.sqrt()
             || (m >= MIN_UNDERFLOW_ORDER && x > -LPMV0_NEAR_X);
         if (0.0..=1.0).contains(&x) && (m >= MIN_SCALED_ORDER || near_integer || near_one) {
-            // Keep v below order to avoid rounding -v-1 near zero.
-            return lpmv_series(x, m, if excess < 0.0 { v } else { vx });
+            return lpmv_series(x, m, vx);
         }
         // Unlike in xsf, sum below order to a geometric tail bound if the last 50 terms may not
         // halve each step or x is so close to 1 that 1 - x*x loses precision.
@@ -210,7 +208,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             && (LPMV0_SERIES_X..1.0).contains(&x)
             && (slow_tail || x > -LPMV0_NEAR_X)
         {
-            return lpmv_series(x, m, v);
+            return lpmv_series(x, m, vx);
         }
     }
     // 170! is the largest finite factorial.
@@ -260,7 +258,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     // Unlike in xsf, sum to a tail bound for negative orders too when the last 50 terms may not
     // halve. Reflection (DLMF 14.9.3) cancels the gamma ratio in DLMF 14.3.4.
     if m < 0 && excess < 0.0 && x >= 0.0 && slow_tail {
-        return lpmv_sum_negative_order(x, mx, v);
+        return lpmv_sum_negative_order(x, mx, vx);
     }
     // Unlike in xsf, factor the first quadratic and cubic above the diagonal
     // from the Ferrers Rodrigues formula (DLMF 14.7.10).
@@ -370,7 +368,7 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
         if !pmv.is_finite()
             && excess < 0.0
             && x.abs() <= 1.0
-            && let Some(p) = lpmv_below_order(x, m, v, vx)
+            && let Some(p) = lpmv_below_order(x, m, vx)
         {
             return p;
         }
@@ -487,14 +485,12 @@ fn lpmv_sum(x: Dd, m: i32, v: Dd) -> Dd {
     }
 }
 
-/// `P_v^m(x)` for a degree `v` with `vx = max(v, -v-1) < |m|` and `|x| <= 1`, by a scaled method
-/// where one applies.
-fn lpmv_below_order(x: f64, m: i32, v: f64, vx: f64) -> Option<f64> {
+/// `P_v^m(x)` for a degree `-1/2 <= v < |m|` and `|x| <= 1`, by a scaled method where one applies.
+fn lpmv_below_order(x: f64, m: i32, v: f64) -> Option<f64> {
     match (m < 0, x >= 0.0) {
         // Its sum is at most 2^(|m|+1), and `lpmv` returned earlier if v + |m| is far above 170.
         (true, right) => right.then(|| lpmv_sum_negative_order(x, -m, v)),
-        // Of the equal degrees v and -v-1, the larger one keeps the digits of a tiny v.
-        (false, false) => (vx <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, v.max(vx))),
+        (false, false) => (v <= HYP2F1_RECUR_MAXITER).then(|| lpmv_by_order(x, m, v)),
         (false, true) => {
             // Here lpmv_series only calls lpmv_sum, whose terms are positive and add up to at most
             // (2/(1+x))^(m+1), as (m-v+j)(m+v+1+j) <= (m+1+j)^2. It needs a finite sum to stop.
@@ -593,15 +589,32 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     }
 }
 
+/// `Γ(v + m + 1) / Γ(v - m + 1)` for `m > 0`
+///
+/// Unlike in xsf, factor `v² - j²`, which cancels next to integers `v`.
+#[inline]
+fn lpmv_gamma_ratio(v: f64, m: i32) -> f64 {
+    let mut ratio = v * (v + f64::from(m));
+    for j in 1..m {
+        ratio *= (v - f64::from(j)) * (v + f64::from(j));
+    }
+    ratio
+}
+
 #[inline]
 fn lpmv_finish(mut pmv: f64, neg_m: i32, mx: i32, vx: f64) -> f64 {
     if (neg_m != 0) && pmv.is_finite() {
         // DLMF 14.9.3
-        let g1 = gamma2(vx - f64::from(mx) + 1.0);
-        // Unlike in xsf (scipy/xsf#662), an infinite g2 is not divided out factor by factor, as the
-        // scaled paths of lpmv cover it.
-        let g2 = gamma2(vx + f64::from(mx) + 1.0);
-        pmv = pmv * g1 / g2 * neg_one_pow(mx);
+        pmv = if vx < f64::from(mx) {
+            // Unlike in xsf, divide by the factors of g2 / g1, as g1 can be next to a pole.
+            pmv / lpmv_gamma_ratio(vx, mx)
+        } else {
+            // Unlike in xsf (scipy/xsf#662), an infinite g2 is not divided out factor by factor, as
+            // the scaled paths of lpmv cover it.
+            let g1 = gamma2(vx - f64::from(mx) + 1.0);
+            let g2 = gamma2(vx + f64::from(mx) + 1.0);
+            pmv * g1 / g2
+        } * neg_one_pow(mx);
     }
     specfun_convinf(pmv)
 }
@@ -790,10 +803,6 @@ fn lpmv0<const ENDPOINT: bool>(
 
     let mut c0 = 1.0;
     if m != 0 {
-        let mut rg = v * (v + f64::from(m));
-        for j in 1..m {
-            rg *= v * v - f64::from(j) * f64::from(j);
-        }
         // Unlike in xsf, factor 1 - x*x near either endpoint.
         let xq = if ENDPOINT || (-LPMV0_NEAR_X..1.0).contains(&x.abs()) {
             ((1.0 - x) * (1.0 + x)).sqrt()
@@ -809,9 +818,9 @@ fn lpmv0<const ENDPOINT: bool>(
         if recover_diagonal && r0 < f64::MIN_POSITIVE && v == f64::from(m) && x.abs() < 1.0 {
             return (lpmv_scaled_integer(x, m, 0), r0);
         }
-        // Unlike in xsf (scipy/xsf#662), r0 and rg are not rescaled here, as lpmv has its own
-        // scaled paths for large orders.
-        c0 = r0 * rg;
+        // Unlike in xsf (scipy/xsf#662), don't rescale either factor, as lpmv has its own scaled
+        // paths for large orders.
+        c0 = r0 * lpmv_gamma_ratio(v, m);
     }
 
     if v0 == 0.0 {
@@ -850,13 +859,9 @@ fn lpmv0<const ENDPOINT: bool>(
         }
         (neg_one_pow(m) * c0 * pmv, c0)
     } else {
-        // DLMF 14.3.5, 15.8.10
-        // Unlike in xsf, reduce the endpoint phase before multiplying the degree by pi.
-        let (vs, cot) = if ENDPOINT {
-            (crate::sinpi(v) / PI, PI / (PI * (v - v.round())).tan())
-        } else {
-            ((v * PI).sin() / PI, PI / (PI * v).tan())
-        };
+        // DLMF 14.3.5, 15.8.10. Unlike in xsf, reduce the phase before multiplying the degree by π.
+        let vs = crate::sinpi(v) / PI;
+        let cot = PI / (PI * (v - v.round())).tan();
         let mut pv0 = 0.0;
         if m != 0 {
             let qr = ((1.0 - x) / (1.0 + x)).sqrt();
@@ -875,13 +880,18 @@ fn lpmv0<const ENDPOINT: bool>(
             pv0 = -vs * r2 / f64::from(m) * s0;
         }
 
+        // Unlike in xsf, factor j² - v², which cancels next to integers v.
+        let order_sum = |k: f64| {
+            let mut sum = 0.0;
+            for j in 1..=m {
+                let kj = k + f64::from(j);
+                sum += (kj * kj + v * v) / (kj * (kj - v) * (kj + v));
+            }
+            sum
+        };
+
         let pa = 2.0 * (psi_spec(v) + el) + cot + 1.0 / v;
-        let mut s1 = 0.0;
-        for j in 1..=m {
-            s1 += (f64::from(j) * f64::from(j) + v * v)
-                / (f64::from(j) * (f64::from(j) * f64::from(j) - v * v));
-        }
-        let mut pmv = pa + s1 - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
+        let mut pmv = pa + order_sum(0.0) - 1.0 / (f64::from(m) - v) + (0.5 * (1.0 + x)).ln();
         let u = 0.5 * (1.0 + x);
         let order = f64::from(m);
         // Unlike in xsf, use double-double for wide or possibly growing endpoint series.
@@ -926,14 +936,9 @@ fn lpmv0<const ENDPOINT: bool>(
                 * (v + f64::from(m) + f64::from(k))
                 / (f64::from(k) * (f64::from(k) + f64::from(m)))
                 * (1.0 + x);
-            let mut s = 0.0;
-            for j in 1..=m {
-                let kj = f64::from(k) + f64::from(j);
-                s += (kj * kj + v * v) / (kj * (kj * kj - v * v));
-            }
-
-            // Unlike in xsf, keep this sum, and factor k² - v² as it cancels next to integers v.
             let kf = f64::from(k);
+            let s = order_sum(kf);
+            // Unlike in xsf, keep this sum, and factor k² - v² as it cancels next to integers v.
             s2 += 1.0 / (kf * (kf - v) * (kf + v));
 
             let pss = pa + s + 2.0 * v * v * s2 - 1.0 / (f64::from(m) + f64::from(k) - v)
