@@ -535,12 +535,24 @@ pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
     let m = if near_origin { n.round() } else { n.floor() }.max(1.0);
     let (mut prev, delta) = legendre_seeds_dd(n - m, w, t);
     let mut p = x * prev + delta;
+    // A rounding of p costs up to 1/√(1 - x^2) times its size. Where that is at least two bits near
+    // x = -1, carry sum = p + prev, whose steps multiply p by the small u = 1 + x.
+    let near_left = t.hi <= 1.0 / 64.0;
+    let u = t.mul_pwr2(2.0);
+    let mut sum = u * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
     for j in (0..m as u32 - 1).rev() {
         let v = n - f64::from(j);
         let r = Dd::new(v - 1.0).quick_div(Dd::new(v));
-        let xp = x * p;
-        (prev, p) = (p, xp + r * (xp - prev));
+        let next = if near_left {
+            let up = u * p;
+            sum = up + r * (up - sum);
+            sum - p
+        } else {
+            let xp = x * p;
+            xp + r * (xp - prev)
+        };
+        (prev, p) = (p, next);
     }
     (prev, p)
 }
