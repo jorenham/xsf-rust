@@ -21,7 +21,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache, reduce
+from functools import cache, lru_cache, reduce
 from itertools import accumulate, count, cycle, groupby, islice, product
 from random import Random
 from string import digits
@@ -8568,57 +8568,67 @@ add(
 )
 
 
-def _r_studentized_range(*args: mp.mpf, upper: bool) -> mp.mpf:
-    """Average the chi tail at r/q over the density of the range r of k normal samples.
+_SRANGE_LOG_TOL: Final = 60
 
-    The arguments are q, k, and df.
+
+def _unimodal_trapezoid(
+    f: Callable[[int], flint.arb], step: flint.arb, start: int = 0
+) -> flint.arb:
+    """Sum the unimodal f(j) from its largest term near the start outwards, times the step."""
+    mode, top = start, f(start)
+    for d in (1, -1):
+        while (y := f(mode + d)) > top:
+            mode, top = mode + d, y
+    total = top
+    for d in (1, -1):
+        j = mode + d
+        while (y := f(j)) > total * flint.arb(-_SRANGE_LOG_TOL).exp():
+            total += y
+            j += d
+    return total * step
+
+
+@lru_cache(maxsize=1)
+def _normal_range_density(
+    k: mp.mpf, df: mp.mpf
+) -> tuple[Callable[[int], flint.arb], flint.arb]:
+    """The density of ln(r) at multiples of a step, for the range r of k normal samples.
+
+    The density is cached, as all q of a quantile search use the same multiples.
     """
-    log_tol = 60
+    arb = flint.arb
+    k_ = arb(k)
+    # On Im(x) = v the integrand's L1 norm is at most exp(k*v^2/2) times its integral, and on
+    # Im(ln(r)) = v it is 1/cos(2v)^(a+(k-1)/2) times that. Both steps then bound the aliasing
+    # by 2*exp(-_SRANGE_LOG_TOL) (Poisson summation).
+    x_step = arb.pi() * (2 / (k_ * _SRANGE_LOG_TOL)).sqrt()
+    power = arb(df) + k_ - 1
+    c = 4 * _SRANGE_LOG_TOL / power
+    step = arb.pi() * c.sqrt().atan() / (power * (1 + c).log() / 4 + _SRANGE_LOG_TOL)
+
+    @cache
+    def density(j: int) -> flint.arb:
+        r = (j * step).exp()
+
+        def integrand(i: int) -> flint.arb:
+            x = i * x_step
+            lo, hi = ((x + d) / arb(2).sqrt() for d in (-r / 2, r / 2))
+            return (-x * x).exp() * ((hi.erf() - lo.erf()) / 2) ** (k_ - 2)
+
+        scale = k_ * (k_ - 1) / (2 * arb.pi()) * (-r * r / 4).exp()
+        return r * scale * _unimodal_trapezoid(integrand, x_step)
+
+    return density, step
+
+
+def _r_studentized_range(q: mp.mpf, k: mp.mpf, df: mp.mpf, *, upper: bool) -> mp.mpf:
+    """Average the chi tail at r/q over the density of the range r of k normal samples."""
     with flint.ctx.workdps(100):
-        arb = flint.arb
-        q, k, df = map(arb, args)
-        a = df / 2
+        density, step = _normal_range_density(k, df)
+        a = flint.arb(df) / 2
 
-        def trapezoid(
-            f: Callable[[flint.arb], flint.arb], step: flint.arb
-        ) -> flint.arb:
-            """Sum the unimodal f from its largest term near 0 outwards."""
-            mode, top = 0, f(arb(0))
-            for d in (1, -1):
-                while (y := f((mode + d) * step)) > top:
-                    mode, top = mode + d, y
-            total = top
-            for d in (1, -1):
-                j = mode + d
-                while (y := f(j * step)) > total * arb(-log_tol).exp():
-                    total += y
-                    j += d
-            return total * step
-
-        # On Im(x) = v the integrand's L1 norm is at most exp(k*v^2/2) times its integral, and on
-        # Im(ln(r)) = v it is 1/cos(2v)^(a+(k-1)/2) times that. Both steps then bound the aliasing
-        # by 2*exp(-log_tol) (Poisson summation).
-        x_step = arb.pi() * (2 / (k * log_tol)).sqrt()
-        power = 2 * a + k - 1
-        c = 4 * log_tol / power
-        t_step = arb.pi() * c.sqrt().atan() / (power * (1 + c).log() / 4 + log_tol)
-
-        def density(r: flint.arb) -> flint.arb:
-            def integrand(x: flint.arb) -> flint.arb:
-                lo, hi = ((x + d) / arb(2).sqrt() for d in (-r / 2, r / 2))
-                return (-x * x).exp() * ((hi.erf() - lo.erf()) / 2) ** (k - 2)
-
-            return (
-                k
-                * (k - 1)
-                / (2 * arb.pi())
-                * (-r * r / 4).exp()
-                * trapezoid(integrand, x_step)
-            )
-
-        def term(t: flint.arb) -> flint.arb:
-            r = q * t.exp()
-            z = a * (2 * t).exp()
+        def term(j: int) -> flint.arb:
+            z = a * (2 * j * step).exp() / flint.arb(q) ** 2
             # Arb's bounds on this 1F1 can be too wide for z near a.
             if upper and 2 * z < a:
                 f = z.hypgeom_1f1(1, a + 1, regularized=True)
@@ -8628,9 +8638,9 @@ def _r_studentized_range(*args: mp.mpf, upper: bool) -> mp.mpf:
                 tail = 1 - tail if upper else tail
             # A wide ball would end the sum too early.
             assert tail.rel_accuracy_bits() > 100
-            return r * density(r) * tail
+            return density(j) * tail
 
-        p = trapezoid(term, t_step)
+        p = _unimodal_trapezoid(term, step, start=round(math.log(q) / float(step)))
         assert p.rel_accuracy_bits() > 70
         return mp.mpf(p.str(30, radius=False, more=True))
 
