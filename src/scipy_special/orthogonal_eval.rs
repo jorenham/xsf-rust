@@ -2355,7 +2355,8 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
         return None;
     }
     let (w, t) = ((Dd::ONE - x).mul_pwr2(0.5), (Dd::ONE + x).mul_pwr2(0.5));
-    // Unlike in xsf, repeat in double-double where the error bound is too large, e.g. near a zero.
+    // Unlike in xsf, repeat in double-double next to a zero. The recurrence needs n >= 1/2, and is
+    // skipped where the logarithmic series converges fast at the full degree.
     Some(legendre_fractional_f64(n, x, w, t).unwrap_or_else(|| {
         if n < 0.5 || t.hi * n * (n + 1.0) <= 0.25 {
             legendre_seeds_dd(n, w, t).0.hi
@@ -2365,8 +2366,8 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     }))
 }
 
-/// `P_n(x)` for fractional `n > -1`, with `w = (1-x)/2` and `t = (1+x)/2`, or `None` if its error
-/// bound exceeds the hyp2f1 error target.
+/// `P_n(x)` for fractional `n > -1`, with `w = (1-x)/2` and `t = (1+x)/2`, or `None` where binary64
+/// is not accurate enough, e.g. next to a zero.
 fn legendre_fractional_f64(n: f64, x: Dd, w: Dd, t: Dd) -> Option<f64> {
     // Unlike in xsf, use the power series only near x = 1 or for low degrees. Its term ratios after
     // the linear term, w |k(k + 1) - n(n + 1)| / (k + 1)^2 for k >= 1, are at most rho.
@@ -2375,7 +2376,7 @@ fn legendre_fractional_f64(n: f64, x: Dd, w: Dd, t: Dd) -> Option<f64> {
     if rho < HYP2F1_RECUR_NEAR1 {
         return legendre_direct(n, w, rho);
     }
-    // Near x = -1 the logarithmic series ratios are at most (n + 1)^2 * t <= 3/8.
+    // Near x = -1 the logarithmic series ratios are at most (n + 1)^2 * t <= 3/8 for n >= 2.
     if n < 2.0 || t.hi * nn <= 0.25 {
         return legendre_series(n, t)
             .filter(|&(_, err)| err <= HYP2F1_ETHRESH)

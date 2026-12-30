@@ -565,8 +565,8 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
         };
         (p, q)
     } else {
-        let (prev, p) = legendre_pair_dd(v, x, w, t);
-        let slope = (x * p - prev) / s;
+        let (slope, p) = legendre_pair_dd(v, x, w, t);
+        let slope = slope / s;
         let v = Dd::new(v);
         let q = if m > 0 { v * slope } else { -slope / (v + 1.0) };
         (p, q)
