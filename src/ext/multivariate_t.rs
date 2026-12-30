@@ -180,10 +180,6 @@ fn strip_probability(
     };
     let half_planes = |x| (bivariate_t_cdf(x, y, ry, nu), bivariate_t_cdf(x, -z, -rz, nu));
     let (upper, lower) = half_planes(hi);
-    // The result is at most `upper`.
-    if upper <= min_fraction * (upper + lower) {
-        return None;
-    }
     let (upper_lo, lower_lo) = half_planes(lo);
     let p = (upper - lower) - (upper_lo - lower_lo);
     let total = (upper + lower) + (upper_lo + lower_lo);
