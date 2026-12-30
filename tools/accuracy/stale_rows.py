@@ -14,9 +14,8 @@ except for a single rounding step in `same` or the xsf-rust gmean alone, which c
 the C++ build or the platform libm, or a change of `same` alone where neither side renders the
 checked-in one. On Linux with glibc, if only the positive, finite xsf-rust peak or gmean changes,
 replay the row with libm an ulp off. At display precision, the head range (including the native
-run) must cover the checked-in value and fit inside the base
-range for each metric. Keep the row stale if either metric worsens in any mode without
-improving in another.
+run) must cover the checked-in value and fit inside the base range for each metric. Keep the row
+stale if either metric worsens in any mode without improving in another.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
