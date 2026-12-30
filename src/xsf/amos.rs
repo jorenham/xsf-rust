@@ -2569,24 +2569,24 @@ pub(crate) fn besy(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     }
 
     let hci = c64(0.0, 0.5);
-    let nz1 = besh(z, fnu, kode, 1, n, cy, ierr);
+    // Unlike in xsf, Y = Im(H1) for z > 0, as H2 = conj(H1) (DLMF 10.11.9) and e^-|Im z| = 1.
+    let positive = z.is_real() && xx > 0.0;
+    let nz1 = besh(z, fnu, if positive { 1 } else { kode }, 1, n, cy, ierr);
     if (*ierr != 0) && (*ierr != 3) {
         return 0;
+    }
+    if positive {
+        for h in &mut cy[..n as usize] {
+            *h = c64(h.im, 0.0);
+        }
+        return nz1;
     }
 
     // NOTE: if this allocation fails, the C++ sets `*ierr = 6` ("Memory allocation failed.") and
     // returns 0, whereas Rust aborts.
     let mut cwrk = vec![C64::ZERO; n as usize];
 
-    // Unlike in xsf, use H2(x) = conj(H1(x)) for x > 0 (DLMF 10.11.9).
-    let nz2 = if z.is_real() && xx > 0.0 {
-        for (h2, h1) in cwrk.iter_mut().zip(&*cy) {
-            *h2 = h1.conj();
-        }
-        nz1
-    } else {
-        besh(z, fnu, kode, 2, n, &mut cwrk, ierr)
-    };
+    let nz2 = besh(z, fnu, kode, 2, n, &mut cwrk, ierr);
     if (*ierr != 0) && (*ierr != 3) {
         return 0;
     }
@@ -5166,10 +5166,11 @@ pub(crate) fn unhj(
     }
 }
 
-/// `asum - 1` and `-bsum rtzta / rfn13` of `unhj` for `|w^2| > 1/4`.
+/// `asum - 1` and `-bsum rtzta / rfn13` of `unhj` beyond its power series.
 ///
 /// Unlike in xsf, this is a separate function that can also use real arithmetic. For `w^2 < 0`,
-/// `tfn`, `rzth`, and `bsum` are then in units of `-i`, with `unit_square = -1`.
+/// `tfn` and `rzth` are imaginary: pass them divided by `-i`, with `unit_square = (-i)^2`. The
+/// second result is then also divided by `-i`. Otherwise, `unit_square` is 1.
 pub(super) fn unhj_sums<T: Num>(t2: T, tfn: T, rzth: T, unit_square: f64) -> (T, T) {
     let tol = MACH.0;
     let zero = T::from(0.0);
@@ -5204,8 +5205,8 @@ pub(super) fn unhj_sums<T: Num>(t2: T, tfn: T, rzth: T, unit_square: f64) -> (T,
         sign *= unit_square;
         asum = asum + suma * sign;
         bsum = bsum + sumb * sign;
-        // Unlike in xsf, test the size of the last terms instead of that of the sums, which are
-        // rarely below tol.
+        // Unlike in xsf, stop both sums at once, when their last terms are below tol. xsf tests the
+        // sums themselves, which are rarely that small, and rfnu^lr. This also covers rfnu < tol.
         if suma.abs().max(sumb.abs()) < tol {
             break;
         }
@@ -5545,7 +5546,8 @@ fn uni2(
     // CHECK FOR UNDERFLOW AND OVERFLOW ON FIRST MEMBER
     //
     fn_ = fnu.max(1.0);
-    unhj(zn, fn_, 0, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
+    // Unlike in xsf, skip asum and bsum, which aren't used here.
+    unhj(zn, fn_, 1, tol, &mut phi, &mut arg, &mut zeta1, &mut zeta2, &mut asum, &mut bsum);
     if kode != 1 {
         cfn = c64(fnu, 0.0);
         s1 = -zeta1 + cfn * (cfn / (zb + zeta2));
@@ -6967,8 +6969,8 @@ fn uoik(
     //***ROUTINES CALLED  ZUCHK,ZUNHJ,ZUNIK,D1MACH,AZABS,AZLOG
     //***END PROLOGUE  ZUOIK
 
-    // Unlike in xsf, skip the estimate where the exponent v ln(2 v / |z|) + 2 |z| < 500 < alim
-    // bounds that of every order v.
+    // Unlike in xsf, skip the estimate where no order v can be off scale: the exponent is at most
+    // about v ln(2 v / |z|) + |z| in size, or 444 at v = fnul = 85.9 and |z| = 1, and alim = 665.
     let (.., fnul) = MACH;
     if (1.0..=fnul).contains(&z.norm()) && fnu + f64::from(n - 1) <= fnul {
         return 0;
