@@ -38,8 +38,8 @@ pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 pub(crate) const HYP2F1_ETHRESH: f64 = 1.0e-12;
 // Require 100 times less estimated loss for a single Pfaff sum or a recurrence cross-check.
 const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
-/// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces
-/// an accurate series of the Pfaff transformations, as that is often more accurate than its own
+/// The largest heuristic error estimate with which the 1/x transformation (DLMF 15.8.2) replaces an
+/// accurate series of the Pfaff transformations, as that is often more accurate than its own
 /// estimate (empirical), and with which the power series replaces the Euler transformation. Twice
 /// the estimate has to stay below it for `hyt2f1` to keep a Pfaff series.
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
@@ -407,10 +407,9 @@ fn sum_2f1<const POLE_AHEAD: bool>(
 }
 
 /// The largest `ln(t_m / t_n)` (`m >= n`) of the terms `t_m` of the power series, if their ratios
-/// `x (a + m) (b + m) / ((c + m) (m + 1))` are positive, from `0 < x < 1` and `a + n`, `b + n`,
-/// `c + n > 0`, else 0. The ratios are at least 1 between the roots of a quadratic in `m`, so the
-/// largest term is at its larger root (rounded up). Not for alternating ratios, as summing
-/// growing terms then cancels.
+/// `x (a + m) (b + m) / ((c + m) (m + 1))` are positive, from `0 < x < 1` and
+/// `n > max(-a, -b, -c)`, else 0. The largest term is at the larger root of a quadratic in `m`
+/// (rounded up). Not for alternating ratios, as summing growing terms then cancels.
 pub(crate) fn ln_max_growth(a: f64, b: f64, c: f64, x: f64, n: f64) -> f64 {
     if !(x > 0.0 && x < 1.0 && a + n > 0.0 && b + n > 0.0 && c + n > 0.0) {
         return 0.0;
@@ -889,12 +888,8 @@ fn hyp2f1ra(a: f64, b: f64, c: f64, x: f64) -> (f64, f64, f64) {
     }
 
     // Unlike in xsf, also estimate the error of the result, which is large if the recurrence is
-    // unstable:
-    //
-    // - the error of each starting value (incl. that of its own recurrence) and of each step is
-    //   weighted by its effect on `f0`, separately, since `f0` can have a large relative but a
-    //   tiny absolute error
-    // - that is `(g, h) = (d f0 / d f1, d f0 / d f2)`, from the last step backwards
+    // unstable: the errors of each starting value and step are weighted by their effect on `f0`,
+    // `(g, h) = (d f0 / d f1, d f0 / d f2)`, from the last step backwards
     let (mut g, mut h, mut rounding) = (1.0_f64, 0.0, 0.0);
     for &(a_k, b_k, e) in steps.iter().rev() {
         rounding += e * g.abs();
@@ -1013,9 +1008,8 @@ pub(crate) fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
                 sum = 1.0 + r * sum;
                 mass = 1.0 + r.abs() * mass;
             }
-            // The relative error grows with mass / |sum|. Spend at most half the bits
-            // between round and the tolerance on cancellation, by squaring that ratio
-            // (finite, as mass is at most HYP2F1_SCALE).
+            // Spend at most half the bits between round and the tolerance on cancellation, by
+            // squaring mass / |sum| (finite, as mass is at most HYP2F1_SCALE).
             if mass <= HYP2F1_SCALE && round * mass * mass <= HYP2F1_ETHRESH * sum * sum {
                 return sum;
             }
@@ -1082,9 +1076,8 @@ fn reversed_polynomial(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (a, b) = if a > b { (b, a) } else { (a, b) };
     let (n, cb) = (-a, Dd::new(c) - b);
     let d = 1.0 - cb - n;
-    // For b < 0, the series approaches the binomial series of x^-b as n grows. Its absolute sum is
-    // at most gap^b, the series with |b| at |1 - x|. Spend at most half the double-double bits on
-    // cancellation (gap^(2b) <= 1/MACHEP).
+    // For b < 0, the absolute sum of the series is at most gap^b (that of the binomial series of
+    // x^-b). Spend at most half the double-double bits on cancellation (gap^(2b) <= 1/MACHEP).
     let gap = x.min(2.0 - x);
     let negative = b < 0.0 && cb.hi >= 1.0 && (gap * gap).powf(-b) >= MACHEP;
     // Past k = 2|b|/gap the absolute ratios are at most 1 - gap/2. Estimate the work to reach
@@ -1190,32 +1183,25 @@ fn is_accurate(&(_, err): &(f64, f64)) -> bool {
 /// transformations of `hyp2f1_impl` can lose all digits:
 ///
 /// - large parameters (`is_large`)
-/// - `near_log`: it combines the two terms of the 1/x or the 1 - x transformation up to their
-///   limit at an integer (DLMF 15.8.9, 15.8.10). The other paths add the two terms (for x < -2,
-///   and the nonintegral AMS55 #15.3.6 in `hyt2f1`), which loses about the inverse of the
-///   distance to the integer. At an integer `b - a` (up to `HYP2F1_EPS`) they use the Pfaff
-///   transformation (DLMF 15.8.1), where `hyt2f1` rounds `1 - w` for its `w = x / (x - 1)` near
-///   1, which loses about `log10(-x)` digits.
-/// - `near_poly`: where the other paths take the polynomial path, they take 2F1 for the
-///   polynomial at that integer, whose series doesn't terminate. It diverges for x < -1 and can
-///   lose all digits elsewhere (it cancels by 1e43 for `F(65.9, -57.6; 7.9; 0.861)`, where c - a
-///   is -58 - 5e-15).
+/// - `near_log`: it combines the two terms of the 1/x or the 1 - x transformation up to their limit
+///   at an integer (DLMF 15.8.9, 15.8.10), while the other paths lose about the inverse of the
+///   distance to the integer, or about `log10(-x)` digits at an integer `b - a`
+/// - `near_poly`: the other paths take 2F1 for the polynomial at that integer, whose series doesn't
+///   terminate
 /// - a tiny negative normal `a` or `b` (scipy/xsf#470), also in the transformations:
 ///   `hyp2f1_impl` counts it as the integer 0, and its polynomial paths lose it
 ///
-/// In the transformations, the first three count only if `call.regime_recur`, so that the other
-/// results are unchanged.
+/// In the transformations, the first three count only if `call.regime_recur`.
 ///
 /// Never try it for a zero or negative subnormal `poly_params`. Nor for c near a nonpositive
 /// integer, except:
 ///
-/// - a tiny negative normal `c`, which isn't the integer 0 (see `near`): the other paths lose as
-///   many digits for it as for any other `c`
+/// - a tiny negative normal `c`, which isn't the integer 0 (see `near`)
 /// - in the outermost call, when the Pfaff argument rounds to one and neither `a` nor `b` is a
 ///   nonpositive integer
-/// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5): it sums
-///   that polynomial in double-double, as the other paths lose all digits when its terms cancel.
-///   Not in the transformations, where c - a can round to one.
+/// - in the outermost call, an integer c <= 0 below an integer a or b < 0 (DLMF 15.2.5), as the
+///   other paths lose all digits when the terms of that polynomial cancel. Not in the
+///   transformations, where c - a can round to one.
 fn recur_first(
     a: f64,
     b: f64,
@@ -1285,9 +1271,8 @@ fn hyp2f1_series_at_1(a: f64, b: f64, c: f64) -> Option<f64> {
     steps
         .take(HYP2F1_MAXITER as usize + 1)
         .take_while(|s| t(s.k) > 0.0 && s.sum.is_finite())
-        // For t > 0, the tail from term k is at most `|t_k| F(A, B; c + k; 1)` with `A = |a| + k`,
-        // `B = |b| + k`, as `(k + 1)_j >= j!`, and as psi' decreases, `F <= e^u` with
-        // `u = A B psi'(t) < A B (1/t + 1/t^2)` (DLMF 15.4.20). Plus the roundings.
+        // For t > 0, the tail from term k is at most `|t_k| e^u`, with `u < A B (1/t + 1/t^2)`,
+        // `A = |a| + k` and `B = |b| + k` (from DLMF 15.4.20). Plus the roundings.
         .find(|s| {
             let u = (lo.abs() + s.k) / t(s.k) * ((hi.abs() + s.k) * (1.0 + 1.0 / t(s.k)));
             s.term.abs() * u.exp() + 8.0 * s.k * MACHEP * s.sum_abs <= HYP2F1_ETHRESH * s.sum.abs()
@@ -1436,9 +1421,8 @@ fn euler_ends(c: f64, upper: f64) -> bool {
 fn euler_excess(a: f64, b: f64, c: f64, x: f64) -> f64 {
     // Unlike in xsf, for x > 1 where the two upper orders round differently, take the exact
     // double-double excess if it is an integer and `c - a` or `c - b` is exactly a nonpositive
-    // integer. Else prefer a nonintegral rounding, then the one closest to an integer, then
-    // the smaller one. Then neither the Euler entry nor whether its power is real depends on
-    // the order of `a` and `b`.
+    // integer. Else prefer a nonintegral rounding, then the one closest to an integer, then the
+    // smaller one, to be symmetric in `a` and `b`.
     let (ab, ba) = (c - a - b, c - b - a);
     let key = |t: f64| {
         let i = t.round();
@@ -1495,9 +1479,8 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         let b = if a == -1.0 { b } else { a };
         /* hyp2f1(-1, b; c; x) = 1 - (b/c)*x, c != 0 */
         let rounded = 1.0 - (b / c) * x;
-        // As `(c' - b' x') / c'` for the significands `b'`, `c'` and `x' = x 2^(e_b - e_c)`,
-        // so the product (and its rounding error) is subnormal only if negligible next to
-        // `c'`. If it overflows, fall back to the rounded value.
+        // On the significands, so that the product (and its rounding error) is subnormal only if
+        // negligible next to `c'`. If it overflows, fall back to the rounded value.
         let ((b, e_b), (c, e_c)) = (frexp_f64(b), frexp_f64(c));
         let x = ldexp_f64(x, e_b - e_c);
         let exact = f64::from((Dd::new(c) - Dd::new(b) * x) / c);
@@ -1534,12 +1517,11 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
     }
 
     // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
-    // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1,
-    // where later paths can lose digits or diverge. Below the cut by `pow_1mx`, where Cephes
-    // and the recurrence for large parameters round 1 - x. Not for a nonpositive integer c
-    // (see above), nor for a nonfinite c with -1 <= x < 1. On the cut, the power for an
-    // integral exponent, inf at a distance of at least `HYP2F1_EPS` from an integer, and
-    // else resume dispatch.
+    // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1, where
+    // later paths can lose digits or diverge. Below the cut by `pow_1mx`, where Cephes and the
+    // recurrence for large parameters round 1 - x. Not for a nonpositive integer c (see above), nor
+    // for a nonfinite c with -1 <= x < 1. On the cut, the power for an integral exponent, inf at a
+    // distance of at least `HYP2F1_EPS` from an integer, and else resume dispatch.
     if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
         let e = if a == c { b } else { a };
         if x < 1.0 {
@@ -1802,12 +1784,11 @@ fn hyp2f1_euler(
         return y;
     }
     // Unlike in xsf, if the saved recurrence was inaccurate, also try `s^d y` by `hyp2f1_recur`
-    // with `c - a` and `c - b` in double-double for x < -1 and `c` within
-    // `HYP2F1_EULER_NEAR_POLE` of a pole of `1 / (c)_k`, and so close that the rounding of `c`
-    // over its distance to it exceeds `HYP2F1_ETHRESH`:
-    // if either rounds, which can then dominate the error of `y`, or if `y` isn't finite (as
-    // above for a tiny `c`). Its steps aren't symmetric under this transformation, so they
-    // can be accurate where those for `F(a, b; c; x)` aren't.
+    // with `c - a` and `c - b` in double-double for x < -1 and `c` within `HYP2F1_EULER_NEAR_POLE`
+    // of a pole of `1 / (c)_k`, so close that the rounding of `c` over its distance to it exceeds
+    // `HYP2F1_ETHRESH`, if the rounding of these can dominate the error of `y`, or if `y` isn't
+    // finite. Its steps aren't symmetric under this transformation, so they can be accurate where
+    // those for `F(a, b; c; x)` aren't.
     let sensitive =
         c < 0.0 && integer_distance(c) <= HYP2F1_EULER_NEAR_POLE && roundoff_near_int(c);
     let rounds = || [a, b].into_iter().any(|t| two_sum(c, -t).1 != 0.0);
@@ -1827,10 +1808,9 @@ fn hyp2f1_euler(
             let h = s.powf(d / 2.0);
             euler = h * y * h;
         } else if x < 0.0 && x / (x - 1.0) < 1.0 {
-            // Unlike in xsf (scipy/xsf#471), else for x < 0 try the Pfaff series (as for
-            // x < -2 in `hyp2f1_impl`) and keep a normal result (e.g. about 1 for a tiny `b`
-            // and c < 0); not if their argument x / (x - 1) rounds to 1, which their error
-            // estimate misses
+            // Unlike in xsf (scipy/xsf#471), else for x < 0 try the Pfaff series (as for x < -2 in
+            // `hyp2f1_impl`) and keep a normal result; not if their argument x / (x - 1) rounds to
+            // 1, which their error estimate misses
             let (y1, e1) = hys2f1_pfaff(a, b, c, x);
             if e1 < HYP2F1_ETHRESH && y1.is_normal() {
                 return y1;
@@ -2011,13 +1991,13 @@ fn hyp2f1_reciprocal(a: f64, b: f64, c: f64, x: f64, call: Call, saved: Option<(
     let q = q * (-x).powf(-b);
     let (u, v) = weight_reciprocal_terms(a, b, c, e, p, q, |t| rgamma(c - t));
 
-    // Unlike in xsf, keep the series if its error estimate is smaller than the
-    // cancellation of `u + v`, or if it is accurate, unless a heuristic error
-    // estimate of `u + v` is smaller and below `HYP2F1_RECIP_MAX_ERR`, and `p`,
-    // `q` and the sum are normal (the estimate misses the rounding of a subnormal).
+    // Unlike in xsf, keep the series if its error estimate is smaller than the cancellation of
+    // `u + v`, or if it is accurate, unless a heuristic error estimate of `u + v` is smaller and
+    // below `HYP2F1_RECIP_MAX_ERR`, and `p`, `q` and the sum are normal (the estimate misses the
+    // rounding of a subnormal).
     //
-    // That adds, for `p` and `q` by their share of the sum, their error estimates and
-    // the rounding of `b - a` and of `c - a` or `c - b`, each as in `pole`.
+    // That adds, for `p` and `q` by their share of the sum, their error estimates and the rounding
+    // of `b - a` and of `c - a` or `c - b`, each as in `pole`.
     let sum = u + v;
     let canc = MACHEP * u.abs().max(v.abs()) / sum.abs();
     let weigh = |t: f64, err: f64| (t / sum).abs() * (err + pole(-e.abs()));
@@ -2162,9 +2142,8 @@ fn centered_series(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
         return None;
     }
 
-    // On [0, 1], 1 - A t - B t^2 = (1 - b w t) (1 + (c - b) w t) >= 0, so where |error'| is
-    // largest, the terms of G'' and G' have the same sign: |error| <= max |error'| <= 2 max
-    // |residual| / c <= 6 (k + 1) max(|term_k|, |term_(k+1)|), also where the series diverges.
+    // |error| <= max |error'| <= 2 max |residual| / c <= 6 (k + 1) max(|term_k|, |term_(k+1)|) on
+    // [0, 1], also where the series diverges.
     let (mut prev, mut term, mut sum) = (1.0, 0.0, Dd::ONE);
     for k in (1..=N).map(f64::from) {
         let next =
@@ -2185,10 +2164,7 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let (low, high) = (a.min(b), a.max(b));
     let (u, v) = if low > 0.0 { (high, low) } else { (low, high) };
     let s = Dd::ONE - x;
-    // In both cases let k + c >= v. For u > 0, (k + u) / (k + c) >= min(1, u/c) if c > 0, and >= 1
-    // otherwise, so the ratio is at most w (k + p) / (k + 1), hence at most 1 - 1/(2s) once k + 1
-    // >= -2x (p - 1). For u <= 0 and k >= -u, it is at most w if v >= 0 or (1 + v - u) (k + c) >= v
-    // (c - u).
+    // For k >= start (with k + c >= v), the term ratios are at most `1 - 1 / bound`.
     let (start, bound) = if u > 0.0 {
         let p = if c > u { u * ((c - v) / c) } else { u - v };
         ((-2.0 * x * (p - 1.0)).max(v - c), 2.0 * s.hi)

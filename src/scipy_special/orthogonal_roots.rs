@@ -45,7 +45,7 @@ fn refined_roots(
     // Unlike in SciPy, which takes one step, at most 4 steps are taken while
     // `step^2 > eps sigma^2`, i.e. while the error of a step, about `step^2 / sigma`, matters for
     // `sigma` and thus for the weights. This only happens for a root very close to an endpoint (a
-    // zero of `sigma`), e.g. within 1e-14 of -1 for alpha and beta near -1.
+    // zero of `sigma`).
     //
     // Unlike in SciPy, a root and its weight where the polynomials overflow (e.g. `L_n` for
     // n >= 400) are the eigenvalue and 0, instead of NaN for all.
@@ -1337,8 +1337,7 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// The number of terms of the Taylor series in [`hermite_step`], and how many of them are computed
 /// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
-/// its value at the zero before from the 43rd on (worst for n = 3), and below 1e-3 of it from the
-/// 17th, so that the f64 rounding errors of the latter ones don't matter.
+/// its value from the 43rd on, and below 1e-3 of it from the 17th, so f64 suffices for the latter.
 const HERMITE_TERMS: usize = 44;
 const HERMITE_DD_TERMS: usize = 16;
 

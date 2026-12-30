@@ -8,8 +8,6 @@
 //!
 //! Scipy changes:
 //! - 09-10-2016: improved asymptotic expansion for large n
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::EGAMMA;
 use crate::utils::mul_exp;

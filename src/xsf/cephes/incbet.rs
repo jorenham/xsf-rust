@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library, Release 2.3:  March, 1995
 //! Copyright 1984, 1995 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::{EGAMMA, FRAC_PI_SQ_6, MIN_SUBNORMAL_EXP, SQRT_EPSILON, SQRT_TAU_DOWN};
 use crate::ext::ln_dd;
@@ -72,11 +70,9 @@ impl IncbetNorm {
 
 /// `t / (a B(a, b))` if `a` or `b` is subnormal, where `B(a, b)` and `1 / a` can overflow
 ///
-/// Unlike in xsf, which returns NaN or 0 then.
-///
-/// Here `1 / (a B(a, b)) = b / (a + b) Gamma(a + b + 1) / (Gamma(a + 1) Gamma(b + 1))`, and the
-/// ratio of Gamma functions is 1 up to `min(a, b) (psi(a + b + 1) + gamma) < eps`. If `b / (a + b)`
-/// is subnormal, `t` is divided first, so that the product keeps its digits.
+/// Unlike in xsf, which returns NaN or 0 then, this is `t b / (a + b)`, as the ratio of Gamma
+/// functions is 1 to within eps. If `b / (a + b)` is subnormal, `t` is divided first, so that the
+/// product keeps its digits.
 ///
 /// Unlike in xsf, `t` is evaluated only if subnormal beta normalization is needed.
 fn incbet_subnormal_div_a_beta(a: f64, b: f64, t: impl FnOnce() -> f64) -> Option<f64> {
@@ -244,9 +240,9 @@ pub(crate) const INCBET_LN_POW_MIN_GAIN: f64 = 2.0;
 /// max(p, 1)` and the former rounds `INCBET_LN_POW_MIN_GAIN` times more, else `None`
 ///
 /// Unlike in xsf, which loses the `p ln(q)` of `lbeta` (`lbeta_asymp`) to cancellation. On top of
-/// the `|t| eps` that both lose, the former rounds by up to `(p ln(q) + p |ln(v)|) eps`, the
-/// latter by up to `(p |ln(q v)| + p + |ln_pow_beta|) eps`, with `p eps` from rounding `q v`, so
-/// only if that is normal. Where `|t|` dominates, either may be the more accurate.
+/// the `|t| eps` that both lose, the former rounds by up to `(p ln(q) + p |ln(v)|) eps`, the latter
+/// by up to `(p |ln(q v)| + p + |ln_pow_beta|) eps`, with `p eps` from rounding `q v`, so only if
+/// that is normal.
 pub(crate) fn incbet_ln_pow_asymp(p: f64, q: f64, v: f64, t: f64) -> Option<f64> {
     let qv = q * v;
     if q <= BETA_ASYMP_FACTOR * p.max(1.0) || qv < f64::MIN_POSITIVE {
@@ -367,17 +363,15 @@ pub(crate) fn incbet_pseries_compl_with_sum(a: f64, b: f64, x: f64) -> (f64, f64
 
 /// `1 - I_x(a, b)` for tiny `a`, `b x <= 1` and `x <= 0.95` (`apser` of TOMS 708 \[1\])
 ///
-/// To second order in `a`, with `gamma` the Euler-Mascheroni constant, `c = ln(x) + psi(b) + gamma`
-/// and `S_k = sum_{j >= 1} (1 - b)_j x^j / (j^k j!)`,
+/// To second order in `a` (TOMS 708 stops at first order), with `gamma` the Euler-Mascheroni
+/// constant, `c = ln(x) + psi(b) + gamma` and `S_k = sum_{j >= 1} (1 - b)_j x^j / (j^k j!)`,
 ///
 /// ```text
 /// 1 - I_x(a, b) = -a (c + S_1) - a^2 ((psi'(b) - pi^2 / 6 + c^2) / 2 - S_2 + c S_1),
 /// ```
 ///
 /// where the neglected terms are smaller by a factor of ~`1.3 m^2` (measured), with
-/// `m = a max(|ln(x)|, 1/b)`. Unlike in TOMS 708, which stops at first order, this includes the
-/// `a^2` terms of `1 - I_x(a, b) = -(expm1(L) (1 + a S) + a S)`, with `L = ln(x^a / (a B(a, b)))`
-/// and `S = sum_{j >= 1} (1 - b)_j x^j / (j! (a + j))`.
+/// `m = a max(|ln(x)|, 1/b)`.
 ///
 /// \[1\] See `incbet_lnpow`.
 pub(crate) fn incbet_apser(a: f64, b: f64, x: f64) -> f64 {
@@ -440,12 +434,8 @@ pub(crate) fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> Dd {
 /// `ln(x^a y^b / B(a, b))` for `a, b >= 13` and `x <= a / (a + b)`, with `y = 1 - x`
 ///
 /// Unlike in xsf (scipy/xsf#358), where `incbet` computes this as
-/// `a ln(x) + b ln(y) - lbeta(a, b)`.
-///
-/// Instead, Stirling's formula is used for the Gamma functions in `B(a, b)`, as in `brcomp` of
-/// TOMS 708 \[1\]. With `c = a + b` and `d = c x - a = b - c y`, the large linear parts `d` and
-/// `-d` of `a ln(c x / a) = a ln(1 + d / a)` and `b ln(c y / b) = b ln(1 - d / b)` then cancel
-/// analytically:
+/// `a ln(x) + b ln(y) - lbeta(a, b)`, the large linear parts cancel analytically by Stirling's
+/// formula, as in `brcomp` of TOMS 708 \[1\]. With `c = a + b` and `d = c x - a = b - c y`:
 ///
 /// ```text
 /// ln(x^a y^b / B(a, b)) = a log1pmx(d / a) + b log1pmx(-d / b) + ln(a b / (2 pi c)) / 2
@@ -601,9 +591,8 @@ fn incbet_cf(a: f64, z: f64, k2: f64, k6: f64, step: f64, nmax: f64) -> (f64, bo
 /// The continued fraction of `incbcf` and `incbd`, with iteration limit `nmax`, and whether it was
 /// cut off there
 ///
-/// Unlike in xsf, `incbcf` and `incbd` share this loop (xsf duplicates it). They only differ in
-/// their argument `z`, and in `k2` and `k6`, which are swapped and step by `step` in opposite
-/// directions:
+/// Unlike in xsf, `incbcf` and `incbd` share this loop. They only differ in their argument `z`, and
+/// in `k2` and `k6`, which are swapped and step by `step` in opposite directions:
 ///
 /// ```text
 ///           z        k2       k6       step
@@ -704,8 +693,7 @@ fn incbet_cf_loop<const CHECK_OVERFLOW: bool>(
 /// fraction `bfrac` of TOMS 708 \[1\], with iteration limit `nmax`, and whether it was cut off
 /// there, or `None` if its recurrences overflow
 ///
-/// Its partial numerators and denominators are positive for `n < b`, so that, unlike those of
-/// `incbcf`, its recurrences do not cancel.
+/// Unlike those of `incbcf`, its recurrences do not cancel for `n < b`.
 ///
 /// \[1\] See `incbet_lnpow`.
 pub(crate) fn incbet_bfrac<const SCALED: bool>(

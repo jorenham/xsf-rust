@@ -14,11 +14,9 @@ pub(crate) const SQRT_PI: f64 = 1.772_453_850_905_515_9;
 pub(crate) const SQRT_TAU_DOWN: f64 = 2.506_628_274_631_000_2;
 /// sqrt(2 pi), correctly rounded
 pub(crate) const SQRT_TAU: f64 = 2.506_628_274_631_000_7;
-/// sqrt(f64::EPSILON)
 pub(crate) const SQRT_EPSILON: f64 = 1.490_116_119_384_765_6e-8;
 /// Unit roundoff of `f64`, half of `f64::EPSILON`
 pub(crate) const UNIT_ROUNDOFF: f64 = 0.5 * f64::EPSILON;
-/// f64::EPSILON^2
 pub(crate) const EPSILON_SQ: f64 = f64::EPSILON * f64::EPSILON;
 /// The smallest positive subnormal `f64`, `std::numeric_limits<double>::denorm_min()`
 pub(crate) const DENORM_MIN: f64 = f64::from_bits(1);

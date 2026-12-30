@@ -291,8 +291,8 @@ fn bivariate_normal_sf_tail(h: f64, k: f64, r: f64, plus: f64) -> Option<f64> {
 ///   -5.7, 0.92)`.
 /// - Instead, `P = phid(-h) - P(X > h, Y < k)`, where the second term has correlation `-r` and
 ///   peaks at its corner `(h, k)`. Since `r > 0`, it is at most `P`, so this doesn't cancel.
-/// - But `phid(-h)` underflows to 0 for `h > 37.7`, e.g. at `(38, 34, 0.9)`, so a result
-///   that isn't positive is left to the rule below.
+/// - But `phid(-h)` underflows to 0 for `h > 37.7`, so a result that isn't positive is left to the
+///   rule below.
 fn bivariate_normal_sf_edge(h: f64, k: f64, r: f64) -> Option<f64> {
     if !(r > 0.0 && r < 0.925) {
         return None;

@@ -5,8 +5,6 @@
 //! Direct inquiries to 30 Frost Street, Cambridge, MA 02140
 //!
 //! Copyright 2014, Eric W. Moore
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::DoubleDouble;

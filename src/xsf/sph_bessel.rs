@@ -1,7 +1,5 @@
 //! Translated into pure Rust from `xsf/cpu/sph_bessel.h` (scipy/xsf@316ab68).
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf, the order `n` is always 64-bit (C++ `long` is 32-bit on Windows).
 
 use core::f64::consts::{E, FRAC_PI_2, LN_2, LOG2_E, PI};
@@ -653,9 +651,8 @@ fn mul_div(a: f64, b: f64, x: f64) -> f64 {
 /// `f_(k+1) = (2k + 1) f_k / x - f_(k-1)` of `j_n` and `y_n` (DLMF 10.51.1), which stops at the
 /// first infinite `f_k`.
 ///
-/// Unlike in xsf, also return the preceding value, or `f_0` for `n = 0`.
-///
-/// Unlike in xsf, `j_n` and `y_n` share this implementation (xsf duplicates it).
+/// Unlike in xsf, also return the preceding value, or `f_0` for `n = 0`, and share this between
+/// `j_n` and `y_n`.
 #[inline]
 fn sph_bessel_recur(n: i64, x: f64, mut s0: f64, mut s1: f64) -> (f64, f64) {
     if n == 0 {

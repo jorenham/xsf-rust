@@ -9,7 +9,6 @@ use crate::DENORM_MIN;
 mod sequence;
 
 xsref::tests! {
-    // Bessel J
     test_bessel_j0: "cyl_bessel_j0", "d-d", |x| xsf::bessel_j0(x[0]);
     test_bessel_j1: "cyl_bessel_j1", "d-d", |x| xsf::bessel_j1(x[0]);
     test_bessel_j_f64: "cyl_bessel_j", "d_d-d", |x| xsf::bessel_j(x[0], x[1]);
@@ -17,7 +16,6 @@ xsref::tests! {
     test_bessel_je_f64: "cyl_bessel_je", "d_d-d", |x| xsf::bessel_je(x[0], x[1]);
     test_bessel_je_c64: "cyl_bessel_je", "d_cd-cd", |x| xsf::bessel_je(x[0], c64(x[1], x[2]));
 
-    // Bessel Y
     test_bessel_y0: "cyl_bessel_y0", "d-d", |x| xsf::bessel_y0(x[0]);
     test_bessel_y1: "cyl_bessel_y1", "d-d", |x| xsf::bessel_y1(x[0]);
     test_bessel_y_f64: "cyl_bessel_y", "d_d-d", |x| xsf::bessel_y(x[0], x[1]);
@@ -558,7 +556,6 @@ fn test_bessel_y_integer_order_nan() {
 }
 
 xsref::tests! {
-    // Bessel I
     test_bessel_i0: "cyl_bessel_i0", "d-d", |x| xsf::bessel_i0(x[0]);
     test_bessel_i0e: "cyl_bessel_i0e", "d-d", |x| xsf::bessel_i0e(x[0]);
     test_bessel_i1: "cyl_bessel_i1", "d-d", |x| xsf::bessel_i1(x[0]);
@@ -4200,8 +4197,8 @@ fn test_amos_uniform_expansions_large_z() {
     let j = c64(1.676_454_183_628_147e-8, 0.0); // Arb
     xsref::assert_close(xsf::bessel_j(1e8, c64(2e15, 0.0)), j, 5e-15, (1e8, 2e15));
 
-    // Only the airy argument of the analytic continuation in unk2 is past the cutoff
-    // (up to rounding). Unlike in xsf, order 86 no longer reaches unk2 here.
+    // Only the airy argument of the analytic continuation in unk2 is past the cutoff (up to
+    // rounding). Unlike in xsf, order 86 does not reach unk2 here.
     let ke = xsf::bessel_ke(6e7, c64(-400.0, 1_501_199_970_037_942.2));
     assert_ne!(ke, c64(0.0, 0.0));
 }

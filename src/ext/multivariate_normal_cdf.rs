@@ -70,7 +70,6 @@ const CONDITIONAL_EVALUATION_BUDGET: usize = 13 << 14;
 /// Largest box that can use the initial level within the evaluation budget.
 const MAX_DIMENSION: usize =
     1 + CONDITIONAL_EVALUATION_BUDGET / (SHIFT_COUNT * INITIAL_POINTS_PER_SHIFT);
-/// Multiplier of the standard error across shifts.
 const STANDARD_ERROR_MULTIPLIER: f64 = 3.0;
 
 /// Probability that a centered multivariate normal vector lies within rectangular bounds

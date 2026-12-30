@@ -75,8 +75,6 @@
 //! ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
 //! THE POSSIBILITY OF SUCH DAMAGE.
 //! ```
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use core::f64::consts::{FRAC_2_SQRT_PI, TAU};
 

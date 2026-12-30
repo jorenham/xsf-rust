@@ -730,9 +730,9 @@ pub(crate) fn jyzo(
      * better initial condition selection in Newton iteration
      */
 
-    // NOTE: each of rj0, rj1, ry0, ry1 gets max(nt, 1) elements written (index 0 is written even
-    // if nt < 1), and only rj0[0..nt] / ry0[0..nt] are read, so buffers of length max(nt, 1) are
-    // in bounds. The caller (bessel_zeros) returns early for N == 0.
+    // NOTE: each of rj0, rj1, ry0, ry1 gets max(nt, 1) elements written, also if nt < 1. The caller
+    // (bessel_zeros) returns early for N == 0.
+    //
     // NOTE: like in C++, the Newton iterations loop forever if they don't converge.
     let mut L: i32;
     let mut x: f64;
@@ -914,10 +914,9 @@ pub(crate) fn lamn(n: i32, x: f64, nm: &mut i32, bl: &mut [f64], dl: &mut [f64])
     //          point for backward recurrence
     // =========================================================
 
-    // NOTE: bl[0..=n] and dl[0..=n] can be written, and for |x| > LAM_SERIES_MAX_X also
-    // bl[nm + 1] / dl[nm + 1] (unlike in xsf), where *nm is 1 if n == 0, which is out of bounds for
-    // n == 0 with buffers of length n + 2. The caller (jahnke_emden_lambda) passes n >= 1, so that's
-    // in bounds.
+    // NOTE: bl[nm + 1] and dl[nm + 1] can be written (unlike in xsf), which is out of bounds for
+    // n == 0 (where `*nm` is 1) with buffers of length n + 2. The caller (jahnke_emden_lambda)
+    // passes n >= 1.
     *nm = n;
     if x.abs() <= LAM_SERIES_MAX_X {
         let x2 = x * x;
@@ -1028,10 +1027,8 @@ pub(crate) fn lamv(v: f64, x: f64, vm: &mut f64, vl: &mut [f64], dl: &mut [f64])
     //      (2) GAM0 for computing gamma function (|x| ≤ 1)
     // =========================================================
 
-    // NOTE: vl[0..=n] and dl[0..=n] are written with n = (int)v, and for x > LAM_SERIES_MAX_X also
-    // vl[1] / dl[1] and, unlike in xsf, vl[n + 1] / dl[n + 1] (out of bounds with buffers of length
-    // n + 1). The caller (jahnke_emden_lambda) passes 1 <= v < 2^31 with buffers of length n + 2, so
-    // that's in bounds, and `(int)v` is not UB.
+    // NOTE: vl[n + 1] and dl[n + 1] can be written with n = (int)v (unlike in xsf). The caller
+    // (jahnke_emden_lambda) passes 1 <= v < 2^31 with buffers of length n + 2.
     if x < 0.0 {
         // Lambda_v is even, so its derivative is odd
         lamv(v, -x, vm, vl, dl);
@@ -1146,11 +1143,10 @@ pub(crate) fn msta1(x: f64, mp: i32) -> i32 {
     // Output:  MSTA1 --- Starting point
     // ===================================================
 
-    // NOTE: the `(int)` casts here and in `msta_secant` are UB in C++ for |x| >= 2^31 / 1.1
-    // (~1.95e9) or NaN, and if the secant step is NaN, +-inf (e.g. for x == 0) or huge. Rust's
-    // `as i32` saturates (NaN -> 0), whereas g++ on x86-64 yields INT_MIN. The `+ 1` here and the
-    // `+ 5` / `nn - n1` there can then overflow i32 (panics in debug builds). jynbh only calls
-    // this for x >= 1e-100 with n > 0.9 * x or x <= 300.
+    // NOTE: the `(int)` casts here and in `msta_secant` are UB in C++ for |x| >= 2^31 / 1.1 or NaN,
+    // and if the secant step is NaN, +-inf or huge. `as i32` saturates (g++ gives INT_MIN), so the
+    // sums with these can overflow i32 (a panic in debug builds). jynbh only calls this for
+    // x >= 1e-100 with n > 0.9 * x or x <= 300.
     let a0 = x.abs();
     msta_secant(a0, (1.1 * a0) as i32 + 1, f64::from(mp))
 }
@@ -1221,12 +1217,9 @@ pub(crate) fn sphj(x: Dd, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) 
     //           point for backward recurrence
     //  =======================================================
 
-    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written, with *nm = min(n, msta1(x, 200)) for 1e-100
-    // <= |x| < n, else n. In xsf the caller, rmn1, uses 252-element buffers, so this overflows if
-    // both n and msta1(x, 200) exceed 251 (c * x >~ 30), e.g. prolate_radial1_nocv(2, 200, 1, 300)
-    // (confirmed with ASan).
-    // NOTE: for x NaN, msta1/msta2 hit their `(int)NaN` UB (see there), so `*nm` (and therefore
-    // which elements of `sj` / `dj` are written) may differ from C++; the values are all NaN.
+    // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written. The 252-element buffers of rmn1 in xsf
+    // overflow if both n and msta1(x, 200) exceed 251, e.g. for
+    // prolate_radial1_nocv(2, 200, 1, 300).
     *nm = n;
     // Unlike in xsf, if all orders oscillate, recur upward and include the rounding error of the
     // argument. The backward recurrence starts far above x, so it takes more steps.
@@ -1295,10 +1288,8 @@ pub(crate) fn sphy(x: Dd, n: i32, nm: &mut i32, sy: &mut [f64], dy: &mut [f64]) 
     //          NM --- Highest order computed
     // ======================================================
 
-    // NOTE: `sy[0..=n]` / `dy[0..=n]` are written, but the loop stops after the first
-    // |sy[k]| >= 1e300. In xsf the caller, rmn2l, uses 252-element buffers, so this can overflow if
-    // n > 251 and |sy[251]| < 1e300 (c * x >~ 11.75), e.g. prolate_radial2_nocv(2, 200, 1, 300)
-    // (confirmed with ASan).
+    // NOTE: `sy[0..=n]` / `dy[0..=n]` are written up to the first |sy[k]| >= 1e300. The 252-element
+    // buffers of rmn2l in xsf can overflow, e.g. for prolate_radial2_nocv(2, 200, 1, 300).
     //
     // Unlike in xsf (scipy/xsf#331), `nm = n` after the full loop and `dy` is also computed after
     // an overflow, as in the Fortran SPHY. Otherwise rmn2l discards converged results.

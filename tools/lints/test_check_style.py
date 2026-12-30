@@ -104,6 +104,7 @@ class Style(unittest.TestCase):
             ("assert!(f::<1>(x).is_nan());", "use `xsref::assert_nan`"),
             ("// a\n// b", WRAP),
             ("// a\n// >= b", "wraps early: '>=' from the next line fits"),
+            ("// a\n// `b + c`, d", "wraps early: '`b + c`,' from the next line fits"),
         ]
         for content, message in cases:
             with self.subTest(content):
@@ -122,6 +123,11 @@ class Style(unittest.TestCase):
             "assert!(!f(x).is_nan());",
             "assert!(x.is_nan() == e);",
             "// " + "x" * (c.MAX_COLUMNS - 3) + "\n// b",
+            # units of 7 characters that don't fit
+            *(
+                "// " + "x" * (c.MAX_COLUMNS - 10) + f"\n// {unit} b"
+                for unit in ["`b + c`", "$b + c$", "b <= cd", "f(b, c)", "DLMF 10"]
+            ),
             # the next line does not continue the paragraph
             "// a\n/// b",
             "// a\n//\n// b",

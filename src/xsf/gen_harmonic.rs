@@ -1,7 +1,5 @@
 //! Translated into pure Rust from `xsf/gen_harmonic.h` (scipy/xsf@527cef1).
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! In xsf, the integer arguments are templated on `T`, which is either `long long` or `double`,
 //! where the *values* are expected to be positive integers less than 2**53. Here they are `u64`.
 

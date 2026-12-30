@@ -1,10 +1,7 @@
 //! The Mathieu functions are translated into pure Rust from `xsf/cpu/mathieu_legacy.h`
 //! (scipy/xsf@b1eb270).
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
-//! Unlike in xsf, the characteristic values are NaN instead of 0 if `q` is NaN and `m > 12`, as
-//! the `double` -> `int` conversion saturates.
+//! Unlike in xsf, the characteristic values are NaN instead of 0 if `q` is NaN and `m > 12`.
 //!
 //! `mathieu_ce` and `mathieu_se` are `mathieu_cem` and `mathieu_sem` of an angle in radians, unlike
 //! in SciPy, which computes them with the newer `xsf/mathieu.h` (that needs an eigensolver).

@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library Release 2.3:  March, 1995
 //! Copyright 1984, 1987, 1995 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use core::f64::consts::LN_2;
 

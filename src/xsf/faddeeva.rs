@@ -701,8 +701,8 @@ pub(super) fn w_continued_fraction(x: f64, y: f64) -> (C64, f64) {
 
 // compute w(z) = exp(-z^2) erfc(-iz) [ Faddeeva / scaled complex error func ]
 //
-// Unlike in xsf, this and the complex wrappers above have no `relerr` argument: xsf defaults it
-// to 0 and never passes another value, so the convergence tolerance is always machine epsilon.
+// Unlike in xsf, this and the complex wrappers above have no `relerr` argument, which is always 0
+// in xsf.
 pub(crate) fn w(z: C64) -> C64 {
     if z.re == 0.0 {
         return c64(erfcx(z.im), z.re); // give correct sign of 0 in imag(w)

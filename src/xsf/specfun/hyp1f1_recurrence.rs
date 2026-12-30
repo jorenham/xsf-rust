@@ -461,9 +461,7 @@ fn apply_log_scaling(mut result: f64, mut log_scaling: i64) -> f64 {
 ///
 /// The growth is estimated by a rerun with `m1` and every other step perturbed by `DELTA`, since
 /// errors made midway can grow far more, also if that growth alternates in sign (which perturbing
-/// each step would cancel). `DELTA = 2^-40` is far above rounding, yet small enough that an O(1)
-/// change in the rerun, as for a result lost to rounding, gives a growth of about `1 / DELTA`, i.e.
-/// an error of `2^-12` from rounding.
+/// each step would cancel). `DELTA` is far above rounding.
 pub(super) fn hyp1f1_b_recurrence(
     a: f64,
     b: f64,

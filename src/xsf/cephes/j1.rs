@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 1989, 2000 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI};
 use crate::xsf::cephes::polevl::{p1evl, polevl};

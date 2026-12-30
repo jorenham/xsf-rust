@@ -11,7 +11,7 @@ fn test_digammainv() {
             (-10.0, 0.104_357_198_770_116_51),
             (5.0, 148.912_878_356_218_87),
             (700.0, 1.014_232_054_735_004_5e304),
-            // scipy/xsf#361: Newton cycles here, which used to return NaN
+            // scipy/xsf#361: Newton cycles here
             (9.220_027_678_716_601, 10_097.843_801_671_605),
             // Rounding keeps the iterates moving around the root
             (16.0, 8_886_111.020_507_868),

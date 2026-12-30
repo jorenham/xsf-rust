@@ -71,24 +71,15 @@ const RECURRENCE_STARTS: [u32; 10] = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 
 const RAISED_MIN: f64 = 3.0;
 
 /// Most steps of the recurrences up in the upper parameters plus terms of the series that they
-/// start from, of all numbers of steps that are tried together: up in three of them, each try
-/// is 13 recurrences from 27 series, which can take much longer than the other methods
-///
-/// Of 1927 results on 126504 points, 1880 are within it, and twice as much gives 37 more
-/// (measured).
+/// start from, of all numbers of steps that are tried together (empirical), as they can take much
+/// longer than the other methods
 const RAISED_WORK: u32 = 2 * PFQ_MAXITER;
 
-/// Most steps and series terms of all tries of `recurrence_balanced` together: the terms of
-/// three starts of `PFQ_LONG_MAXITER` each
-///
-/// Of its 82 results without it on 1059 points where the other methods are not accurate, 80 are
-/// within it (measured).
+/// Most steps and series terms of all tries of `recurrence_balanced` together: the terms of three
+/// starts of `PFQ_LONG_MAXITER` each (empirical)
 const BALANCED_WORK: u32 = 3 * PFQ_LONG_MAXITER;
 
-/// Most steps and series terms of all tries of `recurrence_nested` together
-///
-/// Of its 127 results without it on 979 points where the other methods are not accurate, 108 are
-/// within it, and half as much again gives 8 more (measured).
+/// Most steps and series terms of all tries of `recurrence_nested` together (empirical)
 const NESTED_WORK: u32 = 4 * PFQ_MAXITER;
 
 /// Bound of the rounding error of a step, relative to the sizes of the terms of its sum:
@@ -541,8 +532,8 @@ fn recurrence_nested(a: [f64; 3], [large, small]: [f64; 2], z: f64) -> Option<Es
 /// `BALANCED_WORK`.
 ///
 /// The search is a heuristic: it bisects as if the estimate of the rounding errors grew with the
-/// steps and only too few steps made a start inaccurate, which the long series near `z = 1` and
-/// the rounding of the starts can break, and it returns the first accurate result it finds.
+/// steps and only too few steps made a start inaccurate, and it returns the first accurate result
+/// it finds.
 fn recurrence_balanced(a: [f64; 3], b: [f64; 2], z: f64) -> Option<Estimate> {
     let work = Cell::new(BALANCED_WORK);
     let run = |i, m, maxiter| upper_recurrence(a, i, b, z, m, maxiter, &work);

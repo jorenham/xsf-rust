@@ -7,8 +7,6 @@
 //! Feb, 2002:  altered by Travis Oliphant
 //! so that it is called with argument m
 //! (which gets immediately converted to m1 = 1-m)
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::polevl::polevl;
 

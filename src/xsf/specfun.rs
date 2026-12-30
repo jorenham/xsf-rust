@@ -586,9 +586,8 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
     }
     if a < -0.5 && (1.5..1000.0).contains(&b) {
         // The step to a + j nearest 0 (the first or second) cancels for a near a negative integer
-        // and small x, e.g. by 1e7 for U(-2 - 1e-7, 5 - 1e-10, 0.005). Then the recurrence also
-        // starts from U(a + j, b, x) (which may use `hypu_sum_b`), and the result with more digits
-        // is kept.
+        // and small x. Then the recurrence also starts from U(a + j, b, x) (which may use
+        // `hypu_sum_b`), and the result with more digits is kept.
         let j = (-a).round();
         let (mut v0, mut v1, mut cancel) = (u0, u1, 1.0);
         for k in (j as i32 + 1..=m as i32).rev() {
@@ -658,10 +657,10 @@ fn hypu_sum_b(a: f64, b: f64, x: f64) -> (f64, f64, f64) {
     (u0, ldexp_f64(a * sum, e), id)
 }
 
-/// The digits of a result with `id` estimated digits from values taken to have 15 digits: one
-/// less, as the estimate isn't a bound (with `id`, a few results with 13 are 1.02e-13 off), and
-/// less those that the values lack by their estimated `id_values` digits, but for those not below
-/// `ID_MIN` (unless `id - 1` is), as the estimates of `chgu` are often too low
+/// The digits of a result with `id` estimated digits from values taken to have 15 digits: one less,
+/// as the estimate isn't a bound, and less those that the values lack by their estimated
+/// `id_values` digits, but for those not below `ID_MIN` (unless `id - 1` is), as the estimates of
+/// `chgu` are often too low
 fn digits_lacking(id: f64, id_values: f64) -> f64 {
     let (id, lack) = (id - 1.0, 15.0 - id_values.min(15.0));
     id.min((id - lack).max(f64::from(hyperg::ID_MIN)))
@@ -758,15 +757,14 @@ pub(super) fn hypu_fwd_b(
     // (fewer for a subnormal start, as in `chgu`)
     let id_start = subnormal_digits(u0, id0).min(subnormal_digits(u1, id1));
     // To estimate how much the starting values cancel, the recurrence also runs from (1, 0), and
-    // its result is scaled by the first starting value at the end, as the part of U from that can
-    // overflow where U doesn't, e.g. for U(-164, 9 - 0.016, 0.014) = 3.9e306, where they cancel by
-    // 1e5. As the recurrence from (1, 0) can overflow too, e.g. for U(150, 71 + 1e-14, 0.0005) =
-    // 5.3e68, both of its values are scaled down by `SCALE` after each step that takes it above.
+    // its result is scaled by the first starting value at the end, as that part of U can overflow
+    // where U doesn't, e.g. for U(-164, 9 - 0.016, 0.014). As the recurrence from (1, 0) can
+    // overflow too, both of its values are scaled down by `SCALE` after each step that takes it
+    // above.
     let (u_start, mut p0, mut p1, mut p_exp) = (u0, 1.0, 0.0, 0);
     // A rounding error of each step is recurred as well, as it can grow even if the starting values
     // don't cancel, e.g. past b = x for a near a negative integer, where U is nearly the minimal
-    // solution. This is an estimate, not a bound, as the propagated errors can cancel; a bound by
-    // their absolute values is far too pessimistic where U is dominant.
+    // solution. This is an estimate, as a bound is far too pessimistic where U is dominant.
     let (mut e0, mut e1) = (0.0, 0.0);
     let mut c = b - n + 1.0;
     while c < b {

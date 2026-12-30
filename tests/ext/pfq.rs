@@ -3,7 +3,6 @@ use xsf::{hyp0f0, hyp0f1, hyp0f2, hyp1f0, hyp1f1, hyp1f2, hyp2f0, hyp2f1, hyp2f2
 
 use crate::DENORM_MIN;
 
-/// `hyp3f2(a1, a2, a3, b1, b2, z)`
 fn hyp3f2_at(([a1, a2, a3], [b1, b2], z): ([f64; 3], [f64; 2], f64)) -> f64 {
     hyp3f2(a1, a2, a3, b1, b2, z)
 }
@@ -957,7 +956,6 @@ fn test_hyp3f2_overflow() {
     }
 }
 
-/// `hyp2f2(a1, a2, b1, b2, z)`
 fn hyp2f2_at(([a1, a2], [b1, b2], z): ([f64; 2], [f64; 2], f64)) -> f64 {
     hyp2f2(a1, a2, b1, b2, z)
 }
@@ -1274,7 +1272,6 @@ fn test_hyp2f2_inaccurate() {
     );
 }
 
-/// `hyp1f2(a, b1, b2, z)`
 fn hyp1f2_at((a, [b1, b2], z): (f64, [f64; 2], f64)) -> f64 {
     hyp1f2(a, b1, b2, z)
 }
@@ -1495,7 +1492,6 @@ fn test_hyp1f2_inaccurate() {
     );
 }
 
-/// `hyp0f2(b1, b2, z)`
 fn hyp0f2_at(([b1, b2], z): ([f64; 2], f64)) -> f64 {
     hyp0f2(b1, b2, z)
 }
@@ -1550,7 +1546,6 @@ fn test_hyp0f2() {
 /// A case `(([a1, a2], z), expected)` of 2F0
 type Case2F0 = (([f64; 2], f64), f64);
 
-/// `hyp2f0(a1, a2, z)`
 fn hyp2f0_at(([a1, a2], z): ([f64; 2], f64)) -> f64 {
     hyp2f0(a1, a2, z)
 }

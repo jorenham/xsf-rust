@@ -15,8 +15,6 @@
 //! References:
 //!  - N. M. Temme, "Asymptotic estimates of Stirling numbers", Studies in
 //!    Applied Mathematics, 89(3):233-243, 1993.
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::binom::binom;
 use crate::xsf::lambertw::lambertw;

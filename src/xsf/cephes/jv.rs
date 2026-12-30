@@ -3,8 +3,6 @@
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 1989, 1992, 2000 by Stephen L. Moshier
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf, `cbrt` is the one from the Rust standard library, which is more accurate than
 //! the Cephes one (see [`crate::cbrt`]).
 

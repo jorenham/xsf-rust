@@ -379,10 +379,10 @@ const STDTR_GAMMA_RATIO: [f64; 4] = [-21.0 / 2048.0, 5.0 / 128.0, 1.0 / 32.0, -1
 /// The lower tail of `stdtr(nu, x)` for `nu > STDTR_TAIL_NU` and `x < -STDTR_TAIL_X`
 ///
 /// Unlike `incbet` of `w = nu / (nu + x^2)`, where the rounding of the exponent
-/// `nu / 2 ln(w) ~ -x^2 / 2` costs ~`x^2 / 4` eps, this forms the exponent from the exact `x`:
-/// with `a = nu / 2` and `cf` from `incbet_cf_factor`, `I_w(a, 1/2) = cf w^a sqrt(1 - w) /
-/// (a B(a, 1/2))`, where `w^a = exp(-x^2 / 2 - a log1pmx(x^2 / nu))` and
-/// `sqrt(a) B(a, 1/2) = Gamma(a) sqrt(a pi) / Gamma(a + 1/2)`.
+/// `nu / 2 ln(w) ~ -x^2 / 2` costs ~`x^2 / 4` eps, this forms the exponent from the exact `x`: with
+/// `a = nu / 2` and `cf` from `incbet_cf_factor`,
+/// `I_w(a, 1/2) = cf w^a sqrt(1 - w) / (a B(a, 1/2))`, where
+/// `w^a = exp(-x^2 / 2 - a log1pmx(x^2 / nu))`.
 fn stdtr_tail(nu: f64, x: f64) -> f64 {
     // F underflows below -40 if ν > STDTR_TAIL_NU, and x^2 can overflow
     let t = x.max(-40.0);
@@ -404,17 +404,15 @@ fn stdtr_tail(nu: f64, x: f64) -> f64 {
 
 #[inline]
 fn stdtr_huge_approx(nu: f64, x: f64) -> (f64, f64) {
-    // The normal limit with its 1/ν series, where 4 terms suffice: `incbet` loses up to ~300
-    // ε for huge ν (and its continued fraction terms ~ν^2 overflow).
+    // The normal limit with its 1/ν series, where 4 terms suffice: `incbet` loses digits for huge ν
+    // (and its continued fraction terms ~ν^2 overflow).
     //
     // F(x) = Φ(x) - φ(x) (g_1(x) / ν + g_2(x) / ν^2 + ...)
     // g_1(x) = (x^3 + x) / 4, g_2(x) = (3x^7 - 7x^5 - 5x^3 - 3x) / 96, ...
     //
-    // `G` holds g_k(x) / x as polynomials in x^2, and their denominators. Where ndtr(x) doesn't
-    // underflow (|x| < 38.5), the first neglected term φ g_5 / ν^5 is relatively below
-    // 4.1e26 / ν^5 < 0.002 ε. Rounding x^2 costs φ(x) up to x^2 ε / 4, but the whole sum
-    // is relatively below 5.6e5 / ν, so F loses < 0.25 ε. Clamping x at ±40, where φ(x)
-    // underflows, keeps x^15 finite.
+    // `G` holds g_k(x) / x as polynomials in x^2, and their denominators. The truncation and
+    // rounding errors stay below 0.3 ε for |x| < 38.5, where ndtr(x) doesn't underflow. Clamping x
+    // at ±40, where φ(x) underflows, keeps x^15 finite.
     const G: [(&[f64], f64); 4] = [
         (&[1.0, 1.0], 4.0),
         (&[3.0, -7.0, -5.0, -3.0], 96.0),

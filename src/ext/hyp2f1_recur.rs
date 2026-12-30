@@ -14,19 +14,16 @@
 //!
 //! 2. Sum `(1 - z)^p F(p, q; C; z) = F(p, C - q; C; w)` (DLMF 15.8.1) at `C = c`, with
 //!    `w = z / (z - 1)` (so `0 <= w < 1`, and `w = x` if `x > 0`).
-//!    - For `k > -p`, its terms have one sign while `C + k` and `C - q + k` do, e.g. for all `k` if
-//!      `C > max(0, q)`. So it cancels little if `p >= 0` or `|p|` is small.
-//!    - The twins `(p, q)` and `(c - q, c - p)` share this series, as `F` is symmetric in its
-//!      first two parameters, so the twin reuses its sum (if it succeeded).
+//!    - It cancels little if `C > max(0, q)`, and `p >= 0` or `|p|` is small.
+//!    - The twins `(p, q)` and `(c - q, c - p)` share this series.
 //!    - If `p = -n` is a negative integer (with `n <= HYP2F1_RECUR_MAXITER`), its terms can
 //!      alternate in sign and cancel. So unless its sum or that of `F(-n, q; c; z)` is within
-//!      `HYP2F1_ETHRESH`, we also recur up in the degree, from `F(0) = 1` and `F(-1)` to `F(-n)`
-//!      (DLMF 15.5.11), with the error bound of step 3, for `F(-n, c - q; c; w)` and the form
-//!      (DLMF 15.8.7) `F(-n, q; c; z) = (c - q)_n / (c)_n F(-n, q; q - c - n + 1; 1 - z)`, often
-//!      more stable if `c < 0`. If neither is within `HYP2F1_ETHRESH` either, we also sum
-//!      `F(-n, c - q; c; w)` in double-double, as near a root both recurrences can lose about as
-//!      many digits as the sums. The best of these is returned if its error bound is at most
-//!      `HYP2F1_RECUR_TOL`.
+//!      `HYP2F1_ETHRESH`, we also recur up in the degree (DLMF 15.5.11), for `F(-n, c - q; c; w)`
+//!      and the form (DLMF 15.8.7)
+//!      `F(-n, q; c; z) = (c - q)_n / (c)_n F(-n, q; q - c - n + 1; 1 - z)`, often more stable if
+//!      `c < 0`. If neither is within `HYP2F1_ETHRESH` either, e.g. near a root, we also sum
+//!      `F(-n, c - q; c; w)` in double-double. The best of these is returned if its error bound is
+//!      at most `HYP2F1_RECUR_TOL`.
 //!
 //! 3. If `c <= max(0, q)` and that loses too much precision, also sum it at `C = c + n` and
 //!    `C = c + n + 1`, with the smallest `n` with `c + n > max(0, q)`, and recur down to `C = c`
@@ -35,21 +32,17 @@
 //!      2007, sec. 3.2), so this is stable for `c + n` much larger than `|p|` and `|q|`.
 //!    - In between, it can be unstable (Deano and Segura 2007), so `recur_down` bounds its error.
 //!
-//! 4. For `x < -1`, first try the 1/x transformation (DLMF 15.8.2), as `w` is near 1 for large
-//!    `|x|`, where the series take about `|p| |x|` terms.
+//! 4. For `x < -1`, first try the 1/x transformation (DLMF 15.8.2), with `w = 1 / (1 - x)`, as for
+//!    large `|x|` the series of step 2 take about `|p| |x|` terms.
 //!    - If the Pfaff series has positive terms and `w <= |1/x|`, while the nonterminating
 //!      reciprocal series is expected to cancel too much, the 4 combinations come first instead,
 //!      and the 1/x transformation follows only if their error bounds exceed `HYP2F1_RECUR_TOL`.
-//!    - Its two `F(..; 1/x)` are computed as above, with `w = 1 / (1 - x)`.
+//!    - Else the 4 combinations follow only if the error bound of the 1/x transformation exceeds
+//!      `HYP2F1_ETHRESH`.
 //!    - If `b - a` is not an integer and `a` or `c - b` is a non-positive integer, the term of `b`
-//!      is 0 (at a pole of its Gamma factors), which leaves that of `a`: for `a = -n`, the
-//!      polynomial in `1/x`.
-//!    - The 4 combinations follow only if its error bound (incl. the cancellation of its two
-//!      terms) exceeds `HYP2F1_ETHRESH`.
+//!      is 0 (at a pole of its Gamma factors).
 //!    - If `b - a` is near an integer (a pole of its Gamma factors), its two terms combined come
-//!      first (DLMF 15.8.9 at an integer). Their series in `w` has weights, so it can't be
-//!      transformed or recurred like the others, and it can cancel whatever the signs of the
-//!      parameters (see `recip_log`).
+//!      first (DLMF 15.8.9 at an integer, see `recip_log`).
 //!
 //! 5. If `-1 <= x < 0.9` and all error bounds so far exceed `HYP2F1_RECUR_TOL`, also try the same
 //!    transformation of `F(a, b; c; x)` if `x < 0` (i.e. DLMF 15.8.3), or of the Pfaff form
@@ -61,35 +54,29 @@
 //!    - The log case of step 4 applies too: if `b - a` is near an integer for `x < 0`, or
 //!      `c - a - b` for `0 < x < 1` (DLMF 15.8.10).
 //!
-//! 6. If `c < 0` and all error bounds so far exceed `HYP2F1_RECUR_TOL`, also try `F` from two
-//!    other solutions of its differential equation (DLMF 15.10.19): the second solution at 0,
-//!    `|x|^(1-c) F(a - c + 1, b - c + 1; 2 - c; x)`, and one term of the transformation of step 4
-//!    (or of step 5 if `0 < x < 1`).
-//!    - That replaces its other term, the one with a third parameter of at most 1
-//!      (`1 - |b - a|` if `x < 0`), by a solution with the third parameter `2 - c > 2`.
-//!    - For `c > 0`, it rarely had the smallest error bound in our tests.
+//! 6. If `c < 0` and all error bounds so far exceed `HYP2F1_RECUR_TOL`, also try `F` from two other
+//!    solutions of its differential equation (DLMF 15.10.19): the second solution at 0, and one
+//!    term of the transformation of step 4 (or of step 5 if `0 < x < 1`). See `recip_connect`. For
+//!    `c > 0`, it rarely had the smallest error bound in our tests.
 //!
-//! 7. If all error bounds still exceed `HYP2F1_RECUR_TOL`, recur down in `c` as in step 3, but
-//!    from other start values: those of step 3 are sums of the same series, which can lose
-//!    precision for every `n` (e.g. if `p` is large and negative), while other forms at `c + n`
-//!    don't.
+//! 7. If all error bounds still exceed `HYP2F1_RECUR_TOL`, recur down in `c` as in step 3, but from
+//!    other start values, as those of step 3 can lose precision for every `n` (e.g. if `p` is large
+//!    and negative).
 //!    - `F(p, q; c + k; z)` is a multiple of (DLMF 15.8.1)
 //!      - `F(a, b; c + k; x)` for `(p, q, z) = (a, b, x)`
 //!      - `(1 - x)^k F(a + k, b + k; c + k; x)` for `(c - a, c - b, x)`
 //!      - `F(a, b + k; c + k; x)` for `(a, c - b, x / (x - 1))`
 //!      - `F(a + k, b; c + k; x)` for `(c - a, b, x / (x - 1))`
-//!    - For each, `y_n` and `y_(n+1)` (with `n` as in step 3, but at least 1) come from steps 1
-//!      to 5, then recur down to `k = 0`. If `z > 0`, the recurrence need not be stable, but its
-//!      error bound still holds.
+//!    - For each, `y_n` and `y_(n+1)` (with `n` as in step 3, but at least 1) come from steps 1 to
+//!      5, then recur down to `k = 0`. If `z > 0`, the recurrence need not be stable, but its error
+//!      bound still holds.
 //!    - Those with `c > max(0, q)` (so `n = 1`) are skipped unless steps 1 to 6 got within
-//!      `HYP2F1_RECUR_SHIFT_TOL`: their start values at `c + 1` and `c + 2` hardly differ from
-//!      `F(a, b; c; x)`, and in our tests improved the bound at most 15-fold.
+//!      `HYP2F1_RECUR_SHIFT_TOL`, as their start values hardly differ from `F(a, b; c; x)`, and
+//!      improve the bound only a little.
 //!
 //! 8. If they still do in the log case of steps 4 and 5, interpolate that transformation in `b`,
-//!    between Chebyshev nodes around the integer `b - a` (or `c - a - b`).
-//!    - `F` is entire in `b`, and off the integer the two terms lose only about the inverse of
-//!      the distance, while the series of `recip_log` can cancel completely.
-//!    - Its error bound is an estimate (see `recip_interp`), unlike those of the other steps.
+//!    between Chebyshev nodes around the integer `b - a` (or `c - a - b`), as the series of
+//!    `recip_log` can cancel completely. Its error bound is an estimate (see `recip_interp`).
 //!
 //! Finally, return the result with the smallest error bound, which is too large if it exceeds
 //! `HYP2F1_RECUR_TOL`.
@@ -98,19 +85,10 @@
 //! through the poles of `1 / (c)_k`, only the polynomial is computed (DLMF 15.2.5), for any finite
 //! `x`.
 //!
-//! For example, the sum of step 2 cancels for `F(-522, -123.5; 533.5; -0.9)`, the log case of
-//! step 4 for `F(-900.5, -800.5; 50; -40)`, and all 4 combinations for
-//! `F(-975.2, 241.4; 0.00135; 0.39)`. Step 7 gets `F(758.1, 7.7; -151.2; -0.3)` from
-//! `F(758.1, 159.7; 0.8; -0.3)` and `F(758.1, 160.7; 1.8; -0.3)`.
-//!
-//! The parameters are double-double, so that e.g. `C - q + k` is accurate if `q = c - b` and `c`
-//! is tiny, and so are `s ln(1 - x)` and the `ln Gamma` of the transformations. The values are
-//! kept as `m 2^e`, to avoid over- and underflow. The cost is at most `HYP2F1_RECUR_MAXITER`
-//! series terms and recurrence steps per combination, which is skipped (or only its step 3) if it
-//! would exceed that: about `(|p| w + 40) / (1 - w)` terms (but at least
-//! `(w (c - q) - c) / (1 - w)`), plus `max(0, q) - c` steps. Step 6 costs at most as much as steps
-//! 1 to 4, and step 7 up to 8 times as much as steps 1 to 5, but only if those fail, and step 8
-//! `HYP2F1_RECUR_NODES` times the transformation of step 4.
+//! The parameters are double-double, so that e.g. `C - q + k` is accurate if `q = c - b` and `c` is
+//! tiny, and so are `s ln(1 - x)` and the `ln Gamma` of the transformations. The values are kept as
+//! `m 2^e`, to avoid over- and underflow. A combination is skipped (or only its step 3) if it would
+//! take more than `HYP2F1_RECUR_MAXITER` series terms and recurrence steps.
 //!
 //! # References
 //!
@@ -125,9 +103,6 @@
 //!   its parameters complex with application to the Poschl-Teller-Ginocchio potential wave
 //!   functions", Comput. Phys. Commun. 178 (2008), 535-551.
 //!   <https://doi.org/10.1016/j.cpc.2007.11.007>
-//! - NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/5.5.E3>,
-//!   <https://dlmf.nist.gov/5.11.E1>, <https://dlmf.nist.gov/5.15.E9>,
-//!   <https://dlmf.nist.gov/15.5>, <https://dlmf.nist.gov/15.8>, <https://dlmf.nist.gov/15.10.E19>
 
 use core::array;
 use core::cmp::Ordering;
@@ -334,8 +309,8 @@ fn add_hi(v: Dd, k: f64) -> f64 {
 ///
 /// i.e. `d_k = 1/(k + 1) + 1/(c + k) - 1/(p + k) - 1/(r + k)` if `eps = 0`.
 ///
-/// It sums through at most `t_kmax`. It's inlined, since the weights make the unweighted series
-/// about 5% slower otherwise.
+/// It sums through at most `t_kmax`. It's inlined, since the weights slow down the unweighted
+/// series otherwise.
 #[allow(clippy::inline_always)]
 #[inline(always)]
 fn series_weighted(
@@ -421,10 +396,9 @@ fn series_weighted(
         }
         (pk, rk, ck) = (add_hi(p, k), add_hi(r, k), add_hi(c, k));
         (f0, f1) = (pk / (k + 1.0), rk / ck);
-        // For j >= k > kmin, both factors of the term ratio are positive and tend monotonically
-        // to 1, so the ratio is at most `rho`, which bounds the rest of the series geometrically.
-        // With weights, the parts of `d_j` decrease as well, and `|1 + eps beta_j|` grows by at
-        // most `u = 1 + |eps| d_abs` per term, which is in `rho`, so
+        // For j >= k > kmin, the term ratio is at most `rho`, which bounds the rest of the series
+        // geometrically. With weights, `|1 + eps beta_j|` grows by at most `u = 1 + |eps| d_abs`
+        // per term, which is in `rho`, so
         // `|beta_j| <= |beta_k| + (j - k) u^(j-k) |1 + eps beta_k| d_abs`.
         if k > kmin {
             let rho = w * f0.max(1.0) * f1.max(1.0) * (1.0 + eps.abs() * d_abs);
@@ -587,8 +561,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     };
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
     // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
-    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids
-    // dividing by k - 1 - n.
+    // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids dividing
+    // by k - 1 - n.
     let series = |z: Dd, log: bool| {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
         let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
@@ -871,9 +845,8 @@ fn hyp2f1_poly(
             if err_of(best) <= HYP2F1_ETHRESH {
                 return best;
             }
-            // (e.g. near a root, where the sum of `F(-8, 18.02; 10.81; 0.909)` cancels by 1e12 and
-            // the better recurrence has an error bound of 2e-11), only if accurate, as the
-            // rounding of `w` can make it less so than the paths of the caller
+            // (e.g. near a root), only if accurate, as the rounding of `w` can make it less so than
+            // the paths of the caller
             let y_dd = poly_dd(n, r, c, w, false).filter(|y| y.err <= HYP2F1_ETHRESH);
             min_err(best, y_dd.map(|y| y.with_l(l)))
         })
@@ -888,8 +861,7 @@ fn recur_start(q: Dd, c: Dd) -> f64 {
 /// Whether the series `F(p, r; c; w)` likely takes more than `HYP2F1_RECUR_MAXITER` terms
 fn series_too_long(p: Dd, r: Dd, c: Dd, w: Dd) -> bool {
     // The terms peak near k = |p| w / (1 - w), then decay like w^k, for about
-    // ln(2^53) / (1 - w) ~ 40 / (1 - w) terms. It only stops once w (r + k) / (c + k) < 1, i.e.
-    // after k = (w r - c) / (1 - w).
+    // ln(2^53) / (1 - w) ~ 40 / (1 - w) terms, and at least until k = (w r - c) / (1 - w).
     (p.hi.abs() * w.hi + 40.0).max(w.hi * r.hi - c.hi) / (1.0 - w.hi) > HYP2F1_RECUR_MAXITER
 }
 
@@ -1364,18 +1336,12 @@ pub(super) fn sum_exp_in<T: Real>(
 /// S_2 = sum_k (b)_k (c - a)_k / ((m + 1)_k k!) w^k beta_k
 /// beta_k = (g(k - eps) / g(k) - 1) / eps
 ///        = ln(1 - t) + psi(k + 1) + psi(m + k + 1) - psi(b + k) - psi(c - a + k) if eps = 0
-/// ```
-///
-/// `S_2` is the series of step 2 of the second term of `hyp2f1_recip`, but with the weights
-/// `beta_k` of `series_weighted` (and `beta_0` by `gamma_quot`). Its terms are
-///
-/// ```text
-/// t_k beta_k = (g(k - eps) - g(k)) / (eps g(0))
 /// g(s) = Gamma(b + s) Gamma(c - a + s) / (Gamma(1 + s) Gamma(m + 1 + s)) w^s
 /// ```
 ///
-/// so they change sign where `|g|` peaks, and `S_2` cancels if that peak is far above `|g(0)|`
-/// (e.g. if `b (c - a) w / (m + 1)` is large), whatever the signs of `b` and `c - a`.
+/// `S_2` is summed by `series_weighted` with the weights `beta_k` (and `beta_0` by `gamma_quot`).
+/// It cancels if `|g|` peaks far above `|g(0)|` (e.g. if `b (c - a) w / (m + 1)` is large),
+/// whatever the signs of `b` and `c - a`.
 fn recip_log(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<Scaled> {
     let (one, m, ca, cb) = (Dd::ONE, b - a, c - a, c - b);
     let n = m.hi.round();
@@ -1475,9 +1441,9 @@ fn hyp2f1_recip(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, connect: bool) -> Optio
     } else {
         ((x - 1.0) / x, one - x, one / x, ln_x - ln_1mx, -ln_x)
     };
-    // `(-t)^-a F(a, a - c + 1; a - b + 1; 1/t)`, also by its polynomial forms, e.g. for
-    // `F(c - a, 1 - a; ..)` in step 5 with an integer `a > 0`. Unlike in `hyp2f1_recur_dd`, this
-    // keeps the smaller bound even if both are within tolerance, since the two terms can cancel.
+    // `(-t)^-a F(a, a - c + 1; a - b + 1; 1/t)`, also by its polynomial forms. Unlike in
+    // `hyp2f1_recur_dd`, this keeps the smaller bound even if both are within tolerance, since the
+    // two terms can cancel.
     let series = |a: Dd, b: Dd| {
         let (p, q, cc) = (a, a - c + 1.0, a - b + 1.0);
         let combs = neg_z_combinations(p, q, cc);
@@ -1558,10 +1524,9 @@ fn recip_interp(a: Dd, b: Dd, c: Dd, x: f64, ln_1mx: Dd, shift: f64) -> Option<S
 }
 
 /// `F(a, b; c; x)` for finite `x != 0` and an integer `a` or `b = -n < 0`, with `c` not an integer
-/// in `(-n, 0]`: the polynomial (DLMF 15.2.4, or 15.2.5 for an integer `c <= -n`) in
-/// double-double, as its terms can cancel by `1 / eps` or more, e.g. by 7e15 for
-/// `F(-186, -26.75; -333; -9)`; if that is inaccurate, its Pfaff transformation (DLMF 15.8.1)
-/// for `x < 1`, and its reversal about 1 (DLMF 15.8.7); at `x = 1`, Chu-Vandermonde
+/// in `(-n, 0]`: the polynomial (DLMF 15.2.4, or 15.2.5 for an integer `c <= -n`) in double-double,
+/// as its terms can cancel by `1 / eps` or more; if that is inaccurate, its Pfaff transformation
+/// (DLMF 15.8.1) for `x < 1`, and its reversal about 1 (DLMF 15.8.7); at `x = 1`, Chu-Vandermonde
 pub(crate) fn hyp2f1_poly_dd(
     a: impl Into<Dd>,
     b: impl Into<Dd>,
@@ -1661,9 +1626,8 @@ fn poly_dd_impl<const NEAR_EQUAL: bool>(
             (t, te) = (t.ldexp(-s), te + s);
         }
         // If k times the term overflows at the scale of the sums (e.g. the first term for
-        // x = 1e308), restart them at its own: `sum_abs` is at most 2^500 and `k_sum_abs` at most
-        // k 2^500 (see below), so they are below 2^-503 of `|term|` and `k |term|` (as
-        // k <= `HYP2F1_RECUR_MAXITER`), negligible for the error bound and the stop rule.
+        // x = 1e308), restart them at its own scale, where they are negligible (`sum_abs` is at
+        // most 2^500).
         if !(k * t.ldexp(te - e).hi).is_finite() {
             (sum, sum_abs, k_sum_abs, e) = (Dd::ZERO, 0.0, 0.0, te);
         }
@@ -1676,10 +1640,9 @@ fn poly_dd_impl<const NEAR_EQUAL: bool>(
             return None;
         }
         // Stop once the rest is below `thr`: for c <= -n and b + k > 0, the ratios of the next
-        // terms are at most `r`, as |c + k| >= n - k and (b + k) / (k + 1) tends monotonically to
-        // 1, so the rest is at most `|t_k| r / (1 - r)` (with slack for rounding). Only if the
-        // rounding of `sum` is at most `|sum| / 4`, so that the full sum is at least `|sum| / 2`
-        // (hence `2 tail` below).
+        // terms are at most `r`, so the rest is at most `|t_k| r / (1 - r)` (with slack for
+        // rounding). Only if the rounding of `sum` is at most `|sum| / 4`, so that the full sum is
+        // at least `|sum| / 2` (hence `2 tail` below).
         let bk = (b + k).hi;
         let r = if let Some(factor) = ratio_factor.filter(|_| k < n) {
             factor * ((n - k) / (k + 1.0))
@@ -2031,9 +1994,8 @@ pub(crate) fn hyp2f1_recur_impl(
     if !in_range {
         return None;
     }
-    // In a fixed order, as step 7 is not symmetric in `a` and `b` (its `n` is from `q`): the larger
-    // first, which was more often accurate in our tests, e.g. for
-    // `F(-104 - 9e-7, 36; 0.0074; 0.66)`, whose form `(c - a, c - b)` then has `n = 105`, not 1.
+    // In a fixed order, as step 7 is not symmetric in `a` and `b`: the larger first, which was more
+    // often accurate in our tests.
     let (a, b) = if b > a { (b, a) } else { (a, b) };
     if c.hi <= 0.0 && c.is_integer() {
         return hyp2f1_poly_dd(a, b, c, x);

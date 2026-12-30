@@ -2,8 +2,6 @@
 //!
 //! From the Cephes Math Library Release 2.1 (January, 1989), Copyright 1984, 1987, 1989 by Stephen
 //! L. Moshier.
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::SQRT_TAU;
 use crate::xsf::cephes::polevl::{p1evl, polevl};

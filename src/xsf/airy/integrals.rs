@@ -29,7 +29,6 @@ const fn coefficients(a: f64, sign: f64, [f, y, dy]: [f64; 3]) -> [f64; DEGREE +
 /// Left endpoint of the first Taylor cell.
 pub(super) const FIRST_ANCHOR: f64 = 2.0;
 
-/// Width of a Taylor cell.
 const CELL_WIDTH: f64 = 0.5;
 
 /// Taylor seeds [integral, slope, curvature] at the left endpoints of the cells, with the

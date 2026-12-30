@@ -556,7 +556,6 @@ fn test_roots_hermite_weights() {
     );
 }
 
-/// test_roots_hermite_asy
 #[test]
 fn test_roots_hermite_asy() {
     for n in [151, 300, 301, 2000] {
@@ -589,7 +588,7 @@ fn test_roots_genlaguerre_alpha_invalid() {
 
 #[test]
 fn test_roots_genlaguerre_alpha_infinite() {
-    // This used to overflow the stack.
+    // Must not overflow the stack.
     let (x, w) = xsf::roots_genlaguerre(3, f64::INFINITY);
     assert!(x.iter().chain(&w).all(|v| v.is_nan()));
 }

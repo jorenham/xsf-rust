@@ -1,8 +1,6 @@
 //! Translated into pure Rust from `xsf/iv_ratio.h` (scipy/xsf@527cef1).
 //!
 //! Numerically stable computation of iv(v, x) / iv(v-1, x) and its inverse
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use core::ops::Mul;
 

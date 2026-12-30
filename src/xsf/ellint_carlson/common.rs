@@ -225,9 +225,9 @@ pub(super) fn upscale_factor<T: super::typing::Num>(args: &[T]) -> Option<f64> {
 /// if the largest argument is above 2^256 and more than `2^254 / min` (2^1276 for
 /// `f64::MIN_POSITIVE`) times the smallest one
 ///
-/// Then a `duplicate` step raises the tiny ones to about the geometric mean of them and the
-/// largest one, and at least halves the largest one. Unscaled, sums of huge arguments may
-/// overflow, and results near the underflow threshold lose precision.
+/// Then a `duplicate` step raises the tiny ones to about the geometric mean of them and the largest
+/// one, and at least halves the largest one. Unscaled, sums of huge arguments may overflow, and
+/// results near the underflow threshold lose precision.
 pub(super) fn needs_duplication<T: super::typing::Num>(args: &[T], min: f64) -> bool {
     let sizes = args.iter().map(|a| a.max_norm());
     let amax = sizes.clone().fold(0.0, f64::max);

@@ -6,6 +6,7 @@
 //! - `double` -> `int` conversions that are undefined behavior in C++ (NaN or out of range) are
 //!   defined: `as i32` saturates (NaN -> 0), and `int_x86` gives INT_MIN like g++ on x86-64 where
 //!   a branch depends on it;
+//! - calls to `set_error` are omitted, as it is a no-op in our build of xsf;
 //! - comments that contradict the code are corrected, e.g. the value returned on a domain error
 //!   is documented as NaN instead of 0.0.
 //!

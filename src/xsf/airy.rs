@@ -135,13 +135,10 @@ fn airy_c64(z: C64, kode: i32, only_bi: Option<bool>) -> [C64; 4] {
         }
         return [ai, aip, bi, bip];
     };
-    // Unlike in xsf, correct w and w' for the rounding error d of ζ = zta + d. AMOS evaluates
-    // w = √z F(zta) and w' = z G(zta) for w = Ai and w = Bi. With d ζ / dz = √z and
-    // w'' = z w, F'' - F = -F' / ζ + ν^2 F / ζ^2 and likewise G (DLMF 10.25.1), so transporting
-    // along d multiplies w by cosh d + r sinh d, up to O(d^2 / |ζ|) away from zeros of w, with
-    // r = (w' - w / (2 z)) / (√z w), and w' with r = (z w - w' / z) / (√z w'). These are
-    // applied as factors of q = w' / w, as `z w` can overflow. If w' does, q ~ ±√z, as
-    // w ~ e^(±ζ) there (+ where Ai decays).
+    // Unlike in xsf, correct w and w' for the rounding error d of ζ = zta + d. By DLMF 10.25.1,
+    // transporting along d multiplies w by cosh d + r sinh d with r = (w' - w / (2 z)) / (√z w),
+    // and w' with r = (z w - w' / z) / (√z w'). These are applied as factors of q = w' / w, as
+    // `z w` can overflow. If w' does, q ~ ±√z, as w ~ e^(±ζ) there (+ where Ai decays).
     //
     // A w that AMOS scaled by e^zta is also off by e^d, and e^d (cosh d + r sinh d) is
     // 1 + e^d sinh d (r + 1), where r + 1 adds c = √z to q.

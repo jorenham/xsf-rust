@@ -392,8 +392,8 @@ fn assoc_legendre_p_recurrence_m_abs_m<const NORM: bool, T: Num>(
 }
 
 // Downscale a growing pair only where its next step could overflow, so products with subnormal
-// coordinates keep their bits. With degrees and orders up to k, a step multiplies the pair by less
-// than ((2k + 1)(1 + |z|))^2 <= 2^bits.
+// coordinates keep their bits. A step up to degree and order k multiplies the pair by less than
+// 2^bits.
 fn assoc_legendre_headroom<T: Num>(k: i32, z: T) -> (i32, f64) {
     let bits = 2 * frexp_f64((2.0 * f64::from(k) + 1.0) * (1.0 + z.abs())).1;
     (bits, utils::pow2(f64::MAX_EXP - 1 - bits))
@@ -1498,11 +1498,10 @@ fn q0_derivative_near_pole(z: C64) -> Option<C64> {
 /// to about `2^-36 d`, scaled back, with `d` the distance of `Re z` to `+-1` over `n + 1`, or
 /// `sqrt|Re z|` if smaller and `Re z != 0`
 ///
-/// The imaginary parts of the seeds are about `y Q'(Re z)`, which can be subnormal while those
-/// of the results are not. Up to the lifted `y`, the imaginary parts are linear in `y` to about
-/// `2^-70 y` times the size of `Q'` near `Re z`, and the real parts do not depend on `y` to double
-/// precision, so they are kept. So are the imaginary parts that overflow in the lifted run,
-/// unless they are NaN.
+/// The imaginary parts of the seeds can be subnormal while those of the results are not. They are
+/// linear in `y` up to the lifted one, and the real parts do not depend on `y` to double precision,
+/// so they are kept. So are the imaginary parts that overflow in the lifted run, unless they are
+/// NaN.
 fn lq_lift_im<const R: usize>(
     lq: fn(C64, Mdspan<'_, C64, R>, Mdspan<'_, C64, R>),
     z: C64,
@@ -1789,10 +1788,9 @@ fn lqn_c64(z: C64, mut cqn: Mdspan<'_, C64, 1>, mut cqd: Mdspan<'_, C64, 1>) {
     // imaginary parts of the seeds of the recurrence can be subnormal
     lq_lift_im(lqn_c64, z, n, &mut cqn, &mut cqd);
 
-    // For a tiny real coordinate, use the first-order terms at z = i*y. The dominant parts
-    // are even in Re z, so their values from the recurrence already include them to rounding
-    // accuracy. The small part of Q is x times Q', and the associated Legendre
-    // equation (DLMF 14.2.2) gives x times Q''.
+    // For a tiny real coordinate, use the first-order terms at z = i*y. The dominant parts are even
+    // in Re z, so they already include them to rounding accuracy. The small part of Q is x times
+    // Q', and the associated Legendre equation (DLMF 14.2.2) gives x times Q''.
     let (x, y) = (z.re, z.im);
     let d = (y.abs() / f64::from(n + 1)).min(1.0);
     let denom = 1.0 + y * y;
@@ -2506,9 +2504,8 @@ fn lqmn_c64(z: C64, mut cqm: Mdspan<'_, C64, 2>, mut cqd: Mdspan<'_, C64, 2>) {
         }
     }
 
-    // Unlike in xsf, the imaginary parts for a tiny `Im z` are those at a lifted one, since those
-    // of the seeds of the order recurrence can be subnormal, while those of the orders it raises
-    // back into range are not
+    // Unlike in xsf, the imaginary parts for a tiny `Im z` are those at a lifted one (see
+    // `lq_lift_im`)
     lq_lift_im(lqmn_c64, z, m + n, &mut cqm, &mut cqd);
 }
 

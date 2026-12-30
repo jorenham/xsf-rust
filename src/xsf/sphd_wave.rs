@@ -1,7 +1,5 @@
 //! The spheroidal wave functions are translated into pure Rust from `xsf/sphd_wave.h`
 //! (scipy/xsf@b1eb270).
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::utils::neg_one_pow;
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;

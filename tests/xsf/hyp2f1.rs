@@ -9879,7 +9879,7 @@ fn test_hyp2f1_c64_very_large_c() {
 
 #[test]
 fn test_hyp2f1_c64_vanishing_series_sum() {
-    // Arb. A fixed-point sum without resolved bits used to overflow an integer in debug builds.
+    // Arb. A fixed-point sum without resolved bits could overflow an integer in debug builds.
     let cases = [(
         (42.000_000_000_000_014, 1e-218, -5e-322, c64(0.99, -0.4)),
         c64(5.089_751_927_307_159_3e119, 8.868_548_737_561_76e119),

@@ -14,8 +14,6 @@
 //! Finally they are put together in wright_bessel. See the docstring of
 //! that function for more details.
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Note that our `lanczos_sum_expg_scaled` uses fused multiply-adds, so `exp_rgamma` (and therefore
 //! `wright_bessel` for `a == 0` or tiny `a`) can differ from xsf in the last bits.
 

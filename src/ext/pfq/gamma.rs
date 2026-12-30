@@ -220,8 +220,7 @@ fn mul_gammas_in(
     }
     if rising != 1.0 {
         // (one eps bounds the rounding of `rising` to `rising.hi` and of the product of the
-        // mantissas, which can't overflow or underflow; `None` for an exponent beyond the range
-        // that `fold_exp` takes, which needs about a million tiny Gamma arguments)
+        // mantissas; `None` for an exponent beyond the range that `fold_exp` takes)
         let ((m, e), (r, k)) = (frexp_f64(y.m), frexp_f64(rising.hi));
         let e = f64::from(y.e + e + k) + rising_e;
         y.e = (e.abs() <= 1e9).then_some(e as i32)?;

@@ -3,11 +3,9 @@
 //! Cephes Math Library Release 2.3:  March, 1995
 //! Copyright 1984, 1987, 1995 by Stephen L. Moshier
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! The Cephes `expm1` from `cephes/unity.h` is replaced by `f64::exp_m1` from the Rust standard
-//! library, like in `xsf/exp.rs`. In `bdtri`, `log1p(y - 1)` is replaced by `ln(y)`, which is
-//! more accurate, since `y - 1` is exact for `y > 0.8`.
+//! library, like in `xsf/exp.rs`. In `bdtri`, `log1p(y - 1)` is replaced by `ln(y)`, which is more
+//! accurate, since `y - 1` is exact for `y > 0.8`.
 
 use crate::xsf::cephes::incbet::{incbet, incbet_xy};
 use crate::xsf::cephes::incbi::incbi_dist;
