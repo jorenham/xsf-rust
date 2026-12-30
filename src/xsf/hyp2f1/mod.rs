@@ -323,6 +323,12 @@ fn resolve(
                 .flatten()
         })
         .or_else(|| series::gauss_before_pole(params, z))
+        // Unlike in xsf, last try the forms that can lose a small Im F.
+        .or_else(|| {
+            (lost && c.hi < 0.0 && z.norm_sqr() < 1.0).then_some(())?;
+            let (form, _) = negative_c::best_form(params, z)?;
+            (!form.exceeds(CONFIRM_BAND)).then_some(form)
+        })
 }
 
 fn hyp2f1_nonterminating(
@@ -413,9 +419,10 @@ fn hyp2f1_nonterminating(
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
         let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
         recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error to the caller.
+        // Unlike in xsf, leave the error to the caller, and all checks of a truncated sum.
         recheck.error = error;
-        return check_forms((value, error > HYP2F1_ETHRESH), recheck);
+        let truncated = value.is_finite() && error.is_infinite();
+        return check_forms((value, error > HYP2F1_ETHRESH && !truncated), recheck);
     }
     if in_pfaff_region(z, z_abs) {
         // The Pfaff transform avoids cancellation in the left half-plane (DLMF 15.8.1).

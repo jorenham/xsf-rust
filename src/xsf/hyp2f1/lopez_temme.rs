@@ -42,11 +42,11 @@ fn lopez_temme_terms([a, b, c]: [f64; 3], z: C64, first: f64, mut phi: f64) -> i
 /// A `retry` gives the term magnitudes that make it NaN. The `bool` is whether the terms left out
 /// by a stop for c < 0 may add more than the retries ignore.
 //
-// Unlike in xsf, stop only after two successive terms are small relative to the sum and the
-// nearest denominator ahead, since the terms of one parity can be small and a small denominator can
-// grow them again. A retry can replace a NaN, so it waits until all denominators ahead are positive
-// and the last pair plus its geometric tail is small. The terms after an earlier stop must pass the
-// same test, but aren't added, as they can cancel or overflow.
+// Unlike in xsf, stop only after two successive terms are small relative to the sum and the nearest
+// denominator ahead, since the terms of one parity can be small and a small denominator can grow
+// them again. A retry can replace a NaN, so it waits until all denominators ahead are positive and
+// the last pair plus its geometric tail is small. The terms after an earlier stop must pass the
+// same test, but the value stays that of the stop, as they can cancel or overflow.
 fn series_eval_lopez_temme(
     mut g: impl FnMut() -> C64,
     c: f64,
@@ -236,11 +236,13 @@ pub(super) fn lopez_temme_minus_one(params @ [a, b, c]: [f64; 3], z: C64) -> Opt
     let sum = unit + t;
     let prefactor = (1.0 - z * 0.5).powf(-p);
     let value = prefactor * sum;
+    // For c < a + b < a, b, the other forms can resolve a tail that cancels.
+    let retry = tail.is_continued() && a < 0.0 && b < 0.0 && c < a + b && z.norm() < 1.0;
     // The roundoff in Im F after rotation
     let mass = tail.cancellation * t.norm();
     let roundoff = mass * prefactor.norm();
     let im = Cancelled::from_sum(value.im.into(), roundoff);
-    let usable = mass <= sum.norm() && im.is_accurate();
+    let usable = mass <= sum.norm() && im.is_accurate() && !retry;
     // Unlike in xsf, continue Im F from the real axis if the tail loses it, and keep Re F from the
     // tail, or else from the full series, unless that is lossy.
     let continued = im

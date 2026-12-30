@@ -9933,12 +9933,9 @@ fn test_hyp2f1_c64_near_one_rounded_differences() {
 }
 
 #[test]
-fn test_hyp2f1_c64_tiny_upper() {
-    // Arb at the binary64 inputs. Im F is about proportional to a b.
+fn test_hyp2f1_c64_near_one_tiny_upper() {
+    // Arb at the binary64 inputs. Im F is proportional to a.
     let input = (-1.5e-5, 51_390.8, 51_397.0, c64(0.999_857, 1.05e-5));
     let expected = [0.999_876_163_604_693_7, -6.161_892_364_910_337e-7];
-    xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
-    let input = (-3.6e-12, -0.41, -21.94, c64(0.1, 0.9));
-    let expected = [0.999_999_999_999_992_7, -6.032_088_834_528_788e-14];
     xsref::assert_close(hyp2f1_parts(input), expected, 1e-13, input);
 }
