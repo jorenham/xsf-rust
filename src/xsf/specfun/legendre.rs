@@ -1,5 +1,5 @@
 //! Associated Legendre functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
-//! (scipy/xsf@124864f).
+//! (scipy/xsf@3077117).
 
 use core::f64::consts::{E, PI};
 

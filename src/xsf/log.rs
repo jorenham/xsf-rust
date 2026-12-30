@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/log.h` and `xsf/cephes/unity.h` (scipy/xsf@e58388a). The
+//! Translated into pure Rust from `xsf/log.h` and `xsf/cephes/unity.h` (scipy/xsf@3077117). The
 //! real `log1p` uses `f64::ln_1p` from the Rust standard library instead, which (at least on Linux)
 //! is more accurate than the Cephes one in xsf.
 

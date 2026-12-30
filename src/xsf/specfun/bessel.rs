@@ -1,5 +1,5 @@
 //! Bessel functions of integer order, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
-//! (scipy/xsf@d3b3d44).
+//! (scipy/xsf@3077117).
 
 #![allow(clippy::approx_constant)]
 

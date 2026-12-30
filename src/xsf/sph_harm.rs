@@ -1,4 +1,4 @@
-//! Translated into pure Rust from `xsf/sph_harm.h` (scipy/xsf@b1eb270).
+//! Translated into pure Rust from `xsf/cpu/sph_harm.h` (scipy/xsf@01d7682).
 
 use core::ffi::c_int;
 use num_complex::Complex64;

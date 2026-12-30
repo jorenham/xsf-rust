@@ -1,4 +1,5 @@
-//! `cerf` and `cerzo`, translated into pure Rust from `xsf/cpu/specfun/specfun.h` (scipy/xsf@13bb46d).
+//! `cerf` and `cerzo`, translated into pure Rust from `xsf/cpu/specfun/specfun.h`
+//! (scipy/xsf@3077117).
 
 use core::f64::consts::{FRAC_2_PI, FRAC_2_SQRT_PI, PI, TAU};
 

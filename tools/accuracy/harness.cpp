@@ -47,7 +47,7 @@
 #include "xsf/cpu/airy.h"
 #include "xsf/cpu/bessel.h"
 #include "xsf/cpu/ellint_carlson.h"
-#include "xsf/cpu/exp.h"
+#include "xsf/exp.h"
 #include "xsf/cpu/fresnel.h"
 #include "xsf/cpu/hyp0f1.h"
 #include "xsf/cpu/hyperu.h"

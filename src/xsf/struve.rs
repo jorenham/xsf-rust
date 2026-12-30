@@ -1,5 +1,5 @@
 //! `itstruve0`, `it2struve0`, `itmodstruve0`, `struve_h`, and `struve_l` are translated into pure
-//! Rust from `xsf/cpu/struve.h` (scipy/xsf@e9eb557).
+//! Rust from `xsf/cpu/struve.h` (scipy/xsf@01d7682).
 //!
 //! `pow(y, 2)` is written as `y * y`, which is what GCC compiles it to, and what LLVM only does
 //! when optimizing.
@@ -9,6 +9,7 @@
 use core::f64::consts::{FRAC_1_PI, FRAC_2_PI, FRAC_PI_2, PI, TAU};
 use core::hint::black_box;
 
+use crate::consts::EGAMMA;
 use crate::xsf::bessel::{IT0_ASYMP, bessel_j_miller, itj0y0_asymp};
 use crate::xsf::cephes;
 use crate::xsf::specfun::specfun_convinf;
@@ -96,7 +97,7 @@ fn itsh0(x: f64) -> f64 {
 
     let mut s;
     let th0;
-    let el = 0.57721566490153;
+    let el = EGAMMA;
 
     // Unlike in xsf (scipy/xsf#399), use the Neumann series for 0.5 <= x < 40. That leaves the
     // power series below to x < 0.5, and the asymptotic expansion to x >= 40.
@@ -146,7 +147,7 @@ fn itsl0(x: f64) -> f64 {
 
     let mut s;
     let tl0;
-    let el = 0.57721566490153;
+    let el = EGAMMA;
     let mut r = 1.0;
     if x <= 40.0 {
         s = 0.5;

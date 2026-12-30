@@ -1,4 +1,4 @@
-//! `cpbdn`, translated into pure Rust from `xsf/specfun/specfun.h` (scipy/xsf@7a006dc).
+//! `cpbdn`, translated into pure Rust from `xsf/cpu/specfun/specfun.h` (scipy/xsf@3077117).
 
 use core::f64::consts::LN_2;
 

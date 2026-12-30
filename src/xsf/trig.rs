@@ -1,4 +1,4 @@
-//! Translated into pure Rust from xsf (scipy/xsf@d350b94):
+//! Translated into pure Rust from xsf (scipy/xsf@01d7682):
 //!
 //! - `xsf/trig.h`: original author: Josh Wilson, 2016.
 //! - `xsf/cephes/trig.h`: original author: Josh Wilson, 2020.
