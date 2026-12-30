@@ -126,6 +126,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     const ENDPOINT_MAX_ORDER: i32 = 13;
     const TAIL_TERMS: u32 = LPMV0_MAX_TERMS / 2;
 
+    // Whether `sum` loses more than the tolerance of lpmv0 to a term of size `term`.
+    let cancels = |sum: f64, term: f64| sum.abs() * (LPMV0_EPS / f64::EPSILON) < term.abs();
+
     let mut pmv;
     if (x == -1.0) && (v != f64::from(v as i32)) {
         if m == 0 {
@@ -283,6 +286,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
     if m >= MIN_SCALED_ORDER && v0 == 0.0 && nv >= m.max(MIN_SCALED_ORDER + 1) && x.abs() < 1.0 {
         return lpmv_scaled_integer(x, m, nv - m);
     }
+    // Unlike in xsf, repeat fractional degrees in double-double next to their roots.
+    let can_repeat = v0 != 0.0 && excess > 0.0 && vx <= HYP2F1_RECUR_MAXITER && x.abs() < 1.0;
+    let series_cancels = |sum| can_repeat && cancels(sum, lpmv_first_term(x, mx, vx));
     if (nv > 2) && (nv > mx) {
         // Reserve half the term budget to lose two significands, plus two small terms.
         const BITS: u32 = (2 * f64::MANTISSA_DIGITS).div_ceil(TAIL_TERMS - 2);
@@ -322,6 +328,9 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             if fits && 0.5 * distance * vx * (vx + 1.0) <= step * (step + order) {
                 // Unlike in xsf, try the endpoint series at the requested degree.
                 let endpoint = lpmv0::<true>(vx, mx, x, false, false);
+                if series_cancels(endpoint) {
+                    return lpmv_by_order(x, m, vx);
+                }
                 if endpoint.is_finite() && (neg_m == 0 || endpoint.abs() < SPECFUN_INF) {
                     return lpmv_finish(endpoint, neg_m, mx, vx);
                 }
@@ -342,16 +351,20 @@ pub(crate) fn lpmv(x: f64, m: i32, v: f64) -> f64 {
             p0 = p1;
             p1 = pmv;
         }
-        // Unlike in xsf, repeat an integer degree in double-double where the last step cancels by
-        // more than LPMV0_EPS / EPSILON, e.g. near a nonzero root.
-        if v0 == 0.0 && excess >= 2.0 && x.abs() < 1.0 {
-            let lead = (2.0 * vx - 1.0) * x * p0;
-            if pmv.abs() * excess * (LPMV0_EPS / f64::EPSILON) < lead.abs() {
-                pmv = lpmv_scaled_integer(x, mx, nv - mx);
-            }
+        // Unlike in xsf, repeat in double-double where the last step cancels, e.g. near a nonzero
+        // root.
+        let lead = (2.0 * vx - 1.0) * p0;
+        if v0 == 0.0 && excess >= 2.0 && x.abs() < 1.0 && cancels(pmv * excess, lead * x) {
+            pmv = lpmv_scaled_integer(x, mx, nv - mx);
+        }
+        if can_repeat && cancels(pmv * excess, lead) {
+            return lpmv_by_order(x, m, vx);
         }
     } else {
         pmv = lpmv0::<false>(vx, mx, x, linear_seed, m >= MIN_UNDERFLOW_ORDER);
+        if series_cancels(pmv) {
+            return lpmv_by_order(x, m, vx);
+        }
         // Unlike in xsf, retry below order where the separate normalization in lpmv0 overflows
         // although the value can be finite (DLMF 14.3.1).
         if !pmv.is_finite()
@@ -541,6 +554,14 @@ fn lpmv_series(x: f64, m: i32, v: f64) -> f64 {
     p.ldexp_rounded(exponent + shift)
 }
 
+/// The size of the first term of `P_v^m(x)` in DLMF 14.3.4.
+fn lpmv_first_term(x: f64, m: i32, v: f64) -> f64 {
+    let s = 0.5 * ((1.0 - x) * (1.0 + x)).sqrt();
+    (1..=m)
+        .map(f64::from)
+        .fold(1.0, |p, j| p * s * (v + j) * (v - j + 1.0) / j)
+}
+
 /// Recur from order zero using DLMF 14.10.4-5, 14.9.3 and 14.10.1.
 fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
     let x = Dd::new(x);
@@ -573,7 +594,11 @@ fn lpmv_by_order(x: f64, m: i32, v: f64) -> f64 {
         // Unlike in xsf, keep the orders scaled through overflow and underflow.
         exponent += ferrers_rescale([&mut p, &mut q]);
     }
-    q.ldexp_rounded(exponent)
+    if m == 0 {
+        p.hi
+    } else {
+        q.ldexp_rounded(exponent)
+    }
 }
 
 #[inline]
