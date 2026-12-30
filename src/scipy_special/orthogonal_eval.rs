@@ -33,7 +33,7 @@ use crate::xsf::cephes::hyp2f1::{
 };
 use crate::xsf::cephes::{gamma, poch, psi};
 use crate::xsf::{
-    BINOM_PRODUCT_MAX, ComplexDd, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
+    BINOM_PRODUCT_MAX, ComplexDd, Defer, MAX_SERIES_ITERATIONS, Real, hyp2f1_at_offset,
     hyp2f1_continued_c64, hyp2f1_fixed_c64, hyp2f1_near_divergence, hyp2f1_taylor_c64, kahan_step,
     laguerre_large_n, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
     laguerre_tol, nonnegative_degree, offset_terms, reflection_cos_sin, sinpi, sinpi_sub,
@@ -927,13 +927,19 @@ fn hyp2f1_shifted<Z: sealed::OrthoPolyArg>(
         return Some((y, 0.0));
     }
     // Skip the resummation of polynomials: the callers have their own checks for some of them.
-    let f = |seed| w.hyp2f1(a, b, c, seed || is_neg_int(a));
-    // Unlike in xsf, also let the recurrence take precedence over a 2F1 that needs a retry at the
+    // Unlike in xsf, let the recurrence take precedence over retries of a nonfinite 2F1 at the
     // rounded w, where the connection to 1 - w fails for c < 0.
-    if pfaff_first && c < 0.0 && !seed && w.as_f64().is_none() && f(true).is_nan() {
+    let defer = if seed || is_neg_int(a) {
+        Defer::Always
+    } else if pfaff_first && c < 0.0 && w.as_f64().is_none() {
+        Defer::Nonfinite
+    } else {
+        Defer::Never
+    };
+    let y = w.hyp2f1(a, b, c, defer);
+    if defer == Defer::Nonfinite && !y.is_finite() {
         return None;
     }
-    let y = f(seed);
     // Unlike in xsf, retry a nonfinite 2F1 with Pfaff.
     if y.is_finite() || pfaff_first {
         Some((y, shift))
