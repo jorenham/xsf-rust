@@ -1999,17 +1999,19 @@ fn segv_refine(rows: &[Row], lo: f64, width: f64) -> Option<f64> {
     loop {
         let (z, residual) = segv_vector(rows, x);
         let dx = residual / z.iter().map(|z| z * z).sum::<f64>();
-        // The square of the largest distance from the old x to the nearest eigenvalue
+        // An upper bound on the squared distance from the old x to the nearest eigenvalue
         let distance2 = dx * residual;
         x += dx;
         if !(2.0 * dx.abs() < last_dx) {
             return None;
         }
-        // That is about the error of the new x, and `segv_correction` leaves the square of it.
+        // It is about the error of the new x, and `segv_correction` leaves the square of it.
         if distance2 * distance2 <= f64::EPSILON * x.abs() {
             let x = x + segv_correction(rows, x);
-            // It can be the next eigenvalue, just outside the bracket.
-            return (lo < x && x < lo + width).then_some(x);
+            // It can be the next eigenvalue, just outside the bracket, or on its edge because the
+            // counts are rounded.
+            let edge = width * f64::EPSILON.sqrt();
+            return (lo + edge < x && x < lo + width - edge).then_some(x);
         }
         last_dx = dx.abs();
     }
