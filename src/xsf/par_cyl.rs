@@ -262,8 +262,8 @@ fn vvsa_with_gamma(x: f64, va: f64, mut gamma: impl FnMut(usize, f64) -> f64) ->
 }
 
 /// Heuristic for losing over nine bits in `pbvv_impl` for `0 <= v < UNIFORM_V` and `|x| <= 10`,
-/// from Stirling's formula for the largest Kummer series term (DLMF 12.4.1-12.4.2) of `vvsa(x, v +
-/// 1)`
+/// from Stirling's formula for the largest Kummer series term (DLMF 12.4.1-12.4.2) of
+/// `vvsa(x, v + 1)`
 fn pbvv_impl_loses_accuracy(v: f64, x: f64) -> bool {
     const LN_3: f64 = 1.098_612_288_668_109_8;
     // 2^9 times machine epsilon is about 1e-13, above the typical error of either fallback.
@@ -430,9 +430,9 @@ fn pbvv_impl(x: f64, v: f64) -> (f64, f64) {
     //       (2) VVLA for computing Vv(x) for large |x|
     // ===================================================
 
-    // Unlike in xsf, `pbvv` calls this only with -20 < v < 20, where |x| > VVLA_X if v < 0, and |x|
-    // <= 10 if v >= 0, so the branches and seeds of xsf for other arguments are left out. Only the
-    // last two orders are kept, as f0 and f1.
+    // Unlike in xsf, `pbvv` calls this only with -20 < v < 20, where |x| > VVLA_X if v < 0, and
+    // |x| <= 10 if v >= 0, so the branches and seeds of xsf for other arguments are left out. Only
+    // the last two orders are kept, as f0 and f1.
     let (n, v0) = (v.trunc().abs() as i32, v.fract());
     if v < 0.0 {
         let (first, f0, f1) = if v0 == 0.0 {
@@ -500,9 +500,9 @@ fn pbwa_impl(a: f64, x: f64) -> [f64; 4] {
     let mut h = [0.0; 100];
     let eps = 1e-15;
 
-    // Unlike in xsf, which uses literal gamma values or the moduli of two `cgama` values, and p0 =
-    // 2^(-3/4) truncated to 14 digits, compute p0 f1 and p0 f2 directly, with p0 folded into exact
-    // scalings.
+    // Unlike in xsf, which uses literal gamma values or the moduli of two `cgama` values, and
+    // p0 = 2^(-3/4) truncated to 14 digits, compute p0 f1 and p0 f2 directly, with p0 folded into
+    // exact scalings.
     let (f1, f2) = pbwa_scales(0.5 * a);
     let mut h0 = 1.0;
     let mut h1 = a;

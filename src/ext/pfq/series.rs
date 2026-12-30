@@ -170,8 +170,8 @@ pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
 /// The ratios are at most 1 up to `m0 = n + delta`, where `base` bounds `|z|` times the paired
 /// ratios and `delta = base^(-1/k) - x_s` for the largest unpaired `x_s = up_s[low_s.len()]`. From
 /// `m0` on they grow if the derivative of their log is positive: the `k` unpaired factors add at
-/// least `k / (x_s + m - n)`, and each pair with `u > l` subtracts at most `(u - l) / (l + delta)
-/// max(1, (x_s + delta) / (u + delta))` over the same denominator.
+/// least `k / (x_s + m - n)`, and each pair with `u > l` subtracts at most
+/// `(u - l) / (l + delta) max(1, (x_s + delta) / (u + delta))` over the same denominator.
 fn regrowth_certified(
     up_s: &[f64],
     low_s: &[f64],

@@ -11,7 +11,7 @@ Reports with file and line:
 - a `//` comment line over `MAX_COLUMNS` columns (stable rustfmt does not wrap comments), except
   table rows and URLs
 - a `//` comment line that wraps early: the first word of the next line of the same paragraph
-  fits within `MAX_COLUMNS`
+  fits within `MAX_COLUMNS`, where a code span, math, formula or DLMF number counts as one word
 - a `//` comment with a character other than ASCII, Greek letters, the math symbols in `MATH`,
   super- and subscripts, and accented Latin letters (in names), e.g. typographic quotes and
   dashes, or a Cyrillic `Г` (skip this job with `LEFTHOOK_EXCLUDE=style` for upstream copies)
@@ -49,6 +49,9 @@ COMMENT = re.compile(r"(\s*//[/!]?)(?: (.*))?$")
 BLOCK_START = re.compile(
     r">+(?:\s|$)|#{1,6}\s|[-*+]\s|\||\d+[.)]\s|\[[^\]]*\]:|(?:-+|=+)\s*$|\$\$|```"
 )
+# text that should stay on one line: `a + b`, $x y$, f(x, 2) = 1, or (DLMF 5.2.1)
+WORD = r"(?:`[^`]*`|\$[^$]*\$|\w\((?:[^()]|\([^()]*\))*\)|\S)+"
+UNIT = re.compile(rf"\(?DLMF \S+|{WORD}(?: [-+*/=<>~≤≥≈]+ {WORD})*")
 FN = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)")
 RETURN = re.compile(r"\breturn\b")
 ASSERT = re.compile(r"\bassert!\(")
@@ -120,10 +123,10 @@ def wrap_finding(lines: list[str], i: int) -> str | None:
         k -= 1
     if fences % 2:
         return None
-    word = after[2].split()[0]
-    if len(lines[i].rstrip()) + 1 + len(word) > MAX_COLUMNS:
+    unit = UNIT.match(after[2])
+    if not unit or len(lines[i].rstrip()) + 1 + len(unit[0]) > MAX_COLUMNS:
         return None
-    return f"wraps early: {word!r} from the next line fits"
+    return f"wraps early: {unit[0]!r} from the next line fits"
 
 
 def arguments(masked: list[str], i: int, start: int) -> tuple[list[str], int]:

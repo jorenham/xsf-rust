@@ -19,9 +19,9 @@
 //!    - If `p = -n` is a negative integer (with `n <= HYP2F1_RECUR_MAXITER`), its terms can
 //!      alternate in sign and cancel. So unless its sum or that of `F(-n, q; c; z)` is within
 //!      `HYP2F1_ETHRESH`, we also recur up in the degree (DLMF 15.5.11), for `F(-n, c - q; c; w)`
-//!      and the form (DLMF 15.8.7) `F(-n, q; c; z) = (c - q)_n / (c)_n F(-n, q; q - c - n + 1; 1 -
-//!      z)`, often more stable if `c < 0`. Near a root, where all of these can lose digits, we also
-//!      sum in double-double.
+//!      and the form (DLMF 15.8.7)
+//!      `F(-n, q; c; z) = (c - q)_n / (c)_n F(-n, q; q - c - n + 1; 1 - z)`, often more stable if
+//!      `c < 0`. Near a root, where all of these can lose digits, we also sum in double-double.
 //!
 //! 3. If `c <= max(0, q)` and that loses too much precision, also sum it at `C = c + n` and
 //!    `C = c + n + 1`, with the smallest `n` with `c + n > max(0, q)`, and recur down to `C = c`
@@ -389,8 +389,8 @@ fn series_weighted(
         (f0, f1) = (pk / (k + 1.0), rk / ck);
         // For j >= k > kmin, the term ratio is at most `rho`, which bounds the rest of the series
         // geometrically. With weights, `|1 + eps beta_j|` grows by at most `u = 1 + |eps| d_abs`
-        // per term, which is in `rho`, so `|beta_j| <= |beta_k| + (j - k) u^(j-k) |1 + eps beta_k|
-        // d_abs`.
+        // per term, which is in `rho`, so
+        // `|beta_j| <= |beta_k| + (j - k) u^(j-k) |1 + eps beta_k| d_abs`.
         if k > kmin {
             let rho = w * f0.max(1.0) * f1.max(1.0) * (1.0 + eps.abs() * d_abs);
             let beta_max = beta.abs() + (1.0 + eps * beta).abs() * d_abs / (1.0 - rho);
@@ -609,8 +609,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
 /// - The Casoratian `W_k = y_k g_(k+1) - y_(k+1) g_k` satisfies `C_k W_k = A_k W_(k-1)`, so
 ///   `d_(k-1) / d_k = C_k / A_k * y_(k+1) / y_(k-1)`, and on the way back up we evaluate
 ///   `u_m = 1 + u_(m-1) d_(m-1) / d_m`.
-/// - The bound is `sum_m |t_m u_m|`, plus the errors of `y_n` and `y_(n+1)` times `|u_n|` and `|1 -
-///   u_n|`.
+/// - The bound is `sum_m |t_m u_m|`, plus the errors of `y_n` and `y_(n+1)` times `|u_n|` and
+///   `|1 - u_n|`.
 fn recur_down(n: f64, y_n: Scaled, y_n1: Scaled, coefs: impl Fn(f64) -> Coefs) -> Option<Scaled> {
     let n = n as u32;
     let finite_nonzero = |v: f64| (v != 0.0 && v.is_finite()).then_some(v);
@@ -849,8 +849,8 @@ fn recur_start(q: Dd, c: Dd) -> f64 {
 
 /// Whether the series `F(p, r; c; w)` likely takes more than `HYP2F1_RECUR_MAXITER` terms
 fn series_too_long(p: Dd, r: Dd, c: Dd, w: Dd) -> bool {
-    // The terms peak near k = |p| w / (1 - w), then decay like w^k, for about ln(2^53) / (1 - w) ~
-    // 40 / (1 - w) terms, and at least until k = (w r - c) / (1 - w).
+    // The terms peak near k = |p| w / (1 - w), then decay like w^k, for about
+    // ln(2^53) / (1 - w) ~ 40 / (1 - w) terms, and at least until k = (w r - c) / (1 - w).
     (p.hi.abs() * w.hi + 40.0).max(w.hi * r.hi - c.hi) / (1.0 - w.hi) > HYP2F1_RECUR_MAXITER
 }
 
@@ -1614,9 +1614,9 @@ fn poly_dd_impl<const NEAR_EQUAL: bool>(
         if let Some(s) = rescale_exp(t.hi) {
             (t, te) = (t.ldexp(-s), te + s);
         }
-        // If k times the term overflows at the scale of the sums (e.g. the first term for x =
-        // 1e308), restart them at its own scale, where they are negligible (`sum_abs` is at most
-        // 2^500).
+        // If k times the term overflows at the scale of the sums (e.g. the first term for
+        // x = 1e308), restart them at its own scale, where they are negligible (`sum_abs` is at
+        // most 2^500).
         if !(k * t.ldexp(te - e).hi).is_finite() {
             (sum, sum_abs, k_sum_abs, e) = (Dd::ZERO, 0.0, 0.0, te);
         }

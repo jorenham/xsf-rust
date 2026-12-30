@@ -1216,8 +1216,8 @@ pub(crate) fn sphj(x: Dd, n: i32, nm: &mut i32, sj: &mut [f64], dj: &mut [f64]) 
     //  =======================================================
 
     // NOTE: `sj[0..=*nm]` / `dj[0..=*nm]` are written. The 252-element buffers of rmn1 in xsf
-    // overflow if both n and msta1(x, 200) exceed 251, e.g. for prolate_radial1_nocv(2, 200, 1,
-    // 300).
+    // overflow if both n and msta1(x, 200) exceed 251, e.g. for
+    // prolate_radial1_nocv(2, 200, 1, 300).
     *nm = n;
     // Unlike in xsf, if all orders oscillate, recur upward and include the rounding error of the
     // argument. The backward recurrence starts far above x, so it takes more steps.

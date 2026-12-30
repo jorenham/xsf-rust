@@ -137,8 +137,8 @@ fn airy_c64(z: C64, kode: i32, only_bi: Option<bool>) -> [C64; 4] {
     };
     // Unlike in xsf, correct w and w' for the rounding error d of ζ = zta + d. By DLMF 10.25.1,
     // transporting along d multiplies w by cosh d + r sinh d with r = (w' - w / (2 z)) / (√z w),
-    // and w' with r = (z w - w' / z) / (√z w'). These are applied as factors of q = w' / w, as `z
-    // w` can overflow. If w' does, q ~ ±√z, as w ~ e^(±ζ) there (+ where Ai decays).
+    // and w' with r = (z w - w' / z) / (√z w'). These are applied as factors of q = w' / w, as
+    // `z w` can overflow. If w' does, q ~ ±√z, as w ~ e^(±ζ) there (+ where Ai decays).
     //
     // A w that AMOS scaled by e^zta is also off by e^d, and e^d (cosh d + r sinh d) is
     // 1 + e^d sinh d (r + 1), where r + 1 adds c = √z to q.

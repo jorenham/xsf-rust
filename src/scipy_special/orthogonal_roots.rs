@@ -42,10 +42,10 @@ fn refined_roots(
 
     // improve roots by Newton's method
     //
-    // Unlike in SciPy, which takes one step, at most 4 steps are taken while `step^2 > eps
-    // sigma^2`, i.e. while the error of a step, about `step^2 / sigma`, matters for `sigma` and
-    // thus for the weights. This only happens for a root very close to an endpoint (a zero of
-    // `sigma`).
+    // Unlike in SciPy, which takes one step, at most 4 steps are taken while
+    // `step^2 > eps sigma^2`, i.e. while the error of a step, about `step^2 / sigma`, matters for
+    // `sigma` and thus for the weights. This only happens for a root very close to an endpoint (a
+    // zero of `sigma`).
     //
     // Unlike in SciPy, a root and its weight where the polynomials overflow (e.g. `L_n` for
     // n >= 400) are the eigenvalue and 0, instead of NaN for all.

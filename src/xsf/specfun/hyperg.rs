@@ -98,8 +98,8 @@ fn kummer_term<T: Mul<f64, Output = T> + Div<f64, Output = T>>(t: T, a: f64, b: 
 }
 
 /// The ratio `q_n = (a + n) |z| / ((n + 1) (b + n))`, with `|q_n| = |t_n+1 / t_n|` for the terms of
-/// DLMF 13.2.2, or `None` if the terms can grow again after `t_n`: if `|q_n| >= 1` or `b + n <
-/// |z|`, e.g. for tiny `a`.
+/// DLMF 13.2.2, or `None` if the terms can grow again after `t_n`: if `|q_n| >= 1` or
+/// `b + n < |z|`, e.g. for tiny `a`.
 fn term_ratio(a: f64, b: f64, abs_z: f64, n: f64) -> Option<f64> {
     let q = (a + n) / (n + 1.0) * (abs_z / (b + n));
     (q.abs() < 1.0 && b + n >= abs_z).then_some(q)
@@ -163,13 +163,13 @@ fn series_ended(a: f64, n: f64) -> bool {
 }
 
 /// Whether the terms `t_m` (`m > n`) of DLMF 13.2.2 after a negligible `t_n` are negligible: if
-/// they are 0 (see `series_ended`), can't grow again (see `term_ratio`), or, for non-integer `b <
-/// 0`, sum to at most `2 |t_n|`.
+/// they are 0 (see `series_ended`), can't grow again (see `term_ratio`), or, for non-integer
+/// `b < 0`, sum to at most `2 |t_n|`.
 ///
 /// For the last, let `d = |a - b|`, `e` the distance of `b` to the integers, and `h = c |z|` with
 /// `c >= max(|a + j| / (j + 1), 1)` for `j >= m`. It suffices that the `k` terms before shrink by
-/// - `(2d + 4) 16^d (1 + d / e)^2` if `2 |z| / (n + 1) <= 1/2`, as only the terms with `|b + m| <
-///   d` grow, or
+/// - `(2d + 4) 16^d (1 + d / e)^2` if `2 |z| / (n + 1) <= 1/2`, as only the terms with
+///   `|b + m| < d` grow, or
 /// - `(4h + 4) e^(2h) (1 + 2h / e)^2`, as only those with `|b + m| < 2h` do.
 ///
 /// `a_err` widens `d` and `c` to cover any `a` within `a_err` of the given one; `series_ended` and
@@ -304,12 +304,12 @@ fn chgm_pole_poly_kummer(a: f64, b: f64, x: f64) -> Option<f64> {
     // (none if it underflows)
     let q = Scaled::new(q, 0, err_q / q).map(|q| q.with_l(Dd::new(x - l)));
 
-    // R, with `M(n - m + 1, n + 2, x) = e^x M(alpha, beta, y)`, as `e^(x - x0)` times the sum `e^x0
-    // M(alpha, beta, y)`. That sum stays normal: `x0 = x`, or `-ln_t` if the largest term would be
-    // below `e^GRADUAL_EXP_X0`.
+    // R, with `M(n - m + 1, n + 2, x) = e^x M(alpha, beta, y)`, as `e^(x - x0)` times the sum
+    // `e^x0 M(alpha, beta, y)`. That sum stays normal: `x0 = x`, or `-ln_t` if the largest term
+    // would be below `e^GRADUAL_EXP_X0`.
     //
-    // (`ln_t` estimates the log of the largest term, at the larger root `k` of `k^2 + (beta + 1 -
-    // y) k + beta - alpha y`, where the term ratio is 1)
+    // (`ln_t` estimates the log of the largest term, at the larger root `k` of
+    // `k^2 + (beta + 1 - y) k + beta - alpha y`, where the term ratio is 1)
     let (alpha, beta, y) = (1.0 - a, 2.0 - b, -x);
     let x0 = if x > GRADUAL_EXP_X0 {
         x
@@ -2149,9 +2149,9 @@ fn cchg_endpoints(a: f64, b: f64, z: C64, r: f64, previous: C64) -> Option<C64> 
             return None;
         }
         // Taylor's integral remainder in U's Laplace integral multiplies term N by E[(1+S*T/w)^k],
-        // with T ~ Gamma(c+N), S ~ Beta(1,N) and k=d-1-N (S=1 at N=0). For k>0, log|1+t/w| <=
-        // slope*t and E[(S*T)^j]/j! <= (max(c,1))_j/j!. For k<0 use the distance of the ray to
-        // zero. Continuation requires c+N>0.
+        // with T ~ Gamma(c+N), S ~ Beta(1,N) and k=d-1-N (S=1 at N=0). For k>0,
+        // log|1+t/w| <= slope*t and E[(S*T)^j]/j! <= (max(c,1))_j/j!. For k<0 use the distance of
+        // the ray to zero. Continuation requires c+N>0.
         let slope = if w.re >= w.im.abs() {
             (w.re / r) / r
         } else {
@@ -2522,11 +2522,11 @@ fn hyp1f1_series<const NEG_B_TRIAL: bool>(
 /// `abs_z = |z|`, for `a > -1`, `b < 0`, or large positive real `z` with `a < -1` and `b > 0`.
 /// Returns `None` if the series doesn't converge within `MAX_TERMS` terms. A negative-`b` trial can
 /// return a partial sum once its error rules out skipping the recurrence and its tail is bounded.
-/// For a terminating sum, `degree` gives the last index. The caller must bound `|q_n|` by `abs_z /
-/// (n+1)`, as with `abs_z = |z|` when `b <= a`.
+/// For a terminating sum, `degree` gives the last index. The caller must bound `|q_n|` by
+/// `abs_z / (n+1)`, as with `abs_z = |z|` when `b <= a`.
 ///
-/// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise (to first order in `u =
-/// T::EPS / 2`), as the sum of:
+/// The error is bounded for `a >= 1` and `b > 0` and estimated otherwise (to first order in
+/// `u = T::EPS / 2`), as the sum of:
 /// - the tail after the last term `t_N`: `|t_N| |q_N| / (1 - |q_N|)` (see `term_ratio`);
 /// - the rounding error: at most `8 u sum (n + 1) |t_n|` (`8 n u` per term, `2 u |t_n|` per Kahan
 ///   step of `C64`).
@@ -2771,8 +2771,8 @@ where
 /// `M(-n, b, x) = L_n^(b-1)(x) / binom(n+b-1, n)` (DLMF 13.6.19).
 ///
 /// The recurrence is linear in `(d, p)`, so they are scaled up by `2^512` (exactly) whenever both
-/// are below `2^-512`, far from the subnormals, and down whenever one is above `2^512` (e.g. `~
-/// 1/b` for tiny `b`). Returns `(p, d, e)`, where `M = p 2^-e` and `n d 2^-e = x M'(x)`.
+/// are below `2^-512`, far from the subnormals, and down whenever one is above `2^512` (e.g.
+/// `~ 1/b` for tiny `b`). Returns `(p, d, e)`, where `M = p 2^-e` and `n d 2^-e = x M'(x)`.
 pub(crate) fn laguerre_poly<B: Copy, T: LaguerreArg<B>>(n: i32, b: B, x: T) -> (T, T, i32) {
     laguerre_poly_from(0.0, n, b, x, T::default(), T::from(1.0))
 }
@@ -3063,8 +3063,8 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
     // sums at shifted a and a recurrence back. The guard x >= 8 * (|d| + 16) bounds (|d| + 16)/x by
     // 1/8, where 16 rounds up the mean shift 15.5 of the 32 factors.
 
-    // For 2 <= a < b, DLMF 13.4.1 and AM-GM bound the truncation error by 2^16 ((d+15.5)/x)^32 <=
-    // 2^-80.
+    // For 2 <= a < b, DLMF 13.4.1 and AM-GM bound the truncation error by
+    // `2^16 ((d+15.5)/x)^32 <= 2^-80`.
 
     // Otherwise DLMF 13.7.5 bounds the dominant remainder R3 by the first omitted term times a
     // factor < 2^23, or < 2^9 for a < 2, with |(d)_32|/x^32 <= 2^-96 by AM-GM.
@@ -3150,10 +3150,10 @@ fn kummer_args(x: f64, a: f64, b: f64) -> (Dd, f64) {
 /// - `I = -Gamma(a - b + 1) Gamma(b - 1) / (Gamma(1 - b) Gamma(a)) x^(1 - b) M2`,
 /// - `M2 = M(a - b + 1, 2 - b, x)` and `M3 = M(a - b + 2, 3 - b, x)`, whose terms are positive.
 ///
-/// `K` is the minimal solution of DLMF 13.3.1 for increasing `a` (DLMF 13.8.11, 13.8.12), so `r =
-/// K(a + 1) / K(a)` is a continued fraction. By the Wronskian of `K` and `x^(1 - b) M2` (DLMF
-/// 13.2.33), `K = (1 - b) e^x / ((1 - b + a (1 - r)) M2 + x (a - b + 1) / (2 - b) M3)`, where `0 <
-/// r < 1`.
+/// `K` is the minimal solution of DLMF 13.3.1 for increasing `a` (DLMF 13.8.11, 13.8.12), so
+/// `r = K(a + 1) / K(a)` is a continued fraction. By the Wronskian of `K` and `x^(1 - b) M2`
+/// (DLMF 13.2.33), `K = (1 - b) e^x / ((1 - b + a (1 - r)) M2 + x (a - b + 1) / (2 - b) M3)`, where
+/// `0 < r < 1`.
 fn chgm_minimal(a: Dd, b: f64, x: f64, x0: f64) -> Option<f64> {
     // a (1 - r) = a / g, with g = 1 + (a_1 - b) / (x + a_1 / (1 + (a_2 - b) / (x + ...))) and
     // a_n = a + n, by the modified Lentz method. Its terms are positive, so nothing cancels, and
@@ -3471,8 +3471,9 @@ pub(crate) fn laguerre_large_x(n: f64, b: Dd, x: f64) -> Option<f64> {
 /// may lose at most half of its digits.
 ///
 /// `hyp1f1_neg_b` is skipped for `|a| > NEG_B_MAX_A`, where `chgm` is often accurate (see
-/// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound `x > max(4n + 2b,
-/// 0)`, `chgm_neg_b_poly` comes right after the series if that errs by over `REPLAY_TOL`.
+/// `hyp1f1_neg_b_fallback`). For `-10^6 <= a = -n` past the Laguerre root bound
+/// `x > max(4n + 2b, 0)`, `chgm_neg_b_poly` comes right after the series if that errs by over
+/// `REPLAY_TOL`.
 fn chgm_neg_b(x: f64, a: f64, b: f64) -> Option<f64> {
     /// The series if it ends and is finite, with its error bound relative to its value
     fn checked(
@@ -3589,10 +3590,10 @@ enum Tricomi {
 /// `Gamma(b) (t/2)^(1-b) > 1`, its terms are `B_n p_n 0F1(; b + n; -t^2/4)` with
 /// `p_n = (t/2)^n / (b)_n` (DLMF 10.16.9) instead, which underflow later.
 ///
-/// If `q = ((b + 3) w^2 + c w^3) / 3 <= 1/2`, the rest after `B_n` is at most `3 p_n max(|B_n|,
-/// |B_(n-1)|, |B_(n-2)|)` (DLMF 10.14.1, 10.14.4), and `sum |B_n| < 5`. `None` if `q > 1/2`, after
-/// 500 terms, if underflowing terms aren't negligible, or if the result isn't finite. The complex
-/// retry also declines a poorly resolved projection.
+/// If `q = ((b + 3) w^2 + c w^3) / 3 <= 1/2`, the rest after `B_n` is at most
+/// `3 p_n max(|B_n|, |B_(n-1)|, |B_(n-2)|)` (DLMF 10.14.1, 10.14.4), and `sum |B_n| < 5`. `None` if
+/// `q > 1/2`, after 500 terms, if underflowing terms aren't negligible, or if the result isn't
+/// finite. The complex retry also declines a poorly resolved projection.
 fn chgm_tricomi(a: f64, b: f64, x: f64, x0: f64, mode: Tricomi) -> Option<f64> {
     let correct_phase = matches!(mode, Tricomi::CorrectPhase);
     let c = b - 2.0 * a;
@@ -4205,8 +4206,8 @@ fn chgm_with(mut x: f64, mut a: f64, b: f64, near_poly: Kummer) -> f64 {
                 return value;
             }
         } else if rounding == 0.0 && x.is_finite() {
-            // Beyond the last root, |M| <= x^n/(b)_n, so that log(exp(-x) |M|) <= 1.39*n + 50 -
-            // 0.75*x for b >= 2^-52 and n <= 10^6.
+            // Beyond the last root, |M| <= x^n/(b)_n, so that
+            // log(exp(-x) |M|) <= 1.39*n + 50 - 0.75*x for b >= 2^-52 and n <= 10^6.
             if x.mul_add(-0.75, (-a).mul_add(1.39, 50.0)) <= -750.0 {
                 return neg_if_odd(a, 0.0);
             }
@@ -4523,9 +4524,9 @@ pub(crate) fn chgu(
         if !ubi || id < ID_MIN && hu.is_finite() {
             let (mut u, mut id_it) = chguit_id(a, b, false);
             // Unlike in xsf, an overflowing integral is redone without x^(1-b) (DLMF 13.2.40), as
-            // Γ(a) U, or t^(a-1) in it, can overflow if U doesn't, e.g. for U(20, 7 - 2e-11,
-            // 6e-18). Then x^(1-b) is applied in halves, as it can overflow too. This is skipped if
-            // step 1 has 9 digits, since step 3 then keeps it anyway.
+            // Γ(a) U, or t^(a-1) in it, can overflow if U doesn't, e.g. for
+            // U(20, 7 - 2e-11, 6e-18). Then x^(1-b) is applied in halves, as it can overflow too.
+            // This is skipped if step 1 has 9 digits, since step 3 then keeps it anyway.
             if (u.is_infinite() || ubi && u.is_nan()) && id0 < 9 {
                 let h = x.powf(0.5 * (1.0 - b));
                 let (v, id_k) = chguit_id(a, b, true);
@@ -4708,8 +4709,8 @@ fn chgubi_with(x: f64, a: f64, b: f64, id: &mut i32, xsf: bool) -> f64 {
     // apart (`p 2^e`), as n!, x^n and Γ(a) over- or underflow where U(a, b, x) doesn't (e.g.
     // for U(0.936, 172, 197)), and `a -+ n` rounds.
     //
-    // 1 / Γ(a) = rg, by Γ(a) = Γ(a0) (a - 1) ... (a - m) for a > 171, where it overflows, and Γ(a0)
-    // = Γ(a) (a0 - 1) ... (a0 + m) for a < -170, where it underflows.
+    // 1 / Γ(a) = rg, by Γ(a) = Γ(a0) (a - 1) ... (a - m) for a > 171, where it overflows, and
+    // Γ(a0) = Γ(a) (a0 - 1) ... (a0 + m) for a < -170, where it underflows.
     let m = (a - 171.0).clamp(0.0, 1e5).ceil() + (a + 170.0).clamp(-1e5, 0.0).floor();
     let a0 = a - m;
     let ga = if xsf { gamma2(a0) } else { gamma(a0) };
@@ -5617,8 +5618,8 @@ fn chgus(x: f64, a: f64, b: f64, d: f64, ln_prefactors: bool, id: &mut i32) -> f
         }
     };
     // Unlike in xsf, e1 and e2 also have the rounding errors d of the arguments z of gamma2, times
-    // |digamma(z)|, which is about 1 / |z - n| near a pole n and ln(z) for large z, and that of 1 -
-    // b times ln(x) for x^(1-b)
+    // |digamma(z)|, which is about 1 / |z - n| near a pole n and ln(z) for large z, and that of
+    // 1 - b times ln(x) for x^(1-b)
     let psi_err = |z: f64, d: f64| {
         if d == 0.0 {
             0.0

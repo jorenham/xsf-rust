@@ -407,9 +407,9 @@ fn sum_2f1<const POLE_AHEAD: bool>(
 }
 
 /// The largest `ln(t_m / t_n)` (`m >= n`) of the terms `t_m` of the power series, if their ratios
-/// `x (a + m) (b + m) / ((c + m) (m + 1))` are positive, from `0 < x < 1` and `n > max(-a, -b,
-/// -c)`, else 0. The largest term is at the larger root of a quadratic in `m` (rounded up). Not for
-/// alternating ratios, as summing growing terms then cancels.
+/// `x (a + m) (b + m) / ((c + m) (m + 1))` are positive, from `0 < x < 1` and
+/// `n > max(-a, -b, -c)`, else 0. The largest term is at the larger root of a quadratic in `m`
+/// (rounded up). Not for alternating ratios, as summing growing terms then cancels.
 pub(crate) fn ln_max_growth(a: f64, b: f64, c: f64, x: f64, n: f64) -> f64 {
     if !(x > 0.0 && x < 1.0 && a + n > 0.0 && b + n > 0.0 && c + n > 0.0) {
         return 0.0;
@@ -1270,8 +1270,8 @@ fn hyp2f1_series_at_1(a: f64, b: f64, c: f64) -> Option<f64> {
     steps
         .take(HYP2F1_MAXITER as usize + 1)
         .take_while(|s| t(s.k) > 0.0 && s.sum.is_finite())
-        // For t > 0, the tail from term k is at most `|t_k| e^u`, with `u < A B (1/t + 1/t^2)`, `A
-        // = |a| + k` and `B = |b| + k` (from DLMF 15.4.20). Plus the roundings.
+        // For t > 0, the tail from term k is at most `|t_k| e^u`, with `u < A B (1/t + 1/t^2)`,
+        // `A = |a| + k` and `B = |b| + k` (from DLMF 15.4.20). Plus the roundings.
         .find(|s| {
             let u = (lo.abs() + s.k) / t(s.k) * ((hi.abs() + s.k) * (1.0 + 1.0 / t(s.k)));
             s.term.abs() * u.exp() + 8.0 * s.k * MACHEP * s.sum_abs <= HYP2F1_ETHRESH * s.sum.abs()
@@ -1515,10 +1515,10 @@ fn special_value(a: f64, b: f64, c: f64, x: f64, call: Call) -> Option<f64> {
         }
     }
 
-    // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper (DLMF
-    // 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1, where later
-    // paths can lose digits or diverge. Not for a nonpositive integer c (see above), nor for a
-    // nonfinite c with -1 <= x < 1. On the cut, the power for an integral exponent, inf at a
+    // Unlike in xsf, for exact c = a or c = b, the power of (1 - x) to minus the other upper
+    // (DLMF 15.4.6) before the other cases, also beyond the Cephes region |x| < 1 or x = -1, where
+    // later paths can lose digits or diverge. Not for a nonpositive integer c (see above), nor for
+    // a nonfinite c with -1 <= x < 1. On the cut, the power for an integral exponent, inf at a
     // distance of at least `HYP2F1_EPS` from an integer, and else resume dispatch.
     if (x.abs() > 1.0 || x < 1.0 && c.is_finite()) && c_eq && !is_nonpos_int(c) {
         let e = if a == c { b } else { a };

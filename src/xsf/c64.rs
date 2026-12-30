@@ -415,8 +415,8 @@ pub(crate) fn real_divisor(b: C64) -> impl Fn(f64) -> C64 {
 /// Complex multiplication `a * b`, like GCC's `__muldc3` (C99 Annex G)
 ///
 /// For finite results it is the same as the naive formula (i.e. `num_complex`'s `*`), but it
-/// recovers the infinities that would otherwise be computed as NaN + NaN i, e.g. `(inf + inf i) *
-/// (1 + 0i)`.
+/// recovers the infinities that would otherwise be computed as NaN + NaN i, e.g.
+/// `(inf + inf i) * (1 + 0i)`.
 #[inline]
 fn mul(a: C64, b: C64) -> C64 {
     let (x, y) = (a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);

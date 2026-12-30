@@ -638,8 +638,8 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
         }
     };
     let terms = once(Dd::ONE).chain(pfq_terms_of(degree, 1.0, |n, t| t * ratio(n)));
-    // bounds the at most `3 * 2^-106` per addition, `7 * 2^-106` per multiplication and `15 *
-    // 2^-106` of the division, in units of `Dd::EPSILON = 64 * 2^-106`
+    // bounds the at most `3 * 2^-106` per addition, `7 * 2^-106` per multiplication and
+    // `15 * 2^-106` of the division, in units of `Dd::EPSILON = 64 * 2^-106`
     let step_roundings = 0.25 * (up.len() + low.len() + 2) as f64;
     if degree.is_finite() {
         // (all of its terms, with per-step factor-product roundings in double-double)
@@ -899,10 +899,10 @@ pub(super) fn pfq_exp_x_rel(kappa: usize) -> f64 {
 /// The terms `t_k = c_k x^-k` of the exponential part of the asymptotic expansion of
 /// pFq for `p <= q` (DLMF 16.11.1)
 ///
-/// With `D = x d/dx` and `kappa = q - p + 1`, the differential equation (DLMF 16.8.3) is `(D prod_j
-/// (D + kappa (b_j - 1)) - x^kappa prod_i (D + kappa a_i)) w = 0`. So `c_0 = 1` and `kappa k c_k =
-/// sum_{m=1}^q d_{m+1}(nu - k + m) c_{k-m}`, where `d_j(s)` is the coefficient of `e^x x^(s+q+1-j)`
-/// in the image of `e^x x^s`.
+/// With `D = x d/dx` and `kappa = q - p + 1`, the differential equation (DLMF 16.8.3) is
+/// `(D prod_j (D + kappa (b_j - 1)) - x^kappa prod_i (D + kappa a_i)) w = 0`. So `c_0 = 1` and
+/// `kappa k c_k = sum_{m=1}^q d_{m+1}(nu - k + m) c_{k-m}`, where `d_j(s)` is the coefficient of
+/// `e^x x^(s+q+1-j)` in the image of `e^x x^s`.
 fn pfq_exp_terms(
     a: &[f64],
     b: &[f64],
@@ -1210,8 +1210,8 @@ pub(super) fn pfq_asymptotic(
     };
     let mut y = Estimate::scaled(larger, smaller);
     // For p = q, also add the value of the smaller part where the bound on its size exceeds eps
-    // relative to the result and the estimated relative error of the value is below 1. This is DLMF
-    // 16.11.7 averaged over both signs.
+    // relative to the result and the estimated relative error of the value is below 1. This is
+    // DLMF 16.11.7 averaged over both signs.
     if kappa == 1
         && y.is_accurate()
         && y.y.is_finite()

@@ -237,8 +237,8 @@ pub(crate) const INCBET_LN_POW_MIN_GAIN: f64 = 2.0;
 /// `p ln(v) - lbeta(p, q)` (`t`) as `p ln(q v) - ln_pow_beta(q, p)` if `q > BETA_ASYMP_FACTOR
 /// max(p, 1)` and the former rounds `INCBET_LN_POW_MIN_GAIN` times more, else `None`
 ///
-/// Unlike in xsf, which loses the `p ln(q)` of `lbeta` (`lbeta_asymp`) to cancellation. Only if `q
-/// v` is normal, as it rounds otherwise.
+/// Unlike in xsf, which loses the `p ln(q)` of `lbeta` (`lbeta_asymp`) to cancellation. Only if
+/// `q v` is normal, as it rounds otherwise.
 pub(crate) fn incbet_ln_pow_asymp(p: f64, q: f64, v: f64, t: f64) -> Option<f64> {
     let qv = q * v;
     if q <= BETA_ASYMP_FACTOR * p.max(1.0) || qv < f64::MIN_POSITIVE {
@@ -366,8 +366,8 @@ pub(crate) fn incbet_pseries_compl_with_sum(a: f64, b: f64, x: f64) -> (f64, f64
 /// 1 - I_x(a, b) = -a (c + S_1) - a^2 ((psi'(b) - pi^2 / 6 + c^2) / 2 - S_2 + c S_1),
 /// ```
 ///
-/// where the neglected terms are smaller by a factor of ~`1.3 m^2` (measured), with `m = a
-/// max(|ln(x)|, 1/b)`.
+/// where the neglected terms are smaller by a factor of ~`1.3 m^2` (measured), with
+/// `m = a max(|ln(x)|, 1/b)`.
 ///
 /// \[1\] See `incbet_lnpow`.
 pub(crate) fn incbet_apser(a: f64, b: f64, x: f64) -> f64 {
@@ -429,9 +429,9 @@ pub(crate) fn incbet_lambda(a: f64, b: f64, x: f64, y: f64) -> Dd {
 
 /// `ln(x^a y^b / B(a, b))` for `a, b >= 13` and `x <= a / (a + b)`, with `y = 1 - x`
 ///
-/// Unlike in xsf (scipy/xsf#358), where `incbet` computes this as `a ln(x) + b ln(y) - lbeta(a,
-/// b)`, the large linear parts cancel analytically by Stirling's formula, as in `brcomp` of TOMS
-/// 708 \[1\]. With `c = a + b` and `d = c x - a = b - c y`:
+/// Unlike in xsf (scipy/xsf#358), where `incbet` computes this as
+/// `a ln(x) + b ln(y) - lbeta(a, b)`, the large linear parts cancel analytically by Stirling's
+/// formula, as in `brcomp` of TOMS 708 \[1\]. With `c = a + b` and `d = c x - a = b - c y`:
 ///
 /// ```text
 /// ln(x^a y^b / B(a, b)) = a log1pmx(d / a) + b log1pmx(-d / b) + ln(a b / (2 pi c)) / 2
