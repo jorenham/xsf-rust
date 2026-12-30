@@ -1933,13 +1933,14 @@ fn segv_rows(m: i32, p: i32, cs: Dd, nm: i32) -> Vec<Row> {
         let l = m + k;
         let l2 = Dd::from(l) * (l + 1.0);
         let d = l2
-            + cs * ((l2 - Dd::from(m) * m) * 2.0 - 1.0)
-                / (Dd::from(2.0 * l - 1.0) * (2.0 * l + 3.0));
+            + (cs * ((l2 - Dd::from(m) * m) * 2.0 - 1.0))
+                .quick_div(Dd::from(2.0 * l - 1.0) * (2.0 * l + 3.0));
         let e = if i == 0 {
             Dd::ZERO
         } else {
             let num = Dd::from(k * (k - 1.0)) * (l + m) * (l + m - 1.0);
-            cs * (num / (Dd::from(2.0 * l - 3.0) * (2.0 * l + 1.0))).sqrt() / (2.0 * l - 1.0)
+            let den = Dd::from(2.0 * l - 3.0) * (2.0 * l + 1.0);
+            (cs * num.quick_div(den).quick_sqrt()).quick_div(Dd::from(2.0 * l - 1.0))
         };
         (d, e)
     };
@@ -1958,8 +1959,9 @@ fn segv_next(rows: &[Row], i: usize) -> Dd {
     rows.get(i + 1).map_or(Dd::ZERO, |row| row.1)
 }
 
-/// An `x` next to the eigenvalue `k = 0, 1, ...` of `rows`, by bisection with Sturm sequences.
-fn segv_bisect(rows: &[Row], k: usize) -> f64 {
+/// The eigenvalue `k = 0, 1, ...` of `rows`, by bisection with Sturm sequences until it is alone in
+/// the bracket, and then by Rayleigh quotient corrections.
+fn segv_eigenvalue(rows: &[Row], k: usize) -> f64 {
     // Gershgorin's circles. Eigenvalue k is at most the largest one of the first k + 1 rows.
     let radius = |i: usize| rows[i].1.hi.abs() + segv_next(rows, i).hi.abs();
     let mut lo = (0..rows.len())
@@ -1967,8 +1969,9 @@ fn segv_bisect(rows: &[Row], k: usize) -> f64 {
         .fold(f64::INFINITY, f64::min);
     let hi = (0..=k).map(|i| rows[i].0.hi + radius(i)).fold(lo, f64::max);
     let mut width = hi - lo;
-    // Unlike in xsf, split into 8 parts at once, until the square of the error, which
-    // `segv_correction` leaves, is negligible: eigenvalues of one parity are more than 1 apart.
+    // Unlike in xsf, split into 8 parts at once, and leave the rest to `segv_refine` if it can.
+    // Stop when the square of the error, which `segv_correction` leaves, is negligible: eigenvalues
+    // of one parity are more than 1 apart.
     while width * width > f64::EPSILON * lo.abs() {
         width /= 8.0;
         let x: [f64; 7] = from_fn(|i| lo + width * (i + 1) as f64);
@@ -1980,38 +1983,67 @@ fn segv_bisect(rows: &[Row], k: usize) -> f64 {
             }
         }
         lo += width * below.iter().filter(|&&count| count <= k).count() as f64;
+        let alone = below.contains(&k) && below.contains(&(k + 1));
+        if alone && let Some(x) = segv_refine(rows, lo, width) {
+            return x;
+        }
     }
-    lo
+    lo + segv_correction(rows, lo)
 }
 
-/// The Rayleigh quotient, minus `x`, of the vector `z` that solves all rows of `(rows - x) z = 0`
-/// but one, by eliminating from both ends up to that row (Dhillon & Parlett, 2004).
-fn segv_correction(rows: &[Row], x: f64) -> f64 {
+/// The only eigenvalue of `rows` between `lo` and `lo + width`, by Rayleigh quotient corrections,
+/// or `None` if one leaves this bracket or isn't less than half the previous one.
+fn segv_refine(rows: &[Row], lo: f64, width: f64) -> Option<f64> {
+    let (mut x, mut last) = (lo + width / 2.0, width);
+    loop {
+        let (z, residual) = segv_vector(rows, x);
+        let dx = residual / z.iter().map(|z| z * z).sum::<f64>();
+        x += dx;
+        if !(2.0 * dx.abs() < last && lo < x && x < lo + width) {
+            return None;
+        }
+        // This leaves about dx^2 as the error, and `segv_correction` the square of that.
+        if dx.powi(4) <= f64::EPSILON * x.abs() {
+            return Some(x + segv_correction(rows, x));
+        }
+        last = dx.abs();
+    }
+}
+
+/// The vector `z` that solves all rows of `(rows - x) z = 0` but one, where `z = 1`, by eliminating
+/// from both ends up to that row (Dhillon & Parlett, 2004), and the residual of that row.
+fn segv_vector(rows: &[Row], x: f64) -> (Vec<f64>, f64) {
     let nm = rows.len();
     // The pivots of row i: down[i + 1] and up[i]
     let (mut down, mut up) = (vec![1.0; nm + 1], vec![1.0; nm + 1]);
-    for i in 0..nm {
+    for (i, j) in (0..nm).zip((0..nm).rev()) {
         down[i + 1] = segv_pivot(rows[i].0, rows[i].1, x, down[i]);
+        up[j] = segv_pivot(rows[j].0, segv_next(rows, j), x, up[j + 1]);
     }
-    for i in (0..nm).rev() {
-        up[i] = segv_pivot(rows[i].0, segv_next(rows, i), x, up[i + 1]);
-    }
-    let residual = |i: usize| (down[i + 1] + up[i] - (rows[i].0.hi - x)).abs();
+    let residual = |i: usize| down[i + 1] + up[i] - (rows[i].0.hi - x);
     let r = (0..nm)
-        .min_by(|&i, &j| residual(i).total_cmp(&residual(j)))
+        .min_by(|&i, &j| residual(i).abs().total_cmp(&residual(j).abs()))
         .unwrap_or(0);
 
-    // z^T (rows - x) z and z^T z, from row r, where z = 1, to both ends
-    let add = |(z, sum, norm): (f64, Dd, f64), (d, e, pivot): (Dd, Dd, f64)| {
-        let next = -e.hi / pivot * z;
-        (next, sum + ((d - x) * next + e * (2.0 * z)) * next, norm + next * next)
-    };
-    let above = (0..r)
-        .rev()
-        .map(|i| (rows[i].0, segv_next(rows, i), down[i + 1]));
-    let below = (r + 1..nm).map(|i| (rows[i].0, rows[i].1, up[i]));
-    let (_, sum, norm) = above.fold((1.0, rows[r].0 - x, 1.0), add);
-    let (_, sum, norm) = below.fold((1.0, sum, norm), add);
+    let mut z = vec![1.0; nm];
+    for i in (0..r).rev() {
+        z[i] = -rows[i + 1].1.hi / down[i + 1] * z[i + 1];
+    }
+    for i in r + 1..nm {
+        z[i] = -rows[i].1.hi / up[i] * z[i - 1];
+    }
+    (z, residual(r))
+}
+
+/// The Rayleigh quotient of `segv_vector`, minus `x`, with double-double entries
+fn segv_correction(rows: &[Row], x: f64) -> f64 {
+    let (z, _) = segv_vector(rows, x);
+    let (mut sum, mut norm, mut last) = (Dd::ZERO, 0.0, 0.0);
+    for (&(d, e), &z) in rows.iter().zip(&z) {
+        sum = sum + ((d - x) * Dd::from(z) + e * Dd::from(2.0 * last)) * Dd::from(z);
+        norm += z * z;
+        last = z;
+    }
     sum.hi / norm
 }
 
@@ -2036,8 +2068,7 @@ pub(crate) fn segv(m: i32, n: i32, c: f64, kd: i32, eg: &mut [f64]) {
         let rows = segv_rows(m, (last - m) % 2, cs, nm);
         let ks = (0..=(last - m) as usize / 2).rev();
         for (k, cv) in ks.zip(eg.iter_mut().rev().skip(first).step_by(2)) {
-            let x = segv_bisect(&rows, k);
-            *cv = x + segv_correction(&rows, x);
+            *cv = segv_eigenvalue(&rows, k);
         }
     }
 }
