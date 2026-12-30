@@ -6,10 +6,10 @@
 //! Note: all coefficients satisfy the relative error criterion
 //! except YP, YQ which are designed for absolute error.
 
-use crate::consts::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI};
+use crate::consts::{EGAMMA, FRAC_1_SQRT_PI, SQRT_EPSILON};
 use crate::utils::pow2;
 use crate::xsf::cephes::polevl::{p1evl, polevl};
-use core::f64::consts::{FRAC_2_PI, FRAC_PI_4};
+use core::f64::consts::{FRAC_2_PI, LN_2};
 
 const J0_PP: [f64; 7] = [
     7.969_367_292_973_471e-4,
@@ -53,16 +53,18 @@ const J0_QQ: [f64; 7] = [
     2.420_057_402_402_914e2,
 ];
 
-const J0_YP: [f64; 8] = [
+// Unlike in xsf, without the two roots below 25 (x = 5), as the terms cancel up to there.
+const J0_YP: [f64; 6] = [
     1.559_243_678_552_357_4e4,
-    -1.466_392_959_039_716e7,
-    5.435_264_770_518_765e9,
-    -9.821_360_657_179_115e11,
-    8.759_063_943_953_67e13,
-    -3.466_283_033_847_297e15,
-    4.427_332_685_725_698_4e16,
-    -1.849_508_004_369_866_8e16,
+    -1.430_789_047_049_626_1e7,
+    5.108_406_125_545_521e9,
+    -8.653_517_206_063_539e11,
+    6.778_165_781_717_967e13,
+    -1.910_171_797_320_044_5e15,
 ];
+
+const J0_YR1: f64 = 0.432_214_556_865_108_35;
+const J0_YR2: f64 = 22.401_876_406_482_863;
 
 const J0_YQ: [f64; 7] = [
     /*  1.00000000000000000000E0, */
@@ -153,17 +155,35 @@ fn j0_non_tiny(mut x: f64) -> f64 {
         };
     }
 
-    let w = 5.0 / x;
-    let q = 25.0 / (x * x);
-    let p = polevl(q, &J0_PP) / polevl(q, &J0_PQ);
-    let q = polevl(q, &J0_QP) / p1evl(q, &J0_QQ);
-    if x < 10.0 {
-        let xn = x - FRAC_PI_4;
-        let p = p * xn.cos() - w * q * xn.sin();
-        return p * SQRT_FRAC_2_PI / x.sqrt();
-    }
-    let p = (p + w * q) * x.cos() + (p - w * q) * x.sin();
-    p * FRAC_1_SQRT_PI / x.sqrt()
+    hankel_asymptotic(x)[0]
+}
+
+/// `[J_0(x), Y_0(x)]` for `x > 5`
+fn hankel_asymptotic(x: f64) -> [f64; 2] {
+    let z = 25.0 / (x * x);
+    let p = polevl(z, &J0_PP) / polevl(z, &J0_PQ);
+    let q = 5.0 / x * (polevl(z, &J0_QP) / p1evl(z, &J0_QQ));
+    hankel_rotate(x, p, q)
+}
+
+/// The real and imaginary part of `sqrt(2 / (πx)) (p + iq) e^(i(x - π/4))` (DLMF 10.17.3-4)
+///
+/// Unlike in xsf, get the smaller one of `cos(x) ± sin(x)` from their product `cos(2x)`. This keeps
+/// its digits next to the zeros of the Bessel functions. Also use this for `x < 10`, where xsf
+/// rounds `x - π/4`.
+#[inline]
+pub(super) fn hankel_rotate(x: f64, p: f64, q: f64) -> [f64; 2] {
+    let (sin, cos) = x.sin_cos();
+    let (sum, diff, product) = (cos + sin, cos - sin, (2.0 * x).cos());
+    let (sum, diff) = if product.is_nan() {
+        (sum, diff) // 2x overflowed
+    } else if sin * cos < 0.0 {
+        (product / diff, diff)
+    } else {
+        (sum, product / sum)
+    };
+    let scale = FRAC_1_SQRT_PI / x.sqrt();
+    [(p * sum + q * diff) * scale, (q * sum - p * diff) * scale]
 }
 
 /* Bessel function of second kind, order zero  */
@@ -205,22 +225,13 @@ pub(crate) fn y0(x: f64) -> f64 {
         // Unlike in xsf (x < 3e-8), use the limit only where both rational sums round to their
         // last coefficients and j0 to 1.
         return if x <= pow2(-28) {
-            J0_YP[7] / J0_YQ[6] + FRAC_2_PI * x.ln()
+            FRAC_2_PI * (EGAMMA - LN_2 + x.ln())
         } else {
             let z = x * x;
-            polevl(z, &J0_YP) / p1evl(z, &J0_YQ) + FRAC_2_PI * x.ln() * j0(x)
+            let p = (z - J0_YR1) * (z - J0_YR2) * polevl(z, &J0_YP);
+            p / p1evl(z, &J0_YQ) + FRAC_2_PI * x.ln() * j0(x)
         };
     }
 
-    let w = 5.0 / x;
-    let z = 25.0 / (x * x);
-    let p = polevl(z, &J0_PP) / polevl(z, &J0_PQ);
-    let q = polevl(z, &J0_QP) / p1evl(z, &J0_QQ);
-    if x < 10.0 {
-        let xn = x - FRAC_PI_4;
-        let p = p * xn.sin() + w * q * xn.cos();
-        return p * SQRT_FRAC_2_PI / x.sqrt();
-    }
-    let p = (w * q - p) * x.cos() + (p + w * q) * x.sin();
-    p * FRAC_1_SQRT_PI / x.sqrt()
+    hankel_asymptotic(x)[1]
 }

@@ -102,12 +102,7 @@ pub(super) fn hyp3f0_gamma_product(upper: &[f64], lower: &[f64], z: f64) -> Opti
     }
     let f = |w: f64| {
         let u = w.sinh() / root;
-        let k = if b == c {
-            crate::bessel_k0(u)
-        } else {
-            bessel_k(c - b, u)
-        };
-        (u / 2.0).powf(s - 1.0) * k * w.cosh().powf(1.0 - 2.0 * a)
+        (u / 2.0).powf(s - 1.0) * bessel_k(c - b, u) * w.cosh().powf(1.0 - 2.0 * a)
     };
     let (sum, error) = quad(f, 0.0, hi, 0.0, PFQ_TOL / 4.0);
     let norm = 2.0 / (root * gamma(b) * gamma(c));
