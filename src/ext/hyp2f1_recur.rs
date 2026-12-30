@@ -596,7 +596,10 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         // DLMF 15.8.10 gives P_n = c F(t) + d S(t) with d = sin(πn) / π, and c by way of
         // ψ(-n) = ψ(n + 1) + π cot(πn) (DLMF 5.5.4).
         let (cos, sin) = reflection_cos_sin(Dd::new(2.0 * n));
-        let (psi, _) = digamma_regular(Dd::new(n) + 1.0).expect("n + 1 > 0");
+        // (from n + 18 on, where Stirling's series is accurate to double-double precision)
+        let v = Dd::new(n) + 1.0;
+        let (psi, _) = digamma_regular(v + 17.0).expect("n + 1 > 0");
+        let psi = (0..17).fold(psi, |s, k| s - Dd::ONE / (v + f64::from(k)));
         let d = (sin * Dd::FRAC_2_PI).mul_pwr2(0.5);
         let c = cos + d * ((psi + Dd::EULER_GAMMA).mul_pwr2(2.0) + ln_dd(t));
         let (f, df, s, ds) = series(t, true);
