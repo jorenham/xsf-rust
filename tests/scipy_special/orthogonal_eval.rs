@@ -437,6 +437,11 @@ fn test_eval_complex_large_shape_past_minus_one() {
                 (10.5, 15.5, 223.0, c64(2.8, 1.8)),
                 c64(5.229_168_015_290_46e18, 3.437_316_441_553_148_3e19),
             ),
+            // Pfaff and the recurrence fail, which leaves the 2F1 at (1 - x) / 2 (#4848).
+            (
+                (60.5, -5.5, 222.0, c64(-0.935, 0.0084)),
+                c64(1.040_879_165_628_614_7e269, 6.014_805_140_223_736e267),
+            ),
         ],
     );
     xsref::assert_cases(
