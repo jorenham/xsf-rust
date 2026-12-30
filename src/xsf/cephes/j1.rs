@@ -139,7 +139,8 @@ fn j1_non_tiny(x: f64) -> f64 {
 }
 
 /// `[-Y_1(x), J_1(x)]` for `x > 5`
-#[inline(always)]
+#[allow(clippy::inline_always)]
+#[inline(always)] // Outlining it slows `bessel_j1` and `bessel_y1` by ~10%.
 fn hankel_asymptotic(x: f64) -> [f64; 2] {
     let w = 5.0 / x;
     let z = w * w;
