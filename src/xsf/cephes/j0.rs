@@ -195,7 +195,7 @@ pub(super) fn y01_series(x: f64) -> [f64; 2] {
     const R: f64 = 3.957_678_419_314_858; // r = R - 1.08e-16
     const COEFS: [[f64; N]; 2] = {
         let mut coefs = [[0.0; N]; 2];
-        let (mut a, mut b, mut c) = (0.0, 0.0, -0.402_542_671_775_024_2); // c = Y_0'(r)
+        let (mut a, mut b, mut c) = (0.0, 0.0, -0.402_542_671_775_024_23); // c = Y_0'(r)
         let mut k = 1;
         while k <= N {
             let n = k as f64;
