@@ -198,6 +198,9 @@ fn test_eval_legendre_fractional_real_near_roots() {
         eval_legendre(7.914, -0.5436),
         eval_legendre(3.25, -0.663_574_577_730_707_4),
         xsf::eval_sh_legendre(999.999_999_046_325_7, 0.999_998_555_880_416_1),
+        eval_legendre(1.5, 0.372_342_908_791_565_8),
+        eval_legendre(0.58, -0.532),
+        eval_sh_legendre(1.93, 0.187),
     ];
     let expected = [
         0.000_656_882_681_330_271_5,
@@ -205,6 +208,9 @@ fn test_eval_legendre_fractional_real_near_roots() {
         -0.000_678_069_452_669_641_8,
         -1.169_631_270_057_86e-16,
         0.000_100_007_982_269_643_24,
+        3.782_714_741_463_235e-17,
+        6.679_499_084_929_312e-6,
+        9.020_662_556_732_82e-6,
     ];
     assert_close(actual, expected, 1e-14, "Legendre and shifted Legendre near roots");
 }

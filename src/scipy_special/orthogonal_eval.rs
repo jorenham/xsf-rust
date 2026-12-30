@@ -19,8 +19,8 @@ use crate::ext::{
     HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_TOL, Scaled, abs_gamma_ratio_dd, chu_vandermonde,
     exp_rounded, exp_rounded_times, hyp1f1_dd, hyp2f1_poly_dd, hyp2f1_recur, jacobi_pfaff_dd,
     jacobi_pfaff_pair, jacobi_powers, jacobi_seed, jacobi_tail_ratio, legendre_pair_dd,
-    legendre_seed, legendre_series, ln_abs_gamma_ratio_dd, ln_dd, mul_gamma_ratio,
-    scaled_gamma_ratio_dd,
+    legendre_seed, legendre_seeds_dd, legendre_series, ln_abs_gamma_ratio_dd, ln_dd,
+    mul_gamma_ratio, scaled_gamma_ratio_dd,
 };
 use crate::utils::{integer_distance, is_neg_int, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::c64::{C64, c64};
@@ -2354,8 +2354,22 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     if !(n <= MAX_RECURRENCE_DEGREE && n.fract() != 0.0 && x.abs() < Dd::ONE) {
         return None;
     }
-    // Unlike in xsf, use the direct series only for low degrees or near x = 1.
     let (w, t) = ((Dd::ONE - x).mul_pwr2(0.5), (Dd::ONE + x).mul_pwr2(0.5));
+    // Unlike in xsf, repeat in double-double where the error bound is too large, e.g. near a zero.
+    legendre_fractional_f64(n, x, w, t).or_else(|| {
+        Some(if n < 1.0 {
+            legendre_seeds_dd(n, w, t).0.hi
+        } else {
+            legendre_pair_dd(n, x, w, t).1.hi
+        })
+    })
+}
+
+/// `P_n(x)` for fractional `n > -1`, with `w = (1-x)/2` and `t = (1+x)/2`, or `None` if its error
+/// bound exceeds the hyp2f1 error target.
+fn legendre_fractional_f64(n: f64, x: Dd, w: Dd, t: Dd) -> Option<f64> {
+    // Unlike in xsf, use the direct series only for low degrees or near x = 1.
+    //
     // The term ratios are at most w*max(1, n(n + 1)). Below 1/4, the tail is under a third of
     // the last term.
     let scale = (n * (n + 1.0)).max(1.0);
@@ -2376,7 +2390,9 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     }
     // Near x = -1 the logarithmic series ratios are at most (n + 1)^2 * t <= 3/8.
     if n < 2.0 || t.hi * scale <= 0.25 {
-        return legendre_series(n, w, t).map(|(p, _)| p);
+        return legendre_series(n, w, t)
+            .filter(|&(_, err)| err <= HYP2F1_ETHRESH)
+            .map(|(p, _)| p);
     }
     let m = n.floor();
     let a = n - m;
@@ -2393,13 +2409,10 @@ fn legendre_fractional(n: f64, x: Dd) -> Option<f64> {
     // rotates (p, r q), so the norm contracts and a local error in p costs at most its size over
     // s. That is five roundings per iterate, six with higher orders, plus 2|x.lo| for rounding
     // x since (2v - 1)/v < 2. Each seed error also costs its absolute error over s.
-    // Unlike in xsf, replay in double-double if this exceeds the hyp2f1 error target.
     let roundoff = (3.0 * f64::EPSILON + 2.0 * x.lo.abs()) * sum_abs;
     let seed_error = e0 + e1;
-    if roundoff + seed_error > HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt()) {
-        p = legendre_pair_dd(n, x, w, t).1.hi;
-    }
-    Some(p)
+    let limit = HYP2F1_ETHRESH * p.abs() * (2.0 * (w.hi * t.hi).sqrt());
+    (roundoff + seed_error <= limit).then_some(p)
 }
 
 /// `P_n^(alpha,-l)(x)` with the zero `((1 + x) / 2)^l` factored out (DLMF Table 18.6.1 and
