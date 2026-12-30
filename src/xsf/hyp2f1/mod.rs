@@ -323,6 +323,12 @@ fn resolve(
                 .flatten()
         })
         .or_else(|| series::gauss_before_pole(params, z))
+        // Unlike in xsf, last try the forms that can lose a small Im F.
+        .or_else(|| {
+            (lost && c.hi < 0.0 && z.norm_sqr() < 1.0).then_some(())?;
+            let (form, _) = negative_c::best_form(params, z)?;
+            (!form.exceeds(CONFIRM_BAND)).then_some(form)
+        })
 }
 
 fn hyp2f1_nonterminating(
@@ -339,7 +345,7 @@ fn hyp2f1_nonterminating(
     // Euler product and stopping relative to the full sum can lose Im F.
     let evaluate_lopez = || {
         if split && let Some(value) = lopez_temme::lopez_temme_minus_one(params, z) {
-            (value, 0.0)
+            (value, 0.0, false)
         } else {
             lopez_temme::hyp2f1_lopez_temme(params, z, z_abs)
         }
@@ -411,10 +417,10 @@ fn hyp2f1_nonterminating(
     }
     if lopez_sum.is_some() || lopez_temme() {
         // López-Temme covers the points near exp(±iπ/3) missed by the standard transforms [5].
-        let (value, error) = lopez_sum.unwrap_or_else(evaluate_lopez);
-        recheck.lost = c < 0.0 && !(value.is_finite() && error <= SQRT_EPSILON);
-        // Unlike in xsf, leave the error to the caller.
-        recheck.error = error;
+        let (value, error, truncated) = lopez_sum.unwrap_or_else(evaluate_lopez);
+        // Unlike in xsf, leave the error to the caller, unknown for a truncated sum.
+        recheck.error = if truncated { f64::INFINITY } else { error };
+        recheck.lost = c < 0.0 && !(value.is_finite() && recheck.error <= SQRT_EPSILON);
         return check_forms((value, error > HYP2F1_ETHRESH), recheck);
     }
     if in_pfaff_region(z, z_abs) {

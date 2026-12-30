@@ -413,18 +413,9 @@ pub(super) fn bounded_pfaff([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     None
 }
 
-/// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
-/// transforms (DLMF 15.8.1)
-pub(super) fn check_forms(
-    params @ [a, b, c]: [f64; 3],
-    z: C64,
-    (value, lossy): (C64, bool),
-    unusable_direct: bool,
-    recheck: &mut Recheck,
-) -> C64 {
-    if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
-        return value;
-    }
+/// The first accurate one of the Gauss series and its Euler and Pfaff transforms (DLMF 15.8.1), or
+/// else the one that loses the fewest digits
+pub(super) fn best_form([a, b, c]: [f64; 3], z: C64) -> Option<(Estimate, Retry)> {
     let (ra, rb) = (difference_rounding(c, a), difference_rounding(c, b));
     let w = z / (z - 1.0);
     let gauss = (Retry::Gauss, a, b, z, 0.0, 0.0);
@@ -451,6 +442,22 @@ pub(super) fn check_forms(
             break;
         }
     }
+    best
+}
+
+/// Check a `lossy` value for c < 0 and |z| < 1 with the Gauss series and its Euler and Pfaff
+/// transforms (DLMF 15.8.1)
+pub(super) fn check_forms(
+    params @ [a, b, c]: [f64; 3],
+    z: C64,
+    (value, lossy): (C64, bool),
+    unusable_direct: bool,
+    recheck: &mut Recheck,
+) -> C64 {
+    if !(lossy && c < 0.0 && z.norm_sqr() < 1.0) {
+        return value;
+    }
+    let best = best_form(params, z);
     // Unlike in xsf, retry in DD if even the best form misses the recurrence tolerance.
     if a > 0.0
         && b > 0.0
