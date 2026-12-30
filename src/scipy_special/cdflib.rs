@@ -850,6 +850,9 @@ fn poisson_shift_lost(df: f64, nc: f64) -> bool {
     df + 2.0 * last == df
 }
 
+/// `(S(a), t(a))` of [`poisson_sf`], shared by the trials of an inverse that only change `nc`
+type SfStart = OnceCell<(f64, f64)>;
+
 /// `sum_j w_j S(a + j)` with Poisson weights `w_j` of mean `nc / 2` and a survival function `S`,
 /// given `start(a) = (S(a), t(a))` for `t(a) = S(a + 1) - S(a)`, and `ratio(a) = (r, err)`, where
 /// `t(a) = r (1 + err) t(a - 1)`
@@ -859,6 +862,7 @@ fn poisson_shift_lost(df: f64, nc: f64) -> bool {
 fn poisson_sf(
     nc: f64,
     a: f64,
+    first: &SfStart,
     start: impl Fn(f64) -> (f64, f64),
     ratio: impl Fn(Dd) -> (f64, f64),
 ) -> f64 {
@@ -873,7 +877,11 @@ fn poisson_sf(
     }
     let shape = |j| Dd::new(a) + j;
     let a = shape(j);
-    let (sf, mut step) = start(a.hi);
+    let (sf, mut step) = if j == 0.0 {
+        *first.get_or_init(|| start(a.hi))
+    } else {
+        start(a.hi)
+    };
     // S stays at 0 or 1 if its steps underflow.
     if step == 0.0 {
         return sf;
@@ -902,18 +910,8 @@ fn poisson_sf(
     sum
 }
 
-/// The root `nc` of a decreasing `func`
-fn find_nc_root(func: impl Fn(f64) -> f64) -> f64 {
-    // Unlike in xsf, don't search if even the smallest nc is too large.
-    if func(f64::MIN_POSITIVE) < 0.0 {
-        0.0
-    } else {
-        find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
-    }
-}
-
 /// Survival function of the noncentral chi-square distribution, by the recurrence DLMF 8.8.6
-fn chn_sf(x: f64, df: f64, nc: f64) -> f64 {
+fn chn_sf(x: f64, df: f64, nc: f64, first: &SfStart) -> f64 {
     // x = dfn f in `fnc_sf` can underflow.
     let t = (x / 2.0).max(f64::MIN_POSITIVE);
     // t^a exp(-t) / Gamma(a + 1), without rounding a + 1 for a large a
@@ -925,13 +923,13 @@ fn chn_sf(x: f64, df: f64, nc: f64) -> f64 {
         }
     };
     let ratio = |a: Dd| (t / a.hi, -a.lo / a.hi);
-    poisson_sf(nc, df / 2.0, |a| (igamc(a, t), step(a)), ratio)
+    poisson_sf(nc, df / 2.0, first, |a| (igamc(a, t), step(a)), ratio)
 }
 
 /// Survival function of the noncentral F distribution, by the recurrence DLMF 8.17.21
-fn fnc_sf(f: f64, dfn: f64, dfd: f64, nc: f64) -> f64 {
+fn fnc_sf(f: f64, dfn: f64, dfd: f64, nc: f64, first: &SfStart) -> f64 {
     if dfd.is_infinite() {
-        return chn_sf(dfn * f, dfn, nc);
+        return chn_sf(dfn * f, dfn, nc, first);
     }
     let b = dfd / 2.0;
     let prod = Dd::new(dfn) * f;
@@ -962,10 +960,10 @@ fn fnc_sf(f: f64, dfn: f64, dfd: f64, nc: f64) -> f64 {
             (crate::fdtrc(2.0 * a, dfd, dfn / (2.0 * a) * f), ln_step.exp())
         })
     };
-    poisson_sf(nc, dfn / 2.0, start, ratio)
+    poisson_sf(nc, dfn / 2.0, first, start, ratio)
 }
 
-fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>) -> f64 {
+fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>, first: &SfStart) -> f64 {
     let q = 1.0 - p;
     if q >= SF_SWITCH || poisson_shift_lost(df, nch.nc) {
         return cumchn_with_norm::<false>(x, df, nch, ln_norm).0 - p;
@@ -977,12 +975,12 @@ fn chn_residual(x: f64, df: f64, nch: &Nch, p: f64, ln_norm: Option<f64>) -> f64
     } else if nch.nc == 0.0 {
         crate::chdtrc(df, x)
     } else {
-        chn_sf(x, df, nch.nc)
+        chn_sf(x, df, nch.nc, first)
     };
     q - sf
 }
 
-fn fnc_residual(f: f64, ncf: &Ncf, p: f64) -> f64 {
+fn fnc_residual(f: f64, ncf: &Ncf, p: f64, first: &SfStart) -> f64 {
     let q = 1.0 - p;
     if q < SF_SWITCH && (ncf.pnonc == 0.0 || ncf.dfn.is_infinite()) {
         return q - crate::fdtrc(ncf.dfn, ncf.dfd, f);
@@ -990,7 +988,7 @@ fn fnc_residual(f: f64, ncf: &Ncf, p: f64) -> f64 {
     if q >= SF_SWITCH || poisson_shift_lost(ncf.dfn, ncf.pnonc) {
         return cumfnc(f, ncf) - p;
     }
-    q - fnc_sf(f, ncf.dfn, ncf.dfd, ncf.pnonc)
+    q - fnc_sf(f, ncf.dfn, ncf.dfd, ncf.pnonc, first)
 }
 
 /// Cumulative distribution function of the noncentral chi-square distribution
@@ -1113,7 +1111,7 @@ pub fn chndtri(p: f64, df: f64, nc: f64) -> f64 {
         };
         // Unlike in cdflib, cache the fixed-shape log prefactor across CDF evaluations.
         let ln_norm = (nc >= 2.0 * f64::MIN_POSITIVE).then(|| ln_igam_fac_norm(a + center));
-        let residual = |x| chn_residual(x, df, &nch, p, ln_norm);
+        let residual = |x| chn_residual(x, df, &nch, p, ln_norm, &OnceCell::new());
         // Unlike in cdflib, try bracketed Newton before the existing solver.
         if let Some(ln_norm) = ln_norm
             && (MIN_P..MAX_P).contains(&p)
@@ -1221,7 +1219,7 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
     // the CDF decreases in df
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
         let nch = Nch::new(nc);
-        find_df_root(|df| chn_residual(x, df, &nch, p, None), false)
+        find_df_root(|df| chn_residual(x, df, &nch, p, None, &OnceCell::new()), false)
     })
 }
 
@@ -1247,7 +1245,9 @@ pub fn chndtrinc(x: f64, df: f64, p: f64) -> f64 {
     }
     // the CDF decreases in nc, from chdtr(df, x) at nc = 0
     limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
-        let nc = find_nc_root(|nc| chn_residual(x, df, &Nch::new(nc), p, None));
+        let first = OnceCell::new();
+        let func = |nc| chn_residual(x, df, &Nch::new(nc), p, None, &first);
+        let nc = find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false);
         // Unlike in cdflib, refine in the upper tail or when exp(-nc/2) amplifies CDF roundoff of
         // O(max(1, |ln p|) eps) by at least two bits.
         if 2.0 * nc < (-p.ln()).max(1.0) || nc <= 2.0 && 1.0 - p <= CHN_UPPER {
@@ -1521,7 +1521,12 @@ pub fn ncfdtri(dfn: f64, dfd: f64, nc: f64, p: f64) -> f64 {
     limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
         // as low as the smallest subnormal, like `chndtri`
         let ncf = Ncf::new(dfn, dfd, nc);
-        find_positive_root(|f| fnc_residual(f, &ncf, p), DENORM_MIN, f64::MAX, true)
+        find_positive_root(
+            |f| fnc_residual(f, &ncf, p, &OnceCell::new()),
+            DENORM_MIN,
+            f64::MAX,
+            true,
+        )
     })
 }
 
@@ -1848,8 +1853,9 @@ pub fn ncfdtridfd(dfn: f64, p: f64, nc: f64, f: f64) -> f64 {
     {
         return f64::NAN;
     }
-    limit_if_p_is_0_or_1(p, true)
-        .unwrap_or_else(|| find_df_root(|dfd| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p), true))
+    limit_if_p_is_0_or_1(p, true).unwrap_or_else(|| {
+        find_df_root(|dfd| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p, &OnceCell::new()), true)
+    })
 }
 
 /// Inverse of [`ncfdtr`] with respect to `dfn`
@@ -1879,7 +1885,7 @@ pub fn ncfdtridfn(p: f64, dfd: f64, nc: f64, f: f64) -> f64 {
     }
     // ncfdtr goes from exp(-nc/2) at dfn = 0 to chdtrc(dfd, dfd / f) at dfn = inf
     let increasing = crate::chdtrc(dfd, dfd / f) > (-nc / 2.0).exp();
-    let func = |dfn| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p);
+    let func = |dfn| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p, &OnceCell::new());
     limit_if_p_is_0_or_1(p, increasing).unwrap_or_else(|| find_df_root(func, increasing))
 }
 
@@ -1906,8 +1912,11 @@ pub fn ncfdtrinc(dfn: f64, dfd: f64, p: f64, f: f64) -> f64 {
         return f64::NAN;
     }
     // the CDF decreases in nc
-    limit_if_p_is_0_or_1(p, false)
-        .unwrap_or_else(|| find_nc_root(|nc| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p)))
+    limit_if_p_is_0_or_1(p, false).unwrap_or_else(|| {
+        let first = OnceCell::new();
+        let func = |nc| fnc_residual(f, &Ncf::new(dfn, dfd, nc), p, &first);
+        find_positive_root(func, f64::MIN_POSITIVE, NC_MAX, false)
+    })
 }
 
 /// Cumulative distribution function of the noncentral t distribution
