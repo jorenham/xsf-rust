@@ -3,7 +3,7 @@
 
 use std::f64::consts::{LN_2, SQRT_2, TAU};
 
-use crate::consts::DENORM_MIN;
+use crate::consts::{DENORM_MIN, SQRT_EPSILON};
 use crate::ext::quadpack::{REL_ROUNDOFF_FLOOR, quad};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::{beta, bivariate_normal_cdf, stdtr, trivariate_normal_cdf};
@@ -131,11 +131,18 @@ pub fn bivariate_t_cdf(h: f64, k: f64, r: f64, nu: f64) -> f64 {
     if r == 1.0 || h.is_infinite() || k.is_infinite() {
         return stdtr(nu, h.min(k));
     }
-    let base = student_interval(-h, k, k + h, nu, student_tail_factor(nu));
     let end = (-r).acos();
     // Average the normal correlation derivative over the chi scale.
     // With r = -cos(t), the Jacobian cancels the density's singular factor.
     let (a, b, m) = scaled_axes(h, k);
+    let interval = |lo, hi| student_interval(lo, hi, hi - lo, nu, student_tail_factor(nu));
+    // For h ≈ -k the integrand has a boundary layer that is too thin for the quadrature. There, use
+    // the value at a = 0 and its first derivative, half the marginal density.
+    let (base, a) = if a.abs() * (nu + 1.0).min(m * m) < SQRT_EPSILON * end * b.abs() {
+        (0.5 * (interval(-h, k) - interval(k, -h)), 0.0)
+    } else {
+        (interval(-h, k), a)
+    };
     let exponent = |t: f64| {
         let (s, c) = (0.5 * t).sin_cos();
         radial_exponent((a / s).hypot(b / c), m, nu)
@@ -149,42 +156,68 @@ pub fn bivariate_t_cdf(h: f64, k: f64, r: f64, nu: f64) -> f64 {
     base + integral / TAU
 }
 
-/// Probability on the singular plane where the last two conditional residuals are opposite.
+/// Probability of the strip between two half-planes that cross at `x`, up to `h` and on one side of
+/// `x`, as a difference of bivariate CDFs. `None` if they cancel too much relative to the result,
+/// to which the caller adds `rest`.
+fn strip_probability(
+    h: f64,
+    x: f64,
+    left_of_x: bool,
+    [k, l]: [f64; 2],
+    [a, b]: [f64; 2],
+    nu: f64,
+    rest: f64,
+    min_fraction: f64,
+) -> Option<f64> {
+    if !left_of_x && x >= h {
+        return Some(0.0);
+    }
+    let end = if left_of_x { h.min(x) } else { h };
+    // Reflect to the smaller tails, by the conditional limits at the most likely point.
+    let mode = end.min(0.0);
+    let (y, ry, z, rz) = if k - a * mode <= l - b * mode {
+        (k, a, -l, -b)
+    } else {
+        (l, b, -k, -a)
+    };
+    let half_planes = |x| (bivariate_t_cdf(x, y, ry, nu), bivariate_t_cdf(x, z, rz, nu));
+    let (upper, lower) = half_planes(end);
+    // The result is at most `upper`.
+    if upper <= min_fraction * (upper + lower) {
+        return None;
+    }
+    let (p, total) = if left_of_x {
+        (upper - lower, upper + lower)
+    } else {
+        let (upper_x, lower_x) = half_planes(x);
+        ((upper - lower) - (upper_x - lower_x), (upper + lower) + (upper_x + lower_x))
+    };
+    // `min_fraction` limits the cancellation in `p`, and MIN_TAIL_FRACTION that in the result.
+    (p > min_fraction * total || p + rest > MIN_TAIL_FRACTION * total).then_some(p)
+}
+
+/// Probability on the singular plane where the last two conditional residuals are opposite, for a
+/// caller that adds `rest` to it.
 fn singular_probability(
     [h, k, l]: [f64; 3],
     [a, sa]: [f64; 2],
     [b, sb]: [f64; 2],
     m: f64,
     nu: f64,
-    min_base_fraction: Option<f64>,
+    rest: f64,
+    min_fraction: f64,
 ) -> f64 {
     let slope = a * sb + b * sa;
     // Compare bounds in the signed radial exponent. A finite crossing can lie beyond MAX.
     let zh = radial_exponent(h, 1.0, nu).copysign(h);
     let (lo, hi) = if slope != 0.0 {
         let q = (k / m).mul_add(sb, (l / m) * sa) / slope;
-        if let Some(fraction) = min_base_fraction {
-            let x = q * m;
-            if x.is_finite() {
-                // Subtract the two conditional half-planes on the overlap in X.
-                let difference = |x| {
-                    let upper = bivariate_t_cdf(x, k, a, nu);
-                    let lower = bivariate_t_cdf(x, -l, -b, nu);
-                    (upper - lower, upper + lower)
-                };
-                let (p, total) = if slope > 0.0 {
-                    difference(h.min(x))
-                } else if x < h {
-                    let (p, total) = difference(h);
-                    let (prefix, prefix_total) = difference(x);
-                    (p - prefix, total + prefix_total)
-                } else {
-                    (0.0, 0.0)
-                };
-                if p > fraction * total {
-                    return p;
-                }
-            }
+        let x = q * m;
+        if x.is_finite()
+            && let Some(p) =
+                strip_probability(h, x, slope > 0.0, [k, l], [a, b], nu, rest, min_fraction)
+        {
+            return p;
         }
         let z = radial_exponent(q, m, nu).copysign(q);
         if slope > 0.0 {
@@ -262,14 +295,14 @@ fn singular_probability(
 /// - [`stdtr`]: univariate Student t CDF
 #[must_use]
 pub fn trivariate_t_cdf(h1: f64, h2: f64, h3: f64, r12: f64, r13: f64, r23: f64, nu: f64) -> f64 {
-    trivariate_t_cdf_impl([h1, h2, h3], [r12, r13, r23], nu, None)
+    trivariate_t_cdf_impl([h1, h2, h3], [r12, r13, r23], nu, MIN_TAIL_FRACTION)
 }
 
 pub(super) fn trivariate_t_cdf_impl(
     [h1, h2, h3]: [f64; 3],
     [r12, r13, r23]: [f64; 3],
     nu: f64,
-    min_base_fraction: Option<f64>,
+    min_fraction: f64,
 ) -> f64 {
     if !(nu > 0.0)
         || [h1, h2, h3].iter().any(|x| x.is_nan())
@@ -330,7 +363,6 @@ pub(super) fn trivariate_t_cdf_impl(
     let [sa, sb] = [a, b].map(|r| ((1.0 - r) * (1.0 + r)).sqrt());
     let ab = sa * sb;
     let (kp, km, m) = scaled_axes(k, l);
-    let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu, min_base_fraction);
     // Increase the residual correlation from -1 to (c - a*b)/(sa*sb).
     let end = det.max(0.0).sqrt().atan2(a.mul_add(b, -c));
     let (a_plus_b, a_minus_b) = (a + b, a - b);
@@ -359,5 +391,7 @@ pub(super) fn trivariate_t_cdf_impl(
         };
         jac * w * p
     };
-    (base + endpoint_integral(integrand, 0.0, end) / TAU).clamp(0.0, 1.0)
+    let rest = endpoint_integral(integrand, 0.0, end) / TAU;
+    let base = singular_probability([h, k, l], [a, sa], [b, sb], m, nu, rest, min_fraction);
+    (base + rest).clamp(0.0, 1.0)
 }
