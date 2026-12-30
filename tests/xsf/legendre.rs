@@ -743,6 +743,8 @@ fn test_assoc_legendre_p_near_roots() {
             ((8.23, -2, 0.563), -2.718_317_095_487_612_4e-8),
         ],
     );
+    // 1.27e-331, where the recurrence in order is unstable
+    xsref::assert_cases(assoc_legendre_p_real_degree, 0.0, &[((80.5, -80, 0.99999), 0.0)]);
     // next to an integer degree
     xsref::assert_cases(
         assoc_legendre_p_real_degree,
