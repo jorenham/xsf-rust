@@ -645,7 +645,7 @@ fn stdtri_halley(nu: f64, q: f64) -> Option<f64> {
     let center = Dd::new(0.5) - q;
     // The duplication formula can dispatch directly to the tail before computing the density.
     let pdf0 = LazyCell::new(|| stdtri_density_at_zero(a));
-    let sn = LazyCell::new(|| Dd::new(nu).sqrt());
+    let sn = LazyCell::new(|| Dd::new(nu).quick_sqrt());
     let (mut t, err) = if small_nu {
         let ln_w0 = stdtri_log_beta_root(nu, q, || *sn / *pdf0);
         if ln_w0.hi <= -LN_2 {
@@ -760,7 +760,7 @@ fn stdtri_center(a: f64, center: Dd, c: Dd, sn: Dd, mut v: f64) -> Option<f64> {
         let truncation = 16.0 * (a - 1.0).abs() * (1.0 + k) * h * h * h / (w * w);
         if h <= STEP_FRACTION * v.min(w / v) && truncation <= (f64::EPSILON / 128.0) * v * w {
             let v = Dd::new(v) + dv;
-            return Some((sn * v / (Dd::ONE - v * v).sqrt()).hi);
+            return Some((sn * v).quick_div((Dd::ONE - v * v).quick_sqrt()).hi);
         }
         v += dv;
     }

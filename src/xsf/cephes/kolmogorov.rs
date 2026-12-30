@@ -475,7 +475,8 @@ fn mod_nx(n: i32, x: f64) -> (f64, i32, f64) {
  *  Cman lies between 0.5 and 1, and the exponent has >=32-bit.
  */
 fn update_binomial(cman: &mut Dd, cexpt: &mut i32, n: i32, j: i32) {
-    let rat = Dd::new(f64::from(n - j)) / (f64::from(j) + 1.0);
+    // Unlike in xsf, correct the quotient only once.
+    let rat = Dd::new(f64::from(n - j)).quick_div(Dd::new(f64::from(j) + 1.0));
     let man2 = *cman * rat;
     let (man2, expt) = man2.frexp();
     debug_assert!(man2 != 0.0);
@@ -678,9 +679,11 @@ fn compute_av<P>(n: i32, x: f64, v: i32, cman: Dd, cexpt: i32, power: P) -> Dd
 where
     P: Fn(Dd, i32) -> (Dd, i32),
 {
-    let t2x = Dd::new(f64::from(n - v)) / f64::from(n) - x; /*  1 - x - v/n */
+    // Unlike in xsf, correct each quotient only once.
+    let over_n = |k: i32| Dd::new(f64::from(k)).quick_div(Dd::new(f64::from(n)));
+    let t2x = over_n(n - v) - x; /*  1 - x - v/n */
     let (t2, t2_e) = power(t2x, n - v);
-    let t1x = Dd::new(f64::from(v)) / f64::from(n) + x; /* x + v/n */
+    let t1x = over_n(v) + x; /* x + v/n */
     let (t1, t1_e) = power(t1x, v - 1);
     let mut ans = t1 * t2;
     ans = ans * cman;
@@ -908,9 +911,11 @@ fn smirnov_(n: i32, x: f64) -> ThreeProbs {
 
             if aj.is_finite() && (aj != 0.0) {
                 /* coeff = 1/x + (j-1)/(x+j/n) - (n-j)/(1-x-j/n) */
-                // Unlike in xsf, keep n (v - 1) and n x exact, since the upper sum cancels.
-                daj_coeff = (Dd::new(f64::from(n)) * f64::from(v - 1)) / (nx_d + f64::from(v))
-                    - (f64::from(n - v) * f64::from(n)) / (f64::from(n - v) - nx_d);
+                // Unlike in xsf, keep n (v - 1), n (n - v) and n x exact, since the upper sum
+                // cancels, and correct each quotient only once.
+                let (n_d, m) = (Dd::new(f64::from(n)), f64::from(n - v));
+                daj_coeff = (n_d * f64::from(v - 1)).quick_div(nx_d + f64::from(v))
+                    - (n_d * m).quick_div(m - nx_d);
                 daj_coeff = daj_coeff + one_over_x;
                 daj = aj * daj_coeff;
 
