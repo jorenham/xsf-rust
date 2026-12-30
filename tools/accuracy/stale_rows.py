@@ -6,16 +6,16 @@ Usage (from the repository root; or `just stale-rows`):
     uv run --project tools tools/accuracy/stale_rows.py [--base REV] [--head REV]
         [--only NAME ...] [--budget SECONDS] [--jobs N]
 
-Check the head page against the checked-out specs for missing or obsolete domain keys.
-Ignore footnote marks and text. For affected functions (see `affected.py`), compare the
-unchanged rows using both dump programs on the same inputs from `accuracy.py`. A row is
-stale if the renderings differ on this machine with the same references and comparisons,
-except for a single rounding step in `same` or the xsf-rust gmean alone, which can depend on
-the C++ build or the platform libm, or a change of `same` alone where neither side renders the
-checked-in one. On Linux with glibc, if only the positive, finite xsf-rust peak or gmean changes,
-replay the row with libm an ulp off. At display precision, the head range (including the native
-run) must cover the checked-in value and fit inside the base range for each metric. Keep the row
-stale if either metric worsens in any mode without improving in another.
+Check the head page against the checked-out specs for missing or obsolete domain keys. Ignore
+footnote marks and text. For affected functions (see `affected.py`), compare the unchanged rows
+using both dump programs on the same inputs from `accuracy.py`. A row is stale if the renderings
+differ on this machine with the same references and comparisons, except for a single rounding
+step in `same` or the xsf-rust gmean alone, which can depend on the C++ build or the platform
+libm, or a change of `same` alone that is at most the distance between the base and the
+checked-in value. On Linux with glibc, if only the positive, finite xsf-rust peak or gmean
+changes, replay the row with libm an ulp off. At display precision, the head range (including the
+native run) must cover the checked-in value and fit inside the base range for each metric. Keep
+the row stale if either metric worsens in any mode without improving in another.
 
 The references that are not cached in `.cache/refs/` are computed for at most `--budget` seconds;
 the domains left without them are reported as unchecked. (Those of some sections, e.g. the
@@ -117,8 +117,8 @@ def one_step(a: str, b: str) -> bool:
 
 def step_warning(base: str, head: str, page: str) -> str | None:
     """Warn only if the final `same` percentage or the xsf-rust gmean alone moves by one
-    displayed unit, or if `same` alone moves, and the C++ build of this machine doesn't reproduce
-    the one of `page`."""
+    displayed unit, or `same` alone by at most the distance from `base` to the checked-in `page`,
+    which another C++ build explains."""
     old, new = base.split("</td>"), head.split("</td>")
     diff = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
     if len(old) != len(new) or len(diff) != 1:
@@ -132,8 +132,9 @@ def step_warning(base: str, head: str, page: str) -> str | None:
         return f"warning: gmean changed from {a} to {b}"
     if i == len(old) - 2 and a.endswith("%") and b.endswith("%"):  # before "</tr>"
         # (the page can have more columns)
-        saved = displayed(page.split("</td>")[-2])[1]
-        if step or saved not in (a, b):
+        cells = a, b, displayed(page.split("</td>")[-2])[1]
+        x, y, saved = (Decimal(cell.removesuffix("%")) for cell in cells)
+        if step or abs(y - x) <= abs(saved - x):
             return f"warning: same changed from {a} to {b}"
     return None
 

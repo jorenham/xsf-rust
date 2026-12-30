@@ -184,10 +184,9 @@ class TestStaleRows(unittest.TestCase):
             f"warning: same changed from 100% to {100 - unit}%",
         )
         self.assertIsNone(stale_rows.step_warning(base, two, base))
-        # neither side renders the checked-in share
-        self.assertIsNotNone(
-            stale_rows.step_warning(base, two, base.replace("100%", "8.3%"))
-        )
+        # a change up to the distance to the checked-in share
+        self.assertIsNotNone(stale_rows.step_warning(base, two, two))
+        self.assertIsNone(stale_rows.step_warning(base, two, one))
         self.assertIsNone(stale_rows.step_warning(base, base.replace("1e", "2e"), base))
         self.assertIsNone(stale_rows.step_warning(base, one.replace("1e", "2e"), base))
         self.assertEqual(
