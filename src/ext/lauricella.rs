@@ -3,15 +3,20 @@
 use core::cell::Cell;
 use core::iter::zip;
 
+use num_bigint::BigInt;
+use num_traits::Signed;
+
+use super::fixed::{pair, to_f64};
 use super::multivariate_t_cdf::log_radius_step;
 use super::{DD_ROUNDING, Scaled, ln_dd, scaled_gamma_ratio_dd};
 use crate::consts::LN_EPSILON;
 use crate::utils::is_nonpos_int;
-use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, ldexp_f64};
 
 /// Largest bound on the relative error of a result
 const TOLERANCE: f64 = 1e-11;
-/// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them
+/// Limits the time: the evaluated factors, and the steps of `taylor_coefficient` for each of them,
+/// which cost one per 64 bits in fixed point
 const MAX_WORK: f64 = 262_144.0;
 
 /// `[b, z]` of a factor (q + z)^-b
@@ -259,6 +264,141 @@ fn raised(a: Dd, d: Dd, factors: &[Factor], work: &Cell<f64>) -> Option<(f64, f6
     Some((y, err / y.abs()))
 }
 
+/// The sum of (a)_n / (c)_n T_n(b, w) over n, for w_i = 1 - z_i / mid
+///
+/// The h_i of `taylor_coefficient`, times (a)_n / (c)_n, are summed in fixed point, from the exact
+/// fractions w_i = `w[i] / den` and b_i w_i = `bw[i] / den`.
+struct MidpointSeries {
+    a: f64,
+    c: f64,
+    w: Vec<BigInt>,
+    bw: Vec<BigInt>,
+    den: BigInt,
+}
+
+impl MidpointSeries {
+    /// For z_i = 1 - x_i, with z_0 = 1 and b_0 = c - sum b_i
+    fn new(a: f64, b: &[f64], c: f64, x: &[f64], mid: f64) -> Self {
+        // Multiplying by 2^shift makes all values integers.
+        let values = b.iter().chain(x).chain([&c, &mid]);
+        let shift = values.map(|&v| pair(v, 0.0).2).fold(0, i32::max);
+        let scaled = |&v: &f64| pair(v, ldexp_f64(1.0, -shift)).0;
+
+        let b0 = scaled(&c) - b.iter().map(scaled).sum::<BigInt>();
+        let b = b.iter().map(scaled).chain([b0]);
+        let x = x.iter().map(scaled).chain([BigInt::ZERO]);
+        // w_i = (mid - 1 + x_i) / mid
+        let mid = scaled(&mid);
+        let mid_m1 = &mid - scaled(&1.0);
+        let w_mid: Vec<_> = x.map(|x| &mid_m1 + x).collect();
+        Self {
+            a,
+            c,
+            // b_i adds a factor 2^shift, so that w_i and `den` need that too.
+            bw: zip(b, &w_mid).map(|(b, w)| b * w).collect(),
+            w: w_mid.iter().map(|w| w << shift).collect(),
+            den: mid << shift,
+        }
+    }
+
+    /// The sum up to the term n and the sum of its |h_i|, for n = 1, 2, .. in units of 2^-bits
+    ///
+    /// Each h_i and each term is rounded, by less than one unit.
+    fn partial_sums(&self, bits: i32) -> impl Iterator<Item = (BigInt, BigInt)> {
+        let (a, c, shift) = pair(self.a, self.c);
+        let mut h = vec![BigInt::ZERO; self.w.len()];
+        let mut term = BigInt::ONE << bits;
+        let mut sum = term.clone();
+        (0_u32..).map(move |k| {
+            let k_scaled = BigInt::from(k) << shift;
+            let (num, den) = (&a + &k_scaled, (&c + &k_scaled) * &self.den);
+            for (h, (w, bw)) in zip(&mut h, zip(&self.w, &self.bw)) {
+                *h = (&*h * w + &term * bw) * &num / &den;
+            }
+            term = h.iter().sum::<BigInt>() / (k + 1);
+            sum += &term;
+            (sum.clone(), h.iter().map(Signed::abs).sum())
+        })
+    }
+
+    /// max |w_i| and sum_i |b_i w_i|
+    fn norms(&self) -> Option<[f64; 2]> {
+        let bits = self.den.bits() as i32;
+        let den = to_f64(&self.den, bits)?;
+        let max_w = self.w.iter().map(Signed::abs).max()?;
+        let sum_bw = self.bw.iter().map(Signed::abs).sum::<BigInt>();
+        Some([to_f64(&max_w, bits)? / den, to_f64(&sum_bw, bits)? / den])
+    }
+
+    /// The first partial sum with a negligible rest, and a bound on its relative error
+    fn sum(&self, bits: i32, work: &Cell<f64>) -> Option<Scaled> {
+        let [max_w, sum_bw] = self.norms()?;
+        // As |T_n| <= sum_i |h_i| / n, the step from n to n + 1 multiplies sum_i |h_i| by at most
+        // this times |(a + n) / (c + n)|.
+        let growth = |n: f64| max_w + sum_bw / n;
+
+        let count = self.w.len() as f64;
+        let step_work = count * f64::from(bits) / 64.0;
+        // Bounds on the errors of sum_i |h_i| and of the partial sum, in units of 2^-bits
+        let (mut h_err, mut sum_err) = (0.0, 0.0);
+        let sums = self.partial_sums(bits);
+        let affordable = sums.take_while(|_| spend(work, step_work).is_some());
+        for (n, (sum, h_sum)) in zip(1_u32.., affordable) {
+            // The step from k to n = k + 1
+            let (k, n) = (f64::from(n - 1), f64::from(n));
+            let ratio = ((self.a + k) / (self.c + k)).abs();
+            // The term k is off by at most h_err / k + 1, and each new h_i is rounded.
+            h_err = ratio * (growth(k.max(1.0)) * h_err + sum_bw) + count;
+            sum_err += h_err / n + 1.0;
+            // The h_i / 2^bits stay below h_err, so that this stops an overflow of both.
+            sum_err.is_finite().then_some(())?;
+
+            let ends = self.a + k == 0.0;
+            if !ends && k <= -self.c {
+                continue;
+            }
+            // For k > -c, (a + k) / (c + k) tends to 1 monotonically, so that all later ratios are
+            // at most max(ratio, 1) in size. For a + k = 0 all later terms are 0.
+            let decay = if ends {
+                0.0
+            } else {
+                ratio.max(1.0) * growth(n)
+            };
+
+            // Relative to 2^(top - 1), which is at most |sum| if that is nonzero
+            let top = sum.bits() as i32;
+            let relative = |units: f64| ldexp_f64(units, 1 - top);
+            let rounding = relative(sum_err);
+            let h_bound = to_f64(&h_sum, top - 1)? + relative(h_err);
+            // The later terms are at most h_bound / n (decay + decay^2 + ..).
+            let tail = h_bound * decay / ((1.0 - decay).max(0.0) * n);
+            if tail <= rounding.max(f64::EPSILON) {
+                let err = rounding + tail + f64::EPSILON;
+                return Scaled::new(to_f64(&sum, top)?, top - bits, err);
+            }
+        }
+        None
+    }
+}
+
+/// F_D(a; b; c; x) = R_{-a}(b; z) for z_i = 1 - x_i, with z_0 = 1 and sum b = c
+///
+/// By DLMF 19.16.11 and 19.19.2 this is mid^-a times the `MidpointSeries`. The midpoint of the z_i
+/// minimizes max |w_i|.
+fn midpoint_series(a: f64, b: &[f64], c: f64, x: &[f64]) -> Option<Scaled> {
+    let [lo, hi] = [f64::min, f64::max].map(|f| x.iter().copied().fold(0.0, f));
+    let mid = 1.0 - 0.5 * (lo + hi);
+    let series = MidpointSeries::new(a, b, c, x, mid);
+    let work = Cell::new(MAX_WORK);
+    let mut bits = 256;
+    let mut sum = series.sum(bits, &work)?;
+    while sum.err > TOLERANCE {
+        bits *= 2;
+        sum = series.sum(bits, &work)?;
+    }
+    Some(mul_exp_sum(sum, [-a * ln_dd(mid)]))
+}
+
 /// Lauricella hypergeometric function $F_D(a;b_1,\ldots,b_n;c;x_1,\ldots,x_n)$
 ///
 /// # Definition
@@ -299,12 +439,13 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
         return Some(f64::NAN);
     }
     let used = zip(b, x).filter(|&(&b, &x)| b != 0.0 && x != 0.0);
-    let b0 = used.clone().fold(Dd::new(c), |s, (&b, _)| s - b);
-    let factors = used.map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)]);
-    let factors: Vec<_> = factors.chain([[b0, Dd::ONE]]).collect();
-    if a == 0.0 || factors.len() == 1 {
+    let (b, x): (Vec<_>, Vec<_>) = used.unzip();
+    if a == 0.0 || b.is_empty() {
         return Some(1.0);
     }
+    let b0 = b.iter().fold(Dd::new(c), |s, &b| s - b);
+    let factors = zip(&b, &x).map(|(&b, &x)| [Dd::new(b), 1.0 - Dd::new(x)]);
+    let factors: Vec<_> = factors.chain([[b0, Dd::ONE]]).collect();
 
     let (a, d) = (Dd::new(a), Dd::new(c) - a);
     let method = if a > 0.0 || d > 0.0 {
@@ -312,6 +453,8 @@ pub fn lauricella_fd(a: f64, b: impl AsRef<[f64]>, c: f64, x: impl AsRef<[f64]>)
     } else {
         raised
     };
-    let (y, err) = method(a, d, &factors, &Cell::new(MAX_WORK))?;
-    (err <= TOLERANCE).then_some(y)
+    method(a, d, &factors, &Cell::new(MAX_WORK))
+        .filter(|&(_, err)| err <= TOLERANCE)
+        .or_else(|| midpoint_series(a.hi, &b, c, &x).map(Scaled::to_f64))
+        .map(|(y, _)| y)
 }
