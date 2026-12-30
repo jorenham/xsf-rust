@@ -45,9 +45,10 @@
 //! parameter, those starts come from the steps down in that one from where it is positive.
 //!
 //! The steps can make the errors of the series and their own rounding errors larger by many orders
-//! of magnitude. An error `e` of the F at `k` steps from the result adds `g_k e` to it, where the
-//! `g_k` follow from the adjoint recurrence, upwards from `g_0 = 1`. This estimate is not a bound,
-//! as the `g_k` are computed in `f64` from the rounded coefficients.
+//! of magnitude, so the error of the result is estimated: an error `e` of the F at `k` steps from
+//! the result adds `g_k e` to it, where the `g_k` follow from the adjoint recurrence, upwards from
+//! `g_0 = 1`. The estimate is not a bound, as the `g_k` are computed in `f64` from the rounded
+//! coefficients.
 
 use core::array::from_fn;
 use core::cell::Cell;

@@ -1391,8 +1391,8 @@ fn rj_unscaled<T: Num>(
     let mut sm = dm * 0.5;
     // Unlike in xsf, the step also comes first for complex arguments if both `delta` and `s^2`
     // still underflow in the loop after upscaling: its `R_C` terms need both, the step's neither.
-    // Not if the shifted arguments leave the domain: a subnormal imaginary part counts as 0, but
-    // can make theirs normal.
+    // The step is discarded if the shifted arguments leave the domain: a subnormal imaginary part
+    // counts as 0, but can make theirs normal.
     if !real && underflows_in_loop(delta) && underflows_in_loop(sm * sm) {
         let (status, res) = rj_duplicated(xm, ym, zm, p, 0.5, rerr, noasymp, left);
         if status != ExitStatus::BadArgs {
@@ -1412,8 +1412,8 @@ fn rj_unscaled<T: Num>(
     // Unlike in xsf, evaluate `R_C` from `u` if `1 + t` cancels, e.g. after a step where `p + lam`
     // cancels, as `R_C(1, u) ~ ln(4 / u) / 2` there, but only where `u` keeps the side of the cut:
     // in the right half-plane, and for real `lam`, where `Im(p + lam) = 4^-m Im p` (see
-    // `MIN_IM_P`). Elsewhere, `p + lam` can lose a tiny `Im p`, and `u` its side of the cut. NaN if
-    // `u` underflows.
+    // `MIN_IM_P`). Elsewhere, `p + lam` can lose a tiny `Im p`, and `u` its side of the cut. The
+    // result from `u` is NaN if `u` underflows.
     let rc1 = |t: T, u: T| {
         if !((right || real_lam) && cancels(T::from(1.0), u)) {
             t.safe_atan_sqrt_div()
