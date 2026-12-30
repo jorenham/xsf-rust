@@ -45,10 +45,7 @@ const PFQ_MAXITER: u32 = 10_000;
 /// about 20 times as long
 const PFQ_DD_MAXITER: u32 = PFQ_MAXITER / 4;
 
-/// Default term limit for `pfq_series_long`
-///
-/// Of 199 `None` of 3F2 on 20000 points, it gives 13, and twice as many terms would give 4
-/// more, in up to twice the time (measured).
+/// Default term limit for `pfq_series_long` (empirical)
 const PFQ_LONG_MAXITER: u32 = 2 * PFQ_MAXITER;
 
 /// Largest estimated relative error of an accurate result, after which no other method is tried
@@ -206,14 +203,12 @@ const PFQ_WENIGER_MAX_Z: f64 = -0.6;
 /// accurate there (measured)
 const PFQ_WENIGER_FIRST_Z: f64 = -1.5;
 
-/// From this `|z|` on, `hyp2f2` tries the asymptotic expansion before the series, as for
-/// `z < 0` the terms of the series then reach about `e^|z| > 10^13`, and the expansion
-/// is often accurate and cheaper
+/// From this `|z|` on, `hyp2f2` tries the asymptotic expansion before the series, as for `z < 0`
+/// the terms of the series then reach about `e^|z| > 10^13`
 const HYP2F2_ASYMPTOTIC_FIRST: f64 = 30.0;
 
-/// From this `-z` on, `hyp1f2` tries the asymptotic expansion before the series, as the terms of
-/// the series then reach about `e^(2 sqrt(-z)) > 10^13`, and the expansion is often accurate
-/// and cheaper (for `z > 0`, the series is more accurate)
+/// From this `-z` on, `hyp1f2` tries the asymptotic expansion before the series, as for
+/// `HYP2F2_ASYMPTOTIC_FIRST` with terms of about `e^(2 sqrt(-z))`
 const HYP1F2_ASYMPTOTIC_FIRST: f64 = 225.0;
 
 /// If the terms of the series of pFq for `p <= q` and `z < 0` reach about this power of

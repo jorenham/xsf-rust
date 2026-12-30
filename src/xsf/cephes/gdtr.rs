@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library Release 2.3:  March,1995
 //! Copyright 1984, 1987, 1995 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use super::dd_real::{DoubleDouble, dd, frexp_f64, two_prod_split};
 use super::igam::{igam_fac, igam_with_fac, igamc_with_fac};

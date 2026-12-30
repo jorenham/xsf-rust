@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library Release 2.4:  March,1996
 //! Copyright 1984, 1996 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use super::incbet::{INCBET_TINY, IncbetNorm, betainc_xy, incbet_lnpow, incbet_xy_with_norm};
 use crate::consts::{DENORM_MIN, SQRT_EPSILON};

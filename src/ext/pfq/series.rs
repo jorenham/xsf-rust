@@ -170,10 +170,8 @@ pub(super) fn pfq_ratio_bound_log(a: &[f64], b: &[f64], z: f64, n: f64) -> f64 {
 /// The ratios are at most 1 up to `m0 = n + delta`, where `base` bounds `|z|` times the paired
 /// ratios and `delta = base^(-1/k) - x_s` for the largest unpaired `x_s = up_s[low_s.len()]`. From
 /// `m0` on they grow if the derivative of their log is positive: the `k` unpaired factors add at
-/// least `k / (x_s + m - n)`, and each pair with `u > l` subtracts
-/// `(u - l) / ((u + m - n) (l + m - n))`. Times `x_s + m - n`, that is at most
-/// `(u - l) / (l + delta)` times `max(1, (x_s + delta) / (u + delta))` (for descending `up_s`,
-/// `(x_s + m - n) / (u + m - n)` is at most 1 and increases toward 1).
+/// least `k / (x_s + m - n)`, and each pair with `u > l` subtracts at most `(u - l) / (l + delta)
+/// max(1, (x_s + delta) / (u + delta))` over the same denominator.
 fn regrowth_certified(
     up_s: &[f64],
     low_s: &[f64],
@@ -923,10 +921,10 @@ pub(super) fn pfq_sum_terms<T: SeriesReal>(
 /// where the terms start to alternate, so that the weights of the `s_j` are positive. The same
 /// recursion for `|s_j|` then gives their weighted mean, which scales the rounding errors.
 ///
-/// It is computed in the arithmetic of `T`. The estimate is infinite if the orders up to
-/// `PFQ_WENIGER_MAXITER` did not converge, or if a term overflows, or underflows before the terms
-/// become large again. It is `None` if the terms only alternate after more than `PFQ_MAXITER`
-/// terms, or if a term before that overflows or underflows.
+/// The estimate is infinite if the orders up to `PFQ_WENIGER_MAXITER` did not converge, or if a
+/// term overflows, or underflows before the terms become large again. It is `None` if the terms
+/// only alternate after more than `PFQ_MAXITER` terms, or if a term before that overflows or
+/// underflows.
 ///
 /// 1. E. J. Weniger, "Nonlinear sequence transformations for the acceleration of convergence
 ///    and the summation of divergent series", Comput. Phys. Rep. 10 (1989), 189-371
@@ -1004,9 +1002,9 @@ pub(super) fn pfq_weniger<T: SeriesReal>(a: &[f64], b: &[f64], z: f64) -> Option
         // steps, also while the two still differ, so it has to agree as well.
         let other = (rows[1][0] / rows[1][1] - delta).to_f64().abs();
         if steps[0] <= tol && steps[1] <= tol && other <= tol {
-            // The steps also count, as they can be smaller than the error once the noise grows
-            // past them (e.g. by 4x per order for z = -16). Then they can also dip far below the
-            // error where it changes sign, so the largest of the last few (that it took) counts.
+            // The steps also count, as they can be smaller than the error once the noise grows past
+            // them, and can dip far below it where it changes sign, so the largest of the last few
+            // counts.
             let counted = if noise < rounding { 2 } else { steps.len() }.min(k + 1);
             let err = noise + steps[..counted].iter().fold(other, |m, &s| m.max(s));
             return Some((delta.to_f64(), err));
@@ -1028,10 +1026,7 @@ pub(super) fn pfq_weniger_dd(a: &[f64], b: &[f64], z: f64, settled: f64) -> Opti
     Some(Estimate::absolute((y, err + drift.sum::<f64>())))
 }
 
-/// Most terms that `pfq_overflow` follows
-///
-/// Of its 57 results without it on 1657 points where the other methods are not accurate, 55 are
-/// within it, and 54 within half of it (measured).
+/// Most terms that `pfq_overflow` follows (empirical)
 const PFQ_OVERFLOW_MAXITER: u32 = 4 * PFQ_MAXITER;
 
 /// `+-inf` for `0 < z < 1` where the largest term shows that `_{q+1}F_q` overflows, else `None`

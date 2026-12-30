@@ -379,17 +379,15 @@ fn asymptotic_sum_tol<T: Term>(
 /// growing terms keep growing. The size of a term `t_n` is the larger of the bounds on `t_n` and
 /// on `t_{n+1}`, as a `t_n` of a recurrence of order 2 can vanish while `t_{n+1}` does not.
 ///
-/// The error is the smallest size times `sqrt(2 pi |z|)`, about the sum of the terms near
-/// it, plus rounding. For terms of one sign, the remainder can be half of that, as for
-/// `sum_n n! / z^(n+1)` with `z > 0`, whose term ratios are also about `n / z`. The sum is the
-/// one whose error is smallest, as the rounding grows with `n`. It stops where the remainder is
-/// negligible if `ratio_bound(n) < 1`, so that no later term is larger before they grow for good.
+/// The error is the smallest size times `sqrt(2 pi |z|)`, about the sum of the terms near it, plus
+/// rounding. The sum is the one whose error is smallest, as the rounding grows with `n`. It stops
+/// where the remainder is negligible if `ratio_bound(n) < 1`, so that no later term is larger
+/// before they grow for good.
 ///
 /// Before term `settled + |z|`, the terms can grow again after a small one, and then shrink to
-/// smaller ones, e.g. after a tiny `a_m` or a small positive `1 + a_m - a_i + n` of a term of
-/// the algebraic part of pFq. So the error of a sum is taken to be at least its distance to any
-/// later sum, less the error of that one (a heuristic, as that error is an estimate too), and
-/// infinite if `PFQ_MAXITER` ends the terms while the last is larger than the smallest.
+/// smaller ones. So the error of a sum is taken to be at least its distance to any later sum, less
+/// the error of that one (a heuristic), and infinite if `PFQ_MAXITER` ends the terms while the last
+/// is larger than the smallest.
 pub(super) fn asymptotic_sum<T: Term>(
     terms: impl Iterator<Item = T>,
     settled: f64,
@@ -474,9 +472,7 @@ fn convergent_sum<T: Term>(
 }
 
 /// Sum of a terminating series of known `degree`, with its rounding error estimate
-///
-/// `step_roundings` bounds the rounding errors accumulated per recurrence step when generating
-/// each term (beyond the summation rounding itself).
+/// (`step_roundings` as in `convergent_sum`)
 fn polynomial_sum<T: SeriesReal>(
     mut terms: impl Iterator<Item = T>,
     degree: f64,
@@ -642,9 +638,8 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
         }
     };
     let terms = once(Dd::ONE).chain(pfq_terms_of(degree, 1.0, |n, t| t * ratio(n)));
-    // each double-double step does `up.len() + low.len()` additions (`<= 3 * 2^-106`) and
-    // multiplications (`<= 7 * 2^-106`) plus 1 division (`<= 15 * 2^-106`), bounded in units of
-    // `Dd::EPSILON = 64 * 2^-106` by `0.25 * (up + low + 2)` (`(16 * (up + low) + 32) * 2^-106`)
+    // bounds the at most `3 * 2^-106` per addition, `7 * 2^-106` per multiplication and `15 *
+    // 2^-106` of the division, in units of `Dd::EPSILON = 64 * 2^-106`
     let step_roundings = 0.25 * (up.len() + low.len() + 2) as f64;
     if degree.is_finite() {
         // (all of its terms, with per-step factor-product roundings in double-double)
@@ -668,14 +663,10 @@ fn pfq_alg_series_dd(a: &[f64], b: &[f64], m: usize, z: f64) -> (Dd, f64) {
         });
         asymptotic_sum(terms, settled, z.abs().sqrt(), bound)
     } else {
-        // Where its factors are positive, each paired one of a term ratio is monotone with the limit
-        // 1, and the unpaired one grows. So for `m >= n` the ratio is at most a `w(m)` that is linear
-        // in `m`, with `w(n) = above`, and at least `w(m) / spread`.
-        //
-        // The product of `w(n)` to `w(m)` is at most 1 while `w(n) + w(m) <= 2`: no term up to there
-        // is larger than term `n`. And from `w(m) >= spread` on, the terms grow for good. The sum
-        // only ends at an `n` with `above + spread <= 2` (above their rounding), and so not at a
-        // term that a later one exceeds.
+        // No term up to `m` is larger than term `n` while `w(n) + w(m) <= 2`, for a bound `w(m)` on
+        // the ratios that is linear in `m`, with `w(n) = above`. From `w(m) >= spread` on, the
+        // terms grow for good. So the sum only ends at an `n` with `above + spread <= 2` (above
+        // their rounding), and not at a term that a later one exceeds.
         let ends = |n: f64| {
             let shift = |x: &Dd| (*x + n).hi;
             let unpaired = shift(&up[low.len()]) / z.abs();
@@ -908,11 +899,10 @@ pub(super) fn pfq_exp_x_rel(kappa: usize) -> f64 {
 /// The terms `t_k = c_k x^-k` of the exponential part of the asymptotic expansion of
 /// pFq for `p <= q` (DLMF 16.11.1)
 ///
-/// With `D = x d/dx` and `kappa = q - p + 1`, the differential equation (DLMF 16.8.3) is
-/// `(D prod_j (D + kappa (b_j - 1)) - x^kappa prod_i (D + kappa a_i)) w = 0`, and each factor
-/// `D + g` maps `e^x x^s` to `e^x (x^(s+1) + (s + g) x^s)`. So `c_0 = 1` and
-/// `kappa k c_k = sum_{m=1}^q d_{m+1}(nu - k + m) c_{k-m}`, where `d_j(s)` is the
-/// coefficient of `e^x x^(s+q+1-j)` in the image of `e^x x^s`.
+/// With `D = x d/dx` and `kappa = q - p + 1`, the differential equation (DLMF 16.8.3) is `(D prod_j
+/// (D + kappa (b_j - 1)) - x^kappa prod_i (D + kappa a_i)) w = 0`. So `c_0 = 1` and `kappa k c_k =
+/// sum_{m=1}^q d_{m+1}(nu - k + m) c_{k-m}`, where `d_j(s)` is the coefficient of `e^x x^(s+q+1-j)`
+/// in the image of `e^x x^s`.
 fn pfq_exp_terms(
     a: &[f64],
     b: &[f64],
@@ -1220,9 +1210,8 @@ pub(super) fn pfq_asymptotic(
     };
     let mut y = Estimate::scaled(larger, smaller);
     // For p = q, also add the value of the smaller part where the bound on its size exceeds eps
-    // relative to the result and the estimated relative error of the value is below 1. This is
-    // DLMF 16.11.7 averaged over both signs: for z > 0, the real part of the algebraic part, and
-    // for z < 0 of the exponential part, with z^nu = |z|^nu e^(+-pi i nu).
+    // relative to the result and the estimated relative error of the value is below 1. This is DLMF
+    // 16.11.7 averaged over both signs.
     if kappa == 1
         && y.is_accurate()
         && y.y.is_finite()

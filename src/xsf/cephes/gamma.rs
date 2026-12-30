@@ -3,8 +3,6 @@
 //! From the Cephes Math Library Release 2.2 (July, 1992), Copyright 1984, 1987, 1989, 1992 by
 //! Stephen L. Moshier.
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf, the parity of `floor(|x|)` is determined with an `i64` instead of an `int`, which
 //! overflows (UB) for `|x| > 2^31`.
 
@@ -570,9 +568,8 @@ pub(crate) fn lgam_stirling_corr(mut x: f64) -> f64 {
 
 /// Stirling correction without subtracting large logs or recurring up to 13. Below 1/2, shift by
 /// one via Γ(x + 1) = x Γ(x). Above 1/2, tools/coeffs/stirling_tables.py interpolates x corr(x) at
-/// 28 Chebyshev nodes in u = 3/(x + 1) - 1. Estimated absolute error below 2e-19 before rounding,
-/// relative error below 0.4 ε on [1/2, 13] for the coefficients as rounded, excluding evaluation
-/// error.
+/// 28 Chebyshev nodes in u = 3/(x + 1) - 1. Relative error below 0.4 ε on [1/2, 13], excluding
+/// evaluation error.
 pub(crate) fn lgam_stirling_corr_fit(x: f64) -> f64 {
     // Unlike in xsf, use a Chebyshev fit for the Stirling correction below 13.
     #[rustfmt::skip]

@@ -3,8 +3,6 @@
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 2000 by Stephen L. Moshier
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf, `-n` wraps for `n = INT_MIN` (undefined behavior in C++).
 
 use crate::utils::neg_one_pow;

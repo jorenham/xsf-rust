@@ -186,7 +186,6 @@ fn ln_range_at_peak(ln_q: f64, k: f64, df: f64) -> f64 {
     ln_q + lo
 }
 
-/// Either tail of the studentized range distribution
 fn studentized_range_tail(q: f64, k: f64, df: f64, upper: bool) -> Option<f64> {
     studentized_range(q, k, df, upper, f64::EPSILON, false).map(|[p, _]| p)
 }

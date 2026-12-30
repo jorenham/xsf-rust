@@ -1,8 +1,7 @@
 //! Mathieu functions, translated into pure Rust from `xsf/cpu/specfun/specfun.h` (scipy/xsf@0e03761).
 //!
 //! The `cv0` polynomials in `q` are stored as a coefficient table (highest degree first) and
-//! evaluated with `polevl`, instead of the unrolled `if` branches in the C++ code, which evaluates
-//! them in the same order.
+//! evaluated with `polevl`, instead of the unrolled `if` branches in the C++ code.
 
 #![allow(clippy::let_and_return)]
 
@@ -752,10 +751,9 @@ fn flip_sign(fc: &mut [f64]) {
     }
 }
 
-/// Unlike in xsf (scipy/xsf#344), `fcoef` rescales its forward and backward recurrences `fc`,
-/// `u`, `f1` and their sum of squares `sp` if `sp` would exceed `sp_max`. Otherwise the
-/// coefficients are all 0 (e.g. for `m = 92, q = 0.01`, or `m = 170, q = 1500`), or all NaN if `fc`
-/// itself overflows (e.g. for `m = 200, q = 1`).
+/// Unlike in xsf (scipy/xsf#344), `fcoef` rescales its forward and backward recurrences `fc`, `u`,
+/// `f1` and their sum of squares `sp` if `sp` would exceed `sp_max`. Otherwise the coefficients are
+/// all 0 (e.g. for `m = 92, q = 0.01`), or all NaN if `fc` itself overflows.
 fn rescale(fc: &mut [f64], u: &mut f64, f1: &mut f64, sp: &mut f64, sp_max: f64) {
     if !(*sp + *f1 * *f1 <= sp_max) {
         let scale = f1.abs().recip();
@@ -1302,9 +1300,6 @@ pub(crate) fn mtu12(
 
     // Unlike in xsf, divide by a later coefficient where the products cancel by more than their
     // number before the turning point. Past it, they only do so next to the zeros of the function.
-    //
-    // The products with the coefficients up to the largest one, which mostly share a sign, then add
-    // up: the factors of the dominant ones are positive, as J_k(u) > 0 for k >= u (DLMF 10.21.3).
     let terms = f64::from(km);
     if kc == 1
         && gap > 0.0

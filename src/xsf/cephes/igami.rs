@@ -5,8 +5,6 @@
 //! Use, modification and distribution are subject to the
 //! Boost Software License, Version 1.0. (See accompanying file
 //!  LICENSE_1_0.txt or copy at <https://www.boost.org/LICENSE_1_0.txt>)
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::EGAMMA;
 use crate::xsf::cephes::igam::{IgamFac, igam_with_fac, igamc_with_fac};

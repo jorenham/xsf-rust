@@ -1,6 +1,4 @@
 //! Translated into pure Rust from `xsf/digammainv.h` (scipy/xsf@aed2682).
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::EGAMMA;
 use crate::xsf::cephes::consts::MAXLOG;

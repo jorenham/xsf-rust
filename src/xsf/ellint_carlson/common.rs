@@ -117,8 +117,7 @@ pub(super) fn sort_by<T: Copy>(arr: &mut [T], comp: impl Fn(&T, &T) -> bool) {
 ///   norm) stays above `min`, and the smallest nonzero part normal, and `None` if that leaves no
 ///   downscaling, e.g. for `[1e300, 1e-310]` with `min = f64::MIN_POSITIVE`
 ///
-/// So the callers' own handling of tiny or huge arguments is still reachable. `min` must be a
-/// normal power of 2.
+/// `min` must be a normal power of 2.
 pub(super) fn scale_factor<T: super::typing::Num>(args: &[T], min: f64) -> Option<f64> {
     scale_factor_of_parts(args, min, |a| [a.real().abs(), a.imag().abs()])
 }
@@ -225,9 +224,8 @@ pub(super) fn upscale_factor<T: super::typing::Num>(args: &[T]) -> Option<f64> {
 /// if the largest argument is above 2^256 and more than `2^254 / min` (2^1276 for
 /// `f64::MIN_POSITIVE`) times the smallest one
 ///
-/// Then a `duplicate` step raises the tiny ones to about the geometric mean of them and the
-/// largest one, and at least halves the largest one. Unscaled, sums of huge arguments may
-/// overflow, and results near the underflow threshold lose precision.
+/// Then a `duplicate` step raises the tiny ones to about the geometric mean of them and the largest
+/// one, and at least halves the largest one.
 pub(super) fn needs_duplication<T: super::typing::Num>(args: &[T], min: f64) -> bool {
     let sizes = args.iter().map(|a| a.max_norm());
     let amax = sizes.clone().fold(0.0, f64::max);

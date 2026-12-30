@@ -7,8 +7,6 @@
 //! Scipy changes:
 //! - 07-18-2016: improve evaluation of dn near quarter periods
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf, `(sn, cn, dn, phi)` is returned instead of written to output pointers, and the
 //! (unused) status code is dropped.
 

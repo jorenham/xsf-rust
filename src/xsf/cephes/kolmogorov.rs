@@ -16,7 +16,6 @@
 //!    D  =         sup     [P(x) - S (x)]
 //!     n     -inf < x < inf         n
 //!
-//!
 //!                  [n(1-d)]
 //!        +            -                    v-1              n-v
 //!    Pr{D   > d} =    >    C    d (d + v/n)    (1 - d - v/n)
@@ -52,8 +51,6 @@
 //! \[5\] van Mulbregt, Paul,  "Computing the Cumulative Distribution Function and Quantiles of the
 //!     limit of the Two-sided Kolmogorov-Smirnov Statistic"
 //!     <https://arxiv.org/abs/1803.00426>
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 //!
 //! `std::pow(6.0 * n * x + 1, 2)` is written as `t * t`, which is what GCC compiles it to, and
 //! what LLVM only does when optimizing.

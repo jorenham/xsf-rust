@@ -675,7 +675,7 @@ fn test_complex_erfc_overrange_diagonal() {
     xsref::assert_cases(parts(xsf::erfc), 4.0 * f64::EPSILON, &[(c64(x, x), [r, i])]);
 }
 
-// erf_zeros (from `scipy.speceial.tests.test_basic.TestErf.test_erf_zeros`)
+// erf_zeros (from `scipy.special.tests.test_basic.TestErf.test_erf_zeros`)
 
 #[test]
 fn test_erf_zeros() {
@@ -707,7 +707,6 @@ fn test_erf_zeros_large() {
 }
 
 xsref::tests! {
-    // dawsn
     test_dawsn_f64: "dawsn", "d-d", |x| xsf::dawsn(x[0]);
     test_dawsn_c64: "dawsn", "cd-cd", |x| xsf::dawsn(c64(x[0], x[1]));
 

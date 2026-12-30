@@ -341,11 +341,9 @@ fn kmn(
     //              Estimated loss of precision in the prolate joining factor.
     // ===================================================
 
-    // NOTE: `rk[nn - 1]` is never written (the second loop only writes rk[m + 1..=nn - 2]) but is
-    // read in the `dn` loop, so `dn[nn - 1]` is computed from uninitialized memory in C++ (here it
-    // is 0 * dn[nn - 2], i.e. +-0, or NaN if dn[nn - 2] is +-inf/NaN). kmn itself never reads
-    // `dn[nn - 1]` (only dn[m - 1]), but rmn2sp may read it in its `su2` / `sd2` loops. The
-    // Fortran original has the same bug (RK(NN) is read but never set).
+    // NOTE: `rk[nn - 1]` is never written but is read in the `dn` loop, so `dn[nn - 1]` is computed
+    // from uninitialized memory in C++ (here from 0). Only rmn2sp may read it. The Fortran original
+    // has the same bug.
     let nm: i32 = 25 + (0.5 * f64::from(n - m) + c) as i32;
     let nn: i32 = nm + m;
     let u = try_zeroed((nn + 4) as usize);
@@ -623,9 +621,7 @@ fn bessel_weight(m: i32, ip: i32, nm: i32, df: &[f64], kd: i32) -> f64 {
 
 /// Number of terms of the Bessel and Legendre sums, less than the length of `df`.
 fn term_count(m: i32, n: i32, c: f64) -> i32 {
-    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31 (g++ on x86-64 gives INT_MIN, so the count
-    // is negative and all sums are empty); `as i32` saturates (NaN -> 0, +inf -> i32::MAX, after
-    // which the addition overflows).
+    // NOTE: `(int)c` is UB in C++ for NaN or |c| >= 2^31; `as i32` saturates.
     25 + (n - m) / 2 + c as i32
 }
 
@@ -930,8 +926,8 @@ fn rmn2l(
     let (sum, _, eps1) = bessel_sum(m, n, df, r0, nm2, |l| sy[l as usize]);
 
     // NOTE: `(int)` of NaN or +-inf is UB (see `int_x86`), and reachable here, e.g. when `*R2f`
-    // overflows, as for `c == 0`, so that in xsf rswfp/rswfo skip rmn2sp/rmn2so, which would
-    // otherwise return NaN or 1e300. Here, rswfp and rswfo check the Wronskian instead.
+    // overflows, as for `c == 0`, so that xsf skips rmn2sp/rmn2so. Here, rswfp and rswfo check the
+    // Wronskian instead.
     let id1 = int_x86((eps1 / sum.abs() + eps).log10());
     *r2f = sum * a0;
 
@@ -1182,9 +1178,8 @@ fn rmn2sp(
     let ki = (m + ip).max(1);
     let nm3 = nm + ki;
     // NOTE: if this loop doesn't break early (e.g. when all terms vanish, as for c == 0), it reads
-    // dn[nm3 - 1] == dn[nn] (kmn writes only dn[0..nn]) for (ip == 0, m == 0) and for (ip == 1,
-    // frac(c) < 0.5), and pm[nm2 + 1] (lpmns writes only pm[0..=nm2]) for (ip == 0, m == 0). These
-    // are uninitialized reads in the C++ (here they read 0).
+    // elements of `dn` and `pm` that kmn and lpmns don't write. These are uninitialized reads in
+    // the C++ (here they read 0).
     sw = [0.0; 2];
     for k in ki..=nm3 {
         let j = 2 * k - 1 - m - ip;
@@ -1246,10 +1241,8 @@ pub(crate) fn rswfp(m: i32, n: i32, c: f64, x: f64, cv: f64, kf: i32) -> Option<
     //          of the second kind for a small argument
     // ==============================================================
 
-    // NOTE: `df` is uninitialized in the C++ (`new T[200]` without `()`). sdmn writes df[0..=nm]
-    // (nm = 25 + (int)(0.5 * (n - m) + c)), but for c < 1e-10 only df[0..nm]; then df[nm] can be
-    // read uninitialized by sckb (only reached via rmn1 with x == 0, i.e. not from here) and, for
-    // negative c, by rmn1/rmn2l/rmn2sp.
+    // NOTE: `df` is uninitialized in the C++. For c < 1e-10, sdmn doesn't write df[nm], which sckb,
+    // or for negative c rmn1/rmn2l/rmn2sp, can read.
     //
     // Unlike in xsf, size it by what sdmn writes.
     let mut df = try_zeroed(coefficient_count(m, n, c))?;
@@ -1617,9 +1610,8 @@ pub(crate) fn rswfo(
     //          the second kind for x = 0
     // ==========================================================
 
-    // NOTE: `df` is uninitialized in the C++ (`new T[200]` without `()`). For c < 1e-10, sdmn
-    // writes only df[0..nm], and sckb (called by rmn2so) reads df[nm] if its inner sum doesn't
-    // converge, e.g. for m = n, c = 0, kf >= 2; here it reads 0.
+    // NOTE: `df` is uninitialized in the C++. For c < 1e-10, sdmn doesn't write df[nm], which sckb
+    // (called by rmn2so) can read, e.g. for m = n, c = 0, kf >= 2; here it reads 0.
     //
     // Unlike in xsf, size it by what sdmn writes.
     let mut df = try_zeroed(coefficient_count(m, n, c))?;
@@ -1751,11 +1743,9 @@ fn sdmn(m: i32, n: i32, c: f64, cv: f64, kd: i32, df: &mut [f64], allow_unit: bo
     //              Angular normalization failed. The coefficients have unit amplitude.
     // =====================================================
 
-    // NOTE: `(int)` is UB in C++ if `0.5 * (n - m) + c` is NaN or out of the int range (g++ on
-    // x86-64 gives INT_MIN, so nm + 2 < 0 and the allocations below fail with Status::NoMemory).
-    // Here `as i32` saturates: NaN -> 0 (nm = 25, so it computes NaNs with Status::Ok), and
-    // c >= 2^31 -> i32::MAX, so `25 + ...` overflows (panics in debug; wraps in release, after
-    // which nm + 2 < 0 and the allocations fail with Status::NoMemory, like in C++).
+    // NOTE: `(int)` is UB in C++ if `0.5 * (n - m) + c` is NaN or out of the int range, where the
+    // allocations below then fail on x86-64. Here `as i32` saturates: NaN -> 0, and for c >= 2^31
+    // the sum overflows.
     let nm = 25 + (0.5 * f64::from(n - m) + c) as i32;
 
     if c < 1e-10 {

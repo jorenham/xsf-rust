@@ -17,8 +17,6 @@
 //! \[2\] Julia,
 //!     <https://github.com/JuliaLang/julia/blob/v0.6.4/base/special/gamma.jl>
 //!     (unlike in xsf, a permalink to the last Julia release that contains it)
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::{LN_PI, LN_SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
@@ -383,12 +381,10 @@ fn stirling_polar<const N: usize>(z: C64, reflect: bool, reciprocal: bool) -> (D
 /// Unlike in xsf, which exponentiates log Γ(z), Γ(x + iy) ≈ Γ(x) (1 + iyψ(x)) to first order in y,
 /// for x < 0 (DLMF 5.2.2).
 fn gamma_first_order(z: C64, reciprocal: bool) -> Option<C64> {
-    // ψ'(x) < π²/sin²(πx) ≤ (π/(2d))² for the distance d from x to the nearest pole, and likewise
-    // |ψ⁽ⁿ⁾(x)|/n! < (π/(2d))ⁿ⁺¹ for the higher Taylor coefficients (DLMF 5.15.1).
+    // |ψ⁽ⁿ⁾(x)|/n! < (π/(2d))ⁿ⁺¹ for the distance d from x to the nearest pole (DLMF 5.15.1).
     //
-    // With t = |y| max(|ψ(x)|, π/(2d)), the error of the first-order term is then below t² in Re
-    // and t³ in Im, relative to Γ(x). So both parts are within ε/4 where t³ ≤ ε/4 |yψ(x)|, which
-    // needs t ≤ √(ε/4) = 2^-27.
+    // With t = |y| max(|ψ(x)|, π/(2d)), the first-order term is then within ε/4 in both parts where
+    // t³ ≤ ε/4 |yψ(x)|, which needs t ≤ √(ε/4) = 2^-27.
     const SQRT_QUARTER_EPS: f64 = pow2(-27);
     let (x, height) = (z.re, z.im.abs());
     let pole_term = height * FRAC_PI_2 / integer_distance(x);

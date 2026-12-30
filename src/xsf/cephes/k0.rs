@@ -2,8 +2,6 @@
 //!
 //! Cephes Math Library Release 2.8:  June, 2000
 //! Copyright 1984, 1987, 2000 by Stephen L. Moshier
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::chbevl::chbevl;
 use crate::xsf::cephes::i0::i0;

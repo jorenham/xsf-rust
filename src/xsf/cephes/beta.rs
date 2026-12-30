@@ -3,8 +3,6 @@
 //! Cephes Math Library Release 2.0:  April, 1987
 //! Copyright 1984, 1987 by Stephen L. Moshier
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Unlike in xsf (scipy/xsf#338), the negative integer helpers take any non-positive integer `a`
 //! and integer `b`, not only those that fit in an `int`.
 
@@ -157,9 +155,6 @@ fn stirling_q(a: f64, b: f64) -> f64 {
 /// ```text
 /// B(a, b) = sqrt(2 pi / a) q^(b - 1/2) (1 - q)^a exp(-incbet_corr(a, b)).
 /// ```
-///
-/// The rounding error `d` of `q` contributes only `~d / (2 q)`, as `q^b (1 - q)^a` is stationary
-/// at `q = b / (a + b)`.
 fn beta_stirling(a: f64, b: f64) -> f64 {
     let q = stirling_q(a, b);
     let p = 1.0 - q;

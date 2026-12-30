@@ -9,8 +9,6 @@
 //!     December 2013. <http://mpmath.org/>.
 //! \[2\] NIST, "Digital Library of Mathematical Functions",
 //!     <https://dlmf.nist.gov/>
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use core::f64::consts::{FRAC_PI_2, PI};
 

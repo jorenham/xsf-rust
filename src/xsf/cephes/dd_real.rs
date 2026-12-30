@@ -138,7 +138,6 @@ pub(crate) struct DoubleDouble {
     pub(crate) lo: f64,
 }
 
-/// The double-double `hi + lo`.
 #[inline]
 pub(crate) const fn dd(hi: f64, lo: f64) -> DoubleDouble {
     DoubleDouble { hi, lo }

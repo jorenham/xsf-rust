@@ -1,7 +1,5 @@
 //! Translated into pure Rust from `xsf/cdflib.h` (scipy/xsf@09c93c7).
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! Note that our `igam` and `igamc` can differ from those in xsf in the last bits (e.g. because
 //! `f64::exp_m1` is used instead of the Cephes `expm1`), so the roots found by `gdtrib` can as well.
 

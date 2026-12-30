@@ -5,8 +5,6 @@
 //!
 //! Note: all coefficients satisfy the relative error criterion
 //! except YP, YQ which are designed for absolute error.
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::consts::{FRAC_1_SQRT_PI, SQRT_EPSILON, SQRT_FRAC_2_PI};
 use crate::utils::pow2;

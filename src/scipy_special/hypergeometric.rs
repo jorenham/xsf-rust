@@ -198,9 +198,8 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
         }
 
         // Unlike in xsf, form the prefactor directly to avoid rounding (1 - v) ln(arg) and
-        // ln|Gamma(v)|. Select it for |v - 1| >= 1 and |v| >= 1. The Debye gate above bounds
-        // |v - 1| <= 50, and the turning point bounds arg <= (1 - v) / 2 below it, so with normal
-        // I both factors are normal. Keep -v exact in powf.
+        // ln|Gamma(v)|. For |v - 1| >= 1 and |v| >= 1, with the Debye gate above and normal I, both
+        // factors are normal. Keep -v exact in powf.
         if bess_val.is_normal() && (v >= 2.0 || v <= -1.0) {
             return (arg.powf(-v) * arg) * gamma(v) * bess_val;
         }
@@ -464,9 +463,9 @@ fn hyp0f1_cmplx(v: f64, z: C64) -> C64 {
         C64::ONE
     } else {
         // Unlike in xsf, the Maclaurin series is summed here like for real `z`, instead of using
-        // the Bessel functions, which lose digits for large `|v|`, e.g. ~ε ln(Γ(v)) through
-        // the logarithmic prefactor. An overflow of the series is kept, e.g. for `v = 5e-324`, as
-        // within its rounding of `f64::MAX` the Bessel result is too rough to tell if it overflows.
+        // the Bessel functions, which lose digits for large `|v|`. An overflow of the series is
+        // kept, e.g. for `v = 5e-324`, as within its rounding of `f64::MAX` the Bessel result is
+        // too rough to tell if it overflows.
         let radius = z.norm();
         if radius <= v.abs().max(1.0) {
             let sum = hyp0f1_series(v, z);

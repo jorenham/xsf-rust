@@ -38,30 +38,18 @@ use core::iter::zip;
 use super::{Dd, Estimate, PFQ_DD_MAXITER, PFQ_TOL, SeriesReal, pfq_settled, root_dd};
 use crate::utils::pow2;
 
-/// Largest size of a negligible term, relative to the sum of the series
-///
-/// On 400 points for which the other methods of `pfq_accurate` are not accurate, as many sums
-/// are accurate to `PFQ_TOL` as with `2^-105`, in 0.8 times the time.
+/// Largest size of a negligible term, relative to the sum of the series (empirical)
 const CONFORMAL_EPS: f64 = pow2(-70);
 
-/// The number of successive negligible terms after which the series ends
-///
-/// On 5525 points, this alone prevents 1 of the 8 wrong results of ending at the first
-/// negligible term, and `min_terms` alone all of them.
+/// The number of successive negligible terms after which the series ends (empirical)
 const CONFORMAL_NEGLIGIBLE: u32 = 3;
 
-/// Smallest `-ln |w^n|` at the term `n = PFQ_DD_MAXITER` for which the series are summed
-///
-/// It is half of `-ln CONFORMAL_EPS`: on 2320 points, each series took at least 0.55 times
-/// `ln CONFORMAL_EPS / ln |w|` terms, so that below it the series would not end. Only a
-/// series with tiny parameters can end earlier.
+/// Smallest `-ln |w^n|` at the term `n = PFQ_DD_MAXITER` for which the series are summed: about
+/// half of `-ln CONFORMAL_EPS`, below which the series would not end (empirical)
 const CONFORMAL_MIN_DECAY: f64 = 24.0;
 
-/// The factor from the difference of the sums for `m = 3` and `m = 4` to the estimated error
-///
-/// On 5525 points, the error was at most 22 times that difference where it is below `PFQ_TOL`.
-/// As the difference is no bound, this keeps a wide margin: 100 would return a value for only
-/// 26 more of the 681 inputs in `docs/accuracy.md` that give `None`.
+/// The factor from the difference of the sums for `m = 3` and `m = 4` to the estimated error. As
+/// the difference is no bound, this keeps a wide margin.
 const CONFORMAL_SAFETY: f64 = 1e3;
 
 /// The binomial coefficient `C(n, k)`, which is zero for `k > n`
@@ -293,9 +281,9 @@ pub(super) fn pfq_conformal(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         return None;
     }
     let (y4, top) = conformal_sum::<6>(a, b, z);
-    // The rounding errors of the partial sums, and those of the first terms, which the
-    // divisions by the `b_j + n` near zero amplify alike for both `m`. On those 5525 points,
-    // the difference accepts none of the sums that this rejects, which saves the other sum.
+    // The rounding errors of the partial sums, and those of the first terms, which the divisions by
+    // the `b_j + n` near zero amplify alike for both `m`. This saves the other sum if they are too
+    // large.
     let distance = |b: &f64| (b - b.round().min(0.0)).abs().min(1.0);
     let near_pole: f64 = b.iter().map(distance).product();
     let noise = Dd::EPSILON * top.max(1.0 / near_pole);

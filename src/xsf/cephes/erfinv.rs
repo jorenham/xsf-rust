@@ -1,6 +1,4 @@
 //! Translated into pure Rust from `xsf/cephes/erfinv.h` (scipy/xsf@b6cb425).
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use crate::xsf::cephes::ndtri;
 use crate::xsf::cephes::ndtri::ndtri_central;

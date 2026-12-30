@@ -19,8 +19,6 @@
 //!   improvements in accuracy for the asymptotic series when a and x
 //!   are very close.
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
 //! The Cephes `expm1` from `cephes/unity.h` is replaced by `f64::exp_m1` from the Rust standard
 //! library, like in `xsf/exp.rs`.
 
@@ -56,10 +54,8 @@ const IGAM_STIRLING_SERIES_MAX_T: f64 = pow2(-21);
 /// `igam` rounds to one for x > 40 + 3a: there `igamc` <= 16^a e^(-15x/16) < 2^-54 (Chernoff).
 const IGAM_SATURATION_OFFSET: f64 = 40.0;
 const IGAM_SATURATION_SLOPE: f64 = 3.0;
-/// Below `x = 127a/128`, the power series term ratio is at most `127/128`, so the tail is below
-/// `2^7` times the last term, and the series converges within `128 (53 + 7) ln(2)` steps, rounded
-/// up to 5324.
-/// Above it, the series can need many more terms.
+/// Below `x = 127a/128`, the power series converges within `128 (53 + 7) ln(2)` steps, rounded up
+/// to 5324. Above it, the series can need many more terms.
 const IGAM_SERIES_CAP_MIN_RATIO: f64 = 127.0 / 128.0;
 pub(crate) const IGAM_SERIES_MAXITER: i32 = (128.0 * (53.0 + 7.0) * LN_2) as i32 + 1;
 /// Below this, the asymptotic window `|x - a| < 4.5 √a` covers `x` in `[127a/128, a)`.

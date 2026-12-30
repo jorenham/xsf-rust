@@ -1,11 +1,6 @@
 //! Translated into pure Rust from `xsf/kelvin.h` (scipy/xsf@b1eb270).
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
-//!
-//! Unlike in xsf, the scalar functions (`ber`, ..., `keip`) share `kelvin` (xsf duplicates it).
-//!
-//! `pow(y, 2)` is written as `y * y`, which is what GCC compiles it to, and what LLVM only does
-//! when optimizing.
+//! Unlike in xsf, the scalar functions (`ber`, ..., `keip`) share `kelvin`.
 
 use core::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, SQRT_2, TAU};
 

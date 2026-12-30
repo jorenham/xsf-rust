@@ -80,7 +80,7 @@ fn test_shichi_c64_beyond_expi_overflow() {
         &[(c64(719.0, 618.159_024_192_202_4), [re, inf, re, inf])],
     );
 
-    // Near a phase zero, the bound cannot certify a formerly overflowing part.
+    // Near a phase zero, the bound cannot certify an overflowing part.
     let z = c64(755.999_999_999_540_4, 9.437_277_058_566_693);
     let (shi, chi) = xsf::shichi(z);
     xsref::assert_close([shi.im, chi.im], [-inf; 2], 0.0, z);

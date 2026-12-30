@@ -26,9 +26,8 @@
 //!     minimax rational function approximation with variable transformation, 2020. Preprint.
 //!     <https://doi.org/10.13140/RG.2.2.30264.37128>
 //!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted. Complex division
-//! uses Smith's algorithm (see [`C64`]), which, like GCC's `__divdc3`, avoids the spurious
-//! underflow of the naive formula for tiny `z` with `k != 0`.
+//! Complex division uses Smith's algorithm (see [`C64`]), which, like GCC's `__divdc3`, avoids the
+//! spurious underflow of the naive formula for tiny `z` with `k != 0`.
 
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::polevl::{polevl, ratevl};

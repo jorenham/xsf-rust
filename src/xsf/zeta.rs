@@ -3,8 +3,6 @@
 //! Complex riemann-zeta function implementation based on Python implementation
 //! written by Matt Haberland (@mdhaber) in:
 //! <https://colab.research.google.com/drive/1zMDSAJlXCLRqMMtJ0e9nDGjQ8iZCnmn5?usp=sharing>
-//!
-//! `set_error` is a no-op in our build of xsf, so the calls to it are omitted.
 
 use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, LN_2, PI, TAU};
 

@@ -1,11 +1,10 @@
 //! Inverses of distribution functions with respect to a parameter, which `scipy.special` computes
 //! with cdflib or Boost, and noncentral distribution functions from cdflib's series. Roots that
-//! need iteration are bracketed and solved to machine precision with the Chandrupatla solver
-//! of [`gdtrib`](crate::gdtrib), whereas cdflib's `dinvr` stops at a relative tolerance of `1e-10`
+//! need iteration are bracketed and solved to machine precision with the Chandrupatla solver of
+//! [`gdtrib`](crate::gdtrib), whereas cdflib's `dinvr` stops at a relative tolerance of `1e-10`
 //! (`1e-8` for the noncentral t). If the probability can't be reached, 0 or inf is returned,
-//! whichever limit is closest, instead of cdflib's search bound. If it is 0 or 1, the limit
-//! where the CDF is smallest or largest is returned, instead of a root where the CDF underflows
-//! or rounds to it.
+//! whichever limit is closest, instead of cdflib's search bound. If it is 0 or 1, the limit where
+//! the CDF is smallest or largest is returned.
 
 use core::cell::{Cell, OnceCell};
 use core::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
@@ -569,9 +568,8 @@ fn invert_betainc(
     invert_cdf(p, increasing, lower, upper, cdf, sf)
 }
 
-/// The degrees of freedom are searched for in `[8^-DF_K, 8^DF_K] ~ [5e-100, 2e99]`, like in cdflib
-/// from `1e-100`, instead of in all of `f64`, which saves ~460 evaluations of the CDF if `p` can't
-/// be reached.
+/// The degrees of freedom are searched for in `[8^-DF_K, 8^DF_K]`, like in cdflib from `1e-100`,
+/// instead of in all of `f64`, which saves ~460 evaluations of the CDF if `p` can't be reached.
 const DF_K: i32 = 110;
 
 /// [`find_positive_root`], also searching the other way from the start (1) if `func` doesn't
@@ -597,8 +595,7 @@ fn find_df_root(func: impl Fn(f64) -> f64, increasing: bool) -> f64 {
 
 /// The number of search points below 1 over which [`scan_same_sign`] needs `func` to stay constant
 /// to assume that it reached its limit, since the CDFs can also round to a constant before a peak
-/// at small `df`, e.g. the noncentral t CDF with `t > 0` between `df = 1` and its peak at
-/// `df ~ 1 / nc^2`, which `8^14 > 1e12` spans for `|nc| <= 1e6`.
+/// at small `df`, e.g. at `df ~ 1 / nc^2` for the noncentral t CDF with `t > 0`.
 const PLATEAU_K: i32 = 14;
 
 /// `(k, func(8^k))` at the search points `8^k` of [`find_df_root`] from 1 outwards, until `func`
@@ -1574,7 +1571,7 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
 ///
 /// Unlike in SciPy,
 /// - cdflib's series is used, as Boost's is inaccurate where its central term underflows, e.g.
-///   `ncfdtr(5, 50, 1500, 5) = 1.7e-188`, not `8.2e-161`,
+///   `ncfdtr(5, 50, 1500, 5)`,
 /// - the series is summed to machine precision, instead of to a relative tolerance of `1e-4` or
 ///   until the sum is below `1e-300`,
 /// - `nc` is treated as 0 below `2 MIN_POSITIVE` instead of `1e-10`,
@@ -1585,7 +1582,6 @@ fn ncf_moment_expansion(dfn: f64, dfd: f64, nc: f64, f: f64) -> Option<f64> {
 /// - `ln(1 - x)` is computed with `ln_1p`,
 /// - subnormal `x` is handled separately, since it rounds,
 /// - the beta terms are rescaled by powers of 2 if the central one underflows,
-/// - `cumf` and `bratio` are replaced by [`fdtr`](crate::fdtr) and `betainc_xy`.
 fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let Ncf {
         dfn,
@@ -1658,14 +1654,11 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     }
     let mut aup = adn;
     // If `I_x(adn, b)` underflows, the beta terms are carried as multiples of `2^scale`, since the
-    // terms below `icent` can still be significant, e.g. if x is tiny.
-    // Unlike in cdflib, if `yy` is subnormal or 0, as it rounds: `1 - I_y(b, adn)`, with (DLMF
-    // 8.17.7) `I_y(b, adn) = y^b / (b B(adn, b)) F(b, 1 - adn; b + 1; y)`. If `adn > 1 / eps`, its
-    // limit `Q(b, z)` as `adn -> inf`, with `z = adn y`, up to `O(1 / adn)`, which avoids
-    // cancelling `ln(y)` and `ln(adn)`. Else, or if `z` is subnormal, `z < eps` and the first term
-    // suffices: the next is `b (1 - adn) y / (b + 1)` relative, so `< z / 35` relative to `1 - I`.
-    // `z` avoids the rounding of `yy`, and the overflow of `adn / dsum` for a tiny `dsum` (where
-    // `adn dfd = z dsum` is normal if `z >= eps`).
+    // terms below `icent` can still be significant, e.g. if x is tiny. Unlike in cdflib, if `yy` is
+    // subnormal or 0, as it rounds: `1 - I_y(b, adn)` by DLMF 8.17.7. If `adn > 1 / eps`, its limit
+    // `Q(b, z)` as `adn -> inf`, with `z = adn y`, which avoids cancelling `ln(y)` and `ln(adn)`.
+    // Else, or if `z` is subnormal, `z < eps` and the first term suffices. `z` avoids the rounding
+    // of `yy`, and the overflow of `adn / dsum` for a tiny `dsum`.
     let z = if prod.is_finite() {
         let r = adn / dsum;
         if r.is_finite() {
@@ -1704,10 +1697,10 @@ fn cumfnc(f: f64, ncf: &Ncf) -> f64 {
     let first_apart = icent * -lnxx > 1.0 && incbet_use_pseries(b, xx);
     let i_min = i_min.max(f64::from(first_apart));
 
-    // Unlike in cdflib, test the size of a term only after a step, as the central one underflows
-    // for a tiny `nc` while the next need not, with `>` instead of `>=`, which goes on to the end
-    // if `eps * ssum` underflows, and stop at a subnormal Poisson weight, which gets stuck while
-    // the scaled `betdn` grows
+    // Unlike in cdflib, test the size of a term only after a step, as the central one can underflow
+    // while the next doesn't, with `>` instead of `>=`, which goes on to the end if `eps * ssum`
+    // underflows, and stop at a subnormal Poisson weight, which gets stuck while the scaled `betdn`
+    // grows
     while i > i_min {
         xmult *= i / xnonc;
         i -= 1.0;
@@ -2064,9 +2057,9 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
         let norm = if POLISH {
             let a = Dd::new(a);
             let log_ratio = ln_abs_gamma_ratio_dd([a + 0.5], [a + 1.0])?;
-            // Keep the range check above. Reflection amplifies cancellation in the log ratio.
-            // Duplication (DLMF 5.5.5) gives the Stirling correction at 2a minus twice that at a,
-            // with remainder <= (2 + 1/32)/(1260 a^5) < ε² for a >= 2^19 (DLMF 5.11.1, 5.11(ii)).
+            // Keep the range check above. Reflection amplifies cancellation in the log ratio. The
+            // Stirling correction by duplication (DLMF 5.5.5) errs by less than ε² for a >= 2^19
+            // (DLMF 5.11.1, 5.11(ii)).
             if a.hi >= DUPLICATION_MIN {
                 let u = Dd::ONE / a;
                 let corr = u * (u * u / 192.0 - 0.125);
@@ -2121,9 +2114,7 @@ fn nct_series_with_slope<const POLISH: bool, const SLOPE: bool>(
     for i in 1..=max_terms {
         let j = i as f64;
         if SLOPE {
-            // Since t dx/dt = -2xy, -t dI_x(a, b)/dt is 2b times the beta increment. Integrating
-            // the beta density gives b times the increment <= a I_x, so the omitted slope is at
-            // most df times the omitted probability.
+            // The omitted slope is at most df times the omitted probability.
             slope += (j - 0.5) * weights.0.hi * diffs.0.hi + j * weights.1.hi * diffs.1.hi;
         }
         let inv_j_half = inv(2 * i + 1);
@@ -2226,8 +2217,7 @@ fn nct_heavy_tail_quantile(df: f64, nc: f64, p: f64) -> Option<f64> {
 fn nct_t_newton(df: f64, nc: f64, t: f64, p: f64) -> Option<f64> {
     let (cdf, slope) = nct_series_with_slope::<true, true>(df, nc, t)?;
     let step = (cdf - p).hi / slope;
-    // For z = t W - nc, |t² F''(t)| <= E[(z + nc)² |z| φ(z)] <= (1 + |nc|)² since |z|^k φ(z) is
-    // below 1/2 for k = 1, 2, 3. Limit amplification to half the bits and bound the quadratic
+    // |t² F''(t)| <= (1 + |nc|)². Limit amplification to half the bits and bound the quadratic
     // remainder by ε times the slope, even if |t| halves along the step.
     let limit = 0.5 * SQRT_EPSILON * slope.sqrt() / (1.0 + nc.abs());
     (slope >= SQRT_EPSILON && step.abs() <= limit).then(|| t - t.abs() * step)
@@ -2335,15 +2325,12 @@ fn nct_long_tail(t: f64, nc: f64) -> bool {
 /// Unlike in SciPy, and as in [`cumfnc`],
 /// - the series is summed to machine precision, instead of to a relative tolerance of `1e-7`,
 /// - `t` and `nc` are treated as 0 below `eps` and `1e-102` instead of `1e-10`, and the shortcuts
-///   for `B(2 cent)` and `B(2 cent + 1)` near 0 or 1 are dropped, since they cut off the sum at
-///   `1e-10`, or lose the terms below `cent`,
+///   for `B(2 cent)` and `B(2 cent + 1)` near 0 or 1 are dropped,
 /// - the Poisson weights are computed from `λ` with its low part, as products if `cent < 13`, and
 ///   else by Stirling's formula, and `ln(1 - x)` with `ln_1p`,
 /// - each beta term shares its power `x^a y^b / B(a, b)` with its increment in [`nct_beta_start`],
 ///   since their rounding is amplified where the recurrences cancel,
 /// - the beta terms are rescaled by powers of 2 if the central ones underflow,
-/// - `cumt`, `cumnor` and `bratio` are replaced by [`stdtr`](crate::stdtr),
-///   [`ndtr`](crate::ndtr) and `betainc_xy`.
 ///
 /// Unlike in SciPy, the lower tail for `t > 0` and `nc > 0` is summed from the complements of
 /// `B(j)` if it is the smaller tail, instead of as 1 minus the upper tail. As in SciPy, the series
@@ -2593,10 +2580,8 @@ fn cumtnc_sum<const WIDE: bool>(t: f64, df: f64, pnonc: f64) -> f64 {
     s = Dd::new(ldexp_f64(scent, shift));
     ss = Dd::new(ldexp_f64(sscent, shift));
     // Unlike in SciPy/cdflib, use corrected division for s and ss and multiply before dividing d
-    // and e when the lower tail is dominated by indices below the Poisson peak. At t^2 / 2 = cent,
-    // Poisson variance cent and relative variance 1/a of the independent chi-square factor give
-    // variance cent + cent^2 / a for their difference. Use one standard deviation as the scale of
-    // the central region.
+    // and e when the lower tail is dominated by indices below the Poisson peak, by one standard
+    // deviation of the difference of the Poisson and the chi-square factor.
     let lower_tail = lower && cent - 0.5 * t2 > (cent * (1.0 + cent / a)).sqrt();
     while xi >= 0.5 {
         if WIDE {
@@ -2877,11 +2862,9 @@ fn nct_mixed_trapezoid(a: f64, rho: f64, lambda: f64, h: f64, k: f64, beta: f64)
     sum * step
 }
 
-// A step with a trapezoidal error of at most ε/4 of the integral: for d < π/4, the error is at
-// most 2/expm1(2πd/step) times the largest L1 norm of F on x + iy, |y| < d (Trefethen and
-// Weideman 2014, Theorem 5.1). Both bounds of that norm, relative to the integral, use
-// |1+v*e^(2iy)| >= (1+v)*cos(y), |exp(-λ*u^2)| = exp(-λ*v) * exp(λ*(1 - cos(2y))*v), and
-// 2(λ-c) E[v] <= 1 + 2a E[ζ/(1+ζ)] under F*exp(c*v), from integrating by parts.
+// A step with a trapezoidal error of at most ε/4 of the integral: for d < π/4, the error is at most
+// 2/expm1(2πd/step) times the largest L1 norm of F on x + iy, |y| < d (Trefethen and Weideman 2014,
+// Theorem 5.1).
 fn nct_mixed_step(a: f64, rho: f64, lambda: f64, h: f64, beta: f64) -> f64 {
     const TOLERANCE: f64 = f64::EPSILON / 4.0;
     // ln(2/TOLERANCE)
@@ -2902,9 +2885,8 @@ fn nct_mixed_step(a: f64, rho: f64, lambda: f64, h: f64, beta: f64) -> f64 {
     let (d, cos_2d, cos_d) = strip(2.5 * a + 1.5);
     let global = step(d, -(a + 1.0) * cos_d.ln() - (a + 0.5) * cos_2d.ln());
 
-    // Split at x0 < 0, where ζ0 = K/a <= 1. Right of x0, |1+ζ*e^(-2iy)|^-a <= (1+ζ)^-a *
-    // exp(2Kτ), τ = tan(d)^2, and a E[ζ/(1+ζ)] <= K + left_mean. Left of x0, the bounds decay
-    // geometrically from F(x0), which log-concavity bounds by the integral (see `left_peak`).
+    // Split at x0 < 0, where ζ0 = K/a <= 1. Left of x0, the bounds decay geometrically from F(x0),
+    // which log-concavity bounds by the integral (see `left_peak`).
     let zeta_h = rho / h;
     let big_k = 2.0 * beta + SPLIT_OFFSET;
     let zeta0 = big_k / a;
@@ -3201,7 +3183,7 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
     let func = |df| nct_residual(t, df, nc, p);
     // The CDF goes from ndtr(-nc) at df = 0 to ndtr(t - nc) at df = inf. If p lies outside, and
     // also beyond the CDF at the search points, only an extremum in between can reach it, which
-    // saves the searches of `find_df_root` up to its bounds, of ~110 CDFs of ~12 |nc| terms each.
+    // saves the searches of `find_df_root` up to its bounds.
     let q = 1.0 - p;
     let (at_0, at_inf) = if q < SF_SWITCH {
         (q - crate::ndtr(nc), q - crate::ndtr(nc - t))
@@ -3214,11 +3196,9 @@ pub fn nctdtridf(p: f64, nc: f64, t: f64) -> f64 {
         } else {
             f64::INFINITY
         };
-        // With `W = sqrt(V / df)` and `V ~ chi^2(df)`, the CDF is `E[ndtr(t W - nc)]`, so that its
-        // distance from 0 if `t > 0`, or from 1 if `t < 0`, is `E[ndtr(|t| W - s)]` with
-        // `s = sign(t) nc`. This is at least `ndtr(-s)`, and by Markov's inequality
-        // `P(W >= w) <= 1 / w^2` with `w = s / (2 |t|)`, at most `4 t^2 / s^2 + ndtr(-s / 2)` if
-        // `s > 0`, and the same distance `q` of `p` must lie in between.
+        // With `s = sign(t) nc`, the distance of the CDF from 0 if `t > 0`, or from 1 if `t < 0`,
+        // is at least `ndtr(-s)`, and by Markov's inequality at most `4 t^2 / s^2 + ndtr(-s / 2)`
+        // if `s > 0`. The same distance `q` of `p` must lie in between.
         let (q, s) = if t > 0.0 { (p, nc) } else { (1.0 - p, -nc) };
         // `q < ndtr(-s)`, without the rounding of `1 - p`
         let below_min = (t > 0.0) == (at_0 > 0.0);

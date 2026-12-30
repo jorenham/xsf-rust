@@ -63,9 +63,8 @@ pub(super) fn hyp3f0_near_coincident(a: &[f64], b: &[f64], z: f64) -> Option<Est
     upper.sort_unstable_by(f64::total_cmp);
     let [lo, mid, hi] = upper;
     let delta = mid - lo;
-    // The symmetrized Gamma density ratio is cosh(delta*ln(X/Y))/M,
-    // with M = Γ(lo)*Γ(hi)/Γ(mid)^2. The absolute error is at most
-    // 1 - 1/M <= ln(M) <= delta² (1/lo² + 1/lo), using the trigamma series (DLMF 5.15.1).
+    // With M = Γ(lo)*Γ(hi)/Γ(mid)^2, the absolute error is at most 1 - 1/M <= ln(M) <= delta²
+    // (1/lo² + 1/lo) (DLMF 5.15.1).
     let ratio = delta / lo;
     let bound = 2.0 * ratio * (ratio + delta); // allow for rounding in the bound
     // The bound forces mid - lo < lo. Equal spacings then give exact subtractions by Sterbenz.
@@ -191,10 +190,9 @@ pub(super) fn hyp3f1_laplace(a: &[f64], b: &[f64], z: f64) -> Option<Estimate> {
         return Some(y);
     }
     let f = |t: f64| crate::hyp2f1(a1, a2, b1, z * t);
-    // As 2F1(zt) = O(t^max(0, -a2)) (DLMF 15.8.2), up to a log factor if a1 = a2 < 0, the integrand
-    // is O(t^k e^(-t)) for t >= 1, and t^k e^(-t) <= (2k/e)^k e^(-t/2), so that its tail past `hi`
-    // is at most C epsilon^2 in absolute terms, with an input-dependent C. The error estimate is
-    // the quadrature error alone, trusting the selected 2F1 estimate.
+    // The integrand is O(t^k e^(-t)) for t >= 1 (DLMF 15.8.2), so that its tail past `hi` is at
+    // most C epsilon^2 with an input-dependent C. The error estimate is the quadrature error alone,
+    // trusting the selected 2F1 estimate.
     let k = (c - 1.0 - a2.min(0.0)).max(1.0);
     let hi = 2.0 * (k * ((2.0 * k).ln() - 1.0) + LN_2 - gammaln(c) - 2.0 * LN_EPSILON);
     let (sum, err) = if c >= 1.0 {
@@ -542,10 +540,10 @@ impl RawBorel {
         if !(p.is_normal() && u.is_normal()) {
             return None;
         }
-        // The rounding errors of b and x change y by about (y_t - y) / T, with b and x moved
-        // by T times them (far enough to stand out from the error of U, and near enough to be
-        // linear). That of chgu's `a1 - b + 1` adds to that of b, as chgu then returns about U
-        // at `b = a1 - a2_rounded + 1`. A move that would round away is a spacing instead.
+        // The rounding errors of b and x change y by about (y_t - y) / T, with b and x moved by T
+        // times them (far enough to stand out from the error of U, and near enough to be linear).
+        // That of chgu's `a1 - b + 1` adds to that of b. A move that would round away is a spacing
+        // instead.
         let moved = |v: f64, dv: f64| {
             let v_t = v + T * dv;
             let spacing = (f64::EPSILON * v.abs()).max(f64::MIN_POSITIVE);
@@ -620,10 +618,9 @@ impl RawBorel {
 ///
 /// `(a1 + k - 1) (a2 + k - 1) v_(k-1) = k ((a1 + a2 + 2 k - 1 + x) v_k - (k + 1) v_(k+1))`
 ///
-/// and sum to `x^(-a1)`, so that 2F0 is `v_0 / sum_k v_k` (DLMF 13.6.21): without a gamma
-/// function, a power, or the rounded `x` and `a1 - a2 + 1`. It is in double-double, with a
-/// first-order estimate of its rounding errors. The estimate is not a bound: it propagates the
-/// errors of the steps with one choice of signs.
+/// and sum to `x^(-a1)`, so that 2F0 is `v_0 / sum_k v_k` (DLMF 13.6.21): without a gamma function,
+/// a power, or the rounded `x` and `a1 - a2 + 1`. It is in double-double, with a first-order
+/// estimate of its rounding errors. The estimate is not a bound.
 ///
 /// As the sum cancels unless `a1, a2 > 0`, it is that of `a1 + shift` and `a2 + shift`, and the
 /// `f_k = 2F0(a1 + k, a2 + k;; z)` then go down from `k = shift` by (DLMF 13.3.7)
@@ -706,11 +703,8 @@ fn hyp2f0_miller(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
 
 /// Borel sum of `2F0(a1, a2;; z)` for `z < 0` (DLMF 13.6.21)
 ///
-/// Tries `x^a1 U(a1, a1 - a2 + 1, x)` with `CHGU_DIGITS_MARGIN`, the truncated asymptotic
-/// series, the swapped `U` orientation (DLMF 13.2.40), double-double Weniger and double-double
-/// residues (`pfq_borel_dd`), Miller's algorithm (`hyp2f0_miller`) where the residues cancel,
-/// e.g. for `a1, a2 < 0`, and finally the cached `U` evaluations at `margin = 0.0`.
-/// For large arguments and nearly terminating series, prefer the residues.
+/// For large arguments and nearly terminating series, prefer the residues. The last resort is the
+/// most accurate `U` at `margin = 0.0`.
 pub(super) fn hyp2f0_borel(a1: f64, a2: f64, z: f64) -> Option<Estimate> {
     // the smaller |a_i| first, as x^a1 then overflows less often
     let (a1, a2) = if a1.abs() <= a2.abs() {
