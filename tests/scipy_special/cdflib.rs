@@ -849,6 +849,12 @@ fn test_ncfdtridfd_ncfdtridfn() {
         1e-14,
         &[((1.4, 1e-45, 0.01, 1e-64), 0.462_786_275_455_311_87)],
     );
+    // the upper tail, from Arb
+    xsref::assert_cases(
+        ncfdtridfd,
+        1e-13,
+        &[((240.0, 0.999_999_99, 0.0028, 1.6), 360_689.633_743_665_4)],
+    );
     // `dfn f` overflows, and the subnormal `1 - x` limits the accuracy; the root is from mpmath
     xsref::assert_cases(ncfdtridfd, 1e-9, &[((1e6, 0.5, 1.0, 1e308), 0.001_937_357_577_091_185_3)]);
     xsref::assert_nan(ncfdtridfd, &[(2.0, 0.5, f64::NAN, 15.0)]);
