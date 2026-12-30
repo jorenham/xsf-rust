@@ -326,7 +326,7 @@ fn airy_negative_pair(
 }
 
 /// Oscillatory value and derivative expansions (DLMF 9.7.9-12) at `-t^2`, given `z = 1 / zeta` and
-/// `(f, g) = (sin, cos)(zeta + pi/4)` for `zeta = 2/3 t^3 > 2.015`
+/// `(f, g) = (sin, cos)(zeta + pi/4)` for `zeta = 2/3 t^3 > 2/3 (2.09)^(3/2)`
 ///
 /// `t` itself is only used in the amplitudes.
 #[inline]

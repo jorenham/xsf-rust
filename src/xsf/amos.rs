@@ -2569,15 +2569,16 @@ pub(crate) fn besy(z: C64, fnu: f64, kode: i32, n: i32, cy: &mut [C64], ierr: &m
     }
 
     let hci = c64(0.0, 0.5);
-    // Unlike in xsf, Y = Im(H1) for z > 0, as H2 = conj(H1) (DLMF 10.11.9) and e^-|Im z| = 1.
-    let positive = z.is_real() && xx > 0.0;
-    let nz1 = besh(z, fnu, if positive { 1 } else { kode }, 1, n, cy, ierr);
+    let nz1 = besh(z, fnu, kode, 1, n, cy, ierr);
     if (*ierr != 0) && (*ierr != 3) {
         return 0;
     }
-    if positive {
+    // Unlike in xsf, Y = Im(H1) for z > 0, as H2 = conj(H1) (DLMF 10.11.9). H1 lacks the factor
+    // e^iz for kode 2.
+    if z.is_real() && xx > 0.0 {
+        let phase = if kode == 2 { C64::cis(xx) } else { C64::ONE };
         for h in &mut cy[..n as usize] {
-            *h = c64(h.im, 0.0);
+            *h = c64((*h * phase).im, 0.0);
         }
         return nz1;
     }
@@ -6970,7 +6971,7 @@ fn uoik(
     //***END PROLOGUE  ZUOIK
 
     // Unlike in xsf, skip the estimate where no order v can be off scale: the exponent is at most
-    // about v ln(2 v / |z|) + |z| in size, or 444 at v = fnul = 85.9 and |z| = 1, and alim = 665.
+    // `v asinh(v / |z|) + hypot(v, |z|) < 529` in size for v <= fnul = 85.9, and alim = 665.
     let (.., fnul) = MACH;
     if (1.0..=fnul).contains(&z.norm()) && fnu + f64::from(n - 1) <= fnul {
         return 0;

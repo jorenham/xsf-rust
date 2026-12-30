@@ -2169,7 +2169,7 @@ fn bessel_jy_airy(v: f64, x: f64) -> Option<(f64, f64)> {
     })
 }
 
-/// `bessel_jy_airy` for `x > v` beyond the power series of `amos::unhj`, given `wv = w v`
+/// `bessel_jy_airy` for `x > v` and `w > UNHJ_SERIES_MAX_W`, given `wv = w v`
 ///
 /// The powers of `t` in the amplitudes of the Airy functions cancel those of `phi` and `bsum`, and
 /// `eta` is their phase, so this doesn't round `t`.
@@ -2185,7 +2185,7 @@ fn bessel_jy_airy_phase(u: f64, wv: f64, eta: Dd) -> (f64, f64) {
     (sum(ai, aip), -sum(bi, bip))
 }
 
-/// `bessel_jy_airy` for `x <= v` or within the power series of `amos::unhj`
+/// `bessel_jy_airy` for `x <= v` or `w <= UNHJ_SERIES_MAX_W`
 #[inline]
 fn bessel_jy_airy_sums(v: f64, x: f64, u: f64, w: Dd, eta: Dd) -> (f64, f64) {
     let sqrt_t = (1.5 * eta.hi).cbrt();
