@@ -938,6 +938,9 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
     let (mut re, mut im) = (Dd::ONE, Dd::ZERO);
     let mut mass = 1.0;
     let h = Dd::new(c) - b;
+    let excess = -h - n as f64;
+    // The faster division suffices when the real centered sum cannot cancel.
+    let nonnegative = z.is_real() && z.re <= 1.0 && ((0.0 < b && b < c) || excess >= -1.0);
     let rescale = |re: Dd, im: Dd, mass, shift: i32| {
         (re.ldexp(-shift), im.ldexp(-shift), ldexp_f64(mass, -shift))
     };
@@ -948,9 +951,13 @@ fn centered(n: u64, b: f64, c: f64, z: C64) -> Estimate {
         scale += exponent;
         let (u, ue) = (h + remaining).frexp();
         let (l, le) = (Dd::new(b) + (j - 1.0)).frexp();
-        let (m, e) = (coefficient * u * j)
-            .quick_div(l * (remaining + 1.0))
-            .frexp();
+        let (num, den) = (coefficient * u * j, l * (remaining + 1.0));
+        let ratio = if nonnegative {
+            num.quick_div(den)
+        } else {
+            num / den
+        };
+        let (m, e) = ratio.frexp();
         coefficient = m;
         coefficient_scale += e + ue - le;
         let delta = coefficient_scale - scale;

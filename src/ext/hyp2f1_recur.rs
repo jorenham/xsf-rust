@@ -729,9 +729,14 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
     let offset_error = ROUND * (1.0 + (w.hi * p.hi / next_c.hi).abs());
     let (mut upper, mut y, mut term, mut mass) = (Dd::ONE, offset, Dd::ONE, offset.hi.abs());
     let tail_ratio = jacobi_tail_ratio(w.hi, p.hi, start.hi, HYP2F1_MAXITER as u32)?;
+    // `quick_div` would lose digits where the sum cancels.
+    let div = |v: Dd, d: Dd| {
+        let q = v.hi / d.hi;
+        Dd::new(q) + (v - d * q).hi / d.hi
+    };
     for j in (1..=HYP2F1_MAXITER as u32).map(f64::from) {
         let k = j - 1.0;
-        term = (term * (Dd::new(k) - frac) * (p + k) * w).quick_div((start + k) * j);
+        term = div(term * (Dd::new(k) - frac) * (p + k) * w, (start + k) * j);
         upper = upper + term;
         y = y + term * (offset + slope * j);
         mass += term.hi.abs() * (offset.hi.abs() + slope.hi.abs() * j);
@@ -752,9 +757,9 @@ pub(crate) fn jacobi_pfaff_pair(n: Dd, p: Dd, c: Dd, beta: Dd, w: Dd) -> Option<
             for j in (1..shift as u32).rev().map(f64::from) {
                 let next_c = c + (j - 1.0);
                 let degree = n - j;
-                let scale = w.quick_div(next_c);
+                let scale = div(w, next_c);
                 let current_term = scale * (p + degree) * y;
-                let upper_term = (scale * (degree + beta) * degree * upper).quick_div(next_c + 1.0);
+                let upper_term = div(scale * (degree + beta) * degree * upper, next_c + 1.0);
                 let local = ROUND * (y.hi.abs() + current_term.hi.abs() + upper_term.hi.abs())
                     + f64::MIN_POSITIVE;
                 (upper, y) = (y, y - current_term - upper_term);
@@ -1000,7 +1005,7 @@ pub(crate) fn ln_dd_series<const N: usize>(v: impl Into<Dd>) -> Dd {
     let log_anchor = LOG_ANCHORS[(k - 6) as usize];
     if N == 1 {
         // Unlike in xsf, use only the linear term in double-double for small Stirling arguments. At
-        // |q| <= 1/25 the first omitted term of 2 atanh(q) is below 2e-22.
+        // |r| <= 1/25 the first omitted term of 2 atanh(r) is below 2e-22.
         let square = r.hi * r.hi;
         let tail = (1..=6)
             .rev()
