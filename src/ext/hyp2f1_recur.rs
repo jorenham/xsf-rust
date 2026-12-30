@@ -310,15 +310,11 @@ fn add_hi(v: Dd, k: f64) -> f64 {
 ///
 /// i.e. `d_k = 1/(k + 1) + 1/(c + k) - 1/(p + k) - 1/(r + k)` if `eps = 0`.
 ///
-/// `TIGHT` also bounds each partial sum by the final sum plus the terms after it, so that they add
-/// at most `k eps |sum_j t_j| + eps sum_j j |t_j|`. It's off for `hyp2f1`, whose paths depend on
-/// the error bound.
-///
 /// It sums through at most `t_kmax`. It's inlined, since the weights slow down the unweighted
 /// series otherwise.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-fn series_weighted<const TIGHT: bool>(
+fn series_weighted(
     p: Dd,
     r: Dd,
     c: Dd,
@@ -428,17 +424,13 @@ fn series_weighted<const TIGHT: bool>(
     if w != 0.0 {
         sum += k_sum * (w_lo / w);
     }
-    let mut additions = (k + 1.0) * sum_abs;
-    if TIGHT {
-        additions = additions.min(k * sum.abs() + k_sum_abs + sum_abs);
-    }
-    let err = (MACHEP * (8.0 * k_sum_abs + additions) + sum_err) / sum.abs();
+    let err = (MACHEP * (8.0 * k_sum_abs + (k + 1.0) * sum_abs) + sum_err) / sum.abs();
     Scaled::new(sum, e, err)
 }
 
 /// `series_weighted` without weights
-fn series_w<const TIGHT: bool>(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
-    series_weighted::<TIGHT>(p, r, c, w, budget, None, f64::INFINITY)
+fn series_w(p: Dd, r: Dd, c: Dd, w: Dd, budget: &mut f64) -> Option<Scaled> {
+    series_weighted(p, r, c, w, budget, None, f64::INFINITY)
 }
 
 /// `2F1(-n, n + 1; 1; w)` with `t = 1 - w`, and its relative error bound.
@@ -448,7 +440,7 @@ pub(crate) fn legendre_series(n: f64, w: Dd, t: Dd) -> Option<(f64, f64)> {
     // terms: two terms per bit, plus the first two.
     if w.hi * w.hi <= 0.5 {
         let mut budget = 2.0 * f64::from(f64::MANTISSA_DIGITS + 1);
-        let y = series_w::<true>(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
+        let y = series_w(Dd::new(-n), b, Dd::ONE, w, &mut budget)?;
         return (y.err <= HYP2F1_RECUR_TOL).then(|| (ldexp_f64(y.m, y.e), y.err));
     }
     // Pfaff's transformation, with equal upper parameters.
@@ -544,8 +536,8 @@ pub(crate) fn jacobi_seed(u: f64, b: Dd, c: f64, w: Dd) -> Option<(f64, f64)> {
 #[cold]
 #[inline(never)]
 pub(crate) fn legendre_pair_dd(n: f64, x: Dd, w: Dd, t: Dd) -> (Dd, Dd) {
-    // Start below degree one from n - 1, as the difference keeps the digits near P_1(0) = 0.
-    let m = n.floor().max(1.0);
+    // Start next to an integer degree, as the difference keeps the digits near P_1(0) = 0.
+    let m = n.round();
     let (mut prev, delta) = legendre_seeds_dd(n - m, w, t);
     let mut p = x * prev + delta;
     // DLMF 14.10.3, with integer offsets from n to keep its fractional part exact.
@@ -841,7 +833,7 @@ fn hyp2f1_poly(
             // have one sign, it is more accurate than the recurrences.
             let sum = |q: Dd, t: Dd, l: Dd| {
                 let mut budget = HYP2F1_RECUR_MAXITER;
-                Some(series_weighted::<false>(p, q, c, t, &mut budget, None, n)?.with_l(l))
+                Some(series_weighted(p, q, c, t, &mut budget, None, n)?.with_l(l))
             };
             let direct = min_err(sum(q, Dd::ONE - one_mz, l_z), sum(r, w, l));
             if err_of(direct) <= HYP2F1_ETHRESH {
@@ -897,7 +889,7 @@ fn hyp2f1_recur_form(
         (Some(y), budget)
     } else {
         let mut budget = HYP2F1_RECUR_MAXITER;
-        (series_w::<false>(p, r, c, w, &mut budget), budget)
+        (series_w(p, r, c, w, &mut budget), budget)
     };
     // (if it failed, the twin sums it again: e.g. for subnormal `p`, `p / (k + 1)` underflows,
     // but `p / (c + k)` may not)
@@ -911,8 +903,8 @@ fn hyp2f1_recur_form(
     }
     budget -= n;
     let (c_n, r_n) = (c + n, r + n);
-    let recur = series_w::<false>(p, r_n, c_n, w, &mut budget).and_then(|y_n| {
-        let y_n1 = series_w::<false>(p, r_n + 1.0, c_n + 1.0, w, &mut budget)?;
+    let recur = series_w(p, r_n, c_n, w, &mut budget).and_then(|y_n| {
+        let y_n1 = series_w(p, r_n + 1.0, c_n + 1.0, w, &mut budget)?;
         // (the recurrence is symmetric in p and q)
         recur_down(n, y_n, y_n1, coefs_c(p, q, c, Dd::new(z)))
     });
@@ -1385,7 +1377,7 @@ fn recip_log(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<Scaled> {
     let weights = Some((beta.hi, beta_err + MACHEP * beta.hi.abs(), e));
     let mut budget = HYP2F1_RECUR_MAXITER;
     let term2 = mul_gamma_ratio([c], [a, cb, m1], || {
-        let mut s2 = series_weighted::<false>(b, ca, m1, w, &mut budget, weights, f64::INFINITY)?;
+        let mut s2 = series_weighted(b, ca, m1, w, &mut budget, weights, f64::INFINITY)?;
         // (-1)^n / sinc(eps)
         s2.m *= neg_one_pow(n) / sinc(e);
         Some(s2.with_l(-b * ln_1mt))
@@ -1394,7 +1386,7 @@ fn recip_log(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<Scaled> {
         // (S_1 is an empty sum)
         return add_exp([term2]);
     }
-    let s1 = series_weighted::<false>(a, cb, one - m, w, &mut budget, None, n - 1.0)?;
+    let s1 = series_weighted(a, cb, one - m, w, &mut budget, None, n - 1.0)?;
     let term1 = mul_gamma_ratio([c, m], [b, ca], || Some(s1.with_l(-a * ln_1mt)))?;
     add_exp([term1, term2])
 }
@@ -1839,7 +1831,7 @@ fn short_direct(a: Dd, b: Dd, c: Dd, w: Dd) -> Option<Scaled> {
         return None;
     }
     let mut budget = n;
-    let mut y = series_weighted::<false>(a, b, c, w, &mut budget, None, n)?;
+    let mut y = series_weighted(a, b, c, w, &mut budget, None, n)?;
     y.err += MACHEP / 2.0;
     (y.err <= HYP2F1_ETHRESH).then_some(y)
 }
