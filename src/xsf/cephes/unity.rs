@@ -58,7 +58,7 @@ pub(crate) fn lgam1p_taylor_dd(x: f64) -> Dd {
     // first f64 term is below 2^-14. Stop when x^(k-1) falls below eps^1.5 or at the end of ZETA,
     // where the first omitted term (k = 58) is below 2^-63.
     const COEFFS: [Dd; 10] = [
-        dd(EGAMMA, -4.942_915_152_430_645e-18),
+        Dd::EULER_GAMMA,
         dd(0.822_467_033_424_113_2, 1.520_336_175_199_238e-17),
         dd(0.400_685_634_386_531_43, -2.250_747_042_487_504e-18),
         dd(0.270_580_808_427_784_54, 1.187_128_010_713_841_2e-17),

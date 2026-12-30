@@ -593,7 +593,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         let (f, df, _, _) = series(w, false);
         (f, t * df)
     } else {
-        // DLMF 15.8.10, where the constant term has ψ(-n) = ψ(n + 1) + π cot(πn) (DLMF 5.5.4)
+        // DLMF 15.8.10 gives P_n = c F(t) + d S(t) with d = sin(πn) / π, and c by way of
+        // ψ(-n) = ψ(n + 1) + π cot(πn) (DLMF 5.5.4).
         let (cos, sin) = reflection_cos_sin(Dd::new(2.0 * n));
         let (psi, _) = digamma_regular(Dd::new(n) + 1.0).expect("n + 1 > 0");
         let d = (sin * Dd::FRAC_2_PI).mul_pwr2(0.5);

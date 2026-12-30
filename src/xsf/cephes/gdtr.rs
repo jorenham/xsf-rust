@@ -3,15 +3,11 @@
 //! Cephes Math Library Release 2.3:  March,1995
 //! Copyright 1984, 1987, 1995 by Stephen L. Moshier
 
-use super::dd_real::{DoubleDouble, dd, frexp_f64, two_prod_split};
+use super::dd_real::{DoubleDouble, frexp_f64, two_prod_split};
 use super::igam::{igam_fac, igam_with_fac, igamc_with_fac};
 use super::lgam1p;
-use crate::consts::EGAMMA;
 use crate::ext::{exp_rounded, ln_dd};
 use crate::utils::pow2;
-
-/// The Euler-Mascheroni constant γ in double-double
-const EGAMMA_DD: DoubleDouble = dd(EGAMMA, -4.942_915_152_430_645e-18);
 
 // Unlike in xsf, correct for rounding of the rate product.
 #[inline]
@@ -27,7 +23,7 @@ fn gamma_dist<const UPPER: bool>(a: f64, b: f64, x: f64) -> f64 {
         return if UPPER && b < f64::MIN_POSITIVE {
             // For subnormal b, ln Γ(1 + b) ≈ -γ b, and 1 - P ≈ -b (ln(t) + γ) is rounded once.
             let (m, e) = frexp_f64(b);
-            ((ln_t + EGAMMA_DD) * -m).ldexp_rounded(e)
+            ((ln_t + DoubleDouble::EULER_GAMMA) * -m).ldexp_rounded(e)
         } else {
             let ln_p = ln_t * b - lgam1p(b);
             if UPPER {
