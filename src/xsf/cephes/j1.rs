@@ -139,7 +139,7 @@ fn j1_non_tiny(x: f64) -> f64 {
 }
 
 /// `[-Y_1(x), J_1(x)]` for `x > 5`
-#[inline]
+#[inline(always)]
 fn hankel_asymptotic(x: f64) -> [f64; 2] {
     let w = 5.0 / x;
     let z = w * w;
