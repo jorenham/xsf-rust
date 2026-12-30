@@ -173,13 +173,14 @@ fn hankel_asymptotic(x: f64) -> [f64; 2] {
 pub(super) fn hankel_rotate(x: f64, p: f64, q: f64) -> [f64; 2] {
     const HI: f64 = 52_707_179.0 * pow2(-26);
     const LO: f64 = -6.954_533_807_083_558e-9;
-    let (sin, cos) = if x < pow2(27) {
-        let (s, c) = (x - HI).sin_cos();
-        (s - LO * c, c + LO * s)
+    let (lo, (sin, cos)) = if x < pow2(27) {
+        (LO, (x - HI).sin_cos())
     } else {
         let (s, c) = x.sin_cos();
-        (FRAC_1_SQRT_2 * (s - c), FRAC_1_SQRT_2 * (c + s))
+        (0.0, (FRAC_1_SQRT_2 * (s - c), FRAC_1_SQRT_2 * (c + s)))
     };
+    // Rotating p + iq instead of the sine and cosine lets the CPU overlap the two.
+    let (p, q) = (p + lo * q, q - lo * p);
     let scale = SQRT_FRAC_2_PI / x.sqrt();
     [(p * cos - q * sin) * scale, (p * sin + q * cos) * scale]
 }
