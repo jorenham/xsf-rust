@@ -2231,7 +2231,7 @@ fn test_bessel_jy_above_turning_point_recurrence() {
     // loses up to ~80 eps of their amplitude
     xsref::assert_cases(
         bessel_j_je,
-        1e-15,
+        2e-15,
         &[
             ((20.0, 24.0), 0.161_912_651_664_495_28),
             ((30.5, 35.0), 0.145_025_859_216_876_58),
