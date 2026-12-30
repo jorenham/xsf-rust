@@ -238,6 +238,13 @@ static SCALED_FACTORIALS: [(u64, i32); BINOM_FACTORIAL_MAX + 1] = {
     table
 };
 
+/// `n!` for `n <= 170`, with an error below 0.51 ulp
+#[inline]
+pub(crate) fn small_factorial(n: usize) -> f64 {
+    let (m, e) = SCALED_FACTORIALS[n];
+    m as f64 * pow2(e - i32::from(FACTORIAL_SHIFT))
+}
+
 /// Approximates `binom(n, k)` for integers `0 <= k <= n <= BINOM_FACTORIAL_MAX`
 fn binom_factorials(n: usize, k: usize) -> f64 {
     let (a, ea) = SCALED_FACTORIALS[n];

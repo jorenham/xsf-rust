@@ -21,6 +21,7 @@
 use crate::consts::{LN_PI, LN_SQRT_TAU};
 use crate::ext::{exp_rounded_times, ln_dd, ln_dd_series, split_exp};
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, pow2};
+use crate::xsf::binom::small_factorial;
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::{MAXGAM, MAXLOG, MINLOG};
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64};
@@ -436,14 +437,13 @@ fn gamma_at_pole(z: C64, reciprocal: bool) -> Option<C64> {
     // The next terms are below 15 y² ≤ ε/4 relative to these.
     const MAX_HEIGHT: f64 = pow2(-29);
     (z.im.abs() <= MAX_HEIGHT).then(|| {
-        let n1 = 1.0 - z.re;
-        let psi = crate::xsf::cephes::psi(n1);
-        let inv_factorial = neg_if_odd(z.re, crate::xsf::cephes::rgamma_with_subnormals(n1));
+        let factorial = neg_if_odd(z.re, small_factorial(-z.re as usize));
+        let psi = crate::xsf::cephes::psi(1.0 - z.re);
+        let im = factorial * z.im;
         if reciprocal {
-            let im = z.im / inv_factorial;
             c64(im * psi * z.im, im)
         } else {
-            c64(inv_factorial * psi, -inv_factorial / z.im)
+            c64(psi / factorial, -im.recip())
         }
     })
 }
