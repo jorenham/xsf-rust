@@ -451,6 +451,8 @@
         if (example) call.value = example
         result.value = value ?? error
         result.className = error ? "bad" : "value"
+        // Keep the call in the address, to share it.
+        history.replaceState(null, "", "#" + encodeURI(call.value.replace(/\s+/g, "")))
       }
       worker.onmessage = event => show(event.data)
       worker.onerror = () => show({error: "not available here"})
@@ -486,7 +488,13 @@
       body.rows[0].cells[0].querySelector("button").setAttribute("aria-expanded", open)
     }
     function openHash() {
-      const body = document.getElementById(location.hash.slice(1))
+      const hash = decodeURIComponent(location.hash.slice(1))
+      if (hash.includes("(")) {
+        call.value = hash
+        evaluate.requestSubmit()
+        return
+      }
+      const body = document.getElementById(hash)
       if (body?.tagName !== "TBODY" || !body.rows[1]) return
       if (body.hidden) {
         filter.value = ""
@@ -551,8 +559,8 @@
       filter.focus({preventScroll: true})
     })
     filter.focus({preventScroll: true})
-    openHash()
     addEventListener("hashchange", openHash)
+    openHash()
     </script>
   </body>
 </html>
