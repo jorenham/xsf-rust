@@ -632,8 +632,9 @@ fn cchg_asymptotic_repair_im(a: Dd, b: Dd, z: C64, abs_w: f64, y: C64, err_y: f6
     (err_repaired <= HYP1F1_ASYMPTOTIC_TOL * magnitude).then_some(repaired)
 }
 
-/// `M(a, b, x)` by DLMF 13.7.2, or else for `|x| < 700` by the real overload, or if the rounding of
-/// `b - a` may matter for `x < -1`, by the series of DLMF 13.2.39
+/// `M(a, b, x)` by DLMF 13.7.2, or else for `|x| < 700` by the real overload at the rounded `a` and
+/// `b`, or by the series of DLMF 13.2.39 in double-double if `x < -1`, `b - a < 1/2`, and `b > -1`
+/// or the rounding of `b - a` matters
 pub(crate) fn chgm_dd_params(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let (c, r) = (b - a, x.abs());
     if r >= CCHG_ASYMPTOTIC_MIN_RADIUS

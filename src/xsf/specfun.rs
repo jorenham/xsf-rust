@@ -168,29 +168,30 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
 /// Unlike in xsf, `M(a, b, x + iy)` by its Taylor series about `x` up to `y^3`, if the later terms
 /// are negligible in both parts
 fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
-    let (x, y_sq) = (z.re, z.im * z.im);
-    // Each derivative is a factor of at most `ratio` if the terms of M' or of `e^-x M'` are
-    // positive (up to the sign of `a / b`), and of `2 ratio` if they are too small to cancel.
+    let (x, y) = (z.re, z.im);
+    // Each derivative is at most `ratio` times the one before if the terms of M' or of `e^-x M'`
+    // keep one sign, and at most `2 ratio` times if they are too small to cancel (except next to a
+    // zero of M).
     let ratio = (a / b).abs().max((a.abs() + 1.0) / (b + 1.0)).max(1.0);
     let bounded = b > -1.0 && (ratio * x.abs() <= 0.25 || if x < 0.0 { a < b } else { a > -1.0 });
-    let rest = y_sq * (ratio * ratio);
-    // (0 if only `M + i y M'` matters)
+    let rest = (y * ratio) * (y * ratio);
+    // (0 if the terms from `y^2` on are negligible)
     let y_sq = if bounded && rest <= f64::EPSILON {
         0.0
     } else {
-        y_sq
+        y * y
     };
-    // By DLMF 13.2.1, two derivatives are a factor of about `|a / x| + (1 - b / x)^2`, and rounding
-    // errors grow by up to `(b / x)^2`. If `y^2` times the former is at most `sqrt(eps)`, the terms
-    // after `y^3` are below `eps / 24`.
-    let near = z.im.is_normal()
+    // By DLMF 13.2.1, two derivatives are a factor of about `|a / x| + (1 - b / x)^2`. If `y^2`
+    // times that is at most `sqrt(eps)`, the terms after `y^3` are below `eps / 24`. The rounding
+    // errors of M''' are up to `(b / x)^2` times those of M', so `|y b| <= |x|` keeps them small.
+    let near = y.is_normal()
         && (y_sq * ((a * x).abs() + (x - b) * (x - b)) <= SQRT_EPSILON * (x * x)
             || bounded && rest <= SQRT_EPSILON && y_sq * (b * b) <= x * x);
     let (m, dm) = near.then(|| hyp1f1_and_derivative(a, b, x)).flatten()?;
     // `y^2 M'' = p + q` and `y^2 M''' = r + s` by DLMF 13.2.1 and its derivative
     let (p, q) = (y_sq * (a * m / x), y_sq * ((1.0 - b / x) * dm));
     let (r, s) = (y_sq * ((a + 1.0) * dm / x), (1.0 - (b + 1.0) / x) * (p + q));
-    let out = c64(m - (p + q) / 2.0, z.im * (dm - (r + s) / 6.0));
+    let out = c64(m - (p + q) / 2.0, y * (dm - (r + s) / 6.0));
     // (not next to a zero of M or M')
     let converged =
         p.abs() + q.abs() <= SQRT_EPSILON * m.abs() && r.abs() + s.abs() <= SQRT_EPSILON * dm.abs();
@@ -201,13 +202,12 @@ fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
 fn hyp1f1_and_derivative(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     // (for a = b + 1, M' is 0 at x = -a)
     let closed_form = is_nonpos_int(a)
-        || is_nonpos_int(b)
         || a == b
         || a == 1.0 && b == 2.0 && x.abs() >= 1.0
         || two_sum(a, -b) == (1.0, 0.0) && (x + a).abs() > 0.5;
     // For `|a| >= 1` and `a x < 0`, M' is of the order of `a M`, and `cchg` only loses digits of Im
     // if `x < 0` and `b > -1`.
-    if closed_form || a * x.signum() <= -1.0 && !(x < 0.0 && b > -1.0) {
+    if closed_form || a * x.signum() <= -1.0 && (x >= 0.0 || b <= -1.0) {
         return None;
     }
     let shifted = |k| chgm_dd_params(Dd::new(a) + k, Dd::new(b) + k, x);
