@@ -19,25 +19,73 @@ function format(value) {
   )
 }
 
-onmessage = async ({data}) => {
-  let answer
+let instance
+let answer
+
+async function run(text) {
+  answer = undefined
   try {
-    const input = new TextEncoder().encode(parse(data))
-    // A new instance for each call, as a panic leaves it unusable
-    const {exports} = await WebAssembly.instantiate(await module, {
+    const input = new TextEncoder().encode(parse(text))
+    instance ??= await WebAssembly.instantiate(await module, {
       page: {
         reply(text, length, ok) {
-          const bytes = new Uint8Array(exports.memory.buffer, text, length)
+          const bytes = new Uint8Array(instance.exports.memory.buffer, text, length)
           const value = new TextDecoder().decode(bytes)
           answer = ok ? {value: format(value)} : {error: value}
         },
       },
     })
-    const address = exports.allocate(input.length)
-    new Uint8Array(exports.memory.buffer).set(input, address)
-    exports.evaluate(address, input.length)
+    const {allocate, evaluate, memory} = instance.exports
+    const address = allocate(input.length)
+    new Uint8Array(memory.buffer).set(input, address)
+    evaluate(address, input.length)
   } catch (error) {
+    instance = undefined // as a panic leaves it unusable
     answer ??= {error: error.message}
   }
-  postMessage(answer)
+  return answer
+}
+
+// The arguments to try in an example, by type
+const integers = ["3", "4", "2", "1", "0"]
+const samples = {
+  "f64": ["0.5", "2", "3", "4", "0.25", "1", "1.5", "-0.75"],
+  "Complex": ["1+0.5i", "0.5+2i", "2-1i"],
+  "&[f64]": ["[0.25, 0.5]", "[0.5, 1.5]", "[1, 0.5, 0.5, 1]"],
+  "bool": ["true"],
+}
+
+// Pick a sample from each list, `steps` places from their starts in total.
+function* pick(lists, steps) {
+  if (!lists.length && !steps) yield []
+  const [list = [], ...others] = lists
+  for (let i = Math.min(steps, list.length - 1); i >= 0; i--) {
+    for (const args of pick(others, steps - i)) yield [list[i], ...args]
+  }
+}
+
+// Call a function with the first samples that give a finite result other than 0 or 1.
+async function example(name) {
+  const {error} = await run(`${name}(?)`) // nothing accepts a "?"
+  const generic = error.match(/^use (\S+)/)
+  if (generic) return example(generic[1])
+  const types = error.match(/ is fn\((.*?)\) ->/)?.[1].split(", ").filter(Boolean)
+  if (!types) return {error}
+  const lists = types.map(type => samples[type] ?? integers).map((list, i, all) => {
+    // Start with different samples, and the first one for the last argument (often the variable).
+    const start = all.slice(i + 1).filter(other => other === list).length
+    return [...list.slice(start), ...list.slice(0, start)]
+  })
+  for (let steps = 0; steps <= 12; steps++) {
+    for (const args of pick(lists, steps)) {
+      const call = `${name}(${args.join(", ")})`
+      const {value} = await run(call)
+      if (/[2-9]|-1/.test(value) && !/NaN|inf|None|^[^[]*e-\d\d/.test(value)) return {call, value}
+    }
+  }
+  return {error: `no example for ${name}`}
+}
+
+onmessage = async ({data}) => {
+  postMessage(await (data.includes("(") ? run(data) : example(data.trim())))
 }

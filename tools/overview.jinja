@@ -277,6 +277,15 @@
       content: " ↓";
       opacity: 1;
     }
+    .try {
+      margin-left: 0.5rem;
+      color: var(--accent);
+    }
+    @media (hover: hover) {
+      tbody:not(:hover) .try:not(:focus-visible) {
+        opacity: 0;
+      }
+    }
     [aria-expanded] {
       width: 1.5rem;
       color: var(--muted);
@@ -333,7 +342,7 @@
         autocomplete="off"
         spellcheck="false"
       >
-      <output>Type a call, press Enter</output>
+      <output>Press Enter; complex as 1+2i</output>
     </form>
     <section class="legend" aria-labelledby="legend">
       <h2 id="legend">Legend</h2>
@@ -386,6 +395,7 @@
                   <button aria-expanded="false" aria-label="Domains for {{ name }}"></button>
                 {% endif %}
                 <a href="{{ docs }}/fn.{{ name }}.html">{{ name }}</a>
+                <button class="try" aria-label="Try {{ name }}">try</button>
                 <small>{{ summary }}</small>
               </td>
               {% for column, (key, text, bold, mark, tip) in metrics(acc, perf).items() %}
@@ -435,7 +445,8 @@
       // Give up on a call that is still running.
       if (result.value === "…") worker = worker.terminate()
       worker ??= new Worker("worker.js")
-      const show = ({value, error}) => {
+      const show = ({value, error, call: example}) => {
+        if (example) call.value = example
         result.value = value ?? error
         result.className = error ? "bad" : "value"
       }
@@ -450,7 +461,12 @@
       const fields = cells[0].querySelectorAll("a, small")
       const refs = body.querySelector("[data-label=Reference]").children
       text.set(body, [...fields, ...refs].map(f => f.textContent.replace(/\s+/g, " ").trim()))
-      const toggle = cells[0].querySelector("button")
+      cells[0].querySelector(".try").onclick = () => {
+        call.value = body.id
+        evaluate.requestSubmit()
+        evaluate.scrollIntoView({block: "center"})
+      }
+      const toggle = cells[0].querySelector("[aria-expanded]")
       if (toggle) {
         toggle.onclick = () => {
           const open = body.rows[1].hidden
