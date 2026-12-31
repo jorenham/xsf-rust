@@ -181,6 +181,17 @@
     output {
       color: var(--muted);
     }
+    #evaluate > * {
+      font-family: ui-monospace, monospace;
+      overflow-wrap: anywhere;
+    }
+    #evaluate > .value {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    #evaluate > .bad {
+      color: var(--bad);
+    }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -314,6 +325,16 @@
       {% endfor %}
     </nav>
     <h1>Function overview</h1>
+    <form id="evaluate" class="filter">
+      <input
+        aria-label="Evaluate a function"
+        placeholder="hyp2f1(1, 1, 2, 0.5)"
+        autocapitalize="none"
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <output>Type a call, press Enter</output>
+    </form>
     <section class="legend" aria-labelledby="legend">
       <h2 id="legend">Legend</h2>
       <dl>
@@ -404,8 +425,25 @@
     const table = document.querySelector("#overview")
     const rows = Array.from(table.tBodies)
     const heads = Array.from(table.tHead.querySelectorAll("th:not([colspan])"))
-    const filter = document.querySelector("input")
-    const count = document.querySelector("output")
+    const filter = document.querySelector("input[type=search]")
+    const count = document.querySelector("p.filter output")
+    const evaluate = document.querySelector("#evaluate")
+    const [call, result] = evaluate.elements
+    let worker
+    evaluate.onsubmit = event => {
+      event.preventDefault()
+      // Give up on a call that is still running.
+      if (result.value === "…") worker = worker.terminate()
+      worker ??= new Worker("worker.js")
+      const show = ({value, error}) => {
+        result.value = value ?? error
+        result.className = error ? "bad" : "value"
+      }
+      worker.onmessage = event => show(event.data)
+      worker.onerror = () => show({error: "not available here"})
+      result.value = "…"
+      worker.postMessage(call.value)
+    }
     const text = new Map()
     for (const body of rows) {
       const cells = body.rows[0].cells

@@ -1,0 +1,14 @@
+[package]
+name = "xsf-wasm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Evaluates xsf-rust functions in the function overview"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+num-bigint = { version = "0.5.1", default-features = false }
+num-complex = "0.4.6"
+xsf = { path = "../..", features = ["num-rational"] }

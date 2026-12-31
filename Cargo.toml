@@ -13,7 +13,7 @@ rust-version = "1.88"
 description = "A more accurate superset of scipy.special in pure Rust."
 
 [workspace]
-members = ["tools/accuracy"]
+members = ["tools/accuracy", "tools/wasm"]
 exclude = ["testing"]
 
 [package.metadata.docs.rs]
@@ -30,3 +30,12 @@ num-traits = "0.2.19"
 [dev-dependencies]
 proptest = "1.12.0"
 xsref = { path = "testing" }
+
+# For the function overview
+[profile.wasm]
+inherits = "release"
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+strip = true

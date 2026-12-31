@@ -540,6 +540,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xsf-wasm"
+version = "0.0.0"
+dependencies = [
+ "num-bigint",
+ "num-complex",
+ "xsf",
+]
+
+[[package]]
 name = "xsref"
 version = "0.1.0"
 dependencies = [
