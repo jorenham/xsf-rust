@@ -669,11 +669,12 @@ pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
         fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z)
     });
     let y = y.or_better(|| polynomial_estimate(&[a1, a2], &[b1, b2], z));
-    Estimate::or_nan(y.or_better(|| {
-        y.is_none_or(|y| y.err > HYP2F1_RECUR_TOL).then_some(())?;
-        let (a, b) = cancelled([a1, a2], [b1, b2])?;
-        hyp1f1_retry(a, b, z, y)
-    }))
+    let inaccurate = y.is_none_or(|y| y.err > HYP2F1_RECUR_TOL);
+    Estimate::or_nan(if inaccurate && let Some((a, b)) = cancelled([a1, a2], [b1, b2]) {
+        hyp1f1_retry(a, b, z, y).or(y)
+    } else {
+        y
+    })
 }
 
 /// The parameters of the 1F1 that is left if a common parameter cancels
@@ -687,14 +688,14 @@ fn cancelled(a: [f64; 2], b: [f64; 2]) -> Option<(f64, f64)> {
 /// fixed point
 #[cold]
 fn hyp1f1_retry(a: f64, b: f64, z: f64, y: Option<Estimate>) -> Option<Estimate> {
-    let agreeing = y.filter(|y| y.trusted().is_some()).and_then(|y| {
-        let v = crate::hyp1f1(a, b, z);
-        ((v - y.y).abs() <= y.err * y.y.abs()).then_some(v)
-    });
-    agreeing
-        .or_else(|| hyp1f1_real_fixed(a, b, z))
-        .map(Estimate::exact)
-        .filter(|v| v.is_normal_or_overflow())
+    let v = crate::hyp1f1(a, b, z);
+    let agrees = |y: Estimate| y.trusted().is_some() && (v - y.y).abs() <= y.err * y.y.abs();
+    let v = if y.is_some_and(agrees) {
+        Some(v)
+    } else {
+        hyp1f1_real_fixed(a, b, z)
+    };
+    v.map(Estimate::exact).filter(|v| v.is_normal_or_overflow())
 }
 
 /// `hyp2f2` and an estimate of its relative error
