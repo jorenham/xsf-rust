@@ -6848,7 +6848,8 @@ fn hermite_negative_integer(x: f64, degree: u32, scale: f64) -> f64 {
 fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     // The Kummer estimate allows 128 eps of relative error. Reserve additional
     // room for rounding the parameters, gamma prefactor and final arithmetic.
-    const OVERFLOW_MARGIN: f64 = 256.0 * f64::EPSILON;
+    const TOL: f64 = 128.0 * f64::EPSILON;
+    const OVERFLOW_MARGIN: f64 = 2.0 * TOL;
 
     let exponent = Dd::new(scale * x) * x;
     if exponent.hi >= 1500.0 {
@@ -6859,7 +6860,7 @@ fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     let z = exponent.hi;
     let power = (z / LN_2).round() as i32;
     let residual = f64::from(exponent - Dd::LN_2 * f64::from(power));
-    let factor = crate::xsf::chgm_neg_x_asymptotic(-z, 1.0 - 0.5 * p, 1.5)?;
+    let factor = crate::xsf::chgm_neg_x_asymptotic(-z, 1.0 - 0.5 * p, 1.5, TOL)?;
     let (mantissa, exponent_p) = frexp_f64(p);
     let w = 2.0 * scale.sqrt() * x;
     let coefficient = SQRT_PI * (-scale * p).exp2() * w * crate::rgamma(1.0 + 0.5 * p) * factor;

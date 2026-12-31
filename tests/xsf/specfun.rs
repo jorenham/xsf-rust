@@ -3452,6 +3452,26 @@ fn test_hyp1f1_huge_b_minus_a() {
 }
 
 #[test]
+fn test_hyp1f1_real_large_neg_x() {
+    // Arb; the asymptotic expansion for x <= -30 - |b|
+    xsref::assert_cases(
+        hyp1f1,
+        2e-15,
+        &[
+            ((2.5, 12.5, -58.0), 0.010_169_921_837_042_717),
+            ((6.0, 12.5, -299.0), 5.955_662_501_150_896e-10),
+            ((-1.5, 12.5, -777.5), 488.419_339_502_312_94),
+            // b < a
+            ((5.5, 3.2, -500.0), -2.486_638_737_669_144_3e-15),
+            // where the e^x part matters
+            ((10.0, 12.0, -52.0), 2.230_325_390_170_200_7e-10),
+            // |x|^-a is subnormal
+            ((5.9, -8.8, -9e52), 1.271_323_520_223_766_3e-306),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_neg_x_no_convergence() {
     // Arb; the series after DLMF 13.2.39 doesn't converge within 500 terms (b + 500 < 0), and these
     // were e^-x times too large
