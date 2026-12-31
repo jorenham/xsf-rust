@@ -3467,6 +3467,15 @@ fn test_hyp1f1_real_large_neg_x() {
             ((10.0, 12.0, -52.0), 2.230_325_390_170_200_7e-10),
             // |x|^-a is subnormal
             ((5.9, -8.8, -9e52), 1.271_323_520_223_766_3e-306),
+            // the terms first grow
+            ((-18.7, 13.5, -420.0), 4.406_520_444_946_065_3e24),
+            ((-120.2, 74.8, -21250.0), 4.398_462_803_887_029e266),
+            // Gamma(b) / Gamma(b - a) overflows without z^-a
+            ((1.0, 1e-310, -1e6), -1.000_002_000_006e-6),
+            // negative Gamma(b - a) from its logarithm
+            ((15.6, -19.3, -23000.0), -8.626_028_207_565_448e-47),
+            // the expansion misses the tighter bound, and the series is more accurate
+            ((-0.75, -3.9, -96000.0), 2_817.187_447_790_748),
         ],
     );
 }
