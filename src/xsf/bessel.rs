@@ -36,8 +36,10 @@ use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 mod real_axis;
 mod sequence;
-pub(crate) use real_axis::{keep_small_part, keep_small_part_h};
-use real_axis::{keep_small_part_i, keep_small_part_j, keep_small_part_k, keep_small_part_y};
+pub(crate) use real_axis::{
+    keep_small_part, keep_small_part_h, keep_small_part_i, keep_small_part_j, keep_small_part_k,
+    keep_small_part_y,
+};
 use sequence::Kind;
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
@@ -1787,10 +1789,31 @@ fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
 }
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
-    scaled_hankel_axis(v, z, m).unwrap_or_else(|| {
-        let sign = if m == 1 { 1.0 } else { -1.0 };
+    let sign = if m == 1 { 1.0 } else { -1.0 };
+    let special = scaled_hankel_half(v, z, m).or_else(|| scaled_hankel_axis(v, z, m));
+    // Unlike in xsf, scale both accurate parts for small z, as AMOS loses the smaller one.
+    let small = || {
+        (z != C64::ZERO && z.linf_norm() < pow2(-13))
+            .then(|| cyl_hankel_unscaled_c64(v, z, m) * c64(sign * z.im, -sign * z.re).exp())
+            .filter(|h| h.is_finite())
+    };
+    special.or_else(small).unwrap_or_else(|| {
         let he = cyl_hankel_c64(v, z, 2, m, v.abs());
         recover_overflow(he, v, z, hankel(m), c64(sign * z.im, -sign * z.re))
+    })
+}
+
+/// Unlike in xsf, the scaled `H_v(z)` of the kind `m` for `v = +-1/2`, where one part is 0 on the
+/// real axis (DLMF 10.4.3, 10.16.1)
+pub(crate) fn scaled_hankel_half(v: f64, z: C64, m: i32) -> Option<C64> {
+    (v.abs() == 0.5 && z != C64::ZERO).then(|| {
+        // Both imaginary zeros take the upper lip of the cut.
+        let h = FRAC_2_PI.sqrt() / c64(z.re, z.im + 0.0).sqrt();
+        match m {
+            _ if v < 0.0 => h,
+            1 => c64(h.im, -h.re),
+            _ => c64(-h.im, h.re),
+        }
     })
 }
 

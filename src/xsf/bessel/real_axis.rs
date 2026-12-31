@@ -65,7 +65,7 @@ fn damping(z: C64, kode: i32) -> f64 {
 
 /// `w = J_v(z)`, or `e^-|Im z| J_v(z)` for `kode = 2`, with both parts accurate next to the real
 /// axis
-pub(super) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(crate) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         // For integers, `J_(v - 1)` also works, as `J_v' = -v / x J_v + J_(v - 1)` (DLMF 10.6.2)
         // and J_-v has the same phase. For `v < x`, it is as accurate and can be much faster.
@@ -77,7 +77,7 @@ pub(super) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 }
 
 /// [`keep_small_part_j`] for `Y_v(z)`
-pub(super) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(crate) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         if z.re > 0.0 {
             let next = -bessel_y(v + 1.0, z.re) * damping(z, kode);
@@ -127,7 +127,7 @@ fn i_at(v: f64, x: f64, kode: i32) -> f64 {
 }
 
 /// [`keep_small_part_j`] for `I_v(z)`, or `e^-|Re z| I_v(z)` for `kode = 2`
-pub(super) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(crate) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         let is_lost = is_lost_in_large_argument(v, z)
             || is_lost_in_miller(v, z)
@@ -140,7 +140,7 @@ pub(super) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 }
 
 /// [`keep_small_part_j`] for `K_v(z)`, or `e^z K_v(z)` for `kode = 2`
-pub(super) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(crate) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         let is_lost = z.re < 0.0
             && (is_lost_in_large_argument(v, z)
