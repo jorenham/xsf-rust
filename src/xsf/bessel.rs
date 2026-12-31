@@ -603,31 +603,31 @@ fn cyl_bessel_i_f64(v: f64, x: f64) -> f64 {
         let i = cyl_bessel_i_f64(v.abs(), x.abs());
         return if x < 0.0 { neg_if_odd(v, i) } else { i };
     }
-    // Unlike in xsf, use the faster real expansions, except where the terms of the power series
-    // grow at first, or next to the zeros for v < 0.
-    let fast = v > 0.0 && x > 0.0 && (x * x <= 4.0 * (v + 1.0) || v.hypot(x) >= REAL_DEBYE_MIN);
-    let i = if fast {
-        real_i_positive(v, x, 0.0)
+    // Unlike in xsf, use the faster real expansions for v > 0 and x > 0, where `real_debye` applies
+    // or the terms of the power series don't grow at first.
+    let outside = v * v + x * x >= REAL_DEBYE_MIN.powi(2);
+    let fast = v > 0.0 && x > 0.0 && (outside || x * x <= 4.0 * (v + 1.0));
+    if fast && let Some(i) = real_i_positive(v, x, 0.0) {
+        i
     } else {
-        None
-    };
-    i.unwrap_or_else(|| crate::xsf::cephes::iv(v, x))
+        crate::xsf::cephes::iv(v, x)
+    }
 }
 
-/// `e^shift I_v(x)` for `x > 0`, or `None` where AMOS is as accurate, for large `|v|`, or on
-/// overflow
+/// `e^shift I_v(x)` for `x > 0`, or `None` where AMOS is as accurate or the real expansions don't
+/// apply
 fn real_i_positive(v: f64, x: f64, shift: f64) -> Option<f64> {
     let order = v.abs();
     // The series halves x, which is inexact for subnormal x. For x <= 2 the terms are
     // nonincreasing, and 1/Γ(v + 1) stays normal through v = 170.
     let small = x <= 2.0 && order <= 170.0;
     let inside = order * order + x * x < REAL_DEBYE_MIN.powi(2);
-    let i = if x.is_normal()
+    let i = if real_i_underflows(order, x) {
+        0.0
+    } else if x.is_normal()
         && (small || inside && !amos::binu_uses_large_argument(x, order, amos::MACH.3))
     {
         iv_power_series(order, x, shift.exp())
-    } else if real_i_underflows(order, x) {
-        0.0
     } else {
         real_debye::<true>(order, x, shift)?
     };

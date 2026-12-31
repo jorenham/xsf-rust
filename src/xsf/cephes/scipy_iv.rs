@@ -480,9 +480,9 @@ pub(crate) fn iv_power_series(v: f64, x: f64, scale: f64) -> f64 {
             break;
         }
     }
-    // v + 1 can round, which 1/Γ amplifies. Unlike in xsf, use the more accurate 1/Γ where it is as
-    // fast.
-    let rg = if v > 13.0 {
+    // v + 1 can round, which 1/Γ amplifies. Unlike in xsf, use the compensated 1/Γ where it is as
+    // fast: it is slower below 13, and its rounding errors are subnormal from 164.
+    let rg = if (13.0..164.0).contains(&v) {
         rgamma_with_subnormals(v) / v
     } else if v > 1.0 {
         rgamma(v) / v

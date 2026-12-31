@@ -1042,6 +1042,15 @@ fn test_bessel_i_moderate_v() {
 }
 
 #[test]
+fn test_bessel_i_deep_underflow() {
+    // DLMF 10.41.1
+    for (v, x) in [(23.0, 1e-300), (170.0, 0.001), (1e300, 0.5)] {
+        assert_eq!(xsf::bessel_i(v, x), 0.0, "{v}, {x}");
+        assert_eq!(xsf::bessel_ie(v, x), 0.0, "{v}, {x}");
+    }
+}
+
+#[test]
 fn test_bessel_i_large_v_cancellation() {
     // Arb: the terms of v eta in the uniform asymptotic expansion are large and cancel
     xsref::assert_cases(
