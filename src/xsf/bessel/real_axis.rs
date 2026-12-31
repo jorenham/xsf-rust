@@ -7,13 +7,13 @@ use super::{
 };
 
 /// `ε^(1/4)`: a part this much below the other one has lost a quarter of its digits
-const SMALL_PART: f64 = pow2(-13);
+pub(super) const SMALL_PART: f64 = pow2(-13);
 
 /// Whether `z = x + iy` has `y != 0` and `(y r)^4 <= ε` for `r = 1 + (|v| + 1) / |x|`
 ///
 /// The nth derivative at `x` is at most about `n r` times as large as the previous one (DLMF
 /// 10.6.1, 10.29.1), so that `y^5 f^(5)(x)` is negligible, unless `f'(x)` is almost 0.
-fn is_next_to_real_axis(v: f64, z: C64) -> bool {
+pub(crate) fn is_next_to_real_axis(v: f64, z: C64) -> bool {
     z.im != 0.0 && z.im.abs() * (1.0 + (v.abs() + 1.0) / z.re.abs()) <= SMALL_PART
 }
 
@@ -65,7 +65,7 @@ fn damping(z: C64, kode: i32) -> f64 {
 
 /// `w = J_v(z)`, or `e^-|Im z| J_v(z)` for `kode = 2`, with both parts accurate next to the real
 /// axis
-pub(crate) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(super) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         // For integers, `J_(v - 1)` also works, as `J_v' = -v / x J_v + J_(v - 1)` (DLMF 10.6.2)
         // and J_-v has the same phase. For `v < x`, it is as accurate and can be much faster.
@@ -77,7 +77,7 @@ pub(crate) fn keep_small_part_j(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 }
 
 /// [`keep_small_part_j`] for `Y_v(z)`
-pub(crate) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(super) fn keep_small_part_y(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         if z.re > 0.0 {
             let next = -bessel_y(v + 1.0, z.re) * damping(z, kode);
@@ -140,7 +140,7 @@ pub(crate) fn keep_small_part_i(w: C64, v: f64, z: C64, kode: i32) -> C64 {
 }
 
 /// [`keep_small_part_j`] for `K_v(z)`, or `e^z K_v(z)` for `kode = 2`
-pub(crate) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
+pub(super) fn keep_small_part_k(w: C64, v: f64, z: C64, kode: i32) -> C64 {
     keep_small_part(w, v, z, || {
         let is_lost = z.re < 0.0
             && (is_lost_in_large_argument(v, z)

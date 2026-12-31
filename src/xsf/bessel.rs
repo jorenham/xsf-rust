@@ -36,10 +36,11 @@ use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 mod real_axis;
 mod sequence;
+use real_axis::SMALL_PART;
 pub(crate) use real_axis::{
-    keep_small_part, keep_small_part_h, keep_small_part_i, keep_small_part_j, keep_small_part_k,
-    keep_small_part_y,
+    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i,
 };
+use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y};
 use sequence::Kind;
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
@@ -1791,9 +1792,10 @@ fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     let sign = if m == 1 { 1.0 } else { -1.0 };
     let special = scaled_hankel_half(v, z, m).or_else(|| scaled_hankel_axis(v, z, m));
-    // Unlike in xsf, scale both accurate parts for small z, as AMOS loses the smaller one.
+    // Unlike in xsf, scale the unscaled H for small z, as the scaled AMOS routine loses the smaller
+    // part, which is about |z| times the larger one.
     let small = || {
-        (z != C64::ZERO && z.linf_norm() < pow2(-13))
+        (z != C64::ZERO && z.linf_norm() < SMALL_PART)
             .then(|| cyl_hankel_unscaled_c64(v, z, m) * c64(sign * z.im, -sign * z.re).exp())
             .filter(|h| h.is_finite())
     };
@@ -1807,12 +1809,14 @@ fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
 /// real axis (DLMF 10.4.3, 10.16.1)
 pub(crate) fn scaled_hankel_half(v: f64, z: C64, m: i32) -> Option<C64> {
     (v.abs() == 0.5 && z != C64::ZERO).then(|| {
-        // Both imaginary zeros take the upper lip of the cut.
+        // `Im z = -0` takes the same side of the cut as `+0`.
         let h = FRAC_2_PI.sqrt() / c64(z.re, z.im + 0.0).sqrt();
-        match m {
-            _ if v < 0.0 => h,
-            1 => c64(h.im, -h.re),
-            _ => c64(-h.im, h.re),
+        if v < 0.0 {
+            h
+        } else if m == 1 {
+            c64(h.im, -h.re)
+        } else {
+            c64(-h.im, h.re)
         }
     })
 }

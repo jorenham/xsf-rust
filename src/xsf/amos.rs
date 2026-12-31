@@ -978,6 +978,7 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
             return ai;
         }
         ai = -s2 * c2;
+        // Unlike in xsf, also for az <= tol, as this can matter for the smaller part.
         ai += z * z * s1 * c1 / (1.0 + fid);
         if kode == 1 {
             return ai;
@@ -3130,6 +3131,7 @@ pub(crate) fn biry(mut z: C64, id: i32, kode: i32, ierr: &mut i32) -> C64 {
         }
         /* 50 */
         bi = s2 * c2;
+        // Unlike in xsf, also for az <= tol, as this can matter for the smaller part.
         bi += z * z * s1 * c1 / (1.0 + fid);
         if kode == 1 {
             return bi;
@@ -4721,7 +4723,7 @@ fn seri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                                 break;
                             }
                         }
-                    } else {
+                    } else if cz.im != 0.0 {
                         // Unlike in xsf, keep the second term, which can matter for the smaller
                         // part.
                         s1 += cz / fnup;
