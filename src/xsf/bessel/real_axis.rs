@@ -108,16 +108,16 @@ pub(super) fn turned_batch(
     z: C64,
     len: usize,
 ) -> impl Fn(f64) -> Option<C64> {
-    let (x, n) = (z.im.abs(), len + 1);
-    let kernels: [(AmosBessel, _); 4] =
-        [(amos::besj, 1), (amos_hankel::<1>, 1), (amos::besi, kode), (amos::besk, kode)];
-    let [j, h1, i, k] = kernels.map(|(kernel, kode)| {
+    let (x, n) = (z.im.abs(), len + 1); // one order more, as `taylor` needs v + 1
+    let batch = move |kernel: AmosBessel, kode| {
         LazyCell::new(move || {
             let mut values = [C64::NAN; MAX_BATCH_LEN + 1];
             kernel(x.into(), first, kode, n as i32, &mut values, &mut 0);
             values
         })
-    });
+    };
+    let (j, h1) = (batch(amos::besj, 1), batch(amos_hankel::<1>, 1));
+    let (i, k) = (batch(amos::besi, kode), batch(amos::besk, kode));
     let real = move |kind, v| {
         let at = (v - first) as usize;
         let value = match kind {
@@ -128,7 +128,7 @@ pub(super) fn turned_batch(
             Kind::I => i[at].re,
             _ => k[at].re,
         };
-        // Leave underflow to the scalar function.
+        // NaN sends an order that AMOS under- or overflows on to the scalar function.
         if value.is_normal() { value } else { f64::NAN }
     };
     move |v| {
