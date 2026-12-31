@@ -28,7 +28,7 @@ pub(super) fn is_next_to_imaginary_axis(v: f64, z: C64) -> bool {
     (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&z.im.abs())
         && (z.re == 0.0 || is_next_to_real_axis(v, c64(z.im, z.re)))
         // otherwise the result over- or underflows (DLMF 10.7.3, 10.7.4, 10.52.1, 10.52.2)
-        && z.im.abs().powf(v.abs() - 0.5) > 0.0
+        && (z.im.abs() >= 1.0 || z.im.abs().powf(v.abs() - 0.5) > 0.0)
 }
 
 /// `f(z)` from `f_at(u)` with `u = -iz` next to the positive real axis for the order `v`, or `None`
