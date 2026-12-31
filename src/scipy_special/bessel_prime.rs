@@ -193,8 +193,7 @@ fn bessel_diff_formula<T: BesselArg>(
     // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence. Only n = 2 keeps
     // the initial f(v - n).
     let check = sign < 0.0 && n >= 2;
-    // Unlike in scipy, turn all orders if `turned` applies to the lowest, so that their errors
-    // cancel.
+    // Unlike in scipy, turn all orders if `turned` applies to the lowest: their errors cancel.
     let lowest = (v.abs() - nf).max(0.0);
     let f = |u| turned_like(lowest, kind, 1, u, z).map_or_else(|| f(u), |w| T::from_amos(w.into()));
     let mut diff = f(v - nf);
