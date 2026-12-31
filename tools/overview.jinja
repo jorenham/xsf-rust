@@ -439,7 +439,7 @@
     const count = document.querySelector("p.filter output")
     const evaluate = document.querySelector("#evaluate")
     const [call, result] = evaluate.elements
-    let worker
+    let worker, timeout
     evaluate.onsubmit = event => {
       event.preventDefault()
       // Give up on a call that is still running.
@@ -447,6 +447,7 @@
       worker ??= new Worker("worker.js")
       const submitted = call.value
       const show = ({value, error, call: example}) => {
+        clearTimeout(timeout)
         if (call.value !== submitted) return result.value = ""
         if (example) call.value = example
         result.value = value ?? error
@@ -456,6 +457,11 @@
       }
       worker.onmessage = event => show(event.data)
       worker.onerror = () => show({error: "not available here"})
+      clearTimeout(timeout)
+      timeout = setTimeout(() => {
+        worker = worker.terminate()
+        show({error: "stopped after 20 seconds"})
+      }, 20_000)
       result.value = "…"
       worker.postMessage(submitted)
     }
