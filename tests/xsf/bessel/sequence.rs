@@ -491,13 +491,7 @@ fn bessel_sequence_range_errors() {
 
 #[test]
 fn bessel_sequences_next_to_real_axis() {
-    let parts = |w: Complex64| [w.re, w.im];
-    let check = |seq: Seq<4>, scalar: Scalar, v: f64, z: Complex64| {
-        for (i, value) in seq(v, z).into_iter().enumerate() {
-            let expected = scalar(v + i as f64, z);
-            assert_close(parts(value), parts(expected), 1e-14, (v + i as f64, z));
-        }
-    };
+    let check = |seq, scalar, v, z| check_parts::<4>(seq, scalar, v, z, 1e-14);
     // a complex step off the positive real axis, and on the cut
     check(bessel_j_seq, bessel_j, 0.5, c64(3.0, 1e-20));
     check(bessel_je_seq, bessel_je, 0.5, c64(3.0, 1e-20));
@@ -509,4 +503,39 @@ fn bessel_sequences_next_to_real_axis() {
     check(bessel_ke_seq, bessel_ke, 0.5, c64(-3.0, 1e-20));
     check(hankel_1_seq, hankel_1, 5.0, c64(0.1, 1e-20));
     check(hankel_2_seq, hankel_2, 5.0, c64(0.1, 1e-20));
+}
+
+/// Compares both parts with the scalar function
+fn check_parts<const N: usize>(seq: Seq<N>, scalar: Scalar, v: f64, z: Complex64, rtol: f64) {
+    let parts = |w: Complex64| [w.re, w.im];
+    for (i, value) in seq(v, z).into_iter().enumerate() {
+        let v = v + i as f64;
+        assert_close(parts(value), parts(scalar(v, z)), rtol, (v, z));
+    }
+}
+
+#[test]
+fn bessel_sequences_next_to_imaginary_axis() {
+    check_parts::<12>(bessel_j_seq, bessel_j, 1.0, c64(3e-17, 2.2), 1e-14);
+    check_parts::<12>(bessel_je_seq, bessel_je, 1.0, c64(-3e-17, -69.0), 1e-14);
+    check_parts::<8>(bessel_y_seq, bessel_y, 0.0, c64(1e-14, -5.0), 1e-14);
+    check_parts::<8>(bessel_ye_seq, bessel_ye, 0.0, c64(-1e-17, 18.0), 1e-14);
+    check_parts::<8>(bessel_i_seq, bessel_i, 1.0, c64(1e-16, 3.0), 1e-14);
+    check_parts::<20>(bessel_i_seq, bessel_i, 0.0, c64(-1e-14, 111.7), 1e-14);
+    check_parts::<8>(bessel_ie_seq, bessel_ie, 1.0, c64(-1e-16, -30.0), 1e-14);
+    check_parts::<8>(bessel_ke_seq, bessel_ke, 0.0, c64(1e-14, 5.0), 1e-14);
+    check_parts::<8>(hankel_1_seq, hankel_1, 0.0, c64(1e-18, -19.0), 1e-14);
+    check_parts::<8>(hankel_1e_seq, hankel_1e, 0.0, c64(-1e-14, 5.0), 1e-14);
+    check_parts::<8>(hankel_2_seq, hankel_2, 0.0, c64(1e-14, -5.0), 1e-14);
+    check_parts::<8>(hankel_2e_seq, hankel_2e, 0.0, c64(1e-14, 7.0), 1e-14);
+    // orders below and above |z|
+    check_parts::<4>(bessel_k_seq, bessel_k, 0.0, c64(-1e-14, 9.0), 1e-14);
+    check_parts::<4>(bessel_k_seq, bessel_k, 8.0, c64(3e-17, -2.8), 1e-14);
+    // K underflows in AMOS.
+    check_parts::<4>(bessel_y_seq, bessel_y, 0.0, c64(0.0, 703.0), 5e-14);
+    // Only the orders up to 5 are next to the axis.
+    let i = bessel_i_seq::<12, _>(0.0, c64(4e-5, 3.0))[5];
+    assert_close([i.re, i.im], [2.412_805_031_683_08e-6, 0.043_028_434_831_936_954], 1e-14, 5);
+    // two batches
+    check_parts::<51>(bessel_i_seq, bessel_i, 10.0, c64(1e-17, 2.0), 1e-14);
 }
