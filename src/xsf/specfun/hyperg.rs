@@ -3288,6 +3288,7 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<
         AsymptoticPrefactor::direct(z, a, b, q).or_else(|| AsymptoticPrefactor::ln(z, a, b, q))?;
     let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z, MAX_BOUND_EXP);
     let remainder = bound(x)?;
+    let min_remainder = remainder(1.0);
 
     // the bound of the second term relative to `P`, with `|q (q - b + 1)| = |q (1 - a)|`
     let (ln_ga, _, err_ga) = ln_gamma(a)?;
@@ -3313,9 +3314,9 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<
         && z >= 3.0 * r
         && a * (-q + 1.0).hi / z > 1.0;
 
-    // The terms, with at most 7 roundings per step, and the error bound `err_s` of their sum `s`.
-    let gamma_7 = |k: u32| 7.0 * f64::from(k) * U / (1.0 - 7.0 * f64::from(k) * U);
-    let (mut t, mut tail, mut err_s) = (1.0_f64, 0.0_f64, 0.0);
+    // The terms, with at most 7 roundings per step, and those of their sum `s` in units of `U`
+    // (`BOUND_SLACK` covers the higher orders).
+    let (mut t, mut tail, mut roundings) = (1.0_f64, 0.0_f64, 0.0);
     let (s, err_r, terms) = 'series: {
         for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
             let k = f64::from(n - 1);
@@ -3326,28 +3327,26 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<
             if underflow && n != 1 {
                 break 'series None;
             }
-            let g = gamma_7(n);
             let s = 1.0 + tail;
             // Aim below the roundings, but take up to `tol / 8` if the terms stop decreasing.
             let last = n == HYP1F1_ASYMPTOTIC_MAX_TERMS || !growing && t_n.abs() > t.abs();
             let max_err = if last { tol / 8.0 } else { U / 4.0 } * s.abs();
-            // (as the slow `remainder` is at least 1)
-            if last || t_n.abs() <= max_err {
-                // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its
-                // rounding)
+            // (the slow `remainder` increases with `n`)
+            if last || min_remainder * t_n.abs() <= max_err {
+                // floor an underflowed first correction at `MIN_POSITIVE`
                 let omitted = t_n.abs().max(f64::MIN_POSITIVE);
-                let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
+                let err_r = remainder(f64::from(n)) * omitted * BOUND_SLACK;
                 if last || err_r <= max_err {
                     break 'series (err_r <= max_err).then_some((s, err_r, n));
                 }
             }
             tail += t_n;
-            err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
+            roundings += 7.0 * f64::from(n) * t_n.abs() + tail.abs();
             t = t_n;
         }
         None
     }?;
-    let err_s = err_s + U * s.abs();
+    let err_s = U * (roundings + s.abs());
 
     // `P S^`, and the bound `e_p` of the relative error of `P`
     let (hg, err_y) = if growing {
