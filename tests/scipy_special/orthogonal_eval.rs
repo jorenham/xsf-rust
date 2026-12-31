@@ -246,12 +246,22 @@ fn test_eval_jacobi_fractional_near_roots() {
         eval_jacobi(466.5, 1.5, 1.0, 0.0176),
         eval_sh_jacobi(200.5, 0.0, 1.0, 0.5),
         eval_gegenbauer(200.5, 1.0, 0.136),
+        eval_jacobi(1.9, 2.0, 0.0, -0.8),
+        eval_sh_jacobi(1.9, 2.0, 0.0, 0.1),
+        eval_gegenbauer(1.7, 0.25, -0.85),
+        eval_jacobi(-2.5, 0.1, -0.25, -0.9),
+        eval_sh_jacobi(-2.5, 0.25, 1.0, 0.2173),
     ];
     let expected = [
         -0.000_123_324_048_391_165_87,
         -0.000_505_680_279_817_921_5,
         9.862_359_312_789_602e-5,
         -0.000_255_009_860_231_484_57,
+        -0.000_421_222_267_425_431_37,
+        -0.000_421_222_267_425_624_4,
+        0.000_175_332_301_856_908,
+        -0.001_167_453_360_322_36,
+        6.339_889_455_548_44e-5,
     ];
     assert_close(actual, expected, 2e-15, "fractional degree near roots");
 }
@@ -279,6 +289,27 @@ fn test_eval_jacobi_fractional_next_to_roots() {
         6.978_981_848_995_922e-16,
     ];
     assert_close(actual, expected, 1e-15, "fractional degree next to roots");
+
+    let actual = [
+        eval_jacobi(-2.3, 0.5, -0.5, -0.173_648_177_666_930_53),
+        eval_jacobi(-3.5, 0.1, 0.0, 0.650_385_491_590_917_7),
+        // x is cos(π/4) rounded, and 1 + α + n is next to a pole of Γ
+        eval_jacobi(-4.5, 0.5_f64.next_down(), -0.5, FRAC_1_SQRT_2),
+        eval_gegenbauer(1.9, -0.3, -0.9358),
+        eval_gegenbauer(1.000_000_001, 0.7, 1e-9),
+        // the terms decay slowly
+        eval_jacobi(0.5, 0.5, -0.5, -0.999_999_999_9),
+    ];
+    let expected = [
+        9.026_240_204_843_392e-18,
+        9.532_081_466_917_63e-17,
+        0.706_571_346_560_081_4,
+        -2.864_834_485_389_957e-6,
+        1.462_692_722_027_537e-10,
+        9.003_163_534_033_583e-6,
+    ];
+    assert_close(actual, expected, 1e-13, "low or negative degree next to roots");
+    assert_eq!(eval_jacobi(0.75, -0.25, 0.25, 0.0), 0.0);
 }
 
 #[test]
