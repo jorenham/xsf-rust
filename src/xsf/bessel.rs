@@ -38,7 +38,8 @@ mod real_axis;
 mod sequence;
 use real_axis::SMALL_PART;
 pub(crate) use real_axis::{
-    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i, turned_like,
+    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i, turn_to_real_axis,
+    turned_like,
 };
 use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y, turned};
 pub(crate) use sequence::Kind;
@@ -1801,7 +1802,7 @@ fn amos_error(v: f64, z_norm: f64) -> f64 {
     DEBYE_ERROR * v.max(z_norm).max(10.0)
 }
 
-fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
+pub(crate) fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
     let h = cyl_hankel_c64(v, z, 1, m, v.abs());
     // Unlike in xsf, recover what AMOS loses next to the real axis.
     keep_small_part_h(recover_overflow(h, v, z, hankel(m), C64::ZERO), v, z, m)

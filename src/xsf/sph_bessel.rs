@@ -2,7 +2,7 @@
 //!
 //! Unlike in xsf, the order `n` is always 64-bit (C++ `long` is 32-bit on Windows).
 
-use core::f64::consts::{E, FRAC_PI_2, LN_2, LOG2_E, PI};
+use core::f64::consts::{E, FRAC_2_PI, FRAC_PI_2, LN_2, LOG2_E, PI};
 
 use num_complex::Complex64;
 
@@ -11,10 +11,11 @@ use crate::ext::{ln_dd_c64, split_exp};
 use crate::utils::{mul_exp, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::amos;
 use crate::xsf::bessel::{
-    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, HankelSum, J_FROM_H, K_FROM_H, Y_FROM_H,
+    AMOS_ERROR_UNITS, AMOS_MAX_ORDER, HankelSum, J_FROM_H, K_FROM_H, Kind, Y_FROM_H,
     bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64,
     cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow, cyl_bessel_y_c64,
-    is_next_to_real_axis, keep_small_part_i, recover_bessel, rotate,
+    cyl_hankel_unscaled_c64, is_next_to_real_axis, keep_small_part_i, recover_bessel, rotate,
+    turn_to_real_axis,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -92,35 +93,41 @@ impl SphBesselArg for f64 {
 impl SphBesselArg for Complex64 {
     #[inline]
     fn sph_bessel_j(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_j_c64::<true>(n, z))
+        self.via(|z| turned(Kind::J, 0, n, z).unwrap_or_else(|| sph_bessel_j_c64::<true>(n, z)))
     }
     #[inline]
     fn sph_bessel_y(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_y_c64::<true>(n, z))
+        self.via(|z| turned(Kind::Y, 0, n, z).unwrap_or_else(|| sph_bessel_y_c64::<true>(n, z)))
     }
     #[inline]
     fn sph_bessel_i(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_i_debye::<false>(n, z, sph_bessel_i_c64(n, z)))
+        self.via(|z| {
+            turned(Kind::I, 0, n, z)
+                .unwrap_or_else(|| sph_bessel_i_debye::<false>(n, z, sph_bessel_i_c64(n, z)))
+        })
     }
     #[inline]
     fn sph_bessel_k(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_k_c64::<true>(n, z))
+        self.via(|z| turned(Kind::K, 0, n, z).unwrap_or_else(|| sph_bessel_k_c64::<true>(n, z)))
     }
     #[inline]
     fn sph_bessel_j_prime(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_j_jac_c64(n, z))
+        self.via(|z| turned(Kind::J, 1, n, z).unwrap_or_else(|| sph_bessel_j_jac_c64(n, z)))
     }
     #[inline]
     fn sph_bessel_y_prime(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_y_jac_c64(n, z))
+        self.via(|z| turned(Kind::Y, 1, n, z).unwrap_or_else(|| sph_bessel_y_jac_c64(n, z)))
     }
     #[inline]
     fn sph_bessel_i_prime(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_i_debye::<true>(n, z, sph_bessel_i_jac_c64(n, z)))
+        self.via(|z| {
+            turned(Kind::I, 1, n, z)
+                .unwrap_or_else(|| sph_bessel_i_debye::<true>(n, z, sph_bessel_i_jac_c64(n, z)))
+        })
     }
     #[inline]
     fn sph_bessel_k_prime(self, n: i64) -> Self {
-        self.via(|z| sph_bessel_k_jac_c64(n, z))
+        self.via(|z| turned(Kind::K, 1, n, z).unwrap_or_else(|| sph_bessel_k_jac_c64(n, z)))
     }
 }
 
@@ -391,6 +398,28 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
     } else {
         f_p + nf / x * f_n
     }
+}
+
+/// Unlike in xsf, the `k`th derivative (0 or 1) of `f_n(z)` of this `kind` next to the imaginary
+/// axis, from the functions next to the real axis (DLMF 10.47.10, 10.47.12, 10.47.13), or `None`
+fn turned(kind: Kind, k: i64, n: i64, z: C64) -> Option<C64> {
+    let v = (0..=N_MAX).contains(&n).then(|| half(n) - k as f64)?;
+    turn_to_real_axis(v, z, |u| {
+        let at = |f: [fn(Complex64, i64) -> Complex64; 2]| C64::from(f[k as usize](u.into(), n));
+        let j_u = || at([Complex64::sph_bessel_j, Complex64::sph_bessel_j_prime]);
+        let y_u = || at([Complex64::sph_bessel_y, Complex64::sph_bessel_y_prime]);
+        let i_u = || at([Complex64::sph_bessel_i, Complex64::sph_bessel_i_prime]);
+        let k_u = || at([Complex64::sph_bessel_k, Complex64::sph_bessel_k_prime]);
+        let h_u = || sqrt_pi_2_div(u) * cyl_hankel_unscaled_c64(half(n), u, 2);
+        match kind {
+            Kind::J => mul_i_pow(n - k, i_u()),
+            Kind::Y => mul_i_pow(-3 - n - k, k_u()) * FRAC_2_PI + mul_i_pow(1 + n - k, i_u()),
+            Kind::I => mul_i_pow(n - k, j_u()),
+            // Faster than from j and y, but its derivative would be less accurate.
+            _ if k == 0 => mul_i_pow(-2 - n, h_u()) * FRAC_PI_2,
+            _ => mul_i_pow(-3 - n, j_u() - C64::I * y_u()) * FRAC_PI_2,
+        }
+    })
 }
 
 /// `i^p z`

@@ -22,7 +22,7 @@ pub(crate) fn is_next_to_real_axis(v: f64, z: C64) -> bool {
 /// `f(z)` from `f_at(u)` with `u = -iz` next to the positive real axis for the order `v`, or `None`
 ///
 /// For `Im z < 0`, the result is from the conjugate of `z`. As mostly in xsf, a zero part is +0.
-fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
+pub(crate) fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
     let u = c64(z.im.abs(), -z.re);
     let applies = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&u.re)
         && (u.im == 0.0 || is_next_to_real_axis(v, u))

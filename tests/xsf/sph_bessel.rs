@@ -661,6 +661,66 @@ fn test_sph_bessel_prime_small_part() {
 }
 
 #[test]
+fn test_sph_bessel_next_to_imaginary_axis() {
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_j(n, z)),
+        1e-14,
+        &[
+            ((1, c64(-1e-16, 3.0)), [-1.844_098_230_623_789_7e-16, 2.242_790_117_769_266]),
+            ((4, c64(1e-12, -8.0)), [50.989_525_279_322, 5.291_713_713_532_267_5e-11]),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_y(n, z)),
+        1e-14,
+        &[
+            ((3, c64(6e-17, -1.0)), [-13.601_474_232_819_296, 3.423_156_953_376_405_5e-15]),
+            ((0, c64(-1e-16, 5.0)), [-1.187_224_417_456_623_7e-15, 14.841_989_704_957_57]),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_i(n, z)),
+        1e-14,
+        &[
+            ((1, c64(1e-16, 3.0)), [-1.834_116_638_216_149e-17, 0.345_677_499_762_355_96]),
+            ((4, c64(-1e-12, -8.0)), [0.020_880_191_012_225_997, 1.161_041_248_164_802e-13]),
+        ],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_k(n, z)),
+        1e-14,
+        &[
+            ((4, c64(1e-14, 0.65)), [-0.000_291_064_029_547_355_4, -1_465.312_339_437_285_6]),
+            ((10, c64(-3e-17, -2.8)), [2.850_278_792_570_301_6e-6, -15_281.810_268_183_444]),
+        ],
+    );
+}
+
+#[test]
+fn test_sph_bessel_prime_next_to_imaginary_axis() {
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_j_prime(n, z)),
+        1e-14,
+        &[((2, c64(1e-14, 3.0)), [1.063_310_145_788_791_8e-14, 1.146_288_593_068_565_1])],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_y_prime(n, z)),
+        1e-14,
+        &[((1, c64(1e-16, -2.0)), [3.011_053_573_396_881e-17, -1.008_216_564_389_214_3])],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_i_prime(n, z)),
+        1e-14,
+        &[((2, c64(-1e-16, 3.0)), [1.309_058_341_496_594_5e-17, 0.047_040_002_686_622_41])],
+    );
+    xsref::assert_cases(
+        |(n, z)| re_im(xsf::sph_bessel_k_prime(n, z)),
+        1e-14,
+        &[((3, c64(1e-16, 2.0)), [-0.120_957_213_510_697_92, 3.510_324_038_299_231_6])],
+    );
+}
+
+#[test]
 fn test_sph_bessel_small_x_underflow() {
     // mpmath: sqrt(pi / (2 x)) * besselj(n + 1/2, x) etc.
     xsref::assert_close(
