@@ -76,27 +76,38 @@ fn bessel_at_negative_zero(v: f64, x: f64, f: impl FnOnce(f64) -> f64) -> f64 {
     f(x)
 }
 
-/// `f_v(x)` for an integer `|v| <= 22` with AMOS's scaling `kode`, or `None` if out of range, where
-/// `f_-n = parity^n f_n` (DLMF 10.4.1, 10.27.1 and 10.27.3)
+/// `(-1)^n` for J and Y and 1 for I and K: `f_-n / f_n` at integer n, and the sign of `f_(n-1)` in
+/// the recurrence (DLMF 10.4.1, 10.27.1 and 10.27.3)
+#[inline]
+fn bessel_parity(kind: Kind) -> f64 {
+    if matches!(kind, Kind::J | Kind::Y) {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// `f_v(x)` for an integer `|v| <= 22` with AMOS's scaling `kode`, or `None` for other orders, tiny
+/// or non-finite x, and where `f_0` or `f_v` isn't normal
 ///
-/// Unlike in xsf, use the much faster cephes `f_0` and `f_1`, and recur to the other orders. They
-/// lack the limits at 0 and infinity, and digits for subnormal x.
+/// Unlike in xsf, use the much faster cephes `f_0` and `f_1`, and recur to the other orders or sum
+/// the power series. They lack the limits at 0 and infinity, and digits for subnormal x.
 #[inline]
 fn bessel_integer_order(
-    kind: (Kind, i32),
+    kind: Kind,
+    kode: i32,
     v: f64,
     x: f64,
     [f0, f1]: [fn(f64) -> f64; 2],
-    parity: f64,
 ) -> Option<f64> {
     match v {
         _ if !x.is_normal() => None,
         0.0 => Some(f0(x)),
         1.0 => Some(f1(x)),
-        -1.0 => Some(parity * f1(x)),
-        // At |x| <= ε, only the leading term is left.
+        -1.0 => Some(bessel_parity(kind) * f1(x)),
+        // 22! is the last exact factorial. Below ε, f_v is often subnormal, where `powf` is slow.
         _ if v.abs() <= 22.0 && v.fract() == 0.0 && x.abs() > f64::EPSILON => {
-            bessel_recurrence(kind, v, x, [f0, f1], parity)
+            bessel_recurrence(kind, kode, v, x, [f0, f1])
         },
         _ => None,
     }
@@ -105,12 +116,13 @@ fn bessel_integer_order(
 /// `f_v(x)` for an integer `2 <= |v| <= 22` from a recurrence in its stable direction (DLMF
 /// 10.74(iv)), or from the power series at small x
 fn bessel_recurrence(
-    (kind, kode): (Kind, i32),
+    kind: Kind,
+    kode: i32,
     v: f64,
     x: f64,
     [f0, f1]: [fn(f64) -> f64; 2],
-    parity: f64,
 ) -> Option<f64> {
+    let parity = bessel_parity(kind);
     let (n, order) = (v.abs(), v.abs() as u32);
     let stable_upward = match kind {
         Kind::J => x.abs() >= n,
@@ -133,8 +145,8 @@ fn bessel_recurrence(
             r1 * f1(x)
         }
     };
-    let sign = if v < 0.0 {
-        parity.powi(order as i32)
+    let sign = if v < 0.0 && order % 2 == 1 {
+        parity
     } else {
         1.0
     };
@@ -162,37 +174,38 @@ fn bessel_power_series(n: u32, x: f64, parity: f64) -> f64 {
 /// `[f_n / f_0, f_n / f_1]` for J (`parity = -1`) or I (`parity = 1`) by recurring down
 fn bessel_ratios_downward(n: u32, x: f64, parity: f64) -> [f64; 2] {
     let step = |f, k| bessel_step(f, k, x, parity);
-    // From top to n, the other solution decays by ~exp((top^2 - n^2) / |x|). The 7 is a margin.
+    // This top is for I at large |x|, where the other solution decays by ~exp((top^2 - n^2) / |x|)
+    // from top to n. The 7 is a margin for J next to its turning point x = n.
     let top = (f64::from(n * n) - LN_EPSILON * x.abs()).sqrt() as u32 + 7;
-    let start = (n + 1..=top).rev().fold([0.0, 1.0], step);
-    let [f1, f0] = (1..=n).rev().fold(start, step);
-    [start[1] / f0, start[1] / f1]
+    let at_n = (n + 1..=top).rev().fold([0.0, 1.0], step);
+    let [f1, f0] = (1..=n).rev().fold(at_n, step);
+    [at_n[1] / f0, at_n[1] / f1]
 }
 
 impl BesselArg for f64 {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
-        bessel_integer_order((Kind::J, 1), v, self, [bessel_j0, bessel_j1], -1.0)
+        bessel_integer_order(Kind::J, 1, v, self, [bessel_j0, bessel_j1])
             .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_j_f64(v, x)))
     }
     #[inline]
     fn bessel_je(self, v: f64) -> Self {
-        bessel_integer_order((Kind::J, 1), v, self, [bessel_j0, bessel_j1], -1.0)
+        bessel_integer_order(Kind::J, 1, v, self, [bessel_j0, bessel_j1])
             .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_je_f64(v, x)))
     }
     #[inline]
     fn bessel_y(self, v: f64) -> Self {
-        bessel_integer_order((Kind::Y, 1), v, self, [bessel_y0, bessel_y1], -1.0)
+        bessel_integer_order(Kind::Y, 1, v, self, [bessel_y0, bessel_y1])
             .unwrap_or_else(|| cyl_bessel_y_f64(v, self))
     }
     #[inline]
     fn bessel_ye(self, v: f64) -> Self {
-        bessel_integer_order((Kind::Y, 1), v, self, [bessel_y0, bessel_y1], -1.0)
+        bessel_integer_order(Kind::Y, 1, v, self, [bessel_y0, bessel_y1])
             .unwrap_or_else(|| cyl_bessel_ye_f64(v, self))
     }
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
-        bessel_integer_order((Kind::I, 1), v, self, [bessel_i0, bessel_i1], 1.0)
+        bessel_integer_order(Kind::I, 1, v, self, [bessel_i0, bessel_i1])
             .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| crate::xsf::cephes::iv(v, x)))
     }
     #[inline]
@@ -201,7 +214,7 @@ impl BesselArg for f64 {
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
-        bessel_integer_order((Kind::I, 2), v, self, [bessel_i0e, bessel_i1e], 1.0)
+        bessel_integer_order(Kind::I, 2, v, self, [bessel_i0e, bessel_i1e])
             .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_ie_f64(v, x)))
     }
     #[inline]
@@ -888,7 +901,7 @@ pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
     } else if x == 0.0 {
         f64::INFINITY
     } else {
-        bessel_integer_order((Kind::K, 2), v, x, [bessel_k0e, bessel_k1e], 1.0)
+        bessel_integer_order(Kind::K, 2, v, x, [bessel_k0e, bessel_k1e])
             .unwrap_or_else(|| real_k_positive::<true>(v, x))
     }
 }
@@ -1580,7 +1593,7 @@ pub(crate) fn cyl_bessel_k_f64(v: f64, z: f64) -> f64 {
     } else if real_k_underflows(v, z) {
         0.0
     } else {
-        bessel_integer_order((Kind::K, 1), v, z, [bessel_k0, bessel_k1], 1.0)
+        bessel_integer_order(Kind::K, 1, v, z, [bessel_k0, bessel_k1])
             .unwrap_or_else(|| real_k_positive::<false>(v, z))
     }
 }
