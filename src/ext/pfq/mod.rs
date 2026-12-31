@@ -9,14 +9,14 @@ use core::iter::zip;
 use core::ops::{Add, RangeInclusive};
 
 use super::quadpack::quad;
-use super::{Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
+use super::{HYP2F1_RECUR_TOL, Scaled, add_exp, add_exp_in, fold_exp, ln_dd, ln_gamma};
 use crate::consts::{DENORM_MIN, EPSILON_SQ};
 use crate::utils::{is_nonpos_int, neg_one_pow, pow2};
 use crate::xsf::Real;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::gammasgn;
 use crate::xsf::cephes::hyp2f1::HYP2F1_LOST;
-use crate::xsf::cospi;
+use crate::xsf::{cospi, hyp1f1_real_fixed};
 
 mod alternating;
 mod asymptotic;
@@ -668,7 +668,21 @@ pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
         (z < 0.0 && z.is_finite() && [a1, a2, b1, b2].into_iter().all(regular)).then_some(())?;
         fixed_endpoint::estimate(&descending([a1, a2]), &descending([b1, b2]), z)
     });
-    Estimate::or_nan(y.or_better(|| polynomial_estimate(&[a1, a2], &[b1, b2], z)))
+    let y = y.or_better(|| polynomial_estimate(&[a1, a2], &[b1, b2], z));
+    let inaccurate = y.is_none_or(|y| y.err > HYP2F1_RECUR_TOL);
+    Estimate::or_nan(if inaccurate && let Some((a, b)) = cancelled([a1, a2], [b1, b2]) {
+        let exact = hyp1f1_real_fixed(a, b, z).map(Estimate::exact);
+        exact.filter(|v| v.is_normal_or_overflow()).or(y)
+    } else {
+        y
+    })
+}
+
+/// The parameters of the 1F1 that is left if a common parameter cancels
+fn cancelled(a: [f64; 2], b: [f64; 2]) -> Option<(f64, f64)> {
+    let pairs = [(0, 0), (0, 1), (1, 0), (1, 1)];
+    let (i, j) = pairs.into_iter().find(|&(i, j)| a[i] == b[j])?;
+    Some((a[1 - i], b[1 - j]))
 }
 
 /// `hyp2f2` and an estimate of its relative error
@@ -682,17 +696,10 @@ fn hyp2f2_estimate(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> Option<Estimat
         let series_first = z.abs() < HYP2F2_ASYMPTOTIC_FIRST;
         // a common parameter cancels, also at a pole; stay on `pfq_series`/`pfq_asymptotic`
         // rather than `hyp1f1` to avoid its 500-term polynomial cap and Kummer exp(-750) underflow
-        let pairs = [(0, 0), (0, 1), (1, 0), (1, 1)];
-        match pairs.into_iter().find(|&(i, j)| a[i] == b[j]) {
-            Some((i, j)) => {
-                let (a0, b0) = (a[1 - i], b[1 - j]);
-                if a0 == b0 {
-                    // (with the rounding of `exp`)
-                    Some(Estimate::rounded(z.exp(), f64::EPSILON))
-                } else {
-                    pfq_entire(&[a0], &[b0], z, series_first)
-                }
-            },
+        match cancelled(a, b) {
+            // (with the rounding of `exp`)
+            Some((a0, b0)) if a0 == b0 => Some(Estimate::rounded(z.exp(), f64::EPSILON)),
+            Some((a0, b0)) => pfq_entire(&[a0], &[b0], z, series_first),
             None => pfq_entire(&a, &b, z, series_first).or_better(|| {
                 (z > 0.0 && first_zero(&a).is_infinite()).then_some(())?;
                 fixed_endpoint::estimate(&descending(a), &descending(b), z)
