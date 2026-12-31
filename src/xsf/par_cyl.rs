@@ -677,12 +677,22 @@ fn pbwa_gamma_phase(a: f64) -> Dd {
     const LAST_B: u16 = 20; // Index of the last retained Bernoulli number of the Stirling series.
     let y = Dd::new(a.abs());
     let mut x = 0.5;
-    let mut shift = Dd::ZERO;
-    // Shift small arguments until the first omitted Stirling term is below 1e-23.
+    // Shift small arguments until the first omitted Stirling term is below 1e-23. The product of
+    // the factors `x + i y` is `i^turns (re + i im)` with `re > 0`, and `shift` is its phase.
+    let (mut re, mut im, mut turns) = (Dd::ONE, Dd::ZERO, 0.0);
     while x < 16.0 && y.hi < 16.0 {
-        shift = shift + (y / x).atan();
+        (re, im) = (re * x - im * y, im * x + re * y);
+        if re <= 0.0 {
+            (re, im) = (im, -re);
+            turns += 1.0;
+        }
         x += 1.0;
     }
+    let shift = if im > 0.0 {
+        Dd::FRAC_PI_2 * turns + (im / re).atan()
+    } else {
+        Dd::ZERO
+    };
     let norm = y * y + x * x;
     let inv = c64(x, -y.hi) / norm.hi;
     let inv2 = inv * inv;
