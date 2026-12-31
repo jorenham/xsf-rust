@@ -613,6 +613,40 @@ fn test_bessel_i1_i1e() {
 }
 
 #[test]
+fn test_bessel_integer_orders() {
+    // Arb
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_j(v, x),
+        2e-15,
+        &[
+            ((6.0, 20.5), 0.030_726_393_229_958_106),
+            ((9.0, -30.5), 0.053_237_758_969_372_39),
+            ((-13.0, 7.0), -0.000_770_221_572_522_133_1),
+            ((22.0, 21.98), 0.158_582_908_993_967),
+        ],
+    );
+    xsref::assert_close(xsf::bessel_y(13.0, 9.0), -3.177_880_119_081_578_4, 1e-15, (13, 9));
+    assert_eq!(xsf::bessel_y(22.0, 1e-15), f64::NEG_INFINITY);
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_i(v, x), xsf::bessel_ie(v, x)],
+        1e-15,
+        &[
+            ((13.0, 7.0), [0.004_449_031_198_069_076, 4.056_991_313_708_593e-6]),
+            ((-15.0, 2.6), [4.348_922_051_899_248e-11, 3.230_100_021_697_802e-12]),
+            ((-6.0, -89.0), [1.551_448_446_600_348e37, 0.034_556_397_379_622_246]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)],
+        2e-15,
+        &[
+            ((21.0, 9.8), [1_215.565_469_281_508, 21_921_197.616_098_896]),
+            ((-22.0, 0.7), [2.724_481_887_673_065_6e29, 5.486_432_777_755_911e29]),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_i_ln() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
@@ -2242,16 +2276,16 @@ fn test_bessel_jy_below_turning_point_recurrence() {
 
 #[test]
 fn test_bessel_jy_below_turning_point_recurrence_edges() {
-    // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 10 (the least of
-    // the expansion), 9 (so AMOS), and 17, and at 70 it is one lower, as order 69 rounds to just
-    // outside the power series
+    // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 10.01 (the
+    // expansion needs 10), 9.01 (so AMOS), and 17.01, and at 70 it is one lower, as order 69 rounds
+    // to just outside the power series
     xsref::assert_cases(
         |(v, x)| [xsf::bessel_j(v, x), xsf::bessel_y(v, x)],
         3e-15,
         &[
-            ((13.0, 10.0), [0.028_972_083_926_776_766, -1.363_454_319_803_315]),
-            ((13.0, 9.5), [0.018_156_064_603_798_993, -2.018_456_307_835_525_5]),
-            ((20.0, 16.0), [0.017_328_746_227_591_996, -1.567_173_990_858_811_6]),
+            ((13.01, 10.0), [0.028_730_711_989_082_596, -1.372_099_725_354_807]),
+            ((13.01, 9.5), [0.017_992_194_725_476_54, -2.033_183_297_824_32]),
+            ((20.01, 16.0), [0.017_198_672_620_354_23, -1.576_628_031_879_601]),
             ((70.0, 60.148_847_869_265_126), [0.001_575_026_341_020_990_7, -5.676_985_765_349_779]),
         ],
     );
@@ -2308,20 +2342,21 @@ fn test_bessel_jy_above_turning_point_recurrence() {
 
 #[test]
 fn test_bessel_jy_above_turning_point_recurrence_edges() {
-    // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 10 (the least of
-    // the expansion), 9 (so AMOS), and both reflection terms of a negative order are nonzero
-    let vx = [(15.0, 18.0), (16.0, 18.4), (16.0, 17.92), (-30.3, 36.0)];
+    // Arb: besselj(v, x) and bessely(v, x); the lowest order of the recurrence is 11.01 (the
+    // expansion needs 10), 9.01 (so AMOS), and both reflection terms of a negative order are
+    // nonzero
+    let vx = [(15.01, 18.0), (16.01, 18.4), (16.01, 17.92), (-30.3, 36.0)];
     let j = [
-        0.235_592_357_774_215_22,
-        0.257_888_878_317_665_5,
-        0.260_626_196_074_620_45,
+        0.236_225_873_516_287_46,
+        0.258_043_306_647_151_14,
+        0.260_490_142_509_845,
         -0.117_522_568_584_565_39,
     ];
     xsref::assert_close_atol(vx.map(|(v, x)| xsf::bessel_j(v, x)), j, 0.0, 1e-15, vx);
     let y = [
-        0.080_480_924_919_380_9,
-        -0.006_919_837_599_588_943_5,
-        -0.071_686_960_171_829_57,
+        0.079_107_009_668_684_03,
+        -0.008_326_921_165_682_736,
+        -0.073_063_254_348_486_9,
         0.136_178_378_274_856_35,
     ];
     xsref::assert_close_atol(vx.map(|(v, x)| xsf::bessel_y(v, x)), y, 0.0, 1e-15, vx);
