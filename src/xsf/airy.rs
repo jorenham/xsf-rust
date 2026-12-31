@@ -36,14 +36,54 @@ impl AiryArg for f64 {
 impl AiryArg for Complex64 {
     #[inline]
     fn airy(self) -> [Self; 4] {
-        let z = self.into();
-        recover_overflow(z, airy_c64(z, 1, None)).map(Into::into)
+        let z = C64::from(self);
+        if z.re < AIRY_REAL_UNSCALING_START && is_next_to_real_axis(z) {
+            taylor_in_y(z, airy_f64(z.re))
+        } else {
+            recover_overflow(z, airy_c64(z, 1, None))
+        }
+        .map(Into::into)
     }
 
     #[inline]
     fn airye(self) -> [Self; 4] {
-        airy_c64(self.into(), 2, None).map(Into::into)
+        let z = C64::from(self);
+        if is_next_to_real_axis(z) {
+            // AMOS keeps both parts of `e^ζ Ai(z)`, but not of the sum of rotated terms for Bi.
+            let [ai, aip, ..] = airy_c64(z, 2, Some(false));
+            // `e^(|Re ζ(x)| - |Re ζ(z)|)`
+            let scale = if z.re > 0.0 {
+                1.0 + z.im * z.im / (4.0 * z.re.sqrt())
+            } else {
+                (-2.0 / 3.0 * (z * z.sqrt()).re.abs()).exp()
+            };
+            let [_, _, bi, bip] = taylor_in_y(z, airye_f64(z.re));
+            [ai, aip, bi * scale, bip * scale]
+        } else {
+            airy_c64(z, 2, None)
+        }
+        .map(Into::into)
     }
+}
+
+/// Whether to use [`taylor_in_y`] (unlike in xsf), as AMOS can lose the small part here
+///
+/// The nth derivative at `x` is at most about `|x|^(n / 2) (|w| + |w'| / sqrt(|x|))`, so that the
+/// terms after `y^3` are negligible. For `|z| <= 1`, AMOS uses the power series, which keeps both
+/// parts.
+fn is_next_to_real_axis(z: C64) -> bool {
+    z.im != 0.0 && z.re.abs() >= 1.0 && z.im * z.im * z.re.abs() <= f64::EPSILON.sqrt()
+}
+
+/// `[ai, aip, bi, bip]` at `x + iy` up to `y^3` from their values at `x`, using `w'' = x w` (DLMF
+/// 9.2.1)
+fn taylor_in_y(z: C64, [ai, aip, bi, bip]: [f64; 4]) -> [C64; 4] {
+    let (x, y, y_sq) = (z.re, z.im, z.im * z.im);
+    let (c2, c3) = (1.0 - x * y_sq / 2.0, 1.0 - x * y_sq / 6.0);
+    let value = |w: f64, wp: f64| c64(w * c2, y * (wp * c3 - w * (y_sq / 6.0)));
+    let slope =
+        |w: f64, wp: f64| c64(wp * c2 - w * (y_sq / 2.0), y * (x * w * c3 - wp * (y_sq / 3.0)));
+    [value(ai, aip), slope(ai, aip), value(bi, bip), slope(bi, bip)]
 }
 
 // Translated from `xsf/airy.h` (scipy/xsf@76d55c4); returns `[ai, aip, bi, bip]`
@@ -114,24 +154,12 @@ fn airy_c64(z: C64, kode: i32, only_bi: Option<bool>) -> [C64; 4] {
     let bi = amos(true, 0, kode);
     let bip = amos(true, 1, kode);
     let Some((zta, d)) = zeta else {
-        // Unlike in xsf, retain the imaginary Taylor terms (DLMF 9.4.1–4) on the
-        // imaginary axis when AMOS skips its series.
         let y = z.im;
-        let y_sq = y * y;
-        if kode == 1 && z.re == 0.0 && y != 0.0 && y_sq < f64::EPSILON / y.abs() {
-            let fill = |mut w: C64, mut wp: C64| {
-                if w.im == 0.0 || y_sq > 8.0 * f64::EPSILON {
-                    w.im = (wp.re + w.re * (y_sq / 3.0)) * y;
-                }
-                if wp.im == 0.0 {
-                    let coeff = -(wp.re + (2.0 / 5.0) * w.re * y_sq);
-                    wp.im = (coeff * y * y_sq) / 3.0;
-                }
-                (w, wp)
-            };
-            let (ai, aip) = fill(ai, aip);
-            let (bi, bip) = fill(bi, bip);
-            return [ai, aip, bi, bip];
+        if kode == 1 && z.re == 0.0 && y != 0.0 && y.abs() < f64::EPSILON {
+            // Unlike in xsf, compute Im w'(iy) = -w'(0) y^3 / 3 (DLMF 9.4.2, 9.4.4) here, as terms
+            // of the AMOS series underflow.
+            let slope = |wp: C64| c64(wp.re, -wp.re * y * (y * y) / 3.0);
+            return [ai, slope(aip), bi, slope(bip)];
         }
         return [ai, aip, bi, bip];
     };

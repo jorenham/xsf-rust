@@ -916,7 +916,9 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
         //
         s1 = C64::ONE;
         s2 = C64::ONE;
-        if az < tol {
+        // Unlike in xsf, only drop negligible terms for real z, as they matter for the smaller
+        // part.
+        if z.is_real() && az < tol {
             aa = 1e3 * D1MACH[0];
             s1 = C64::ZERO;
             if id != 1 {
@@ -935,7 +937,7 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
             return ai;
         }
         aa = az * az;
-        if aa >= tol / az {
+        if !z.is_real() || aa >= tol / az {
             let mut trm1 = C64::ONE;
             let mut trm2 = C64::ONE;
             let mut atrm: f64 = 1.0;
@@ -976,9 +978,8 @@ pub(crate) fn airy(mut z: C64, id: i32, kode: i32, nz: &mut i32, ierr: &mut i32)
             return ai;
         }
         ai = -s2 * c2;
-        if az > tol {
-            ai += z * z * s1 * c1 / (1.0 + fid);
-        }
+        // Unlike in xsf, also for az <= tol, as this can matter for the smaller part.
+        ai += z * z * s1 * c1 / (1.0 + fid);
         if kode == 1 {
             return ai;
         }
@@ -3078,12 +3079,14 @@ pub(crate) fn biry(mut z: C64, id: i32, kode: i32, ierr: &mut i32) -> C64 {
         //
         s1 = C64::ONE;
         s2 = C64::ONE;
-        if az < tol {
+        // Unlike in xsf, only drop negligible terms for real z, as they matter for the smaller
+        // part.
+        if z.is_real() && az < tol {
             aa = c1 * (1.0 - fid) + fid * c2;
             return c64(aa, 0.0);
         }
         aa = az * az;
-        if aa >= tol / az {
+        if !z.is_real() || aa >= tol / az {
             let mut trm1 = C64::ONE;
             let mut trm2 = C64::ONE;
             let mut atrm: f64 = 1.0;
@@ -3128,9 +3131,8 @@ pub(crate) fn biry(mut z: C64, id: i32, kode: i32, ierr: &mut i32) -> C64 {
         }
         /* 50 */
         bi = s2 * c2;
-        if az > tol {
-            bi += z * z * s1 * c1 / (1.0 + fid);
-        }
+        // Unlike in xsf, also for az <= tol, as this can matter for the smaller part.
+        bi += z * z * s1 * c1 / (1.0 + fid);
         if kode == 1 {
             return bi;
         }
@@ -4721,6 +4723,10 @@ fn seri(z: C64, fnu: f64, kode: i32, n: i32, y: &mut [C64], tol: f64, elim: f64,
                                 break;
                             }
                         }
+                    } else if cz.im != 0.0 {
+                        // Unlike in xsf, keep the second term, which can matter for the smaller
+                        // part.
+                        s1 += cz / fnup;
                     }
                     s2 = s1 * coef;
                     w[(i - 1) as usize] = s2;

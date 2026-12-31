@@ -1349,6 +1349,47 @@ fn test_hankel_next_to_real_axis() {
 }
 
 #[test]
+fn test_bessel_j_i_tiny_z_small_part() {
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_j(v, z)),
+        1e-15,
+        &[((0.0, c64(3e-10, -2e-10)), [1.0, 3.0e-20]), ((0.0, c64(3e-11, -1e-9)), [1.0, 1.5e-20])],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_i(v, z)),
+        1e-15,
+        &[((0.0, c64(-3e-10, 2e-10)), [1.0, -3.0e-20])],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::bessel_j_prime(v, z, 1)),
+        1e-15,
+        &[((1.0, c64(3e-10, -2e-10)), [0.5, 2.25e-20])],
+    );
+}
+
+#[test]
+fn test_hankel_scaled_small_part() {
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_1e(v, z)),
+        1e-14,
+        &[
+            ((0.5, c64(2.0, 1e-12)), [-1.410_473_958_869_390_7e-13, -0.564_189_583_547_756_3]),
+            ((-0.5, c64(-3.0, 1e-12)), [7.677_647_766_029_677e-14, -0.460_658_865_961_780_63]),
+            ((1.0, c64(1e-9, 1e-20)), [-0.642_985_969_591_257_2, -636_619_772.367_581_4]),
+            ((2.5, c64(-1e-9, 0.0)), [-7.569_397_566_060_478e22, -75_693_975_660_604.8]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, z)| re_im(xsf::hankel_2e(v, z)),
+        1e-14,
+        &[
+            ((0.5, c64(2.0, 1e-12)), [1.410_473_958_869_390_7e-13, 0.564_189_583_547_756_3]),
+            ((1.3, c64(1e-9, 0.0)), [-352.540_810_653_541_6, 352_540_810_653.542_3]),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_i_c64_below_amos_underflow() {
     // Arb, in the power series and both sectors of the uniform expansion.
     xsref::assert_cases(

@@ -13,8 +13,8 @@ use crate::xsf::amos;
 use crate::xsf::bessel::{
     AMOS_ERROR_UNITS, AMOS_MAX_ORDER, HankelSum, J_FROM_H, K_FROM_H, Y_FROM_H,
     bessel_i_ln_debye_dd, cyl_bessel_i_c64, cyl_bessel_ie_c64, cyl_bessel_j_c64, cyl_bessel_j_f64,
-    cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow, cyl_bessel_y_c64, recover_bessel,
-    rotate,
+    cyl_bessel_k_c64, cyl_bessel_k_f64, cyl_bessel_overflow, cyl_bessel_y_c64,
+    is_next_to_real_axis, keep_small_part_i, recover_bessel, rotate,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
@@ -145,11 +145,11 @@ fn pow_m1(n: i64) -> f64 {
 /// <https://dlmf.nist.gov/10.52.E1>
 ///
 /// The extra stop if the product overflows (returning `inf`) is for `sph_bessel_ji_series`.
-fn sph_bessel_tiny<T: Num>(n: i64, z: T, scale: T) -> T {
+fn sph_bessel_tiny<T: Num + PartialEq>(n: i64, z: T, scale: T) -> T {
     // Unlike in xsf, accept an initial scale for the derivative series.
     let mut res = scale;
     let mut k: i64 = 1;
-    while k <= n && res.abs() != 0.0 && res.is_finite() {
+    while k <= n && res != T::from(0.0) && res.is_finite() {
         res = res * (z / (2.0 * k as f64 + 1.0));
         k += 1;
     }
@@ -171,17 +171,17 @@ fn tiny_product_is_zero(n: i64, x: f64) -> bool {
     n.saturating_mul(e) >= i64::from(1 - MIN_SUBNORMAL_EXP)
 }
 
-/// `j_n'(z)` and `i_n'(z)` for tiny `z`, or `None`
-fn sph_bessel_jac_tiny<T: Num, const REAL_J: bool>(n: i64, z: T) -> Option<T> {
-    // Leading term n z^(n - 1) / (2n + 1)!! of the derivative of https://dlmf.nist.gov/10.52.E1,
-    // as DLMF 10.51.2 fails when j_n(z) underflows; the first correction term is below eps / 2 here.
-    // |z| < 1 keeps the product from overflowing for huge n, as in sph_bessel_j.
-    let (nf, abs_z) = (n as f64, z.abs());
-    (abs_z < 1.0 && abs_z * abs_z < (nf + 0.5) * f64::EPSILON).then(|| {
-        if REAL_J && tiny_product_is_zero(n - 1, abs_z) {
-            T::from(0.0)
+/// `j_n'(x)` and `i_n'(x)` for tiny `x > 0`, or `None`
+fn sph_bessel_jac_tiny<const J: bool>(n: i64, x: f64) -> Option<f64> {
+    // Leading term n x^(n - 1) / (2n + 1)!! of the derivative of https://dlmf.nist.gov/10.52.E1, as
+    // DLMF 10.51.2 fails when j_n(x) underflows; the first correction term is below eps / 2 here.
+    // x < 1 keeps the product from overflowing for huge n, as in sph_bessel_j.
+    let nf = n as f64;
+    (x < 1.0 && x * x < (nf + 0.5) * f64::EPSILON).then(|| {
+        if J && tiny_product_is_zero(n - 1, x) {
+            0.0
         } else {
-            sph_bessel_tiny(n - 1, z, T::from(1.0)) * (nf / (2.0 * nf + 1.0))
+            sph_bessel_tiny(n - 1, x, 1.0) * (nf / (2.0 * nf + 1.0))
         }
     })
 }
@@ -222,54 +222,87 @@ fn sph_bessel_ji_series<const J: bool, const DERIVATIVE: bool>(n: i64, x: f64) -
     }
 }
 
-/// `j_n(z)` (`J`) or `i_n(z)` from `sqrt(pi / 2z)` times `cyl()`, the cylindrical function
-fn sph_bessel_ji_c64<const J: bool>(n: i64, z: C64, cyl: impl FnOnce() -> C64) -> C64 {
+/// Unlike in xsf, the `k`th derivative (0 or 1) of `f_n = j_n` or `y_n` next to the real axis,
+/// where AMOS loses the smaller part, from the real `f(n, x) = f_n(x)`
+fn sph_bessel_jy_taylor(k: i32, n: i64, z: C64, f: fn(i64, f64) -> f64) -> Option<C64> {
+    // For `f_n'`, take the region of `f_(n-1)`, which is wider than that of `f_n`: between the two,
+    // DLMF 10.51.2 would combine a corrected and an uncorrected value, whose errors don't cancel.
+    let applies = n <= N_MAX && is_next_to_real_axis(half(n) - f64::from(k), z);
+    applies
+        .then(|| {
+            let (nf, x, h) = (n as f64, z.re, z.im / z.re);
+            // `d_m = x^m f_n^(m)(x)`, from DLMF 10.51.2 and the derivatives of DLMF 10.47.1
+            let q = nf * np1(n) - x * x;
+            let d0 = f(n, x);
+            let d1 = nf * d0 - x * f(n + 1, x);
+            let d2 = q * d0 - 2.0 * d1;
+            let d3 = (q - 2.0) * d1 - 4.0 * d2 - 2.0 * x * x * d0;
+            let d4 = (q - 6.0) * d2 - 6.0 * d3 - 2.0 * x * x * (2.0 * d1 + d0);
+            let [a, b, c, d] = [[d0, d1, d2, d3], [d1, d2, d3, d4]][k as usize];
+            c64(a - h * h * c / 2.0, h * (b - h * h * d / 6.0)) / x.powi(k)
+        })
+        .filter(|w| w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
+}
+
+/// `j_n(z)` (`J`) or `i_n(z)`: `f()`, or the series for small `z` and where `f()` underflows
+fn sph_bessel_ji_c64<const J: bool>(n: i64, z: C64, f: impl FnOnce() -> C64) -> C64 {
     let (nf, r2) = (n as f64, z.norm_sqr());
     // For |z|^2 < 2n + 3, |f_n(z)| < 2 (e |z| / 2n)^n (DLMF 10.53.1, 10.53.3), as (2n + 1)!! >
     // (2n / e)^n and the sum is below 2; f_n(z) rounds to 0 where this is below 2^-1075.
     let underflows = || nf * (E * z.norm() / (2.0 * nf)).log2() < f64::from(MIN_SUBNORMAL_EXP - 2);
-    // Unlike in xsf, avoid underflow of the cylindrical function and overflow of sqrt(pi / 2z) for
-    // tiny z, as in sph_bessel_j_f64; the first correction term is below eps / 4 here.
-    if r2 < (nf + 1.5) * f64::EPSILON {
-        return if underflows() {
-            C64::ZERO
-        } else {
-            sph_bessel_tiny(n, z, C64::ONE)
-        };
-    }
-    let out = sqrt_pi_2_div(z) * cyl();
-    // Unlike in xsf, use the series if the cylindrical function underflows.
-    if out.l1_norm() < f64::MIN_POSITIVE && r2 < 2.0 * nf + 3.0 && !underflows() {
-        let z2 = if J { -(z * z) } else { z * z };
-        let (mut term, mut sum, mut k) = (C64::ONE, C64::ONE, 1.0);
-        while term.linf_norm() > f64::EPSILON * sum.linf_norm() {
-            term = term * z2 / (2.0 * k * (2.0 * (nf + k) + 1.0));
-            sum += term;
-            k += 1.0;
+    // Unlike in xsf, use the series for small z, as sqrt(pi / 2z) can overflow, and its product
+    // with the cylindrical function loses the small part of f_0(z) = 1 + O(z^2). Next to the real
+    // axis, it's also faster than two real `j_n` if its terms at least halve.
+    let halves = r2 < 2.0 * nf + 3.0;
+    let is_faster = J && halves && n <= MILLER_MAX_N && is_next_to_real_axis(half(n), z);
+    if r2 >= ((nf + 1.5) * f64::EPSILON).max(1.0) && !is_faster {
+        let out = f();
+        // Unlike in xsf, also use the series if the cylindrical function underflows.
+        if !(out.l1_norm() < f64::MIN_POSITIVE && halves) || underflows() {
+            return out;
         }
-        return sph_bessel_tiny(n, z, C64::ONE) * sum;
+    } else if underflows() {
+        return C64::ZERO;
     }
-    out
+    let z2 = if J { -(z * z) } else { z * z };
+    let (mut term, mut sum, mut k) = (C64::ONE, C64::ONE, 1.0);
+    while term.linf_norm() > f64::EPSILON * sum.linf_norm() {
+        term = term * z2 / (2.0 * k * (2.0 * (nf + k) + 1.0));
+        sum += term;
+        k += 1.0;
+    }
+    sph_bessel_tiny(n, z, C64::ONE) * sum
+}
+
+/// The term `-j_(n+1)(z)` (`J`) or `i_(n+1)(z)` of `f_n' = n f_n / z +- f_(n+1)` (DLMF 10.51.2,
+/// 10.51.5)
+fn sph_bessel_ji_next<const J: bool>(n: i64, z: C64) -> C64 {
+    let n = n.saturating_add(1);
+    if J {
+        -sph_bessel_j_c64::<false>(n, z)
+    } else {
+        sph_bessel_i_c64(n, z)
+    }
+}
+
+/// `f_n'(z)` for `f = j` (`J`) or `f = i` from `f_{n-1}(z)`, without cancellation for small `z`
+/// (DLMF 10.51.1, 10.51.4)
+fn sph_bessel_ji_jac_small<const J: bool>(n: i64, z: C64, f_m: C64) -> C64 {
+    let nf = n as f64;
+    (nf * f_m + np1(n) * sph_bessel_ji_next::<J>(n, z)) / (2.0 * nf + 1.0)
 }
 
 /// `f_n'(z)` for `f = j` (`J`) or `f = i` if `f_{n-1}(z) = 0` or `f_n(z)` underflows, or `None`
 /// otherwise or if `f_n(z)` is 0 or not finite there
 fn sph_bessel_ji_jac_underflow<const J: bool>(n: i64, z: C64, f_m: C64, f_n: C64) -> Option<C64> {
-    let (f, c) = if J {
-        (sph_bessel_j_c64::<false> as fn(i64, C64) -> C64, -1.0)
-    } else {
-        (sph_bessel_i_c64 as fn(i64, C64) -> C64, 1.0)
-    };
-    let f_p = || f(n.saturating_add(1), z);
-    let nf = n as f64;
     // Unlike in xsf, avoid f_{n-1}(z) where AMOS flushes it to 0, and an f_n(z) that underflows,
     // as (n + 1) f_n(z) / z then loses precision.
     if f_m == C64::ZERO {
         // DLMF 10.51.2, 10.51.5
-        (f_n != C64::ZERO && f_n.is_finite()).then(|| nf * f_n / z + c * f_p())
+        (f_n != C64::ZERO && f_n.is_finite())
+            .then(|| n as f64 * f_n / z + sph_bessel_ji_next::<J>(n, z))
     } else if f_n.l1_norm() < f64::MIN_POSITIVE {
-        // DLMF 10.51.1, 10.51.4
-        Some((nf * f_m + c * np1(n) * f_p()) / (2.0 * nf + 1.0))
+        Some(sph_bessel_ji_jac_small::<J>(n, z, f_m))
     } else {
         None
     }
@@ -288,7 +321,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
 
     // Unlike in xsf, the sign is from f_n'(-x) = (-1)^(n+1) f_n'(x), so that it's also right if
     // the product underflows or x = -0.
-    if let Some(res) = sph_bessel_jac_tiny::<_, J>(n, abs_x) {
+    if let Some(res) = sph_bessel_jac_tiny::<J>(n, abs_x) {
         return if x.is_sign_negative() {
             neg_if_odd(n - 1, res)
         } else {
@@ -855,7 +888,10 @@ fn sph_bessel_j_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
         // Unlike in xsf, recur upward where AMOS loses accuracy and the recurrence does not.
         f
     } else {
-        let out = sph_bessel_ji_c64::<true>(n, z, || cyl_bessel_j_c64(half(n), z));
+        let out = sph_bessel_ji_c64::<true>(n, z, || {
+            sph_bessel_jy_taylor(0, n, z, sph_bessel_j_f64)
+                .unwrap_or_else(|| sqrt_pi_2_div(z) * cyl_bessel_j_c64(half(n), z))
+        });
         if z.is_real() {
             c64(out.re, 0.0) // Small imaginary part is spurious
         } else if RECOVER {
@@ -888,10 +924,13 @@ fn sph_bessel_j_jac_c64(n: i64, z: C64) -> C64 {
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, recur upward beyond the AMOS argument limit.
         sph_bessel_jy_overflow::<true>(n, z).map_or(C64::NAN, |f| f.1)
-    } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
-        res
+    } else if n > 0 && z.norm_sqr() < 1.0 {
+        // Unlike in xsf, use DLMF 10.51.1 for |z| < 1, as 10.51.2 cancels there.
+        sph_bessel_ji_jac_small::<true>(n, z, sph_bessel_j_c64::<false>(n - 1, z))
     } else if let Some(res) = sph_bessel_j_jac_recur_c64(n, z) {
         // Unlike in xsf, recur upward where AMOS loses accuracy.
+        res
+    } else if let Some(res) = sph_bessel_jy_taylor(1, n, z, sph_bessel_j_f64) {
         res
     } else {
         let (f_m, f_n) =
@@ -942,6 +981,8 @@ fn sph_bessel_y_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
         }
     } else if z.is_real() {
         c64(sph_bessel_y_f64(n, z.re), 0.0)
+    } else if let Some(f) = sph_bessel_jy_taylor(0, n, z, sph_bessel_y_f64) {
+        f
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_y_c64(half(n), z);
         if RECOVER {
@@ -985,6 +1026,8 @@ fn sph_bessel_y_jac_c64(n: i64, x: C64) -> C64 {
         c64(sph_bessel_y_jac_f64(n, x.re), 0.0)
     } else if n == 0 {
         -sph_bessel_y_c64::<true>(1, x)
+    } else if let Some(res) = sph_bessel_jy_taylor(1, n, x, sph_bessel_y_f64) {
+        res
     } else {
         let out = sph_bessel_yk_jac(
             n,
@@ -1076,6 +1119,10 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
     } else if z.is_real() && z.re < 0.0 {
         // i_n(-z) = (-1)^n * i_n(z); see sph_bessel_j note above.
         neg_if_odd(n, sph_bessel_i_c64(n, c64(-z.re, 0.0)))
+    } else if z.re < 0.0 && is_next_to_real_axis(half(n), z) {
+        // Unlike in xsf, also reflect next to the real axis, as the rotation in AMOS loses the
+        // smaller part.
+        neg_if_odd(n, sph_bessel_i_c64(n, -z))
     } else if n <= N_MAX && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) (DLMF 10.47.12) beyond the AMOS argument limit.
         mul_i_pow(-(n % 4), sph_bessel_j_c64::<false>(n, mul_i_pow(1, z)))
@@ -1083,7 +1130,10 @@ fn sph_bessel_i_c64(n: i64, z: C64) -> C64 {
         // Unlike in xsf, use i_n(z) = i^-n j_n(iz) where the recurrence of j_n beats AMOS.
         mul_i_pow(-(n % 4), f)
     } else {
-        let out = sph_bessel_ji_c64::<false>(n, z, || cyl_bessel_i_c64(half(n), z));
+        let out = sph_bessel_ji_c64::<false>(n, z, || {
+            let v = half(n);
+            sqrt_pi_2_div(z) * keep_small_part_i(cyl_bessel_i_c64(v, z), v, z, 1)
+        });
         // Unlike in xsf, unscale e^-|Re z| i_n(z) where AMOS overflows.
         finite_or(out, || sph_bessel_i_unscale(z, || sph_bessel_ie(n, z)))
     }
@@ -1213,8 +1263,12 @@ fn sph_bessel_i_jac_c64(n: i64, z: C64) -> C64 {
     } else if z.is_finite() && z.norm() > AMOS_MAX_ORDER {
         // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) beyond the AMOS argument limit.
         mul_i_pow(1 - n % 4, sph_bessel_j_jac_c64(n, mul_i_pow(1, z)))
-    } else if let Some(res) = sph_bessel_jac_tiny::<_, false>(n, z) {
-        res
+    } else if z.re < 0.0 && is_next_to_real_axis(half(n) - 1.0, z) {
+        // Unlike in xsf, use i_n'(-z) = (-1)^(n+1) i_n'(z) (DLMF 10.47.16) as in sph_bessel_i_c64.
+        -neg_if_odd(n, sph_bessel_i_jac_c64(n, -z))
+    } else if z.norm_sqr() < 1.0 {
+        // Unlike in xsf, use DLMF 10.51.4 for |z| < 1, as 10.51.5 cancels there.
+        sph_bessel_ji_jac_small::<false>(n, z, sph_bessel_i_c64(n - 1, z))
     } else if let Some(res) = sph_bessel_j_jac_recur_c64(n, mul_i_pow(1, z)) {
         // Unlike in xsf, use i_n'(z) = i^(1-n) j_n'(iz) where the recurrence of j_n beats AMOS.
         mul_i_pow(1 - n % 4, res)
@@ -1307,6 +1361,9 @@ fn sph_bessel_k_c64<const RECOVER: bool>(n: i64, z: C64) -> C64 {
         }
     } else if z.is_real() {
         c64(sph_bessel_k_f64::<true>(n, z.re), 0.0)
+    } else if z.re < 0.0 && is_next_to_real_axis(half(n), z) {
+        // Unlike in xsf, use DLMF 10.47.11 and 10.47.17, as AMOS loses the smaller part.
+        -(sph_bessel_i_c64(n, -z) * PI + neg_if_odd(n, sph_bessel_k_c64::<RECOVER>(n, -z)))
     } else {
         let out = sqrt_pi_2_div(z) * cyl_bessel_k_c64(half(n), z);
         if RECOVER {
@@ -1418,6 +1475,9 @@ fn sph_bessel_k_jac_c64(n: i64, x: C64) -> C64 {
         c64(sph_bessel_k_jac_f64(n, x.re), 0.0)
     } else if n == 0 {
         -sph_bessel_k_c64::<true>(1, x)
+    } else if x.re < 0.0 && is_next_to_real_axis(half(n) - 1.0, x) {
+        // Unlike in xsf, differentiate the expression in sph_bessel_k_c64.
+        sph_bessel_i_jac_c64(n, -x) * PI + neg_if_odd(n, sph_bessel_k_jac_c64(n, -x))
     } else {
         let out = sph_bessel_yk_jac(
             n,
