@@ -26,8 +26,8 @@ pub(crate) use erf::cerzo;
 pub(crate) use gamma::{cgama, gamma2, gamma2_memo, gamma2_poly, psi_spec};
 pub(crate) use hyp1f1_recurrence::MAX_SERIES_ITERATIONS;
 pub(crate) use hyperg::{
-    ComplexDd, Term, cchg, cchg_band, chgm, chgm_neg_x_asymptotic, chgm_poly_checked, chgm_sum_dd,
-    chgu, hyp1f1_fixed, hyp1f1_near_axis_im, hyp1f1_neg_b_fallback, hyp1f1_real_fixed,
+    ComplexDd, Term, cchg, cchg_band, chgm, chgm_dd_params, chgm_neg_x_asymptotic,
+    chgm_poly_checked, chgm_sum_dd, chgu, hyp1f1_fixed, hyp1f1_neg_b_fallback, hyp1f1_real_fixed,
     hyp1f1_small_b, laguerre_large_x, laguerre_poly, laguerre_poly_from, laguerre_step,
 };
 pub(crate) use hypu_complex::{select as hypu_pair, whittaker_w_c64};
@@ -89,6 +89,7 @@ use core::f64::consts::TAU;
 
 use num_complex::Complex;
 
+use crate::consts::SQRT_EPSILON;
 use crate::gammaln;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
@@ -159,10 +160,59 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
     } else if let Some(out) = hyperg::hyp1f1_pole_poly(a, b, z) {
         out
     } else {
-        // Unlike in xsf, preserve a finite real part of 1e300, and take a tiny Im from the
-        // derivative on the real axis.
-        hyp1f1_near_axis_im(a, b, z, hyp1f1_small_b(a, b, z, cchg(a, b, z)))
+        // Unlike in xsf, preserve a finite real part of 1e300.
+        hyp1f1_near_axis(a, b, z).unwrap_or_else(|| hyp1f1_small_b(a, b, z, cchg(a, b, z)))
     }
+}
+
+/// Unlike in xsf, `M(a, b, x + iy)` by its Taylor series about `x` up to `y^3`, if the later terms
+/// are negligible in both parts
+fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
+    let (x, y) = (z.re, z.im);
+    // Each derivative of M' is at most `ratio` times the one before if the terms of M' or of
+    // `e^-x M'` keep one sign, and at most `2 ratio` times if they are too small to cancel. So is
+    // M' itself, except next to a zero of M.
+    let ratio = (a / b).abs().max((a.abs() + 1.0) / (b + 1.0)).max(1.0);
+    let bounded = b > -1.0 && (ratio * x.abs() <= 0.25 || if x < 0.0 { a < b } else { a > -1.0 });
+    let rest = (y * ratio) * (y * ratio);
+    // (0 if the terms from `y^2` on are negligible)
+    let y_sq = if bounded && rest <= f64::EPSILON {
+        0.0
+    } else {
+        y * y
+    };
+    // The rounding errors of M'' grow by up to `|b (b + 1)| / x^2` in M'''. By DLMF 13.2.1, two
+    // derivatives are a factor of about `|a / x| + (1 - b / x)^2`. If `y^2` times that is at most
+    // `sqrt(eps)`, the terms after `y^3` are below `eps / 24`.
+    let near = y.is_normal()
+        && y_sq * (b * (b + 1.0)).abs() <= x * x
+        && (bounded && rest <= SQRT_EPSILON
+            || y_sq * ((a * x).abs() + (x - b) * (x - b)) <= SQRT_EPSILON * (x * x));
+    let (m, dm) = near.then(|| hyp1f1_and_derivative(a, b, x)).flatten()?;
+    // `y^2 M'' = p + q` and `y^2 M''' = r + s` by DLMF 13.2.1 and its derivative
+    let (p, q) = (y_sq * (a * m / x), y_sq * ((1.0 - b / x) * dm));
+    let (r, s) = (y_sq * ((a + 1.0) * dm / x), (1.0 - (b + 1.0) / x) * (p + q));
+    let out = c64(m - (p + q) / 2.0, y * (dm - (r + s) / 6.0));
+    // (not next to a zero of M or M')
+    let converged =
+        p.abs() + q.abs() <= SQRT_EPSILON * m.abs() && r.abs() + s.abs() <= SQRT_EPSILON * dm.abs();
+    (converged && out.is_finite()).then_some(out)
+}
+
+/// `M(a, b, x)` and M' (DLMF 13.3.15), or `None` if that fails or `cchg` keeps both parts anyway
+fn hyp1f1_and_derivative(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
+    // (for a = b + 1, M' is 0 at x = -a)
+    let closed_form = is_nonpos_int(a)
+        || a == b
+        || a == 1.0 && b == 2.0 && x.abs() >= 1.0
+        || two_sum(a, -b) == (1.0, 0.0) && (x + a).abs() > 0.5;
+    // For `|a| >= 1` and `a x < 0`, M' is of the order of `a M`, and `cchg` only loses digits of Im
+    // if `x < 0` and `b > -1`.
+    if closed_form || a * x.signum() <= -1.0 && (x >= 0.0 || b <= -1.0) {
+        return None;
+    }
+    let shifted = |k| chgm_dd_params(Dd::new(a) + k, Dd::new(b) + k, x);
+    Some((shifted(0.0)?, a / b * shifted(1.0)?))
 }
 
 pub trait HypUArg: crate::sealed::Sealed {
