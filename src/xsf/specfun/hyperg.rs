@@ -1234,8 +1234,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
             } else {
                 (b - a, 1.0)
             };
-            // Unlike in xsf, ignore the cancellation and error of a series cut off before its
-            // largest terms. (If `large`, these results are retried below.)
+            // Unlike in xsf, ignore the cancellation and error of an unfinished series, as its
+            // largest terms may be missing. (If `large`, a retry is attempted below.)
             let cut_off = !ended && !large;
             if let Some(steps) = step_count(c)
                 && (cut_off || !(cancellation <= CCHG_CANCELLATION_LIMIT * steps))
