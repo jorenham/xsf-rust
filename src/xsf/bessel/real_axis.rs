@@ -25,7 +25,9 @@ pub(crate) fn is_next_to_real_axis(v: f64, z: C64) -> bool {
 fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
     let u = c64(z.im.abs(), -z.re);
     let applies = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&u.re)
-        && (u.im == 0.0 || is_next_to_real_axis(v, u));
+        && (u.im == 0.0 || is_next_to_real_axis(v, u))
+        // otherwise the result over- or underflows (DLMF 10.7.3, 10.7.4, 10.52.1, 10.52.2)
+        && u.re.powf(v.abs() - 0.5) > 0.0;
     applies
         .then(|| f_at(u))
         .filter(|w| w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
