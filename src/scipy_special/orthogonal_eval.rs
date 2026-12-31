@@ -6860,13 +6860,8 @@ fn hermite_negative_fractional(x: f64, p: f64, scale: f64) -> Option<f64> {
     let z = exponent.hi;
     let power = (z / LN_2).round() as i32;
     let residual = f64::from(exponent - Dd::LN_2 * f64::from(power));
-    let factor = crate::xsf::chgm_neg_x_asymptotic(
-        Dd::new(1.0 - 0.5 * p),
-        Dd::new(0.5) + 0.5 * p,
-        1.5,
-        z,
-        TOL,
-    )?;
+    let factor =
+        crate::xsf::chgm_neg_x_asymptotic(Dd::ONE - 0.5 * p, Dd::new(0.5) + 0.5 * p, 1.5, z, TOL)?;
     let (mantissa, exponent_p) = frexp_f64(p);
     let w = 2.0 * scale.sqrt() * x;
     let coefficient = SQRT_PI * (-scale * p).exp2() * w * crate::rgamma(1.0 + 0.5 * p) * factor;

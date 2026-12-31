@@ -4158,6 +4158,8 @@ fn chgm_with(mut x: f64, mut a: f64, b: f64, near_poly: Kummer) -> f64 {
         let (a, b) = (Dd::new(a), Dd::new(b));
         if let Some(hg) = chgm_neg_x_asymptotic(b - a, a, b.hi, x, HYP1F1_ASYMPTOTIC_TOL / 8.0)
             .map(|hg| hg * x.exp())
+            // (the slower one decides on overflow)
+            .filter(|hg| hg.is_finite())
             .or_else(|| chgm_large_x_asymptotic(a, b, x))
         {
             return hg;
