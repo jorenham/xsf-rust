@@ -585,7 +585,7 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
     let series = |z: Dd, log: bool| {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
         let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 0.0);
-        while !converged(k, term.hi, weight.hi, f64::EPSILON) {
+        while !converged(k, term.hi, weight.hi, f64::EPSILON / 256.0) {
             k += 1.0;
             let ratio = (z * (Dd::new((k - 1.0) * k) - nn)).quick_div(Dd::new(k * k));
             if log {
@@ -598,7 +598,8 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
             f = f + term;
             df = df + term * Dd::new(k);
         }
-        // The rest is so small that double precision suffices.
+        // The rest decays geometrically from eps / 256, so that rounding it to double precision
+        // adds less than the roundings above.
         let (z, nn, mut term, mut weight) = (z.hi, nn.hi, term.hi, weight.hi);
         let (mut f_rest, mut df_rest, mut s_rest, mut ds_rest) = (0.0, 0.0, 0.0, 0.0);
         while !converged(k, term, weight, EPSILON_SQ) {
