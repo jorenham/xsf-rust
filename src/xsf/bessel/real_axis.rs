@@ -45,7 +45,7 @@ pub(crate) fn turned_like(order: f64, kind: Kind, kode: i32, v: f64, z: C64) -> 
         return None;
     }
     let s = f64::from(kode - 1); // 1 for the scaled functions, and else 0
-    // H2, and thus K, corrects each order in its own region.
+    // K is from H2(u), which is corrected per order, so K turns per order too.
     turn_to_real_axis(if kind == Kind::K { v } else { order }, z, |u| {
         let (n, x) = (v as i64, u.re);
         let j_u = || taylor(bessel_j(v, x), -bessel_j(v + 1.0, x), -1.0, v, u);

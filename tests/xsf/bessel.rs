@@ -1450,7 +1450,8 @@ fn test_bessel_prime_next_to_imaginary_axis() {
         1e-14,
         &[
             ((2.0, c64(1e-16, 3.0)), [-2.750_500_730_372_758_4e-17, 0.014_998_118_135_342_407]),
-            // next to the edge, where the orders 76 and 78 would differ
+            // next to the edges, where the orders v - 1 and v + 1 would differ
+            ((1.0, c64(6.1e-5, 1.0)), [0.325_147_101_240_588_9, 1.983_397_315_976_882e-5]),
             ((77.0, c64(6.14e-5, 79.0)), [0.015_179_254_326_553_093, 4.573_305_145_252_567e-7]),
         ],
     );
