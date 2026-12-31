@@ -5,11 +5,10 @@ function parse(text) {
   const match = text.match(/^\s*(\w+(?:::<\d+>)?)\s*\((.*)\)\s*$/)
   if (!match) throw Error("expected name(argument, ...)")
   const [, name, list] = match
-  const args = list.replace(/\bpi\b/g, Math.PI).replace(/\s*([-+])\s*/g, "$1").replace(
-    /(?<=[\d.i])-(?=[\d.])/g,
-    "+-",
-  ) // or Rust drops the sign of -0i
-    .split(/,(?![^\[]*\])/) // the commas outside of [...]
+  const tight = list.replace(/\bpi\b/g, Math.PI).replace(/\s*([-+])\s*/g, "$1")
+  // Rust drops the sign of -0i in 1-0i, but not in 1+-0i.
+  const signed = tight.replace(/(?<=[\d.i])-(?=[\d.])/g, "+-")
+  const args = signed.split(/,(?![^\[]*\])/) // the commas outside of [...]
   return [name, ...(list.trim() ? args : [])].map(s => s.trim()).join("\n")
 }
 
