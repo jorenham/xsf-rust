@@ -688,7 +688,7 @@ fn pbwa_gamma_phase(a: f64) -> Dd {
         }
         x += 1.0;
     }
-    let shift = if im > 0.0 {
+    let shift = if y.hi < 16.0 {
         Dd::FRAC_PI_2 * turns + (im / re).atan()
     } else {
         Dd::ZERO
