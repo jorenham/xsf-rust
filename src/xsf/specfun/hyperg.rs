@@ -1234,8 +1234,11 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
             } else {
                 (b - a, 1.0)
             };
+            // Unlike in xsf, ignore the cancellation and error of an unfinished series, as its
+            // largest terms may be missing. (If `large`, a retry is attempted below.)
+            let cut_off = !ended && !large;
             if let Some(steps) = step_count(c)
-                && !(cancellation <= CCHG_CANCELLATION_LIMIT * steps)
+                && (cut_off || !(cancellation <= CCHG_CANCELLATION_LIMIT * steps))
             {
                 // Unlike in xsf, retry before the recurrence in the oscillatory region, where both
                 // reflected seeds can lose all digits.
@@ -1293,7 +1296,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                         (s, err) = rounded(t);
                     }
                 }
-                if s.is_finite() && !((s - chg).norm() > 2.0 * error) {
+                if s.is_finite() && (cut_off || !((s - chg).norm() > 2.0 * error)) {
                     (chg, estimate) = (s, err);
                     // Unlike in xsf, cross-check the recurrence if its seeds are tracked, nearly
                     // exact or from recurrences, or if its error is too large. Otherwise gauge
