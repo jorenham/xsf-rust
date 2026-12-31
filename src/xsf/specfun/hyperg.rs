@@ -633,7 +633,7 @@ fn cchg_asymptotic_repair_im(a: Dd, b: Dd, z: C64, abs_w: f64, y: C64, err_y: f6
 }
 
 /// `M(a, b, x)` by DLMF 13.7.2, or else for `|x| < 700` by the real overload, or if the rounding of
-/// `b - a` may matter for `x < 0`, by the series of DLMF 13.2.39
+/// `b - a` may matter for `x < -1`, by the series of DLMF 13.2.39
 pub(crate) fn chgm_dd_params(a: Dd, b: Dd, x: f64) -> Option<f64> {
     let (c, r) = (b - a, x.abs());
     if r >= CCHG_ASYMPTOTIC_MIN_RADIUS
@@ -643,7 +643,7 @@ pub(crate) fn chgm_dd_params(a: Dd, b: Dd, x: f64) -> Option<f64> {
     }
     if r >= -GRADUAL_EXP_X0 {
         None
-    } else if x < 0.0 && c < 0.5 && (b > -1.0 || rounding_ratio(c) > REPLAY_TOL) {
+    } else if x < -1.0 && c < 0.5 && (b > -1.0 || rounding_ratio(c) > REPLAY_TOL) {
         let (m, err) = chgm_series_dd(c, b, r, x)?;
         (err <= HYP1F1_ASYMPTOTIC_TOL * m.abs()).then_some(m)
     } else {

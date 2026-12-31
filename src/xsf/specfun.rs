@@ -169,10 +169,23 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
 /// are negligible in both parts
 fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
     let (x, y_sq) = (z.re, z.im * z.im);
-    // By DLMF 13.2.1, two derivatives are a factor of about `|a / x| + (1 - b / x)^2`. If `y^2`
-    // times that is at most `sqrt(eps)`, the terms after `y^3` are below `eps / 24`.
-    let near =
-        z.im.is_normal() && y_sq * ((a * x).abs() + (x - b) * (x - b)) <= SQRT_EPSILON * (x * x);
+    // If the terms of M or of `e^-x M` are positive from the second on, each further derivative of
+    // M' is a factor of at most `ratio`.
+    let positive_terms = b > 0.0 && if x < 0.0 { a < b } else { a > -1.0 };
+    let ratio = ((a.abs() + 1.0) / (b + 1.0)).max(1.0);
+    let rest = y_sq * (ratio * ratio);
+    // (0 if only `M + i y M'` matters)
+    let y_sq = if positive_terms && rest <= f64::EPSILON {
+        0.0
+    } else {
+        y_sq
+    };
+    // By DLMF 13.2.1, two derivatives are a factor of about `|a / x| + (1 - b / x)^2`, and rounding
+    // errors grow by up to `(b / x)^2`. If `y^2` times the former is at most `sqrt(eps)`, the terms
+    // after `y^3` are below `eps / 24`.
+    let near = z.im.is_normal()
+        && (y_sq * ((a * x).abs() + (x - b) * (x - b)) <= SQRT_EPSILON * (x * x)
+            || positive_terms && rest <= SQRT_EPSILON && y_sq * (b * b) <= x * x);
     let (m, dm) = near.then(|| hyp1f1_and_derivative(a, b, x)).flatten()?;
     // `y^2 M'' = p + q` and `y^2 M''' = r + s` by DLMF 13.2.1 and its derivative
     let (p, q) = (y_sq * (a * m / x), y_sq * ((1.0 - b / x) * dm));
