@@ -648,7 +648,7 @@ fn test_bessel_integer_orders() {
 
 #[test]
 fn test_bessel_k_low_orders() {
-    // Arb; AMOS loses up to 88 eps to cancellation just below x = 2
+    // Arb; AMOS lost up to 97 eps to cancellation just below x = 2
     xsref::assert_cases(
         |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)],
         9e-16,

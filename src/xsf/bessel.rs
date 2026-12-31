@@ -890,8 +890,7 @@ fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
     } else {
         (cyl_bessel_k_c64, 1, 0.0)
     };
-    // Unlike in xsf, AMOS is only for v < 2 with x < 1, half-integers, v > 2044,
-    // x >= max(50, v^2 / 2), and overflows.
+    // Unlike in xsf, try the real expansions before falling back to AMOS.
     real_debye::<false>(order, x, shift)
         .or_else(|| real_k_upward(order, x, kode))
         .unwrap_or_else(|| cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re))
@@ -903,16 +902,16 @@ fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
 /// Unlike in xsf, recur up from two orders below 2 here (DLMF 10.29.1), as AMOS multiplies by the
 /// same rounded 2/x at every step.
 fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
-    // AMOS has a closed form for half-integer orders.
-    let use_integral = x >= 1.0 && v.fract() != 0.5;
-    let min_order = if use_integral { 0.0 } else { 2.0 };
-    if !(min_order..REAL_DEBYE_MIN).contains(&v) || x >= REAL_DEBYE_MIN {
+    if !(v < REAL_DEBYE_MIN && x < REAL_DEBYE_MIN) {
         return None;
     }
-    let (v0, start) = if use_integral {
-        let v0 = v - v.round();
+    // Match AMOS's order reduction. Its closed form also covers 0.5.next_down().
+    let v0 = v - (v + 0.5).floor();
+    let (v0, start) = if x >= 1.0 && v0 != -0.5 {
         let scale = if kode == 1 { (-x).exp() } else { 1.0 };
         (v0, bessel_ke_integral(v0, x).map(|k| k * scale))
+    } else if v < 2.0 {
+        return None;
     } else {
         let (mut k, mut ierr) = ([C64::ZERO; 2], 0);
         amos::besk(c64(x, 0.0), v.fract(), kode, 2, &mut k, &mut ierr);
@@ -928,9 +927,9 @@ fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
 
 /// `e^x K_v(x)` and `e^x K_(v+1)(x)` for `|v| <= 1/2` and `1 <= x < 50`
 ///
-/// The trapezoidal rule for DLMF 10.32.9, with a relative error of about 2 exp(x - pi^2/h) for the
-/// step h.
-// Unlike in xsf, the Temme series, which cancels below x = 2, isn't used.
+/// The trapezoidal rule for DLMF 10.32.9. Its error is proportional to exp(x - pi^2/h), which is
+/// exp(-40) for the step h here.
+// Unlike in xsf, integrate to avoid cancellation in the Temme series near x = 2.
 fn bessel_ke_integral(v: f64, x: f64) -> [f64; 2] {
     // Round q = e^(h/2), so that q - 1 and q^2 are exact.
     let q = f64::from((0.5 * PI * PI / (40.0 + x)).exp() as f32);
