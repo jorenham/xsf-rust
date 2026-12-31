@@ -2,9 +2,9 @@
 //! it rounds relative to the large one, and next to the imaginary axis for integer orders
 
 use super::{
-    AMOS_MAX_ORDER, C64, EPSILON_SQ, FRAC_2_PI, FRAC_PI_2, Kind, PI, amos, bessel_ie, bessel_j,
-    bessel_j_ratio, bessel_ke, bessel_y, c64, cephes_cospi, cyl_bessel_j_c64, hankel_from_jy,
-    integer_distance, mul_exp, pow2, rotate,
+    AMOS_MAX_ORDER, C64, EPSILON_SQ, FRAC_2_PI, FRAC_PI_2, Kind, PI, amos, bessel_i, bessel_ie,
+    bessel_j, bessel_j_ratio, bessel_ke, bessel_y, c64, cephes_cospi, cyl_bessel_j_c64,
+    cyl_hankel_unscaled_c64, hankel_from_jy, integer_distance, mul_exp, pow2, rotate,
 };
 use crate::xsf::sph_bessel::mul_i_pow;
 
@@ -19,58 +19,53 @@ pub(crate) fn is_next_to_real_axis(v: f64, z: C64) -> bool {
     z.im != 0.0 && z.im.abs() * (1.0 + (v.abs() + 1.0) / z.re.abs()) <= SMALL_PART
 }
 
-/// `f(z)` from `turned(u)` with `u = -iz` next to the positive real axis for the order `v`, or
-/// `None`
+/// `f(z)` from `f_at(u)` with `u = -iz` next to the positive real axis for the order `v`, or `None`
 ///
-/// For `Im z < 0`, `turned` gets the `u` of the conjugate of `z`, and its result is conjugated.
-fn turn_to_real_axis(v: f64, z: C64, turned: impl FnOnce(C64) -> C64) -> Option<C64> {
+/// For `Im z < 0`, the result is from the conjugate of `z`. As mostly in xsf, a zero part is +0.
+fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
     let u = c64(z.im.abs(), -z.re);
     let applies = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&u.re)
         && (u.im == 0.0 || is_next_to_real_axis(v, u));
     applies
-        .then(|| turned(u))
+        .then(|| f_at(u))
         .filter(|w| w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
-        .map(|w| if z.im < 0.0 { w.conj() } else { w })
+        .map(|w| C64::ZERO + if z.im < 0.0 { w.conj() } else { w })
 }
 
 /// Unlike in xsf, `f_v(z)` of this `kind` for integer `v` next to the imaginary axis, or `None`
 ///
 /// Powers of `i` keep the parts apart (DLMF 10.4.3, 10.27.6, 10.27.8), where AMOS mixes them.
 pub(super) fn turned(kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
-    // `e^z` mixes the parts of the scaled K.
-    if v != v.trunc() || (kind, kode) == (Kind::K, 2) {
+    turned_like(v, kind, kode, v, z)
+}
+
+/// [`turned`] where it applies to `order`, so that all orders of a difference have similar errors
+pub(crate) fn turned_like(order: f64, kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
+    if z.is_real() || v != v.trunc() {
         return None;
     }
-    let phase = |x| C64::cis(if kode == 1 { 0.0 } else { x });
-    turn_to_real_axis(v, z, |u| {
+    let s = f64::from(kode - 1); // 1 for the scaled functions, and else 0
+    // H2, and thus K, corrects each order in its own region.
+    turn_to_real_axis(if kind == Kind::K { v } else { order }, z, |u| {
         let (n, x) = (v as i64, u.re);
-        let jy = |f: fn(f64, f64) -> f64| taylor(f(v, x), -f(v + 1.0, x), -1.0, v, u);
+        let j_u = || taylor(bessel_j(v, x), -bessel_j(v + 1.0, x), -1.0, v, u);
         let j = || {
             let i = |v| i_at(v, x, kode);
             mul_i_pow(n, taylor(i(v), i(v + 1.0), 1.0, v, u))
         };
-        // `e^exponent H1_v(iu)`
-        let h1 = |exponent| {
-            let k = |v| mul_exp(bessel_ke(v, x), exponent - x);
+        // `e^(tx) H1_v(iu)`
+        let h1 = |t| {
+            let k = |v| mul_exp(bessel_ke(v, x), t * x - x);
             mul_i_pow(-1 - n, taylor(k(v), -k(v + 1.0), 1.0, v, u)) * FRAC_2_PI
-        };
-        let growth = if kode == 1 { 0.0 } else { x };
-        // Neither part of a sum of I and K is 0, so leave one that underflows to AMOS.
-        let sum = |w: C64| {
-            if w.min_component_abs() < f64::MIN_POSITIVE {
-                C64::NAN
-            } else {
-                w
-            }
         };
         match kind {
             Kind::J => j(),
-            Kind::Y => sum(mul_i_pow(-1, h1(-growth) - j())),
-            Kind::I => mul_i_pow(n, jy(bessel_j)) * damping(u, kode),
-            Kind::K => mul_i_pow(-1 - n, jy(bessel_j) - C64::I * jy(bessel_y)) * FRAC_PI_2,
-            // H1 decays for `Im z > 0`, and H2 for `Im z < 0`.
-            _ if (kind == Kind::H1) != (z.im > 0.0) => sum((2.0 * j() - h1(-growth)) * phase(z.re)),
-            _ => h1(growth) * phase(-z.re),
+            Kind::Y => mul_i_pow(-1, h1(-s) - j()),
+            Kind::I => mul_i_pow(n, j_u()) * damping(u, kode),
+            Kind::K => mul_i_pow(-1 - n, cyl_hankel_unscaled_c64(v, u, 2)) * FRAC_PI_2,
+            // H1 grows for `Im z < 0`, and H2 for `Im z > 0`: `2 J` minus the decaying one
+            _ if (kind == Kind::H1) != (z.im > 0.0) => (2.0 * j() - h1(-s)) * C64::cis(s * z.re),
+            _ => h1(s) * C64::cis(-s * z.re),
         }
     })
 }
@@ -181,7 +176,11 @@ fn is_lost_in_rotation(v: f64) -> bool {
 
 /// `I_v(x)`, or `e^-x I_v(x)` for `kode = 2`
 fn i_at(v: f64, x: f64, kode: i32) -> f64 {
-    mul_exp(bessel_ie(v, x), if kode == 1 { x } else { 0.0 })
+    match bessel_ie(v, x) {
+        ie if kode == 2 => ie,
+        ie if ie.is_normal() => mul_exp(ie, x),
+        _ => bessel_i(v, x),
+    }
 }
 
 /// [`keep_small_part_j`] for `I_v(z)`, or `e^-|Re z| I_v(z)` for `kode = 2`

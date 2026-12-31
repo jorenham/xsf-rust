@@ -38,10 +38,10 @@ mod real_axis;
 mod sequence;
 use real_axis::SMALL_PART;
 pub(crate) use real_axis::{
-    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i,
+    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i, turned_like,
 };
 use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y, turned};
-use sequence::Kind;
+pub(crate) use sequence::Kind;
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
     bessel_y_seq, bessel_ye_seq, hankel_1_seq, hankel_1e_seq, hankel_2_seq, hankel_2e_seq,
@@ -79,14 +79,14 @@ fn bessel_at_negative_zero(v: f64, x: f64, f: impl FnOnce(f64) -> f64) -> f64 {
     f(x)
 }
 
-/// `(-1)^n` for J and Y and 1 for I and K: `f_-n / f_n` at integer n, and the sign of `f_(n-1)` in
-/// the recurrence (DLMF 10.4.1, 10.27.1 and 10.27.3)
+/// 1 for I and K, and else `(-1)^n`: `f_-n / f_n` at integer n, and the sign of `f_(n-1)` in the
+/// recurrence (DLMF 10.4.1, 10.27.1 and 10.27.3)
 #[inline]
-fn bessel_parity(kind: Kind) -> f64 {
-    if matches!(kind, Kind::J | Kind::Y) {
-        -1.0
-    } else {
+pub(crate) fn bessel_parity(kind: Kind) -> f64 {
+    if matches!(kind, Kind::I | Kind::K) {
         1.0
+    } else {
+        -1.0
     }
 }
 
@@ -1988,6 +1988,7 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
     if v.is_nan() || z.is_nan() {
         return cy;
     }
+    // Unlike in xsf, see `turned`.
     if let Some(h) = turned(if m == 1 { Kind::H1 } else { Kind::H2 }, kode, v, z) {
         return h;
     }

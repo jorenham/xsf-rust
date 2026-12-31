@@ -412,6 +412,23 @@ fn bessel_sequence_real_scalar_paths() {
 }
 
 #[test]
+fn bessel_sequence_on_imaginary_axis() {
+    // AMOS loses the parts of the size of e^-40.
+    let [h1, h2] = hankel_1e_seq::<2, _>(1.0, c64(0.0, -20.0));
+    assert_close(
+        [h1.re, h1.im, h2.re, h2.im],
+        [
+            7.719_578_941_027_042e-19,
+            -0.175_012_444_366_577_33,
+            -0.162_059_379_332_994_3,
+            8.305_444_520_282_759e-19,
+        ],
+        1e-14,
+        (1.0, c64(0.0, -20.0)),
+    );
+}
+
+#[test]
 fn bessel_sequence_range_errors() {
     // The real sequence falls back for an underflowing J_199(3) and for Y_1099(400) overflowing.
     let h = hankel_1e_seq::<8, _>(200.0, 3.0);

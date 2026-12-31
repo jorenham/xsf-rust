@@ -5,9 +5,9 @@ use num_complex::Complex;
 
 use crate::utils::{integer_distance, neg_if_odd, neg_one_pow};
 use crate::xsf::bessel::{
-    BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Y_FROM_H, bessel_j_cut, bessel_y_cut, cyl_hankel_c64,
-    hankel, hankel_from_jy, hankel_with_j, keep_small_part, keep_small_part_h, oscillatory_cutoff,
-    recover_bessel, recover_bessel_ik, rotate,
+    BesselArg, I_FROM_H, J_FROM_H, K_FROM_H, Kind, Y_FROM_H, bessel_j_cut, bessel_parity,
+    bessel_y_cut, cyl_hankel_c64, hankel, hankel_from_jy, hankel_with_j, keep_small_part,
+    keep_small_part_h, oscillatory_cutoff, recover_bessel, recover_bessel_ik, rotate, turned_like,
 };
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::two_sum;
@@ -57,26 +57,26 @@ fn correct_order<T: BesselArg>(
 
 /// Derivatives of J and I at small noninteger orders
 fn bessel_ji_prime<T: BesselArg>(
+    kind: Kind,
     v: f64,
     z: T,
     n: u32,
-    phase: f64,
     f: impl Fn(f64) -> T,
     recover: impl FnOnce(&[(f64, f64)]) -> Option<C64>,
 ) -> T {
-    let z = C64::from(z.into());
+    let (z, phase) = (C64::from(z.into()), bessel_parity(kind));
     // Unlike in scipy, differentiate the series (DLMF 10.2.2, 10.25.2) for |z| <= 1 when the
     // relative error O(eps / |v|) in (v - 1) + 1 can cost a quarter of the bits.
     let small = v != 0.0 && v.abs() < f64::EPSILON.sqrt().sqrt();
     if !(n > 0 && small && z != C64::ZERO && z.norm_sqr() <= 1.0) {
-        let out = bessel_diff_formula(v, z, n, phase, &f);
+        let out = bessel_diff_formula(kind, v, z, n, &f);
         let out = bessel_prime_overflow(out, v, z, n, phase, f, recover);
         if z.re > 0.0 || v == v.trunc() {
             return out;
         }
         // Unlike in scipy, also shift the order before the rotation to the cut (DLMF 10.11.1,
         // 10.34.1), as `v - n` can round where its phase is almost 0.
-        let prime = if phase < 0.0 {
+        let prime = if kind == Kind::J {
             bessel_j_prime
         } else {
             bessel_i_prime
@@ -178,15 +178,25 @@ fn diff_terms(n: u32, sign: f64) -> impl Iterator<Item = (f64, f64)> {
 ///
 /// Translated from <https://github.com/scipy/scipy/blob/9531cc5/scipy/special/_basic.py#L803-L814>
 #[inline]
-fn bessel_diff_formula<T: BesselArg>(v: f64, z: C64, n: u32, sign: f64, f: impl Fn(f64) -> T) -> T {
+fn bessel_diff_formula<T: BesselArg>(
+    kind: Kind,
+    v: f64,
+    z: C64,
+    n: u32,
+    f: impl Fn(f64) -> T,
+) -> T {
     if n == 0 {
         return f(v);
     }
+    let (nf, sign) = (f64::from(n), bessel_parity(kind));
     // Unlike in scipy, also try Bessel's equation if the difference cancels. Keep the central
     // orders v ± 1 for odd n, or v and v ± 2 for even n, to seed the recurrence. Only n = 2 keeps
     // the initial f(v - n).
     let check = sign < 0.0 && n >= 2;
-    let nf = f64::from(n);
+    // Unlike in scipy, turn all orders if `turned` applies to the lowest, so that their errors
+    // cancel.
+    let lowest = (v.abs() - nf).max(0.0);
+    let f = |u| turned_like(lowest, kind, 1, u, z).map_or_else(|| f(u), |w| T::from_amos(w.into()));
     let mut diff = f(v - nf);
     let mut near = [C64::ZERO, C64::ZERO, C64::from(diff.into())];
     let mut bound = if check { diff.into().norm() } else { 0.0 };
@@ -308,7 +318,7 @@ pub fn bessel_j_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // dJ_u/du ~ pi Y_u for negative orders (DLMF 10.2.3)
     let d = integer_distance(v);
     let term = |u| correct_order(v, u, z, d, j(u), || y(u).into() * PI);
-    let res = bessel_ji_prime(v, z, n, -1.0, term, recover);
+    let res = bessel_ji_prime(Kind::J, v, z, n, term, recover);
     // Unlike in scipy, sign a zero at x = ±0 as the series, since the sum of zeros loses it.
     if T::REAL && x == 0.0 && res.into().re == 0.0 && v.fract() == 0.0 {
         return bessel_j_prime_zero(v, x, n).into();
@@ -391,7 +401,7 @@ pub fn bessel_y_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     // dY_u/du ~ -pi J_u for negative orders (DLMF 10.2.3)
     let d = 0.5 - integer_distance(v);
     let term = |u| correct_order(v, u, z, d, y(u), || j(u).into() * -PI);
-    let out = bessel_diff_formula(v, z0, n, -1.0, term);
+    let out = bessel_diff_formula(Kind::Y, v, z0, n, term);
     if T::REAL && out.into().is_nan() && prime_overflows(v, x, n, -1.0, y(v)) {
         // Unlike in scipy, alternate the sign of an overflowing Y_v (DLMF 10.9.7).
         return neg_if_odd(n, f64::INFINITY.copysign(y(v).into().re)).into();
@@ -435,7 +445,7 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let d = integer_distance(v);
     // `bessel_i` itself takes longer where it underflows.
     let term = |u| correct_order(v, u, z, d, z.bessel_i_xsf(u), || slope(u));
-    bessel_ji_prime(v, z, n, 1.0, term, recover)
+    bessel_ji_prime(Kind::I, v, z, n, term, recover)
 }
 
 /// $n$th derivative of [`bessel_k(v, z)`](crate::bessel_k) w.r.t. `z`
@@ -465,7 +475,7 @@ pub fn bessel_i_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
 pub fn bessel_k_prime<T: BesselArg>(v: f64, z: T, n: u32) -> T {
     let (z0, k) = (C64::from(z.into()), |v| z.bessel_k(v));
     let recover = |shifts: &[_]| recover_bessel_ik(K_FROM_H, v, shifts, z0, C64::ZERO);
-    let out = bessel_diff_formula(v, z0, n, 1.0, k);
+    let out = bessel_diff_formula(Kind::K, v, z0, n, k);
     let res = bessel_prime_overflow(out, v, z0, n, 1.0, k, recover);
     T::from_amos((neg_one_pow(n) * C64::from(res.into())).into())
 }
@@ -541,7 +551,8 @@ fn hankel_prime_from_jy(
     let max_order = v.abs() + f64::from(n);
     // Unlike in scipy, keep both parts accurate next to the real axis.
     let h = |u| z.via(|z| keep_small_part_h(cyl_hankel_c64(u, z, 1, m, max_order), u, z, m));
-    let derivative = bessel_diff_formula(v, C64::from(z), n, -1.0, h);
+    let kind = if m == 1 { Kind::H1 } else { Kind::H2 };
+    let derivative = bessel_diff_formula(kind, v, C64::from(z), n, h);
     if n == 0 || derivative.is_finite() || z.im != 0.0 {
         return derivative;
     }
