@@ -23,6 +23,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           toolchain: nightly # like docs.rs
+          target: wasm32-unknown-unknown # for the overview
 
       - run: cargo doc --no-deps --all-features -Zrustdoc-map
         env:
@@ -33,6 +34,10 @@ jobs:
           enable-cache: false
 
       - run: uv run --project tools --only-group overview tools/overview.py
+        env:
+          UV_LOCKED: 1
+
+      - run: uv run --project tools --no-dev tools/wasm/build.py
         env:
           UV_LOCKED: 1
 

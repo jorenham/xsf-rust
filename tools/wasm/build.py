@@ -17,8 +17,9 @@ OUTPUT: Final = TARGET / "doc/overview"
 # The types to try for a type parameter, in the order in which to try the overloads
 INTEGERS: Final = ("BigUint", "BigInt", "i32", "u32")
 TYPES: Final = (*INTEGERS, "f64", "Complex64", "&'static [f64]")
-# The values of a const parameter: all valid ones, but only one length for arrays
-CONSTS: Final = {"J": "1234", "BETA": "124", "N": "8", "NT": "8"}
+# All values of the const parameters that aren't an array length
+CONSTS: Final = {"J": "1234", "BETA": "124"}
+LENGTH: Final = "8"
 
 type Json = dict[str, Any]
 
@@ -47,13 +48,15 @@ def rust_type(node: Json, types: dict[str, str]) -> str:
         case "resolved_path" if value["path"].startswith("num_complex::Complex"):
             return "Complex64"
         case _:
-            raise ValueError(f"unsupported argument type: {node}")
+            return "()"  # no function takes it, so this one is left out
 
 
 def entries(name: str, function: Json) -> Iterator[tuple[tuple[str, ...], str]]:
     """The overload and table entry for each choice of the generic parameters."""
     kinds = {p["name"]: p["kind"] for p in function["generics"]["params"]}
-    choices = [TYPES if "type" in kind else CONSTS[p] for p, kind in kinds.items()]
+    choices = [
+        TYPES if "type" in kind else CONSTS.get(p, LENGTH) for p, kind in kinds.items()
+    ]
     for choice in product(*choices):
         types = dict(zip(kinds, choice, strict=True))
         args = [rust_type(node, types) for _, node in function["sig"]["inputs"]]
