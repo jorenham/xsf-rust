@@ -102,7 +102,7 @@ pub(crate) fn i0(mut x: f64) -> f64 {
     if x <= 1.0 {
         // Unlike in xsf, sum the power series, as the Chebyshev product is a few ulp off here and
         // drops below 1 near x = 0.
-        iv_power_series(0.0, x)
+        iv_power_series(0.0, x, 1.0)
     } else if x <= 8.0 {
         let y = (x / 2.0) - 2.0;
         x.exp() * chbevl(y, &I0_A)

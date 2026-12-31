@@ -601,12 +601,17 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
 /// `e^-x I_v(x)` for `x > 0`, or `None` where AMOS is as accurate, for large `|v|`, or on overflow
 fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
     let order = v.abs();
-    // The series halves x, which is inexact for subnormal x.
-    let use_series = x.is_normal()
-        && order < REAL_DEBYE_MIN
-        && !amos::binu_uses_large_argument(x, order, amos::MACH.3);
-    let i = real_debye::<true>(order, x, -x)
-        .or_else(|| use_series.then(|| iv_power_series(order, x) * (-x).exp()))?;
+    // The series halves x, which is inexact for subnormal x. For x <= 2 the terms are
+    // nonincreasing, and 1/Γ(v + 1) stays normal through v = 170.
+    let small = x <= 2.0 && order <= 170.0;
+    let inside = order * order + x * x < REAL_DEBYE_MIN.powi(2);
+    let i = if x.is_normal()
+        && (small || inside && !amos::binu_uses_large_argument(x, order, amos::MACH.3))
+    {
+        iv_power_series(order, x, (-x).exp())
+    } else {
+        real_debye::<true>(order, x, -x)?
+    };
     if v > 0.0 || v == v.floor() {
         return Some(i);
     }
@@ -898,7 +903,7 @@ fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
         amos::besk(c64(x, 0.0), v.fract(), kode, 2, &mut k, &mut ierr);
         let step = |f, j| bessel_step(f, v.fract() + f64::from(j), x, 1.0);
         let [_, k] = (1..v as u32).fold(k.map(|k| k.re), step);
-        (ierr == 0).then_some(k)
+        (ierr == 0 && k.is_finite()).then_some(k)
     } else {
         None
     }

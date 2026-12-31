@@ -466,14 +466,15 @@ fn ikv_temme(mut v: f64, x: f64) -> f64 {
     }
 }
 
-/// Power series for small `x` (DLMF 10.25.2)
-pub(crate) fn iv_power_series(v: f64, x: f64) -> f64 {
-    let y = 0.25 * x * x;
+/// Power series for `scale * I_v(x)` at small `x` (DLMF 10.25.2)
+pub(crate) fn iv_power_series(v: f64, x: f64, scale: f64) -> f64 {
+    let h = 0.5 * x;
     let mut term = 1.0;
     let mut sum = 1.0;
     for k in 1..MAXITER {
         let k = k as f64;
-        term *= y / (k * (v + k));
+        // Squaring h first repeats the same rounding error at every step.
+        term *= h * (h / (k * (v + k)));
         sum += term;
         if term.abs() <= MACHEP * sum.abs() {
             break;
@@ -485,7 +486,7 @@ pub(crate) fn iv_power_series(v: f64, x: f64) -> f64 {
     } else {
         rgamma(v + 1.0)
     };
-    (0.5 * x).powf(v) * (rg * sum)
+    h.powf(v) * (rg * sum * scale)
 }
 
 /// Modified Bessel function of noninteger order
@@ -546,7 +547,7 @@ pub(crate) fn iv(mut v: f64, x: f64) -> f64 {
         // Unlike in xsf (scipy/xsf#403), the power series is used if Temme's method returned 0 or
         // inf (only possible for small x).
         if ((res == 0.0 && v >= 0.0) || res.is_infinite()) && ax < 1.0 {
-            res = iv_power_series(v, ax);
+            res = iv_power_series(v, ax, 1.0);
         }
     }
     res *= sign;
