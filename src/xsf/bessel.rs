@@ -615,6 +615,9 @@ fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
     if v > 0.0 || v == v.floor() {
         return Some(i);
     }
+    if i == 0.0 {
+        return None; // K overflows
+    }
     // DLMF 10.27.2
     let k = FRAC_2_PI * cephes_sinpi(order) * mul_exp(cyl_bessel_k_f64(order, x), -x);
     k.is_finite().then_some(i + k)
