@@ -227,6 +227,20 @@ fn test_hyp0f1_b_one() {
 }
 
 #[test]
+fn test_hyp0f1_integer_b() {
+    // Arb
+    xsref::assert_cases(
+        |(b, z)| xsf::hyp0f1(b, z),
+        5e-16,
+        &[
+            ((1.0, 80.0), 5_580_118.452_192_597),
+            ((3.0, 500.0), 6_046_981_551_458_777.0),
+            ((4.0, 150.0), 9_533_911.364_759_227),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp0f1_b_below_one_large_positive_z() {
     assert_close(hyp0f1(-0.5, 1.3e5), f64::NEG_INFINITY, 0.0, (-0.5, 1.3e5));
     assert_close(hyp0f1(0.5, 1.28e5), f64::INFINITY, 0.0, (0.5, 1.28e5));
