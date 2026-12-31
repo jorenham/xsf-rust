@@ -1027,6 +1027,21 @@ fn test_bessel_i_large_v_vanishing_term() {
 }
 
 #[test]
+fn test_bessel_i_moderate_v() {
+    // Arb
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_i(v, x),
+        1e-15,
+        &[
+            ((2.6, 2.5), 0.728_096_941_242_561_9),
+            ((12.4, 2.5), 1.349_664_240_154_576_7e-8),
+            ((40.0, 7.0), 9.558_243_824_885_556e-27),
+            ((50.0, 2.5), 2.375_349_132_957_245_4e-60),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_i_large_v_cancellation() {
     // Arb: the terms of v eta in the uniform asymptotic expansion are large and cancel
     xsref::assert_cases(

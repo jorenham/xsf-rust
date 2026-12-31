@@ -55,7 +55,7 @@ use crate::ext::ln_dd;
 use crate::utils::{mul_exp, neg_if_odd};
 use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::cephes::{gamma, gammasgn, rgamma};
+use crate::xsf::cephes::{gamma, gammasgn, rgamma, rgamma_with_subnormals};
 use crate::xsf::complex::Num;
 use crate::xsf::trig::cephes_sinpi as sinpi;
 
@@ -480,8 +480,11 @@ pub(crate) fn iv_power_series(v: f64, x: f64, scale: f64) -> f64 {
             break;
         }
     }
-    // v + 1 can round, which 1/Γ amplifies.
-    let rg = if v > 1.0 {
+    // v + 1 can round, which 1/Γ amplifies. Unlike in xsf, use the more accurate 1/Γ where it is as
+    // fast.
+    let rg = if v > 13.0 {
+        rgamma_with_subnormals(v) / v
+    } else if v > 1.0 {
         rgamma(v) / v
     } else {
         rgamma(v + 1.0)

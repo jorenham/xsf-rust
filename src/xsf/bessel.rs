@@ -206,7 +206,7 @@ impl BesselArg for f64 {
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
         bessel_integer_order(Kind::I, 1, v, self, [bessel_i0, bessel_i1])
-            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| crate::xsf::cephes::iv(v, x)))
+            .unwrap_or_else(|| bessel_at_negative_zero(v, self, |x| cyl_bessel_i_f64(v, x)))
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
@@ -598,8 +598,25 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
     cy
 }
 
-/// `e^-x I_v(x)` for `x > 0`, or `None` where AMOS is as accurate, for large `|v|`, or on overflow
-fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
+fn cyl_bessel_i_f64(v: f64, x: f64) -> f64 {
+    if v == v.floor() && (v < 0.0 || x < 0.0) {
+        let i = cyl_bessel_i_f64(v.abs(), x.abs());
+        return if x < 0.0 { neg_if_odd(v, i) } else { i };
+    }
+    // Unlike in xsf, use the faster real expansions, except where the terms of the power series
+    // grow at first, or next to the zeros for v < 0.
+    let fast = v > 0.0 && x > 0.0 && (x * x <= 4.0 * (v + 1.0) || v.hypot(x) >= REAL_DEBYE_MIN);
+    let i = if fast {
+        real_i_positive(v, x, 0.0)
+    } else {
+        None
+    };
+    i.unwrap_or_else(|| crate::xsf::cephes::iv(v, x))
+}
+
+/// `e^shift I_v(x)` for `x > 0`, or `None` where AMOS is as accurate, for large `|v|`, or on
+/// overflow
+fn real_i_positive(v: f64, x: f64, shift: f64) -> Option<f64> {
     let order = v.abs();
     // The series halves x, which is inexact for subnormal x. For x <= 2 the terms are
     // nonincreasing, and 1/Γ(v + 1) stays normal through v = 170.
@@ -608,9 +625,11 @@ fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
     let i = if x.is_normal()
         && (small || inside && !amos::binu_uses_large_argument(x, order, amos::MACH.3))
     {
-        iv_power_series(order, x, (-x).exp())
+        iv_power_series(order, x, shift.exp())
+    } else if real_i_underflows(order, x) {
+        0.0
     } else {
-        real_debye::<true>(order, x, -x)?
+        real_debye::<true>(order, x, shift)?
     };
     if v > 0.0 || v == v.floor() {
         return Some(i);
@@ -619,8 +638,14 @@ fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
         return None; // K overflows
     }
     // DLMF 10.27.2
-    let k = FRAC_2_PI * cephes_sinpi(order) * mul_exp(cyl_bessel_k_f64(order, x), -x);
+    let k = FRAC_2_PI * cephes_sinpi(order) * mul_exp(cyl_bessel_k_f64(order, x), shift);
     k.is_finite().then_some(i + k)
+}
+
+/// Unlike in xsf, use a strict underflow bound for `I_v(x)` from DLMF 10.25.2 and
+/// `Γ(v + 1) > (v / e)^v`.
+fn real_i_underflows(v: f64, x: f64) -> bool {
+    v > 0.0 && v * (0.5 * E * x / v).ln() + x < MINLOG
 }
 
 fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
@@ -629,17 +654,11 @@ fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
         return crate::xsf::cephes::iv(v, x);
     }
 
-    // Unlike in xsf, return zero before calling AMOS on deep underflow.
-    // For v >= 2 and 0 < x <= 1, exp(-x) * I_v(x) <= x^v (DLMF 10.25.2).
-    if x > 0.0 && x < 1.0 && (2.0..=AMOS_MAX_ORDER).contains(&v) && v * x.ln() < 2.0 * MINLOG {
-        return 0.0;
-    }
-
     if x < 0.0 {
         return neg_if_odd(v, cyl_bessel_ie_f64(v, -x));
     }
     // Unlike in xsf, use the more accurate real expansions.
-    if let Some(ie) = real_ie_positive(v, x) {
+    if let Some(ie) = real_i_positive(v, x, -x) {
         return ie;
     }
 
