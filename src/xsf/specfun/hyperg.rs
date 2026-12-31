@@ -3062,7 +3062,8 @@ fn chgm_large_x_asymptotic(a: Dd, b: Dd, x: f64) -> Option<f64> {
 
     // The other endpoint in DLMF 13.2.41 is suppressed by exp(-x) x^(d-a) |Gamma(a)/Gamma(d)|,
     // which costs < 2^66 exp(-123) for |a| >= eps. Keep |b| >= eps for scaling.
-    if !(a.hi > -1.0
+    if !(x <= MAXLOG
+        && a.hi > -1.0
         && a.hi <= 17.0
         && a.hi.abs().min(b.hi.abs()) >= f64::EPSILON
         && d.hi.abs() + 16.0 <= x / 8.0)
@@ -4154,12 +4155,12 @@ fn chgm_with(mut x: f64, mut a: f64, b: f64, near_poly: Kummer) -> f64 {
     }
     // Unlike in xsf, try the bounded dominant expansion once x/8 can reach |b-a| + 16, after the
     // faster one of M(b - a, b, -x) (DLMF 13.2.39).
-    if (128.0..=MAXLOG).contains(&x) {
+    if x >= 128.0 {
         let (a, b) = (Dd::new(a), Dd::new(b));
         if let Some(hg) = chgm_neg_x_asymptotic(b - a, a, b.hi, x, HYP1F1_ASYMPTOTIC_TOL / 8.0)
-            .map(|hg| hg * x.exp())
-            // (the slower one decides on overflow)
-            .filter(|hg| hg.is_finite())
+            // (not if the rounding decides on overflow)
+            .filter(|hg| mul_exp(*hg, x).is_finite() || mul_exp(0.5 * hg, x).is_infinite())
+            .map(|hg| mul_exp(hg, x))
             .or_else(|| chgm_large_x_asymptotic(a, b, x))
         {
             return hg;
