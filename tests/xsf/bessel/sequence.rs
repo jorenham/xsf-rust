@@ -521,6 +521,7 @@ fn bessel_sequences_next_to_imaginary_axis() {
     check_parts::<8>(bessel_y_seq, bessel_y, 0.0, c64(1e-14, -5.0), 1e-14);
     check_parts::<8>(bessel_ye_seq, bessel_ye, 0.0, c64(-1e-17, 18.0), 1e-14);
     check_parts::<8>(bessel_i_seq, bessel_i, 1.0, c64(1e-16, 3.0), 1e-14);
+    check_parts::<20>(bessel_i_seq, bessel_i, 0.0, c64(-1e-14, 111.7), 1e-14);
     check_parts::<8>(bessel_ie_seq, bessel_ie, 1.0, c64(-1e-16, -30.0), 1e-14);
     check_parts::<8>(bessel_ke_seq, bessel_ke, 0.0, c64(1e-14, 5.0), 1e-14);
     check_parts::<8>(hankel_1_seq, hankel_1, 0.0, c64(1e-18, -19.0), 1e-14);

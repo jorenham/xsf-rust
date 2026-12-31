@@ -121,7 +121,7 @@ pub(super) fn turned_batch(
     let real = move |kind, v| {
         let at = (v - first) as usize;
         let value = match kind {
-            // H1 is faster, and K needs it for Y too, but AMOS loses its J for `v > x`.
+            // H1 is faster and more accurate, but AMOS loses its J for `v > x`.
             Kind::J if first + n as f64 <= x => h1[at].re,
             Kind::J => j[at].re,
             Kind::Y => h1[at].im,
