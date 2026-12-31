@@ -195,7 +195,12 @@ fn bessel_diff_formula<T: BesselArg>(
     let check = sign < 0.0 && n >= 2;
     // Unlike in scipy, turn all orders if `turned` applies to the lowest: their errors cancel.
     let lowest = (v.abs() - nf).max(0.0);
-    let f = |u| turned_like(lowest, kind, 1, u, z).map_or_else(|| f(u), |w| T::from_amos(w.into()));
+    let turned = |u| {
+        (!T::REAL)
+            .then(|| turned_like(lowest, kind, 1, u, z))
+            .flatten()
+    };
+    let f = |u| turned(u).map_or_else(|| f(u), |w| T::from_amos(w.into()));
     let mut diff = f(v - nf);
     let mut near = [C64::ZERO, C64::ZERO, C64::from(diff.into())];
     let mut bound = if check { diff.into().norm() } else { 0.0 };
