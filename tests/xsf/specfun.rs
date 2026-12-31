@@ -2309,7 +2309,7 @@ fn test_hyp1f1_complex_asymptotic_transition() {
             ),
         ],
     );
-    assert_eq!(near_axis_value.re, xsf::hyp1f1(0.1, 1.0, c64(25.0, 0.0)).re);
+    assert_eq!(near_axis_value.re, xsf::hyp1f1(0.1, 1.0, 25.0));
     // a <= 0 and tiny b skip the double-double series retry near the cutoff.
     xsref::assert_cases(
         |input| hyp1f1_complex(input).re,
@@ -2507,6 +2507,20 @@ fn test_hyp1f1_complex_near_negative_axis() {
             ((-1.0, 2.0, -1.0, 1.5e-323), -1e-323),
             ((3.0, 2.0, -1e-17, 5e-324), 5e-324),
             ((-30.0, 1.0, -5.0, 1e-9), -0.812_734_915_132_667_2),
+        ],
+    );
+}
+
+#[test]
+fn test_hyp1f1_complex_next_to_real_axis() {
+    // Arb at the binary64 inputs, for both parts (jorenham/xsf-rust#4894).
+    xsref::assert_cases(
+        |(a, b, x, y)| hyp1f1_parts((a, b, c64(x, y))),
+        1e-14,
+        &[
+            ((-5.9, -4.8, -33.4, -5.5e-16), [-65_200_660.150_362_626, -6.318_170_223_441_037e-9]),
+            ((6.4, -2.9, 33.2, 6.9e-16), [-1.046_791_825_979_699e27, -900_901_247_436.264_9]),
+            ((0.2, -0.8, 48.5, -1.1e-11), [-6.897_802_642_937_148e22, 774_665_173_128.182_5]),
         ],
     );
 }
