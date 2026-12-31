@@ -9,9 +9,7 @@ use crate::xsf::bessel::{cyl_bessel_i_c64, cyl_bessel_j_c64};
 use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::consts::MAXLOG;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, two_prod, two_sum};
-use crate::xsf::cephes::{
-    gamma, ikv_asymptotic_uniform_sums, iv, jv_hankel_sums, lgam_stirling_corr,
-};
+use crate::xsf::cephes::{gamma, ikv_asymptotic_uniform_sums, jv_hankel_sums, lgam_stirling_corr};
 use crate::xsf::complex::Num;
 use crate::xsf::log::clog1p;
 
@@ -177,7 +175,8 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
     } else if z > 0.0 {
         let arg = z.sqrt();
         let x = 2.0 * arg;
-        let mut bess_val = bessel_below(v, x, 1.0, || iv(v, x), |n| iv(n, x));
+        let mut bess_val =
+            bessel_below(v, x, 1.0, || crate::bessel_i(v, x), |n| crate::bessel_i(n, x));
         // Unlike in xsf, the rounding error `d` of `x` is corrected for, as for `z < 0`: by
         // DLMF 10.29.4, `a^(1-v) I_{v-1}(2 a)` at `2 a = x + d` is about
         // `arg^(1-v) (I_{v-1}(x) + d I_v(x))`.
@@ -193,7 +192,7 @@ fn hyp0f1_real(v: f64, z: f64) -> f64 {
                 let r = x / (v - 0.5 + x.hypot(v - 0.5));
                 d * r * bess_val
             } else {
-                d * iv(v, x)
+                d * crate::bessel_i(v, x)
             };
         }
 
