@@ -887,7 +887,7 @@ fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
     } else {
         (cyl_bessel_k_c64, 1, 0.0)
     };
-    // Unlike in xsf, AMOS is only for v < 2 with x < 50, v > 2044, and overflows.
+    // Unlike in xsf, AMOS is only for v < 2, v > 2044, x >= max(50, v^2 / 2), and overflows.
     real_debye::<false>(order, x, shift)
         .or_else(|| real_k_upward(order, x, kode))
         .unwrap_or_else(|| cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re))
@@ -912,7 +912,8 @@ fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
 /// The least `sqrt(v^2 + x^2)` for `real_debye`, where the omitted terms are below `EPSILON`
 const REAL_DEBYE_MIN: f64 = 50.0;
 
-/// `e^shift K_v(x)`, or `e^shift I_v(x)` if `I`, for `v >= 0`, or `None` where it isn't accurate
+/// `e^shift K_v(x)`, or `e^shift I_v(x)` if `I`, for `v >= 0`, or `None` where it isn't accurate or
+/// AMOS is as accurate
 ///
 /// At q = (r + v) / x, rounding q affects v log(q) - x (q + 1/q)/2 only to second order. Use the
 /// same q in both terms (DLMF 10.32.9, 10.41.3, 10.41.4, 10.41.7).
@@ -922,7 +923,7 @@ fn real_debye<const I: bool>(v: f64, x: f64, shift: f64) -> Option<f64> {
     let max_order = 2.0 * f64::from(1 - f64::MIN_EXP);
     // At tiny x, q can overflow.
     let in_domain = v <= max_order && x >= f64::EPSILON && v * v + x * x >= REAL_DEBYE_MIN.powi(2);
-    if !in_domain {
+    if !in_domain || amos::binu_uses_large_argument(x, v, amos::MACH.3) {
         return None;
     }
     let r2 = Dd::new(v) * v + Dd::new(x) * x;
