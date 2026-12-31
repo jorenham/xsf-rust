@@ -3393,8 +3393,8 @@ impl AsymptoticPrefactor {
     /// From the logarithms of the Gamma functions
     fn ln(z: f64, a: f64, b: f64, q: Dd) -> Option<Self> {
         const U: f64 = MACHEP;
-        // Unlike in xsf, take Γ(b) = Γ(1 + b) / b (DLMF 5.5.1) next to b = 0, as the error of ln
-        // Γ(b) grows with its size.
+        // Unlike in xsf, take Γ(b) = Γ(1 + b) / b (DLMF 5.5.1) next to b = 0, as the error of its
+        // logarithm grows with its size.
         let (ln_gb, sign_b, err_gb) = if 0.0 < b && b < 0.5 {
             let (ln_g, sign, err) = ln_gamma(Dd::ONE + b)?;
             (ln_g - ln_dd(b), sign, err + U)
