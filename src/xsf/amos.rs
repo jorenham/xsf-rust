@@ -2713,7 +2713,7 @@ fn binu_uses_series(az: f64, dfnu: f64) -> bool {
 }
 
 /// Whether `binu` uses the large-argument asymptotic expansion after the series gate.
-fn binu_uses_large_argument(az: f64, dfnu: f64, rl: f64) -> bool {
+pub(super) fn binu_uses_large_argument(az: f64, dfnu: f64, rl: f64) -> bool {
     if az < rl {
         return false;
     }
