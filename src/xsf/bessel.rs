@@ -94,13 +94,16 @@ fn bessel_integer_order(
         0.0 => Some(f0(x)),
         1.0 => Some(f1(x)),
         -1.0 => Some(parity * f1(x)),
-        _ if v.abs() <= 22.0 && v.fract() == 0.0 => bessel_recurrence(kind, v, x, [f0, f1], parity),
+        // At |x| <= ε, only the leading term is left.
+        _ if v.abs() <= 22.0 && v.fract() == 0.0 && x.abs() > f64::EPSILON => {
+            bessel_recurrence(kind, v, x, [f0, f1], parity)
+        },
         _ => None,
     }
 }
 
-/// `f_v(x)` for an integer `2 <= |v| <= 22` from a recurrence in its stable direction (DLMF 10.6.1,
-/// 10.29.1 and 10.74(iv)), or from the power series at small x
+/// `f_v(x)` for an integer `2 <= |v| <= 22` from a recurrence in its stable direction (DLMF
+/// 10.74(iv)), or from the power series at small x
 fn bessel_recurrence(
     (kind, kode): (Kind, i32),
     v: f64,
@@ -108,36 +111,62 @@ fn bessel_recurrence(
     [f0, f1]: [fn(f64) -> f64; 2],
     parity: f64,
 ) -> Option<f64> {
-    // f_(k+1) from f_(k-1) and f_k, with t = -x for I, or f_(k-1) from f_(k+1) and f_k
-    let step = |t: f64| move |[a, b]: [f64; 2], k: u32| [b, f64::from(2 * k) / t * b + parity * a];
     let (n, order) = (v.abs(), v.abs() as u32);
-    let sign = if v < 0.0 { parity.powi(n as i32) } else { 1.0 };
-    let up = match kind {
-        _ if x.abs() <= f64::EPSILON => return None, // Only the leading term is left.
-        Kind::J => (x.abs() >= n).then_some(x),
-        Kind::I => (x.abs() >= n * n).then_some(-x),
-        _ => Some(x),
+    let stable_upward = match kind {
+        Kind::J => x.abs() >= n,
+        Kind::I => x.abs() >= n * n,
+        _ => true,
     };
-    let f = if let Some(t) = up {
+    let f = if stable_upward {
         // K_0 can be subnormal where K_n is not, and I_0 infinite.
         let start = Some(f0(x)).filter(|f| f.is_normal())?;
-        (1..order).fold([start, f1(x)], step(t))[1]
+        let t = if kind == Kind::I { -x } else { x };
+        (1..order).fold([start, f1(x)], |f, k| bessel_step(f, k, t, parity))[1]
     } else if x * x <= 2.0 * (n + 1.0) {
-        // Term k (DLMF 10.2.2 and 10.25.2) is at most 1 / (2^k k!), and n! is exact.
-        let h = 0.5 * x;
-        let next = |sum: f64, k: u32| 1.0 + parity * h * h / f64::from(k * (order + k)) * sum;
         let scale = if kode == 2 { (-x.abs()).exp() } else { 1.0 };
-        let leading = h.powf(n) / (1..=order).map(f64::from).product::<f64>();
-        leading * (1..=15).rev().fold(1.0, next) * scale
+        bessel_power_series(order, x, parity) * scale
     } else {
-        // From top to n, the other solution decays by ~exp((top^2 - n^2) / |x|). The 7 is a margin.
-        let top = (n * n - LN_EPSILON * x.abs()).sqrt() as u32 + 7;
-        let start = (order + 1..=top).rev().fold([0.0, 1.0], step(x));
-        let [b, a] = (1..=order).rev().fold(start, step(x));
-        let (g, f) = if a.abs() >= b.abs() { (a, f0) } else { (b, f1) };
-        start[1] / g * f(x)
+        let [r0, r1] = bessel_ratios_downward(order, x, parity);
+        if r0.abs() <= r1.abs() {
+            r0 * f0(x)
+        } else {
+            r1 * f1(x)
+        }
+    };
+    let sign = if v < 0.0 {
+        parity.powi(order as i32)
+    } else {
+        1.0
     };
     f.is_normal().then_some(sign * f)
+}
+
+/// `[f_k, f_(k+1)]` from `[f_(k-1), f_k]`, with `t = -x` for I and else `t = x`, or
+/// `[f_k, f_(k-1)]` from `[f_(k+1), f_k]` for J and I with `t = x` (DLMF 10.6.1 and 10.29.1)
+#[inline]
+fn bessel_step([a, b]: [f64; 2], k: u32, t: f64, parity: f64) -> [f64; 2] {
+    [b, f64::from(2 * k) / t * b + parity * a]
+}
+
+/// `J_n(x)` for `parity = -1` or `I_n(x)` for `parity = 1` from the power series (DLMF 10.2.2 and
+/// 10.25.2), for `x^2 <= 2 (n + 1)` and `n <= 22`
+fn bessel_power_series(n: u32, x: f64, parity: f64) -> f64 {
+    let h = 0.5 * x;
+    // Term k is at most 1 / (2^k k!), and n! is exact.
+    let sum = (1..=15)
+        .rev()
+        .fold(1.0, |sum, k| 1.0 + parity * h * h / f64::from(k * (n + k)) * sum);
+    h.powf(f64::from(n)) / (1..=n).map(f64::from).product::<f64>() * sum
+}
+
+/// `[f_n / f_0, f_n / f_1]` for J (`parity = -1`) or I (`parity = 1`) by recurring down
+fn bessel_ratios_downward(n: u32, x: f64, parity: f64) -> [f64; 2] {
+    let step = |f, k| bessel_step(f, k, x, parity);
+    // From top to n, the other solution decays by ~exp((top^2 - n^2) / |x|). The 7 is a margin.
+    let top = (f64::from(n * n) - LN_EPSILON * x.abs()).sqrt() as u32 + 7;
+    let start = (n + 1..=top).rev().fold([0.0, 1.0], step);
+    let [f1, f0] = (1..=n).rev().fold(start, step);
+    [start[1] / f0, start[1] / f1]
 }
 
 impl BesselArg for f64 {
