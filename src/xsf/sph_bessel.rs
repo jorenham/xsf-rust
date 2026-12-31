@@ -394,7 +394,7 @@ fn sph_bessel_ji_jac<const J: bool>(n: i64, x: f64) -> f64 {
 }
 
 /// `i^p z`
-fn mul_i_pow(p: i64, z: C64) -> C64 {
+pub(crate) fn mul_i_pow(p: i64, z: C64) -> C64 {
     // (two's complement keeps `p mod 4` in the low bits)
     let (re, im) = Quadrant::from_index(p as u64).rotate(z.im, z.re);
     c64(re, im)

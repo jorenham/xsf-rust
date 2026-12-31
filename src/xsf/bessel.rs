@@ -38,10 +38,10 @@ mod real_axis;
 mod sequence;
 use real_axis::SMALL_PART;
 pub(crate) use real_axis::{
-    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i,
+    is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i, turned_like,
 };
-use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y};
-use sequence::Kind;
+use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y, turned};
+pub(crate) use sequence::Kind;
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,
     bessel_y_seq, bessel_ye_seq, hankel_1_seq, hankel_1e_seq, hankel_2_seq, hankel_2e_seq,
@@ -79,14 +79,14 @@ fn bessel_at_negative_zero(v: f64, x: f64, f: impl FnOnce(f64) -> f64) -> f64 {
     f(x)
 }
 
-/// `(-1)^n` for J and Y and 1 for I and K: `f_-n / f_n` at integer n, and the sign of `f_(n-1)` in
-/// the recurrence (DLMF 10.4.1, 10.27.1 and 10.27.3)
+/// 1 for I and K, and else `(-1)^n`: `f_-n / f_n` at integer n, and the sign of `f_(n-1)` in the
+/// recurrence (DLMF 10.4.1, 10.27.1 and 10.27.3)
 #[inline]
-fn bessel_parity(kind: Kind) -> f64 {
-    if matches!(kind, Kind::J | Kind::Y) {
-        -1.0
-    } else {
+pub(crate) fn bessel_parity(kind: Kind) -> f64 {
+    if matches!(kind, Kind::I | Kind::K) {
         1.0
+    } else {
+        -1.0
     }
 }
 
@@ -230,12 +230,14 @@ impl BesselArg for f64 {
     }
 }
 
-// Unlike in xsf, `keep_small_part_*` recovers what AMOS loses next to the real axis.
+// Unlike in xsf, `keep_small_part_*` and `turned` recover what AMOS loses next to the axes.
 impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_j(self, v: f64) -> Self {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_j(v), self.im)
+        } else if let Some(j) = turned(Kind::J, 1, v, self.into()) {
+            j.into()
         } else {
             self.via(|z| {
                 let j = recover_underflow::<true>(cyl_bessel_j_c64(v, z), v, z, 1);
@@ -247,6 +249,8 @@ impl BesselArg for Complex<f64> {
     fn bessel_je(self, v: f64) -> Self {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_je(v), self.im)
+        } else if let Some(je) = turned(Kind::J, 2, v, self.into()) {
+            je.into()
         } else {
             self.via(|z| {
                 let je = recover_underflow::<true>(cyl_bessel_je_c64(v, z), v, z, 2);
@@ -258,6 +262,8 @@ impl BesselArg for Complex<f64> {
     fn bessel_y(self, v: f64) -> Self {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_y(v), self.im)
+        } else if let Some(y) = turned(Kind::Y, 1, v, self.into()) {
+            y.into()
         } else {
             self.via(|z| {
                 let y = cyl_bessel_y_c64(v, z);
@@ -276,6 +282,8 @@ impl BesselArg for Complex<f64> {
     fn bessel_ye(self, v: f64) -> Self {
         if let Some(x) = positive_real_axis(v, self) {
             Complex::new(x.bessel_ye(v), self.im)
+        } else if let Some(ye) = turned(Kind::Y, 2, v, self.into()) {
+            ye.into()
         } else {
             self.via(|z| {
                 let ye = bessel_y_positive_axis_overflow(v, z, cyl_bessel_ye_c64(v, z));
@@ -286,24 +294,34 @@ impl BesselArg for Complex<f64> {
     #[inline]
     fn bessel_i(self, v: f64) -> Self {
         self.via(|z| {
-            let i = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_i_amos(v, z, true));
+            let i = turned(Kind::I, 1, v, z)
+                .or_else(|| imaginary_axis_i(v, z))
+                .unwrap_or_else(|| cyl_bessel_i_amos(v, z, true));
             keep_small_part_i(recover_underflow::<false>(i, v, z, 1), v, z, 1)
         })
     }
     #[inline]
     fn bessel_i_xsf(self, v: f64) -> Self {
-        self.via(|z| keep_small_part_i(cyl_bessel_i_c64(v, z), v, z, 1))
+        self.via(|z| {
+            turned(Kind::I, 1, v, z)
+                .unwrap_or_else(|| keep_small_part_i(cyl_bessel_i_c64(v, z), v, z, 1))
+        })
     }
     #[inline]
     fn bessel_ie(self, v: f64) -> Self {
         self.via(|z| {
-            let ie = imaginary_axis_i(v, z).unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true));
+            let ie = turned(Kind::I, 2, v, z)
+                .or_else(|| imaginary_axis_i(v, z))
+                .unwrap_or_else(|| cyl_bessel_ie_amos(v, z, true));
             keep_small_part_i(recover_underflow::<false>(ie, v, z, 2), v, z, 2)
         })
     }
     #[inline]
     fn bessel_k(self, v: f64) -> Self {
-        self.via(|z| keep_small_part_k(cyl_bessel_k_kode::<true>(v, z, 1), v, z, 1))
+        self.via(|z| {
+            turned(Kind::K, 1, v, z)
+                .unwrap_or_else(|| keep_small_part_k(cyl_bessel_k_kode::<true>(v, z, 1), v, z, 1))
+        })
     }
     #[inline]
     fn bessel_ke(self, v: f64) -> Self {
@@ -1791,7 +1809,7 @@ fn cyl_hankel_unscaled_c64(v: f64, z: C64, m: i32) -> C64 {
 
 fn cyl_hankel_scaled_c64(v: f64, z: C64, m: i32) -> C64 {
     let sign = if m == 1 { 1.0 } else { -1.0 };
-    let special = scaled_hankel_half(v, z, m).or_else(|| scaled_hankel_axis(v, z, m));
+    let special = scaled_hankel_half(v, z, m);
     // Unlike in xsf, scale the unscaled H for small z, as the scaled AMOS routine loses the smaller
     // part, which is about |z| times the larger one.
     let small = || {
@@ -1819,40 +1837,6 @@ pub(crate) fn scaled_hankel_half(v: f64, z: C64, m: i32) -> Option<C64> {
             c64(-h.im, h.re)
         }
     })
-}
-
-/// Unlike in xsf, evaluate both normal imaginary-axis projections separately.
-fn scaled_hankel_axis(v: f64, z: C64, m: i32) -> Option<C64> {
-    let sign = if m == 1 { 1.0 } else { -1.0 };
-    if z.re == 0.0 && sign * z.im < 0.0 && v.fract() == 0.0 {
-        damped_hankel_axis_normal(v, z.im)
-    } else {
-        None
-    }
-}
-
-// The damped Hankel function on the imaginary axis has orthogonal I and K
-// projections for integer order (DLMF 10.4.4 and 10.27.8).
-fn damped_hankel_axis_normal(v: f64, y: f64) -> Option<C64> {
-    let t = y.abs();
-    let decay = (-t).exp();
-    if !decay.is_normal() {
-        return None;
-    }
-    let n = v.abs();
-    let i = cyl_bessel_i_amos(n, c64(t, 0.0), false).re * decay;
-    if !i.is_normal() {
-        return None;
-    }
-    let k = (FRAC_2_PI * cyl_bessel_k_f64(n, t)) * decay;
-    if !k.is_normal() {
-        return None;
-    }
-    let quadrant = v.rem_euclid(4.0) as u32;
-    let (re, im) =
-        Quadrant::from_index(u64::from(quadrant)).rotate(neg_if_odd(quadrant, k), 2.0 * i);
-    let value = c64(re, im);
-    Some(if y < 0.0 { value.conj() } else { value })
 }
 
 /// The parts of the exponent `v log((v + s) / w) - s`, with `s = √(v^2 + w^2)`, of the Debye
@@ -2003,6 +1987,10 @@ pub(crate) fn cyl_hankel_c64(mut v: f64, z: C64, kode: i32, m: i32, max_order: f
 
     if v.is_nan() || z.is_nan() {
         return cy;
+    }
+    // Unlike in xsf, see `turned`.
+    if let Some(h) = turned(if m == 1 { Kind::H1 } else { Kind::H2 }, kode, v, z) {
+        return h;
     }
     if kode == 1 && m == 2 && v == 0.0 && z == C64::ZERO {
         cy.re = f64::NAN;
