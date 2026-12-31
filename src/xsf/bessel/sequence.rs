@@ -10,7 +10,7 @@ use super::{
     hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel,
     jy_beyond_amos_range, keep_small_part_h, keep_small_part_i, keep_small_part_j,
     keep_small_part_k, keep_small_part_y, real_bessel_j_override, real_bessel_y_override,
-    real_k_underflows, scaled_hankel_axis, scaled_hankel_half,
+    real_k_underflows, scaled_hankel_half, turned,
 };
 use crate::utils::mul_exp;
 
@@ -166,7 +166,7 @@ fn scalar_override<T: BesselArg>(
         hankel_axis_coefficients(v, z, kode, m, false)
             .and_then(|axis| hankel_from_axis_jy(axis, bessel_jy_large_order(v, x.abs())?))
     } else {
-        scaled_hankel_axis(v, z, m)
+        (z.re == 0.0).then(|| turned(kind, kode, v, z)).flatten()
     };
     value.map(|value| T::from_amos(value.into()))
 }
