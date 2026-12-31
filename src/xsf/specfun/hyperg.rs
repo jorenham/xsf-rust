@@ -59,7 +59,8 @@ const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 /// The largest relative error estimate of `hyp1f1_series` with which `cchg` skips a forward
 /// recurrence
 const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
-/// The relative error estimate above which `cchg` replaces the result of a forward recurrence
+/// The relative error estimate above which `cchg` retries the result of a forward recurrence, and
+/// the relative error from rounding πb above which `cchg_impl` rejects its asymptotic expansion
 const RETRY_RECURRENCE_TOL: f64 = 1e-12;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
 // Cap wider trials by the magnitude of the first series term after reflection.
@@ -695,8 +696,8 @@ pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     if uncertain && let Some((s, _)) = hyp1f1_large_neg_b(a, b, z) {
         return s;
     }
-    // Unlike in xsf, replace a result of the forward recurrence in a (DLMF 13.3.1), or of the
-    // series tried with it, if it may have lost digits.
+    // Unlike in xsf, retry a result that may have lost digits where `cchg_impl` can recur forward
+    // in a (DLMF 13.3.1), i.e. for a >= 2 after any reflection.
     let recurrence = (if z.re < 0.0 { b - a } else { a }) >= 2.0;
     if recurrence
         && !(err <= RETRY_RECURRENCE_TOL * chg.norm())
@@ -1080,7 +1081,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 let nonfinite = b > 0.0 && !chg.is_finite();
                 let exceeds = |bound: f64| nonfinite || !(omitted <= next * r * bound);
                 estimate = omitted / (next * r);
-                // Unlike in xsf, account for rounding πb in cgama near a reflection pole.
+                // Unlike in xsf, reject the estimate if the relative error from rounding πb in
+                // cgama near a reflection pole (an integer b) is too large.
                 let rounding = f64::EPSILON * b.abs() / integer_distance(b);
                 let pole = b < 0.0 && rounding > RETRY_RECURRENCE_TOL;
                 if pole || large && nl != 0 && exceeds(HYP1F1_ASYMPTOTIC_TOL * chg.norm()) {
