@@ -2418,8 +2418,7 @@ fn legendre_direct(n: f64, w: Dd, rho: f64) -> Option<f64> {
     let next =
         |term: Dd, k: f64| (term * w * (Dd::new((k - 1.0) * k) - nn)).quick_div(Dd::new(k * k));
     let ratio = |k: f64| (k - 1.0 - n) * (k + n) / (k * k) * w.hi;
-    let first = -(nn * w);
-    let p = direct_series(first, first + 1.0, next, ratio, |_| rho);
+    let p = direct_series(-(nn * w), next, ratio, |_| rho);
     (p.abs() >= f64::EPSILON).then_some(p)
 }
 
@@ -2428,13 +2427,12 @@ fn legendre_direct(n: f64, w: Dd, rho: f64) -> Option<f64> {
 /// `rho(k)` bounds the term ratios after it.
 #[inline]
 fn direct_series(
-    mut term: Dd,
-    mut sum: Dd,
+    first: Dd,
     next: impl Fn(Dd, f64) -> Dd,
     ratio: impl Fn(f64) -> f64,
     rho: impl Fn(f64) -> f64,
 ) -> f64 {
-    let mut k = 1.0;
+    let (mut term, mut sum, mut k) = (first, first + 1.0, 1.0);
     // Sum in double-double until the rest can be summed in binary64: with a relative error of 4 eps
     // per step, its error of 4 eps |term| rho / (1 - rho)^2 is then at most eps |sum|.
     while term.hi.abs() * rho(k) > sum.hi.abs() * (1.0 - rho(k)).max(0.0).powi(2) / 4.0 {
@@ -2459,15 +2457,8 @@ fn jacobi_direct(n: f64, [a, b]: [Dd; 2], w: Dd, rho: impl Fn(f64) -> f64) -> f6
     let v = a + b + n;
     let next =
         |term: Dd, k: f64| (term * w * (Dd::new(k - 1.0) - n) * (v + k)).quick_div((a + k) * k);
-    let ratio = |k: f64| (k - 1.0 - n) * (k + v.hi + v.lo) / (k * (k + a.hi)) * w.hi;
-    let first = next(Dd::ONE, 1.0);
-    // At equal shapes, separate the degree-one sum x to retain small x near n = 1.
-    let sum = if a == b {
-        Dd::ONE - w.mul_pwr2(2.0) - (w * (Dd::new(n) - 1.0) * (v + 2.0)).quick_div(a + 1.0)
-    } else {
-        first + 1.0
-    };
-    direct_series(first, sum, next, ratio, rho)
+    let ratio = |k: f64| (k - 1.0 - n) * (k + v.hi) / (k * (k + a.hi)) * w.hi;
+    direct_series(next(Dd::ONE, 1.0), next, ratio, rho)
 }
 
 /// `2F1(-n, n + a + b + 1; a + 1; w)` by `jacobi_direct` if `n` or `-n - a - b - 1` is in `[0, 2]`,
