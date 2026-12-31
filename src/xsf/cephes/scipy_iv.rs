@@ -479,7 +479,13 @@ pub(crate) fn iv_power_series(v: f64, x: f64) -> f64 {
             break;
         }
     }
-    (0.5 * x).powf(v) * (rgamma(v + 1.0) * sum)
+    // v + 1 can round, which 1/Γ amplifies.
+    let rg = if v > 1.0 {
+        rgamma(v) / v
+    } else {
+        rgamma(v + 1.0)
+    };
+    (0.5 * x).powf(v) * (rg * sum)
 }
 
 /// Modified Bessel function of noninteger order

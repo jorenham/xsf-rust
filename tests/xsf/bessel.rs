@@ -647,6 +647,31 @@ fn test_bessel_integer_orders() {
 }
 
 #[test]
+fn test_bessel_moderate_and_large_orders() {
+    // Arb; the recurrence, the uniform expansion, and the power series
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)],
+        2e-15,
+        &[
+            ((28.5, 0.7), [2.816_562_633_873_963_2e41, 5.671_860_629_723_869_5e41]),
+            ((45.5, 9.0), [1.074_461_191_679_790_7e25, 8.706_449_213_104_005e28]),
+            ((150.0, 4.0), [1.299_017_349_492_936e215, 7.092_394_414_327_269e216]),
+        ],
+    );
+    xsref::assert_cases(
+        |(v, x)| xsf::bessel_ie(v, x),
+        2e-15,
+        &[
+            ((28.5, 2.4), 1.052_139_513_308_537_3e-29),
+            ((30.0, -3.0), 3.869_723_916_532_098e-29),
+            ((24.5, 115.0), 0.002_735_187_400_369_383_5),
+            ((600.0, 800.0), 2.197_003_500_501_278_3e-96),
+        ],
+    );
+    xsref::assert_nan(|v| xsf::bessel_k(v, 2.0), &[f64::NAN]);
+}
+
+#[test]
 fn test_bessel_i_ln() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
@@ -1916,15 +1941,17 @@ fn test_bessel_jyi_near_overflow() {
             ((-2.000_000_000_000_000_4, 4.214_684_851_089_752e-162), 1e308),
         ],
     );
-    // mpmath: 1.9e308 and 1.99e-37 (exp(-2x) underflows, so no retry)
-    for (v, x) in [(-2.000_000_000_000_000_4, 3.057_653_761_164_066_6e-162), (-840.25, 400.0)] {
-        assert_eq!(xsf::bessel_ie(v, x), f64::INFINITY);
-    }
-    // Arb: 1.4501132090238621e-21
+    // mpmath: 1.9e308
+    let ie = xsf::bessel_ie(-2.000_000_000_000_000_4, 3.057_653_761_164_066_6e-162);
+    assert_eq!(ie, f64::INFINITY);
+    // Arb
     xsref::assert_cases(
         |(v, x)| xsf::bessel_ie(v, x),
         1e-10,
-        &[((-804.25, 373.0), 1.450_113_209_023_862_1e-21)],
+        &[
+            ((-804.25, 373.0), 1.450_113_209_023_862_1e-21),
+            ((-840.25, 400.0), 1.987_017_776_811_691e-37),
+        ],
     );
 }
 

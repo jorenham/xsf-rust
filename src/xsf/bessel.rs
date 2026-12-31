@@ -23,8 +23,8 @@ use crate::xsf::cephes::dd_real::{
 };
 use crate::xsf::cephes::{
     LGAM_STIRLING_MIN, airy_negative_asymptotic, gamma, gammasgn, ikv_asymptotic_uniform_dd,
-    ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, lgam, lgam_stirling_corr,
-    lgam1p,
+    ikv_asymptotic_uniform_sums, ikv_asymptotic_uniform_sums_from, iv_power_series, lgam,
+    lgam_stirling_corr, lgam1p,
 };
 use crate::xsf::complex::Num as _;
 use crate::xsf::log_exp::log1mexp;
@@ -133,7 +133,7 @@ fn bessel_recurrence(
         // K_0 can be subnormal where K_n is not, and I_0 infinite.
         let start = Some(f0(x)).filter(|f| f.is_normal())?;
         let t = if kind == Kind::I { -x } else { x };
-        (1..order).fold([start, f1(x)], |f, k| bessel_step(f, k, t, parity))[1]
+        (1..order).fold([start, f1(x)], |f, k| bessel_step(f, f64::from(k), t, parity))[1]
     } else if x * x <= 2.0 * (n + 1.0) {
         let scale = if kode == 2 { (-x.abs()).exp() } else { 1.0 };
         bessel_power_series(order, x, parity) * scale
@@ -156,8 +156,8 @@ fn bessel_recurrence(
 /// `[f_k, f_(k+1)]` from `[f_(k-1), f_k]`, with `t = -x` for I and else `t = x`, or
 /// `[f_k, f_(k-1)]` from `[f_(k+1), f_k]` for J and I with `t = x` (DLMF 10.6.1 and 10.29.1)
 #[inline]
-fn bessel_step([a, b]: [f64; 2], k: u32, t: f64, parity: f64) -> [f64; 2] {
-    [b, f64::from(2 * k) / t * b + parity * a]
+fn bessel_step([a, b]: [f64; 2], k: f64, t: f64, parity: f64) -> [f64; 2] {
+    [b, 2.0 * k / t * b + parity * a]
 }
 
 /// `J_n(x)` for `parity = -1` or `I_n(x)` for `parity = 1` from the power series (DLMF 10.2.2 and
@@ -173,7 +173,7 @@ fn bessel_power_series(n: u32, x: f64, parity: f64) -> f64 {
 
 /// `[f_n / f_0, f_n / f_1]` for J (`parity = -1`) or I (`parity = 1`) by recurring down
 fn bessel_ratios_downward(n: u32, x: f64, parity: f64) -> [f64; 2] {
-    let step = |f, k| bessel_step(f, k, x, parity);
+    let step = |f, k| bessel_step(f, f64::from(k), x, parity);
     // This top is for I at large |x|, where the other solution decays by ~exp((top^2 - n^2) / |x|)
     // from top to n. The 7 is a margin for J next to its turning point x = n.
     let top = (f64::from(n * n) - LN_EPSILON * x.abs()).sqrt() as u32 + 7;
@@ -598,6 +598,23 @@ fn cyl_bessel_ie_amos(mut v: f64, z: C64, recover_reflection: bool) -> C64 {
     cy
 }
 
+/// `e^-x I_v(x)` for `x > 0`, or `None` where AMOS is as accurate, for large `|v|`, or on overflow
+fn real_ie_positive(v: f64, x: f64) -> Option<f64> {
+    let order = v.abs();
+    // The series halves x, which is inexact for subnormal x.
+    let use_series = x.is_normal()
+        && order < REAL_DEBYE_MIN
+        && !amos::binu_uses_large_argument(x, order, amos::MACH.3);
+    let i = real_debye::<true>(order, x, -x)
+        .or_else(|| use_series.then(|| iv_power_series(order, x) * (-x).exp()))?;
+    if v > 0.0 || v == v.floor() {
+        return Some(i);
+    }
+    // DLMF 10.27.2
+    let k = FRAC_2_PI * cephes_sinpi(order) * mul_exp(cyl_bessel_k_f64(order, x), -x);
+    k.is_finite().then_some(i + k)
+}
+
 fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
     if v != v.floor() && x <= 0.0 {
         // Unlike in xsf, take the limit I_v(±0), 0 or ±inf (NaN for x < 0).
@@ -608,6 +625,14 @@ fn cyl_bessel_ie_f64(v: f64, x: f64) -> f64 {
     // For v >= 2 and 0 < x <= 1, exp(-x) * I_v(x) <= x^v (DLMF 10.25.2).
     if x > 0.0 && x < 1.0 && (2.0..=AMOS_MAX_ORDER).contains(&v) && v * x.ln() < 2.0 * MINLOG {
         return 0.0;
+    }
+
+    if x < 0.0 {
+        return neg_if_odd(v, cyl_bessel_ie_f64(v, -x));
+    }
+    // Unlike in xsf, use the more accurate real expansions.
+    if let Some(ie) = real_ie_positive(v, x) {
+        return ie;
     }
 
     let ie = cyl_bessel_ie_c64(v, c64(x, 0.0)).re;
@@ -852,25 +877,50 @@ fn cyl_bessel_ke_c64(v: f64, z: C64) -> C64 {
 #[inline(never)]
 fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
     let order = v.abs();
-    // Unlike in xsf, split the Debye exponential for large real arguments.
-    // With q = m * 2^j and |log2(m)| <= 1/2, m^order stays normal for order/2 <= 1022.
-    let max_order = 2.0 * f64::from(1 - f64::MIN_EXP);
-    let (.., rl, _) = amos::MACH;
-    if order <= max_order && x >= rl && amos::k_uses_uniform(x, order, order) {
-        real_k_debye(order, x, if SCALED { x } else { 0.0 })
+    let (f, kode, shift): (fn(f64, C64) -> C64, _, _) = if SCALED {
+        (cyl_bessel_ke_c64, 2, x)
     } else {
-        let f = if SCALED {
-            cyl_bessel_ke_c64
-        } else {
-            cyl_bessel_k_c64
-        };
-        cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re)
+        (cyl_bessel_k_c64, 1, 0.0)
+    };
+    // Unlike in xsf, AMOS is only for v < 2, v > 2044, x >= max(50, v^2 / 2), and overflows.
+    real_debye::<false>(order, x, shift)
+        .or_else(|| real_k_upward(order, x, kode))
+        .unwrap_or_else(|| cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re))
+}
+
+/// `K_v(x)` for `2 <= v < 50` and `x < 50` with AMOS's scaling `kode`
+///
+/// Unlike in xsf, recur up from the orders in [0, 2) here (DLMF 10.29.1), as AMOS multiplies by the
+/// same rounded 2/x at every step.
+fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
+    if (2.0..REAL_DEBYE_MIN).contains(&v) && x < REAL_DEBYE_MIN {
+        let (mut k, mut ierr) = ([C64::ZERO; 2], 0);
+        amos::besk(c64(x, 0.0), v.fract(), kode, 2, &mut k, &mut ierr);
+        let step = |f, j| bessel_step(f, v.fract() + f64::from(j), x, 1.0);
+        let [_, k] = (1..v as u32).fold(k.map(|k| k.re), step);
+        (ierr == 0).then_some(k)
+    } else {
+        None
     }
 }
 
-/// At q = (r + v) / x, rounding q affects v log(q) - x (q + 1/q)/2 only to second order.
-/// Use the same q in both terms (DLMF 10.32.9, 10.41.4, 10.41.7).
-fn real_k_debye(v: f64, x: f64, shift: f64) -> f64 {
+/// The least `sqrt(v^2 + x^2)` for `real_debye`, where the omitted terms are below `EPSILON`
+const REAL_DEBYE_MIN: f64 = 50.0;
+
+/// `e^shift K_v(x)`, or `e^shift I_v(x)` if `I`, for `v >= 0`, or `None` where it isn't accurate or
+/// AMOS is
+///
+/// At q = (r + v) / x, rounding q affects v log(q) - x (q + 1/q)/2 only to second order. Use the
+/// same q in both terms (DLMF 10.32.9, 10.41.3, 10.41.4, 10.41.7).
+// Unlike in xsf, split the Debye exponential.
+fn real_debye<const I: bool>(v: f64, x: f64, shift: f64) -> Option<f64> {
+    // With q = m * 2^j and |log2(m)| <= 1/2, m^v stays normal for v/2 <= 1022.
+    let max_order = 2.0 * f64::from(1 - f64::MIN_EXP);
+    // At tiny x, q can overflow.
+    let in_domain = v <= max_order && x >= f64::EPSILON && v * v + x * x >= REAL_DEBYE_MIN.powi(2);
+    if !in_domain || amos::binu_uses_large_argument(x, v, amos::MACH.3) {
+        return None;
+    }
     let r2 = Dd::new(v) * v + Dd::new(x) * x;
     let r = r2.hi.sqrt();
     let q = (r + v) / x;
@@ -882,17 +932,19 @@ fn real_k_debye(v: f64, x: f64, shift: f64) -> f64 {
     } else {
         (m, j)
     };
-    let exponent = Dd::LN_2 * f64::from(j) * v - h + shift;
+    let (sign, pi) = if I { (-1.0, PI) } else { (1.0, 1.0) };
+    let exponent = (Dd::LN_2 * f64::from(j) * v - h) * sign + shift;
     let k = (exponent.hi / LN_2).round();
-    let (p, e) = frexp_f64(m.powf(v));
+    let (p, e) = frexp_f64(m.powf(sign * v));
     let factor = Dd::new(p) * (exponent - Dd::LN_2 * k).hi.exp();
-    let (_, tail) = ikv_asymptotic_uniform_sums_from(v, v / r, 0.0);
+    let (i_tail, k_tail) = ikv_asymptotic_uniform_sums_from(v, v / r, 0.0);
+    let tail = if I { i_tail } else { k_tail };
     // One Newton correction for the prefactor w, with w^4 r^2 = (pi/2)^2.
     let w = (FRAC_PI_2 / r).sqrt();
     let w2 = Dd::new(w) * w;
     let corr = (Dd::FRAC_PI_2 * Dd::FRAC_PI_2 - w2 * w2 * r2).hi / (PI * PI);
-    let value = factor * w * (Dd::ONE + (tail + corr));
-    value.ldexp_rounded(k as i32 + e)
+    let value = factor * (w / pi) * (Dd::ONE + (tail + corr));
+    Some(value.ldexp_rounded(k as i32 + e))
 }
 
 pub(crate) fn cyl_bessel_ke_f64(v: f64, x: f64) -> f64 {
