@@ -35,11 +35,14 @@ pub(super) fn is_next_to_imaginary_axis(v: f64, z: C64) -> bool {
 ///
 /// For `Im z < 0`, the result is from the conjugate of `z`. As mostly in xsf, a zero part is +0.
 pub(crate) fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
-    let u = c64(z.im.abs(), -z.re);
-    is_next_to_imaginary_axis(v, z)
-        .then(|| f_at(u))
-        .filter(|w| w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
-        .map(|w| C64::ZERO + if z.im < 0.0 { w.conj() } else { w })
+    is_next_to_imaginary_axis(v, z).then(|| turn(z, f_at))?
+}
+
+/// [`turn_to_real_axis`] where `z` is known to be next to the imaginary axis
+fn turn(z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
+    let w = f_at(c64(z.im.abs(), -z.re));
+    (w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
+        .then(|| C64::ZERO + if z.im < 0.0 { w.conj() } else { w })
 }
 
 /// Unlike in xsf, `f_v(z)` of this `kind` for integer `v` next to the imaginary axis, or `None`
@@ -51,19 +54,23 @@ pub(super) fn turned(kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
 
 /// [`turned`] where it applies to `order`, so that all orders of a difference have similar errors
 pub(crate) fn turned_like(order: f64, kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
+    // K is from H2(u), which is corrected per order, so K turns per order too.
+    let order = if kind == Kind::K { v } else { order };
+    if v != v.trunc() || !is_next_to_imaginary_axis(order, z) {
+        return None;
+    }
     let x = z.im.abs();
     let real = |kind, v| match kind {
         Kind::J => bessel_j(v, x),
         Kind::I => i_at(v, x, kode),
         _ => mul_exp(bessel_ke(v, x), if kode == 1 { -x } else { 0.0 }),
     };
-    turned_from(order, kind, kode, v, z, real, |u| cyl_hankel_unscaled_c64(v, u, 2))
+    turned_from(kind, kode, v, z, real, |u| cyl_hankel_unscaled_c64(v, u, 2))
 }
 
 /// [`turned_like`] from `h2(u) = H2_v(u)`, and from the `real` J, I and K at `x = |Im z|`, with
 /// `e^-x I` and `e^x K` for `kode = 2`
 fn turned_from(
-    order: f64,
     kind: Kind,
     kode: i32,
     v: f64,
@@ -71,12 +78,8 @@ fn turned_from(
     real: impl Fn(Kind, f64) -> f64,
     h2: impl FnOnce(C64) -> C64,
 ) -> Option<C64> {
-    if z.is_real() || v != v.trunc() {
-        return None;
-    }
     let s = f64::from(kode - 1); // 1 for the scaled functions, and else 0
-    // K is from H2(u), which is corrected per order, so K turns per order too.
-    turn_to_real_axis(if kind == Kind::K { v } else { order }, z, |u| {
+    turn(z, |u| {
         let (n, x) = (v as i64, u.re);
         let j_u = || taylor(real(Kind::J, v), -real(Kind::J, v + 1.0), -1.0, v, u);
         let j = || {
@@ -134,7 +137,7 @@ pub(super) fn turned_batch(
     move |v| {
         let jy = |kind, u| taylor(real(kind, v), -real(kind, v + 1.0), -1.0, v, u);
         let h2 = |u| jy(Kind::J, u) - C64::I * jy(Kind::Y, u);
-        turned_from(v, kind, kode, v, z, &real, h2)
+        turned_from(kind, kode, v, z, &real, h2)
     }
 }
 
