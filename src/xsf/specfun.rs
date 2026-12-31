@@ -169,10 +169,10 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
 /// are negligible in both parts
 fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
     let (x, y_sq) = (z.re, z.im * z.im);
-    // If the terms of M or of `e^-x M` are positive from the second on, each further derivative of
-    // M' is a factor of at most `ratio`.
+    // If the terms of M or of `e^-x M` are positive from the second on, each derivative is a factor
+    // of at most `ratio`.
     let positive_terms = b > 0.0 && if x < 0.0 { a < b } else { a > -1.0 };
-    let ratio = ((a.abs() + 1.0) / (b + 1.0)).max(1.0);
+    let ratio = (a / b).abs().max(1.0);
     let rest = y_sq * (ratio * ratio);
     // (0 if only `M + i y M'` matters)
     let y_sq = if positive_terms && rest <= f64::EPSILON {
