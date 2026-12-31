@@ -3470,7 +3470,7 @@ fn test_hyp1f1_real_large_neg_x() {
             // the terms first grow
             ((-18.7, 13.5, -420.0), 4.406_520_444_946_065_3e24),
             ((-120.2, 74.8, -21250.0), 4.398_462_803_887_029e266),
-            // Gamma(b) / Gamma(b - a) overflows without z^-a
+            // Gamma(b) and Gamma(b - a) overflow
             ((1.0, 1e-310, -1e6), -1.000_002_000_006e-6),
             // negative Gamma(b - a) from its logarithm
             ((15.6, -19.3, -23000.0), -8.626_028_207_565_448e-47),

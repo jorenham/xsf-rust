@@ -3308,8 +3308,9 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<
         return None;
     }
 
-    // Unlike in xsf, sum DLMF 13.7.2 at the original parameters, also if its terms first grow. The
-    // terms, with at most 7 roundings per step, and those of their sum `s` in units of `U`
+    // Unlike in xsf, sum DLMF 13.7.2 at the original parameters, also if its terms first grow
+
+    // `roundings` bounds the error of the sum in units of `U`, with at most 7 per step in the terms
     // (`BOUND_SLACK` covers the higher orders).
     let (mut t, mut tail, mut roundings) = (1.0_f64, 0.0_f64, 0.0);
     let (s, err_r) = 'series: {
@@ -3368,7 +3369,7 @@ fn prefactor_from_gamma(z: f64, a: f64, b: f64, q: Dd) -> Option<(Scaled, f64)> 
     }
     // 2^-52 of each Gamma, 1 ulp of the power, and two roundings
     let p = Scaled::new(m, 0, 8.0 * MACHEP)?;
-    // (their quotient can overflow)
+    // (`Gamma(q)` can overflow)
     Some((p, qn.hi.abs().ln() - qd.hi.abs().ln()))
 }
 
