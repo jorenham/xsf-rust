@@ -696,7 +696,7 @@ pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
         return s;
     }
     // Unlike in xsf, replace a result of the forward recurrence in a (DLMF 13.3.1), or of the
-    // series tried with it, if it lost digits.
+    // series tried with it, if it may have lost digits.
     let recurrence = (if z.re < 0.0 { b - a } else { a }) >= 2.0;
     if recurrence
         && !(err <= RETRY_RECURRENCE_TOL * chg.norm())
@@ -736,11 +736,15 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
-/// `M(a, b, z)` by DLMF 13.2.41, or in fixed point if that fails or one component is tiny relative
-/// to the other
+/// `M(a, b, z)` by DLMF 13.2.41, or if that fails or one component is tiny relative to the other,
+/// by DLMF 13.2.39 in double-double or else in fixed point
 fn cchg_retry(a: f64, b: f64, z: C64) -> Option<C64> {
     cchg_endpoints(a, b, z, z.norm(), C64::NAN)
         .filter(|s| !(s.min_component_abs() < SQRT_EPSILON * s.norm()))
+        .or_else(|| {
+            let (s, err) = cchg_reflected_dd(a, b, z, z.norm())?;
+            (err <= REPLAY_TOL * s.min_component_abs()).then_some(s)
+        })
         .or_else(|| cchg_fixed(a, b, z))
 }
 
