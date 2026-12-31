@@ -59,6 +59,8 @@ const CCHG_CANCELLATION_LIMIT: f64 = pow2(CCHG_CANCELLATION_BITS);
 /// The largest relative error estimate of `hyp1f1_series` with which `cchg` skips a forward
 /// recurrence
 const SKIP_RECURRENCE_TOL: f64 = CCHG_CANCELLATION_LIMIT * f64::EPSILON;
+/// The relative error estimate above which `cchg` replaces the result of a forward recurrence
+const RETRY_RECURRENCE_TOL: f64 = 1e-12;
 const CENTERED_MIN_CANCELLATION: f64 = CCHG_CANCELLATION_BITS as f64 * LN_2;
 // Cap wider trials by the magnitude of the first series term after reflection.
 const CCHG_BAND: RangeInclusive<f64> = 2.0 * CENTERED_MIN_CANCELLATION..=100.0;
@@ -687,15 +689,24 @@ pub(crate) fn hyp1f1_near_axis_im(a: f64, b: f64, z: C64, m: C64) -> C64 {
 pub(crate) fn cchg(a: f64, b: f64, z: C64) -> C64 {
     let (chg, err) = cchg_impl(a, b, z, None, false);
     // Unlike in xsf, replace a result that may have lost half the digits by DLMF 13.2.42, by DLMF
-    // 13.2.39, or for b < 0 by `cchg_neg_b`. Also retry DLMF 13.2.39 if rounding b - a distorts a
+    // 13.2.39, or for b < 0 by `cchg_retry`. Also retry DLMF 13.2.39 if rounding b - a distorts a
     // numerator factor.
     let uncertain = !(err <= SQRT_EPSILON * chg.norm());
     if uncertain && let Some((s, _)) = hyp1f1_large_neg_b(a, b, z) {
         return s;
     }
+    // Unlike in xsf, replace a result of the forward recurrence in a (DLMF 13.3.1), or of the
+    // series tried with it, if it lost digits.
+    let recurrence = (if z.re < 0.0 { b - a } else { a }) >= 2.0;
+    if recurrence
+        && !(err <= RETRY_RECURRENCE_TOL * chg.norm())
+        && let Some(s) = cchg_retry(a, b, z)
+    {
+        return s;
+    }
     match cchg_reflected_retry(a, b, z, chg, uncertain) {
         Some(series) if uncertain || cchg_series_replaces(chg, series) => series.0,
-        None if uncertain && b < 0.0 => cchg_neg_b(a, b, z).unwrap_or(chg),
+        None if uncertain && b < 0.0 => cchg_retry(a, b, z).unwrap_or(chg),
         _ => chg,
     }
 }
@@ -725,9 +736,9 @@ fn cchg_reflected_dd(a: f64, b: f64, z: C64, r: f64) -> Option<CchgSum> {
     (s.is_finite() && err.is_finite()).then_some((s, err))
 }
 
-/// For `b < 0`, by DLMF 13.2.41, or in fixed point if that fails or one component is tiny relative
+/// `M(a, b, z)` by DLMF 13.2.41, or in fixed point if that fails or one component is tiny relative
 /// to the other
-fn cchg_neg_b(a: f64, b: f64, z: C64) -> Option<C64> {
+fn cchg_retry(a: f64, b: f64, z: C64) -> Option<C64> {
     cchg_endpoints(a, b, z, z.norm(), C64::NAN)
         .filter(|s| !(s.min_component_abs() < SQRT_EPSILON * s.norm()))
         .or_else(|| cchg_fixed(a, b, z))
@@ -1014,7 +1025,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                     && b < 0.0
                     && (a >= 0.0 || y != 0.0)
                     && !early.is_some_and(|(_, j)| rest_is_negligible(a, 0.0, b, r, f64::from(j)))
-                    && let Some(s) = cchg_neg_b(original_a, b, original_z)
+                    && let Some(s) = cchg_retry(original_a, b, original_z)
                         .filter(|s| s.linf_norm() >= f64::MIN_POSITIVE)
                 {
                     return rounded(s);
@@ -1066,7 +1077,8 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                 let exceeds = |bound: f64| nonfinite || !(omitted <= next * r * bound);
                 estimate = omitted / (next * r);
                 // Unlike in xsf, account for rounding πb in cgama near a reflection pole.
-                let pole = b < 0.0 && integer_distance(b) <= -b * SQRT_EPSILON;
+                let rounding = f64::EPSILON * b.abs() / integer_distance(b);
+                let pole = b < 0.0 && rounding > RETRY_RECURRENCE_TOL;
                 if pole || large && nl != 0 && exceeds(HYP1F1_ASYMPTOTIC_TOL * chg.norm()) {
                     estimate = f64::INFINITY;
                 }
@@ -1232,7 +1244,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
         };
         // Unlike in xsf, replay DLMF 13.2.2 if roundoff or a finite error estimate exceeds
         // tolerance. An infinite estimate can mean the seed errors were not tracked. With
-        // `mixed_signs`, the estimate only selects the retry by `cchg_neg_b` below.
+        // `mixed_signs`, the estimate only selects the retry by `cchg_retry` below.
         let inexact = {
             let tol = REPLAY_TOL * chg.norm();
             !(error <= tol) || !mixed_signs && estimate.is_finite() && estimate > tol
@@ -1261,7 +1273,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
                     && z.re >= y
                     && saddle >= CCHG_ASYMPTOTIC_MIN_RADIUS
                     && 2.0 * saddle * saddle <= c * z.re
-                    && let Some(s) = cchg_neg_b(original_a, b, original_z)
+                    && let Some(s) = cchg_retry(original_a, b, original_z)
                 {
                     return rounded(s);
                 }
@@ -1351,7 +1363,7 @@ fn cchg_impl(mut a: f64, b: f64, mut z: C64, seed: Option<&CchgSeed>, is_seed: b
             .then(|| cchg_reflected_dd(original_a, b, original_z, r))
             .flatten();
         if reflected_dd.is_some_and(|(s, err)| !(err <= SQRT_EPSILON * s.norm()))
-            && let Some(s) = cchg_neg_b(original_a, b, original_z)
+            && let Some(s) = cchg_retry(original_a, b, original_z)
         {
             return rounded(s);
         }
@@ -1707,7 +1719,7 @@ fn cchg_laguerre_poly(n: i32, b: f64, z: C64, sum: C64, mass: f64) -> C64 {
         })
         .map(|(p, _, e)| p.ldexp(-e))
         // Unlike in xsf, replace a rejected recurrence for b < 0.
-        .or_else(|| if b < 0.0 { cchg_neg_b(a, b, z) } else { None })
+        .or_else(|| if b < 0.0 { cchg_retry(a, b, z) } else { None })
         .unwrap_or(sum)
 }
 

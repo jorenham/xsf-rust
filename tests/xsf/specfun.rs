@@ -2229,6 +2229,35 @@ fn test_hyp1f1_complex_uncertain_negative_b() {
 }
 
 #[test]
+fn test_hyp1f1_complex_lossy_recurrence() {
+    // Arb at the binary64 inputs
+    xsref::assert_cases(
+        hyp1f1_complex,
+        3e-15,
+        &[
+            ((171.0, 57.0, c64(0.0, 35.0)), c64(1_895_601_546.134_963, -182_504_459.036_755_08)),
+            (
+                (195.6, 12.1, c64(1.7, 31.3)),
+                c64(4.425_046_562_488_164_4e33, 4.970_419_938_311_992e33),
+            ),
+            (
+                (8.5, -168.5, c64(13.5, -39.9)),
+                c64(-0.105_823_153_539_493_05, 0.409_645_064_893_479_3),
+            ),
+            (
+                (-136.7, 7.4, c64(-6.8, -180.0)),
+                c64(6.450_775_612_929_36e80, 1.182_057_725_536_191_4e80),
+            ),
+            // next to a pole of Γ(b)
+            (
+                (-111.99999, -75.99999, c64(-86.4, -518.6)),
+                c64(2.104_798_030_214_814e159, -4.755_412_506_935_365e158),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_complex_exprel_near_period() {
     // Arb; check each component so the much smaller imaginary part is tested.
     xsref::assert_cases(
