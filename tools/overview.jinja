@@ -435,10 +435,12 @@
       // Give up on a call that is still running.
       if (result.value === "…") worker = worker.terminate()
       worker ??= new Worker("worker.js")
-      worker.onmessage = ({data: {value, error}}) => {
+      const show = ({value, error}) => {
         result.value = value ?? error
         result.className = error ? "bad" : "value"
       }
+      worker.onmessage = event => show(event.data)
+      worker.onerror = () => show({error: "not available here"})
       result.value = "…"
       worker.postMessage(call.value)
     }

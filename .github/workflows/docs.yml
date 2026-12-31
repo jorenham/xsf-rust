@@ -33,11 +33,9 @@ jobs:
         with:
           enable-cache: false
 
-      - run: uv run --project tools --only-group overview tools/overview.py
-        env:
-          UV_LOCKED: 1
-
-      - run: uv run --project tools --no-dev tools/wasm/build.py
+      - run: |
+          uv run --project tools --only-group overview tools/overview.py
+          uv run --project tools --only-group overview tools/wasm/build.py
         env:
           UV_LOCKED: 1
 

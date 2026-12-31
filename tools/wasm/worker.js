@@ -8,6 +8,7 @@ function parse(text) {
   const args = list
     .replace(/\bpi\b/g, Math.PI)
     .replace(/\s*([-+])\s*/g, "$1")
+    .replace(/(?<=[\d.i])-(?=[\d.])/g, "+-") // or Rust drops the sign of -0i
     .split(/,(?![^\[]*\])/) // the commas outside of [...]
   return [name, ...(list.trim() ? args : [])].map(s => s.trim()).join("\n")
 }

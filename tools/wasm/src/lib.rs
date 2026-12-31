@@ -1,4 +1,5 @@
 //! Calls xsf functions by name, with arguments and results as text, for the function overview.
+#![cfg(target_arch = "wasm32")]
 
 use std::any::type_name;
 use std::fmt::Debug;
@@ -24,8 +25,8 @@ impl_arg!(bool i32 i64 isize u32 u64 usize BigInt BigUint f64 Complex64);
 
 impl<T: Arg> Arg for &'static [T] {
     fn read(text: &str) -> Option<Self> {
-        let items = text.strip_prefix('[')?.strip_suffix(']')?.split(',');
-        let items = items.map(str::trim).filter(|item| !item.is_empty());
+        let items = text.strip_prefix('[')?.strip_suffix(']')?.trim();
+        let items = items.split_terminator(',').map(str::trim);
         let values: Vec<T> = items.map(T::read).collect::<Option<_>>()?;
         Some(values.leak())
     }
@@ -93,7 +94,6 @@ fn evaluate(input: &str) -> Result<String, String> {
     })
 }
 
-#[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::panic;
 
