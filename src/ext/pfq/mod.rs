@@ -671,7 +671,8 @@ pub fn hyp2f2(a1: f64, a2: f64, b1: f64, b2: f64, z: f64) -> f64 {
     let y = y.or_better(|| polynomial_estimate(&[a1, a2], &[b1, b2], z));
     let inaccurate = y.is_none_or(|y| y.err > HYP2F1_RECUR_TOL);
     Estimate::or_nan(if inaccurate && let Some((a, b)) = cancelled([a1, a2], [b1, b2]) {
-        hyp1f1_retry(a, b, z, y).or(y)
+        let exact = hyp1f1_real_fixed(a, b, z).map(Estimate::exact);
+        exact.filter(|v| v.is_normal_or_overflow()).or(y)
     } else {
         y
     })
@@ -682,20 +683,6 @@ fn cancelled(a: [f64; 2], b: [f64; 2]) -> Option<(f64, f64)> {
     let pairs = [(0, 0), (0, 1), (1, 0), (1, 1)];
     let (i, j) = pairs.into_iter().find(|&(i, j)| a[i] == b[j])?;
     Some((a[1 - i], b[1 - j]))
-}
-
-/// `hyp1f1` where it agrees with an inaccurate `y`, as it has no error estimate, else the 1F1 in
-/// fixed point
-#[cold]
-fn hyp1f1_retry(a: f64, b: f64, z: f64, y: Option<Estimate>) -> Option<Estimate> {
-    let v = crate::hyp1f1(a, b, z);
-    let agrees = |y: Estimate| y.trusted().is_some() && (v - y.y).abs() <= y.err * y.y.abs();
-    let v = if y.is_some_and(agrees) {
-        Some(v)
-    } else {
-        hyp1f1_real_fixed(a, b, z)
-    };
-    v.map(Estimate::exact).filter(|v| v.is_normal_or_overflow())
 }
 
 /// `hyp2f2` and an estimate of its relative error
