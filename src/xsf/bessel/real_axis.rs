@@ -1,10 +1,14 @@
 //! Unlike in xsf, the small part of the Bessel functions next to the real axis, which AMOS loses as
 //! it rounds relative to the large one, and next to the imaginary axis for integer orders
 
+use core::cell::LazyCell;
+
+use super::sequence::MAX_BATCH_LEN;
 use super::{
-    AMOS_MAX_ORDER, C64, EPSILON_SQ, FRAC_2_PI, FRAC_PI_2, Kind, PI, amos, bessel_i, bessel_ie,
-    bessel_j, bessel_j_ratio, bessel_ke, bessel_y, c64, cephes_cospi, cyl_bessel_j_c64,
-    cyl_hankel_unscaled_c64, hankel_from_jy, integer_distance, mul_exp, pow2, rotate,
+    AMOS_MAX_ORDER, AmosBessel, C64, EPSILON_SQ, FRAC_2_PI, FRAC_PI_2, Kind, PI, amos, amos_hankel,
+    bessel_i, bessel_ie, bessel_j, bessel_j_ratio, bessel_ke, bessel_y, c64, cephes_cospi,
+    cyl_bessel_j_c64, cyl_hankel_unscaled_c64, hankel_from_jy, integer_distance, mul_exp, pow2,
+    rotate,
 };
 use crate::xsf::sph_bessel::mul_i_pow;
 
@@ -19,16 +23,20 @@ pub(crate) fn is_next_to_real_axis(v: f64, z: C64) -> bool {
     z.im != 0.0 && z.im.abs() * (1.0 + (v.abs() + 1.0) / z.re.abs()) <= SMALL_PART
 }
 
+/// Whether `z` is imaginary or [next to the imaginary axis](is_next_to_real_axis), in AMOS's range
+pub(super) fn is_next_to_imaginary_axis(v: f64, z: C64) -> bool {
+    (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&z.im.abs())
+        && (z.re == 0.0 || is_next_to_real_axis(v, c64(z.im, z.re)))
+        // otherwise the result over- or underflows (DLMF 10.7.3, 10.7.4, 10.52.1, 10.52.2)
+        && z.im.abs().powf(v.abs() - 0.5) > 0.0
+}
+
 /// `f(z)` from `f_at(u)` with `u = -iz` next to the positive real axis for the order `v`, or `None`
 ///
 /// For `Im z < 0`, the result is from the conjugate of `z`. As mostly in xsf, a zero part is +0.
 pub(crate) fn turn_to_real_axis(v: f64, z: C64, f_at: impl FnOnce(C64) -> C64) -> Option<C64> {
     let u = c64(z.im.abs(), -z.re);
-    let applies = (f64::MIN_POSITIVE..=AMOS_MAX_ORDER).contains(&u.re)
-        && (u.im == 0.0 || is_next_to_real_axis(v, u))
-        // otherwise the result over- or underflows (DLMF 10.7.3, 10.7.4, 10.52.1, 10.52.2)
-        && u.re.powf(v.abs() - 0.5) > 0.0;
-    applies
+    is_next_to_imaginary_axis(v, z)
         .then(|| f_at(u))
         .filter(|w| w.is_finite() && w.linf_norm() >= f64::MIN_POSITIVE)
         .map(|w| C64::ZERO + if z.im < 0.0 { w.conj() } else { w })
@@ -43,6 +51,26 @@ pub(super) fn turned(kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
 
 /// [`turned`] where it applies to `order`, so that all orders of a difference have similar errors
 pub(crate) fn turned_like(order: f64, kind: Kind, kode: i32, v: f64, z: C64) -> Option<C64> {
+    let x = z.im.abs();
+    let real = |kind, v| match kind {
+        Kind::J => bessel_j(v, x),
+        Kind::I => i_at(v, x, kode),
+        _ => mul_exp(bessel_ke(v, x), if kode == 1 { -x } else { 0.0 }),
+    };
+    turned_from(order, kind, kode, v, z, real, |u| cyl_hankel_unscaled_c64(v, u, 2))
+}
+
+/// [`turned_like`] from `h2(u) = H2_v(u)`, and from the `real` J, I and K at `x = |Im z|`, with
+/// `e^-x I` and `e^x K` for `kode = 2`
+fn turned_from(
+    order: f64,
+    kind: Kind,
+    kode: i32,
+    v: f64,
+    z: C64,
+    real: impl Fn(Kind, f64) -> f64,
+    h2: impl FnOnce(C64) -> C64,
+) -> Option<C64> {
     if z.is_real() || v != v.trunc() {
         return None;
     }
@@ -50,26 +78,64 @@ pub(crate) fn turned_like(order: f64, kind: Kind, kode: i32, v: f64, z: C64) -> 
     // K is from H2(u), which is corrected per order, so K turns per order too.
     turn_to_real_axis(if kind == Kind::K { v } else { order }, z, |u| {
         let (n, x) = (v as i64, u.re);
-        let j_u = || taylor(bessel_j(v, x), -bessel_j(v + 1.0, x), -1.0, v, u);
+        let j_u = || taylor(real(Kind::J, v), -real(Kind::J, v + 1.0), -1.0, v, u);
         let j = || {
-            let i = |v| i_at(v, x, kode);
+            let i = |v| real(Kind::I, v);
             mul_i_pow(n, taylor(i(v), i(v + 1.0), 1.0, v, u))
         };
         // `e^(tx) H1_v(iu)`
         let h1 = |t| {
-            let k = |v| mul_exp(bessel_ke(v, x), t * x - x);
+            let k = |v| mul_exp(real(Kind::K, v), (t - s) * x);
             mul_i_pow(-1 - n, taylor(k(v), -k(v + 1.0), 1.0, v, u)) * FRAC_2_PI
         };
         match kind {
             Kind::J => j(),
             Kind::Y => mul_i_pow(-1, h1(-s) - j()),
             Kind::I => mul_i_pow(n, j_u()) * damping(u, kode),
-            Kind::K => mul_i_pow(-1 - n, cyl_hankel_unscaled_c64(v, u, 2)) * FRAC_PI_2,
+            Kind::K => mul_i_pow(-1 - n, h2(u)) * FRAC_PI_2,
             // H1 grows for `Im z < 0`, and H2 for `Im z > 0`: `2 J` minus the decaying one
             _ if (kind == Kind::H1) != (z.im > 0.0) => (2.0 * j() - h1(-s)) * C64::cis(s * z.re),
             _ => h1(s) * C64::cis(-s * z.re),
         }
     })
+}
+
+/// [`turned`] for the `len` orders from `first`, with its real values from AMOS batches
+pub(super) fn turned_batch(
+    kind: Kind,
+    kode: i32,
+    first: f64,
+    z: C64,
+    len: usize,
+) -> impl Fn(f64) -> Option<C64> {
+    let (x, n) = (z.im.abs(), len + 1);
+    let kernels: [(AmosBessel, _); 4] =
+        [(amos::besj, 1), (amos_hankel::<1>, 1), (amos::besi, kode), (amos::besk, kode)];
+    let [j, h1, i, k] = kernels.map(|(kernel, kode)| {
+        LazyCell::new(move || {
+            let mut values = [C64::NAN; MAX_BATCH_LEN + 1];
+            kernel(x.into(), first, kode, n as i32, &mut values, &mut 0);
+            values
+        })
+    });
+    let real = move |kind, v| {
+        let at = (v - first) as usize;
+        let value = match kind {
+            // H1 is faster, and K needs it for Y too, but AMOS loses its J for `v > x`.
+            Kind::J if first + n as f64 <= x => h1[at].re,
+            Kind::J => j[at].re,
+            Kind::Y => h1[at].im,
+            Kind::I => i[at].re,
+            _ => k[at].re,
+        };
+        // Leave underflow to the scalar function.
+        if value.is_normal() { value } else { f64::NAN }
+    };
+    move |v| {
+        let jy = |kind, u| taylor(real(kind, v), -real(kind, v + 1.0), -1.0, v, u);
+        let h2 = |u| jy(Kind::J, u) - C64::I * jy(Kind::Y, u);
+        turned_from(v, kind, kode, v, z, &real, h2)
+    }
 }
 
 /// `w = f_v(z)`, with its small part from `better` where it can lose digits next to the real axis

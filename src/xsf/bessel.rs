@@ -36,12 +36,14 @@ use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 mod real_axis;
 mod sequence;
-use real_axis::SMALL_PART;
+use real_axis::{
+    SMALL_PART, is_next_to_imaginary_axis, keep_small_part_j, keep_small_part_k, keep_small_part_y,
+    turned, turned_batch,
+};
 pub(crate) use real_axis::{
     is_next_to_real_axis, keep_small_part, keep_small_part_h, keep_small_part_i, turn_to_real_axis,
     turned_like,
 };
-use real_axis::{keep_small_part_j, keep_small_part_k, keep_small_part_y, turned};
 pub(crate) use sequence::Kind;
 pub use sequence::{
     bessel_i_seq, bessel_ie_seq, bessel_j_seq, bessel_je_seq, bessel_k_seq, bessel_ke_seq,

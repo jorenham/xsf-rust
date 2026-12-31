@@ -7,10 +7,10 @@ use super::{
     bessel_jy_large_order, bessel_k, bessel_ke, bessel_y, bessel_y_may_overflow, bessel_ye, c64,
     cyl_bessel_j_f64, cyl_bessel_k_overflows, debye_is_accurate, hankel_1, hankel_1e, hankel_2,
     hankel_2e, hankel_axis_coefficients, hankel_corrects_real_part, hankel_from_axis_jy,
-    hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, j_uses_hankel,
-    jy_beyond_amos_range, keep_small_part_h, keep_small_part_i, keep_small_part_j,
+    hankel_from_jy, hankel_small_part_from_j, hankel_small_real_part, is_next_to_imaginary_axis,
+    j_uses_hankel, jy_beyond_amos_range, keep_small_part_h, keep_small_part_i, keep_small_part_j,
     keep_small_part_k, keep_small_part_y, real_bessel_j_override, real_bessel_y_override,
-    real_k_underflows, scaled_hankel_half, turned,
+    real_k_underflows, scaled_hankel_half, turned_batch,
 };
 use crate::utils::mul_exp;
 
@@ -39,7 +39,7 @@ impl SequenceArg for Complex<f64> {
 }
 
 // Limit how far errors from the AMOS seeds propagate across the batch.
-const MAX_BATCH_LEN: usize = 50;
+pub(super) const MAX_BATCH_LEN: usize = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -57,6 +57,7 @@ enum Method {
     I(amos::IMethod),
     JUniformUni2,
     K(amos::KMethod),
+    Turned,
 }
 
 impl Kind {
@@ -161,14 +162,9 @@ fn scalar_override<T: BesselArg>(
         return Some(scalar());
     }
 
-    let m = kind.hankel_kind()?;
-    let value = if kode == 1 {
-        hankel_axis_coefficients(v, z, kode, m, false)
-            .and_then(|axis| hankel_from_axis_jy(axis, bessel_jy_large_order(v, x.abs())?))
-    } else {
-        (z.re == 0.0).then(|| turned(kind, kode, v, z)).flatten()
-    };
-    value.map(|value| T::from_amos(value.into()))
+    let axis = hankel_axis_coefficients(v, z, kode, kind.hankel_kind()?, false)?;
+    hankel_from_axis_jy(axis, bessel_jy_large_order(v, x.abs())?)
+        .map(|value| T::from_amos(value.into()))
 }
 
 /// Unlike in xsf, seed real Hankel sequences with real J and Y when AMOS would use uniform
@@ -299,6 +295,11 @@ fn amos_sequence<const N: usize, T: BesselArg>(
             *out = value;
             return None;
         }
+        // Unlike in xsf, see `turned_batch`, which the scaled K doesn't need.
+        let can_turn = v == v.trunc() && (kind, kode) != (Kind::K, 2);
+        if can_turn && is_next_to_imaginary_axis(v, w) {
+            return Some((kind, Method::Turned, false));
+        }
         let kernel = if kind == Kind::J && j_uses_hankel(v, w) {
             Kind::JViaHankel
         } else {
@@ -334,6 +335,13 @@ fn fill_batch<T: BesselArg>(
 ) {
     if out.len() == 1 {
         out[0] = scalar(start);
+        return;
+    }
+    if method == Method::Turned {
+        let turned = turned_batch(kind, kode, order(v, start), z, out.len());
+        for (i, out) in (start..).zip(out) {
+            *out = turned(order(v, i)).map_or_else(|| scalar(i), |w| T::from_amos(w.into()));
+        }
         return;
     }
     let from_hankel = kind == Kind::JViaHankel;
