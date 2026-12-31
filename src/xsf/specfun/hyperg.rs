@@ -3328,14 +3328,18 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<
             }
             let g = gamma_7(n);
             let s = 1.0 + tail;
-            // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its rounding)
-            let omitted = t_n.abs().max(f64::MIN_POSITIVE);
-            let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
             // Aim below the roundings, but take up to `tol / 8` if the terms stop decreasing.
             let last = n == HYP1F1_ASYMPTOTIC_MAX_TERMS || !growing && t_n.abs() > t.abs();
-            let tol_r = if last { tol / 8.0 } else { U / 4.0 };
-            if last || err_r <= tol_r * s.abs() {
-                break 'series (err_r <= tol_r * s.abs()).then_some((s, err_r, n));
+            let max_err = if last { tol / 8.0 } else { U / 4.0 } * s.abs();
+            // (as the slow `remainder` is at least 1)
+            if last || t_n.abs() <= max_err {
+                // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its
+                // rounding)
+                let omitted = t_n.abs().max(f64::MIN_POSITIVE);
+                let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
+                if last || err_r <= max_err {
+                    break 'series (err_r <= max_err).then_some((s, err_r, n));
+                }
             }
             tail += t_n;
             err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
@@ -3386,7 +3390,8 @@ impl AsymptoticPrefactor {
             l: Dd::ZERO,
             // 2^-52 of each Gamma, 1 ulp of the power, and the rounding of two products
             err: 8.0 * MACHEP,
-            ln_gq: (qn.hi / qd.hi).abs().ln(),
+            // (the quotient can overflow)
+            ln_gq: qn.hi.abs().ln() - qd.hi.abs().ln(),
         })
     }
 
