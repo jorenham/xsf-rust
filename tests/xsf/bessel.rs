@@ -647,6 +647,26 @@ fn test_bessel_integer_orders() {
 }
 
 #[test]
+fn test_bessel_k_low_orders() {
+    // Arb; AMOS lost up to 97 eps to cancellation just below x = 2. The other cases check the
+    // upward recurrence, the end of the integral's range, and a half-integer order.
+    xsref::assert_cases(
+        |(v, x)| [xsf::bessel_k(v, x), xsf::bessel_ke(v, x)],
+        9e-16,
+        &[
+            ((0.466, 1.625), [0.192_044_753_407_835_3, 0.975_283_731_696_905_2]),
+            ((0.1354, 1.833), [0.140_611_484_629_335_84, 0.879_189_674_690_092_2]),
+            ((-0.45, 1.9), [0.134_609_771_191_316_45, 0.899_986_721_084_506_7]),
+            ((1.124, 1.904), [0.167_907_745_906_881_9, 1.127_112_911_929_408_3]),
+            ((12.3, 1.8), [141_857_850.042_176_93, 858_189_982.814_727_8]),
+            ((1.49, 1.5), [0.377_732_468_879_240_2, 1.692_879_477_287_904]),
+            ((45.5, 20.0), [313_774_766.243_774, 1.522_325_957_793_219e17]),
+            ((0.2, 45.0), [5.335_801_333_630_141e-21, 0.186_402_330_097_925_84]),
+        ],
+    );
+}
+
+#[test]
 fn test_bessel_moderate_and_large_orders() {
     // Arb; the recurrence, the uniform expansion, and the power series
     xsref::assert_cases(

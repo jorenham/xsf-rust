@@ -890,25 +890,72 @@ fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
     } else {
         (cyl_bessel_k_c64, 1, 0.0)
     };
-    // Unlike in xsf, AMOS is only for v < 2, v > 2044, x >= max(50, v^2 / 2), and overflows.
+    // Unlike in xsf, try the real expansions before falling back to AMOS.
     real_debye::<false>(order, x, shift)
         .or_else(|| real_k_upward(order, x, kode))
         .unwrap_or_else(|| cyl_bessel_overflow(f, 1.0, order, x, f(v, c64(x, 0.0)).re))
 }
 
-/// `K_v(x)` for `2 <= v < 50` and `x < 50` with AMOS's scaling `kode`
+/// `K_v(x)` for `v < 50` and `x < 50` with AMOS's scaling `kode`, or `None` where AMOS is as
+/// accurate
 ///
-/// Unlike in xsf, recur up from the orders in [0, 2) here (DLMF 10.29.1), as AMOS multiplies by the
+/// Unlike in xsf, recur up from two orders below 2 here (DLMF 10.29.1), as AMOS multiplies by the
 /// same rounded 2/x at every step.
 fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
-    if (2.0..REAL_DEBYE_MIN).contains(&v) && x < REAL_DEBYE_MIN {
+    if !(v < REAL_DEBYE_MIN && x < REAL_DEBYE_MIN) {
+        return None;
+    }
+    // As in AMOS, which has a closed form at v0 = -1/2, also reached from v = 0.5.next_down()
+    let v0 = v - (v + 0.5).floor();
+    let (v0, start) = if x >= 1.0 && v0 != -0.5 {
+        let scale = if kode == 1 { (-x).exp() } else { 1.0 };
+        (v0, bessel_ke_integral(v0, x).map(|k| k * scale))
+    } else if v < 2.0 {
+        return None;
+    } else {
         let (mut k, mut ierr) = ([C64::ZERO; 2], 0);
         amos::besk(c64(x, 0.0), v.fract(), kode, 2, &mut k, &mut ierr);
-        let step = |f, j| bessel_step(f, v.fract() + f64::from(j), x, 1.0);
-        let [_, k] = (1..v as u32).fold(k.map(|k| k.re), step);
-        (ierr == 0 && k.is_finite()).then_some(k)
-    } else {
-        None
+        if ierr != 0 {
+            return None;
+        }
+        (v.fract(), k.map(|k| k.re))
+    };
+    let step = |f, j| bessel_step(f, v0 + f64::from(j), x, 1.0);
+    let [k, _] = (1..=(v - v0) as u32).fold(start, step);
+    k.is_finite().then_some(k)
+}
+
+/// `e^x K_v(x)` and `e^x K_(v+1)(x)` for `|v| <= 1/2` and `1 <= x < 50`
+///
+/// The trapezoidal rule for DLMF 10.32.9. Its error is proportional to exp(x - pi^2/h), which is
+/// exp(-40) for the step h here.
+// Unlike in xsf, integrate, as the Temme series cancels near x = 2 and Miller's algorithm is
+// slower.
+fn bessel_ke_integral(v: f64, x: f64) -> [f64; 2] {
+    // Round q = e^(h/2), so that q^2 is exact.
+    let q = f64::from((0.5 * PI * PI / (40.0 + x)).exp() as f32);
+    let h = 2.0 * (q - 1.0).ln_1p();
+    let p = (v * h).exp();
+    // e^(vt), e^(-vt), e^((v+1)t), and e^(-(v+1)t) at t = h
+    let ratios = [p, 1.0 / p, p * (q * q), 1.0 / (p * (q * q))];
+    let mut powers = ratios;
+    // 2 sinh(t/2) and e^(-t/2)
+    let step_sinh = (q - 1.0) * (q + 1.0) / q;
+    let (mut sinh_t, mut decay) = (step_sinh, 1.0 / q);
+    let mut sums = [1.0; 2];
+    loop {
+        // cosh(t) - 1 = 2 sinh(t/2)^2
+        let weight = (-0.5 * x * sinh_t * sinh_t).exp();
+        let terms = [weight * (powers[0] + powers[1]), weight * (powers[2] + powers[3])];
+        sums = [sums[0] + terms[0], sums[1] + terms[1]];
+        if terms[1] < f64::EPSILON * sums[1] {
+            return sums.map(|sum| 0.5 * h * sum);
+        }
+        sinh_t = sinh_t * q + step_sinh * decay;
+        decay /= q;
+        for (power, ratio) in powers.iter_mut().zip(ratios) {
+            *power *= ratio;
+        }
     }
 }
 
