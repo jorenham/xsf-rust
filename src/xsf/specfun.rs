@@ -169,13 +169,13 @@ fn hyp1f1_c64(a: f64, b: f64, z: C64) -> C64 {
 /// are negligible in both parts
 fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
     let (x, y_sq) = (z.re, z.im * z.im);
-    // If the terms of M or of `e^-x M` are positive from the second on, each derivative is a factor
-    // of at most `ratio`.
-    let positive_terms = b > 0.0 && if x < 0.0 { a < b } else { a > -1.0 };
-    let ratio = (a / b).abs().max(1.0);
+    // Each derivative is a factor of at most `ratio` if the terms of M' or of `e^-x M'` are
+    // positive (up to the sign of `a / b`), and of `2 ratio` if they are too small to cancel.
+    let ratio = (a / b).abs().max((a.abs() + 1.0) / (b + 1.0)).max(1.0);
+    let bounded = b > -1.0 && (ratio * x.abs() <= 0.25 || if x < 0.0 { a < b } else { a > -1.0 });
     let rest = y_sq * (ratio * ratio);
     // (0 if only `M + i y M'` matters)
-    let y_sq = if positive_terms && rest <= f64::EPSILON {
+    let y_sq = if bounded && rest <= f64::EPSILON {
         0.0
     } else {
         y_sq
@@ -185,7 +185,7 @@ fn hyp1f1_near_axis(a: f64, b: f64, z: C64) -> Option<C64> {
     // after `y^3` are below `eps / 24`.
     let near = z.im.is_normal()
         && (y_sq * ((a * x).abs() + (x - b) * (x - b)) <= SQRT_EPSILON * (x * x)
-            || positive_terms && rest <= SQRT_EPSILON && y_sq * (b * b) <= x * x);
+            || bounded && rest <= SQRT_EPSILON && y_sq * (b * b) <= x * x);
     let (m, dm) = near.then(|| hyp1f1_and_derivative(a, b, x)).flatten()?;
     // `y^2 M'' = p + q` and `y^2 M''' = r + s` by DLMF 13.2.1 and its derivative
     let (p, q) = (y_sq * (a * m / x), y_sq * ((1.0 - b / x) * dm));
@@ -203,6 +203,7 @@ fn hyp1f1_and_derivative(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     let closed_form = is_nonpos_int(a)
         || is_nonpos_int(b)
         || a == b
+        || a == 1.0 && b == 2.0 && x.abs() >= 1.0
         || two_sum(a, -b) == (1.0, 0.0) && (x + a).abs() > 0.5;
     // For `|a| >= 1` and `a x < 0`, M' is of the order of `a M`, and `cchg` only loses digits of Im
     // if `x < 0` and `b > -1`.
