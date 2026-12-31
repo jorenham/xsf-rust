@@ -1093,6 +1093,21 @@ fn test_hyp2f2_special() {
 }
 
 #[test]
+fn test_hyp2f2_cancelled_large_parameters() {
+    // the series of the 1F1 that is left cancels past double-double (Arb references)
+    xsref::assert_cases(
+        hyp2f2_at,
+        1e-13,
+        &[
+            (([-140.9, 97.3], [97.3, -6.286], 16.35), -211_502_086_710.597_87),
+            (([-160.86, 17.4], [17.4, -46.9], 14.65), -6.402_918_780_440_932e22),
+            (([5.0, -109.8], [7.1, 5.0], 12.6), -6.765_009_582_457_807e-6),
+            (([-101.1, 184.0], [184.0, 74.1], 40.7), 4.514_377_340_500_905e-24),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f2_asymptotic_gamma_factors() {
     // Arb references
     xsref::assert_cases(
