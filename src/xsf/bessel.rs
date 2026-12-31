@@ -905,7 +905,8 @@ fn real_k_positive<const SCALED: bool>(v: f64, x: f64) -> f64 {
 fn real_k_upward(v: f64, x: f64, kode: i32) -> Option<f64> {
     // AMOS has a closed form for half-integer orders.
     let use_integral = x >= 1.0 && v.fract() != 0.5;
-    if v.max(x) >= REAL_DEBYE_MIN || (v < 2.0 && !use_integral) {
+    let min_order = if use_integral { 0.0 } else { 2.0 };
+    if !(min_order..REAL_DEBYE_MIN).contains(&v) || x >= REAL_DEBYE_MIN {
         return None;
     }
     let (v0, start) = if use_integral {
