@@ -87,5 +87,6 @@ async function example(name) {
 }
 
 onmessage = async ({data}) => {
+  instance = undefined // to free its memory
   postMessage(await (data.includes("(") ? run(data) : example(data.trim())))
 }

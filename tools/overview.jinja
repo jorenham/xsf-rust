@@ -445,7 +445,9 @@
       // Give up on a call that is still running.
       if (result.value === "…") worker = worker.terminate()
       worker ??= new Worker("worker.js")
+      const submitted = call.value
       const show = ({value, error, call: example}) => {
+        if (call.value !== submitted) return result.value = ""
         if (example) call.value = example
         result.value = value ?? error
         result.className = error ? "bad" : "value"
@@ -453,7 +455,7 @@
       worker.onmessage = event => show(event.data)
       worker.onerror = () => show({error: "not available here"})
       result.value = "…"
-      worker.postMessage(call.value)
+      worker.postMessage(submitted)
     }
     const text = new Map()
     for (const body of rows) {
