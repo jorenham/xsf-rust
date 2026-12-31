@@ -42,7 +42,7 @@ impl SequenceArg for Complex<f64> {
 const MAX_BATCH_LEN: usize = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     J,
     JViaHankel,
     Y,
