@@ -150,7 +150,7 @@ pub(crate) fn prepare_cpow(z: C64, norm: Option<f64>) -> impl Fn(f64) -> C64 {
     };
     // Unlike in xsf, count the phase from the negative real axis if that is closer, as the
     // multiples of π are then exact.
-    let turned = z.re < 0.0 && z.im.abs() < -z.re;
+    let turned = z.im.abs() < -z.re;
     let w = if turned { -z } else { z };
     let t = if positive {
         C64::ZERO
