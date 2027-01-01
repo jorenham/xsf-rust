@@ -261,6 +261,12 @@ fn jacobi_zeros(n: usize, p: Dd, q: Dd) -> [Vec<Zero>; 2] {
             }]
         });
     }
+    // The first zeros are at the end with the smaller exponent: for p much larger than q, p_2
+    // cancels there.
+    if p > q {
+        let [lower, upper] = jacobi_zeros(n, q, p);
+        return [upper, lower];
+    }
     let jacobi = Jacobi::new(n, p, q);
     let upper = if (p - q).hi.abs() < SQRT_EPSILON {
         let mut zeros = jacobi.first_zeros(n / 2, 1.0);
