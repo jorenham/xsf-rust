@@ -572,13 +572,21 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
         (n, 1.0)
     };
     let nn = Dd::new(n) * (Dd::new(n) + 1.0);
+    // From k >= 3 the ratio of terms is under max(z, 1/36), as n (n + 1) z <= 1/4 for n > 1; the
+    // factor k covers z F'(z). The terms of F are proportional to nn, and so is the slope of a tiny
+    // degree.
+    let scale = nn.hi.abs().min(1.0);
+    let converged = |k: f64, term: f64, weight: f64, tol: f64| {
+        k >= 3.0 && k * term.abs() <= tol * scale && k * weight.abs() <= tol
+    };
     // F(z) and Q(z) = F(z) ln(z) + S(z). The terms of S follow from the e-derivative of the
     // Frobenius ratio z ((k - 1 + e)(k + e) - n(n + 1)) / (k + e)^2 at e = 0, which avoids dividing
     // by k - 1 - n.
     let series = |z: Dd, log: bool| {
         let (mut f, mut df, mut s, mut ds) = (Dd::ONE, Dd::ZERO, Dd::ZERO, Dd::ZERO);
-        let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 1.0);
-        loop {
+        let (mut term, mut weight, mut k) = (Dd::ONE, Dd::ZERO, 0.0);
+        while !converged(k, term.hi, weight.hi, f64::EPSILON / 256.0) {
+            k += 1.0;
             let ratio = (z * (Dd::new((k - 1.0) * k) - nn)).quick_div(Dd::new(k * k));
             if log {
                 let inner = term * z * (nn.mul_pwr2(2.0) + k);
@@ -589,18 +597,24 @@ pub(crate) fn legendre_seeds_dd(n: f64, w: Dd, t: Dd) -> (Dd, Dd) {
             term = term * ratio;
             f = f + term;
             df = df + term * Dd::new(k);
-            // From k >= 3 the ratio is under max(z, 1/36), as n (n + 1) z <= 1/4 for n > 1; the
-            // factor k covers z F'(z). The terms of F are proportional to nn, and so is the slope
-            // of a tiny degree.
-            let scale = nn.hi.abs().min(1.0);
-            if k >= 3.0
-                && k * term.hi.abs() <= EPSILON_SQ * scale
-                && k * weight.hi.abs() <= EPSILON_SQ
-            {
-                return (f, df, s, ds);
-            }
-            k += 1.0;
         }
+        // The rest decays geometrically from eps / 256, so that rounding it to double precision
+        // adds less than the roundings above.
+        let (z, nn, mut term, mut weight) = (z.hi, nn.hi, term.hi, weight.hi);
+        let (mut f_rest, mut df_rest, mut s_rest, mut ds_rest) = (0.0, 0.0, 0.0, 0.0);
+        while !converged(k, term, weight, EPSILON_SQ) {
+            k += 1.0;
+            let ratio = z * ((k - 1.0) * k - nn) / (k * k);
+            if log {
+                weight = weight * ratio + term * z * (2.0 * nn + k) / (k * k * k);
+                s_rest += weight;
+                ds_rest += k * weight;
+            }
+            term *= ratio;
+            f_rest += term;
+            df_rest += k * term;
+        }
+        (f + f_rest, df + df_rest, s + s_rest, ds + ds_rest)
     };
     let (p, slope) = if w.hi * w.hi <= 0.5 {
         let (f, df, _, _) = series(w, false);
