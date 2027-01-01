@@ -345,10 +345,14 @@ pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
         // (DLMF 15.8.2, but `inverse_limit` keeps the rounding error of c-a, and has no pole at an
         // integer a-b)
         let gap = a - b;
-        let poles = if integer_distance(gap) < HYP2F1_EPS {
-            0.0
-        } else {
+        let complements = difference_error(c, a).max(difference_error(c, b));
+        let poles = if integer_distance(gap) >= HYP2F1_EPS {
             difference_error(c, a) + pole_rounding(gap)
+        } else if complements.is_infinite() {
+            // Rounding would end the Euler series.
+            complements
+        } else {
+            0.0
         };
         // The error estimate of the 1/z series does not resolve the part of F proportional to a
         // small a. Model its growth by the singular factor at 1/r, where both have excess c-a-b.

@@ -501,8 +501,13 @@ fn hyp2f1_nonterminating(
     {
         return check.keep_if_close(value);
     }
-    // Unlike in xsf, check the result with the centered Pfaff series.
-    centered::retry_rounded_pole(params, z, value)
+    // Unlike in xsf, check the result with the centered Pfaff series, unless it is the limit for an
+    // integer a - b, which keeps the rounding errors.
+    if integer_distance(a - b) < HYP2F1_EPS {
+        value
+    } else {
+        centered::retry_rounded_pole(params, z, value)
+    }
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {

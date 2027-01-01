@@ -1,10 +1,11 @@
 //! The logarithmic 1/z limit and paired series for nearly integral a − b.
 
+use core::cell::LazyCell;
 use core::f64::consts::PI;
 
 use super::super::estimate::{CONTINUED_ROUNDOFF, cancellation};
 use super::super::gamma_ratio::{four_gammas, gamma_ratio};
-use super::super::near_one::{self, offset_connection, small_balance};
+use super::super::near_one::{self, offset_connection, on_cut_lip, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
 use super::super::power::{self, ScaledC64};
 use super::super::series::{
@@ -32,11 +33,18 @@ struct Uppers {
 impl Uppers {
     /// Those of F(a, b; c; z), with a or b rounded to an integer difference m
     fn new([a, b, c]: [f64; 3], m: f64) -> Self {
-        // (keep the smaller one)
-        let (a, b) = if a.abs() < b.abs() {
-            (Dd::new(a), Dd::new(a) - m)
+        let (keep_a, keep_b) = ((Dd::new(a), Dd::new(a) - m), (Dd::new(b) + m, Dd::new(b)));
+        // (keep the smaller one, unless that moves c - a onto a pole)
+        let (small, large) = if a.abs() < b.abs() {
+            (keep_a, keep_b)
         } else {
-            (Dd::new(b) + m, Dd::new(b))
+            (keep_b, keep_a)
+        };
+        let ca = Dd::new(c) - small.0;
+        let (a, b) = if ca.is_integer() && ca <= 0.0 {
+            large
+        } else {
+            small
         };
         Self {
             a,
@@ -396,18 +404,20 @@ fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
 pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimate {
     let params @ [a, b, c] = if b > a { [b, a, c] } else { [a, b, c] };
     let m = (a - b).round();
-    // The Euler product rounds F, and Im F is proportional to a small upper parameter.
-    let resolved = CONTINUED_ROUNDOFF * a.abs().min(b.abs()) > f64::EPSILON * c.abs();
-    let euler_form = || {
-        euler
-            .then(|| hyp2f1_inverse_euler_limit(params, m, z))
-            .flatten()
+    // The Euler product rounds F, but Im F is proportional to a small upper parameter, and on the
+    // cut either part can be far smaller than F.
+    let resolves = |part: f64, whole: f64| CONTINUED_ROUNDOFF * part > f64::EPSILON * whole;
+    let resolved = resolves(a.abs().min(b.abs()), c.abs().max(1.0));
+    let lip = on_cut_lip(1.0 - z);
+    let keeps_parts = |l: &Cancelled| {
+        !(l.is_lossy() || lip && !resolves(l.value.min_component_abs(), l.value.norm()))
     };
-    let euler_limit = resolved.then(euler_form).flatten();
+    let euler_form = LazyCell::new(|| hyp2f1_inverse_euler_limit(params, m, z));
+    let euler_limit = (euler && resolved).then(|| *euler_form).flatten();
     // Unlike in xsf, if the Euler result is not used or loses more than HYP2F1_EPS to
     // cancellation, use the one that cancels less, or NaN if that overflows or is not usable
     // (unless it is zero, as if it underflows).
-    let best = euler_limit.filter(|l| !l.is_lossy()).unwrap_or_else(|| {
+    let best = euler_limit.filter(keeps_parts).unwrap_or_else(|| {
         let (result, lost) = hyp2f1_transform2_limiting_case(Uppers::new(params, m), c, m, z);
         let limit = Cancelled {
             value: result.to_c64(),
@@ -416,8 +426,9 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
         if !limit.is_lossy() {
             return limit;
         }
-        euler_limit
-            .or_else(euler_form)
+        euler
+            .then(|| *euler_form)
+            .flatten()
             .filter(|l| l.cancellation < lost)
             .unwrap_or(limit)
     });
@@ -434,15 +445,20 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
         value: result,
         ..best
     });
-    let lossy = result.is_nan() || best.is_lossy();
     let continued = (result.is_nan() || best.worth_continuing(z))
         .then(|| continuation::check(params, z, estimate))
         .flatten();
     let selected = continued.unwrap_or_else(|| {
-        // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b:
-        // for a NaN limit if usable, else if not lossy.
-        // For the unscaled limit, also if it loses fewer digits.
-        if euler || !lossy {
+        // Unlike in xsf, if that fails, use the Euler form even if it does not reduce a and b: for
+        // a NaN limit if usable, else for a lossy one if not lossy, or for the unscaled limit, also
+        // if it loses fewer digits. (The estimated loss of the limit tends to be too large for
+        // c > 0.)
+        let lossy = if c > 0.0 {
+            best.is_continued()
+        } else {
+            best.is_lossy()
+        };
+        if euler || !(result.is_nan() || lossy) {
             return estimate;
         }
         // Heuristic loss of the extra Euler power (1 - z)^(c - a - b).
@@ -451,11 +467,11 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
         if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
             return estimate;
         }
-        hyp2f1_inverse_euler_limit(params, m, z)
+        euler_form
             .filter(|l| {
                 l.is_usable()
                     && (result.is_nan()
-                        || ((!l.is_lossy() || (unscaled && best.is_continued()))
+                        || ((keeps_parts(l) || (unscaled && best.is_continued()))
                             && l.cancellation + power_loss < best.cancellation))
             })
             .map_or(estimate, Estimate::from)
@@ -486,7 +502,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
     let check_limit = !(selected.relative_error() <= CONTINUED_ROUNDOFF);
     // Unlike in xsf, retry an inaccurate limit with the Euler limit.
     let (estimate, cancellation) = if !accurate
-        && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z)
+        && let Some(retry) = *euler_form
         && retry.is_accurate()
     {
         (retry.into(), retry.cancellation)

@@ -1781,10 +1781,21 @@ fn test_hyp2f1_c64_negative_c_rounding() {
             (1e-5, 21.04, -13.6, c64(-11.0, 2.0)),
             [0.999_962_554_714_750_6, 1.924_174_062_396_807e-6],
         ),
+        // (c - a and c - b round to integers)
+        (
+            (1.3, 116.3, -31.7, c64(-0.8, 2.3)),
+            [3.179_348_677_114_124e-17, -1.632_178_058_291_707_8e-16],
+        ),
+        // (Re F is far smaller than F on the cut, and Im F proportional to a)
+        (
+            (0.5, 30.5, -5.3, c64(1e3, 0.0)),
+            [1.429_784_466_919_124_3e-85, 0.010_363_853_850_911_198],
+        ),
+        ((1e-16, 18.0, -1e-14, c64(3.0, 100.0)), [1.01, 1.617_388_765_658_606_4e-16]),
     ];
-    for cases in [real, complex] {
-        xsref::assert_cases(hyp2f1_parts, 5e-14, &cases);
-        xsref::assert_cases(swapped(hyp2f1_parts), 5e-14, &cases);
+    for cases in [&real[..], &complex] {
+        xsref::assert_cases(hyp2f1_parts, 5e-14, cases);
+        xsref::assert_cases(swapped(hyp2f1_parts), 5e-14, cases);
     }
 }
 
