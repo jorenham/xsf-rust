@@ -331,7 +331,9 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let (mut sum, mut error) = (ComplexDd(Dd::ZERO, Dd::ZERO), C64::ZERO);
     for k in (0..MAX_TERMS).map(f64::from) {
         let x = Dd::new(a) * k + b;
-        let (c, c_error) = rgamma_dd(x)?;
+        // Only the low part of x rounds, and it is below eps |x| and 2 a k.
+        let x_error = (EPSILON_SQ * x.hi.abs()).min(f64::EPSILON * a * k);
+        let (c, c_error) = rgamma_dd(x, x_error)?;
         sum = sum + power.scale(c);
         let size = C64::from(power).norm();
         // Each factor z errs by less than 3 eps^2, and each of its products can underflow.
@@ -351,8 +353,8 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     None
 }
 
-/// `1 / Gamma(x)` and its relative error bound, for an x that errs by up to eps^2 |x|.
-fn rgamma_dd(x: Dd) -> Option<(Dd, f64)> {
+/// `1 / Gamma(x)` and its relative error bound, for an x that errs by up to `x_error`.
+fn rgamma_dd(x: Dd, x_error: f64) -> Option<(Dd, f64)> {
     if x.lo == 0.0 && is_nonpos_int(x.hi) {
         Some((Dd::ZERO, 0.0))
     } else {
@@ -361,7 +363,7 @@ fn rgamma_dd(x: Dd) -> Option<(Dd, f64)> {
         let c = (g.l.exp() * g.m).ldexp(g.e);
         // |psi(x)| is below 6 plus the inverse distance to the nearest pole. (DLMF 5.5.4)
         let distance = (x - x.hi.round().min(0.0)).hi.abs();
-        let shift = EPSILON_SQ * x.hi.abs() * (6.0 + 1.0 / distance);
+        let shift = x_error * (6.0 + 1.0 / distance);
         c.hi.is_normal().then_some((c, g.err + shift))
     }
 }
