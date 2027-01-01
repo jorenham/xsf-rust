@@ -1,14 +1,16 @@
 //! The logarithmic 1/z limit and paired series for nearly integral a − b.
 
+use core::f64::consts::PI;
+
 use super::super::estimate::{CONTINUED_ROUNDOFF, cancellation};
 use super::super::gamma_ratio::{four_gammas, gamma_ratio};
 use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
-use super::super::power::{self, ScaledC64, ldexp_sat};
+use super::super::power::{self, ScaledC64};
 use super::super::series::{
     hypergeometric_series_generator, series_eval, series_eval_finite, series_eval_settled, weighted,
 };
-use super::super::{C64, Cancelled, Estimate, HYP2F1_EPS, HYP2F1_MAXITER, c64, continuation};
+use super::super::{C64, Cancelled, Estimate, HYP2F1_MAXITER, c64, continuation};
 use super::scaled::sum_scaled_parts;
 use super::{hyp2f1_inverse_pfaff, ln_gamma_shift_large_c};
 use crate::utils::neg_one_pow;
@@ -16,14 +18,80 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::poch;
 use crate::xsf::digamma_plain;
 
+/// The upper parameters a = b + m of a limit and their distances c - a and c - b to the lower one
+//
+// Unlike in xsf, keep the rounding errors, which matter next to a pole.
+#[derive(Clone, Copy)]
+struct Uppers {
+    a: Dd,
+    b: Dd,
+    ca: Dd,
+    cb: Dd,
+}
+
+impl Uppers {
+    /// Those of F(a, b; c; z), with a or b rounded to an integer difference m
+    fn new([a, b, c]: [f64; 3], m: f64) -> Self {
+        // (keep the smaller one)
+        let (a, b) = if a.abs() < b.abs() {
+            (Dd::new(a), Dd::new(a) - m)
+        } else {
+            (Dd::new(b) + m, Dd::new(b))
+        };
+        Self {
+            a,
+            b,
+            ca: Dd::new(c) - a,
+            cb: Dd::new(c) - b,
+        }
+    }
+
+    /// Those of its Euler transform (DLMF 15.8.1)
+    fn euler(self) -> Self {
+        Self {
+            a: self.cb,
+            b: self.ca,
+            ca: self.b,
+            cb: self.a,
+        }
+    }
+}
+
+/// p + k, also accurate near zero
+fn shift(p: Dd, k: f64) -> f64 {
+    p.hi + k + p.lo
+}
+
+/// ψ(x), also near its poles
+fn digamma_dd(x: Dd) -> f64 {
+    if x.hi < 0.5 && x.lo != 0.0 {
+        // (DLMF 5.5.4)
+        let distance = f64::from(x - x.hi.round());
+        digamma_plain(f64::from(1.0 - x)) - PI / (PI * distance).tan()
+    } else {
+        digamma_plain(x.hi)
+    }
+}
+
+/// (-z)^(-p)
+fn neg_z_pow_recip(z: C64, p: Dd) -> ScaledC64 {
+    let power = power::neg_z_pow(z, -p.hi);
+    if p.lo == 0.0 {
+        power
+    } else {
+        power * (1.0 - (-z).ln() * p.lo)
+    }
+}
+
 fn hyp2f1_transform2_limit_series_generator(
-    [a, b, c]: [f64; 3],
+    Uppers { a, ca, .. }: Uppers,
     m: f64,
     factor: f64,
     z: C64,
     (log_neg_z, mut d4): (C64, f64),
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3] = [1.0, 1.0 + m, a].map(digamma_plain);
+    let [mut d1, mut d2] = [1.0, 1.0 + m].map(digamma_plain);
+    let mut d3 = digamma_dd(a);
     // Unlike in xsf, start from the caller's factor, which includes the gammas of the prefactor.
     let mut factor = c64(factor, 0.0);
     let mut k = 0.0;
@@ -31,7 +99,7 @@ fn hyp2f1_transform2_limit_series_generator(
         let term = (d1 + d2 - d3 - d4 + log_neg_z) * factor;
         d1 += 1.0 / (1.0 + k); // d1 = digamma(1 + k)
         d2 += 1.0 / (1.0 + m + k); // d2 = digamma(1 + m + k)
-        let ak = a + k;
+        let ak = shift(a, k);
         // Unlike in xsf, restart d3 = digamma(a + k) when a + k is within 1/2 of its pole at 0, as
         // the recurrence keeps the rounding error of 1/(a + k) in every later term.
         d3 = if (-0.5..0.5).contains(&ak) {
@@ -39,11 +107,11 @@ fn hyp2f1_transform2_limit_series_generator(
         } else {
             d3 + 1.0 / ak
         };
-        let s = c - a - k - 1.0;
+        let s = shift(ca, -k - 1.0);
         d4 -= 1.0 / s; // d4 = digamma(c - a - k)
-        // Unlike in xsf, take 1 - c + b + m as 1 - c + a, so that the zero of the factor cancels
-        // the pole of d4 exactly.
-        let f = -(b + m + k) * s / ((k + 1.0) * (m + k + 1.0));
+        // Unlike in xsf, take b + m as a, so that the zeros of the factor cancel the poles of d3
+        // and d4 exactly.
+        let f = -ak * s / ((k + 1.0) * (m + k + 1.0));
         factor *= f / z;
         k += 1.0;
         term
@@ -51,46 +119,49 @@ fn hyp2f1_transform2_limit_series_generator(
 }
 
 fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
-    [a, b, c]: [f64; 3],
+    Uppers { a, b, ca, .. }: Uppers,
+    c: f64,
     m: f64,
-    n: f64,
     scaled_factor: Option<ScaledC64>,
     z: C64,
 ) -> impl FnMut() -> C64 {
-    let [mut d1, mut d2, mut d3, mut d4] = [1.0, 1.0 + m, a, n].map(digamma_plain);
+    let n = ca.hi;
+    let [mut d1, mut d2, mut d4] = [1.0, 1.0 + m, n].map(digamma_plain);
+    let mut d3 = digamma_dd(a);
     let log_neg_z = (-z).ln();
     // Unlike in xsf, if scaled, start with the gamma prefactor relative to its scale.
     let mut factor = scaled_factor.map_or(C64::ONE, |scale| scale.mantissa);
     let mut k = 0.0;
     move || {
+        let ak = shift(a, k);
         let (term, upper) = if k < n {
             let term = (d1 + d2 - d3 - d4 + log_neg_z) * factor;
             d1 += 1.0 / (1.0 + k); // d1 = digamma(1 + k)
             d2 += 1.0 / (1.0 + m + k); // d2 = digamma(1 + m + k)
-            d3 += 1.0 / (a + k); // d3 = digamma(a + k)
+            d3 += 1.0 / ak; // d3 = digamma(a + k)
             d4 -= 1.0 / (n - k - 1.0); // d4 = digamma(c - a - k)
-            (term, 1.0 - c + b + m + k)
+            (term, 1.0 - n + k)
         } else {
             if k == n {
                 // The Pochhammer zero cancels the digamma pole:
                 // ψ(-j+ε)/Γ(-j+ε) tends to (-1)^(j+1) j!. Only the differences
                 // a-b and c-a must be integral.
-                let f = if let Some(scale) = scaled_factor {
-                    // Unlike in xsf, include the gamma prefactor relative to the scale.
-                    let gammas = gamma_ratio([c.into()], [a.into(), (c - b).into()]);
-                    (-1.0_f64).powf(m + n)
-                        * crate::binom(c - 1.0, b - 1.0)
-                        * poch(c - a + 1.0, m - 1.0)
-                        * ldexp_sat(gammas.mantissa.re, gammas.exponent - scale.exponent)
+                factor = if let Some(scale) = scaled_factor {
+                    // Unlike in xsf, take the gammas, including those of the prefactor, and the
+                    // power together, relative to the scale.
+                    let [n1, mn1] = [n + 1.0, m + n + 1.0].map(Dd::new);
+                    let gammas = gamma_ratio([c.into(); 2], [a, b, n1, mn1]);
+                    let mut first = power::neg_z_pow(z, -n) * gammas * neg_one_pow(m);
+                    first.exponent -= scale.exponent;
+                    first.to_c64()
                 } else {
                     // (-1)^n (a)_n / (n n!) = (-1)^n binom(c-1, n) / n, since m = 0 and c = a + n.
-                    neg_one_pow(n) * crate::binom(c - 1.0, n) / n
+                    neg_one_pow(n) * crate::binom(c - 1.0, n) / n / z.powf(k)
                 };
-                factor = f / z.powf(k);
             }
-            (factor, k + a - c + 1.0)
+            (factor, k - n + 1.0)
         };
-        let f = (b + m + k) * upper / ((k + 1.0) * (m + k + 1.0));
+        let f = ak * upper / ((k + 1.0) * (m + k + 1.0));
         factor *= f / z;
         k += 1.0;
         term
@@ -98,63 +169,53 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
 }
 
 /// The first m terms and their weighted mass at the scale of the prefactor.
-fn finite_part(b: f64, c: f64, m: f64, z: C64, factor: ScaledC64) -> (C64, f64, f64) {
+fn finite_part(Uppers { b, cb, .. }: Uppers, m: f64, z: C64, factor: ScaledC64) -> (C64, f64, f64) {
     // Unlike in xsf, start from 1, as the prefactor includes the gamma ratios.
     let terms = super::super::series::recurrence(C64::ONE, 0, |term, k| {
-        term * (b + k) * (c - b - k - 1.0) / ((k + 1.0) * (m - k - 1.0)) / z
+        term * shift(b, k) * shift(cb, -k - 1.0) / ((k + 1.0) * (m - k - 1.0)) / z
     });
     let mut mass = 0.0;
     let sum = series_eval_finite(weighted(terms, &mut mass), m as u64);
     (factor.mantissa * sum, factor.mantissa.norm() * mass, factor.exponent)
 }
 
-fn unscaled_inverse_limit(a: f64, b: f64, c: f64, n: f64, z: C64) -> bool {
+fn unscaled_inverse_limit(a: Dd, b: Dd, c: f64, n: f64, z: C64) -> bool {
     // a = b > 0 and an integer c - a = n > 0. For |z| >= 1.1, the terms stay
     // below 2^(n-1) * 11^a < 2^(4c), and z^n must stay finite.
     a == b
         && a > 0.0
         && n > 0.0
         && n == n.round()
-        && c - n == a
+        && Dd::new(c - n) == a
         && (4.0 * c).max(n * z.l1_norm().log2()) < f64::from(f64::MAX_EXP - 1)
 }
 
 /// The logarithmic 1/z limit for nonnegative m and its estimated cancellation.
 fn hyp2f1_transform2_limiting_case(
-    params @ [a, b, c]: [f64; 3],
+    uppers @ Uppers { a, b, ca, cb }: Uppers,
+    c: f64,
     m: f64,
     z: C64,
 ) -> (ScaledC64, f64) {
     // Unlike in xsf, take each ratio of gammas, including those of the first term of the series,
     // as one, as its factors can overflow or underflow alone. The second uses
-    // (1 - x)_m / Γ(x) = (-1)^m / Γ(x - m) for x = c - b, so it is 0 at a pole of
-    // Γ(x - m), not 0 times infinity.
-    //
-    // (x is c - b rounded as in xsf, which in the Euler transform is the original a up to
-    // rounding.)
-    let [a_dd, b_dd, c_dd, cb] = [a, b, c, c - b].map(Dd::new);
+    // (1 - c + b)_m / Γ(c - b) = (-1)^m / Γ(c - a), so it is 0 at a pole of Γ(c - a), not 0 times
+    // infinity.
+    let c_dd = Dd::new(c);
     // Unlike in xsf, keep a separate scale for each power and ratio, and for each part, as they
     // can underflow or overflow alone.
-    let finite_factor = power::neg_z_pow(z, -b) * gamma_ratio([c_dd, m.into()], [a_dd, cb]);
-    let finite = finite_part(b, c, m, z, finite_factor);
-    let n = c - a;
-    // Unlike in xsf, require an integer c - a (in binary64), so that the switch at k == n occurs.
-    let n_is_integer = n == n.round();
-    // Unlike in xsf, take x - m as c - a for c - a below 1/2 and not an integer, so that a zero of
-    // 1 / Γ(c - a) cancels the pole of digamma(c - a) exactly.
-    let x_m = if n < 0.5 && !n_is_integer {
-        Dd::new(n)
-    } else {
-        cb - m
-    };
-    let mut factor = gamma_ratio([c_dd, b_dd + m], [a_dd, b_dd, x_m, (m + 1.0).into()]);
+    let finite_factor = neg_z_pow_recip(z, b) * gamma_ratio([c_dd, m.into()], [a, cb]);
+    let finite = finite_part(uppers, m, z, finite_factor);
+    let mut factor = gamma_ratio([c_dd], [b, ca, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
     // Unlike in xsf, weight each term by its index for the rounding in the recurrence.
     let mut series_abs = 0.0;
-    let series = if n_is_integer {
-        let unscaled = unscaled_inverse_limit(a, b, c, n, z);
+    // Unlike in xsf, require an integer c - a (in binary64 if positive), so that the switch at
+    // k == n occurs.
+    let series = if ca.is_integer() || (ca.hi > 0.0 && ca.hi.fract() == 0.0) {
+        let unscaled = unscaled_inverse_limit(a, b, c, ca.hi, z);
         let scale = (!unscaled).then_some(factor);
-        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(params, m, n, scale, z);
+        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(uppers, c, m, scale, z);
         let sum = series_eval(weighted(g, &mut series_abs));
         if unscaled {
             series_abs *= factor.mantissa.re.abs();
@@ -163,11 +224,11 @@ fn hyp2f1_transform2_limiting_case(
             sum
         }
     } else {
-        let start = ((-z).ln(), digamma_plain(n));
-        let g = hyp2f1_transform2_limit_series_generator(params, m, factor.mantissa.re, z, start);
+        let start = ((-z).ln(), digamma_dd(ca));
+        let g = hyp2f1_transform2_limit_series_generator(uppers, m, factor.mantissa.re, z, start);
         series_eval(weighted(g, &mut series_abs))
     };
-    let prefactor = power::neg_z_pow(z, -a);
+    let prefactor = neg_z_pow_recip(z, a);
     let (result, mass) = sum_scaled_parts([
         finite,
         (
@@ -192,12 +253,13 @@ pub(super) fn split_shifts([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let tail = power(a) * gamma_ratio([], [b.into(), (m + 1.0).into()]) * neg_one_pow(m);
     // Unlike in xsf, cancel log c analytically for large c (DLMF 5.11.2).
     let start = ((-z / c).ln(), (-a / c).ln_1p() - 0.5 / (c - a));
-    let mut terms = hyp2f1_transform2_limit_series_generator([a, b, c], m, 1.0, z, start);
+    let uppers = Uppers::new([a, b, c], m);
+    let mut terms = hyp2f1_transform2_limit_series_generator(uppers, m, 1.0, z, start);
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + a > 0.0));
     // Scale the parts only when added, as either factor alone can underflow.
     let tail_mass = tail.mantissa.norm() * sum.value.norm() * sum.cancellation;
     let (value, mass) = sum_scaled_parts([
-        finite_part(b, c, m, z, head),
+        finite_part(uppers, m, z, head),
         (tail.mantissa * sum.value, tail_mass, tail.exponent),
     ]);
     let error = f64::EPSILON * cancellation(mass, value.mantissa);
@@ -295,20 +357,11 @@ pub(super) fn prefer_paired(
         })
 }
 
-/// `hyp2f1_transform2_limiting_case` of the Euler transform (DLMF 15.8.1), times its power.
-/// Both the sum and the product must be finite and nonzero. With `exact`, the complements
-/// must round-trip to the original parameters.
-fn hyp2f1_inverse_euler_limit(
-    [a, b, c]: [f64; 3],
-    m: f64,
-    z: C64,
-    exact: bool,
-) -> Option<Cancelled> {
-    let b_near_int = b != b.round() && super::super::integer_distance(b) < HYP2F1_EPS;
-    if exact && (c - (c - a) != a || c - (c - b) != b) || b_near_int {
-        return None;
-    }
-    let (result, lost) = hyp2f1_transform2_limiting_case([c - b, c - a, c], m, z);
+/// `hyp2f1_transform2_limiting_case` of the Euler transform (DLMF 15.8.1), times its power. Both
+/// the sum and the product must be finite and nonzero.
+fn hyp2f1_inverse_euler_limit(params @ [a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Cancelled> {
+    let uppers = Uppers::new(params, m).euler();
+    let (result, cancellation) = hyp2f1_transform2_limiting_case(uppers, c, m, z);
     // Unlike in xsf, multiply by the power with a separate scale, as it can underflow or
     // overflow alone. (The result before it must be in range, as elsewhere the Euler form
     // tends to be less accurate.) Its degree is rounded, so correct it to first order.
@@ -318,7 +371,7 @@ fn hyp2f1_inverse_euler_limit(
     let in_range = |x: C64| x.norm().is_finite() && x != C64::ZERO;
     let cancelled = Cancelled {
         value,
-        cancellation: lost,
+        cancellation,
     };
     (in_range(result.to_c64()) && in_range(value)).then_some(cancelled)
 }
@@ -343,21 +396,28 @@ fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
 pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimate {
     let params @ [a, b, c] = if b > a { [b, a, c] } else { [a, b, c] };
     let m = (a - b).round();
-    let euler_limit = if euler {
-        hyp2f1_inverse_euler_limit(params, m, z, true)
-    } else {
-        None
+    // The Euler product rounds F, and Im F is proportional to a small upper parameter.
+    let resolved = CONTINUED_ROUNDOFF * a.abs().min(b.abs()) > f64::EPSILON * c.abs();
+    let euler_form = || {
+        euler
+            .then(|| hyp2f1_inverse_euler_limit(params, m, z))
+            .flatten()
     };
+    let euler_limit = resolved.then(euler_form).flatten();
     // Unlike in xsf, if the Euler result is not used or loses more than HYP2F1_EPS to
     // cancellation, use the one that cancels less, or NaN if that overflows or is not usable
     // (unless it is zero, as if it underflows).
     let best = euler_limit.filter(|l| !l.is_lossy()).unwrap_or_else(|| {
-        let (result, lost) = hyp2f1_transform2_limiting_case(params, m, z);
+        let (result, lost) = hyp2f1_transform2_limiting_case(Uppers::new(params, m), c, m, z);
         let limit = Cancelled {
             value: result.to_c64(),
             cancellation: lost,
         };
+        if !limit.is_lossy() {
+            return limit;
+        }
         euler_limit
+            .or_else(euler_form)
             .filter(|l| l.cancellation < lost)
             .unwrap_or(limit)
     });
@@ -368,8 +428,8 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
         C64::NAN
     };
     // Unlike in xsf, continue the Maclaurin series analytically if the limit is NaN or lossy and
-    // the continuation is more accurate.
-    // (For the Pfaff transform with Re z >= 1, lossy means above CONTINUED_ROUNDOFF instead.)
+    // the continuation is more accurate. (For the Pfaff transform with Re z >= 1, lossy means above
+    // CONTINUED_ROUNDOFF instead.)
     let estimate = Estimate::from(Cancelled {
         value: result,
         ..best
@@ -386,12 +446,12 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
             return estimate;
         }
         // Heuristic loss of the extra Euler power (1 - z)^(c - a - b).
-        let unscaled = unscaled_inverse_limit(a, b, c, c - a, z);
+        let unscaled = unscaled_inverse_limit(a.into(), b.into(), c, c - a, z);
         let power_loss = if unscaled { (c - a - b).abs() } else { 0.0 };
         if unscaled && !result.is_nan() && best.cancellation <= 1.0 + power_loss {
             return estimate;
         }
-        hyp2f1_inverse_euler_limit(params, m, z, true)
+        hyp2f1_inverse_euler_limit(params, m, z)
             .filter(|l| {
                 l.is_usable()
                     && (result.is_nan()
@@ -424,9 +484,9 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
         };
     }
     let check_limit = !(selected.relative_error() <= CONTINUED_ROUNDOFF);
-    // Unlike in xsf, retry an inaccurate limit with the Euler limit even if c - a or c - b rounds.
+    // Unlike in xsf, retry an inaccurate limit with the Euler limit.
     let (estimate, cancellation) = if !accurate
-        && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z, false)
+        && let Some(retry) = hyp2f1_inverse_euler_limit(params, m, z)
         && retry.is_accurate()
     {
         (retry.into(), retry.cancellation)

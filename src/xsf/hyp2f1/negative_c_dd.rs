@@ -5,7 +5,9 @@ use core::f64::consts::{LN_2, SQRT_2};
 use num_bigint::BigInt;
 
 use super::{
-    C64, HYP2F1_MAXITER, OUTWARD, estimate::CONTINUED_ROUNDOFF, gamma_ratio::pole_rounding,
+    C64, HYP2F1_EPS, HYP2F1_MAXITER, OUTWARD,
+    estimate::CONTINUED_ROUNDOFF,
+    gamma_ratio::{difference_error, pole_rounding},
     inverse, power,
 };
 use crate::consts::{EPSILON_SQ, LN_EPSILON, SQRT_EPSILON};
@@ -336,14 +338,24 @@ fn terminating(a: f64, b: f64, c: f64, z: Z, degree: usize) -> C64 {
 /// For r < 2, estimate roundoff in the base and logarithm of the Euler power and in recovering a
 /// from c-a. As in continuation::check, model series growth by exp(b |z|). A tiny ordinate can also
 /// disappear in a rotation. Outside the unit disk, rounding 1+b-c can swamp the distance to a pole
-/// of c. For r >= 2, estimate the growth of the 1/z series instead.
+/// of c. For r >= 2, only count the rounding of c-a and a-b near poles of the 1/z connection, and
+/// its growth for a small a.
 pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
     if r >= 2.0 {
-        // Both 1/z series have excess c-a-b. Model absolute growth by the singular factor at 1/r
-        // and allow for rounding near poles of the connection coefficients (DLMF 15.8.2).
+        // (DLMF 15.8.2, but `inverse_limit` keeps the rounding error of c-a, and has no pole at an
+        // integer a-b)
+        let gap = a - b;
+        let poles = if integer_distance(gap) < HYP2F1_EPS {
+            0.0
+        } else {
+            difference_error(c, a) + pole_rounding(gap)
+        };
+        // The error estimate of the 1/z series does not resolve the part of F proportional to a
+        // small a. Model its growth by the singular factor at 1/r, where both have excess c-a-b.
+        let unresolved = f64::EPSILON * c.abs() > CONTINUED_ROUNDOFF * a.abs();
         let growth = (c - a - b) * (-r.recip()).ln_1p();
-        return growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln()
-            || pole_rounding(c) + pole_rounding(c - a) + pole_rounding(a - b) > CONTINUED_ROUNDOFF;
+        return poles > CONTINUED_ROUNDOFF
+            || unresolved && growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln();
     }
     let rounding = 2.0 * (a + b - c).abs() + ((a - c) / a).abs();
     f64::EPSILON * rounding > CONTINUED_ROUNDOFF
@@ -352,6 +364,12 @@ pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
         || (!z.is_real() && z.im.abs() < f64::EPSILON * r)
 }
 
+/// Whether the seed of [`evaluate`] has a + k > 0 for k >= 1 and a growing (1-z)^(-b)
+pub(super) fn applies(a: f64, b: f64, c: f64) -> bool {
+    c < 0.0 && a > -1.0 && b > 0.0
+}
+
+/// F(a, b; c; `target`) in double-double by lowering c, for a <= b that [`applies`] and r = |z|
 pub(super) fn evaluate(a: f64, b: f64, c: f64, mut target: C64, r: f64) -> Option<C64> {
     let floor = f64::MIN_POSITIVE * SCALE;
     // The reciprocal in step squares |p (1-p)|, which grows like |p|^2.

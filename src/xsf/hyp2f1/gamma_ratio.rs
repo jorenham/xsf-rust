@@ -4,11 +4,13 @@ use core::f64::consts::FRAC_1_PI;
 
 use super::power::ScaledC64;
 use super::{C64, c64};
+use crate::consts::SQRT_EPSILON;
 use crate::ext::{Scaled, fold_exp, mul_gamma_ratio};
 use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, rgamma};
+use crate::xsf::digamma_plain;
 use crate::xsf::trig::cephes_sinpi;
 
 fn four_gammas_lanczos(u: f64, v: f64, w: f64, x: f64) -> f64 {
@@ -88,6 +90,15 @@ pub(super) fn difference_rounding(c: f64, p: f64) -> f64 {
     }
 }
 
+/// The rounding error of c - p relative to its distance to a nonpositive integer
+pub(super) fn difference_error(c: f64, p: f64) -> f64 {
+    match two_sum(c, -p) {
+        (_, 0.0) => 0.0,
+        (difference, _) if difference.round() > 0.0 => 0.0,
+        (difference, error) => error.abs() / super::integer_distance(difference),
+    }
+}
+
 /// The relative error of terms proportional to the distance of `p` to a nonpositive integer from
 /// the rounding of `p`
 pub(super) fn pole_rounding(p: f64) -> f64 {
@@ -135,6 +146,15 @@ pub(super) fn scaled_gamma_ratio(
     mul_gamma_ratio(num, den, || Scaled::new(1.0, 0, 0.0))
 }
 
+/// First-order ln Γ(x) - ln Γ(x.hi), which can only matter near a pole
+fn log_gamma_shift(x: Dd) -> f64 {
+    if x.hi < 0.5 && x.lo != 0.0 {
+        x.lo * digamma_plain(x.hi)
+    } else {
+        0.0
+    }
+}
+
 /// The product of the gamma functions at `num` divided by that at `den`, or 0 at a pole
 pub(crate) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd; M]) -> ScaledC64 {
     // (directly where that tends to be more accurate, as in `four_gammas`)
@@ -142,8 +162,10 @@ pub(crate) fn gamma_ratio<const N: usize, const M: usize>(num: [Dd; N], den: [Dd
     if in_direct_gamma_range(num_f64.into_iter().chain(den_f64)) {
         let direct = num_f64.map(gamma).iter().product::<f64>()
             * den_f64.map(rgamma).iter().product::<f64>();
-        if direct.is_normal() {
-            return ScaledC64::from(c64(direct, 0.0)).normalized();
+        let rounding = num.map(log_gamma_shift).iter().sum::<f64>()
+            - den.map(log_gamma_shift).iter().sum::<f64>();
+        if direct.is_normal() && rounding.abs() < SQRT_EPSILON {
+            return ScaledC64::from(c64(direct * (1.0 + rounding), 0.0)).normalized();
         }
     }
     scaled_gamma_ratio(num, den).map_or(ScaledC64::from(C64::ZERO), |y| {
