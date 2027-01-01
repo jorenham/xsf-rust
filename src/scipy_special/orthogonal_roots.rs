@@ -1248,7 +1248,9 @@ impl Laguerre {
         let c = taylor([self.curvature(x), q1, q2, -r2, r.mul_pwr2(-2.0)], [Dd::ZERO, dp]);
         let (zero, du) = taylor_zero(&c, x, h, |x| self.curvature(x).hi);
         let (m, k) = exp_frexp((zero - x - self.b * ln_dd(zero.quick_div(x))).mul_pwr2(0.5));
-        let (dp, e) = (du * m, e + k);
+        // (`dp` would overflow after thousands of zeros otherwise)
+        let (dp, shift) = (du * m).frexp();
+        let e = e + k + shift;
         LaguerreZero { x: zero, dp, e }
     }
 }
