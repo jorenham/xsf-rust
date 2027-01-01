@@ -728,6 +728,8 @@ fn hypu_rec_b(a: f64, b: f64, x: f64) -> (f64, f64) {
 /// `U(a, b, x)` for `a > 0` or `a - b + 1 > 0`, and its estimated digits, from a continued fraction
 /// and a series, which have only positive terms
 pub(crate) fn hypu_cf(a: Dd, b: f64, x: f64) -> Option<(f64, f64)> {
+    const SUM_SCALE: f64 = pow2(-900);
+
     // For b < 1, U(a, b, x) = x^(1 - b) U(a - b + 1, 2 - b, x) (DLMF 13.2.40).
     let reflected = b < 1.0;
     let s = a - b + 1.0;
@@ -748,7 +750,6 @@ pub(crate) fn hypu_cf(a: Dd, b: f64, x: f64) -> Option<(f64, f64)> {
     // Γ(a + 1) U(a, c, x) = Γ(c) x^(1 - c) e^x / (w + sum_k (a w + k) t_k), for the terms a t_k of
     // M(a, c, x) with k >= 1, from the Wronskian (DLMF 13.2.34) with the derivatives by DLMF
     // 13.3.22 and 13.3.15. The sum is scaled, as it can overflow where U doesn't.
-    const SUM_SCALE: f64 = pow2(-900);
     let (mut t, mut sum, mut k) = (SUM_SCALE * x / c.hi, SUM_SCALE * w, 1.0);
     loop {
         let term = t * (a.hi * w + k);
