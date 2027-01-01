@@ -359,86 +359,97 @@ fn power_term(
     (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))
 }
 
-/// For large |z|, the residues at the poles of [`contour`] minus `sum_k z^-k / Gamma(b - a k)` over
-/// `1 <= k <= n`.
+/// For large |z|, the residues at the [`poles`] minus `sum_k z^-k / Gamma(b - a k)` over
+/// `1 <= k <= n`. Infinite, so that [`evaluate`] fails at once, if no finite value can be
+/// certified.
 fn asymptotic(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let rho = r.powf(1.0 / a);
-    rho.is_finite().then_some(())?;
+    let w = -z.conj() / r / r;
+    let accurate = |x: f64, inverse: f64| x == 0.0 || inverse.is_normal();
+    (rho.is_finite() && accurate(z.re, w.re) && accurate(z.im, w.im)).then_some(())?;
     let poles = poles(a, z, rho);
-    // s^(1 - b) e^s / a at the last pole, the largest residue
+    // ln |s^(1 - b) e^s / a| at the last pole, the largest residue
     let ln_residue = |&(_, t): &(f64, f64)| (1.0 - b) * rho.ln() + rho * cospi(t) - a.ln();
-    let largest = poles.last().map_or(0.0, |pole| ln_residue(pole).exp());
-    if largest.is_finite() {
-        let (terms, tail) = inverse_powers(a, b, z, (r, rho), largest)?;
-        let start = sum_inverse_powers(&terms, z, r);
-        let (value, scale) = add_residues::<true>(start, a, b.into(), z, rho, &poles, 0.0);
-        let tail = c64(tail, if z.is_real() { 0.0 } else { tail });
-        checked(value, scale * f64::EPSILON + tail)
-    } else {
-        Some(C64::INFINITY)
+    let ln_largest = poles.last().map_or(f64::NEG_INFINITY, ln_residue);
+    // `checked` rejects a sum of residues that cancel to less than TOL times the largest.
+    if ln_largest > f64::MAX.ln() - TOL.ln() {
+        return Some(C64::INFINITY);
     }
+    let (terms, remainder) = inverse_powers(a, b, z, r, rho, ln_largest.exp())?;
+    let start = sum_inverse_powers(&terms, w);
+    // All poles count, and a residue with an uncertain phase only as an error.
+    let (value, scale) = add_residues::<true>(start, a, b.into(), z, rho, &poles, 0.0);
+    let remainder = c64(remainder, if z.is_real() { 0.0 } else { remainder });
+    checked(value, scale * f64::EPSILON + remainder)
 }
 
-/// The `1 / Gamma(b - a k)` of [`asymptotic`] with their error bounds, and a bound of the remainder
-/// that is negligible compared to the largest term or residue.
+/// The `1 / Gamma(b - a k)` of [`asymptotic`] for `1 <= k <= n` with their error bounds, and a
+/// bound of the remainder that is negligible compared to the largest term or residue.
 ///
 /// The remainder is `z^-n / (2πi)` times the integral of `e^s s^(a (n + 1) - b) / (s^a - z)` along
 /// both sides of the negative axis. There, `|s^a - z| >= gap r`, so it is at most
-/// `Gamma(x) / (π gap r^(n + 1))` with `x = a (n + 1) - b + 1 > 0`.
+/// `Gamma(x) / (π gap r^(n + 1))` with `x = 1 - b + a (n + 1) > 0`.
 fn inverse_powers(
     a: f64,
     b: f64,
     z: C64,
-    (r, rho): (f64, f64),
+    r: f64,
+    rho: f64,
     largest_residue: f64,
 ) -> Option<(Vec<(f64, f64)>, f64)> {
+    // (rarely reached: few terms suffice for large ρ, and the bound grows from x = ρ on)
     const MAX_TERMS: usize = 50;
     let arg = z.im.atan2(z.re) / PI;
     let distance = |t: f64| if cospi(t) > 0.0 { sinpi(t).abs() } else { 1.0 };
-    let gap = distance(a - arg).min(distance(a + arg));
+    // less the rounding error of a ± arg
+    let gap = distance(a - arg).min(distance(a + arg)) - 4.0 * f64::EPSILON * (a + 1.0);
+    (gap > 0.0).then_some(())?;
     let bound = |x: f64, power: f64| gamma(x) * power / (PI * gap);
-    let order = |k: usize| Dd::new(b) - Dd::new(a) * k as f64;
+    let b_minus_ak = |k: usize| Dd::new(b) - Dd::new(a) * k as f64;
     // The bound is least for x nearest ρ, with r^(n + 1) = ρ^(x + b - 1).
-    let (first, last) = (1.0 - order(1).hi, 1.0 - order(MAX_TERMS).hi);
-    let x = rho.max(first).min(last).min(MAXGAM);
-    let least = if x > 0.0 {
-        bound(x, rho.powf(1.0 - b - x))
+    let (min_x, max_x) = (1.0 - b_minus_ak(1).hi, 1.0 - b_minus_ak(MAX_TERMS).hi);
+    let best_x = rho.max(min_x).min(max_x).min(MAXGAM);
+    let least_bound = if best_x > 0.0 {
+        bound(best_x, rho.powf(1.0 - b - best_x))
     } else {
         f64::INFINITY
     };
 
-    let (mut size, mut power) = (largest_residue, 1.0 / r);
-    let mut terms = Vec::with_capacity(MAX_TERMS);
-    for k in 1..=MAX_TERMS {
-        let order = order(k);
-        let negligible = |tail: f64| tail <= 0.25 * f64::EPSILON * size;
-        let tail = bound(1.0 - order.hi, power);
-        if order.hi < 1.0 && negligible(tail) {
-            return Some((terms, tail));
+    let (mut largest, mut power) = (largest_residue, 1.0 / r);
+    let mut terms = Vec::new();
+    loop {
+        // The remainder after n = k - 1 terms is at most bound(x, r^-k).
+        let k = terms.len() + 1;
+        let y = b_minus_ak(k);
+        let x = 1.0 - y.hi;
+        let remainder = bound(x, power);
+        let negligible = |bound: f64| bound <= 0.25 * f64::EPSILON * largest;
+        if x > 0.0 && negligible(remainder) {
+            return Some((terms, remainder));
         }
-        // (one of the first two terms can be 0)
-        (k <= 2 || negligible(least)).then_some(())?;
-        let (c, t, q, error) = coefficient::<false>(order.hi, order.lo)?;
+        // Give up if no remainder can be negligible. (one of the first two terms can be 0)
+        (k <= 2 || k < MAX_TERMS && negligible(least_bound)).then_some(())?;
+        let (c, t, q, error) = coefficient::<false>(y.hi, y.lo)?;
         let c = c * (1.0 - t) / q;
-        terms.push((c, error * c.abs()));
+        // The factor 1 - t rounds twice.
+        terms.push((c, (error + f64::EPSILON) * c.abs()));
         // The terms past the least bound only grow.
-        if 1.0 - order.hi <= x {
-            size = size.max(c.abs() * power);
+        if x <= best_x {
+            largest = largest.max(c.abs() * power);
         }
-        power /= r;
+        // an upper bound of r^-(k + 1) that does not underflow
+        power = (power / r).max(f64::MIN_POSITIVE);
     }
-    None
 }
 
-/// Minus the sum of `c_k z^-k` over k >= 1 by Horner's method, for the given `c_k` and their error
-/// bounds, and its componentwise error bound in eps.
-fn sum_inverse_powers(terms: &[(f64, f64)], z: C64, r: f64) -> (C64, C64) {
-    // The components of 1 / z err by 2 eps.
-    let w = -z.conj() / r / r;
+/// The sum of `-c_k (-w)^k` over k >= 1 by Horner's method, for the given `c_k` and their error
+/// bounds and for w = -1 / z, and its componentwise error bound in eps.
+fn sum_inverse_powers(terms: &[(f64, f64)], w: C64) -> (C64, C64) {
     let (sum, error) = terms
         .iter()
         .rfold((C64::ZERO, C64::ZERO), |(sum, error), &(c, c_error)| {
             let inner = c64(c, 0.0) - sum;
+            // The components of w err by 2 eps, and the subtraction by 0.5 eps.
             let inner_error = error + c64(c_error, 0.0) + abs(inner) * (2.5 * f64::EPSILON);
             let product = inner * w;
             (product, abs_mul(inner_error, w) + mul_rounding(inner, w, product))
