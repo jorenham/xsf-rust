@@ -43,7 +43,9 @@ fn refined_roots(
     // endpoint.
     //
     // Unlike in SciPy, a root and its weight where the polynomials overflow are the eigenvalue and
-    // 0, instead of NaN for all. the rounding errors of the refined roots
+    // 0, instead of NaN for all.
+    //
+    // `dx` are the rounding errors of the refined roots.
     let mut dx = vec![0.0; x.len()];
     for (xi, dxi) in x.iter_mut().zip(&mut dx) {
         for _ in 0..4 {
