@@ -7187,6 +7187,24 @@ fn test_hyp2f1_f64_x_gt_1_near_neg_int_principal() {
 }
 
 #[test]
+fn test_hyp2f1_f64_connection_near_one() {
+    // Arb at the exact binary64 inputs: a large cancelling sum, a or b near zero, c near a pole,
+    // and c near a or b.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        5e-15,
+        &[
+            ((5.988, -6.6, 1.0, 0.905), [-0.037_624_261_295_891_66; 2]),
+            ((5.7e-14, -2.5, -7.3, 0.998), [0.996_016_503_875_465_4; 2]),
+            ((-3.1e-13, 8.0, 0.786, 0.991), [-44.239_157_743_804_7; 2]),
+            ((4.0, 6.0, -5.000_000_000_000_05, 0.996), [1.836_536_501_118_228_5e55; 2]),
+            ((-7.1, -8.4, -7.100_000_000_000_05, 0.99), [-9.777_069_662_250_439e-13; 2]),
+            ((5.0, -8.8, 5.0_f64.next_up().next_up(), 0.91), [6.270_960_762_924_228e-10; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_f64_cut_excess_sign() {
     let a = -1.0 + f64::EPSILON / 2.0;
     let c = 2.0 / f64::EPSILON;

@@ -31,7 +31,7 @@ use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
-use crate::xsf::hyp2f1_cut_limit;
+use crate::xsf::{hyp2f1_cut_limit, hyp2f1_real_connection};
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
@@ -2359,6 +2359,22 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if pole && a != c && b != c && x.is_finite() {
         return f64::INFINITY; // goto hypdiv
     }
+    // Unlike in xsf, first try the 1 - x connection with an exact c - a - b, unless c > 0 and the
+    // power or Euler series needs no recurrence and ends within 256 terms, as its term n is about
+    // n^(-|d| - 1) x^n.
+    let (u, v) = if d <= -1.0 { (c - a, c - b) } else { (a, b) };
+    let upper = if u.abs() > v.abs() { u } else { v };
+    let short = c > 0.0
+        && !recurrence_eligible(upper, c, false)
+        && 8.0 * (d.abs() + 1.0) + 256.0 * s / LN_2 > f64::from(f64::MANTISSA_DIGITS);
+    if outer
+        && (HYP2F1_RECUR_NEAR1..1.0).contains(&x)
+        && !(short || [a, b, c - a, c - b].into_iter().any(is_nonpos_int))
+        && let Some((y, err)) = hyp2f1_real_connection(a, b, c, x)
+        && err <= HYP2F1_EPS
+    {
+        return y;
+    }
     let c_near_pole = near_pole(c);
     // Unlike in xsf, try the terminating polynomial and recurrence before the series.
     if outer
@@ -2412,21 +2428,14 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
             if outer && (short(a, ia) || short(b, ib)) {
                 return hypok_polynomial(a, b, c, x, f64::NAN, neg, saved).unwrap_or(f64::NAN);
             }
-            // Unlike in xsf, retry a failed near-pole series with the 1 - x or 1/x connection.
-            // Their series (DLMF 15.8.4, 15.8.2) don't have the lower parameter c. Only if a, b,
-            // c - a and c - b aren't near non-positive integers, and NaN unless the result is
-            // normal, as their gamma functions can over- or underflow.
+            // Unlike in xsf, retry a failed near-pole series with the 1/x connection. Its series
+            // (DLMF 15.8.2) don't have the lower parameter c. Only if a, b, c - a and c - b aren't
+            // near non-positive integers, and NaN unless the result is normal, as its gamma
+            // functions can over- or underflow.
             if [a, b, c - a, c - b].into_iter().any(near_neg_int) {
                 return f64::NAN;
             }
             let normal = |y: f64| if y.is_normal() { y } else { f64::NAN };
-            if x > HYP2F1_RECUR_NEAR1 {
-                let (y, _, err) = hyt2f1(a, b, c, x);
-                // (and unless its error estimate leaves at least half of the digits)
-                if err <= f64::EPSILON.sqrt() {
-                    return normal(y);
-                }
-            }
             if x < -1.0 {
                 let e = b - a;
                 if integer_distance(e) > HYP2F1_EPS {
