@@ -331,7 +331,7 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let (mut sum, mut error) = (ComplexDd(Dd::ZERO, Dd::ZERO), C64::ZERO);
     for k in (0..MAX_TERMS).map(f64::from) {
         let x = Dd::new(a) * k + b;
-        // Only the low part of x rounds, and it is below eps |x| and 2 a k.
+        // Combining the residuals of the product and the sum costs at most eps^2 |x| and eps a k.
         let x_error = (EPSILON_SQ * x.hi.abs()).min(f64::EPSILON * a * k);
         let (c, c_error) = rgamma_dd(x, x_error)?;
         sum = sum + power.scale(c);
