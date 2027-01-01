@@ -209,10 +209,11 @@ fn rgamma_split(x: f64) -> (f64, f64, f64) {
     }
 }
 
+/// The most terms of the defining series. Keeps the recurrence rounding k eps within TOL.
+const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
+
 /// The defining series. For x >= 2, Gamma(x + a) / Gamma(x) >= (x - 1)^a by log convexity.
 fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
-    // Keeps the recurrence rounding k eps within TOL.
-    const MAX_TERMS: u32 = (TOL / f64::EPSILON) as u32;
     // The terms shrink once x - 1 > r^(1/a).
     (r <= 1.0 || a.mul_add(f64::from(MAX_TERMS), b) > 1.0 + r.powf(1.0 / a)).then_some(())?;
     // For |z| > 1, terms from x >= 2 on follow by recurrence, scaled by Gamma(b) if b >= 2.
@@ -263,7 +264,7 @@ fn series(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         sum_error += error.0;
         let last = k == f64::from(MAX_TERMS);
         // The tail is not worth its cost before the terms are small.
-        let small = last || x.hi <= -3.0 || term.norm() <= f64::EPSILON * sum.norm();
+        let small = last || term.norm() <= f64::EPSILON * sum.norm();
         if small
             && let Some(tail) =
                 tail(a, z, r, (k, x.hi), (term.norm() + error.1, power.0.norm().ldexp(exponent)))
@@ -296,8 +297,8 @@ fn tail(a: f64, z: C64, r: f64, (k, x): (f64, f64), (term, power): (f64, f64)) -
     let (bound, ratio) = if x >= 2.0 {
         (term, r / (x - 1.0).powf(a))
     } else {
-        // Later |rgamma| are at most Gamma(1 - x) / π by reflection.
-        (x <= -3.0).then_some((power * gamma(1.0 - x) / PI, r))?
+        // Later |rgamma| are at most Gamma(1 - x) / π by reflection, and at most 6 / π for x > -3.
+        (power * gamma((1.0 - x).max(4.0)) / PI, r)
     };
     (ratio < 1.0).then(|| {
         let tail = bound * ratio / (1.0 - ratio);
@@ -314,10 +315,17 @@ fn negligible(tail: C64, sum: C64) -> bool {
 
 /// The defining series in double-double, where large terms cancel.
 fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
-    const MAX_TERMS: u32 = 160;
-    // Fail early unless the last term can be negligible.
-    let last = a.mul_add(f64::from(MAX_TERMS), b).max(2.0);
-    (gammaln(last) - f64::from(MAX_TERMS) * r.ln() > -LN_EPSILON).then_some(())?;
+    // Fail early unless the last term can be negligible next to the first. (as in `tail`)
+    let ln_rgamma = |x: f64| {
+        if x >= 2.0 {
+            -gammaln(x)
+        } else {
+            gammaln((1.0 - x).max(4.0))
+        }
+    };
+    let terms = f64::from(MAX_TERMS);
+    let last = ln_rgamma(a.mul_add(terms, b)) + terms * r.ln();
+    (last < ln_rgamma(b) + LN_EPSILON).then_some(())?;
     // `parts` bounds the components of the power, also for those of the exact products.
     let (mut power, mut parts) = (ComplexDd(Dd::ONE, Dd::ZERO), C64::ONE);
     let (mut sum, mut error) = (ComplexDd(Dd::ZERO, Dd::ZERO), C64::ZERO);
