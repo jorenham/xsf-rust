@@ -374,7 +374,7 @@ fn asymptotic(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         return Some(C64::INFINITY);
     }
     let (terms, remainder) = inverse_powers(a, b, z, r, rho, ln_largest.exp())?;
-    let start = sum_inverse_powers(&terms, w);
+    let start = add_inverse_powers((C64::ZERO, C64::ZERO), &terms, w);
     // All poles count, and a residue with an uncertain phase only as an error.
     let (value, scale) = add_residues::<true>(start, a, b.into(), z, rho, &poles, 0.0);
     let remainder = c64(remainder, if z.is_real() { 0.0 } else { remainder });
@@ -458,18 +458,22 @@ fn inverse_power(a: f64, b: f64, k: usize) -> Option<(f64, f64)> {
     Some((c, (error + f64::EPSILON) * c.abs()))
 }
 
-/// The sum of `-c_k (-w)^k` over k >= 1 by Horner's method, for the given `c_k` and their error
-/// bounds and for w = -1 / z, and its componentwise error bound in eps.
-fn sum_inverse_powers(terms: &[(f64, f64)], w: C64) -> (C64, C64) {
-    let (sum, error) = terms
-        .iter()
-        .rfold((C64::ZERO, C64::ZERO), |(sum, error), &(c, c_error)| {
-            let inner = c64(c, 0.0) - sum;
-            // The components of w err by 2 eps, and the subtraction by 0.5 eps.
-            let inner_error = error + c64(c_error, 0.0) + abs(inner) * (2.5 * f64::EPSILON);
-            let product = inner * w;
-            (product, abs_mul(inner_error, w) + mul_rounding(inner, w, product))
-        });
+/// `start z^-n` minus the sum of `c_k z^-k` over 1 <= k <= n by Horner's method, for w = -1 / z and
+/// the n terms `c_k` with their error bounds. The error bounds of `start` and of the result are
+/// componentwise and in eps.
+fn add_inverse_powers((sum, scale): (C64, C64), terms: &[(f64, f64)], w: C64) -> (C64, C64) {
+    let error = scale * f64::EPSILON;
+    let start = (sum, (error, error.norm()));
+    let fold = |(sum, (error, modulus)): (C64, (C64, f64)), &(c, c_error): &(f64, f64)| {
+        let inner = c64(c, 0.0) - sum;
+        // The components of w err by 2 eps, and the subtraction by 0.5 eps.
+        let added = c64(c_error, 0.0) + abs(inner) * (2.5 * f64::EPSILON);
+        let product = inner * w;
+        let rounding = mul_rounding(inner, w, product);
+        let error = (error + added, modulus + added.norm());
+        (product, mul_error(error, (w, w.norm()), rounding))
+    };
+    let (sum, (error, _)) = terms.iter().rfold(start, fold);
     (sum, error / f64::EPSILON)
 }
 
@@ -479,27 +483,6 @@ fn sum_inverse_powers(terms: &[(f64, f64)], w: C64) -> (C64, C64) {
 fn split_terms(a: f64, b: f64, rho: f64) -> usize {
     let peak = (rho - 3.0).min(-0.5 * LN_EPSILON);
     ((peak + b) / a - 1.0).ceil().clamp(0.0, MAX_TERMS as f64) as usize
-}
-
-/// `sum z^-n` minus the first n inverse powers, for a `sum` with an error bound in eps and for
-/// w = -1 / z.
-fn add_inverse_powers(
-    (sum, scale): (C64, C64),
-    a: f64,
-    b: f64,
-    w: C64,
-    n: usize,
-) -> Option<(C64, C64)> {
-    let terms: Option<Vec<_>> = (1..=n).map(|k| inverse_power(a, b, k)).collect();
-    let power = (0..n).fold(C64::ONE, |power, _| power * -w);
-    let product = sum * power;
-    // Each factor -w errs by 2 eps, and each product by at most 2 eps in modulus.
-    let steps = 4.0 * n as f64 * sum.norm() * power.norm();
-    let error =
-        abs_mul(scale + abs(sum), power) + c64(steps, if w.is_real() { 0.0 } else { steps });
-    let (head, head_error) = sum_inverse_powers(&terms?, w);
-    let total = head + product;
-    Some((total, head_error + error + abs(total) * 0.5))
 }
 
 /// Which parts of the quadrature use double-double arithmetic.
@@ -567,7 +550,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
         };
         let exponent = if n > 0 {
             // The series is better for a or b - a this large.
-            (growth(b.max(a)) <= loss - reserve).then_some(())?;
+            (RETRY || growth(b.max(a)) <= loss - reserve).then_some(())?;
             // The factor z^-n reduces the integrand.
             let power = a - order.hi;
             (power * high.ln()).max(power * low.ln()) - a * n as f64 * rho.ln()
@@ -588,7 +571,10 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
     };
     let start = quadrature(a, a - order, z, layout);
     let (start, order) = match w {
-        Some(w) if n > 0 => (add_inverse_powers(start, a, b, w, n)?, b.into()),
+        Some(w) if n > 0 => {
+            let terms: Option<Vec<_>> = (1..=n).map(|k| inverse_power(a, b, k)).collect();
+            (add_inverse_powers(start, &terms?, w), b.into())
+        },
         _ => (start, order),
     };
     let (sum, scale) = add_residues::<RETRY>(start, a, order, z, rho, &poles, layout.1);
