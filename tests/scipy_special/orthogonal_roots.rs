@@ -660,7 +660,7 @@ fn test_roots_jacobi_branches() {
     let expected = [-4.224_325_684_110_121e-8, 4.966_904_781_994_819e-9];
     xsref::assert_close([x[1], w[1]], expected, 8.0 * f64::EPSILON, (6, 1e15, 1e15));
 
-    // p_2 cancels next to the end with the larger exponent
+    // p_2 cancels next to the end with the smaller exponent
     let (x, w) = xsf::roots_sh_jacobi(3, 1e14, 0.0);
     let expected = [6.289_945_082_937_062e-14, 1.038_925_650_158_740_6e-16];
     xsref::assert_close([x[2], w[2]], expected, 8.0 * f64::EPSILON, (3, 1e14, 0.0));
