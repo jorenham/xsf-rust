@@ -86,7 +86,7 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
         let careful = || contour(a, b, z, r, least, Precision::Careful);
         let sum_dd = || series_dd(a, b, z, r);
         // The integral takes about as long as this many terms.
-        let terms = if b < 0.0 { 150 } else { 50 };
+        let terms = 50.0 - 20.0 * b.min(0.0);
         let value = if may_converge(a, b, r, terms) {
             sum_dd().or_else(careful)
         } else {
@@ -315,7 +315,7 @@ fn negligible(tail: C64, sum: C64) -> bool {
 }
 
 /// Whether the last of the first `terms` terms can be negligible next to the first. (as in `tail`)
-fn may_converge(a: f64, b: f64, r: f64, terms: u32) -> bool {
+fn may_converge(a: f64, b: f64, r: f64, terms: f64) -> bool {
     let ln_rgamma = |x: f64| {
         if x >= 2.0 {
             -gammaln(x)
@@ -323,13 +323,12 @@ fn may_converge(a: f64, b: f64, r: f64, terms: u32) -> bool {
             gammaln((1.0 - x).max(4.0))
         }
     };
-    let k = f64::from(terms);
-    ln_rgamma(a.mul_add(k, b)) + k * r.ln() < ln_rgamma(b) + LN_EPSILON
+    ln_rgamma(a.mul_add(terms, b)) + terms * r.ln() < ln_rgamma(b) + LN_EPSILON
 }
 
 /// The defining series in double-double, where large terms cancel.
 fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
-    may_converge(a, b, r, MAX_TERMS).then_some(())?;
+    may_converge(a, b, r, f64::from(MAX_TERMS)).then_some(())?;
     // `parts` bounds the components of the power, also for those of the exact products.
     let (mut power, mut parts) = (ComplexDd(Dd::ONE, Dd::ZERO), C64::ONE);
     let (mut sum, mut error) = (ComplexDd(Dd::ZERO, Dd::ZERO), C64::ZERO);
@@ -351,6 +350,9 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             if k == f64::from(MAX_TERMS - 1) || negligible(tail, value) {
                 return checked(value, error + tail + abs(value) * (0.5 * f64::EPSILON));
             }
+            // Stop if the error is too large for anything the sum can still become.
+            let most = abs(value) + tail;
+            (error.re <= TOL * most.re && error.im <= TOL * most.im).then_some(())?;
             // The rest of the sum may now err by a few eps.
             rough = negligible(tail * (COEFFICIENT_ERROR * f64::EPSILON), value);
         }
