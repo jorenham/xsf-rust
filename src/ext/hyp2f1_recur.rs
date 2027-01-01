@@ -1416,7 +1416,7 @@ fn recip_log(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<Scaled> {
 }
 
 /// `F(a, b; c; x)` for `x < -1`, `0 < a <= b` and `a < c` by `recip_log` if its error bound is at
-/// most `tol`, or else far from 0 by `recip_log_dd`
+/// most `tol`, or else for `x <= -19` by `recip_log_dd`
 pub(crate) fn hyp2f1_recip_log(a: f64, b: f64, c: f64, x: f64, tol: f64) -> Option<f64> {
     let (a, b, c, s) = (Dd::new(a), Dd::new(b), Dd::new(c), Dd::ONE - x);
     let (w, ln_s) = (Dd::ONE / s, ln_dd(s));
@@ -1426,16 +1426,17 @@ pub(crate) fn hyp2f1_recip_log(a: f64, b: f64, c: f64, x: f64, tol: f64) -> Opti
         return Some(y);
     }
     // (below 20, its gamma functions take longer than the Pfaff series of `hyp2f1`)
-    (s.hi >= 20.0).then(|| recip_log_dd(a, b, c, w, ln_s))?
+    (s.hi >= 20.0)
+        .then(|| recip_log_dd(a, b, c, w, ln_s))
+        .flatten()
 }
 
-/// The most terms of each sum of `recip_log_dd`: it is for short sums, and then no term with
-/// `k < n` underflows if a later one matters, as the terms first fall to at least about
-/// `exp(-n / e)`
+/// The most terms of each sum of `recip_log_dd`, which is only worth it for short sums
 const RECIP_LOG_DD_TERMS: u32 = 200;
 
 /// The limit of `recip_log` for an integer `n = b - a` (DLMF 15.8.9) in double-double, if its error
-/// bound is at most `HYP2F1_EPS`, for `a > 0`, `c > a` and `w < 1/2`:
+/// bound is at most `HYP2F1_EPS`, for `a > 0`, `c > a` and `w < 1/2`, with `beta_k` as there at
+/// `eps = 0`:
 ///
 /// ```text
 /// F(a, b; c; t) = (1 - t)^-a Gamma(c) Gamma(max(n, 1)) / (Gamma(b) Gamma(c - a)) S

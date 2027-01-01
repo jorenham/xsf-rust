@@ -2283,19 +2283,20 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return y;
     }
 
-    // Unlike in xsf, near integer gaps use one of two series, except for the (faster) polynomials
-    // and with room for c and 1/c. The second is Pfaff's in DD, using the larger upper as the power
-    // parameter so c - v stays positive (DLMF 15.8.1). Heuristically budget s terms per natural log
-    // unit of decay. If x is far from 0, the logarithmic one in 1/(1 - x) is much shorter
-    // (DLMF 15.8.9), so that comes first, with a stricter error bound if the other can replace it.
+    // Unlike in xsf, for a, b > 0 and b - a near an integer, first try two other series, unless it
+    // is a polynomial (which is faster) or c or 1/c is huge:
+    // - for x <= -9 the much shorter logarithmic one in 1/(1 - x) (DLMF 15.8.9), with a stricter
+    //   error bound if the next one can replace it
+    // - Pfaff's in DD, with the larger upper as the power parameter so c - v stays positive (DLMF
+    //   15.8.1). Heuristically budget s terms per natural log unit of decay.
     let (v, u) = (a.min(b), a.max(b));
-    let gap = Dd::new(c) - u;
+    let cu = Dd::new(c) - u;
     if outer
         && x < -1.0
         && v > 0.0
         && c > v
         && near_int(b - a)
-        && !(gap <= 0.0 && gap.is_integer())
+        && !(cu <= 0.0 && cu.is_integer())
         && (1.0 / HYP2F1_SCALE..=HYP2F1_SCALE).contains(&c)
     {
         let pfaff = call.regime_recur && s * -MACHEP.ln() < HYP2F1_MAXITER as f64;
