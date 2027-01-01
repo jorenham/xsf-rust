@@ -37,20 +37,17 @@ use crate::xsf::specfun::ComplexDd;
 use crate::xsf::tools::Real;
 use crate::{cospi, sinpi};
 
-fn hyp2f1_transform1_generator(
-    [a, b, c]: [f64; 3],
-    z: C64,
-    near_integer: bool,
-) -> impl FnMut() -> (C64, C64) {
+fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
-    // Unlike in xsf, correct the phase on the cut for the rounding of c - a - b. Near an integer
-    // the poles of the two solutions cancel only for the same rounded value.
-    let balance = Dd::new(c) - a - b;
-    let rounding = if near_integer { 0.0 } else { balance.lo };
-    let factors = [
-        c64(four_gammas(c, c - a - b, c - a, c - b), 0.0),
-        w.powf(balance.hi) * (1.0 + w.ln() * rounding) * four_gammas(c, a + b - c, a, b),
-    ];
+    let balance = c - a - b;
+    let mut power = w.powf(balance);
+    // Unlike in xsf, correct Re w^(c - a - b), which vanishes at half-integers on the cut, for the
+    // rounding of c - a - b. Im w^(c - a - b) vanishes at the poles of Γ(a + b - c), which rounds
+    // alike.
+    let rounding = f64::from(Dd::new(c) - a - b - balance);
+    power.re -= rounding * w.im.atan2(w.re) * power.im;
+    let factors =
+        [c64(four_gammas(c, balance, c - a, c - b), 0.0), power * four_gammas(c, a + b - c, a, b)];
     connection_terms(
         [[a, b, a + b - c + 1.0], [c - a, c - b, c - a - b + 1.0]],
         w,
@@ -1065,7 +1062,7 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
         // converge relative to the sum after the first pair unless lossy, and then continue from
         // the real axis instead.
         let sum = |minus_first| {
-            let mut terms = hyp2f1_transform1_generator(params, z, near_integer);
+            let mut terms = hyp2f1_transform1_generator(a, b, c, z);
             let first = terms();
             let mut head = Some(first);
             let terms = || head.take().unwrap_or_else(&mut terms);
@@ -1172,16 +1169,10 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     result.check_offset = incomplete || estimate.is_lossy() && continued.is_none();
     // Unlike in xsf, replace a sum that hides a loss from the offset of c - a - b to an integer.
     let reflected = if balance > 0.0 { first.1 } else { first.0 };
-    // (on the cut lips, relative to the smaller part, as only the reflected solution has an Im
-    // part)
-    let scale = if on_cut_lip(w) {
-        result.value.min_component_abs()
-    } else {
-        result.value.norm()
-    };
+    let norm = reflected.norm() / result.value.norm();
     if near
         && !result.pair
-        && offset_error(params, z, terms, reflected.norm() / scale) > HYP2F1_ETHRESH
+        && offset_error(params, z, terms, norm) > HYP2F1_ETHRESH
         && let Some(check) = offset_connection::<false>(params, w, false)
         && let Some(check) = resolved_offset(check, result.value)
     {

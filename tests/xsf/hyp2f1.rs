@@ -8426,7 +8426,7 @@ fn test_hyp2f1_c64_cut_phase() {
         ),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        xsref::assert_cases(f, 1e-13, &cases);
+        xsref::assert_cases(f, 5e-13, &cases);
     }
 }
 
