@@ -12,8 +12,8 @@ use core::ops::{Add, Mul};
 use crate::consts::SQRT_EPSILON;
 use crate::ext::{ln_dd, ln_gamma, scaled_gamma_ratio_dd};
 use crate::utils::pow2;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_prod, two_sum};
-use crate::xsf::cephes::gamma;
+use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::cephes::{gamma, psi};
 
 /// Changes of an exponent below this matter less than rounding, as they change the nodes and
 /// weights by a factor of up to about `ln(n^2)` times as much (except for a node next to 0)
@@ -137,8 +137,8 @@ fn check_jacobi(n: usize, alpha: f64, beta: f64) {
 struct Jacobi {
     p: Dd,
     q: Dd,
-    /// `p (p - 2) / 4` and `q (q - 2) / 4`
-    squares: [Dd; 2],
+    /// `p (p - 2) / 4` and `q (q - 2) / 4`, for the poles of `u'' / u` at 0 and 1
+    poles: [Dd; 2],
     /// `n (n + p + q - 1)`
     lambda: Dd,
     /// `lambda + p q / 2`
@@ -151,30 +151,30 @@ struct Jacobi {
 impl Jacobi {
     /// For the degree `n > 2`
     fn new(n: usize, p: Dd, q: Dd) -> Self {
-        let (pq, m) = (p + q, n as f64);
-        let t = |k: f64| pq + 2.0 * (k - 1.0);
+        let (sum, m) = (p + q, n as f64);
+        let t = |k: f64| sum + 2.0 * (k - 1.0);
         // the squared off-diagonal entries of the Jacobi matrix, times t + 1 (DLMF 18.9.2)
         let squared = |k: f64| {
-            let (t, product) = (t(k), (p + (k - 1.0)) * (q + (k - 1.0)) * (pq + (k - 2.0)) * k);
+            let (t, product) = (t(k), (p + (k - 1.0)) * (q + (k - 1.0)) * (sum + (k - 2.0)) * k);
             product.quick_div(t * t * (t - 1.0))
         };
         let row = |k: f64| {
-            let d = ((p - q) * (pq - 2.0)).quick_div(t(k) * (t(k) + 2.0));
+            let d = ((p - q) * (sum - 2.0)).quick_div(t(k) * (t(k) + 2.0));
             (d.mul_pwr2(0.5) + 0.5, squared(k).quick_div(t(k) + 1.0))
         };
         // (DLMF 18.9.17)
         let recurrence = Recurrence {
             rows: (2..n).map(|k| row(k as f64)).collect(),
-            slope: [p.mul_pwr2(0.5) + ((q + (m - 1.0)) * m).quick_div(t(m)), pq.mul_pwr2(0.5) + m],
+            slope: [p.mul_pwr2(0.5) + ((q + (m - 1.0)) * m).quick_div(t(m)), sum.mul_pwr2(0.5) + m],
             c: squared(m),
         };
-        let b = (p + 1.0).quick_div(pq + 2.0);
-        let first = [p.quick_div(pq), b.mul_pwr2(2.0), (b * p).quick_div(pq + 1.0)];
-        let lambda = (pq + (m - 1.0)) * m;
+        let b = (p + 1.0).quick_div(sum + 2.0);
+        let first = [p.quick_div(sum), b.mul_pwr2(2.0), (b * p).quick_div(sum + 1.0)];
+        let lambda = (sum + (m - 1.0)) * m;
         Self {
             p,
             q,
-            squares: [p, q].map(|v| (v * (v - 2.0)).mul_pwr2(0.25)),
+            poles: [p, q].map(|v| (v * (v - 2.0)).mul_pwr2(0.25)),
             lambda,
             kappa: lambda + (p * q).mul_pwr2(0.5),
             first,
@@ -203,21 +203,13 @@ impl Weighted for Jacobi {
         [(x - d).mul_pwr2(2.0), ((x - b) * x + c).mul_pwr2(4.0)]
     }
 
-    fn first_ratio(&self, x: f64) -> f64 {
-        // p_2 as in double-double, as it cancels for large p and q
-        let [d, b, c] = self.first;
-        let (y, dy) = two_sum(x, -b.hi);
-        let (product, error) = two_prod(y, x);
-        (product + c.hi + (error + (c.lo + (dy - b.lo) * x))) / (x - d.hi)
-    }
-
     fn sigma(&self, x: Dd) -> Dd {
         x * (1.0 - x)
     }
 
     fn curvature(&self, x: Dd) -> f64 {
         let (r, s) = (1.0 / x.hi, 1.0 / (1.0 - x.hi));
-        let [p2, q2] = self.squares;
+        let [p2, q2] = self.poles;
         (p2.hi * r - self.kappa.hi * s) * r + q2.hi * s * s
     }
 
@@ -232,9 +224,9 @@ impl Weighted for Jacobi {
 
     fn step(&self, x: Dd, du: Dd, h: f64) -> (Dd, Dd) {
         let s = x.quick_div(1.0 - x);
-        let [p2, q2] = self.squares;
+        let [p2, q2] = self.poles;
         // (1 + d h - s h^2)^2 u'' = (q0 + q1 h + q2 h^2) u at x + x h, where the derivatives are
-        // for h, as x^TAYLOR_TERMS can underflow
+        // for h, as x^TAYLOR_TERMS can underflow. As u(x) = 0, `du` keeps its unit.
         let d = 1.0 - s;
         let coefficients = [
             (q2 * s - self.kappa) * s + p2,
@@ -257,7 +249,7 @@ impl Weighted for Jacobi {
 /// where it is `p - 1`, both ascending
 fn jacobi_zeros(n: usize, p: Dd, q: Dd) -> [Vec<Zero>; 2] {
     if n == 2 {
-        // (twice as fast as below)
+        // the zeros of p_2, where |p_2'| is the same (twice as fast as below)
         let scale = p + q + 1.0;
         let root = ((p + 1.0) * (q + 1.0)).quick_div(scale).sqrt();
         return [q, p].map(|v| {
@@ -268,11 +260,6 @@ fn jacobi_zeros(n: usize, p: Dd, q: Dd) -> [Vec<Zero>; 2] {
                 e: 0,
             }]
         });
-    }
-    // Most zeros are next to the end with the smaller exponent.
-    if p > q {
-        let [lower, upper] = jacobi_zeros(n, q, p);
-        return [upper, lower];
     }
     let jacobi = Jacobi::new(n, p, q);
     let upper = if (p - q).hi.abs() < SQRT_EPSILON {
@@ -328,8 +315,11 @@ fn jacobi_mass(n: usize, [p, q]: [Dd; 2], s: Dd) -> (Dd, i32) {
         && beta.is_normal()
         && s.hi < MAX_E
     {
+        // to first order in the rounding errors of p and q (DLMF 5.2.2)
+        let psi_pq = psi(p.hi + q.hi);
+        let error: f64 = [p, q].map(|v| v.lo * (psi(v.hi) - psi_pq)).iter().sum();
         let e = s.hi.round();
-        let (m, k) = (Dd::new(beta) * (s - e).hi.exp2()).frexp();
+        let (m, k) = (Dd::new(beta) * (s - e).hi.exp2() * (1.0 + error)).frexp();
         return (m, e as i32 + k);
     }
     // Unlike in SciPy, the weights can be finite where the mass isn't.
@@ -457,6 +447,7 @@ pub fn roots_gegenbauer(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
 
 /// The Gauss-Jacobi rule for two exponents `p - 1`
 fn gegenbauer(n: usize, p: Dd) -> (Vec<f64>, Vec<f64>) {
+    // Unlike in SciPy, which only does so for `alpha == 0`, also for negligible exponents.
     if (p - 0.5).hi.abs() < NEGLIGIBLE {
         roots_chebyshev_t(n)
     } else {
@@ -1028,9 +1019,6 @@ trait Weighted {
     /// `[2^(k-1) p_(k-1), 2^k p_k]` from which the rows continue
     fn first_polynomials(&self, x: Dd) -> [Dd; 2];
 
-    /// `p_k / p_(k-1)` for these
-    fn first_ratio(&self, x: f64) -> f64;
-
     fn sigma(&self, x: Dd) -> Dd;
 
     /// `u'' / u`
@@ -1050,7 +1038,9 @@ trait Weighted {
         let Recurrence { rows, slope, c } = self.recurrence();
         let h = newton(h, |h| {
             let x = x.hi + h;
-            let first = self.first_ratio(x);
+            // `p_k / p_(k-1)`, in double-double as `p_2` cancels for large p and q
+            let [prev, p] = self.first_polynomials(x.into());
+            let first = p.hi / (2.0 * prev.hi);
             let ratio = rows.iter().fold(first, |r, (d, s)| x - d.hi - s.hi / r);
             self.sigma(x.into()).hi / (slope[0].hi - slope[1].hi * x + c.hi / ratio)
         });
@@ -1104,7 +1094,7 @@ trait Weighted {
 }
 
 /// A point just below the first zero of `u` in [`Weighted`], where `1 / bound` is the sum of the
-/// reciprocal zeros, and `u'' / u = 2 root (y - x) / sigma^2` next to the turning point `y`
+/// reciprocal zeros, and `u'' / u = root (y - x) / sigma^2` next to the turning point `y`
 fn below_first_zero(bound: f64, y: f64, sigma: f64, root: f64) -> f64 {
     // For a large exponent, u is like Ai(-t) with t = 0 at about y. The first zero is at t = 2.34,
     // and this is at t = 1.89.
@@ -1133,10 +1123,6 @@ impl Weighted for Laguerre {
 
     fn first_polynomials(&self, _: Dd) -> [Dd; 2] {
         [Dd::ZERO, Dd::ONE]
-    }
-
-    fn first_ratio(&self, _: f64) -> f64 {
-        f64::INFINITY
     }
 
     fn sigma(&self, x: Dd) -> Dd {
@@ -1296,7 +1282,8 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// The number of terms of the Taylor series in [`taylor_zero`], and how many of them are computed
 /// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
 /// its value from the 43rd on, and below 1e-3 of it from the 17th, so f64 suffices for the latter.
-/// In [`laguerre_rule`], this holds for `h <= x / 3`, as the series converges for `|h| < x`.
+/// In [`Weighted::zeros`], this holds for `h <= x / 3`, as the series converges for `|h| < x` (and
+/// for the Jacobi rules, which step from 0 to the middle, `x <= 1 - x`).
 const TAYLOR_TERMS: usize = 44;
 const TAYLOR_DD_TERMS: usize = 16;
 

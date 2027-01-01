@@ -647,3 +647,24 @@ fn test_roots_overflowing_polynomials() {
     let (_, w) = xsf::roots_sh_jacobi(500, 1500.0, 1500.0);
     assert!(w.iter().all(|&w| w == 0.0));
 }
+
+/// Arb
+#[test]
+fn test_roots_jacobi_branches() {
+    // nearly equal exponents: the middle node is next to 0
+    let (x, _) = xsf::roots_jacobi(47, 0.0, 1e-9);
+    xsref::assert_close(x[23], 1.653_378_240_562_906_6e-11, 4.0 * f64::EPSILON, (47, 0.0, 1e-9));
+
+    // p_2 cancels in the recurrence
+    let (x, w) = xsf::roots_jacobi(6, 1e15, 1e15);
+    let expected = [-4.224_325_684_110_121e-8, 4.966_904_781_994_819e-9];
+    xsref::assert_close([x[1], w[1]], expected, 8.0 * f64::EPSILON, (6, 1e15, 1e15));
+
+    // alpha + 1/2 rounds in the mass
+    let (_, w) = xsf::roots_gegenbauer(1, 255.9);
+    xsref::assert_close(w[0], 0.110_745_898_964_683_3, 2.0 * f64::EPSILON, (1, 255.9));
+
+    // the mass is about 2^(10^15)
+    let (_, w) = xsf::roots_jacobi(1, -0.999, 1e15);
+    assert_eq!(w[0], f64::INFINITY);
+}

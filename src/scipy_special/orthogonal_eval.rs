@@ -3148,7 +3148,7 @@ fn eval_jacobi_l<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         let mut p = d + 1.0;
         // Unlike in xsf, `binom(n + alpha, n)` is the product of `(k + alpha) / k` for
         // `alpha > -1`, without the rounding of `n + alpha` in `jacobi_binom`, which costs up to
-        // about `ln(n) ulp(n)` (relative), e.g. for the weights of `roots_jacobi`.
+        // about `ln(n) ulp(n)` (relative).
         let mut binom = alpha + 1.0;
         // Unlike in xsf, take p_2 from DLMF 18.5.7 where the first step of the recurrence cancels.
         let first = i32::from(first_step_cancels(alpha, beta));
