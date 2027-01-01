@@ -27,7 +27,7 @@ use crate::xsf::cephes::consts::{MACHEP, MAXGAM, MAXLOG};
 use crate::xsf::cephes::dd_real::{
     DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, quick_two_sum, two_prod, two_sum,
 };
-use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, rgamma};
+use crate::xsf::cephes::{gamma, gamma_quotient_dd, rgamma};
 use crate::xsf::cexpm1;
 use crate::xsf::complex::Num;
 use crate::xsf::digamma_plain;
@@ -3221,15 +3221,24 @@ pub(crate) fn hyp1f1_neg_b_fallback(a: f64, b: f64, x: f64, hg: f64) -> f64 {
         .unwrap_or(hg)
 }
 
-/// `M(a, b, x)` for `x < 0` from `chgm_neg_x_series`, or else (for `x <= -30 - |b|`) from
-/// `chgm_neg_x_asymptotic`
+/// `M(a, b, x)` for `x < 0` from `chgm_neg_x_asymptotic` (for `x <= -30 - |b|`). For `a > b`, it is
+/// taken at once only with an error bound of at most `HYP1F1_ASYMPTOTIC_TOL / 8`, and else after
+/// the slower `chgm_neg_x_series` fails.
 fn chgm_neg_x(x: f64, a: f64, b: f64) -> Option<f64> {
-    chgm_neg_x_series(x, a, b).or_else(|| chgm_neg_x_asymptotic(x, a, b))
+    let asymptotic = |tol| chgm_neg_x_asymptotic(x, a, b, tol);
+    if a > b {
+        asymptotic(HYP1F1_ASYMPTOTIC_TOL / 8.0)
+            .or_else(|| chgm_neg_x_series(x, a, b))
+            .or_else(|| asymptotic(HYP1F1_ASYMPTOTIC_TOL))
+    } else {
+        asymptotic(HYP1F1_ASYMPTOTIC_TOL)
+    }
 }
 
 /// `M(a, b, x)` for `x <= -30 - |b|`, or for `x < 0` and `b > 0` if rounding `b - a` errs by more
 /// than a rounding (see `rounding_ratio`), from the series of DLMF 13.2.39 in double-double with
-/// the exact `b - a`, if that is a non-integer below 0 and the error bound is below `eps`.
+/// the exact `b - a`, which must be negative, if that isn't an integer and the error bound is below
+/// `eps`.
 ///
 /// Near a pole of `Gamma(b - a)`, whose reciprocal scales the `e^-x` part, rounding `b - a` and the
 /// recurrence in `a` lose all digits, and even the sign. The series needs over `-x` terms.
@@ -3240,7 +3249,7 @@ fn chgm_neg_x_series(x: f64, a: f64, b: f64) -> Option<f64> {
     if !(near || -x >= 30.0 + b.abs()) || -x >= f64::from(MAX_TERMS) {
         return None;
     }
-    if ak >= 0.0 || (ak.hi.fract() == 0.0 && ak.lo.fract() == 0.0) {
+    if ak.is_integer() {
         return None;
     }
     chgm_neg_x_series_dd(x, ak, b)
@@ -3253,8 +3262,8 @@ fn chgm_neg_x_series_dd(x: f64, ak: Dd, b: f64) -> Option<f64> {
 }
 
 /// `M(a, b, x)` for `x <= -30 - |b|` and `-x > 2 |b - 2a|`, by the asymptotic expansion of
-/// DLMF 13.7.2, if its error bound is at most `HYP1F1_ASYMPTOTIC_TOL`. DLMF 13.2.41, averaged over
-/// both signs, gives, with `z = -x` and `q = b - a`,
+/// DLMF 13.7.2, if its relative error bound is at most `tol`. DLMF 13.2.41, averaged over both
+/// signs, gives, with `z = -x` and `q = b - a`,
 ///
 /// ```text
 /// M(a, b, -z) = Gamma(b) / Gamma(q) Re[e^(-i pi a) U(a, b, z e^(-i pi))]
@@ -3265,7 +3274,7 @@ fn chgm_neg_x_series_dd(x: f64, ak: Dd, b: f64) -> Option<f64> {
 /// and `S_n = sum_(k<n) t_k`, `t_k = (a)_k (1 - q)_k / (k! z^k)`, and the second term is only
 /// bounded. Both bounds are those of DLMF 13.7.5, with `sigma = |b - 2a| / z = |b - 2q| / z`: in
 /// region R3 for the remainder, and in R1 with `n = 1` for the second term.
-pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
+pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64, tol: f64) -> Option<f64> {
     const U: f64 = MACHEP;
     let z = -x;
     // (rounded up, as all bounds increase with it)
@@ -3274,8 +3283,101 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
         return None;
     }
     let q = Dd::new(b) - a;
-    // Unlike in xsf, take Γ(b) = Γ(1 + b) / b (DLMF 5.5.1) next to b = 0, as the error of ln Γ(b)
-    // grows with its size.
+    // skip the poles of Gamma(a) and Gamma(q), where the series of DLMF 13.2.2 or 13.2.39
+    // terminates
+    if is_nonpos_int(a) || q <= 0.0 && q.is_integer() {
+        return None;
+    }
+    let (p, ln_gq) =
+        prefactor_from_gamma(z, a, b, q).or_else(|| prefactor_from_ln_gamma(z, a, b, q))?;
+    let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z, MAX_BOUND_EXP);
+    let remainder = bound(x)?;
+    let min_remainder = remainder(1.0);
+
+    // the bound of the second term relative to `P`, with `|q (q - b + 1)| = |q (1 - a)|`
+    let (ln_ga, _, err_ga) = ln_gamma(a)?;
+    let (q1, ln_z) = (q.hi, z.ln());
+    let ln_u1 = (bound(z)?(1.0) * (q1 * (1.0 - a)).abs() / z).ln_1p();
+    let ln_e = [ln_gq, -ln_ga.hi, -z, (a - q1) * ln_z, ln_u1];
+    let err_ln_e = p.err
+        + err_ga
+        + q.lo.abs() * (ln_z + 1.0)
+        + 8.0 * U * (ln_e.iter().map(|v| v.abs()).sum::<f64>() + 1.0);
+    let err_u = (ln_e.iter().sum::<f64>() + err_ln_e).exp();
+    if err_u > tol / 8.0 {
+        return None;
+    }
+
+    // Unlike in xsf, sum DLMF 13.7.2 at the original parameters, also if its terms first grow
+
+    // `roundings` bounds the error of the sum in units of `U`, with at most 7 per step in the terms
+    // (`BOUND_SLACK` covers the higher orders).
+    let (mut t, mut tail, mut roundings) = (1.0_f64, 0.0_f64, 0.0);
+    let (s, err_r) = 'series: {
+        for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
+            let m = f64::from(n);
+            let (fa, fc) = (a + (m - 1.0), (-q + m).hi);
+            let ratio = fa * fc / (m * z);
+            let t_n = t * ratio;
+            // the series ends at an exact zero, but an underflow loses the relative error bound
+            let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
+            if underflow && n != 1 {
+                break 'series None;
+            }
+            let s = 1.0 + tail;
+            // As `z ratio = m + a - 1 - q + (1 - a) q / m`, it only increases from here on.
+            let diverging = ratio > 1.0 && m * m > (1.0 - a) * q.hi;
+            // Aim below the roundings, but take up to `tol / 8` in the end.
+            let last = diverging || n == HYP1F1_ASYMPTOTIC_MAX_TERMS;
+            let max_err = if last { tol / 8.0 } else { U / 4.0 } * s.abs();
+            // (the slow `remainder` increases with `n`)
+            if last || min_remainder * t_n.abs() <= max_err {
+                // floor an underflowed first correction at `MIN_POSITIVE`
+                let omitted = t_n.abs().max(f64::MIN_POSITIVE);
+                let err_r = remainder(m) * omitted * BOUND_SLACK;
+                if last || err_r <= max_err {
+                    break 'series (err_r <= max_err).then_some((s, err_r));
+                }
+            }
+            tail += t_n;
+            roundings += 7.0 * m * t_n.abs() + tail.abs();
+            t = t_n;
+        }
+        None
+    }?;
+    let err_s = U * (roundings + s.abs());
+
+    // `P S^`, and the bound `e_p` of the relative error of `P`
+    let (hg, err_y) = Scaled { m: p.m * s, ..p }.to_f64();
+    if !(hg.is_finite() && hg.abs() >= f64::MIN_POSITIVE && err_y <= 1e-10) {
+        return None;
+    }
+    let e_p = err_y * (1.0 + err_y);
+    let rel = (e_p + ((1.0 + e_p) * (err_s + err_r) + err_u) / s.abs()) * BOUND_SLACK;
+    (rel < 1.0 && rel / (1.0 - rel) <= tol).then_some(hg)
+}
+
+/// `Gamma(b) / Gamma(q) z^-a` of `chgm_neg_x_asymptotic` and `ln|Gamma(q)|`, from the Gamma
+/// functions themselves, for small `b` and `q`, if nothing leaves the normal range
+fn prefactor_from_gamma(z: f64, a: f64, b: f64, q: Dd) -> Option<(Scaled, f64)> {
+    let (bn, bd) = gamma_quotient_dd(Dd::new(b))?;
+    let (qn, qd) = gamma_quotient_dd(q)?;
+    let power = z.powf(-a);
+    let m = (bn * qd / (bd * qn)).hi * power;
+    if !(power.is_normal() && m.is_normal()) {
+        return None;
+    }
+    // 2^-52 of each Gamma, 1 ulp of the power, and two roundings
+    let p = Scaled::new(m, 0, 8.0 * MACHEP)?;
+    // (`Gamma(q)` can overflow)
+    Some((p, qn.hi.abs().ln() - qd.hi.abs().ln()))
+}
+
+/// `prefactor_from_gamma` from the logarithms of the Gamma functions
+fn prefactor_from_ln_gamma(z: f64, a: f64, b: f64, q: Dd) -> Option<(Scaled, f64)> {
+    const U: f64 = MACHEP;
+    // Unlike in xsf, take Γ(b) = Γ(1 + b) / b (DLMF 5.5.1) next to b = 0, as the error of its
+    // logarithm grows with its size.
     let (ln_gb, sign_b, err_gb) = if 0.0 < b && b < 0.5 {
         let (ln_g, sign, err) = ln_gamma(Dd::ONE + b)?;
         (ln_g - ln_dd(b), sign, err + U)
@@ -3283,84 +3385,11 @@ pub(crate) fn chgm_neg_x_asymptotic(x: f64, a: f64, b: f64) -> Option<f64> {
         ln_gamma(b)?
     };
     let (ln_gq, sign_q, err_gq) = ln_gamma(q)?;
-    let (ln_ga, _, err_ga) = ln_gamma(a)?;
-    let ln_z = ln_dd(z);
-
-    let bound = |v| remainder_bound(r, b, a * q.hi, c64(v, 0.0), z, MAX_BOUND_EXP);
-    let remainder = bound(x)?;
-
-    // Unlike in xsf, sum DLMF 13.7.2 at the original parameters. Allow initial growth for long
-    // Kummer sums (above sqrt(MAX) before scaling) with both log-gammas in Stirling. For
-    // -a <= k < 64 the ratios are below 1/3 and nu sigma <= 1/sqrt(7), favoring rapid decay.
-    let growing = a < 0.0
-        && -a < f64::from(HYP1F1_ASYMPTOTIC_MAX_TERMS)
-        && b >= LGAM_STIRLING_MIN
-        && z > MAXLOG / 2.0
-        && err_gb <= HYP1F1_ASYMPTOTIC_TOL
-        && z >= 3.0 * r
-        && a * (-q + 1.0).hi / z > 1.0;
-
-    // The terms, with at most 7 roundings per step, and the error bound `err_s` of their sum `s`.
-    let gamma_7 = |k: u32| 7.0 * f64::from(k) * U / (1.0 - 7.0 * f64::from(k) * U);
-    let (mut t, mut tail, mut err_s) = (1.0_f64, 0.0_f64, 0.0);
-    let (s, err_r, terms) = 'series: {
-        for n in 1..=HYP1F1_ASYMPTOTIC_MAX_TERMS {
-            let k = f64::from(n - 1);
-            let (fa, fc) = (a + k, (-q + (k + 1.0)).hi);
-            let t_n = t * (fa * fc / ((k + 1.0) * z));
-            // the series ends at an exact zero, but an underflow loses the relative error bound
-            let underflow = t_n.abs() < f64::MIN_POSITIVE && (t_n != 0.0 || fa != 0.0 && fc != 0.0);
-            if (underflow && n != 1) || (!growing && t_n.abs() > t.abs()) {
-                break 'series None;
-            }
-            let g = gamma_7(n);
-            let s = 1.0 + tail;
-            // floor an underflowed first correction at `MIN_POSITIVE` (`1 - g` covers its rounding)
-            let omitted = t_n.abs().max(f64::MIN_POSITIVE);
-            let err_r = remainder(f64::from(n)) * omitted / (1.0 - g);
-            // (leaving most of the tolerance to the roundings)
-            if err_r <= HYP1F1_ASYMPTOTIC_TOL * s.abs() / 8.0 {
-                break 'series Some((s, err_r, n));
-            }
-            tail += t_n;
-            err_s += g / (1.0 - g) * t_n.abs() + U * tail.abs();
-            t = t_n;
-        }
-        None
-    }?;
-    let err_s = err_s + U * s.abs();
-
-    // `P S^`, with the errors of `l` (and `fold_exp`'s), and the bound `e_p` of `exp(err) - 1`
-    let l = ln_gb - ln_gq - ln_z * a;
-    let err_l =
-        err_gb + err_gq + 4.0 * U * U * (ln_gb.hi.abs() + ln_gq.hi.abs() + l.hi.abs() + 1.0);
-    let (hg, err_y) = if growing {
-        // Unlike in xsf, replay the sum by Horner in double-double to avoid amplifying
-        // roundoff in the first terms. The binary64 roundoff bound covers this replay too.
-        let sum = chgm_asymptotic_sum(Dd::new(a), q, z, terms, 1.0);
-        (exp_rounded_times(l, sum), err_l + U)
-    } else {
-        Scaled::new(sign_b * sign_q * s, 0, err_l)?
-            .with_l(l)
-            .to_f64()
-    };
-    if !(hg.is_finite() && hg.abs() >= f64::MIN_POSITIVE && err_y <= 1e-10) {
-        return None;
-    }
-    let e_p = err_y * (1.0 + err_y);
-
-    // the bound of the second term relative to `hg`, with `|q (q - b + 1)| = |q (1 - a)|`
-    let q1 = q.hi;
-    let ln_u1 = (bound(z)?(1.0) * (q1 * (1.0 - a)).abs() / z).ln_1p();
-    let ln_e = [ln_gb.hi, -ln_ga.hi, -z, -q1 * ln_z.hi, ln_u1, -hg.abs().ln()];
-    let err_ln_e = err_gb
-        + err_ga
-        + q.lo.abs() * (ln_z.hi.abs() + 1.0)
-        + 8.0 * U * (ln_e.iter().map(|v| v.abs()).sum::<f64>() + 1.0);
-    let e_rel = (ln_e.iter().sum::<f64>() + err_ln_e).exp();
-
-    let rel = (e_p + (1.0 + e_p) * (err_s + err_r) / s.abs() + e_rel) * BOUND_SLACK;
-    (rel < 1.0 && rel / (1.0 - rel) <= HYP1F1_ASYMPTOTIC_TOL).then_some(hg)
+    let l = ln_gb - ln_gq - ln_dd(z) * a;
+    // (and the errors of `l` and `fold_exp`)
+    let ln_sum = ln_gb.hi.abs() + ln_gq.hi.abs() + l.hi.abs() + 1.0;
+    let p = Scaled::new(sign_b * sign_q, 0, err_gb + err_gq + 4.0 * U * U * ln_sum)?;
+    Some((p.with_l(l), ln_gq.hi))
 }
 
 /// The DLMF 13.7.5 remainder factor for `U(a, b, z)` in Fig. 13.7.1, if the exponential's argument
@@ -5740,9 +5769,10 @@ fn chgus_near_1(x: f64, a: f64, e: f64, id: &mut i32) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64, ComplexDd, Dd, MAXLOG, c64, cchg_fixed, cchg_im_taylor, cchg_series_dd,
-        chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgm_sum_dd, chgu, chguit, chgus,
-        hyp1f1_neg_a_dd, hyp1f1_sum, kummer_ratio_dd, laguerre_large_x, pow2,
+        C64, ComplexDd, Dd, HYP1F1_ASYMPTOTIC_TOL, MAXLOG, c64, cchg_fixed, cchg_im_taylor,
+        cchg_series_dd, chgm_large_x_asymptotic, chgm_neg_x_asymptotic, chgm_neg_x_series,
+        chgm_sum_dd, chgu, chguit, chgus, hyp1f1_neg_a_dd, hyp1f1_sum, kummer_ratio_dd,
+        laguerre_large_x, pow2,
     };
 
     #[test]
@@ -5849,26 +5879,28 @@ mod tests {
             (1.0, 1.25 * tiny, -tiny, 0x3fc9_9999_9999_999a),
             // At n = 1, the scaled numerator is still below the exact-product cutoff.
             (1.0, 4e-162, -1e-162, 0x3fe8_0000_0000_0000),
-            // Rounding of the exponential factor.
-            (1e-17, -0.5, -51.0, 0x3ff0_0000_0000_0001),
             // Near the convergence cutoff.
             (1.0, 2.0 * eps / 3.0, -2.0 * eps, 0xbfff_ffff_ffff_fffb),
-            // Gradual scaling when the unscaled terms are large.
-            (1.0, -0.5, -580.0, 0xbf65_4730_641a_772a),
             // Reject the series with substantial cancellation.
             (35.43, 0.4954, -56.74, 0x3d48_85c4_a869_76c9),
         ] {
             assert_eq!(crate::hyp1f1(a, b, x).to_bits(), bits);
         }
-        assert!(super::chgm_neg_x_series(-56.74, 35.43, 0.4954).is_none());
+        let series_bits = |x, a, b| chgm_neg_x_series(x, a, b).map(f64::to_bits);
+        // Rounding of the exponential factor.
+        assert_eq!(series_bits(-51.0, 1e-17, -0.5), Some(0x3ff0_0000_0000_0001));
+        // Gradual scaling when the unscaled terms are large.
+        assert_eq!(series_bits(-580.0, 1.0, -0.5), Some(0xbf65_4730_641a_772a));
+        assert_eq!(series_bits(-56.74, 35.43, 0.4954), None);
     }
 
     #[test]
     fn test_chgm_neg_x_asymptotic_poles() {
+        let asymptotic = |a, b| chgm_neg_x_asymptotic(-1e5, a, b, HYP1F1_ASYMPTOTIC_TOL);
         // `b - a` is -2 (a pole of `Gamma`), and -1 - 8.3e-17 (next to one)
-        assert_eq!(chgm_neg_x_asymptotic(-1e5, 2.5, 0.5), None);
-        assert!(chgm_neg_x_asymptotic(-1e5, 1.1, 0.1).is_some());
-        assert!(chgm_neg_x_asymptotic(-1e5, 1.5, 1.0).is_some());
+        assert_eq!(asymptotic(2.5, 0.5), None);
+        assert!(asymptotic(1.1, 0.1).is_some());
+        assert!(asymptotic(1.5, 1.0).is_some());
     }
 
     #[test]

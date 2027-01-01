@@ -3452,6 +3452,35 @@ fn test_hyp1f1_huge_b_minus_a() {
 }
 
 #[test]
+fn test_hyp1f1_real_large_neg_x() {
+    // Arb; the asymptotic expansion for x <= -30 - |b|
+    xsref::assert_cases(
+        hyp1f1,
+        2e-15,
+        &[
+            ((2.5, 12.5, -58.0), 0.010_169_921_837_042_717),
+            ((6.0, 12.5, -299.0), 5.955_662_501_150_896e-10),
+            ((-1.5, 12.5, -777.5), 488.419_339_502_312_94),
+            // b < a
+            ((5.5, 3.2, -500.0), -2.486_638_737_669_144_3e-15),
+            // where the e^x part matters
+            ((10.0, 12.0, -52.0), 2.230_325_390_170_200_7e-10),
+            // |x|^-a is subnormal
+            ((5.9, -8.8, -9e52), 1.271_323_520_223_766_3e-306),
+            // the terms first grow
+            ((-18.7, 13.5, -420.0), 4.406_520_444_946_065_3e24),
+            ((-120.2, 74.8, -21250.0), 4.398_462_803_887_029e266),
+            // Gamma(b) and Gamma(b - a) overflow
+            ((1.0, 1e-310, -1e6), -1.000_002_000_006e-6),
+            // negative Gamma(b - a) from its logarithm
+            ((15.6, -19.3, -23000.0), -8.626_028_207_565_448e-47),
+            // the expansion misses the tighter bound, and the series is more accurate
+            ((-0.75, -3.9, -96000.0), 2_817.187_447_790_748),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp1f1_neg_x_no_convergence() {
     // Arb; the series after DLMF 13.2.39 doesn't converge within 500 terms (b + 500 < 0), and these
     // were e^-x times too large
