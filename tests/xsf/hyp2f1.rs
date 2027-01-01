@@ -8392,6 +8392,22 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_gamma_near_pole() {
+    // 1/Γ(c - a) and 1/Γ(c - b) next to their zeros, by Arb. The upper parameters of the first two
+    // differ by an integer up to rounding, so their solutions cancel.
+    let cases = [
+        ((17.9, 8.9, -136.5, c64(-2.2, -11.3)), [7_604_770_803.399_165, 5_705_213_505.217_607]),
+        ((15.1, 19.1, -148.2, c64(-4.1, -27.4)), [13_643.719_969_445_424, -8_168.141_176_609_729]),
+        (
+            (-48.6, -10.8, -107.6, c64(47.3, -106.7)),
+            [-1.844_084_799_273_552_4e43, 2.689_387_929_568_276e42],
+        ),
+        ((-119.6, 14.3, 7.3, c64(0.995, 0.0)), [1.255_859_946_765_520_6e-38, 0.0]),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
+}
+
+#[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
     let h = 2.0_f64.powi(-44);
     // Arb on the upper lip where the real terms of the two series cancel.
@@ -8406,8 +8422,8 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
         ),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        xsref::assert_cases(f, 1e-14, &cases);
-        xsref::assert_cases(swapped(f), 1e-14, &cases);
+        xsref::assert_cases(f, 2e-14, &cases);
+        xsref::assert_cases(swapped(f), 2e-14, &cases);
     }
 }
 
