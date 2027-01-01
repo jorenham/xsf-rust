@@ -265,6 +265,27 @@ fn test_roots_gengegenbauer_unrounded() {
     ]);
 }
 
+/// Arb
+#[test]
+fn test_roots_jacobi_accuracy() {
+    // the two outer nodes have nearly all of the weight
+    let (x, w) = xsf::roots_gegenbauer(1000, -0.499);
+    let expected = [0.555_814_937_329_122_9, 0.003_779_596_634_525_793];
+    xsref::assert_close([x[687], w[687]], expected, f64::EPSILON, (1000, -0.499));
+
+    let (_, w) = xsf::roots_jacobi(5, 1e4, 1e4);
+    xsref::assert_close(w[4], 1.996_678_484_379_311e-4, f64::EPSILON, (5, 1e4, 1e4));
+
+    // about 1.8e300295
+    let (_, w) = xsf::roots_jacobi(500, 1e6, -0.999);
+    assert_eq!(w[486], f64::INFINITY);
+
+    // q - 1 rounds
+    let (x, w) = xsf::roots_gengegenbauer(3, 0.5, 1e-10);
+    let expected = [9.523_809_524_217_687e-12, 9_999_999_997.914_865];
+    xsref::assert_close([x[0], w[0]], expected, 4.0 * f64::EPSILON, (3, 0.5, 1e-10));
+}
+
 /// Parameters near the ends of their domains (Arb)
 #[test]
 fn test_roots_jacobi_extreme() {

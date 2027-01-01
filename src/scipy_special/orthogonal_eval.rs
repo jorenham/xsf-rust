@@ -1812,7 +1812,7 @@ trait Jacobi: sealed::OrthoPolyArg {
         let degree = int_degree(n, a, b).filter(|_| !endpoint);
         let tried = degree.is_some();
         if let Some(p) = degree
-            .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, self, 0.0, !monic))
+            .and_then(|n| eval_jacobi_l_reflected(n, a, b, self, 0.0, !monic))
             .filter(sealed::OrthoPolyArg::is_finite)
         {
             return p;
@@ -2244,7 +2244,7 @@ impl<Z: sealed::OrthoPolyArg> PolyArg<f64> for Z {
         if lo != 0.0
             && lo.is_finite()
             && let Some(p) = int_degree(n, a, b)
-                .and_then(|n| eval_jacobi_l_reflected::<_, true>(n, a, b, z, lo, CHECKED))
+                .and_then(|n| eval_jacobi_l_reflected(n, a, b, z, lo, CHECKED))
                 .filter(sealed::OrthoPolyArg::is_finite)
         {
             return p;
@@ -3028,7 +3028,7 @@ fn int_degree(n: f64, alpha: f64, beta: f64) -> Option<i32> {
 ///
 /// The difference recurrence starts at 1 and loses small values near -1. For `α, β > -1`, reflect
 /// negative real parts (DLMF Table 18.6.1). Only one orientation may give a finite result.
-fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
+fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg>(
     n: i32,
     alpha: f64,
     beta: f64,
@@ -3088,16 +3088,16 @@ fn eval_jacobi_l_reflected<Z: sealed::OrthoPolyArg, const REPLAY: bool>(
         // Unlike in xsf, recur in x itself near the origin, where x - 1 rounds x away.
         let (y, prev) = jacobi_three_term(n, alpha, beta, &(x + lo));
         // For odd symmetric polynomials below EPSILON the replay loses more of x.
-        if REPLAY && (alpha != beta || n % 2 == 0 || x.re().abs() >= f64::EPSILON) {
+        if alpha != beta || n % 2 == 0 || x.re().abs() >= f64::EPSILON {
             jacobi_pair_replay(n, alpha, beta, x, lo, prev, y)
         } else {
             y
         }
     } else if classical && x.re() < 0.0 {
         let sign = neg_one_pow(n);
-        eval_jacobi_l::<_, REPLAY>(n, beta, alpha, x * -1.0, -lo) * sign
+        eval_jacobi_l::<_, true>(n, beta, alpha, x * -1.0, -lo) * sign
     } else {
-        eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo)
+        eval_jacobi_l::<_, true>(n, alpha, beta, x, lo)
     };
     y.is_finite().then_some(y)
 }
@@ -3886,14 +3886,7 @@ fn agrees_with_dd(u: f64, v: f64) -> bool {
 }
 
 /// Real Jacobi function of integer degree at `x + lo` for a small `lo` (see `eval_jacobi_l`).
-pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
-    n: i32,
-    alpha: f64,
-    beta: f64,
-    x: f64,
-    lo: f64,
-    compensate: bool,
-) -> f64 {
+fn eval_jacobi_l_real(n: i32, alpha: f64, beta: f64, x: f64, lo: f64, compensate: bool) -> f64 {
     // Unlike in xsf, share the endpoint product with the real-degree evaluator.
     // At a rounded classical endpoint, try the recurrence with the residual.
     let endpoint = is_jacobi_endpoint(x) && alpha.is_finite() && beta.is_finite();
@@ -3901,8 +3894,8 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     if n < 0 || endpoint && (lo == 0.0 || !is_classical(alpha, beta)) {
         return x.jacobi_of_real_degree(f64::from(n), alpha, beta);
     }
-    let p = eval_jacobi_l_reflected::<_, REPLAY>(n, alpha, beta, x, lo, compensate)
-        .unwrap_or_else(|| eval_jacobi_l::<_, REPLAY>(n, alpha, beta, x, lo));
+    let p = eval_jacobi_l_reflected(n, alpha, beta, x, lo, compensate)
+        .unwrap_or_else(|| eval_jacobi_l::<_, true>(n, alpha, beta, x, lo));
     if is_classical(alpha, beta) {
         return if endpoint && !p.is_finite() {
             x.jacobi_of_real_degree(f64::from(n), alpha, beta)
@@ -3970,7 +3963,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
     // binom(n + β, l) / binom(n, l) ((x - 1) / 2)^l P_m^{(l, β)} with m = n - l. For
     // such a beta, reflect (DLMF Table 18.6.1).
     let int_in_range = |t: f64| t.fract() == 0.0 && (-f64::from(n)..=-1.0).contains(&t);
-    let reflect = || neg_one_pow(n) * eval_jacobi_l_real::<true>(n, beta, alpha, -x, 0.0, true);
+    let reflect = || neg_one_pow(n) * eval_jacobi_l_real(n, beta, alpha, -x, 0.0, true);
     let f = if int_in_range(alpha) {
         let (l, m) = (-alpha as i32, n + alpha as i32);
         let c = jacobi_endpoint_ratio(n, l, beta);
@@ -3978,7 +3971,7 @@ pub(super) fn eval_jacobi_l_real<const REPLAY: bool>(
         let p_m = if f64::from(m) <= MAX_RECURRENCE_DEGREE {
             x.jacobi_of_real_degree(f64::from(m), -alpha, beta)
         } else {
-            eval_jacobi_l_real::<true>(m, -alpha, beta, x, 0.0, true)
+            eval_jacobi_l_real(m, -alpha, beta, x, 0.0, true)
         };
         c * (0.5 * (x - 1.0)).powi(l) * p_m
     } else if int_in_range(beta) {
@@ -4025,7 +4018,7 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_jacobi(self, n: i32, alpha: f64, beta: f64) -> Self {
-        let y = eval_jacobi_l_real::<true>(n, alpha, beta, self, 0.0, true);
+        let y = eval_jacobi_l_real(n, alpha, beta, self, 0.0, true);
         jacobi_rescued::<false, _>(y, n.into(), [alpha.into(), beta.into()], self, 0.0)
     }
 
@@ -4042,7 +4035,7 @@ impl PolyArg<i32> for f64 {
         let lo = if y.is_finite() { lo } else { 0.0 };
         // Unlike in xsf, keep the difference recurrence for the monic polynomial. Improving only
         // its numerator can expose the independent rounding of the shapes and normalization.
-        eval_jacobi_l_real::<true>(n, alpha, beta, y, lo, CHECKED)
+        eval_jacobi_l_real(n, alpha, beta, y, lo, CHECKED)
     }
 
     #[inline]
@@ -4118,7 +4111,7 @@ impl PolyArg<i32> for f64 {
 
     #[inline]
     fn eval_gegenbauer(self, n: i32, alpha: f64) -> Self {
-        let y = eval_gegenbauer_l::<true>(i64::from(n), alpha, self);
+        let y = eval_gegenbauer_l(i64::from(n), alpha, self);
         retry_if(y.is_nan(), y, || gegenbauer_rescaled(n.into(), alpha, self))
     }
 
@@ -4811,7 +4804,7 @@ fn gegenbauer<Z: sealed::OrthoPolyArg>(n: f64, alpha: f64, z: Z) -> Z {
         && (0.0..1e10).contains(&n)
         && n.fract() == 0.0
     {
-        return Z::from(eval_gegenbauer_l::<true>(n as i64, alpha, x));
+        return Z::from(eval_gegenbauer_l(n as i64, alpha, x));
     }
     // Unlike in xsf, recur directly on C_n for complex arguments to avoid rounding the binomial.
     // Below α = -1/2, the recurrence cancels near integer α.
@@ -5328,7 +5321,7 @@ fn gegenbauer_batch<B: PointBuffer>(n: i32, alpha: f64, points: &mut B) {
 /// Corresponds to `xsf::detail::eval_gegenbauer_l`
 ///
 /// Integer-degree `C_n^(α)(x)` by a power series near the origin and forward recurrence elsewhere.
-pub(super) fn eval_gegenbauer_l<const COMPENSATE: bool>(n: i64, alpha: f64, x: f64) -> f64 {
+fn eval_gegenbauer_l(n: i64, alpha: f64, x: f64) -> f64 {
     if alpha.is_nan() || x.is_nan() {
         return f64::NAN;
     }
@@ -5439,8 +5432,7 @@ pub(super) fn eval_gegenbauer_l<const COMPENSATE: bool>(n: i64, alpha: f64, x: f
     if x == 1.0 && alpha > -0.5 {
         return sign * gegenbauer_binom(n as f64, 2.0 * alpha);
     }
-    // Unlike in xsf, disable compensation during Newton refinement and weight evaluation.
-    if !COMPENSATE || gegenbauer_near_endpoint(n as f64, alpha, x) {
+    if gegenbauer_near_endpoint(n as f64, alpha, x) {
         return sign * gegenbauer_binom(n as f64, 2.0 * alpha) * gegenbauer_normalized(n, alpha, x);
     }
     // Unlike in xsf, compensate the recurrence on C_n itself.
@@ -5561,7 +5553,7 @@ fn gegenbauer_hyp2f1_l<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
 }
 
 /// Normalized Gegenbauer polynomial by first differences.
-pub(super) fn gegenbauer_normalized<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
+fn gegenbauer_normalized<Z: sealed::OrthoPolyArg>(n: i64, alpha: f64, x: Z) -> Z {
     let xm1 = x - 1.0;
     gegenbauer_difference(1..n, alpha, &xm1, xm1, x)
 }
