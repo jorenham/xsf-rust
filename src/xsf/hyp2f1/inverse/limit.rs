@@ -5,7 +5,7 @@ use core::f64::consts::PI;
 
 use super::super::estimate::{CONTINUED_ROUNDOFF, cancellation};
 use super::super::gamma_ratio::{four_gammas, gamma_ratio};
-use super::super::near_one::{self, offset_connection, on_cut_lip, small_balance};
+use super::super::near_one::{self, offset_connection, small_balance};
 use super::super::paired::{hyp2f1_paired, paired_log_ratio};
 use super::super::power::{self, ScaledC64};
 use super::super::series::{
@@ -403,9 +403,10 @@ fn resolves(part: f64, whole: f64) -> bool {
     CONTINUED_ROUNDOFF * part > f64::EPSILON * whole
 }
 
-/// Whether `l` is not lossy and, on the cut, resolves the smaller part of F
-fn keeps_parts(l: &Cancelled, z: C64) -> bool {
-    !l.is_lossy() && (!on_cut_lip(1.0 - z) || resolves(l.value.min_component_abs(), l.value.norm()))
+/// Whether `l` is not lossy and resolves the smaller part of F, if not zero as for real z < 1
+fn keeps_parts(l: &Cancelled) -> bool {
+    let part = l.value.min_component_abs();
+    !l.is_lossy() && (part == 0.0 || resolves(part, l.value.norm()))
 }
 
 /// The limit of the 1/z transform itself, or `euler_form` if the former is lossy and cancels more
@@ -444,7 +445,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
     let best = resolves(a.abs().min(b.abs()), c.abs().max(1.0))
         .then(allowed_euler_form)
         .flatten()
-        .filter(|l| keeps_parts(l, z))
+        .filter(keeps_parts)
         .unwrap_or_else(|| direct_or_euler_limit(params, m, z, allowed_euler_form));
     let usable = best.value == C64::ZERO || best.is_usable();
     let result = if best.value.norm().is_finite() && usable {
@@ -485,7 +486,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
             .filter(|l| {
                 l.is_usable()
                     && (result.is_nan()
-                        || ((keeps_parts(l, z) || (unscaled && best.is_continued()))
+                        || ((keeps_parts(l) || (unscaled && best.is_continued()))
                             && l.cancellation + power_loss < best.cancellation))
             })
             .map_or(estimate, Estimate::from)

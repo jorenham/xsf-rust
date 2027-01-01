@@ -346,15 +346,13 @@ pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
         // integer a-b)
         let gap = a - b;
         let [ca_error, cb_error] = [a, b].map(|p| difference_error(c, p));
-        let poles = if integer_distance(gap) >= HYP2F1_EPS {
-            ca_error + pole_rounding(gap) > CONTINUED_ROUNDOFF
-        } else {
-            // Rounding c-a or c-b to a pole would end the Euler series.
-            ca_error.max(cb_error).is_infinite()
-        };
+        let poles = integer_distance(gap) >= HYP2F1_EPS
+            && ca_error + pole_rounding(gap) > CONTINUED_ROUNDOFF;
         // The error estimate of the 1/z series does not resolve the part of F proportional to a
-        // small a. Model its growth by the singular factor at 1/r, where both have excess c-a-b.
-        let unresolved = f64::EPSILON * c.abs() > CONTINUED_ROUNDOFF * a.abs();
+        // small a, and rounding c-a or c-b to a pole would end the Euler series. Model the growth
+        // of the 1/z series by the singular factor at 1/r, where both have excess c-a-b.
+        let unresolved = f64::EPSILON * c.abs() > CONTINUED_ROUNDOFF * a.abs()
+            || ca_error.max(cb_error).is_infinite();
         let growth = (c - a - b) * (-r.recip()).ln_1p();
         return poles || unresolved && growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln();
     }

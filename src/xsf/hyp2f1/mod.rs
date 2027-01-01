@@ -75,8 +75,8 @@ use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
 use estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Cancelled, Estimate, Recheck, Retry};
 pub(crate) use fixed_series::hyp2f1_fixed_c64;
-use gamma_ratio::four_gammas;
 pub(crate) use gamma_ratio::gamma_ratio;
+use gamma_ratio::{difference_error, four_gammas};
 pub(crate) use inverse::{hyp2f1_at_offset, offset_terms, sum_scaled_parts};
 pub(crate) use power::{ScaledC64, scaled_pow};
 
@@ -502,8 +502,10 @@ fn hyp2f1_nonterminating(
         return check.keep_if_close(value);
     }
     // Unlike in xsf, check the result with the centered Pfaff series, unless it is the limit for an
-    // integer a - b, which keeps the rounding errors.
-    if integer_distance(a - b) < HYP2F1_EPS {
+    // integer a - b and the rounding of c - a and c - b is small next to their distance to a pole.
+    if integer_distance(a - b) < HYP2F1_EPS
+        && difference_error(c, a).max(difference_error(c, b)) <= CONTINUED_ROUNDOFF
+    {
         value
     } else {
         centered::retry_rounded_pole(params, z, value)
