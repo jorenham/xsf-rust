@@ -23,9 +23,9 @@ use crate::consts::I32_MAX;
 use crate::ext::{
     DD_ROUNDING, HYP2F1_RECUR_MAXITER, HYP2F1_RECUR_NEAR_INT, HYP2F1_RECUR_TOL, Scaled, add_exp,
     cancelling_polynomial, chu_vandermonde, exp_rounded, exp_rounded_times, fold_exp,
-    hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recur, hyp2f1_recur_impl, jacobi_pfaff_dd,
-    jacobi_powers, ln_dd, ln_gamma_stirling, mul_gamma_ratio, mul_gamma_ratio_subnormal_den,
-    poly_dd,
+    hyp2f1_poly_dd, hyp2f1_poly_dd_with_tail, hyp2f1_recip_log, hyp2f1_recur, hyp2f1_recur_impl,
+    jacobi_pfaff_dd, jacobi_powers, ln_dd, ln_gamma_stirling, mul_gamma_ratio,
+    mul_gamma_ratio_subnormal_den, poly_dd,
 };
 use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -2283,21 +2283,35 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
         return y;
     }
 
-    // Unlike in xsf, sum Pfaff's series in DD before recurrence near integer gaps, using the
-    // larger upper as the power parameter so c - v stays positive (DLMF 15.8.1).
-    // Heuristically budget s terms per natural log unit of decay and leave room for c and 1/c.
-    let v = a.min(b);
+    // Unlike in xsf, for a, b > 0 and b - a near an integer, first try two other series, unless it
+    // is a polynomial (which is faster) or c or 1/c is huge:
+    // - for x <= -9 the much shorter logarithmic one in 1/(1 - x) (DLMF 15.8.9), with a stricter
+    //   error bound if the next one can replace it
+    // - Pfaff's in DD (DLMF 15.8.1), with the larger upper as the power parameter so c - v stays
+    //   positive. Heuristically budget s terms per natural log unit of decay.
+    let (v, u) = (a.min(b), a.max(b));
+    let cu = Dd::new(c) - u;
     if outer
-        && call.regime_recur
         && x < -1.0
         && v > 0.0
         && c > v
         && near_int(b - a)
-        && s * -MACHEP.ln() < HYP2F1_MAXITER as f64
+        && !(cu <= 0.0 && cu.is_integer())
         && (1.0 / HYP2F1_SCALE..=HYP2F1_SCALE).contains(&c)
-        && let Some(y) = pfaff_dd(a, b, c, x)
     {
-        return y;
+        let pfaff = call.regime_recur && s * -MACHEP.ln() < HYP2F1_MAXITER as f64;
+        let tol = if pfaff {
+            HYP2F1_RECIP_MAX_ERR
+        } else {
+            HYP2F1_ETHRESH
+        };
+        let y = near_log(a, b, c, x)
+            .then(|| hyp2f1_recip_log(v, u, c, x, tol))
+            .flatten()
+            .or_else(|| pfaff.then(|| pfaff_dd(a, b, c, x)).flatten());
+        if let Some(y) = y {
+            return y;
+        }
     }
 
     // Unlike in xsf, first try `hyp2f1_recur` (see `recur_first`), and keep an inaccurate result

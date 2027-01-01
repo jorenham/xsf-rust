@@ -109,7 +109,7 @@ use core::cmp::Ordering;
 use core::f64::consts::{LN_2, LOG2_E, PI};
 
 use crate::consts::{DENORM_MIN, EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
-use crate::ext::digamma_regular;
+use crate::ext::{digamma_regular, ln_abs_gamma_ratio_dd};
 use crate::numpy::sinc;
 use crate::utils::{neg_one_pow, pow2};
 use crate::xsf::cephes::consts::MACHEP;
@@ -1413,6 +1413,76 @@ fn recip_log(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<Scaled> {
     let s1 = series_weighted(a, cb, one - m, w, &mut budget, None, n - 1.0)?;
     let term1 = mul_gamma_ratio([c, m], [b, ca], || Some(s1.with_l(-a * ln_1mt)))?;
     add_exp([term1, term2])
+}
+
+/// `F(a, b; c; x)` for `x < -1`, `0 < a <= b` and `a < c` by `recip_log` if its error bound is at
+/// most `tol`, or else for `x <= -19` by `recip_log_dd`
+pub(crate) fn hyp2f1_recip_log(a: f64, b: f64, c: f64, x: f64, tol: f64) -> Option<f64> {
+    let (a, b, c, s) = (Dd::new(a), Dd::new(b), Dd::new(c), Dd::ONE - x);
+    let (w, ln_s) = (Dd::ONE / s, ln_dd(s));
+    if let Some((y, err)) = recip_log(a, b, c, w, ln_s).map(Scaled::to_f64)
+        && err <= tol
+    {
+        return Some(y);
+    }
+    // (below 20, its gamma functions take longer than the Pfaff series of `hyp2f1`)
+    (s.hi >= 20.0)
+        .then(|| recip_log_dd(a, b, c, w, ln_s))
+        .flatten()
+}
+
+/// The most terms of each sum of `recip_log_dd`, which is only worth it for short sums
+const RECIP_LOG_DD_TERMS: u32 = 200;
+
+/// The limit of `recip_log` for an integer `n = b - a` (DLMF 15.8.9) in double-double, if its error
+/// bound is at most `HYP2F1_EPS`, for `a > 0`, `c > a` and `w < 1/2`, with `beta_k` as there at
+/// `eps = 0`:
+///
+/// ```text
+/// F(a, b; c; t) = (1 - t)^-a Gamma(c) Gamma(max(n, 1)) / (Gamma(b) Gamma(c - a)) S
+/// S = sum_(k < n) u_k + sum_k u_(n + k) beta_k
+/// u_(k+1) / u_k = -w (a + k) (c - b + k) / ((k + 1) max(n - k - 1, 1))    if k < n
+///               = w (a + k) (c - b + k) / ((k + 1) (k - n + 1))           if k >= n
+/// ```
+///
+/// The bound includes the rounding of `b - a` to `n`: `-d ln(F) / db` is a mean of `ln(1 - t u)`
+/// over `0 < u < 1` by Euler's integral (DLMF 15.6.1).
+fn recip_log_dd(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<f64> {
+    let n = (b - a).hi.round();
+    let gap_err = (b - a - n).hi.abs() * ln_1mt.hi;
+    let (b, ca) = (a + n, c - a);
+    let cb = ca - n;
+    if gap_err > HYP2F1_EPS || n > RECIP_LOG_DD_TERMS.into() {
+        return None;
+    }
+    let (mut sum, mut mass, mut u) = (Dd::ZERO, 0.0, Dd::ONE);
+    for k in (0..n as u32).map(f64::from) {
+        sum = sum + u;
+        mass += u.hi.abs();
+        let den = Dd::new(k + 1.0) * (n - k - 1.0).max(1.0);
+        u = -u * w * ((a + k) * (cb + k)).quick_div(den);
+    }
+    // (from ln(1 - t) + psi(1))
+    let (mut beta, mut beta_err) = (ln_1mt - Dd::EULER_GAMMA, DD_ROUNDING * ln_1mt.hi);
+    for (v, sign) in [(Dd::new(n + 1.0), 1.0), (b, -1.0), (ca, -1.0)] {
+        let (psi, err) = digamma_regular(v)?;
+        beta = beta + psi * sign;
+        beta_err += err;
+    }
+    for k in (0..RECIP_LOG_DD_TERMS).map(f64::from) {
+        sum = sum + u * beta;
+        mass += u.hi.abs() * (beta.hi.abs() + beta_err / DD_ROUNDING);
+        let (p, q) = (Dd::new(k + 1.0) * (n + k + 1.0), (b + k) * (ca + k));
+        u = u * w * q.quick_div(p);
+        beta = beta + Dd::new(n + 2.0 * (k + 1.0)).quick_div(p) - (b + ca + 2.0 * k).quick_div(q);
+        let decays = q.hi * w.hi < 0.5 * p.hi;
+        if decays && u.hi.abs() * (beta.hi.abs() + 1.0) < DD_ROUNDING * mass {
+            let gammas = ln_abs_gamma_ratio_dd([c, Dd::new(n.max(1.0))], [b, ca])?;
+            let err = gap_err + 4.0 * (n + k + 1.0) * DD_ROUNDING * mass / sum.hi.abs();
+            return (err <= HYP2F1_EPS).then(|| exp_rounded_times(gammas - a * ln_1mt, sum));
+        }
+    }
+    None
 }
 
 /// Step 6: `F(p, q; c; t)` for `p <= q` from `w5 = (-t)^-q F(q, q - c + 1; q - p + 1; 1/t)`, a term

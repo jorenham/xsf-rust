@@ -7222,6 +7222,27 @@ fn test_hyp2f1_f64_connection_near_one() {
 }
 
 #[test]
+fn test_hyp2f1_f64_integer_difference_large_neg_x() {
+    // Arb at the exact binary64 inputs: the logarithmic series is accurate (3), or only in
+    // double-double (4), or not at all, as b - a is off an integer or too many digits cancel (2).
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        1.5e-15,
+        &[
+            ((1.0, 2.0, 3.5, -50.0), [0.044_958_405_754_650_17; 2]),
+            ((2.5, 3.5, 4.0, -30.0), [0.000_344_150_525_121_247_3; 2]),
+            ((5.0, 12.0, 8.5, -99.0), [7.842_717_244_598_028e-12; 2]),
+            ((8.0, 8.0, 20.0, -50.0), [1.731_313_955_682_050_6e-09; 2]),
+            ((8.1, 10.1, 30.0, -50.0), [1.690_093_020_406_412e-09; 2]),
+            ((2.5, 3.5, 90.0, -50.0), [0.108_030_060_759_629_7; 2]),
+            ((72.0, 74.0, 85.0, -260.0), [3.406_222_207_673_738e-163; 2]),
+            ((8.0, 8.000_000_000_1, 20.0, -50.0), [1.731_313_955_372_538_6e-09; 2]),
+            ((60.0, 60.0, 90.0, -20.0), [2.655_396_249_200_643_7e-62; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_f64_cut_excess_sign() {
     let a = -1.0 + f64::EPSILON / 2.0;
     let c = 2.0 / f64::EPSILON;
