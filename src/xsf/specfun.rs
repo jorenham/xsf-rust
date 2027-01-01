@@ -636,8 +636,8 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
     }
     if a < -0.5 && (1.5..1000.0).contains(&b) {
         // The step to a + j nearest 0 (the first or second) cancels for a near a negative integer
-        // and small x. Then, or if digits are lost otherwise, the recurrence also starts from
-        // U(a + j, b, x) (which may use `hypu_sum_b`), and the result with more digits is kept.
+        // and small x. Then the recurrence also starts from U(a + j, b, x) (which may use
+        // `hypu_sum_b`), and the result with more digits is kept.
         let j = (-a).round();
         let (mut v0, mut v1, mut cancel) = (u0, u1, 1.0);
         for k in (j as i32 + 1..=m as i32).rev() {
@@ -646,7 +646,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
             (v0, v1) = (f - g, v0);
             cancel = f.abs().max(g.abs()) / v0.abs();
         }
-        if cancel > REC_MAX_CANCEL || best.is_some_and(|(_, id, _)| id < 13.0) {
+        if cancel > REC_MAX_CANCEL {
             let (v, id, _) = xsf_hypu_digits(a + j + a_lo, b, x);
             let near_0 = rec(j, v, v1, f64::from(id.min(15)));
             if near_0.is_some_and(|(_, id, _)| best.is_none_or(|(_, id_best, _)| id > id_best)) {
