@@ -85,8 +85,9 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     let retry = || {
         let careful = || contour(a, b, z, r, least, Precision::Careful);
         let sum_dd = || series_dd(a, b, z, r);
-        // For b < 0, the integral often cancels too much.
-        let value = if b < 0.0 {
+        // The integral takes about as long as this many terms.
+        let terms = if b < 0.0 { 150 } else { 50 };
+        let value = if may_converge(a, b, r, terms) {
             sum_dd().or_else(careful)
         } else {
             careful().or_else(sum_dd)
@@ -313,9 +314,8 @@ fn negligible(tail: C64, sum: C64) -> bool {
     tail.re <= f64::EPSILON * sum.re.abs() && tail.im <= f64::EPSILON * sum.im.abs()
 }
 
-/// The defining series in double-double, where large terms cancel.
-fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
-    // Fail early unless the last term can be negligible next to the first. (as in `tail`)
+/// Whether the last of the first `terms` terms can be negligible next to the first. (as in `tail`)
+fn may_converge(a: f64, b: f64, r: f64, terms: u32) -> bool {
     let ln_rgamma = |x: f64| {
         if x >= 2.0 {
             -gammaln(x)
@@ -323,17 +323,22 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             gammaln((1.0 - x).max(4.0))
         }
     };
-    let terms = f64::from(MAX_TERMS);
-    let last = ln_rgamma(a.mul_add(terms, b)) + terms * r.ln();
-    (last < ln_rgamma(b) + LN_EPSILON).then_some(())?;
+    let k = f64::from(terms);
+    ln_rgamma(a.mul_add(k, b)) + k * r.ln() < ln_rgamma(b) + LN_EPSILON
+}
+
+/// The defining series in double-double, where large terms cancel.
+fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    may_converge(a, b, r, MAX_TERMS).then_some(())?;
     // `parts` bounds the components of the power, also for those of the exact products.
     let (mut power, mut parts) = (ComplexDd(Dd::ONE, Dd::ZERO), C64::ONE);
     let (mut sum, mut error) = (ComplexDd(Dd::ZERO, Dd::ZERO), C64::ZERO);
+    let mut rough = false;
     for k in (0..MAX_TERMS).map(f64::from) {
         let x = Dd::new(a) * k + b;
         // Combining the residuals of the product and the sum costs at most eps^2 |x| and eps a k.
         let x_error = (EPSILON_SQ * x.hi.abs()).min(f64::EPSILON * a * k);
-        let (c, c_error) = rgamma_dd(x, x_error)?;
+        let (c, c_error) = rgamma_dd(x, x_error, rough)?;
         sum = sum + power.scale(c);
         let size = C64::from(power).norm();
         // Each factor z errs by less than 3 eps^2, and each of its products can underflow.
@@ -342,10 +347,12 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         let bounds = c64(parts.re.min(size), parts.im.min(size)) * (c.hi.abs() * relative);
         error += bounds + componentwise(underflow, z);
         let value = C64::from(sum);
-        if let Some(tail) = tail(a, z, r, (k, x.hi), (size * c.hi.abs(), size))
-            && (k == terms - 1.0 || negligible(tail, value))
-        {
-            return checked(value, error + tail + abs(value) * (0.5 * f64::EPSILON));
+        if let Some(tail) = tail(a, z, r, (k, x.hi), (size * c.hi.abs(), size)) {
+            if k == f64::from(MAX_TERMS - 1) || negligible(tail, value) {
+                return checked(value, error + tail + abs(value) * (0.5 * f64::EPSILON));
+            }
+            // The rest of the sum may now err by a few eps.
+            rough = negligible(tail * (COEFFICIENT_ERROR * f64::EPSILON), value);
         }
         power = power * ComplexDd(z.re.into(), z.im.into());
         parts = abs_mul(parts, z);
@@ -353,18 +360,24 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     None
 }
 
-/// `1 / Gamma(x)` and its relative error bound, for an x that errs by up to `x_error`.
-fn rgamma_dd(x: Dd, x_error: f64) -> Option<(Dd, f64)> {
+/// `1 / Gamma(x)`, accurate to a few eps if `rough`, and its relative error bound for an x that
+/// errs by up to `x_error`.
+fn rgamma_dd(x: Dd, x_error: f64, rough: bool) -> Option<(Dd, f64)> {
     if x.lo == 0.0 && is_nonpos_int(x.hi) {
         Some((Dd::ZERO, 0.0))
     } else {
         (x.hi.abs() <= MAXGAM).then_some(())?;
-        let g = scaled_gamma_ratio_dd([], [x])?;
-        let c = (g.l.exp() * g.m).ldexp(g.e);
+        let (c, error) = if rough {
+            let (c, t, _, error) = coefficient(x.hi, x.lo)?;
+            (Dd::new(c - c * t), error + f64::EPSILON)
+        } else {
+            let g = scaled_gamma_ratio_dd([], [x])?;
+            ((g.l.exp() * g.m).ldexp(g.e), g.err)
+        };
         // |psi(x)| is below 6 plus the inverse distance to the nearest pole. (DLMF 5.5.4)
         let distance = (x - x.hi.round().min(0.0)).hi.abs();
         let shift = x_error * (6.0 + 1.0 / distance);
-        c.hi.is_normal().then_some((c, g.err + shift))
+        c.hi.is_normal().then_some((c, error + shift))
     }
 }
 
