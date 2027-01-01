@@ -9,18 +9,14 @@ use core::array::from_fn;
 use core::f64::consts::{FRAC_PI_2, LN_2, PI};
 use core::ops::{Add, Mul};
 
-use super::orthogonal_eval::{
-    eval_gegenbauer_l, eval_genlaguerre, eval_jacobi_l_real, gegenbauer_normalized,
-};
-use crate::binom;
-use crate::consts::{EPSILON_SQ, MIN_SUBNORMAL_EXP, SQRT_EPSILON};
+use super::orthogonal_eval::{eval_gegenbauer_l, eval_jacobi_l_real, gegenbauer_normalized};
+use crate::consts::{EPSILON_SQ, SQRT_EPSILON};
 use crate::ext::tridiag::eigvals;
-use crate::ext::{Scaled, ln_abs_gamma_ratio_dd, ln_gamma, scaled_gamma_ratio_dd};
+use crate::ext::{ln_abs_gamma_ratio_dd, ln_dd, ln_gamma};
 use crate::utils::pow2;
 use crate::xsf::cephes::consts::MAXLOG;
-use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, frexp_f64, ldexp_f64, two_sum};
+use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, dd, ldexp_f64, two_sum};
 use crate::xsf::cephes::{gamma, incbet_lnpow, lgam_ratio, lgam1p};
-use crate::xsf::laguerre_poly;
 use Nodes::{Plain, Shifted, Symmetric};
 
 /// Compute the Golub-Welsch nodes and refine them by Newton iteration.
@@ -34,7 +30,6 @@ fn refined_roots(
     bn: impl Fn(f64) -> f64,
     f: impl Fn(i32, f64) -> f64,
     df: impl Fn(i32, f64) -> f64,
-    sigma: impl Fn(f64, f64) -> f64,
 ) -> (Vec<f64>, Vec<f64>) {
     let d: Vec<f64> = (0..n).map(|k| an(f64::from(k))).collect();
     let e: Vec<f64> = (1..n).map(|k| bn(f64::from(k))).collect();
@@ -44,12 +39,11 @@ fn refined_roots(
     //
     // Unlike in SciPy, which takes one step, at most 4 steps are taken while
     // `step^2 > eps sigma^2`, i.e. while the error of a step, about `step^2 / sigma`, matters for
-    // `sigma` and thus for the weights. This only happens for a root very close to an endpoint (a
-    // zero of `sigma`).
+    // `sigma = 1 - x^2` and thus for the weights. This only happens for a root very close to an
+    // endpoint.
     //
-    // Unlike in SciPy, a root and its weight where the polynomials overflow (e.g. `L_n` for
-    // n >= 400) are the eigenvalue and 0, instead of NaN for all.
-    // the rounding errors of the refined roots
+    // Unlike in SciPy, a root and its weight where the polynomials overflow are the eigenvalue and
+    // 0, instead of NaN for all. the rounding errors of the refined roots
     let mut dx = vec![0.0; x.len()];
     for (xi, dxi) in x.iter_mut().zip(&mut dx) {
         for _ in 0..4 {
@@ -58,7 +52,7 @@ fn refined_roots(
                 break;
             }
             (*xi, *dxi) = two_sum(*xi, -step);
-            let s = sigma(*xi, *dxi);
+            let s = one_minus_x2(*xi, *dxi);
             if step * step <= f64::EPSILON * s * s {
                 break;
             }
@@ -71,9 +65,9 @@ fn refined_roots(
 /// Corresponds to `_gen_roots_and_weights` in SciPy.
 ///
 /// The weights sum to `mu0`, and are proportional to `1 / (sigma(x) df(n, x)^2)` at the roots,
-/// where `sigma f'' + tau f' + lambda f = 0` (DLMF Table 18.8.1). For a root `x + dx` with the
-/// rounding error `dx`, `sigma(x, dx)` is `sigma(x + dx)`, and `df(n, x + dx)` is
-/// `df(n, x) (1 - tau(x) dx / sigma)` to first order, since `f(n, x + dx) = 0`.
+/// where `sigma f'' + tau f' + lambda f = 0` and `sigma = 1 - x^2` (DLMF Table 18.8.1). For a root
+/// `x + dx` with the rounding error `dx`, `df(n, x + dx)` is `df(n, x) (1 - tau(x) dx / sigma)` to
+/// first order, since `f(n, x + dx) = 0`.
 fn gen_roots_and_weights(
     n: usize,
     mu0: f64,
@@ -81,12 +75,11 @@ fn gen_roots_and_weights(
     bn: impl Fn(f64) -> f64,
     f: impl Fn(i32, f64) -> f64,
     df: impl Fn(i32, f64) -> f64,
-    sigma: impl Fn(f64, f64) -> f64,
     tau: impl Fn(f64) -> f64,
     nodes: Nodes,
 ) -> (Vec<f64>, Vec<f64>) {
     let n = i32::try_from(n).expect("n is too large");
-    let (mut x, dx) = refined_roots(n, an, bn, f, &df, &sigma);
+    let (mut x, dx) = refined_roots(n, an, bn, f, &df);
 
     // Unlike in SciPy, the weights are computed from `df` at the refined roots, instead of
     // `1 / (f(n - 1, x) df(n, x))` with `df` at the eigenvalues, which is more sensitive to the
@@ -99,7 +92,7 @@ fn gen_roots_and_weights(
         .iter()
         .zip(&dx)
         .map(|(&xi, &dxi)| {
-            let s = sigma(xi, dxi);
+            let s = one_minus_x2(xi, dxi);
             s.sqrt() * df(n, xi) * (1.0 - tau(xi) * dxi / s)
         })
         .collect();
@@ -173,6 +166,12 @@ fn exp_scaled(l: Dd) -> (f64, f64) {
     (r.hi.exp() * (1.0 + r.lo), e)
 }
 
+/// `(m, e)` with `m 2^e = exp(l)` and `|ln(m)| <= ln(2) / 2`
+fn exp_frexp(l: Dd) -> (Dd, i32) {
+    let e = (l.hi / LN_2).round();
+    ((l - Dd::LN_2 * e).exp_reduced(), e as i32)
+}
+
 /// The rule with the weights multiplied by `2^e`, for weights computed with `mu0 / 2^e`
 fn ldexp_weights((x, w): (Vec<f64>, Vec<f64>), e: f64) -> (Vec<f64>, Vec<f64>) {
     (x, w.into_iter().map(|wi| ldexp_f64(wi, e as i32)).collect())
@@ -212,13 +211,50 @@ fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
     coeff
 }
 
+/// `(p_(n-1) 2^(n-1-e), p_n 2^(n-e), e)` at `z` for the monic polynomials
+/// `p_(k+1) = (z - d_k) p_k - s_k p_(k-1)` of the `n` rows `(d_k, s_k)` of a Jacobi matrix
+fn monic_recurrence(matrix: &[(Dd, Dd)], z: Dd) -> (Dd, Dd, i32) {
+    // The binary exponent step of the recurrence, so that the squared slope stays normal.
+    const RESCALE: i32 = 256;
+    // Unlike in xsf, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
+    // underflow at the middle roots and overflow at the outer ones.
+    matrix
+        .iter()
+        .fold((Dd::ZERO, Dd::ONE, 0), |(prev, f, e), &(d, s)| {
+            let next = Dd::dot([((z - d).mul_pwr2(2.0), f), (s.mul_pwr2(-4.0), prev)]);
+            let shift = if next.hi.abs() > pow2(RESCALE) {
+                RESCALE
+            } else if next.hi.abs() < pow2(-RESCALE) && f.hi.abs() < 1.0 {
+                -RESCALE
+            } else {
+                return (f, next, e);
+            };
+            let unit = pow2(-shift);
+            (f.mul_pwr2(unit), next.mul_pwr2(unit), e + shift)
+        })
+}
+
+/// The weights proportional to `w 2^e` for the given `(w, e)`, summing to `mass 2^k`, or `None` if
+/// they overflow or vanish
+fn normalized(weights: &[(Dd, i32)], (mass, k): (Dd, i32)) -> Option<Vec<f64>> {
+    let top = weights.iter().map(|&(_, e)| e).max()?;
+    let sum = weights
+        .iter()
+        .fold(Dd::ZERO, |s, &(w, e)| s + w.ldexp(e - top));
+    let scale = mass / sum;
+    scale.hi.is_normal().then(|| {
+        weights
+            .iter()
+            .map(|&(w, e)| (w * scale).ldexp_rounded(e - top + k))
+            .collect()
+    })
+}
+
 /// Jacobi nodes and weights for exponents `a, b`. Return `None` for the general rule.
 fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec<f64>)> {
     // Keep the general rule if n² is less than the number of Stirling terms in the three log-Gamma
     // evaluations of ln_abs_gamma_ratio_dd.
     const MASS_TERMS: usize = 3 * 16;
-    // The binary exponent step of the recurrence, so that the squared slope stays normal.
-    const RESCALE: i32 = 256;
     // Unlike in xsf, discard negligible exponents before products in the recurrence can become
     // subnormal. For unshifted nodes outside the Legendre limit at least one exponent has magnitude
     // >= ε², so one below ε⁴ is negligible even relative to their difference.
@@ -256,22 +292,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
     // The refined root next to `z` and its weight as `w 2^(-2e)`, or only the refined root if the
     // second-order terms of the step can matter
     let newton = |z: Dd| {
-        // Unlike in xsf, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
-        // underflow at the middle roots and overflow at the outer ones.
-        let (prev, f, e) = coeff
-            .iter()
-            .fold((Dd::ZERO, Dd::ONE, 0), |(prev, f, e), &(d, s)| {
-                let next = Dd::dot([((z - d).mul_pwr2(2.0), f), (s.mul_pwr2(-4.0), prev)]);
-                let shift = if next.hi.abs() > pow2(RESCALE) {
-                    RESCALE
-                } else if next.hi.abs() < pow2(-RESCALE) && f.hi.abs() < 1.0 {
-                    -RESCALE
-                } else {
-                    return (f, next, e);
-                };
-                let unit = pow2(-shift);
-                (f.mul_pwr2(unit), next.mul_pwr2(unit), e + shift)
-            });
+        let (prev, f, e) = monic_recurrence(coeff, z);
         let sigma = Dd::ONE - z * z;
         let slope = (h - z * k) * f + c * prev;
         let dx = (-sigma * f).quick_div(slope);
@@ -318,10 +339,6 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
             weights[j] = weights[i];
         }
     }
-    let top = weights.iter().map(|&(_, e)| e).max()?;
-    let sum = weights
-        .iter()
-        .fold(Dd::ZERO, |s, &(w, e)| s + w.ldexp(e - top));
     // Unlike in xsf, keep the mass as `m 2^j`, as it can over- or underflow where weights don't.
     let l = ln_abs_gamma_ratio_dd([p, q], [sum_pq])? + log_scale;
     let j = if (f64::MIN_POSITIVE.ln()..709.0).contains(&l.hi) {
@@ -330,14 +347,7 @@ fn jacobi_weights(n: usize, a: Dd, b: Dd, nodes: Nodes) -> Option<(Vec<f64>, Vec
         (l.hi / LN_2).round().clamp(-1e9, 1e9)
     };
     let (mass, k) = (l - Dd::LN_2 * j).exp().frexp();
-    let scale = mass / sum;
-    scale.hi.is_normal().then(|| {
-        let w = weights
-            .into_iter()
-            .map(|(w, e)| (w * scale).ldexp_rounded(j as i32 + k + e - top))
-            .collect();
-        (x, w)
-    })
+    normalized(&weights, (mass, j as i32 + k)).map(|w| (x, w))
 }
 
 /// Gauss-Jacobi quadrature
@@ -445,7 +455,7 @@ fn jacobi(n: usize, a: f64, b: f64, mu0: f64, nodes: Nodes) -> (Vec<f64>, Vec<f6
         0.5 * (f64::from(n) - 1.0 + ab2)
             * eval_jacobi_l_real::<false>(n - 1, a + 1.0, b + 1.0, x, 0.0, false)
     };
-    gen_roots_and_weights(n, mu0, an, bn, f, df, one_minus_x2, |x| b - a - ab2 * x, nodes)
+    gen_roots_and_weights(n, mu0, an, bn, f, df, |x| b - a - ab2 * x, nodes)
 }
 
 /// Gauss-Jacobi (shifted) quadrature
@@ -616,7 +626,7 @@ fn gegenbauer(n: usize, alpha: f64, a: Dd) -> (Vec<f64>, Vec<f64>) {
         };
         // Unlike in SciPy, use the shifted Gegenbauer derivative (DLMF 18.9.19) near α = -1/2.
         let df = |_, x| 2.0 * alpha * at_one * slope(x);
-        let (mut x, dx) = refined_roots(ni, an, bn, f, df, one_minus_x2);
+        let (mut x, dx) = refined_roots(ni, an, bn, f, df);
         // Gaussian weight prefactor with the normalized Gegenbauer slope.
         let norm = mu0 * gap / at_one;
         let mut w = vec![0.0; n];
@@ -650,17 +660,7 @@ fn gegenbauer(n: usize, alpha: f64, a: Dd) -> (Vec<f64>, Vec<f64>) {
         let c = f64::from(n);
         (-c * x * f(n, x) + ((c - 1.0) + 2.0 * alpha) * f(n - 1, x)) / one_minus_x2(x, 0.0)
     };
-    gen_roots_and_weights(
-        n,
-        mu0(),
-        an,
-        bn,
-        f,
-        df,
-        one_minus_x2,
-        |x| -(2.0 * alpha + 1.0) * x,
-        Symmetric,
-    )
+    gen_roots_and_weights(n, mu0(), an, bn, f, df, |x| -(2.0 * alpha + 1.0) * x, Symmetric)
 }
 
 /// Legendre quadrature rules distinguished by their interval and fixed endpoints.
@@ -1170,14 +1170,13 @@ pub fn roots_sh_chebyshev_u(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// # See also
 /// - [`eval_genlaguerre`]: Generalized Laguerre polynomial $L_n^{(\alpha)}$
 ///
+/// [`eval_genlaguerre`]: crate::eval_genlaguerre
+///
 /// [^DLMF-quad]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/3.5.v>.
 ///
 /// [^DLMF-op]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/18.3.T1>.
 #[must_use]
 pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
-    // The least `h = Γ(n + alpha + 1) / n!` with a nonzero `h / r^2` for an overflowing `r`
-    const MIN_H: f64 = pow2(2 * f64::MAX_EXP + MIN_SUBNORMAL_EXP);
-
     check_n(n);
     assert!(alpha > -1.0, "alpha must be greater than -1");
 
@@ -1185,53 +1184,108 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     if n == 1 {
         return (vec![alpha + 1.0], vec![mu0]);
     }
-
-    let an = |k: f64| 2.0 * k + alpha + 1.0;
-    let bn = |k: f64| -(k * (k + alpha)).sqrt();
-    let f = |n, x| eval_genlaguerre(n, alpha, x);
-    // Unlike in SciPy, the derivative is `-L_{n-1}^(alpha+1)` (DLMF 18.9.23), which doesn't cancel
-    // for alpha near -1.
-    let df = |n: i32, x: f64| -eval_genlaguerre(n - 1, alpha + 1.0, x);
-
-    // Unlike in SciPy, the weights can be finite where `mu0` overflows (α > 170.6), with
-    // `ln(mu0)` in double-double.
-    let (mu0, e) = if mu0.is_finite() {
-        (mu0, 0.0)
+    // Unlike in SciPy, the weights can be finite where `mu0` overflows (α > 170.6), but not where
+    // it exceeds `2^i32::MAX`, as for α > 1e9.
+    let mass = if mu0.is_finite() {
+        Dd::new(mu0).frexp()
     } else {
-        ln_gamma(Dd::new(alpha) + 1.0).map_or((f64::NAN, 0.0), |(l, _, _)| exp_scaled(l))
+        ln_gamma(Dd::new(alpha.min(1e9)) + 1.0).map_or((Dd::NAN, 0), |(l, _, _)| exp_frexp(l))
     };
-    let (x, w) =
-        gen_roots_and_weights(n, mu0, an, bn, f, df, |x, dx| x + dx, |x| alpha + 1.0 - x, Plain);
-    // Unlike in SciPy, recompute the weights `h / r^2` that are lost to an overflowing `r` or to
-    // the scale `2^e`. With `e > 0`, `mu0` is near the overflow threshold, so that both it and `h`
-    // exceed `MIN_H`.
-    let large_h = mu0 * binom(n as f64 + alpha, n as f64) >= MIN_H;
-    let weight = |(&x, w): (&f64, f64)| {
-        (large_h && !w.is_normal())
-            .then(|| laguerre_weight(n, alpha, x))
-            .flatten()
-            .unwrap_or_else(|| ldexp_f64(w, e as i32))
-    };
-    let w = x.iter().zip(w).map(weight).collect();
-    (x, w)
+    laguerre_rule(n, alpha.into(), mass)
 }
 
-/// The weight `Γ(n + alpha + 1) / (n! x L'(x)^2)` (from DLMF 3.5.18) of the rounded root `x` of
-/// `L_n^(alpha)`, with the scaled `L = binom(n + alpha, n) M(-n, alpha + 1, x)`
-#[cold]
-fn laguerre_weight(n: usize, alpha: f64, x: f64) -> Option<f64> {
-    let b = Dd::new(alpha) + 1.0;
-    // M = p 2^-k and x M' = n d 2^-k
-    let (p, d, k) = laguerre_poly(i32::try_from(n).ok()?, b, Dd::new(x));
-    let n = n as f64;
-    // (inaccurate for a huge `alpha`)
-    let g = scaled_gamma_ratio_dd([b, b, Dd::new(n) + 1.0], [b + n])
-        .filter(|g| g.err <= f64::EPSILON)?;
-    let (m, j) = frexp_f64(d.hi);
-    // Correct x M' for the rounding error of x, as in `gen_roots_and_weights`.
-    let r = n * m * (1.0 + (alpha + 1.0 - x) * (p.hi / d.hi / n));
-    let w = Scaled::new(g.m * x / (r * r), g.e + 2 * (k - j), g.err)?;
-    Some(w.with_l(g.l).to_f64().0).filter(|w| !w.is_nan())
+/// A zero `x` of `L_n^(alpha)`, and `2^e dp` the derivative there, up to a common factor
+struct LaguerreZero {
+    x: Dd,
+    dp: Dd,
+    e: i32,
+}
+
+/// The function `u = x^(b / 2) exp(-x / 2) L_n^(b - 1)(x)`, with `kappa = n + b / 2` and the Jacobi
+/// matrix of degree `n + 1` (DLMF Table 18.9.2)
+struct Laguerre {
+    b: Dd,
+    kappa: Dd,
+    matrix: Vec<(Dd, Dd)>,
+}
+
+impl Laguerre {
+    /// `u'' / u = 1/4 - kappa / x + b (b - 2) / (4 x^2)` (DLMF Table 18.8.1)
+    fn curvature(&self, x: Dd) -> Dd {
+        let r = Dd::ONE.quick_div(x);
+        ((self.b * (self.b - 2.0)).mul_pwr2(0.25) * r - self.kappa) * r + 0.25
+    }
+
+    /// The zero near `x + h`, from the recurrence of the monic `p_n`
+    fn zero_near(&self, x: Dd, h: f64) -> LaguerreZero {
+        // x u' / u = kappa - x / 2 + c p_(n-1) / p_n (DLMF 18.9.14 and 18.9.23)
+        let n = self.matrix.len() - 1;
+        let (rows, c) = (&self.matrix[..n], self.matrix[n].1);
+        let h = newton(h, |h| {
+            let x = x.hi + h;
+            let ratio = rows.iter().fold(1.0, |r, (d, s)| x - d.hi - s.hi / r);
+            x / (self.kappa.hi - 0.5 * x + c.hi / ratio)
+        });
+        let x = x + h;
+        let (prev, p, e) = monic_recurrence(rows, x);
+        // (`p` is scaled by twice the factor of `prev`)
+        let factor = self.kappa - x.mul_pwr2(0.5);
+        let du = Dd::dot([(factor, p), (c.mul_pwr2(2.0), prev)]).quick_div(x);
+        let (zero, du) = refined_zero(x, [p, du], self.curvature(x).hi);
+        // without the factor x^(b / 2) exp(-x / 2), relative to its value at x
+        let dp = du - du * (0.5 * (self.b.hi / x.hi - 1.0) * (zero - x).hi);
+        LaguerreZero { x: zero, dp, e }
+    }
+
+    /// The zero after the given one, near `x + h`, from the Taylor series of `u` about `x`
+    fn next_zero(&self, &LaguerreZero { x, dp, e }: &LaguerreZero, h: f64) -> LaguerreZero {
+        let r = Dd::ONE.quick_div(x);
+        // (1 + r h)^2 u'' = (u''(x) / u(x) + q1 h + q2 h^2) u at x + h
+        let r2 = r * r;
+        let (q1, q2) = ((0.5 - self.kappa * r) * r, r2.mul_pwr2(0.25));
+        let c = taylor([self.curvature(x), q1, q2, -r2, r.mul_pwr2(-2.0)], [Dd::ZERO, dp]);
+        let (zero, du) = taylor_zero(&c, x, h, |x| self.curvature(x).hi);
+        let (m, k) = exp_frexp((zero - x - self.b * ln_dd(zero.quick_div(x))).mul_pwr2(0.5));
+        let (dp, e) = (du * m, e + k);
+        LaguerreZero { x: zero, dp, e }
+    }
+}
+
+/// The Gauss-Laguerre rule for `n > 1`, with the weights summing to `m 2^e` for `mass = (m, e)`
+fn laguerre_rule(n: usize, alpha: Dd, mass: (Dd, i32)) -> (Vec<f64>, Vec<f64>) {
+    // Unlike in SciPy, which uses Golub-Welsch, step from zero to zero as in `hermite_rule`.
+    let (b, m) = (alpha + 1.0, n as f64);
+    let kappa = b.mul_pwr2(0.5) + m;
+    let row = |k| (b + 2.0 * k, (alpha + k) * k);
+    let matrix = (0..=n).map(|k| row(k as f64)).collect();
+    let u = Laguerre { b, kappa, matrix };
+    // Start just below the first zero x: 1 / x is less than the sum m / b of the reciprocal zeros,
+    // and for large b, x is at the first zero of an Airy function with its origin at about y.
+    let b = b.hi;
+    let y = (b / ((m + b).sqrt() + m.sqrt())).powi(2);
+    let airy = 3.0 * (y * y / (4.0 * (m * (m + b)).sqrt())).cbrt();
+    let mut zeros = vec![u.zero_near(Dd::new((y + airy).max(b / m)), 0.0)];
+    // half a period of cos(sqrt(4 kappa x)), which is like u next to 0
+    let c = PI / (4.0 * kappa.hi).sqrt();
+    let mut h = c * (2.0 * zeros[0].x.hi.sqrt() + c);
+    for i in 1..n {
+        let zero = &zeros[i - 1];
+        // half a period halfway to the next zero, estimated from the previous distance
+        h = PI / (-u.curvature(zero.x + 0.5 * h).hi).sqrt();
+        // (the recurrence takes n steps)
+        zeros.push(if n < TAYLOR_TERMS || h > zero.x.hi / 3.0 {
+            u.zero_near(zero.x, h)
+        } else {
+            u.next_zero(zero, h)
+        });
+    }
+    let weight = |zero: &LaguerreZero| {
+        let (w, e) = Dd::ONE.quick_div(zero.x * zero.dp * zero.dp).frexp();
+        (w, e - 2 * zero.e)
+    };
+    let weights: Vec<_> = zeros.iter().map(weight).collect();
+    let w = normalized(&weights, mass).unwrap_or_else(|| vec![f64::NAN; n]);
+    (zeros.iter().map(|zero| zero.x.hi).collect(), w)
 }
 
 /// Gauss-Laguerre quadrature
@@ -1335,27 +1389,32 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
     hermite_rule(n, Dd::SQRT_2)
 }
 
-/// The number of terms of the Taylor series in [`hermite_step`], and how many of them are computed
+/// The number of terms of the Taylor series in [`taylor_zero`], and how many of them are computed
 /// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
 /// its value from the 43rd on, and below 1e-3 of it from the 17th, so f64 suffices for the latter.
-const HERMITE_TERMS: usize = 44;
-const HERMITE_DD_TERMS: usize = 16;
+/// In [`laguerre_rule`], this holds for `h <= x / 3`, as the series only converges for `|h| < x`.
+const TAYLOR_TERMS: usize = 44;
+const TAYLOR_DD_TERMS: usize = 16;
 
-/// The Taylor coefficients about `x` of the solution of `u'' = (x^2 - mu2) u` with the given `u(x)`
-/// and `u'(x)`
-fn hermite_taylor(mu2: f64, x: Dd, [u, du]: [Dd; 2]) -> [Dd; HERMITE_TERMS] {
-    // u'' = (q + r h + h^2) u at x + h
-    let (q, r) = (x * x - mu2, x.mul_pwr2(2.0));
-    // the coefficients, after two zeros
-    let mut c = [Dd::ZERO; HERMITE_TERMS + 2];
+/// The Taylor coefficients about `x` of the solution `u` of
+/// `u'' = (q[0] + q[1] h + q[2] h^2) u + (q[3] h^2 + q[4] h) u''` at `x + h`, with the first `N` of
+/// these terms and the given `u(x)` and `u'(x)`
+fn taylor<const N: usize>(q: [Dd; N], [u, du]: [Dd; 2]) -> [Dd; TAYLOR_TERMS] {
+    // the coefficients of u and u'', after two zeros
+    let mut c = [Dd::ZERO; TAYLOR_TERMS + 2];
+    let mut d = [Dd::ZERO; TAYLOR_TERMS];
     (c[2], c[3]) = (u, du);
-    for degree in 2..HERMITE_TERMS {
+    for degree in 2..TAYLOR_TERMS {
         let [c4, c3, c2] = [c[degree - 2], c[degree - 1], c[degree]];
+        let shifted = [c2, c3, c4, d[degree - 2], d[degree - 1]];
+        let terms: [_; N] = from_fn(|i| (q[i], shifted[i]));
         let divisor = degree * (degree - 1);
-        c[degree + 2] = if degree < HERMITE_DD_TERMS {
-            Dd::dot([(q, c2), (r, c3), (Dd::ONE, c4)]) * Dd::recip_small(divisor as u32)
+        (d[degree], c[degree + 2]) = if degree < TAYLOR_DD_TERMS {
+            let d = Dd::dot(terms);
+            (d, d * Dd::recip_small(divisor as u32))
         } else {
-            Dd::new((q.hi * c2.hi + r.hi * c3.hi + c4.hi) / divisor as f64)
+            let d = terms.iter().map(|(a, b)| a.hi * b.hi).sum::<f64>();
+            (d.into(), Dd::new(d / divisor as f64))
         };
     }
     from_fn(|k| c[k + 2])
@@ -1371,29 +1430,46 @@ where
         .rfold(init, |[p, dp], &ck| [p * h + ck.into(), dp * h + p])
 }
 
-/// The next zero after `x` of the solution `u` of [`hermite_taylor`], and `u'` there, by Newton's
-/// method from `x + h`
-fn hermite_step(mu2: f64, x: Dd, u: [Dd; 2], mut h: f64) -> (Dd, Dd) {
-    let c = hermite_taylor(mu2, x, u);
-    // As u'' = 0 at a zero, the convergence is cubic: a step below h / 1024 leaves an error of
-    // about 1e-9 h, for the last step below.
+/// The zero `h` of `u` near the given one by Newton's method, with the steps `u / u'`, where
+/// `u'' = 0` at the zero
+fn newton(mut h: f64, step: impl Fn(f64) -> f64) -> f64 {
+    // The convergence is cubic: a step below h / 1024 leaves an error of about 1e-9 h, for the last
+    // step in `refined_zero`.
     for _ in 0..8 {
-        let [u, du] = horner_with_derivative(&c, [0.0; 2], h);
-        let step = u / du;
+        let step = step(h);
         h -= step;
         if step.abs() <= h / 1024.0 {
             break;
         }
     }
-    // the last step, in double-double
-    let (head, tail) = c.split_at(HERMITE_DD_TERMS);
-    let init = horner_with_derivative(tail, [0.0; 2], h).map(Dd::new);
-    let [u, du] = horner_with_derivative(head, init, h.into());
+    h
+}
+
+/// The zero next to `x` and `u'` there by a Newton step in double-double, from `[u, u']` and
+/// `u'' / u` at `x`
+fn refined_zero(x: Dd, [u, du]: [Dd; 2], curvature: f64) -> (Dd, Dd) {
     let step = u.hi / du.hi;
-    let zero = x + h - step;
-    // u'(zero) = u'(zero + step) (1 - (zero^2 - mu2) step^2 / 2), as u'' = 0 at the zero
-    let curvature = zero.hi * zero.hi - mu2;
-    (zero, du - 0.5 * curvature * step * step * du.hi)
+    // u'(x - step) = u'(x) (1 - curvature step^2 / 2), as u'' = 0 at the zero
+    (x - step, du - 0.5 * curvature * step * step * du.hi)
+}
+
+/// The zero near `x + h` and `u'` there, from the Taylor coefficients `c` of `u` about `x`
+fn taylor_zero(c: &[Dd; TAYLOR_TERMS], x: Dd, h: f64, curvature: impl Fn(Dd) -> f64) -> (Dd, Dd) {
+    let h = newton(h, |h| {
+        let [u, du] = horner_with_derivative(c, [0.0; 2], h);
+        u / du
+    });
+    let (head, tail) = c.split_at(TAYLOR_DD_TERMS);
+    let init = horner_with_derivative(tail, [0.0; 2], h).map(Dd::new);
+    let x = x + h;
+    refined_zero(x, horner_with_derivative(head, init, h.into()), curvature(x))
+}
+
+/// The next zero after `x` of the solution `u` of `u'' = (x^2 - mu2) u` with the given `u(x)` and
+/// `u'(x)`, and `u'` there, from the estimate `x + h`
+fn hermite_step(mu2: f64, x: Dd, u: [Dd; 2], h: f64) -> (Dd, Dd) {
+    let c = taylor([x * x - mu2, x.mul_pwr2(2.0), Dd::ONE], u);
+    taylor_zero(&c, x, h, |x| x.hi * x.hi - mu2)
 }
 
 /// The Gauss-Hermite rule for `exp(-x^2)`, with the nodes and weights multiplied by `scale`

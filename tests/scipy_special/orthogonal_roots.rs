@@ -536,6 +536,21 @@ fn test_roots_genlaguerre_large_alpha() {
 }
 
 #[test]
+fn test_roots_genlaguerre_weights() {
+    // weights that are sensitive to the rounding of the nodes, and the first ones (Arb)
+    for (n, alpha, i, xi, wi) in [
+        (200, 0.0, 185, 568.608_694_109_180_3, 1.116_635_763_613_012_1e-246),
+        (1000, 0.0, 0, 0.001_445_074_067_541_512_3, 0.003_703_171_934_719_189),
+        (1000, 0.0, 135, 45.620_238_445_815_26, 1.038_703_344_425_194_8e-20),
+        (1000, 50.0, 91, 32.270_382_265_800_116, 1.504_279_828_400_419_2e61),
+        (1000, 300.0, 781, 2_221.080_825_394_815_3, 1.422_262_008_856_599_4e40),
+    ] {
+        let (x, w) = xsf::roots_genlaguerre(n, alpha);
+        xsref::assert_close([x[i], w[i]], [xi, wi], 2.0 * f64::EPSILON, (n, alpha, i));
+    }
+}
+
+#[test]
 fn test_roots_hermite() {
     let sqrt_pi = PI.sqrt();
     let p = |k, x| xsf::eval_hermite_h(k as u32, x);
