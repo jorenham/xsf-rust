@@ -85,15 +85,15 @@ pub(crate) fn try_zeroed(n: usize) -> Option<Vec<f64>> {
     Some(v)
 }
 
-use core::f64::consts::TAU;
-
 use num_complex::Complex;
 
 use crate::consts::SQRT_EPSILON;
-use crate::gammaln;
+use crate::ext::abs_gamma_ratio_dd;
 use crate::utils::{is_nonpos_int, pow2};
 use crate::xsf::c64::{C64, ViaC64, c64};
+use crate::xsf::cephes::consts::MAXGAM;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
+use crate::{digamma, gamma};
 
 pub trait Hyp1F1Arg: crate::sealed::Sealed + Sized {
     /// `xsf::hyp1f1`, also for the functions built on it, which take NaN as a failed evaluation
@@ -725,73 +725,95 @@ fn hypu_rec_b(a: f64, b: f64, x: f64) -> (f64, f64) {
     })
 }
 
-/// Miller's algorithm for the recurrence in `a` from DLMF 13.3.7. Returns `U` and its estimated
-/// digits on convergence to a normal value.
-fn hypu_miller(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
-    // Up to 300 terms, observed roundoff stays comparable to rounding the arguments.
-    const MILLER_MAX_TERMS: u16 = 300;
-    // Keep the estimated tail below half a unit roundoff.
-    const TOL: f64 = 0.25 * f64::EPSILON;
+/// `U(a, b, x)` for `a > 0` or `a - b + 1 > 0`, and its estimated digits, from a continued fraction
+/// and a series, which have only positive terms
+pub(crate) fn hypu_cf(a: Dd, b: f64, x: f64) -> Option<(f64, f64)> {
+    const SUM_SCALE: f64 = pow2(-900);
 
+    // For b < 1, U(a, b, x) = x^(1 - b) U(a - b + 1, 2 - b, x) (DLMF 13.2.40).
+    let reflected = b < 1.0;
     let s = a - b + 1.0;
-    if !(a > 0.0 && s > -1.0) {
+    let (a, b, s) = if reflected {
+        (s, Dd::new(2.0) - b, a)
+    } else {
+        (a, Dd::new(b), s)
+    };
+    // U(a, c, x) at c = b - steps < a + 2, where its s is above -1
+    let steps = (-s.hi).floor().max(0.0);
+    let half_exp = (0.5 * x).exp();
+    // (for a smaller `a`, the differences `diff` below would underflow)
+    if !(a.hi > pow2(-1000) && steps < 1000.0 && half_exp.is_finite()) {
         return None;
     }
-    // The binomial series for (1 + t)^s in the integral of DLMF 13.4.4 gives the normalization
-    // sum_n (a)_n (s)_n U(a + n, b, x) / n! = x^-a.
-    //
-    // Skip the sum if DLMF 13.8.8, with K from DLMF 10.40.2, predicts a relative term above TOL at
-    // the limit.
-    let n = f64::from(MILLER_MAX_TERMS);
-    let z = 2.0 * ((a + n) * x).sqrt();
-    let ln_term = gammaln(s + n) - gammaln(s) - gammaln(n + 1.0) - gammaln(a)
-        + 0.5 * ((TAU / z).ln() + x + (1.0 - b) * (x / (a + n)).ln())
-        - z
-        + a * x.ln();
-    if ln_term > TOL.ln() {
-        return None;
-    }
+    let (c, s) = (b - steps, (s + steps).hi);
+    let (w, h) = hypu_ratio(a.hi, s, x)?;
 
-    let p = |n: f64| 2.0 * (a + n) - b + x;
-    let q = |n: f64| (a + n) * (s + n);
-    // Steed's algorithm for the convergents h_k of U(a + 1, b, x) / U(a, b, x).
-    let mut d = 1.0 / p(1.0); // successive denominator ratio B_(k-1) / B_k
-    let mut dh = d; // h_k - h_(k-1)
-    // Weight the solution y of the same recurrence with y_0 = 0 and y_1 = 1.
-    let mut u_prev = 0.0; // u_(k-1)
-    let mut u = a * s; // u_k = (a)_k (s)_k y_k / k!
-    let mut g = u; // partial sum of u_k
-    let mut prev_abs = 0.0; // |t_(k-1)|
-    let mut sum = 1.0; // S = x^-a / U(a, b, x)
-    let mut correction = 0.0;
-    let mut err_bound = 1.0;
-    for k in 1..MILLER_MAX_TERMS {
-        let k = f64::from(k);
-        let n = k + 1.0;
-        let t = dh * g;
-        let (rounded, error) = two_sum(sum, t);
-        sum = rounded;
-        correction += error;
-        // The relative error of t_k grows roughly linearly with k.
-        err_bound += k * t.abs();
-        // Estimate the tail by a geometric series once n x >= 1.
-        if n * x >= 1.0 && t.abs() * prev_abs <= (prev_abs - t.abs()) * TOL * sum.abs() {
-            let sum = sum + correction;
-            let value = x.powf(-a) / sum;
-            // Double the estimate, which errors in Arb comparisons exceeded by up to about 1.25x.
-            let err = 2.0 * f64::EPSILON * err_bound / sum;
-            return value.is_normal().then(|| (value, -err.log10()));
+    // Γ(a + 1) U(a, c, x) = Γ(c) x^(1 - c) e^x / (w + sum_k (a w + k) t_k), for the terms a t_k of
+    // M(a, c, x) with k >= 1, from the Wronskian (DLMF 13.2.34) with the derivatives by DLMF
+    // 13.3.22 and 13.3.15, and x U(a + 1, c + 1, x) = w U(a, c, x) (DLMF 13.3.10). The sum is
+    // scaled, as it can overflow where U doesn't.
+    let (mut t, mut sum, mut k) = (SUM_SCALE * x / c.hi, SUM_SCALE * w, 1.0);
+    loop {
+        let term = t * (a.hi * w + k);
+        sum += term;
+        // (also for NaN, from an infinite b)
+        if !(term > 0.25 * f64::EPSILON * sum) {
+            break;
         }
-        prev_abs = t.abs();
-        let qd = q(k) * d;
-        d = 1.0 / (p(n) - qd);
-        dh *= qd * d;
-        let u_next = (p(k) * u - q(k - 1.0) / k * u_prev) / n;
-        u_prev = u;
-        u = u_next;
-        g += u;
+        t *= ((a.hi + k) + a.lo) * x / (((c.hi + k) + c.lo) * (k + 1.0));
+        k += 1.0;
     }
-    None
+    // x^(1 - c), times x^(b - 1) = x^(c + steps - 1) if reflected
+    let power = if reflected { steps } else { 1.0 - c.hi };
+    let scale = gamma_ratio(c, a + 1.0)? * x.powf(power);
+    let mut u = half_exp / sum * (SUM_SCALE * half_exp) * scale;
+
+    // With D(c) = a U(a + 1, c, x) = U(a, c, x) - U(a, c - 1, x) (DLMF 13.3.9), DLMF 13.3.8 is x
+    // D(c + 1) = (c - a - 1) D(c) + a U(a, c, x), whose terms are positive too.
+    let mut diff = a.hi * h * u;
+    for k in 0..steps as u32 {
+        diff = ((f64::from(k) - s) * diff + a.hi * u) / x;
+        u += diff;
+    }
+    (scale.is_normal() && u.is_normal()).then(|| (u, -(f64::EPSILON * (8.0 + steps)).log10()))
+}
+
+/// `Γ(x) / Γ(y)` for `x, y >= 1`
+fn gamma_ratio(x: Dd, y: Dd) -> Option<f64> {
+    if x.hi.max(y.hi) < MAXGAM {
+        // Γ'(x) = Γ(x) ψ(x), for the rounding errors of x and y
+        let correction = x.lo * digamma(x.hi) - y.lo * digamma(y.hi);
+        Some(gamma(x.hi) / gamma(y.hi) * (1.0 + correction))
+    } else {
+        abs_gamma_ratio_dd([x], [y]).filter(|r| r.is_normal())
+    }
+}
+
+/// `(1 - s h, h)` with `h = U(a + 1, b, x) / U(a, b, x)`, for `a > 0` and `s = a - b + 1 > -1`
+fn hypu_ratio(a: f64, s: f64, x: f64) -> Option<(f64, f64)> {
+    // The backward recurrence in a (DLMF 13.3.7) for w = 1 - s h, whose terms are positive. After n
+    // steps, the error of its start is about exp(-4 (sqrt((m + n) x) - sqrt(m x))) for large n and
+    // m = (a + s) / 2, which is exp(-4 d) = 4e-18 for the n below. The 5 is for small n
+    // (empirical).
+    let d = 10.0;
+    let m = (0.5 * (a + s)).max(0.0);
+    let n = d * (d / x + 2.0 * (m / x).sqrt()) + 5.0;
+    if n > 2000.0 {
+        return None;
+    }
+    // w = p / q, to only divide at the end
+    let (mut p, mut q) = (1.0, 1.0);
+    for k in (1..=n as u32).rev() {
+        let k = f64::from(k);
+        p = x * q + (a + k + 1.0) * p;
+        q = (s + k) * q + p;
+        if q > SCALE {
+            (p, q) = (p / SCALE, q / SCALE);
+        }
+    }
+    let y = x + (a + 1.0) * p / q;
+    let h = 1.0 / (s + y);
+    Some((y * h, h))
 }
 
 /// `U(a, b, x)` by the forward recurrence in `b` (DLMF 13.3.8) from `U(a, c, x)` and its

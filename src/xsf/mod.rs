@@ -174,7 +174,7 @@ pub(crate) use loggamma::{STIRLING_COEFFS, cloggamma};
 pub(crate) use phase::{ReducedPhase, hyp0f1_phase, reduce_radians_dd};
 pub(crate) use specfun::{
     ComplexDd, Hyp1F1Arg, MAX_SERIES_ITERATIONS, Term, chgm_neg_x_asymptotic, chgm_sum_dd,
-    hyp1f1_fixed, hyp1f1_real_fixed, hypu_estimate, laguerre_large_n, laguerre_large_x,
+    hyp1f1_fixed, hyp1f1_real_fixed, hypu_cf, hypu_estimate, laguerre_large_n, laguerre_large_x,
     laguerre_poly, laguerre_poly_from, laguerre_step, laguerre_tol, whittaker_m_large_kappa,
     whittaker_w_c64, xsf_hypu_digits,
 };
