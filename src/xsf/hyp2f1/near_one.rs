@@ -42,8 +42,8 @@ fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -
     let balance = c - a - b;
     let mut power = w.powf(balance);
     // Unlike in xsf, correct Re w^(c - a - b), which vanishes at half-integers on the cut, for the
-    // rounding of c - a - b. Im w^(c - a - b) vanishes at the poles of Γ(a + b - c), which rounds
-    // alike.
+    // rounding of c - a - b. Im w^(c - a - b) cancels the poles of Γ(a + b - c), whose argument is
+    // rounded as well.
     let rounding = f64::from(Dd::new(c) - a - b - balance);
     power.re -= rounding * w.im.atan2(w.re) * power.im;
     let factors =
