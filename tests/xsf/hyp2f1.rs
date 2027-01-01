@@ -7223,8 +7223,8 @@ fn test_hyp2f1_f64_connection_near_one() {
 
 #[test]
 fn test_hyp2f1_f64_integer_difference_large_neg_x() {
-    // Arb at the exact binary64 inputs: few terms cancel, more do, and too many, or b - a is too
-    // far from an integer.
+    // Arb at the exact binary64 inputs: the logarithmic series is accurate (3), or only in
+    // double-double (4), or not at all, as b - a is off an integer or too many digits cancel (2).
     xsref::assert_cases(
         both_orders(hyp2f1),
         1.5e-15,

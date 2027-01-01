@@ -2287,8 +2287,8 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     // is a polynomial (which is faster) or c or 1/c is huge:
     // - for x <= -9 the much shorter logarithmic one in 1/(1 - x) (DLMF 15.8.9), with a stricter
     //   error bound if the next one can replace it
-    // - Pfaff's in DD, with the larger upper as the power parameter so c - v stays positive (DLMF
-    //   15.8.1). Heuristically budget s terms per natural log unit of decay.
+    // - Pfaff's in DD (DLMF 15.8.1), with the larger upper as the power parameter so c - v stays
+    //   positive. Heuristically budget s terms per natural log unit of decay.
     let (v, u) = (a.min(b), a.max(b));
     let cu = Dd::new(c) - u;
     if outer
