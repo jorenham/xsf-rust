@@ -7,7 +7,7 @@ use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64};
 use crate::xsf::cephes::polevl::polevl;
 use crate::xsf::log::clog;
 use crate::xsf::phase::Quadrant;
-use crate::xsf::trig::cephes_sinpi;
+use crate::xsf::trig::{cephes_cospi, cephes_sinpi};
 
 /// Square root of complex `z`
 ///
@@ -148,12 +148,16 @@ pub(crate) fn prepare_cpow(z: C64, norm: Option<f64>) -> impl Fn(f64) -> C64 {
     } else {
         pow_radius(z, norm.unwrap_or_else(|| z.norm()))
     };
+    // Unlike in xsf, count the phase from the negative real axis if that is closer, as the
+    // multiples of π are then exact.
+    let turned = z.re < 0.0 && z.im.abs() < -z.re;
+    let w = if turned { -z } else { z };
     let t = if positive {
         C64::ZERO
     } else if radius.is_some() {
-        c64(0.0, z.im.atan2(z.re))
+        c64(0.0, w.im.atan2(w.re))
     } else {
-        clog(z)
+        clog(w)
     };
     move |y| {
         if y == 0.0 {
@@ -164,7 +168,15 @@ pub(crate) fn prepare_cpow(z: C64, norm: Option<f64>) -> impl Fn(f64) -> C64 {
             let rho = pow_magnitude(radius, y, t.re);
             // std::polar(rho, y * t.imag())
             let (sin, cos) = (y * t.im).sin_cos();
-            c64(rho * cos, rho * sin)
+            let value = c64(rho * cos, rho * sin);
+            if !turned {
+                value
+            } else if y == y.round() {
+                // (keeps the sign of a zero Im z^y)
+                value * cephes_cospi(y)
+            } else {
+                value * c64(cephes_cospi(y), cephes_sinpi(y) * z.im.signum())
+            }
         }
     }
 }

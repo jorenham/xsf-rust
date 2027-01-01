@@ -8408,6 +8408,24 @@ fn test_hyp2f1_c64_gamma_near_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_cut_phase() {
+    // The smaller component on the upper lip comes from the phase of a power, by Arb.
+    let cases = [
+        (
+            (-36.5, -26.4, -122.9, c64(1.06, 0.0)),
+            [-5.112_532_691_189_787e21, -114_123_786.999_322_86],
+        ),
+        (
+            (3.0, 8.25, 2.1, c64(1e4, 0.0)),
+            [4.161_018_313_428_974e-16, -1.228_549_946_798_337_8e-33],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-11, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
     let h = 2.0_f64.powi(-44);
     // Arb on the upper lip where the real terms of the two series cancel.
