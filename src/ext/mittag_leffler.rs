@@ -364,9 +364,7 @@ fn power_term(
 /// certified.
 fn asymptotic(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     let rho = r.powf(1.0 / a);
-    let w = -z.conj() / r / r;
-    let accurate = |x: f64, inverse: f64| x == 0.0 || inverse.is_normal();
-    (rho.is_finite() && accurate(z.re, w.re) && accurate(z.im, w.im)).then_some(())?;
+    let w = minus_inverse(z, r).filter(|_| rho.is_finite())?;
     let poles = poles(a, z, rho);
     // ln |s^(1 - b) e^s / a| at the last pole, the largest residue
     let ln_residue = |&(_, t): &(f64, f64)| (1.0 - b) * rho.ln() + rho * cospi(t) - a.ln();
@@ -383,6 +381,9 @@ fn asymptotic(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     checked(value, scale * f64::EPSILON + remainder)
 }
 
+/// The most inverse powers of z in a sum. (rarely reached for large ρ, where few suffice)
+const MAX_TERMS: usize = 50;
+
 /// The `1 / Gamma(b - a k)` of [`asymptotic`] for `1 <= k <= n` with their error bounds, and a
 /// bound of the remainder that is negligible compared to the largest term or residue.
 ///
@@ -397,17 +398,14 @@ fn inverse_powers(
     rho: f64,
     largest_residue: f64,
 ) -> Option<(Vec<(f64, f64)>, f64)> {
-    // (rarely reached: few terms suffice for large ρ, and the bound grows from x = ρ on)
-    const MAX_TERMS: usize = 50;
     let arg = z.im.atan2(z.re) / PI;
     let distance = |t: f64| if cospi(t) > 0.0 { sinpi(t).abs() } else { 1.0 };
     // less the rounding error of a ± arg
     let gap = distance(a - arg).min(distance(a + arg)) - 4.0 * f64::EPSILON * (a + 1.0);
     (gap > 0.0).then_some(())?;
     let bound = |x: f64, power: f64| gamma(x) * power / (PI * gap);
-    let b_minus_ak = |k: usize| Dd::new(b) - Dd::new(a) * k as f64;
     // The bound is least for x nearest ρ, with r^(n + 1) = ρ^(x + b - 1).
-    let (min_x, max_x) = (1.0 - b_minus_ak(1).hi, 1.0 - b_minus_ak(MAX_TERMS).hi);
+    let (min_x, max_x) = (1.0 - b_minus_ak(a, b, 1).hi, 1.0 - b_minus_ak(a, b, MAX_TERMS).hi);
     let best_x = rho.max(min_x).min(max_x).min(MAXGAM);
     let least_bound = if best_x > 0.0 {
         bound(best_x, rho.powf(1.0 - b - best_x))
@@ -420,8 +418,7 @@ fn inverse_powers(
     loop {
         // The remainder after n = k - 1 terms is at most bound(x, r^-k).
         let k = terms.len() + 1;
-        let y = b_minus_ak(k);
-        let x = 1.0 - y.hi;
+        let x = 1.0 - b_minus_ak(a, b, k).hi;
         let remainder = bound(x, power);
         let negligible = |bound: f64| bound <= 0.25 * f64::EPSILON * largest;
         if x > 0.0 && negligible(remainder) {
@@ -429,17 +426,36 @@ fn inverse_powers(
         }
         // Give up if no remainder can be negligible. (one of the first two terms can be 0)
         (k <= 2 || k < MAX_TERMS && negligible(least_bound)).then_some(())?;
-        let (c, t, q, error) = coefficient::<false>(y.hi, y.lo)?;
-        let c = c * (1.0 - t) / q;
-        // The factor 1 - t rounds twice.
-        terms.push((c, (error + f64::EPSILON) * c.abs()));
+        let term = inverse_power(a, b, k)?;
+        terms.push(term);
         // The terms past the least bound only grow.
         if x <= best_x {
-            largest = largest.max(c.abs() * power);
+            largest = largest.max(term.0.abs() * power);
         }
         // an upper bound of r^-(k + 1) that does not underflow
         power = (power / r).max(f64::MIN_POSITIVE);
     }
+}
+
+/// -1 / z, unless a component underflows.
+fn minus_inverse(z: C64, r: f64) -> Option<C64> {
+    let w = -z.conj() / r / r;
+    let accurate = |x: f64, inverse: f64| x == 0.0 || inverse.is_normal();
+    (accurate(z.re, w.re) && accurate(z.im, w.im)).then_some(w)
+}
+
+/// b - a k.
+fn b_minus_ak(a: f64, b: f64, k: usize) -> Dd {
+    Dd::new(b) - Dd::new(a) * k as f64
+}
+
+/// `1 / Gamma(b - a k)` and its error bound.
+fn inverse_power(a: f64, b: f64, k: usize) -> Option<(f64, f64)> {
+    let y = b_minus_ak(a, b, k);
+    let (c, t, q, error) = coefficient::<false>(y.hi, y.lo)?;
+    let c = c * (1.0 - t) / q;
+    // The factor 1 - t rounds twice.
+    Some((c, (error + f64::EPSILON) * c.abs()))
 }
 
 /// The sum of `-c_k (-w)^k` over k >= 1 by Horner's method, for the given `c_k` and their error
@@ -457,6 +473,35 @@ fn sum_inverse_powers(terms: &[(f64, f64)], w: C64) -> (C64, C64) {
     (sum, error / f64::EPSILON)
 }
 
+/// How many inverse powers to split off before the quadrature. They reduce its integrand on the
+/// contour by a factor `(|s| / ρ)^(a n)`, which leaves less cancellation. The integrand has its
+/// peak next to `|s| = a (n + 1) - b`, which should not exceed ρ.
+fn split_terms(a: f64, b: f64, rho: f64) -> usize {
+    let peak = (rho - 3.0).min(-0.5 * LN_EPSILON);
+    ((peak + b) / a - 1.0).ceil().clamp(0.0, MAX_TERMS as f64) as usize
+}
+
+/// `sum z^-n` minus the first n inverse powers, for a `sum` with an error bound in eps and for
+/// w = -1 / z.
+fn add_inverse_powers(
+    (sum, scale): (C64, C64),
+    a: f64,
+    b: f64,
+    w: C64,
+    n: usize,
+) -> Option<(C64, C64)> {
+    let terms: Option<Vec<_>> = (1..=n).map(|k| inverse_power(a, b, k)).collect();
+    let power = (0..n).fold(C64::ONE, |power, _| power * -w);
+    let product = sum * power;
+    // Each factor -w errs by 2 eps, and each product by at most 2 eps in modulus.
+    let steps = 4.0 * n as f64 * sum.norm() * power.norm();
+    let error =
+        abs_mul(scale + abs(sum), power) + c64(steps, if w.is_real() { 0.0 } else { steps });
+    let (head, head_error) = sum_inverse_powers(&terms?, w);
+    let total = head + product;
+    Some((total, head_error + error + abs(total) * 0.5))
+}
+
 /// Which parts of the quadrature use double-double arithmetic.
 #[derive(Clone, Copy)]
 enum Precision {
@@ -468,11 +513,7 @@ enum Precision {
 /// Garrappa (2015), section 3, in sqrt(s) coordinates: the trapezoid sum plus the residues of the
 /// poles right of the contour.
 fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precision) -> Option<C64> {
-    // E(a, 0, z) = z E(a, a, z) removes the vanishing leading inverse power. On the last attempt
-    // avoid mixing components in the final division by z.
     let full = matches!(mode, Precision::Full);
-    let shift = !full && b == a && radius > 1.0;
-    let b = if shift { 0.0 } else { b };
     // Keep the discretization and tail errors at the working precision after algebraic growth.
     let precision = -LN_EPSILON;
     let reserve = if full { 2.0 * precision } else { precision };
@@ -480,6 +521,17 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
     let rho = radius.powf(1.0 / a);
     (a <= MAXGAM && rho.is_finite()).then_some(())?;
     let poles = poles(a, z, rho);
+    // E(a, b, z) = z^-n E(a, b - a n, z) - sum_k z^-k / Gamma(b - a k) over 1 <= k <= n.
+    let w = minus_inverse(z, radius).filter(|_| !full && radius > 1.0);
+    // (pointless next to a residue that grows as e^36)
+    let dominated = poles.last().is_some_and(|p| rho * cospi(p.1) > precision);
+    // (the first term vanishes for a = b)
+    let least = usize::from(a == b);
+    let n = match w {
+        Some(_) if RETRY || dominated => least,
+        Some(_) => split_terms(a, b, rho).max(least),
+        None => 0,
+    };
     let (left, cap) = if RETRY && b - a > 1.0 {
         // At c² = b - a - 1/2 the numerator w^(1+2(a-b)) exp(w²) has stationary phase. Keep the
         // strip away from the singularity at zero.
@@ -500,20 +552,33 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
         (0.0, (3.0 * LN_2).sqrt())
     };
     let (layout, order, raise) = loop {
-        let layout @ (n, c, h) = strip(&poles, loss, left, cap);
-        // c^2 <= |s| <= c^2 + (nh)^2.
-        let extent = (c * c + (n * h).powi(2)).max(1.0 / (c * c));
+        let layout @ (m, c, h) = strip(&poles, loss, left, cap);
+        // c^2 <= |s| <= c^2 + (mh)^2.
+        let (low, high) = (c * c, c * c + (m * h).powi(2));
+        let extent = high.max(1.0 / low);
         let growth = |b: f64| a.max((a - b).abs()) * extent.ln();
         // E(a, b, z) = 1/Gamma(b) + z E(a, a + b, z) (DLMF 10.46.3) lowers a - b for b < 0. The
         // retry avoids cancellation between the offset and the scaled integral.
-        let raise = !RETRY && b < 0.0 && growth(b) > loss - precision;
-        let order = if raise { Dd::new(a) + b } else { Dd::new(b) };
-        let exponent = growth(order.hi);
+        let raise = !RETRY && n == 0 && b < 0.0 && growth(b) > loss - precision;
+        let order = if raise {
+            Dd::new(a) + b
+        } else {
+            b_minus_ak(a, b, n)
+        };
+        let exponent = if n > 0 {
+            // The series is better for a or b - a this large.
+            (growth(b.max(a)) <= loss - reserve).then_some(())?;
+            // The factor z^-n reduces the integrand.
+            let power = a - order.hi;
+            (power * high.ln()).max(power * low.ln()) - a * n as f64 * rho.ln()
+        } else {
+            growth(order.hi)
+        };
         (exponent <= f64::MAX.ln()).then_some(())?;
         if exponent <= loss - reserve {
             break (layout, order, raise);
         }
-        RETRY.then_some(())?;
+        (RETRY || n > 0).then_some(())?;
         loss += precision;
     };
     let quadrature = match mode {
@@ -522,15 +587,13 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
         Precision::Full => trapezoid_dd,
     };
     let start = quadrature(a, a - order, z, layout);
+    let (start, order) = match w {
+        Some(w) if n > 0 => (add_inverse_powers(start, a, b, w, n)?, b.into()),
+        _ => (start, order),
+    };
     let (sum, scale) = add_residues::<RETRY>(start, a, order, z, rho, &poles, layout.1);
     // Undo the step of the recurrence, if any.
-    let (sum, scale) = if shift {
-        let value = sum / z;
-        // Smith division costs 1 eps on the numerator products (ratio and product) and 2 eps on
-        // each result (numerator sum, denominator and quotient).
-        let error = abs_mul(scale + abs(sum), z / radius) / radius + 2.0 * abs(value);
-        (value, error)
-    } else if raise {
+    let (sum, scale) = if raise {
         let offset = rgamma(b);
         let product = sum * z;
         let value = product + offset;
