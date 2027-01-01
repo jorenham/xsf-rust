@@ -113,8 +113,8 @@ pub(crate) fn hyp2f1_cut_limit(a: f64, b: f64, c: f64, x: f64) -> bool {
         || integer_distance(if x < 1.1 { c - a - b } else { a - b }) < HYP2F1_EPS
 }
 
-/// F(a, b; c; x) for 1/2 <= x < 1 by the 1 - x connection (DLMF 15.8.4), and its estimated relative
-/// error
+/// F(a, b; c; x) for 1/2 <= x < 1 by the 1 - x connection (DLMF 15.8.4) with c - a - b in
+/// double-double, and its estimated relative error, or `None` if it fails
 pub(crate) fn hyp2f1_real_connection(a: f64, b: f64, c: f64, x: f64) -> Option<(f64, f64)> {
     let w = c64(1.0 - x, 0.0);
     let (sum, _) = near_one::offset_connection::<false>([a, b, c], w, false)?;
