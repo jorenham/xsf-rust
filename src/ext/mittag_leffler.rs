@@ -57,7 +57,8 @@ pub fn mittag_leffler<T: MittagLefflerArg>(alpha: f64, beta: f64, z: T) -> Optio
     z.mittag_leffler(alpha, beta)
 }
 
-/// Series for small |z|, else Laplace inversion, each falling back on the other.
+/// Series for small |z|, else the asymptotic expansion or Laplace inversion, each falling back on
+/// the others.
 fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
     if a <= 0.0 || !a.is_finite() || !b.is_finite() || !z.is_finite() {
         return Some(C64::NAN);
@@ -134,7 +135,8 @@ fn evaluate(a: f64, b: f64, z: C64) -> Option<C64> {
             (z.is_real() && b >= 1.0 && r <= (0.5 * f64::EPSILON).sqrt() * f64::MAX)
                 .then(|| mul_rgamma(C64::ONE, b) + mul_rgamma(z, a + b))?
         },
-        _ => integrate()
+        _ => asymptotic(a, b, z, r)
+            .or_else(integrate)
             .or_else(sum)
             .or_else(retry)
             .or_else(retry_series)
@@ -357,6 +359,93 @@ fn power_term(
     (term, error + 0.5 * f64::EPSILON, c64(underflow(hi.re), underflow(hi.im)))
 }
 
+/// For large |z|, the residues at the poles of [`contour`] minus `sum_k z^-k / Gamma(b - a k)` over
+/// `1 <= k <= n`.
+fn asymptotic(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
+    let rho = r.powf(1.0 / a);
+    rho.is_finite().then_some(())?;
+    let poles = poles(a, z, rho);
+    // s^(1 - b) e^s / a at the last pole, the largest residue
+    let ln_residue = |&(_, t): &(f64, f64)| (1.0 - b) * rho.ln() + rho * cospi(t) - a.ln();
+    let largest = poles.last().map_or(0.0, |pole| ln_residue(pole).exp());
+    if largest.is_finite() {
+        let (terms, tail) = inverse_powers(a, b, z, (r, rho), largest)?;
+        let start = sum_inverse_powers(&terms, z, r);
+        let (value, scale) = add_residues::<true>(start, a, b.into(), z, rho, &poles, 0.0);
+        let tail = c64(tail, if z.is_real() { 0.0 } else { tail });
+        checked(value, scale * f64::EPSILON + tail)
+    } else {
+        Some(C64::INFINITY)
+    }
+}
+
+/// The `1 / Gamma(b - a k)` of [`asymptotic`] with their error bounds, and a bound of the remainder
+/// that is negligible compared to the largest term or residue.
+///
+/// The remainder is `z^-n / (2πi)` times the integral of `e^s s^(a (n + 1) - b) / (s^a - z)` along
+/// both sides of the negative axis. There, `|s^a - z| >= gap r`, so it is at most
+/// `Gamma(x) / (π gap r^(n + 1))` with `x = a (n + 1) - b + 1 > 0`.
+fn inverse_powers(
+    a: f64,
+    b: f64,
+    z: C64,
+    (r, rho): (f64, f64),
+    largest_residue: f64,
+) -> Option<(Vec<(f64, f64)>, f64)> {
+    const MAX_TERMS: usize = 50;
+    let arg = z.im.atan2(z.re) / PI;
+    let distance = |t: f64| if cospi(t) > 0.0 { sinpi(t).abs() } else { 1.0 };
+    let gap = distance(a - arg).min(distance(a + arg));
+    let bound = |x: f64, power: f64| gamma(x) * power / (PI * gap);
+    let order = |k: usize| Dd::new(b) - Dd::new(a) * k as f64;
+    // The bound is least for x nearest ρ, with r^(n + 1) = ρ^(x + b - 1).
+    let (first, last) = (1.0 - order(1).hi, 1.0 - order(MAX_TERMS).hi);
+    let x = rho.max(first).min(last).min(MAXGAM);
+    let least = if x > 0.0 {
+        bound(x, rho.powf(1.0 - b - x))
+    } else {
+        f64::INFINITY
+    };
+
+    let (mut size, mut power) = (largest_residue, 1.0 / r);
+    let mut terms = Vec::with_capacity(MAX_TERMS);
+    for k in 1..=MAX_TERMS {
+        let order = order(k);
+        let negligible = |tail: f64| tail <= 0.25 * f64::EPSILON * size;
+        let tail = bound(1.0 - order.hi, power);
+        if order.hi < 1.0 && negligible(tail) {
+            return Some((terms, tail));
+        }
+        // (one of the first two terms can be 0)
+        (k <= 2 || negligible(least)).then_some(())?;
+        let (c, t, q, error) = coefficient::<false>(order.hi, order.lo)?;
+        let c = c * (1.0 - t) / q;
+        terms.push((c, error * c.abs()));
+        // The terms past the least bound only grow.
+        if 1.0 - order.hi <= x {
+            size = size.max(c.abs() * power);
+        }
+        power /= r;
+    }
+    None
+}
+
+/// Minus the sum of `c_k z^-k` over k >= 1 by Horner's method, for the given `c_k` and their error
+/// bounds, and its componentwise error bound in eps.
+fn sum_inverse_powers(terms: &[(f64, f64)], z: C64, r: f64) -> (C64, C64) {
+    // The components of 1 / z err by 2 eps.
+    let w = -z.conj() / r / r;
+    let (sum, error) = terms
+        .iter()
+        .rfold((C64::ZERO, C64::ZERO), |(sum, error), &(c, c_error)| {
+            let inner = c64(c, 0.0) - sum;
+            let inner_error = error + c64(c_error, 0.0) + abs(inner) * (2.5 * f64::EPSILON);
+            let product = inner * w;
+            (product, abs_mul(inner_error, w) + mul_rounding(inner, w, product))
+        });
+    (sum, error / f64::EPSILON)
+}
+
 /// Which parts of the quadrature use double-double arithmetic.
 #[derive(Clone, Copy)]
 enum Precision {
@@ -421,31 +510,8 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
         Precision::Exponents => trapezoid::<true, true>,
         Precision::Full => trapezoid_dd,
     };
-    let (mut sum, mut scale) = quadrature(a, a - order, z, layout);
-    let log_z = ln_dd_c64(z);
-    // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
-    let real = z.is_real();
-    for (_, t) in poles
-        .into_iter()
-        .filter(|p| p.0 > layout.1 && (!real || p.1 >= 0.0))
-    {
-        let (s, log) = if RETRY && a == 1.0 {
-            (z, log_z)
-        } else {
-            // ln s = (ln z + 2πij) / a.
-            let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
-            let log = (log_z.0 / a, (log_z.1 + Dd::FRAC_PI_2 * (4.0 * j)) / a);
-            (c64(cospi(t), sinpi(t)) * rho, log)
-        };
-        let (term, weight) = residue::<RETRY>(a, order, s, rho, log);
-        let count = if real && t > 0.0 { 2.0 } else { 1.0 };
-        sum += term * count;
-        scale += weight * count + abs(sum) * 0.5;
-    }
-    if real {
-        sum.im = 0.0;
-        scale.im = 0.0;
-    }
+    let start = quadrature(a, a - order, z, layout);
+    let (sum, scale) = add_residues::<RETRY>(start, a, order, z, rho, &poles, layout.1);
     // Undo the step of the recurrence, if any.
     let (sum, scale) = if shift {
         let value = sum / z;
@@ -462,7 +528,7 @@ fn contour<const RETRY: bool>(a: f64, b: f64, z: C64, radius: f64, mode: Precisi
     } else {
         (sum, scale)
     };
-    checked_normal(sum, scale, real)
+    checked_normal(sum, scale, z.is_real())
 }
 
 /// The relative check can underflow for subnormal components or miss one rounded to zero.
@@ -623,6 +689,40 @@ fn trapezoid_dd(a: f64, p: Dd, z: C64, (n, c, h): (f64, f64, f64)) -> (C64, C64)
     // Allow TOL² for the double-double node arithmetic and (2n eps)² for the sum.
     let error = scale * ((TOL * TOL + (2.0 * n * f64::EPSILON).powi(2)) / f64::EPSILON);
     (value * (h / PI), (c64(error, error) + abs(value) * 2.0) * (h / PI))
+}
+
+/// `sum` plus the residues at the poles right of `left`, and its componentwise error bound in eps.
+fn add_residues<const RETRY: bool>(
+    (mut sum, mut scale): (C64, C64),
+    a: f64,
+    b: Dd,
+    z: C64,
+    rho: f64,
+    poles: &[(f64, f64)],
+    left: f64,
+) -> (C64, C64) {
+    let log_z = ln_dd_c64(z);
+    // Conjugate residues add exactly on the real axis. Each addition to sum rounds once.
+    let real = z.is_real();
+    for &(_, t) in poles.iter().filter(|p| p.0 > left && (!real || p.1 >= 0.0)) {
+        let (s, log) = if RETRY && a == 1.0 {
+            (z, log_z)
+        } else {
+            // ln s = (ln z + 2πij) / a.
+            let j = (0.5 * (a * t - log_z.1.hi / PI)).round();
+            let log = (log_z.0 / a, (log_z.1 + Dd::FRAC_PI_2 * (4.0 * j)) / a);
+            (c64(cospi(t), sinpi(t)) * rho, log)
+        };
+        let (term, weight) = residue::<RETRY>(a, b, s, rho, log);
+        let count = if real && t > 0.0 { 2.0 } else { 1.0 };
+        sum += term * count;
+        scale += weight * count + abs(sum) * 0.5;
+    }
+    if real {
+        sum.im = 0.0;
+        scale.im = 0.0;
+    }
+    (sum, scale)
 }
 
 /// The residue at the pole s = ρ e^(iπt) and its componentwise error bound in eps.
