@@ -218,7 +218,7 @@ fn jacobi_matrix(n: usize, a: Dd, b: Dd) -> Vec<(Dd, Dd)> {
 fn monic_recurrence(matrix: &[(Dd, Dd)], z: Dd) -> (Dd, Dd, i32) {
     // The binary exponent step of the recurrence, so that the squared slope stays normal.
     const RESCALE: i32 = 256;
-    // Unlike in xsf, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
+    // Unlike in SciPy, keep the polynomials `p_k 2^k 2^-e` in range: for large exponents they
     // underflow at the middle roots and overflow at the outer ones.
     matrix
         .iter()
@@ -237,7 +237,7 @@ fn monic_recurrence(matrix: &[(Dd, Dd)], z: Dd) -> (Dd, Dd, i32) {
 }
 
 /// The weights proportional to `w 2^e` for the given `(w, e)`, summing to `mass 2^k`, or `None` if
-/// they overflow or vanish
+/// that needs a factor that isn't a normal number
 fn normalized(weights: &[(Dd, i32)], (mass, k): (Dd, i32)) -> Option<Vec<f64>> {
     let top = weights.iter().map(|&(_, e)| e).max()?;
     let sum = weights
@@ -1196,19 +1196,21 @@ pub fn roots_genlaguerre(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
     laguerre_rule(n, alpha.into(), mass)
 }
 
-/// A zero `x` of `L_n^(alpha)`, and `2^e dp` the derivative there, up to a common factor
+/// A zero `x` of `L_n^(alpha)`, and its derivative `2^e dp` there, up to a factor that all zeros
+/// have in common
 struct LaguerreZero {
     x: Dd,
     dp: Dd,
     e: i32,
 }
 
-/// The function `u = x^(b / 2) exp(-x / 2) L_n^(b - 1)(x)`, with `kappa = n + b / 2` and the Jacobi
-/// matrix of degree `n + 1` (DLMF Table 18.9.2)
+/// The function `u = x^(b / 2) exp(-x / 2) L_n^(b - 1)(x)`, with `kappa = n + b / 2`, the `n` rows
+/// of the Jacobi matrix, and `c = n (n + b - 1)` of the next row (DLMF Table 18.9.2)
 struct Laguerre {
     b: Dd,
     kappa: Dd,
-    matrix: Vec<(Dd, Dd)>,
+    rows: Vec<(Dd, Dd)>,
+    c: Dd,
 }
 
 impl Laguerre {
@@ -1221,18 +1223,16 @@ impl Laguerre {
     /// The zero near `x + h`, from the recurrence of the monic `p_n`
     fn zero_near(&self, x: Dd, h: f64) -> LaguerreZero {
         // x u' / u = kappa - x / 2 + c p_(n-1) / p_n (DLMF 18.9.14 and 18.9.23)
-        let n = self.matrix.len() - 1;
-        let (rows, c) = (&self.matrix[..n], self.matrix[n].1);
         let h = newton(h, |h| {
             let x = x.hi + h;
-            let ratio = rows.iter().fold(1.0, |r, (d, s)| x - d.hi - s.hi / r);
-            x / (self.kappa.hi - 0.5 * x + c.hi / ratio)
+            let ratio = self.rows.iter().fold(1.0, |r, (d, s)| x - d.hi - s.hi / r);
+            x / (self.kappa.hi - 0.5 * x + self.c.hi / ratio)
         });
         let x = x + h;
-        let (prev, p, e) = monic_recurrence(rows, x);
+        let (prev, p, e) = monic_recurrence(&self.rows, x);
         // (`p` is scaled by twice the factor of `prev`)
         let factor = self.kappa - x.mul_pwr2(0.5);
-        let du = Dd::dot([(factor, p), (c.mul_pwr2(2.0), prev)]).quick_div(x);
+        let du = Dd::dot([(factor, p), (self.c.mul_pwr2(2.0), prev)]).quick_div(x);
         let (zero, du) = refined_zero(x, [p, du], self.curvature(x).hi);
         // without the factor x^(b / 2) exp(-x / 2), relative to its value at x
         let dp = du - du * (0.5 * (self.b.hi / x.hi - 1.0) * (zero - x).hi);
@@ -1242,11 +1242,13 @@ impl Laguerre {
     /// The zero after the given one, near `x + h`, from the Taylor series of `u` about `x`
     fn next_zero(&self, &LaguerreZero { x, dp, e }: &LaguerreZero, h: f64) -> LaguerreZero {
         let r = Dd::ONE.quick_div(x);
-        // (1 + r h)^2 u'' = (u''(x) / u(x) + q1 h + q2 h^2) u at x + h
+        // u'(x) = dp, for the factor x^(b / 2) exp(-x / 2) relative to its value at x. (1 + r h)^2
+        // u'' = (u''(x) / u(x) + q1 h + q2 h^2) u at x + h
         let r2 = r * r;
         let (q1, q2) = ((0.5 - self.kappa * r) * r, r2.mul_pwr2(0.25));
         let c = taylor([self.curvature(x), q1, q2, -r2, r.mul_pwr2(-2.0)], [Dd::ZERO, dp]);
         let (zero, du) = taylor_zero(&c, x, h, |x| self.curvature(x).hi);
+        // without that factor at the next zero
         let (m, k) = exp_frexp((zero - x - self.b * ln_dd(zero.quick_div(x))).mul_pwr2(0.5));
         // (`dp` would overflow after thousands of zeros otherwise)
         let (dp, shift) = (du * m).frexp();
@@ -1255,16 +1257,23 @@ impl Laguerre {
     }
 }
 
-/// The Gauss-Laguerre rule for `n > 1`, with the weights summing to `m 2^e` for `mass = (m, e)`
+/// The Gauss-Laguerre rule for `n > 1`, with the weights summing to `s 2^e` for `mass = (s, e)`
 fn laguerre_rule(n: usize, alpha: Dd, mass: (Dd, i32)) -> (Vec<f64>, Vec<f64>) {
     // Unlike in SciPy, which uses Golub-Welsch, step from zero to zero as in `hermite_rule`.
     let (b, m) = (alpha + 1.0, n as f64);
     let kappa = b.mul_pwr2(0.5) + m;
-    let row = |k| (b + 2.0 * k, (alpha + k) * k);
-    let matrix = (0..=n).map(|k| row(k as f64)).collect();
-    let u = Laguerre { b, kappa, matrix };
+    let squared = |k| (alpha + k) * k;
+    let row = |k| (b + 2.0 * k, squared(k));
+    let rows = (0..n).map(|k| row(k as f64)).collect();
+    let u = Laguerre {
+        b,
+        kappa,
+        rows,
+        c: squared(m),
+    };
     // Start just below the first zero x: 1 / x is less than the sum m / b of the reciprocal zeros,
-    // and for large b, x is at the first zero of an Airy function with its origin at about y.
+    // and for large b, u is like Ai(-t) with t = 0 at about the turning point y. The first zero is
+    // at t = 2.34, and `airy` is at t = 1.89.
     let b = b.hi;
     let y = (b / ((m + b).sqrt() + m.sqrt())).powi(2);
     let airy = 3.0 * (y * y / (4.0 * (m * (m + b)).sqrt())).cbrt();
@@ -1276,7 +1285,7 @@ fn laguerre_rule(n: usize, alpha: Dd, mass: (Dd, i32)) -> (Vec<f64>, Vec<f64>) {
         let zero = &zeros[i - 1];
         // half a period halfway to the next zero, estimated from the previous distance
         h = PI / (-u.curvature(zero.x + 0.5 * h).hi).sqrt();
-        // (the recurrence takes n steps)
+        // (the recurrence takes n steps, and the series only converges for h < x)
         zeros.push(if n < TAYLOR_TERMS || h > zero.x.hi / 3.0 {
             u.zero_near(zero.x, h)
         } else {

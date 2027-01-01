@@ -537,8 +537,9 @@ fn test_roots_genlaguerre_large_alpha() {
 
 #[test]
 fn test_roots_genlaguerre_weights() {
-    // weights that are sensitive to the rounding of the nodes, and the first ones (Arb)
+    // weights that are sensitive to the rounding of the nodes, and first weights (Arb)
     for (n, alpha, i, xi, wi) in [
+        (60, 0.0, 48, 116.327_878_897_531_33, 1.823_139_638_581_436_7e-50),
         (200, 0.0, 185, 568.608_694_109_180_3, 1.116_635_763_613_012_1e-246),
         (1000, 0.0, 0, 0.001_445_074_067_541_512_3, 0.003_703_171_934_719_189),
         (1000, 0.0, 135, 45.620_238_445_815_26, 1.038_703_344_425_194_8e-20),
