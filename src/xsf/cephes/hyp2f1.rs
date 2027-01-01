@@ -45,7 +45,6 @@ const HYP2F1_SERIES_MAX_LOSS: f64 = 0.01 * HYP2F1_ETHRESH;
 const HYP2F1_RECIP_MAX_ERR: f64 = 1.0e-13;
 const HYP2F1_SHORT_RECIP_MAX_ERR: f64 = 3.2e-14;
 const HYP2F1_SHORT_RETRY_MAX_ERR: f64 = 4.0e-14;
-const HYP2F1_SHORT_RECIP_MAX_PARAM: f64 = 5.0;
 const GAMMA_PEAK_ERR: f64 = 1.1e-15; // Peak relative error on [-33, 33] in gamma.rs.
 /// The estimated relative error from which `hyp2f1` and the fixed-arity pFq functions return NaN:
 /// if a sum is only rounding error, then its estimate is about 1/2 to 1.
@@ -1878,7 +1877,7 @@ fn hyp2f1_short_reciprocal(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     let px = p.hi * (-x).powf(-a);
     let qx = q.hi * (-x).powf(-b);
     let (u, v) = weight_reciprocal_terms(a, b, c, e.hi, px, qx, |t| rgamma(c - t));
-    // For |t| < 10, reflection and recurrence give |ψ(t)| ≤ 4 + 1/distance to a pole.
+    // For |t| < 20, reflection and recurrence give |ψ(t)| ≤ 4 + 1/distance to a pole.
     let shift = |t: Dd| {
         let lo = t.lo.abs();
         let distance = (t.hi - t.hi.round().min(0.0)).abs() - lo;
@@ -2497,7 +2496,7 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     if -1.0 / MACHEP < x
         && x < -10.0
         && outer
-        && a.abs().max(b.abs()).max(c.abs()) < HYP2F1_SHORT_RECIP_MAX_PARAM
+        && a.abs().max(b.abs()).max(c.abs()) < HYP2F1_RECUR_MIN
         && !(neg_int_a || neg_int_b)
         && a.abs().min(b.abs()) >= f64::EPSILON.sqrt()
         && c.abs() >= HYP2F1_EPS

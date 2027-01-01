@@ -948,6 +948,21 @@ fn test_hyp2f1_rounded_pfaff_cancellation() {
 }
 
 #[test]
+fn test_hyp2f1_f64_short_reciprocal() {
+    // Arb at the exact binary64 inputs with a parameter between 5 and 10.
+    xsref::assert_cases(
+        both_orders(hyp2f1),
+        2e-15,
+        &[
+            ((9.0, -3.4, -8.399_999_999, -20.0), [0.000_265_552_841_061_818_4; 2]),
+            ((-3.2, -2.3, -6.3, -500.0), [828_319.318_365_645_4; 2]),
+            ((6.4, -1.7, -6.1, -500.0), [156_391.765_176_744_6; 2]),
+            ((5.7, 4.5, -0.16, -3749.0), [1.428_045_319_718_617e-16; 2]),
+        ],
+    );
+}
+
+#[test]
 fn test_hyp2f1_large_negative_x_accuracy_and_range() {
     // Arb at the exact binary64 inputs.
     xsref::assert_cases(
