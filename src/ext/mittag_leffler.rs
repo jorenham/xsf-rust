@@ -350,9 +350,10 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
             if k == f64::from(MAX_TERMS - 1) || negligible(tail, value) {
                 return checked(value, error + tail + abs(value) * (0.5 * f64::EPSILON));
             }
-            // Stop if the error is too large for anything the sum can still become.
+            // Stop if the error is too large for anything the sum can still become. (false for NaN)
             let most = abs(value) + tail;
-            (error.re <= TOL * most.re && error.im <= TOL * most.im).then_some(())?;
+            let hopeless = error.re > TOL * most.re || error.im > TOL * most.im;
+            (!hopeless).then_some(())?;
             // The rest of the sum may now err by a few eps.
             rough = negligible(tail * (COEFFICIENT_ERROR * f64::EPSILON), value);
         }
