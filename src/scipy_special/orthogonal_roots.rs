@@ -1285,7 +1285,7 @@ fn laguerre_rule(n: usize, alpha: Dd, mass: (Dd, i32)) -> (Vec<f64>, Vec<f64>) {
         let zero = &zeros[i - 1];
         // half a period halfway to the next zero, estimated from the previous distance
         h = PI / (-u.curvature(zero.x + 0.5 * h).hi).sqrt();
-        // (the recurrence takes n steps, and the series only converges for h < x)
+        // (the recurrence takes n steps, and the series converges for h < x)
         zeros.push(if n < TAYLOR_TERMS || h > zero.x.hi / 3.0 {
             u.zero_near(zero.x, h)
         } else {
@@ -1405,7 +1405,7 @@ pub fn roots_hermite_he(n: usize) -> (Vec<f64>, Vec<f64>) {
 /// The number of terms of the Taylor series in [`taylor_zero`], and how many of them are computed
 /// in double-double. For a step to the next zero, the terms of the derivative are below 1e-19 of
 /// its value from the 43rd on, and below 1e-3 of it from the 17th, so f64 suffices for the latter.
-/// In [`laguerre_rule`], this holds for `h <= x / 3`, as the series only converges for `|h| < x`.
+/// In [`laguerre_rule`], this holds for `h <= x / 3`, as the series converges for `|h| < x`.
 const TAYLOR_TERMS: usize = 44;
 const TAYLOR_DD_TERMS: usize = 16;
 
