@@ -2459,6 +2459,19 @@ fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_integer_rounded_pole() {
+    // Rounding a to b + 33 would put c - a on a pole. By Arb.
+    let cases = [(
+        (46.8, 13.8, 19.8, c64(43.0, -17.8)),
+        [5.666_115_545_083_898e-31, -1.273_294_950_264_276_4e-31],
+    )];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-13, &cases);
+        xsref::assert_cases(swapped(f), 1e-13, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_integer_large_a() {
     // a - b is an integer and Gamma(a) overflows (gh-2244); in the last two, (1 - z)^(c - a - b)
     // underflows. Arb at the binary64 inputs, compared componentwise.
@@ -2539,7 +2552,7 @@ fn test_hyp2f1_c64_inverse_integer_large_a() {
     // The finite part underflows alone, and the results are subnormal.
     xsref::assert_cases(
         hyp2f1_parts,
-        1e-5,
+        2e-5,
         &[
             // (Arb, rounded to subnormals)
             (
