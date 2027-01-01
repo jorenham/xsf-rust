@@ -1446,26 +1446,26 @@ fn recip_log_dd(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<f64> {
     let gap_err = (b - a - n).hi.abs() * ln_1mt.hi;
     let (b, ca) = (a + n, c - a);
     let cb = ca - n;
-    // For large b and c - a, the terms cancel as those of K_0(2 z) in DLMF 10.31.2, by exp(4 z).
-    let z = (b * ca * w).hi.sqrt();
-    let cancels = DD_ROUNDING * (4.0 * z).exp() > HYP2F1_EPS;
-    let too_long = n > HYP2F1_RECUR_MAXITER || series_too_long(b, ca, Dd::new(n + 1.0), w);
-    if gap_err > HYP2F1_EPS || cancels || too_long {
+    if gap_err > HYP2F1_EPS || series_too_long(b, ca, Dd::new(n + 1.0), w) {
         return None;
     }
     let (mut sum, mut mass, mut u) = (Dd::ZERO, 0.0, Dd::ONE);
-    // psi(1) + psi(n + 1)
-    let mut psi = Dd::EULER_GAMMA * -2.0;
     for k in (0..n as u32).map(f64::from) {
+        if u == 0.0 {
+            break;
+        }
         sum = sum + u;
         mass += u.hi.abs();
         let den = Dd::new(k + 1.0) * (n - k - 1.0).max(1.0);
         u = -u * w * ((a + k) * (cb + k)).quick_div(den);
-        psi = psi + Dd::ONE.quick_div(Dd::new(k + 1.0));
     }
-    let [(psi_b, err_b), (psi_ca, err_ca)] = [digamma_regular(b)?, digamma_regular(ca)?];
-    let mut beta = ln_1mt + psi - psi_b - psi_ca;
-    let beta_err = err_b + err_ca + DD_ROUNDING * ln_1mt.hi;
+    // (from ln(1 - t) + psi(1))
+    let (mut beta, mut beta_err) = (ln_1mt - Dd::EULER_GAMMA, DD_ROUNDING * ln_1mt.hi);
+    for (v, sign) in [(Dd::new(n + 1.0), 1.0), (b, -1.0), (ca, -1.0)] {
+        let (psi, err) = digamma_regular(v)?;
+        beta = beta + psi * sign;
+        beta_err += err;
+    }
     let mut k = 0.0;
     loop {
         sum = sum + u * beta;
