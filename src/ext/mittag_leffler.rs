@@ -341,7 +341,7 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
         error += bounds + componentwise(underflow, z);
         let value = C64::from(sum);
         if let Some(tail) = tail(a, z, r, (k, x.hi), (size * c.hi.abs(), size))
-            && negligible(tail, value)
+            && (k == terms - 1.0 || negligible(tail, value))
         {
             return checked(value, error + tail + abs(value) * (0.5 * f64::EPSILON));
         }
@@ -351,7 +351,7 @@ fn series_dd(a: f64, b: f64, z: C64, r: f64) -> Option<C64> {
     None
 }
 
-/// `1 / Gamma(x)` and its relative error bound.
+/// `1 / Gamma(x)` and its relative error bound, for an x that errs by up to eps^2 |x|.
 fn rgamma_dd(x: Dd) -> Option<(Dd, f64)> {
     if x.lo == 0.0 && is_nonpos_int(x.hi) {
         Some((Dd::ZERO, 0.0))
@@ -359,7 +359,10 @@ fn rgamma_dd(x: Dd) -> Option<(Dd, f64)> {
         (x.hi.abs() <= MAXGAM).then_some(())?;
         let g = scaled_gamma_ratio_dd([], [x])?;
         let c = (g.l.exp() * g.m).ldexp(g.e);
-        c.hi.is_normal().then_some((c, g.err))
+        // |psi(x)| is below 6 plus the inverse distance to the nearest pole. (DLMF 5.5.4)
+        let distance = (x - x.hi.round().min(0.0)).hi.abs();
+        let shift = EPSILON_SQ * x.hi.abs() * (6.0 + 1.0 / distance);
+        c.hi.is_normal().then_some((c, g.err + shift))
     }
 }
 
