@@ -265,6 +265,27 @@ fn test_roots_gengegenbauer_unrounded() {
     ]);
 }
 
+/// Arb
+#[test]
+fn test_roots_jacobi_accuracy() {
+    // the two outer nodes have nearly all of the weight
+    let (x, w) = xsf::roots_gegenbauer(1000, -0.499);
+    let expected = [0.555_814_937_329_122_9, 0.003_779_596_634_525_793];
+    xsref::assert_close([x[687], w[687]], expected, f64::EPSILON, (1000, -0.499));
+
+    let (_, w) = xsf::roots_jacobi(5, 1e4, 1e4);
+    xsref::assert_close(w[4], 1.996_678_484_379_311e-4, f64::EPSILON, (5, 1e4, 1e4));
+
+    // about 1.8e300295
+    let (_, w) = xsf::roots_jacobi(500, 1e6, -0.999);
+    assert_eq!(w[486], f64::INFINITY);
+
+    // q - 1 rounds
+    let (x, w) = xsf::roots_gengegenbauer(3, 0.5, 1e-10);
+    let expected = [9.523_809_524_217_687e-12, 9_999_999_997.914_865];
+    xsref::assert_close([x[0], w[0]], expected, 4.0 * f64::EPSILON, (3, 0.5, 1e-10));
+}
+
 /// Parameters near the ends of their domains (Arb)
 #[test]
 fn test_roots_jacobi_extreme() {
@@ -625,4 +646,30 @@ fn test_roots_overflowing_polynomials() {
     // all weights underflow
     let (_, w) = xsf::roots_sh_jacobi(500, 1500.0, 1500.0);
     assert!(w.iter().all(|&w| w == 0.0));
+}
+
+/// Arb
+#[test]
+fn test_roots_jacobi_branches() {
+    // nearly equal exponents: the middle node is next to 0
+    let (x, _) = xsf::roots_jacobi(47, 0.0, 1e-9);
+    xsref::assert_close(x[23], 1.653_378_240_562_906_6e-11, 4.0 * f64::EPSILON, (47, 0.0, 1e-9));
+
+    // p_2 cancels in the recurrence
+    let (x, w) = xsf::roots_jacobi(6, 1e15, 1e15);
+    let expected = [-4.224_325_684_110_121e-8, 4.966_904_781_994_819e-9];
+    xsref::assert_close([x[1], w[1]], expected, 8.0 * f64::EPSILON, (6, 1e15, 1e15));
+
+    // p_2 cancels next to the end with the smaller exponent
+    let (x, w) = xsf::roots_sh_jacobi(3, 1e14, 0.0);
+    let expected = [6.289_945_082_937_062e-14, 1.038_925_650_158_740_6e-16];
+    xsref::assert_close([x[2], w[2]], expected, 8.0 * f64::EPSILON, (3, 1e14, 0.0));
+
+    // alpha + 1/2 rounds in the mass
+    let (_, w) = xsf::roots_gegenbauer(1, 255.9);
+    xsref::assert_close(w[0], 0.110_745_898_964_683_3, 2.0 * f64::EPSILON, (1, 255.9));
+
+    // the mass is about 2^(10^15)
+    let (_, w) = xsf::roots_jacobi(1, -0.999, 1e15);
+    assert_eq!(w[0], f64::INFINITY);
 }

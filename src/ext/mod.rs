@@ -49,7 +49,6 @@ mod spin_sph_harm_y;
 mod stirling;
 mod studentized_range;
 mod tracy_widom;
-pub(crate) mod tridiag;
 mod weierstrass;
 mod whittaker;
 
