@@ -395,9 +395,6 @@ pub fn roots_sh_jacobi(n: usize, alpha: f64, beta: f64) -> (Vec<f64>, Vec<f64>) 
 ///
 /// exact for polynomials of degree at most $2n - 1$, for $p - q > -1$ and $q > 0$ [^AS].
 ///
-/// - For small $q$, the nodes and weights have relative errors up to about $2^{-54} / q$, from
-///   the rounding of $q - 1$ (also in SciPy).
-///
 /// # Panics
 /// - if `n` is zero
 /// - if $p - q \le -1$ or $q \le 0$, or if $q - 1$ rounds to $-1$ (for $q \le 2^{-54}$)
@@ -438,8 +435,7 @@ pub fn roots_gengegenbauer(n: usize, p: f64, q: f64) -> (Vec<f64>, Vec<f64>) {
 /// exact for polynomials of degree at most $2n - 1$, for $\alpha > -1/2$ [^DLMF-op].
 ///
 /// - For $\alpha = 0$, the nodes and weights are those of $T_n$, see [`roots_chebyshev_t`].
-/// - The weights can be `NaN` for huge $\alpha$, e.g. for $n = 200$ and $\alpha = 10^{14}$ (also
-///   in SciPy). Near $\alpha = -1/2$, some weights can lose accuracy.
+/// - For huge $\alpha$, e.g. $10^{15}$ for $n = 200$, the nodes and weights can be `NaN`.
 ///
 /// # Panics
 /// - if `n` is zero
