@@ -1429,6 +1429,11 @@ pub(crate) fn hyp2f1_recip_log(a: f64, b: f64, c: f64, x: f64, tol: f64) -> Opti
     (s.hi >= 20.0).then(|| recip_log_dd(a, b, c, w, ln_s))?
 }
 
+/// The most terms of each sum of `recip_log_dd`: it is for short sums, and then no term with
+/// `k < n` underflows if a later one matters, as the terms first fall to at least about
+/// `exp(-n / e)`
+const RECIP_LOG_DD_TERMS: u32 = 200;
+
 /// The limit of `recip_log` for an integer `n = b - a` (DLMF 15.8.9) in double-double, if its error
 /// bound is at most `HYP2F1_EPS`, for `a > 0`, `c > a` and `w < 1/2`:
 ///
@@ -1446,14 +1451,11 @@ fn recip_log_dd(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<f64> {
     let gap_err = (b - a - n).hi.abs() * ln_1mt.hi;
     let (b, ca) = (a + n, c - a);
     let cb = ca - n;
-    if gap_err > HYP2F1_EPS || series_too_long(b, ca, Dd::new(n + 1.0), w) {
+    if gap_err > HYP2F1_EPS || n > RECIP_LOG_DD_TERMS.into() {
         return None;
     }
     let (mut sum, mut mass, mut u) = (Dd::ZERO, 0.0, Dd::ONE);
     for k in (0..n as u32).map(f64::from) {
-        if u == 0.0 {
-            break;
-        }
         sum = sum + u;
         mass += u.hi.abs();
         let den = Dd::new(k + 1.0) * (n - k - 1.0).max(1.0);
@@ -1466,23 +1468,20 @@ fn recip_log_dd(a: Dd, b: Dd, c: Dd, w: Dd, ln_1mt: Dd) -> Option<f64> {
         beta = beta + psi * sign;
         beta_err += err;
     }
-    let mut k = 0.0;
-    loop {
+    for k in (0..RECIP_LOG_DD_TERMS).map(f64::from) {
         sum = sum + u * beta;
         mass += u.hi.abs() * (beta.hi.abs() + beta_err / DD_ROUNDING);
         let (p, q) = (Dd::new(k + 1.0) * (n + k + 1.0), (b + k) * (ca + k));
         u = u * w * q.quick_div(p);
         beta = beta + Dd::new(n + 2.0 * (k + 1.0)).quick_div(p) - (b + ca + 2.0 * k).quick_div(q);
-        k += 1.0;
-        // (also ends for NaN)
-        let slow = q.hi * w.hi >= 0.5 * p.hi;
-        if !(slow || u.hi.abs() * (beta.hi.abs() + 1.0) >= DD_ROUNDING * mass) {
-            break;
+        let decays = q.hi * w.hi < 0.5 * p.hi;
+        if decays && u.hi.abs() * (beta.hi.abs() + 1.0) < DD_ROUNDING * mass {
+            let gammas = ln_abs_gamma_ratio_dd([c, Dd::new(n.max(1.0))], [b, ca])?;
+            let err = gap_err + 4.0 * (n + k + 1.0) * DD_ROUNDING * mass / sum.hi.abs();
+            return (err <= HYP2F1_EPS).then(|| exp_rounded_times(gammas - a * ln_1mt, sum));
         }
     }
-    let gammas = ln_abs_gamma_ratio_dd([c, Dd::new(n.max(1.0))], [b, ca])?;
-    let err = gap_err + 4.0 * (n + k) * DD_ROUNDING * mass / sum.hi.abs();
-    (err <= HYP2F1_EPS).then(|| exp_rounded_times(gammas - a * ln_1mt, sum))
+    None
 }
 
 /// Step 6: `F(p, q; c; t)` for `p <= q` from `w5 = (-t)^-q F(q, q - c + 1; q - p + 1; 1/t)`, a term
