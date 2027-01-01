@@ -636,8 +636,8 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
     }
     if a < -0.5 && (1.5..1000.0).contains(&b) {
         // The step to a + j nearest 0 (the first or second) cancels for a near a negative integer
-        // and small x. Then the recurrence also starts from U(a + j, b, x) (which may use
-        // `hypu_sum_b`), and the result with more digits is kept.
+        // and small x. Then, or if digits are lost otherwise, the recurrence also starts from
+        // U(a + j, b, x) (which may use `hypu_sum_b`), and the result with more digits is kept.
         let j = (-a).round();
         let (mut v0, mut v1, mut cancel) = (u0, u1, 1.0);
         for k in (j as i32 + 1..=m as i32).rev() {
@@ -646,7 +646,7 @@ fn hypu_rec(a: f64, a_lo: f64, b: f64, x: f64) -> (f64, f64, f64) {
             (v0, v1) = (f - g, v0);
             cancel = f.abs().max(g.abs()) / v0.abs();
         }
-        if cancel > REC_MAX_CANCEL {
+        if cancel > REC_MAX_CANCEL || best.is_some_and(|(_, id, _)| id < 13.0) {
             let (v, id, _) = xsf_hypu_digits(a + j + a_lo, b, x);
             let near_0 = rec(j, v, v1, f64::from(id.min(15)));
             if near_0.is_some_and(|(_, id, _)| best.is_none_or(|(_, id_best, _)| id > id_best)) {
@@ -741,7 +741,8 @@ pub(crate) fn hypu_cf(a: Dd, b: f64, x: f64) -> Option<(f64, f64)> {
     // U(a, c, x) at c = b - steps < a + 2, where its s is above -1
     let steps = (-s.hi).floor().max(0.0);
     let half_exp = (0.5 * x).exp();
-    if !(a.hi > 0.0 && steps < 1000.0 && half_exp.is_finite()) {
+    // (for a smaller `a`, the differences `diff` below would underflow)
+    if !(a.hi > pow2(-1000) && steps < 1000.0 && half_exp.is_finite()) {
         return None;
     }
     let (c, s) = (b - steps, (s + steps).hi);
@@ -749,23 +750,26 @@ pub(crate) fn hypu_cf(a: Dd, b: f64, x: f64) -> Option<(f64, f64)> {
 
     // Γ(a + 1) U(a, c, x) = Γ(c) x^(1 - c) e^x / (w + sum_k (a w + k) t_k), for the terms a t_k of
     // M(a, c, x) with k >= 1, from the Wronskian (DLMF 13.2.34) with the derivatives by DLMF
-    // 13.3.22 and 13.3.15. The sum is scaled, as it can overflow where U doesn't.
+    // 13.3.22 and 13.3.15, and x U(a + 1, c + 1, x) = w U(a, c, x) (DLMF 13.3.10). The sum is
+    // scaled, as it can overflow where U doesn't.
     let (mut t, mut sum, mut k) = (SUM_SCALE * x / c.hi, SUM_SCALE * w, 1.0);
     loop {
         let term = t * (a.hi * w + k);
         sum += term;
         // (also for NaN, from an infinite b)
-        if !(k < x || term > 0.25 * f64::EPSILON * sum) {
+        if !(term > 0.25 * f64::EPSILON * sum) {
             break;
         }
         t *= ((a.hi + k) + a.lo) * x / (((c.hi + k) + c.lo) * (k + 1.0));
         k += 1.0;
     }
-    let scale = gamma_ratio(c, a + 1.0)? * x.powf(if reflected { steps } else { 1.0 - c.hi });
-    let mut u = half_exp / sum * SUM_SCALE * half_exp * scale;
+    // x^(1 - c), times x^(b - 1) = x^(c + steps - 1) if reflected
+    let power = if reflected { steps } else { 1.0 - c.hi };
+    let scale = gamma_ratio(c, a + 1.0)? * x.powf(power);
+    let mut u = half_exp / sum * (SUM_SCALE * half_exp) * scale;
 
-    // From D(c) = a U(a + 1, c, x) = U(a, c, x) - U(a, c - 1, x), DLMF 13.3.10 gives the recurrence
-    // x D(c + 1) = (c - a - 1) D(c) + a U(a, c, x), whose terms are positive too.
+    // With D(c) = a U(a + 1, c, x) = U(a, c, x) - U(a, c - 1, x) (DLMF 13.3.9), DLMF 13.3.8 is x
+    // D(c + 1) = (c - a - 1) D(c) + a U(a, c, x), whose terms are positive too.
     let mut diff = a.hi * h * u;
     for k in 0..steps as u32 {
         diff = ((f64::from(k) - s) * diff + a.hi * u) / x;
@@ -788,22 +792,28 @@ fn gamma_ratio(x: Dd, y: Dd) -> Option<f64> {
 /// `(1 - s h, h)` with `h = U(a + 1, b, x) / U(a, b, x)`, for `a > 0` and `s = a - b + 1 > -1`
 fn hypu_ratio(a: f64, s: f64, x: f64) -> Option<(f64, f64)> {
     // The backward recurrence in a (DLMF 13.3.7) for w = 1 - s h, whose terms are positive. After n
-    // steps, the error of its start is about exp(-4 (sqrt((m + n) x) - sqrt(m x))) for large n,
-    // which is exp(-4 d) for the n below. The 5 is for small n (empirical).
+    // steps, the error of its start is about exp(-4 (sqrt((m + n) x) - sqrt(m x))) for large n and
+    // m = (a + s) / 2, which is exp(-4 d) = 4e-18 for the n below. The 5 is for small n
+    // (empirical).
     let d = 10.0;
     let m = (0.5 * (a + s)).max(0.0);
     let n = d * (d / x + 2.0 * (m / x).sqrt()) + 5.0;
     if n > 2000.0 {
         return None;
     }
-    let (mut w, mut h) = (1.0, 1.0);
-    for k in (0..=n as u32).rev() {
+    // w = p / q, to only divide at the end
+    let (mut p, mut q) = (1.0, 1.0);
+    for k in (1..=n as u32).rev() {
         let k = f64::from(k);
-        let y = x + (a + k + 1.0) * w;
-        h = 1.0 / (s + k + y);
-        w = y * h;
+        p = x * q + (a + k + 1.0) * p;
+        q = (s + k) * q + p;
+        if q > SCALE {
+            (p, q) = (p / SCALE, q / SCALE);
+        }
     }
-    Some((w, h))
+    let y = x + (a + 1.0) * p / q;
+    let h = 1.0 / (s + y);
+    Some((y * h, h))
 }
 
 /// `U(a, b, x)` by the forward recurrence in `b` (DLMF 13.3.8) from `U(a, c, x)` and its

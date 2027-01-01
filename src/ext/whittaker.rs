@@ -222,7 +222,7 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // DLMF 13.14.21
         0.0
     } else {
-        // U changes by about a factor a^-a.lo with the rounding error of a.
+        // U changes by about a factor a^-a.lo with the rounding error of a (here by over 64 ε).
         let rounded = (a.lo * a.hi.ln()).abs() > pow2(-46);
         let (f, check) = (rounded.then(|| hypu_cf(a, b, z)).flatten())
             .map_or_else(|| hypu_estimate(a.hi, b, z), |(u, _)| (u, false));
