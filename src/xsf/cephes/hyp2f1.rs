@@ -2218,7 +2218,7 @@ fn ends_early(a: f64, b: f64, c: f64, x: f64, d: f64) -> bool {
 }
 
 /// The 1 - x connection if it is accurate, unless a polynomial or a short series is faster. The
-/// latter not for c near a or b, as `hyp2f1_impl` rounds these to c.
+/// latter not for c near a or b, as `hyp2f1_impl` can round these to c.
 fn connection_near_one(a: f64, b: f64, c: f64, x: f64, d: f64) -> Option<f64> {
     let polynomial = [a, b, c - a, c - b].into_iter().any(is_nonpos_int);
     let rounds = near(a, c) || near(b, c);
