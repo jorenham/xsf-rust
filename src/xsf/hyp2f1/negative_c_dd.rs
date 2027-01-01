@@ -345,21 +345,18 @@ pub(super) fn needed(a: f64, b: f64, c: f64, z: C64, r: f64) -> bool {
         // (DLMF 15.8.2, but `inverse_limit` keeps the rounding error of c-a, and has no pole at an
         // integer a-b)
         let gap = a - b;
-        let complements = difference_error(c, a).max(difference_error(c, b));
+        let [ca_error, cb_error] = [a, b].map(|p| difference_error(c, p));
         let poles = if integer_distance(gap) >= HYP2F1_EPS {
-            difference_error(c, a) + pole_rounding(gap)
-        } else if complements.is_infinite() {
-            // Rounding would end the Euler series.
-            complements
+            ca_error + pole_rounding(gap) > CONTINUED_ROUNDOFF
         } else {
-            0.0
+            // Rounding c-a or c-b to a pole would end the Euler series.
+            ca_error.max(cb_error).is_infinite()
         };
         // The error estimate of the 1/z series does not resolve the part of F proportional to a
         // small a. Model its growth by the singular factor at 1/r, where both have excess c-a-b.
         let unresolved = f64::EPSILON * c.abs() > CONTINUED_ROUNDOFF * a.abs();
         let growth = (c - a - b) * (-r.recip()).ln_1p();
-        return poles > CONTINUED_ROUNDOFF
-            || unresolved && growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln();
+        return poles || unresolved && growth > (CONTINUED_ROUNDOFF / f64::EPSILON).ln();
     }
     let rounding = 2.0 * (a + b - c).abs() + ((a - c) / a).abs();
     f64::EPSILON * rounding > CONTINUED_ROUNDOFF

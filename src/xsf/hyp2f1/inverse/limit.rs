@@ -398,40 +398,54 @@ fn near_one_check(params @ [_, _, c]: [f64; 3], z: C64) -> Option<Estimate> {
     }
 }
 
+/// Whether the rounding of `whole` stays below CONTINUED_ROUNDOFF relative to `part`
+fn resolves(part: f64, whole: f64) -> bool {
+    CONTINUED_ROUNDOFF * part > f64::EPSILON * whole
+}
+
+/// Whether `l` is not lossy and, on the cut, resolves the smaller part of F
+fn keeps_parts(l: &Cancelled, z: C64) -> bool {
+    !l.is_lossy() && (!on_cut_lip(1.0 - z) || resolves(l.value.min_component_abs(), l.value.norm()))
+}
+
+/// The limit of the 1/z transform itself, or `euler_form` if the former is lossy and cancels more
+fn direct_or_euler_limit(
+    params @ [_, _, c]: [f64; 3],
+    m: f64,
+    z: C64,
+    euler_form: impl FnOnce() -> Option<Cancelled>,
+) -> Cancelled {
+    let (result, cancellation) = hyp2f1_transform2_limiting_case(Uppers::new(params, m), c, m, z);
+    let limit = Cancelled {
+        value: result.to_c64(),
+        cancellation,
+    };
+    if limit.is_lossy() {
+        euler_form()
+            .filter(|l| l.cancellation < cancellation)
+            .unwrap_or(limit)
+    } else {
+        limit
+    }
+}
+
 /// `hyp2f1_inverse` for a - b near an integer, from the limit of the 1/z transform, also on the
 /// Euler transform if `euler`, with its estimated error
 // Unlike in xsf, also return the estimated error.
 pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimate {
     let params @ [a, b, c] = if b > a { [b, a, c] } else { [a, b, c] };
     let m = (a - b).round();
-    // The Euler product rounds F, but Im F is proportional to a small upper parameter, and on the
-    // cut either part can be far smaller than F.
-    let resolves = |part: f64, whole: f64| CONTINUED_ROUNDOFF * part > f64::EPSILON * whole;
-    let resolved = resolves(a.abs().min(b.abs()), c.abs().max(1.0));
-    let lip = on_cut_lip(1.0 - z);
-    let keeps_parts = |l: &Cancelled| {
-        !(l.is_lossy() || lip && !resolves(l.value.min_component_abs(), l.value.norm()))
-    };
     let euler_form = LazyCell::new(|| hyp2f1_inverse_euler_limit(params, m, z));
-    let euler_limit = (euler && resolved).then(|| *euler_form).flatten();
-    // Unlike in xsf, if the Euler result is not used or loses more than HYP2F1_EPS to
-    // cancellation, use the one that cancels less, or NaN if that overflows or is not usable
-    // (unless it is zero, as if it underflows).
-    let best = euler_limit.filter(keeps_parts).unwrap_or_else(|| {
-        let (result, lost) = hyp2f1_transform2_limiting_case(Uppers::new(params, m), c, m, z);
-        let limit = Cancelled {
-            value: result.to_c64(),
-            cancellation: lost,
-        };
-        if !limit.is_lossy() {
-            return limit;
-        }
-        euler
-            .then(|| *euler_form)
-            .flatten()
-            .filter(|l| l.cancellation < lost)
-            .unwrap_or(limit)
-    });
+    let allowed_euler_form = || euler.then(|| *euler_form).flatten();
+    // Unlike in xsf, if the Euler result is not used or loses more than HYP2F1_EPS to cancellation,
+    // use the one that cancels less, or NaN if that overflows or is not usable (unless it is zero,
+    // as if it underflows). The Euler product rounds F, but Im F is proportional to a small upper
+    // parameter.
+    let best = resolves(a.abs().min(b.abs()), c.abs().max(1.0))
+        .then(allowed_euler_form)
+        .flatten()
+        .filter(|l| keeps_parts(l, z))
+        .unwrap_or_else(|| direct_or_euler_limit(params, m, z, allowed_euler_form));
     let usable = best.value == C64::ZERO || best.is_usable();
     let result = if best.value.norm().is_finite() && usable {
         best.value
@@ -471,7 +485,7 @@ pub(super) fn inverse_limit([a, b, c]: [f64; 3], z: C64, euler: bool) -> Estimat
             .filter(|l| {
                 l.is_usable()
                     && (result.is_nan()
-                        || ((keeps_parts(l) || (unscaled && best.is_continued()))
+                        || ((keeps_parts(l, z) || (unscaled && best.is_continued()))
                             && l.cancellation + power_loss < best.cancellation))
             })
             .map_or(estimate, Estimate::from)
