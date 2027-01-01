@@ -4415,7 +4415,7 @@ const ID_ACCEPT: i32 = 6;
 ///
 /// 1. `chgus`, then `chgul`: the first with `ID_MIN` digits, or else the better of the two as
 ///    `(hu0, id0)`.
-/// 2. `hypu_miller`, or else `chgubi`, `chguit` or a recurrence, depending on the region.
+/// 2. `hypu_cf`, or else `chgubi`, `chguit` or a recurrence, depending on the region.
 /// 3. If `hu0` has at least 9 digits, or more than step 2, step 2 only replaces it if the two agree
 ///    within 10 times its error estimate (empirical), as step 2 can be far off, e.g. for small `x`.
 pub(crate) fn chgu(
@@ -4526,12 +4526,14 @@ pub(crate) fn chgu(
     }
     // step 1's best
     let (hu0, id0) = (hu, id.max(id1));
-    // Unlike in xsf, try Miller's algorithm before the slower regional methods.
+    // Unlike in xsf, try `hypu_cf` before the slower regional methods, except where chgubi is
+    // faster (for small x).
+    let small_x_ubi = bn && x < 1.0 && (a >= 1.0 || b > a);
     if d == 0.0
-        && let Some((miller, digits)) = super::hypu_miller(a, b, x)
-        && digits >= f64::from(ID_MIN)
+        && !small_x_ubi
+        && let Some((u, digits)) = super::hypu_cf(Dd::new(a), b, x)
     {
-        hu = miller;
+        hu = u;
         id = digits as i32;
     } else if a >= 1.0 {
         // `chguit` at `(a, b)` and its digits

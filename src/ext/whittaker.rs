@@ -11,8 +11,9 @@ use crate::xsf::cephes::consts::{MACHEP, MAXLOG};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::complex::Num;
 use crate::xsf::{
-    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hyp1f1_fixed, hypu_estimate,
-    laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_m_large_kappa, whittaker_w_c64,
+    Hyp1F1Arg, MAX_SERIES_ITERATIONS, ScaledC64, Term, chgm_sum_dd, hyp1f1_fixed, hypu_cf,
+    hypu_estimate, laguerre_poly, reflection_cos_sin, scaled_pow, whittaker_m_large_kappa,
+    whittaker_w_c64,
 };
 use crate::{gammaln, gammasgn, rgamma};
 
@@ -221,7 +222,11 @@ fn whittaker_w_real(kappa: f64, mu: f64, z: f64) -> Option<f64> {
         // DLMF 13.14.21
         0.0
     } else {
-        let ((f, check), t) = (hypu_estimate(a.hi, b, z), -0.5 * z);
+        // U changes by about a factor a^-a.lo with the rounding error of a.
+        let rounded = (a.lo * a.hi.ln()).abs() > pow2(-46);
+        let (f, check) = (rounded.then(|| hypu_cf(a, b, z)).flatten())
+            .map_or_else(|| hypu_estimate(a.hi, b, z), |(u, _)| (u, false));
+        let t = -0.5 * z;
         let y = scale(f, 0, t, p, z);
         // ln(e^t z^p), and at most that of W for z -> 0 (DLMF 13.14.18), or for a = -n, where W has
         // the sign (-1)^n, by M(-n, b, z) >= 1 - n z / b > 0
