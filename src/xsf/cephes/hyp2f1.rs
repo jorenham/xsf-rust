@@ -31,7 +31,7 @@ use crate::utils::{integer_distance, is_nonpos_int, neg_if_odd, neg_one_pow, pow
 use crate::xsf::cephes::consts::MACHEP;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, frexp_f64, ldexp_f64, two_sum};
 use crate::xsf::cephes::{LGAM_STIRLING_MIN, gamma, gammasgn, lgam_ratio, lgam_sgn, psi, rgamma};
-use crate::xsf::hyp2f1_cut_limit;
+use crate::xsf::{hyp2f1_cut_limit, hyp2f1_real_connection};
 
 pub(crate) const HYP2F1_EPS: f64 = 1.0e-13;
 
@@ -2208,6 +2208,27 @@ fn pfaff_dd(a: f64, b: f64, c: f64, x: f64) -> Option<f64> {
     Some(((y - u * (s.lo / s.hi) * y.hi) * power).hi)
 }
 
+/// Whether c > 0 and the power series, or for d = c - a - b <= -1 that of the Euler transformation,
+/// needs no recurrence and likely ends within 256 terms, as they decay like n^(-|d| - 1) x^n
+fn ends_early(a: f64, b: f64, c: f64, x: f64, d: f64) -> bool {
+    let (u, v) = if d <= -1.0 { (c - a, c - b) } else { (a, b) };
+    let upper = if u.abs() > v.abs() { u } else { v };
+    let bits = 8.0 * (d.abs() + 1.0) + 256.0 * (1.0 - x) / LN_2;
+    c > 0.0 && !recurrence_eligible(upper, c, false) && bits > f64::from(f64::MANTISSA_DIGITS)
+}
+
+/// The 1 - x connection if it is accurate, unless a polynomial or a short series is faster. The
+/// latter not for c near a or b, as `hyp2f1_impl` can round these to c.
+fn connection_near_one(a: f64, b: f64, c: f64, x: f64, d: f64) -> Option<f64> {
+    let polynomial = [a, b, c - a, c - b].into_iter().any(is_nonpos_int);
+    let rounds = near(a, c) || near(b, c);
+    if polynomial || !rounds && ends_early(a, b, c, x, d) {
+        return None;
+    }
+    let (y, err) = hyp2f1_real_connection(a, b, c, x)?;
+    (err <= HYP2F1_EPS).then_some(y)
+}
+
 /// `hyp2f1` for the `call`, bypassing its special cases at x = 1 (but not the Gauss sum there)
 fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let Call { outer, .. } = call;
@@ -2358,6 +2379,13 @@ fn hyp2f1_impl(a: f64, b: f64, c: f64, x: f64, call: Call) -> f64 {
     let pole = c.is_finite() && is_nonpos_int(c) && !terminates_before_pole();
     if pole && a != c && b != c && x.is_finite() {
         return f64::INFINITY; // goto hypdiv
+    }
+    // Unlike in xsf, first try the 1 - x connection with c - a - b in double-double.
+    if outer
+        && (HYP2F1_RECUR_NEAR1..1.0).contains(&x)
+        && let Some(y) = connection_near_one(a, b, c, x, d)
+    {
+        return y;
     }
     let c_near_pole = near_pole(c);
     // Unlike in xsf, try the terminating polynomial and recurrence before the series.
