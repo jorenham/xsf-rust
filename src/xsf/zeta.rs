@@ -109,7 +109,7 @@ const ZETA_EM_LOG_ABS_COEFF_LOOKUP: [f64; 51] = [
 ///
 /// Unlike in xsf, the sign of B2n/(2n)! (negative for even n) is not a term pi*i of the log,
 /// whose rounding would give the terms a spurious imaginary part (wrong near the real axis).
-fn zeta_em_log_abs_coeff(n: usize) -> f64 {
+pub(crate) fn zeta_em_log_abs_coeff(n: usize) -> f64 {
     if n < 50 {
         ZETA_EM_LOG_ABS_COEFF_LOOKUP[n]
     } else {
@@ -423,6 +423,40 @@ fn dirichlet_sums(z: C64, n_max: u32) -> (C64, C64) {
     (x, y)
 }
 
+/// `(a, N, p)` with `a = sqrt(t / (2 pi))`, `N = floor(a)` and `p = 1 - 2 (a - N)`
+fn rs_split(t: f64) -> (f64, u32, f64) {
+    // a in double-double, as the error eps a of p is not relative
+    let a = (Dd::FRAC_2_PI.mul_pwr2(0.25) * t).sqrt();
+    let n = a.hi as u32;
+    (a.hi, n, (1.0 - (a - f64::from(n)).mul_pwr2(2.0)).hi)
+}
+
+/// The derivatives `F^(m)(p) = sum_k coeffs[k] p^(2k - m)`
+fn rs_derivatives(p: f64) -> [C64; RS_DERIVATIVES] {
+    let q = p * p;
+    let mut coeffs = RS_F_COEFFS;
+    let mut fp = [C64::ZERO; RS_DERIVATIVES];
+    for (m, f) in fp.iter_mut().enumerate() {
+        let even = coeffs[m.div_ceil(2)..]
+            .iter()
+            .rev()
+            .fold(C64::ZERO, |acc, &c| acc * q + c);
+        *f = if m % 2 == 0 { even } else { p * even };
+        for (k, c) in coeffs.iter_mut().enumerate().skip(m.div_ceil(2)) {
+            *c *= (2 * k) as f64 - m as f64;
+        }
+    }
+    fp
+}
+
+/// `(N, c)` such that `R(1/2 + it) = sum_{n <= N} n^(-1/2 - it) + exp(-i phi) c` in the
+/// Riemann-Siegel formula of [`zeta_riemann_siegel`]
+pub(crate) fn rs_critical_line(t: f64) -> (u32, C64) {
+    let (a, n_max, p) = rs_split(t);
+    let sum = rs_correction(0.5, a, &rs_derivatives(p));
+    (n_max, neg_one_pow(n_max - 1) / a.sqrt() * sum)
+}
+
 /// Compute riemann_zeta for complex z with `|Im z| >= RS_MIN_IM` by the Riemann-Siegel
 /// formula of Arias de Reyna (2011, Math. Comp. 80, 995-1009), as in mpmath's `rszeta`, or by
 /// the Dirichlet series where that needs fewer terms.
@@ -437,11 +471,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
         return zeta_riemann_siegel(z.conj()).conj();
     }
     let (sigma, t) = (z.re, z.im);
-    // a in double-double, as the error eps a of p = 1 - 2 (a - N) is not relative
-    let a_dd = (Dd::FRAC_2_PI.mul_pwr2(0.25) * t).sqrt();
-    let a = a_dd.hi;
-    let n_max = a as u32;
-    let p = (1.0 - (a_dd - f64::from(n_max)).mul_pwr2(2.0)).hi;
+    let (a, n_max, p) = rs_split(t);
 
     // The Dirichlet series is cheaper than the two sums below and the correction where its tail
     // after m terms, below m^(1 - σ) / (σ - 1), is below ε for some m ≤ N + the cost
@@ -461,21 +491,7 @@ fn zeta_riemann_siegel(z: C64) -> C64 {
     let (sin, cos) = (-phi).sin_cos();
     let u = c64(cos, sin);
 
-    // The derivatives F^(m)(p) = sum_k coeffs[k] p^(2k - m)
-    let q = p * p;
-    let mut coeffs = RS_F_COEFFS;
-    let mut fp = [C64::ZERO; RS_DERIVATIVES];
-    for (m, f) in fp.iter_mut().enumerate() {
-        let even = coeffs[m.div_ceil(2)..]
-            .iter()
-            .rev()
-            .fold(C64::ZERO, |acc, &c| acc * q + c);
-        *f = if m % 2 == 0 { even } else { p * even };
-        for (k, c) in coeffs.iter_mut().enumerate().skip(m.div_ceil(2)) {
-            *c *= (2 * k) as f64 - m as f64;
-        }
-    }
-
+    let fp = rs_derivatives(p);
     let cx = rs_correction(sigma, a, &fp);
     let cy = rs_correction(1.0 - sigma, a, &fp).conj();
 

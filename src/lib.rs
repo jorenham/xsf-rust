@@ -595,6 +595,7 @@
 //! | [`riemann_zeta`]         | Riemann zeta function                         | $\zeta(z)$     |
 //! | [`zetac`]                | Riemann zeta function minus one, for real $x$ | $\zeta(x) - 1$ |
 //! | [`riemann_siegel_theta`] | Riemann-Siegel theta function, for real $t$   | $\vartheta(t)$ |
+//! | [`riemann_siegel_z`]     | Riemann-Siegel Z-function, for real $t$       | $Z(t)$         |
 //! | [`dedekind_zeta`]        | Dedekind zeta function of a quadratic field   | $\zeta_K(s)$   |
 //! | [`epstein_zeta`]         | Epstein zeta function of a quadratic form     | $Z_Q(s)$       |
 //! | [`dirichlet_eta`]        | Dirichlet eta function, for real $s$          | $\eta(s)$      |

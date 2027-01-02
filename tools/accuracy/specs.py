@@ -1075,6 +1075,10 @@ def _gram_denominator(k: int, bits: int) -> flint.arb:
         return k * flint.arb(k + 1).zeta()
 
 
+def _arb_riemann_siegel_theta(t: flint.arb) -> flint.arb:
+    return flint.acb(0.25, t / 2).lgamma().imag - t / 2 * flint.arb.pi().log()
+
+
 def _arb_riemann_r(x: flint.arb) -> flint.arb:
     # Gram's series loses up to about 1100 bits for binary64 x < 1.
     bits = flint.ctx.prec
@@ -12406,6 +12410,16 @@ add(
     cpp=False,
     note="arb zeros",
 )
+add(
+    "riemann_siegel_z",
+    "t",
+    lambda t: _arb("riemann_siegel_z", t),
+    D(U(0, 100), n=2000),
+    D(U(100, 1e4), n=2000),
+    D(LU(1e4, 1e12), n=500),
+    cpp=False,
+    note="arb zeros",
+)
 for name, ref in [
     ("dirichlet_eta", r_dirichlet_eta),
     ("dirichlet_beta", r_dirichlet_beta),
@@ -13406,8 +13420,12 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "logint": lambda x: x.li(),
     "offset_logint": lambda x: x.li(offset=True),
     "riemann_r": _arb_riemann_r,
-    "riemann_siegel_theta": lambda t: (
-        flint.acb(0.25, t / 2).lgamma().imag - t / 2 * flint.arb.pi().log()
+    "riemann_siegel_theta": _arb_riemann_siegel_theta,
+    "riemann_siegel_z": lambda t: (
+        (
+            (_arb_riemann_siegel_theta(t) * flint.acb(0, 1)).exp()
+            * flint.acb(0.5, t).zeta()
+        ).real
     ),
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,

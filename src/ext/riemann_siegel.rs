@@ -1,10 +1,12 @@
-//! The Riemann-Siegel theta function.
+//! The Riemann-Siegel theta and Z-functions.
 
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, FRAC_PI_8, TAU};
 
-use crate::xsf::STIRLING_COEFFS;
-use crate::xsf::c64::c64;
+use crate::ext::{ln_dd, ln_dd_series};
+use crate::utils::{neg_if_odd, pow2};
+use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
+use crate::xsf::{STIRLING_COEFFS, kahan_step, rs_critical_line, zeta_em_log_abs_coeff};
 
 /// Riemann-Siegel theta function $\vartheta(t)$ for real $t$
 ///
@@ -20,6 +22,7 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 /// - The function is odd, and its only positive zero is at $t \approx 17.8456$.
 ///
 /// # See also
+/// - [`riemann_siegel_z`]: Riemann-Siegel Z-function $Z(t)$
 /// - [`loggamma`](crate::loggamma): Principal branch of the log-gamma function $\ln\Gamma(z)$
 /// - [`riemann_zeta`](crate::riemann_zeta): Riemann zeta function $\zeta(z)$
 ///
@@ -32,6 +35,85 @@ pub fn riemann_siegel_theta(t: f64) -> f64 {
         let (ratio, rest) = theta_terms(t);
         0.5 * t * (ratio.hi.ln() + ratio.lo / ratio.hi) + rest
     }
+}
+
+/// Riemann-Siegel Z-function $Z(t)$ for real $t$
+///
+/// Also known as the Hardy Z-function.
+///
+/// # Definition
+///
+/// $$
+/// Z(t) = e^{i\vartheta(t)} \zeta\left(\frac12 + it\right)
+/// $$
+///
+/// where $t$ is real, $\vartheta$ is the Riemann-Siegel theta function and $\zeta$ is the Riemann
+/// zeta function [^DLMF].
+///
+/// - The function is real and even, with $|Z(t)| = |\zeta(\tfrac12 + it)|$. Its sign changes are
+///   zeros of $\zeta$ on the critical line, the first at $t \approx 14.1347$.
+/// - Returns `None` for $|t| > 10^{12}$. The time of a call grows like $\sqrt{|t|}$.
+///
+/// # See also
+/// - [`riemann_siegel_theta`]: Riemann-Siegel theta function $\vartheta(t)$
+/// - [`riemann_zeta`](crate::riemann_zeta): Riemann zeta function $\zeta(z)$
+///
+/// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.10.E1>.
+#[must_use]
+pub fn riemann_siegel_z(t: f64) -> Option<f64> {
+    // The sum has 4e5 terms here, and one ulp of t is 1/2000 of the mean distance of the zeros.
+    const MAX_T: f64 = 1e12;
+    // On a grid, truncating the correction of the Riemann-Siegel formula errs by at most 4ε above
+    // this t.
+    const MIN_RIEMANN_SIEGEL_T: f64 = 49.0 * TAU;
+    let t = t.abs();
+    if t > MAX_T {
+        return None;
+    }
+    let (ratio, rest) = theta_terms(t);
+    let theta = ln_dd(ratio) * (0.5 * t) + rest;
+    Some(if t >= MIN_RIEMANN_SIEGEL_T {
+        // DLMF 25.10.3, where rest + π/8 is θ(t) without its leading terms
+        let (n_max, correction) = rs_critical_line(t);
+        let tail = C64::cis(rest + FRAC_PI_8) * correction;
+        2.0 * cos_sum(n_max, |x| theta - ln_dd(x) * t, tail.re)
+    } else {
+        // At this t, the f64 terms of the logarithm change the phases by less than 1e-17.
+        let phase = |x: f64| theta - ln_dd_series::<1>(x) * t;
+        let (n_max, x, tail) = euler_maclaurin_tail(t);
+        let (sin, cos) = phase(x).sin_cos();
+        cos_sum(n_max, phase, tail.re * cos - tail.im * sin)
+    })
+}
+
+/// tail + Σ cos(phase(n)) / √n for n <= N, where phase(n) is that of e^(iθ(t)) n^(-it)
+fn cos_sum(n_max: u32, phase: impl Fn(f64) -> Dd, tail: f64) -> f64 {
+    let (mut sum, mut err) = (tail, 0.0);
+    for n in (1..=n_max).rev().map(f64::from) {
+        let (_, cos) = phase(n).sin_cos();
+        kahan_step(&mut sum, &mut err, cos / n.sqrt());
+    }
+    sum
+}
+
+/// `(N, x, c)` with x = N + 1/2 and ζ(s) = Σ n^(-s) + c x^(-it) for n <= N and s = 1/2 + it
+///
+/// The midpoint form of the Euler-Maclaurin formula (DLMF 2.10.1, 24.4.27) gives
+///
+/// c = √x (1/(s - 1) + Σ B[2k](1/2) / (2k)! s (s + 1) ... (s + 2k - 2) / x^(2k)).
+fn euler_maclaurin_tail(t: f64) -> (u32, f64, C64) {
+    const TERMS: usize = 30;
+    const DEGREE: f64 = (2 * TERMS) as f64;
+    let s = c64(0.5, t);
+    // Puts the bound (|s + DEGREE| / (2πx))^(DEGREE + 1) of the first omitted term below ε.
+    let n = ((s + DEGREE).norm() / TAU * f64::EPSILON.powf(-1.0 / (DEGREE + 1.0))).ceil();
+    let x = n + 0.5;
+    let series = (1..=TERMS).rev().fold(C64::ZERO, |sum, k| {
+        let degree = (2 * k) as f64;
+        let coeff = (1.0 - pow2(1 - degree as i32)) * zeta_em_log_abs_coeff(k).exp();
+        sum * ((s + (degree - 1.0)) / x) * ((s + degree) / x) + neg_if_odd(k, coeff)
+    });
+    (n as u32, x, x.sqrt() * (1.0 / (s - 1.0) + s / x * series / x))
 }
 
 /// `(r, s)` with θ(t) = t/2 ln(r) + s and bounded s, where r = |t|/(2πe) for |t| ≥ 8
