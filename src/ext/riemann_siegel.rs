@@ -49,13 +49,14 @@ pub fn riemann_siegel_theta(t: f64) -> f64 {
 fn theta_terms(t: f64) -> (Dd, f64) {
     // At |z| ≥ 8 the first omitted term of ln Γ(1/2 + z) is below 2^-53.
     const MIN_NORM: f64 = 8.0;
-    // z = n + it, with n arg(z) of the leading term z ln(z) moved into the sum of the recurrence
+    // Stirling's series (DLMF 5.11.8) at z = n + it and n steps down with Γ(x + 1) = x Γ(x) give Im
+    // ln Γ(1/2 + it) = t (ln|z| - 1) + Im(tail) + n arg(z) - Σ arg(k + 1/2 + it) for k < n.
     let n = (MIN_NORM * MIN_NORM - t * t).max(0.0).sqrt().ceil();
     let z = c64(n, t);
     let ratio = Dd::new(z.norm()).quick_div(Dd::TAU_E);
     let rz = z.conj() / z.norm_sqr();
     let tail = rz * (rz * rz).evalpoly(&HALF_STIRLING_COEFFS);
-    // arg(k + 1/2 + it) - arg(z), which has the sign of t, so that no terms cancel
+    // Σ (arg(k + 1/2 + it) - arg(z)), whose terms all have the sign of t, so that none cancel
     let shift: f64 = (0..n as u32)
         .map(|k| f64::from(k) + 0.5)
         .map(|x| (t * (n - x) / (n * x + t * t)).atan())

@@ -25,7 +25,7 @@ fn test_riemann_siegel_theta() {
     xsref::assert_cases(riemann_siegel_theta, 1e-15, &cases);
     xsref::assert_cases(riemann_siegel_theta, 1e-15, &cases.map(|(t, y)| (-t, -y)));
 
-    // At and next to the zeros, compare with the change of 2e-15 per ulp of t at the positive one.
+    // At and next to the zeros, in absolute terms: one ulp of t changes θ by 2e-15 at 17.8456.
     for (t, y) in [
         (0.0, 0.0),
         (17.8, -0.023_768_075_104_411_17),
