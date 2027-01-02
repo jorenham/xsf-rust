@@ -436,6 +436,7 @@ column shows what it uses instead.
 | [`riccati_jn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_jn.html)                         | `riccati_j`                                         |                        |
 | [`riccati_yn`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.riccati_yn.html)                         | `riccati_y`                                         |                        |
 |                                                                                                                            | `riemann_r`                                         |                        |
+|                                                                                                                            | `riemann_siegel_theta`                              |                        |
 | [`roots_chebyc`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyc.html)                     | `roots_chebyshev_c`                                 | Python                 |
 | [`roots_chebys`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebys.html)                     | `roots_chebyshev_s`                                 | Python                 |
 | [`roots_chebyt`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_chebyt.html)                     | `roots_chebyshev_t`                                 | Python                 |

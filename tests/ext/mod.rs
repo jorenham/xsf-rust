@@ -37,6 +37,7 @@ mod pearson;
 mod pearson4;
 mod pfq;
 mod polylog;
+mod riemann_siegel;
 mod sequences;
 mod spin_sph_harm_y;
 mod stirling;

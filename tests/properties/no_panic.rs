@@ -65,6 +65,8 @@ property!(no_panic, bessel_k_complex(v, re, im in imag()) => xsf::bessel_k(v, c6
 property!(no_panic, struve_h(v, x));
 property!(no_panic, struve_l(v, x));
 
+property!(no_panic, riemann_siegel_theta(t));
+
 property!(no_panic, pbdv(v, x));
 property!(no_panic, pbvv(v, x));
 property!(no_panic, pbwa(a, x));
