@@ -23,14 +23,14 @@ use crate::xsf::digamma_plain;
 //
 // Unlike in xsf, keep the rounding errors, which matter next to a pole.
 #[derive(Clone, Copy)]
-struct Uppers {
+struct LimitParams {
     a: Dd,
     b: Dd,
     ca: Dd,
     cb: Dd,
 }
 
-impl Uppers {
+impl LimitParams {
     /// Those of F(a, b; c; z), with a or b rounded to an integer difference m
     fn new([a, b, c]: [f64; 3], m: f64) -> Self {
         let (keep_a, keep_b) = ((Dd::new(a), Dd::new(a) - m), (Dd::new(b) + m, Dd::new(b)));
@@ -92,7 +92,7 @@ fn neg_z_pow_recip(z: C64, p: Dd) -> ScaledC64 {
 }
 
 fn hyp2f1_transform2_limit_series_generator(
-    Uppers { a, ca, .. }: Uppers,
+    LimitParams { a, ca, .. }: LimitParams,
     m: f64,
     factor: f64,
     z: C64,
@@ -127,7 +127,7 @@ fn hyp2f1_transform2_limit_series_generator(
 }
 
 fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
-    Uppers { a, b, ca, .. }: Uppers,
+    LimitParams { a, b, ca, .. }: LimitParams,
     c: f64,
     m: f64,
     scaled_factor: Option<ScaledC64>,
@@ -177,7 +177,12 @@ fn hyp2f1_transform2_limit_series_cminus_a_int_generator(
 }
 
 /// The first m terms and their weighted mass at the scale of the prefactor.
-fn finite_part(Uppers { b, cb, .. }: Uppers, m: f64, z: C64, factor: ScaledC64) -> (C64, f64, f64) {
+fn finite_part(
+    LimitParams { b, cb, .. }: LimitParams,
+    m: f64,
+    z: C64,
+    factor: ScaledC64,
+) -> (C64, f64, f64) {
     // Unlike in xsf, start from 1, as the prefactor includes the gamma ratios.
     let terms = super::super::series::recurrence(C64::ONE, 0, |term, k| {
         term * shift(b, k) * shift(cb, -k - 1.0) / ((k + 1.0) * (m - k - 1.0)) / z
@@ -200,7 +205,7 @@ fn unscaled_inverse_limit(a: Dd, b: Dd, c: f64, n: f64, z: C64) -> bool {
 
 /// The logarithmic 1/z limit for nonnegative m and its estimated cancellation.
 fn hyp2f1_transform2_limiting_case(
-    uppers @ Uppers { a, b, ca, cb }: Uppers,
+    params @ LimitParams { a, b, ca, cb }: LimitParams,
     c: f64,
     m: f64,
     z: C64,
@@ -213,7 +218,7 @@ fn hyp2f1_transform2_limiting_case(
     // Unlike in xsf, keep a separate scale for each power and ratio, and for each part, as they
     // can underflow or overflow alone.
     let finite_factor = neg_z_pow_recip(z, b) * gamma_ratio([c_dd, m.into()], [a, cb]);
-    let finite = finite_part(uppers, m, z, finite_factor);
+    let finite = finite_part(params, m, z, finite_factor);
     let mut factor = gamma_ratio([c_dd], [b, ca, (m + 1.0).into()]);
     factor.mantissa *= neg_one_pow(m);
     // Unlike in xsf, weight each term by its index for the rounding in the recurrence.
@@ -223,7 +228,7 @@ fn hyp2f1_transform2_limiting_case(
     let series = if ca.is_integer() || (ca.hi > 0.0 && ca.hi.fract() == 0.0) {
         let unscaled = unscaled_inverse_limit(a, b, c, ca.hi, z);
         let scale = (!unscaled).then_some(factor);
-        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(uppers, c, m, scale, z);
+        let g = hyp2f1_transform2_limit_series_cminus_a_int_generator(params, c, m, scale, z);
         let sum = series_eval(weighted(g, &mut series_abs));
         if unscaled {
             series_abs *= factor.mantissa.re.abs();
@@ -233,7 +238,7 @@ fn hyp2f1_transform2_limiting_case(
         }
     } else {
         let start = ((-z).ln(), digamma_dd(ca));
-        let g = hyp2f1_transform2_limit_series_generator(uppers, m, factor.mantissa.re, z, start);
+        let g = hyp2f1_transform2_limit_series_generator(params, m, factor.mantissa.re, z, start);
         series_eval(weighted(g, &mut series_abs))
     };
     let prefactor = neg_z_pow_recip(z, a);
@@ -261,13 +266,13 @@ pub(super) fn split_shifts([a, b, c]: [f64; 3], z: C64) -> Option<C64> {
     let tail = power(a) * gamma_ratio([], [b.into(), (m + 1.0).into()]) * neg_one_pow(m);
     // Unlike in xsf, cancel log c analytically for large c (DLMF 5.11.2).
     let start = ((-z / c).ln(), (-a / c).ln_1p() - 0.5 / (c - a));
-    let uppers = Uppers::new([a, b, c], m);
-    let mut terms = hyp2f1_transform2_limit_series_generator(uppers, m, 1.0, z, start);
+    let params = LimitParams::new([a, b, c], m);
+    let mut terms = hyp2f1_transform2_limit_series_generator(params, m, 1.0, z, start);
     let sum = series_eval_settled(HYP2F1_MAXITER, |k| (terms(), k + a > 0.0));
     // Scale the parts only when added, as either factor alone can underflow.
     let tail_mass = tail.mantissa.norm() * sum.value.norm() * sum.cancellation;
     let (value, mass) = sum_scaled_parts([
-        finite_part(uppers, m, z, head),
+        finite_part(params, m, z, head),
         (tail.mantissa * sum.value, tail_mass, tail.exponent),
     ]);
     let error = f64::EPSILON * cancellation(mass, value.mantissa);
@@ -368,8 +373,8 @@ pub(super) fn prefer_paired(
 /// `hyp2f1_transform2_limiting_case` of the Euler transform (DLMF 15.8.1), times its power. Both
 /// the sum and the product must be finite and nonzero.
 fn hyp2f1_inverse_euler_limit(params @ [a, b, c]: [f64; 3], m: f64, z: C64) -> Option<Cancelled> {
-    let uppers = Uppers::new(params, m).euler();
-    let (result, cancellation) = hyp2f1_transform2_limiting_case(uppers, c, m, z);
+    let euler = LimitParams::new(params, m).euler();
+    let (result, cancellation) = hyp2f1_transform2_limiting_case(euler, c, m, z);
     // Unlike in xsf, multiply by the power with a separate scale, as it can underflow or
     // overflow alone. (The result before it must be in range, as elsewhere the Euler form
     // tends to be less accurate.) Its degree is rounded, so correct it to first order.
@@ -416,7 +421,8 @@ fn direct_or_euler_limit(
     z: C64,
     euler_form: impl FnOnce() -> Option<Cancelled>,
 ) -> Cancelled {
-    let (result, cancellation) = hyp2f1_transform2_limiting_case(Uppers::new(params, m), c, m, z);
+    let (result, cancellation) =
+        hyp2f1_transform2_limiting_case(LimitParams::new(params, m), c, m, z);
     let limit = Cancelled {
         value: result.to_c64(),
         cancellation,
