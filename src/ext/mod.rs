@@ -104,7 +104,7 @@ pub(crate) use pfq::{
 pub use pfq::{hyp0f2, hyp1f2, hyp2f0, hyp2f2, hyp3f2, hyppfq};
 pub use polylog::polylog;
 pub(crate) use polylog::{polylog_exp, polylog_neg_exp};
-pub use riemann_siegel::riemann_siegel_theta;
+pub use riemann_siegel::{riemann_siegel_theta, riemann_siegel_z};
 #[cfg(feature = "num-rational")]
 pub use sequences::bernoulli_exact;
 pub use sequences::{bell, busy_beaver, euler_exact, fibonacci, lucas, partition};

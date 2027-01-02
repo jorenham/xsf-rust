@@ -185,5 +185,5 @@ pub(crate) use tools::{
 };
 pub(crate) use zeta::{
     ZETA_BORWEIN_COEFF, hurwitz_power, hurwitz_regular, lift_height, reflection_cos_sin,
-    reflection_scale_phase, zeta_reflection_scaled,
+    reflection_scale_phase, rs_critical_line, zeta_em_log_abs_coeff, zeta_reflection_scaled,
 };

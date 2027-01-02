@@ -66,6 +66,7 @@ property!(no_panic, struve_h(v, x));
 property!(no_panic, struve_l(v, x));
 
 property!(no_panic, riemann_siegel_theta(t));
+property!(no_panic, riemann_siegel_z(t));
 
 property!(no_panic, pbdv(v, x));
 property!(no_panic, pbvv(v, x));
