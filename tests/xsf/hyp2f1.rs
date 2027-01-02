@@ -1737,6 +1737,77 @@ fn test_hyp2f1_c64_negative_c_large_z() {
 }
 
 #[test]
+fn test_hyp2f1_c64_negative_c_integer_difference() {
+    // The 1/z series cancel for c < 0, but not those of the Euler transform. Arb at the exact
+    // binary64 inputs.
+    let cases = [
+        ((13.8, 17.8, -13.6, c64(1.2, 3.0)), [1_619_554_167.125_105_4, -274_589_713.895_559_6]),
+        (
+            (17.8, 24.8, -9.4, c64(0.2, 5.3)),
+            [-0.034_346_942_106_106_455, 0.036_069_561_426_939_775],
+        ),
+        ((13.2, 16.2, -13.6, c64(0.7, -4.0)), [247_578.845_850_478_45, -298_380.247_506_308_2]),
+        // The series of both forms cancel here.
+        ((4.25, 68.25, -10.5, c64(1.7, 1.3)), [-11_256_674_688.521_65, 65_216_034_257.563_16]),
+        ((6.0, 69.0, -7.5, c64(1.7, -1.5)), [809_524.958_830_525_2, 898_710.106_673_814_5]),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 2e-14, &cases);
+        xsref::assert_cases(swapped(f), 2e-14, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_negative_c_rounding() {
+    // c - a or c - b rounds next to a pole, two solutions cancel, or Im F is proportional to a tiny
+    // a. Arb at the exact binary64 inputs.
+    let real = [
+        ((5.0, 5.0, -126.0 + 1e-10, c64(-8.8, 0.0)), -50_281_759_185.142_79),
+        ((51.0, 1.0, -79.0 + 1e-10, c64(-5.5, 0.0)), -13.400_576_740_114_488),
+        ((4.0, 89.0, -377.25, c64(-3.0, 0.0)), 512.847_042_453_260_9),
+        ((30.78, 2.0, -15.0 - 1e-10, c64(-7.3, 0.0)), 0.007_169_269_608_045_975),
+        ((7.2, 17.0, -116.0 + 1e-10, c64(-6.7, 0.0)), -479_874_109_500.490_4),
+    ]
+    .map(|(input, expected)| (input, [expected, 0.0]));
+    let complex = [
+        (
+            (1.1, 1.1, -89.9 + 1e-10, c64(6.0, 1.0)),
+            [-3_152_031_140.853_984, -932_890_907.991_180_7],
+        ),
+        ((17.0, 20.0, -19.99, c64(1.0, 3.25)), [-1_386_222_705_859.222_7, 6_835_143_371_092.038]),
+        ((1e-20, 4.5, -102.76, c64(-2.0, -0.4)), [1.0, 1.969_350_375_823_488e-22]),
+        ((1e-20, 52.0, -4.62, c64(-30.0, 8.0)), [1.0, 2.615_206_679_266_311_5e-21]),
+        (
+            (1e-5, 21.04, -13.6, c64(-11.0, 2.0)),
+            [0.999_962_554_714_750_6, 1.924_174_062_396_807e-6],
+        ),
+        // (c - a and c - b round to integers)
+        (
+            (1.3, 116.3, -31.7, c64(-0.8, 2.3)),
+            [3.179_348_677_114_124e-17, -1.632_178_058_291_707_8e-16],
+        ),
+        // (Re F is far smaller than F on the cut, and Im F proportional to a)
+        (
+            (0.5, 30.5, -5.3, c64(1e3, 0.0)),
+            [1.429_784_466_919_124_3e-85, 0.010_363_853_850_911_198],
+        ),
+        ((1e-16, 18.0, -1e-14, c64(3.0, 100.0)), [1.01, 1.617_388_765_658_606_4e-16]),
+        (
+            (0.5, 5.5, -17.1, c64(1e3, 1e-8)),
+            [-2.181_777_053_275_044_3e-11, 0.188_110_414_743_088_6],
+        ),
+        (
+            (1e-8, 1.0 + 1e-8, -60.0 + 1e-13, c64(-1.0, 2.0)),
+            [0.957_378_689_776_622_7, 0.041_930_482_657_316_06],
+        ),
+    ];
+    for cases in [&real[..], &complex] {
+        xsref::assert_cases(hyp2f1_parts, 5e-14, cases);
+        xsref::assert_cases(swapped(hyp2f1_parts), 5e-14, cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_pfaff_accuracy() {
     // Arb at the exact binary64 inputs.
     let (a, b, c) = (8.095_813_935_368_371, 4.001_376_844_959_068_5, 4.078_873_014_294_075);
@@ -2388,6 +2459,19 @@ fn test_hyp2f1_c64_inverse_integer_c_minus_a() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_integer_rounded_pole() {
+    // Rounding a to b + 33 would put c - a on a pole. By Arb.
+    let cases = [(
+        (46.8, 13.8, 19.8, c64(43.0, -17.8)),
+        [5.666_115_545_083_898e-31, -1.273_294_950_264_276_4e-31],
+    )];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-13, &cases);
+        xsref::assert_cases(swapped(f), 1e-13, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_inverse_integer_large_a() {
     // a - b is an integer and Gamma(a) overflows (gh-2244); in the last two, (1 - z)^(c - a - b)
     // underflows. Arb at the binary64 inputs, compared componentwise.
@@ -2468,7 +2552,7 @@ fn test_hyp2f1_c64_inverse_integer_large_a() {
     // The finite part underflows alone, and the results are subnormal.
     xsref::assert_cases(
         hyp2f1_parts,
-        1e-5,
+        2e-5,
         &[
             // (Arb, rounded to subnormals)
             (

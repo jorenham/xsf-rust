@@ -73,10 +73,10 @@ use crate::xsf::c64::{C64, ViaC64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 use crate::xsf::cephes::hyp2f1::{HYP2F1_ETHRESH, hyp2f1_at_1};
 pub(crate) use continuation::{hyp2f1_continued_c64, hyp2f1_taylor_c64};
-use estimate::{CONFIRM_BAND, Cancelled, Estimate, Recheck, Retry};
+use estimate::{CONFIRM_BAND, CONTINUED_ROUNDOFF, Cancelled, Estimate, Recheck, Retry};
 pub(crate) use fixed_series::hyp2f1_fixed_c64;
-use gamma_ratio::four_gammas;
 pub(crate) use gamma_ratio::gamma_ratio;
+use gamma_ratio::{difference_error, four_gammas};
 pub(crate) use inverse::{hyp2f1_at_offset, offset_terms, sum_scaled_parts};
 pub(crate) use power::{ScaledC64, scaled_pow};
 
@@ -208,11 +208,8 @@ fn hyp2f1_c64(a: f64, b: f64, c: f64, z: C64, effort: Effort) -> C64 {
     if retry && let Some(value) = negative_c_dd::shifted(p, q, c, z).filter(|v| v.is_finite()) {
         return value;
     }
-    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision. The seed
-    // needs lo + k > 0 for k >= 1 and a growing (1-z)^(-hi).
-    if c < 0.0
-        && lo > -1.0
-        && hi > 0.0
+    // Unlike in xsf, lower c in DD if the transforms themselves risk losing precision.
+    if negative_c_dd::applies(lo, hi, c)
         && negative_c_dd::needed(lo, hi, c, z, z_abs)
         && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
     {
@@ -485,6 +482,16 @@ fn hyp2f1_nonterminating(
         return value;
     }
     let value = inverse::hyp2f1_inverse(params, z, z_abs, recheck);
+    // Unlike in xsf, lower c in DD if the two solutions cancel.
+    let (lo, hi) = (a.min(b), a.max(b));
+    if !(recheck.error <= CONTINUED_ROUNDOFF)
+        && z_abs >= 2.0
+        && negative_c_dd::applies(lo, hi, c)
+        && let Some(value) = negative_c_dd::evaluate(lo, hi, c, z, z_abs)
+    {
+        recheck.error = f64::EPSILON;
+        return value;
+    }
     // Unlike in xsf, check the 1/z connection against the large-c expansion (DLMF 15.12.2).
     // A second term ratio below one allows initial growth but only one later turning point.
     if a < c
@@ -494,8 +501,15 @@ fn hyp2f1_nonterminating(
     {
         return check.keep_if_close(value);
     }
-    // Unlike in xsf, check the result with the centered Pfaff series.
-    centered::retry_rounded_pole(params, z, value)
+    // Unlike in xsf, check the result with the centered Pfaff series, unless it is the limit for an
+    // integer a - b and the rounding of c - a and c - b is small next to their distance to a pole.
+    if integer_distance(a - b) < HYP2F1_EPS
+        && difference_error(c, a).max(difference_error(c, b)) <= CONTINUED_ROUNDOFF
+    {
+        value
+    } else {
+        centered::retry_rounded_pole(params, z, value)
+    }
 }
 
 pub trait Hyp2F1Arg: crate::sealed::Sealed {
