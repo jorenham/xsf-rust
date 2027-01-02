@@ -600,10 +600,11 @@ pub(super) enum SumEnd {
 
 /// `series_eval_cancellation` of the sums of the pairs of terms, with both norms in the
 /// cancellation if `pairs`, ended by a small term past the growth in `regrowth` or by a first one
-/// that bounds a negligible tail. Keep an earlier small sum if the later terms change it by at most
-/// twice their roundoff, else also return the recurrence roundoff (k + 1) eps sum(|term|). On
-/// exhaustion, flagged, return the earlier sum or NaN. If `minus_first`, also converge relative to
-/// the sum after the first pair and fail if that remainder cancels past `CONTINUED_ROUNDOFF`.
+/// that bounds a negligible tail. Keep an earlier sum with converged real and imaginary parts if
+/// the later terms change it by at most twice their roundoff, else also return the recurrence
+/// roundoff (k + 1) eps sum(|term|). On exhaustion, flagged, return the earlier sum or NaN. If
+/// `minus_first`, also converge relative to the sum after the first pair and fail if that remainder
+/// cancels past `CONTINUED_ROUNDOFF`.
 #[inline]
 pub(super) fn series_eval_pairs(
     mut g: impl FnMut() -> (C64, C64),
@@ -613,6 +614,7 @@ pub(super) fn series_eval_pairs(
 ) -> (Cancelled, SumEnd) {
     let [zero, root] = regrowth.map_or([f64::NEG_INFINITY, f64::NAN], growth_bounds);
     let (mut sum, mut abs_sum, mut early) = (C64::ZERO, 0.0, None::<(Cancelled, u64)>);
+    let mut settled = false;
     let (mut rest, mut rest_abs) = (C64::ZERO, 0.0);
     for k in 0..HYP2F1_MAXITER {
         let (first, second) = g();
@@ -643,13 +645,17 @@ pub(super) fn series_eval_pairs(
             // Unlike in xsf, sum past a small term while later terms can grow again.
             let bounded = |r| series_term_small(tail_bound(r, k, [first, second]), sum, HYP2F1_EPS);
             let past = past_growth(k as f64, [zero, root]);
-            if past || (early.is_none() && regrowth.is_some_and(bounded)) {
+            // Unlike in xsf, let the real and imaginary parts both converge, unless they overflow.
+            let small = |part: f64, sum: f64| part.abs() <= sum.abs() * HYP2F1_EPS;
+            let parts_small =
+                !sum.is_finite() || (small(term.re, sum.re) && small(term.im, sum.im));
+            if parts_small && (past || (!settled && regrowth.is_some_and(bounded))) {
                 let mut regrowth_error = 0.0;
                 if let Some((early, terms)) = early {
                     let roundoff = f64::EPSILON * abs_sum;
                     if (sum - early.value).norm() > 2.0 * roundoff {
                         regrowth_error = (k + 1) as f64 * roundoff;
-                    } else {
+                    } else if settled {
                         result.value = early.value;
                         return (result, SumEnd::Early(early, terms));
                     }
@@ -660,7 +666,10 @@ pub(super) fn series_eval_pairs(
                 };
                 return (result, end);
             }
-            early.get_or_insert((result, k + 1));
+            if !settled {
+                early = Some((result, k + 1));
+                settled = parts_small;
+            }
         }
     }
     (early.map_or(Cancelled::FAILED, |(early, _)| early), SumEnd::Exhausted)

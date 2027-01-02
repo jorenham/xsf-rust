@@ -39,10 +39,15 @@ use crate::{cospi, sinpi};
 
 fn hyp2f1_transform1_generator(a: f64, b: f64, c: f64, z: C64) -> impl FnMut() -> (C64, C64) {
     let w = 1.0 - z;
-    let factors = [
-        c64(four_gammas(c, c - a - b, c - a, c - b), 0.0),
-        w.powf(c - a - b) * four_gammas(c, a + b - c, a, b),
-    ];
+    let balance = c - a - b;
+    let mut power = w.powf(balance);
+    // Unlike in xsf, correct Re w^(c - a - b), which vanishes at half-integers on the cut, for the
+    // rounding of c - a - b. Im w^(c - a - b) cancels the poles of Γ(a + b - c), whose argument is
+    // rounded as well.
+    let rounding = f64::from(Dd::new(c) - a - b - balance);
+    power.re -= rounding * w.im.atan2(w.re) * power.im;
+    let factors =
+        [c64(four_gammas(c, balance, c - a, c - b), 0.0), power * four_gammas(c, a + b - c, a, b)];
     connection_terms(
         [[a, b, a + b - c + 1.0], [c - a, c - b, c - a - b + 1.0]],
         w,
@@ -797,6 +802,15 @@ pub(super) fn offset_connection<const DD: bool>(
     Some((Estimate { value, ..sum }, [re_error, im_error]))
 }
 
+/// The `offset_connection`, if either part of `old` is not within its error
+fn resolved_offset(
+    (check, [re_error, im_error]): (Estimate, [f64; 2]),
+    old: C64,
+) -> Option<Estimate> {
+    let C64 { re, im } = check.value;
+    (separated(old.re, re, re_error) || separated(old.im, im, im_error)).then_some(check)
+}
+
 fn near_integer_connection(a: f64, b: f64, c: f64, w: C64) -> Option<Estimate> {
     let [a, b, c] = [a, b, c].map(Dd::new);
     let balance = c - a - b;
@@ -1107,18 +1121,16 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     if near
         && balance.round() > 0.0
         && [a, b].into_iter().any(pole)
-        && let Some((check, _)) = offset_connection::<false>(params, w, false)
+        && let Some(check) = offset_connection::<false>(params, w, false)
     {
         if !result.is_finite() {
             result = hyp2f1_transform1_limiting_case(params, z, true, None, c64)
                 .series
                 .value;
         }
-        let value = check.keep_if_close(result);
-        return if value == result {
-            retry(value, error, scale)
-        } else {
-            retry(value, check.error, check.value.linf_norm())
+        return match resolved_offset(check, result) {
+            Some(check) => retry(check.value, check.error, check.value.linf_norm()),
+            None => retry(result, error, scale),
         };
     }
     // Unlike in xsf, retry with paired 1 - z for cancellation or pole loss.
@@ -1161,8 +1173,8 @@ fn hyp2f1_near_one(params @ [a, b, c]: [f64; 3], z: C64, z_abs: f64, split: bool
     if near
         && !result.pair
         && offset_error(params, z, terms, norm) > HYP2F1_ETHRESH
-        && let Some((check, _)) = offset_connection::<false>(params, w, false)
-        && check.keep_if_close(result.value) != result.value
+        && let Some(check) = offset_connection::<false>(params, w, false)
+        && let Some(check) = resolved_offset(check, result.value)
     {
         let check = super::connection_at_one(params.map(Dd::new), w, check.value).unwrap_or(check);
         (result.value, result.relative_error) = (check.value, check.relative_error());

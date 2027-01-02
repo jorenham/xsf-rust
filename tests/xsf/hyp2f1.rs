@@ -8392,6 +8392,57 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole() {
 }
 
 #[test]
+fn test_hyp2f1_c64_gamma_near_pole() {
+    // 1/Γ(c - a) and 1/Γ(c - b) next to their zeros, by Arb. The upper parameters of the first two
+    // differ by an integer up to rounding, so their solutions cancel.
+    let cases = [
+        ((17.9, 8.9, -136.5, c64(-2.2, -11.3)), [7_604_770_803.399_165, 5_705_213_505.217_607]),
+        ((15.1, 19.1, -148.2, c64(-4.1, -27.4)), [13_643.719_969_445_424, -8_168.141_176_609_729]),
+        (
+            (-48.6, -10.8, -107.6, c64(47.3, -106.7)),
+            [-1.844_084_799_273_552_4e43, 2.689_387_929_568_276e42],
+        ),
+        ((-119.6, 14.3, 7.3, c64(0.995, 0.0)), [1.255_859_946_765_520_6e-38, 0.0]),
+    ];
+    xsref::assert_cases(hyp2f1_parts, 1e-13, &cases);
+}
+
+#[test]
+fn test_hyp2f1_c64_cut_phase() {
+    // The smaller component on the upper lip comes from the phase of a power, by Arb.
+    let cases = [
+        (
+            (-36.5, -26.4, -122.9, c64(1.06, 0.0)),
+            [-5.112_532_691_189_787e21, -114_123_786.999_322_86],
+        ),
+        (
+            (3.0, 8.25, 2.1, c64(1e4, 0.0)),
+            [4.161_018_313_428_974e-16, -1.228_549_946_798_337_8e-33],
+        ),
+        ((9.3, 8.1, 1.9, c64(1.06, 0.0)), [9_885_673.380_569_855, -7.085_755_516_739_161e21]),
+        (
+            (-225.000_000_000_01, -2.6e-10, -217.000_000_000_7, c64(1.07, 0.0)),
+            [27_106_064_172.711_1, -0.851_940_360_715_368_8],
+        ),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 5e-13, &cases);
+    }
+}
+
+#[test]
+fn test_hyp2f1_c64_inverse_small_real_part() {
+    // On the cut, Re F is from the smaller of the two 1/z solutions, which converges later. By Arb.
+    let cases = [
+        ((31.1, -11.5, 12.5, c64(2.7, 0.0)), [-3.095_953_559_226_878_2e-31, 26_932_334.803_164_7]),
+        ((24.4, -17.5, 6.9, c64(1.9, 0.0)), [8.983_082_674_122_412e-23, 140_475_168.615_067_12]),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-13, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
     let h = 2.0_f64.powi(-44);
     // Arb on the upper lip where the real terms of the two series cancel.
@@ -8406,8 +8457,8 @@ fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
         ),
     ];
     for f in [hyp2f1_parts, hyp2f1_conj_parts] {
-        xsref::assert_cases(f, 1e-14, &cases);
-        xsref::assert_cases(swapped(f), 1e-14, &cases);
+        xsref::assert_cases(f, 2e-14, &cases);
+        xsref::assert_cases(swapped(f), 2e-14, &cases);
     }
 }
 

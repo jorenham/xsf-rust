@@ -1,6 +1,6 @@
 //! Gamma ratios and their roundoff estimates for the connection coefficients.
 
-use core::f64::consts::{FRAC_1_PI, PI};
+use core::f64::consts::FRAC_1_PI;
 
 use super::power::ScaledC64;
 use super::{C64, c64};
@@ -9,6 +9,7 @@ use crate::utils::is_nonpos_int;
 use crate::xsf::cephes::dd_real::{DoubleDouble as Dd, two_sum};
 use crate::xsf::cephes::lanczos::LANCZOS_G;
 use crate::xsf::cephes::{gamma, gammasgn, lanczos_sum_expg_scaled, lgam, rgamma};
+use crate::xsf::trig::cephes_sinpi;
 
 fn four_gammas_lanczos(u: f64, v: f64, w: f64, x: f64) -> f64 {
     // Γ(t) = L(t) ((t + g - 1/2) / e)^(t - 1/2), after reflecting t < 1/2.
@@ -52,7 +53,8 @@ fn lanczos_parts(t: f64) -> (f64, f64, f64, f64) {
     if t >= 0.5 {
         (lanczos_sum_expg_scaled(t), 1.0, t + LANCZOS_G - 0.5, t)
     } else {
-        let den = lanczos_sum_expg_scaled(1.0 - t) * (PI * t).sin() * FRAC_1_PI;
+        // Unlike in xsf, keep the relative accuracy of the sine near an integer.
+        let den = lanczos_sum_expg_scaled(1.0 - t) * cephes_sinpi(t) * FRAC_1_PI;
         (1.0, den, 0.5 - t + LANCZOS_G, 1.0 - t)
     }
 }
