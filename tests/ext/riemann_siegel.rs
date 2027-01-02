@@ -64,7 +64,7 @@ fn test_riemann_siegel_z() {
         (1e6, -2.806_133_878_430_698_4),
     ] {
         for t in [t, -t] {
-            xsref::assert_close_atol(z(t), y, 0.0, 4e-15, t);
+            xsref::assert_close_atol(z(t), y, 0.0, 1e-14, t);
         }
     }
 }

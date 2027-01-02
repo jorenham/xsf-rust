@@ -431,7 +431,7 @@ fn rs_split(t: f64) -> (f64, u32, f64) {
     (a.hi, n, (1.0 - (a - f64::from(n)).mul_pwr2(2.0)).hi)
 }
 
-/// The derivatives `F^(m)(p) = sum_k coeffs[k] p^(2k - m)`
+/// The derivatives `F^(m)(p)`, where `F(p) = sum_k RS_F_COEFFS[k] p^(2k)`
 fn rs_derivatives(p: f64) -> [C64; RS_DERIVATIVES] {
     let q = p * p;
     let mut coeffs = RS_F_COEFFS;

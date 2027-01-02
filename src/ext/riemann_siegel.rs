@@ -6,7 +6,7 @@ use crate::ext::{ln_dd, ln_dd_series};
 use crate::utils::{neg_if_odd, pow2};
 use crate::xsf::c64::{C64, c64};
 use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
-use crate::xsf::{STIRLING_COEFFS, kahan_step, rs_critical_line, zeta_em_log_abs_coeff};
+use crate::xsf::{STIRLING_COEFFS, rs_critical_line, zeta_em_log_abs_coeff};
 
 /// Riemann-Siegel theta function $\vartheta(t)$ for real $t$
 ///
@@ -39,8 +39,6 @@ pub fn riemann_siegel_theta(t: f64) -> f64 {
 
 /// Riemann-Siegel Z-function $Z(t)$ for real $t$
 ///
-/// Also known as the Hardy Z-function.
-///
 /// # Definition
 ///
 /// $$
@@ -52,19 +50,20 @@ pub fn riemann_siegel_theta(t: f64) -> f64 {
 ///
 /// - The function is real and even, with $|Z(t)| = |\zeta(\tfrac12 + it)|$. Its sign changes are
 ///   zeros of $\zeta$ on the critical line, the first at $t \approx 14.1347$.
-/// - Returns `None` for $|t| > 10^{12}$. The time of a call grows like $\sqrt{|t|}$.
+/// - Returns `None` for $|t| > 10^{12}$.
 ///
 /// # See also
 /// - [`riemann_siegel_theta`]: Riemann-Siegel theta function $\vartheta(t)$
 /// - [`riemann_zeta`](crate::riemann_zeta): Riemann zeta function $\zeta(z)$
 ///
 /// [^DLMF]: NIST Digital Library of Mathematical Functions, <https://dlmf.nist.gov/25.10.E1>.
+#[doc(alias = "hardy_z")]
 #[must_use]
 pub fn riemann_siegel_z(t: f64) -> Option<f64> {
     // The sum has 4e5 terms here, and one ulp of t is 1/2000 of the mean distance of the zeros.
     const MAX_T: f64 = 1e12;
-    // On a grid, truncating the correction of the Riemann-Siegel formula errs by at most 4ε above
-    // this t.
+    // From here on, the truncated Riemann-Siegel correction errs by at most 4ε (measured on a
+    // grid).
     const MIN_RIEMANN_SIEGEL_T: f64 = 49.0 * TAU;
     let t = t.abs();
     if t > MAX_T {
@@ -76,32 +75,42 @@ pub fn riemann_siegel_z(t: f64) -> Option<f64> {
         // DLMF 25.10.3, where rest + π/8 is θ(t) without its leading terms
         let (n_max, correction) = rs_critical_line(t);
         let tail = C64::cis(rest + FRAC_PI_8) * correction;
-        2.0 * cos_sum(n_max, |x| theta - ln_dd(x) * t, tail.re)
+        2.0 * cos_sum(n_max, t, |x| theta - ln_dd(x) * t, tail.re)
     } else {
-        // At this t, the f64 terms of the logarithm change the phases by less than 1e-17.
+        // For smaller t, the f64 terms of the logarithm change the phases by less than 1e-17.
         let phase = |x: f64| theta - ln_dd_series::<1>(x) * t;
-        let (n_max, x, tail) = euler_maclaurin_tail(t);
-        let (sin, cos) = phase(x).sin_cos();
-        cos_sum(n_max, phase, tail.re * cos - tail.im * sin)
+        let (n_max, tail) = euler_maclaurin_tail(t);
+        let (sin, cos) = phase(f64::from(n_max) + 0.5).sin_cos();
+        cos_sum(n_max, t, phase, tail.re * cos - tail.im * sin)
     })
 }
 
-/// tail + Σ cos(phase(n)) / √n for n <= N, where phase(n) is that of e^(iθ(t)) n^(-it)
-fn cos_sum(n_max: u32, phase: impl Fn(f64) -> Dd, tail: f64) -> f64 {
-    let (mut sum, mut err) = (tail, 0.0);
-    for n in (1..=n_max).rev().map(f64::from) {
-        let (_, cos) = phase(n).sin_cos();
-        kahan_step(&mut sum, &mut err, cos / n.sqrt());
+/// tail + Σ cos(phase(n)) / √n for n <= N, where phase(n) = θ(t) - t ln(n)
+fn cos_sum(n_max: u32, t: f64, phase: impl Fn(f64) -> Dd, tail: f64) -> f64 {
+    let t_ln_2 = Dd::LN_2 * t;
+    let mut sum = Dd::new(tail);
+    // Each n is an m > N/2 divided by a power of 2, which saves half of the logarithms.
+    for m in n_max / 2 + 1..=n_max {
+        let (mut n, mut phase) = (m, phase(f64::from(m)));
+        loop {
+            sum = sum + phase.sin_cos().1 / f64::from(n).sqrt();
+            if n % 2 == 1 {
+                break;
+            }
+            n /= 2;
+            phase = phase + t_ln_2;
+        }
     }
-    sum
+    sum.hi
 }
 
-/// `(N, x, c)` with x = N + 1/2 and ζ(s) = Σ n^(-s) + c x^(-it) for n <= N and s = 1/2 + it
+/// `(N, c)` with ζ(s) = Σ n^(-s) + c x^(-it) for n <= N, where s = 1/2 + it and x = N + 1/2
 ///
 /// The midpoint form of the Euler-Maclaurin formula (DLMF 2.10.1, 24.4.27) gives
 ///
 /// c = √x (1/(s - 1) + Σ B[2k](1/2) / (2k)! s (s + 1) ... (s + 2k - 2) / x^(2k)).
-fn euler_maclaurin_tail(t: f64) -> (u32, f64, C64) {
+fn euler_maclaurin_tail(t: f64) -> (u32, C64) {
+    // A compromise: more terms shorten the sum over n at t = 308 and lengthen it below t = 50.
     const TERMS: usize = 30;
     const DEGREE: f64 = (2 * TERMS) as f64;
     let s = c64(0.5, t);
@@ -113,7 +122,7 @@ fn euler_maclaurin_tail(t: f64) -> (u32, f64, C64) {
         let coeff = (1.0 - pow2(1 - degree as i32)) * zeta_em_log_abs_coeff(k).exp();
         sum * ((s + (degree - 1.0)) / x) * ((s + degree) / x) + neg_if_odd(k, coeff)
     });
-    (n as u32, x, x.sqrt() * (1.0 / (s - 1.0) + s / x * series / x))
+    (n as u32, x.sqrt() * (1.0 / (s - 1.0) + s / x * series / x))
 }
 
 /// `(r, s)` with θ(t) = t/2 ln(r) + s and bounded s, where r = |t|/(2πe) for |t| ≥ 8
