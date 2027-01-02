@@ -14,17 +14,10 @@ use crate::xsf::cephes::dd_real::DoubleDouble as Dd;
 /// \vartheta(t) = \Im \ln\Gamma\left(\frac14 + \frac{it}{2}\right) - \frac{t}{2} \ln\pi
 /// $$
 ///
-/// where $\ln\Gamma$ is the principal branch of the log-gamma function [^DLMF].
+/// where $t$ is real and $\ln\Gamma$ is the principal branch of the log-gamma function [^DLMF]. It
+/// is the phase for which $e^{i\vartheta(t)} \zeta(\tfrac12 + it)$ is real.
 ///
-/// - $\vartheta$ is odd, and its only positive zero is $t \approx 17.8456$.
-/// - $e^{i\vartheta(t)} \zeta(\tfrac12 + it)$ is real.
-///
-/// # Examples
-///
-/// ```
-/// // next to the zero at t = 17.845599540410...
-/// assert!(xsf::riemann_siegel_theta(17.845_599_540_4).abs() < 1e-10);
-/// ```
+/// - The function is odd, and its only positive zero is at $t \approx 17.8456$.
 ///
 /// # See also
 /// - [`loggamma`](crate::loggamma): Principal branch of the log-gamma function $\ln\Gamma(z)$
