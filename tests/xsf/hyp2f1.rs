@@ -8431,6 +8431,18 @@ fn test_hyp2f1_c64_cut_phase() {
 }
 
 #[test]
+fn test_hyp2f1_c64_inverse_small_real_part() {
+    // On the cut, Re F is from the smaller of the two 1/z solutions, which converges later. By Arb.
+    let cases = [
+        ((31.1, -11.5, 12.5, c64(2.7, 0.0)), [-3.095_953_559_226_878_2e-31, 26_932_334.803_164_7]),
+        ((24.4, -17.5, 6.9, c64(1.9, 0.0)), [8.983_082_674_122_412e-23, 140_475_168.615_067_12]),
+    ];
+    for f in [hyp2f1_parts, hyp2f1_conj_parts] {
+        xsref::assert_cases(f, 1e-13, &cases);
+    }
+}
+
+#[test]
 fn test_hyp2f1_c64_near_one_paired_lower_pole_cut() {
     let h = 2.0_f64.powi(-44);
     // Arb on the upper lip where the real terms of the two series cancel.
