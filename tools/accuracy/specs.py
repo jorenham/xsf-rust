@@ -12397,6 +12397,15 @@ add(
     cpp=False,
     note="arb",
 )
+add(
+    "riemann_siegel_theta",
+    "t",
+    lambda t: _arb("riemann_siegel_theta", t),
+    D(U(0, 100), n=2000),
+    D(LU(1e-15, 1e15, 0), n=2000),
+    cpp=False,
+    note="arb zeros",
+)
 for name, ref in [
     ("dirichlet_eta", r_dirichlet_eta),
     ("dirichlet_beta", r_dirichlet_beta),
@@ -13397,6 +13406,9 @@ ARB: Final[dict[str, _ArbFn[flint.arb | flint.acb]]] = {
     "logint": lambda x: x.li(),
     "offset_logint": lambda x: x.li(offset=True),
     "riemann_r": _arb_riemann_r,
+    "riemann_siegel_theta": lambda t: (
+        flint.acb(0.25, t / 2).lgamma().imag - t / 2 * flint.arb.pi().log()
+    ),
     "fermi_dirac_integral": lambda j, x: -(-x.exp()).polylog(j + 1),
     "clausen": _arb_clausen,
     "bose_einstein_integral": lambda j, x: flint.acb(x.exp()).polylog(j + 1).real,

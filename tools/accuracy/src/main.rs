@@ -283,6 +283,7 @@ fn eval_xsf(f: &str, a: &[f64]) -> Option<Call> {
         ("riemann_zeta", &[x]) => xsf::riemann_zeta(x),
         ("zetac", &[x]) => xsf::zetac(x),
         ("riemann_r", &[x]) => xsf::riemann_r(x),
+        ("riemann_siegel_theta", &[t]) => xsf::riemann_siegel_theta(t),
         ("dirichlet_eta", &[s]) => xsf::dirichlet_eta(s),
         ("dirichlet_beta", &[s]) => xsf::dirichlet_beta(s),
         ("dirichlet_l", &[s, 3.0]) => xsf::dirichlet_l(s, &[0.0, 1.0, -1.0]),
